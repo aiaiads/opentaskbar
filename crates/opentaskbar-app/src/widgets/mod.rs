@@ -46,7 +46,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 
 use crate::design::{self, Rgb};
 use crate::dock::dcomp::{SystemStatColumn, WidgetChipSpec, WidgetIcon};
-use crate::dock::layout::{effective_decorative_motion_enabled, resolve_motion_policy};
+use crate::dock::layout::resolve_motion_policy;
 use crate::platform::{pins, toast, wireless_battery};
 use crate::ui::flyout::{self, BarTone, FlyoutBlock, FlyoutSpec, LiveEvent, LiveOutcome};
 use crate::ui::menu::BorderStyle;
@@ -1524,7 +1524,24 @@ impl WidgetRuntime {
 
     /// Returns `true` when any dock widget needs a 15 FPS animation tick (e.g. reference Battery charging wave).
     pub fn needs_animation_tick(&self, settings: &DockSettings) -> bool {
-        effective_decorative_motion_enabled(settings.animations_enabled, settings.focus_mode)
+        self.needs_animation_tick_with_os(
+            settings,
+            crate::platform::win32::client_area_animations_enabled(),
+        )
+    }
+
+    /// Pure variant of [`Self::needs_animation_tick`] taking the OS reduced-motion preference explicitly.
+    pub fn needs_animation_tick_with_os(
+        &self,
+        settings: &DockSettings,
+        os_animations: bool,
+    ) -> bool {
+        resolve_motion_policy(
+            settings.animations_enabled,
+            settings.focus_mode,
+            os_animations,
+        )
+        .allows_motion()
             && settings.is_widget_enabled("battery")
             && self.battery_charging
     }
@@ -7491,19 +7508,38 @@ mod tests {
         let mut settings = DockSettings::default();
         settings.set_widget_enabled("battery", true);
         let elapsed = Duration::from_millis(670);
-        assert!(runtime.needs_animation_tick(&settings));
-        assert!(battery_wave_phase(&settings, true, true, elapsed) > 0.0);
-        assert_eq!(battery_wave_phase(&settings, false, true, elapsed), 0.0);
-        assert_eq!(battery_wave_phase(&settings, true, false, elapsed), 0.0);
+        assert!(runtime.needs_animation_tick_with_os(&settings, true));
+        assert!(battery_wave_phase_with_os(&settings, true, true, elapsed, true) > 0.0);
+        assert_eq!(
+            battery_wave_phase_with_os(&settings, false, true, elapsed, true),
+            0.0
+        );
+        assert_eq!(
+            battery_wave_phase_with_os(&settings, true, false, elapsed, true),
+            0.0
+        );
+
+        // OS reduced motion suppresses the charging wave deterministically.
+        assert!(!runtime.needs_animation_tick_with_os(&settings, false));
+        assert_eq!(
+            battery_wave_phase_with_os(&settings, true, true, elapsed, false),
+            0.0
+        );
 
         settings.focus_mode = true;
-        assert!(!runtime.needs_animation_tick(&settings));
-        assert_eq!(battery_wave_phase(&settings, true, true, elapsed), 0.0);
+        assert!(!runtime.needs_animation_tick_with_os(&settings, true));
+        assert_eq!(
+            battery_wave_phase_with_os(&settings, true, true, elapsed, true),
+            0.0
+        );
 
         settings.focus_mode = false;
         settings.animations_enabled = false;
-        assert!(!runtime.needs_animation_tick(&settings));
-        assert_eq!(battery_wave_phase(&settings, true, true, elapsed), 0.0);
+        assert!(!runtime.needs_animation_tick_with_os(&settings, true));
+        assert_eq!(
+            battery_wave_phase_with_os(&settings, true, true, elapsed, true),
+            0.0
+        );
     }
 
     #[test]
