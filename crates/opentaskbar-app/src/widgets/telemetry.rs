@@ -1911,7 +1911,41 @@ pub fn classify_bluetooth_device(name: &str, instance_id: &str) -> BluetoothDevi
     ]) {
         return BluetoothDeviceKind::Headphones;
     }
-    if has(&["mouse", "trackball", "fare"]) {
+    if has(&[
+        "mouse",
+        "trackball",
+        "fare",
+        // ASUS ROG gaming mice (Harpe, Pugio, Gladius, etc.)
+        "harpe",
+        "aim lab",
+        "gladius",
+        "pugio",
+        "keris",
+        "spatha",
+        // Razer mice
+        "viper",
+        "deathadder",
+        "basilisk",
+        "naga",
+        "mamba",
+        // Logitech/G-series mice
+        "superlight",
+        "g pro",
+        "g502",
+        "g305",
+        "g304",
+        "mx master",
+        "mx anywhere",
+        // SteelSeries mice
+        "rival",
+        "sensei",
+        "aerox",
+        "prime",
+        // Generic cues
+        "gaming mouse",
+        "optical mouse",
+        "wireless mouse",
+    ]) {
         return BluetoothDeviceKind::Mouse;
     }
     if has(&["keyboard", "keypad", "klavye"]) {

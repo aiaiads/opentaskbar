@@ -1308,21 +1308,37 @@ impl WidgetRuntime {
                         .into_iter()
                         .map(|reading| BluetoothBatteryDevice {
                             id: reading.id.clone(),
-                            kind: match reading.source {
-                                wireless_battery::BatterySource::GamepadHid
-                                | wireless_battery::BatterySource::XInput => {
-                                    BluetoothDeviceKind::Gamepad
+                            kind: {
+                                // First ask the name-based classifier; it knows product
+                                // keywords like "harpe", "xbox", "kraken", etc.
+                                let by_name = telemetry::classify_bluetooth_device(
+                                    &reading.name,
+                                    &reading.id,
+                                );
+                                if by_name != BluetoothDeviceKind::Generic {
+                                    by_name
+                                } else {
+                                    // Fall back to source-based classification when the
+                                    // name alone gives no signal (e.g. BLE GATT devices
+                                    // with opaque names but a known vendor driver).
+                                    match reading.source {
+                                        wireless_battery::BatterySource::GamepadHid
+                                        | wireless_battery::BatterySource::XInput
+                                        | wireless_battery::BatterySource::AsusRogHid => {
+                                            BluetoothDeviceKind::Gamepad
+                                        }
+                                        wireless_battery::BatterySource::LogitechHidPlusPlus
+                                        | wireless_battery::BatterySource::Keyboard24gHid => {
+                                            BluetoothDeviceKind::Keyboard
+                                        }
+                                        wireless_battery::BatterySource::RazerHid
+                                        | wireless_battery::BatterySource::SteelSeriesHid
+                                        | wireless_battery::BatterySource::CompxAtkVxe => {
+                                            BluetoothDeviceKind::Mouse
+                                        }
+                                        _ => BluetoothDeviceKind::Headphones,
+                                    }
                                 }
-                                wireless_battery::BatterySource::LogitechHidPlusPlus
-                                | wireless_battery::BatterySource::Keyboard24gHid => {
-                                    BluetoothDeviceKind::Keyboard
-                                }
-                                wireless_battery::BatterySource::RazerHid
-                                | wireless_battery::BatterySource::SteelSeriesHid
-                                | wireless_battery::BatterySource::CompxAtkVxe => {
-                                    BluetoothDeviceKind::Mouse
-                                }
-                                _ => BluetoothDeviceKind::Headphones,
                             },
                             name: reading.name,
                             percent: (reading.level_01 * 100.0).round().clamp(0.0, 100.0) as u32,
@@ -3613,10 +3629,14 @@ impl WidgetRuntime {
                 pins::launch("ms-settings:batterysaver".to_owned());
                 DirectClickOutcome::Handled
             }
-            "clock" | "audio" | "weather" | "dayprogress" | "stats" | "netspeed"
-            | "bluetoothbattery" | "storage" | "keyboard" | "aiusage_all" | "stacks" | "groups" => {
-                DirectClickOutcome::OpenFlyout
+            "bluetoothbattery" => {
+                // Direct click opens Bluetooth settings (parity with the in-flyout button);
+                // the hover flyout still appears on mouse-over as usual.
+                pins::launch("ms-settings:bluetooth".to_owned());
+                DirectClickOutcome::Handled
             }
+            "clock" | "audio" | "weather" | "dayprogress" | "stats" | "netspeed" | "storage"
+            | "keyboard" | "aiusage_all" | "stacks" | "groups" => DirectClickOutcome::OpenFlyout,
             _ => DirectClickOutcome::Handled,
         }
     }
@@ -5899,7 +5919,6 @@ mod tests {
             "dayprogress",
             "stats",
             "netspeed",
-            "bluetoothbattery",
             "storage",
             "audio",
             "keyboard",
@@ -5913,6 +5932,12 @@ mod tests {
                 "{id} should open its flyout on direct click"
             );
         }
+        // Bluetooth battery: direct click opens ms-settings:bluetooth (no flyout on click).
+        assert_eq!(
+            runtime.handle_direct_click("bluetoothbattery", 20.0, 140.0, &mut settings),
+            DirectClickOutcome::Handled,
+            "bluetoothbattery should open ms-settings:bluetooth on direct click"
+        );
         // Media body is inert; QuickSettings 4th zone opens Control Center flyout.
         assert_eq!(
             runtime.handle_direct_click("media", 20.0, 244.0, &mut settings),

@@ -60,18 +60,18 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows_sys::Win32::UI::Shell::DragAcceptFiles;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    ASFW_ANY, AllowSetForegroundWindow, CS_DBLCLKS, CallNextHookEx, CreateWindowExW,
-    DefWindowProcW, DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetCursorPos,
+    ASFW_ANY, AllowSetForegroundWindow, CS_DBLCLKS, CallNextHookEx, ChangeWindowMessageFilterEx,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetCursorPos,
     GetForegroundWindow, GetMessageW, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId,
     HHOOK, HTCLIENT, HTTRANSPARENT, HWND_BROADCAST, IDC_ARROW, IDC_HAND, IDC_SIZEWE, IsIconic,
-    IsWindow, IsWindowVisible, IsZoomed, KillTimer, LoadCursorW, MSG, MSLLHOOKSTRUCT, PostMessageW,
-    PostQuitMessage, RegisterClassExW, RegisterWindowMessageW, SetCursor, SetForegroundWindow,
-    SetTimer, SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, WH_KEYBOARD_LL,
-    WH_MOUSE_LL, WM_APP, WM_DESTROY, WM_DROPFILES, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDBLCLK,
-    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCHITTEST,
-    WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER, WNDCLASSEXW,
-    WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
-    WS_VISIBLE, WindowFromPoint,
+    IsWindow, IsWindowVisible, IsZoomed, KillTimer, LoadCursorW, MSG, MSGFLT_ALLOW, MSLLHOOKSTRUCT,
+    PostMessageW, PostQuitMessage, RegisterClassExW, RegisterWindowMessageW, SetCursor,
+    SetForegroundWindow, SetTimer, SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx,
+    WH_KEYBOARD_LL, WH_MOUSE_LL, WM_APP, WM_DESTROY, WM_DROPFILES, WM_KEYDOWN, WM_KEYUP,
+    WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL,
+    WM_NCHITTEST, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER,
+    WNDCLASSEXW, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_POPUP, WS_VISIBLE, WindowFromPoint,
 };
 
 pub mod dcomp;
@@ -1224,6 +1224,9 @@ struct DockState {
     /// They share the app-icon spring and gate but have their own spring state.
     shell_scales: [f32; 3],
     shell_velocities: [f32; 3],
+    /// Spring scale/velocity for the Recycle Bin button (hover lift + press shrink).
+    bin_scale: f32,
+    bin_velocity: f32,
     /// 450 ms drag-hover bring-to-front gesture.
     drag_hover_started: Option<Instant>,
     /// Smart auto-hide rescans only on a genuine shell/foreground change, never
@@ -2257,6 +2260,8 @@ impl DockState {
             keyboard_target_hwnd: 0,
             shell_scales: [1.0; 3],
             shell_velocities: [0.0; 3],
+            bin_scale: 1.0,
+            bin_velocity: 0.0,
             drag_hover_started: None,
             overlap_dirty: true,
             last_overlap_scan: None,
@@ -4891,6 +4896,35 @@ impl DockState {
             damping * 1.1,
         );
 
+        // Recycle Bin button: same spring constants as the shell buttons so the
+        // feel is consistent, but driven by its own hover/press state.
+        if self.settings.show_recycle_bin {
+            let bin_target = if self.pressed_bin {
+                0.92_f32
+            } else if self.hovered_bin {
+                1.07
+            } else {
+                1.0
+            };
+            let (new_scale, new_vel, settled) = layout::step_spring_with(
+                self.bin_scale,
+                bin_target,
+                self.bin_velocity,
+                dt,
+                1.10,
+                stiffness * 1.15,
+                damping * 1.1,
+            );
+            self.bin_scale = new_scale;
+            self.bin_velocity = new_vel;
+            moving |= !settled;
+        } else if (self.bin_scale - 1.0).abs() > 0.001 {
+            // Widget hidden mid-animation: snap to rest so stale state never
+            // wakes the VSync producer when the bin is re-enabled.
+            self.bin_scale = 1.0;
+            self.bin_velocity = 0.0;
+        }
+
         // Folder stacks magnify in place (fixed cells, no-overlap peak).
         if !self.stack_visuals.is_empty() {
             let profile = layout::size_profile(&self.settings);
@@ -5613,22 +5647,37 @@ impl DockState {
                 let bx_box = right_cursor - base;
                 let box_x_px = (bx_box * dpi).round();
                 let box_y_px = (shell_top * dpi).round();
+                // Spring-driven hover/press: fade-in the pill background and
+                // apply a centered micro-lift scale identical to shell buttons.
+                let hover_t = ((self.bin_scale - 1.0) / 0.07).clamp(0.0, 1.0);
                 if self.pressed_bin {
+                    let bg_s = 0.94_f32;
+                    let bg_off = box_sz_px * (1.0 - bg_s) * 0.5;
                     self.bin_bg.set_content(Some(&self.shell_bg_press));
-                    self.bin_bg.set_transform(1.0, 1.0, box_x_px, box_y_px);
-                } else if self.hovered_bin {
+                    self.bin_bg
+                        .set_transform(bg_s, bg_s, box_x_px + bg_off, box_y_px + bg_off);
+                } else if self.hovered_bin || hover_t > 0.04 {
+                    let bg_s = if self.hovered_bin && hover_t <= 0.04 {
+                        1.0
+                    } else {
+                        0.86 + 0.14 * hover_t
+                    };
+                    let bg_off = box_sz_px * (1.0 - bg_s) * 0.5;
                     self.bin_bg.set_content(Some(&self.shell_bg_hover));
-                    self.bin_bg.set_transform(1.0, 1.0, box_x_px, box_y_px);
+                    self.bin_bg
+                        .set_transform(bg_s, bg_s, box_x_px + bg_off, box_y_px + bg_off);
                 } else {
                     self.bin_bg.hide();
                 }
-                let press_s = if self.pressed_bin { 0.88 } else { 1.0 };
-                let target_px = if self.bin_surf_px >= 63.0 {
-                    // Native Windows 64x64 Recycle Bin icon: match app icon optical size inside button.
-                    (base * 0.86 * dpi * press_s).round()
+                // Icon scale: spring scale modulates the optical icon size so the
+                // lift/shrink animates smoothly rather than snapping.
+                let icon_base_px = if self.bin_surf_px >= 63.0 {
+                    // Native Windows 64x64 Recycle Bin icon: match app icon optical size.
+                    (base * 0.86 * dpi).round()
                 } else {
-                    glyph_surf_px * press_s
+                    glyph_surf_px
                 };
+                let target_px = icon_base_px * self.bin_scale.clamp(0.88, 1.10);
                 let scale = target_px / self.bin_surf_px;
                 let bx_px = (box_x_px + (box_sz_px - target_px) * 0.5).round();
                 let by_px = (box_y_px + (box_sz_px - target_px) * 0.5).round();
@@ -7066,6 +7115,7 @@ impl DockState {
             self.handle_mouse_leave();
         } else if (self.slots.iter().any(|s| (s.scale - 1.0).abs() > 0.004)
             || self.shell_scales.iter().any(|s| (s - 1.0).abs() > 0.004)
+            || (self.bin_scale - 1.0).abs() > 0.004
             || self
                 .stack_visuals
                 .iter()
@@ -9546,6 +9596,12 @@ pub fn run(settings: DockSettings) {
         unsafe {
             DragAcceptFiles(hwnd, 1);
             let _ = WTSRegisterSessionNotification(hwnd, 0);
+            // Allow the registered settings-reload message from lower-integrity
+            // processes (the Settings UI runs without elevation). Without this,
+            // UIPI blocks `SendNotifyMessageW(HWND_BROADCAST, reload_msg, ...)`.
+            if reload_msg != 0 {
+                ChangeWindowMessageFilterEx(hwnd, reload_msg, MSGFLT_ALLOW, std::ptr::null_mut());
+            }
         }
 
         // Paint and commit the first DirectComposition frame immediately BEFORE synchronous
