@@ -593,6 +593,36 @@ mod tests {
     }
 
     #[test]
+    fn solarized_dark_text_has_contrast_on_settings_surfaces() {
+        let _guard = crate::design::theme::theme_test_guard();
+        let root = Path::new(crate::resource!("themes"));
+        let pack = WidgetPackManifest::load(&root.join("solarized").join("widgets"))
+            .expect("load Solarized widget pack");
+        let resolved = resolve_widget_tokens(&pack, AppTheme::Dark, |_| None);
+        let color = |key: &str| {
+            resolved
+                .tokens
+                .get(key)
+                .and_then(crate::design::theme::token_rgba)
+                .unwrap_or_else(|| panic!("missing Solarized color {key}"))
+        };
+        let primary = color("TextPrimary");
+        let secondary = color("TextSecondary");
+        for key in [
+            "SettingsBackground",
+            "SettingsControl",
+            "SettingsControlHover",
+        ] {
+            let surface = color(key);
+            assert!(secondary.contrast_ratio(surface) >= 4.5, "{key}");
+            assert!(
+                primary.contrast_ratio(surface) > secondary.contrast_ratio(surface),
+                "{key}"
+            );
+        }
+    }
+
+    #[test]
     fn bundled_packs_have_valid_manifests() {
         // Bundled files are shared with the other theme-parity tests; serialize so
         // a concurrent install/import cannot be observed half-written.

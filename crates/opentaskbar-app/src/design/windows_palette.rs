@@ -579,7 +579,7 @@ mod tests {
             palette.get("AccentBrush"),
             Some(&TokenValue::Solid(Rgba::from_rgb(0x38, 0xBD, 0xF8)))
         );
-        assert_eq!(palette.color("AccentText"), Some(Rgba::from_rgb(5, 7, 11)));
+        assert_eq!(palette.color("AccentText"), Some(Rgba::from_rgb(0, 0, 0)));
         assert_eq!(
             palette.color("IndicatorBrush"),
             Some(Rgba::from_rgb(0x38, 0xBD, 0xF8).with_alpha(0x90))

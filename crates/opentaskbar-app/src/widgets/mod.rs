@@ -46,6 +46,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 
 use crate::design::{self, Rgb};
 use crate::dock::dcomp::{SystemStatColumn, WidgetChipSpec, WidgetIcon};
+use crate::dock::layout::effective_animations_enabled;
 use crate::platform::{pins, toast, wireless_battery};
 use crate::ui::flyout::{self, BarTone, FlyoutBlock, FlyoutSpec, LiveEvent, LiveOutcome};
 use crate::ui::menu::BorderStyle;
@@ -107,6 +108,34 @@ pub fn clock_weekday_is_redundant(date: &str, weekday: &str) -> bool {
 /// Locale-aware percentage label for a `0.0..=1.0` day progress ratio.
 pub fn day_progress_percent_text(ratio: f32) -> String {
     format_percent((ratio.clamp(0.0, 1.0) * 100.0).round() as u32)
+}
+
+fn network_speed_text(value: Option<u64>) -> String {
+    value.map_or_else(|| loc::t("SystemDataUnavailable"), telemetry::format_speed)
+}
+
+fn network_total_text(value: Option<u64>, current_sample: bool) -> String {
+    if current_sample {
+        value.map_or_else(|| loc::t("SystemDataUnavailable"), telemetry::format_bytes)
+    } else {
+        loc::t("SystemDataUnavailable")
+    }
+}
+
+fn battery_wave_phase(
+    settings: &DockSettings,
+    present: bool,
+    charging: bool,
+    elapsed: Duration,
+) -> f32 {
+    if present
+        && charging
+        && effective_animations_enabled(settings.animations_enabled, settings.focus_mode)
+    {
+        (((elapsed.as_millis() % 1600) / 67) as f32) / 24.0
+    } else {
+        0.0
+    }
 }
 
 /// CPU/RAM/GPU threshold coloring with a widget-specific base color.
@@ -463,8 +492,8 @@ impl Default for WidgetRuntime {
             weather_width: 196.0,
             storage_width: 124.0,
             bt_width: 78.0,
-            net_down_history: VecDeque::from([0u64; 10]),
-            net_up_history: VecDeque::from([0u64; 10]),
+            net_down_history: VecDeque::new(),
+            net_up_history: VecDeque::new(),
             audio_vol: 50,
             audio_muted: false,
             volume_wheel_remainder: 0,
@@ -1161,15 +1190,19 @@ impl WidgetRuntime {
             }
         }
         if settings.is_widget_enabled("netspeed") {
-            let (rx, tx) = self.net.sample();
-            if self.net_down_history.len() >= 10 {
-                self.net_down_history.pop_front();
+            if let Some((rx, tx)) = self.net.sample() {
+                if self.net_down_history.len() >= 10 {
+                    self.net_down_history.pop_front();
+                }
+                self.net_down_history.push_back(rx);
+                if self.net_up_history.len() >= 10 {
+                    self.net_up_history.pop_front();
+                }
+                self.net_up_history.push_back(tx);
+            } else {
+                self.net_down_history.clear();
+                self.net_up_history.clear();
             }
-            self.net_down_history.push_back(rx);
-            if self.net_up_history.len() >= 10 {
-                self.net_up_history.pop_front();
-            }
-            self.net_up_history.push_back(tx);
             self.poll_speedtest(now);
         }
         if settings.is_widget_enabled("weather") {
@@ -1294,7 +1327,7 @@ impl WidgetRuntime {
 
     /// Returns `true` when any dock widget needs a 15 FPS animation tick (e.g. reference Battery charging wave).
     pub fn needs_animation_tick(&self, settings: &DockSettings) -> bool {
-        settings.animations_enabled
+        effective_animations_enabled(settings.animations_enabled, settings.focus_mode)
             && settings.is_widget_enabled("battery")
             && self.battery_charging
     }
@@ -1642,12 +1675,9 @@ impl WidgetRuntime {
                     FlyoutBlock::MetricTiles(vec![
                         (
                             loc::t("NetworkDownload"),
-                            telemetry::format_speed(self.net.rx_bps),
+                            network_speed_text(self.net.rx_bps),
                         ),
-                        (
-                            loc::t("NetworkUpload"),
-                            telemetry::format_speed(self.net.tx_bps),
-                        ),
+                        (loc::t("NetworkUpload"), network_speed_text(self.net.tx_bps)),
                     ]),
                 );
                 spec
@@ -2266,8 +2296,8 @@ impl WidgetRuntime {
                     self.speedtest.state(),
                     SpeedTestState::MeasuringPing | SpeedTestState::Downloading
                 );
-                let down = telemetry::format_speed(self.net.rx_bps);
-                let up = telemetry::format_speed(self.net.tx_bps);
+                let down = network_speed_text(self.net.rx_bps);
+                let up = network_speed_text(self.net.tx_bps);
                 make_spec(
                     format!("↓ {down} · ↑ {up}"),
                     if self.net.adapter_name.is_empty() {
@@ -2280,12 +2310,12 @@ impl WidgetRuntime {
                         row(loc::t("NetworkUpload"), up, None),
                         row(
                             loc::t("NetworkSessionReceived"),
-                            telemetry::format_bytes(self.net.session_rx),
+                            network_total_text(self.net.session_rx, self.net.rx_bps.is_some()),
                             None,
                         ),
                         row(
                             loc::t("NetworkSessionSent"),
-                            telemetry::format_bytes(self.net.session_tx),
+                            network_total_text(self.net.session_tx, self.net.tx_bps.is_some()),
                             None,
                         ),
                     ],
@@ -3394,20 +3424,17 @@ impl WidgetRuntime {
             }
             "netspeed" => {
                 let down = if self.speedtest.state() == SpeedTestState::Downloading {
-                    speedtest::format_throughput(self.net.rx_bps)
+                    self.net.rx_bps.map_or_else(
+                        || loc::t("SystemDataUnavailable"),
+                        speedtest::format_throughput,
+                    )
                 } else {
-                    telemetry::format_speed(self.net.rx_bps)
+                    network_speed_text(self.net.rx_bps)
                 };
-                let peak_down = self
+                let peak = self
                     .net_down_history
                     .iter()
-                    .copied()
-                    .max()
-                    .unwrap_or(0)
-                    .max(64 * 1024) as f32;
-                let peak_up = self
-                    .net_up_history
-                    .iter()
+                    .chain(&self.net_up_history)
                     .copied()
                     .max()
                     .unwrap_or(0)
@@ -3415,27 +3442,28 @@ impl WidgetRuntime {
                 let down_history: Vec<f32> = self
                     .net_down_history
                     .iter()
-                    .map(|&v| (v as f32 / peak_down).clamp(0.04, 1.0))
+                    .map(|&v| (v as f32 / peak).clamp(0.0, 1.0))
                     .collect();
                 let up_history: Vec<f32> = self
                     .net_up_history
                     .iter()
-                    .map(|&v| (v as f32 / peak_up).clamp(0.04, 1.0))
+                    .map(|&v| (v as f32 / peak).clamp(0.0, 1.0))
                     .collect();
                 WidgetChipSpec::NetSpeed {
                     down,
-                    up: telemetry::format_speed(self.net.tx_bps),
+                    up: network_speed_text(self.net.tx_bps),
                     down_history,
                     up_history,
                 }
             }
             "battery" => {
                 let b = sample_battery();
-                let wave_phase = if b.has_battery && b.charging && settings.animations_enabled {
-                    (((self.battery_anim_start.elapsed().as_millis() % 1600) / 67) as f32) / 24.0
-                } else {
-                    0.0
-                };
+                let wave_phase = battery_wave_phase(
+                    settings,
+                    b.has_battery,
+                    b.charging,
+                    self.battery_anim_start.elapsed(),
+                );
                 WidgetChipSpec::BatteryLiquid {
                     present: b.has_battery,
                     percent: b.percent,
@@ -3669,7 +3697,7 @@ impl WidgetRuntime {
                     .unwrap_or_default()
                     .as_secs();
                 let bottom = self.todo.as_ref().map_or_else(
-                    || "All Clear".to_owned(),
+                    || loc::t("SystemDataUnavailable"),
                     |todo| {
                         if let Some(ev) = todo.next_event(now_unix) {
                             format!(
@@ -3706,7 +3734,7 @@ impl WidgetRuntime {
                 let bottom = self
                     .agents
                     .as_ref()
-                    .map_or_else(|| "Idle".to_owned(), |a| a.summary_badge());
+                    .map_or_else(|| loc::t("SystemDataUnavailable"), |a| a.summary_badge());
                 WidgetChipSpec::Simple {
                     icon: widget_icons::resolve_widget_icon(
                         id,
@@ -3924,8 +3952,8 @@ impl WidgetRuntime {
                 .join("  |  "),
             "netspeed" => format!(
                 "↓ {} · ↑ {}",
-                telemetry::format_speed(self.net.rx_bps),
-                telemetry::format_speed(self.net.tx_bps)
+                network_speed_text(self.net.rx_bps),
+                network_speed_text(self.net.tx_bps)
             ),
             "battery" => {
                 let b = sample_battery();
@@ -3965,7 +3993,20 @@ impl WidgetRuntime {
         id: &str,
         rel_x_dips: f32,
         width_dips: f32,
+        settings: &mut DockSettings,
+    ) -> DirectClickOutcome {
+        self.handle_direct_click_with_launcher(id, rel_x_dips, width_dips, settings, |target| {
+            pins::launch(target.to_owned());
+        })
+    }
+
+    fn handle_direct_click_with_launcher(
+        &mut self,
+        id: &str,
+        rel_x_dips: f32,
+        width_dips: f32,
         _settings: &mut DockSettings,
+        launch: impl Fn(&str),
     ) -> DirectClickOutcome {
         if custom_widgets::is_custom(id) {
             return DirectClickOutcome::OpenFlyout;
@@ -4007,7 +4048,7 @@ impl WidgetRuntime {
                     if telemetry::toggle_night_light() {
                         self.night_light_on = !self.night_light_on;
                     } else {
-                        pins::launch("ms-settings:nightlight".to_owned());
+                        launch("ms-settings:nightlight");
                     }
                     DirectClickOutcome::Handled
                 } else {
@@ -4044,13 +4085,13 @@ impl WidgetRuntime {
             }
             "battery" => {
                 // Exact reference BatteryWidget.OpenPowerSettingsAction (no flyout).
-                pins::launch("ms-settings:batterysaver".to_owned());
+                launch("ms-settings:batterysaver");
                 DirectClickOutcome::Handled
             }
             "bluetoothbattery" => {
                 // Direct click opens Bluetooth settings (parity with the in-flyout button);
                 // the hover flyout still appears on mouse-over as usual.
-                pins::launch("ms-settings:bluetooth".to_owned());
+                launch("ms-settings:bluetooth");
                 DirectClickOutcome::Handled
             }
             "clock" | "audio" | "weather" | "dayprogress" | "stats" | "netspeed" | "storage"
@@ -5090,19 +5131,25 @@ impl WidgetRuntime {
                         FlyoutBlock::MetricTiles(vec![
                             (
                                 loc::t_fmt("NetworkDirectionDown", &[&loc::t("NetworkDownload")]),
-                                telemetry::format_speed(runtime.net.rx_bps),
+                                network_speed_text(runtime.net.rx_bps),
                             ),
                             (
                                 loc::t_fmt("NetworkDirectionUp", &[&loc::t("NetworkUpload")]),
-                                telemetry::format_speed(runtime.net.tx_bps),
+                                network_speed_text(runtime.net.tx_bps),
                             ),
                             (
                                 loc::t("NetworkSessionReceived"),
-                                telemetry::format_bytes(runtime.net.session_rx),
+                                network_total_text(
+                                    runtime.net.session_rx,
+                                    runtime.net.rx_bps.is_some(),
+                                ),
                             ),
                             (
                                 loc::t("NetworkSessionSent"),
-                                telemetry::format_bytes(runtime.net.session_tx),
+                                network_total_text(
+                                    runtime.net.session_tx,
+                                    runtime.net.tx_bps.is_some(),
+                                ),
                             ),
                         ]),
                         FlyoutBlock::Separator,
@@ -6709,12 +6756,20 @@ mod tests {
                 "{id} should open its flyout on direct click"
             );
         }
-        // Bluetooth battery: direct click opens ms-settings:bluetooth (no flyout on click).
+        // Assert the launch target without opening Windows Settings during a test run.
+        let launched = std::cell::RefCell::new(Vec::new());
         assert_eq!(
-            runtime.handle_direct_click("bluetoothbattery", 20.0, 140.0, &mut settings),
+            runtime.handle_direct_click_with_launcher(
+                "bluetoothbattery",
+                20.0,
+                140.0,
+                &mut settings,
+                |target| launched.borrow_mut().push(target.to_owned()),
+            ),
             DirectClickOutcome::Handled,
             "bluetoothbattery should open ms-settings:bluetooth on direct click"
         );
+        assert_eq!(*launched.borrow(), ["ms-settings:bluetooth"]);
         // Media body is inert; QuickSettings 4th zone opens Control Center flyout.
         assert_eq!(
             runtime.handle_direct_click("media", 20.0, 244.0, &mut settings),
@@ -6867,6 +6922,65 @@ mod tests {
             panic!("expected AiDual");
         };
         assert_eq!(overridden_rows[0].0, "5h");
+    }
+
+    #[test]
+    fn network_chip_uses_shared_scale_and_preserves_zero() {
+        let mut runtime = WidgetRuntime::default();
+        runtime.net.rx_bps = Some(0);
+        runtime.net.tx_bps = Some(32_768);
+        runtime.net_down_history = VecDeque::from([0, 65_536]);
+        runtime.net_up_history = VecDeque::from([32_768, 0]);
+        let spec = runtime.chip_spec("netspeed", &DockSettings::default(), true);
+        let WidgetChipSpec::NetSpeed {
+            down_history,
+            up_history,
+            ..
+        } = spec
+        else {
+            panic!("expected network speed chip");
+        };
+        assert_eq!(down_history, vec![0.0, 1.0]);
+        assert_eq!(up_history, vec![0.5, 0.0]);
+        assert_eq!(network_speed_text(None), loc::t("SystemDataUnavailable"));
+        assert_eq!(network_speed_text(Some(0)), telemetry::format_speed(0));
+    }
+
+    #[test]
+    fn battery_wave_obeys_focus_and_animation_settings() {
+        let runtime = WidgetRuntime {
+            battery_charging: true,
+            ..Default::default()
+        };
+        let mut settings = DockSettings::default();
+        settings.set_widget_enabled("battery", true);
+        let elapsed = Duration::from_millis(670);
+        assert!(runtime.needs_animation_tick(&settings));
+        assert!(battery_wave_phase(&settings, true, true, elapsed) > 0.0);
+        assert_eq!(battery_wave_phase(&settings, false, true, elapsed), 0.0);
+        assert_eq!(battery_wave_phase(&settings, true, false, elapsed), 0.0);
+
+        settings.focus_mode = true;
+        assert!(!runtime.needs_animation_tick(&settings));
+        assert_eq!(battery_wave_phase(&settings, true, true, elapsed), 0.0);
+
+        settings.focus_mode = false;
+        settings.animations_enabled = false;
+        assert!(!runtime.needs_animation_tick(&settings));
+        assert_eq!(battery_wave_phase(&settings, true, true, elapsed), 0.0);
+    }
+
+    #[test]
+    fn uninitialized_task_and_agent_chips_report_unavailable() {
+        let runtime = WidgetRuntime::default();
+        let settings = DockSettings::default();
+        for id in ["todo", "agents"] {
+            let WidgetChipSpec::Simple { bottom, .. } = runtime.chip_spec(id, &settings, true)
+            else {
+                panic!("expected a simple chip for {id}");
+            };
+            assert_eq!(bottom, loc::t("SystemDataUnavailable"));
+        }
     }
 
     #[test]

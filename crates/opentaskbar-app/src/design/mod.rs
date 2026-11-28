@@ -242,7 +242,7 @@ pub fn active_palette(is_dark: bool) -> Palette {
     if let Some(c) = custom_rgb(&["WidgetWarning"]) {
         p.warning = c;
     }
-    if let Some(c) = custom_rgb(&["WidgetFocusAccent", "SurfaceDanger"]) {
+    if let Some(c) = custom_rgb(&["SurfaceDanger"]) {
         p.danger = c;
     }
     p
@@ -297,6 +297,31 @@ pub fn widget_height_dips(pill_h_dips: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::parse_hex_rgb;
+
+    #[test]
+    fn focus_accent_does_not_override_danger() {
+        use super::theme::{apply_pack_tokens_to_palette, apply_token_overrides, theme_test_guard};
+        use super::tokens::{Rgba, TokenMap, TokenValue};
+
+        let _guard = theme_test_guard();
+        apply_pack_tokens_to_palette(TokenMap::new());
+        apply_token_overrides(TokenMap::new());
+        let default_danger = super::active_palette(true).danger;
+        let mut overrides = TokenMap::new();
+        overrides.insert(
+            "WidgetFocusAccent".to_owned(),
+            TokenValue::Solid(Rgba::from_rgb(0, 255, 0)),
+        );
+        apply_token_overrides(overrides.clone());
+        assert_eq!(super::active_palette(true).danger, default_danger);
+        overrides.insert(
+            "SurfaceDanger".to_owned(),
+            TokenValue::Solid(Rgba::from_rgb(180, 20, 30)),
+        );
+        apply_token_overrides(overrides);
+        assert_eq!(super::active_palette(true).danger, (180, 20, 30));
+        apply_token_overrides(TokenMap::new());
+    }
 
     #[test]
     fn surface_colors_accept_short_hex_and_named_colors() {

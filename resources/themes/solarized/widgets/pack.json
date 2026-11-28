@@ -22,8 +22,8 @@
     "InterfaceFont": "Segoe UI Variable Display"
   },
   "dark": {
-    "TextPrimary": "#FF93A1A1",
-    "TextSecondary": "#FF657B83",
+    "TextPrimary": "#FFEEE8D5",
+    "TextSecondary": "#FFAAB7B5",
     "StrokeFocus": "#FF2AA198",
     "DockMaterial": { "stops": ["#FF002B36", "#FF00212B", "#FF00171F"] },
     "MenuMaterial": { "stops": ["#FF002B36", "#FF00212B", "#FF00171F"] },

@@ -66,6 +66,7 @@ pub struct UiTheme {
     pub text_secondary: u32,
     pub accent: u32,
     pub accent_hover: u32,
+    pub accent_pressed: u32,
     pub accent_soft: u32,
     pub accent_fg: u32,
     pub switch_off: u32,
@@ -77,22 +78,10 @@ pub struct UiTheme {
     pub scrollbar_thumb: u32,
 }
 
-/// Readable foreground (white or near-black) for text drawn on top of `bg`.
-fn readable_on(bg: design::Rgb) -> u32 {
-    let luma = 0.2126 * f32::from(bg.0) + 0.7152 * f32::from(bg.1) + 0.0722 * f32::from(bg.2);
-    if luma > 160.0 {
-        0x0f17_2aff
-    } else {
-        0xffff_ffff
-    }
-}
-
 impl UiTheme {
     /// Opaque GPUI theme driven by the live (theme-pack / editor aware) palette.
     ///
-    /// With the stock Windows Default theme the colours are byte-identical to the base
-    /// palette; once a theme is customised, hairlines and the accent foreground follow
-    /// the themed palette too.
+    /// Accent foreground and interaction colors are derived from the live accent.
     pub fn new(is_dark: bool) -> Self {
         let p = design::active_palette(is_dark);
         let themed = design::theme::has_active_theme_customization();
@@ -100,12 +89,23 @@ impl UiTheme {
         if themed {
             t.border = gpui_rgba(p.border_rgb, 0xff);
             t.separator = gpui_rgba(p.sep_rgb, 0xff);
-            t.accent_fg = readable_on(p.accent);
         }
         t
     }
 
     fn from_palette(p: &design::Palette, is_dark: bool) -> Self {
+        let accent = design::tokens::Rgba::from_rgb(p.accent.0, p.accent.1, p.accent.2);
+        let accent_fg = accent.contrast_foreground();
+        let accent_hover = if accent_fg.r == 255 {
+            accent.darken(0.1)
+        } else {
+            accent.lighten(0.1)
+        };
+        let accent_pressed = if accent_fg.r == 255 {
+            accent.darken(0.2)
+        } else {
+            accent.lighten(0.2)
+        };
         Self {
             canvas_bg: gpui_rgba(p.canvas, 0xff),
             sidebar_bg: gpui_rgba(p.sidebar, 0xff),
@@ -122,9 +122,10 @@ impl UiTheme {
             text_primary: gpui_rgba(p.text_primary, 0xff),
             text_secondary: gpui_rgba(p.text_secondary, 0xff),
             accent: gpui_rgba(p.accent, 0xff),
-            accent_hover: gpui_rgba(p.accent, 0xd8),
+            accent_hover: accent_hover.to_gpui(),
+            accent_pressed: accent_pressed.to_gpui(),
             accent_soft: gpui_rgba(p.accent, 0x22),
-            accent_fg: 0xffffffff,
+            accent_fg: accent_fg.to_gpui(),
             switch_off: gpui_rgba(p.switch_off, 0xff),
             switch_on: gpui_rgba(p.accent, 0xff),
             switch_thumb: 0xffffffff,
@@ -575,6 +576,7 @@ pub fn button_with_state(
         ),
     };
 
+    let pressed_bg = theme.accent_pressed;
     div()
         .id(id)
         .px(px(12.0))
@@ -594,7 +596,10 @@ pub fn button_with_state(
                 .tab_index(0)
                 .focus(move |style| style.border_color(rgba(focus)))
                 .hover(move |s| s.bg(rgba(hover_bg)))
-                .active(|s| s.opacity(0.84))
+                .active(move |s| match variant {
+                    ButtonVariant::Primary => s.bg(rgba(pressed_bg)),
+                    _ => s.opacity(0.84),
+                })
                 .on_click(on_click)
         })
         .child(label.into())
@@ -607,7 +612,7 @@ pub fn card_button(
     glyph: Option<&'static str>,
     label: impl Into<SharedString>,
     selected: bool,
-    on_press: impl Fn(&gpui::MouseDownEvent, &mut gpui::Window, &mut gpui::App) + 'static,
+    on_press: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
 ) -> gpui::Stateful<Div> {
     let id: SharedString = id.into();
     let bg = if selected {
@@ -638,8 +643,14 @@ pub fn card_button(
         .items_center()
         .gap(px(5.0))
         .cursor_pointer()
+        .tab_index(0)
+        .focus({
+            let focus = theme.text_primary;
+            move |s| s.border_color(rgba(focus))
+        })
         .hover(move |s| s.bg(rgba(hover)))
-        .on_mouse_down(MouseButton::Left, on_press);
+        .active(|s| s.opacity(0.84))
+        .on_click(on_press);
     if let Some(g) = glyph {
         row = row.child(icon_glyph(g, 11.5, fg));
     }
@@ -659,7 +670,7 @@ pub fn compact_card_button(
     theme: &UiTheme,
     label: impl Into<SharedString>,
     accent: bool,
-    on_press: impl Fn(&gpui::MouseDownEvent, &mut gpui::Window, &mut gpui::App) + 'static,
+    on_press: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
 ) -> gpui::Stateful<Div> {
     let id: SharedString = id.into();
     let (bg, fg) = if accent {
@@ -673,8 +684,20 @@ pub fn compact_card_button(
         .py(px(4.0))
         .rounded(px(6.0))
         .bg(rgba(bg))
+        .border_1()
+        .border_color(rgba(theme.border))
         .cursor_pointer()
-        .on_mouse_down(MouseButton::Left, on_press)
+        .tab_index(0)
+        .focus({
+            let focus = theme.text_primary;
+            move |s| s.border_color(rgba(focus))
+        })
+        .hover({
+            let hover = theme.surface_hover;
+            move |s| s.bg(rgba(hover))
+        })
+        .active(|s| s.opacity(0.84))
+        .on_click(on_press)
         .child(
             div()
                 .text_size(px(fonts::scaled_size(10.5)))
@@ -2148,6 +2171,28 @@ mod tests {
         fold_search_text, no_results_message, options_fingerprint, scroll_top_for_active,
         step_index, visible_row_range,
     };
+
+    #[test]
+    fn primary_button_colors_keep_text_contrast_on_hover() {
+        use crate::design::{self, tokens::Rgba};
+
+        let unpack = |color: u32| {
+            Rgba::from_rgb((color >> 24) as u8, (color >> 16) as u8, (color >> 8) as u8)
+        };
+        for is_dark in [false, true] {
+            let mut palette = design::palette(is_dark);
+            for accent in [palette.accent, (128, 128, 128), (42, 161, 152)] {
+                palette.accent = accent;
+                let theme = super::UiTheme::from_palette(&palette, is_dark);
+                let foreground = unpack(theme.accent_fg);
+                assert!(unpack(theme.accent).contrast_ratio(foreground) >= 4.5);
+                assert!(unpack(theme.accent_hover).contrast_ratio(foreground) >= 4.5);
+                assert!(unpack(theme.accent_pressed).contrast_ratio(foreground) >= 4.5);
+                assert_eq!(theme.accent_hover & 0xff, 0xff);
+                assert_eq!(theme.accent_pressed & 0xff, 0xff);
+            }
+        }
+    }
 
     fn options(labels: &[&str]) -> Vec<DropdownOption> {
         labels

@@ -225,7 +225,7 @@ mod dc_renderer {
             let family = if fluent {
                 icons::icon_font_family().to_owned()
             } else {
-                fonts::ui_family_list()
+                fonts::dwrite_ui_family()
             };
             let key = (
                 fluent,

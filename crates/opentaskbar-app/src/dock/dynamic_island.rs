@@ -462,6 +462,15 @@ pub fn paged_groups(count: usize) -> Vec<Vec<usize>> {
     (0..count).map(|idx| vec![idx]).collect()
 }
 
+fn group_position(groups: &[Vec<usize>], widget_index: usize) -> Option<(usize, usize)> {
+    groups.iter().enumerate().find_map(|(page, group)| {
+        group
+            .iter()
+            .position(|&index| index == widget_index)
+            .map(|slot| (page, slot))
+    })
+}
+
 /// `Strip` layout: greedily packs widgets side by side into pages whose content
 /// (chip widths plus `gap` between neighbours) fits `max_content_dips`. A widget
 /// wider than the budget gets a page of its own. Never returns an empty page.
@@ -1695,16 +1704,16 @@ impl DynamicIslandWindow {
             self.pressed_chip = None;
             self.rebuild_page_nodes();
             self.relayout();
-            let target = selected_id
+            let selected = selected_id
                 .and_then(|sel| {
                     self.page_ids
                         .iter()
                         .position(|id| island_widget_matches(id, &sel))
                 })
-                .and_then(|idx| self.groups.iter().position(|g| g.contains(&idx)))
-                .unwrap_or(0);
-            self.current_page = target.min(self.groups.len().saturating_sub(1));
-            self.focus_slot = 0;
+                .and_then(|idx| group_position(&self.groups, idx));
+            let (page, slot) = selected.unwrap_or((0, 0));
+            self.current_page = page;
+            self.focus_slot = slot;
             self.slide_anim = None;
         }
         // Keep the shared state machine's page view in sync without losing the
@@ -1932,9 +1941,19 @@ impl DynamicIslandWindow {
         };
         let mut changed = false;
         if groups != self.groups {
+            let selected = self.current_widget_index();
             self.groups = groups;
-            self.current_page = self.current_page.min(self.groups.len().saturating_sub(1));
-            self.focus_slot = 0;
+            let (page, slot) = selected
+                .and_then(|idx| group_position(&self.groups, idx))
+                .unwrap_or((
+                    self.current_page.min(self.groups.len().saturating_sub(1)),
+                    0,
+                ));
+            self.current_page = page;
+            self.focus_slot = slot;
+            self.island.page_index = page;
+            self.hovered_chip = None;
+            self.hovered_widget_sub = None;
             self.slide_anim = None;
             changed = true;
         }
@@ -5221,6 +5240,18 @@ mod tests {
             "weather",
             &[]
         ));
+    }
+
+    #[test]
+    fn strip_regrouping_retains_selected_widget_position() {
+        let before = pack_strip_pages(&[100.0, 100.0, 100.0], 220.0, 10.0);
+        let after = pack_strip_pages(&[150.0, 100.0, 100.0], 220.0, 10.0);
+        assert_eq!(group_position(&before, 1), Some((0, 1)));
+        assert_eq!(group_position(&after, 1), Some((1, 0)));
+        assert_eq!(group_position(&before, 2), Some((1, 0)));
+        assert_eq!(group_position(&after, 2), Some((1, 1)));
+        assert_eq!(group_position(&after, 3), None);
+        assert_eq!(group_position(&[], 0), None);
     }
 
     #[test]

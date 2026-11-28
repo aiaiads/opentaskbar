@@ -682,6 +682,15 @@ fn rrect(l: f32, t: f32, r: f32, b: f32, rad: f32) -> D2D1_ROUNDED_RECT {
     }
 }
 
+fn hairline_bounds_dips(center: f32, dpi: f32) -> (f32, f32) {
+    let left_px = (center * dpi - 0.5).round();
+    (left_px / dpi, (left_px + 1.0) / dpi)
+}
+
+fn battery_fill_fraction(percent: u32) -> f32 {
+    percent.min(100) as f32 / 100.0
+}
+
 unsafe fn set_dpi_transform(dc: &ID2D1DeviceContext, dpi: f32) -> Matrix3x2 {
     let mut prev = Matrix3x2::identity();
     unsafe {
@@ -2014,6 +2023,10 @@ impl DcompEngine {
                             )?;
                             dc.FillRoundedRectangle(&lane_rr, &lane_bg);
 
+                            if samples.is_empty() {
+                                return Ok(());
+                            }
+
                             let pts: Vec<Vector2> = if samples.len() >= 2 {
                                 let n = samples.len();
                                 samples
@@ -2021,14 +2034,12 @@ impl DcompEngine {
                                     .enumerate()
                                     .map(|(i, &v)| Vector2 {
                                         X: sx + 1.5 + (i as f32 / (n - 1) as f32) * (sw - 3.0),
-                                        Y: (ly + lh - 1.5) - v.clamp(0.06, 1.0) * (lh - 3.5),
+                                        Y: (ly + lh - 1.5) - v.clamp(0.0, 1.0) * (lh - 3.5),
                                     })
                                     .collect()
                             } else {
-                                vec![
-                                    Vector2 { X: sx + 1.5, Y: ly + lh - 2.0 },
-                                    Vector2 { X: sx + sw - 1.5, Y: ly + lh - 2.0 },
-                                ]
+                                let y = (ly + lh - 1.5) - samples[0].clamp(0.0, 1.0) * (lh - 3.5);
+                                vec![Vector2 { X: sx + 1.5, Y: y }, Vector2 { X: sx + sw - 1.5, Y: y }]
                             };
                             let build_path = |closed: bool| -> Result<windows::Win32::Graphics::Direct2D::ID2D1PathGeometry> {
                                 let path = self.d2d_factory.CreatePathGeometry()?;
@@ -2052,8 +2063,8 @@ impl DcompEngine {
                                 }
                                 if closed {
                                     let tip = *pts.last().unwrap_or(&pts[0]);
-                                    sink.AddLine(Vector2 { X: tip.X, Y: ly + lh });
-                                    sink.AddLine(Vector2 { X: pts[0].X, Y: ly + lh });
+                                    sink.AddLine(Vector2 { X: tip.X, Y: ly + lh - 1.5 });
+                                    sink.AddLine(Vector2 { X: pts[0].X, Y: ly + lh - 1.5 });
                                     sink.EndFigure(windows::Win32::Graphics::Direct2D::Common::D2D1_FIGURE_END_CLOSED);
                                 } else {
                                     sink.EndFigure(D2D1_FIGURE_END_OPEN);
@@ -2172,8 +2183,8 @@ impl DcompEngine {
                         dc.FillRoundedRectangle(&rrect(bx + bw + 1.6, nub_y, bx + bw + 4.0, nub_y + nub_h, 1.2), &nub_b);
 
                         // Clip liquid fill, meniscus glow, bubbles, and sheen strictly to the chamber.
-                        let edge_x = bx + bw * ((*percent).clamp(4, 100) as f32 / 100.0);
-                        let amp = 2.8_f32.min((edge_x - bx) * 0.30);
+                        let edge_x = bx + bw * battery_fill_fraction(*percent);
+                        let amp = if *percent <= 4 { 0.0 } else { 2.8_f32.min((edge_x - bx) * 0.30) };
 
                         let chamber_mask: windows::Win32::Graphics::Direct2D::ID2D1Geometry = self
                             .d2d_factory
@@ -2237,103 +2248,105 @@ impl DcompEngine {
                         };
 
                         // 2. Secondary out-of-phase depth wave while charging below 100%.
-                        if *charging && *percent < 100 {
+                        if *charging && *percent > 4 && *percent < 100 {
                             let back_geom: windows::Win32::Graphics::Direct2D::ID2D1Geometry =
                                 build_wave((edge_x + 2.2).min(bx + bw), amp * 0.85, *wave_phase + 0.45, true)?.into();
                             let back_b = dc.CreateSolidColorBrush(&color_rgba(back_c.0, back_c.1, back_c.2, 0.34), None)?;
                             dc.FillGeometry(&back_geom, &back_b, None);
                         }
 
-                        // 3. Primary liquid fill with horizontal brightening toward the active edge.
-                        let liq_b = linear_grad_brush(
-                            dc,
-                            (bx, by),
-                            (edge_x.max(bx + 1.0), by + bh * 0.5),
-                            &[
-                                (0.0, color_rgba(left_c.0, left_c.1, left_c.2, 0.96)),
-                                (1.0, color_rgba(right_c.0, right_c.1, right_c.2, 0.98)),
-                            ],
-                        )?;
-                        let liquid_geom: windows::Win32::Graphics::Direct2D::ID2D1Geometry =
-                            if *charging && *percent < 100 {
-                                build_wave(edge_x, amp, *wave_phase, true)?.into()
-                            } else {
-                                self.d2d_factory
-                                    .CreateRectangleGeometry(&rect(bx, by, edge_x, by + bh))?
-                                    .into()
-                            };
-                        dc.FillGeometry(&liquid_geom, &liq_b, None);
-
-                        // 4. Top glass gloss inside the liquid fill.
-                        let gloss_b = linear_grad_brush(
-                            dc,
-                            (bx, by),
-                            (bx, by + bh * 0.46),
-                            &[
-                                (0.0, color_rgba(0xff, 0xff, 0xff, 0.22)),
-                                (1.0, color_rgba(0xff, 0xff, 0xff, 0.0)),
-                            ],
-                        )?;
-                        dc.FillGeometry(&liquid_geom, &gloss_b, None);
-
-                        // 5. Charging micro-particles + -22deg skewed sheen clipped to liquid fill.
-                        if *charging {
-                            if edge_x - bx > 18.0 {
-                                let span = (edge_x - bx - 8.0).max(4.0);
-                                for i in 0..3 {
-                                    let p = (*wave_phase + i as f32 * 0.33).rem_euclid(1.0);
-                                    let px = bx + 4.0 + p * span;
-                                    let py = by
-                                        + bh * (0.28 + i as f32 * 0.22)
-                                        + (p * std::f32::consts::TAU + i as f32).sin() * 2.0;
-                                    let alpha = (p * std::f32::consts::PI).sin() * 0.36;
-                                    if alpha > 0.02 {
-                                        let pb = dc.CreateSolidColorBrush(&color_rgba(0xff, 0xff, 0xff, alpha), None)?;
-                                        dc.FillEllipse(
-                                            &D2D1_ELLIPSE { point: Vector2 { X: px, Y: py }, radiusX: 1.35, radiusY: 1.35 },
-                                            &pb,
-                                        );
-                                    }
-                                }
-                            }
-                            let sheen_w = 48.0_f32;
-                            let t = (wave_phase / 0.875).clamp(0.0, 1.0);
-                            let eased = if t < 0.5 { 4.0 * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(3) / 2.0 };
-                            let start_x = bx - sheen_w - 20.0;
-                            let sx = start_x + (edge_x + 20.0 - start_x) * eased;
-                            let sheen_b = linear_grad_brush(
+                        if *percent > 0 {
+                            // 3. Primary liquid fill with horizontal brightening toward the active edge.
+                            let liq_b = linear_grad_brush(
                                 dc,
-                                (sx, by),
-                                (sx + sheen_w, by + bh * 0.42),
+                                (bx, by),
+                                (edge_x.max(bx + 1.0), by + bh * 0.5),
                                 &[
-                                    (0.0, color_rgba(0xff, 0xff, 0xff, 0.0)),
-                                    (0.35, color_rgba(0xff, 0xff, 0xff, 0.10)),
-                                    (0.50, color_rgba(0xff, 0xff, 0xff, 0.24)),
-                                    (0.65, color_rgba(0xff, 0xff, 0xff, 0.10)),
+                                    (0.0, color_rgba(left_c.0, left_c.1, left_c.2, 0.96)),
+                                    (1.0, color_rgba(right_c.0, right_c.1, right_c.2, 0.98)),
+                                ],
+                            )?;
+                            let liquid_geom: windows::Win32::Graphics::Direct2D::ID2D1Geometry =
+                                if *charging && *percent > 4 && *percent < 100 {
+                                    build_wave(edge_x, amp, *wave_phase, true)?.into()
+                                } else {
+                                    self.d2d_factory
+                                        .CreateRectangleGeometry(&rect(bx, by, edge_x, by + bh))?
+                                        .into()
+                                };
+                            dc.FillGeometry(&liquid_geom, &liq_b, None);
+
+                            // 4. Top glass gloss inside the liquid fill.
+                            let gloss_b = linear_grad_brush(
+                                dc,
+                                (bx, by),
+                                (bx, by + bh * 0.46),
+                                &[
+                                    (0.0, color_rgba(0xff, 0xff, 0xff, 0.22)),
                                     (1.0, color_rgba(0xff, 0xff, 0xff, 0.0)),
                                 ],
                             )?;
-                            dc.FillGeometry(&liquid_geom, &sheen_b, None);
-                        }
+                            dc.FillGeometry(&liquid_geom, &gloss_b, None);
 
-                        // 6. Crisp meniscus highlight line along the liquid edge.
-                        if *percent > 4 && *percent < 99 {
-                            let edge_b = dc.CreateSolidColorBrush(&color_rgba(0xff, 0xff, 0xff, 0.44), None)?;
+                            // 5. Charging micro-particles + -22deg skewed sheen clipped to liquid fill.
                             if *charging {
-                                let edge_geom: windows::Win32::Graphics::Direct2D::ID2D1Geometry =
-                                    build_wave(edge_x, amp, *wave_phase, false)?.into();
-                                dc.DrawGeometry(&edge_geom, &edge_b, 1.1, Some(&stroke));
-                            } else {
-                                dc.DrawLine(
-                                    Vector2 { X: edge_x - 0.5, Y: by },
-                                    Vector2 { X: edge_x - 0.5, Y: by + bh },
-                                    &edge_b,
-                                    1.1,
-                                    None,
-                                );
+                                if edge_x - bx > 18.0 {
+                                    let span = (edge_x - bx - 8.0).max(4.0);
+                                    for i in 0..3 {
+                                        let p = (*wave_phase + i as f32 * 0.33).rem_euclid(1.0);
+                                        let px = bx + 4.0 + p * span;
+                                        let py = by
+                                            + bh * (0.28 + i as f32 * 0.22)
+                                            + (p * std::f32::consts::TAU + i as f32).sin() * 2.0;
+                                        let alpha = (p * std::f32::consts::PI).sin() * 0.36;
+                                        if alpha > 0.02 {
+                                            let pb = dc.CreateSolidColorBrush(&color_rgba(0xff, 0xff, 0xff, alpha), None)?;
+                                            dc.FillEllipse(
+                                                &D2D1_ELLIPSE { point: Vector2 { X: px, Y: py }, radiusX: 1.35, radiusY: 1.35 },
+                                                &pb,
+                                            );
+                                        }
+                                    }
+                                }
+                                let sheen_w = 48.0_f32;
+                                let t = (wave_phase / 0.875).clamp(0.0, 1.0);
+                                let eased = if t < 0.5 { 4.0 * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(3) / 2.0 };
+                                let start_x = bx - sheen_w - 20.0;
+                                let sx = start_x + (edge_x + 20.0 - start_x) * eased;
+                                let sheen_b = linear_grad_brush(
+                                    dc,
+                                    (sx, by),
+                                    (sx + sheen_w, by + bh * 0.42),
+                                    &[
+                                        (0.0, color_rgba(0xff, 0xff, 0xff, 0.0)),
+                                        (0.35, color_rgba(0xff, 0xff, 0xff, 0.10)),
+                                        (0.50, color_rgba(0xff, 0xff, 0xff, 0.24)),
+                                        (0.65, color_rgba(0xff, 0xff, 0xff, 0.10)),
+                                        (1.0, color_rgba(0xff, 0xff, 0xff, 0.0)),
+                                    ],
+                                )?;
+                                dc.FillGeometry(&liquid_geom, &sheen_b, None);
                             }
-                        }
 
+                            // 6. Crisp meniscus highlight line along the liquid edge.
+                            if *percent > 4 && *percent < 99 {
+                                let edge_b = dc.CreateSolidColorBrush(&color_rgba(0xff, 0xff, 0xff, 0.44), None)?;
+                                if *charging {
+                                    let edge_geom: windows::Win32::Graphics::Direct2D::ID2D1Geometry =
+                                        build_wave(edge_x, amp, *wave_phase, false)?.into();
+                                    dc.DrawGeometry(&edge_geom, &edge_b, 1.1, Some(&stroke));
+                                } else {
+                                    dc.DrawLine(
+                                        Vector2 { X: edge_x - 0.5, Y: by },
+                                        Vector2 { X: edge_x - 0.5, Y: by + bh },
+                                        &edge_b,
+                                        1.1,
+                                        None,
+                                    );
+                                }
+                            }
+
+                        }
                         dc.PopLayer();
                         let _ = std::mem::ManuallyDrop::into_inner(layer_params.geometricMask);
 
@@ -4296,7 +4309,7 @@ impl DcompEngine {
             }
 
             let show_nav = !r.minimal && !r.bare;
-            // Strip layout: crisp 1 DIP hairlines between packed widgets.
+            // Strip layout: one physical-pixel hairlines between packed widgets.
             if show_nav && !r.dividers_dips.is_empty() {
                 let header = r.layout.chip_top + r.layout.chip_h;
                 let div = dc.CreateSolidColorBrush(
@@ -4304,12 +4317,12 @@ impl DcompEngine {
                     None,
                 )?;
                 for x in r.dividers_dips {
-                    let x = x.round() + 0.5 / dpi;
+                    let (left, right) = hairline_bounds_dips(*x, dpi);
                     dc.FillRectangle(
                         &D2D_RECT_F {
-                            left: x - 0.5,
+                            left,
                             top: r.layout.chip_top + 8.0,
-                            right: x + 0.5,
+                            right,
                             bottom: (header - 8.0).max(r.layout.chip_top + 9.0),
                         },
                         &div,
@@ -5091,6 +5104,34 @@ impl DcompEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn battery_fill_preserves_zero_and_low_percentages() {
+        let mut previous = 0.0;
+        for percent in 0..=100 {
+            let fraction = battery_fill_fraction(percent);
+            assert!((fraction - percent as f32 / 100.0).abs() < f32::EPSILON);
+            assert!(fraction >= previous);
+            previous = fraction;
+        }
+        assert_eq!(battery_fill_fraction(0), 0.0);
+        assert_eq!(battery_fill_fraction(101), 1.0);
+    }
+
+    #[test]
+    fn island_divider_edges_snap_to_one_physical_pixel() {
+        for dpi in [1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 3.0] {
+            for center in [-5.25, 0.0, 11.0, 37.3, 120.75] {
+                let (left, right) = hairline_bounds_dips(center, dpi);
+                let left_px = left * dpi;
+                let right_px = right * dpi;
+                assert!((left_px - left_px.round()).abs() < 0.0001);
+                assert!((right_px - right_px.round()).abs() < 0.0001);
+                assert!((right_px - left_px - 1.0).abs() < 0.0001);
+                assert!(((left_px + right_px) / 2.0 - center * dpi).abs() <= 0.5001);
+            }
+        }
+    }
 
     #[test]
     fn details_lines_scale_ai_dual_percentages_and_localize_quicksettings() {

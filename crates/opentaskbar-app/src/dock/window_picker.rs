@@ -1031,6 +1031,8 @@ pub fn show(monitor: usize, windows: Vec<RunningWindow>, anchor: (i32, i32, i32,
 mod tests {
     use super::*;
 
+    static PICKER_GATE_TEST_LOCK: Mutex<()> = Mutex::new(());
+
     #[test]
     fn page_label_formats_reference_placeholders() {
         // `label` falls back to the English template when a locale omits the key.
@@ -1083,6 +1085,9 @@ mod tests {
 
     #[test]
     fn preview_gate_blocks_the_modal_picker() {
+        let _guard = PICKER_GATE_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         set_picker_enabled(false);
         assert!(!enabled());
         assert!(!show(
@@ -1112,6 +1117,9 @@ mod tests {
 
     #[test]
     fn modal_picker_close_signal_is_a_harmless_no_op_without_a_picker() {
+        let _guard = PICKER_GATE_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         assert_ne!(PICKER_CLOSE_MSG, 0);
         // Posting to an empty registry must be a harmless no-op.
         request_close_all();

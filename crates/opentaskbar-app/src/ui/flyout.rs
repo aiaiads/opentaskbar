@@ -41,8 +41,8 @@ use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetKeyState, ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT,
-    TrackMouseEvent, VK_BACK, VK_DELETE, VK_ESCAPE, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON, VK_RETURN,
-    VK_SHIFT, VK_SPACE, VK_TAB,
+    TrackMouseEvent, VK_BACK, VK_DELETE, VK_DOWN, VK_ESCAPE, VK_LBUTTON, VK_LEFT, VK_MBUTTON,
+    VK_RBUTTON, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
@@ -754,6 +754,90 @@ impl HitTarget {
             is_text: true,
         }
     }
+}
+
+fn matching_target_index(targets: &[HitTarget], old: HitTarget) -> Option<usize> {
+    targets.iter().position(|target| {
+        target.id == old.id
+            && target.is_slider == old.is_slider
+            && target.is_seek == old.is_seek
+            && target.is_text == old.is_text
+    })
+}
+
+fn next_keyboard_target(
+    targets: &[HitTarget],
+    current: Option<usize>,
+    backwards: bool,
+    live: bool,
+) -> Option<usize> {
+    let count = targets.len();
+    if count == 0 {
+        return None;
+    }
+    let mut index = current.filter(|&index| index < count);
+    for _ in 0..count {
+        let next = match (index, backwards) {
+            (Some(index), false) => (index + 1) % count,
+            (Some(index), true) => (index + count - 1) % count,
+            (None, false) => 0,
+            (None, true) => count - 1,
+        };
+        if !targets[next].is_slider || live {
+            return Some(next);
+        }
+        index = Some(next);
+    }
+    None
+}
+
+#[derive(Debug, PartialEq)]
+enum KeyboardTargetAction {
+    Activate(u32),
+    Edit(u32),
+    Adjust { id: u32, ratio: f32, seek: bool },
+}
+
+fn keyboard_target_action(
+    target: HitTarget,
+    key: u16,
+    spec: &FlyoutSpec,
+    live: bool,
+) -> Option<KeyboardTargetAction> {
+    if target.is_slider {
+        if !live {
+            return None;
+        }
+        let delta = match key {
+            VK_LEFT | VK_DOWN => -0.05,
+            VK_RIGHT | VK_UP => 0.05,
+            _ => return None,
+        };
+        let ratio = spec.blocks.iter().find_map(|block| match block {
+            FlyoutBlock::AudioSliderSection {
+                slider_id, ratio, ..
+            } if !target.is_seek && *slider_id == target.id => Some(*ratio),
+            FlyoutBlock::SeekSlider { id, ratio, .. } if target.is_seek && *id == target.id => {
+                Some(*ratio)
+            }
+            _ => None,
+        })?;
+        if !ratio.is_finite() {
+            return None;
+        }
+        return Some(KeyboardTargetAction::Adjust {
+            id: target.id,
+            ratio: (ratio + delta).clamp(0.0, 1.0),
+            seek: target.is_seek,
+        });
+    }
+    if target.is_text {
+        return (key == VK_RETURN).then_some(KeyboardTargetAction::Edit(target.id));
+    }
+    if !matches!(key, VK_RETURN | VK_SPACE) {
+        return None;
+    }
+    Some(KeyboardTargetAction::Activate(target.id))
 }
 
 #[inline]
@@ -1708,7 +1792,7 @@ fn show_flyout_impl<'a>(
         dragging_slider: None,
         editing: None,
         keyboard_index: None,
-        keyboard_navigation: is_tray,
+        keyboard_navigation: true,
         tracking: false,
         hover_anchor,
         hover_left_since: None,
@@ -1806,6 +1890,10 @@ fn format_clock(secs: u32) -> String {
 
 impl FlyoutState<'_> {
     fn apply_live_spec(&mut self, next: FlyoutSpec) {
+        let focused = self
+            .keyboard_index
+            .and_then(|index| self.targets.get(index))
+            .copied();
         let mut client = RECT::default();
         unsafe { GetClientRect(self.hwnd, &mut client) };
         let width_px = client.right.max(1);
@@ -1814,6 +1902,7 @@ impl FlyoutState<'_> {
         self.content_top_px = ct;
         self.content_h_px = ch;
         self.targets = targets;
+        self.keyboard_index = focused.and_then(|old| matching_target_index(&self.targets, old));
         self.scroll_y = self.scroll_y.clamp(0, self.max_scroll());
         unsafe {
             InvalidateRect(self.hwnd, std::ptr::null(), 0);
@@ -2026,17 +2115,16 @@ impl FlyoutState<'_> {
     }
 
     fn focus_next_target(&mut self, backwards: bool) {
-        let count = self.targets.len();
-        if count == 0 {
+        let index = next_keyboard_target(
+            &self.targets,
+            self.keyboard_index,
+            backwards,
+            self.on_live.is_some(),
+        );
+        self.keyboard_index = index;
+        let Some(index) = index else {
             return;
-        }
-        let index = match (self.keyboard_index, backwards) {
-            (Some(index), false) => (index + 1) % count,
-            (Some(index), true) => (index + count - 1) % count,
-            (None, false) => 0,
-            (None, true) => count - 1,
         };
-        self.keyboard_index = Some(index);
         let rect = self.targets[index].rect;
         let start = rect.bottom - self.content_top_px - self.viewport_h_px;
         let end = rect.top - self.content_top_px;
@@ -2060,7 +2148,10 @@ impl FlyoutState<'_> {
         let is_dark = self.is_dark;
         let border = self.border;
         let use_spatial_glass = self.dcomp_fg.is_some() && border.glass_config.enabled;
-        let focused_id = self.keyboard_index.map(|index| self.targets[index].id);
+        let focused_id = self
+            .keyboard_index
+            .and_then(|index| self.targets.get(index))
+            .map(|target| target.id);
         let hovered_id = self.hovered_id;
         let dragging_slider = self.dragging_slider;
         let editing_state = &self.editing;
@@ -4319,7 +4410,7 @@ unsafe extern "system" fn flyout_wnd_proc(
                         state.selected = Some(FlyoutAction::Primary(target.id));
                         state.begin_close();
                     }
-                } else if !state.keyboard_navigation && state.on_live.is_none() {
+                } else if state.tag != "tray" && state.on_live.is_none() {
                     state.begin_close();
                 }
             }
@@ -4376,10 +4467,38 @@ unsafe extern "system" fn flyout_wnd_proc(
         WM_KEYDOWN if state.keyboard_navigation && !state.closing => {
             match wparam as u16 {
                 VK_TAB => state.focus_next_target(unsafe { GetKeyState(VK_SHIFT as i32) } < 0),
-                VK_RETURN | VK_SPACE => {
-                    if let Some(index) = state.keyboard_index {
-                        state.selected = Some(FlyoutAction::Primary(state.targets[index].id));
-                        state.begin_close();
+                key @ (VK_RETURN | VK_SPACE | VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN) => {
+                    if (key == VK_RETURN || key == VK_SPACE) && (lparam & (1 << 30)) != 0 {
+                        return 0;
+                    }
+                    let action = state
+                        .keyboard_index
+                        .and_then(|index| state.targets.get(index))
+                        .and_then(|target| {
+                            keyboard_target_action(
+                                *target,
+                                key,
+                                &state.spec,
+                                state.on_live.is_some(),
+                            )
+                        });
+                    match action {
+                        Some(KeyboardTargetAction::Edit(id)) => state.begin_editing(id),
+                        Some(KeyboardTargetAction::Activate(id)) if state.on_live.is_some() => {
+                            state.dispatch_live(LiveEvent::Click(id));
+                        }
+                        Some(KeyboardTargetAction::Activate(id)) => {
+                            state.selected = Some(FlyoutAction::Primary(id));
+                            state.begin_close();
+                        }
+                        Some(KeyboardTargetAction::Adjust { id, ratio, seek }) => {
+                            state.dispatch_live(if seek {
+                                LiveEvent::Seek { id, ratio }
+                            } else {
+                                LiveEvent::Slider { id, ratio }
+                            });
+                        }
+                        None => {}
                     }
                 }
                 _ => return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
@@ -4420,6 +4539,96 @@ mod tests {
     };
     use windows_sys::Win32::Graphics::Gdi::{CreateCompatibleDC, DeleteDC};
     use windows_sys::Win32::UI::WindowsAndMessaging::{WM_CLOSE, WM_KEYDOWN, WM_PAINT};
+
+    #[test]
+    fn keyboard_actions_respect_target_type_and_live_slider_values() {
+        use super::{
+            HitTarget, KeyboardTargetAction, VK_LEFT, VK_RETURN, VK_RIGHT, VK_SPACE,
+            keyboard_target_action, matching_target_index, next_keyboard_target,
+        };
+
+        let rect = RECT::default();
+        let button = HitTarget::click(1, rect);
+        let input = HitTarget::text(2, rect);
+        let volume = HitTarget::slider(3, rect, false);
+        let seek = HitTarget::slider(4, rect, true);
+        let spec = FlyoutSpec {
+            title: String::new(),
+            subtitle: None,
+            width_dips: 240.0,
+            blocks: vec![
+                FlyoutBlock::AudioSliderSection {
+                    label: String::new(),
+                    device_name: String::new(),
+                    value_text: String::new(),
+                    ratio: 0.5,
+                    muted: false,
+                    mute_id: 5,
+                    slider_id: 3,
+                    icon: None,
+                    compact: false,
+                },
+                FlyoutBlock::SeekSlider {
+                    id: 4,
+                    label: String::new(),
+                    position_secs: 0,
+                    duration_secs: 1,
+                    ratio: 0.99,
+                },
+            ],
+        };
+        assert_eq!(
+            keyboard_target_action(button, VK_RETURN, &spec, true),
+            Some(KeyboardTargetAction::Activate(1))
+        );
+        assert_eq!(
+            keyboard_target_action(input, VK_RETURN, &spec, true),
+            Some(KeyboardTargetAction::Edit(2))
+        );
+        assert_eq!(keyboard_target_action(input, VK_SPACE, &spec, true), None);
+        assert_eq!(keyboard_target_action(volume, VK_RETURN, &spec, true), None);
+        assert_eq!(
+            keyboard_target_action(volume, VK_LEFT, &spec, true),
+            Some(KeyboardTargetAction::Adjust {
+                id: 3,
+                ratio: 0.45,
+                seek: false
+            })
+        );
+        assert_eq!(keyboard_target_action(volume, VK_RIGHT, &spec, false), None);
+        assert_eq!(
+            keyboard_target_action(seek, VK_RIGHT, &spec, true),
+            Some(KeyboardTargetAction::Adjust {
+                id: 4,
+                ratio: 1.0,
+                seek: true
+            })
+        );
+        assert_eq!(
+            matching_target_index(&[seek, button, volume], volume),
+            Some(2)
+        );
+        assert_eq!(matching_target_index(&[seek, button], volume), None);
+        assert_eq!(
+            matching_target_index(&[HitTarget::text(3, rect)], volume),
+            None
+        );
+        let targets = [button, volume, input];
+        assert_eq!(
+            next_keyboard_target(&targets, Some(0), false, false),
+            Some(2)
+        );
+        assert_eq!(
+            next_keyboard_target(&targets, Some(2), true, false),
+            Some(0)
+        );
+        assert_eq!(
+            next_keyboard_target(&targets, Some(0), false, true),
+            Some(1)
+        );
+        assert_eq!(next_keyboard_target(&[volume], None, false, false), None);
+        assert_eq!(next_keyboard_target(&[], None, false, true), None);
+    }
 
     #[test]
     fn draw_gdi_text_ignores_empty_strings_without_crashing() {

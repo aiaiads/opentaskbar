@@ -1354,6 +1354,25 @@ fn all_22_widgets_island_and_popovers_are_clean_and_finite() {
 
 #[test]
 fn every_search_entry_maps_to_real_target_row() {
+    // The catalog test switches the process-wide UI language. Running it in a
+    // dedicated test process prevents concurrent tests from observing that change.
+    if !std::env::args().any(|arg| arg == "--exact") {
+        let executable = std::env::current_exe().expect("test executable path");
+        let output = std::process::Command::new(executable)
+            .args([
+                "--exact",
+                "verification_suite::every_search_entry_maps_to_real_target_row",
+            ])
+            .output()
+            .expect("run isolated catalog test");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            output.status.success() && stdout.contains("1 passed; 0 failed"),
+            "isolated catalog test failed: {stdout}\n{stderr}"
+        );
+        return;
+    }
     let settings_src = include_str!("ui/settings.rs");
     let mut rendered_targets: HashSet<String> = HashSet::new();
 

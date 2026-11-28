@@ -1700,39 +1700,63 @@ pub struct NetSpeedSampler {
     prev_rx: u64,
     prev_tx: u64,
     prev_at: Option<Instant>,
-    pub rx_bps: u64,
-    pub tx_bps: u64,
-    pub session_rx: u64,
-    pub session_tx: u64,
+    pub rx_bps: Option<u64>,
+    pub tx_bps: Option<u64>,
+    pub session_rx: Option<u64>,
+    pub session_tx: Option<u64>,
     pub adapter_name: String,
+    session_incomplete: bool,
 }
 
 impl NetSpeedSampler {
-    pub fn sample(&mut self) -> (u64, u64) {
-        let (rx, tx, adapter) = read_total_net_bytes();
-        if !adapter.is_empty() {
-            self.adapter_name = adapter;
-        }
-        let now = Instant::now();
-        if let Some(prev) = self.prev_at {
+    pub fn sample(&mut self) -> Option<(u64, u64)> {
+        self.apply_sample(read_total_net_bytes(), Instant::now())
+    }
+
+    fn apply_sample(
+        &mut self,
+        sample: Option<(u64, u64, String)>,
+        now: Instant,
+    ) -> Option<(u64, u64)> {
+        let Some((rx, tx, adapter)) = sample else {
+            self.rx_bps = None;
+            self.tx_bps = None;
+            self.adapter_name.clear();
+            return None;
+        };
+        self.adapter_name = adapter;
+        let result = if let Some(prev) = self.prev_at
+            && rx >= self.prev_rx
+            && tx >= self.prev_tx
+        {
             let dt = now.duration_since(prev).as_secs_f64().max(0.2);
-            let drx = rx.saturating_sub(self.prev_rx);
-            let dtx = tx.saturating_sub(self.prev_tx);
-            self.rx_bps = (drx as f64 / dt) as u64;
-            self.tx_bps = (dtx as f64 / dt) as u64;
-            self.session_rx = self.session_rx.saturating_add(drx);
-            self.session_tx = self.session_tx.saturating_add(dtx);
-        }
+            let drx = rx - self.prev_rx;
+            let dtx = tx - self.prev_tx;
+            let current = ((drx as f64 / dt) as u64, (dtx as f64 / dt) as u64);
+            if !self.session_incomplete {
+                self.session_rx = Some(self.session_rx.unwrap_or(0).saturating_add(drx));
+                self.session_tx = Some(self.session_tx.unwrap_or(0).saturating_add(dtx));
+            }
+            Some(current)
+        } else {
+            if self.prev_at.is_some() {
+                self.session_incomplete = true;
+                self.session_rx = None;
+                self.session_tx = None;
+            }
+            None
+        };
         (self.prev_rx, self.prev_tx, self.prev_at) = (rx, tx, Some(now));
-        (self.rx_bps, self.tx_bps)
+        (self.rx_bps, self.tx_bps) = result.map_or((None, None), |(rx, tx)| (Some(rx), Some(tx)));
+        result
     }
 }
 
-fn read_total_net_bytes() -> (u64, u64, String) {
+fn read_total_net_bytes() -> Option<(u64, u64, String)> {
     let mut table: *mut MIB_IF_TABLE2 = std::ptr::null_mut();
     unsafe {
         if GetIfTable2(&mut table) != 0 || table.is_null() {
-            return (0, 0, String::new());
+            return None;
         }
         let rows =
             std::slice::from_raw_parts((*table).Table.as_ptr(), (*table).NumEntries as usize);
@@ -1757,6 +1781,7 @@ fn read_total_net_bytes() -> (u64, u64, String) {
         let mut fb_tx = 0u64;
         let mut fb_best_traffic = 0u64;
         let mut fb_best_name = String::new();
+        let mut fb_count = 0usize;
 
         for r in rows {
             if r.OperStatus != IfOperStatusUp || r.Type == 24 || r.Type == 131 {
@@ -1781,6 +1806,7 @@ fn read_total_net_bytes() -> (u64, u64, String) {
                     }
                 }
             } else {
+                fb_count += 1;
                 fb_rx = fb_rx.saturating_add(r.InOctets);
                 fb_tx = fb_tx.saturating_add(r.OutOctets);
                 if total >= fb_best_traffic {
@@ -1794,9 +1820,11 @@ fn read_total_net_bytes() -> (u64, u64, String) {
         }
         FreeMibTable(table.cast());
         if hw_count > 0 {
-            (hw_rx, hw_tx, hw_best_name)
+            Some((hw_rx, hw_tx, hw_best_name))
+        } else if fb_count > 0 {
+            Some((fb_rx, fb_tx, fb_best_name))
         } else {
-            (fb_rx, fb_tx, fb_best_name)
+            None
         }
     }
 }
@@ -4395,6 +4423,49 @@ pub fn ai_provider_detected(provider_id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn network_sampler_distinguishes_unavailable_zero_recovery_and_reset() {
+        let mut sampler = NetSpeedSampler::default();
+        let start = Instant::now();
+        let reading = |rx, tx| Some((rx, tx, "adapter".to_owned()));
+
+        assert_eq!(sampler.apply_sample(None, start), None);
+        assert_eq!(sampler.apply_sample(reading(1000, 500), start), None);
+        assert_eq!(sampler.rx_bps, None);
+        assert_eq!(sampler.session_rx, None);
+        assert_eq!(
+            sampler.apply_sample(reading(1000, 700), start + Duration::from_secs(2)),
+            Some((0, 100))
+        );
+        assert_eq!(sampler.session_rx, Some(0));
+        assert_eq!(sampler.session_tx, Some(200));
+
+        assert_eq!(
+            sampler.apply_sample(None, start + Duration::from_secs(3)),
+            None
+        );
+        assert_eq!(sampler.rx_bps, None);
+        assert_eq!(
+            sampler.apply_sample(reading(1200, 900), start + Duration::from_secs(4)),
+            Some((100, 100))
+        );
+        assert_eq!(sampler.session_rx, Some(200));
+        assert_eq!(sampler.session_tx, Some(400));
+
+        assert_eq!(
+            sampler.apply_sample(reading(20, 30), start + Duration::from_secs(5)),
+            None
+        );
+        assert_eq!(sampler.session_rx, None);
+        assert_eq!(sampler.session_tx, None);
+        assert_eq!(
+            sampler.apply_sample(reading(30, 40), start + Duration::from_secs(6)),
+            Some((10, 10))
+        );
+        assert_eq!(sampler.session_rx, None);
+    }
 
     #[test]
     fn ai_secrets_live_in_the_shared_secrets_folder() {

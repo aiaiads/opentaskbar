@@ -87,11 +87,20 @@ impl Rgba {
         0.2126 * channel(self.r) + 0.7152 * channel(self.g) + 0.0722 * channel(self.b)
     }
 
+    /// Contrast between opaque colors. Composite translucent colors first.
+    pub fn contrast_ratio(self, other: Self) -> f64 {
+        let a = self.luminance();
+        let b = other.luminance();
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
     pub fn contrast_foreground(self) -> Self {
-        if self.luminance() < 0.18 {
-            Self::from_rgb(255, 255, 255)
+        let white = Self::from_rgb(255, 255, 255);
+        let black = Self::from_rgb(0, 0, 0);
+        if self.contrast_ratio(white) >= self.contrast_ratio(black) {
+            white
         } else {
-            Self::from_rgb(5, 7, 11)
+            black
         }
     }
 
@@ -1065,8 +1074,26 @@ mod tests {
         );
         assert_eq!(
             Rgba::from_rgb(255, 255, 255).contrast_foreground(),
-            Rgba::from_rgb(5, 7, 11)
+            Rgba::from_rgb(0, 0, 0)
         );
+    }
+
+    #[test]
+    fn foreground_meets_normal_text_contrast_for_opaque_colors() {
+        for channel in 0..=255 {
+            let color = Rgba::from_rgb(channel, channel, channel);
+            assert!(color.contrast_ratio(color.contrast_foreground()) >= 4.5);
+        }
+        for color in [
+            Rgba::from_rgb(56, 189, 248),
+            Rgba::from_rgb(215, 153, 33),
+            Rgba::from_rgb(42, 161, 152),
+            Rgba::from_rgb(255, 0, 0),
+            Rgba::from_rgb(0, 255, 0),
+            Rgba::from_rgb(0, 0, 255),
+        ] {
+            assert!(color.contrast_ratio(color.contrast_foreground()) >= 4.5);
+        }
     }
 
     #[test]

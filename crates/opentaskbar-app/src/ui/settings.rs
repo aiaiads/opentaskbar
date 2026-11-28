@@ -5156,7 +5156,7 @@ impl SettingsView {
                 .into_any_element()
         };
 
-        // Crisp mini preview chips for the 4 new catalog widgets.
+        // Crisp mini preview chips for clipboard and shelf.
         match id {
             "clipboard" => {
                 return chip(
@@ -5219,87 +5219,6 @@ impl SettingsView {
                                         .text_size(px(fonts::scaled_size(9.0)))
                                         .text_color(rgba(t.dock_preview_sub))
                                         .child(loc::t("ShelfEmptyHint")),
-                                ),
-                        ),
-                );
-            }
-            "todo" => {
-                return chip(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(8.0))
-                        .child(icon_glyph(
-                            "\u{E73A}",
-                            13.5,
-                            crate::design::gpui_rgba(pal.success, 0xff),
-                        ))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .child(
-                                    div()
-                                        .text_size(px(fonts::scaled_size(11.0)))
-                                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                                        .text_color(rgba(t.dock_preview_fg))
-                                        .child("2 · 14:30"),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(px(fonts::scaled_size(9.0)))
-                                        .text_color(rgba(t.dock_preview_sub))
-                                        .child(loc::t("WidgetTodo")),
-                                ),
-                        ),
-                );
-            }
-            "agents" => {
-                return chip(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(8.0))
-                        .child(
-                            div()
-                                .relative()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .child(icon_glyph(
-                                    "\u{E943}",
-                                    13.5,
-                                    crate::design::gpui_rgba(pal.widget_accent, 0xff),
-                                )),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .child(
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .gap(px(5.0))
-                                        .child(
-                                            div()
-                                                .size(px(6.0))
-                                                .rounded(px(3.0))
-                                                .bg(c_rgba(pal.success, 0xff)),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_size(px(fonts::scaled_size(11.0)))
-                                                .font_weight(gpui::FontWeight::SEMIBOLD)
-                                                .text_color(rgba(t.dock_preview_fg))
-                                                .child("Claude"),
-                                        ),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(px(fonts::scaled_size(9.0)))
-                                        .text_color(rgba(t.dock_preview_sub))
-                                        .child(loc::t("WidgetAiAgents")),
                                 ),
                         ),
                 );
@@ -5570,7 +5489,7 @@ impl SettingsView {
                         .items_end()
                         .gap(px(1.5))
                         .children(samples.into_iter().take(10).map(|v| {
-                            let bh = (9.0 * v.clamp(0.14, 1.0)).round().max(1.5);
+                            let bh = 9.0 * v.clamp(0.0, 1.0);
                             div()
                                 .flex_1()
                                 .h(px(bh))

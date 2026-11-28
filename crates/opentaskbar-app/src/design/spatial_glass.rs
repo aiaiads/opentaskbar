@@ -13,6 +13,10 @@
 
 use opentaskbar_core::settings::{DockSettings, SurfaceBackground, clear_crystal_tint_alpha};
 
+fn glass_radius_px(radius: f32, width: f32, height: f32) -> f32 {
+    radius.round().max(0.0).min(width * 0.5).min(height * 0.5)
+}
+
 /// Immutable optical configuration for one Clear Crystal glass surface.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SpatialGlassConfig {
@@ -740,7 +744,7 @@ mod imp {
 
             let rw = w_px.round().max(2.0);
             let rh = h_px.round().max(2.0);
-            let rr = radius_px.round().min(rw * 0.5).min(rh * 0.5).max(1.0);
+            let rr = super::glass_radius_px(radius_px, rw, rh);
             let size = Vector2 { X: rw, Y: rh };
             let pos = Vector3 {
                 X: x_px.round(),
@@ -1061,7 +1065,11 @@ mod imp {
                             radiusX: r,
                             radiusY: r,
                         };
-                        dc.FillRoundedRectangle(&body_rr, &sheen_brush);
+                        if r == 0.0 {
+                            dc.FillRectangle(&body_rr.rect, &sheen_brush);
+                        } else {
+                            dc.FillRoundedRectangle(&body_rr, &sheen_brush);
+                        }
 
                         // Razor-clean 1.0 px architectural glass cut.
                         let rim_stops = [
@@ -1130,10 +1138,14 @@ mod imp {
                                 right: ox + w - inset,
                                 bottom: oy + h - inset,
                             },
-                            radiusX: (r - inset).max(1.0),
-                            radiusY: (r - inset).max(1.0),
+                            radiusX: (r - inset).max(0.0),
+                            radiusY: (r - inset).max(0.0),
                         };
-                        dc.DrawRoundedRectangle(&rim_rr, &rim_brush, stroke_w, None);
+                        if r == 0.0 {
+                            dc.DrawRectangle(&rim_rr.rect, &rim_brush, stroke_w, None);
+                        } else {
+                            dc.DrawRoundedRectangle(&rim_rr, &rim_brush, stroke_w, None);
+                        }
                     }
                     Ok(())
                 },
@@ -1170,7 +1182,11 @@ mod imp {
                     radiusX: radius_px,
                     radiusY: radius_px,
                 };
-                dc.FillRoundedRectangle(&rr, &white);
+                if radius_px == 0.0 {
+                    dc.FillRectangle(&rr.rect, &white);
+                } else {
+                    dc.FillRoundedRectangle(&rr, &white);
+                }
                 Ok(())
             },
             || unsafe { interop.EndDraw() },
@@ -1205,10 +1221,14 @@ mod imp {
                         right: ox + w_px - inset,
                         bottom: oy + h_px - inset,
                     },
-                    radiusX: (radius_px - inset).max(1.0),
-                    radiusY: (radius_px - inset).max(1.0),
+                    radiusX: (radius_px - inset).max(0.0),
+                    radiusY: (radius_px - inset).max(0.0),
                 };
-                dc.DrawRoundedRectangle(&rr, &white, stroke_w, None);
+                if radius_px == 0.0 {
+                    dc.DrawRectangle(&rr.rect, &white, stroke_w, None);
+                } else {
+                    dc.DrawRoundedRectangle(&rr, &white, stroke_w, None);
+                }
                 Ok(())
             },
             || unsafe { interop.EndDraw() },
@@ -1482,6 +1502,17 @@ pub(crate) use imp::{shared_d2d_resources, shared_d3d11_device};
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn glass_radius_preserves_square_corners_and_fits_surface() {
+        for dpi in [1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0] {
+            let width = (120.0_f32 * dpi).round();
+            let height = (40.0_f32 * dpi).round();
+            assert_eq!(glass_radius_px(0.0, width, height), 0.0);
+            assert_eq!(glass_radius_px(dpi, width, height), dpi.round());
+            assert_eq!(glass_radius_px(500.0, width, height), height * 0.5);
+        }
+    }
 
     #[test]
     fn spatial_glass_is_enabled_only_in_glass_mode() {

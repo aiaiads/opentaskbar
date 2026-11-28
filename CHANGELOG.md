@@ -23,6 +23,10 @@ gated against it by `scripts/check-release-version.ps1`.
 
 ### Behavior and UI
 
+- Improved primary button text contrast for stock and custom accents and made native DirectWrite surfaces use the selected font family. Custom themes should use `SurfaceDanger` for danger colors; `WidgetFocusAccent` no longer changes that role.
+- Task and AI agent previews now show their actual widget state; when their data is not initialized, the chip reports it as unavailable.
+- Improved bundled Solarized dark text contrast on Settings backgrounds and controls. Existing installed theme files are preserved and are not automatically replaced.
+- Added keyboard traversal and control-specific activation to widget flyouts, kept Dynamic Island selection through strip regrouping, and corrected low-battery fill and Focus Mode motion.
 - Kept Background Apps pins in a compact strip beside the Background Apps button with overflow in the flyout, and fixed opening a pin so it restores a window instead of launching helper executables.
 - Fixed launching Store/packaged apps and helper-process apps such as Steam from the dock; shortcuts can also be dropped onto the dock.
 - Refreshed Settings and Background Apps panels with coordinated light/dark styling, responsive navigation and inline pin/window controls.
