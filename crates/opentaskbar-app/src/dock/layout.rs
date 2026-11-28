@@ -2810,15 +2810,21 @@ mod tests {
     #[test]
     fn mirror_overrides_light_strip_but_not_single_monitor_mode() {
         let mut settings = DockSettings::default();
+        // Default: `mirror_main_dock = true` and `secondary_apps = AllMonitors`
+        // so dual/multi-monitor setups match the primary monitor's apps and space.
+        assert!(settings.mirror_main_dock);
+        assert_eq!(
+            secondary_dock_layout(&settings, false),
+            SecondaryLayout::PrimaryDock
+        );
+        assert!(secondary_apps_all_monitors(&settings));
+
+        settings.mirror_main_dock = false;
         assert_eq!(
             secondary_dock_layout(&settings, false),
             SecondaryLayout::LightStrip
         );
         settings.mirror_main_dock = true;
-        assert_eq!(
-            secondary_dock_layout(&settings, false),
-            SecondaryLayout::PrimaryDock
-        );
         assert_eq!(
             secondary_dock_layout(&settings, true),
             SecondaryLayout::PrimaryDock
@@ -2828,6 +2834,7 @@ mod tests {
             secondary_dock_layout(&settings, false),
             SecondaryLayout::Hidden
         );
+        settings.secondary_apps = SecondaryAppScope::CurrentMonitorOnly;
         assert!(!secondary_apps_all_monitors(&settings));
         settings.secondary_apps = SecondaryAppScope::AllMonitors;
         assert!(secondary_apps_all_monitors(&settings));

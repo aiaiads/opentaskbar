@@ -1200,7 +1200,7 @@ impl Default for DockSettings {
             wheel_volume_enabled: false,
             show_weather: false,
             target_display: None,
-            secondary_apps: SecondaryAppScope::CurrentMonitorOnly,
+            secondary_apps: SecondaryAppScope::AllMonitors,
             secondary_widgets: true,
             widget_order: Vec::new(),
             theme_application_icons: true,
@@ -1228,7 +1228,7 @@ impl Default for DockSettings {
             wireless_device_aliases: BTreeMap::new(),
             wireless_battery_listen_only: false,
             weather_unit: TemperatureUnit::Celsius,
-            mirror_main_dock: false,
+            mirror_main_dock: true,
 
             launcher_hotkey: HotkeyChoice::AltSpace,
             dock_hotkey: HotkeyChoice::CtrlAltD,
