@@ -1257,6 +1257,12 @@ struct DockSlot {
     close_started: Option<Instant>,
     /// Notification badge count painted on the icon (settings gate: `NotificationBadgesEnabled`).
     badge: u32,
+    /// When `Some(gidx)`, this slot represents `settings.app_groups[gidx]`
+    /// with the 1st member icon in front and the 2nd member icon stacked behind.
+    group_index: Option<usize>,
+    secondary_icon_source: Option<String>,
+    secondary_icon_candidates: Vec<String>,
+    secondary_label: Option<String>,
 }
 
 impl DockSlot {
@@ -1287,6 +1293,7 @@ struct DragState {
 }
 
 struct SlotVisuals {
+    secondary_icon: Option<VisualNode>,
     icon: VisualNode,
     dot: VisualNode,
     badge: Option<VisualNode>,
@@ -1294,6 +1301,9 @@ struct SlotVisuals {
     bound_source: String,
     bound_has_icon: bool,
     bound_surface_gen: u64,
+    bound_secondary_source: String,
+    bound_secondary_has_icon: bool,
+    bound_secondary_surface_gen: u64,
     bound_dot_state: u8,
     fading: bool,
 }
@@ -2386,6 +2396,10 @@ fn build_slots_for(
                     bounce_started: old.bounce_started,
                     close_started: None,
                     badge: old.badge,
+                    group_index: None,
+                    secondary_icon_source: None,
+                    secondary_icon_candidates: Vec::new(),
+                    secondary_label: None,
                 });
             }
         } else {
@@ -2465,6 +2479,10 @@ fn build_slots_for(
                     bounce_started: old.bounce_started,
                     close_started: None,
                     badge: old.badge,
+                    group_index: None,
+                    secondary_icon_source: None,
+                    secondary_icon_candidates: Vec::new(),
+                    secondary_label: None,
                 });
             }
         }
@@ -2502,6 +2520,10 @@ fn build_slots_for(
             bounce_started: None,
             close_started: None,
             badge: 0,
+            group_index: None,
+            secondary_icon_source: None,
+            secondary_icon_candidates: Vec::new(),
+            secondary_label: None,
         });
     }
 
@@ -2536,10 +2558,145 @@ fn build_slots_for(
             bounce_started: None,
             close_started: None,
             badge: 0,
+            group_index: None,
+            secondary_icon_source: None,
+            secondary_icon_candidates: Vec::new(),
+            secondary_label: None,
         });
     }
 
+    collapse_app_groups(&mut next, settings, pins, running, prev);
     next
+}
+
+/// Collapses multi-app groups (`settings.app_groups` with >= 2 members) into
+/// single stacked slots in the app strip: 1st member icon in front, 2nd
+/// member icon stacked behind, combined running windows/badges.
+fn collapse_app_groups(
+    slots: &mut Vec<DockSlot>,
+    settings: &DockSettings,
+    pins: &[PinnedApp],
+    running: &[RunningWindow],
+    prev: &[DockSlot],
+) {
+    for (gidx, group) in settings.app_groups.iter().enumerate() {
+        if group.executable_paths.len() < 2 {
+            continue;
+        }
+        let mut member_indices: Vec<usize> = Vec::new();
+        for (idx, slot) in slots.iter().enumerate() {
+            if slot.group_index.is_some() {
+                continue;
+            }
+            if group
+                .executable_paths
+                .iter()
+                .any(|p| group_member_matches_slot(p, slot, pins, running))
+            {
+                member_indices.push(idx);
+            }
+        }
+
+        let resolve_member = |path: &str| -> (
+            String,
+            Option<String>,
+            String,
+            Vec<String>,
+            Option<isize>,
+            String,
+        ) {
+            if let Some(&sidx) = member_indices
+                .iter()
+                .find(|&&i| group_member_matches_slot(path, &slots[i], pins, running))
+            {
+                let s = &slots[sidx];
+                return (
+                    s.launch_path.clone(),
+                    s.aumid.clone(),
+                    s.icon_source.clone(),
+                    s.icon_candidates.clone(),
+                    s.rep_hwnd,
+                    s.label.clone(),
+                );
+            }
+            let candidates = if is_frame_host_exe(path) {
+                Vec::new()
+            } else {
+                vec![path.to_owned()]
+            };
+            (
+                path.to_owned(),
+                apps_folder_aumid_from_spec(path).map(str::to_owned),
+                path.to_owned(),
+                candidates,
+                None,
+                group_member_title(path, slots),
+            )
+        };
+
+        let (
+            primary_launch,
+            primary_aumid,
+            primary_icon_source,
+            primary_candidates,
+            primary_hwnd,
+            _,
+        ) = resolve_member(&group.executable_paths[0]);
+        let (_, _, sec_icon_source, sec_candidates, _, sec_label) =
+            resolve_member(&group.executable_paths[1]);
+
+        let mut combined_windows = Vec::new();
+        let mut is_foreground = false;
+        let mut badge = 0u32;
+        for &idx in &member_indices {
+            let s = &slots[idx];
+            is_foreground |= s.is_foreground;
+            badge = badge.saturating_add(s.badge);
+            combined_windows.extend(s.windows.iter().cloned());
+        }
+
+        let group_key = format!("group:{}", group.id.to_lowercase());
+        let old = prev
+            .iter()
+            .find(|s| s.key == group_key)
+            .or_else(|| member_indices.first().map(|&i| &slots[i]));
+
+        let grouped_slot = DockSlot {
+            key: group_key,
+            pinned: true,
+            label: if group.name.trim().is_empty() {
+                loc::t("AppGroups")
+            } else {
+                group.name.clone()
+            },
+            launch_path: primary_launch,
+            aumid: primary_aumid,
+            icon_source: primary_icon_source,
+            icon_candidates: primary_candidates,
+            rep_hwnd: primary_hwnd,
+            windows: combined_windows,
+            is_foreground,
+            scale: old.map_or(1.0, |o| o.scale),
+            scale_velocity: old.map_or(0.0, |o| o.scale_velocity),
+            slide_x: old.map_or(0.0, |o| o.slide_x),
+            bounce_started: old.and_then(|o| o.bounce_started),
+            close_started: None,
+            badge,
+            group_index: Some(gidx),
+            secondary_icon_source: (!sec_icon_source.trim().is_empty()).then_some(sec_icon_source),
+            secondary_icon_candidates: sec_candidates,
+            secondary_label: Some(sec_label),
+        };
+
+        if let Some(&first_idx) = member_indices.first() {
+            slots[first_idx] = grouped_slot;
+            for &rem_idx in member_indices.iter().skip(1).rev() {
+                slots.remove(rem_idx);
+            }
+        } else {
+            slots.push(grouped_slot);
+        }
+    }
 }
 
 /// Test/back-compatibility wrapper using default settings (executable grouping).
@@ -3417,15 +3574,18 @@ impl DockState {
         self.pill_scroll_container.add_child(&self.divider);
 
         while self.slot_visuals.len() < self.slots.len() {
-            if let (Ok(icon), Ok(dot), Ok(badge)) = (
+            if let (Ok(secondary_icon), Ok(icon), Ok(dot), Ok(badge)) = (
+                self.dcomp.create_node(),
                 self.dcomp.create_node(),
                 self.dcomp.create_node(),
                 self.dcomp.create_node(),
             ) {
+                secondary_icon.hide();
                 icon.hide();
                 dot.hide();
                 badge.hide();
                 self.slot_visuals.push(SlotVisuals {
+                    secondary_icon: Some(secondary_icon),
                     icon,
                     dot,
                     badge: Some(badge),
@@ -3433,6 +3593,9 @@ impl DockState {
                     bound_source: String::new(),
                     bound_has_icon: false,
                     bound_surface_gen: 0,
+                    bound_secondary_source: String::new(),
+                    bound_secondary_has_icon: false,
+                    bound_secondary_surface_gen: 0,
                     bound_dot_state: 0,
                     fading: false,
                 });
@@ -3443,6 +3606,10 @@ impl DockState {
         self.slot_visuals.truncate(self.slots.len());
 
         for sv in &self.slot_visuals {
+            // Secondary group-member icon sits behind the primary icon in z-order.
+            if let Some(sec) = &sv.secondary_icon {
+                self.scroll_container.add_child(sec);
+            }
             self.scroll_container.add_child(&sv.icon);
             self.scroll_container.add_child(&sv.dot);
             if let Some(badge) = &sv.badge {
@@ -4609,6 +4776,18 @@ impl DockState {
                 Vec::new()
             };
             requested.push((key.into_owned(), candidates, slot.rep_hwnd));
+            if let Some(sec_src) = &slot.secondary_icon_source
+                && !sec_src.trim().is_empty()
+            {
+                let sec_candidates = if !slot.secondary_icon_candidates.is_empty() {
+                    slot.secondary_icon_candidates.clone()
+                } else if !is_frame_host_exe(sec_src) {
+                    vec![sec_src.clone()]
+                } else {
+                    Vec::new()
+                };
+                requested.push((sec_src.clone(), sec_candidates, None));
+            }
         }
         for path in self
             .settings
@@ -4931,6 +5110,8 @@ impl DockState {
                     || a.icon_candidates != b.icon_candidates
                     || a.aumid != b.aumid
                     || a.rep_hwnd != b.rep_hwnd
+                    || a.group_index != b.group_index
+                    || a.secondary_icon_source != b.secondary_icon_source
             });
         // Reset icon retry backoff immediately whenever a slot's identity or candidates improved.
         for slot in &next {
@@ -6776,6 +6957,9 @@ impl DockState {
             }
 
             if dragging_this {
+                if let Some(sec) = &self.slot_visuals[idx].secondary_icon {
+                    sec.hide();
+                }
                 self.slot_visuals[idx].icon.hide();
                 self.slot_visuals[idx].dot.hide();
             } else {
@@ -6798,13 +6982,64 @@ impl DockState {
                 } else {
                     0.0
                 };
-                let ix = slot_center + slide_x + bounce_dx - width * 0.5;
-                let iy =
-                    icon_base_bottom - lift * self.slots[idx].layout_fraction(now) + sink - height;
+                let has_secondary = self.slots[idx].secondary_icon_source.is_some();
+                let (pri_w, pri_h, pri_dx, pri_dy) = if has_secondary {
+                    (width * 0.88, height * 0.88, -width * 0.07, height * 0.06)
+                } else {
+                    (width, height, 0.0, 0.0)
+                };
+                let ix = slot_center + slide_x + bounce_dx - pri_w * 0.5 + pri_dx;
+                let iy = icon_base_bottom - lift * self.slots[idx].layout_fraction(now) + sink
+                    - pri_h
+                    + pri_dy;
                 let icon_px = icon_cache::ICON_PX as f32;
+
+                if let Some(sec_src) = self.slots[idx].secondary_icon_source.clone() {
+                    let sec_loaded = self.icon_surfaces.get(&sec_src);
+                    let sec_has_real = sec_loaded.is_some();
+                    let sec_gen = sec_loaded.map_or(0, |e| e.generation);
+                    if self.slot_visuals[idx].bound_secondary_source != sec_src
+                        || self.slot_visuals[idx].bound_secondary_has_icon != sec_has_real
+                        || self.slot_visuals[idx].bound_secondary_surface_gen != sec_gen
+                    {
+                        let sec_label = self.slots[idx]
+                            .secondary_label
+                            .clone()
+                            .unwrap_or_else(|| self.slots[idx].label.clone());
+                        let surf = self
+                            .icon_surfaces
+                            .get(&sec_src)
+                            .map(|e| e.surface.clone())
+                            .or_else(|| self.fallback_surface_for(&sec_label));
+                        if let Some(sec_node) = &self.slot_visuals[idx].secondary_icon {
+                            sec_node.set_content(surf.as_ref());
+                        }
+                        self.slot_visuals[idx].bound_secondary_source = sec_src;
+                        self.slot_visuals[idx].bound_secondary_has_icon = sec_has_real;
+                        self.slot_visuals[idx].bound_secondary_surface_gen = sec_gen;
+                    }
+                    if let Some(sec_node) = &self.slot_visuals[idx].secondary_icon {
+                        let sec_w = width * 0.76;
+                        let sec_h = height * 0.76;
+                        let sec_x = slot_center + slide_x + bounce_dx - sec_w * 0.5 + width * 0.14;
+                        let sec_y = icon_base_bottom - lift * self.slots[idx].layout_fraction(now)
+                            + sink
+                            - height * 0.94;
+                        sec_node.set_opacity(if exiting { 1.0 - close.powi(2) } else { 0.88 });
+                        sec_node.set_transform(
+                            sec_w * dpi / icon_px,
+                            sec_h * dpi / icon_px,
+                            sec_x * dpi,
+                            sec_y * dpi,
+                        );
+                    }
+                } else if let Some(sec_node) = &self.slot_visuals[idx].secondary_icon {
+                    sec_node.hide();
+                }
+
                 self.slot_visuals[idx].icon.set_transform(
-                    width * dpi / icon_px,
-                    height * dpi / icon_px,
+                    pri_w * dpi / icon_px,
+                    pri_h * dpi / icon_px,
                     ix * dpi,
                     iy * dpi,
                 );
@@ -7505,12 +7740,18 @@ impl DockState {
                 })
                 .collect();
             live_total += live.len();
+            let icon = icon_cache::lookup_memory_cached(path, icon_cache::ICON_PX)
+                .map(flyout_icon_from_tuple)
+                .or_else(|| {
+                    icon_cache::instant_generic_icon_for_path(Path::new(path), false)
+                        .map(flyout_icon_from_tuple)
+                });
             blocks.push(FlyoutBlock::ActionRow {
                 id: GROUP_FLYOUT_ROW_ID_BASE + offset as u32,
                 title: group_member_title(path, &self.slots),
                 subtitle: Some(format!("{} · {}", live.len(), loc::t("WidgetInstalled"))),
                 badge: None,
-                icon: None,
+                icon,
                 destructive: false,
             });
         }
@@ -8898,6 +9139,7 @@ impl DockState {
             && let Some(slot) = self.slots.get_mut(idx)
         {
             slot.bounce_started = Some(Instant::now());
+            let group_index = slot.group_index;
             let hwnds = slot.hwnds();
             let slot_windows = slot.windows.clone();
             let launch_path = slot.launch_path.clone();
@@ -8907,6 +9149,11 @@ impl DockState {
                 slot.windows.iter().map(|w| (w.hwnd, w.pid)).collect();
             self.ensure_animation();
             self.update_visuals();
+
+            if let Some(gidx) = group_index {
+                self.open_group_flyout(gidx, &launch_path);
+                return;
+            }
 
             // WS-10: a multi-window click opens the picker on this dock's monitor.
             // A secondary dock instance reaches the exact same path with its own

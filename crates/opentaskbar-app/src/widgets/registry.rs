@@ -672,19 +672,14 @@ pub fn widget_has_flyout(id: &str) -> bool {
 /// from `DockSettings::is_widget_enabled`; Focus Mode hides widgets here just
 /// as `WidgetCoordinator.Apply` does.
 ///
-/// Folder stacks are rendered as individual dock folder icons rather than a
-/// single `"stacks"` chip, so `"stacks"` is no longer pushed here (its metadata
-/// descriptor remains in [`BUILTINS`] for legacy lookups).
+/// Folder stacks and app groups are rendered directly in the dock strip
+/// (folder icons and stacked app-group slots) rather than as `"stacks"` /
+/// `"groups"` widget chips, so neither is pushed here (their metadata
+/// descriptors remain in [`BUILTINS`] for legacy lookups).
 pub fn active_widgets(settings: &DockSettings) -> Vec<&'static WidgetDescriptor> {
-    let mut out: Vec<&'static WidgetDescriptor> = catalog_widgets()
+    catalog_widgets()
         .filter(|w| settings.is_widget_enabled(w.id))
-        .collect();
-    if !settings.app_groups.is_empty()
-        && let Some(groups) = widget_descriptor("groups")
-    {
-        out.push(groups);
-    }
-    out
+        .collect()
 }
 
 /// Dynamic Clock chip width accounting for seconds, 12-hour AM/PM suffix, date style,
