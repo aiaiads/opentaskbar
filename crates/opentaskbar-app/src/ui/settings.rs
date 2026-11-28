@@ -346,6 +346,8 @@ fn country_flag_path(country: &str) -> Option<SharedString> {
         "Brazil" => "pt-BR",
         "Russia" => "ru-RU",
         "Ukraine" => "uk-UA",
+        "Vietnam" => "vi-VN",
+        "Thailand" => "th-TH",
         _ => return None,
     };
     Some(SharedString::from(fonts::flag_path(locale)))

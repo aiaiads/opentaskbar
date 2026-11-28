@@ -434,7 +434,9 @@ pub static EMBEDDED_ASSETS: &[(&str, &[u8])] = embedded_assets![
     ("flags/pt-BR.png", "assets/flags/pt-BR.png"),
     ("flags/ru-RU.png", "assets/flags/ru-RU.png"),
     ("flags/tr-TR.png", "assets/flags/tr-TR.png"),
+    ("flags/th-TH.png", "assets/flags/th-TH.png"),
     ("flags/uk-UA.png", "assets/flags/uk-UA.png"),
+    ("flags/vi-VN.png", "assets/flags/vi-VN.png"),
     ("flags/zh-CN.png", "assets/flags/zh-CN.png"),
     (
         "themes/catppuccin/theme.json",
