@@ -824,6 +824,9 @@ pub fn build_media_flyout(
                 compact: true,
             });
         }
+        if sessions.len() > 6 {
+            blocks.push(FlyoutBlock::Note(format!("+{}", sessions.len() - 6)));
+        }
     }
     FlyoutSpec {
         title: loc::t("DynamicIslandShortMedia"),

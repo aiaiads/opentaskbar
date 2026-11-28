@@ -1,4 +1,4 @@
-﻿# Locale key-parity gate (WS-H / §C3).
+# Locale key-parity gate (WS-H / §C3).
 # Compares the 14 frozen reference catalogs at tests/reference/locales with
 # the 14 embedded Rust catalogs and fails when key counts or key sets drift
 # within a family. Mirrors the Rust integration test tests/i18n_parity.rs but
@@ -14,7 +14,7 @@ $RepoRoot = (Resolve-Path -LiteralPath $RepoRoot).Path
 $langs = @('de-DE','en-US','es-ES','fr-FR','it-IT','ja-JP','ko-KR','nl-NL','pl-PL','pt-BR','ru-RU','tr-TR','uk-UA','zh-CN')
 # Hard gate numbers after the shared-folder integration union, the removal of
 # the retired AI-provider labels and the file-manager/top-bar/Wi-Fi panel cleanup: 14 frozen
-# reference catalogs x 1046 keys and 14 Rust catalogs x 1487 keys. Rust keeps
+# reference catalogs x 1046 keys and 14 Rust catalogs x 1687 keys. Rust keeps
 # port-only feature keys (DI/calendar/font, C3 widget features, UI localization,
 # window-picker/magnification/settings, OLED/display care and searchable
 # location labels); the 50 file-manager/top-bar/Wi-Fi-panel keys were
@@ -24,7 +24,7 @@ $langs = @('de-DE','en-US','es-ES','fr-FR','it-IT','ja-JP','ko-KR','nl-NL','pl-P
 # gate, not just a display string.
 $expectedLanguages = 14
 $expectedCsKeys = 1046
-$expectedRustKeys = 1487
+$expectedRustKeys = 1687
 # The legacy source tree was removed in the Rust-only cleanup; these 14 catalogs
 # are the frozen reference snapshot of the last legacy release, kept for key parity.
 $csDir = Join-Path $RepoRoot 'tests\reference\locales'
@@ -88,11 +88,12 @@ $highVisibilityKeys = @(
     'OledAutoTrigger','OledAutoTriggerHelp','OledLowBatteryThreshold','OledAutoOnNightLight',
     'OledAutoOnNightLightHelp','AmbientMode','AmbientModeHelp','AnimationFpsCap',
     'AnimationFpsCapHelp','FpsUnlimited','PlacementInWidgets','OpenLocation',
-    'GpuEngine','DropdownSearchPlaceholder','DropdownNoResults','WeatherLocationUsed'
+    'GpuEngine','DropdownSearchPlaceholder','DropdownNoResults','WeatherLocationUsed',
+    'WidgetPanelHint','WidgetPreviewFlyout','WidgetFlyoutTrigger','WidgetFlyoutTriggerClick','WidgetFlyoutTriggerHover','SpeedTestResult','SpeedTestRunning','FocusBreakTitle','FocusBreakStart','FocusBreakSkip','FocusBreakCountdown','FocusBreakComplete','RadioOn','RadioOff','FullBackupInspect','FullBackupContents','ThemeEditorTitle','ThemeEditorSave','ThemeEditorReset','ThemeEditorAdvanced','SeekTo','SeekDuration','SeekUnavailable','HardwareUnavailable','StartMenuOpen','StartMenuClose','StartMenuToggle','ProfileHiddenApps','ErrorUpdateDockRunning','ContentAlignmentDescription'
 )
 $englishIdenticalBudget = @{
-    'de-DE'=203; 'es-ES'=232; 'fr-FR'=252; 'it-IT'=242; 'ja-JP'=221; 'ko-KR'=220;
-    'nl-NL'=260; 'pl-PL'=232; 'pt-BR'=241; 'ru-RU'=30; 'tr-TR'=21; 'uk-UA'=210; 'zh-CN'=218
+    'de-DE'=175; 'es-ES'=213; 'fr-FR'=234; 'it-IT'=225; 'ja-JP'=199; 'ko-KR'=198;
+    'nl-NL'=248; 'pl-PL'=211; 'pt-BR'=222; 'ru-RU'=52; 'tr-TR'=38; 'uk-UA'=188; 'zh-CN'=193
 }
 
 $csSets = @{}

@@ -87,6 +87,32 @@ impl Rgba {
         0.2126 * channel(self.r) + 0.7152 * channel(self.g) + 0.0722 * channel(self.b)
     }
 
+    /// Alpha-composites `self` over `backdrop` using standard Porter-Duff source-over.
+    pub fn composite_over(self, backdrop: Self) -> Self {
+        if self.a == 255 {
+            return self;
+        }
+        if self.a == 0 {
+            return backdrop;
+        }
+        let fg_a = f64::from(self.a) / 255.0;
+        let bg_a = f64::from(backdrop.a) / 255.0;
+        let out_a = fg_a + bg_a * (1.0 - fg_a);
+        if out_a <= 0.0 {
+            return Self::new(0, 0, 0, 0);
+        }
+        let blend = |fg: u8, bg: u8| -> u8 {
+            let v = (f64::from(fg) * fg_a + f64::from(bg) * bg_a * (1.0 - fg_a)) / out_a;
+            (v.round() as i64).clamp(0, 255) as u8
+        };
+        Self::new(
+            blend(self.r, backdrop.r),
+            blend(self.g, backdrop.g),
+            blend(self.b, backdrop.b),
+            ((out_a * 255.0).round() as i64).clamp(0, 255) as u8,
+        )
+    }
+
     /// Contrast between opaque colors. Composite translucent colors first.
     pub fn contrast_ratio(self, other: Self) -> f64 {
         let a = self.luminance();
@@ -102,6 +128,20 @@ impl Rgba {
         } else {
             black
         }
+    }
+
+    /// Selects a readable foreground for `self` (an opaque or already-composited background).
+    ///
+    /// Honors an authored `preferred` foreground when its contrast ratio meets `min_ratio`;
+    /// otherwise selects the highest-contrast candidate between white and black.
+    pub fn best_foreground(self, preferred: Option<Self>, min_ratio: f64) -> Self {
+        if let Some(pref) = preferred {
+            let opaque_pref = pref.composite_over(self);
+            if self.contrast_ratio(opaque_pref) >= min_ratio {
+                return opaque_pref;
+            }
+        }
+        self.contrast_foreground()
     }
 
     pub fn mix(self, other: Self, amount: f64) -> Self {
@@ -123,6 +163,121 @@ impl Rgba {
     pub fn darken(self, amount: f64) -> Self {
         self.mix(Self::from_rgb(0, 0, 0), amount)
     }
+}
+
+/// Semantic typography roles shared across GPUI Settings, DirectComposition chips, and flyouts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TypeRole {
+    PageTitle,
+    SectionTitle,
+    CardTitle,
+    Body,
+    Control,
+    Compact,
+    Caption,
+    Metadata,
+    ChipPrimary,
+    ChipSecondary,
+    ChipNumeric,
+}
+
+/// Logical DIP typography metrics for a semantic [`TypeRole`] before user font scaling.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TypeSpec {
+    pub size_dip: f32,
+    pub line_dip: f32,
+    pub weight: u16,
+}
+
+impl TypeRole {
+    pub const fn spec(self) -> TypeSpec {
+        match self {
+            Self::PageTitle => TypeSpec {
+                size_dip: 24.0,
+                line_dip: 32.0,
+                weight: 600,
+            },
+            Self::SectionTitle => TypeSpec {
+                size_dip: 18.0,
+                line_dip: 26.0,
+                weight: 600,
+            },
+            Self::CardTitle => TypeSpec {
+                size_dip: 16.0,
+                line_dip: 24.0,
+                weight: 600,
+            },
+            Self::Body => TypeSpec {
+                size_dip: 14.0,
+                line_dip: 20.0,
+                weight: 400,
+            },
+            Self::Control => TypeSpec {
+                size_dip: 13.0,
+                line_dip: 18.0,
+                weight: 500,
+            },
+            Self::Compact => TypeSpec {
+                size_dip: 12.0,
+                line_dip: 16.0,
+                weight: 500,
+            },
+            Self::Caption => TypeSpec {
+                size_dip: 12.0,
+                line_dip: 16.0,
+                weight: 400,
+            },
+            Self::Metadata => TypeSpec {
+                size_dip: 11.0,
+                line_dip: 16.0,
+                weight: 400,
+            },
+            Self::ChipPrimary => TypeSpec {
+                size_dip: 13.0,
+                line_dip: 18.0,
+                weight: 600,
+            },
+            Self::ChipSecondary => TypeSpec {
+                size_dip: 11.0,
+                line_dip: 16.0,
+                weight: 400,
+            },
+            Self::ChipNumeric => TypeSpec {
+                size_dip: 14.0,
+                line_dip: 18.0,
+                weight: 600,
+            },
+        }
+    }
+}
+
+/// Standardized animation duration tokens (milliseconds). Under reduced motion these collapse to 0.
+pub struct MotionTokens;
+
+impl MotionTokens {
+    pub const PRESS_MS: u32 = 80;
+    pub const HOVER_MS: u32 = 120;
+    pub const TOGGLE_MS: u32 = 150;
+    pub const MENU_MS: u32 = 120;
+    pub const DROPDOWN_MS: u32 = 160;
+    pub const FLYOUT_OPEN_MS: u32 = 175;
+    pub const FLYOUT_CLOSE_MS: u32 = 95;
+    pub const DIALOG_MS: u32 = 220;
+
+    pub const fn resolve_ms(base_ms: u32, reduced_motion: bool) -> u32 {
+        if reduced_motion { 0 } else { base_ms }
+    }
+}
+
+/// Ergonomic interaction deadlines (milliseconds). Independent of reduced-motion animation policy.
+pub struct InteractionTimings;
+
+impl InteractionTimings {
+    pub const HOVER_INTENT_MS: u32 = 350;
+    pub const REVEAL_GUARD_MS: u32 = 200;
+    pub const AUTO_HIDE_DELAY_MS: u32 = 400;
+    pub const SUBMENU_GRACE_MS: u32 = 200;
+    pub const FLYOUT_LEAVE_GRACE_MS: u32 = 240;
 }
 
 /// Clamps an opacity into `0.0..=1.0`; non-finite values mean "no surface".
@@ -1094,6 +1249,28 @@ mod tests {
         ] {
             assert!(color.contrast_ratio(color.contrast_foreground()) >= 4.5);
         }
+    }
+
+    #[test]
+    fn composite_over_and_best_foreground_honor_wcag_minimum() {
+        let backdrop = Rgba::from_rgb(24, 24, 28);
+        let overlay = Rgba::new(56, 189, 248, 128);
+        let composited = overlay.composite_over(backdrop);
+        assert_eq!(composited.a, 255);
+        assert!(composited.r > backdrop.r && composited.r < overlay.r);
+
+        // Authored foreground passing >= 4.5 is preserved.
+        let catppuccin_dark_accent = Rgba::from_rgb(0xCB, 0xA6, 0xF7);
+        let authored_fg = Rgba::from_rgb(0x1E, 0x1E, 0x2E);
+        assert_eq!(
+            catppuccin_dark_accent.best_foreground(Some(authored_fg), 4.5),
+            authored_fg
+        );
+
+        // Low-contrast authored foreground falls back to highest-contrast candidate.
+        let low_contrast_fg = Rgba::from_rgb(0xE0, 0xE0, 0xE0);
+        let chosen = catppuccin_dark_accent.best_foreground(Some(low_contrast_fg), 4.5);
+        assert!(catppuccin_dark_accent.contrast_ratio(chosen) >= 4.5);
     }
 
     #[test]

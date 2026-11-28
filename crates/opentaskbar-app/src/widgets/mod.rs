@@ -46,7 +46,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 
 use crate::design::{self, Rgb};
 use crate::dock::dcomp::{SystemStatColumn, WidgetChipSpec, WidgetIcon};
-use crate::dock::layout::effective_animations_enabled;
+use crate::dock::layout::{effective_decorative_motion_enabled, resolve_motion_policy};
 use crate::platform::{pins, toast, wireless_battery};
 use crate::ui::flyout::{self, BarTone, FlyoutBlock, FlyoutSpec, LiveEvent, LiveOutcome};
 use crate::ui::menu::BorderStyle;
@@ -122,20 +122,41 @@ fn network_total_text(value: Option<u64>, current_sample: bool) -> String {
     }
 }
 
+fn battery_wave_phase_with_os(
+    settings: &DockSettings,
+    present: bool,
+    charging: bool,
+    elapsed: Duration,
+    os_animations: bool,
+) -> f32 {
+    if present
+        && charging
+        && resolve_motion_policy(
+            settings.animations_enabled,
+            settings.focus_mode,
+            os_animations,
+        )
+        .allows_motion()
+    {
+        (((elapsed.as_millis() % 1600) / 67) as f32) / 24.0
+    } else {
+        0.0
+    }
+}
+
 fn battery_wave_phase(
     settings: &DockSettings,
     present: bool,
     charging: bool,
     elapsed: Duration,
 ) -> f32 {
-    if present
-        && charging
-        && effective_animations_enabled(settings.animations_enabled, settings.focus_mode)
-    {
-        (((elapsed.as_millis() % 1600) / 67) as f32) / 24.0
-    } else {
-        0.0
-    }
+    battery_wave_phase_with_os(
+        settings,
+        present,
+        charging,
+        elapsed,
+        crate::platform::win32::client_area_animations_enabled(),
+    )
 }
 
 /// CPU/RAM/GPU threshold coloring with a widget-specific base color.
@@ -1503,7 +1524,7 @@ impl WidgetRuntime {
 
     /// Returns `true` when any dock widget needs a 15 FPS animation tick (e.g. reference Battery charging wave).
     pub fn needs_animation_tick(&self, settings: &DockSettings) -> bool {
-        effective_animations_enabled(settings.animations_enabled, settings.focus_mode)
+        effective_decorative_motion_enabled(settings.animations_enabled, settings.focus_mode)
             && settings.is_widget_enabled("battery")
             && self.battery_charging
     }
@@ -1581,6 +1602,16 @@ impl WidgetRuntime {
             }
             _ => widget_descriptor(canonical).map_or(96.0, |d| d.width_dips),
         }
+    }
+
+    /// Width before monitor-dependent overflow compaction.
+    pub fn widget_width_dips_for_density(
+        &self,
+        id: &str,
+        settings: &DockSettings,
+        density: f32,
+    ) -> f32 {
+        self.widget_width_dips_with_settings(id, settings) * density
     }
 
     /// `AudioWidget` wheel handler: 120 delta = ±5% with fractional remainder carried across
@@ -2193,9 +2224,16 @@ impl WidgetRuntime {
         if custom_widgets::is_custom(id) {
             let chip = custom_widgets::chip(id);
             let details = custom_widgets::details(id);
-            let headline = chip
-                .as_ref()
-                .map_or_else(|| "…".to_owned(), |c| c.value.clone());
+            let headline = chip.as_ref().map_or_else(
+                || {
+                    if custom_widgets::error(id).is_some() {
+                        "—".to_owned()
+                    } else {
+                        "…".to_owned()
+                    }
+                },
+                |c| c.value.clone(),
+            );
             let subtitle = chip.as_ref().map_or_else(
                 || custom_widgets::error(id).unwrap_or_else(|| loc::t("AiUsageStatusLoading")),
                 |c| c.label.clone(),
@@ -2468,10 +2506,9 @@ impl WidgetRuntime {
                     ));
                 }
                 make_spec(
-                    format!(
-                        "CPU {} · RAM {}",
-                        format_percent(self.cpu_pct),
-                        format_percent(self.ram_pct)
+                    loc::t_fmt(
+                        "StatsCpuRamSummary",
+                        &[&format_percent(self.cpu_pct), &format_percent(self.ram_pct)],
                     ),
                     format!("{} · {}", loc::t("StatsUptime"), self.stats_uptime),
                     rows,
@@ -2911,13 +2948,17 @@ impl WidgetRuntime {
                 let mut spec = self.clipboard.as_ref().map_or_else(
                     || {
                         make_spec(
-                            "No History".to_owned(),
+                            loc::t("DetailClipboardNoHistory"),
                             if settings.clipboard_history_enabled() {
-                                "Copy text to capture locally".to_owned()
+                                loc::t("DetailClipboardCopyHint")
                             } else {
-                                "Clipboard history paused".to_owned()
+                                loc::t("DetailClipboardPaused")
                             },
-                            vec![row("Ready", "Waiting for text copies", None)],
+                            vec![row(
+                                loc::t("DetailClipboardReady"),
+                                loc::t("DetailClipboardWaiting"),
+                                None,
+                            )],
                             Vec::new(),
                         )
                     },
@@ -2932,12 +2973,16 @@ impl WidgetRuntime {
                 let mut spec = self.shelf.as_ref().map_or_else(
                     || {
                         make_spec(
-                            "Shelf Empty".to_owned(),
-                            "Drop files or notes here".to_owned(),
-                            vec![row("Tip", "Drag files onto the Island or paste text", None)],
+                            loc::t("DetailShelfEmpty"),
+                            loc::t("DetailShelfDropHint"),
+                            vec![row(
+                                loc::t("DetailTip"),
+                                loc::t("DetailShelfDragHint"),
+                                None,
+                            )],
                             vec![Self::island_detail_action(
                                 "paste_text",
-                                "Add Clipboard",
+                                loc::t("DetailShelfAddClipboard"),
                                 true,
                             )],
                         )
@@ -2957,11 +3002,11 @@ impl WidgetRuntime {
                 let mut spec = self.todo.as_ref().map_or_else(
                     || {
                         make_spec(
-                            "All Clear".to_owned(),
-                            "No pending tasks or events".to_owned(),
+                            loc::t("TodoAllClear"),
+                            loc::t("DetailTodoNoPending"),
                             vec![row(
-                                "Tip",
-                                "Type \"15:30 Standup\" in the flyout to schedule",
+                                loc::t("DetailTip"),
+                                loc::t("DetailTodoScheduleHint"),
                                 None,
                             )],
                             Vec::new(),
@@ -2978,12 +3023,16 @@ impl WidgetRuntime {
                 let mut spec = self.agents.as_ref().map_or_else(
                     || {
                         make_spec(
-                            "Monitor Off".to_owned(),
-                            "Enable AI agent monitor to track sessions".to_owned(),
-                            vec![row("Status", "Idle (0 threads)", None)],
+                            loc::t("DetailAgentMonitorOff"),
+                            loc::t("DetailAgentMonitorHint"),
+                            vec![row(
+                                loc::t("WidgetDetailStatus"),
+                                loc::t("DetailAgentIdle"),
+                                None,
+                            )],
                             vec![Self::island_detail_action(
                                 "install_hook",
-                                "Install Claude Hook",
+                                loc::t("DetailAgentInstallHook"),
                                 false,
                             )],
                         )
@@ -3272,14 +3321,14 @@ impl WidgetRuntime {
 
     /// Builds the exact reference 1-to-1 `WidgetChipSpec` rendered onto the dock pill.
     pub fn chip_spec(&self, id: &str, settings: &DockSettings, is_dark: bool) -> WidgetChipSpec {
-        let pal = design::palette(is_dark);
+        let pal = design::active_palette(is_dark);
         if custom_widgets::is_custom(id) {
             let details = custom_widgets::details(id);
             let fallback_icon =
                 custom_widgets::icon_for(&custom_widgets::CustomChip::default(), id, settings);
             if !custom_widgets::is_approved(id, settings) {
                 return WidgetChipSpec::Custom {
-                    label: "Approval required".to_owned(),
+                    label: loc::t("WidgetApprovalRequired"),
                     value: "!".to_owned(),
                     ratio: None,
                     icon: fallback_icon,
@@ -3299,15 +3348,19 @@ impl WidgetRuntime {
                         details,
                     }
                 }
-                None => WidgetChipSpec::Custom {
-                    label: custom_widgets::error(id)
-                        .unwrap_or_else(|| loc::t("AiUsageStatusLoading")),
-                    value: "…".to_owned(),
-                    ratio: None,
-                    icon: fallback_icon,
-                    color: pal.danger,
-                    details,
-                },
+                None => {
+                    let error = custom_widgets::error(id);
+                    WidgetChipSpec::Custom {
+                        label: error
+                            .clone()
+                            .unwrap_or_else(|| loc::t("AiUsageStatusLoading")),
+                        value: if error.is_some() { "—" } else { "…" }.to_owned(),
+                        ratio: None,
+                        icon: fallback_icon,
+                        color: pal.danger,
+                        details,
+                    }
+                }
             };
         }
         let id = canonical_widget_id(id);
@@ -3325,25 +3378,29 @@ impl WidgetRuntime {
                 "aiusage_claude" | "aiusage_codex" => {
                     let s_win = snap.windows.iter().find(|w| w.label == "5h");
                     let w_win = snap.windows.iter().find(|w| w.label == "7d");
-                    let s_used = s_win.map_or(0.0, |w| w.used);
-                    let w_used = w_win.map_or(0.0, |w| w.used);
+                    let s_used = s_win.map(|w| w.used);
+                    let w_used = w_win.map(|w| w.used);
                     let s_row = (
                         "5h".to_owned(),
                         s_used,
-                        bar_accent(s_used),
+                        s_used.map_or(pal.text_secondary, bar_accent),
                         s_win.map_or_else(|| "—".to_owned(), |w| w.reset_text.clone()),
                     );
                     let w_row = (
                         "7d".to_owned(),
                         w_used,
-                        bar_accent(w_used),
+                        w_used.map_or(pal.text_secondary, bar_accent),
                         w_win.map_or_else(|| "—".to_owned(), |w| w.reset_text.clone()),
                     );
                     let rows = match ring {
                         AiUsageRing::Session => vec![s_row, w_row],
                         AiUsageRing::Weekly => vec![w_row, s_row],
                         AiUsageRing::Highest => {
-                            if w_used > s_used {
+                            if match (w_used, s_used) {
+                                (Some(w), Some(s)) => w > s,
+                                (Some(_), None) => true,
+                                _ => false,
+                            } {
                                 vec![w_row, s_row]
                             } else {
                                 vec![s_row, w_row]
@@ -3359,7 +3416,7 @@ impl WidgetRuntime {
                 "aiusage_cursor" => {
                     // Exact reference AiUsageWidget.cs: Cursor shows a single long window row (`30d` / `7d`).
                     let win = ordered.first();
-                    let used = win.map_or(0.0, |w| w.used);
+                    let used = win.map(|w| w.used);
                     let default_lbl = match ring {
                         AiUsageRing::Session => "5h",
                         AiUsageRing::Weekly => "7d",
@@ -3371,7 +3428,7 @@ impl WidgetRuntime {
                         rows: vec![(
                             win.map_or_else(|| default_lbl.to_owned(), |w| w.label.clone()),
                             used,
-                            bar_accent(used),
+                            used.map_or(pal.text_secondary, bar_accent),
                             win.map_or_else(|| "—".to_owned(), |w| w.reset_text.clone()),
                         )],
                     }
@@ -3381,7 +3438,7 @@ impl WidgetRuntime {
                         AiUsageRing::Weekly => ["7d", "30d", "1h"],
                         AiUsageRing::Session | AiUsageRing::Highest => ["1h", "7d", "30d"],
                     };
-                    let mut cols: Vec<(String, String, f32, Rgb, String)> = order_labels
+                    let mut cols: Vec<(String, String, Option<f32>, Rgb, String)> = order_labels
                         .into_iter()
                         .map(|lbl| {
                             if let Some(w) = snap.windows.iter().find(|w| w.label == lbl) {
@@ -3393,7 +3450,7 @@ impl WidgetRuntime {
                                 (
                                     lbl.to_owned(),
                                     format_percent((w.used * 100.0).round() as u32),
-                                    w.used,
+                                    Some(w.used),
                                     col,
                                     w.reset_text.clone(),
                                 )
@@ -3401,15 +3458,20 @@ impl WidgetRuntime {
                                 (
                                     lbl.to_owned(),
                                     "—".to_owned(),
-                                    0.0,
-                                    pal.success,
+                                    None,
+                                    pal.text_secondary,
                                     "—".to_owned(),
                                 )
                             }
                         })
                         .collect();
                     if ring == AiUsageRing::Highest {
-                        cols.sort_by(|a, b| b.2.total_cmp(&a.2));
+                        cols.sort_by(|a, b| match (a.2, b.2) {
+                            (Some(a), Some(b)) => b.total_cmp(&a),
+                            (Some(_), None) => std::cmp::Ordering::Less,
+                            (None, Some(_)) => std::cmp::Ordering::Greater,
+                            (None, None) => std::cmp::Ordering::Equal,
+                        });
                     }
                     WidgetChipSpec::AiOpenCode { columns: cols }
                 }
@@ -3424,18 +3486,18 @@ impl WidgetRuntime {
                         WidgetChipSpec::AiCopilot {
                             value_text: format_percent((w.used * 100.0).round() as u32),
                             meta_text: w.reset_text.clone(),
-                            used: w.used,
+                            used: Some(w.used),
                             bar_color: col,
                         }
                     } else {
                         WidgetChipSpec::AiCopilot {
                             value_text: "—".to_owned(),
                             meta_text: if snap.has_cred {
-                                loc::t("AiUsageMonthly")
+                                loc::t("SystemDataUnavailable")
                             } else {
                                 loc::t("AiUsageStatusSignIn")
                             },
-                            used: 0.0,
+                            used: None,
                             bar_color: brand,
                         }
                     }
@@ -3454,7 +3516,7 @@ impl WidgetRuntime {
                 _ => WidgetChipSpec::AiDual {
                     provider_id: ai.id,
                     brand_color: Some(ai_provider_color_for_theme(ai.id, is_dark)),
-                    rows: vec![("5h".to_owned(), 0.0, pal.widget_accent, "—".to_owned())],
+                    rows: vec![("5h".to_owned(), None, pal.text_secondary, "—".to_owned())],
                 },
             };
         }
@@ -3565,7 +3627,7 @@ impl WidgetRuntime {
                 let mut columns = Vec::with_capacity(4);
                 if show_cpu {
                     columns.push(SystemStatColumn {
-                        label: "CPU".to_owned(),
+                        label: loc::t("StatsCpuShort"),
                         value_text: format_percent(self.cpu_pct),
                         ratio: (self.cpu_pct as f32 / 100.0).clamp(0.0, 1.0),
                         bar_color: threshold_color(&pal, self.cpu_pct, pal.widget_blue),
@@ -3574,7 +3636,7 @@ impl WidgetRuntime {
                 }
                 if show_ram {
                     columns.push(SystemStatColumn {
-                        label: "RAM".to_owned(),
+                        label: loc::t("StatsRamShort"),
                         value_text: format_percent(self.ram_pct),
                         ratio: (self.ram_pct as f32 / 100.0).clamp(0.0, 1.0),
                         bar_color: threshold_color(&pal, self.ram_pct, pal.widget_accent),
@@ -3583,7 +3645,7 @@ impl WidgetRuntime {
                 }
                 if show_gpu && gpu_ready {
                     columns.push(SystemStatColumn {
-                        label: "GPU".to_owned(),
+                        label: loc::t("StatsGpuShort"),
                         value_text: format_percent(self.gpu_pct),
                         ratio: (self.gpu_pct as f32 / 100.0).clamp(0.0, 1.0),
                         bar_color: threshold_color(&pal, self.gpu_pct, pal.success),
@@ -3852,12 +3914,14 @@ impl WidgetRuntime {
                 bottom: loc::t_fmt("GroupCount", &[&settings.app_groups.len().to_string()]),
             },
             "clipboard" => {
-                let count = self.clipboard.as_ref().map_or(0, |c| c.entries().len());
-                let bottom = match count {
-                    0 => "Empty".to_owned(),
-                    1 => "1 clip".to_owned(),
-                    n => format!("{n} clips"),
-                };
+                let bottom = self.clipboard.as_ref().map_or_else(
+                    || loc::t("SystemDataUnavailable"),
+                    |clipboard| match clipboard.entries().len() {
+                        0 => loc::t("WidgetCountEmpty"),
+                        1 => loc::t("ClipboardClipCountOne"),
+                        n => loc::t_fmt("ClipboardClipCountMany", &[&n.to_string()]),
+                    },
+                );
                 WidgetChipSpec::Simple {
                     icon: widget_icons::resolve_widget_icon(
                         id,
@@ -3870,12 +3934,14 @@ impl WidgetRuntime {
                 }
             }
             "shelf" => {
-                let count = self.shelf.as_ref().map_or(0, |s| s.count());
-                let bottom = match count {
-                    0 => "Empty".to_owned(),
-                    1 => "1 item".to_owned(),
-                    n => format!("{n} items"),
-                };
+                let bottom = self.shelf.as_ref().map_or_else(
+                    || loc::t("SystemDataUnavailable"),
+                    |shelf| match shelf.count() {
+                        0 => loc::t("WidgetCountEmpty"),
+                        1 => loc::t("ShelfItemCountOne"),
+                        n => loc::t_fmt("ShelfItemCountMany", &[&n.to_string()]),
+                    },
+                );
                 WidgetChipSpec::Simple {
                     icon: widget_icons::resolve_widget_icon(
                         id,
@@ -3904,9 +3970,9 @@ impl WidgetRuntime {
                         } else {
                             let open = todo.tasks().iter().filter(|t| !t.done).count();
                             match open {
-                                0 => "All Clear".to_owned(),
-                                1 => "1 task".to_owned(),
-                                n => format!("{n} tasks"),
+                                0 => loc::t("TodoAllClear"),
+                                1 => loc::t("TodoTaskCountOne"),
+                                n => loc::t_fmt("TodoTaskCountMany", &[&n.to_string()]),
                             }
                         }
                     },
@@ -4570,7 +4636,7 @@ impl WidgetRuntime {
                     label: String::new(),
                     device_name: Self::friendly_app_session_name(&session.app_name),
                     value_text: if session.muted {
-                        format_percent(0)
+                        loc::t("AudioMuted")
                     } else {
                         format_percent(session.volume)
                     },
@@ -4581,6 +4647,9 @@ impl WidgetRuntime {
                     icon,
                     compact: true,
                 });
+            }
+            if sessions.len() > 6 {
+                blocks.push(FlyoutBlock::Note(format!("+{}", sessions.len() - 6)));
             }
         }
         let append_devices = |blocks: &mut Vec<FlyoutBlock>,
@@ -4604,6 +4673,9 @@ impl WidgetRuntime {
                     active: name.eq_ignore_ascii_case(active_name),
                 }
             }));
+            if devices.len() > 6 {
+                blocks.push(FlyoutBlock::Note(format!("+{}", devices.len() - 6)));
+            }
             blocks.push(FlyoutBlock::Separator);
         };
         append_devices(
@@ -4762,7 +4834,7 @@ impl WidgetRuntime {
                 right_meta: None,
             },
             FlyoutBlock::StatRow {
-                label: "CPU".to_owned(),
+                label: loc::t("StatsCpuShort"),
                 value: format!(
                     "{} · {}",
                     format_percent(self.cpu_pct),
@@ -4770,7 +4842,7 @@ impl WidgetRuntime {
                 ),
             },
             FlyoutBlock::StatRow {
-                label: "RAM".to_owned(),
+                label: loc::t("StatsRamShort"),
                 value: format!(
                     "{} · {} · {}",
                     format_percent(self.ram_pct),
@@ -4790,8 +4862,8 @@ impl WidgetRuntime {
             },
             // C2 `Chart` blocks with named CPU / RAM series (WS-C contract).
             FlyoutBlock::Chart {
-                label: "CPU".to_owned(),
-                series: vec![("CPU".to_owned(), self.stats.cpu_history.as_vec())],
+                label: loc::t("StatsCpuShort"),
+                series: vec![(loc::t("StatsCpuShort"), self.stats.cpu_history.as_vec())],
                 accent: cpu_col,
             },
             FlyoutBlock::Chart {
@@ -4799,7 +4871,7 @@ impl WidgetRuntime {
                     "StatsMemoryChart",
                     &[&format!("{used_gib:.1}"), &format!("{total_gib:.0}")],
                 ),
-                series: vec![("RAM".to_owned(), self.stats.ram_history.as_vec())],
+                series: vec![(loc::t("StatsRamShort"), self.stats.ram_history.as_vec())],
                 accent: ram_col,
             },
         ];
@@ -4811,8 +4883,8 @@ impl WidgetRuntime {
                 self.stats.gpu_history.as_vec()
             };
             blocks.push(FlyoutBlock::Chart {
-                label: "GPU".to_owned(),
-                series: vec![("GPU".to_owned(), gpu_history)],
+                label: loc::t("StatsGpuShort"),
+                series: vec![(loc::t("StatsGpuShort"), gpu_history)],
                 accent: threshold_color(&pal, self.gpu_pct, pal.success),
             });
             if let Some(temp) = self.gpu_temp_c {
@@ -5311,17 +5383,19 @@ impl WidgetRuntime {
             }
             // `NetSpeedWidget`: live throughput + 6-stream speed test with cancel/retry/restart.
             "netspeed" => {
-                let adapter = if self.net.adapter_name.is_empty() {
-                    None
-                } else {
-                    Some(loc::t_fmt("NetworkAdapterLabel", &[&self.net.adapter_name]))
-                };
                 let build = |runtime: &Self| {
                     let mut spec = speedtest::build_speedtest_flyout(
                         runtime.speedtest.state(),
                         runtime.speedtest.result(),
                     );
-                    spec.subtitle = adapter.clone();
+                    spec.subtitle = if runtime.net.adapter_name.is_empty() {
+                        None
+                    } else {
+                        Some(loc::t_fmt(
+                            "NetworkAdapterLabel",
+                            &[&runtime.net.adapter_name],
+                        ))
+                    };
                     // Live throughput + session totals above the test grid.
                     let mut blocks = vec![
                         FlyoutBlock::MetricTiles(vec![
@@ -5783,6 +5857,9 @@ impl WidgetRuntime {
                         }
                     })
                     .collect();
+                if drives.len() > 6 {
+                    blocks.push(FlyoutBlock::Note(format!("+{}", drives.len() - 6)));
+                }
                 if blocks.is_empty() {
                     blocks.push(FlyoutBlock::Note(loc::t("StorageNoFixedDrives")));
                 }
@@ -6021,7 +6098,7 @@ impl WidgetRuntime {
                     }
                     spec.blocks.push(FlyoutBlock::Separator);
                     spec.blocks.push(FlyoutBlock::ButtonBar(vec![
-                        (5, "Switch Source".to_owned(), false),
+                        (5, loc::t("MediaSwitchSource"), false),
                         (
                             4,
                             loc::t_fmt("RadioSettings", &[&loc::t("LauncherSound")]),
@@ -6331,9 +6408,9 @@ impl WidgetRuntime {
                             if let Ok(text) = res
                                 && !text.trim().is_empty()
                             {
-                                let _ = toast::show_info_toast(&format!(
-                                    "OCR copied ({} chars)",
-                                    text.chars().count()
+                                let _ = toast::show_info_toast(&loc::t_fmt(
+                                    "OcrCopiedChars",
+                                    &[&text.chars().count().to_string()],
                                 ));
                             }
                         });
@@ -7298,6 +7375,92 @@ mod tests {
     }
 
     #[test]
+    fn widget_chip_uses_active_theme_data_colors() {
+        if !std::env::args().any(|arg| arg == "--exact") {
+            let executable = std::env::current_exe().expect("test executable path");
+            let output = std::process::Command::new(executable)
+                .args([
+                    "--exact",
+                    "widgets::tests::widget_chip_uses_active_theme_data_colors",
+                ])
+                .output()
+                .expect("run isolated theme test");
+            assert!(
+                output.status.success()
+                    && String::from_utf8_lossy(&output.stdout).contains("1 passed; 0 failed"),
+                "isolated theme test failed: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return;
+        }
+        use crate::design::tokens::{Rgba, TokenMap, TokenValue};
+
+        let mut overrides = TokenMap::new();
+        overrides.insert(
+            "WidgetWarning".to_owned(),
+            TokenValue::Solid(Rgba::from_rgb(17, 85, 119)),
+        );
+        crate::design::theme::apply_token_overrides(overrides);
+        let runtime = WidgetRuntime::default();
+        let WidgetChipSpec::Simple { icon_color, .. } =
+            runtime.chip_spec("stacks", &DockSettings::default(), true)
+        else {
+            panic!("expected a simple chip");
+        };
+        assert_eq!(icon_color, (17, 85, 119));
+    }
+
+    #[test]
+    fn ai_quota_missing_window_is_distinct_from_zero_usage() {
+        let runtime = WidgetRuntime::default();
+        let settings = DockSettings::default();
+        let WidgetChipSpec::AiDual { rows, .. } =
+            runtime.chip_spec("aiusage_claude", &settings, true)
+        else {
+            panic!("expected AiDual");
+        };
+        assert!(rows.iter().all(|row| row.1.is_none()));
+        let WidgetChipSpec::AiOpenCode { columns } =
+            runtime.chip_spec("aiusage_opencode", &settings, true)
+        else {
+            panic!("expected AiOpenCode");
+        };
+        assert!(columns.iter().all(|column| column.2.is_none()));
+        assert!(matches!(
+            runtime.chip_spec("aiusage_copilot", &settings, true),
+            WidgetChipSpec::AiCopilot { used: None, .. }
+        ));
+
+        {
+            let mut cache = runtime.ai_usage.lock().expect("AI cache lock");
+            cache.providers.insert(
+                "aiusage_claude".to_owned(),
+                telemetry::AiUsageSnapshot {
+                    windows: vec![telemetry::AiWindowData {
+                        label: "5h".to_owned(),
+                        used: 0.0,
+                        reset_text: "2h".to_owned(),
+                    }],
+                    ..Default::default()
+                },
+            );
+        }
+        let WidgetChipSpec::AiDual { rows, .. } =
+            runtime.chip_spec("aiusage_claude", &settings, true)
+        else {
+            panic!("expected AiDual");
+        };
+        assert_eq!(
+            rows.iter().find(|row| row.0 == "5h").map(|row| row.1),
+            Some(Some(0.0))
+        );
+        assert_eq!(
+            rows.iter().find(|row| row.0 == "7d").map(|row| row.1),
+            Some(None)
+        );
+    }
+
+    #[test]
     fn network_chip_uses_shared_scale_and_preserves_zero() {
         let mut runtime = WidgetRuntime::default();
         runtime.net.rx_bps = Some(0);
@@ -7344,10 +7507,10 @@ mod tests {
     }
 
     #[test]
-    fn uninitialized_task_and_agent_chips_report_unavailable() {
+    fn uninitialized_data_chips_report_unavailable() {
         let runtime = WidgetRuntime::default();
         let settings = DockSettings::default();
-        for id in ["todo", "agents"] {
+        for id in ["todo", "agents", "clipboard", "shelf"] {
             let WidgetChipSpec::Simple { bottom, .. } = runtime.chip_spec(id, &settings, true)
             else {
                 panic!("expected a simple chip for {id}");
@@ -7399,6 +7562,27 @@ mod tests {
             panic!("expected Storage chip");
         };
         assert_eq!(drives.len(), 1);
+    }
+
+    #[test]
+    fn widget_width_applies_density_without_preview_floor() {
+        let runtime = WidgetRuntime::default();
+        let mut settings = DockSettings::default();
+        let full = runtime.widget_width_dips_for_density(
+            "keyboard",
+            &settings,
+            opentaskbar_core::settings::widget_density_for(&settings, "keyboard"),
+        );
+        assert_eq!(full, 60.0);
+        settings
+            .widget_density_overrides
+            .insert("keyboard".to_owned(), WidgetDensityMode::Compact);
+        let compact = runtime.widget_width_dips_for_density(
+            "keyboard",
+            &settings,
+            opentaskbar_core::settings::widget_density_for(&settings, "keyboard"),
+        );
+        assert!((compact - 49.2).abs() < 0.001);
     }
 
     #[test]

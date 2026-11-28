@@ -1027,10 +1027,26 @@ fn is_audio_input_label(label: &str) -> bool {
     label == loc::t("AudioInput") || label.eq_ignore_ascii_case("input")
 }
 
+/// Column count and per-tile width for `ToggleGrid`/`IconToggleGrid`.
+/// Drops from 2 columns to 1 column on narrow flyouts so tiles never overflow `content_w`.
+fn toggle_grid_layout(content_w: i32, gap: i32, min_tile_w: i32) -> (usize, i32) {
+    let two_col_w = (content_w - gap) / 2;
+    if two_col_w >= min_tile_w {
+        (2, two_col_w)
+    } else {
+        (1, content_w.max(1))
+    }
+}
+
 /// Vertical advance (physical px) of one `FlyoutBlock` in both `layout_flyout` and `paint`.
 /// Keeping layout and viewport culling on a single helper ensures culled rows stay pixel-exact.
 #[must_use]
 fn block_height_px(block: &FlyoutBlock, dpi: f32) -> i32 {
+    block_height_px_for_width(block, dpi, (320.0 * dpi).round() as i32)
+}
+
+#[must_use]
+fn block_height_px_for_width(block: &FlyoutBlock, dpi: f32, content_w: i32) -> i32 {
     let s = |v: f32| (v * dpi).round() as i32;
     match block {
         FlyoutBlock::Hero { caption, large, .. } => {
@@ -1047,11 +1063,13 @@ fn block_height_px(block: &FlyoutBlock, dpi: f32) -> i32 {
         FlyoutBlock::BadgeRow { .. } => s(38.0) + s(4.0),
         FlyoutBlock::StatusHeader { .. } => s(28.0) + s(6.0),
         FlyoutBlock::ToggleGrid(tiles) => {
-            let rows = tiles.len().div_ceil(2) as i32;
+            let (cols, _) = toggle_grid_layout(content_w, s(8.0), s(80.0));
+            let rows = tiles.len().div_ceil(cols) as i32;
             rows * s(52.0) + (rows - 1).max(0) * s(8.0) + s(6.0)
         }
         FlyoutBlock::IconToggleGrid(tiles) => {
-            let rows = tiles.len().div_ceil(2) as i32;
+            let (cols, _) = toggle_grid_layout(content_w, s(8.0), s(80.0));
+            let rows = tiles.len().div_ceil(cols) as i32;
             rows * s(56.0) + (rows - 1).max(0) * s(8.0) + s(6.0)
         }
         FlyoutBlock::GlyphStatRow { .. } => s(30.0),
@@ -1253,13 +1271,13 @@ fn layout_flyout(spec: &FlyoutSpec, width_px: i32, dpi: f32) -> (i32, i32, Vec<H
                 y += h + s(6.0);
             }
             FlyoutBlock::ToggleGrid(tiles) => {
-                let rows = tiles.len().div_ceil(2) as i32;
                 let tile_h = s(52.0);
                 let gap = s(8.0);
-                let tw = ((content_w - gap) / 2).max(s(80.0));
+                let (cols, tw) = toggle_grid_layout(content_w, gap, s(80.0));
+                let rows = tiles.len().div_ceil(cols) as i32;
                 for (i, (id, _, _, _)) in tiles.iter().enumerate() {
-                    let left = pad + (i % 2) as i32 * (tw + gap);
-                    let top = y + (i / 2) as i32 * (tile_h + gap);
+                    let left = pad + (i % cols) as i32 * (tw + gap);
+                    let top = y + (i / cols) as i32 * (tile_h + gap);
                     targets.push(HitTarget::click(
                         *id,
                         rect_i32(left, top, left + tw, top + tile_h),
@@ -1268,13 +1286,13 @@ fn layout_flyout(spec: &FlyoutSpec, width_px: i32, dpi: f32) -> (i32, i32, Vec<H
                 y += rows * tile_h + (rows - 1).max(0) * gap + s(6.0);
             }
             FlyoutBlock::IconToggleGrid(tiles) => {
-                let rows = tiles.len().div_ceil(2) as i32;
                 let tile_h = s(56.0);
                 let gap = s(8.0);
-                let tw = ((content_w - gap) / 2).max(s(80.0));
+                let (cols, tw) = toggle_grid_layout(content_w, gap, s(80.0));
+                let rows = tiles.len().div_ceil(cols) as i32;
                 for (i, (id, _, _, _, _)) in tiles.iter().enumerate() {
-                    let left = pad + (i % 2) as i32 * (tw + gap);
-                    let top = y + (i / 2) as i32 * (tile_h + gap);
+                    let left = pad + (i % cols) as i32 * (tw + gap);
+                    let top = y + (i / cols) as i32 * (tile_h + gap);
                     targets.push(HitTarget::click(
                         *id,
                         rect_i32(left, top, left + tw, top + tile_h),
@@ -2610,7 +2628,7 @@ impl FlyoutState<'_> {
 
             let mut y = content_top_px - scroll_y;
             for block in &spec.blocks {
-                let block_h = block_height_px(block, dpi);
+                let block_h = block_height_px_for_width(block, dpi, content_w);
                 if !block_intersects_viewport(y, y + block_h, clip_top, clip_bottom) {
                     y += block_h;
                     continue;
@@ -3433,15 +3451,15 @@ impl FlyoutState<'_> {
                         y += h + s(6.0);
                     }
                     FlyoutBlock::ToggleGrid(tiles) => {
-                        let rows = tiles.len().div_ceil(2) as i32;
                         let tile_h = s(52.0);
                         let tile_hf = tile_h as f32;
                         let gap = s(8.0);
-                        let tw = ((content_w - gap) / 2).max(s(80.0));
+                        let (cols, tw) = toggle_grid_layout(content_w, gap, s(80.0));
+                        let rows = tiles.len().div_ceil(cols) as i32;
                         let twf = tw as f32;
                         for (i, (id, title, state_lbl, active)) in tiles.iter().enumerate() {
-                            let col = (i % 2) as i32;
-                            let row = (i / 2) as i32;
+                            let col = (i % cols) as i32;
+                            let row = (i / cols) as i32;
                             let left = (pad + col * (tw + gap)) as f32;
                             let top = (y + row * (tile_h + gap)) as f32;
                             let hovered = hovered_id == Some(*id);
@@ -3494,15 +3512,15 @@ impl FlyoutState<'_> {
                         y += rows * tile_h + (rows - 1).max(0) * gap + s(6.0);
                     }
                     FlyoutBlock::IconToggleGrid(tiles) => {
-                        let rows = tiles.len().div_ceil(2) as i32;
                         let tile_h = s(56.0);
                         let tile_hf = tile_h as f32;
                         let gap = s(8.0);
-                        let tw = ((content_w - gap) / 2).max(s(80.0));
+                        let (cols, tw) = toggle_grid_layout(content_w, gap, s(80.0));
+                        let rows = tiles.len().div_ceil(cols) as i32;
                         let twf = tw as f32;
                         for (i, (id, glyph, title, state_lbl, active)) in tiles.iter().enumerate() {
-                            let col = (i % 2) as i32;
-                            let row = (i / 2) as i32;
+                            let col = (i % cols) as i32;
+                            let row = (i / cols) as i32;
                             let left = (pad + col * (tw + gap)) as f32;
                             let top = (y + row * (tile_h + gap)) as f32;
                             let hovered = hovered_id == Some(*id);
@@ -5590,5 +5608,19 @@ mod tests {
             visible > 0 && visible < 12,
             "expected ~8-10 visible rows, got {visible}"
         );
+    }
+
+    #[test]
+    fn toggle_grid_layout_drops_to_single_column_on_narrow_flyouts() {
+        for content_w in [120, 148, 160, 167] {
+            let (cols, tw) = super::toggle_grid_layout(content_w, 8, 80);
+            assert_eq!(cols, 1, "content_w={content_w}");
+            assert_eq!(tw, content_w);
+        }
+        for content_w in [168, 208, 348] {
+            let (cols, tw) = super::toggle_grid_layout(content_w, 8, 80);
+            assert_eq!(cols, 2, "content_w={content_w}");
+            assert!(tw * 2 + 8 <= content_w);
+        }
     }
 }

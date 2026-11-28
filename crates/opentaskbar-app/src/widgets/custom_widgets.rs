@@ -734,7 +734,7 @@ fn ensure_child(id: &str, spec: &CustomWidgetSpec, state: &mut SidecarState) -> 
         .and_then(|child| child.stdin.take())
         .ok_or_else(|| {
             terminate(state);
-            "sidecar stdin unavailable".to_owned()
+            loc::t("CustomWidgetStdinUnavailable")
         })?;
     let stdout = state
         .child
@@ -742,7 +742,7 @@ fn ensure_child(id: &str, spec: &CustomWidgetSpec, state: &mut SidecarState) -> 
         .and_then(|child| child.stdout.take())
         .ok_or_else(|| {
             terminate(state);
-            "sidecar stdout unavailable".to_owned()
+            loc::t("CustomWidgetStdoutUnavailable")
         })?;
     if let Some(stderr) = state.child.as_mut().and_then(|child| child.stderr.take()) {
         let widget_id = id.to_owned();
@@ -773,10 +773,10 @@ fn read_reply_line(stdout: &mut BufReader<ChildStdout>) -> Result<String, String
         .read_until(b'\n', &mut bytes)
         .map_err(|e| e.to_string())?;
     if read == 0 {
-        return Err("sidecar closed stdout".to_owned());
+        return Err(loc::t("CustomWidgetStdoutClosed"));
     }
     if !bytes.ends_with(b"\n") {
-        return Err("sidecar reply line too long".to_owned());
+        return Err(loc::t("CustomWidgetReplyTooLong"));
     }
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
@@ -796,7 +796,9 @@ fn request(
     seq: u64,
 ) -> Result<Value, String> {
     let mut line = command.clone();
-    let object = line.as_object_mut().ok_or("command must be an object")?;
+    let object = line
+        .as_object_mut()
+        .ok_or_else(|| loc::t("CustomWidgetCommandNotObject"))?;
     object.insert("protocol".to_owned(), Value::from(PROTOCOL_VERSION));
     object.insert("seq".to_owned(), Value::from(seq));
 
@@ -805,9 +807,12 @@ fn request(
         let mut state = sidecar
             .state
             .lock()
-            .map_err(|_| "sidecar lock poisoned".to_owned())?;
+            .map_err(|_| loc::t("CustomWidgetLockPoisoned"))?;
         ensure_child(id, spec, &mut state)?;
-        state.pipes.take().ok_or("sidecar busy")?
+        state
+            .pipes
+            .take()
+            .ok_or_else(|| loc::t("CustomWidgetBusy"))?
     };
 
     let result = (|| -> Result<Value, String> {
@@ -859,7 +864,7 @@ fn request(
                 break;
             }
         }
-        Err("no matching sidecar reply".to_owned())
+        Err(loc::t("CustomWidgetNoReply"))
     })();
 
     if result.is_err()
@@ -872,48 +877,89 @@ fn request(
     result
 }
 
+fn expire_request(sidecar: &Sidecar, token: u64, generation: u64, kind: RequestKind) {
+    if sidecar
+        .active_token
+        .compare_exchange(token, 0, Ordering::AcqRel, Ordering::Relaxed)
+        .is_err()
+    {
+        return;
+    }
+    if let Ok(mut state) = sidecar.state.lock() {
+        terminate(&mut state);
+    }
+    let next_generation = generation.wrapping_add(1);
+    if sidecar
+        .generation
+        .compare_exchange(
+            generation,
+            next_generation,
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        )
+        .is_err()
+    {
+        return;
+    }
+    sidecar.failures.fetch_add(1, Ordering::Relaxed);
+    sidecar.attempt_ms.store(now_ms(), Ordering::Relaxed);
+    if matches!(kind, RequestKind::Poll)
+        && let Ok(mut snapshot) = sidecar.snapshot.write()
+        && sidecar.generation.load(Ordering::Acquire) == next_generation
+    {
+        snapshot.error = Some(loc::t("CustomWidgetPollTimeout"));
+    }
+}
+
 /// Kills a request that is still active after `IO_TIMEOUT`, without relying on another poll.
 /// `in_flight` stays set: the worker's RAII guard clears it when the killed child unblocks it.
-fn spawn_watchdog(sidecar: &Arc<Sidecar>, token: u64) {
+fn spawn_watchdog(sidecar: &Arc<Sidecar>, token: u64, generation: u64, kind: RequestKind) {
     let handle = Arc::clone(sidecar);
     let _ = std::thread::Builder::new()
         .name(format!("otb-widget-watchdog-{token}"))
         .spawn(move || {
             std::thread::sleep(IO_TIMEOUT);
-            if handle
-                .active_token
-                .compare_exchange(token, 0, Ordering::AcqRel, Ordering::Relaxed)
-                .is_ok()
-            {
-                if let Ok(mut state) = handle.state.lock() {
-                    terminate(&mut state);
-                }
-                handle.generation.fetch_add(1, Ordering::AcqRel);
-                handle.failures.fetch_add(1, Ordering::Relaxed);
-                handle.attempt_ms.store(now_ms(), Ordering::Relaxed);
-            }
+            expire_request(&handle, token, generation, kind);
         });
+}
+
+/// Explicit dispatch outcome for custom widget requests so callers and diagnostics can
+/// distinguish started, queued, and queue-full rejections instead of silent drops.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DispatchOutcome {
+    Started,
+    Queued,
+    QueueFull,
 }
 
 /// Shared dispatcher for poll and click requests. Both kinds pass through the single
 /// `in_flight` gate, so a click can never steal the poll's pipes or write a "sidecar busy"
 /// error into the poll snapshot. Click replies never touch snapshot/backoff state.
-fn dispatch(sidecar: &Arc<Sidecar>, id: String, spec: CustomWidgetSpec, kind: RequestKind) {
+fn dispatch(
+    sidecar: &Arc<Sidecar>,
+    id: String,
+    spec: CustomWidgetSpec,
+    kind: RequestKind,
+) -> DispatchOutcome {
     if sidecar.in_flight.swap(true, Ordering::AcqRel) {
         // Busy: queue the request instead of racing for the pipes or logging a bogus
         // "sidecar busy" error into the poll snapshot.
-        if let Ok(mut pending) = sidecar.pending.lock()
-            && pending.len() < MAX_PENDING_REQUESTS
-        {
-            pending.push_back((id, spec, kind));
+        if let Ok(mut pending) = sidecar.pending.lock() {
+            if pending.len() < MAX_PENDING_REQUESTS {
+                pending.push_back((id, spec, kind));
+                return DispatchOutcome::Queued;
+            }
+            opentaskbar_core::log::warn(format!(
+                "Custom widget '{id}' request queue full ({MAX_PENDING_REQUESTS}); rejecting request"
+            ));
         }
-        return;
+        return DispatchOutcome::QueueFull;
     }
     let guard = InFlightGuard(Arc::clone(sidecar));
     let generation = sidecar.generation.load(Ordering::Acquire);
     let seq = sidecar.seq.fetch_add(1, Ordering::Relaxed) + 1;
     sidecar.active_token.store(seq, Ordering::Release);
-    spawn_watchdog(sidecar, seq);
+    spawn_watchdog(sidecar, seq, generation, kind);
     let command = match &kind {
         RequestKind::Poll => serde_json::json!({"cmd": "poll"}),
         RequestKind::Click(action_id) => serde_json::json!({"cmd": "click", "id": action_id}),
@@ -931,10 +977,13 @@ fn dispatch(sidecar: &Arc<Sidecar>, id: String, spec: CustomWidgetSpec, kind: Re
                 }
                 RequestKind::Click(_) => {
                     // A late reply from a killed worker must not trigger an action either.
-                    if worker_sidecar.generation.load(Ordering::Acquire) == generation
-                        && let Some(value) = reply.ok()
-                    {
-                        apply_action(&id, &value);
+                    if worker_sidecar.generation.load(Ordering::Acquire) == generation {
+                        match reply {
+                            Ok(value) => apply_action(&id, &value),
+                            Err(err) => opentaskbar_core::log::warn(format!(
+                                "Custom widget '{id}' click action failed: {err}"
+                            )),
+                        }
                     }
                 }
             }
@@ -943,6 +992,7 @@ fn dispatch(sidecar: &Arc<Sidecar>, id: String, spec: CustomWidgetSpec, kind: Re
     if !spawned {
         sidecar.active_token.store(0, Ordering::Release);
     }
+    DispatchOutcome::Started
 }
 
 fn str_field(value: &Value, key: &str) -> String {
@@ -1168,17 +1218,15 @@ fn apply_reply(
 ) -> Option<Value> {
     // A reply from a killed worker (timeout / manifest change / removal) must never
     // overwrite a newer snapshot or reset its failure counter.
+    let mut snapshot = sidecar.snapshot.write().expect("sidecar snapshot poisoned");
     if sidecar.generation.load(Ordering::Acquire) != generation {
         return None;
     }
     match reply {
         Ok(value) => {
             sidecar.failures.store(0, Ordering::Relaxed);
-            let mut snapshot = sidecar.snapshot.write().expect("sidecar snapshot poisoned");
             snapshot.chip = chip_from_value(&value);
-            if let Some(flyout) = flyout_from_value(&value) {
-                snapshot.flyout = Some(flyout);
-            }
+            snapshot.flyout = flyout_from_value(&value);
             snapshot.details = details_from_value(&value);
             snapshot.error = None;
             snapshot.at = Some(Instant::now());
@@ -1187,7 +1235,6 @@ fn apply_reply(
         Err(error) => {
             sidecar.failures.fetch_add(1, Ordering::Relaxed);
             sidecar.attempt_ms.store(now_ms(), Ordering::Relaxed);
-            let mut snapshot = sidecar.snapshot.write().expect("sidecar snapshot poisoned");
             snapshot.error = Some(error);
             None
         }
@@ -1305,11 +1352,36 @@ pub fn click_widget(id: &str, action_id: u32, settings: &DockSettings) {
 }
 
 pub fn chip(id: &str) -> Option<CustomChip> {
-    sidecar(id).snapshot.read().ok()?.chip.clone()
+    let handle = sidecar(id);
+    let snapshot = handle.snapshot.read().ok()?;
+    if snapshot.error.is_some() {
+        None
+    } else {
+        snapshot.chip.clone()
+    }
 }
 
 pub fn flyout(id: &str) -> Option<FlyoutSpec> {
-    sidecar(id).snapshot.read().ok()?.flyout.clone()
+    let handle = sidecar(id);
+    let snapshot = handle.snapshot.read().ok()?;
+    let unavailable =
+        snapshot.error.is_some() || (snapshot.at.is_some() && snapshot.flyout.is_none());
+    let current = if unavailable {
+        None
+    } else {
+        snapshot.flyout.clone()
+    };
+    drop(snapshot);
+    if unavailable {
+        Some(FlyoutSpec {
+            title: super::widget_name(id),
+            subtitle: None,
+            width_dips: 280.0,
+            blocks: vec![FlyoutBlock::Note(loc::t("SystemDataUnavailable"))],
+        })
+    } else {
+        current
+    }
 }
 
 /// Dynamic Island detail rows supplied by the widget, or an error row.
@@ -1319,10 +1391,13 @@ pub fn details(id: &str) -> Vec<(String, String)> {
     snapshot.as_ref().map_or_else(
         |_| Vec::new(),
         |s| {
-            if !s.details.is_empty() {
+            if s.error.is_some() {
+                vec![(
+                    loc::t("WidgetDetailStatus"),
+                    loc::t("SystemDataUnavailable"),
+                )]
+            } else if !s.details.is_empty() {
                 s.details.clone()
-            } else if let Some(error) = &s.error {
-                vec![("Error".to_owned(), error.clone())]
             } else {
                 Vec::new()
             }
@@ -1331,7 +1406,13 @@ pub fn details(id: &str) -> Vec<(String, String)> {
 }
 
 pub fn error(id: &str) -> Option<String> {
-    sidecar(id).snapshot.read().ok()?.error.clone()
+    sidecar(id)
+        .snapshot
+        .read()
+        .ok()?
+        .error
+        .as_ref()
+        .map(|_| loc::t("SystemDataUnavailable"))
 }
 
 pub fn icon_for(chip: &CustomChip, id: &str, settings: &DockSettings) -> WidgetIcon {
@@ -1380,6 +1461,97 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn failed_poll_hides_stale_data_and_recovers_on_success() {
+        if !std::env::args().any(|arg| arg == "--exact") {
+            let executable = std::env::current_exe().expect("test executable path");
+            let output = std::process::Command::new(executable)
+                .args([
+                    "--exact",
+                    "widgets::custom_widgets::tests::failed_poll_hides_stale_data_and_recovers_on_success",
+                ])
+                .output()
+                .expect("run isolated widget health test");
+            assert!(
+                output.status.success()
+                    && String::from_utf8_lossy(&output.stdout).contains("1 passed; 0 failed"),
+                "isolated widget health test failed: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return;
+        }
+        *REGISTRY.write().expect("test registry lock") = CustomRegistry {
+            loaded: true,
+            ..Default::default()
+        };
+        let id = format!("custom:{}", unique_test_tag("health"));
+        let handle = sidecar(&id);
+        let generation = handle.generation.load(Ordering::Relaxed);
+        let first = serde_json::json!({
+            "chip": {"label": "Metric", "value": "42"},
+            "flyout": {"title": "Metric", "blocks": [{"kind": "note", "text": "42"}], "details": [["Metric", "42"]]}
+        });
+        assert!(apply_reply(&id, Ok(first), &handle, generation).is_some());
+        assert_eq!(chip(&id).map(|chip| chip.value), Some("42".to_owned()));
+        assert!(
+            apply_reply(
+                &id,
+                Err("internal diagnostic".to_owned()),
+                &handle,
+                generation
+            )
+            .is_none()
+        );
+        assert_eq!(
+            handle.snapshot.read().unwrap().chip.as_ref().unwrap().value,
+            "42"
+        );
+        assert!(chip(&id).is_none());
+        assert_eq!(error(&id), Some(loc::t("SystemDataUnavailable")));
+        assert_eq!(details(&id)[0].1, loc::t("SystemDataUnavailable"));
+        let unavailable = flyout(&id).expect("unavailable flyout");
+        assert!(
+            matches!(&unavailable.blocks[..], [FlyoutBlock::Note(text)] if *text == loc::t("SystemDataUnavailable"))
+        );
+
+        let recovered = serde_json::json!({"chip": {"label": "Metric", "value": "43"}});
+        assert!(apply_reply(&id, Ok(recovered), &handle, generation).is_some());
+        assert_eq!(chip(&id).map(|chip| chip.value), Some("43".to_owned()));
+        assert!(error(&id).is_none());
+        assert!(matches!(
+            &flyout(&id).unwrap().blocks[..],
+            [FlyoutBlock::Note(_)]
+        ));
+    }
+
+    #[test]
+    fn poll_timeout_marks_unavailable_without_accepting_late_reply() {
+        let id = format!("custom:{}", unique_test_tag("timeout"));
+        let handle = sidecar(&id);
+        let initial = serde_json::json!({"chip": {"label": "Metric", "value": "42"}});
+        assert!(apply_reply(&id, Ok(initial), &handle, 0).is_some());
+        handle.active_token.store(1, Ordering::Release);
+        expire_request(&handle, 1, 0, RequestKind::Poll);
+        assert!(chip(&id).is_none());
+        assert_eq!(error(&id), Some(loc::t("SystemDataUnavailable")));
+        let late = serde_json::json!({"chip": {"label": "Metric", "value": "99"}});
+        assert!(apply_reply(&id, Ok(late), &handle, 0).is_none());
+        assert!(chip(&id).is_none());
+
+        let recovered = serde_json::json!({"chip": {"label": "Metric", "value": "43"}});
+        assert!(apply_reply(&id, Ok(recovered), &handle, 1).is_some());
+        handle.active_token.store(2, Ordering::Release);
+        expire_request(&handle, 2, 1, RequestKind::Click(1));
+        assert_eq!(chip(&id).map(|chip| chip.value), Some("43".to_owned()));
+        assert!(error(&id).is_none());
+
+        handle.active_token.store(3, Ordering::Release);
+        handle.invalidate();
+        expire_request(&handle, 3, 2, RequestKind::Poll);
+        assert!(chip(&id).is_none());
+        assert!(error(&id).is_none());
     }
 
     #[test]

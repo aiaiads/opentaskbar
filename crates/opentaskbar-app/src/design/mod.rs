@@ -248,6 +248,22 @@ pub fn active_palette(is_dark: bool) -> Palette {
     p
 }
 
+/// Resolves the authored `AccentText` override from the active theme pack or Windows palette,
+/// if present and non-transparent. Callers should validate its contrast via
+/// [`tokens::Rgba::best_foreground`].
+pub fn active_accent_text() -> Option<tokens::Rgba> {
+    let resolve = |val: Option<tokens::TokenValue>| -> Option<tokens::Rgba> {
+        let rgba = theme::token_rgba(&val?)?;
+        (rgba.a > 0).then_some(rgba)
+    };
+    if theme::has_active_theme_customization()
+        && let Some(c) = resolve(theme::resolve_custom_token("AccentText"))
+    {
+        return Some(c);
+    }
+    resolve(theme::resolve_windows_token("AccentText"))
+}
+
 /// Resolves the live palette for `is_dark` and applies an optional explicit border override.
 pub fn active_palette_with_border(is_dark: bool, border: Option<Rgb>) -> Palette {
     let mut p = active_palette(is_dark);

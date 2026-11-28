@@ -726,14 +726,8 @@ fn read_inner(
             *mut c_void,
         ) -> i32 = unsafe { com_method(auto.as_ptr(), 3) };
         let _ = unsafe { initialize(auto.as_ptr(), app_id_wide.as_ptr(), null_mut(), null_mut()) };
-        add_automatic(
-            auto,
-            0,
-            "Pinned destinations",
-            groups,
-            commands,
-            &mut next_command,
-        );
+        let pinned_title = loc::t("JumpListPinnedDestinations");
+        add_automatic(auto, 0, &pinned_title, groups, commands, &mut next_command);
     }
 
     // GetCount (slot 6).
@@ -772,10 +766,15 @@ fn read_inner(
                     1 | 2 => {
                         has_known_category = true;
                         if let Some(auto) = automatic.as_ref() {
+                            let title = if kind == 1 {
+                                loc::t("Frequent")
+                            } else {
+                                loc::t("Recent")
+                            };
                             add_automatic(
                                 auto,
                                 3 - kind,
-                                if kind == 1 { "Frequent" } else { "Recent" },
+                                &title,
                                 groups,
                                 commands,
                                 &mut next_command,
@@ -788,7 +787,7 @@ fn read_inner(
             0 | 2 => {
                 name_ptr = category.name_or_kind as *mut u16;
                 let title = if category.category_type == 2 {
-                    "Tasks".to_owned()
+                    loc::t("Tasks")
                 } else {
                     resolve_text(from_wide(name_ptr))
                 };
@@ -822,7 +821,8 @@ fn read_inner(
     }
 
     if !has_known_category && let Some(auto) = automatic.as_ref() {
-        add_automatic(auto, 1, "Recent", groups, commands, &mut next_command);
+        let recent_title = loc::t("Recent");
+        add_automatic(auto, 1, &recent_title, groups, commands, &mut next_command);
     }
 
     Ok(if groups.is_empty() {

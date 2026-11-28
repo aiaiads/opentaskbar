@@ -28,8 +28,8 @@ unsafe extern "system" {
 }
 
 // CLSID / IID values from uiautomationclient.h.
-const CLSID_CUI_AUTOMATION: GUID = GUID::from_u128(0xff48dba4_60ef_4201_aa87_54103ee594f5);
-const IID_IUI_AUTOMATION: GUID = GUID::from_u128(0x35c5905a_5a69_499c_a1c7_bfce30cc556d);
+const CLSID_CUI_AUTOMATION: GUID = GUID::from_u128(0xff48dba4_60ef_4201_aa87_54103eef594e);
+const IID_IUI_AUTOMATION: GUID = GUID::from_u128(0x30cbe57d_d9d0_452a_ab13_7ac5ac4825ee);
 const IID_IUI_AUTOMATION_RANGE_VALUE_PATTERN: GUID =
     GUID::from_u128(0x59213f4f_7346_49e5_b120_80555987a148);
 const IID_IUI_AUTOMATION_VALUE_PATTERN: GUID =

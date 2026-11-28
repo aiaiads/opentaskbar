@@ -125,7 +125,7 @@ pub fn timezone_display_name() -> String {
     let len = name.iter().position(|c| *c == 0).unwrap_or(name.len());
     let value = String::from_utf16_lossy(&name[..len]).trim().to_owned();
     if value.is_empty() {
-        "Local".to_owned()
+        loc::t("TimeZoneLocal")
     } else {
         value
     }
@@ -1427,7 +1427,11 @@ pub fn format_clock(info: &LocalClockInfo, settings: &DockSettings) -> (String, 
             0 => 12,
             value => value,
         };
-        let suffix = if info.hour < 12 { "AM" } else { "PM" };
+        let suffix = if info.hour < 12 {
+            loc::t("ClockAm")
+        } else {
+            loc::t("ClockPm")
+        };
         if settings.clock_show_seconds {
             format!("{hour_12}:{:02}:{:02} {suffix}", info.minute, info.second)
         } else {
@@ -2053,7 +2057,7 @@ impl BluetoothBatteryDevice {
             name,
             percent,
             kind,
-            source_label: "Bluetooth".to_owned(),
+            source_label: loc::t("Bluetooth"),
             charging: false,
             stale: false,
             connected: true,
@@ -5387,7 +5391,7 @@ pub fn ai_fetch_full(id: &str) -> AiFullDetail {
 /// `(false, error_reason)` on failure.
 pub fn test_ai_connection(provider_id: &str) -> (bool, String) {
     let Some(canonical) = canonical_ai_provider_id(provider_id) else {
-        return (false, "Unknown AI provider".to_owned());
+        return (false, loc::t("AiUsageUnknownProvider"));
     };
     let meta = ai_provider_meta(canonical);
     let probe = ai_auth_probe(canonical);
@@ -5410,7 +5414,7 @@ pub fn test_ai_connection(provider_id: &str) -> (bool, String) {
                 ),
                 None => loc::t("ErrorAiUsageRateLimited"),
             },
-            "unknown_provider" => "Unknown AI provider".to_owned(),
+            "unknown_provider" => loc::t("AiUsageUnknownProvider"),
             _ => loc::t("ErrorAiUsageLoad"),
         };
         return (false, reason);

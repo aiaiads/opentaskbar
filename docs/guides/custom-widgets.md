@@ -54,8 +54,12 @@ Sidecars run in a kill-on-close Job Object, so their child processes are
 terminated when OpenTaskbar exits. A poll that exceeds the 10 s I/O timeout is
 detected on the next poll; if polling stops (for example, the widget is
 disabled), the job is not torn down until the app exits. stderr is captured
-into `opentaskbar.log` with a `[widget:<id>]` prefix. Failed polls retry with
+into `log.txt` with a `[widget:<id>]` prefix. Failed polls retry with
 capped exponential backoff (1 → 2 → 4 … 60 s).
+During a failed poll the chip and flyout show an unavailable state rather than
+presenting the previous response as current. The last response stays in memory;
+the next successful poll replaces it. A successful response without `flyout`
+does not reuse an older flyout.
 
 ## Protocol
 

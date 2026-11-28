@@ -1,17 +1,18 @@
 //! Single source of truth for the files shared by the reference and Rust builds.
 //!
-//! Both builds write under `%LOCALAPPDATA%\OpenTaskbar`. The Rust-only files keep
-//! distinct names (for example `opentaskbar.log`) so they never collide with
-//! the `log.txt` / `settings.json` files inside that folder.
+//! Both builds write under `%LOCALAPPDATA%\OpenTaskbar`, including the same `log.txt`
+//! name. Users and support instructions therefore only ever see one diagnostics path.
 
 use std::path::{Path, PathBuf};
 
 /// Folder name used by the reference build since v0.1.
 pub const APP_DATA_FOLDER_NAME: &str = "OpenTaskbar";
 pub const SETTINGS_FILE_NAME: &str = "settings.json";
-pub const RUST_LOG_FILE_NAME: &str = "opentaskbar.log";
-/// Historic alias kept for callers and for log rotation; it has always had the same value as
-/// `RUST_LOG_FILE_NAME`, so there is no old path to redirect to. `log::init` honors its argument.
+/// Shared diagnostics file. The Rust build intentionally uses the same `log.txt` name as the
+/// original build so there is no second, unfamiliar log file for users or support to find.
+pub const RUST_LOG_FILE_NAME: &str = "log.txt";
+/// Historic alias kept for callers and log rotation; it matches `RUST_LOG_FILE_NAME`.
+/// `log::init` honors its argument.
 pub const LEGACY_RUST_LOG_FILE_NAME: &str = RUST_LOG_FILE_NAME;
 pub const THEMES_FOLDER_NAME: &str = "Themes";
 pub const SECRETS_FOLDER_NAME: &str = "secrets";
@@ -80,7 +81,7 @@ mod tests {
             from_base(base).join(SETTINGS_FILE_NAME)
         );
         assert_eq!(
-            root.join("opentaskbar.log"),
+            root.join("log.txt"),
             from_base(base).join(RUST_LOG_FILE_NAME)
         );
         assert_eq!(

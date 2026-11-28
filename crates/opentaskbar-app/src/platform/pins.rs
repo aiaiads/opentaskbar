@@ -18,6 +18,8 @@ use windows_sys::Win32::System::Registry::{
     HKEY_CURRENT_USER, KEY_READ, REG_BINARY, RegCloseKey, RegOpenKeyExW, RegQueryValueExW,
 };
 
+use opentaskbar_core::i18n as loc;
+
 use super::taskbar_pin_monitor::extract_aumids;
 
 mod launch;
@@ -219,7 +221,32 @@ fn is_frame_host_spec(spec: &str) -> bool {
     file.eq_ignore_ascii_case("ApplicationFrameHost.exe")
 }
 
-/// Resolves app artwork in AppsFolder, shortcut, executable order.
+/// Prefers a branded `.ico` shipped next to a classic executable.
+///
+/// Many Windows shortcuts (including LibreWolf's taskbar pin) leave
+/// `IconLocation` empty, i.e. "use icon index 0 from the target executable".
+/// Some builders — LibreWolf in particular — embed a *different* icon at index
+/// 0 (a howling-wolf variant) while the familiar branded artwork lives in a
+/// sibling `librewolf.ico`. Windows Explorer shows that sibling ico because the
+/// Start Menu shortcut points at it, so taskbar buttons should too.
+fn sibling_icon_for_exe(exe_path: &str) -> Option<String> {
+    let path = Path::new(exe_path.trim());
+    if !path.is_file()
+        || !path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+    {
+        return None;
+    }
+    let stem = path.file_stem()?.to_str()?;
+    let sibling = path.with_file_name(format!("{stem}.ico"));
+    sibling
+        .is_file()
+        .then(|| sibling.to_string_lossy().into_owned())
+}
+
+/// Resolves app artwork in AppsFolder, branded sibling icon, shortcut, executable order.
 pub fn icon_candidates_for_app(
     aumid: Option<&str>,
     exe_path: &str,
@@ -251,6 +278,13 @@ pub fn icon_candidates_for_app(
         });
     if let Some(id) = app_id {
         specs.push(format!("{APPS_FOLDER_PREFIX}{id}"));
+    }
+    if let Some(icon) = sibling_icon_for_exe(exe_path)
+        && !specs
+            .iter()
+            .any(|existing| existing.eq_ignore_ascii_case(&icon))
+    {
+        specs.push(icon);
     }
     for spec in shortcut_path.into_iter().chain([exe_path]).map(str::trim) {
         let normalized = apps_folder_id(spec).map(|id| format!("{APPS_FOLDER_PREFIX}{id}"));
@@ -545,7 +579,7 @@ pub(super) fn package_install_roots(family: &str) -> impl Iterator<Item = PathBu
 fn fallback_packaged_name(family: &str, app: &str) -> String {
     let package = family.rsplit_once('_').map_or(family, |(name, _)| name);
     if package.eq_ignore_ascii_case("windows.immersivecontrolpanel") {
-        return "Settings".to_owned();
+        return loc::t("Settings");
     }
     if !app.is_empty() && !app.eq_ignore_ascii_case("app") && !app.contains('.') {
         return app.to_owned();
@@ -563,7 +597,7 @@ pub fn resolve_packaged_app(aumid: &str) -> Option<PinnedApp> {
     let launch_path = format!("{APPS_FOLDER_PREFIX}{aumid}");
     if aumid.eq_ignore_ascii_case(EXPLORER_AUMID) {
         return Some(PinnedApp {
-            name: "File Explorer".to_owned(),
+            name: loc::t("OpenFileExplorer"),
             launch_path: launch_path.clone(),
             target_exe: std::env::var_os("SystemRoot").map(|root| {
                 PathBuf::from(root)
@@ -740,6 +774,7 @@ fn pin_from_shortcut(name: String, launch_path: &str) -> PinnedApp {
     } else {
         meta.icon_location
             .filter(|loc| !is_frame_host_spec(loc))
+            .or_else(|| meta.target_exe.as_deref().and_then(sibling_icon_for_exe))
             .or_else(|| {
                 meta.target_exe
                     .clone()
@@ -846,6 +881,44 @@ mod tests {
             ),
             [r"C:\Links\Code.lnk", r"C:\Apps\Code\Code.exe"]
         );
+    }
+
+    #[test]
+    fn icon_candidates_prefer_sibling_branded_ico() {
+        let dir = std::env::temp_dir().join(format!(
+            "ot-pins-sibling-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("LibreWolf.exe");
+        let ico = dir.join("LibreWolf.ico");
+        fs::write(&exe, b"exe").unwrap();
+        fs::write(&ico, b"ico").unwrap();
+        let exe_str = exe.to_string_lossy().into_owned();
+        let ico_str = ico.to_string_lossy().into_owned();
+
+        let candidates = icon_candidates_for_app(None, &exe_str, None);
+        assert_eq!(
+            candidates.first().map(String::as_str),
+            Some(ico_str.as_str())
+        );
+        assert_eq!(
+            candidates.last().map(String::as_str),
+            Some(exe_str.as_str())
+        );
+
+        // Packaged apps keep AppsFolder artwork as the highest-priority source.
+        let packaged = icon_candidates_for_app(Some(EXPLORER_AUMID), &exe_str, None);
+        assert_eq!(
+            packaged.first().map(String::as_str),
+            Some(r"shell:AppsFolder\Microsoft.Windows.Explorer")
+        );
+
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

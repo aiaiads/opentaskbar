@@ -271,6 +271,13 @@ pub fn scaled_size(base: f32) -> f32 {
     base * font_size() / DEFAULT_FONT_SIZE
 }
 
+/// Minimum control height in logical DIPs so text scaled to the user's font size (9..=24 DIP)
+/// never clips inside fixed-height controls.
+pub fn control_min_height(base_height: f32, text_base_size: f32, vertical_inset: f32) -> f32 {
+    let line_h = (scaled_size(text_base_size) * 1.35).ceil();
+    base_height.max(line_h + vertical_inset.max(0.0) * 2.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -305,6 +312,21 @@ mod tests {
         set_font_size(18.0);
         assert!((font_size() - 18.0).abs() < 0.01);
         assert!((scaled_size(13.0) - 18.0).abs() < 0.01);
+        set_font_size(13.0);
+    }
+
+    #[test]
+    fn control_min_height_grows_with_font_scale_without_shrinking_below_base() {
+        for size in [9.0_f32, 13.0, 18.0, 24.0] {
+            set_font_size(size);
+            let h = control_min_height(28.0, 11.5, 4.0);
+            assert!(h >= 28.0, "size={size} h={h}");
+            assert!(
+                h >= scaled_size(11.5) + 8.0,
+                "size={size} h={h} scaled={}",
+                scaled_size(11.5)
+            );
+        }
         set_font_size(13.0);
     }
 

@@ -1001,7 +1001,7 @@ use opentaskbar_core::settings::DockSettings;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SearchEntry {
     pub page: &'static str,
-    pub section: &'static str,
+    pub section: String,
     pub label: String,
     pub field: &'static str,
     pub keywords: &'static [&'static str],
@@ -1029,145 +1029,145 @@ macro_rules! settings_rows {
 }
 
 settings_rows! {
-    ("Dock", "Layout & Dimensions") => [
-        ("Alignment", "Position", &["dock", "left", "center", "right"]),
-        ("Dock Edge", "Edge", &["vertical", "left", "right", "side"]),
-        ("Dock Size", "Size", &["compact", "medium", "large"]),
-        ("Scale", "DockScale", &["zoom", "icon size"]),
-        ("Bottom Margin", "DockBottomGapPixels", &["gap", "margin", "bottom"]),
-        ("Top Gap", "DockTopGapPixels", &["top gap", "DockTopGapUnit", "DockTopGapPercent"]),
-        ("Icon Padding", "DockIconPadding", &["spacing"]),
-        ("Full Width", "Layout", &["FullWidth", "stretch"]),
-        ("Width Mode", "DockWidthMode", &["DockWidthPixels", "DockWidthPercent", "fixed", "percent"]),
-        ("Height Mode", "DockHeightMode", &["DockHeightPixels", "DockHeightPercent", "side dock"]),
-        ("Content Alignment", "ContentAlignment", &["ContentAlignStart", "ContentAlignCenter", "ContentAlignEnd"]),
-        ("Reset Width", "DockCustomWidthDips", &["auto", "width"]),
+    ("Dock", "SearchSectionLayoutDimensions") => [
+        ("SearchLabelAlignment", "Position", &["dock", "left", "center", "right"]),
+        ("SearchLabelDockEdge", "Edge", &["vertical", "left", "right", "side"]),
+        ("SearchLabelDockSize", "Size", &["compact", "medium", "large"]),
+        ("SearchLabelScale", "DockScale", &["zoom", "icon size"]),
+        ("SearchLabelBottomMargin", "DockBottomGapPixels", &["gap", "margin", "bottom"]),
+        ("SearchLabelTopGap", "DockTopGapPixels", &["top gap", "DockTopGapUnit", "DockTopGapPercent"]),
+        ("SearchLabelIconPadding", "DockIconPadding", &["spacing"]),
+        ("SearchLabelFullWidth", "Layout", &["FullWidth", "stretch"]),
+        ("SearchLabelWidthMode", "DockWidthMode", &["DockWidthPixels", "DockWidthPercent", "fixed", "percent"]),
+        ("SearchLabelHeightMode", "DockHeightMode", &["DockHeightPixels", "DockHeightPercent", "side dock"]),
+        ("SearchLabelContentAlignment", "ContentAlignment", &["ContentAlignStart", "ContentAlignCenter", "ContentAlignEnd"]),
+        ("SearchLabelResetWidth", "DockCustomWidthDips", &["auto", "width"]),
     ],
-    ("Dock", "Behavior & Displays") => [
-        ("Auto-Hide", "AutoHideMode", &["hide", "smart", "always"]),
-        ("All Monitors", "ShowOnAllMonitors", &["display", "multi monitor"]),
-        ("Target Display", "TargetDisplay", &["monitor", "screen"]),
-        ("Focus Mode", "FocusMode", &["distraction"]),
-        ("Reveal on Win Key", "RevealDockOnWinKey", &["winkey", "windows key"]),
-        ("Current Desktop Only", "CurrentDesktopOnly", &["virtual desktop"]),
-        ("Wheel Volume", "WheelVolumeEnabled", &["mouse wheel", "audio"]),
-        ("Previews Enabled", "PreviewsEnabled", &["PreviewDisabledHint", "hover", "thumbnail"]),
+    ("Dock", "SearchSectionBehaviorDisplays") => [
+        ("SearchLabelAutoHide", "AutoHideMode", &["hide", "smart", "always"]),
+        ("SearchLabelAllMonitors", "ShowOnAllMonitors", &["display", "multi monitor"]),
+        ("SearchLabelTargetDisplay", "TargetDisplay", &["monitor", "screen"]),
+        ("SearchLabelFocusMode", "FocusMode", &["distraction"]),
+        ("SearchLabelRevealOnWinKey", "RevealDockOnWinKey", &["winkey", "windows key"]),
+        ("SearchLabelCurrentDesktopOnly", "CurrentDesktopOnly", &["virtual desktop"]),
+        ("SearchLabelWheelVolume", "WheelVolumeEnabled", &["mouse wheel", "audio"]),
+        ("SearchLabelPreviewsEnabled", "PreviewsEnabled", &["PreviewDisabledHint", "hover", "thumbnail"]),
     ],
-    ("Themes", "Motion") => [
-        ("Magnification Expands Dock", "MagnificationExpandsDock", &["MagnificationExpandsDockDescription", "fisheye", "grow"]),
+    ("Themes", "SearchSectionMotion") => [
+        ("SearchLabelMagnificationExpandsDock", "MagnificationExpandsDock", &["MagnificationExpandsDockDescription", "fisheye", "grow"]),
     ],
     ("Dock", "SearchSectionDockUtilities") => [
-        ("Background Apps", "ShowTrayButton", &["tray", "system tray"]),
-        ("Recycle Bin", "ShowRecycleBin", &["bin", "trash"]),
-        ("Show Desktop Strip", "ShowDesktopButton", &["show desktop"]),
-        ("Search Button", "ShowSearchButton", &["search"]),
-        ("Task View Button", "ShowTaskViewButton", &["task view"]),
-        ("App Groups", "AppGroups", &["group"]),
+        ("SearchLabelBackgroundApps", "ShowTrayButton", &["tray", "system tray"]),
+        ("RecycleBin", "ShowRecycleBin", &["bin", "trash"]),
+        ("SearchLabelShowDesktopStrip", "ShowDesktopButton", &["show desktop"]),
+        ("SearchLabelSearchButton", "ShowSearchButton", &["search"]),
+        ("SearchLabelTaskViewButton", "ShowTaskViewButton", &["task view"]),
+        ("SearchLabelAppGroups", "AppGroups", &["group"]),
     ],
     ("Themes", "SearchSectionThemeSurfaces") => [
         ("Theme", "Theme", &["dark", "light", "system"]),
-        ("Theme Pack", "ThemePack", &["gallery", "swatch", "bundled"]),
-        ("Application Icons", "ThemeApplicationIcons", &["icon pack"]),
-        ("Background", "DockBackground", &["glass", "solid", "acrylic"]),
-        ("Opacity", "DockOpacity", &["transparency"]),
-        ("Corner Radius", "DockCornerRadius", &["round"]),
-        ("Theme Editor", "ThemeTokens", &["token", "brush", "color", "editor"]),
-        ("Theme Brush Picker", "ThemeBrushPicker", &["hsv", "gradient", "alpha", "hex", "stops", "angle"]),
+        ("SearchLabelThemePack", "ThemePack", &["gallery", "swatch", "bundled"]),
+        ("SearchLabelApplicationIcons", "ThemeApplicationIcons", &["icon pack"]),
+        ("SearchLabelBackground", "DockBackground", &["glass", "solid", "acrylic"]),
+        ("SurfaceOpacityLabel", "DockOpacity", &["transparency"]),
+        ("SearchLabelCornerRadius", "DockCornerRadius", &["round"]),
+        ("SearchLabelThemeEditor", "ThemeTokens", &["token", "brush", "color", "editor"]),
+        ("SearchLabelThemeBrushPicker", "ThemeBrushPicker", &["hsv", "gradient", "alpha", "hex", "stops", "angle"]),
     ],
-    ("Themes", "Motion") => [
-        ("Smooth Animations", "AnimationsEnabled", &["animation"]),
-        ("Magnification", "MagnificationEnabled", &["fisheye", "magnify"]),
+    ("Themes", "SearchSectionMotion") => [
+        ("SearchLabelSmoothAnimations", "AnimationsEnabled", &["animation"]),
+        ("SearchLabelMagnification", "MagnificationEnabled", &["fisheye", "magnify"]),
     ],
     ("Widgets", "Widgets") => [
-        ("Clock & Date", "ShowClockWidget", &["time", "calendar"]),
-        ("System Stats", "ShowSystemStatsWidget", &["cpu", "ram", "gpu"]),
-        ("Enabled Widgets", "EnabledWidgets", &["catalog", "density"]),
-        ("Widget Order", "WidgetOrder", &["reorder"]),
-        ("Weather City", "WeatherCity", &["country", "province", "location"]),
-        ("Weather Unit", "WeatherUnit", &["celsius", "fahrenheit"]),
-        ("Focus Minutes", "FocusMinutes", &["pomodoro"]),
-        ("Focus Break Minutes", "FocusBreakMinutes", &["break"]),
-        ("Focus Sessions", "FocusSessions", &["session"]),
-        ("Wireless Battery Poll", "WirelessBatteryPollSeconds", &["bluetooth", "interval"]),
-        ("Wireless Battery Threshold", "WirelessBatteryLowThreshold", &["low", "percent"]),
-        ("Extended Wireless Protocols", "WirelessMultiBrandEnabled", &["wireless", "bluetooth", "headset", "mouse", "hid"]),
-        ("AI Usage Ring", "AiUsageRing", &["quota", "providers", "AiUsageRingLabel"]),
-        ("Show Media", "ShowMedia", &["music", "player"]),
-        ("Live Audio Waveform", "MediaWaveformEnabled", &["media", "waveform", "visualizer", "music"]),
-        ("Synced Song Lyrics", "MediaLyricsEnabled", &["media", "lyrics", "lrclib", "music"]),
-        ("Lyrics Pill in Closed Island", "MediaLyricsPillEnabled", &["media", "lyrics", "island", "pill"]),
-        ("Quick Power Actions", "QuickPowerActionsEnabled", &["quicksettings", "lock", "sleep", "power"]),
-        ("Maximum Shelf Items", "ShelfMaxItems", &["shelf", "files", "drag", "drop"]),
-        ("Clipboard History Limit", "ClipboardMaxItems", &["clipboard", "history", "limit"]),
-        ("Ignore Sensitive Clipboard", "ClipboardIgnoreSensitive", &["clipboard", "password", "sensitive"]),
-        ("Task Reminder Alerts", "TodoRemindersEnabled", &["todo", "tasks", "reminders"]),
-        ("Calendar iCal URL", "TodoIcalUrl", &["todo", "calendar", "ical", "ics"]),
-        ("Calendar Refresh Interval", "TodoIcalPollMinutes", &["todo", "calendar", "ical", "poll"]),
+        ("SearchLabelClockDate", "ShowClockWidget", &["time", "calendar"]),
+        ("SearchLabelSystemStats", "ShowSystemStatsWidget", &["cpu", "ram", "gpu"]),
+        ("SearchLabelEnabledWidgets", "EnabledWidgets", &["catalog", "density"]),
+        ("WidgetOrderHeading", "WidgetOrder", &["reorder"]),
+        ("SearchLabelWeatherCity", "WeatherCity", &["country", "province", "location"]),
+        ("SearchLabelWeatherUnit", "WeatherUnit", &["celsius", "fahrenheit"]),
+        ("SearchLabelFocusMinutes", "FocusMinutes", &["pomodoro"]),
+        ("SearchLabelFocusBreakMinutes", "FocusBreakMinutes", &["break"]),
+        ("SearchLabelFocusSessions", "FocusSessions", &["session"]),
+        ("SearchLabelWirelessBatteryPoll", "WirelessBatteryPollSeconds", &["bluetooth", "interval"]),
+        ("SearchLabelWirelessBatteryThreshold", "WirelessBatteryLowThreshold", &["low", "percent"]),
+        ("SearchLabelExtendedWirelessProtocols", "WirelessMultiBrandEnabled", &["wireless", "bluetooth", "headset", "mouse", "hid"]),
+        ("SearchLabelAiUsageRing", "AiUsageRing", &["quota", "providers", "AiUsageRingLabel"]),
+        ("SearchLabelShowMedia", "ShowMedia", &["music", "player"]),
+        ("SearchLabelLiveAudioWaveform", "MediaWaveformEnabled", &["media", "waveform", "visualizer", "music"]),
+        ("SearchLabelSyncedSongLyrics", "MediaLyricsEnabled", &["media", "lyrics", "lrclib", "music"]),
+        ("SearchLabelLyricsPillClosedIsland", "MediaLyricsPillEnabled", &["media", "lyrics", "island", "pill"]),
+        ("SearchLabelQuickPowerActions", "QuickPowerActionsEnabled", &["quicksettings", "lock", "sleep", "power"]),
+        ("SearchLabelMaximumShelfItems", "ShelfMaxItems", &["shelf", "files", "drag", "drop"]),
+        ("SearchLabelClipboardHistoryLimit", "ClipboardMaxItems", &["clipboard", "history", "limit"]),
+        ("SearchLabelIgnoreSensitiveClipboard", "ClipboardIgnoreSensitive", &["clipboard", "password", "sensitive"]),
+        ("SearchLabelTaskReminderAlerts", "TodoRemindersEnabled", &["todo", "tasks", "reminders"]),
+        ("SearchLabelCalendarIcalUrl", "TodoIcalUrl", &["todo", "calendar", "ical", "ics"]),
+        ("SearchLabelCalendarRefreshInterval", "TodoIcalPollMinutes", &["todo", "calendar", "ical", "poll"]),
     ],
-    ("DynamicIsland", "Dynamic Island") => [
-        ("Resting Island Mode", "DynamicIslandIdleMode", &["island", "idle", "minimal", "closed", "full"]),
-        ("Minimal Mode Content", "DynamicIslandClosedDisplay", &["island", "closed", "line", "clock", "music"]),
-        ("Expand on Hover", "DynamicIslandHoverExpand", &["island", "hover", "expand"]),
-        ("Auto-Collapse Delay", "DynamicIslandAutoCloseSecs", &["island", "auto close", "collapse", "delay"]),
-        ("Follow Active Mouse Display", "DynamicIslandFollowMouse", &["island", "mouse", "monitor", "display"]),
-        ("Island Scale", "DynamicIslandScale", &["island", "scale", "zoom"]),
-        ("Privacy Indicators", "PrivacyIndicatorsEnabled", &["camera", "microphone", "privacy", "dots"]),
+    ("DynamicIsland", "DynamicIslandTitle") => [
+        ("SearchLabelRestingIslandMode", "DynamicIslandIdleMode", &["island", "idle", "minimal", "closed", "full"]),
+        ("SearchLabelMinimalModeContent", "DynamicIslandClosedDisplay", &["island", "closed", "line", "clock", "music"]),
+        ("SearchLabelExpandOnHover", "DynamicIslandHoverExpand", &["island", "hover", "expand"]),
+        ("SearchLabelAutoCollapseDelay", "DynamicIslandAutoCloseSecs", &["island", "auto close", "collapse", "delay"]),
+        ("SearchLabelFollowActiveMouseDisplay", "DynamicIslandFollowMouse", &["island", "mouse", "monitor", "display"]),
+        ("SearchLabelIslandScale", "DynamicIslandScale", &["island", "scale", "zoom"]),
+        ("SearchLabelPrivacyIndicators", "PrivacyIndicatorsEnabled", &["camera", "microphone", "privacy", "dots"]),
     ],
-    ("DynamicIsland", "System HUDs & Notifications") => [
-        ("Volume HUD", "HudVolumeEnabled", &["hud", "volume", "audio"]),
-        ("Brightness HUD", "HudBrightnessEnabled", &["hud", "brightness", "screen"]),
-        ("Caps Lock & Num Lock HUD", "HudCapsLockEnabled", &["hud", "caps lock", "num lock"]),
-        ("Keyboard Language HUD", "HudKeyboardLangEnabled", &["hud", "keyboard", "language"]),
-        ("Charging & Battery HUD", "HudPowerEnabled", &["hud", "power", "battery", "charging"]),
-        ("Wi-Fi Status HUD", "HudNetworkEnabled", &["hud", "wifi", "network"]),
-        ("Bluetooth Connected HUD", "HudBluetoothEnabled", &["hud", "bluetooth", "device"]),
-        ("HUD Display Duration", "HudDurationMs", &["hud", "duration", "timeout"]),
-        ("Mirror Notifications", "IslandNotificationsEnabled", &["notifications", "toast", "island"]),
-        ("Notification Duration", "IslandNotificationsDurationMs", &["notifications", "duration", "timeout"]),
-        ("Pause Notifications in Focus Mode", "IslandNotificationsRespectFocus", &["notifications", "focus", "pause"]),
+    ("DynamicIsland", "SearchSectionSystemHudsNotifications") => [
+        ("HudVolumeEnabled", "HudVolumeEnabled", &["hud", "volume", "audio"]),
+        ("HudBrightnessEnabled", "HudBrightnessEnabled", &["hud", "brightness", "screen"]),
+        ("HudCapsLockEnabled", "HudCapsLockEnabled", &["hud", "caps lock", "num lock"]),
+        ("HudKeyboardLangEnabled", "HudKeyboardLangEnabled", &["hud", "keyboard", "language"]),
+        ("HudPowerEnabled", "HudPowerEnabled", &["hud", "power", "battery", "charging"]),
+        ("HudNetworkEnabled", "HudNetworkEnabled", &["hud", "wifi", "network"]),
+        ("HudBluetoothEnabled", "HudBluetoothEnabled", &["hud", "bluetooth", "device"]),
+        ("SearchLabelHudDisplayDuration", "HudDurationMs", &["hud", "duration", "timeout"]),
+        ("SearchLabelMirrorNotifications", "IslandNotificationsEnabled", &["notifications", "toast", "island"]),
+        ("SearchLabelNotificationDuration", "IslandNotificationsDurationMs", &["notifications", "duration", "timeout"]),
+        ("SearchLabelPauseNotificationsFocusMode", "IslandNotificationsRespectFocus", &["notifications", "focus", "pause"]),
     ],
-    ("DynamicIsland", "AI Agent Monitor") => [
-        ("Enable Coding Agent Monitor", "AgentMonitorEnabled", &["agent", "claude", "codex", "cursor", "monitor"]),
-        ("Show Inline Approval Banners", "AgentApprovalBanners", &["agent", "approval", "banner", "diff"]),
+    ("DynamicIsland", "SearchSectionAiAgentMonitor") => [
+        ("SearchLabelEnableCodingAgentMonitor", "AgentMonitorEnabled", &["agent", "claude", "codex", "cursor", "monitor"]),
+        ("SearchLabelShowInlineApprovalBanners", "AgentApprovalBanners", &["agent", "approval", "banner", "diff"]),
     ],
-    ("Widgets", "Widget Density") => [
-        ("Density Override", "WidgetDensityOverride", &["WidgetDensityCompact", "WidgetDensityFull", "per widget"]),
-        ("Shrink Priority", "ShrinkPriority", &["compact", "overflow"]),
+    ("Widgets", "SearchSectionWidgetDensity") => [
+        ("SearchLabelDensityOverride", "WidgetDensityOverride", &["WidgetDensityCompact", "WidgetDensityFull", "per widget"]),
+        ("SearchLabelShrinkPriority", "ShrinkPriority", &["compact", "overflow"]),
     ],
-    ("Preferences", "System") => [
-        ("Window Picker", "WindowPickerEnabled", &["WindowPickerTitle", "WindowPickerPrevious", "WindowPickerNext"]),
-        ("Start with Windows", "Startup", &["startup", "run", "registry"]),
+    ("Preferences", "SearchSectionSystem") => [
+        ("SearchLabelWindowPicker", "WindowPickerEnabled", &["WindowPickerTitle", "WindowPickerPrevious", "WindowPickerNext"]),
+        ("Startup", "Startup", &["startup", "run", "registry"]),
     ],
-    ("Preferences", "Smart Capture & OCR") => [
-        ("Offline Smart OCR", "SmartOcrEnabled", &["ocr", "extract text", "capture", "smart tools"]),
-        ("Quick Region Screenshot", "QuickScreenshotEnabled", &["screenshot", "region", "capture", "png"]),
+    ("Preferences", "SearchSectionSmartCaptureOcr") => [
+        ("SmartOcrEnabled", "SmartOcrEnabled", &["ocr", "extract text", "capture", "smart tools"]),
+        ("SearchLabelQuickRegionScreenshot", "QuickScreenshotEnabled", &["screenshot", "region", "capture", "png"]),
     ],
-    ("Preferences", "Hotkeys") => [
-        ("Launcher Hotkey", "LauncherHotkey", &["capture", "shortcut", "key"]),
-        ("Dock Hotkey", "DockHotkey", &["capture", "shortcut", "key"]),
-        ("Toggle Dynamic Island Hotkey", "IslandToggleHotkey", &["capture", "shortcut", "island", "toggle"]),
-        ("Smart OCR Hotkey", "OcrHotkey", &["capture", "shortcut", "ocr"]),
-        ("Quick Screenshot Hotkey", "ScreenshotHotkey", &["capture", "shortcut", "screenshot"]),
-        ("Clipboard History Hotkey", "ClipboardHotkey", &["capture", "shortcut", "clipboard"]),
+    ("Preferences", "SearchSectionHotkeys") => [
+        ("SearchLabelLauncherHotkey", "LauncherHotkey", &["capture", "shortcut", "key"]),
+        ("SearchLabelDockHotkey", "DockHotkey", &["capture", "shortcut", "key"]),
+        ("SearchLabelToggleIslandHotkey", "IslandToggleHotkey", &["capture", "shortcut", "island", "toggle"]),
+        ("SearchLabelSmartOcrHotkey", "OcrHotkey", &["capture", "shortcut", "ocr"]),
+        ("SearchLabelQuickScreenshotHotkey", "ScreenshotHotkey", &["capture", "shortcut", "screenshot"]),
+        ("SearchLabelClipboardHotkey", "ClipboardHotkey", &["capture", "shortcut", "clipboard"]),
     ],
-    ("Preferences", "Accounts") => [
-        ("Cursor Sign In", "CursorAuth", &["oauth", "pkce", "ai", "account"]),
+    ("Preferences", "LauncherAccounts") => [
+        ("SearchLabelCursorSignIn", "CursorAuth", &["oauth", "pkce", "ai", "account"]),
     ],
     ("Preferences", "Backup") => [
         ("SettingsBackup", "SettingsBackup", &["json", "export", "import"]),
-        ("Full Backup (.otbackup)", "FullBackup", &["zip", "pins", "theme", "archive"]),
-        ("Factory Defaults", "Reset", &["reset", "defaults"]),
+        ("SearchLabelFullBackupOtbackup", "FullBackup", &["zip", "pins", "theme", "archive"]),
+        ("SearchLabelFactoryDefaults", "Reset", &["reset", "defaults"]),
     ],
     ("About", "Application") => [
         ("Version", "Version", &["build"]),
     ],
-    ("About", "Diagnostics & Recovery") => [
-        ("Data Folder", "DataFolder", &["localappdata", "path"]),
-        ("Runtime Log", "LogFile", &["diagnostics"]),
-        ("Windows Taskbar", "RestoreTaskbar", &["restore", "recovery"]),
+    ("About", "SearchSectionDiagnosticsRecovery") => [
+        ("SearchLabelDataFolder", "DataFolder", &["localappdata", "path"]),
+        ("SearchLabelRuntimeLog", "LogFile", &["diagnostics"]),
+        ("SearchLabelWindowsTaskbar", "RestoreTaskbar", &["restore", "recovery"]),
     ],
-    ("About", "Links") => [
-        ("GitHub", "GitHub", &["source", "repository", "issues"]),
+    ("About", "SearchSectionLinks") => [
+        ("SearchLabelGitHub", "GitHub", &["source", "repository", "issues"]),
     ],
 }
 
@@ -1196,8 +1196,8 @@ impl SearchCatalog {
             .iter()
             .map(|(page, section, label, field, keywords)| SearchEntry {
                 page,
-                section,
-                label: (*label).to_owned(),
+                section: loc::t(section),
+                label: loc::t(label),
                 field,
                 keywords,
                 widget_id: None,
@@ -1214,7 +1214,7 @@ impl SearchCatalog {
         for widget in widgets {
             entries.push(SearchEntry {
                 page: "Widgets",
-                section: widget.category,
+                section: loc::t(widget.category),
                 label: widget.name.to_owned(),
                 field: "EnabledWidgets",
                 keywords: &["widget", "panel"],
@@ -1231,8 +1231,8 @@ impl SearchCatalog {
         for profile in &settings.profiles {
             catalog.entries.push(SearchEntry {
                 page: "Dock",
-                section: "Profiles",
-                label: format!("Profile: {}", profile.name),
+                section: loc::t("Profiles"),
+                label: loc::t_fmt("SearchProfileLabel", &[&profile.name]),
                 field: "Profiles",
                 keywords: &["profile", "switch"],
                 widget_id: None,
@@ -1325,7 +1325,11 @@ mod dynamic_tests {
         let by_label = catalog.search("weather");
         assert!(by_label.iter().any(|e| e.label == "Weather"));
         let multi = catalog.search("theme editor");
-        assert!(multi.iter().any(|e| e.label == "Theme Editor"));
+        assert!(
+            multi
+                .iter()
+                .any(|e| e.label == opentaskbar_core::i18n::t("SearchLabelThemeEditor"))
+        );
         assert!(catalog.search("zzzz-not-present").is_empty());
         // The predicate must match the registry, not a second hand-written list.
         for widget in crate::widgets::catalog_widgets() {

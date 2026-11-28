@@ -436,7 +436,7 @@ pub const BUILTINS: &[WidgetDescriptor] = &[
         138.0,
         true,
         true,
-        HardwareNeed::Audio,
+        HardwareNeed::None,
         ShrinkPriority::Normal,
     ),
     catalog_wd(
@@ -914,6 +914,19 @@ mod tests {
             false
         ));
         assert!(hardware_available("clock", false, false, false, false));
+    }
+
+    #[test]
+    fn quick_settings_is_not_gated_by_audio_hardware() {
+        let settings = DockSettings::default();
+        assert!(hardware_available(
+            "quicksettings",
+            true,
+            false,
+            false,
+            false
+        ));
+        assert!(widget_layout("quicksettings", &settings, false).visible);
     }
 
     #[test]

@@ -1262,6 +1262,7 @@ struct DockSlot {
     group_index: Option<usize>,
     secondary_icon_source: Option<String>,
     secondary_icon_candidates: Vec<String>,
+    secondary_rep_hwnd: Option<isize>,
     secondary_label: Option<String>,
 }
 
@@ -2399,6 +2400,7 @@ fn build_slots_for(
                     group_index: None,
                     secondary_icon_source: None,
                     secondary_icon_candidates: Vec::new(),
+                    secondary_rep_hwnd: None,
                     secondary_label: None,
                 });
             }
@@ -2482,6 +2484,7 @@ fn build_slots_for(
                     group_index: None,
                     secondary_icon_source: None,
                     secondary_icon_candidates: Vec::new(),
+                    secondary_rep_hwnd: None,
                     secondary_label: None,
                 });
             }
@@ -2523,6 +2526,7 @@ fn build_slots_for(
             group_index: None,
             secondary_icon_source: None,
             secondary_icon_candidates: Vec::new(),
+            secondary_rep_hwnd: None,
             secondary_label: None,
         });
     }
@@ -2561,6 +2565,7 @@ fn build_slots_for(
             group_index: None,
             secondary_icon_source: None,
             secondary_icon_candidates: Vec::new(),
+            secondary_rep_hwnd: None,
             secondary_label: None,
         });
     }
@@ -2619,6 +2624,29 @@ fn collapse_app_groups(
                     s.label.clone(),
                 );
             }
+            if let Some(win) = running
+                .iter()
+                .find(|w| group_member_matches_window(path, w))
+            {
+                let exe = if !win.exe_path.trim().is_empty() {
+                    win.exe_path.clone()
+                } else {
+                    path.to_owned()
+                };
+                let candidates = if is_frame_host_exe(&exe) {
+                    Vec::new()
+                } else {
+                    vec![exe.clone()]
+                };
+                return (
+                    exe.clone(),
+                    apps_folder_aumid_from_spec(path).map(str::to_owned),
+                    exe,
+                    candidates,
+                    Some(win.hwnd as isize),
+                    group_member_title(path, slots),
+                );
+            }
             let candidates = if is_frame_host_exe(path) {
                 Vec::new()
             } else {
@@ -2642,7 +2670,7 @@ fn collapse_app_groups(
             primary_hwnd,
             _,
         ) = resolve_member(&group.executable_paths[0]);
-        let (_, _, sec_icon_source, sec_candidates, _, sec_label) =
+        let (_, _, sec_icon_source, sec_candidates, sec_hwnd, sec_label) =
             resolve_member(&group.executable_paths[1]);
 
         let mut combined_windows = Vec::new();
@@ -2685,6 +2713,7 @@ fn collapse_app_groups(
             group_index: Some(gidx),
             secondary_icon_source: (!sec_icon_source.trim().is_empty()).then_some(sec_icon_source),
             secondary_icon_candidates: sec_candidates,
+            secondary_rep_hwnd: sec_hwnd,
             secondary_label: Some(sec_label),
         };
 
@@ -4791,7 +4820,7 @@ impl DockState {
                 } else {
                     Vec::new()
                 };
-                requested.push((sec_src.clone(), sec_candidates, None));
+                requested.push((sec_src.clone(), sec_candidates, slot.secondary_rep_hwnd));
             }
         }
         for path in self
@@ -4918,6 +4947,11 @@ impl DockState {
                             .or_else(|| {
                                 req.rep_hwnd.filter(|&hwnd| hwnd != 0).and_then(|hwnd| {
                                     icon_cache::extract_hwnd_icon_bgra(hwnd, icon_cache::ICON_PX)
+                                })
+                            })
+                            .or_else(|| {
+                                req.candidates.iter().find_map(|c| {
+                                    icon_cache::instant_generic_icon_for_path(Path::new(c), false)
                                 })
                             })
                             .map(|(width, height, pixels)| RawIcon {
@@ -5175,6 +5209,11 @@ impl DockState {
         let keep: HashSet<&str> = slot_icon_keys
             .iter()
             .map(String::as_str)
+            .chain(
+                self.slots
+                    .iter()
+                    .filter_map(|slot| slot.secondary_icon_source.as_deref()),
+            )
             .chain(hover_keys.iter().map(String::as_str))
             .chain(
                 self.settings
@@ -6989,7 +7028,7 @@ impl DockState {
                 };
                 let has_secondary = self.slots[idx].secondary_icon_source.is_some();
                 let (pri_w, pri_h, pri_dx, pri_dy) = if has_secondary {
-                    (width * 0.88, height * 0.88, -width * 0.07, height * 0.06)
+                    (width * 0.96, height * 0.96, -width * 0.06, height * 0.03)
                 } else {
                     (width, height, 0.0, 0.0)
                 };
@@ -7024,13 +7063,13 @@ impl DockState {
                         self.slot_visuals[idx].bound_secondary_surface_gen = sec_gen;
                     }
                     if let Some(sec_node) = &self.slot_visuals[idx].secondary_icon {
-                        let sec_w = width * 0.76;
-                        let sec_h = height * 0.76;
-                        let sec_x = slot_center + slide_x + bounce_dx - sec_w * 0.5 + width * 0.14;
+                        let sec_w = width * 0.86;
+                        let sec_h = height * 0.86;
+                        let sec_x = slot_center + slide_x + bounce_dx - sec_w * 0.5 + width * 0.13;
                         let sec_y = icon_base_bottom - lift * self.slots[idx].layout_fraction(now)
                             + sink
-                            - height * 0.94;
-                        sec_node.set_opacity(if exiting { 1.0 - close.powi(2) } else { 0.88 });
+                            - height * 0.98;
+                        sec_node.set_opacity(if exiting { 1.0 - close.powi(2) } else { 0.94 });
                         sec_node.set_transform(
                             sec_w * dpi / icon_px,
                             sec_h * dpi / icon_px,
@@ -7774,7 +7813,27 @@ impl DockState {
             width_dips: 316.0,
             blocks,
         };
-        let (anchor_x, anchor_y) = self.flyout_anchor_center_px();
+        let (anchor_x, anchor_y) = self
+            .slots
+            .iter()
+            .position(|s| s.group_index == Some(group_index))
+            .or_else(|| {
+                self.slots
+                    .iter()
+                    .position(|s| s.launch_path.eq_ignore_ascii_case(slot_path))
+            })
+            .map(|idx| {
+                let cx = self.rest_slot_center_x(idx);
+                let cell = layout::size_profile(&self.settings).cell;
+                let (_, pill_top, _, pill_h) = self.live_pill_geometry();
+                self.flyout_anchor_px((
+                    cx - cell * 0.5,
+                    pill_top,
+                    cx + cell * 0.5,
+                    pill_top + pill_h,
+                ))
+            })
+            .unwrap_or_else(|| self.flyout_anchor_center_px());
         self.hide_tooltip_for_flyout();
         self.hover_flyout_open = true;
         let action = {

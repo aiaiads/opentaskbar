@@ -95,13 +95,16 @@ impl UiTheme {
 
     fn from_palette(p: &design::Palette, is_dark: bool) -> Self {
         let accent = design::tokens::Rgba::from_rgb(p.accent.0, p.accent.1, p.accent.2);
-        let accent_fg = accent.contrast_foreground();
-        let accent_hover = if accent_fg.r == 255 {
+        let authored_fg = design::active_accent_text();
+        let accent_fg = accent.best_foreground(authored_fg, 4.5);
+        // Move hover/pressed away from the foreground luminance so contrast stays >= 4.5:1.
+        let fg_is_light = accent_fg.luminance() > 0.5;
+        let accent_hover = if fg_is_light {
             accent.darken(0.1)
         } else {
             accent.lighten(0.1)
         };
-        let accent_pressed = if accent_fg.r == 255 {
+        let accent_pressed = if fg_is_light {
             accent.darken(0.2)
         } else {
             accent.lighten(0.2)
@@ -448,7 +451,7 @@ fn setting_row_inner(
     row.child(left).child(div().flex_shrink_0().child(control))
 }
 
-/// Crisp desktop toggle switch pill (`36x20`).
+/// Desktop toggle with a 36x20 track and a larger interactive target.
 pub fn ios_switch(
     id: impl Into<gpui::ElementId>,
     theme: &UiTheme,
@@ -462,22 +465,20 @@ pub fn ios_switch(
     };
     let thumb_left = if checked { px(18.0) } else { px(2.0) };
     let thumb_bg = switch_thumb_color(theme, checked);
-    // Checked switches already use `theme.accent` as their fill, so keyboard focus uses a
-    // high-contrast outline (`text_primary`) to stay visible in both checked and unchecked states.
-    let focus_border = if checked {
-        theme.text_primary
+    let track_border = if checked {
+        track_bg
     } else {
-        theme.accent
+        theme.text_secondary
     };
+    let focus_border = theme.text_primary;
 
     div()
         .id(id)
-        .w(px(36.0))
-        .h(px(20.0))
-        .rounded(px(10.0))
-        .border_1()
-        .border_color(rgba(track_bg))
-        .bg(rgba(track_bg))
+        .w(px(40.0))
+        .h(px(28.0))
+        .rounded(px(14.0))
+        .border_2()
+        .border_color(rgba(0x00000000))
         .tab_index(0)
         .focus(move |style| style.border_color(rgba(focus_border)))
         .hover(|style| style.opacity(0.92))
@@ -485,14 +486,26 @@ pub fn ios_switch(
         .cursor_pointer()
         .flex()
         .items_center()
+        .justify_center()
         .on_click(on_click)
         .child(
             div()
-                .w(px(16.0))
-                .h(px(16.0))
-                .rounded(px(8.0))
-                .bg(rgba(thumb_bg))
-                .ml(thumb_left - px(1.0)),
+                .w(px(36.0))
+                .h(px(20.0))
+                .rounded(px(10.0))
+                .border_1()
+                .border_color(rgba(track_border))
+                .bg(rgba(track_bg))
+                .flex()
+                .items_center()
+                .child(
+                    div()
+                        .w(px(16.0))
+                        .h(px(16.0))
+                        .rounded(px(8.0))
+                        .bg(rgba(thumb_bg))
+                        .ml(thumb_left - px(1.0)),
+                ),
         )
 }
 
@@ -633,8 +646,9 @@ pub fn card_button(
     };
     let mut row = div()
         .id(id)
-        .h(px(28.0))
+        .min_h(px(fonts::control_min_height(28.0, 11.5, 4.0)))
         .px(px(9.0))
+        .py(px(4.0))
         .rounded(px(7.0))
         .bg(rgba(bg))
         .border_1()
@@ -680,6 +694,7 @@ pub fn compact_card_button(
     };
     div()
         .id(id)
+        .min_h(px(fonts::control_min_height(24.0, 10.5, 3.0)))
         .px(px(7.0))
         .py(px(4.0))
         .rounded(px(6.0))
@@ -784,7 +799,7 @@ fn dropdown_option_row(
     div()
         .id(SharedString::from(format!("{id}-{opt_index}")))
         .w_full()
-        .min_h(px(min_h))
+        .min_h(px(fonts::control_min_height(min_h, 12.0, 4.0)))
         .px(px(9.0))
         .py(px(5.0))
         .rounded(px(6.0))
@@ -794,8 +809,10 @@ fn dropdown_option_row(
         .justify_between()
         .gap(px(gap))
         .cursor_pointer()
+        .tab_index(0)
+        .focus(move |s| s.border_1().border_color(rgba(accent)))
         .hover(move |s| s.bg(rgba(opt_hover)))
-        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+        .on_click(move |_, window, cx| {
             cx.stop_propagation();
             cb(window, cx);
             if let Some(close) = &close {
@@ -814,6 +831,61 @@ const POPOVER_TOP_CLEARANCE: f32 = 36.0;
 const POPOVER_MARGIN: f32 = 8.0;
 /// Gap between the trigger and the popover it opens.
 const POPOVER_GAP: f32 = 4.0;
+
+/// Bounded viewport placement for a right-aligned popover anchored to a trigger.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct PopoverPlacement {
+    pub x: f32,
+    pub y: f32,
+    pub max_w: f32,
+    pub max_h: f32,
+    pub flipped_up: bool,
+}
+
+/// Computes bounded placement `(x, y, max_w, max_h, flipped_up)` so a popover never
+/// overflows the viewport or slides under the titlebar even on tiny viewports.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn compute_popover_placement_bounded(
+    trigger_top: f32,
+    trigger_right: f32,
+    trigger_h: f32,
+    menu_w: f32,
+    menu_h: f32,
+    vp_w: f32,
+    vp_h: f32,
+    gap: f32,
+    margin: f32,
+    top_clearance: f32,
+) -> PopoverPlacement {
+    let min_y = top_clearance + margin;
+    let avail_w = (vp_w - margin * 2.0).max(1.0);
+    let avail_h = (vp_h - top_clearance - margin * 2.0).max(1.0);
+    let eff_w = menu_w.min(avail_w).max(1.0);
+    let eff_h = menu_h.min(avail_h).max(1.0);
+
+    let trigger_bottom = trigger_top + trigger_h;
+    let space_below = (vp_h - trigger_bottom - margin).max(0.0);
+    let space_above = (trigger_top - top_clearance - margin).max(0.0);
+    let max_y = (vp_h - margin - eff_h).max(min_y);
+
+    let opens_below = space_below >= eff_h + gap || space_below >= space_above;
+    let y = if opens_below {
+        trigger_bottom + gap
+    } else {
+        (trigger_top - gap - eff_h).max(min_y)
+    };
+    let y = y.min(max_y).max(min_y);
+
+    let max_x = (vp_w - eff_w - margin).max(margin);
+    let x = (trigger_right - eff_w).min(max_x).max(margin);
+    PopoverPlacement {
+        x,
+        y,
+        max_w: eff_w,
+        max_h: eff_h,
+        flipped_up: !opens_below,
+    }
+}
 
 /// Pure placement geometry for a right-aligned popover anchored to a trigger.
 ///
@@ -834,23 +906,19 @@ pub(crate) fn compute_popover_placement(
     margin: f32,
     top_clearance: f32,
 ) -> (f32, f32, bool) {
-    let trigger_bottom = trigger_top + trigger_h;
-    let space_below = (vp_h - trigger_bottom - margin).max(0.0);
-    let space_above = (trigger_top - top_clearance - margin).max(0.0);
-    let min_y = top_clearance + margin;
-    let max_y = (vp_h - margin - menu_h).max(min_y);
-
-    let opens_below = space_below >= menu_h + gap || space_below >= space_above;
-    let y = if opens_below {
-        trigger_bottom + gap
-    } else {
-        (trigger_top - gap - menu_h).max(min_y)
-    };
-    let y = y.min(max_y).max(min_y);
-
-    let max_x = (vp_w - menu_w - margin).max(margin);
-    let x = (trigger_right - menu_w).min(max_x).max(margin);
-    (x, y, !opens_below)
+    let p = compute_popover_placement_bounded(
+        trigger_top,
+        trigger_right,
+        trigger_h,
+        menu_w,
+        menu_h,
+        vp_w,
+        vp_h,
+        gap,
+        margin,
+        top_clearance,
+    );
+    (p.x, p.y, p.flipped_up)
 }
 
 /// Viewport-aware popover body: right-aligns its child to the trigger and opens it
@@ -903,12 +971,17 @@ impl gpui::Element for ViewportPopover {
         // Absolutely positioned against the trigger wrapper's top-right corner and sized to
         // its content: `bounds.right()` is the trigger's right edge and the child keeps its
         // own fixed width. The wrapper itself paints nothing.
+        let vp = window.viewport_size();
+        let avail_w = (f32::from(vp.width) - self.margin * 2.0).max(1.0);
+        let avail_h = (f32::from(vp.height) - self.top_clearance - self.margin * 2.0).max(1.0);
         let mut style = gpui::Style {
             position: gpui::Position::Absolute,
             ..Default::default()
         };
         style.inset.top = px(0.0).into();
         style.inset.right = px(0.0).into();
+        style.max_size.width = px(avail_w).into();
+        style.max_size.height = px(avail_h).into();
         let layout_id = window.request_layout(style, [child_layout_id], cx);
         (layout_id, child_layout_id)
     }
@@ -1072,7 +1145,8 @@ pub fn dropdown_labeled(
         .focus(move |style| style.border_color(rgba(accent)))
         .hover(move |s| s.bg(rgba(hover_bg)))
         .active(|s| s.opacity(0.88))
-        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_click(move |_, window, cx| {
             cx.stop_propagation();
             on_toggle(window, cx);
         })
@@ -1861,6 +1935,18 @@ pub fn segmented_item(
         .into_any_element()
 }
 
+/// Maps a normalized `[0.0, 1.0]` pointer position on a slider track to a bounded step index.
+pub(crate) fn slider_step_from_ratio(ratio: f32, steps: usize) -> usize {
+    let count = steps.max(2);
+    let max_idx = count - 1;
+    let clamped = if ratio.is_finite() {
+        ratio.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    ((clamped * max_idx as f32).round() as usize).min(max_idx)
+}
+
 /// Interactive live slider supporting click, continuous drag, and keyboard arrow adjustments.
 pub fn live_slider<F>(
     id_prefix: &'static str,
@@ -1879,19 +1965,18 @@ where
     let thumb_x = (fill_w - 7.0).clamp(0.0, track_w - 14.0);
     let count = steps.max(2);
     let max_idx = count - 1;
-    let cur_idx = ((clamped * max_idx as f32).round() as usize).min(max_idx);
+    let cur_idx = slider_step_from_ratio(clamped, count);
 
-    // Cap pointer hit-slices to 40 cells (~3.3px each on the 132px track) so high-step sliders
-    // like 15..240 Hz do not build hundreds of DOM nodes while keyboard arrows still step by 1.
-    let slices = count.min(40);
+    // Match the 132 DIP track width (1 DIP per hit cell) so pointer selection achieves full
+    // track precision while keyboard arrows still step by 1 across arbitrarily dense ranges.
+    let slices = count.min(track_w as usize);
     let mut stops = div().absolute().inset_0().flex().items_center();
     for s in 0..slices {
         let mapped_idx = if slices == count {
             s
         } else {
-            ((s as f32 / (slices - 1) as f32) * max_idx as f32).round() as usize
-        }
-        .min(max_idx);
+            slider_step_from_ratio(s as f32 / (slices - 1) as f32, count)
+        };
         let cb_down = make_handler(mapped_idx);
         let cb_move = cb_down.clone();
         stops = stops.child(
@@ -2339,6 +2424,24 @@ mod tests {
     }
 
     #[test]
+    fn switch_off_boundary_contrasts_with_default_surfaces() {
+        use crate::design::tokens::Rgba;
+
+        for is_dark in [false, true] {
+            let palette = crate::design::palette(is_dark);
+            let stroke = Rgba::from_rgb(
+                palette.text_secondary.0,
+                palette.text_secondary.1,
+                palette.text_secondary.2,
+            );
+            for surface in [palette.surface, palette.elevated] {
+                let background = Rgba::from_rgb(surface.0, surface.1, surface.2);
+                assert!(stroke.contrast_ratio(background) >= 3.0);
+            }
+        }
+    }
+
+    #[test]
     fn settings_theme_distinguishes_glass_solid_none_and_true_black() {
         use super::UiTheme;
         use opentaskbar_core::settings::SurfaceBackground;
@@ -2483,5 +2586,38 @@ mod tests {
             300.0, 400.0, 32.0, 240.0, 900.0, vp_w, vp_h, gap, margin, clearance,
         );
         assert_eq!(y, clearance + margin);
+    }
+
+    #[test]
+    fn bounded_popover_shrinks_inside_tiny_viewports() {
+        for (vp_w, vp_h) in [
+            (250.0_f32, 250.0),
+            (320.0, 360.0),
+            (360.0, 320.0),
+            (680.0, 450.0),
+            (1040.0, 740.0),
+        ] {
+            let p = super::compute_popover_placement_bounded(
+                100.0, 240.0, 32.0, 216.0, 240.0, vp_w, vp_h, 4.0, 8.0, 36.0,
+            );
+            assert!(p.x >= 8.0 && p.x + p.max_w <= vp_w - 8.0 + 0.01);
+            assert!(p.y >= 44.0 && p.y + p.max_h <= vp_h - 8.0 + 0.01);
+        }
+    }
+
+    #[test]
+    fn slider_step_mapping_is_monotonic_and_bounded() {
+        for steps in [2usize, 40, 41, 226] {
+            assert_eq!(super::slider_step_from_ratio(0.0, steps), 0);
+            assert_eq!(super::slider_step_from_ratio(1.0, steps), steps - 1);
+            assert_eq!(super::slider_step_from_ratio(-0.5, steps), 0);
+            assert_eq!(super::slider_step_from_ratio(1.5, steps), steps - 1);
+            let mut prev = 0;
+            for i in 0..=100 {
+                let idx = super::slider_step_from_ratio(i as f32 / 100.0, steps);
+                assert!(idx >= prev && idx < steps);
+                prev = idx;
+            }
+        }
     }
 }

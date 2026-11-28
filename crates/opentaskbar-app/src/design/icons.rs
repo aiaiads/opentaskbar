@@ -22,7 +22,7 @@ const BIN_FULL: &str = "\u{E922}";
 const DELETE: &str = "\u{E923}";
 
 /// One `(Fluent, MDL2)` pair per icon, indexed by `AppIcon` discriminant.
-const GLYPHS: [(&str, &str); 24] = [
+const GLYPHS: [(&str, &str); 29] = [
     ("\u{E721}", "\u{E721}"),           // Search
     ("\u{E7C4}", "\u{E7C4}"),           // TaskView
     (CHEVRON_DOWN, CHEVRON_DOWN),       // TrayChevron
@@ -47,6 +47,11 @@ const GLYPHS: [(&str, &str); 24] = [
     ("\u{E81E}", "\u{E81E}"),           // Layers
     ("\u{EA8F}", "\u{EA8F}"),           // Bell
     ("\u{E708}", "\u{E708}"),           // Moon
+    ("\u{E90E}", "\u{E90E}"),           // NavDock
+    ("\u{F246}", "\u{F246}"),           // NavWidgets
+    ("\u{E8A1}", "\u{E8A1}"),           // NavDynamicIsland
+    ("\u{E790}", "\u{E790}"),           // NavThemes
+    ("\u{E946}", "\u{E946}"),           // NavAbout
 ];
 
 /// Unified icon catalog backed by Windows 11's native `Segoe Fluent Icons` font.
@@ -80,6 +85,12 @@ pub enum AppIcon {
     Layers,
     Bell,
     Moon,
+    // Settings sidebar navigation
+    NavDock,
+    NavWidgets,
+    NavDynamicIsland,
+    NavThemes,
+    NavAbout,
 }
 
 /// Official Windows 11 `Segoe Fluent Icons` Unicode codepoint for each icon.

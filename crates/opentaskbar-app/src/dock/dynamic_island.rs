@@ -44,7 +44,8 @@ use windows_sys::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromPoi
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetKeyState, ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT,
-    TrackMouseEvent, VK_CONTROL, VK_ESCAPE, VK_LBUTTON, VK_LEFT, VK_RIGHT, VK_SHIFT,
+    TrackMouseEvent, VK_CONTROL, VK_END, VK_ESCAPE, VK_HOME, VK_LBUTTON, VK_LEFT, VK_RETURN,
+    VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB,
 };
 use windows_sys::Win32::UI::Shell::DragAcceptFiles;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -564,12 +565,36 @@ impl IslandHeaderLayout {
 
 /// Symmetric header: `[pad][‹ 28][gap][content][gap][› 28][expand 24][pad]`, with the
 /// left cluster as wide as the right one. Page dots sit centered under the content.
+/// Controls are always reserved, so callers that do not track hover keep the
+/// classic layout.
 pub fn island_header_layout(
     width_dips: f32,
     header_h: f32,
     page_count: usize,
     current_page: usize,
     has_expand: bool,
+) -> IslandHeaderLayout {
+    island_header_layout_with_controls(
+        width_dips,
+        header_h,
+        page_count,
+        current_page,
+        has_expand,
+        true,
+    )
+}
+
+/// Same header, but `controls_visible = false` removes the side clusters and
+/// page dots so the widget chips use the full capsule width. The capsule's
+/// outer width is unchanged: only the content viewport grows. Renderer and hit
+/// tester must pass the same flag, otherwise invisible buttons stay clickable.
+pub fn island_header_layout_with_controls(
+    width_dips: f32,
+    header_h: f32,
+    page_count: usize,
+    current_page: usize,
+    has_expand: bool,
+    controls_visible: bool,
 ) -> IslandHeaderLayout {
     let width = if width_dips.is_finite() {
         width_dips.max(1.0)
@@ -582,24 +607,25 @@ pub fn island_header_layout(
         COMPACT_HEIGHT_DIPS
     };
     let has_paging = page_count > 1;
-    let side = island_side_cluster_dips(has_paging, has_expand);
+    let show_controls = controls_visible;
+    let side = island_side_cluster_dips(has_paging && show_controls, has_expand && show_controls);
     let gap = if side > 0.0 { CONTROL_GAP_DIPS } else { 0.0 };
     let content_left = (HEADER_PAD_X_DIPS + side + gap).min(width * 0.5);
     let content_right = (width - HEADER_PAD_X_DIPS - side - gap).max(content_left + 1.0);
     let btn_h = 32.0_f32.min(header_h - 8.0);
     let btn_top = (header_h - btn_h) * 0.5;
-    let prev = has_paging.then_some((
+    let prev = (has_paging && show_controls).then_some((
         HEADER_PAD_X_DIPS,
         btn_top,
         HEADER_PAD_X_DIPS + NAV_BUTTON_DIPS,
         btn_top + btn_h,
     ));
-    let pin = has_expand.then(|| {
+    let pin = (has_expand && show_controls).then(|| {
         let left = HEADER_PAD_X_DIPS + if has_paging { NAV_BUTTON_DIPS } else { 0.0 };
         (left, btn_top, left + EXPAND_BUTTON_DIPS, btn_top + btn_h)
     });
     let mut right_x = width - HEADER_PAD_X_DIPS;
-    let expand = has_expand.then(|| {
+    let expand = (has_expand && show_controls).then(|| {
         let rect = (
             right_x - EXPAND_BUTTON_DIPS,
             btn_top,
@@ -609,17 +635,29 @@ pub fn island_header_layout(
         right_x -= EXPAND_BUTTON_DIPS;
         rect
     });
-    let next = has_paging.then_some((right_x - NAV_BUTTON_DIPS, btn_top, right_x, btn_top + btn_h));
+    let next = (has_paging && show_controls).then_some((
+        right_x - NAV_BUTTON_DIPS,
+        btn_top,
+        right_x,
+        btn_top + btn_h,
+    ));
 
+    // Dots sit under the chips, so paged chips ride high while the dots exist.
+    // With controls hidden there is nothing under them: center the chip instead.
     let (chip_top, chip_h) = if has_paging {
-        (4.0, PAGED_CHIP_H_DIPS.min(header_h - 12.0))
+        let h = PAGED_CHIP_H_DIPS.min(header_h - 12.0);
+        if show_controls {
+            (4.0, h)
+        } else {
+            ((header_h - h) * 0.5, h)
+        }
     } else {
         let h = CHIP_H_DIPS.min(header_h - 4.0);
         ((header_h - h) * 0.5, h)
     };
 
     let mut dots = Vec::new();
-    if has_paging {
+    if has_paging && show_controls {
         let visible = page_count.min(MAX_VISIBLE_DOTS);
         let current = current_page.min(page_count - 1);
         let first = current
@@ -957,6 +995,29 @@ pub struct IslandDetailLayout {
     pub buttons: Vec<DipRect>,
 }
 
+/// Cycles an optional keyboard-focused control index forward or backward across `0..count`.
+pub fn island_key_cycle_index(
+    current: Option<usize>,
+    count: usize,
+    backwards: bool,
+) -> Option<usize> {
+    if count == 0 {
+        return None;
+    }
+    Some(match (current, backwards) {
+        (None, false) => 0,
+        (None, true) => count - 1,
+        (Some(i), false) => (i + 1) % count,
+        (Some(i), true) => {
+            if i == 0 {
+                count - 1
+            } else {
+                i - 1
+            }
+        }
+    })
+}
+
 /// `[title / bold headline / subtitle | up to 4 stat rows]` above a row of buttons.
 pub fn island_detail_layout(
     width_dips: f32,
@@ -983,41 +1044,90 @@ pub fn island_detail_layout(
     let rows = rows.min(4);
     let buttons = buttons.min(4);
     let btn_h = 28.0;
+    let gap = 8.0;
     let mut button_rects = Vec::with_capacity(buttons);
     let content_b = if buttons > 0 {
-        let btn_top = inner_b - btn_h;
-        let gap = 8.0;
-        let bw = ((inner_w - gap * (buttons - 1) as f32) / buttons as f32).clamp(40.0, 150.0);
-        let mut x = inner_l;
-        for _ in 0..buttons {
-            button_rects.push((x, btn_top, x + bw, btn_top + btn_h));
-            x += bw + gap;
+        // Wrap buttons into 2 rows when a single row at 40 DIP min width would overflow inner_w.
+        let single_row_min = buttons as f32 * 40.0 + gap * buttons.saturating_sub(1) as f32;
+        if buttons > 2 && single_row_min > inner_w {
+            let cols = buttons.div_ceil(2);
+            let btn_rows = 2usize;
+            let total_btn_h = btn_rows as f32 * btn_h + gap;
+            let start_top = (inner_b - total_btn_h).max(inner_t + 10.0);
+            let bw = ((inner_w - gap * cols.saturating_sub(1) as f32) / cols as f32).max(1.0);
+            for i in 0..buttons {
+                let r = i / cols;
+                let c = i % cols;
+                let x = inner_l + c as f32 * (bw + gap);
+                let y = start_top + r as f32 * (btn_h + gap);
+                button_rects.push((x, y, (x + bw).min(inner_r), (y + btn_h).min(inner_b)));
+            }
+            (start_top - 10.0).max(inner_t + 10.0)
+        } else {
+            let btn_top = (inner_b - btn_h).max(inner_t + 10.0);
+            let bw = ((inner_w - gap * buttons.saturating_sub(1) as f32) / buttons as f32)
+                .clamp(1.0, 150.0);
+            let mut x = inner_l;
+            for _ in 0..buttons {
+                button_rects.push((
+                    x,
+                    btn_top,
+                    (x + bw).min(inner_r),
+                    (btn_top + btn_h).min(inner_b),
+                ));
+                x += bw + gap;
+            }
+            (btn_top - 10.0).max(inner_t + 10.0)
         }
-        (btn_top - 10.0).max(inner_t + 10.0)
     } else {
         inner_b
     };
 
-    let left_w = if rows > 0 {
+    // Below 360 DIP, stack title/headline/subtitle above full-width stat rows so the right
+    // column never collapses on narrow / high-DPI monitors.
+    let single_column = width < 360.0 || inner_w < 260.0;
+    let left_w = if rows > 0 && !single_column {
         (inner_w * 0.38).clamp(120.0, 220.0).min(inner_w)
     } else {
         inner_w
     };
-    let title = (inner_l, inner_t, inner_l + left_w, inner_t + 16.0);
-    let headline = (inner_l, inner_t + 18.0, inner_l + left_w, inner_t + 48.0);
+    let title = (
+        inner_l,
+        inner_t,
+        inner_l + left_w,
+        (inner_t + 16.0).min(content_b),
+    );
+    let headline = (
+        inner_l,
+        (inner_t + 18.0).min(content_b),
+        inner_l + left_w,
+        (inner_t + 48.0).min(content_b),
+    );
+    let subtitle_t = (inner_t + 50.0).min(content_b);
     let subtitle = (
         inner_l,
-        inner_t + 50.0,
+        subtitle_t,
         inner_l + left_w,
-        (inner_t + 68.0).min(content_b).max(inner_t + 51.0),
+        (inner_t + 68.0).min(content_b).max(subtitle_t),
     );
     let mut row_rects = Vec::with_capacity(rows);
     if rows > 0 {
-        let col_l = (inner_l + left_w + 18.0).min(inner_r - 10.0);
-        let row_h = ((content_b - inner_t) / rows as f32).clamp(18.0, 30.0);
-        for i in 0..rows {
-            let t = inner_t + i as f32 * row_h;
-            row_rects.push((col_l, t, inner_r, t + row_h - 2.0));
+        if single_column {
+            let rows_top = (subtitle.3 + 6.0).min(content_b);
+            let avail_h = (content_b - rows_top).max(rows as f32 * 10.0);
+            let row_h = (avail_h / rows as f32).clamp(10.0, 26.0);
+            for i in 0..rows {
+                let t = rows_top + i as f32 * row_h;
+                let b = (t + row_h - 2.0).min(content_b).max(t);
+                row_rects.push((inner_l, t, inner_r, b));
+            }
+        } else {
+            let col_l = (inner_l + left_w + 18.0).min(inner_r - 10.0);
+            let row_h = ((content_b - inner_t) / rows as f32).clamp(18.0, 30.0);
+            for i in 0..rows {
+                let t = inner_t + i as f32 * row_h;
+                row_rects.push((col_l, t, inner_r, (t + row_h - 2.0).min(content_b).max(t)));
+            }
         }
     }
     IslandDetailLayout {
@@ -1422,6 +1532,10 @@ struct DynamicIslandWindow {
     /// paging follow one policy.
     island: IslandState,
     details_node: VisualNode,
+    /// `VisualNode::hide()` only parks the node with a zero transform; an
+    /// expand/collapse morph must not re-apply a live transform to a parked
+    /// node or its stale expanded surface reappears over the collapsed chip.
+    details_visible: bool,
     detail_page_id: Option<String>,
     detail_spec: Option<IslandDetailSpec>,
     detail_layout: Option<IslandDetailLayout>,
@@ -1473,6 +1587,45 @@ struct DynamicIslandWindow {
     gulp_start: Option<Instant>,
     /// Active expand/collapse (maximize/minimize) morph animation `(start, expanding)`.
     morph_anim: Option<(Instant, bool)>,
+}
+
+/// A parked details visual must stay parked for the whole morph: `hide()`
+/// only applies a zero transform, so re-applying a live transform would bring
+/// the stale expanded surface back over the collapsed capsule.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum DetailsMorph {
+    Park,
+    Transform {
+        sx: f32,
+        sy: f32,
+        tx: f32,
+        ty: f32,
+        alpha: f32,
+    },
+}
+
+#[allow(clippy::too_many_arguments)] // explicit morph inputs keep the test vectors readable
+fn details_morph(
+    visible: bool,
+    sx: f32,
+    sy: f32,
+    alpha: f32,
+    tx: f32,
+    ty: f32,
+    dx: f32,
+    dy: f32,
+) -> DetailsMorph {
+    if visible {
+        DetailsMorph::Transform {
+            sx,
+            sy,
+            tx: tx + dx * sx,
+            ty: ty + dy * sy,
+            alpha,
+        }
+    } else {
+        DetailsMorph::Park
+    }
 }
 
 impl DynamicIslandWindow {
@@ -1598,6 +1751,7 @@ impl DynamicIslandWindow {
             hide_last_tick: None,
             island: IslandState::new(widget_ids.clone()),
             details_node,
+            details_visible: false,
             detail_page_id: None,
             detail_spec: None,
             detail_layout: None,
@@ -1878,6 +2032,13 @@ impl DynamicIslandWindow {
 
     /// Pin toggle is drawn and clickable while hovered, expanded or pinned (Full only).
     fn pin_visible(&self) -> bool {
+        self.controls_visible()
+    }
+
+    /// Navigation chevrons, page dots, expand and pin controls are hidden at
+    /// rest so the widget chips own the whole capsule. The expanded detail
+    /// card and a pinned island keep their controls reachable without hover.
+    fn controls_visible(&self) -> bool {
         self.current_presentation() == Presentation::Full
             && (self.pointer_inside || self.island.expanded || self.pinned)
     }
@@ -1980,6 +2141,7 @@ impl DynamicIslandWindow {
 
     fn width_for_current_page(&self, widths: &[f32]) -> f32 {
         let monitor_dips = self.monitor_width_dips();
+        let effective_inset = island_geo::EDGE_INSET_DIPS.max(self.origin_dips().0);
         // An island with no assigned widgets stays a compact hint chip.
         if self.page_ids.is_empty() {
             return policy::clamp_window_width(
@@ -1987,7 +2149,7 @@ impl DynamicIslandWindow {
                 monitor_dips,
                 180.0,
                 MAX_WIDTH_DIPS,
-                island_geo::EDGE_INSET_DIPS,
+                effective_inset,
             );
         }
         let strip = self.layout_mode() == DynamicIslandLayout::Strip;
@@ -2015,16 +2177,17 @@ impl DynamicIslandWindow {
         } else {
             (MIN_COMPACT_WIDTH_DIPS, MAX_WIDTH_DIPS)
         };
-        policy::clamp_window_width(width, monitor_dips, min, max, island_geo::EDGE_INSET_DIPS)
+        policy::clamp_window_width(width, monitor_dips, min, max, effective_inset)
     }
 
     fn header_layout(&self) -> IslandHeaderLayout {
-        island_header_layout(
+        island_header_layout_with_controls(
             self.width_dips,
             COMPACT_HEIGHT_DIPS,
             self.groups.len(),
             self.current_page,
             has_expandable_content(self.page_ids.first().map(String::as_str)),
+            self.controls_visible(),
         )
     }
 
@@ -2051,7 +2214,6 @@ impl DynamicIslandWindow {
     }
 
     fn position_window(&mut self) {
-        let dpi = self.dpi();
         let (win_w, win_h) = self.window_size_px();
         let x = self.monitor.left + (self.monitor.width() - win_w) / 2;
         let y = self.monitor.top;
@@ -2066,8 +2228,19 @@ impl DynamicIslandWindow {
                 SWP_NOACTIVATE | SWP_NOZORDER,
             );
         }
-        // Flat page viewport clip: sliding chips are never diagonally cut by the
-        // capsule's rounded corners (the chips never reach the corners anyway).
+        self.update_viewport_clip();
+        if self.slide_anim.is_none() && !self.is_dragging {
+            self.slide_offset_px = -(self.current_page as f32) * self.viewport_width_px();
+        }
+        self.sync_glass_rect();
+        self.apply_hide_offset();
+    }
+
+    /// Flat page viewport clip: sliding chips are never diagonally cut by the
+    /// capsule's rounded corners. Recomputed whenever control visibility changes
+    /// so the clip always matches the layout used by the renderer and hit tester.
+    fn update_viewport_clip(&self) {
+        let dpi = self.dpi();
         let header = self.header_layout();
         DcompEngine::update_rounded_clip_rect(
             &self.viewport_clip,
@@ -2078,11 +2251,6 @@ impl DynamicIslandWindow {
             0.0,
             0.0,
         );
-        if self.slide_anim.is_none() && !self.is_dragging {
-            self.slide_offset_px = -(self.current_page as f32) * self.viewport_width_px();
-        }
-        self.sync_glass_rect();
-        self.apply_hide_offset();
     }
 
     fn sync_glass_rect(&mut self) {
@@ -2113,6 +2281,12 @@ impl DynamicIslandWindow {
         }
         let presentation = self.current_presentation();
         let mut dirty = self.sync_presentation_nodes(presentation);
+        // Hover / expanded / pinned change the content viewport width; keep the
+        // clip and page offsets in lockstep with the layout used for drawing.
+        self.update_viewport_clip();
+        if self.slide_anim.is_none() && !self.is_dragging {
+            self.slide_offset_px = -(self.current_page as f32) * self.viewport_width_px();
+        }
         dirty |= self.render_chrome();
         match presentation {
             Presentation::Full => {
@@ -2138,7 +2312,10 @@ impl DynamicIslandWindow {
         self.presentation = presentation;
         if previous == Presentation::Full {
             self.viewport_node.hide();
+            self.details_node.set_content(None);
+            self.details_node.set_opacity(0.0);
             self.details_node.hide();
+            self.details_visible = false;
             self.detail_key.clear();
         }
         if previous == Presentation::Overlay {
@@ -2710,6 +2887,16 @@ impl DynamicIslandWindow {
             return;
         }
         self.revealed = revealed;
+        if !revealed {
+            if self.island.expanded {
+                let _ = self.island.set_expanded(false);
+            }
+            self.details_node.set_content(None);
+            self.details_node.set_opacity(0.0);
+            self.details_node.hide();
+            self.details_visible = false;
+            self.detail_key.clear();
+        }
         if revealed && !self.pointer_inside {
             self.arm_auto_close();
         }
@@ -2965,9 +3152,22 @@ impl DynamicIslandWindow {
                 self.viewport_node.set_transform(sx, sy, tx, ty);
                 self.viewport_node.set_opacity(alpha);
                 let (dx, dy) = self.details_resting_origin_px();
-                self.details_node
-                    .set_transform(sx, sy, tx + dx * sx, ty + dy * sy);
-                self.details_node.set_opacity(alpha);
+                match details_morph(self.details_visible, sx, sy, alpha, tx, ty, dx, dy) {
+                    DetailsMorph::Transform {
+                        sx,
+                        sy,
+                        tx,
+                        ty,
+                        alpha,
+                    } => {
+                        self.details_node.set_transform(sx, sy, tx, ty);
+                        self.details_node.set_opacity(alpha);
+                    }
+                    DetailsMorph::Park => {
+                        self.details_node.set_opacity(0.0);
+                        self.details_node.hide();
+                    }
+                }
             }
             Presentation::Overlay => {
                 if let Some(node) = &self.overlay_node {
@@ -2975,7 +3175,10 @@ impl DynamicIslandWindow {
                     node.set_opacity(alpha);
                 }
             }
-            Presentation::Minimal => {}
+            Presentation::Minimal => {
+                self.details_node.set_opacity(0.0);
+                self.details_node.hide();
+            }
         }
     }
 
@@ -3116,6 +3319,7 @@ impl DynamicIslandWindow {
         let border_width = self.settings.widget_border_thickness.clamp(0.0, 8.0) as f32;
         let glass_host_active = self.glass_host_active();
         let presentation = self.current_presentation();
+        let controls_visible = self.controls_visible();
         let show_pin = self.pin_visible();
         let waveform_bars = if self.waveform_timer {
             self.waveform_bars
@@ -3136,7 +3340,7 @@ impl DynamicIslandWindow {
         let mut key = String::with_capacity(320);
         let _ = write!(
             key,
-            "{presentation:?}|{show_pin}|{}|{}|{waveform_bars:?}|{waveform_rect:?}|{lyric_pill:?}|",
+            "{presentation:?}|{controls_visible}|{show_pin}|{}|{}|{waveform_bars:?}|{waveform_rect:?}|{lyric_pill:?}|",
             self.pinned, self.privacy_dots,
         );
         let _ = write!(
@@ -3172,6 +3376,7 @@ impl DynamicIslandWindow {
             expanded: self.island.expanded,
             hovered_btn: self.hovered_btn,
             pressed_btn: self.pressed_btn,
+            controls_visible,
             border_rgb,
             border_width_dips: border_width,
             glass_host_active,
@@ -3359,16 +3564,21 @@ impl DynamicIslandWindow {
                 match self.dcomp.create_island_detail_surface(&render) {
                     Ok(surf) => {
                         self.details_node.set_content(Some(&surf));
+                        self.details_node.set_opacity(1.0);
                         self.details_node.set_transform(
                             1.0,
                             1.0,
                             (layout.panel.0 * dpi).round(),
                             (layout.panel.1 * dpi).round(),
                         );
+                        self.details_visible = true;
                         self.detail_key = key;
                     }
                     Err(_) => {
+                        self.details_node.set_content(None);
+                        self.details_node.set_opacity(0.0);
                         self.details_node.hide();
+                        self.details_visible = false;
                         self.detail_key.clear();
                     }
                 }
@@ -3400,23 +3610,36 @@ impl DynamicIslandWindow {
                 self.is_dark,
             ) {
                 self.details_node.set_content(Some(&text));
+                self.details_node.set_opacity(1.0);
                 self.details_node.set_transform(
                     1.0,
                     1.0,
                     (14.0 * dpi).round(),
                     (5.0 * dpi).round(),
                 );
+                self.details_visible = true;
                 self.detail_key = key;
             } else {
+                self.details_node.set_content(None);
+                self.details_node.set_opacity(0.0);
                 self.details_node.hide();
+                self.details_visible = false;
                 self.detail_key.clear();
             }
             return true;
         }
         if self.detail_key.as_str() == "hidden" {
+            // A morph timer may have re-applied a transform while this node was
+            // parked; keep the parked state authoritative.
+            self.details_node.set_content(None);
+            self.details_node.set_opacity(0.0);
+            self.details_node.hide();
             return false;
         }
+        self.details_node.set_content(None);
+        self.details_node.set_opacity(0.0);
         self.details_node.hide();
+        self.details_visible = false;
         "hidden".clone_into(&mut self.detail_key);
         true
     }
@@ -4539,14 +4762,16 @@ impl DynamicIslandWindow {
 
     /// Island-local keys: `Ctrl+1..9` jump to a page, `Ctrl+Left/Right` cycle pages,
     /// `Ctrl+P` toggles the pin, `Esc` dismisses an overlay / collapses / unpins / closes,
-    /// plain `Left/Right` page.
+    /// `Tab`/`Shift+Tab` traverses actions/slots, `Enter`/`Space` activates or expands,
+    /// `Home`/`End` jumps to first/last page, and plain `Left/Right` pages.
     fn handle_key(&mut self, vk: u16) {
         if vk == VK_ESCAPE {
             self.handle_escape();
             return;
         }
-        // SAFETY: plain key state query.
+        // SAFETY: plain key state queries.
         let ctrl = unsafe { GetKeyState(i32::from(VK_CONTROL)) } < 0;
+        let shift = unsafe { GetKeyState(i32::from(VK_SHIFT)) } < 0;
         if ctrl {
             if self.current_presentation() == Presentation::Overlay {
                 return;
@@ -4566,14 +4791,94 @@ impl DynamicIslandWindow {
             }
             return;
         }
-        if self.current_presentation() != Presentation::Full {
-            return;
+        match self.current_presentation() {
+            Presentation::Minimal => {
+                if vk == VK_RETURN || vk == VK_SPACE {
+                    self.set_revealed(true);
+                }
+            }
+            Presentation::Overlay => {
+                if vk == VK_TAB {
+                    let count = self.overlay_button_count();
+                    self.hovered_action = island_key_cycle_index(self.hovered_action, count, shift);
+                    self.render_all();
+                } else if vk == VK_RETURN || vk == VK_SPACE {
+                    if let Some(btn) = self.hovered_overlay_button() {
+                        self.dispatch_overlay_button(btn);
+                    } else {
+                        self.activate_overlay_body();
+                    }
+                }
+            }
+            Presentation::Full => {
+                if vk == VK_LEFT {
+                    self.move_page(-1);
+                } else if vk == VK_RIGHT {
+                    self.move_page(1);
+                } else if vk == VK_HOME && !self.groups.is_empty() && self.current_page != 0 {
+                    self.set_current_page(0, true);
+                } else if vk == VK_END && self.groups.len() > 1 {
+                    let last = self.groups.len() - 1;
+                    if self.current_page != last {
+                        self.set_current_page(last, true);
+                    }
+                } else if vk == VK_TAB {
+                    let detail_btn_count = self
+                        .detail_layout
+                        .as_ref()
+                        .map_or(0, |layout| layout.buttons.len());
+                    if self.island.expanded && detail_btn_count > 0 {
+                        self.hovered_action =
+                            island_key_cycle_index(self.hovered_action, detail_btn_count, shift);
+                        self.render_all();
+                    } else if let Some(group) = self.groups.get(self.current_page)
+                        && group.len() > 1
+                    {
+                        if let Some(next_slot) =
+                            island_key_cycle_index(Some(self.focus_slot), group.len(), shift)
+                        {
+                            self.focus_slot = next_slot;
+                            self.detail_key.clear();
+                            self.render_all();
+                        }
+                    } else if self.groups.len() > 1 {
+                        self.move_page(if shift { -1 } else { 1 });
+                    }
+                } else if vk == VK_RETURN || vk == VK_SPACE {
+                    let detail_btn_count = self
+                        .detail_layout
+                        .as_ref()
+                        .map_or(0, |layout| layout.buttons.len());
+                    if self.island.expanded
+                        && let Some(action) = self.hovered_action
+                        && action < detail_btn_count
+                    {
+                        self.dispatch_detail_button(action);
+                    } else if has_expandable_content(self.page_ids.first().map(String::as_str)) {
+                        let expanded = self.island.expanded;
+                        self.set_expanded(!expanded);
+                    }
+                }
+            }
         }
-        if vk == VK_LEFT {
-            self.move_page(-1);
-        } else if vk == VK_RIGHT {
-            self.move_page(1);
-        }
+    }
+
+    fn overlay_button_count(&self) -> usize {
+        let Some(overlay) = self.active_overlay.as_deref() else {
+            return 0;
+        };
+        island_overlay_layout(overlay.kind(), overlay.has_progress(), self.width_dips)
+            .buttons
+            .len()
+    }
+
+    fn hovered_overlay_button(&self) -> Option<IslandOverlayButton> {
+        let idx = self.hovered_action?;
+        let overlay = self.active_overlay.as_deref()?;
+        island_overlay_layout(overlay.kind(), overlay.has_progress(), self.width_dips)
+            .buttons
+            .get(idx)
+            .map(|(btn, _)| *btn)
     }
 
     fn handle_escape(&mut self) {
@@ -5046,6 +5351,66 @@ mod tests {
     // Tests exercise the same `policy::*` functions production calls, not copies.
     use opentaskbar_core::settings::DynamicIslandVisibilityMode;
 
+    #[test]
+    fn collapsed_details_stay_parked_during_every_morph_frame() {
+        // A zero-scale parked node must never receive a live transform, not
+        // even on the final frame where sx/sy/alpha are all 1.0.
+        for (sx, sy, alpha) in [(1.10, 1.24, 0.72), (1.0, 1.0, 1.0), (0.88, 0.38, 0.55)] {
+            assert_eq!(
+                details_morph(false, sx, sy, alpha, 3.0, 4.0, 10.0, 20.0),
+                DetailsMorph::Park
+            );
+        }
+    }
+
+    #[test]
+    fn expanded_details_follow_the_morph_with_resting_offset() {
+        assert_eq!(
+            details_morph(true, 0.9, 0.5, 0.7, 3.0, 4.0, 10.0, 8.0),
+            DetailsMorph::Transform {
+                sx: 0.9,
+                sy: 0.5,
+                tx: 12.0,
+                ty: 8.0,
+                alpha: 0.7,
+            }
+        );
+    }
+
+    #[test]
+    fn island_detail_layout_contains_all_rects_across_narrow_and_wide_widths() {
+        for width in [180.0_f32, 220.0, 240.0, 300.0, 360.0, 430.0, 540.0, 960.0] {
+            for rows in 0..=4 {
+                for buttons in 0..=4 {
+                    let l = island_detail_layout(width, 50.0, 246.0, rows, buttons);
+                    let (pl, pt, pr, pb) = l.panel;
+                    assert!(pl < pr && pt < pb, "width={width}");
+                    for (bl, bt, br, bb) in &l.buttons {
+                        assert!(
+                            *bl >= pl && *br <= pr + 0.01 && *bt >= pt && *bb <= pb + 0.01,
+                            "button out of panel at width={width} buttons={buttons}: ({bl},{bt},{br},{bb}) vs ({pl},{pt},{pr},{pb})"
+                        );
+                    }
+                    for (rl, rt, rr, rb) in &l.rows {
+                        assert!(
+                            *rl >= pl && *rr <= pr + 0.01 && *rt >= pt && *rb <= pb + 0.01,
+                            "row out of panel at width={width} rows={rows}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn island_key_cycle_index_wraps_forward_and_backward() {
+        assert_eq!(island_key_cycle_index(None, 0, false), None);
+        assert_eq!(island_key_cycle_index(None, 3, false), Some(0));
+        assert_eq!(island_key_cycle_index(None, 3, true), Some(2));
+        assert_eq!(island_key_cycle_index(Some(2), 3, false), Some(0));
+        assert_eq!(island_key_cycle_index(Some(0), 3, true), Some(2));
+    }
+
     fn pages() -> Vec<String> {
         ["clock", "focus", "media"].map(str::to_owned).to_vec()
     }
@@ -5450,6 +5815,28 @@ mod tests {
             island_button_click_action(IslandButton::Dot(3)),
             IslandClickAction::GoToPage(3)
         );
+    }
+
+    #[test]
+    fn hidden_controls_expand_content_without_resizing_capsule() {
+        let width = island_width_for_content(200.0, true, true);
+        let shown =
+            island_header_layout_with_controls(width, COMPACT_HEIGHT_DIPS, 4, 2, true, true);
+        let hidden =
+            island_header_layout_with_controls(width, COMPACT_HEIGHT_DIPS, 4, 2, true, false);
+        assert!(shown.prev.is_some() && shown.next.is_some() && shown.expand.is_some());
+        assert!(
+            hidden.prev.is_none()
+                && hidden.next.is_none()
+                && hidden.expand.is_none()
+                && hidden.pin.is_none()
+        );
+        assert!(hidden.dots.is_empty());
+        assert!(hidden.content_width() > shown.content_width() + 50.0);
+        assert!((hidden.content_left - HEADER_PAD_X_DIPS).abs() < 0.01);
+        assert!((width - hidden.content_right - HEADER_PAD_X_DIPS).abs() < 0.01);
+        // With no dots underneath, the chip is vertically centered.
+        assert!(hidden.chip_top > shown.chip_top);
     }
 
     #[test]

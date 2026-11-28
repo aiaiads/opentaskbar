@@ -698,10 +698,7 @@ fn struct_migration_drops_retired_provider_data() {
 fn shared_paths_point_at_the_reference_folder() {
     assert_eq!(paths::APP_DATA_FOLDER_NAME, "OpenTaskbar");
     assert_eq!(paths::settings_path().file_name().unwrap(), "settings.json");
-    assert_eq!(
-        paths::rust_log_path().file_name().unwrap(),
-        "opentaskbar.log"
-    );
+    assert_eq!(paths::rust_log_path().file_name().unwrap(), "log.txt");
     assert_eq!(paths::theme_root().file_name().unwrap(), "Themes");
     assert_eq!(paths::secrets_dir().file_name().unwrap(), "secrets");
     assert_eq!(

@@ -258,8 +258,8 @@ mod tests {
         assert_eq!(paths::settings_path(), root.join("settings.json"));
         assert_eq!(
             paths::rust_log_path(),
-            root.join("opentaskbar.log"),
-            "Rust log must not collide with the reference log.txt"
+            root.join("log.txt"),
+            "Rust log must use the shared log.txt path"
         );
         assert_eq!(paths::theme_root(), root.join("Themes"));
         assert_eq!(

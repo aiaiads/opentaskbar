@@ -650,4 +650,45 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn all_bundled_themes_meet_wcag_primary_button_contrast_across_modes_and_states() {
+        let _guard = crate::design::theme::theme_test_guard();
+        let root = Path::new(crate::resource!("themes"));
+        for id in crate::design::fonts::BUNDLED_THEME_IDS {
+            let pack = WidgetPackManifest::load(&root.join(id).join("widgets"))
+                .unwrap_or_else(|e| panic!("{id}: {e}"));
+            for theme in [AppTheme::Dark, AppTheme::Light] {
+                let resolved = resolve_widget_tokens(&pack, theme, |_| None);
+                let accent = resolved
+                    .tokens
+                    .get("AccentBrush")
+                    .and_then(crate::design::theme::token_rgba)
+                    .unwrap_or_else(|| panic!("{id} {theme:?} missing AccentBrush"));
+                let authored_fg = resolved
+                    .tokens
+                    .get("AccentText")
+                    .and_then(crate::design::theme::token_rgba);
+                let fg = accent.best_foreground(authored_fg, 4.5);
+                let fg_is_light = fg.luminance() > 0.5;
+                let hover = if fg_is_light {
+                    accent.darken(0.1)
+                } else {
+                    accent.lighten(0.1)
+                };
+                let pressed = if fg_is_light {
+                    accent.darken(0.2)
+                } else {
+                    accent.lighten(0.2)
+                };
+                for (state, bg) in [("normal", accent), ("hover", hover), ("pressed", pressed)] {
+                    let ratio = bg.contrast_ratio(fg);
+                    assert!(
+                        ratio >= 4.5,
+                        "{id} {theme:?} {state} primary contrast {ratio:.2} < 4.5"
+                    );
+                }
+            }
+        }
+    }
 }

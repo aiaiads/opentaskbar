@@ -24,6 +24,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
+use opentaskbar_core::i18n as loc;
 use windows_sys::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, KEY_READ, REG_DWORD, REG_EXPAND_SZ, REG_SZ, RegCloseKey,
     RegEnumKeyExW, RegEnumValueW, RegOpenKeyExW, RegQueryInfoKeyW, RegQueryValueExW,
@@ -352,8 +353,8 @@ fn clean_title(raw: Option<&str>, path: &str) -> String {
         .file_stem()
         .and_then(|stem| stem.to_str())
         .filter(|stem| !stem.is_empty())
-        .unwrap_or("App")
-        .to_owned()
+        .map(str::to_owned)
+        .unwrap_or_else(|| loc::t("TrayFallbackAppName"))
 }
 
 /// `NotifyIconSettings` kayıtlarından çalışan/çalışmayan tüm arka plan ikonlarını okur.

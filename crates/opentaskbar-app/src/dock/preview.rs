@@ -105,14 +105,11 @@ pub fn position_overlay_window(
     (x, y)
 }
 
-/// Physical card size so `count` cards, their gaps, the outer padding and the overlay
-/// margins all fit inside the work-area width `work_w`. When the preferred `desired`
-/// size would overflow (e.g. 6 previews on 1920 px at 150%), cards shrink
-/// proportionally, keeping the thumbnail aspect and every close button on screen.
+/// Physical card size bounded by the work area when margins and gaps fit.
 fn fit_card_size(
     desired: (i32, i32),
     count: i32,
-    work_w: i32,
+    work_size: (i32, i32),
     pad: i32,
     gap: i32,
     margin: i32,
@@ -120,17 +117,45 @@ fn fit_card_size(
 ) -> (i32, i32) {
     let count = count.max(1);
     let (want_w, want_h) = (desired.0.max(1), desired.1.max(1));
-    let available = work_w - 2 * (margin + pad) - gap * (count - 1);
+    let available = work_size.0 - 2 * (margin + pad) - gap * (count - 1);
     let fit_w = (available / count).max(1);
+    let fit_h = (work_size.1 - 2 * (margin + pad)).max(1);
     if want_w <= fit_w {
-        return (want_w, want_h);
+        return (want_w, want_h.min(fit_h));
     }
     let scaled_h = (i64::from(want_h) * i64::from(fit_w) / i64::from(want_w)) as i32;
-    (fit_w, scaled_h.max(min_h.min(want_h)).max(1))
+    (fit_w, scaled_h.max(min_h.min(want_h)).clamp(1, fit_h))
+}
+
+/// Computes `(visible_count, overflow_count)` so hover preview never shrinks cards below a
+/// usable minimum width on narrow monitors and exposes any truncated windows as `+N`.
+fn visible_card_count(
+    total_items: usize,
+    work_w: i32,
+    pad: i32,
+    gap: i32,
+    margin: i32,
+    min_card_w: i32,
+) -> (usize, usize) {
+    if total_items == 0 {
+        return (0, 0);
+    }
+    let capped = total_items.min(MAX_CARDS);
+    let min_w = min_card_w.max(1);
+    let mut visible = capped;
+    while visible > 1 {
+        let avail = work_w - 2 * (margin + pad) - gap * (visible as i32 - 1);
+        if avail / (visible as i32) >= min_w {
+            break;
+        }
+        visible -= 1;
+    }
+    (visible, total_items.saturating_sub(visible))
 }
 
 const WM_MOUSELEAVE: u32 = 0x02A3;
 const MAX_CARDS: usize = 6;
+const MIN_USABLE_CARD_W_DIPS: f32 = 96.0;
 /// `Design/Tokens/Layout.xaml`: PreviewWidth/Height = 228x154 DIP.
 /// The Large profile uses 250x180 (set by the dock at show time).
 const CARD_W_DIPS: f32 = layout::PREVIEW_CARD_DIPS.0;
@@ -171,33 +196,41 @@ pub struct PreviewPopup {
     tracking_mouse: bool,
     owner_key: Option<String>,
     cards: Vec<RegisteredCard>,
+    overflow_count: usize,
     hovered_card: Option<usize>,
     hovered_close: Option<usize>,
     on_pointer_leave: Box<dyn FnMut()>,
 }
 
+fn unregister_unusable_thumbnail(thumb: isize) {
+    let result = unsafe { DwmUnregisterThumbnail(thumb) };
+    if result < 0 {
+        opentaskbar_core::log::warn(format!("DWM thumbnail cleanup failed: {result:#x}"));
+    }
+}
+
 /// Registers one live DWM thumbnail inside `bounds` (letterboxed, never upscaled).
-/// Returns `0` when DWM refuses registration so callers can render a fallback.
+/// Returns `0` when DWM cannot provide it so callers can render a fallback.
 pub(super) fn register_dwm_thumbnail(dest_hwnd: HWND, src_hwnd: usize, bounds: RECT) -> isize {
     let mut thumb: isize = 0;
     if unsafe { DwmRegisterThumbnail(dest_hwnd, src_hwnd as HWND, &mut thumb) } != 0 || thumb == 0 {
         return 0;
     }
     let mut src = SIZE { cx: 0, cy: 0 };
-    let _ = unsafe { DwmQueryThumbnailSourceSize(thumb, &mut src) };
+    let query_result = unsafe { DwmQueryThumbnailSourceSize(thumb, &mut src) };
+    if query_result < 0 || src.cx <= 0 || src.cy <= 0 {
+        unregister_unusable_thumbnail(thumb);
+        return 0;
+    }
     let avail_w = (bounds.right - bounds.left).max(16);
     let avail_h = (bounds.bottom - bounds.top).max(16);
-    let (dest_w, dest_h) = if src.cx > 0 && src.cy > 0 {
-        let scale = (avail_w as f32 / src.cx as f32)
-            .min(avail_h as f32 / src.cy as f32)
-            .min(1.0);
-        (
-            ((src.cx as f32 * scale).round() as i32).max(16),
-            ((src.cy as f32 * scale).round() as i32).max(16),
-        )
-    } else {
-        (avail_w, avail_h)
-    };
+    let scale = (avail_w as f32 / src.cx as f32)
+        .min(avail_h as f32 / src.cy as f32)
+        .min(1.0);
+    let (dest_w, dest_h) = (
+        ((src.cx as f32 * scale).round() as i32).max(16),
+        ((src.cy as f32 * scale).round() as i32).max(16),
+    );
     let dx = bounds.left + (avail_w - dest_w) / 2;
     let dy = bounds.top + (avail_h - dest_h) / 2;
     let props = DWM_THUMBNAIL_PROPERTIES {
@@ -218,7 +251,10 @@ pub(super) fn register_dwm_thumbnail(dest_hwnd: HWND, src_hwnd: usize, bounds: R
         fVisible: 1,
         fSourceClientAreaOnly: 0,
     };
-    let _ = unsafe { DwmUpdateThumbnailProperties(thumb, &props) };
+    if unsafe { DwmUpdateThumbnailProperties(thumb, &props) } < 0 {
+        unregister_unusable_thumbnail(thumb);
+        return 0;
+    }
     thumb
 }
 
@@ -272,6 +308,7 @@ impl PreviewPopup {
             tracking_mouse: false,
             owner_key: None,
             cards: Vec::new(),
+            overflow_count: 0,
             hovered_card: None,
             hovered_close: None,
             on_pointer_leave: Box::new(on_pointer_leave),
@@ -373,8 +410,7 @@ impl PreviewPopup {
         anchor_bottom_y_px: i32,
         is_dark: bool,
     ) {
-        let count = items.len().min(MAX_CARDS);
-        if count == 0 {
+        if items.is_empty() {
             self.hide();
             return;
         }
@@ -403,13 +439,18 @@ impl PreviewPopup {
         let work_w = (work.right - work.left).max(1);
         let work_h = (work.bottom - work.top).max(1);
 
+        let min_card_w = (MIN_USABLE_CARD_W_DIPS * dpi).round() as i32;
+        let (count, overflow_count) =
+            visible_card_count(items.len(), work_w, pad, gap, margin, min_card_w);
+        self.overflow_count = overflow_count;
+
         let (card_w, card_h) = fit_card_size(
             (
                 (self.card_w_dips * dpi).round() as i32,
                 (self.card_h_dips * dpi).round() as i32,
             ),
             count as i32,
-            work_w,
+            (work_w, work_h),
             pad,
             gap,
             margin,
@@ -452,10 +493,12 @@ impl PreviewPopup {
                 right: left + card_w,
                 bottom: top + card_h,
             };
+            let close_right = (card_rect.right - inner_pad).max(card_rect.left);
+            let close_left = (close_right - close_sz).max(card_rect.left);
             let close_rect = RECT {
-                left: card_rect.right - close_sz - inner_pad,
+                left: close_left,
                 top: card_rect.top + (header_h - close_sz) / 2,
-                right: card_rect.right - inner_pad,
+                right: close_right,
                 bottom: card_rect.top + (header_h - close_sz) / 2 + close_sz,
             };
 
@@ -496,6 +539,7 @@ impl PreviewPopup {
         let use_spatial_glass = self.dcomp_fg.is_some() && self.glass_config.enabled;
         let spatial_glass = &mut self.spatial_glass;
         let cards = &self.cards;
+        let overflow_count = self.overflow_count;
         let hovered_card = self.hovered_card;
         let hovered_close = self.hovered_close;
         let close_glyph = design::icons::glyph_for_icon(design::icons::AppIcon::Close)
@@ -562,6 +606,23 @@ impl PreviewPopup {
                     1.0,
                 );
 
+                if card.thumb == 0 {
+                    d2d.draw_text(
+                        &opentaskbar_core::i18n::t("PreviewUnavailable"),
+                        d2d_rect(
+                            card.card_rect.left as f32 + inner_pad,
+                            card.card_rect.top as f32 + header_h,
+                            card.card_rect.right as f32 - inner_pad,
+                            card.card_rect.bottom as f32 - inner_pad,
+                        ),
+                        11.0 * dpi,
+                        DWRITE_FONT_WEIGHT_MEDIUM,
+                        TextAlign::Center,
+                        d2d_rgba(pal.text_secondary, 1.0),
+                        false,
+                    );
+                }
+
                 // Window title.
                 if !card.item.title.is_empty() {
                     d2d.draw_text(
@@ -615,6 +676,31 @@ impl PreviewPopup {
                         ),
                         10.5 * dpi,
                         x_col,
+                    );
+                }
+
+                // When more windows exist than fit in the hover preview, show a `+N` badge on
+                // the last card so users know additional windows are available in Window Picker.
+                if overflow_count > 0 && idx + 1 == cards.len() {
+                    let badge_txt = format!("+{overflow_count}");
+                    let bw = 34.0 * dpi;
+                    let bh = 18.0 * dpi;
+                    let br = card.card_rect.right as f32 - inner_pad;
+                    let bb = card.card_rect.bottom as f32 - inner_pad;
+                    let bl = (br - bw).max(card.card_rect.left as f32 + inner_pad);
+                    let bt = (bb - bh).max(card.card_rect.top as f32 + header_h);
+                    let accent =
+                        design::tokens::Rgba::from_rgb(pal.accent.0, pal.accent.1, pal.accent.2);
+                    let fg = accent.contrast_foreground();
+                    d2d.fill_rrect(bl, bt, br, bb, 9.0 * dpi, d2d_rgba(pal.accent, 0.94));
+                    d2d.draw_text(
+                        &badge_txt,
+                        d2d_rect(bl, bt, br, bb),
+                        10.5 * dpi,
+                        DWRITE_FONT_WEIGHT_MEDIUM,
+                        TextAlign::Center,
+                        d2d_rgba((fg.r, fg.g, fg.b), 1.0),
+                        false,
                     );
                 }
             }
@@ -794,6 +880,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn invalid_windows_produce_unavailable_thumbnail() {
+        let bounds = RECT {
+            left: 0,
+            top: 0,
+            right: 100,
+            bottom: 100,
+        };
+        assert_eq!(register_dwm_thumbnail(std::ptr::null_mut(), 0, bounds), 0);
+    }
+
+    #[test]
     fn overlay_window_stays_inside_screen() {
         assert_eq!(
             position_overlay_window(400, 200, 500, 300, (1920, 1080), 8),
@@ -816,7 +913,7 @@ mod tests {
         let (pad, gap, margin) = (px(OUTER_PAD_DIPS), px(CARD_GAP_DIPS), px(8.0));
         let desired = (px(CARD_W_DIPS), px(CARD_H_DIPS));
         let work_w = 1920;
-        let (w, h) = fit_card_size(desired, 6, work_w, pad, gap, margin, px(78.0));
+        let (w, h) = fit_card_size(desired, 6, (work_w, 1080), pad, gap, margin, px(78.0));
         let total_w = pad * 2 + w * 6 + gap * 5;
         assert!(total_w <= work_w - 2 * margin, "{total_w}");
         assert!(w < desired.0 && h < desired.1, "{w}x{h}");
@@ -828,9 +925,24 @@ mod tests {
 
         // When they already fit, the preferred size is kept unchanged.
         assert_eq!(
-            fit_card_size(desired, 2, work_w, pad, gap, margin, px(78.0)),
+            fit_card_size(desired, 2, (work_w, 1080), pad, gap, margin, px(78.0)),
             desired
         );
+
+        let (_, short_h) = fit_card_size((300, 900), 1, (800, 600), 8, 8, 8, 78);
+        assert_eq!(short_h + 2 * (8 + 8), 600);
+    }
+
+    #[test]
+    fn visible_card_count_caps_and_reports_overflow_on_narrow_and_large_sets() {
+        assert_eq!(visible_card_count(0, 1920, 8, 8, 8, 96), (0, 0));
+        assert_eq!(visible_card_count(6, 1920, 8, 8, 8, 96), (6, 0));
+        assert_eq!(visible_card_count(7, 1920, 8, 8, 8, 96), (6, 1));
+        assert_eq!(visible_card_count(20, 1920, 8, 8, 8, 96), (6, 14));
+        // On a 300px wide work area, 6 cards would shrink below 96px each; reduce count and report overflow.
+        let (vis, ov) = visible_card_count(6, 300, 8, 8, 8, 96);
+        assert!((1..6).contains(&vis));
+        assert_eq!(vis + ov, 6);
     }
 
     #[test]

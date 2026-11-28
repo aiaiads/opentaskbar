@@ -13,18 +13,34 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 const MAX_LOG_BYTES: u64 = 512 * 1024;
-/// Rotation suffix shared with the reference build's log naming convention.
-pub const RUST_LOG_BACKUP_FILE_NAME: &str = "opentaskbar.log.old";
+/// Rotation destination for the shared `log.txt`, matching the original build's naming.
+pub const RUST_LOG_BACKUP_FILE_NAME: &str = "log.old.txt";
+/// Short-lived Rust-only log name used before the shared `log.txt` path was restored.
+const PRE_SHARED_LOG_FILE_NAME: &str = "opentaskbar.log";
 
 static LOG_PATH: OnceLock<Mutex<PathBuf>> = OnceLock::new();
 static SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
+/// If the default shared log does not exist yet but the former Rust-only log does,
+/// move it over once so users only ever see a single diagnostics file.
+fn migration_source(path: &Path) -> Option<PathBuf> {
+    let is_shared_log = path
+        .file_name()
+        .is_some_and(|name| name.eq_ignore_ascii_case(crate::paths::RUST_LOG_FILE_NAME));
+    if !is_shared_log || path.exists() {
+        return None;
+    }
+    let legacy = path.with_file_name(PRE_SHARED_LOG_FILE_NAME);
+    legacy.is_file().then_some(legacy)
+}
+
 pub fn init(path: PathBuf) {
-    // Honor the caller's path. The historic "legacy name" is the same string as the current
-    // Rust log name, so redirecting `...\OpenTaskbar\opentaskbar.log` silently discarded any
-    // relocated/LOCALAPPDATA override supplied by the caller.
+    // Honor the caller's path; only the default shared path gets the one-time migration.
     if let Some(parent) = path.parent() {
         let _ = fs::create_dir_all(parent);
+    }
+    if let Some(legacy) = migration_source(&path) {
+        let _ = fs::rename(legacy, &path);
     }
     if LOG_PATH.set(Mutex::new(path)).is_err() {
         // `eprintln!` rather than `warn!`: the logger is already initialized and writing a
@@ -33,14 +49,14 @@ pub fn init(path: PathBuf) {
     }
 }
 
-/// Rotation destination. The file is always `opentaskbar.log.old`, never
-/// the `log.old.txt`, even when a caller supplies a legacy log path.
+/// Rotation destination. The shared `log.txt` always rotates to `log.old.txt`;
+/// a relocated/custom log path keeps its own name plus `.old`.
 fn rotated_log_path(path: &Path) -> PathBuf {
-    let is_rust_log = path.file_name().is_some_and(|name| {
+    let is_shared_log = path.file_name().is_some_and(|name| {
         name.eq_ignore_ascii_case(crate::paths::RUST_LOG_FILE_NAME)
             || name.eq_ignore_ascii_case(crate::paths::LEGACY_RUST_LOG_FILE_NAME)
     });
-    if is_rust_log {
+    if is_shared_log {
         path.with_file_name(RUST_LOG_BACKUP_FILE_NAME)
     } else {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
@@ -171,15 +187,15 @@ mod tests {
 
     #[test]
     fn rust_log_rotation_uses_the_shared_backup_name() {
-        let log = Path::new(r"C:\Users\Test\AppData\Local\OpenTaskbar\opentaskbar.log");
+        let log = Path::new(r"C:\Users\Test\AppData\Local\OpenTaskbar\log.txt");
         assert_eq!(
             rotated_log_path(log),
             log.with_file_name(RUST_LOG_BACKUP_FILE_NAME)
         );
-        // Legacy callers get the same rotation name.
-        let legacy = log.with_file_name("opentaskbar.log");
+        // The alias and case differences resolve to the same backup name.
+        let alias = log.with_file_name(crate::paths::LEGACY_RUST_LOG_FILE_NAME);
         assert_eq!(
-            rotated_log_path(&legacy),
+            rotated_log_path(&alias),
             log.with_file_name(RUST_LOG_BACKUP_FILE_NAME)
         );
         // A relocated/custom log keeps its own name plus `.old`.
@@ -188,6 +204,32 @@ mod tests {
             rotated_log_path(custom),
             Path::new(r"C:\Custom\app.log.old")
         );
+    }
+
+    #[test]
+    fn former_rust_only_log_is_migrated_to_the_shared_path_once() {
+        let dir = std::env::temp_dir().join(format!(
+            "ot-log-migration-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let shared = dir.join(crate::paths::RUST_LOG_FILE_NAME);
+        let former = dir.join(PRE_SHARED_LOG_FILE_NAME);
+        fs::write(&former, b"diagnostics").unwrap();
+
+        assert_eq!(migration_source(&shared), Some(former.clone()));
+        fs::rename(migration_source(&shared).unwrap(), &shared).unwrap();
+        assert!(!former.exists());
+        assert_eq!(migration_source(&shared), None);
+
+        // A custom path is never migrated.
+        let custom = dir.join("custom.log");
+        assert_eq!(migration_source(&custom), None);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -564,6 +564,15 @@ fn menu_key_action(msg: u32, wparam: WPARAM) -> MenuKeyAction {
     }
 }
 
+fn menu_row_emphasis(
+    index: usize,
+    pointer_hover: Option<usize>,
+    keyboard_focus: Option<usize>,
+) -> (bool, bool) {
+    let keyboard = keyboard_focus == Some(index);
+    (pointer_hover == Some(index) || keyboard, keyboard)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum MenuCloseAction {
     None,
@@ -1371,7 +1380,8 @@ impl MenuPane {
         let actual_width_dips = (w_px as f32) / dpi;
         let actual_height_dips = (h_px as f32) / dpi;
         let border = self.border;
-        let focused = self.hovered.or(self.keyboard_index);
+        let hovered = self.hovered;
+        let keyboard_index = self.keyboard_index;
         let open_submenu_idx = self.open_submenu_idx;
         let entries = &self.entries;
         let row_rects = &self.row_rects;
@@ -1390,7 +1400,8 @@ impl MenuPane {
                     actual_width_dips,
                     actual_height_dips,
                     border,
-                    focused,
+                    hovered,
+                    keyboard_index,
                     open_submenu_idx,
                 )
             });
@@ -1434,7 +1445,8 @@ impl MenuPane {
             actual_width_dips,
             actual_height_dips,
             self.border,
-            self.hovered.or(self.keyboard_index),
+            self.hovered,
+            self.keyboard_index,
             self.open_submenu_idx,
         );
         unsafe {
@@ -1457,7 +1469,8 @@ fn draw_menu_entries_rt(
     width_dips: f32,
     height_dips: f32,
     border: BorderStyle,
-    focused: Option<usize>,
+    pointer_hover: Option<usize>,
+    keyboard_focus: Option<usize>,
     open_submenu_idx: Option<usize>,
 ) -> windows::core::Result<()> {
     // Live (theme-pack / editor aware) palette; identical to the base palette for the
@@ -1553,7 +1566,8 @@ fn draw_menu_entries_rt(
                             let r = (width_dips - pad_x_dips).max(pad_x_dips);
                             (pad_x_dips, t, r, t + row_h_dips)
                         };
-                    let hovered = focused == Some(idx);
+                    let (hovered, keyboard_focused) =
+                        menu_row_emphasis(idx, pointer_hover, keyboard_focus);
                     if hovered {
                         let rr = D2D1_ROUNDED_RECT {
                             rect: D2D_RECT_F {
@@ -1575,6 +1589,9 @@ fn draw_menu_entries_rt(
                         );
                         if *destructive {
                             rt.DrawRoundedRectangle(&rr, &danger_hover_border_br, 1.0, None);
+                        }
+                        if keyboard_focused {
+                            rt.DrawRoundedRectangle(&rr, &accent_br, 2.0, None);
                         }
                     }
 
@@ -1671,7 +1688,9 @@ fn draw_menu_entries_rt(
                             let r = (width_dips - pad_x_dips).max(pad_x_dips);
                             (pad_x_dips, t, r, t + row_h_dips)
                         };
-                    let active = focused == Some(idx) || open_submenu_idx == Some(idx);
+                    let (highlighted, keyboard_focused) =
+                        menu_row_emphasis(idx, pointer_hover, keyboard_focus);
+                    let active = highlighted || open_submenu_idx == Some(idx);
                     if active {
                         let rr = D2D1_ROUNDED_RECT {
                             rect: D2D_RECT_F {
@@ -1684,6 +1703,9 @@ fn draw_menu_entries_rt(
                             radiusY: 7.0,
                         };
                         rt.FillRoundedRectangle(&rr, &hover_br);
+                        if keyboard_focused {
+                            rt.DrawRoundedRectangle(&rr, &accent_br, 2.0, None);
+                        }
                     }
 
                     let glyph_w: Vec<u16> = icons::fluent_glyph(to_app_icon(*icon))
@@ -2177,11 +2199,23 @@ mod tests {
     use crate::design::icons::AppIcon;
     use crate::platform::win32::MonitorInfo;
     use windows::Win32::Foundation::RECT as WinRect;
+
     use windows_sys::Win32::Foundation::{POINT, RECT};
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
         VK_DOWN, VK_END, VK_ESCAPE, VK_LEFT, VK_RETURN, VK_RIGHT, VK_SPACE, VK_UP,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{WM_CLOSE, WM_KEYDOWN, WM_PAINT};
+
+    #[test]
+    fn pointer_hover_does_not_hide_keyboard_focus() {
+        assert_eq!(super::menu_row_emphasis(0, Some(0), Some(1)), (true, false));
+        assert_eq!(super::menu_row_emphasis(1, Some(0), Some(1)), (true, true));
+        assert_eq!(
+            super::menu_row_emphasis(2, Some(0), Some(1)),
+            (false, false)
+        );
+        assert_eq!(super::menu_row_emphasis(0, Some(0), None), (true, false));
+    }
 
     #[test]
     fn wndproc_guard_rejects_same_hwnd_reentry_and_allows_others() {

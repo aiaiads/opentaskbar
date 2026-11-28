@@ -11,7 +11,7 @@ const LANGS: &[&str] = &[
     "ru-RU", "tr-TR", "uk-UA", "zh-CN",
 ];
 
-const EXPECTED_KEY_COUNT: usize = 1487;
+const EXPECTED_KEY_COUNT: usize = 1687;
 
 const C3_NEW_KEYS: &[&str] = &[
     // Window picker and magnification labels.
@@ -204,6 +204,36 @@ fn placeholders(value: &str) -> Vec<&str> {
 /// User-visible labels that are already translated in every non-English catalog. They must
 /// never regress to the en-US text (a C3-style catalog merge once did exactly that).
 const TRANSLATED_EVERYWHERE: &[&str] = &[
+    "WidgetPanelHint",
+    "WidgetPreviewFlyout",
+    "WidgetFlyoutTrigger",
+    "WidgetFlyoutTriggerClick",
+    "WidgetFlyoutTriggerHover",
+    "SpeedTestResult",
+    "SpeedTestRunning",
+    "FocusBreakTitle",
+    "FocusBreakStart",
+    "FocusBreakSkip",
+    "FocusBreakCountdown",
+    "FocusBreakComplete",
+    "RadioOn",
+    "RadioOff",
+    "FullBackupInspect",
+    "FullBackupContents",
+    "ThemeEditorTitle",
+    "ThemeEditorSave",
+    "ThemeEditorReset",
+    "ThemeEditorAdvanced",
+    "SeekTo",
+    "SeekDuration",
+    "SeekUnavailable",
+    "HardwareUnavailable",
+    "StartMenuOpen",
+    "StartMenuClose",
+    "StartMenuToggle",
+    "ProfileHiddenApps",
+    "ErrorUpdateDockRunning",
+    "ContentAlignmentDescription",
     "Settings",
     "WindowPickerTitle",
     "WindowPickerPrevious",
@@ -255,19 +285,19 @@ const TRANSLATED_EVERYWHERE: &[&str] = &[
 /// feature labels) are intentionally unchanged here. A mass overwrite with English text raises
 /// the count and fails the gate; adding a real translation only lowers it.
 const ENGLISH_IDENTICAL_BUDGET: &[(&str, usize)] = &[
-    ("de-DE", 203),
-    ("es-ES", 232),
-    ("fr-FR", 252),
-    ("it-IT", 242),
-    ("ja-JP", 221),
-    ("ko-KR", 220),
-    ("nl-NL", 260),
-    ("pl-PL", 232),
-    ("pt-BR", 241),
-    ("ru-RU", 30),
-    ("tr-TR", 21),
-    ("uk-UA", 210),
-    ("zh-CN", 218),
+    ("de-DE", 175),
+    ("es-ES", 213),
+    ("fr-FR", 234),
+    ("it-IT", 225),
+    ("ja-JP", 199),
+    ("ko-KR", 198),
+    ("nl-NL", 248),
+    ("pl-PL", 211),
+    ("pt-BR", 222),
+    ("ru-RU", 52),
+    ("tr-TR", 38),
+    ("uk-UA", 188),
+    ("zh-CN", 193),
 ];
 
 #[test]

@@ -10,23 +10,32 @@ gated against it by `scripts/check-release-version.ps1`.
 
 - Consolidated Cargo, portable release, MSIX and CI build outputs under `artifacts/`.
 - Release packages now ship one app executable per architecture; the architecture-checked watchdog remains embedded and is extracted at runtime for crash recovery. The release manifest is schema version 3 and no longer lists a separate watchdog executable.
+- Added a per-user WiX v5 MSI installer per architecture (`OpenTaskbar-vX.Y.Z-stable-win-{x64,x86}.msi`) with a Destination Folder page so the app can be installed into any directory. It adds Start Menu and desktop shortcuts, an optional "Launch OpenTaskbar" checkbox, appears in Settings → Apps for uninstall, and leaves the portable EXE unchanged. Newer dev/stable builds replace older ones with the same `X.Y.Z`; the fourth MSI version field records the channel. `scripts/publish-rust-msi.ps1`, `scripts/check-rust-msi.ps1` and `packaging/msi/OpenTaskbar.wxs` build and verify it, including a silent install/uninstall smoke test into a custom folder in `rust-ci.yml` and `release.yml`; MSI assets are included in checksums and SLSA attestation.
+- The English MSI is accompanied by 13 small language transforms (`.mst`, one per remaining app locale) built from the same package; applying one localizes the wizard without shipping 13 more 24 MB installers.
+- Stable releases include generated winget manifests (`installer`, `defaultLocale` and `locale-en-US`, matching the winget-pkgs layout) and a Scoop manifest, all with hashes from `checksums.txt`; `scripts/publish-package-manager-manifests.ps1` and `scripts/check-package-manager-manifests.ps1` generate and verify them. Submission to winget-pkgs / Scoop buckets remains manual.
+- Added [Installing](docs/guides/installing.md) covering the wizard, language transforms, silent/custom-folder deployment and package-manager status.
 
 ### Removed features and stale code paths
 
-- Removed the bundled file manager, per-monitor top bar and Wi-Fi panel, including their launch modes, settings toggles, dock menu entries and 50 panel-only locale keys. The Rust catalog gate is now **1375 keys** in each of 14 languages; the frozen reference snapshots remain at 1046 keys.
+- Removed the bundled file manager, per-monitor top bar and Wi-Fi panel, including their launch modes, settings toggles, dock menu entries and 50 panel-only locale keys. The Rust catalog gate is now **1687 keys** in each of 14 languages; the frozen reference snapshots remain at 1046 keys.
 - Removed the remaining outdated documentation, history and source-path references. Documentation now describes the root workspace first — `Cargo.toml`, `crates/`, `scripts/` — alongside `docs/`, `resources/`, `packaging/`, `tests/` and `tools/`, plus the shared `%LOCALAPPDATA%\OpenTaskbar` data folder.
 
 ### Repository and pipeline
 
 - Flattened the Rust workspace into the repository root: `Cargo.toml`, `Cargo.lock`, `crates/` and the merged README now live at the top level; bundled data lives in `resources/fonts/`, `resources/assets/` and `resources/themes/`. CI path filters, packaging scripts, docs and test helpers resolve paths from the new root.
-- MSIX packaging uses `packaging/msix/AppxManifest.Rust.xml`; the release workflow builds x64/x86 Rust EXEs and ZIPs only.
+- MSIX packaging uses `packaging/msix/AppxManifest.Rust.xml`; the release workflow builds x64/x86 Rust EXEs, ZIPs and MSI installers from the same portable payload.
 
 ### Behavior and UI
 
+- Restored the shared `%LOCALAPPDATA%\OpenTaskbar\log.txt` diagnostics path (rotated to `log.old.txt`) so users, support instructions and the bug-report template all point at one file. An existing `opentaskbar.log` from the Rust-only build is moved over on first run.
+- Dynamic Island navigation chevrons, page dots, expand and pin controls are hidden at rest so widget chips fill the capsule; they reappear on hover, and an expanded detail card or pinned island keeps its controls reachable. The outer capsule width stays fixed while the viewport clip, chip layout and hit testing follow the same visibility state.
 - Improved primary button text contrast for stock and custom accents and made native DirectWrite surfaces use the selected font family. Custom themes should use `SurfaceDanger` for danger colors; `WidgetFocusAccent` no longer changes that role.
 - Task and AI agent previews now show their actual widget state; when their data is not initialized, the chip reports it as unavailable.
+- Widget previews use density-adjusted widths, active palette colors and proportional meter fills. Clipboard and shelf previews show live state, and unavailable AI quota windows no longer appear as zero usage. Corrected UI Automation client identifiers and improved switch and dropdown interaction targets.
+- Custom widgets show an unavailable state after a failed poll instead of presenting cached values as current; a later successful poll restores the latest data.
 - Improved bundled Solarized dark text contrast on Settings backgrounds and controls. Existing installed theme files are preserved and are not automatically replaced.
 - Added keyboard traversal and control-specific activation to widget flyouts, kept Dynamic Island selection through strip regrouping, and corrected low-battery fill and Focus Mode motion.
+- Network speed now distinguishes unavailable samples from zero traffic and uses a shared chart scale. If network counters reset, incomplete session totals are shown as unavailable until the next application session.
 - Kept Background Apps pins in a compact strip beside the Background Apps button with overflow in the flyout, and fixed opening a pin so it restores a window instead of launching helper executables.
 - Fixed launching Store/packaged apps and helper-process apps such as Steam from the dock; shortcuts can also be dropped onto the dock.
 - Refreshed Settings and Background Apps panels with coordinated light/dark styling, responsive navigation and inline pin/window controls.
@@ -41,7 +50,7 @@ gated against it by `scripts/check-release-version.ps1`.
 
 ### Documentation
 
-- Refreshed `README.md`, `PRIVACY.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `docs/**` and `.github/*.md` against the current Rust implementation: CLI modes, 22 catalog widgets, 14 languages / 1375 keys, theme packs, and journal/watchdog recovery.
+- Refreshed `README.md`, `PRIVACY.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `docs/**` and `.github/*.md` against the current Rust implementation: CLI modes, 22 catalog widgets, 14 languages / 1687 keys, theme packs, and journal/watchdog recovery.
 
 ## 0.3.5 - 2026-11-27
 
@@ -62,7 +71,7 @@ gated against it by `scripts/check-release-version.ps1`.
 
 - All settings are stored in `%LOCALAPPDATA%\OpenTaskbar\settings.json` with a shared PascalCase schema; unknown keys are preserved, invalid JSON is backed up before defaults are restored, and profiles round-trip without data loss.
 - Added a fourth per-surface material, True black (OLED), plus independent display-care settings: reduced glow, burn-in shift, low-battery/Night Light triggers, ambient mode and an animation frame cap. The 17 new locale keys are translated into all 14 catalogs.
-- All 14 Rust locale catalogs contain **1375 keys** with identical key sets; the frozen reference snapshots under `tests/reference/locales` stay at 1046 keys. `scripts/check-locale-parity.ps1` and `crates/opentaskbar-core/tests/i18n_parity.rs` enforce both counts, required keys, non-empty values and placeholder retention.
+- All 14 Rust locale catalogs contain **1687 keys** with identical key sets; the frozen reference snapshots under `tests/reference/locales` stay at 1046 keys. `scripts/check-locale-parity.ps1` and `crates/opentaskbar-core/tests/i18n_parity.rs` enforce both counts, required keys, non-empty values and placeholder retention.
 - Six bundled theme packs are installed into `%LOCALAPPDATA%\OpenTaskbar\Themes`. Widget packs resolve typed design tokens with a 256-token limit; unknown or wrongly typed values are skipped, and user surface settings always win over theme colors.
 
 ### Version gate

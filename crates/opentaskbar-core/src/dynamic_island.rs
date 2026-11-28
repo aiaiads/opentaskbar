@@ -225,6 +225,9 @@ pub fn should_show(
 }
 
 /// Clamps preferred island width to `[requested_min, requested_max]` and monitor width minus insets.
+///
+/// Never forces the island wider than the actual available monitor width minus insets
+/// (even on narrow / 300% DPI screens where available width is below 240 DIP).
 pub fn clamp_window_width(
     preferred: f32,
     monitor_width: f32,
@@ -235,9 +238,9 @@ pub fn clamp_window_width(
     if !monitor_width.is_finite() || monitor_width <= 0.0 {
         return preferred.clamp(240.0, 960.0);
     }
-    let available = (monitor_width - edge_inset.max(0.0) * 2.0).max(240.0);
-    let maximum = requested_max.max(240.0).min(available);
-    let minimum = requested_min.max(240.0).min(maximum);
+    let available = (monitor_width - edge_inset.max(0.0) * 2.0).max(1.0);
+    let maximum = requested_max.max(1.0).min(available);
+    let minimum = requested_min.max(1.0).min(maximum);
     let value = if preferred.is_finite() {
         preferred
     } else {
@@ -335,6 +338,13 @@ mod tests {
             clamp_window_width(1200.0, 1920.0, 360.0, 960.0, 16.0),
             960.0
         );
+        // Narrow / high-DPI monitors must never be forced wider than monitor_width - 2*inset.
+        let w_640_at_300pct = clamp_window_width(360.0, 640.0 / 3.0, 240.0, 960.0, 16.0);
+        assert!(w_640_at_300pct <= 640.0 / 3.0 - 32.0 + 0.01);
+        let w_800_at_300pct = clamp_window_width(360.0, 800.0 / 3.0, 240.0, 960.0, 16.0);
+        assert!(w_800_at_300pct <= 800.0 / 3.0 - 32.0 + 0.01);
+        let w_180 = clamp_window_width(360.0, 180.0, 240.0, 960.0, 16.0);
+        assert_eq!(w_180, 148.0);
     }
 
     /// Direct vectors from `DynamicIslandWindow.xaml.cs` (lines 22-25) and

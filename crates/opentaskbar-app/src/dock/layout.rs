@@ -1396,9 +1396,51 @@ pub fn overlap_scan_due(
     min_age_met && (dirty || periodic_due)
 }
 
+/// Unified motion preference resolved across app settings, Focus Mode, and OS reduced motion.
+///
+/// When `Reduced`, transitions resolve immediately to their final target state instead of
+/// running spring/frame loops (never freezing the dock or hiding target states).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MotionPolicy {
+    Full,
+    Reduced,
+}
+
+impl MotionPolicy {
+    pub fn allows_motion(self) -> bool {
+        matches!(self, Self::Full)
+    }
+}
+
+/// Resolves the effective motion policy combining the in-app toggle, Focus Mode, and
+/// OS `SPI_GETCLIENTAREAANIMATION` preference.
+pub fn resolve_motion_policy(
+    animations_enabled: bool,
+    focus_mode: bool,
+    os_client_area_animations: bool,
+) -> MotionPolicy {
+    if animations_enabled && !focus_mode && os_client_area_animations {
+        MotionPolicy::Full
+    } else {
+        MotionPolicy::Reduced
+    }
+}
+
 /// `DockSettings.EffectiveAnimationsEnabled`: the app toggle plus Focus Mode.
 pub fn effective_animations_enabled(animations_enabled: bool, focus_mode: bool) -> bool {
     animations_enabled && !focus_mode
+}
+
+/// Effective animation gate that also honors the Windows `SPI_GETCLIENTAREAANIMATION`
+/// accessibility preference for non-critical decorative motion (such as charging waves
+/// and secondary transitions).
+pub fn effective_decorative_motion_enabled(animations_enabled: bool, focus_mode: bool) -> bool {
+    resolve_motion_policy(
+        animations_enabled,
+        focus_mode,
+        crate::platform::win32::client_area_animations_enabled(),
+    )
+    .allows_motion()
 }
 
 /// Single gate for every magnification/fisheye path (app icons *and* shell
@@ -2737,6 +2779,23 @@ mod tests {
         assert_eq!(
             animation_tick_count(Duration::from_secs(5), Duration::from_millis(16)),
             312
+        );
+    }
+
+    #[test]
+    fn resolve_motion_policy_combines_app_focus_and_os_preference() {
+        assert_eq!(resolve_motion_policy(true, false, true), MotionPolicy::Full);
+        assert_eq!(
+            resolve_motion_policy(true, false, false),
+            MotionPolicy::Reduced
+        );
+        assert_eq!(
+            resolve_motion_policy(true, true, true),
+            MotionPolicy::Reduced
+        );
+        assert_eq!(
+            resolve_motion_policy(false, false, true),
+            MotionPolicy::Reduced
         );
     }
 

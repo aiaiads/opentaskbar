@@ -218,14 +218,16 @@ pub(super) fn friendly_name(exe_path: &str) -> String {
 }
 
 fn stem_name(exe_path: &str) -> String {
+    let fallback = loc::t("TrayAppNameFallback");
     let stem = Path::new(exe_path)
         .file_stem()
         .and_then(|s| s.to_str())
-        .unwrap_or("App");
+        .map(str::to_owned)
+        .unwrap_or_else(|| fallback.clone());
     let mut chars = stem.chars();
     match chars.next() {
         Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
-        None => "App".to_owned(),
+        None => fallback,
     }
 }
 
@@ -558,7 +560,7 @@ pub(super) fn open_background_apps_flyout(
             entries.push(MenuEntry::Separator);
             entries.push(MenuEntry::submenu(
                 MenuIcon::Terminal,
-                "System menu",
+                loc::t("SystemMenu"),
                 native_items,
             ));
         }

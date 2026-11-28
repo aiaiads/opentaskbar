@@ -83,6 +83,10 @@ const FOCUS_SESSIONS_MAX: i32 = 8;
 actions!(settings_navigation, [TabNext, TabPrevious]);
 actions!(settings_panels, [CloseWidgetPanel]);
 
+fn preview_meter_fill_width(ratio: f32, width: f32) -> Option<f32> {
+    (ratio.is_finite() && width.is_finite() && width >= 0.0).then(|| ratio.clamp(0.0, 1.0) * width)
+}
+
 fn set_border_thickness(settings: &mut DockSettings, surface: usize, value: f64) {
     let value = value.clamp(0.0, 8.0);
     match surface {
@@ -205,15 +209,19 @@ impl SettingsPage {
         }
     }
 
-    fn glyph(self) -> &'static str {
+    fn icon(self) -> crate::design::icons::AppIcon {
         match self {
-            Self::Dock => "\u{E90E}",
-            Self::Widgets => "\u{F246}",
-            Self::DynamicIsland => "\u{E8A1}",
-            Self::Themes => "\u{E790}",
-            Self::Preferences => "\u{E713}",
-            Self::About => "\u{E946}",
+            Self::Dock => crate::design::icons::AppIcon::NavDock,
+            Self::Widgets => crate::design::icons::AppIcon::NavWidgets,
+            Self::DynamicIsland => crate::design::icons::AppIcon::NavDynamicIsland,
+            Self::Themes => crate::design::icons::AppIcon::NavThemes,
+            Self::Preferences => crate::design::icons::AppIcon::Settings,
+            Self::About => crate::design::icons::AppIcon::NavAbout,
         }
+    }
+
+    fn glyph(self) -> &'static str {
+        crate::design::icons::glyph_for_icon(self.icon())
     }
 
     fn description(self) -> String {
@@ -316,18 +324,6 @@ fn widget_glyph(id: &str) -> &'static str {
         .iter()
         .find(|(key, _)| *key == id)
         .map_or(FALLBACK_WIDGET_GLYPH, |(_, glyph)| *glyph)
-}
-
-/// Uses a locale key when the translation catalog provides one, otherwise the
-/// current English fallback. Lets new keys be added to core locales without a
-/// UI-side behaviour change in the meantime.
-fn localized_action(key: &str, fallback: &str) -> String {
-    let translated = loc::t(key);
-    if translated == key {
-        fallback.to_owned()
-    } else {
-        translated
-    }
 }
 
 fn country_flag_path(country: &str) -> Option<SharedString> {
@@ -922,7 +918,7 @@ fn zip_unstore(bytes: &[u8]) -> Result<BTreeMap<String, Vec<u8>>, String> {
     for i in 0..archive.len() {
         let mut file = archive.by_index(i).map_err(|e| e.to_string())?;
         if file.compression() != zip::CompressionMethod::Stored {
-            return Err("compressed entries are not supported".to_owned());
+            return Err(loc::t("BackupCompressedEntriesUnsupported"));
         }
         let name = file.name().map_err(|e| e.to_string())?.into_owned();
         let mut data = Vec::with_capacity(file.size() as usize);
@@ -1058,7 +1054,7 @@ fn inspect_backup(bytes: &[u8]) -> BackupPreview {
     if !manifest_ok {
         return BackupPreview {
             valid: false,
-            error: Some("not an OpenTaskbar .otbackup archive".to_owned()),
+            error: Some(loc::t("BackupNotOtbackupArchive")),
             ..Default::default()
         };
     }
@@ -1076,7 +1072,7 @@ fn inspect_backup(bytes: &[u8]) -> BackupPreview {
         error: if settings.is_some() {
             None
         } else {
-            Some("settings.json is missing or corrupt".to_owned())
+            Some(loc::t("BackupSettingsMissingOrCorrupt"))
         },
         settings,
         theme_files,
@@ -1123,10 +1119,12 @@ fn import_backup_into(bytes: &[u8], root: &std::path::Path) -> Result<DockSettin
     if !preview.valid {
         return Err(preview
             .error
-            .unwrap_or_else(|| "invalid archive".to_owned()));
+            .unwrap_or_else(|| loc::t("BackupInvalidArchive")));
     }
     let entries = zip_unstore(bytes)?;
-    let mut next = preview.settings.ok_or("no settings in archive")?;
+    let mut next = preview
+        .settings
+        .ok_or_else(|| loc::t("BackupNoSettingsInArchive"))?;
     if let Some(pins) = entries.get("pins.json")
         && let Ok(value) = serde_json::from_slice::<Value>(pins)
     {
@@ -2951,7 +2949,10 @@ impl SettingsView {
         for (index, entry) in matches.into_iter().enumerate() {
             let target = entry.clone();
             let title = entry.title.clone();
-            let location = format!("{} · {}", entry.page.title(), entry.section);
+            let location = loc::t_fmt(
+                "SettingsSearchResultLocation",
+                &[&entry.page.title(), &entry.section],
+            );
             blocks.push(
                 div()
                     .id(SharedString::from(format!("search-result-{index}")))
@@ -3505,10 +3506,12 @@ impl SettingsView {
                                                 &[path.to_string_lossy().as_ref()],
                                             )
                                         } else {
-                                            format!(
-                                                "{}: {}",
-                                                path.to_string_lossy(),
-                                                preview.error.clone().unwrap_or_default()
+                                            loc::t_fmt(
+                                                "BackupErrorWithPath",
+                                                &[
+                                                    path.to_string_lossy().as_ref(),
+                                                    preview.error.as_deref().unwrap_or_default(),
+                                                ],
                                             )
                                         };
                                         this.backup_preview = Some(preview);
@@ -5115,15 +5118,17 @@ impl SettingsView {
     }
 
     fn render_widget_preview(&self, id: &str, t: &UiTheme, is_dark: bool) -> AnyElement {
-        let pal = crate::design::palette(is_dark);
+        let pal = crate::design::active_palette(is_dark);
         let c_rgba = |c: (u8, u8, u8), a: u8| rgba(crate::design::gpui_rgba(c, a));
         let widget_surface = ThemeManager::get_surface(SurfaceKind::Widget);
         let chip_height =
             crate::design::widget_height_dips(settings::effective_height(&self.settings));
-        let chip_width = self
-            .widget_runtime
-            .widget_width_dips_with_settings(id, &self.settings)
-            .max(76.0);
+        let chip_radius = crate::dock::dcomp::preview_chip_radius(chip_height);
+        let chip_width = self.widget_runtime.widget_width_dips_for_density(
+            id,
+            &self.settings,
+            settings::widget_density_for(&self.settings, id).clamp(0.45, 1.35),
+        );
         let opacity = (widget_surface.opacity.clamp(0.0, 1.0) * 255.0).round() as u8;
         let glass_alpha = ((0x10u16 * u16::from(opacity)) / 255) as u8;
         let chip_bg = match widget_surface.background {
@@ -5144,7 +5149,7 @@ impl SettingsView {
                 .h(px(chip_height))
                 .flex_shrink_0()
                 .px(px(8.0))
-                .rounded(px(12.0))
+                .rounded(px(chip_radius))
                 .bg(rgba(chip_bg))
                 .when(
                     widget_surface.background != SurfaceBackground::None,
@@ -5158,111 +5163,42 @@ impl SettingsView {
                 .into_any_element()
         };
 
-        // Crisp mini preview chips for clipboard and shelf.
-        match id {
-            "clipboard" => {
-                return chip(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(8.0))
-                        .child(icon_glyph(
-                            "\u{E77F}",
-                            13.5,
-                            crate::design::gpui_rgba(pal.widget_blue, 0xff),
-                        ))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .child(
-                                    div()
-                                        .text_size(px(fonts::scaled_size(11.0)))
-                                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                                        .text_color(rgba(t.dock_preview_fg))
-                                        .child(loc::t("WidgetClipboard")),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(px(fonts::scaled_size(9.0)))
-                                        .text_color(rgba(t.dock_preview_sub))
-                                        .child(format!(
-                                            "{} max",
-                                            self.settings.clipboard_max_items()
-                                        )),
-                                ),
-                        ),
-                );
-            }
-            "shelf" => {
-                return chip(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(8.0))
-                        .child(icon_glyph(
-                            "\u{E8B7}",
-                            13.5,
-                            crate::design::gpui_rgba(pal.warning, 0xff),
-                        ))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .child(
-                                    div()
-                                        .text_size(px(fonts::scaled_size(11.0)))
-                                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                                        .text_color(rgba(t.dock_preview_fg))
-                                        .child(loc::t("WidgetFileShelf")),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(px(fonts::scaled_size(9.0)))
-                                        .text_color(rgba(t.dock_preview_sub))
-                                        .child(loc::t("ShelfEmptyHint")),
-                                ),
-                        ),
-                );
-            }
-            _ => {}
-        }
-
         let spec = self.widget_runtime.chip_spec(id, &self.settings, is_dark);
-        let mini_bar = |ratio: f32, col: (u8, u8, u8), bar_w: f32| {
-            let fill_w = (bar_w * ratio.clamp(0.0, 1.0))
-                .round()
-                .max(if ratio > 0.01 { 3.0 } else { 0.0 });
+        let meter = |ratio: f32, col: (u8, u8, u8), bar_w: f32, height: f32| {
+            let Some(fill_w) = preview_meter_fill_width(ratio, bar_w) else {
+                return div()
+                    .w(px(bar_w))
+                    .text_size(px(fonts::scaled_size(9.0)))
+                    .text_color(rgba(t.dock_preview_sub))
+                    .overflow_hidden()
+                    .child(loc::t("SystemDataUnavailable"))
+                    .into_any_element();
+            };
             div()
                 .w(px(bar_w))
-                .h(px(4.0))
-                .rounded(px(2.0))
+                .h(px(height))
+                .rounded(px(height / 2.0))
                 .bg(rgba(track_bg))
                 .overflow_hidden()
                 .child(
                     div()
                         .w(px(fill_w))
                         .h_full()
-                        .rounded(px(2.0))
+                        .rounded(px(height / 2.0))
                         .bg(c_rgba(col, 0xff)),
                 )
+                .into_any_element()
         };
-
-        let storage_bar = |ratio: f32, col: (u8, u8, u8), bar_w: f32| {
-            let fill_w = (bar_w * ratio.clamp(0.0, 1.0)).round();
-            div()
-                .w(px(bar_w))
-                .h(px(2.0))
-                .rounded(px(1.0))
-                .bg(rgba(track_bg))
-                .overflow_hidden()
-                .child(
-                    div()
-                        .w(px(fill_w))
-                        .h_full()
-                        .rounded(px(1.0))
-                        .bg(c_rgba(col, 0xff)),
-                )
+        let mini_bar = |ratio, col, width| meter(ratio, col, width, 4.0);
+        let storage_bar = |ratio, col, width| meter(ratio, col, width, 2.0);
+        let quota_bar = |ratio: Option<f32>, col, width| match ratio {
+            Some(value) => mini_bar(value, col, width),
+            None => div()
+                .w(px(width))
+                .text_size(px(fonts::scaled_size(9.0)))
+                .text_color(rgba(t.dock_preview_sub))
+                .child("—")
+                .into_any_element(),
         };
 
         let vdiv = || {
@@ -5798,7 +5734,7 @@ impl SettingsView {
                             |(lbl, used, col, reset)| {
                                 hrow(5.0)
                                     .child(txt(9.0, sub, lbl).w(px(18.0)))
-                                    .child(mini_bar(used, col, 48.0))
+                                    .child(quota_bar(used, col, 48.0))
                                     .child(txt(9.0, sub, reset))
                             },
                         ))),
@@ -5821,7 +5757,7 @@ impl SettingsView {
                                         .child(txt(8.5, sub, lbl))
                                         .child(txt_w(9.0, gpui::FontWeight::SEMIBOLD, fg, val)),
                                 )
-                                .child(mini_bar(used, col, 40.0))
+                                .child(quota_bar(used, col, 40.0))
                         },
                     ))),
             ),
@@ -5841,7 +5777,7 @@ impl SettingsView {
                                     .child(txt_w(11.0, gpui::FontWeight::SEMIBOLD, fg, value_text))
                                     .child(txt(9.0, sub, meta_text)),
                             )
-                            .child(mini_bar(used, bar_color, 72.0)),
+                            .child(quota_bar(used, bar_color, 72.0)),
                     ),
             ),
             WidgetChipSpec::AiBalance {
@@ -6584,7 +6520,12 @@ impl SettingsView {
         let scale_pct = (self.settings.dock_scale * 100.0).round() as i32;
         let width_label = self.settings.dock_custom_width_dips.map_or_else(
             || loc::t("DockWidthAuto"),
-            |w| format!("{} ({:.0}px)", loc::t("DockWidthPixels"), w),
+            |w| {
+                loc::t_fmt(
+                    "DockWidthPixelsValue",
+                    &[&loc::t("DockWidthPixels"), &format!("{w:.0}")],
+                )
+            },
         );
 
         // Runtime layout modes (WS-1 fields). These feed `dock::apply_runtime_settings`
@@ -8018,7 +7959,10 @@ impl SettingsView {
                 setting_row(
                     t,
                     Some("\u{E790}"),
-                    format!("{label} · {}", loc::t("BorderStyleLabel")),
+                    loc::t_fmt(
+                        "BorderStyleRowLabel",
+                        &[&label, &loc::t("BorderStyleLabel")],
+                    ),
                     div()
                         .flex()
                         .items_center()
@@ -8230,7 +8174,10 @@ impl SettingsView {
                                 "AnimationFpsValue",
                                 &[&fps.clamp(15, max_hz).to_string()],
                             ),
-                            None => format!("{} ({max_hz} Hz)", loc::t("AnimationFpsAuto")),
+                            None => loc::t_fmt(
+                                "AnimationFpsAutoWithCap",
+                                &[&loc::t("AnimationFpsAuto"), &max_hz.to_string()],
+                            ),
                         };
                         dim_when(
                             !self.settings.animations_enabled,
@@ -8482,23 +8429,23 @@ impl SettingsView {
                     TemperatureUnit::Celsius => "°C",
                     TemperatureUnit::Fahrenheit => "°F",
                 };
-                Some(format!("{city} · {unit}"))
+                Some(loc::t_fmt("WeatherCityWithUnit", &[city, unit]))
             }
             "stats" => {
                 let mut parts = Vec::new();
                 if self.settings.stats_meters & 1 != 0 {
-                    parts.push("CPU");
+                    parts.push("CPU".to_owned());
                 }
                 if self.settings.stats_meters & 2 != 0 {
-                    parts.push("RAM");
+                    parts.push("RAM".to_owned());
                 }
                 if self.settings.stats_meters & 16 != 0 {
-                    parts.push("GPU");
+                    parts.push("GPU".to_owned());
                 }
                 if self.settings.stats_meters & 32 != 0 {
                     parts.push(match self.settings.weather_unit {
-                        TemperatureUnit::Celsius => "GPU °C",
-                        TemperatureUnit::Fahrenheit => "GPU °F",
+                        TemperatureUnit::Celsius => loc::t("GpuCelsius"),
+                        TemperatureUnit::Fahrenheit => loc::t("GpuFahrenheit"),
                     });
                 }
                 Some(if parts.is_empty() {
@@ -8661,7 +8608,10 @@ impl SettingsView {
             if probe.env_var_hint.is_empty() {
                 loc::t("AiUsageEnvActive")
             } else {
-                format!("{} ({})", loc::t("AiUsageEnvActive"), probe.env_var_hint)
+                loc::t_fmt(
+                    "AiUsageEnvActiveWithVariable",
+                    &[&loc::t("AiUsageEnvActive"), probe.env_var_hint],
+                )
             }
         } else if probe.has_token {
             let source_tag = match probe.source {
@@ -8675,7 +8625,10 @@ impl SettingsView {
             if source_tag.is_empty() {
                 loc::t("AiUsageAccountConnected")
             } else {
-                format!("{} · {source_tag}", loc::t("AiUsageAccountConnected"))
+                loc::t_fmt(
+                    "AiUsageStatusWithSource",
+                    &[&loc::t("AiUsageAccountConnected"), source_tag],
+                )
             }
         } else {
             loc::t("AiUsageAccountSignInRequired")
@@ -8966,12 +8919,14 @@ impl SettingsView {
 
             let secret_input = TextInput::new(secret_inner, focus_handle, cx.entity());
             let key_desc = if probe.env_override && !probe.env_var_hint.is_empty() {
-                format!("{} ({})", loc::t("AiUsageEnvActive"), probe.env_var_hint)
+                loc::t_fmt(
+                    "AiUsageEnvActiveWithVariable",
+                    &[&loc::t("AiUsageEnvActive"), probe.env_var_hint],
+                )
             } else if !probe.env_var_hint.is_empty() {
-                format!(
-                    "{} · {}",
-                    loc::t("AiUsageApiKeyPlaceholder"),
-                    probe.env_var_hint
+                loc::t_fmt(
+                    "AiUsageApiKeyPlaceholderWithVariable",
+                    &[&loc::t("AiUsageApiKeyPlaceholder"), probe.env_var_hint],
                 )
             } else {
                 loc::t("AiUsageApiKeyPlaceholder")
@@ -9315,7 +9270,9 @@ impl SettingsView {
                             t,
                             [15, 30, 60, 120, 300]
                                 .into_iter()
-                                .map(|secs| (format!("{secs}s"), secs))
+                                .map(|secs| {
+                                    (loc::t_fmt("SecondsValue", &[&secs.to_string()]), secs)
+                                })
                                 .collect(),
                             self.settings.wireless_battery_poll_seconds,
                             |this, secs, cx| {
@@ -9354,7 +9311,10 @@ impl SettingsView {
                             "btn-bt-restore-ignored",
                             t,
                             if ignored_count > 0 {
-                                format!("{} ({ignored_count})", loc::t("Restore"))
+                                loc::t_fmt(
+                                    "RestoreIgnoredCount",
+                                    &[&loc::t("Restore"), &ignored_count.to_string()],
+                                )
                             } else {
                                 loc::t("Restore")
                             },
@@ -9563,7 +9523,7 @@ impl SettingsView {
                         .overflow_hidden()
                         .text_size(px(fonts::scaled_size(12.0)))
                         .text_color(rgba(t.text_secondary))
-                        .child("https://…/calendar.ics")
+                        .child(loc::t("TodoIcalUrlPlaceholder"))
                 } else {
                     div()
                         .flex_1()
@@ -9659,7 +9619,7 @@ impl SettingsView {
                             "todo-ical-poll-minutes",
                             t,
                             self.settings.ical_poll_minutes() as i32,
-                            " min",
+                            &loc::t("MinutesSuffix"),
                             5,
                             120,
                             5,
@@ -9811,7 +9771,7 @@ impl SettingsView {
                     "countdown-default-minutes",
                     t,
                     self.settings.countdown_default_minutes() as i32,
-                    " min",
+                    &loc::t("MinutesSuffix"),
                     1,
                     180,
                     1,
@@ -9888,7 +9848,7 @@ impl SettingsView {
                 row = row.child(compact_card_button(
                     SharedString::from(format!("wapprove-{wid}")),
                     t,
-                    localized_action("WidgetApprove", "Approve"),
+                    loc::t("WidgetApprove"),
                     true,
                     cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
@@ -9944,9 +9904,11 @@ impl SettingsView {
                 false,
                 cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
-                    if let Some(path) =
-                        crate::ui::prompt::open_file("Choose widget icon", "PNG image", "*.png")
-                    {
+                    if let Some(path) = crate::ui::prompt::open_file(
+                        &loc::t("ChooseWidgetIcon"),
+                        &loc::t("WidgetIconFilterName"),
+                        "*.png",
+                    ) {
                         let mut overrides =
                             widgets::setting_value(&this.settings, "CustomWidgetIcons")
                                 .and_then(|v| v.as_object().cloned())
@@ -10041,7 +10003,7 @@ impl SettingsView {
         }
         if widgets::custom_widgets::is_custom(wid) {
             let status = if !widgets::custom_widgets::is_approved(wid, &self.settings) {
-                Some(localized_action("ApprovalRequired", "Approval required"))
+                Some(loc::t("ApprovalRequired"))
             } else {
                 widgets::custom_widgets::error(wid)
             };
@@ -10406,7 +10368,7 @@ impl SettingsView {
         let auto_close_label = if auto_close_secs == 0 {
             loc::t("QuickOff")
         } else {
-            format!("{auto_close_secs}s")
+            loc::t_fmt("SecondsValue", &[&auto_close_secs.to_string()])
         };
 
         let di_disabled = !self.settings.dynamic_island_enable;
@@ -11001,7 +10963,7 @@ impl SettingsView {
                                 "hud-duration-ms",
                                 t,
                                 self.settings.hud_duration_ms() as i32,
-                                " ms",
+                                &loc::t("MillisecondsSuffix"),
                                 600,
                                 6000,
                                 200,
@@ -11044,7 +11006,7 @@ impl SettingsView {
                                 "island-notif-duration",
                                 t,
                                 self.settings.island_notifications_duration_ms() as i32,
-                                " ms",
+                                &loc::t("MillisecondsSuffix"),
                                 1500,
                                 12_000,
                                 500,
@@ -11517,7 +11479,7 @@ impl SettingsView {
                     let b_name = HotkeySlot::from_settings_key(b)
                         .map(|s| loc::t(s.title_key()))
                         .unwrap_or_else(|| b.clone());
-                    format!("{a_name} / {b_name}")
+                    loc::t_fmt("HotkeyConflictPair", &[&a_name, &b_name])
                 })
                 .collect::<Vec<_>>()
                 .join(" · ");
@@ -11549,9 +11511,9 @@ impl SettingsView {
                                     .text_size(px(fonts::scaled_size(11.5)))
                                     .font_weight(gpui::FontWeight::MEDIUM)
                                     .text_color(rgba(warn_fg))
-                                    .child(format!(
-                                        "{}: {detail}",
-                                        loc::t("HotkeyConflictWarning")
+                                    .child(loc::t_fmt(
+                                        "HotkeyConflictWithDetail",
+                                        &[&loc::t("HotkeyConflictWarning"), &detail],
                                     )),
                             ),
                     )
@@ -12392,7 +12354,10 @@ impl Render for SettingsView {
                         .bg(rgba(t.destructive_soft))
                         .text_color(rgba(t.destructive))
                         .text_size(px(fonts::scaled_size(13.0)))
-                        .child(format!("{} — {reason}", loc::t("SettingsSaveError"))),
+                        .child(loc::t_fmt(
+                            "SettingsSaveErrorWithReason",
+                            &[&loc::t("SettingsSaveError"), &reason],
+                        )),
                 )
             })
             .child(scroll_wrap);
@@ -12709,6 +12674,18 @@ mod tests {
     use gpui::{WindowBounds, px, size};
     use opentaskbar_core::i18n as loc;
     use serde_json::Map;
+
+    #[test]
+    fn preview_meter_preserves_small_values_and_rejects_nonfinite_data() {
+        for ratio in [0.0, 0.01, 0.011, 0.5, 1.0] {
+            let width = super::preview_meter_fill_width(ratio, 100.0);
+            assert_eq!(width, Some(ratio * 100.0));
+        }
+        assert_eq!(super::preview_meter_fill_width(-1.0, 100.0), Some(0.0));
+        assert_eq!(super::preview_meter_fill_width(2.0, 100.0), Some(100.0));
+        assert_eq!(super::preview_meter_fill_width(f32::NAN, 100.0), None);
+        assert_eq!(super::preview_meter_fill_width(f32::INFINITY, 100.0), None);
+    }
 
     #[test]
     fn widget_glyphs_avoid_unassigned_codepoints() {

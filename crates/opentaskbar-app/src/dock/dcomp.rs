@@ -167,6 +167,28 @@ impl ChipCardStyle {
             surface: design::theme::ThemeManager::get_surface(design::theme::SurfaceKind::Widget),
         }
     }
+
+    fn radius(&self, height: f32) -> f32 {
+        use opentaskbar_core::settings::SurfaceBackground;
+
+        if matches!(
+            self.surface.background,
+            SurfaceBackground::Solid | SurfaceBackground::TrueBlack
+        ) {
+            island_geo::CHIP_RADIUS_DIPS
+        } else if let Some(theme) = self.themed {
+            theme
+                .radius
+                .unwrap_or(island_geo::CHIP_RADIUS_DIPS)
+                .min(height * 0.5)
+        } else {
+            island_geo::CHIP_RADIUS_DIPS
+        }
+    }
+}
+
+pub(crate) fn preview_chip_radius(height: f32) -> f32 {
+    ChipCardStyle::resolve(ChipChrome::Card).radius(height)
 }
 
 /// First visible colour carried by a theme-pack / editor override token. The stock
@@ -309,13 +331,13 @@ pub enum WidgetChipSpec {
     /// `AiUsageWidget.cs` triple-column OpenCode layout (`1h | 7d | 30d`)
     AiOpenCode {
         /// `(short_label, pct_text, used_01, bar_color, reset_text)`
-        columns: Vec<(String, String, f32, Rgb, String)>,
+        columns: Vec<(String, String, Option<f32>, Rgb, String)>,
     },
     /// `AiUsageWidget.cs` Copilot inline layout (`Logo + Copilot | Value/Meta + 31x4 mini bar`)
     AiCopilot {
         value_text: String,
         meta_text: String,
-        used: f32,
+        used: Option<f32>,
         bar_color: Rgb,
     },
     /// `AiUsageWidget.cs` DeepSeek / OpenRouter tinted balance card (`29x29 circular tinted well + Name / 16px Balance`)
@@ -344,7 +366,7 @@ pub enum WidgetChipSpec {
     },
 }
 
-type AiQuotaRow = (String, f32, Rgb, String);
+type AiQuotaRow = (String, Option<f32>, Rgb, String);
 
 impl WidgetChipSpec {
     /// Writes the spec and any side-channel chip visual hints into a reusable buffer so per-widget
@@ -528,7 +550,10 @@ impl WidgetChipSpec {
             Self::AiDual { rows, .. } => rows
                 .iter()
                 .map(|(name, used, _, reset)| {
-                    let pct = crate::widgets::format_percent((used * 100.0).round() as u32);
+                    let pct = used.map_or_else(
+                        || opentaskbar_core::i18n::t("SystemDataUnavailable"),
+                        |value| crate::widgets::format_percent((value * 100.0).round() as u32),
+                    );
                     line(name, format!("{pct} · {reset}"))
                 })
                 .collect(),
@@ -662,6 +687,10 @@ pub struct DcompEngine {
     /// Chip typography is a fixed set; creating 21 formats on every chip redraw cost ~300+
     /// COM object constructions/sec during the 15 Hz battery animation.
     text_formats: Mutex<HashMap<(u16, bool, u8), IDWriteTextFormat>>,
+    /// Cached OpenType `tnum` (tabular lining figures) typography, immutable for factory lifetime.
+    tnum_typo: windows::Win32::Graphics::DirectWrite::IDWriteTypography,
+    /// Cached round-cap/round-join stroke style, immutable for D2D factory lifetime.
+    round_stroke: ID2D1StrokeStyle,
     dcomp_device: IDCompositionDevice,
     _target: IDCompositionTarget,
     pub root: IDCompositionVisual,
@@ -689,6 +718,54 @@ fn hairline_bounds_dips(center: f32, dpi: f32) -> (f32, f32) {
 
 fn battery_fill_fraction(percent: u32) -> f32 {
     percent.min(100) as f32 / 100.0
+}
+
+/// Resolves chip selection fill and stroke from the active semantic palette so custom theme
+/// packs drive selected chip states consistently across renderers.
+/// Non-overlapping horizontal layout for one `AiDual` row: `(lbl_r, bar_l, bar_w, reset_rect)`.
+/// Never produces negative widths or right-edge overflow even on narrow chips.
+fn ai_dual_row_geometry(width_dips: f32) -> (f32, f32, f32, Option<(f32, f32)>) {
+    let rx = 38.0_f32;
+    let right_edge = (width_dips - 7.0).max(rx + 4.0);
+    let avail = (right_edge - rx).max(4.0);
+    let lbl_w = 21.0_f32.min(avail * 0.35);
+    let bar_l = rx + lbl_w + 3.0;
+    let rem = (right_edge - bar_l).max(0.0);
+    let want_reset = (avail * 0.40).clamp(24.0, 56.0);
+    if rem >= 34.0 {
+        let reset_w = want_reset.min((rem - 18.0).max(0.0));
+        let bar_w = (rem - reset_w - 5.0).clamp(12.0, 44.0).min(rem);
+        let reset_l = bar_l + bar_w + 5.0;
+        let reset = (right_edge - reset_l >= 14.0).then_some((reset_l, right_edge));
+        (rx + lbl_w, bar_l, bar_w, reset)
+    } else {
+        (rx + lbl_w, bar_l, rem.clamp(0.0, 44.0), None)
+    }
+}
+
+/// Non-overlapping column geometry for 3-column `AiOpenCode` chips: `(col_w, lbl_frac, pct_start_frac)`.
+fn ai_opencode_column_width(width_dips: f32) -> f32 {
+    let (start_x, col_gap) = (39.0_f32, 7.0_f32);
+    ((width_dips - start_x - 8.0 - col_gap * 2.0) / 3.0).max(1.0)
+}
+
+fn chip_selection_colors(pal: &design::Palette, is_dark: bool) -> (D2D1_COLOR_F, D2D1_COLOR_F) {
+    let fill_a = if is_dark { 0.26 } else { 0.22 };
+    let stroke_a = if is_dark { 0.52 } else { 0.48 };
+    (
+        color_rgba(
+            pal.selected_fill.0,
+            pal.selected_fill.1,
+            pal.selected_fill.2,
+            fill_a,
+        ),
+        color_rgba(
+            pal.selected_stroke.0,
+            pal.selected_stroke.1,
+            pal.selected_stroke.2,
+            stroke_a,
+        ),
+    )
 }
 
 unsafe fn set_dpi_transform(dc: &ID2D1DeviceContext, dpi: f32) -> Matrix3x2 {
@@ -873,6 +950,27 @@ impl DcompEngine {
             fmt
         };
 
+        // OpenType `tnum` (tabular lining figures) cached once per engine instance.
+        let tnum_typo = unsafe {
+            let typo = dwrite_factory.CreateTypography()?;
+            let _ = typo
+                .AddFontFeature(windows::Win32::Graphics::DirectWrite::DWRITE_FONT_FEATURE {
+                nameTag:
+                    windows::Win32::Graphics::DirectWrite::DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES,
+                parameter: 1,
+            });
+            typo
+        };
+        let stroke_props = D2D1_STROKE_STYLE_PROPERTIES1 {
+            startCap: D2D1_CAP_STYLE_ROUND,
+            endCap: D2D1_CAP_STYLE_ROUND,
+            lineJoin: D2D1_LINE_JOIN_ROUND,
+            miterLimit: 10.0,
+            ..Default::default()
+        };
+        let round_stroke: ID2D1StrokeStyle =
+            unsafe { d2d_factory.CreateStrokeStyle(&stroke_props, None)?.into() };
+
         let dcomp_device: IDCompositionDevice = unsafe { DCompositionCreateDevice2(&d2d_device)? };
         let target = unsafe {
             dcomp_device.CreateTargetForHwnd(HWND(hwnd as *mut core::ffi::c_void), true)?
@@ -892,6 +990,8 @@ impl DcompEngine {
             tooltip_format,
             fallback_format,
             text_formats: Mutex::new(HashMap::new()),
+            tnum_typo,
+            round_stroke,
             dcomp_device,
             _target: target,
             root,
@@ -1268,42 +1368,11 @@ impl DcompEngine {
         let fmt_10_c = self.cached_text_format(design::fonts::scaled_size(10.0), false, 0)?;
         let fmt_9_l = self.cached_text_format(design::fonts::scaled_size(9.0), false, 1)?;
 
-        // OpenType `tnum` (tabular lining figures) so clocks, timers, and metrics never jitter horizontally.
-        let tnum_typo = unsafe {
-            let typo = self.dwrite_factory.CreateTypography()?;
-            let _ = typo
-                .AddFontFeature(windows::Win32::Graphics::DirectWrite::DWRITE_FONT_FEATURE {
-                nameTag:
-                    windows::Win32::Graphics::DirectWrite::DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES,
-                parameter: 1,
-            });
-            typo
-        };
-
-        let stroke_props = D2D1_STROKE_STYLE_PROPERTIES1 {
-            startCap: D2D1_CAP_STYLE_ROUND,
-            endCap: D2D1_CAP_STYLE_ROUND,
-            lineJoin: D2D1_LINE_JOIN_ROUND,
-            miterLimit: 10.0,
-            ..Default::default()
-        };
-        let stroke: ID2D1StrokeStyle = unsafe {
-            self.d2d_factory
-                .CreateStrokeStyle(&stroke_props, None)?
-                .into()
-        };
+        let tnum_typo = self.tnum_typo.clone();
+        let stroke = self.round_stroke.clone();
 
         let div_c = color_rgba(pal.border_rgb.0, pal.border_rgb.1, pal.border_rgb.2, 0.85);
-        let sel_fill_c = if is_dark {
-            color_rgba(0x5b, 0x92, 0xff, 0.20)
-        } else {
-            color_rgba(0x24, 0x74, 0xe9, 0.15)
-        };
-        let sel_stroke_c = if is_dark {
-            color_rgba(0x91, 0xb8, 0xff, 0.47)
-        } else {
-            color_rgba(0x2c, 0x74, 0xe9, 0.44)
-        };
+        let (sel_fill_c, sel_stroke_c) = chip_selection_colors(&pal, is_dark);
         let surf_sel_c = if is_dark {
             color_rgba(0xff, 0xff, 0xff, 0.08)
         } else {
@@ -2811,10 +2880,7 @@ impl DcompEngine {
                     draw_brand(provider_id, rect(10.0, cy - 8.0, 26.0, cy + 8.0), brand_color.unwrap_or(pal.text_primary))?;
                     draw_vdiv(32.0, 18.0);
                     let rx = 38.0;
-                    let avail = (width_dips - rx - 8.0).max(40.0);
-                    let lbl_w = 21.0_f32;
-                    let reset_w = (avail * 0.40).clamp(28.0, 56.0);
-                    let bw = (avail - lbl_w - reset_w - 8.0).clamp(18.0, 44.0);
+                    let (lbl_r, bl, bw, reset_span) = ai_dual_row_geometry(width_dips);
                     let muted_tr = dc.CreateSolidColorBrush(
                         &if is_dark {
                             color_rgba(0x7c, 0x86, 0x98, 0.35)
@@ -2829,10 +2895,17 @@ impl DcompEngine {
                     for (idx, (lbl, used, bar_col, reset_txt)) in rows.iter().enumerate() {
                         let y1 = start_y + idx as f32 * (row_h + row_gap);
                         let y2 = y1 + row_h;
-                        draw_text(lbl, &fmt_10_b_l, rect(rx, y1, rx + lbl_w, y2), &s_brush);
-                        let bl = rx + lbl_w + 3.0;
-                        draw_bar(dc, bl, (y1 + y2) * 0.5 - 2.0, bw, 4.0, 2.0, *used, 1.0, &muted_tr, *bar_col, 0.98)?;
-                        draw_text(reset_txt, &fmt_10_l, rect(bl + bw + 5.0, y1, width_dips - 7.0, y2), &p_brush);
+                        draw_text(lbl, &fmt_10_b_l, rect(rx, y1, lbl_r, y2), &s_brush);
+                        if bw >= 4.0 {
+                            if let Some(used) = used {
+                                draw_bar(dc, bl, (y1 + y2) * 0.5 - 2.0, bw, 4.0, 2.0, *used, 1.0, &muted_tr, *bar_col, 0.98)?;
+                            } else {
+                                draw_text("—", &fmt_10_l, rect(bl, y1, bl + bw, y2), &s_brush);
+                            }
+                        }
+                        if let Some((rl, rr)) = reset_span {
+                            draw_text(reset_txt, &fmt_10_l, rect(rl, y1, rr, y2), &p_brush);
+                        }
                     }
                 }
                 WidgetChipSpec::AiOpenCode { columns } => {
@@ -2841,14 +2914,18 @@ impl DcompEngine {
                     draw_brand("aiusage_opencode", rect(10.0, cy - 8.0, 26.0, cy + 8.0), brand_col)?;
                     draw_vdiv(32.0, 18.0);
                     let (start_x, col_gap) = (39.0, 7.0);
-                    let col_w = (width_dips - start_x - 8.0 - col_gap * 2.0).max(90.0) / 3.0;
+                    let col_w = ai_opencode_column_width(width_dips);
                     let top_y = cy - 28.0_f32.min(height_dips - 6.0) * 0.5;
                     for (ci, (lbl, pct_txt, used, bar_col, reset_txt)) in columns.iter().take(3).enumerate() {
                         let cx_l = start_x + ci as f32 * (col_w + col_gap);
-                        draw_text(lbl, &fmt_10_l, rect(cx_l, top_y, cx_l + col_w * 0.48, top_y + 12.0), &s_brush);
-                        draw_text(pct_txt, &fmt_11_b_r, rect(cx_l + col_w * 0.35, top_y, cx_l + col_w, top_y + 12.0), &p_brush);
+                        let lbl_r = cx_l + col_w * 0.45;
+                        let pct_l = (lbl_r + 1.0).min(cx_l + col_w);
+                        draw_text(lbl, &fmt_10_l, rect(cx_l, top_y, lbl_r, top_y + 12.0), &s_brush);
+                        draw_text(pct_txt, &fmt_11_b_r, rect(pct_l, top_y, cx_l + col_w, top_y + 12.0), &p_brush);
                         let by = top_y + 13.5;
-                        draw_bar(dc, cx_l, by, col_w, 3.0, 1.5, *used, 1.0, &tr_brush, *bar_col, 0.98)?;
+                        if let Some(used) = used {
+                            draw_bar(dc, cx_l, by, col_w, 3.0, 1.5, *used, 1.0, &tr_brush, *bar_col, 0.98)?;
+                        }
                         draw_text(reset_txt, &fmt_9_l, rect(cx_l, by + 4.0, cx_l + col_w, (by + 15.0).min(height_dips - 2.0)), &s_brush);
                     }
                 }
@@ -2863,7 +2940,14 @@ impl DcompEngine {
                     draw_brand("aiusage_copilot", rect(10.0, cy - 8.0, 26.0, cy + 8.0), brand_col)?;
                     draw_vdiv(32.0, 18.0);
                     let tx = 39.0;
-                    if value_text.is_empty() || value_text == "—" {
+                    if let Some(used) = used {
+                        let bw = (width_dips * 0.24).clamp(24.0, 36.0);
+                        let bl = (width_dips - bw - 8.0).max(tx + 34.0);
+                        let mid = height_dips * 0.50;
+                        draw_text(value_text, &fmt_12_b_l, rect(tx, (mid - 13.5).max(2.0), bl - 5.0, mid + 1.0), &p_brush);
+                        draw_text(meta_text, &fmt_10_l, rect(tx, mid - 0.5, bl - 5.0, (mid + 12.5).min(height_dips - 2.0)), &s_brush);
+                        draw_bar(dc, bl, cy - 2.0, bw, 4.0, 2.0, *used, 1.0, &tr_brush, *bar_color, 0.98)?;
+                    } else {
                         let status = if meta_text.is_empty() { value_text.as_str() } else { meta_text.as_str() };
                         let avail_w = (width_dips - tx - 8.0).max(24.0);
                         let status_fmt = if measure_text_w(status, &fmt_11_l) <= avail_w {
@@ -2874,13 +2958,6 @@ impl DcompEngine {
                             &fmt_9_l
                         };
                         draw_text(status, status_fmt, rect(tx, 0.0, width_dips - 8.0, height_dips), &s_brush);
-                    } else {
-                        let bw = (width_dips * 0.24).clamp(24.0, 36.0);
-                        let bl = (width_dips - bw - 8.0).max(tx + 34.0);
-                        let mid = height_dips * 0.50;
-                        draw_text(value_text, &fmt_12_b_l, rect(tx, (mid - 13.5).max(2.0), bl - 5.0, mid + 1.0), &p_brush);
-                        draw_text(meta_text, &fmt_10_l, rect(tx, mid - 0.5, bl - 5.0, (mid + 12.5).min(height_dips - 2.0)), &s_brush);
-                        draw_bar(dc, bl, cy - 2.0, bw, 4.0, 2.0, *used, 1.0, &tr_brush, *bar_color, 0.98)?;
                     }
                 }
                 WidgetChipSpec::AiBalance {
@@ -3780,10 +3857,7 @@ unsafe fn draw_chip_card(
 
     // Theme pack / editor overrides: tint the card from `ThemeManager` tokens.
     if let Some(theme) = style.themed {
-        let radius = theme
-            .radius
-            .unwrap_or(island_geo::CHIP_RADIUS_DIPS)
-            .min(height_dips * 0.5);
+        let radius = style.radius(height_dips);
         let solid = |color: design::tokens::Rgba, alpha_scale: f32| {
             color_rgba(
                 color.r,
@@ -4097,6 +4171,9 @@ pub struct IslandChromeRender<'a> {
     pub expanded: bool,
     pub hovered_btn: Option<IslandButton>,
     pub pressed_btn: Option<IslandButton>,
+    /// Hover / expanded / pinned: draw nav chevrons, dots, expand and pin.
+    /// Hidden controls leave the widget chips with the full capsule width.
+    pub controls_visible: bool,
     pub border_rgb: Rgb,
     pub border_width_dips: f32,
     pub glass_host_active: bool,
@@ -4320,9 +4397,11 @@ impl DcompEngine {
                 dc.DrawRoundedRectangle(&capsule, &bd, stroke, None);
             }
 
-            let show_nav = !r.minimal && !r.bare;
+            let show_nav = !r.minimal && !r.bare && r.controls_visible;
             // Strip layout: one physical-pixel hairlines between packed widgets.
-            if show_nav && !r.dividers_dips.is_empty() {
+            // Strip dividers belong to the widgets, not the control chrome: keep
+            // them visible even while nav chevrons/dots are hover-hidden.
+            if !r.minimal && !r.bare && !r.dividers_dips.is_empty() {
                 let header = r.layout.chip_top + r.layout.chip_h;
                 let div = dc.CreateSolidColorBrush(
                     &color_rgba(ink.0, ink.1, ink.2, if r.is_dark { 0.16 } else { 0.14 }),
@@ -4530,16 +4609,6 @@ impl DcompEngine {
                         r.waveform_bars,
                         pal.widget_accent,
                     )?;
-                }
-                if r.privacy_dots & 0b11 != 0 {
-                    // Top-trailing capsule corner, inside the rounded edge.
-                    let cx = w - (radius * 0.62).max(14.0);
-                    let cy = if r.top_flush {
-                        8.0
-                    } else {
-                        9.0_f32.min(h * 0.5)
-                    };
-                    draw_privacy_dots(dc, cx, cy, r.privacy_dots)?;
                 }
             }
             dc.SetTransform(&prev);
@@ -5118,6 +5187,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn widget_card_radius_respects_surface_and_custom_geometry() {
+        use opentaskbar_core::settings::SurfaceBackground;
+
+        let mut style = ChipCardStyle {
+            chrome: ChipChrome::Card,
+            themed: Some(ThemedChipCard {
+                fill: None,
+                hover: None,
+                pressed: None,
+                stroke: None,
+                radius: Some(0.0),
+            }),
+            surface: design::theme::SurfaceStyle::default(),
+        };
+        assert_eq!(style.radius(40.0), 0.0);
+        if let Some(theme) = &mut style.themed {
+            theme.radius = Some(40.0);
+        }
+        assert_eq!(style.radius(40.0), 20.0);
+        style.surface.background = SurfaceBackground::Solid;
+        assert_eq!(style.radius(40.0), island_geo::CHIP_RADIUS_DIPS);
+    }
+
+    #[test]
     fn battery_fill_preserves_zero_and_low_percentages() {
         let mut previous = 0.0;
         for percent in 0..=100 {
@@ -5150,7 +5243,7 @@ mod tests {
         let ai = WidgetChipSpec::AiDual {
             provider_id: "aiusage_claude",
             brand_color: None,
-            rows: vec![("5h".to_owned(), 0.42, (0, 0, 0), "2h 15m".to_owned())],
+            rows: vec![("5h".to_owned(), Some(0.42), (0, 0, 0), "2h 15m".to_owned())],
         };
         let ai_lines = ai.details_lines();
         assert_eq!(ai_lines.len(), 1);
@@ -5158,6 +5251,16 @@ mod tests {
             ai_lines[0].1.contains("42"),
             "AiDual details_lines should scale 0.42 to 42%, got {:?}",
             ai_lines[0].1
+        );
+        let missing = WidgetChipSpec::AiDual {
+            provider_id: "aiusage_claude",
+            brand_color: None,
+            rows: vec![("5h".to_owned(), None, (0, 0, 0), "—".to_owned())],
+        };
+        assert!(
+            missing.details_lines()[0]
+                .1
+                .contains(&opentaskbar_core::i18n::t("SystemDataUnavailable"))
         );
 
         let qs = WidgetChipSpec::QuickSettings {
@@ -5206,5 +5309,33 @@ mod tests {
         media.write_cache_key(&mut k2);
 
         assert_ne!(k1, k2);
+    }
+
+    #[test]
+    fn ai_chip_geometry_never_produces_negative_or_overlapping_rects() {
+        for width in [80.0_f32, 90.0, 120.0, 168.0, 216.0] {
+            let (lbl_r, bl, bw, reset) = ai_dual_row_geometry(width);
+            assert!(lbl_r > 38.0 && bl >= lbl_r, "width={width}");
+            assert!(bw >= 0.0 && bl + bw <= width - 7.0 + 0.01, "width={width}");
+            if let Some((rl, rr)) = reset {
+                assert!(rl < rr && rl >= bl + bw && rr <= width - 7.0 + 0.01);
+            }
+            let col_w = ai_opencode_column_width(width);
+            assert!(col_w >= 1.0);
+            let last_col_right = 39.0 + 2.0 * (col_w + 7.0) + col_w;
+            if width >= 64.0 {
+                assert!(last_col_right <= width - 8.0 + 0.01, "width={width}");
+            }
+        }
+    }
+
+    #[test]
+    fn chip_selection_colors_follow_active_palette() {
+        let mut pal = design::DARK;
+        pal.selected_fill = (0x12, 0x34, 0x56);
+        pal.selected_stroke = (0x78, 0x9a, 0xbc);
+        let (fill, stroke) = chip_selection_colors(&pal, true);
+        assert!((fill.r - 0x12 as f32 / 255.0).abs() < 0.01);
+        assert!((stroke.b - 0xbc as f32 / 255.0).abs() < 0.01);
     }
 }

@@ -17,6 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use image::{DynamicImage, ImageFormat, RgbaImage};
+use opentaskbar_core::i18n as loc;
 use opentaskbar_core::paths;
 use windows::Graphics::Imaging::{BitmapPixelFormat, SoftwareBitmap};
 use windows::Media::Ocr::OcrEngine;
@@ -146,17 +147,17 @@ pub fn encode_bgra_as_png(bgra: &[u8], width: u32, height: u32) -> Result<Vec<u8
     let expected = (width as usize)
         .checked_mul(height as usize)
         .and_then(|n| n.checked_mul(4))
-        .ok_or_else(|| "Image dimensions overflow".to_owned())?;
+        .ok_or_else(|| loc::t("CaptureImageDimensionsOverflow"))?;
     if width == 0 || height == 0 || bgra.len() != expected {
-        return Err("Invalid BGRA buffer dimensions".to_owned());
+        return Err(loc::t("CaptureInvalidBgraDimensions"));
     }
     let rgba = bgra_to_rgba(bgra);
-    let img = RgbaImage::from_raw(width, height, rgba)
-        .ok_or_else(|| "Failed to build RGBA image".to_owned())?;
+    let img =
+        RgbaImage::from_raw(width, height, rgba).ok_or_else(|| loc::t("CaptureBuildRgbaFailed"))?;
     let mut out = Vec::new();
     DynamicImage::ImageRgba8(img)
         .write_to(&mut Cursor::new(&mut out), ImageFormat::Png)
-        .map_err(|err| format!("PNG encode failed: {err}"))?;
+        .map_err(|err| loc::t_fmt("CapturePngEncodeFailed", &[&err.to_string()]))?;
     Ok(out)
 }
 
@@ -164,12 +165,12 @@ pub fn encode_bgra_as_png(bgra: &[u8], width: u32, height: u32) -> Result<Vec<u8
 pub fn build_cf_dib_payload(bgra: &[u8], width: u32, height: u32) -> Result<Vec<u8>, String> {
     let stride = (width as usize)
         .checked_mul(4)
-        .ok_or_else(|| "Stride overflow".to_owned())?;
+        .ok_or_else(|| loc::t("CaptureStrideOverflow"))?;
     let expected = stride
         .checked_mul(height as usize)
-        .ok_or_else(|| "Image size overflow".to_owned())?;
+        .ok_or_else(|| loc::t("CaptureImageSizeOverflow"))?;
     if width == 0 || height == 0 || bgra.len() != expected {
-        return Err("Invalid BGRA buffer for CF_DIB".to_owned());
+        return Err(loc::t("CaptureInvalidBgraForDib"));
     }
     let header = BITMAPINFOHEADER {
         biSize: size_of::<BITMAPINFOHEADER>() as u32,
@@ -682,22 +683,22 @@ fn capture_region_bgra(x: i32, y: i32, width: i32, height: i32) -> Result<Vec<u8
         || width > MAX_CAPTURE_AXIS_PX
         || height > MAX_CAPTURE_AXIS_PX
     {
-        return Err("Invalid capture dimensions".to_owned());
+        return Err(loc::t("CaptureInvalidDimensions"));
     }
     let byte_len = (width as usize)
         .checked_mul(height as usize)
         .and_then(|n| n.checked_mul(4))
-        .ok_or_else(|| "Capture buffer size overflow".to_owned())?;
+        .ok_or_else(|| loc::t("CaptureBufferOverflow"))?;
 
     // SAFETY: every acquired GDI handle is wrapped in an RAII guard and freed on scope exit.
     unsafe {
         let screen_dc = ScreenDcGuard(GetDC(ptr::null_mut()));
         if screen_dc.0.is_null() {
-            return Err("GetDC failed".to_owned());
+            return Err(loc::t("CaptureGetDcFailed"));
         }
         let mem_dc = MemDcGuard(CreateCompatibleDC(screen_dc.0));
         if mem_dc.0.is_null() {
-            return Err("CreateCompatibleDC failed".to_owned());
+            return Err(loc::t("CaptureCreateDcFailed"));
         }
         let bmi = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
@@ -721,7 +722,7 @@ fn capture_region_bgra(x: i32, y: i32, width: i32, height: i32) -> Result<Vec<u8
             0,
         ));
         if hbm.0.is_null() || bits.is_null() {
-            return Err("CreateDIBSection failed".to_owned());
+            return Err(loc::t("CaptureCreateDibFailed"));
         }
         let old_obj = SelectObject(mem_dc.0, hbm.0);
         let blt_ok = BitBlt(
@@ -737,7 +738,7 @@ fn capture_region_bgra(x: i32, y: i32, width: i32, height: i32) -> Result<Vec<u8
         ) != 0;
         let _ = SelectObject(mem_dc.0, old_obj);
         if !blt_ok {
-            return Err("BitBlt failed".to_owned());
+            return Err(loc::t("CaptureBitBltFailed"));
         }
         let mut out = vec![0u8; byte_len];
         ptr::copy_nonoverlapping(bits.cast::<u8>(), out.as_mut_ptr(), byte_len);
@@ -748,30 +749,31 @@ fn capture_region_bgra(x: i32, y: i32, width: i32, height: i32) -> Result<Vec<u8
 
 fn recognize_bgra_with_winrt_ocr(bgra: Vec<u8>, width: i32, height: i32) -> Result<String, String> {
     let _com = ComApartment::mta().or_else(ComApartment::sta);
-    let writer = DataWriter::new().map_err(|e| format!("DataWriter::new failed: {e}"))?;
+    let writer =
+        DataWriter::new().map_err(|e| loc::t_fmt("OcrDataWriterNewFailed", &[&e.to_string()]))?;
     writer
         .WriteBytes(&bgra)
-        .map_err(|e| format!("DataWriter::WriteBytes failed: {e}"))?;
+        .map_err(|e| loc::t_fmt("OcrDataWriterWriteFailed", &[&e.to_string()]))?;
     let buffer = writer
         .DetachBuffer()
-        .map_err(|e| format!("DataWriter::DetachBuffer failed: {e}"))?;
+        .map_err(|e| loc::t_fmt("OcrDataWriterDetachFailed", &[&e.to_string()]))?;
     // Immediately release raw pixel buffer once copied into WinRT IBuffer.
     drop(bgra);
     drop(writer);
 
     let bitmap =
         SoftwareBitmap::CreateCopyFromBuffer(&buffer, BitmapPixelFormat::Bgra8, width, height)
-            .map_err(|e| format!("SoftwareBitmap::CreateCopyFromBuffer failed: {e}"))?;
+            .map_err(|e| loc::t_fmt("OcrBitmapCopyFailed", &[&e.to_string()]))?;
     drop(buffer);
 
     let engine = OcrEngine::TryCreateFromUserProfileLanguages()
-        .map_err(|e| format!("OcrEngine unavailable: {e}"))?;
+        .map_err(|e| loc::t_fmt("OcrEngineUnavailable", &[&e.to_string()]))?;
     let async_op = engine
         .RecognizeAsync(&bitmap)
-        .map_err(|e| format!("OcrEngine::RecognizeAsync failed: {e}"))?;
+        .map_err(|e| loc::t_fmt("OcrRecognizeFailed", &[&e.to_string()]))?;
     let result = async_op
         .join()
-        .map_err(|e| format!("OCR recognition failed: {e}"))?;
+        .map_err(|e| loc::t_fmt("OcrResultFailed", &[&e.to_string()]))?;
 
     let text = match result.Lines() {
         Ok(lines) => {
@@ -881,7 +883,7 @@ pub fn capture_and_ocr_async(on_done: impl FnOnce(Result<String, String>) + Send
             }
         });
     if let Err(err) = spawned {
-        let msg = format!("Smart OCR worker spawn failed: {err}");
+        let msg = loc::t_fmt("OcrWorkerSpawnFailed", &[&err.to_string()]);
         opentaskbar_core::log::warn(msg.clone());
         if let Ok(mut cb) = on_done.lock()
             && let Some(cb) = cb.take()
@@ -922,16 +924,17 @@ pub fn capture_region_screenshot_async(
 
                 let dir = save_dir.unwrap_or_else(default_captures_dir);
                 fs::create_dir_all(&dir)
-                    .map_err(|err| format!("Failed to create captures directory: {err}"))?;
+                    .map_err(|err| loc::t_fmt("ScreenshotCreateDirFailed", &[&err.to_string()]))?;
                 let file_path = dir.join(format!("capture-{}.png", now_unix_millis()));
                 fs::write(&file_path, &png)
-                    .map_err(|err| format!("Failed to save screenshot PNG: {err}"))?;
+                    .map_err(|err| loc::t_fmt("ScreenshotSaveFailed", &[&err.to_string()]))?;
                 drop(png);
 
+                let (w_text, h_text) = (w.to_string(), h.to_string());
                 let summary = if copied {
-                    format!("{w} × {h} copied & saved")
+                    loc::t_fmt("ScreenshotCopiedAndSaved", &[&w_text, &h_text])
                 } else {
-                    format!("{w} × {h} saved")
+                    loc::t_fmt("ScreenshotSaved", &[&w_text, &h_text])
                 };
                 Ok(CaptureResult {
                     kind: "screenshot",
@@ -946,7 +949,7 @@ pub fn capture_region_screenshot_async(
             }
         });
     if let Err(err) = spawned {
-        let msg = format!("Region screenshot worker spawn failed: {err}");
+        let msg = loc::t_fmt("ScreenshotWorkerSpawnFailed", &[&err.to_string()]);
         opentaskbar_core::log::warn(msg.clone());
         if let Ok(mut cb) = on_done.lock()
             && let Some(cb) = cb.take()

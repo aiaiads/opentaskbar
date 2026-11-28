@@ -316,7 +316,8 @@ pub fn build_ai_flyout(
         blocks.push(FlyoutBlock::Note(loc::t("AiUsageLimitReached")));
     }
     if !has_data {
-        let hint = ai.map_or("provider CLI", |m| m.signin_hint);
+        let fallback = loc::t("AiUsageProviderCliFallback");
+        let hint = ai.map_or(fallback.as_str(), |m| m.signin_hint);
         blocks.push(FlyoutBlock::Note(loc::t_fmt("AiUsageSignInHint", &[hint])));
     }
     blocks.push(FlyoutBlock::Separator);
