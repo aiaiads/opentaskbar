@@ -8396,7 +8396,7 @@ impl DockState {
                 self.sync_preview_hover();
             }
             if widget_changed {
-                self.refresh_widgets_throttled();
+                self.refresh_widgets();
             }
             self.ensure_animation();
             self.update_visuals();
@@ -8553,7 +8553,7 @@ impl DockState {
         self.scroll_pan = None;
         self.pressed_idx = None;
         if had_widget {
-            self.refresh_widgets_throttled();
+            self.refresh_widgets();
         }
         self.schedule_preview_hide();
         self.evaluate_auto_hide();

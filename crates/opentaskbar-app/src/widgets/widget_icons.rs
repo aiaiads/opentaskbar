@@ -24,6 +24,8 @@ use crate::dock::dcomp::WidgetIcon;
 use super::catalog_ops::setting_value;
 
 const MAX_ICON_DIMENSION: u32 = 256;
+const MAX_ARTWORK_DIMENSION: u32 = 4096;
+const ARTWORK_TARGET_DIMENSION: u32 = 128;
 const MAX_DECODE_CACHE: usize = 64;
 const MAX_ICON_CACHE: usize = 64;
 const MAX_MANIFEST_BYTES: u64 = 128 * 1024;
@@ -253,13 +255,8 @@ pub fn load_bgra(path: &Path) -> Option<Arc<(u32, u32, Vec<u8>)>> {
     Some(decoded)
 }
 
-/// Decodes in-memory artwork into premultiplied BGRA32 pixels for Direct2D.
-pub fn decode_bgra_bytes(bytes: &[u8]) -> Option<Arc<(u32, u32, Vec<u8>)>> {
-    let image = image::load_from_memory(bytes).ok()?.to_rgba8();
+fn rgba_to_premultiplied_bgra(image: image::RgbaImage) -> Arc<(u32, u32, Vec<u8>)> {
     let (w, h) = image.dimensions();
-    if w == 0 || h == 0 || w > MAX_ICON_DIMENSION || h > MAX_ICON_DIMENSION {
-        return None;
-    }
     let mut bgra = Vec::with_capacity(w as usize * h as usize * 4);
     for pixel in image.pixels() {
         let [r, g, b, a] = pixel.0;
@@ -270,7 +267,40 @@ pub fn decode_bgra_bytes(bytes: &[u8]) -> Option<Arc<(u32, u32, Vec<u8>)>> {
             a,
         ]);
     }
-    Some(Arc::new((w, h, bgra)))
+    Arc::new((w, h, bgra))
+}
+
+/// Decodes in-memory artwork into premultiplied BGRA32 pixels for Direct2D.
+pub fn decode_bgra_bytes(bytes: &[u8]) -> Option<Arc<(u32, u32, Vec<u8>)>> {
+    let image = image::load_from_memory(bytes).ok()?.to_rgba8();
+    let (w, h) = image.dimensions();
+    if w == 0 || h == 0 || w > MAX_ICON_DIMENSION || h > MAX_ICON_DIMENSION {
+        return None;
+    }
+    Some(rgba_to_premultiplied_bgra(image))
+}
+
+/// Decodes SMTC media thumbnails (album art / browser favicons) of arbitrary
+/// resolution up to 4096px, downscaling large covers to 128px for Direct2D.
+pub fn decode_artwork_bgra_bytes(bytes: &[u8]) -> Option<Arc<(u32, u32, Vec<u8>)>> {
+    let image = image::load_from_memory(bytes).ok()?;
+    let w = image.width();
+    let h = image.height();
+    if w == 0 || h == 0 || w > MAX_ARTWORK_DIMENSION || h > MAX_ARTWORK_DIMENSION {
+        return None;
+    }
+    let rgba = if w > ARTWORK_TARGET_DIMENSION || h > ARTWORK_TARGET_DIMENSION {
+        image
+            .resize(
+                ARTWORK_TARGET_DIMENSION,
+                ARTWORK_TARGET_DIMENSION,
+                image::imageops::FilterType::Triangle,
+            )
+            .to_rgba8()
+    } else {
+        image.to_rgba8()
+    };
+    Some(rgba_to_premultiplied_bgra(rgba))
 }
 
 #[cfg(test)]
@@ -368,6 +398,25 @@ mod tests {
             icon_from_text("  M0 0 L24 24 Z  "),
             Some(WidgetIcon::PathData(_))
         ));
+    }
+
+    #[test]
+    fn decode_artwork_downscales_oversized_smtc_thumbnails() {
+        let img = image::RgbaImage::from_pixel(640, 360, image::Rgba([0x40, 0x80, 0xc0, 0xff]));
+        let mut png_bytes = Vec::new();
+        image::DynamicImage::ImageRgba8(img)
+            .write_to(
+                &mut std::io::Cursor::new(&mut png_bytes),
+                image::ImageFormat::Png,
+            )
+            .unwrap();
+        // `decode_bgra_bytes` rejects >256px icons, while `decode_artwork_bgra_bytes`
+        // accepts and downscales oversized SMTC thumbnails cleanly.
+        assert!(decode_bgra_bytes(&png_bytes).is_none());
+        let decoded = decode_artwork_bgra_bytes(&png_bytes).expect("artwork should decode");
+        assert!(decoded.0 <= ARTWORK_TARGET_DIMENSION);
+        assert!(decoded.1 <= ARTWORK_TARGET_DIMENSION);
+        assert_eq!(decoded.2.len(), (decoded.0 * decoded.1 * 4) as usize);
     }
 
     #[test]

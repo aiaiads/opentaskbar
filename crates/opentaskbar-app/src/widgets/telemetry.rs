@@ -274,7 +274,7 @@ fn query_smtc_session() -> Option<SmtcSessionTuple> {
             reader.LoadAsync(size as u32).ok()?.join().ok()?;
             let mut bytes = vec![0; size as usize];
             reader.ReadBytes(&mut bytes).ok()?;
-            super::widget_icons::decode_bgra_bytes(&bytes)
+            super::widget_icons::decode_artwork_bgra_bytes(&bytes)
         });
     let source_app_id = session
         .SourceAppUserModelId()

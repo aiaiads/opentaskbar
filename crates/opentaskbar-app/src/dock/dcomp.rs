@@ -2554,6 +2554,18 @@ impl DcompEngine {
                             &[(0.0, g0), (1.0, g1)],
                         )?;
                         dc.FillRoundedRectangle(&art_rr, &grad);
+                        let glyph_sz = (art_sz * 0.52).clamp(11.0, 16.0);
+                        draw_glyph(
+                            "\u{E8D6}",
+                            art_rect,
+                            glyph_sz,
+                            if is_dark {
+                                (0xf8, 0xfa, 0xfc)
+                            } else {
+                                (0xff, 0xff, 0xff)
+                            },
+                            0.92,
+                        )?;
                     }
 
                     let info_l = 7.0 + art_sz + 8.0;
