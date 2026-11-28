@@ -140,6 +140,8 @@ const TIMER_AUTO_CLOSE: usize = 7;
 const TIMER_WAVEFORM: usize = 8;
 /// Short "gulp" bounce after files were dropped on the island.
 const TIMER_GULP: usize = 9;
+/// Smooth morph animation for expand/collapse (maximize/minimize) transitions.
+const TIMER_MORPH: usize = 10;
 const WAVEFORM_INTERVAL_MS: u32 = 66;
 /// Minimal (slim resting) capsule geometry.
 pub const MINIMAL_HEIGHT_DIPS: f32 = 30.0;
@@ -159,6 +161,7 @@ const REVEAL_FALLBACK_CLOSE_MS: u32 = 1500;
 const OVERLAY_HOVER_RECHECK_MS: u32 = 800;
 const GULP_DURATION_SECS: f32 = 0.32;
 const GULP_SCALE: f32 = 0.08;
+const MORPH_DURATION_SECS: f32 = 0.20;
 /// Lower-priority overlays waiting behind the active one.
 const MAX_QUEUED_OVERLAYS: usize = 4;
 const WM_DROPFILES: u32 = 0x0233;
@@ -1468,6 +1471,8 @@ struct DynamicIslandWindow {
     minimal_text: Option<String>,
     minimal_is_lyric: bool,
     gulp_start: Option<Instant>,
+    /// Active expand/collapse (maximize/minimize) morph animation `(start, expanding)`.
+    morph_anim: Option<(Instant, bool)>,
 }
 
 impl DynamicIslandWindow {
@@ -1629,6 +1634,7 @@ impl DynamicIslandWindow {
             minimal_text: None,
             minimal_is_lyric: false,
             gulp_start: None,
+            morph_anim: None,
         });
 
         let ptr = (&mut *boxed as *mut Self) as isize;
@@ -2146,6 +2152,11 @@ impl DynamicIslandWindow {
             }
         }
         self.chrome_key.clear();
+        if self.is_visible
+            && (previous == Presentation::Minimal || presentation == Presentation::Minimal)
+        {
+            self.start_morph_animation(presentation == Presentation::Full);
+        }
         true
     }
 
@@ -2920,6 +2931,82 @@ impl DynamicIslandWindow {
         self.dcomp.commit();
     }
 
+    fn apply_capsule_transform(&self, sx: f32, sy: f32, opacity: f32, anchor_top: bool) {
+        let dpi = self.dpi();
+        let tx = self.capsule_width() * dpi * (1.0 - sx) * 0.5;
+        let ty = if anchor_top {
+            0.0
+        } else {
+            self.height_dips() * dpi * (1.0 - sy) * 0.5
+        };
+        let alpha = opacity.clamp(0.0, 1.0);
+        self.chrome_node.set_transform(sx, sy, tx, ty);
+        self.chrome_node.set_opacity(alpha);
+        match self.presentation {
+            Presentation::Full => {
+                self.viewport_node.set_transform(sx, sy, tx, ty);
+                self.viewport_node.set_opacity(alpha);
+                self.details_node.set_transform(sx, sy, tx, ty);
+                self.details_node.set_opacity(alpha);
+            }
+            Presentation::Overlay => {
+                if let Some(node) = &self.overlay_node {
+                    node.set_transform(sx, sy, tx, ty);
+                    node.set_opacity(alpha);
+                }
+            }
+            Presentation::Minimal => {}
+        }
+    }
+
+    fn start_morph_animation(&mut self, expanding: bool) {
+        if !super::layout::effective_animations_enabled(
+            self.settings.animations_enabled,
+            self.settings.focus_mode,
+        ) {
+            return;
+        }
+        self.morph_anim = Some((Instant::now(), expanding));
+        self.step_morph_animation();
+        let interval_ms = self.anim_interval_ms();
+        // SAFETY: `self.hwnd` is this island's live window.
+        unsafe {
+            SetTimer(self.hwnd as HWND, TIMER_MORPH, interval_ms, None);
+        }
+    }
+
+    fn step_morph_animation(&mut self) {
+        let Some((start, expanding)) = self.morph_anim else {
+            // SAFETY: `self.hwnd` is this island's live window.
+            unsafe {
+                KillTimer(self.hwnd as HWND, TIMER_MORPH);
+            }
+            return;
+        };
+        let t = (start.elapsed().as_secs_f32() / MORPH_DURATION_SECS).clamp(0.0, 1.0);
+        let done = t >= 1.0;
+        let (sx, sy, alpha) = if done {
+            (1.0, 1.0, 1.0)
+        } else {
+            let ease = 1.0 - (1.0 - t).powi(3);
+            if expanding {
+                let s = ease + 0.025 * (t * std::f32::consts::PI).sin() * (1.0 - t);
+                (0.88 + 0.12 * s, 0.38 + 0.62 * s, 0.55 + 0.45 * ease)
+            } else {
+                (1.10 - 0.10 * ease, 1.24 - 0.24 * ease, 0.72 + 0.28 * ease)
+            }
+        };
+        self.apply_capsule_transform(sx, sy, alpha, true);
+        if done {
+            self.morph_anim = None;
+            // SAFETY: `self.hwnd` is this island's live window.
+            unsafe {
+                KillTimer(self.hwnd as HWND, TIMER_MORPH);
+            }
+        }
+        self.dcomp.commit();
+    }
+
     /// Overlay buttons under the pointer.
     fn hit_overlay_button(&self, mx: f32, my: f32) -> Option<IslandOverlayButton> {
         if self.current_presentation() != Presentation::Overlay {
@@ -3379,6 +3466,11 @@ impl DynamicIslandWindow {
         let offset_y = -(self.hide_progress * self.hide_slide_px()).round();
         self.dcomp.set_root_offset_x((ox * dpi).round());
         self.dcomp.set_root_offset_y((oy * dpi).round() + offset_y);
+        if self.morph_anim.is_none() && self.gulp_start.is_none() {
+            let scale = 1.0 - 0.14 * self.hide_progress;
+            let alpha = (1.0 - self.hide_progress * 1.15).clamp(0.0, 1.0);
+            self.apply_capsule_transform(scale, scale, alpha, true);
+        }
         if let Some(ref glass) = self.spatial_glass {
             glass.set_root_offset(0.0, offset_y);
         }
@@ -3522,6 +3614,7 @@ impl DynamicIslandWindow {
         self.relayout();
         self.position_window();
         self.render_all();
+        self.start_morph_animation(expanded);
         self.update_fast_tick();
     }
 
@@ -4661,6 +4754,7 @@ unsafe extern "system" fn island_wnd_proc(
                 TIMER_AUTO_CLOSE => state.on_auto_close_timer(),
                 TIMER_WAVEFORM => state.step_waveform(),
                 TIMER_GULP => state.step_gulp(),
+                TIMER_MORPH => state.step_morph_animation(),
                 _ => {}
             }
             0
