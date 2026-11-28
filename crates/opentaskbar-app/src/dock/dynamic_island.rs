@@ -2568,9 +2568,13 @@ impl DynamicIslandWindow {
                     .get()
                     .chip_spec(&id, &self.settings, self.is_dark)
                 {
-                    WidgetChipSpec::AiDual { rows, .. } => rows
-                        .first()
-                        .map(|row| truncate_line(&format!("{} {:.0}%", row.0, row.1 * 100.0), 32)),
+                    WidgetChipSpec::AiDual { rows, .. } => rows.first().map(|row| {
+                        let value = row.1.map_or_else(
+                            || "—".to_owned(),
+                            |used| crate::widgets::format_percent((used * 100.0).round() as u32),
+                        );
+                        truncate_line(&format!("{} {value}", row.0), 32)
+                    }),
                     _ => None,
                 }
             }
@@ -2931,6 +2935,20 @@ impl DynamicIslandWindow {
         self.dcomp.commit();
     }
 
+    fn details_resting_origin_px(&self) -> (f32, f32) {
+        let dpi = self.dpi();
+        if let Some(layout) = &self.detail_layout {
+            (
+                (layout.panel.0 * dpi).round(),
+                (layout.panel.1 * dpi).round(),
+            )
+        } else if self.page_ids.is_empty() {
+            ((14.0 * dpi).round(), (5.0 * dpi).round())
+        } else {
+            (0.0, 0.0)
+        }
+    }
+
     fn apply_capsule_transform(&self, sx: f32, sy: f32, opacity: f32, anchor_top: bool) {
         let dpi = self.dpi();
         let tx = self.capsule_width() * dpi * (1.0 - sx) * 0.5;
@@ -2946,7 +2964,9 @@ impl DynamicIslandWindow {
             Presentation::Full => {
                 self.viewport_node.set_transform(sx, sy, tx, ty);
                 self.viewport_node.set_opacity(alpha);
-                self.details_node.set_transform(sx, sy, tx, ty);
+                let (dx, dy) = self.details_resting_origin_px();
+                self.details_node
+                    .set_transform(sx, sy, tx + dx * sx, ty + dy * sy);
                 self.details_node.set_opacity(alpha);
             }
             Presentation::Overlay => {

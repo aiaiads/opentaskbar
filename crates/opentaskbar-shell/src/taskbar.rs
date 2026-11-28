@@ -498,11 +498,24 @@ pub fn next_desktop() {
 /// Updates the registered AppBar height in-place without restoring/flashing Explorer's taskbar
 /// (fixes Issue #86 when changing dock size/scale in Settings).
 pub fn update_appbar_height(dock_hwnd: usize, auto_hide: bool, desired_total_px: i32) {
+    let prev = active_state();
     if auto_hide {
         unregister_appbar();
+        // Temporarily enable Explorer's ABS_AUTOHIDE while our dock is in
+        // auto-hide mode so Windows releases the ~48px bottom work-area strip
+        // instead of leaving maximized windows stopped above empty wallpaper.
+        // The recovery journal still holds `prev` for teardown/watchdog restore.
+        let target_state = prev | ABS_AUTOHIDE;
+        if get_taskbar_state() != target_state {
+            set_taskbar_state(target_state);
+            ensure_hidden();
+        }
         return;
     }
-    let prev = active_state();
+    if get_taskbar_state() != prev {
+        set_taskbar_state(prev);
+        ensure_hidden();
+    }
     let prev_was_autohide = (prev & ABS_AUTOHIDE) != 0;
     let native_h = if prev_was_autohide {
         0

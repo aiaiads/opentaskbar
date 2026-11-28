@@ -3759,9 +3759,11 @@ impl DockState {
 
     /// Live chip width before any ShrinkPriority overflow compaction.
     fn widget_full_width_for(&self, id: &str) -> f32 {
-        self.widget_runtime
-            .widget_width_dips_with_settings(id, &self.settings)
-            * self.effective.widget_density(id)
+        self.widget_runtime.widget_width_dips_for_density(
+            id,
+            &self.settings,
+            self.effective.widget_density(id),
+        )
     }
 
     /// Recomputes ShrinkPriority compaction from the resting overflow. Widgets that do
@@ -4705,6 +4707,9 @@ impl DockState {
                 auto_hide,
                 desired_total_px,
             );
+        } else if self.appbar_registered && self.settings.auto_hide != AutoHideMode::Disabled {
+            opentaskbar_shell::appbar::unregister(self.hwnd, self.appbar_reason);
+            self.appbar_registered = false;
         }
         // Preserve the user's current scroll position across widget additions/removals so
         // removing a widget never snaps the taskbar back to the leading edge; clamp safely
@@ -11588,23 +11593,26 @@ pub fn run(settings: DockSettings) {
                     }
                 } else if !is_primary && settings.mirror_main_dock {
                     // #178: a mirror dock is a full-size secondary taskbar, so
-                    // Explorer must reserve its edge too. Without this the
-                    // mirrored strip overlaps maximised windows on that monitor.
-                    let reason = "secondary-mirror-dock";
-                    let registered = opentaskbar_shell::appbar::register(hwnd_val, 0, reason);
-                    if registered != 0 {
-                        let edge = layout::appbar_position_flags(layout::effective_edge(&settings));
-                        let requested = RECT {
-                            left: rect.0,
-                            top: rect.1,
-                            right: rect.0 + rect.2,
-                            bottom: rect.1 + rect.3,
-                        };
-                        opentaskbar_shell::appbar::set_position_pinned(
-                            hwnd_val, edge, requested, reason,
-                        );
-                        state.appbar_registered = true;
-                        state.appbar_reason = reason;
+                    // Explorer must reserve its edge too (unless auto-hide is on).
+                    let auto_hide = settings.auto_hide != AutoHideMode::Disabled;
+                    if !auto_hide {
+                        let reason = "secondary-mirror-dock";
+                        let registered = opentaskbar_shell::appbar::register(hwnd_val, 0, reason);
+                        if registered != 0 {
+                            let edge =
+                                layout::appbar_position_flags(layout::effective_edge(&settings));
+                            let requested = RECT {
+                                left: rect.0,
+                                top: rect.1,
+                                right: rect.0 + rect.2,
+                                bottom: rect.1 + rect.3,
+                            };
+                            opentaskbar_shell::appbar::set_position_pinned(
+                                hwnd_val, edge, requested, reason,
+                            );
+                            state.appbar_registered = true;
+                            state.appbar_reason = reason;
+                        }
                     }
                 }
                 let ptr = Box::into_raw(Box::new(state));
