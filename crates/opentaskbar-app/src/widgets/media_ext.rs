@@ -53,6 +53,7 @@ pub struct MediaDetails {
 pub struct AudioAppSession {
     pub session_id: String,
     pub app_name: String,
+    pub exe_path: Option<String>,
     pub volume: u32,
     pub muted: bool,
     pub icon_glyph: u16,
@@ -783,6 +784,8 @@ pub fn build_media_flyout(
         muted: details.muted,
         mute_id: 60,
         slider_id: 51,
+        icon: None,
+        compact: false,
     });
 
     // Per-app session volumes (reference per-app mixer). Slider/mute ids start at 120 so they never
@@ -795,9 +798,13 @@ pub fn build_media_flyout(
         });
         for (i, session) in sessions.iter().take(6).enumerate() {
             let slot = i as u32;
+            let icon = session
+                .exe_path
+                .as_deref()
+                .and_then(crate::platform::icon_cache::process_flyout_icon);
             blocks.push(FlyoutBlock::AudioSliderSection {
-                label: session.app_name.clone(),
-                device_name: String::new(),
+                label: String::new(),
+                device_name: session.app_name.clone(),
                 value_text: if session.muted {
                     loc::t("AudioMuted")
                 } else {
@@ -807,6 +814,8 @@ pub fn build_media_flyout(
                 muted: session.muted,
                 mute_id: 120 + slot * 2,
                 slider_id: 121 + slot * 2,
+                icon,
+                compact: true,
             });
         }
     }
@@ -862,6 +871,7 @@ pub fn session_from_core(
     AudioAppSession {
         session_id: diagnostics::session_id(pid, stem),
         app_name: session.name.clone(),
+        exe_path: None,
         volume,
         muted: session.muted || session.state == AppAudioSessionState::Unavailable,
         icon_glyph: 0xE7F5,
@@ -876,6 +886,7 @@ pub fn list_app_sessions() -> Vec<AudioAppSession> {
         .map(|s| AudioAppSession {
             session_id: s.id.clone(),
             app_name: s.label.clone(),
+            exe_path: s.exe_path.clone(),
             volume: (s.volume.clamp(0.0, 1.0) * 100.0).round() as u32,
             muted: s.muted,
             icon_glyph: 0xE7F5,

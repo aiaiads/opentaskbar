@@ -13,9 +13,10 @@ use std::collections::{HashMap, HashSet};
 
 use opentaskbar_core::i18n as loc;
 
+use windows::Win32::Foundation::S_OK;
 use windows::Win32::Media::Audio::{
     DEVICE_STATE_ACTIVE, IAudioSessionControl, IAudioSessionControl2, IAudioSessionManager2,
-    IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator, eRender,
+    IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator, eConsole, eRender,
 };
 use windows::Win32::System::Com::{
     CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
@@ -85,6 +86,8 @@ pub(crate) fn exe_stem(path: &str) -> &str {
 pub struct AppAudioSession {
     pub id: String,
     pub label: String,
+    pub exe_path: Option<String>,
+    pub active: bool,
     pub volume: f32,
     pub muted: bool,
 }
@@ -126,8 +129,11 @@ unsafe fn take_pwstr(text: PWSTR) -> Option<String> {
     }
 }
 
-/// Reads a process' executable stem with `QueryFullProcessImageNameW`.
-fn exe_stem_for_pid(pid: u32) -> Option<String> {
+/// Reads a process' full executable image path with `QueryFullProcessImageNameW`.
+fn exe_path_for_pid(pid: u32) -> Option<String> {
+    if pid == 0 {
+        return None;
+    }
     // SAFETY: `OpenProcess` returns a handle we close below; the buffer outlives the call.
     unsafe {
         let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
@@ -142,8 +148,7 @@ fn exe_stem_for_pid(pid: u32) -> Option<String> {
             return None;
         }
         let full = String::from_utf16_lossy(&buffer[..len as usize]);
-        let stem = exe_stem(&full).to_owned();
-        (!stem.is_empty()).then_some(stem)
+        (!full.is_empty()).then_some(full)
     }
 }
 
@@ -152,14 +157,20 @@ unsafe fn session_stem(
     control: &IAudioSessionControl,
     ctl2: &IAudioSessionControl2,
     pid: u32,
+    exe_path: Option<&str>,
 ) -> Option<String> {
     // SAFETY: all interfaces are live COM objects obtained from the session enumerator.
     unsafe {
-        if pid == 0 || ctl2.IsSystemSoundsSession().is_ok() {
+        // `IsSystemSoundsSession()` returns `S_OK` (0) for system sounds and `S_FALSE` (1)
+        // for normal apps; `S_FALSE.is_ok()` is true, so compare directly against `S_OK`.
+        if pid == 0 || ctl2.IsSystemSoundsSession() == S_OK {
             return Some("SystemSounds".to_owned());
         }
-        if let Some(stem) = exe_stem_for_pid(pid) {
-            return Some(stem);
+        if let Some(path) = exe_path {
+            let stem = exe_stem(path);
+            if !stem.is_empty() {
+                return Some(stem.to_owned());
+            }
         }
         match control.GetDisplayName() {
             Ok(name) => take_pwstr(name),
@@ -178,15 +189,23 @@ unsafe fn session_from_control(
         if !(0..=1).contains(&state) {
             return None; // inactive/active only; skip expired sessions.
         }
+        let active = state == 1;
         let ctl2 = control.cast::<IAudioSessionControl2>().ok()?;
         let pid = ctl2.GetProcessId().unwrap_or(0);
-        if pid == own_pid && ctl2.IsSystemSoundsSession().is_err() {
+        let is_system = pid == 0 || ctl2.IsSystemSoundsSession() == S_OK;
+        if pid == own_pid && !is_system {
             return None;
         }
         let volume_interface = control.cast::<ISimpleAudioVolume>().ok()?;
         let volume = clamp_unit(volume_interface.GetMasterVolume().ok()?);
         let muted = volume_interface.GetMute().ok()?.as_bool();
-        let stem = session_stem(control, &ctl2, pid).unwrap_or_else(|| format!("pid-{pid}"));
+        let exe_path = if is_system {
+            None
+        } else {
+            exe_path_for_pid(pid)
+        };
+        let stem = session_stem(control, &ctl2, pid, exe_path.as_deref())
+            .unwrap_or_else(|| format!("pid-{pid}"));
         let label = if stem == "SystemSounds" {
             loc::t("SystemSounds")
         } else {
@@ -195,71 +214,121 @@ unsafe fn session_from_control(
         Some(AppAudioSession {
             id: session_id(pid, &stem),
             label,
+            exe_path,
+            active,
             volume,
             muted,
         })
     }
 }
 
-/// Lists app mixer rows from all active render endpoints (de-duplicated by stable id).
+/// Deduplicates per-app audio sessions so System Sounds appears at most once and multi-process
+/// apps (e.g. Chrome/Discord) collapse into a single row preferring an active session.
+pub(crate) fn deduplicate_audio_sessions(raw: Vec<AppAudioSession>) -> Vec<AppAudioSession> {
+    let mut by_key: HashMap<String, usize> = HashMap::new();
+    let mut out: Vec<AppAudioSession> = Vec::new();
+    for session in raw {
+        let key = parse_session_id(&session.id)
+            .map(|(_, stem)| stem.to_ascii_lowercase())
+            .unwrap_or_else(|| session.label.to_ascii_lowercase());
+        if let Some(&idx) = by_key.get(&key) {
+            let replace = session.active && !out[idx].active;
+            if replace {
+                let fallback_path = out[idx].exe_path.clone();
+                out[idx] = session;
+                if out[idx].exe_path.is_none() {
+                    out[idx].exe_path = fallback_path;
+                }
+            } else if out[idx].exe_path.is_none() {
+                out[idx].exe_path = session.exe_path;
+            }
+        } else {
+            by_key.insert(key, out.len());
+            out.push(session);
+        }
+    }
+    // Keep active apps first, inactive apps next, and System Sounds at the end.
+    out.sort_by_key(|s| {
+        let is_sys = parse_session_id(&s.id)
+            .is_some_and(|(_, stem)| stem.eq_ignore_ascii_case("SystemSounds"));
+        (is_sys, !s.active, s.label.to_ascii_lowercase())
+    });
+    out
+}
+
+/// Lists deduplicated app mixer rows, prioritizing the default render endpoint.
 pub fn list_app_audio_sessions() -> Vec<AppAudioSession> {
     let _com = ComGuard::new();
-    let mut sessions = Vec::new();
-    let mut seen = HashSet::new();
+    let mut raw = Vec::new();
+    let mut seen_ids = HashSet::new();
 
     // SAFETY: COM interfaces manage their own reference counts and are released on Drop.
     unsafe {
         let Ok(enumerator) =
             CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL)
         else {
-            return sessions;
-        };
-        let Ok(devices) = enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE) else {
-            return sessions;
-        };
-        let Ok(count) = devices.GetCount() else {
-            return sessions;
+            return raw;
         };
         let own_pid = std::process::id();
-        for device_index in 0..count.min(64) {
-            let Ok(device) = devices.Item(device_index) else {
-                continue;
-            };
+        let collect_device = |device: &windows::Win32::Media::Audio::IMMDevice,
+                              raw: &mut Vec<AppAudioSession>,
+                              seen_ids: &mut HashSet<String>| {
             let Ok(manager) = device.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else {
-                continue;
+                return;
             };
-            let Ok(enumerator) = manager.GetSessionEnumerator() else {
-                continue;
+            let Ok(session_enum) = manager.GetSessionEnumerator() else {
+                return;
             };
-            let Ok(session_count) = enumerator.GetCount() else {
-                continue;
+            let Ok(session_count) = session_enum.GetCount() else {
+                return;
             };
             for session_index in 0..session_count.clamp(0, 64) {
-                let Ok(control) = enumerator.GetSession(session_index) else {
+                let Ok(control) = session_enum.GetSession(session_index) else {
                     continue;
                 };
                 if let Some(session) = session_from_control(&control, own_pid)
-                    && seen.insert(session.id.clone())
+                    && seen_ids.insert(session.id.clone())
                 {
-                    sessions.push(session);
+                    raw.push(session);
+                }
+            }
+        };
+
+        // Enumerate the default render endpoint first; only scan other endpoints if none found.
+        if let Ok(default_dev) = enumerator.GetDefaultAudioEndpoint(eRender, eConsole) {
+            collect_device(&default_dev, &mut raw, &mut seen_ids);
+        }
+        if raw.is_empty()
+            && let Ok(devices) = enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)
+            && let Ok(count) = devices.GetCount()
+        {
+            for device_index in 0..count.min(64) {
+                if let Ok(device) = devices.Item(device_index) {
+                    collect_device(&device, &mut raw, &mut seen_ids);
                 }
             }
         }
     }
-    sessions
+    deduplicate_audio_sessions(raw)
 }
 
-/// Locates the live `ISimpleAudioVolume` for a stable `"<pid>:<exe-stem>"` id.
-unsafe fn find_session_volume(pid: u32, stem: &str) -> Option<ISimpleAudioVolume> {
+/// Locates all live `ISimpleAudioVolume` handles matching the grouped app stem (or PID+stem).
+unsafe fn find_session_volumes(pid: u32, stem: &str) -> Vec<ISimpleAudioVolume> {
+    let mut out = Vec::new();
     // SAFETY: all COM interfaces are owned by local variables and release on Drop.
     unsafe {
-        let enumerator =
+        let Ok(enumerator) =
             CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL)
-                .ok()?;
-        let devices = enumerator
-            .EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)
-            .ok()?;
-        for device_index in 0..devices.GetCount().ok()?.min(64) {
+        else {
+            return out;
+        };
+        let Ok(devices) = enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE) else {
+            return out;
+        };
+        let Ok(device_count) = devices.GetCount() else {
+            return out;
+        };
+        for device_index in 0..device_count.min(64) {
             let Ok(device) = devices.Item(device_index) else {
                 continue;
             };
@@ -279,21 +348,18 @@ unsafe fn find_session_volume(pid: u32, stem: &str) -> Option<ISimpleAudioVolume
                 let Ok(ctl2) = control.cast::<IAudioSessionControl2>() else {
                     continue;
                 };
-                if ctl2.GetProcessId().unwrap_or(0) != pid {
-                    continue;
-                }
-                let matches = session_stem(&control, &ctl2, pid)
-                    .is_some_and(|name| sanitize_stem(&name) == stem);
-                if !matches {
-                    continue;
-                }
-                if let Ok(volume) = control.cast::<ISimpleAudioVolume>() {
-                    return Some(volume);
+                let sess_pid = ctl2.GetProcessId().unwrap_or(0);
+                let exe_path = exe_path_for_pid(sess_pid);
+                let matches = session_stem(&control, &ctl2, sess_pid, exe_path.as_deref())
+                    .is_some_and(|name| sanitize_stem(&name).eq_ignore_ascii_case(stem))
+                    || (sess_pid == pid && pid != 0);
+                if matches && let Ok(volume) = control.cast::<ISimpleAudioVolume>() {
+                    out.push(volume);
                 }
             }
         }
-        None
     }
+    out
 }
 
 /// Sets an app's volume in `[0, 1]`. Returns `false` for an unknown id or invalid value.
@@ -305,14 +371,17 @@ pub fn set_app_volume(id: &str, volume_01: f32) -> bool {
         return false;
     };
     let _com = ComGuard::new();
-    // SAFETY: `find_session_volume` only returns a live COM interface.
+    let clamped = clamp_unit(volume_01);
+    // SAFETY: `find_session_volumes` only returns live COM interfaces.
     unsafe {
-        let Some(volume) = find_session_volume(pid, stem) else {
-            return false;
-        };
-        volume
-            .SetMasterVolume(clamp_unit(volume_01), std::ptr::null())
-            .is_ok()
+        let volumes = find_session_volumes(pid, stem);
+        let mut ok = false;
+        for volume in volumes {
+            if volume.SetMasterVolume(clamped, std::ptr::null()).is_ok() {
+                ok = true;
+            }
+        }
+        ok
     }
 }
 
@@ -322,12 +391,16 @@ pub fn set_app_mute(id: &str, muted: bool) -> bool {
         return false;
     };
     let _com = ComGuard::new();
-    // SAFETY: `find_session_volume` only returns a live COM interface.
+    // SAFETY: `find_session_volumes` only returns live COM interfaces.
     unsafe {
-        let Some(volume) = find_session_volume(pid, stem) else {
-            return false;
-        };
-        volume.SetMute(muted, std::ptr::null()).is_ok()
+        let volumes = find_session_volumes(pid, stem);
+        let mut ok = false;
+        for volume in volumes {
+            if volume.SetMute(muted, std::ptr::null()).is_ok() {
+                ok = true;
+            }
+        }
+        ok
     }
 }
 
@@ -609,5 +682,63 @@ mod ws_g_tests {
         }];
         assert_eq!(reg.on_events(&events), 1);
         assert_eq!(reg.active_count(), 0);
+    }
+
+    #[test]
+    fn deduplicate_audio_sessions_collapses_system_sounds_and_prefers_active_app() {
+        let sessions = vec![
+            AppAudioSession {
+                id: "0:SystemSounds".to_owned(),
+                label: "System Sounds".to_owned(),
+                exe_path: None,
+                active: false,
+                volume: 1.0,
+                muted: false,
+            },
+            AppAudioSession {
+                id: "100:SystemSounds".to_owned(),
+                label: "System Sounds".to_owned(),
+                exe_path: None,
+                active: true,
+                volume: 0.8,
+                muted: false,
+            },
+            AppAudioSession {
+                id: "201:chrome".to_owned(),
+                label: "chrome".to_owned(),
+                exe_path: Some("C:\\Program Files\\Google\\Chrome\\chrome.exe".to_owned()),
+                active: false,
+                volume: 0.5,
+                muted: false,
+            },
+            AppAudioSession {
+                id: "202:chrome".to_owned(),
+                label: "chrome".to_owned(),
+                exe_path: None,
+                active: true,
+                volume: 0.9,
+                muted: false,
+            },
+            AppAudioSession {
+                id: "300:Spotify".to_owned(),
+                label: "Spotify".to_owned(),
+                exe_path: Some("C:\\Spotify\\Spotify.exe".to_owned()),
+                active: true,
+                volume: 0.7,
+                muted: false,
+            },
+        ];
+        let deduped = deduplicate_audio_sessions(sessions);
+        assert_eq!(deduped.len(), 3);
+        // Active apps first alphabetically, System Sounds last.
+        assert_eq!(deduped[0].label, "chrome");
+        assert!(deduped[0].active);
+        assert_eq!(deduped[0].volume, 0.9);
+        assert_eq!(
+            deduped[0].exe_path.as_deref(),
+            Some("C:\\Program Files\\Google\\Chrome\\chrome.exe")
+        );
+        assert_eq!(deduped[1].label, "Spotify");
+        assert_eq!(deduped[2].label, "System Sounds");
     }
 }

@@ -322,6 +322,7 @@ pub fn build_focus_flyout(session: &FocusSession, is_dark: bool) -> FlyoutSpec {
             FlyoutBlock::GlyphStatRow {
                 glyph: phase_glyph,
                 glyph_color: phase_color,
+                icon: None,
                 label: phase_label.clone(),
                 detail: Some(duration_label),
                 value: session_badge,

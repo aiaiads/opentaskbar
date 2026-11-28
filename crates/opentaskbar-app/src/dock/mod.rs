@@ -1943,10 +1943,23 @@ impl DockState {
         )?;
 
         let shell_px = (base * dpi).ceil() as u32;
-        let shell_bg_hover =
-            dcomp.create_rounded_rect_surface(shell_px, shell_px, 9.0 * dpi, hover_rgb)?;
-        let shell_bg_press =
-            dcomp.create_rounded_rect_surface(shell_px, shell_px, 9.0 * dpi, press_rgb)?;
+        let shell_accent = design::palette(is_dark).accent;
+        let shell_bg_hover = dcomp.create_shell_pill_surface(
+            shell_px,
+            10.0 * dpi,
+            hover_rgb,
+            is_dark,
+            false,
+            shell_accent,
+        )?;
+        let shell_bg_press = dcomp.create_shell_pill_surface(
+            shell_px,
+            10.0 * dpi,
+            press_rgb,
+            is_dark,
+            true,
+            shell_accent,
+        )?;
         let shell_bgs = [
             dcomp.create_node()?,
             dcomp.create_node()?,
@@ -3239,16 +3252,25 @@ impl DockState {
             self.pill = pill;
         }
         let shell_px = (base * dpi).ceil() as u32;
-        if let Ok(s) =
-            self.dcomp
-                .create_rounded_rect_surface(shell_px, shell_px, 9.0 * dpi, hover_rgb)
-        {
+        let shell_accent = design::palette(is_dark).accent;
+        if let Ok(s) = self.dcomp.create_shell_pill_surface(
+            shell_px,
+            10.0 * dpi,
+            hover_rgb,
+            is_dark,
+            false,
+            shell_accent,
+        ) {
             self.shell_bg_hover = s;
         }
-        if let Ok(s) =
-            self.dcomp
-                .create_rounded_rect_surface(shell_px, shell_px, 9.0 * dpi, press_rgb)
-        {
+        if let Ok(s) = self.dcomp.create_shell_pill_surface(
+            shell_px,
+            10.0 * dpi,
+            press_rgb,
+            is_dark,
+            true,
+            shell_accent,
+        ) {
             self.shell_bg_press = s;
         }
         let glyph_px = ((base * 0.68).max(22.0) * dpi).ceil() as u32;
@@ -3523,10 +3545,10 @@ impl DockState {
                 desired_total_px,
             );
         }
-        // The strip may have changed completely: start from the leading edge and
-        // drop hover/tooltip state that points at cells which moved or vanished.
-        self.scroll_offset = 0.0;
-        self.scroll_target = 0.0;
+        // Preserve the user's current scroll position across widget additions/removals so
+        // removing a widget never snaps the taskbar back to the leading edge; clamp safely
+        // to the updated strip bounds after visuals and window size are synced.
+        let preserved_scroll = self.scroll_target.max(0.0);
         self.hovered_widget = None;
         self.hovered_widget_sub = None;
         self.hovered_stack = None;
@@ -3545,6 +3567,10 @@ impl DockState {
             self.rebuild_visual_tree();
         }
         self.sync_window_bounds();
+        let max_scroll = self.live_scroll_metrics().max_scroll;
+        let clamped_scroll = preserved_scroll.clamp(0.0, max_scroll);
+        self.scroll_offset = clamped_scroll;
+        self.scroll_target = clamped_scroll;
         // Settings reload is a deliberate full rebuild, not a hot-path wake-up.
         let _ = self.refresh_widgets();
         self.evaluate_auto_hide();
@@ -4843,27 +4869,26 @@ impl DockState {
             }
         }
 
-        // Shell buttons get the very same raised-cosine target + spring as app
-        // slots, evaluated on the resting layout. A Start button outside the lead
-        // group (`AfterApps` / `InWidgets`) sits in a non-magnified zone (P1-6).
-        let rest_apps_w = self.app_strip_width_at(now, true);
+        // System shell buttons (Start / Search / Task View) deliberately opt out of app-icon
+        // fisheye magnification. Instead, direct hover/press drives a crisp in-place spring
+        // (gentle centered lift + luminous glass pill reveal) with zero neighbor spillover.
         let shell_targets = ShellButton::ALL.map(|kind| {
-            if kind == ShellButton::Start
-                && layout::start_strip_group(&self.settings) != layout::StartStripGroup::Head
-            {
-                return 1.0;
+            if self.pressed_shell == Some(kind) {
+                0.92
+            } else if self.hovered_shell == Some(kind) {
+                1.07
+            } else {
+                1.0
             }
-            let center = self.shell_center_x_with(kind, &rest_sm, rest_apps_w);
-            self.target_scale_with(center, &budget)
         });
         moving |= step_shell_spring(
             &mut self.shell_scales,
             &mut self.shell_velocities,
             shell_targets,
             dt,
-            max_scale,
-            stiffness,
-            damping,
+            1.10,
+            stiffness * 1.15,
+            damping * 1.1,
         );
 
         // Folder stacks magnify in place (fixed cells, no-overlap peak).
@@ -5291,24 +5316,39 @@ impl DockState {
             let box_y_px = (shell_top * dpi).round();
             let hovered = self.hovered_shell == Some(kind);
             let pressed = self.pressed_shell == Some(kind);
+            let hover_t = ((self.shell_scales[i] - 1.0) / 0.07).clamp(0.0, 1.0);
             if pressed {
+                let bg_s = 0.94_f32;
+                let bg_off = box_sz_px * (1.0 - bg_s) * 0.5;
                 self.shell_bgs[i].set_content(Some(&self.shell_bg_press));
-                self.shell_bgs[i].set_transform(1.0, 1.0, box_x_px, box_y_px);
-            } else if hovered {
+                self.shell_bgs[i].set_transform(bg_s, bg_s, box_x_px + bg_off, box_y_px + bg_off);
+            } else if hovered || hover_t > 0.04 {
+                let bg_s = if hovered && hover_t <= 0.04 {
+                    1.0
+                } else {
+                    0.86 + 0.14 * hover_t
+                };
+                let bg_off = box_sz_px * (1.0 - bg_s) * 0.5;
                 self.shell_bgs[i].set_content(Some(&self.shell_bg_hover));
-                self.shell_bgs[i].set_transform(1.0, 1.0, box_x_px, box_y_px);
+                self.shell_bgs[i].set_transform(bg_s, bg_s, box_x_px + bg_off, box_y_px + bg_off);
             } else {
                 self.shell_bgs[i].hide();
             }
 
-            let scale = self.shell_scales[i] * if pressed { 0.88 } else { 1.0 };
+            // Centered micro-lift on hover and tactile settle on press (no bottom-anchored fisheye).
+            let scale = if pressed {
+                0.92
+            } else {
+                self.shell_scales[i].clamp(0.92, 1.07)
+            };
             let drawn_px = glyph_surf_px * scale;
-            // Scale from the bottom baseline like app icons (P1-3). No per-frame
-            // `.round()` on the animated offsets: rounding a moving scale made the
-            // glyph jitter by a pixel; linear interpolation keeps it smooth.
-            let rest_bottom_px = box_y_px + (box_sz_px + glyph_surf_px) * 0.5;
+            let lift_px = if pressed {
+                0.6 * dpi
+            } else {
+                -1.8 * hover_t * dpi
+            };
             let gx_px = box_x_px + (box_sz_px - drawn_px) * 0.5;
-            let gy_px = rest_bottom_px - drawn_px;
+            let gy_px = box_y_px + (box_sz_px - drawn_px) * 0.5 + lift_px;
             self.shell_icons[i].set_transform(scale, scale, gx_px, gy_px);
         }
 
@@ -7530,9 +7570,9 @@ impl DockState {
         let hit_widget = self.wheel_widget_at(mx, my);
         if !horizontal {
             match hit_widget.map(registry::canonical_widget_id) {
-                // The Audio/Media chips always own the wheel: `wheel_volume_enabled`
-                // only governs dock-wide background scrolling.
-                Some("audio" | "media") => {
+                // Only the Audio chip owns the volume wheel; Media does not adjust system volume
+                // on scroll, and `wheel_volume_enabled` governs dock-wide background scrolling.
+                Some("audio") => {
                     self.apply_volume_wheel(delta);
                     return;
                 }
@@ -10676,7 +10716,12 @@ mod tests {
         let code = src.split("#[cfg(test)]").next().unwrap_or(src);
         let wheel = code.find("fn handle_mouse_wheel(").expect("wheel handler");
         let body = &code[wheel..];
-        let audio = body.find("Some(\"audio\" | \"media\")").expect("audio arm");
+        let audio = body.find("Some(\"audio\")").expect("audio arm");
+        assert!(
+            !body[..body.find("\n    fn ").unwrap_or(body.len())]
+                .contains("Some(\"audio\" | \"media\")"),
+            "media widget must not adjust volume on wheel scroll"
+        );
         let gate = body
             .find("self.settings.wheel_volume_enabled")
             .expect("background gate");
@@ -10803,16 +10848,20 @@ mod tests {
         let bounds = body.find("self.sync_window_bounds()").expect("bounds");
         assert!(widgets < bounds && stacks < bounds);
         for reset in [
-            "self.scroll_offset = 0.0",
-            "self.scroll_target = 0.0",
+            "let preserved_scroll = self.scroll_target.max(0.0);",
+            "let clamped_scroll = preserved_scroll.clamp(0.0, max_scroll);",
             "self.hovered_widget = None",
             "self.hovered_stack = None",
             "self.hovered_idx = None",
             "self.tooltip_cache = None",
             "self.tooltip_node.hide()",
         ] {
-            assert!(body.contains(reset), "reload must reset `{reset}`");
+            assert!(body.contains(reset), "reload must keep `{reset}`");
         }
+        assert!(
+            !body.contains("self.scroll_offset = 0.0"),
+            "reload must preserve & clamp scroll position instead of snapping back to 0"
+        );
         let refresh = code.find("fn refresh_widgets(").expect("refresh");
         let refresh_body = &code[refresh..];
         let refresh_body =

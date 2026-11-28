@@ -572,7 +572,10 @@ pub enum FlyoutBlock {
         /// Clickable day cell IDs are `day_id_base + cell_index` (`0..42`).
         day_id_base: u32,
     },
-    /// `AudioWidget` Output/Input mixer section: label + `%`, device pill + mute btn, draggable slider.
+    /// `AudioWidget` Output/Input/App mixer card.
+    /// When `compact` is false, renders a channel header + unified device card with inline mute & slider.
+    /// When `compact` is true, renders a compact per-app card with real app icon (or fallback glyph),
+    /// app name + `%`, and inline mute & slider below.
     AudioSliderSection {
         label: String,
         device_name: String,
@@ -581,6 +584,8 @@ pub enum FlyoutBlock {
         muted: bool,
         mute_id: u32,
         slider_id: u32,
+        icon: Option<FlyoutIcon>,
+        compact: bool,
     },
     /// `WeatherWidget` / `NetSpeedWidget` 2-column metric tiles (`SurfaceSelected`, `r=8`).
     MetricTiles(Vec<(String, String)>),
@@ -603,10 +608,11 @@ pub enum FlyoutBlock {
     ToggleGrid(Vec<(u32, String, String, bool)>),
     /// 2-column Control Center toggle tiles with crisp Fluent icons (`(id, glyph, title, state_label, active)`).
     IconToggleGrid(Vec<(u32, u16, String, String, bool)>),
-    /// Compact stat row with leading tinted Fluent icon glyph (e.g. weather forecast or status).
+    /// Compact stat row with leading real process icon or tinted Fluent icon glyph.
     GlyphStatRow {
         glyph: u16,
         glyph_color: Rgb,
+        icon: Option<FlyoutIcon>,
         label: String,
         detail: Option<String>,
         value: String,
@@ -1004,26 +1010,47 @@ fn layout_flyout(spec: &FlyoutSpec, width_px: i32, dpi: f32) -> (i32, i32, Vec<H
                 y += 6 * cell_h + s(6.0);
             }
             FlyoutBlock::AudioSliderSection {
-                mute_id, slider_id, ..
+                mute_id,
+                slider_id,
+                compact,
+                ..
             } => {
-                let dev_top = y + s(22.0);
-                let mute_w = s(32.0);
-                targets.push(HitTarget::click(
-                    *mute_id,
-                    rect_i32(
-                        pad + content_w - mute_w,
-                        dev_top,
-                        pad + content_w,
-                        dev_top + mute_w,
-                    ),
-                ));
-                let slider_top = dev_top + mute_w + s(8.0);
-                targets.push(HitTarget::slider(
-                    *slider_id,
-                    rect_i32(pad, slider_top, pad + content_w, slider_top + s(20.0)),
-                    false,
-                ));
-                y = slider_top + s(24.0);
+                if *compact {
+                    let card_h = s(58.0);
+                    let mute_sz = s(24.0);
+                    let row_top = y + s(29.0);
+                    let mute_l = pad + s(8.0);
+                    targets.push(HitTarget::click(
+                        *mute_id,
+                        rect_i32(mute_l, row_top, mute_l + mute_sz, row_top + mute_sz),
+                    ));
+                    let slider_l = mute_l + mute_sz + s(8.0);
+                    let slider_r = pad + content_w - s(10.0);
+                    targets.push(HitTarget::slider(
+                        *slider_id,
+                        rect_i32(slider_l, row_top, slider_r, row_top + mute_sz),
+                        false,
+                    ));
+                    y += card_h + s(5.0);
+                } else {
+                    let card_top = y + s(21.0);
+                    let card_h = s(64.0);
+                    let mute_sz = s(26.0);
+                    let row_top = card_top + s(32.0);
+                    let mute_l = pad + s(8.0);
+                    targets.push(HitTarget::click(
+                        *mute_id,
+                        rect_i32(mute_l, row_top, mute_l + mute_sz, row_top + mute_sz),
+                    ));
+                    let slider_l = mute_l + mute_sz + s(8.0);
+                    let slider_r = pad + content_w - s(10.0);
+                    targets.push(HitTarget::slider(
+                        *slider_id,
+                        rect_i32(slider_l, row_top, slider_r, row_top + mute_sz),
+                        false,
+                    ));
+                    y = card_top + card_h + s(6.0);
+                }
             }
             FlyoutBlock::MetricTiles(tiles) => {
                 let rows = tiles.len().div_ceil(2) as i32;
@@ -2572,129 +2599,271 @@ impl FlyoutState<'_> {
                         muted,
                         mute_id,
                         slider_id,
+                        icon,
+                        compact,
                     } => {
-                        let is_input = is_audio_input_label(label);
-                        d2d.draw_text(
-                            label,
-                            d2d_rect(pad_f, yf, pad_f + content_wf - sf(48.0), yf + sf(18.0)),
-                            sf(12.5),
-                            DWRITE_FONT_WEIGHT_SEMI_BOLD,
-                            TextAlign::Left,
-                            text_fg,
-                            false,
-                        );
-                        d2d.draw_text(
-                            value_text,
-                            d2d_rect(
-                                pad_f + content_wf - sf(56.0),
-                                yf,
-                                pad_f + content_wf,
-                                yf + sf(18.0),
-                            ),
-                            sf(11.5),
-                            DWRITE_FONT_WEIGHT_SEMI_BOLD,
-                            TextAlign::Right,
-                            if *muted { danger_fg } else { muted_fg },
-                            true,
-                        );
-
-                        let dev_top = y + s(22.0);
-                        let dev_top_f = dev_top as f32;
-                        let dev_h = s(32.0);
-                        let dev_hf = dev_h as f32;
-                        let mute_w = s(32.0);
-                        let mute_wf = mute_w as f32;
-                        let dev_r = pad_f + content_wf - mute_wf - sf(8.0);
-                        d2d.fill_rrect_bordered(
-                            pad_f,
-                            dev_top_f,
-                            dev_r,
-                            dev_top_f + dev_hf,
-                            pill_r,
-                            card_bg,
-                            subtle_border,
-                            1.0,
-                        );
-                        let dev_icon = if is_input { '\u{E720}' } else { '\u{E7F5}' };
-                        d2d.draw_glyph(
-                            dev_icon,
-                            d2d_rect(
-                                pad_f + sf(6.0),
-                                dev_top_f,
-                                pad_f + sf(26.0),
-                                dev_top_f + dev_hf,
-                            ),
-                            sf(12.5),
-                            muted_fg,
-                        );
-                        d2d.draw_text(
-                            device_name,
-                            d2d_rect(
-                                pad_f + sf(28.0),
-                                dev_top_f,
-                                dev_r - sf(8.0),
-                                dev_top_f + dev_hf,
-                            ),
-                            sf(11.5),
-                            DWRITE_FONT_WEIGHT_NORMAL,
-                            TextAlign::Left,
-                            text_fg,
-                            false,
-                        );
-
-                        let mute_l = pad_f + content_wf - mute_wf;
+                        let is_input = !*compact && is_audio_input_label(label);
                         let mute_hov = hovered_id == Some(*mute_id);
                         let (m_bg, m_bd, m_fg) = if *muted {
                             (danger_bg, danger_stroke, danger_fg)
                         } else if mute_hov {
                             (hover_bg, border_col, text_fg)
                         } else {
-                            (card_bg, subtle_border, muted_fg)
+                            (
+                                d2d_rgba(
+                                    if is_dark {
+                                        (0xff, 0xff, 0xff)
+                                    } else {
+                                        (0x00, 0x00, 0x00)
+                                    },
+                                    if is_dark { 0.06 } else { 0.05 },
+                                ),
+                                subtle_border,
+                                text_fg,
+                            )
                         };
-                        d2d.fill_rrect_bordered(
-                            mute_l,
-                            dev_top_f,
-                            mute_l + mute_wf,
-                            dev_top_f + dev_hf,
-                            pill_r,
-                            m_bg,
-                            m_bd,
-                            1.0,
-                        );
                         let mute_glyph = if is_input {
                             if *muted { '\u{EC54}' } else { '\u{E720}' }
                         } else if *muted {
                             '\u{E74F}'
+                        } else if *ratio < 0.01 {
+                            '\u{E992}'
+                        } else if *ratio < 0.5 {
+                            '\u{E993}'
                         } else {
                             '\u{E767}'
                         };
-                        d2d.draw_glyph(
-                            mute_glyph,
-                            d2d_rect(mute_l, dev_top_f, mute_l + mute_wf, dev_top_f + dev_hf),
-                            sf(14.0),
-                            m_fg,
-                        );
-
-                        // Anti-aliased pill slider track + Aurora fill + circular thumb with halo.
-                        let slider_top = dev_top + dev_h + s(8.0);
                         let hot_slider = hovered_id == Some(*slider_id)
                             || dragging_slider.is_some_and(|(sid, _, _)| sid == *slider_id);
-                        draw_slider_track(
-                            d2d,
-                            pad_f,
-                            content_wf,
-                            slider_top as f32 + sf(10.0),
-                            if *muted { 0.0 } else { *ratio },
-                            hot_slider,
-                            dpi,
-                            track_col,
-                            accent,
-                            if *muted { muted_fg } else { accent },
-                            thumb_core,
-                            thumb_halo,
-                        );
 
-                        y = slider_top + s(24.0);
+                        if *compact {
+                            let card_h = s(58.0);
+                            let card_hf = card_h as f32;
+                            d2d.fill_rrect_bordered(
+                                pad_f,
+                                yf,
+                                pad_f + content_wf,
+                                yf + card_hf,
+                                card_r,
+                                card_bg,
+                                subtle_border,
+                                1.0,
+                            );
+                            let icon_sz = sf(18.0);
+                            let icon_l = pad_f + sf(10.0);
+                            let icon_t = yf + sf(7.0);
+                            if let Some(ic) = icon {
+                                d2d.draw_bgra_bitmap(
+                                    ic.width,
+                                    ic.height,
+                                    &ic.bgra,
+                                    d2d_rect(icon_l, icon_t, icon_l + icon_sz, icon_t + icon_sz),
+                                );
+                            } else {
+                                d2d.fill_rrect(
+                                    icon_l,
+                                    icon_t,
+                                    icon_l + icon_sz,
+                                    icon_t + icon_sz,
+                                    sf(5.0),
+                                    d2d_rgba(pal.accent, if is_dark { 0.16 } else { 0.12 }),
+                                );
+                                d2d.draw_glyph(
+                                    '\u{E7F5}',
+                                    d2d_rect(icon_l, icon_t, icon_l + icon_sz, icon_t + icon_sz),
+                                    sf(10.5),
+                                    accent,
+                                );
+                            }
+                            let title_text = if device_name.is_empty() {
+                                label.as_str()
+                            } else {
+                                device_name.as_str()
+                            };
+                            let val_w = sf(44.0);
+                            d2d.draw_text(
+                                title_text,
+                                d2d_rect(
+                                    icon_l + icon_sz + sf(8.0),
+                                    yf + sf(6.0),
+                                    pad_f + content_wf - val_w - sf(10.0),
+                                    yf + sf(26.0),
+                                ),
+                                sf(12.0),
+                                DWRITE_FONT_WEIGHT_MEDIUM,
+                                TextAlign::Left,
+                                text_fg,
+                                false,
+                            );
+                            d2d.draw_text(
+                                value_text,
+                                d2d_rect(
+                                    pad_f + content_wf - val_w - sf(10.0),
+                                    yf + sf(6.0),
+                                    pad_f + content_wf - sf(10.0),
+                                    yf + sf(26.0),
+                                ),
+                                sf(11.5),
+                                DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                                TextAlign::Right,
+                                if *muted { danger_fg } else { muted_fg },
+                                true,
+                            );
+
+                            let mute_sz = sf(24.0);
+                            let row_top_f = yf + sf(29.0);
+                            let mute_l = pad_f + sf(8.0);
+                            d2d.fill_rrect_bordered(
+                                mute_l,
+                                row_top_f,
+                                mute_l + mute_sz,
+                                row_top_f + mute_sz,
+                                sf(7.0),
+                                m_bg,
+                                m_bd,
+                                1.0,
+                            );
+                            d2d.draw_glyph(
+                                mute_glyph,
+                                d2d_rect(mute_l, row_top_f, mute_l + mute_sz, row_top_f + mute_sz),
+                                sf(12.0),
+                                m_fg,
+                            );
+
+                            let slider_l = mute_l + mute_sz + sf(8.0);
+                            let slider_w = (pad_f + content_wf - sf(10.0) - slider_l).max(sf(40.0));
+                            draw_slider_track(
+                                d2d,
+                                slider_l,
+                                slider_w,
+                                row_top_f + mute_sz * 0.5,
+                                if *muted { 0.0 } else { *ratio },
+                                hot_slider,
+                                dpi,
+                                track_col,
+                                accent,
+                                if *muted { muted_fg } else { accent },
+                                thumb_core,
+                                thumb_halo,
+                            );
+                            y += card_h + s(5.0);
+                        } else {
+                            // Section header: channel name left + bold tabular percentage right.
+                            d2d.draw_text(
+                                label,
+                                d2d_rect(pad_f, yf, pad_f + content_wf - sf(56.0), yf + sf(17.0)),
+                                sf(11.5),
+                                DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                                TextAlign::Left,
+                                muted_fg,
+                                false,
+                            );
+                            d2d.draw_text(
+                                value_text,
+                                d2d_rect(
+                                    pad_f + content_wf - sf(56.0),
+                                    yf,
+                                    pad_f + content_wf,
+                                    yf + sf(17.0),
+                                ),
+                                sf(12.0),
+                                DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                                TextAlign::Right,
+                                if *muted { danger_fg } else { text_fg },
+                                true,
+                            );
+
+                            // Unified channel card: active device row + inline mute button & slider.
+                            let card_top = y + s(21.0);
+                            let card_top_f = card_top as f32;
+                            let card_h = s(64.0);
+                            let card_hf = card_h as f32;
+                            d2d.fill_rrect_bordered(
+                                pad_f,
+                                card_top_f,
+                                pad_f + content_wf,
+                                card_top_f + card_hf,
+                                card_r,
+                                card_bg,
+                                subtle_border,
+                                1.0,
+                            );
+                            let dev_icon = if is_input { '\u{E720}' } else { '\u{E7F5}' };
+                            let badge_sz = sf(20.0);
+                            let badge_l = pad_f + sf(10.0);
+                            let badge_t = card_top_f + sf(7.0);
+                            d2d.fill_rrect(
+                                badge_l,
+                                badge_t,
+                                badge_l + badge_sz,
+                                badge_t + badge_sz,
+                                sf(6.0),
+                                if *muted {
+                                    danger_bg
+                                } else {
+                                    d2d_rgba(pal.accent, if is_dark { 0.18 } else { 0.13 })
+                                },
+                            );
+                            d2d.draw_glyph(
+                                dev_icon,
+                                d2d_rect(badge_l, badge_t, badge_l + badge_sz, badge_t + badge_sz),
+                                sf(11.0),
+                                if *muted { danger_fg } else { accent },
+                            );
+                            d2d.draw_text(
+                                device_name,
+                                d2d_rect(
+                                    badge_l + badge_sz + sf(8.0),
+                                    card_top_f + sf(7.0),
+                                    pad_f + content_wf - sf(10.0),
+                                    card_top_f + sf(27.0),
+                                ),
+                                sf(12.0),
+                                DWRITE_FONT_WEIGHT_MEDIUM,
+                                TextAlign::Left,
+                                text_fg,
+                                false,
+                            );
+
+                            let mute_sz = sf(26.0);
+                            let row_top_f = card_top_f + sf(32.0);
+                            let mute_l = pad_f + sf(8.0);
+                            d2d.fill_rrect_bordered(
+                                mute_l,
+                                row_top_f,
+                                mute_l + mute_sz,
+                                row_top_f + mute_sz,
+                                sf(7.0),
+                                m_bg,
+                                m_bd,
+                                1.0,
+                            );
+                            d2d.draw_glyph(
+                                mute_glyph,
+                                d2d_rect(mute_l, row_top_f, mute_l + mute_sz, row_top_f + mute_sz),
+                                sf(13.0),
+                                m_fg,
+                            );
+
+                            let slider_l = mute_l + mute_sz + sf(8.0);
+                            let slider_w = (pad_f + content_wf - sf(10.0) - slider_l).max(sf(40.0));
+                            draw_slider_track(
+                                d2d,
+                                slider_l,
+                                slider_w,
+                                row_top_f + mute_sz * 0.5,
+                                if *muted { 0.0 } else { *ratio },
+                                hot_slider,
+                                dpi,
+                                track_col,
+                                accent,
+                                if *muted { muted_fg } else { accent },
+                                thumb_core,
+                                thumb_halo,
+                            );
+
+                            y = card_top + card_h + s(6.0);
+                        }
                     }
                     FlyoutBlock::MetricTiles(tiles) => {
                         let rows = tiles.len().div_ceil(2) as i32;
@@ -3033,30 +3202,42 @@ impl FlyoutState<'_> {
                     FlyoutBlock::GlyphStatRow {
                         glyph,
                         glyph_color,
+                        icon,
                         label,
                         detail,
                         value,
                     } => {
                         let h = s(30.0);
                         let hf = h as f32;
-                        let icon_sz = sf(22.0);
+                        let icon_sz = sf(20.0);
                         let it = yf + (hf - icon_sz) * 0.5;
-                        d2d.fill_rrect(
-                            pad_f,
-                            it,
-                            pad_f + icon_sz,
-                            it + icon_sz,
-                            sf(6.0),
-                            d2d_rgba(*glyph_color, if is_dark { 0.15 } else { 0.12 }),
-                        );
-                        let ch = char::from_u32(u32::from(*glyph)).unwrap_or('\u{E706}');
-                        d2d.draw_glyph(
-                            ch,
-                            d2d_rect(pad_f, it, pad_f + icon_sz, it + icon_sz),
-                            sf(12.0),
-                            d2d_rgba(*glyph_color, 1.0),
-                        );
-                        let text_l = pad_f + icon_sz + sf(9.0);
+                        if let Some(ic) = icon {
+                            d2d.draw_bgra_bitmap(
+                                ic.width,
+                                ic.height,
+                                &ic.bgra,
+                                d2d_rect(pad_f, it, pad_f + icon_sz, it + icon_sz),
+                            );
+                        } else {
+                            let well_sz = sf(22.0);
+                            let wt = yf + (hf - well_sz) * 0.5;
+                            d2d.fill_rrect(
+                                pad_f,
+                                wt,
+                                pad_f + well_sz,
+                                wt + well_sz,
+                                sf(6.0),
+                                d2d_rgba(*glyph_color, if is_dark { 0.15 } else { 0.12 }),
+                            );
+                            let ch = char::from_u32(u32::from(*glyph)).unwrap_or('\u{E706}');
+                            d2d.draw_glyph(
+                                ch,
+                                d2d_rect(pad_f, wt, pad_f + well_sz, wt + well_sz),
+                                sf(12.0),
+                                d2d_rgba(*glyph_color, 1.0),
+                            );
+                        }
+                        let text_l = pad_f + sf(22.0) + sf(9.0);
                         let val_w = sf(78.0);
                         let mid_r = (pad_f + content_wf - val_w).max(text_l + sf(40.0));
                         let combined = match detail {
@@ -4632,6 +4813,7 @@ mod tests {
                 FlyoutBlock::GlyphStatRow {
                     glyph: 0xE753,
                     glyph_color: (0xa2, 0xc0, 0xff),
+                    icon: None,
                     label: "Tomorrow".to_owned(),
                     detail: Some("Cloudy".to_owned()),
                     value: "18° / 11°".to_owned(),

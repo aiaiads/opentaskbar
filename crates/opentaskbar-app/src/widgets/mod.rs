@@ -302,13 +302,16 @@ fn tooltip_settings_key(settings: &DockSettings) -> String {
     )
 }
 
+/// Cached top-process row: display name, real executable icon, working-set bytes.
+type TopProcessRow = (String, Option<crate::ui::flyout::FlyoutIcon>, u64);
+
 pub struct WidgetRuntime {
     stats: telemetry::SystemStatsSampler,
     net: telemetry::NetSpeedSampler,
     cpu_pct: u32,
     ram_pct: u32,
     stats_uptime: String,
-    stats_top: Arc<Mutex<Vec<(String, u64)>>>,
+    stats_top: Arc<Mutex<Vec<TopProcessRow>>>,
     last_stats_top: Option<Instant>,
     /// Coalesces background top-process sampling: the live flyout may not spawn a new thread
     /// on every 1 Hz refresh tick.
@@ -1356,7 +1359,16 @@ impl WidgetRuntime {
         let spawned = std::thread::Builder::new()
             .name("opentaskbar-stats".to_owned())
             .spawn(move || {
-                let top = telemetry::sample_top_processes(5);
+                let top = telemetry::sample_top_processes(5)
+                    .into_iter()
+                    .map(|proc| {
+                        let icon = proc
+                            .exe_path
+                            .as_deref()
+                            .and_then(crate::platform::icon_cache::process_flyout_icon);
+                        (proc.name, icon, proc.bytes)
+                    })
+                    .collect();
                 if let Ok(mut guard) = shared.lock() {
                     *guard = top;
                 }
@@ -3839,8 +3851,9 @@ impl WidgetRuntime {
                 muted: out_muted,
                 mute_id: 1,
                 slider_id: 2,
+                icon: None,
+                compact: false,
             },
-            FlyoutBlock::Separator,
             FlyoutBlock::AudioSliderSection {
                 label: loc::t("AudioInput"),
                 device_name: in_name.clone(),
@@ -3859,19 +3872,26 @@ impl WidgetRuntime {
                 muted: in_muted || mic.is_none(),
                 mute_id: 3,
                 slider_id: 4,
+                icon: None,
+                compact: false,
             },
         ];
-        // Per-app rows populate `device_name` with the friendly app/session name (never raw session IDs or empty box).
+        // Per-app rows are deduplicated in `diagnostics` and rendered as compact cards with real
+        // process icons under a single section header.
         let sessions = media_ext::list_app_sessions();
         if !sessions.is_empty() {
             blocks.push(FlyoutBlock::Separator);
+            blocks.push(FlyoutBlock::StatRow {
+                label: loc::t("AudioApps"),
+                value: String::new(),
+            });
             for (index, session) in sessions.iter().take(6).enumerate() {
+                let icon = session
+                    .exe_path
+                    .as_deref()
+                    .and_then(crate::platform::icon_cache::process_flyout_icon);
                 blocks.push(FlyoutBlock::AudioSliderSection {
-                    label: if index == 0 {
-                        loc::t("AudioApps")
-                    } else {
-                        String::new()
-                    },
+                    label: String::new(),
                     device_name: Self::friendly_app_session_name(&session.app_name),
                     value_text: if session.muted {
                         format_percent(0)
@@ -3882,6 +3902,8 @@ impl WidgetRuntime {
                     muted: session.muted,
                     mute_id: 100 + index as u32 * 2,
                     slider_id: 101 + index as u32 * 2,
+                    icon,
+                    compact: true,
                 });
             }
         }
@@ -4185,10 +4207,11 @@ impl WidgetRuntime {
                 label: loc::t("StatsTopProcesses"),
                 value: String::new(),
             });
-            for (name, bytes) in top {
+            for (name, icon, bytes) in top {
                 blocks.push(FlyoutBlock::GlyphStatRow {
                     glyph: 0xE7FC,
                     glyph_color: pal.widget_accent,
+                    icon,
                     label: name,
                     detail: None,
                     value: telemetry::format_bytes(bytes),
@@ -4585,6 +4608,7 @@ impl WidgetRuntime {
                         blocks.push(FlyoutBlock::GlyphStatRow {
                             glyph: weather_icon_glyph(condition),
                             glyph_color: weather_icon_color(condition, is_dark),
+                            icon: None,
                             label: day.clone(),
                             detail: Some(condition.clone()),
                             value,
@@ -5295,6 +5319,8 @@ impl WidgetRuntime {
                                 muted,
                                 mute_id: 4,
                                 slider_id: 10,
+                                icon: None,
+                                compact: false,
                             },
                             FlyoutBlock::Separator,
                             // 8 crisp Control Center shortcuts (2 neat rows of 4): only live stateful radios highlight ON.

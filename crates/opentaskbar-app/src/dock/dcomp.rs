@@ -1957,103 +1957,127 @@ impl DcompEngine {
                     up_history,
                 } => {
                     draw_card(border_rgb)?;
-                    // Hide the sparkline cleanly on narrow Compact widths so units never clip.
-                    let rx = if width_dips >= 135.0 {
-                        let (sx, sw, sh) = (10.0_f32, 38.0_f32, 22.0_f32);
-                        let sy = cy - sh * 0.5;
-                        let build_spark = |samples: &[f32], closed: bool| -> Result<(windows::Win32::Graphics::Direct2D::ID2D1PathGeometry, Vector2)> {
+                    // Vibrant emerald green for Download (top lane) and pink for Upload (bottom lane).
+                    let down_col: (u8, u8, u8) = (0x22, 0xc5, 0x5e);
+                    let up_col: (u8, u8, u8) = (0xec, 0x48, 0x99);
+                    let rx = if width_dips >= 110.0 {
+                        let sx = 8.0_f32;
+                        let sw = (width_dips * 0.30).clamp(32.0, 44.0);
+                        let lane_gap = 2.5_f32;
+                        let top_pad = 5.0_f32;
+                        let lh = ((height_dips - top_pad * 2.0 - lane_gap) * 0.5).max(8.0);
+                        let draw_lane = |samples: &[f32],
+                                         ly: f32,
+                                         col: (u8, u8, u8)|
+                         -> Result<()> {
+                            let lane_rr = rrect(sx, ly, sx + sw, ly + lh, 3.0);
+                            let lane_bg = dc.CreateSolidColorBrush(
+                                &if is_dark {
+                                    color_rgba(0xff, 0xff, 0xff, 0.045)
+                                } else {
+                                    color_rgba(0x00, 0x00, 0x00, 0.04)
+                                },
+                                None,
+                            )?;
+                            dc.FillRoundedRectangle(&lane_rr, &lane_bg);
+
                             let pts: Vec<Vector2> = if samples.len() >= 2 {
                                 let n = samples.len();
                                 samples
                                     .iter()
                                     .enumerate()
                                     .map(|(i, &v)| Vector2 {
-                                        X: sx + 1.0 + (i as f32 / (n - 1) as f32) * (sw - 2.0),
-                                        Y: (sy + sh - 2.0) - v.clamp(0.05, 1.0) * (sh - 5.0),
+                                        X: sx + 1.5 + (i as f32 / (n - 1) as f32) * (sw - 3.0),
+                                        Y: (ly + lh - 1.5) - v.clamp(0.06, 1.0) * (lh - 3.5),
                                     })
                                     .collect()
                             } else {
                                 vec![
-                                    Vector2 { X: sx + 1.0, Y: sy + sh - 3.0 },
-                                    Vector2 { X: sx + sw - 1.0, Y: sy + sh - 3.0 },
+                                    Vector2 { X: sx + 1.5, Y: ly + lh - 2.0 },
+                                    Vector2 { X: sx + sw - 1.5, Y: ly + lh - 2.0 },
                                 ]
                             };
-                            let path = self.d2d_factory.CreatePathGeometry()?;
-                            let sink = path.Open()?;
-                            sink.BeginFigure(
-                                pts[0],
+                            let build_path = |closed: bool| -> Result<windows::Win32::Graphics::Direct2D::ID2D1PathGeometry> {
+                                let path = self.d2d_factory.CreatePathGeometry()?;
+                                let sink = path.Open()?;
+                                sink.BeginFigure(
+                                    pts[0],
+                                    if closed {
+                                        windows::Win32::Graphics::Direct2D::Common::D2D1_FIGURE_BEGIN_FILLED
+                                    } else {
+                                        D2D1_FIGURE_BEGIN_HOLLOW
+                                    },
+                                );
+                                for pair in pts.windows(2) {
+                                    let (p0, p1) = (pair[0], pair[1]);
+                                    let mx = (p0.X + p1.X) * 0.5;
+                                    sink.AddBezier(&windows::Win32::Graphics::Direct2D::Common::D2D1_BEZIER_SEGMENT {
+                                        point1: Vector2 { X: mx, Y: p0.Y },
+                                        point2: Vector2 { X: mx, Y: p1.Y },
+                                        point3: p1,
+                                    });
+                                }
                                 if closed {
-                                    windows::Win32::Graphics::Direct2D::Common::D2D1_FIGURE_BEGIN_FILLED
+                                    let tip = *pts.last().unwrap_or(&pts[0]);
+                                    sink.AddLine(Vector2 { X: tip.X, Y: ly + lh });
+                                    sink.AddLine(Vector2 { X: pts[0].X, Y: ly + lh });
+                                    sink.EndFigure(windows::Win32::Graphics::Direct2D::Common::D2D1_FIGURE_END_CLOSED);
                                 } else {
-                                    D2D1_FIGURE_BEGIN_HOLLOW
-                                },
-                            );
-                            for pair in pts.windows(2) {
-                                let (p0, p1) = (pair[0], pair[1]);
-                                let mx = (p0.X + p1.X) * 0.5;
-                                sink.AddBezier(&windows::Win32::Graphics::Direct2D::Common::D2D1_BEZIER_SEGMENT {
-                                    point1: Vector2 { X: mx, Y: p0.Y },
-                                    point2: Vector2 { X: mx, Y: p1.Y },
-                                    point3: p1,
-                                });
+                                    sink.EndFigure(D2D1_FIGURE_END_OPEN);
+                                }
+                                sink.Close()?;
+                                Ok(path.into())
+                            };
+
+                            let area = build_path(true)?;
+                            let area_b = linear_grad_brush(
+                                dc,
+                                (sx, ly),
+                                (sx, ly + lh),
+                                &[
+                                    (0.0, color_rgba(col.0, col.1, col.2, 0.34)),
+                                    (1.0, color_rgba(col.0, col.1, col.2, 0.03)),
+                                ],
+                            )?;
+                            dc.FillGeometry(&area, &area_b, None);
+
+                            let line = build_path(false)?;
+                            let line_b = dc.CreateSolidColorBrush(
+                                &color_rgba(col.0, col.1, col.2, 0.98),
+                                None,
+                            )?;
+                            dc.DrawGeometry(&line, &line_b, 1.35, Some(&stroke));
+                            if let Some(&tip) = pts.last() {
+                                dc.FillEllipse(
+                                    &D2D1_ELLIPSE {
+                                        point: tip,
+                                        radiusX: 1.4,
+                                        radiusY: 1.4,
+                                    },
+                                    &line_b,
+                                );
                             }
-                            let tip = *pts.last().unwrap_or(&pts[0]);
-                            if closed {
-                                sink.AddLine(Vector2 { X: tip.X, Y: sy + sh });
-                                sink.AddLine(Vector2 { X: pts[0].X, Y: sy + sh });
-                                sink.EndFigure(windows::Win32::Graphics::Direct2D::Common::D2D1_FIGURE_END_CLOSED);
-                            } else {
-                                sink.EndFigure(D2D1_FIGURE_END_OPEN);
-                            }
-                            sink.Close()?;
-                            Ok((path.into(), tip))
+                            Ok(())
                         };
 
-                        let (down_area, tip) = build_spark(down_history, true)?;
-                        let area_b = linear_grad_brush(
-                            dc,
-                            (sx, sy),
-                            (sx, sy + sh),
-                            &[
-                                (0.0, color_rgba(pal.success.0, pal.success.1, pal.success.2, 0.28)),
-                                (1.0, color_rgba(pal.success.0, pal.success.1, pal.success.2, 0.0)),
-                            ],
-                        )?;
-                        dc.FillGeometry(&down_area, &area_b, None);
-
-                        let (up_line, _) = build_spark(up_history, false)?;
-                        let up_b = dc.CreateSolidColorBrush(
-                            &color_rgba(pal.widget_blue.0, pal.widget_blue.1, pal.widget_blue.2, 0.82),
-                            None,
-                        )?;
-                        dc.DrawGeometry(&up_line, &up_b, 1.25, Some(&stroke));
-
-                        let (down_line, _) = build_spark(down_history, false)?;
-                        let down_b = dc.CreateSolidColorBrush(
-                            &color_rgba(pal.success.0, pal.success.1, pal.success.2, 0.98),
-                            None,
-                        )?;
-                        dc.DrawGeometry(&down_line, &down_b, 1.5, Some(&stroke));
-                        dc.FillEllipse(
-                            &D2D1_ELLIPSE { point: tip, radiusX: 1.5, radiusY: 1.5 },
-                            &down_b,
-                        );
-                        draw_vdiv(sx + sw + 6.0, 20.0);
-                        sx + sw + 13.0
+                        draw_lane(down_history, top_pad, down_col)?;
+                        draw_lane(up_history, top_pad + lh + lane_gap, up_col)?;
+                        draw_vdiv(sx + sw + 5.5, (height_dips - 12.0).max(16.0));
+                        sx + sw + 11.5
                     } else {
                         10.0
                     };
 
                     let mid = height_dips * 0.5;
-                    let unit_x = (width_dips - 36.0).max(rx + 38.0);
+                    let unit_x = (width_dips - 34.0).max(rx + 36.0);
                     for (glyph, col, text, y_top, y_bot, num_top, num_bot) in [
-                        ("\u{E74B}", pal.success, down.as_str(), (mid - 14.0).max(2.0), mid, (mid - 15.0).max(2.0), mid + 1.0),
-                        ("\u{E74A}", pal.widget_blue, up.as_str(), mid, (mid + 14.0).min(height_dips - 2.0), mid - 1.0, (mid + 15.0).min(height_dips - 2.0)),
+                        ("\u{E74B}", down_col, down.as_str(), (mid - 14.0).max(2.0), mid, (mid - 15.0).max(2.0), mid + 1.0),
+                        ("\u{E74A}", up_col, up.as_str(), mid, (mid + 14.0).min(height_dips - 2.0), mid - 1.0, (mid + 15.0).min(height_dips - 2.0)),
                     ] {
                         let (num, unit) = text.rsplit_once(' ').unwrap_or((text, ""));
                         draw_glyph(glyph, rect(rx, y_top, rx + 11.0, y_bot), 9.5, col, 0.98)?;
-                        draw_text(num, &fmt_11_b_l, rect(rx + 13.0, num_top, unit_x - 2.0, num_bot), &p_brush);
-                        draw_text(unit, &fmt_10_l, rect(unit_x, y_top, width_dips - 6.0, num_bot.min(y_bot + 1.0)), &s_brush);
+                        draw_text(num, &fmt_11_b_l, rect(rx + 12.5, num_top, unit_x - 2.0, num_bot), &p_brush);
+                        draw_text(unit, &fmt_10_l, rect(unit_x, y_top, width_dips - 5.0, num_bot.min(y_bot + 1.0)), &s_brush);
                     }
                 }
                 WidgetChipSpec::BatteryLiquid {
@@ -3216,6 +3240,109 @@ impl DcompEngine {
                 radiusY: ry,
             };
             dc.FillRoundedRectangle(&rr, &brush);
+            Ok(())
+        })
+    }
+
+    /// Layered luminous glass pill backdrop for system shell buttons (Start / Search / Task View /
+    /// Recycle Bin / Tray): replaces flat hover boxes with a subtle accent-tinted gradient,
+    /// crisp inner hairline, and top specular rim distinct from app-icon fisheye.
+    pub fn create_shell_pill_surface(
+        &self,
+        size: u32,
+        radius: f32,
+        base_rgba: (u8, u8, u8, f32),
+        is_dark: bool,
+        pressed: bool,
+        accent: (u8, u8, u8),
+    ) -> Result<IDCompositionSurface> {
+        self.draw_surface(size, size, |dc, w, h| unsafe {
+            let rx = radius.min(w * 0.5);
+            let ry = radius.min(h * 0.5);
+            let rr = D2D1_ROUNDED_RECT {
+                rect: D2D_RECT_F {
+                    left: 0.5,
+                    top: 0.5,
+                    right: w - 0.5,
+                    bottom: h - 0.5,
+                },
+                radiusX: rx,
+                radiusY: ry,
+            };
+            let top_alpha = if pressed {
+                (base_rgba.3 * 1.15).clamp(0.14, 0.42)
+            } else {
+                (base_rgba.3 * 1.35).clamp(0.12, 0.34)
+            };
+            let bot_alpha = (base_rgba.3 * 0.72).clamp(0.05, 0.24);
+            let fill = linear_grad_brush(
+                dc,
+                (0.0, 0.0),
+                (0.0, h),
+                &[
+                    (
+                        0.0,
+                        color_rgba(base_rgba.0, base_rgba.1, base_rgba.2, top_alpha),
+                    ),
+                    (
+                        1.0,
+                        color_rgba(base_rgba.0, base_rgba.1, base_rgba.2, bot_alpha),
+                    ),
+                ],
+            )?;
+            dc.FillRoundedRectangle(&rr, &fill);
+
+            // Subtle accent-tinted specular sheen along the upper half on hover.
+            if !pressed {
+                let tint = linear_grad_brush(
+                    dc,
+                    (0.0, 0.0),
+                    (0.0, h * 0.65),
+                    &[
+                        (
+                            0.0,
+                            color_rgba(
+                                accent.0,
+                                accent.1,
+                                accent.2,
+                                if is_dark { 0.20 } else { 0.14 },
+                            ),
+                        ),
+                        (1.0, color_rgba(accent.0, accent.1, accent.2, 0.0)),
+                    ],
+                )?;
+                dc.FillRoundedRectangle(&rr, &tint);
+            }
+
+            let rim = linear_grad_brush(
+                dc,
+                (0.0, 0.0),
+                (0.0, h),
+                &[
+                    (
+                        0.0,
+                        if is_dark {
+                            color_rgba(0xff, 0xff, 0xff, if pressed { 0.16 } else { 0.30 })
+                        } else {
+                            color_rgba(0xff, 0xff, 0xff, if pressed { 0.30 } else { 0.62 })
+                        },
+                    ),
+                    (
+                        1.0,
+                        if is_dark {
+                            color_rgba(
+                                accent.0,
+                                accent.1,
+                                accent.2,
+                                if pressed { 0.12 } else { 0.20 },
+                            )
+                        } else {
+                            color_rgba(0x00, 0x00, 0x00, if pressed { 0.14 } else { 0.10 })
+                        },
+                    ),
+                ],
+            )?;
+            dc.DrawRoundedRectangle(&rr, &rim, 1.0, None);
             Ok(())
         })
     }

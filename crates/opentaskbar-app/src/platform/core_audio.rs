@@ -16,7 +16,7 @@ use std::ffi::c_void;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use windows::Win32::Foundation::PROPERTYKEY;
+use windows::Win32::Foundation::{PROPERTYKEY, S_OK};
 use windows::Win32::Media::Audio::{
     AudioSessionStateActive, AudioSessionStateInactive, DEVICE_STATE_ACTIVE, EDataFlow,
     IAudioSessionControl, IAudioSessionControl2, IAudioSessionManager2, IMMDeviceEnumerator,
@@ -463,8 +463,10 @@ unsafe fn session_from_control(
         };
         let ctl2 = control.cast::<IAudioSessionControl2>().ok()?;
         let process_id = ctl2.GetProcessId().unwrap_or(0);
-        let system_sounds = ctl2.IsSystemSoundsSession().is_ok();
-        if process_id == 0 || (process_id == own_pid && !system_sounds) {
+        // COM returns `S_OK` (0) for system sounds and `S_FALSE` (1) for normal apps;
+        // `S_FALSE.is_ok()` is true, so we must compare directly against `S_OK`.
+        let system_sounds = ctl2.IsSystemSoundsSession() == S_OK;
+        if !(system_sounds || process_id != 0 && process_id != own_pid) {
             return None;
         }
         let volume_interface = control.cast::<ISimpleAudioVolume>().ok()?;
@@ -582,7 +584,7 @@ unsafe fn find_session_volume(id: &str) -> Option<ISimpleAudioVolume> {
                     continue;
                 }
                 let matches = if stem == "SystemSounds" {
-                    ctl2.IsSystemSoundsSession().is_ok()
+                    ctl2.IsSystemSoundsSession() == S_OK
                 } else {
                     exe_stem_for_pid(pid).is_some_and(|name| name == stem)
                 };

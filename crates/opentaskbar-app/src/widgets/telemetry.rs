@@ -397,8 +397,16 @@ pub fn sample_ram_info() -> (u32, f32, f32) {
     }
 }
 
+/// One aggregated top process entry (retains executable path so the flyout can draw its real icon).
+#[derive(Clone, Debug)]
+pub struct TopProcess {
+    pub name: String,
+    pub exe_path: Option<String>,
+    pub bytes: u64,
+}
+
 /// Top real processes ordered by Working Set memory (matches `SystemStats.SampleTopProcesses`).
-pub fn sample_top_processes(limit: usize) -> Vec<(String, u64)> {
+pub fn sample_top_processes(limit: usize) -> Vec<TopProcess> {
     let mut pids = vec![0u32; 1024];
     let mut needed = 0u32;
     if unsafe {
@@ -412,7 +420,7 @@ pub fn sample_top_processes(limit: usize) -> Vec<(String, u64)> {
         return Vec::new();
     }
     let count = (needed as usize / size_of::<u32>()).min(pids.len());
-    let mut entries: Vec<(String, u64)> = Vec::with_capacity(64);
+    let mut entries: Vec<(String, String, u64)> = Vec::with_capacity(64);
     let mut path_buf = [0u16; 260];
     for &pid in &pids[..count] {
         if pid <= 4 {
@@ -440,18 +448,31 @@ pub fn sample_top_processes(limit: usize) -> Vec<(String, u64)> {
                     .trim_end_matches(".EXE")
                     .to_owned();
                 if !name.is_empty() {
-                    entries.push((name, pmc.WorkingSetSize as u64));
+                    entries.push((name, full, pmc.WorkingSetSize as u64));
                 }
             }
         }
     }
-    // Aggregate multiple helper processes with the same executable name (e.g. Chrome/Edge/Code).
-    let mut merged: std::collections::HashMap<String, u64> = std::collections::HashMap::new();
-    for (name, bytes) in entries {
-        *merged.entry(name).or_insert(0) += bytes;
+    // Aggregate multiple helper processes with the same executable name (e.g. Chrome/Edge/Code),
+    // keeping the first resolved full path so the flyout can extract its real icon.
+    let mut merged: std::collections::HashMap<String, (Option<String>, u64)> =
+        std::collections::HashMap::new();
+    for (name, full, bytes) in entries {
+        let entry = merged.entry(name).or_insert((None, 0));
+        if entry.0.is_none() && !full.is_empty() {
+            entry.0 = Some(full);
+        }
+        entry.1 += bytes;
     }
-    let mut list: Vec<(String, u64)> = merged.into_iter().collect();
-    list.sort_by_key(|b| std::cmp::Reverse(b.1));
+    let mut list: Vec<TopProcess> = merged
+        .into_iter()
+        .map(|(name, (exe_path, bytes))| TopProcess {
+            name,
+            exe_path,
+            bytes,
+        })
+        .collect();
+    list.sort_by_key(|p| std::cmp::Reverse(p.bytes));
     list.truncate(limit);
     list
 }

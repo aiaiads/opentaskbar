@@ -5261,8 +5261,10 @@ impl SettingsView {
                 down,
                 up,
                 down_history,
-                up_history: _,
+                up_history,
             } => {
+                let down_col: (u8, u8, u8) = (0x22, 0xc5, 0x5e);
+                let up_col: (u8, u8, u8) = (0xec, 0x48, 0x99);
                 let speed_line = |glyph: &'static str, tint: (u8, u8, u8), raw: &str| {
                     let (num, unit) = raw.rsplit_once(' ').map_or_else(
                         || (raw.to_owned(), String::new()),
@@ -5273,25 +5275,35 @@ impl SettingsView {
                         .child(txt_w(11.0, gpui::FontWeight::SEMIBOLD, fg, num))
                         .child(txt(9.5, sub, unit))
                 };
-                let spark = div()
-                    .w(px(36.0))
-                    .h(px(22.0))
-                    .flex()
-                    .items_end()
-                    .gap(px(1.5))
-                    .children(down_history.into_iter().take(10).map(|v| {
-                        let bh = (20.0 * v.clamp(0.12, 1.0)).round().max(2.0);
-                        div()
-                            .flex_1()
-                            .h(px(bh))
-                            .rounded_t(px(1.0))
-                            .bg(c_rgba(pal.success, 0xc8))
-                    }));
+                let lane_bg = if is_dark { 0xffff_ff0c } else { 0x0000_000a };
+                let chart_lane = |samples: Vec<f32>, col: (u8, u8, u8)| {
+                    div()
+                        .w(px(38.0))
+                        .h(px(11.0))
+                        .px(px(1.5))
+                        .py(px(1.0))
+                        .rounded(px(3.0))
+                        .bg(rgba(lane_bg))
+                        .flex()
+                        .items_end()
+                        .gap(px(1.5))
+                        .children(samples.into_iter().take(10).map(|v| {
+                            let bh = (9.0 * v.clamp(0.14, 1.0)).round().max(1.5);
+                            div()
+                                .flex_1()
+                                .h(px(bh))
+                                .rounded_t(px(1.0))
+                                .bg(c_rgba(col, 0xd8))
+                        }))
+                };
+                let stacked_charts = vcol(2.5)
+                    .child(chart_lane(down_history, down_col))
+                    .child(chart_lane(up_history, up_col));
                 chip(
-                    hrow(9.0).child(spark).child(vdiv()).child(
+                    hrow(8.0).child(stacked_charts).child(vdiv()).child(
                         vcol(2.0)
-                            .child(speed_line("\u{E74B}", pal.success, &down))
-                            .child(speed_line("\u{E74A}", pal.widget_blue, &up)),
+                            .child(speed_line("\u{E74B}", down_col, &down))
+                            .child(speed_line("\u{E74A}", up_col, &up)),
                     ),
                 )
             }

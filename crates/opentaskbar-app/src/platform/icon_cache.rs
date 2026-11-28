@@ -12,7 +12,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::UNIX_EPOCH;
 
 use super::win32_helpers::CREATE_NO_WINDOW;
@@ -291,6 +291,41 @@ pub fn extract_recycle_bin_icon(full: bool) -> Option<RawIcon> {
 pub fn extract_default_folder_icon() -> Option<RawIcon> {
     extract_private_icon(&imageres_spec(-3), ICON_PX)
         .filter(|raw| raw.width == ICON_PX && raw.height == ICON_PX)
+}
+
+/// Extracts and caches a 32x32 straight-BGRA executable icon for flyout rows
+/// (System Stats top processes and Audio per-app mixer). Bounded to 128 entries.
+pub fn extract_process_icon_cached(exe_path: &str) -> Option<RawIcon> {
+    let trimmed = exe_path.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let key = trimmed.to_ascii_lowercase();
+    static PROCESS_ICON_CACHE: LazyLock<Mutex<HashMap<String, Option<RawIcon>>>> =
+        LazyLock::new(|| Mutex::new(HashMap::new()));
+    if let Ok(cache) = PROCESS_ICON_CACHE.lock()
+        && let Some(cached) = cache.get(&key)
+    {
+        return cached.clone();
+    }
+    let icon = extract_private_icon(trimmed, 32);
+    if let Ok(mut cache) = PROCESS_ICON_CACHE.lock() {
+        if cache.len() >= 128 {
+            cache.clear();
+        }
+        cache.insert(key, icon.clone());
+    }
+    icon
+}
+
+/// Converts a cached process executable icon directly into a `FlyoutIcon`.
+pub fn process_flyout_icon(exe_path: &str) -> Option<crate::ui::flyout::FlyoutIcon> {
+    let raw = extract_process_icon_cached(exe_path)?;
+    Some(crate::ui::flyout::FlyoutIcon {
+        width: raw.width,
+        height: raw.height,
+        bgra: raw.pixels.to_vec(),
+    })
 }
 
 /// Extracts directly from `.exe` / `.ico` / `.dll` via `PrivateExtractIconsW` (mirrors `GetExecutableIcon`).
