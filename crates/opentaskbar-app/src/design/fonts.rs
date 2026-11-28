@@ -545,7 +545,7 @@ mod asset_tests {
                 .iter()
                 .all(|locale| flag_bytes(locale).is_some())
         );
-        assert_eq!(all_paths().len(), 5 + 14 + 12 + 2);
+        assert_eq!(all_paths().len(), 5 + 14 + 14 + 2);
     }
 
     #[test]
@@ -556,7 +556,7 @@ mod asset_tests {
             assert!(assets.load(path).unwrap().is_some(), "missing {path}");
         }
         assert_eq!(assets.list("themes").unwrap().len(), 14);
-        assert_eq!(assets.list("flags").unwrap().len(), 14);
+        assert_eq!(assets.list("flags").unwrap().len(), 16);
         assert!(assets.load("flags/xx-XX.png").unwrap().is_none());
     }
 }
