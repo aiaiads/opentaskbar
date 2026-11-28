@@ -2,7 +2,7 @@
 //! `WeatherService.cs` parity).
 //!
 //! - `countries()` / `cities(country)` — countriesnow.space API with an offline fallback of
-//!   21 countries and all 81 Turkish provinces.
+//!   23 countries and all 81 Turkish provinces.
 //! - `find_cached_country_for_city()` — reverse lookup over the offline catalogue.
 //! - `fetch_cities()` — live API query with an on-disk cache under `%LOCALAPPDATA%\OpenTaskbar`.
 //! - Weather helpers: language normalisation, `dayCount` clamping (reference keeps 1..7),
@@ -13,7 +13,7 @@ use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::sync::{LazyLock, Mutex};
 
-/// `(ISO code, display name)` for the 21 reference fallback countries.
+/// `(ISO code, display name)` for the 23 reference fallback countries.
 pub const COUNTRIES: &[(&str, &str)] = &[
     ("TR", "Turkey"),
     ("US", "United States"),
@@ -36,6 +36,8 @@ pub const COUNTRIES: &[(&str, &str)] = &[
     ("MX", "Mexico"),
     ("SE", "Sweden"),
     ("GR", "Greece"),
+    ("VN", "Vietnam"),
+    ("TH", "Thailand"),
 ];
 
 /// All 81 Turkish provinces (`CountryCityService.TurkeyFallback`).
@@ -135,6 +137,30 @@ const GENERIC_CITIES: &[&str] = &[
     "Highland",
 ];
 
+/// Major Vietnamese cities, so the picker works without the countriesnow.space cache.
+const VIETNAM_CITIES: &[&str] = &[
+    "Hanoi",
+    "Ho Chi Minh City",
+    "Da Nang",
+    "Hai Phong",
+    "Can Tho",
+    "Hue",
+    "Nha Trang",
+    "Da Lat",
+];
+
+/// Major Thai cities, so the picker works without the countriesnow.space cache.
+const THAILAND_CITIES: &[&str] = &[
+    "Bangkok",
+    "Chiang Mai",
+    "Phuket",
+    "Pattaya",
+    "Khon Kaen",
+    "Hat Yai",
+    "Udon Thani",
+    "Surat Thani",
+];
+
 static CACHE: LazyLock<Mutex<HashMap<String, Vec<String>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
@@ -146,7 +172,7 @@ fn cache_file() -> PathBuf {
     cache_dir().join("country-city-cache.json")
 }
 
-/// 21 countries with stable ISO codes and display names.
+/// 23 countries with stable ISO codes and display names.
 pub fn countries() -> Vec<(String, String)> {
     COUNTRIES
         .iter()
@@ -188,6 +214,11 @@ pub fn cities(country: &str) -> Vec<String> {
     {
         return list.clone();
     }
+    match code.to_ascii_uppercase().as_str() {
+        "VN" => return VIETNAM_CITIES.iter().map(|s| (*s).to_owned()).collect(),
+        "TH" => return THAILAND_CITIES.iter().map(|s| (*s).to_owned()).collect(),
+        _ => {}
+    }
     GENERIC_CITIES.iter().map(|s| (*s).to_owned()).collect()
 }
 
@@ -199,6 +230,18 @@ pub fn find_cached_country_for_city(city: &str) -> Option<&'static str> {
         .any(|c| c.to_ascii_lowercase() == needle)
     {
         return Some("TR");
+    }
+    if VIETNAM_CITIES
+        .iter()
+        .any(|c| c.to_ascii_lowercase() == needle)
+    {
+        return Some("VN");
+    }
+    if THAILAND_CITIES
+        .iter()
+        .any(|c| c.to_ascii_lowercase() == needle)
+    {
+        return Some("TH");
     }
     if let Ok(map) = CACHE.lock() {
         for (code, list) in map.iter() {
@@ -575,12 +618,16 @@ mod tests {
     }
 
     #[test]
-    fn catalogue_has_21_countries_and_81_provinces() {
-        assert_eq!(COUNTRIES.len(), 21);
+    fn catalogue_has_23_countries_and_81_provinces() {
+        assert_eq!(COUNTRIES.len(), 23);
         assert_eq!(TURKEY_CITIES.len(), 81);
         assert_eq!(cities("TR").len(), 81);
         assert_eq!(cities("turkiye").len(), 81);
         assert!(cities("DE").len() >= 8);
+        assert!(cities("VN").contains(&"Hanoi".to_owned()));
+        assert!(cities("Thailand").contains(&"Bangkok".to_owned()));
+        assert_eq!(find_cached_country_for_city("Da Nang"), Some("VN"));
+        assert_eq!(find_cached_country_for_city("phuket"), Some("TH"));
     }
 
     #[test]
