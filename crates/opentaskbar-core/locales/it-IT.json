@@ -1378,6 +1378,7 @@
   "FpsUnlimited": "Illimitato",
   "Downloads": "Scaricati",
   "Documents": "Documenti",
+  "SettingDescPreviewsEnabled": "Mostra un’anteprima della finestra passando sul mouse sopra un’icona del dock.",
   "PreviewsEnabled": "Anteprime al passaggio del mouse",
   "ShrinkPriority": "Priorità di riduzione per overflow",
   "ShrinkPriorityDesc": "Controlla quanto i widget si compattano prima di scorrere quando il dock esaurisce lo spazio.",

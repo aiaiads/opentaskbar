@@ -395,7 +395,16 @@ fn setting_row_inner(
         .overflow_hidden();
 
     if let Some(g) = icon {
-        left = left.child(icon_glyph(g, 14.0, theme.text_secondary));
+        left = left.child(
+            div()
+                .size(px(28.0))
+                .rounded(px(8.0))
+                .bg(rgba(theme.accent_soft))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icon_glyph(g, 13.0, theme.accent)),
+        );
     }
 
     let mut labels = div()
@@ -410,7 +419,7 @@ fn setting_row_inner(
                 .w_full()
                 .min_w_0()
                 .text_size(px(fonts::scaled_size(13.0)))
-                .font_weight(gpui::FontWeight::MEDIUM)
+                .font_weight(gpui::FontWeight::SEMIBOLD)
                 .text_color(rgba(theme.text_primary))
                 .overflow_hidden()
                 .child(title.into()),
@@ -436,7 +445,7 @@ fn setting_row_inner(
         .justify_between()
         .gap(px(12.0))
         .px(px(ROW_INSET))
-        .py(px(12.0));
+        .py(px(13.0));
 
     if highlighted {
         row = row.bg(rgba(theme.accent_soft)).child(

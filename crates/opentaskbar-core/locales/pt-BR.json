@@ -1378,6 +1378,7 @@
   "FpsUnlimited": "Ilimitado",
   "Downloads": "Baixados",
   "Documents": "Documentos",
+  "SettingDescPreviewsEnabled": "Mostra uma miniatura da janela ao passar o cursor sobre um ícone do dock.",
   "PreviewsEnabled": "Pré-visualizações ao passar o mouse",
   "ShrinkPriority": "Prioridade de redução por excesso",
   "ShrinkPriorityDesc": "Controla quanto os widgets se compactam antes de rolar quando o dock fica sem espaço.",

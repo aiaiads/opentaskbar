@@ -316,7 +316,11 @@ pub enum WidgetChipSpec {
     /// `StorageWidget.cs`: `"C: 213 / 476 GB | D: 1.2 / 1.8 TB"` (clean typographic, no bars)
     Storage { drives: Vec<(String, String)> },
     /// `MediaWidget.xaml`: `[29x29 tinted Art] [Title / Artist] [Prev | PlayPause | Next]`
-    Media { title: String, artist: String },
+    Media {
+        title: String,
+        artist: String,
+        time_text: String,
+    },
     /// `AudioWidget.xaml`: `[Speaker 16px] [12.5px SemiBold 67%]` (scroll adjusts, click opens mixer)
     Audio { volume: u32, muted: bool },
     /// `QuickSettingsWidget.xaml`: 3 compact `27x27` toggle pills (`Wi-Fi`, `Bluetooth`, `Night Light/Focus`)
@@ -516,9 +520,14 @@ impl WidgetChipSpec {
                 .iter()
                 .map(|(name, usage)| line(name, usage.clone()))
                 .collect(),
-            Self::Media { title, artist } => vec![
+            Self::Media {
+                title,
+                artist,
+                time_text,
+            } => vec![
                 line("WidgetDetailTitle", title.clone()),
                 line("WidgetDetailArtist", artist.clone()),
+                line("WidgetDetailElapsed", time_text.clone()),
             ],
             Self::Audio { volume, muted } => vec![
                 line("Volume", crate::widgets::format_percent(*volume)),
@@ -2784,6 +2793,7 @@ impl DcompEngine {
                 WidgetChipSpec::Media {
                     title,
                     artist,
+                    time_text,
                 } => {
                     draw_card(border_rgb)?;
                     let hint = crate::widgets::chip_media_hint();
@@ -2903,12 +2913,13 @@ impl DcompEngine {
                     } else {
                         let controls_l = (width_dips - 88.0).max(info_l + 24.0);
                         let mid = height_dips * 0.50;
-                        if artist.is_empty() {
-                            draw_text(title, &fmt_11_b_l, rect(info_l, 0.0, controls_l - 4.0, height_dips), &p_brush);
+                        draw_text(title, &fmt_11_b_l, rect(info_l, 1.0, controls_l - 4.0, mid), &p_brush);
+                        let subtitle = if artist.is_empty() {
+                            time_text.clone()
                         } else {
-                            draw_text(title, &fmt_11_b_l, rect(info_l, (mid - 13.5).max(2.0), controls_l - 4.0, mid + 1.0), &p_brush);
-                            draw_text(artist, &fmt_10_l, rect(info_l, mid - 0.5, controls_l - 4.0, (mid + 12.5).min(height_dips - 4.0)), &s_brush);
-                        }
+                            format!("{artist} · {time_text}")
+                        };
+                        draw_text(&subtitle, &fmt_9_l, rect(info_l, mid, controls_l - 4.0, height_dips - 1.0), &s_brush);
 
                         // 3 sub-buttons: 0=Prev, 1=Play/Pause (dynamic glyph), 2=Next
                         let play_glyph = if hint.playing { "\u{E769}" } else { "\u{E768}" };
@@ -5403,6 +5414,7 @@ mod tests {
         let media = WidgetChipSpec::Media {
             title: "Track".to_owned(),
             artist: "Artist".to_owned(),
+            time_text: "0:10 / 3:45".to_owned(),
         };
         crate::widgets::set_chip_media_hint(crate::widgets::MediaChipHint {
             playing: false,

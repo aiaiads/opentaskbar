@@ -1378,6 +1378,7 @@
   "FpsUnlimited": "Bez ograniczeń",
   "Downloads": "Pobrane",
   "Documents": "Dokumenty",
+  "SettingDescPreviewsEnabled": "Pokazuj miniaturę okna po wskazaniu ikony w doku.",
   "PreviewsEnabled": "Podglądy okien po najechaniu",
   "ShrinkPriority": "Priorytet zmniejszania przy przepełnieniu",
   "ShrinkPriorityDesc": "Określa, jak mocno widżety się kompaktują przed przewijaniem, gdy w docku brakuje miejsca.",

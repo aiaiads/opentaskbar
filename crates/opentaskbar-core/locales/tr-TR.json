@@ -1378,6 +1378,7 @@
   "FpsUnlimited": "Sınırsız",
   "Downloads": "İndirilenler",
   "Documents": "Belgeler",
+  "SettingDescPreviewsEnabled": "Dock simgesinin üzerine gelince pencerenin küçük önizlemesini gösterir.",
   "PreviewsEnabled": "Pencere önizlemeleri",
   "ShrinkPriority": "Taşma daraltma önceliği",
   "ShrinkPriorityDesc": "Görev çubuğunda yer azaldığında widget'ların kaydırmadan önce ne kadar daraltılacağını belirler.",

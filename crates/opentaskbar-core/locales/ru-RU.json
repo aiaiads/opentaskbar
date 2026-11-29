@@ -1378,6 +1378,7 @@
   "RestoreWindowsTaskbar": "Восстановить панель задач Windows",
   "SpeedTestRunAgain": "Запустить снова",
   "WirelessBatterySource": "Источник",
+  "SettingDescPreviewsEnabled": "Показывать миниатюру окна при наведении на значок док-панели.",
   "PreviewsEnabled": "Предпросмотр окон при наведении",
   "ShrinkPriority": "Приоритет сжатия при переполнении",
   "ShrinkPriorityDesc": "Определяет, насколько сильно виджеты сжимаются перед прокруткой, когда в доке заканчивается место.",

@@ -1378,6 +1378,7 @@
   "FpsUnlimited": "无限制",
   "Downloads": "下载",
   "Documents": "文档",
+  "SettingDescPreviewsEnabled": "将鼠标悬停在 Dock 图标上时显示窗口缩略图。",
   "PreviewsEnabled": "窗口悬停预览",
   "ShrinkPriority": "溢出收缩优先级",
   "ShrinkPriorityDesc": "控制当程序坞空间不足时，小组件在滚动前压缩的程度。",

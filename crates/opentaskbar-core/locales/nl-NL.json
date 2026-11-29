@@ -1378,6 +1378,7 @@
   "FpsUnlimited": "Onbeperkt",
   "Downloads": "Downloadmap",
   "Documents": "Documenten",
+  "SettingDescPreviewsEnabled": "Toon een vensterminiatuur wanneer u de muisaanwijzer op een dockpictogram plaatst.",
   "PreviewsEnabled": "Zweefvoorbeelden van vensters",
   "ShrinkPriority": "Prioriteit voor verkleinen bij overloop",
   "ShrinkPriorityDesc": "Bepaalt hoe sterk widgets worden gecomprimeerd voordat er wordt gescrold wanneer de dock ruimte tekortkomt.",

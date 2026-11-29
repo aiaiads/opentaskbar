@@ -3927,6 +3927,15 @@ impl WidgetRuntime {
                 WidgetChipSpec::Media {
                     title,
                     artist: snap.artist,
+                    time_text: if snap.duration_secs > 0 {
+                        format!(
+                            "{} / {}",
+                            focus_break::format_mm_secs(snap.position_secs.min(snap.duration_secs)),
+                            focus_break::format_mm_secs(snap.duration_secs),
+                        )
+                    } else {
+                        "— / —".to_owned()
+                    },
                 }
             }
             "audio" => WidgetChipSpec::Audio {

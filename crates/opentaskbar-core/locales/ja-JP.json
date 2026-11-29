@@ -1378,6 +1378,7 @@
   "FpsUnlimited": "無制限",
   "Downloads": "ダウンロード",
   "Documents": "ドキュメント",
+  "SettingDescPreviewsEnabled": "ドックのアイコンにカーソルを合わせると、ウィンドウのサムネイルを表示します。",
   "PreviewsEnabled": "ウィンドウのホバープレビュー",
   "ShrinkPriority": "オーバーフロー時の縮小優先度",
   "ShrinkPriorityDesc": "ドックの空き領域が不足したとき、スクロール前にウィジェットをどれだけ縮小するかを制御します。",

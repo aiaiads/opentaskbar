@@ -1378,6 +1378,7 @@
   "FpsUnlimited": "Unlimited",
   "Downloads": "Downloads",
   "Documents": "Documents",
+  "SettingDescPreviewsEnabled": "Show a window thumbnail when you hover over a dock icon.",
   "PreviewsEnabled": "Window hover previews",
   "ShrinkPriority": "Overflow shrink priority",
   "ShrinkPriorityDesc": "Controls how aggressively widgets compact before scrolling when the dock runs out of space.",

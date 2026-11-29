@@ -5702,11 +5702,15 @@ impl SettingsView {
                     ))
                 }
             }
-            WidgetChipSpec::Media { title, artist } => chip(
+            WidgetChipSpec::Media {
+                title,
+                artist,
+                time_text,
+            } => chip(
                 hrow(7.0)
                     .child(
                         vcol(0.0)
-                            .max_w(px(86.0))
+                            .max_w(px(96.0))
                             .overflow_hidden()
                             .child(txt_w(10.0, gpui::FontWeight::SEMIBOLD, fg, title))
                             .child(txt(
@@ -5717,7 +5721,8 @@ impl SettingsView {
                                 } else {
                                     artist
                                 },
-                            )),
+                            ))
+                            .child(txt(8.0, sub, time_text)),
                     )
                     .child(vdiv())
                     .child(icon_glyph("\u{E892}", 10.0, fg))
@@ -7148,11 +7153,7 @@ impl SettingsView {
                         t,
                         Some("\u{E7C4}"),
                         loc::t("PreviewsEnabled"),
-                        if self.settings.previews_enabled {
-                            SharedString::from("")
-                        } else {
-                            SharedString::from(loc::t("PreviewDisabledHint"))
-                        },
+                        loc::t("SettingDescPreviewsEnabled"),
                         self.bool_switch(
                             "sw-previews",
                             t,
@@ -10674,53 +10675,6 @@ impl SettingsView {
                                 self.settings.dynamic_island_auto_hide,
                                 |s| &mut s.dynamic_island_auto_hide,
                                 cx,
-                            ),
-                        ),
-                    )
-                    .into_any_element(),
-                    dim_when(
-                        di_disabled,
-                        setting_row_desc(
-                            t,
-                            Some("\u{E81E}"),
-                            loc::t("DynamicIslandBackground"),
-                            loc::t("DynamicIslandBackgroundDescription"),
-                            self.enum_dropdown(
-                                "di-bg",
-                                t,
-                                vec![
-                                    (loc::t("SurfaceGlass"), SurfaceBackground::Glass),
-                                    (loc::t("SurfaceSolid"), SurfaceBackground::Solid),
-                                    (loc::t("SurfaceNone"), SurfaceBackground::None),
-                                    (loc::t("SurfaceTrueBlack"), SurfaceBackground::TrueBlack),
-                                ],
-                                self.settings.dynamic_island_background,
-                                |this, bg, cx| {
-                                    this.settings.dynamic_island_background = bg;
-                                    this.auto_save(cx);
-                                },
-                                cx,
-                            ),
-                        ),
-                    )
-                    .into_any_element(),
-                    dim_when(
-                        di_disabled,
-                        self.target_row_desc(
-                            "DynamicIslandBackgroundColor",
-                            t,
-                            Some("\u{E790}"),
-                            loc::t("DynamicIslandBackground"),
-                            self.settings
-                                .dynamic_island_background_hex()
-                                .unwrap_or_default()
-                                .to_owned(),
-                            button(
-                                "btn-island-color",
-                                t,
-                                loc::t("Edit"),
-                                ButtonVariant::Secondary,
-                                cx.listener(|this, _, _, cx| this.edit_island_background_color(cx)),
                             ),
                         ),
                     )

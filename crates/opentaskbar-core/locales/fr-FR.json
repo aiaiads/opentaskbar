@@ -1378,6 +1378,7 @@
   "FpsUnlimited": "Illimité",
   "Downloads": "Téléchargements",
   "Documents": "Fichiers",
+  "SettingDescPreviewsEnabled": "Affiche une miniature de la fenêtre au survol d’une icône du dock.",
   "PreviewsEnabled": "Aperçus au survol des fenêtres",
   "ShrinkPriority": "Priorité de réduction en cas de débordement",
   "ShrinkPriorityDesc": "Contrôle l'intensité de la compression des widgets avant le défilement lorsque le dock manque d'espace.",

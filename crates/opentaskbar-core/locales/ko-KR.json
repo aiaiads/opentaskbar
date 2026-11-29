@@ -1378,6 +1378,7 @@
   "FpsUnlimited": "무제한",
   "Downloads": "다운로드",
   "Documents": "문서",
+  "SettingDescPreviewsEnabled": "도크 아이콘에 마우스를 올리면 창 미리 보기를 표시합니다.",
   "PreviewsEnabled": "창 호버 미리보기",
   "ShrinkPriority": "오버플로 축소 우선순위",
   "ShrinkPriorityDesc": "독의 공간이 부족할 때 스크롤하기 전에 위젯이 얼마나 압축될지 제어합니다.",

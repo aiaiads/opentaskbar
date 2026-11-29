@@ -1378,6 +1378,7 @@
   "FpsUnlimited": "Unbegrenzt",
   "Downloads": "Heruntergeladen",
   "Documents": "Dokumente",
+  "SettingDescPreviewsEnabled": "Zeigt ein Fenster-Miniaturbild an, wenn Sie den Mauszeiger über ein Dock-Symbol bewegen.",
   "PreviewsEnabled": "Fenstervorschau beim Überfahren",
   "ShrinkPriority": "Priorität beim Verkleinern bei Überlauf",
   "ShrinkPriorityDesc": "Legt fest, wie stark Widgets komprimiert werden, bevor gescrollt wird, wenn im Dock der Platz ausgeht.",
