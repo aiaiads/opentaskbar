@@ -14,13 +14,15 @@ on:
       - "resources/assets/**"
       - "resources/themes/**"
       # Frozen locale reference catalogs are compared with the embedded Rust
-      # catalogs by scripts/check-locale-parity.ps1.
+      # catalogs by `cargo xtask gate locale`.
       - "tests/reference/locales/**"
       - "scripts/**"
+      - "tools/xtask/**"
       # The native helper is embedded via build.rs/include_bytes!, so a C-only
       # change must rebuild and re-verify both architectures.
       - "tools/watchdog/**"
       - "packaging/msix/AppxManifest.Rust.xml"
+      - "packaging/msi/**"
       - ".github/workflows/**"
   pull_request:
     paths:
@@ -32,8 +34,10 @@ on:
       - "resources/themes/**"
       - "tests/reference/locales/**"
       - "scripts/**"
+      - "tools/xtask/**"
       - "tools/watchdog/**"
       - "packaging/msix/AppxManifest.Rust.xml"
+      - "packaging/msi/**"
       - ".github/workflows/**"
   workflow_dispatch:
 
@@ -68,20 +72,59 @@ jobs:
         working-directory: .
         shell: pwsh
         run: |
-          & 'scripts/publish-portable.ps1' -Runtime win-x86 -OutputDir artifacts/release -SkipTargetInstall
-          & 'scripts/check-portable.ps1' -OutputDir artifacts/release -ExecutableName OpenTaskbar-x86.exe
+          & 'scripts/release.ps1' -Step portable -Runtime win-x86 -OutputDir artifacts/release -SkipTargetInstall
+          cargo xtask gate portable --output-dir artifacts/release --executable-name OpenTaskbar-x86.exe
+
+  msi-installer:
+    name: MSI installer (custom folder, x64 + x86)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Toolchain
+        shell: pwsh
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: msi-installer
+
+      # Reuses the portable EXE built in this job, then checks the MSI itself:
+      # ICEs, Destination Folder dialog, per-user scope and a real silent
+      # install/uninstall into a custom directory.
+      - name: Build and verify MSI installers
+        shell: pwsh
+        working-directory: .
+        run: |
+          foreach ($runtime in @('win-x64', 'win-x86')) {
+            $arch = ($runtime -split '-')[-1]
+            & 'scripts/release.ps1' -Step portable -Runtime $runtime -OutputDir artifacts/release
+            & 'scripts/release.ps1' -Step msi -Runtime $runtime -OutputDir artifacts/release -MsiDir artifacts/msi-rust -InstallTool
+            $packages = @(Get-ChildItem -LiteralPath artifacts/msi-rust -Filter "OpenTaskbar-*-win-$arch.msi" -File)
+            if ($packages.Count -ne 1) { throw "Expected one $arch MSI, found $($packages.Count)." }
+            $transforms = @(Get-ChildItem -LiteralPath artifacts/msi-rust -Filter "OpenTaskbar-*-win-$arch-tr-TR.mst" -File)
+            if ($transforms.Count -ne 1) { throw "Expected one $arch tr-TR transform, found $($transforms.Count)." }
+            cargo xtask gate msi --msi-path "$($packages[0].FullName)" --architecture $arch --smoke-install --transform "$($transforms[0].FullName)"
+          }
 
   locale-parity:
     name: Locale key parity (14 languages)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Set up Rust toolchain
+        shell: pwsh
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
       - name: Verify frozen reference and Rust catalog key parity
         shell: pwsh
         working-directory: .
-        run: ./scripts/check-locale-parity.ps1
+        run: cargo xtask gate locale
 
-      # The locale-parity script does not read the MSIX manifest. Compare the
+      # The locale gate does not read the MSIX manifest. Compare the
       # declared Resource Languages with the embedded catalogs here so a new
       # locale cannot silently be missing from the Store package.
       - name: Verify MSIX manifest declares every embedded locale

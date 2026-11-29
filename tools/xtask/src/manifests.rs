@@ -1,0 +1,227 @@
+//! winget/Scoop manifest gate: every package-manager hash must come from the
+//! release checksums (formerly `scripts/check-package-manager-manifests.ps1`).
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use serde_json::Value;
+
+use crate::{repo_path, version};
+
+fn read_lines(path: &Path) -> Result<Vec<String>, String> {
+    let text = fs::read_to_string(path)
+        .map_err(|error| format!("Cannot read {}: {error}", path.display()))?;
+    Ok(text.lines().map(str::to_owned).collect())
+}
+
+fn values(lines: &[String], prefix: &str) -> Vec<String> {
+    lines
+        .iter()
+        .filter_map(|line| line.strip_prefix(prefix).map(str::trim))
+        .map(str::to_owned)
+        .collect()
+}
+
+fn contains_line(lines: &[String], line: &str) -> bool {
+    lines.iter().any(|candidate| candidate == line)
+}
+
+fn checksums(directory: &Path) -> Result<BTreeMap<String, String>, String> {
+    let path = directory.join("checksums.txt");
+    let lines = read_lines(&path)?;
+    let mut map = BTreeMap::new();
+    for line in lines {
+        let Some((hash, asset)) = line.split_once(" *") else {
+            continue;
+        };
+        let valid_hash = hash.len() == 64
+            && hash
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte));
+        if valid_hash && !asset.is_empty() {
+            map.insert(asset.to_owned(), hash.to_owned());
+        }
+    }
+    Ok(map)
+}
+
+fn asset_name(url: &str) -> &str {
+    url.rsplit('/').next().unwrap_or(url)
+}
+
+fn get_str<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
+    value.get(key).and_then(Value::as_str)
+}
+
+pub fn run(tag: Option<String>, output_dir: Option<String>) -> Result<String, Vec<String>> {
+    let Some(tag) = tag else {
+        return Err(vec!["No release tag supplied (pass --tag TAG).".to_owned()]);
+    };
+    let Some((version, _)) = version::parse_tag(&tag) else {
+        return Err(vec![format!(
+            "Tag must look like v0.3.5-dev, v0.3.5-dev.2 or v0.3.5-stable (got: {tag})."
+        )]);
+    };
+    let directory: PathBuf = output_dir
+        .map(|value| repo_path(&value))
+        .unwrap_or_else(|| crate::repo_root().join("artifacts/release"));
+
+    let installer_path = directory.join(format!("OpenTaskbar-{tag}-winget-installer.yaml"));
+    let default_path = directory.join(format!("OpenTaskbar-{tag}-winget-default.yaml"));
+    let locale_path = directory.join(format!("OpenTaskbar-{tag}-winget-locale-en-US.yaml"));
+    let scoop_path = directory.join(format!("OpenTaskbar-{tag}-scoop.json"));
+    for path in [&installer_path, &default_path, &locale_path, &scoop_path] {
+        if !path.is_file() {
+            return Err(vec![format!("Manifest is missing: {}", path.display())]);
+        }
+    }
+
+    let hashes = match checksums(&directory) {
+        Ok(hashes) => hashes,
+        Err(error) => return Err(vec![error]),
+    };
+    let installer_lines = match read_lines(&installer_path) {
+        Ok(lines) => lines,
+        Err(error) => return Err(vec![error]),
+    };
+    let default_lines = match read_lines(&default_path) {
+        Ok(lines) => lines,
+        Err(error) => return Err(vec![error]),
+    };
+    let locale_lines = match read_lines(&locale_path) {
+        Ok(lines) => lines,
+        Err(error) => return Err(vec![error]),
+    };
+    let scoop_text = match fs::read_to_string(&scoop_path) {
+        Ok(text) => text,
+        Err(error) => {
+            return Err(vec![format!(
+                "Cannot read {}: {error}",
+                scoop_path.display()
+            )]);
+        }
+    };
+    let scoop: Value = match serde_json::from_str(&scoop_text) {
+        Ok(value) => value,
+        Err(error) => {
+            return Err(vec![format!(
+                "Invalid JSON in {}: {error}",
+                scoop_path.display()
+            )]);
+        }
+    };
+
+    let mut failures = Vec::new();
+    let single = |lines: &[String], prefix: &str, expected: &str, message: &str| {
+        let found = values(lines, prefix);
+        if found.len() != 1 || found[0] != expected {
+            Some(format!("{message} (expected {expected})"))
+        } else {
+            None
+        }
+    };
+    if let Some(error) = single(
+        &installer_lines,
+        "PackageIdentifier:",
+        "OpenTaskbar.OpenTaskbar",
+        "winget PackageIdentifier must be OpenTaskbar.OpenTaskbar.",
+    ) {
+        failures.push(error);
+    }
+    if let Some(error) = single(
+        &installer_lines,
+        "PackageVersion:",
+        version,
+        "winget PackageVersion must match the release.",
+    ) {
+        failures.push(error);
+    }
+    if let Some(error) = single(
+        &installer_lines,
+        "ManifestVersion:",
+        "1.10.0",
+        "winget ManifestVersion must be 1.10.0.",
+    ) {
+        failures.push(error);
+    }
+    if !contains_line(&default_lines, "ManifestType: defaultLocale") {
+        failures
+            .push("winget default manifest must declare ManifestType defaultLocale.".to_owned());
+    }
+    let locale_version_line = format!("PackageVersion: {version}");
+    for required in [
+        "ManifestType: locale",
+        locale_version_line.as_str(),
+        "Publisher: alztrk",
+    ] {
+        if !contains_line(&locale_lines, required) {
+            failures.push(format!("winget locale manifest must declare {required:?}."));
+        }
+    }
+    if values(&installer_lines, "- Architecture:").join(",") != "x64,x86" {
+        failures.push("winget must declare x64 and x86 installers.".to_owned());
+    }
+
+    let urls = values(&installer_lines, "  InstallerUrl:");
+    let sha_lines = values(&installer_lines, "  InstallerSha256:");
+    if urls.len() != 2 || sha_lines.len() != 2 {
+        failures.push("winget must have one URL and hash per architecture.".to_owned());
+    }
+    for (url, hash) in urls.iter().zip(sha_lines.iter()) {
+        let asset = asset_name(url);
+        if !url.contains(&format!("/{tag}/")) {
+            failures.push(format!(
+                "winget installer URL must point at the {tag} release: {asset}"
+            ));
+        }
+        if hashes.get(asset) != Some(hash) {
+            failures.push(format!("winget hash mismatch for {asset}."));
+        }
+    }
+
+    if get_str(&scoop, "version") != Some(version) {
+        failures.push(format!("Scoop version must be {version}."));
+    }
+    if get_str(&scoop, "bin") != Some("OpenTaskBar.exe") {
+        failures.push("Scoop bin must be OpenTaskBar.exe.".to_owned());
+    }
+    let shortcuts_ok = scoop
+        .get("shortcuts")
+        .and_then(Value::as_array)
+        .is_some_and(|entries| {
+            entries
+                .iter()
+                .any(|entry| entry.get(0).and_then(Value::as_str) == Some("OpenTaskBar.exe"))
+        });
+    if !shortcuts_ok {
+        failures.push("Scoop must create an OpenTaskbar shortcut.".to_owned());
+    }
+    let architectures = scoop.get("architecture");
+    for key in ["64bit", "32bit"] {
+        let Some(block) = architectures.and_then(|value| value.get(key)) else {
+            failures.push(format!("Scoop is missing the {key} architecture."));
+            continue;
+        };
+        let Some(url) = get_str(block, "url") else {
+            failures.push(format!("Scoop {key} is missing its URL."));
+            continue;
+        };
+        let asset = asset_name(url);
+        if !url.contains(&format!("/{tag}/")) {
+            failures.push(format!(
+                "Scoop URL must point at the {tag} release: {asset}"
+            ));
+        }
+        if get_str(block, "hash") != hashes.get(asset).map(String::as_str) {
+            failures.push(format!("Scoop hash mismatch for {asset}."));
+        }
+    }
+
+    if !failures.is_empty() {
+        return Err(failures);
+    }
+    Ok(format!(
+        "Package-manager manifests OK for {tag} (winget x64/x86 + Scoop 64bit/32bit)."
+    ))
+}

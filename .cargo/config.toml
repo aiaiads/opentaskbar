@@ -1,2 +1,5 @@
 [build]
 target-dir = "artifacts/cargo"
+
+[alias]
+xtask = "run --quiet -p opentaskbar-xtask --"

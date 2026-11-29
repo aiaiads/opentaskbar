@@ -2,7 +2,7 @@
 
 All notable changes to the Rust workspace are recorded here. Versions follow the
 `version` in the root `Cargo.toml`; the release tag and the MSIX identity are
-gated against it by `scripts/check-release-version.ps1`.
+gated against it by `cargo xtask gate version`.
 
 ## Unreleased
 
@@ -10,14 +10,14 @@ gated against it by `scripts/check-release-version.ps1`.
 
 - Consolidated Cargo, portable release, MSIX and CI build outputs under `artifacts/`.
 - Release packages now ship one app executable per architecture; the architecture-checked watchdog remains embedded and is extracted at runtime for crash recovery. The release manifest is schema version 3 and no longer lists a separate watchdog executable.
-- Added a per-user WiX v5 MSI installer per architecture (`OpenTaskbar-vX.Y.Z-stable-win-{x64,x86}.msi`) with a Destination Folder page so the app can be installed into any directory. It adds Start Menu and desktop shortcuts, an optional "Launch OpenTaskbar" checkbox, appears in Settings → Apps for uninstall, and leaves the portable EXE unchanged. Newer dev/stable builds replace older ones with the same `X.Y.Z`; the fourth MSI version field records the channel. `scripts/publish-rust-msi.ps1`, `scripts/check-rust-msi.ps1` and `packaging/msi/OpenTaskbar.wxs` build and verify it, including a silent install/uninstall smoke test into a custom folder in `rust-ci.yml` and `release.yml`; MSI assets are included in checksums and SLSA attestation.
+- Added a per-user WiX v5 MSI installer per architecture (`OpenTaskbar-vX.Y.Z-stable-win-{x64,x86}.msi`) with a Destination Folder page so the app can be installed into any directory. It adds Start Menu and desktop shortcuts, an optional "Launch OpenTaskbar" checkbox, appears in Settings → Apps for uninstall, and leaves the portable EXE unchanged. Newer dev/stable builds replace older ones with the same `X.Y.Z`; the fourth MSI version field records the channel. `scripts/release.ps1 -Step msi`, `cargo xtask gate msi` and `packaging/msi/OpenTaskbar.wxs` build and verify it, including a silent install/uninstall smoke test into a custom folder in `rust-ci.yml` and `release.yml`; MSI assets are included in checksums and SLSA attestation.
 - The English MSI is accompanied by 13 small language transforms (`.mst`, one per remaining app locale) built from the same package; applying one localizes the wizard without shipping 13 more 24 MB installers.
-- Stable releases include generated winget manifests (`installer`, `defaultLocale` and `locale-en-US`, matching the winget-pkgs layout) and a Scoop manifest, all with hashes from `checksums.txt`; `scripts/publish-package-manager-manifests.ps1` and `scripts/check-package-manager-manifests.ps1` generate and verify them. Submission to winget-pkgs / Scoop buckets remains manual.
+- Stable releases include generated winget manifests (`installer`, `defaultLocale` and `locale-en-US`, matching the winget-pkgs layout) and a Scoop manifest, all with hashes from `checksums.txt`; `scripts/release.ps1 -Step manifests` and `cargo xtask gate manifests` generate and verify them. Submission to winget-pkgs / Scoop buckets remains manual.
 - Added [Installing](docs/guides/installing.md) covering the wizard, language transforms, silent/custom-folder deployment and package-manager status.
 
 ### Removed features and stale code paths
 
-- Removed the bundled file manager, per-monitor top bar and Wi-Fi panel, including their launch modes, settings toggles, dock menu entries and 50 panel-only locale keys. The Rust catalog gate is now **1687 keys** in each of 14 languages; the frozen reference snapshots remain at 1046 keys.
+- Removed the bundled file manager, per-monitor top bar and Wi-Fi panel, including their launch modes, settings toggles, dock menu entries and 50 panel-only locale keys. The Rust catalog gate is now **1796 keys** in each of 14 languages; the frozen reference snapshots remain at 1046 keys.
 - Removed the remaining outdated documentation, history and source-path references. Documentation now describes the root workspace first — `Cargo.toml`, `crates/`, `scripts/` — alongside `docs/`, `resources/`, `packaging/`, `tests/` and `tools/`, plus the shared `%LOCALAPPDATA%\OpenTaskbar` data folder.
 
 ### Repository and pipeline
@@ -46,7 +46,7 @@ gated against it by `scripts/check-release-version.ps1`.
 
 ### Localization
 
-- Translated the 188 remaining English fallbacks in the `ru-RU` catalog (Dynamic Island, dock spacing, theme editor fields, borders, date formats, speed test, focus break, seek and Start menu labels). The remaining en-US-identical values are units, placeholder-only templates, format examples and product names (`Wi-Fi`, `Bluetooth`, `VPN`, `Dynamic Island`, `Windows`, `GPU`). The regression budget drops from 211 to 30 in both `scripts/check-locale-parity.ps1` and `crates/opentaskbar-core/tests/i18n_parity.rs`.
+- Translated the 188 remaining English fallbacks in the `ru-RU` catalog (Dynamic Island, dock spacing, theme editor fields, borders, date formats, speed test, focus break, seek and Start menu labels). The remaining en-US-identical values are units, placeholder-only templates, format examples and product names (`Wi-Fi`, `Bluetooth`, `VPN`, `Dynamic Island`, `Windows`, `GPU`). The regression budget drops from 211 to 30 in both `cargo xtask gate locale` and `crates/opentaskbar-core/tests/i18n_parity.rs`.
 
 ### Documentation
 
@@ -71,9 +71,9 @@ gated against it by `scripts/check-release-version.ps1`.
 
 - All settings are stored in `%LOCALAPPDATA%\OpenTaskbar\settings.json` with a shared PascalCase schema; unknown keys are preserved, invalid JSON is backed up before defaults are restored, and profiles round-trip without data loss.
 - Added a fourth per-surface material, True black (OLED), plus independent display-care settings: reduced glow, burn-in shift, low-battery/Night Light triggers, ambient mode and an animation frame cap. The 17 new locale keys are translated into all 14 catalogs.
-- All 14 Rust locale catalogs contain **1687 keys** with identical key sets; the frozen reference snapshots under `tests/reference/locales` stay at 1046 keys. `scripts/check-locale-parity.ps1` and `crates/opentaskbar-core/tests/i18n_parity.rs` enforce both counts, required keys, non-empty values and placeholder retention.
+- All 14 Rust locale catalogs contain **1687 keys** with identical key sets; the frozen reference snapshots under `tests/reference/locales` stay at 1046 keys. the locale gate (`cargo xtask gate locale`) and `crates/opentaskbar-core/tests/i18n_parity.rs` enforce both counts, required keys, non-empty values and placeholder retention.
 - Six bundled theme packs are installed into `%LOCALAPPDATA%\OpenTaskbar\Themes`. Widget packs resolve typed design tokens with a 256-token limit; unknown or wrongly typed values are skipped, and user surface settings always win over theme colors.
 
 ### Version gate
 
-- Release tag ↔ Cargo workspace version `0.3.5` ↔ MSIX identity `0.3.5.0` must match before any build. `package-rust-release.ps1` generates the versioned x64/x86 EXE and ZIP names (`OpenTaskbar-v0.3.5-win-{x64,x86}.exe/.zip`), records each watchdog's architecture/PE machine/SHA-256 and verifies every checksum row against disk before attestation.
+- Release tag ↔ Cargo workspace version `0.3.5` ↔ MSIX identity `0.3.5.0` must match before any build. `scripts/release.ps1 -Step package` generates the versioned x64/x86 EXE and ZIP names (`OpenTaskbar-v0.3.5-win-{x64,x86}.exe/.zip`), records each watchdog's architecture/PE machine/SHA-256 and verifies every checksum row against disk before attestation.

@@ -1,0 +1,170 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  OpenTaskbar MSI authoring (WiX v5, .NET tool 5.0.2).
+
+  The app is a single self-contained EXE; settings and the watchdog live in
+  %LOCALAPPDATA%\OpenTaskbar\. Therefore the installer is per-user and its
+  default destination is %LOCALAPPDATA%\Programs\OpenTaskbar, but
+  WixUI_InstallDir gives the user a Destination Folder page with Browse, so
+  any writable directory can be chosen. No elevation is required.
+
+  Build-time variables (supplied by scripts/release.ps1 -Step msi):
+    Platform  - x64 or x86 (selects the matching upgrade/component GUIDs)
+    Version   - numeric X.Y.Z.N from the tag (N: 0 dev, 1 stable)
+    Payload   - full path to the portable EXE to embed
+    Readme    - full path to README.md
+    License   - full path to LICENSE
+    LicenseRtf - full path to the RTF rendering of LICENSE (WixUILicenseRtf)
+    DowngradeText / LaunchText - the two product-specific English strings
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <?if $(var.Platform) = x64 ?>
+    <?define UpgradeCode = "{704ED8E7-19EB-4490-95F8-71534A140DA2}" ?>
+    <?define ExeGuid = "{D67B772F-A294-48D7-83C5-E4D86BD7D9C0}" ?>
+    <?define ReadmeGuid = "{729ADD2B-6CFF-4CA1-B453-691041E62233}" ?>
+    <?define LicenseGuid = "{64EC5ADB-A5EB-4ABE-A066-66F34546F55D}" ?>
+    <?define ShortcutGuid = "{EA8F7643-5569-4281-8D6A-975E4F5A4CF3}" ?>
+    <?define DesktopGuid = "{78A014D8-D3EB-4F6E-AE0A-4818424A4EB0}" ?>
+  <?elseif $(var.Platform) = x86 ?>
+    <?define UpgradeCode = "{6E10C590-7AFE-4F1F-98F4-B0EB217EF2C5}" ?>
+    <?define ExeGuid = "{C2EBA9C8-B68B-429B-A46F-CADF3F01A8AD}" ?>
+    <?define ReadmeGuid = "{EF4DB804-583E-473B-AF2F-2D28E5AE5A62}" ?>
+    <?define LicenseGuid = "{1370D350-2DCA-41F6-9A44-4D826050AA51}" ?>
+    <?define ShortcutGuid = "{B285F504-4FBE-4DB6-8156-EDEF726F1962}" ?>
+    <?define DesktopGuid = "{482999AB-BC85-47EF-BA42-02A1BECFE6F2}" ?>
+  <?else?>
+    <?error Unsupported Platform: $(var.Platform). Expected x64 or x86. ?>
+  <?endif?>
+
+  <Package Name="OpenTaskbar ($(var.Platform))"
+           Manufacturer="OpenTaskbar"
+           Version="$(var.Version)"
+           UpgradeCode="$(var.UpgradeCode)"
+           Language="1033"
+           Scope="perUser">
+    <!-- MSI ignores the fourth version field, so same-first-three upgrades must
+         be opt-in. This lets a newer dev (or stable) build replace an older one
+         with the same X.Y.Z without an uninstall first. -->
+    <MajorUpgrade DowngradeErrorMessage="$(var.DowngradeText)"
+                  AllowSameVersionUpgrades="yes" />
+    <MediaTemplate EmbedCab="yes" />
+    <UIRef Id="WixUI_ErrorProgressText" />
+
+    <Icon Id="OpenTaskbarIcon" SourceFile="$(var.Payload)" />
+    <Property Id="ARPPRODUCTICON" Value="OpenTaskbarIcon" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/alztrk/opentaskbar" />
+    <!-- A Property with a formatted value would trip WIX1077; SetProperty is the
+         supported way to copy another property into ARPINSTALLLOCATION. -->
+    <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLFOLDER]" After="CostFinalize" />
+
+    <!-- MSI does not remember a command-line/Browse directory override at
+         uninstall time, so persist the chosen folder and restore it before
+         CostFinalize when removing the product. -->
+    <Property Id="PREVIOUSINSTALLFOLDER">
+      <RegistrySearch Id="FindInstallFolder"
+                      Root="HKCU"
+                      Key="Software\OpenTaskbar\MSI\$(var.Platform)"
+                      Name="InstallFolder"
+                      Type="raw" />
+    </Property>
+    <SetProperty Id="INSTALLFOLDER"
+                 Value="[PREVIOUSINSTALLFOLDER]"
+                 After="AppSearch"
+                 Condition="Installed AND REMOVE=&quot;ALL&quot; AND PREVIOUSINSTALLFOLDER" />
+
+    <!-- Destination Folder dialog; WIXUI_INSTALLDIR is set by the extension. -->
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.LicenseRtf)" />
+
+    <!-- Optional "Launch OpenTaskbar" checkbox on the completion dialog. -->
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="$(var.LaunchText)" />
+    <CustomAction Id="LaunchOpenTaskbar"
+                  Directory="INSTALLFOLDER"
+                  ExeCommand="OpenTaskbar.exe"
+                  Execute="immediate"
+                  Impersonate="yes"
+                  Return="asyncNoWait" />
+    <UI Id="LaunchOnExit">
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction"
+               Value="LaunchOpenTaskbar" Order="1"
+               Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed" />
+    </UI>
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsFolder" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="OpenTaskbar" />
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="OpenTaskbarMenu" Name="OpenTaskbar" />
+    </StandardDirectory>
+
+    <DirectoryRef Id="INSTALLFOLDER">
+      <!-- ICE38: components under a user profile folder need an HKCU key path. -->
+      <Component Id="AppExecutable" Guid="$(var.ExeGuid)">
+        <File Id="OpenTaskbarExe" Source="$(var.Payload)" Name="OpenTaskbar.exe" KeyPath="no" />
+        <RegistryValue Root="HKCU" Key="Software\OpenTaskbar\MSI\$(var.Platform)\Files"
+                       Name="OpenTaskbar.exe" Type="integer" Value="1" KeyPath="yes" />
+        <RegistryValue Root="HKCU" Key="Software\OpenTaskbar\MSI\$(var.Platform)"
+                       Name="InstallFolder" Type="string" Value="[INSTALLFOLDER]" KeyPath="no" />
+      </Component>
+      <Component Id="AppReadme" Guid="$(var.ReadmeGuid)">
+        <File Id="ReadmeFile" Source="$(var.Readme)" Name="README.md" KeyPath="no" />
+        <RegistryValue Root="HKCU" Key="Software\OpenTaskbar\MSI\$(var.Platform)\Files"
+                       Name="README.md" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+      <Component Id="AppLicense" Guid="$(var.LicenseGuid)">
+        <File Id="LicenseFile" Source="$(var.License)" Name="LICENSE" KeyPath="no" />
+        <RegistryValue Root="HKCU" Key="Software\OpenTaskbar\MSI\$(var.Platform)\Files"
+                       Name="LICENSE" Type="integer" Value="1" KeyPath="yes" />
+        <!-- ICE64: clean up the user-profile directory we created on uninstall.
+             Windows Installer removes it only when empty, so a user-chosen
+             folder that still holds files is never deleted. -->
+        <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
+      </Component>
+    </DirectoryRef>
+
+    <DirectoryRef Id="OpenTaskbarMenu">
+      <Component Id="StartMenuShortcut" Guid="$(var.ShortcutGuid)">
+        <Shortcut Id="OpenTaskbarShortcut"
+                  Name="OpenTaskbar ($(var.Platform))"
+                  Description="A dock for Windows, like the one on macOS."
+                  Target="[INSTALLFOLDER]OpenTaskbar.exe"
+                  Icon="OpenTaskbarIcon" />
+        <RemoveFolder Id="RemoveOpenTaskbarMenu" On="uninstall" />
+        <RemoveFolder Id="RemoveProgramsFolder" Directory="ProgramsFolder" On="uninstall" />
+        <RegistryValue Root="HKCU"
+                       Key="Software\OpenTaskbar\MSI\$(var.Platform)"
+                       Name="StartMenuShortcut"
+                       Type="integer"
+                       Value="1"
+                       KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+
+    <StandardDirectory Id="DesktopFolder">
+      <Component Id="DesktopShortcut" Guid="$(var.DesktopGuid)">
+        <Shortcut Id="DesktopShortcutIcon"
+                  Name="OpenTaskbar ($(var.Platform))"
+                  Description="A dock for Windows, like the one on macOS."
+                  Target="[INSTALLFOLDER]OpenTaskbar.exe"
+                  Icon="OpenTaskbarIcon" />
+        <RegistryValue Root="HKCU"
+                       Key="Software\OpenTaskbar\MSI\$(var.Platform)"
+                       Name="DesktopShortcut"
+                       Type="integer"
+                       Value="1"
+                       KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+
+    <Feature Id="Main" Title="OpenTaskbar" Level="1">
+      <ComponentRef Id="AppExecutable" />
+      <ComponentRef Id="AppReadme" />
+      <ComponentRef Id="AppLicense" />
+      <ComponentRef Id="StartMenuShortcut" />
+      <ComponentRef Id="DesktopShortcut" />
+    </Feature>
+  </Package>
+</Wix>

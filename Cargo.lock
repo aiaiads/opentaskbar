@@ -3042,6 +3042,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "opentaskbar-xtask"
+version = "0.3.5-dev.1"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "ordered-stream"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

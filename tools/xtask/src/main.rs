@@ -1,0 +1,120 @@
+//! Project gate runner (`cargo xtask gate ...`).
+//!
+//! Cross-cutting repository checks live here so they share one source of truth
+//! with the Rust workspace: locale parity, release version, portable EXE,
+//! package-manager manifests and the MSI installer contract. Publishing and
+//! packaging orchestration stays in PowerShell.
+
+mod guards;
+mod locale;
+mod manifests;
+mod msi;
+mod portable;
+mod version;
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+/// Anchored to the crate manifest so gates work from any working directory.
+fn repo_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .expect("repository root must exist")
+}
+
+/// Resolve a CLI path against the repository root unless it is already absolute.
+fn repo_path(value: &str) -> PathBuf {
+    let path = Path::new(value);
+    if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        repo_root().join(path)
+    }
+}
+
+/// Reads `--name value` or `--name=value`.
+fn option(args: &[String], name: &str) -> Option<String> {
+    for (index, arg) in args.iter().enumerate() {
+        let Some(rest) = arg.strip_prefix("--") else {
+            continue;
+        };
+        if let Some((key, value)) = rest.split_once('=') {
+            if key == name {
+                return Some(value.to_owned());
+            }
+        } else if rest == name {
+            return args.get(index + 1).cloned();
+        }
+    }
+    None
+}
+
+fn flag(args: &[String], name: &str) -> bool {
+    args.iter().any(|arg| arg.strip_prefix("--") == Some(name))
+}
+
+fn usage() {
+    eprintln!("Usage: cargo xtask gate <locale|version|portable|manifests|msi> [options]");
+    eprintln!("  locale     parity of the 14 frozen reference and Rust locale catalogs");
+    eprintln!("  version    tag <-> Cargo workspace version <-> MSIX identity");
+    eprintln!("  portable   PE architecture, sidecar DLLs and icon-worker smoke test");
+    eprintln!("  manifests  winget/Scoop manifests against release checksums");
+    eprintln!("  msi        WiX ICE, dialog/payload contract and optional smoke install");
+    eprintln!(
+        "Common: --quiet; --tag, --output-dir, --architecture, --msi-path, --transform, --smoke-install"
+    );
+}
+
+fn run_gate(args: &[String]) -> Result<String, Vec<String>> {
+    let subcommand = args
+        .iter()
+        .find(|arg| !arg.starts_with('-'))
+        .map(String::as_str);
+    match subcommand {
+        Some("locale") => locale::run(),
+        Some("version") => version::run(option(args, "tag").as_deref()),
+        Some("portable") => portable::run(
+            option(args, "output-dir"),
+            option(args, "executable-name"),
+            option(args, "architecture"),
+        ),
+        Some("manifests") => manifests::run(option(args, "tag"), option(args, "output-dir")),
+        Some("msi") => msi::run(
+            option(args, "msi-path"),
+            option(args, "architecture"),
+            option(args, "wix-path"),
+            option(args, "wix-version"),
+            option(args, "transform"),
+            flag(args, "smoke-install"),
+        ),
+        Some(other) => Err(vec![format!("Unknown gate: {other}")]),
+        None => Err(vec![
+            "Missing gate name (locale, version, portable, manifests or msi).".to_owned(),
+        ]),
+    }
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) != Some("gate") {
+        usage();
+        return ExitCode::FAILURE;
+    }
+    let quiet = flag(&args, "quiet");
+    match run_gate(&args[1..]) {
+        Ok(message) => {
+            if !quiet {
+                println!("{message}");
+            }
+            ExitCode::SUCCESS
+        }
+        Err(failures) => {
+            for failure in &failures {
+                eprintln!("error: {failure}");
+            }
+            eprintln!("Gate failed with {} problem(s).", failures.len());
+            ExitCode::FAILURE
+        }
+    }
+}

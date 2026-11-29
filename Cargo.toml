@@ -4,13 +4,14 @@ members = [
     "crates/opentaskbar-core",
     "crates/opentaskbar-shell",
     "crates/opentaskbar-app",
+    "tools/xtask",
 ]
 
 [workspace.package]
 # Application and crate version are the same (`X.Y.Z-dev` on development branches,
 # `X.Y.Z-stable` for stable releases). Bump here, in
 # packaging/msix/AppxManifest.Rust.xml (base `X.Y.Z.0`), and in the release tag
-# together; scripts/check-release-version.ps1 enforces the three-way match.
+# together; `cargo xtask gate version` enforces the three-way match.
 version = "0.3.5-dev.1"
 edition = "2024"
 rust-version = "1.95"
@@ -112,9 +113,15 @@ windows-sys = { version = "0.61", features = [
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
+unexpected_cfgs = "deny"
+static_mut_refs = "deny"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
+# Nursery lint that catches locks held across `if let` scrutinees/awaits in the
+# dock and settings code. (`significant_drop_tightening` is too noisy for the
+# existing Win32 wrapper code and is deferred.)
+significant_drop_in_scrutinee = "warn"
 
 [profile.release]
 opt-level = "z"
