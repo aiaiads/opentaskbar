@@ -1,0 +1,250 @@
+use super::*;
+
+/// The runtime config/identity cache is process-wide; tests that touch it
+/// must not overlap with the shell-hook callback test.
+static TEST_SERIAL: Mutex<()> = Mutex::new(());
+
+fn serial() -> std::sync::MutexGuard<'static, ()> {
+    TEST_SERIAL.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+#[test]
+fn degraded_budget_covers_45_attempts_then_exhausts() {
+    for attempt in 1..=45 {
+        let decision = evaluate_degraded_reconcile_retry(attempt);
+        assert!(decision.should_retry, "attempt {attempt}");
+        assert!(!decision.exhausted);
+    }
+    let exhausted = evaluate_degraded_reconcile_retry(46);
+    assert!(!exhausted.should_retry);
+    assert!(exhausted.exhausted);
+    assert_eq!(evaluate_degraded_reconcile_retry(1).delay_ms, 500);
+    assert_eq!(evaluate_degraded_reconcile_retry(11).delay_ms, 1000);
+    assert_eq!(evaluate_degraded_reconcile_retry(26).delay_ms, 2000);
+}
+
+#[test]
+fn hide_retry_requires_consecutive_clean_passes() {
+    let first = evaluate_hide_retry_step(HideObservation::AlreadyHidden, 1, 0, false);
+    assert!(!first.stop_timer);
+    assert_eq!(first.next_consecutive_clean, 1);
+    let second = evaluate_hide_retry_step(HideObservation::AlreadyHidden, 2, 1, false);
+    assert!(second.stop_timer && second.settled);
+
+    let startup = evaluate_hide_retry_step(HideObservation::AlreadyHidden, 1, 8, true);
+    assert!(!startup.stop_timer);
+    let startup = evaluate_hide_retry_step(HideObservation::AlreadyHidden, 2, 9, true);
+    assert!(startup.stop_timer && startup.settled);
+
+    let reset = evaluate_hide_retry_step(HideObservation::StillVisible, 3, 9, true);
+    assert_eq!(reset.next_consecutive_clean, 0);
+    assert!(!reset.settled);
+
+    let missing = evaluate_hide_retry_step(HideObservation::MissingTaskbar, 1, 0, false);
+    assert!(missing.needs_degraded_reconcile && missing.stop_timer);
+}
+
+#[test]
+fn side_reservation_pins_the_requested_edge() {
+    assert_eq!(
+        compute_side_reservation(1, 1920, 72),
+        SideReservation {
+            edge: 1,
+            coordinate: 0,
+            width: 72,
+        }
+    );
+    assert_eq!(compute_side_reservation(2, 1920, 72).coordinate, 1848);
+    assert_eq!(
+        compute_side_reservation(2, 1920, 0),
+        SideReservation::default()
+    );
+}
+
+#[test]
+fn taskbar_re_registration_detects_replaced_window_or_pid() {
+    assert!(should_re_register_taskbar(false, 0, 0, 1, 2));
+    assert!(!should_re_register_taskbar(true, 1, 2, 1, 2));
+    assert!(should_re_register_taskbar(true, 1, 2, 1, 3));
+    assert!(!should_re_register_taskbar(true, 0, 2, 1, 3));
+}
+
+static CALLBACK_CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+fn counting_callback() {
+    CALLBACK_CALLS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+}
+
+fn panicking_callback() {
+    panic!("shell callback must never unwind across the WinEvent boundary");
+}
+
+#[test]
+fn shell_hook_install_failure_keeps_the_flag_false_and_retryable() {
+    let _serial = serial();
+    FORCE_HOOK_FAILURE.store(true, Ordering::SeqCst);
+    assert!(!install_win_event_hook());
+    assert!(
+        !are_shell_hooks_installed(),
+        "a failed SetWinEventHook must not be reported as installed"
+    );
+    FORCE_HOOK_FAILURE.store(false, Ordering::SeqCst);
+}
+
+#[test]
+fn shell_hook_callback_runs_and_its_panic_is_contained() {
+    let _serial = serial();
+    CALLBACK_CALLS.store(0, std::sync::atomic::Ordering::SeqCst);
+
+    set_shell_change_callback(Some(counting_callback));
+    invoke_shell_change_callback();
+    invoke_shell_change_callback();
+    assert_eq!(CALLBACK_CALLS.load(std::sync::atomic::Ordering::SeqCst), 2);
+
+    // The callback is stored as Option<fn()>; None disables it.
+    set_shell_change_callback(None);
+    invoke_shell_change_callback();
+    assert_eq!(CALLBACK_CALLS.load(std::sync::atomic::Ordering::SeqCst), 2);
+
+    // A panicking callback must be swallowed by catch_unwind, not abort.
+    set_shell_change_callback(Some(panicking_callback));
+    let result = std::panic::catch_unwind(invoke_shell_change_callback);
+    assert!(result.is_ok(), "callback panic escaped catch_unwind");
+    set_shell_change_callback(None);
+}
+
+#[test]
+fn restore_verification_needs_two_consecutive_clean_passes() {
+    assert_eq!(restore_observation(false, 0), (0, false));
+    assert_eq!(restore_observation(true, 0), (1, false));
+    assert_eq!(restore_observation(true, 1), (2, true));
+    // A re-hide between two passes resets the streak.
+    assert_eq!(restore_observation(false, 1), (0, false));
+    assert_eq!(restore_observation(true, 0), (1, false));
+    assert_eq!(RESTORE_REQUIRED_CLEAN_PASSES, 2);
+}
+
+#[test]
+fn taskbar_created_resets_both_budgets_and_identity_cache() {
+    let _serial = serial();
+    assert_eq!(reset_budgets(), (0, 0));
+    configure_replacement(0x1234, true, 72);
+    note_taskbar_identity(0xABCD, 4242);
+    assert_eq!(clear_cached_taskbar_identity(), (0xABCD, 4242));
+    assert_eq!(clear_cached_taskbar_identity(), (0, 0));
+    assert_eq!(
+        runtime().config,
+        ReplacementConfig {
+            dock_hwnd: 0x1234,
+            auto_hide: true,
+            desired_total_px: 72,
+        }
+    );
+    // Leave no dock configured for other tests / the shipped process.
+    configure_replacement(0, false, 0);
+}
+
+#[test]
+fn hide_budgets_match_the_reference_session() {
+    assert_eq!(NORMAL_HIDE_MAX_ATTEMPTS, 20);
+    assert_eq!(STARTUP_SETTLE_MAX_ATTEMPTS, 40);
+    assert_eq!(MAX_DEGRADED_RECONCILE_ATTEMPTS, 45);
+    assert_eq!(RECONCILE_PASS_COUNT, 2);
+    assert_eq!(hide_retry_initial_delay_ms(false), 250);
+    assert_eq!(hide_retry_initial_delay_ms(true), 500);
+    let exhausted = evaluate_hide_retry_step(
+        HideObservation::StillVisible,
+        STARTUP_SETTLE_MAX_ATTEMPTS,
+        0,
+        true,
+    );
+    assert!(exhausted.stop_timer && exhausted.exhausted && !exhausted.settled);
+}
+
+#[test]
+fn end_replacement_session_disarms_all_hide_and_reconcile_paths() {
+    let _serial = serial();
+    configure_replacement(0x1234, false, 64);
+    assert!(replacement_active());
+
+    end_replacement_session();
+    assert!(!replacement_active());
+    assert_eq!(runtime().config, ReplacementConfig::default());
+
+    // Every hide/reconcile entry point must be a no-op once torn down.
+    assert!(!reconcile_once(0x1234, false, 64, "LateHook"));
+    assert!(!reconcile_after_taskbar_created());
+    let step = run_hide_retry_step();
+    assert!(step.stop_timer);
+    assert!(!step.needs_degraded_reconcile);
+    start_hide_retry(true);
+    assert!(!HIDE_RETRY_ACTIVE.load(Ordering::Acquire));
+
+    // Repeated teardown is idempotent.
+    end_replacement_session();
+    assert!(!replacement_active());
+}
+
+#[test]
+fn reconcile_with_autohide_never_registers_an_appbar() {
+    // Auto-hide is an absolute veto: a reservation left behind by a previous
+    // non-auto-hide pass would keep maximized windows off the bottom edge.
+    assert!(!may_register_appbar(true, 0x1234, 72));
+    assert!(!may_register_appbar(true, 0x1234, 0));
+    assert!(may_register_appbar(false, 0x1234, 72));
+    assert!(!may_register_appbar(false, 0, 72));
+    assert!(!may_register_appbar(false, 0x1234, 0));
+}
+
+#[test]
+fn reconcile_state_is_computed_once_from_the_desired_state() {
+    assert_eq!(reconcile_desired_state(0, true), ABS_AUTOHIDE);
+    assert_eq!(reconcile_desired_state(ABS_AUTOHIDE, true), ABS_AUTOHIDE);
+    assert_eq!(reconcile_desired_state(ABS_AUTOHIDE, false), ABS_AUTOHIDE);
+    assert_eq!(reconcile_desired_state(0, false), 0);
+
+    // Source-level guard: no publish-`previous`-then-reapply churn, and the
+    // registration call sits behind the auto-hide veto.
+    let src = include_str!("../../src/session.rs");
+    let start = src
+        .find("pub fn reconcile_once(")
+        .expect("reconcile_once function");
+    let end = src
+        .find("// ---- Bounded production drivers")
+        .expect("next section boundary");
+    let body = &src[start..end];
+    assert!(body.contains("reconcile_desired_state("));
+    let veto = body.find("may_register_appbar(").expect("appbar veto");
+    let register = body
+        .find("register_bottom_appbar(")
+        .expect("guarded registration call");
+    assert!(veto < register, "registration must be behind the veto");
+    assert!(
+        !body.contains("set_taskbar_state(previous"),
+        "the previous state must not be republished before the desired state"
+    );
+}
+
+#[test]
+fn live_settings_update_propagates_to_the_reconcile_config() {
+    let _serial = serial();
+    configure_replacement(0x1234, false, 64);
+    update_replacement_config(0x1234, true, 96);
+    assert_eq!(
+        runtime().config,
+        ReplacementConfig {
+            dock_hwnd: 0x1234,
+            auto_hide: true,
+            desired_total_px: 96,
+        }
+    );
+    // A future reload may pass 0 for a main dock on a non-primary monitor;
+    // the HWND must stay bound so reconcile still knows which dock it serves.
+    update_replacement_config(0, true, 0);
+    assert_eq!(runtime().config.dock_hwnd, 0x1234);
+    assert_eq!(runtime().config.desired_total_px, 0);
+    // No active session: updates are ignored, not armed.
+    end_replacement_session();
+    update_replacement_config(0x1234, false, 72);
+    assert_eq!(runtime().config, ReplacementConfig::default());
+}

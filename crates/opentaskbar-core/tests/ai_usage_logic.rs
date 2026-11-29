@@ -191,7 +191,7 @@ fn production_provider_flags_are_consistent() {
     );
 
     common::assert_source_has(
-        "crates/opentaskbar-core/src/settings.rs",
+        "crates/opentaskbar-core/src/settings/flags.rs",
         &["parse_flag_names"],
     );
 }

@@ -165,7 +165,7 @@ fn night_light_blob(envelope: &[u8], payload: &[u8], bond: &[u8], on: bool) -> V
 
 #[test]
 fn night_light_payload_vectors_use_the_production_constants() {
-    const TELEMETRY: &str = "crates/opentaskbar-app/src/widgets/telemetry.rs";
+    const TELEMETRY: &str = "crates/opentaskbar-app/src/widgets/telemetry/night_light.rs";
     let source = common::source(TELEMETRY);
     let envelope = common::byte_array_const(&source, "ENVELOPE_PREFIX")
         .expect("ENVELOPE_PREFIX must be a byte array");
@@ -226,16 +226,21 @@ fn night_light_payload_vectors_use_the_production_constants() {
 fn production_night_light_round_trips_the_encoded_payload() {
     common::assert_source_has(
         "crates/opentaskbar-app/src/widgets/telemetry.rs",
+        &["mod night_light_tests"],
+    );
+    common::assert_source_has(
+        "crates/opentaskbar-app/src/widgets/telemetry/night_light.rs",
+        &["fn encode_night_light_toggle(", "fn decode_night_light_on("],
+    );
+    common::assert_source_has(
+        "crates/opentaskbar-app/tests/unit/widgets/telemetry_night_light_tests.rs",
         &[
             "night_light_encode_decode_round_trip",
-            "mod night_light_tests",
             "encode_night_light_toggle(&[], on)",
             "decode_night_light_on(&encoded)",
-            "fn encode_night_light_toggle(",
-            "fn decode_night_light_on(",
         ],
     );
-    let source = common::source("crates/opentaskbar-app/src/widgets/telemetry.rs");
+    let source = common::source("crates/opentaskbar-app/src/widgets/telemetry/night_light.rs");
     let envelope = common::byte_array_const(&source, "ENVELOPE_PREFIX").unwrap();
     let payload = common::byte_array_const(&source, "PAYLOAD_PREFIX").unwrap();
     let bond = common::byte_array_const(&source, "BOND_HEADER").unwrap();
@@ -364,6 +369,11 @@ fn production_enumerate_monitors_matches_the_seam() {
             "fn order_monitors(",
             "EnumDisplayMonitors",
             "GetMonitorInfoW",
+        ],
+    );
+    common::assert_source_has(
+        "crates/opentaskbar-app/tests/unit/platform/win32_tests.rs",
+        &[
             "enumerate_monitors_seam_handles_negative_origins_and_dpi",
             "enumerate_monitors_seam_orders_primary_first_without_a_display",
         ],
@@ -446,7 +456,7 @@ fn auto_hide_state_machine_respects_mode_and_overlays() {
     assert_eq!(back.auto_hide, AutoHideMode::Always);
 
     common::assert_source_has(
-        "crates/opentaskbar-app/src/dock/mod.rs",
+        "crates/opentaskbar-app/src/dock/autohide.rs",
         &["AutoHideMode", "is_shell_overlay"],
     );
 }
@@ -456,7 +466,7 @@ fn auto_hide_state_machine_respects_mode_and_overlays() {
 #[test]
 fn production_auto_hide_machine_matches_the_reference() {
     common::assert_source_has(
-        "crates/opentaskbar-app/src/dock/mod.rs",
+        "crates/opentaskbar-app/src/dock/autohide.rs",
         &["AutoHideMode::Smart", "AutoHideMode::Disabled"],
     );
 }

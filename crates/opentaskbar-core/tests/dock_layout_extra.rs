@@ -239,7 +239,11 @@ fn production_metrics_match_the_reference_vectors() {
 /// `reference_pinned_group_vectors_call_the_production_function` in `layout.rs`.
 #[test]
 fn production_pinned_group_tokens_match_the_reference() {
-    let source = common::source("crates/opentaskbar-app/src/dock/layout.rs");
+    let source = format!(
+        "{}{}",
+        common::source("crates/opentaskbar-app/src/dock/layout.rs"),
+        common::source("crates/opentaskbar-app/src/dock/layout/policy.rs")
+    );
     for token in ["start", "search", "taskview"] {
         assert!(
             source.contains(&format!("\"{token}\"")),
@@ -249,7 +253,8 @@ fn production_pinned_group_tokens_match_the_reference() {
     assert!(source.contains("pub fn apply_pinned_groups("));
     assert!(source.contains("PINNED_LEAD_TOKENS"));
     assert!(
-        source.contains("reference_pinned_group_vectors_call_the_production_function"),
+        common::source("crates/opentaskbar-app/tests/unit/dock/layout_tests.rs")
+            .contains("reference_pinned_group_vectors_call_the_production_function"),
         "the reference vectors must call the real app-side function"
     );
     assert_eq!(

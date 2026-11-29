@@ -1,0 +1,837 @@
+use super::{
+    BrushMode, DockSettings, FALLBACK_WIDGET_GLYPH, SettingsPage, WIN_H, WIN_W,
+    ai_cli_sign_in_command, brush_to_json, build_backup, build_brush, city_list, civil_from_days,
+    close_spawned_settings_windows, field_cell_hsv, fit_settings_size, gradient_stop_at,
+    import_backup_into, inspect_backup, location_auto_fill_value, persist_theme_tokens,
+    read_density_override, reorder_gradient_stop, resolve_startup_toggle, safe_backup_path,
+    settings_corner_radius, settings_root_draws_border, settings_search, settings_window_options,
+    weather_country_for, widget_glyph, write_density_override, zip_store, zip_unstore,
+};
+use crate::design::brush::Hsv;
+use crate::design::theme::{apply_token_overrides, theme_test_guard, token_overrides_from_json};
+use crate::design::tokens::{Rgba, TokenMap, TokenValue};
+use gpui::{WindowBounds, px, size};
+use opentaskbar_core::i18n as loc;
+use serde_json::Map;
+
+#[test]
+fn preview_meter_preserves_small_values_and_rejects_nonfinite_data() {
+    for ratio in [0.0, 0.01, 0.011, 0.5, 1.0] {
+        let width = super::preview_meter_fill_width(ratio, 100.0);
+        assert_eq!(width, Some(ratio * 100.0));
+    }
+    assert_eq!(super::preview_meter_fill_width(-1.0, 100.0), Some(0.0));
+    assert_eq!(super::preview_meter_fill_width(2.0, 100.0), Some(100.0));
+    assert_eq!(super::preview_meter_fill_width(f32::NAN, 100.0), None);
+    assert_eq!(super::preview_meter_fill_width(f32::INFINITY, 100.0), None);
+}
+
+#[test]
+fn widget_glyphs_avoid_unassigned_codepoints() {
+    // U+E917 has no glyph in Segoe Fluent Icons and rendered as a tofu box.
+    assert_ne!(widget_glyph("countdown"), "\u{E917}");
+    assert_eq!(widget_glyph("countdown"), "\u{EA8F}");
+    assert_ne!(widget_glyph("countdown"), widget_glyph("stopwatch"));
+}
+
+#[test]
+fn dock_value_steppers_hidden_for_computed_sizes() {
+    use opentaskbar_core::settings::{DockHeightMode, DockWidthMode};
+    assert!(!super::dock_width_has_value(DockWidthMode::Auto));
+    assert!(!super::dock_width_has_value(DockWidthMode::Fill));
+    assert!(super::dock_width_has_value(DockWidthMode::Pixels));
+    assert!(super::dock_width_has_value(DockWidthMode::Percent));
+    assert!(!super::dock_height_has_value(DockHeightMode::Auto));
+    assert!(!super::dock_height_has_value(DockHeightMode::Fill));
+    assert!(super::dock_height_has_value(DockHeightMode::Pixels));
+    assert!(super::dock_height_has_value(DockHeightMode::Percent));
+    assert_eq!(super::unit_suffix(true), "%");
+    assert_eq!(super::unit_suffix(false), " px");
+}
+
+#[test]
+fn dock_stepper_bounds_match_core_validation() {
+    use opentaskbar_core::settings::{DockGapUnit, DockHeightMode, DockWidthMode};
+
+    let (w_px_min, w_px_max, w_px_step) = super::dock_width_stepper_bounds(DockWidthMode::Pixels);
+    let (w_pct_min, w_pct_max, w_pct_step) =
+        super::dock_width_stepper_bounds(DockWidthMode::Percent);
+    assert_eq!((w_px_min, w_px_max, w_px_step), (100, 5000, 10));
+    assert_eq!((w_pct_min, w_pct_max, w_pct_step), (10, 100, 1));
+
+    let (h_px_min, h_px_max, h_px_step) = super::dock_height_stepper_bounds(DockHeightMode::Pixels);
+    let (h_pct_min, h_pct_max, h_pct_step) =
+        super::dock_height_stepper_bounds(DockHeightMode::Percent);
+    assert_eq!((h_px_min, h_px_max, h_px_step), (24, 400, 2));
+    assert_eq!((h_pct_min, h_pct_max, h_pct_step), (2, 25, 1));
+
+    let (g_px_min, g_px_max, g_px_step) = super::dock_top_gap_stepper_bounds(DockGapUnit::Pixels);
+    let (g_pct_min, g_pct_max, g_pct_step) =
+        super::dock_top_gap_stepper_bounds(DockGapUnit::Percent);
+    assert_eq!((g_px_min, g_px_max, g_px_step), (0, 200, 2));
+    assert_eq!((g_pct_min, g_pct_max, g_pct_step), (0, 100, 1));
+
+    let min_valid = DockSettings {
+        dock_width_pixels: w_px_min,
+        dock_width_percent: w_pct_min,
+        dock_height_pixels: h_px_min,
+        dock_height_percent: h_pct_min,
+        dock_top_gap_pixels: g_px_min,
+        dock_top_gap_percent: g_pct_min,
+        ..Default::default()
+    };
+    assert!(
+        min_valid.validate().is_empty(),
+        "{:?}",
+        min_valid.validate()
+    );
+
+    let max_valid = DockSettings {
+        dock_width_pixels: w_px_max,
+        dock_width_percent: w_pct_max,
+        dock_height_pixels: h_px_max,
+        dock_height_percent: h_pct_max,
+        dock_top_gap_pixels: g_px_max,
+        dock_top_gap_percent: g_pct_max,
+        ..Default::default()
+    };
+    assert!(
+        max_valid.validate().is_empty(),
+        "{:?}",
+        max_valid.validate()
+    );
+
+    let below_min = DockSettings {
+        dock_width_pixels: w_px_min - 1,
+        dock_width_percent: w_pct_min - 1,
+        dock_height_pixels: h_px_min - 1,
+        dock_height_percent: h_pct_min - 1,
+        ..Default::default()
+    };
+    let below_errors = below_min.validate();
+    for rule in [
+        "DockWidthPixelsOutOfRange",
+        "DockWidthPercentOutOfRange",
+        "DockHeightPixelsOutOfRange",
+        "DockHeightPercentOutOfRange",
+    ] {
+        assert!(
+            below_errors.contains(&rule),
+            "missing {rule}: {below_errors:?}"
+        );
+    }
+
+    let above_max = DockSettings {
+        dock_width_pixels: w_px_max + 1,
+        dock_width_percent: w_pct_max + 1,
+        dock_height_pixels: h_px_max + 1,
+        dock_height_percent: h_pct_max + 1,
+        dock_top_gap_pixels: g_px_max + 1,
+        dock_top_gap_percent: g_pct_max + 1,
+        ..Default::default()
+    };
+    let above_errors = above_max.validate();
+    for rule in [
+        "DockWidthPixelsOutOfRange",
+        "DockWidthPercentOutOfRange",
+        "DockHeightPixelsOutOfRange",
+        "DockHeightPercentOutOfRange",
+        "DockTopGapPixelsOutOfRange",
+        "DockTopGapPercentOutOfRange",
+    ] {
+        assert!(
+            above_errors.contains(&rule),
+            "missing {rule}: {above_errors:?}"
+        );
+    }
+}
+
+#[test]
+fn weather_fallback_city_follows_language() {
+    assert_eq!(super::weather_fallback_city_for("tr-TR"), "İstanbul");
+    assert_eq!(super::weather_fallback_city_for("en-US"), "Istanbul");
+}
+
+#[test]
+fn short_clock_format_label_drops_example() {
+    assert_eq!(
+        super::short_clock_format_label("24 saat (14:32)"),
+        "24 saat"
+    );
+    assert_eq!(
+        super::short_clock_format_label("12-hour (02:32 PM)"),
+        "12-hour"
+    );
+    assert_eq!(super::short_clock_format_label("24h"), "24h");
+}
+
+#[test]
+fn clock_weekday_redundant_only_when_date_contains_it() {
+    assert!(super::clock_weekday_is_redundant("Cum 27 Kas", "Cum"));
+    assert!(super::clock_weekday_is_redundant("Fri 27 Nov", "Fri"));
+    assert!(!super::clock_weekday_is_redundant("27 Kas", "Cum"));
+    assert!(!super::clock_weekday_is_redundant(
+        "Cumartesi 28 Kas",
+        "Cum"
+    ));
+}
+
+#[test]
+fn widget_density_override_uses_canonical_pascal_case_keys() {
+    use opentaskbar_core::settings::WidgetDensityMode;
+
+    let mut settings = DockSettings::default();
+    write_density_override(&mut settings, "Clock", WidgetDensityMode::Compact);
+    write_density_override(&mut settings, "SystemStats", WidgetDensityMode::Full);
+    assert_eq!(
+        settings.widget_density_overrides.get("Clock"),
+        Some(&WidgetDensityMode::Compact)
+    );
+    assert_eq!(
+        settings.widget_density_overrides.get("SystemStats"),
+        Some(&WidgetDensityMode::Full)
+    );
+    assert_eq!(
+        read_density_override(&settings, "Clock"),
+        WidgetDensityMode::Compact
+    );
+    assert_eq!(
+        read_density_override(&settings, "SystemStats"),
+        WidgetDensityMode::Full
+    );
+
+    // Legacy lowercase keys still read cleanly and are replaced on write.
+    settings
+        .widget_density_overrides
+        .insert("weather".to_owned(), WidgetDensityMode::Compact);
+    assert_eq!(
+        read_density_override(&settings, "Weather"),
+        WidgetDensityMode::Compact
+    );
+    write_density_override(&mut settings, "Weather", WidgetDensityMode::Auto);
+    assert!(!settings.widget_density_overrides.contains_key("weather"));
+    assert!(!settings.widget_density_overrides.contains_key("Weather"));
+}
+
+#[test]
+fn settings_window_is_transparent_and_fits_small_work_areas() {
+    let options = settings_window_options(None);
+    // Opaque tells GPUI to pass ACCENT_DISABLED directly (avoiding
+    // ACCENT_ENABLE_TRANSPARENTGRADIENT / 0x00000000 black corner bleed on Win11)
+    // while GPUI still keeps its DXGI_ALPHA_MODE_PREMULTIPLIED swapchain.
+    assert!(matches!(
+        options.window_background,
+        gpui::WindowBackgroundAppearance::Opaque
+    ));
+
+    // Unknown work area keeps the fixed dialog size.
+    assert_eq!(fit_settings_size(None), size(px(WIN_W), px(WIN_H)));
+    // Large work area: unchanged.
+    assert_eq!(
+        fit_settings_size(Some(size(px(2560.0), px(1400.0)))),
+        size(px(WIN_W), px(WIN_H))
+    );
+    // 1080p at 150% with a 48 px taskbar ≈ 1280×688 DIP: the height must shrink.
+    let fitted = fit_settings_size(Some(size(px(1280.0), px(688.0))));
+    assert_eq!(fitted.width, px(WIN_W));
+    assert!(fitted.height <= px(688.0 - 32.0));
+    // Pathologically tiny work areas never produce a window larger than the work area.
+    let tiny = fit_settings_size(Some(size(px(300.0), px(200.0))));
+    assert!(tiny.width <= px(300.0) && tiny.height <= px(200.0));
+    assert!(tiny.width > px(0.0) && tiny.height > px(0.0));
+
+    // A clamped initial size lowers the minimum size with it (min == initial).
+    let bounds = gpui::Bounds {
+        origin: gpui::point(px(0.0), px(0.0)),
+        size: fitted,
+    };
+    let clamped = settings_window_options(Some(WindowBounds::Windowed(bounds)));
+    let minimum = clamped.window_min_size.expect("minimum size");
+    assert_eq!(minimum, fitted);
+    assert!(!clamped.is_resizable);
+}
+
+#[test]
+fn settings_chrome_draws_exactly_one_rounded_border() {
+    assert_eq!(settings_corner_radius(true), 8.0);
+    assert_eq!(settings_corner_radius(false), 0.0);
+    // Active glass rim → GPUI root draws no border (no double outline).
+    assert!(!settings_root_draws_border(true));
+    // Solid / True Black / None, or Glass with OLED glow reduction → GPUI border.
+    assert!(settings_root_draws_border(false));
+}
+
+#[test]
+fn every_catalog_widget_has_a_non_fallback_glyph() {
+    for widget in crate::widgets::catalog_widgets() {
+        assert_ne!(
+            widget_glyph(widget.id),
+            FALLBACK_WIDGET_GLYPH,
+            "missing glyph for catalog widget {}",
+            widget.id
+        );
+        assert_eq!(widget_glyph(widget.id).chars().count(), 1);
+    }
+    assert_eq!(
+        widget_glyph("aiusage_claude"),
+        widget_glyph("aiusage_cursor")
+    );
+    assert_eq!(widget_glyph("unknown-widget"), FALLBACK_WIDGET_GLYPH);
+}
+
+#[test]
+fn stored_zip_round_trips_entries() {
+    let entries = vec![
+        ("manifest.json".to_owned(), b"{\"Format\":\"x\"}".to_vec()),
+        ("theme/a.json".to_owned(), vec![0u8, 1, 2, 255]),
+    ];
+    let bytes = zip_store(&entries);
+    let read = zip_unstore(&bytes).expect("stored zip must be readable");
+    assert_eq!(read.len(), 2);
+    assert_eq!(read["manifest.json"], entries[0].1);
+    assert_eq!(read["theme/a.json"], entries[1].1);
+}
+
+#[test]
+fn full_backup_includes_settings_pins_and_theme_files() {
+    let mut settings = DockSettings::default();
+    settings.user_pinned_apps.push("app.exe".to_owned());
+    settings.weather_city = "Izmir, Turkey".to_owned();
+    let bytes = build_backup(&settings);
+    let preview = inspect_backup(&bytes);
+    assert!(preview.valid, "{:?}", preview.error);
+    assert_eq!(preview.pinned_apps, 1);
+    assert_eq!(
+        preview.settings.map(|s| s.weather_city),
+        Some("Izmir, Turkey".to_owned())
+    );
+}
+
+fn backup_with_themes(themes: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut entries = vec![
+        (
+            "manifest.json".to_owned(),
+            br#"{"Format":"OpenTaskbarFullBackup","Version":1}"#.to_vec(),
+        ),
+        (
+            "settings.json".to_owned(),
+            br#"{"ThemePack":"catppuccin","ExtraFutureKey":true}"#.to_vec(),
+        ),
+        (
+            "pins.json".to_owned(),
+            br#"{"PinnedApps":["app:a"],"UnpinnedApps":[]}"#.to_vec(),
+        ),
+    ];
+    entries.extend(
+        themes
+            .iter()
+            .map(|(name, data)| (format!("theme/{name}"), (*data).to_vec())),
+    );
+    zip_store(&entries)
+}
+
+fn temp_theme_root(tag: &str) -> std::path::PathBuf {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!("ot-import-{}-{tag}-{nanos}", std::process::id()));
+    std::fs::create_dir_all(&path).unwrap();
+    path
+}
+
+fn staging_folders(root: &std::path::Path) -> Vec<String> {
+    std::fs::read_dir(root)
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.contains(".staging-"))
+        .collect()
+}
+
+#[test]
+fn import_backup_stages_themes_and_cleans_staging_on_success() {
+    let root = temp_theme_root("success");
+    let bytes = backup_with_themes(&[
+        ("current.json", br#"{"Id":"catppuccin"}"#),
+        ("nested/accent.json", br##"{"Accent":"#A0B0C0"}"##),
+        // Unsafe entries must be skipped, never written inside the staging folder.
+        ("../escape.json", b"escape"),
+    ]);
+
+    let imported = import_backup_into(&bytes, &root).expect("import must succeed");
+    assert_eq!(imported.theme_pack, "catppuccin");
+    assert_eq!(imported.user_pinned_apps, ["app:a"]);
+    assert_eq!(imported.extra["ExtraFutureKey"], serde_json::json!(true));
+    assert_eq!(
+        std::fs::read(root.join("current.json")).unwrap(),
+        br#"{"Id":"catppuccin"}"#
+    );
+    assert_eq!(
+        std::fs::read(root.join("nested").join("accent.json")).unwrap(),
+        br##"{"Accent":"#A0B0C0"}"##
+    );
+    assert!(!root.join("escape.json").exists());
+    assert!(
+        staging_folders(&root).is_empty(),
+        "staging directory must be removed after a successful import"
+    );
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn import_backup_cleans_staging_when_commit_fails() {
+    let root = temp_theme_root("failure");
+    // A directory at the target path makes the commit pass fail after staging succeeded.
+    std::fs::create_dir(root.join("blocked.json")).unwrap();
+    let bytes = backup_with_themes(&[("blocked.json", b"theme payload")]);
+
+    assert!(import_backup_into(&bytes, &root).is_err());
+    assert!(
+        staging_folders(&root).is_empty(),
+        "staging directory must be removed when a theme write fails"
+    );
+    assert!(
+        std::fs::read(root.join("blocked.json")).is_err(),
+        "the commit must not turn a target directory into a file"
+    );
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn backup_paths_reject_traversal() {
+    assert!(safe_backup_path("theme/a.json").is_some());
+    assert!(safe_backup_path("../secret").is_none());
+    assert!(safe_backup_path("C:\\secret").is_none());
+    assert!(safe_backup_path("a/b/../../c").is_none());
+}
+
+#[test]
+fn utc_stamp_day_conversion_matches_unix_epoch() {
+    assert_eq!(civil_from_days(0), (1970, 1, 1));
+    assert_eq!(civil_from_days(10_957), (2000, 1, 1));
+}
+
+#[test]
+fn city_picker_uses_platform_country_city_api() {
+    assert_eq!(city_list("Turkey").len(), 81);
+    assert!(city_list("Turkey").iter().any(|c| c == "İstanbul"));
+    assert_eq!(weather_country_for("İzmir, Turkey"), "Turkey");
+    assert_eq!(weather_country_for("Istanbul"), "Turkey");
+}
+
+#[test]
+fn automatic_location_only_fills_an_empty_saved_city() {
+    let detected = Some(("Turkey".to_owned(), "İstanbul".to_owned()));
+    assert_eq!(
+        location_auto_fill_value("", &detected),
+        Some("İstanbul, Turkey".to_owned())
+    );
+    assert_eq!(
+        location_auto_fill_value("  ", &detected),
+        Some("İstanbul, Turkey".to_owned())
+    );
+    assert_eq!(location_auto_fill_value("Izmir, Turkey", &detected), None);
+    assert_eq!(location_auto_fill_value("", &None), None);
+}
+
+#[test]
+fn ai_cli_sign_in_wiring_maps_cli_providers_only() {
+    assert_eq!(
+        ai_cli_sign_in_command("aiusage_claude"),
+        Some(("claude", vec!["claude", "auth", "login"]))
+    );
+    assert_eq!(
+        ai_cli_sign_in_command("aiusage_opencode"),
+        Some(("opencode", vec!["opencode", "auth", "login"]))
+    );
+    // API-key providers have no CLI sign-in command.
+    assert!(ai_cli_sign_in_command("aiusage_deepseek").is_none());
+    assert!(ai_cli_sign_in_command("aiusage_cursor").is_none());
+}
+
+#[test]
+fn saved_brush_token_reaches_live_palette() {
+    let _guard = theme_test_guard();
+    apply_token_overrides(TokenMap::new());
+    let color = Rgba::from_rgb(7, 8, 9);
+    let brush = build_brush(BrushMode::Solid, Hsv::from(color), color.a, 90.0, &[color]);
+    let mut map = Map::new();
+    map.insert("AccentBrush".to_owned(), brush_to_json(&brush));
+    let mut settings = DockSettings::default();
+    persist_theme_tokens(&mut settings, map.clone());
+    assert_eq!(
+        crate::design::theme::ThemeManager::resolve("AccentBrush"),
+        Some(TokenValue::Solid(color))
+    );
+    // The gradient shape round-trips through the JSON parser used at startup.
+    let gradient = build_brush(
+        BrushMode::Gradient,
+        Hsv::from(color),
+        0x80,
+        45.0,
+        &[color, Rgba::from_rgb(40, 50, 60)],
+    );
+    map.insert("DockMaterial".to_owned(), brush_to_json(&gradient));
+    let parsed = token_overrides_from_json(&map);
+    assert!(matches!(
+        parsed.get("DockMaterial"),
+        Some(TokenValue::Gradient(_))
+    ));
+    apply_token_overrides(TokenMap::new());
+}
+
+#[test]
+fn settings_window_uses_the_fixed_dialog_size_and_disables_resize() {
+    assert_eq!(WIN_W, 1040.0);
+    assert_eq!(WIN_H, 740.0);
+    let options = settings_window_options(None);
+    let minimum = options
+        .window_min_size
+        .expect("the dialog must have a minimum size");
+    assert_eq!(minimum.width, px(WIN_W));
+    assert_eq!(minimum.height, px(WIN_H));
+    assert!(!options.is_resizable);
+    assert!(options.titlebar.is_some());
+    // The retired folder-stack row must not be reachable from the search catalogue.
+    let catalog = settings_search::SearchCatalog::from_settings(&DockSettings::default());
+    assert!(catalog.search("StackFolders").is_empty());
+    assert!(catalog.search("Add Folder Stack").is_empty());
+    // Both dock hide switches stay discoverable through the WS-A parity catalogue too.
+    for field in ["ShowSearchButton", "ShowTaskViewButton"] {
+        assert!(
+            catalog
+                .search(field)
+                .iter()
+                .any(|entry| entry.field == field),
+            "{field} must be discoverable from the settings search catalogue"
+        );
+        assert!(
+            settings_search::SETTINGS_ROWS
+                .iter()
+                .any(|row| row.3 == field),
+            "{field} must be mirrored in SETTINGS_ROWS"
+        );
+    }
+}
+
+#[test]
+fn dock_hide_toggle_target_rows_match_search_row_ids() {
+    // Search results jump to a rendered row by `row_id`; a mismatch silently lands nowhere.
+    // The Settings module tree is scanned as one combined source string.
+    let source = concat!(
+        include_str!("../../../src/ui/settings.rs"),
+        include_str!("../../../src/ui/settings/backup.rs"),
+        include_str!("../../../src/ui/settings/model.rs"),
+        include_str!("../../../src/ui/settings/model/actions.rs"),
+        include_str!("../../../src/ui/settings/model/fields.rs"),
+        include_str!("../../../src/ui/settings/model/helpers.rs"),
+        include_str!("../../../src/ui/settings/model/state.rs"),
+        include_str!("../../../src/ui/settings/render.rs"),
+        include_str!("../../../src/ui/settings/theme_editor.rs"),
+        include_str!("../../../src/ui/settings/widget_cards.rs"),
+        include_str!("../../../src/ui/settings/widget_cards/ai_drawer.rs"),
+        include_str!("../../../src/ui/settings/widget_cards/card.rs"),
+        include_str!("../../../src/ui/settings/widget_cards/drawer.rs"),
+        include_str!("../../../src/ui/settings/widget_cards/helpers.rs"),
+        include_str!("../../../src/ui/settings/widget_cards/preview.rs"),
+        include_str!("../../../src/ui/settings/window_chrome.rs"),
+        include_str!("../../../src/ui/settings/pages/mod.rs"),
+        include_str!("../../../src/ui/settings/pages/about.rs"),
+        include_str!("../../../src/ui/settings/pages/ai_auth.rs"),
+        include_str!("../../../src/ui/settings/pages/backup_ui.rs"),
+        include_str!("../../../src/ui/settings/pages/dock.rs"),
+        include_str!("../../../src/ui/settings/pages/island.rs"),
+        include_str!("../../../src/ui/settings/pages/preferences.rs"),
+        include_str!("../../../src/ui/settings/pages/search.rs"),
+        include_str!("../../../src/ui/settings/pages/themes.rs"),
+        include_str!("../../../src/ui/settings/pages/themes/accent.rs"),
+        include_str!("../../../src/ui/settings/pages/themes/brush_picker.rs"),
+        include_str!("../../../src/ui/settings/pages/themes/cards.rs"),
+        include_str!("../../../src/ui/settings/pages/themes/page.rs"),
+        include_str!("../../../src/ui/settings/pages/themes/presets.rs"),
+        include_str!("../../../src/ui/settings/pages/themes/studio.rs"),
+        include_str!("../../../src/ui/settings/pages/weather.rs"),
+        include_str!("../../../src/ui/settings/pages/widgets.rs"),
+    );
+    let rendered_ids: Vec<&str> = source
+        .match_indices("self.target_row(")
+        .filter_map(|(offset, _)| {
+            let after = &source[offset + "self.target_row(".len()..];
+            let first_arg = after.split(',').next()?.trim();
+            first_arg.strip_prefix('"')?.split('"').next()
+        })
+        .collect();
+    let catalog = settings_search::catalog();
+    for row_id in ["ShowSearchButton", "ShowTaskViewButton"] {
+        assert!(
+            rendered_ids.contains(&row_id),
+            "{row_id} is not a rendered target_row id"
+        );
+        let hits: Vec<_> = catalog
+            .iter()
+            .filter(|entry| entry.row_id == row_id)
+            .collect();
+        assert_eq!(hits.len(), 1, "expected one search entry for {row_id}");
+        assert!(hits[0].page == SettingsPage::Dock);
+        assert_eq!(hits[0].title, loc::t(row_id));
+        assert_eq!(hits[0].section, loc::t("SectionInteractions"));
+    }
+    for row_id in ["LauncherHotkey", "DockHotkey", "HotkeyIslandToggle"] {
+        assert!(
+            rendered_ids.contains(&row_id),
+            "{row_id} is not a rendered target_row id"
+        );
+        let hits: Vec<_> = catalog
+            .iter()
+            .filter(|entry| entry.row_id == row_id)
+            .collect();
+        assert_eq!(hits.len(), 1, "expected one search entry for {row_id}");
+        assert!(hits[0].page == SettingsPage::Preferences);
+        assert_eq!(hits[0].title, loc::t(row_id));
+        assert_eq!(hits[0].section, loc::t("SectionHotkeys"));
+    }
+}
+
+#[test]
+fn settings_window_is_closed_when_the_dock_exits() {
+    // Closing with no Settings spawned yet is a no-op and never panics; the registry is left
+    // empty so a later shutdown cannot post WM_CLOSE to a recycled PID.
+    close_spawned_settings_windows();
+    close_spawned_settings_windows();
+    assert!(
+        super::SETTINGS_CHILDREN
+            .lock()
+            .is_ok_and(|children| children.is_empty())
+    );
+}
+
+#[test]
+fn color_field_maps_cells_to_saturation_and_value() {
+    let top_left = field_cell_hsv(210.0, 0, 0, 20, 10);
+    let bottom_right = field_cell_hsv(210.0, 19, 9, 20, 10);
+    assert!((top_left.h - 210.0).abs() < f64::EPSILON);
+    assert!(top_left.s < 0.1 && top_left.v > 0.9);
+    assert!(bottom_right.s > 0.9 && bottom_right.v < 0.1);
+    assert_eq!(field_cell_hsv(0.0, 0, 0, 0, 0), Hsv::new(0.0, 0.0, 1.0));
+}
+
+#[test]
+fn gradient_stop_drag_is_bounded_and_keeps_all_stops() {
+    let mut stops: Vec<Rgba> = (0..16).map(|i| Rgba::from_rgb(i as u8, 0, 0)).collect();
+    let target = reorder_gradient_stop(&mut stops, 2, 9);
+    assert_eq!(target, 9);
+    assert_eq!(stops.len(), 16);
+    assert_eq!(stops[9].r, 2);
+    assert_eq!(reorder_gradient_stop(&mut stops, 4, 99), 15);
+    assert_eq!(gradient_stop_at(0.0, 16), 0);
+    assert_eq!(gradient_stop_at(1.0, 16), 15);
+    assert_eq!(gradient_stop_at(0.5, 16), 8);
+}
+
+#[test]
+fn retired_ai_provider_ui_is_gone() {
+    // Split needle so this regression test does not reintroduce the token it forbids.
+    let needle = concat!("antig", "ravity");
+    assert!(settings_search::SETTINGS_ROWS.iter().all(|row| {
+        !row.2.to_ascii_lowercase().contains(needle)
+            && !row.3.to_ascii_lowercase().contains(needle)
+            && row
+                .4
+                .iter()
+                .all(|alias| !alias.to_ascii_lowercase().contains(needle))
+    }));
+    let catalog = settings_search::SearchCatalog::from_settings(&DockSettings::default());
+    assert!(catalog.search(needle).is_empty());
+    assert!(ai_cli_sign_in_command(&format!("aiusage_{needle}")).is_none());
+}
+
+#[test]
+fn runtime_settings_round_trip_through_the_persisted_schema() {
+    let defaults = serde_json::to_value(DockSettings::default()).unwrap();
+    for key in [
+        "MagnificationExpandsDock",
+        "ContentAlignment",
+        "PreviewsEnabled",
+        "WheelVolumeEnabled",
+        "FocusMinutes",
+        "FocusBreakMinutes",
+        "FocusSessions",
+        "WidgetDensityOverrides",
+        "AiUsageRing",
+        "ShowMedia",
+        "DockWidthMode",
+        "DockHeightMode",
+        "DockTopGapUnit",
+    ] {
+        assert!(defaults.get(key).is_some(), "missing persisted key {key}");
+    }
+
+    let settings = DockSettings {
+        focus_minutes: 42,
+        focus_break_minutes: 9,
+        focus_sessions: 6,
+        dynamic_island_background_color: Some("#010203".to_owned()),
+        ..Default::default()
+    };
+    let value = serde_json::to_value(&settings).unwrap();
+    assert_eq!(value["FocusMinutes"], 42);
+    assert_eq!(value["FocusBreakMinutes"], 9);
+    assert_eq!(value["FocusSessions"], 6);
+    assert_eq!(value["DynamicIslandBackgroundColor"], "#010203");
+    assert_eq!(settings.dynamic_island_background_hex(), Some("#010203"));
+
+    assert_eq!(super::FOCUS_MINUTES_MAX, 90);
+    assert_eq!(super::FOCUS_BREAK_MINUTES_MAX, 30);
+    assert_eq!(super::FOCUS_SESSIONS_MAX, 8);
+}
+
+#[test]
+fn profile_snapshot_covers_full_field_contract() {
+    use opentaskbar_core::settings::{DockPosition, DockWidthMode};
+
+    let settings = DockSettings {
+        position: DockPosition::Right,
+        enabled_widgets: vec!["clock".to_owned()],
+        user_unpinned_apps: vec!["hidden.exe".to_owned()],
+        dock_width_mode: DockWidthMode::Pixels,
+        dock_width_pixels: 240,
+        theme_pack: "catppuccin".to_owned(),
+        ..Default::default()
+    };
+    let profile = super::snapshot_profile(&settings, "Work".to_owned());
+    assert_eq!(profile.position, DockPosition::Right);
+    assert_eq!(profile.hidden_apps, ["hidden.exe"]);
+    assert_eq!(profile.dock_width_pixels, Some(240));
+    assert_eq!(profile.theme_pack.as_deref(), Some("catppuccin"));
+    assert!(profile.launcher_hotkey.is_some() && profile.dock_hotkey.is_some());
+    assert!(profile.theme_application_icons.is_some());
+    assert!(profile.dock_item_order.is_empty());
+
+    let mut target = DockSettings::default();
+    opentaskbar_core::settings::apply_full_profile(&mut target, &profile);
+    assert_eq!(target.position, DockPosition::Right);
+    assert!(target.is_widget_enabled("clock"));
+    assert_eq!(target.dock_width_pixels, 240);
+}
+
+#[test]
+fn update_startup_and_theme_use_wired_apis() {
+    // Compile-time wiring checks: the Settings view calls these exact crate APIs. No source
+    // text is inspected; an API rename fails to compile here.
+    let _guard: fn() -> Result<Option<crate::platform::update::Release>, ()> =
+        crate::platform::update::find_newer_packaged_guard;
+    let _apply: fn(
+        &crate::platform::update::DetailedRelease,
+    ) -> crate::platform::update::UpdateOutcome = crate::platform::update::apply_with_elevation;
+    let _set_enabled: fn(bool) -> Option<&'static str> =
+        crate::platform::startup_registration::set_enabled;
+
+    // Persisted theme tokens reach the live palette.
+    let _guard = theme_test_guard();
+    apply_token_overrides(TokenMap::new());
+    let color = Rgba::from_rgb(11, 22, 33);
+    let brush = build_brush(BrushMode::Solid, Hsv::from(color), color.a, 90.0, &[color]);
+    let mut tokens = Map::new();
+    tokens.insert("AccentBrush".to_owned(), brush_to_json(&brush));
+    let mut settings = DockSettings::default();
+    persist_theme_tokens(&mut settings, tokens);
+    assert_eq!(
+        crate::design::theme::ThemeManager::resolve("AccentBrush"),
+        Some(TokenValue::Solid(color))
+    );
+    apply_token_overrides(TokenMap::new());
+
+    // Startup toggles use set_enabled, verify with read(), and surface the error key.
+    assert_eq!(
+        resolve_startup_toggle(true, None, (true, None)),
+        (true, None)
+    );
+    assert_eq!(
+        resolve_startup_toggle(true, Some("StartupWriteError"), (false, None)),
+        (false, Some("StartupWriteError"))
+    );
+    assert_eq!(
+        resolve_startup_toggle(false, None, (true, Some("StartupReadError"))),
+        (false, Some("StartupReadError"))
+    );
+    assert_eq!(
+        resolve_startup_toggle(true, None, (false, None)),
+        (false, Some("StartupWriteError")),
+        "an unconfirmed write must not leave the switch in the requested position"
+    );
+}
+
+#[test]
+fn persist_theme_tokens_preserves_active_theme_pack_layer() {
+    use crate::design::theme::apply_pack_tokens_to_palette;
+
+    let _guard = theme_test_guard();
+    apply_pack_tokens_to_palette(TokenMap::new());
+    apply_token_overrides(TokenMap::new());
+
+    let pack_surface = Rgba::from_rgb(24, 34, 44);
+    let mut pack_tokens = TokenMap::new();
+    pack_tokens.insert(
+        "SurfaceBackground".to_owned(),
+        TokenValue::Solid(pack_surface),
+    );
+    apply_pack_tokens_to_palette(pack_tokens);
+
+    let accent = Rgba::from_rgb(99, 120, 240);
+    let brush = build_brush(
+        BrushMode::Solid,
+        Hsv::from(accent),
+        accent.a,
+        90.0,
+        &[accent],
+    );
+    let mut user_tokens = Map::new();
+    user_tokens.insert("AccentBrush".to_owned(), brush_to_json(&brush));
+    let mut settings = DockSettings::default();
+    persist_theme_tokens(&mut settings, user_tokens);
+
+    assert_eq!(
+        crate::design::theme::ThemeManager::resolve("SurfaceBackground"),
+        Some(TokenValue::Solid(pack_surface)),
+        "persisting user token overrides must not wipe the active theme pack layer"
+    );
+    assert_eq!(
+        crate::design::theme::ThemeManager::resolve("AccentBrush"),
+        Some(TokenValue::Solid(accent))
+    );
+
+    apply_token_overrides(TokenMap::new());
+    apply_pack_tokens_to_palette(TokenMap::new());
+}
+
+#[test]
+fn parse_hex_color_accepts_rgb_and_argb() {
+    assert_eq!(super::parse_hex_color("#112233"), Some(0x1122_33FF));
+    assert_eq!(super::parse_hex_color("#80112233"), Some(0x1122_3380));
+    assert_eq!(super::parse_hex_color("  #AA010203  "), Some(0x0102_03AA));
+    assert_eq!(super::parse_hex_color("112233"), Some(0x1122_33FF));
+    assert_eq!(super::parse_hex_color("#12345"), None);
+    assert_eq!(super::parse_hex_color("#GGGGGG"), None);
+}
+
+#[test]
+fn widget_has_card_drawer_covers_all_7_ai_and_22_builtin_widgets() {
+    assert_eq!(crate::widgets::telemetry::AI_PROVIDERS.len(), 7);
+    for provider in crate::widgets::telemetry::AI_PROVIDERS {
+        assert!(
+            super::widget_has_card_drawer(provider.id),
+            "missing card drawer for AI provider {}",
+            provider.id
+        );
+    }
+    let catalog: Vec<_> = crate::widgets::catalog_widgets().collect();
+    assert!(catalog.len() >= 22);
+    for widget in catalog {
+        assert!(
+            super::widget_has_card_drawer(widget.id),
+            "missing card drawer for catalog widget {}",
+            widget.id
+        );
+    }
+}

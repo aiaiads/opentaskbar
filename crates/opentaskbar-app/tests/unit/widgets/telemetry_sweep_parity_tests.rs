@@ -1,0 +1,244 @@
+use super::*;
+use opentaskbar_core::settings::{ClockDateFormat, ClockDateStyle, TemperatureUnit};
+
+fn clock() -> LocalClockInfo {
+    LocalClockInfo {
+        time_hm: "09:05".to_owned(),
+        hour: 9,
+        minute: 5,
+        second: 7,
+        short_date: "26 Nov".to_owned(),
+        weekday_short: "Thu".to_owned(),
+        full_date: "Thursday, 26 November".to_owned(),
+        tz_label: "UTC+3".to_owned(),
+        tz_name: "Turkey Standard Time".to_owned(),
+        first_day_of_week: 1,
+        year: 2026,
+        month: 11,
+        day: 26,
+    }
+}
+
+#[test]
+fn clock_formats_every_date_style_and_layout() {
+    let mut settings = DockSettings {
+        clock_24_hour: true,
+        clock_show_seconds: true,
+        date_style: ClockDateStyle::NumericDate,
+        ..Default::default()
+    };
+    for (format, expected) in [
+        (ClockDateFormat::DdMmYyyy, "26/11/2026"),
+        (ClockDateFormat::DdMmYy, "26/11/26"),
+        (ClockDateFormat::MmDdYyyy, "11/26/2026"),
+        (ClockDateFormat::YyyyMmDd, "2026-11-26"),
+        (ClockDateFormat::DdMmYyyyDots, "26.11.2026"),
+    ] {
+        settings.date_format = format;
+        let (time, date) = format_clock(&clock(), &settings);
+        assert_eq!(time, "09:05:07");
+        assert_eq!(date, expected);
+    }
+    settings.clock_24_hour = false;
+    settings.clock_show_seconds = false;
+    assert_eq!(format_clock(&clock(), &settings).0, "9:05 AM");
+    settings.date_style = ClockDateStyle::Hidden;
+    assert!(format_clock(&clock(), &settings).1.is_empty());
+}
+
+#[test]
+fn weather_forecast_labels_tomorrow_and_formats_fahrenheit() {
+    let root = serde_json::json!({
+        "daily": {
+            "time": ["2026-11-26","2026-11-27","2026-11-28","2026-11-29"],
+            "temperature_2m_max": [10.0,11.0,12.0,13.0],
+            "temperature_2m_min": [4.0,5.0,6.0,7.0],
+            "weather_code": [0,0,3,0]
+        }
+    });
+    let days = parse_weather_forecast(&root);
+    assert_eq!(days[0].0, loc::t("WeatherTomorrow"));
+    assert_eq!(
+        format_temperature(10.0, TemperatureUnit::Fahrenheit),
+        "50°F"
+    );
+    let cache = WeatherCache {
+        wind_kmh_val: Some(10.0),
+        ..Default::default()
+    };
+    assert!(
+        cache
+            .formatted_wind(TemperatureUnit::Fahrenheit)
+            .contains("mph")
+    );
+    assert!(
+        cache
+            .formatted_wind(TemperatureUnit::Celsius)
+            .contains("km/h")
+    );
+}
+
+#[test]
+fn storage_uses_972_8_gib_tb_cutoff() {
+    let drive = DriveSpace {
+        letter: 'C',
+        free_gb: 500.0,
+        total_gb: 972.7,
+    };
+    assert!(drive.format_capacity_pair().contains("GB"));
+    let drive = DriveSpace {
+        letter: 'D',
+        free_gb: 500.0,
+        total_gb: 972.8,
+    };
+    assert!(drive.format_capacity_pair().contains("TB"));
+}
+
+#[test]
+fn night_light_round_trip_preserves_explicit_usable() {
+    let base = encode_night_light_toggle(&[], true).unwrap();
+    let state = decode_night_light_state(&base).unwrap();
+    assert!(state.on && state.usable);
+    let modified = state.modified;
+    let next = encode_night_light_toggle(&base, false).unwrap();
+    let next_state = decode_night_light_state(&next).unwrap();
+    assert!(!next_state.on);
+    assert!(
+        next_state.modified > modified,
+        "timestamp must advance monotonically"
+    );
+    // An unrecognized blob is never treated as Night Light state.
+    assert_eq!(decode_night_light_on(b"not a CloudStore blob"), None);
+}
+
+#[test]
+fn ai_reset_countdown_handles_epoch_seconds() {
+    assert_eq!(countdown_from_unix(0, 100), Some(loc::t("Expired")));
+    assert_eq!(countdown_from_unix(3700, 100).as_deref(), Some("1h 0m"));
+}
+
+#[test]
+fn day_progress_respects_leap_year_and_first_day_of_week() {
+    // 2024 is a leap year (366 days). Dec 31 noon = (365 + 0.5) / 366.
+    let (day, _, year_leap, left) = day_progress_for(2024, 12, 31, 2, 12, 0, 1);
+    assert!((day - 0.5).abs() < 0.001);
+    assert!((year_leap - 365.5 / 366.0).abs() < 0.001);
+    assert_eq!(left, 12);
+    // 2025 is non-leap (365 days). Mar 1 midnight = (31 + 28) / 365.
+    let (_, _, year_non_leap, _) = day_progress_for(2025, 3, 1, 6, 0, 0, 1);
+    assert!((year_non_leap - 59.0 / 365.0).abs() < 0.001);
+    // Sunday (0) on a Sunday-first locale is day 0 of week; on Monday-first it is day 6.
+    let (_, week_sun, _, _) = day_progress_for(2026, 11, 29, 0, 0, 0, 0);
+    let (_, week_mon, _, _) = day_progress_for(2026, 11, 29, 0, 0, 0, 1);
+    assert!((week_sun - 0.0).abs() < 0.001);
+    assert!((week_mon - 6.0 / 7.0).abs() < 0.001);
+}
+
+#[test]
+fn numeric_system_date_is_numeric_not_text_month() {
+    let settings = DockSettings {
+        date_style: ClockDateStyle::NumericDate,
+        date_format: ClockDateFormat::System,
+        ..Default::default()
+    };
+    let (_, date) = format_clock(&clock(), &settings);
+    assert!(
+        date.contains("2026"),
+        "system numeric date must contain year: {date}"
+    );
+    assert!(
+        !date.contains("Nov"),
+        "system numeric date must not use text month: {date}"
+    );
+}
+
+#[test]
+fn weather_kind_classifies_five_states() {
+    assert_eq!(weather_kind_from_wmo(0), WeatherKind::Clear);
+    assert_eq!(weather_kind_from_wmo(2), WeatherKind::Cloudy);
+    assert_eq!(weather_kind_from_wmo(61), WeatherKind::Rain);
+    assert_eq!(weather_kind_from_wmo(73), WeatherKind::Snow);
+    assert_eq!(weather_kind_from_wmo(95), WeatherKind::Storm);
+}
+
+#[test]
+fn weather_geocode_strips_country_and_attaches_country_code() {
+    let (tr_path, tr_hint) = build_weather_geocode_path("İstanbul, Turkey", "tr");
+    assert!(tr_path.contains("name=%C4%B0stanbul"));
+    assert!(!tr_path.contains("Turkey"));
+    assert!(tr_path.ends_with("&countryCode=TR"));
+    assert_eq!(tr_hint.as_deref(), Some("Turkey"));
+
+    let (us_path, _) = build_weather_geocode_path("Paris, Texas, United States", "en");
+    assert!(us_path.contains("name=Paris"));
+    assert!(us_path.ends_with("&countryCode=US"));
+
+    let (iso_path, _) = build_weather_geocode_path("Vienna, AT", "de");
+    assert!(iso_path.contains("name=Vienna"));
+    assert!(iso_path.ends_with("&countryCode=AT"));
+
+    let (other_path, other_hint) = build_weather_geocode_path("Paris, Atlantis", "en");
+    assert!(other_path.contains("count=10"));
+    assert!(!other_path.contains("countryCode="));
+    assert_eq!(other_hint.as_deref(), Some("Atlantis"));
+
+    let (plain_path, plain_hint) = build_weather_geocode_path("Istanbul", "tr");
+    assert!(plain_path.contains("count=1"));
+    assert!(!plain_path.contains("countryCode="));
+    assert_eq!(plain_hint, None);
+}
+
+#[test]
+fn weather_geocode_selection_prefers_matching_country_hint() {
+    let payload = r#"{"results":[
+            {"name":"Paris","latitude":48.85,"longitude":2.35,"country_code":"FR","country":"France"},
+            {"name":"Paris","latitude":33.66,"longitude":-95.55,"country_code":"US","country":"United States","admin1":"Texas"}
+        ]}"#;
+    let (name, lat, lon) = select_geocode_result(payload, "Paris", Some("United States")).unwrap();
+    assert_eq!(name, "Paris");
+    assert!((lat - 33.66).abs() < 0.01);
+    assert!((lon - (-95.55)).abs() < 0.01);
+
+    let (fallback_name, fb_lat, _) =
+        select_geocode_result(payload, "Paris", Some("Unknown")).unwrap();
+    assert_eq!(fallback_name, "Paris");
+    assert!((fb_lat - 48.85).abs() < 0.01);
+}
+
+#[test]
+fn ai_auth_probe_covers_all_seven_providers_with_secret_keys_and_env_hints() {
+    let expected = [
+        ("aiusage_claude", "api-key:claude", "ANTHROPIC_API_KEY"),
+        ("aiusage_codex", "api-key:codex", "CODEX_API_KEY"),
+        (
+            "aiusage_opencode",
+            "api-key:opencode",
+            "OPENCODE_GO_API_KEY",
+        ),
+        ("aiusage_copilot", "api-key:copilot", "GITHUB_TOKEN"),
+        ("aiusage_deepseek", "api-key:deepseek", "DEEPSEEK_API_KEY"),
+        (
+            "aiusage_openrouter",
+            "api-key:openrouter",
+            "OPENROUTER_API_KEY",
+        ),
+        ("aiusage_cursor", "api-key:cursor", "CURSOR_API_KEY"),
+    ];
+    for (id, secret_key, env_hint) in expected {
+        let probe = ai_auth_probe(id);
+        assert_eq!(probe.secret_key, secret_key, "secret key mismatch for {id}");
+        assert_eq!(probe.env_var_hint, env_hint, "env hint mismatch for {id}");
+        assert_eq!(ai_secret_key_for_provider(id), Some(secret_key));
+        assert_eq!(
+            ai_provider_detected(id),
+            probe.has_token || probe.cli_installed,
+            "ai_provider_detected must delegate to ai_auth_probe for {id}"
+        );
+    }
+    let unknown = ai_auth_probe("unknown_ai_provider");
+    assert_eq!(unknown.source, AiAuthSource::None);
+    assert!(!unknown.has_token);
+    assert!(!unknown.cli_installed);
+    assert!(unknown.secret_key.is_empty());
+    assert!(ai_secret_key_for_provider("unknown_ai_provider").is_none());
+}

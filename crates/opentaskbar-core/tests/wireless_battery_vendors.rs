@@ -252,7 +252,7 @@ fn aliases_and_ignored_lists_are_case_insensitive() {
 /// worktree's parser module, and the aggregator settings are real core fields.
 #[test]
 fn production_vendor_ids_and_aggregator_settings_match_the_reference() {
-    const VENDORS: &str = "crates/opentaskbar-app/src/platform/wireless_battery.rs";
+    const VENDORS: &str = "crates/opentaskbar-app/src/platform/wireless_battery/vendors/audio.rs";
     let source = common::source(VENDORS);
     assert_eq!(common::numeric_const(&source, "ASUS_VID"), Some(0x0B05));
     assert_eq!(common::numeric_const(&source, "CORSAIR_VID"), Some(0x1B1C));
@@ -283,7 +283,7 @@ fn production_vendor_ids_and_aggregator_settings_match_the_reference() {
     ));
 
     common::assert_source_has(
-        "crates/opentaskbar-core/src/settings.rs",
+        "crates/opentaskbar-core/src/settings/validate.rs",
         &[
             "wireless_battery_poll_seconds",
             "WirelessPollOutOfRange",
@@ -299,15 +299,16 @@ fn production_vendor_ids_and_aggregator_settings_match_the_reference() {
 #[test]
 fn production_hid_parsers_match_the_reference_vectors() {
     common::assert_source_has(
-        "crates/opentaskbar-app/src/platform/wireless_battery.rs",
-        &[
-            "ASUS_VID",
-            "CORSAIR_VID",
-            "hyperx_family",
-            "fn direct_byte_report(",
-            "fn ss_parse(",
-            "fn razer_parse_reply(",
-        ],
+        "crates/opentaskbar-app/src/platform/wireless_battery/vendors/audio.rs",
+        &["ASUS_VID", "CORSAIR_VID", "hyperx_family", "fn ss_parse("],
+    );
+    common::assert_source_has(
+        "crates/opentaskbar-app/src/platform/wireless_battery/vendors/model.rs",
+        &["fn direct_byte_report("],
+    );
+    common::assert_source_has(
+        "crates/opentaskbar-app/src/platform/wireless_battery/vendors/razer.rs",
+        &["fn razer_parse_reply("],
     );
     let mut report = vec![0u8; 64];
     report[0] = 0x12;
@@ -322,7 +323,7 @@ fn production_hid_parsers_match_the_reference_vectors() {
 /// spare dock battery preservation, and settings gating in production code.
 #[test]
 fn production_live_multi_brand_and_extended_vendors_are_wired() {
-    const BATTERY: &str = "crates/opentaskbar-app/src/platform/wireless_battery.rs";
+    const BATTERY: &str = "crates/opentaskbar-app/src/platform/wireless_battery/model.rs";
     const VENDORS_EXT: &str = "crates/opentaskbar-app/src/platform/wireless_vendors_ext.rs";
 
     common::assert_source_has(
@@ -331,19 +332,35 @@ fn production_live_multi_brand_and_extended_vendors_are_wired() {
             "pub enum WirelessDeviceKind",
             "pub secondary_level: Option<f32>",
             "pub device_kind: WirelessDeviceKind",
+            "DEVPKEY_BLUETOOTH_BATTERY",
+            "DEVPKEY_DEVICE_IS_PRESENT",
+            "SetupDiGetDevicePropertyW",
+        ],
+    );
+    common::assert_source_has(
+        "crates/opentaskbar-app/src/platform/wireless_battery/vendors/probes.rs",
+        &[
             "fn probe_asus_rog(",
             "fn probe_corsair(",
             "fn probe_hyperx(",
             "fn probe_compx_and_mice(",
             "fn probe_keyboard_24g(",
             "fn probe_gamepad_hid(",
-            "DEVPKEY_BLUETOOTH_BATTERY",
-            "DEVPKEY_DEVICE_IS_PRESENT",
-            "SetupDiGetDevicePropertyW",
-            "BluetoothConnectionStatus::Connected",
+        ],
+    );
+    common::assert_source_has(
+        "crates/opentaskbar-app/src/platform/wireless_battery/vendors/bluetooth.rs",
+        &["BluetoothConnectionStatus::Connected"],
+    );
+    common::assert_source_has(
+        "crates/opentaskbar-app/src/platform/wireless_battery/vendors/audio.rs",
+        &["else if r[0] == 0x83"],
+    );
+    common::assert_source_has(
+        "crates/opentaskbar-app/src/platform/wireless_battery/aggregate.rs",
+        &[
             "wireless_multi_brand_enabled()",
             "wireless_disabled_vendors()",
-            "else if r[0] == 0x83",
         ],
     );
 
@@ -492,13 +509,13 @@ fn accuracy_reference_protocol_vectors() {
 /// Bridge pinning the Bluetooth / HID accuracy fixes in production code.
 #[test]
 fn production_accuracy_fixes_are_wired() {
-    const BATTERY: &str = "crates/opentaskbar-app/src/platform/wireless_battery.rs";
+    const BATTERY: &str = "crates/opentaskbar-app/src/platform/wireless_battery/model.rs";
     const VENDORS_EXT: &str = "crates/opentaskbar-app/src/platform/wireless_vendors_ext.rs";
-    const TELEMETRY: &str = "crates/opentaskbar-app/src/widgets/telemetry.rs";
-    const WIDGETS: &str = "crates/opentaskbar-app/src/widgets/mod.rs";
+    const TELEMETRY: &str = "crates/opentaskbar-app/src/widgets/telemetry/bluetooth.rs";
+    const WIDGETS: &str = "crates/opentaskbar-app/src/widgets/runtime.rs";
 
     common::assert_source_has(
-        BATTERY,
+        "crates/opentaskbar-app/src/platform/wireless_battery/vendors/bluetooth.rs",
         &[
             "ReadValueWithCacheModeAsync(",
             "BluetoothCacheMode::Uncached",
@@ -506,9 +523,23 @@ fn production_accuracy_fixes_are_wired() {
             "GattCommunicationStatus::Success",
             "DEVPKEY_DEVICE_IS_CONNECTED",
             "DEVPKEY_DEVICE_CONTAINER_ID",
-            "pub fn read_all_with_settings_forced(",
-            "STALE_TOMBSTONES",
-            "pub fn is_uncertain(self)",
+        ],
+    );
+    common::assert_source_has(
+        "crates/opentaskbar-app/src/platform/wireless_battery/aggregate.rs",
+        &["pub fn read_all_with_settings_forced("],
+    );
+    common::assert_source_has(
+        "crates/opentaskbar-app/src/platform/wireless_battery/poll.rs",
+        &["STALE_TOMBSTONES"],
+    );
+    common::assert_source_has(
+        "crates/opentaskbar-app/src/platform/wireless_battery/model.rs",
+        &["pub fn is_uncertain(self)"],
+    );
+    common::assert_source_has(
+        "crates/opentaskbar-app/tests/unit/platform/wireless_battery_ws_g_tests.rs",
+        &[
             "fn accuracy_live_gatt_beats_windows_pnp_for_same_physical_device(",
             "fn accuracy_disconnected_device_expires_after_31_minutes_without_renewal(",
             "fn accuracy_identical_name_peripherals_stay_separate_rows(",
@@ -530,6 +561,11 @@ fn production_accuracy_fixes_are_wired() {
             "GLORIOUS_FN_BATTERY",
             "pub fn build_endgame_gear_feature_request(",
             "pub const ZOWIE_BENQ_RX_VID",
+        ],
+    );
+    common::assert_source_has(
+        "crates/opentaskbar-app/tests/unit/platform/wireless_vendors_ext_tests.rs",
+        &[
             "fn keychron_via_raw_hid_probe_is_removed(",
             "fn hyperx_cloud_flight_big_endian_millivolt_curve(",
         ],
@@ -546,8 +582,11 @@ fn production_accuracy_fixes_are_wired() {
         &[
             "pub fn apply_bluetooth_snapshot(",
             "pub fn query_bluetooth_battery_powershell(",
-            "fn late_fallback_generation_never_reverts_a_fresh_reading(",
         ],
+    );
+    common::assert_source_has(
+        "crates/opentaskbar-app/tests/unit/widgets/telemetry_tests.rs",
+        &["fn late_fallback_generation_never_reverts_a_fresh_reading("],
     );
     common::assert_source_has(
         WIDGETS,

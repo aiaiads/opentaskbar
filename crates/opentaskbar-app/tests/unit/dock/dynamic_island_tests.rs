@@ -1,0 +1,736 @@
+use super::*;
+// Tests exercise the same `policy::*` functions production calls, not copies.
+use opentaskbar_core::settings::DynamicIslandVisibilityMode;
+
+#[test]
+fn collapsed_details_stay_parked_during_every_morph_frame() {
+    // A zero-scale parked node must never receive a live transform, not
+    // even on the final frame where sx/sy/alpha are all 1.0.
+    for (sx, sy, alpha) in [(1.10, 1.24, 0.72), (1.0, 1.0, 1.0), (0.88, 0.38, 0.55)] {
+        assert_eq!(
+            details_morph(false, sx, sy, alpha, 3.0, 4.0, 10.0, 20.0),
+            DetailsMorph::Park
+        );
+    }
+}
+
+#[test]
+fn expanded_details_follow_the_morph_with_resting_offset() {
+    assert_eq!(
+        details_morph(true, 0.9, 0.5, 0.7, 3.0, 4.0, 10.0, 8.0),
+        DetailsMorph::Transform {
+            sx: 0.9,
+            sy: 0.5,
+            tx: 12.0,
+            ty: 8.0,
+            alpha: 0.7,
+        }
+    );
+}
+
+#[test]
+fn island_detail_layout_contains_all_rects_across_narrow_and_wide_widths() {
+    for width in [180.0_f32, 220.0, 240.0, 300.0, 360.0, 430.0, 540.0, 960.0] {
+        for rows in 0..=4 {
+            for buttons in 0..=4 {
+                let l = island_detail_layout(width, 50.0, 246.0, rows, buttons);
+                let (pl, pt, pr, pb) = l.panel;
+                assert!(pl < pr && pt < pb, "width={width}");
+                for (bl, bt, br, bb) in &l.buttons {
+                    assert!(
+                        *bl >= pl && *br <= pr + 0.01 && *bt >= pt && *bb <= pb + 0.01,
+                        "button out of panel at width={width} buttons={buttons}: ({bl},{bt},{br},{bb}) vs ({pl},{pt},{pr},{pb})"
+                    );
+                }
+                for (rl, rt, rr, rb) in &l.rows {
+                    assert!(
+                        *rl >= pl && *rr <= pr + 0.01 && *rt >= pt && *rb <= pb + 0.01,
+                        "row out of panel at width={width} rows={rows}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn island_key_cycle_index_wraps_forward_and_backward() {
+    assert_eq!(island_key_cycle_index(None, 0, false), None);
+    assert_eq!(island_key_cycle_index(None, 3, false), Some(0));
+    assert_eq!(island_key_cycle_index(None, 3, true), Some(2));
+    assert_eq!(island_key_cycle_index(Some(2), 3, false), Some(0));
+    assert_eq!(island_key_cycle_index(Some(0), 3, true), Some(2));
+}
+
+fn pages() -> Vec<String> {
+    ["clock", "focus", "media"].map(str::to_owned).to_vec()
+}
+
+#[test]
+fn default_order_is_derived_from_the_registry_catalog() {
+    let expected: Vec<&str> = registry::BUILTINS
+        .iter()
+        .filter(|widget| widget.catalog)
+        .map(|widget| widget.id)
+        .collect();
+    assert_eq!(DEFAULT_WIDGET_ORDER, expected.as_slice());
+    assert_eq!(DEFAULT_WIDGET_ORDER.first(), Some(&"clock"));
+    assert!(DEFAULT_WIDGET_ORDER.contains(&"focus"));
+}
+
+#[test]
+fn reference_246_expand_is_vertical_and_width_is_content_driven() {
+    assert_eq!(width_for_page("clock", false), 168.0);
+    assert_eq!(width_for_page("clock", true), 540.0);
+    assert_eq!(width_for_page("media", true), 560.0);
+    assert_eq!(
+        policy::island_height_dips(false),
+        island_geo::COMPACT_HEIGHT_DIPS
+    );
+    assert_eq!(
+        policy::island_height_dips(true),
+        island_geo::EXPANDED_HEIGHT_DIPS
+    );
+    assert_eq!(island_geo::BOTTOM_RADIUS_DIPS, 20.0);
+    assert_eq!(island_geo::BUTTON_RADIUS_DIPS, 5.0);
+}
+
+#[test]
+fn clamp_window_width_respects_monitor_and_bounds() {
+    assert_eq!(
+        policy::clamp_window_width(500.0, 1920.0, 240.0, 960.0, 16.0),
+        500.0
+    );
+    assert_eq!(
+        policy::clamp_window_width(2000.0, 1024.0, 240.0, 960.0, 16.0),
+        960.0
+    );
+    assert_eq!(
+        policy::clamp_window_width(f32::NAN, 1920.0, 240.0, 960.0, 16.0),
+        240.0
+    );
+}
+
+#[test]
+fn visibility_modes() {
+    use DynamicIslandVisibilityMode as V;
+    assert!(policy::should_show(V::Always, false, true, false));
+    assert!(!policy::should_show(V::Always, true, true, true));
+    assert!(policy::should_show(V::DesktopOnly, true, false, true));
+    assert!(!policy::should_show(V::DesktopOnly, false, false, false));
+}
+
+#[test]
+fn order_widgets_includes_timed_order_and_deduplicates() {
+    let available = ["clock", "focus", "media"].map(str::to_owned).to_vec();
+    // Timed widgets are already part of `DEFAULT_WIDGET_ORDER`, which the
+    // production call passes as `default_order`; no duplicate policy needed.
+    let order = policy::order_widgets(
+        &available,
+        Some(&["media".into()]),
+        Some(&["clock".into(), "hidden".into()]),
+        &["focus", "clock"],
+    );
+    assert_eq!(order, ["media", "clock", "focus"]);
+}
+
+#[test]
+fn move_widget_only_swaps_one_step() {
+    let order = ["a", "b", "c"].map(str::to_owned).to_vec();
+    assert_eq!(policy::move_widget(&order, "b", -1), ["b", "a", "c"]);
+    assert_eq!(policy::move_widget(&order, "a", -1), order);
+    assert_eq!(policy::move_widget(&order, "a", 2), order);
+}
+
+#[test]
+fn set_expanded_starts_180ms_animation() {
+    let mut island = IslandState::new(pages());
+    let now = Instant::now();
+    assert!(!island.expanded);
+    assert!(island.set_expanded(true));
+    assert!(!island.set_expanded(true));
+    assert!(island.current_width(now) < 540.0);
+    assert!(island.animation_progress(now + Duration::from_millis(90)) <= 0.51);
+    assert!(island.animation_done(now + Duration::from_millis(181)));
+    assert!(island.current_width(now + Duration::from_millis(200)) >= 540.0 - 0.01);
+}
+
+#[test]
+fn pre_process_consumes_escape_and_arrows_only_when_expanded() {
+    let mut island = IslandState::new(pages());
+    assert_eq!(
+        island.pre_process_input(IslandInput::Escape),
+        InputDisposition::PassThrough
+    );
+    assert_eq!(
+        island.pre_process_input(IslandInput::Right),
+        InputDisposition::PassThrough
+    );
+    island.set_expanded(true);
+    assert_eq!(
+        island.pre_process_input(IslandInput::Right),
+        InputDisposition::Consumed
+    );
+    assert_eq!(island.current_widget(), Some("focus"));
+    assert_eq!(
+        island.pre_process_input(IslandInput::Left),
+        InputDisposition::Consumed
+    );
+    assert_eq!(island.current_widget(), Some("clock"));
+    assert_eq!(
+        island.pre_process_input(IslandInput::Escape),
+        InputDisposition::Consumed
+    );
+    assert!(!island.expanded);
+}
+
+#[test]
+fn details_requested_fires_once_and_populates_panel() {
+    let mut island = IslandState::new(pages());
+    assert!(island.request_details(|id| {
+        Some(
+            WidgetDetails::new(id, "Date and time")
+                .line("Timezone", "Europe/Istanbul")
+                .line("Format", "24h"),
+        )
+    }));
+    assert!(island.expanded);
+    assert_eq!(island.details.as_ref().unwrap().lines.len(), 2);
+    // A second request on the same page must not fire the provider again.
+    assert!(!island.request_details(|_| panic!("provider must not be called twice")));
+}
+
+#[test]
+fn in_place_expand_grows_by_details_panel_and_escape_collapses() {
+    let mut island = IslandState::new(pages());
+    let collapsed = width_for_page("clock", false);
+    island.request_details(|id| {
+        Some(WidgetDetails::new(id, "Date and time").line("Timezone", "Europe/Istanbul"))
+    });
+    let now = Instant::now();
+    assert!(island.current_width(now + Duration::from_millis(200)) >= collapsed + 372.0 - 0.01);
+    assert_eq!(
+        island.pre_process_input(IslandInput::Escape),
+        InputDisposition::Consumed
+    );
+    assert!(!island.expanded);
+    assert!(island.details.is_none());
+    assert_eq!(island.current_width(now), collapsed);
+}
+
+#[test]
+fn session_switch_resets_transient_island_ui() {
+    let mut island = IslandState::new(pages());
+    island.set_expanded(true);
+    island.go_page(1);
+    island.reset_transient();
+    assert!(!island.expanded);
+    assert_eq!(island.page_index, 0);
+    assert!(island.details.is_none());
+}
+
+/// No island click may dead-end: Prev/Next page, Expand toggles the reference
+/// in-place details panel (the chip's own click opens the real flyout).
+#[test]
+fn island_click_dispatch_table() {
+    assert_eq!(
+        island_button_click_action(IslandButton::Prev),
+        IslandClickAction::PrevPage
+    );
+    assert_eq!(
+        island_button_click_action(IslandButton::Next),
+        IslandClickAction::NextPage
+    );
+    assert_eq!(
+        island_button_click_action(IslandButton::Expand),
+        IslandClickAction::ToggleDetails,
+    );
+    assert!(has_real_widget_flyout("Clock")); // case-insensitive
+    assert!(!has_real_widget_flyout("unknown"));
+}
+
+#[test]
+fn island_flyout_anchor_is_below_the_island_and_centered() {
+    // Top-edge monitor at x=1920..3840, DPI=1.5, island bottom at y=75.
+    let (x, y) = island_flyout_anchor(1920, 1920, 75, 1.5);
+    assert_eq!(x, 2880);
+    // `FlyoutEdge::Top` opens downward from the anchor: a small gap below the
+    // island, no longer the 246 DIP expanded-height workaround.
+    assert_eq!(y, 75 + 12); // 8 DIP * 1.5
+}
+
+#[test]
+fn island_flyouts_and_menus_open_below_the_island() {
+    let src = concat!(
+        include_str!("../../../src/dock/dynamic_island/geometry.rs"),
+        include_str!("../../../src/dock/dynamic_island/input.rs"),
+        include_str!("../../../src/dock/dynamic_island/input/actions.rs"),
+        include_str!("../../../src/dock/dynamic_island/input/helpers.rs"),
+        include_str!("../../../src/dock/dynamic_island/input/keyboard.rs"),
+        include_str!("../../../src/dock/dynamic_island/input/pointer.rs"),
+        include_str!("../../../src/dock/dynamic_island/model.rs"),
+        include_str!("../../../src/dock/dynamic_island/render.rs"),
+        include_str!("../../../src/dock/dynamic_island/strip.rs"),
+        include_str!("../../../src/dock/dynamic_island.rs"),
+    );
+    let code = src.split("#[cfg(test)]").next().unwrap_or(src);
+    assert!(code.contains("open_widget_flyout_on_edge("));
+    assert!(code.contains("crate::ui::flyout::FlyoutEdge::Top"));
+    assert!(code.contains("crate::ui::menu::MenuEdge::Top"));
+    assert!(code.contains("self.island_menu_anchor()"));
+    assert!(!code.contains(&["adjust_audio", "_volume("].concat()));
+    assert!(code.contains("adjust_volume_wheel(i32::from(delta))"));
+}
+
+#[test]
+fn every_widget_has_an_expanded_detail_card() {
+    for widget in registry::BUILTINS.iter().filter(|w| w.catalog) {
+        assert!(
+            has_expandable_content(Some(widget.id)),
+            "{} must expand in the island",
+            widget.id
+        );
+    }
+    for id in [
+        "battery",
+        "storage",
+        "keyboard",
+        "quicksettings",
+        "custom:demo",
+    ] {
+        assert!(has_expandable_content(Some(id)), "{id}");
+    }
+    assert!(!has_expandable_content(None));
+    assert!(!has_expandable_content(Some("  ")));
+}
+
+#[test]
+fn island_flyout_dispatch_matches_the_registry_for_all_builtins() {
+    let catalog: Vec<_> = registry::BUILTINS.iter().filter(|w| w.catalog).collect();
+    assert_eq!(
+        catalog.len(),
+        opentaskbar_core::settings::CATALOG_WIDGET_COUNT,
+        "every built-in catalog widget"
+    );
+    for widget in catalog {
+        assert_eq!(
+            has_real_widget_flyout(widget.id),
+            widget.has_flyout,
+            "{} island flyout gate must follow the registry",
+            widget.id
+        );
+    }
+    for id in [
+        "stats",
+        "quicksettings",
+        "clock",
+        "weather",
+        "audio",
+        // Legacy PascalCase spellings resolve to the same widget.
+        "SystemStats",
+        "QuickSettings",
+        "custom:demo",
+        "Custom:Other",
+    ] {
+        assert!(has_real_widget_flyout(id), "{id} must open its flyout");
+    }
+    for id in [
+        "keyboard",
+        "KeyboardLayout",
+        "media",
+        "aiusage_claude",
+        "AiUsageClaude",
+        "aiusage_all",
+    ] {
+        assert!(
+            !has_real_widget_flyout(id),
+            "{id} must not open a flyout after inline-only update"
+        );
+    }
+    assert!(!has_real_widget_flyout(""));
+    assert!(!has_real_widget_flyout("custom:"));
+}
+
+#[test]
+fn island_widget_matching_canonicalizes_legacy_ids() {
+    assert!(island_widget_matches("stats", "SystemStats"));
+    assert!(island_widget_matches("keyboard", "KeyboardLayout"));
+    assert!(island_widget_matches("aiusage_claude", "AiUsageClaude"));
+    assert!(island_widget_matches("Clock", "clock"));
+    assert!(!island_widget_matches("clock", "focus"));
+    assert!(is_focus_mode_widget("Clock"));
+    assert!(is_focus_mode_widget("focus"));
+    assert!(!is_focus_mode_widget("weather"));
+}
+
+#[test]
+fn focus_mode_keeps_only_opted_in_focus_widgets_on_the_island() {
+    let mut settings = DockSettings {
+        dynamic_island_enable: true,
+        focus_mode: true,
+        ..DockSettings::default()
+    };
+    settings.set_dynamic_island_show_focus_widgets(false);
+    assert!(!is_widget_placed_on_connected_display(
+        &settings,
+        "clock",
+        &[]
+    ));
+    assert!(!is_widget_placed_on_connected_display(
+        &settings,
+        "weather",
+        &[]
+    ));
+}
+
+#[test]
+fn strip_regrouping_retains_selected_widget_position() {
+    let before = pack_strip_pages(&[100.0, 100.0, 100.0], 220.0, 10.0);
+    let after = pack_strip_pages(&[150.0, 100.0, 100.0], 220.0, 10.0);
+    assert_eq!(group_position(&before, 1), Some((0, 1)));
+    assert_eq!(group_position(&after, 1), Some((1, 0)));
+    assert_eq!(group_position(&before, 2), Some((1, 0)));
+    assert_eq!(group_position(&after, 2), Some((1, 1)));
+    assert_eq!(group_position(&after, 3), None);
+    assert_eq!(group_position(&[], 0), None);
+}
+
+#[test]
+fn strip_layout_packs_widgets_side_by_side_within_budget() {
+    let widths = [120.0, 168.0, 314.0, 96.0, 184.0];
+    let budget = 500.0;
+    let pages = pack_strip_pages(&widths, budget, STRIP_GAP_DIPS);
+    // Every widget lands on exactly one page, in order.
+    let flat: Vec<usize> = pages.iter().flatten().copied().collect();
+    assert_eq!(flat, (0..widths.len()).collect::<Vec<_>>());
+    assert!(pages.iter().all(|page| !page.is_empty()));
+    assert!(
+        pages.len() < widths.len(),
+        "Strip must pack several per page"
+    );
+    for page in &pages {
+        let content = group_content_width(&widths, page, STRIP_GAP_DIPS);
+        assert!(content.is_finite());
+        assert!(content <= budget + 0.01 || page.len() == 1, "{page:?}");
+    }
+    assert_eq!(pages[0], vec![0, 1]);
+    // A widget wider than the whole budget gets its own page, never a panic.
+    let wide = pack_strip_pages(&[900.0, 80.0], 300.0, STRIP_GAP_DIPS);
+    assert_eq!(wide, vec![vec![0], vec![1]]);
+    // Garbage widths are sanitized instead of producing NaN geometry.
+    let odd = pack_strip_pages(&[f32::NAN, f32::INFINITY, -4.0], f32::NAN, f32::NAN);
+    assert_eq!(odd.iter().flatten().count(), 3);
+    for page in &odd {
+        assert!(group_content_width(&[f32::NAN, f32::INFINITY, -4.0], page, 0.0).is_finite());
+    }
+    assert!(pack_strip_pages(&[], 400.0, STRIP_GAP_DIPS).is_empty());
+    assert_eq!(paged_groups(3), vec![vec![0], vec![1], vec![2]]);
+}
+
+#[test]
+fn strip_width_cap_follows_monitor_and_absolute_limit() {
+    assert_eq!(strip_max_width_dips(3840.0), STRIP_MAX_WIDTH_DIPS);
+    assert!((strip_max_width_dips(1000.0) - 720.0).abs() < 0.01);
+    assert!(strip_max_width_dips(f32::NAN).is_finite());
+}
+
+#[test]
+fn single_widget_header_is_centered_without_a_dead_gutter() {
+    let content = 120.0;
+    let width = island_width_for_content(content, false, true);
+    let layout = island_header_layout(width, COMPACT_HEIGHT_DIPS, 1, 0, true);
+    assert!(layout.prev.is_none() && layout.next.is_none());
+    assert!(layout.dots.is_empty());
+    assert!((layout.content_width() - content).abs() < 0.01);
+    let left_pad = layout.content_left;
+    let right_pad = width - layout.content_right;
+    assert!((left_pad - right_pad).abs() < 0.01, "symmetric padding");
+    assert!(right_pad < 50.0, "no 132 DIP right gutter");
+    assert_eq!(layout.chip_h, CHIP_H_DIPS);
+}
+
+#[test]
+fn paged_header_has_symmetric_arrows_and_clickable_dots() {
+    let width = island_width_for_content(200.0, true, true);
+    let layout = island_header_layout(width, COMPACT_HEIGHT_DIPS, 4, 2, true);
+    let prev = layout.prev.expect("prev arrow");
+    let next = layout.next.expect("next arrow");
+    assert!((prev.2 - prev.0 - NAV_BUTTON_DIPS).abs() < 0.01);
+    assert!((next.2 - next.0 - NAV_BUTTON_DIPS).abs() < 0.01);
+    assert!(
+        (layout.content_left - (width - layout.content_right)).abs() < 0.01,
+        "content stays centered"
+    );
+    assert_eq!(layout.dots.len(), 4);
+    let active = layout.dots.iter().find(|(page, _)| *page == 2).unwrap().1;
+    assert!((active.2 - active.0 - ACTIVE_DOT_W_DIPS).abs() < 0.01);
+    let other = layout.dots.iter().find(|(page, _)| *page == 0).unwrap().1;
+    assert!((other.2 - other.0 - DOT_DIPS).abs() < 0.01);
+    // Dots sit below the chip, inside the header.
+    assert!(other.1 >= layout.chip_top + layout.chip_h);
+    assert!(other.3 <= COMPACT_HEIGHT_DIPS);
+    // Many pages show a bounded window of dots around the current page.
+    let many = island_header_layout(width, COMPACT_HEIGHT_DIPS, 30, 29, true);
+    assert_eq!(many.dots.len(), MAX_VISIBLE_DOTS);
+    assert!(many.dots.iter().any(|(page, _)| *page == 29));
+    assert_eq!(
+        island_button_click_action(IslandButton::Dot(3)),
+        IslandClickAction::GoToPage(3)
+    );
+}
+
+#[test]
+fn hidden_controls_expand_content_without_resizing_capsule() {
+    let width = island_width_for_content(200.0, true, true);
+    let shown = island_header_layout_with_controls(width, COMPACT_HEIGHT_DIPS, 4, 2, true, true);
+    let hidden = island_header_layout_with_controls(width, COMPACT_HEIGHT_DIPS, 4, 2, true, false);
+    assert!(shown.prev.is_some() && shown.next.is_some() && shown.expand.is_some());
+    assert!(
+        hidden.prev.is_none()
+            && hidden.next.is_none()
+            && hidden.expand.is_none()
+            && hidden.pin.is_none()
+    );
+    assert!(hidden.dots.is_empty());
+    assert!(hidden.content_width() > shown.content_width() + 50.0);
+    assert!((hidden.content_left - HEADER_PAD_X_DIPS).abs() < 0.01);
+    assert!((width - hidden.content_right - HEADER_PAD_X_DIPS).abs() < 0.01);
+    // With no dots underneath, the chip is vertically centered.
+    assert!(hidden.chip_top > shown.chip_top);
+}
+
+#[test]
+fn detail_layout_fits_the_expanded_island() {
+    let layout = island_detail_layout(
+        island_geo::EXPANDED_PREFERRED_MIN_DIPS,
+        COMPACT_HEIGHT_DIPS,
+        EXPANDED_HEIGHT_DIPS,
+        6,
+        4,
+    );
+    assert_eq!(layout.rows.len(), 4);
+    assert_eq!(layout.buttons.len(), 4);
+    let inside = |r: DipRect| {
+        r.0 >= layout.panel.0 - 0.01
+            && r.2 <= layout.panel.2 + 0.01
+            && r.1 >= layout.panel.1 - 0.01
+            && r.3 <= layout.panel.3 + 0.01
+    };
+    assert!(layout.rows.iter().copied().all(inside));
+    assert!(layout.buttons.iter().copied().all(inside));
+    assert!(layout.panel.3 <= EXPANDED_HEIGHT_DIPS);
+    let last_row = layout.rows.last().unwrap();
+    assert!(
+        last_row.3 <= layout.buttons[0].1,
+        "rows never overlap buttons"
+    );
+    let narrow = island_detail_layout(f32::NAN, COMPACT_HEIGHT_DIPS, EXPANDED_HEIGHT_DIPS, 1, 0);
+    assert!(narrow.panel.2.is_finite() && narrow.rows.len() == 1);
+}
+
+#[test]
+fn details_width_stays_within_reference_measure_budget() {
+    let details = WidgetDetails::new("clock", "Date and time")
+        .line("Timezone", "Europe/Istanbul")
+        .line("Format", "24h");
+    let width = details_desired_width(&details);
+    assert!(width > 0.0 && width <= 640.0);
+    assert_eq!(details_desired_width(&WidgetDetails::new("x", "")), 0.0);
+}
+
+#[test]
+fn modal_flyout_and_island_wndproc_guards_nest_and_drop_cleanly() {
+    assert!(!is_modal_flyout_active());
+    {
+        let outer = ModalFlyoutGuard::enter();
+        assert!(is_modal_flyout_active());
+        {
+            let inner = ModalFlyoutGuard::enter();
+            assert!(is_modal_flyout_active());
+            drop(inner);
+            assert!(
+                is_modal_flyout_active(),
+                "outer guard must remain active after inner drops"
+            );
+        }
+        drop(outer);
+    }
+    assert!(
+        !is_modal_flyout_active(),
+        "depth must return to zero when all guards drop"
+    );
+
+    let first = IslandWndProcGuard::try_enter().expect("initial wndproc entry");
+    assert!(
+        IslandWndProcGuard::try_enter().is_none(),
+        "re-entrant island_wnd_proc must be blocked while guard is held"
+    );
+    drop(first);
+    let second = IslandWndProcGuard::try_enter().expect("entry succeeds after drop");
+    drop(second);
+}
+
+#[test]
+fn rebase_slide_offset_preserves_visual_position_when_viewport_width_changes() {
+    // Resting on page 2 with viewport width 160 px -> slide_offset_px = -320 px.
+    // Switching to page 3 widens viewport to 310 px: re-based from_px must place
+    // page 2 cleanly at drag_delta == 0.0 (not jumped by 2 * 150 px).
+    let prev_page = 2usize;
+    let prev_vp_px = 160.0_f32;
+    let new_vp_px = 310.0_f32;
+    let resting_offset = -(prev_page as f32) * prev_vp_px;
+    let from_resting = rebase_slide_offset(resting_offset, prev_page, prev_vp_px, new_vp_px);
+    assert!(
+        (from_resting + (prev_page as f32) * new_vp_px).abs() < 1e-4,
+        "resting page 2 must start at 0 px shift in the new viewport, got {from_resting}"
+    );
+
+    // Dragged by -45 px from page 2 before releasing to page 3 with a narrower
+    // viewport (120 px): page 2 must still sit at -45 px in the new viewport.
+    let drag_delta = -45.0_f32;
+    let dragged_offset = -(prev_page as f32) * prev_vp_px + drag_delta;
+    let narrow_vp_px = 120.0_f32;
+    let from_dragged = rebase_slide_offset(dragged_offset, prev_page, prev_vp_px, narrow_vp_px);
+    let prev_page_shift = (prev_page as f32) * narrow_vp_px + from_dragged;
+    assert!(
+        (prev_page_shift - drag_delta).abs() < 1e-4,
+        "dragged page 2 must preserve drag_delta={drag_delta}, got {prev_page_shift}"
+    );
+
+    // Equal viewport width is an exact identity.
+    let same_vp = rebase_slide_offset(dragged_offset, prev_page, prev_vp_px, prev_vp_px);
+    assert!((same_vp - dragged_offset).abs() < 1e-4);
+}
+
+#[test]
+fn pin_slot_mirrors_the_expand_button_without_moving_content() {
+    for pages in [1, 4] {
+        let width = island_width_for_content(200.0, pages > 1, true);
+        let layout = island_header_layout(width, COMPACT_HEIGHT_DIPS, pages, 0, true);
+        let pin = layout.pin.expect("pin slot");
+        let expand = layout.expand.expect("expand");
+        assert!((pin.2 - pin.0 - (expand.2 - expand.0)).abs() < 0.01);
+        if pages == 1 {
+            assert!((pin.0 - (width - expand.2)).abs() < 0.5, "mirrored inset");
+        }
+        assert!(pin.2 <= layout.content_left, "pin never overlaps the chips");
+        if let Some(prev) = layout.prev {
+            assert!(pin.0 >= prev.2 - 0.01, "pin sits after the prev arrow");
+        }
+    }
+    let no_expand = island_header_layout(300.0, COMPACT_HEIGHT_DIPS, 1, 0, false);
+    assert!(no_expand.pin.is_none());
+    assert_eq!(
+        island_button_click_action(IslandButton::Pin),
+        IslandClickAction::TogglePin
+    );
+}
+
+#[test]
+fn hud_overlays_preempt_notifications() {
+    use IslandOverlayKind::{Hud, Notification};
+    assert!(overlay_preempts(None, Notification));
+    assert!(overlay_preempts(Some(Notification), Hud));
+    assert!(
+        overlay_preempts(Some(Hud), Hud),
+        "a newer HUD replaces the old one"
+    );
+    assert!(!overlay_preempts(Some(Hud), Notification));
+}
+
+#[test]
+fn overlay_layouts_keep_every_element_inside_the_capsule() {
+    let inside = |rect: DipRect, w: f32, h: f32| {
+        rect.0 >= 0.0 && rect.1 >= 0.0 && rect.2 <= w + 0.01 && rect.3 <= h + 0.01
+    };
+    for kind in [IslandOverlayKind::Hud, IslandOverlayKind::Notification] {
+        for max_width in [f32::NAN, 1920.0, 300.0] {
+            for has_progress in [false, true] {
+                let layout = island_overlay_layout(kind, has_progress, max_width);
+                let (w, h) = (layout.width, layout.height);
+                assert!(w.is_finite() && w > 0.0 && h > 0.0);
+                for rect in [layout.icon, layout.title, layout.subtitle, layout.body] {
+                    assert!(inside(rect, w, h), "{kind:?} {rect:?} in {w}x{h}");
+                }
+                for (_, rect) in &layout.buttons {
+                    assert!(inside(*rect, w, h), "{kind:?} button {rect:?}");
+                }
+            }
+        }
+    }
+    let notification = island_overlay_layout(IslandOverlayKind::Notification, false, 1920.0);
+    assert_eq!(notification.buttons.len(), 1);
+    assert_eq!(notification.buttons[0].0, IslandOverlayButton::Dismiss);
+    let hud = island_overlay_layout(IslandOverlayKind::Hud, true, 1920.0);
+    assert!(hud.progress.is_some() && hud.buttons.is_empty());
+}
+
+#[test]
+fn island_keyboard_shortcut_helpers() {
+    assert_eq!(ctrl_digit_page(u16::from(b'1')), Some(0));
+    assert_eq!(ctrl_digit_page(u16::from(b'9')), Some(8));
+    assert_eq!(ctrl_digit_page(u16::from(b'0')), None);
+    assert_eq!(cycle_page_index(0, 3, -1), 2);
+    assert_eq!(cycle_page_index(2, 3, 1), 0);
+    assert_eq!(cycle_page_index(1, 3, 1), 2);
+    assert_eq!(cycle_page_index(0, 0, 1), 0);
+}
+
+#[test]
+fn media_album_art_zone_and_minimal_width() {
+    assert!(media_album_art_hit("media", 12.0, 38.0));
+    assert!(media_album_art_hit("Media", 30.0, 38.0));
+    assert!(!media_album_art_hit("media", 80.0, 38.0));
+    assert!(!media_album_art_hit("clock", 12.0, 38.0));
+    assert!((minimal_width_for(None, 0.0) - MINIMAL_MIN_WIDTH_DIPS).abs() < 0.01);
+    let long = "x".repeat(500);
+    assert!((minimal_width_for(Some(&long), 22.0) - MINIMAL_MAX_WIDTH_DIPS).abs() < 0.01);
+    let mid = minimal_width_for(Some("12:45"), 0.0);
+    assert!((MINIMAL_MIN_WIDTH_DIPS..=MINIMAL_MAX_WIDTH_DIPS).contains(&mid));
+    assert_eq!(truncate_line("  short  ", 10), "short");
+    assert_eq!(truncate_line("abcdefghijkl", 5).chars().count(), 5);
+}
+
+#[test]
+fn auto_close_delay_uses_fast_close_for_auto_hide_and_unexpanded_reveal() {
+    assert_eq!(
+        compute_auto_close_delay_ms(false, false, true, true, false, 12),
+        Some(AUTO_HIDE_CLOSE_MS)
+    );
+    assert_eq!(
+        compute_auto_close_delay_ms(false, false, true, true, true, 12),
+        Some(AUTO_HIDE_CLOSE_MS)
+    );
+    assert_eq!(
+        compute_auto_close_delay_ms(false, false, true, false, true, 0),
+        Some(AUTO_HIDE_CLOSE_MS)
+    );
+    assert_eq!(
+        compute_auto_close_delay_ms(false, false, false, true, false, 12),
+        Some(REVEAL_CLOSE_MS)
+    );
+    assert_eq!(
+        compute_auto_close_delay_ms(false, false, false, false, true, 12),
+        Some(12_000)
+    );
+    assert_eq!(
+        compute_auto_close_delay_ms(false, false, false, false, true, 0),
+        None
+    );
+    assert_eq!(
+        compute_auto_close_delay_ms(false, false, false, true, true, 0),
+        Some(REVEAL_CLOSE_MS)
+    );
+    assert_eq!(
+        compute_auto_close_delay_ms(true, false, true, true, true, 12),
+        None
+    );
+    assert_eq!(
+        compute_auto_close_delay_ms(false, true, true, true, true, 12),
+        None
+    );
+    assert_eq!(
+        compute_auto_close_delay_ms(false, false, true, false, false, 12),
+        None
+    );
+}

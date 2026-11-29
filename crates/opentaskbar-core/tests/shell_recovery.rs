@@ -291,7 +291,7 @@ fn production_flyout_journal_accepts_generation_and_seq() {
         ],
     );
     common::assert_source_has(
-        "crates/opentaskbar-shell/src/flyout_journal.rs",
+        "crates/opentaskbar-shell/tests/unit/flyout_journal_tests.rs",
         &[
             "kind_records_format_and_parse_all_three_reference_lines",
             "kind_journal_file_round_trips_generation_and_seq",

@@ -1,0 +1,132 @@
+use super::*;
+
+#[test]
+fn empty_chord_is_rejected_without_injecting_keys() {
+    assert!(!send_chord(&[]));
+}
+
+#[test]
+fn win_key_is_marked_extended() {
+    assert!(is_extended_key(VK_LWIN));
+    assert!(is_extended_key(VK_RWIN));
+    assert!(!is_extended_key(b'S' as u16));
+    assert!(!is_extended_key(VK_TAB));
+}
+
+#[test]
+fn key_input_sets_extended_and_keyup_flags() {
+    let down = key_input(VK_LWIN, false, true);
+    let up = key_input(VK_LWIN, true, true);
+    let plain = key_input(b'S' as u16, false, false);
+    // SAFETY: these INPUT unions were just built by `key_input` with the
+    // keyboard variant active, so reading `ki` is well defined.
+    unsafe {
+        assert_eq!(down.Anonymous.ki.dwFlags, KEYEVENTF_EXTENDEDKEY);
+        assert_eq!(
+            up.Anonymous.ki.dwFlags,
+            KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP
+        );
+        assert_eq!(down.Anonymous.ki.wVk, VK_LWIN);
+        assert_eq!(plain.Anonymous.ki.dwFlags, 0);
+    }
+}
+
+#[test]
+fn restore_broadcast_is_tagged_and_own_broadcast_is_not() {
+    assert_eq!(broadcast_wparam("restore"), 2);
+    assert_eq!(broadcast_wparam("RESTORE"), 2);
+    assert_eq!(broadcast_wparam("self"), 1);
+    assert_eq!(broadcast_wparam(""), 1);
+    assert_eq!(SELF_BROADCAST_WPARAM, 1);
+    assert_eq!(RESTORE_BROADCAST_WPARAM, 2);
+}
+
+#[test]
+fn hide_observation_distinguishes_missing_hidden_and_visible_trays() {
+    use session::HideObservation;
+    assert_eq!(
+        classify_hide_observation(false, false, false),
+        HideObservation::MissingTaskbar
+    );
+    assert_eq!(
+        classify_hide_observation(true, false, false),
+        HideObservation::AlreadyHidden
+    );
+    assert_eq!(
+        classify_hide_observation(true, true, true),
+        HideObservation::HidVisible
+    );
+    assert_eq!(
+        classify_hide_observation(true, true, false),
+        HideObservation::StillVisible
+    );
+}
+
+#[test]
+fn ensure_hidden_is_noop_after_session_teardown() {
+    session::end_replacement_session();
+    assert!(!session::replacement_active());
+    assert!(!ensure_hidden());
+}
+
+#[test]
+fn appbar_height_update_heals_stale_reservations() {
+    let src = include_str!("../../src/taskbar.rs");
+    let start = src
+        .find("pub fn update_appbar_height(")
+        .expect("update_appbar_height function");
+    let end = src
+        .find("pub fn new_desktop()")
+        .expect("next function boundary");
+    let body = &src[start..end];
+    assert!(
+        body.contains("clear_appbar_registration()"),
+        "auto-hide must zero a stale bottom reservation"
+    );
+    assert!(
+        body.contains("commit_bottom_appbar("),
+        "the rectangle must be reasserted even when Explorer's state already matches"
+    );
+    assert!(
+        !body.contains("if get_taskbar_state() !="),
+        "state match must not skip reservation healing"
+    );
+
+    let commit_start = src
+        .find("fn commit_bottom_appbar(")
+        .expect("commit_bottom_appbar helper");
+    let commit_end = src
+        .find("pub fn register_bottom_appbar(")
+        .expect("public registration wrapper");
+    let commit = &src[commit_start..commit_end];
+    assert!(
+        !commit
+            .contains("REGISTERED_APPBAR.load(Ordering::SeqCst) == dock_hwnd {\n        return;"),
+        "an already-registered HWND must still get a fresh SETPOS"
+    );
+}
+
+#[test]
+fn end_replacement_order_tears_down_session_before_restore() {
+    let src = include_str!("../../src/taskbar.rs");
+    let fn_start = src
+        .find("pub fn end_replacement()")
+        .expect("end_replacement function");
+    let fn_end = (fn_start + 1200).min(src.len());
+    let body = &src[fn_start..fn_end];
+    let teardown = body
+        .find("session::end_replacement_session()")
+        .expect("session teardown call");
+    let guard = body
+        .find("END_REPLACEMENT_DONE.swap(true")
+        .expect("idempotent guard");
+    let restore = body
+        .find("restore_from_journal()")
+        .expect("restore_from_journal call");
+    let clean = body
+        .find("watchdog::notify_clean_exit()")
+        .expect("notify_clean_exit call");
+    assert!(teardown < guard);
+    assert!(guard < restore);
+    assert!(restore < clean);
+}

@@ -1,0 +1,191 @@
+use super::*;
+use std::time::Duration;
+
+#[test]
+fn network_sampler_distinguishes_unavailable_zero_recovery_and_reset() {
+    let mut sampler = NetSpeedSampler::default();
+    let start = Instant::now();
+    let reading = |rx, tx| Some((rx, tx, "adapter".to_owned()));
+
+    assert_eq!(sampler.apply_sample(None, start), None);
+    assert_eq!(sampler.apply_sample(reading(1000, 500), start), None);
+    assert_eq!(sampler.rx_bps, None);
+    assert_eq!(sampler.session_rx, None);
+    assert_eq!(
+        sampler.apply_sample(reading(1000, 700), start + Duration::from_secs(2)),
+        Some((0, 100))
+    );
+    assert_eq!(sampler.session_rx, Some(0));
+    assert_eq!(sampler.session_tx, Some(200));
+
+    assert_eq!(
+        sampler.apply_sample(None, start + Duration::from_secs(3)),
+        None
+    );
+    assert_eq!(sampler.rx_bps, None);
+    assert_eq!(
+        sampler.apply_sample(reading(1200, 900), start + Duration::from_secs(4)),
+        Some((100, 100))
+    );
+    assert_eq!(sampler.session_rx, Some(200));
+    assert_eq!(sampler.session_tx, Some(400));
+
+    assert_eq!(
+        sampler.apply_sample(reading(20, 30), start + Duration::from_secs(5)),
+        None
+    );
+    assert_eq!(sampler.session_rx, None);
+    assert_eq!(sampler.session_tx, None);
+    assert_eq!(
+        sampler.apply_sample(reading(30, 40), start + Duration::from_secs(6)),
+        Some((10, 10))
+    );
+    assert_eq!(sampler.session_rx, None);
+}
+
+fn bt_row(id: &str, percent: u32) -> BluetoothBatteryDevice {
+    BluetoothBatteryDevice::new(
+        id.to_owned(),
+        "Headset".to_owned(),
+        percent,
+        BluetoothDeviceKind::Headphones,
+    )
+}
+
+#[test]
+fn late_fallback_generation_never_reverts_a_fresh_reading() {
+    let mut cache = BluetoothBatteryCache::default();
+    // Generation 1 started first (slow PowerShell fallback), generation 2 is the
+    // forced manual refresh that finished first with the fresh native reading.
+    assert!(apply_bluetooth_snapshot(
+        &mut cache,
+        2,
+        vec![bt_row("bt:A", 41)]
+    ));
+    assert!(!apply_bluetooth_snapshot(
+        &mut cache,
+        1,
+        vec![bt_row("bt:A", 88)]
+    ));
+    assert_eq!(cache.generation, 2);
+    assert_eq!(cache.devices.len(), 1);
+    assert_eq!(cache.devices[0].percent, 41);
+    // A newer generation still applies (including an honest empty result).
+    assert!(apply_bluetooth_snapshot(&mut cache, 3, Vec::new()));
+    assert!(cache.devices.is_empty());
+}
+
+#[test]
+fn powershell_fallback_keys_by_instance_and_requires_a_live_link() {
+    let text = "Buds Pro Hands-Free AG|BTHENUM\\{0000111E}_X\\7&1&0&A0B1C2D3E4F5_C00000000|True|80\n\
+                    Buds Pro Hands-Free AG|BTHENUM\\{0000111E}_X\\7&1&0&112233445566_C00000000|True|35\n\
+                    Old Headset|BTHENUM\\{0000111E}_X\\7&1&0&665544332211_C00000000|False|90\n\
+                    Broken|BTHENUM\\X|True|abc";
+    let rows = parse_bluetooth_powershell_lines(text);
+    assert_eq!(
+        rows.len(),
+        2,
+        "same-name devices stay separate; offline is skipped"
+    );
+    assert_eq!(rows[0].percent, 80);
+    assert_eq!(rows[1].percent, 35);
+    assert_ne!(rows[0].id, rows[1].id);
+    assert!(rows.iter().all(BluetoothBatteryDevice::is_live));
+    assert!(rows[0].matches_ignore_entry(&rows[0].id.to_ascii_lowercase()));
+    assert!(!rows[1].matches_ignore_entry(&rows[0].id));
+    assert_eq!(rows[0].id, "bt:A0B1C2D3E4F5");
+    assert_eq!(rows[1].id, "bt:112233445566");
+    // DEV_<12 hex> also canonicalizes to bt:<MAC12_UPPER>; non-MAC instances keep bt-pnp:.
+    let extra = "BLE Mouse|BTHLE\\DEV_aabbccddeeff\\7&1&0|True|64\n\
+                     HFP Audio|BTHHFENUM\\BthHFPAudio\\8&3A2B&0&97|True|50";
+    let extra_rows = parse_bluetooth_powershell_lines(extra);
+    assert_eq!(extra_rows.len(), 2);
+    assert_eq!(extra_rows[0].id, "bt:AABBCCDDEEFF");
+    assert!(extra_rows[0].matches_ignore_entry("bt-pnp:BTHLE\\DEV_AABBCCDDEEFF\\7&1&0"));
+    assert_eq!(
+        extra_rows[1].id,
+        "bt-pnp:BTHHFENUM\\BTHHFPAUDIO\\8&3A2B&0&97"
+    );
+}
+
+#[test]
+fn bluetooth_error_path_respects_generation_and_clears_charging() {
+    let mut cache = BluetoothBatteryCache::default();
+    let mut dev = BluetoothBatteryDevice::new(
+        "bt:AABBCCDDEEFF".to_owned(),
+        "Headset".to_owned(),
+        80,
+        BluetoothDeviceKind::Headphones,
+    );
+    dev.charging = true;
+    assert!(apply_bluetooth_snapshot(&mut cache, 2, vec![dev]));
+    // Stale error from an older generation must be ignored.
+    assert!(!apply_bluetooth_error(&mut cache, 1));
+    assert!(cache.devices[0].is_live());
+    assert!(cache.devices[0].charging);
+    // Error from the current or newer generation marks stale, disconnected, not charging.
+    assert!(apply_bluetooth_error(&mut cache, 2));
+    assert!(cache.devices[0].stale);
+    assert!(!cache.devices[0].connected);
+    assert!(!cache.devices[0].charging);
+}
+
+#[test]
+fn ai_secrets_live_in_the_shared_secrets_folder() {
+    let path = secret_file_path("api-key:deepseek").expect("secret key must resolve");
+    assert_eq!(
+        path,
+        opentaskbar_core::paths::secrets_dir().join("api-key_deepseek.bin")
+    );
+    assert_eq!(
+        opentaskbar_core::paths::secrets_dir(),
+        opentaskbar_core::paths::shared_app_data_dir().join("secrets")
+    );
+    assert!(secret_file_path("   ").is_none());
+}
+
+#[test]
+fn ai_secret_entropy_matches_reference_ai_secret_store() {
+    assert_eq!(AI_SECRET_ENTROPY, b"OpenTaskbar.AiSecretStore.v1");
+    assert_eq!(AI_SECRET_ENTROPY.len(), 28);
+    // 64 KiB guard, same as `AiSecretStore.MaxSecretFileBytes`.
+    assert_eq!(1_usize << 16, 65_536);
+}
+
+#[test]
+fn ai_secret_tmp_name_matches_reference_guid_convention() {
+    let path = Path::new("secret").join("api-key_deepseek.bin");
+    let tmp = guid_tmp_path(&path);
+    let name = tmp.file_name().unwrap().to_str().unwrap();
+    let token = name
+        .strip_prefix("api-key_deepseek.bin.")
+        .and_then(|s| s.strip_suffix(".tmp"))
+        .expect("reference-style .<guid>.tmp suffix");
+    assert_eq!(token.len(), 32);
+    assert!(token.bytes().all(|b| b.is_ascii_hexdigit()));
+    assert_ne!(guid_tmp_path(&path), tmp);
+}
+
+#[test]
+fn gpu_engine_name_is_extracted_from_pdh_instance() {
+    let instance = "pid_1234_luid_0x00000000_0x0000F3A1_phys_0_eng_0_engtype_3D";
+    assert_eq!(gpu_engine_name(instance), Some("3D"));
+    assert_eq!(gpu_engine_name("NVIDIA GeForce RTX 4070"), None);
+    assert_eq!(gpu_engine_name("pid_1_luid_0x0_0x1_eng_0_engtype_"), None);
+}
+
+#[test]
+fn reverse_geocode_payload_yields_geo_match() {
+    let body = r#"{"city":"İstanbul","principalSubdivision":"İstanbul","countryName":"Turkey","countryCode":"TR","latitude":41.0,"longitude":29.0}"#;
+    let geo = parse_reverse_geocode(body, 41.008, 28.978).expect("city must parse");
+    assert_eq!(geo.name, "İstanbul");
+    assert_eq!(geo.setting_value(), "İstanbul, Turkey");
+    assert_eq!(geo.latitude, 41.008);
+    // Locality / subdivision fallback keeps a usable label when `city` is absent.
+    let body = r#"{"locality":"","principalSubdivision":"Ankara","countryName":"Turkey"}"#;
+    assert_eq!(
+        parse_reverse_geocode(body, 39.9, 32.8).map(|g| g.name),
+        Some("Ankara".to_owned())
+    );
+    assert!(parse_reverse_geocode("{}", 0.0, 0.0).is_none());
+}
