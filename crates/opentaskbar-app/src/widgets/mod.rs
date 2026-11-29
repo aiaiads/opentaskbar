@@ -363,6 +363,9 @@ fn tooltip_settings_key(settings: &DockSettings) -> String {
 /// Cached top-process row: display name, real executable icon, working-set bytes.
 type TopProcessRow = (String, Option<crate::ui::flyout::FlyoutIcon>, u64);
 
+/// Cached `(telemetry_revision, rendered_rows)` snapshot for Dynamic Island Bluetooth HUDs.
+type BtSummaryPairsCache = (u64, Vec<(String, u8)>);
+
 pub struct WidgetRuntime {
     stats: telemetry::SystemStatsSampler,
     net: telemetry::NetSpeedSampler,
@@ -371,6 +374,10 @@ pub struct WidgetRuntime {
     stats_uptime: String,
     stats_top: Arc<Mutex<Vec<TopProcessRow>>>,
     last_stats_top: Option<Instant>,
+    /// Live-update handle of the open Stats flyout (`is_closed()` once dismissed). The
+    /// background top-process sweep runs at 5 s while it is open and backs off to 60 s
+    /// otherwise, so the idle dock stops scanning ~1,024 processes every 5 seconds.
+    stats_live_update: Arc<Mutex<Option<flyout::LiveUpdateHandle>>>,
     /// Coalesces background top-process sampling: the live flyout may not spawn a new thread
     /// on every 1 Hz refresh tick.
     stats_top_in_flight: Arc<AtomicBool>,
@@ -425,6 +432,10 @@ pub struct WidgetRuntime {
     weather_fail_count: u32,
     weather_retry_at: Option<Instant>,
     bt_battery: Arc<Mutex<telemetry::BluetoothBatteryCache>>,
+    /// Revision-gated cache of the rendered `(name, percent)` Bluetooth HUD rows, so the
+    /// 400 ms visibility tick clones the existing Vec instead of re-locking, re-labelling
+    /// and re-allocating every row on every tick while readings are unchanged.
+    bt_summary_pairs: Mutex<Option<BtSummaryPairsCache>>,
     /// Monotonic refresh generation; every worker result is tagged with the generation it
     /// started with so a late result never replaces a newer snapshot.
     wb_generation: Arc<AtomicU64>,
@@ -491,7 +502,8 @@ pub struct WidgetRuntime {
     shelf: Option<Box<shelf::FileShelfState>>,
     /// Lazy N3 Clipboard History store (`None` unless enabled).
     clipboard: Option<Box<clipboard::ClipboardStore>>,
-    /// Lazy N8 To-Do & iCal state (`None` unless `todo` enabled or `.ics` URL configured).
+    /// Lazy N8 To-Do & iCal state (`None` unless the `todo` widget is enabled; never kept
+    /// alive by a bare `.ics` URL or the default-on reminder flag).
     todo: Option<Box<todo::TodoState>>,
     /// Lazy N7 AI Coding Agent Monitor (`None` unless enabled; dropping stops its pipe thread).
     agents: Option<Box<agents::AgentMonitorState>>,
@@ -509,6 +521,7 @@ impl Default for WidgetRuntime {
             stats_uptime: telemetry::system_uptime_string(),
             stats_top: Arc::new(Mutex::new(Vec::new())),
             last_stats_top: None,
+            stats_live_update: Arc::new(Mutex::new(None)),
             stats_top_in_flight: Arc::new(AtomicBool::new(false)),
             gpu_pct: 0,
             gpu_temp_c: None,
@@ -546,6 +559,7 @@ impl Default for WidgetRuntime {
             weather_fail_count: 0,
             weather_retry_at: None,
             bt_battery: Arc::new(Mutex::new(telemetry::BluetoothBatteryCache::default())),
+            bt_summary_pairs: Mutex::new(None),
             wb_generation: Arc::new(AtomicU64::new(0)),
             wb_queue: Arc::new(Mutex::new(WirelessRefreshQueue::default())),
             wb_live_update: Arc::new(Mutex::new(None)),
@@ -1398,7 +1412,11 @@ impl WidgetRuntime {
             self.clipboard = None;
         }
 
-        if settings.is_widget_enabled("todo") || !settings.ical_feed_url().trim().is_empty() {
+        // Keep the To-Do state alive only while the `todo` widget itself is enabled.
+        // Leaving a `.ics` URL configured with the widget off must never keep background
+        // HTTPS polling alive, and `todo_reminders_enabled()` defaults to `true` so gating
+        // on it would eagerly allocate `TodoState` on every default install.
+        if settings.is_widget_enabled("todo") {
             let todo = self
                 .todo
                 .get_or_insert_with(|| Box::new(todo::TodoState::load_default()));
@@ -1509,9 +1527,23 @@ impl WidgetRuntime {
     }
 
     /// Cached `(device_name, percent)` pairs for Dynamic Island Bluetooth HUDs. Retained
-    /// last-known rows are labelled as cached instead of being shown as live.
+    /// last-known rows are labelled as cached instead of being shown as live. Gated by the
+    /// telemetry revision so the 400 ms visibility tick reuses the built Vec while the
+    /// wireless battery readings are unchanged.
     pub fn wireless_battery_summary_pairs(&self) -> Vec<(String, u8)> {
-        self.bt_battery
+        let revision = self
+            .bt_battery
+            .lock()
+            .ok()
+            .map_or(0, |cache| cache.revision);
+        if let Ok(cached) = self.bt_summary_pairs.lock()
+            && let Some((cached_revision, pairs)) = cached.as_ref()
+            && *cached_revision == revision
+        {
+            return pairs.clone();
+        }
+        let pairs: Vec<(String, u8)> = self
+            .bt_battery
             .lock()
             .ok()
             .map(|cache| {
@@ -1528,7 +1560,11 @@ impl WidgetRuntime {
                     })
                     .collect()
             })
-            .unwrap_or_default()
+            .unwrap_or_default();
+        if let Ok(mut cached) = self.bt_summary_pairs.lock() {
+            *cached = Some((revision, pairs.clone()));
+        }
+        pairs
     }
 
     /// Cached `(volume_pct, muted)` snapshot for Dynamic Island Volume HUDs.
@@ -2102,12 +2138,33 @@ impl WidgetRuntime {
         }
     }
 
-    /// Requests a background top-process refresh at most once per 5 s / while one is running.
+    /// Whether the Stats flyout is currently open (its live-update handle has not been
+    /// detached by the flyout window yet).
+    fn stats_flyout_open(&self) -> bool {
+        self.stats_live_update
+            .lock()
+            .ok()
+            .and_then(|slot| slot.clone())
+            .is_some_and(|handle| !handle.is_closed())
+    }
+
+    /// Background top-process sweep interval: 5 s while the Stats flyout is open, 60 s
+    /// while it is closed. Opening the flyout calls `invalidate_top_processes`, so the
+    /// slow background cadence never shows stale rows to the user — it only stops the
+    /// idle dock from scanning ~1,024 processes (`EnumProcesses` + `OpenProcess` + icon
+    /// clones) every 5 seconds while nobody is looking.
+    fn stats_top_process_interval(flyout_open: bool) -> Duration {
+        Duration::from_secs(if flyout_open { 5 } else { 60 })
+    }
+
+    /// Requests a background top-process refresh at most once per interval / while one is
+    /// running.
     fn sample_top_processes_async(&mut self, now: Instant) {
-        if self.stats_top_in_flight.swap(true, Ordering::AcqRel)
-            || self
-                .last_stats_top
-                .is_some_and(|t| now.duration_since(t) < Duration::from_secs(5))
+        // TTL gate first: it is a pure read. Checking it after the `swap` leaked
+        // `in_flight = true` on the early-return path and wedged the sweep forever.
+        if self.last_stats_top.is_some_and(|t| {
+            now.duration_since(t) < Self::stats_top_process_interval(self.stats_flyout_open())
+        }) || self.stats_top_in_flight.swap(true, Ordering::AcqRel)
         {
             return;
         }
@@ -2138,8 +2195,8 @@ impl WidgetRuntime {
         }
     }
 
-    /// Explicit invalidation used only by the Stats flyout Refresh button. Live ticks must
-    /// never reset the cache — that used to spawn a new thread every second.
+    /// Explicit invalidation used by the Stats flyout open path and its Refresh button. Live
+    /// ticks must never reset the cache — that used to spawn a new thread every second.
     pub fn invalidate_top_processes(&mut self) {
         self.last_stats_top = None;
         self.sample_top_processes_async(Instant::now());
@@ -5449,6 +5506,15 @@ impl WidgetRuntime {
         match id {
             // System stats flyout: uptime, memory, GPU, charts and top processes (union).
             "stats" => {
+                // Opening the flyout refreshes the top-process rows immediately and arms the
+                // live handle so `stats_flyout_open` keeps the fast 5 s sweep while it is up
+                // (the idle dock otherwise backs the background sweep off to 60 s).
+                let live_handle = flyout::LiveUpdateHandle::new();
+                if let Ok(mut slot) = self.stats_live_update.lock() {
+                    *slot = Some(live_handle.clone());
+                }
+                flyout::set_next_live_update_handle(Some(live_handle));
+                self.invalidate_top_processes();
                 let init = self.build_stats_spec(settings, is_dark);
                 show_live!("stats", init, |ev| match ev {
                     LiveEvent::Click(1) => {
@@ -7240,6 +7306,44 @@ mod tests {
         runtime.last_stats_top = Some(stamp);
         let _ = runtime.live_spec("stats", &settings, true);
         assert_eq!(runtime.last_stats_top, Some(stamp));
+    }
+
+    #[test]
+    fn stats_top_processes_back_off_while_the_flyout_is_closed() {
+        // Interval selection: fast while the Stats flyout is open, slow otherwise.
+        assert_eq!(
+            WidgetRuntime::stats_top_process_interval(true),
+            Duration::from_secs(5)
+        );
+        assert_eq!(
+            WidgetRuntime::stats_top_process_interval(false),
+            Duration::from_secs(60)
+        );
+
+        let mut runtime = WidgetRuntime::default();
+        let stamp = Instant::now() - Duration::from_secs(6);
+        runtime.last_stats_top = Some(stamp);
+        // Flyout closed: 6 s is far below the 60 s background interval — no resample spawn,
+        // and the TTL early return must not leave `in_flight` wedged set.
+        runtime.sample_top_processes_async(Instant::now());
+        assert_eq!(runtime.last_stats_top, Some(stamp));
+        assert!(!runtime.stats_top_in_flight.load(Ordering::Acquire));
+
+        // A live handle that has not been detached counts as an open flyout.
+        let handle = flyout::LiveUpdateHandle::new();
+        if let Ok(mut slot) = runtime.stats_live_update.lock() {
+            *slot = Some(handle);
+        }
+        assert!(runtime.stats_flyout_open());
+    }
+
+    #[test]
+    fn bluetooth_summary_pairs_reuse_the_cache_until_the_revision_moves() {
+        let runtime = WidgetRuntime::default();
+        let first = runtime.wireless_battery_summary_pairs();
+        assert!(first.is_empty());
+        // Same (empty) revision: the cached Vec is reused verbatim.
+        assert_eq!(runtime.wireless_battery_summary_pairs(), first);
     }
 
     #[test]

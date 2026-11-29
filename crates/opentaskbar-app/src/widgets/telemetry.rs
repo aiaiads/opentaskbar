@@ -177,6 +177,9 @@ pub struct MediaSessionSnapshot {
     pub artwork_revision: u64,
     pub fetched_at: Option<Instant>,
     pub in_flight: bool,
+    /// Consecutive polls that found no SMTC session. Drives the exponential poll backoff
+    /// (3 s -> 10 s -> 30 s); reset to 0 by any live session or a forced refresh.
+    pub(crate) empty_poll_streak: u32,
     pub(crate) artwork: ArtworkState,
     pub(crate) refresh_generation: u64,
 }
@@ -209,6 +212,10 @@ impl MediaSessionSnapshot {
     }
 
     fn publish(&mut self, next: Self) {
+        // Read before the field moves below: an empty title means this poll found no SMTC
+        // session, which grows the empty-session backoff; any live session resets it so
+        // playback is picked back up at the fast 3 s cadence.
+        let had_session = !next.title.is_empty();
         self.apply_artwork(next.cover_pixels, next.artwork);
         self.title = next.title;
         self.artist = next.artist;
@@ -217,6 +224,11 @@ impl MediaSessionSnapshot {
         self.position_secs = next.position_secs;
         self.duration_secs = next.duration_secs;
         self.fetched_at = Some(Instant::now());
+        self.empty_poll_streak = if had_session {
+            0
+        } else {
+            self.empty_poll_streak.saturating_add(1)
+        };
     }
 }
 
@@ -249,6 +261,19 @@ impl Drop for MediaInFlightGuard {
     }
 }
 
+/// Minimum seconds between background SMTC polls. Grown exponentially while consecutive
+/// polls find no session so an idle desktop stops paying the WinRT session-manager cost
+/// (thread spawn + `GlobalSystemMediaTransportControlsSessionManager::RequestAsync`) every
+/// 3 s. Any live session — or a forced refresh (media controls / `refresh_media_session`
+/// with `force = true`) — resets the streak and with it the interval.
+fn smtc_poll_interval_secs(empty_poll_streak: u32) -> u64 {
+    match empty_poll_streak {
+        0 => 3,
+        1 => 10,
+        _ => 30,
+    }
+}
+
 /// Queries the active Windows SMTC media session on a background thread (non-blocking).
 ///
 /// The worker computes the *entire* snapshot (SMTC, thumbnail decode and the LibreWolf UIA
@@ -259,13 +284,19 @@ pub fn refresh_media_session(cache: &Arc<Mutex<MediaSessionSnapshot>>, force: bo
         let mut snapshot = cache.lock().unwrap_or_else(|e| e.into_inner());
         if snapshot.in_flight
             || (!force
-                && snapshot
-                    .fetched_at
-                    .is_some_and(|t| t.elapsed().as_secs() < 3))
+                && snapshot.fetched_at.is_some_and(|t| {
+                    t.elapsed().as_secs() < smtc_poll_interval_secs(snapshot.empty_poll_streak)
+                }))
         {
             return;
         }
         let previous = snapshot.clone();
+        if force {
+            // A user-visible action (media key, controls, explicit refresh) must observe
+            // playback immediately; also reset the empty-session backoff so the following
+            // background polls are due after the fast 3 s interval again.
+            snapshot.empty_poll_streak = 0;
+        }
         snapshot.in_flight = true;
         (MediaInFlightGuard(cache.clone()), previous)
     };
@@ -1591,9 +1622,34 @@ pub fn format_clock(info: &LocalClockInfo, settings: &DockSettings) -> (String, 
     (time, date)
 }
 
+/// Formatted uptime keyed by whole uptime minutes: the days/hours/minutes string only
+/// changes at minute boundaries, so 1 Hz callers reuse the cached allocation instead of
+/// re-running `loc::t_fmt` (3+ fresh `String`s) every second.
+static UPTIME_STRING_CACHE: Mutex<Option<(u64, String)>> = Mutex::new(None);
+
 pub fn system_uptime_string() -> String {
-    let secs = unsafe { GetTickCount64() } / 1000;
-    let (d, h, m) = (secs / 86_400, (secs % 86_400) / 3600, (secs % 3600) / 60);
+    let uptime_minutes = unsafe { GetTickCount64() } / 60_000;
+    let mut cache = UPTIME_STRING_CACHE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some((cached_minutes, cached)) = cache.as_ref()
+        && *cached_minutes == uptime_minutes
+    {
+        return cached.clone();
+    }
+    let formatted = format_system_uptime(uptime_minutes);
+    *cache = Some((uptime_minutes, formatted.clone()));
+    formatted
+}
+
+/// `d`/`h`/`m` labels for whole uptime minutes (`secs / 60`); mathematically identical to
+/// deriving them from raw seconds because each component is constant within a minute.
+fn format_system_uptime(uptime_minutes: u64) -> String {
+    let (d, h, m) = (
+        uptime_minutes / 1440,
+        (uptime_minutes % 1440) / 60,
+        uptime_minutes % 60,
+    );
     if d > 0 {
         loc::t_fmt(
             "StatsUptimeDaysFormat",
@@ -1608,10 +1664,27 @@ pub fn system_uptime_string() -> String {
 
 static RECYCLE_BIN_FULL: AtomicBool = AtomicBool::new(false);
 static RECYCLE_BIN_QUERYING: AtomicBool = AtomicBool::new(false);
+/// `GetTickCount64()` ms of the last completed bin query; `0` = never queried.
+static RECYCLE_BIN_LAST_QUERY_MS: AtomicU64 = AtomicU64::new(0);
+/// Cached bin state is reused for this long. Hover-driven `refresh_widgets` calls hit this
+/// up to 8 Hz; without the TTL every call spawned a fresh `opentaskbar-bin-query` thread.
+const RECYCLE_BIN_QUERY_TTL_MS: u64 = 5_000;
 
-/// Non-blocking Recycle Bin check: returns cached state immediately and refreshes on a background
-/// thread so slow/sleeping drives never stall dock startup or UI frames.
+/// Pure TTL gate (unit-tested): `true` when no usable cached answer exists or it is older
+/// than [`RECYCLE_BIN_QUERY_TTL_MS`], i.e. a fresh `SHQueryRecycleBinW` is due.
+fn recycle_bin_query_due(last_query_ms: u64, now_ms: u64) -> bool {
+    last_query_ms == 0 || now_ms.saturating_sub(last_query_ms) >= RECYCLE_BIN_QUERY_TTL_MS
+}
+
+/// Non-blocking Recycle Bin check: returns cached state immediately and refreshes on a
+/// background thread so slow/sleeping drives never stall dock startup or UI frames.
+/// A completed query is cached for [`RECYCLE_BIN_QUERY_TTL_MS`]; within the TTL the cached
+/// bool is returned without spawning any thread.
 pub fn is_recycle_bin_non_empty() -> bool {
+    let now_ms = unsafe { GetTickCount64() };
+    if !recycle_bin_query_due(RECYCLE_BIN_LAST_QUERY_MS.load(Ordering::Acquire), now_ms) {
+        return RECYCLE_BIN_FULL.load(Ordering::Acquire);
+    }
     if !RECYCLE_BIN_QUERYING.swap(true, Ordering::AcqRel) {
         let spawned = std::thread::Builder::new()
             .name("opentaskbar-bin-query".into())
@@ -1622,6 +1695,7 @@ pub fn is_recycle_bin_non_empty() -> bool {
                     SHQueryRecycleBinW(std::ptr::null(), &mut info) == 0 && info.i64NumItems > 0
                 };
                 RECYCLE_BIN_FULL.store(full, Ordering::Release);
+                RECYCLE_BIN_LAST_QUERY_MS.store(unsafe { GetTickCount64() }, Ordering::Release);
                 RECYCLE_BIN_QUERYING.store(false, Ordering::Release);
             })
             .is_ok();
@@ -1641,6 +1715,9 @@ pub fn empty_recycle_bin() {
                 std::ptr::null(),
                 SHERB_NOCONFIRMATION | SHERB_NOPROGRESSUI | SHERB_NOSOUND,
             );
+            // Invalidate the TTL so the very next hover refresh re-queries the now-empty
+            // bin instead of showing the stale "full" state for up to 5 s.
+            RECYCLE_BIN_LAST_QUERY_MS.store(0, Ordering::Release);
         });
 }
 
@@ -2230,6 +2307,37 @@ pub struct BluetoothBatteryCache {
     /// Generation of the refresh whose result `devices` holds. A late, older refresh (e.g. a
     /// slow PowerShell fallback) can never replace a newer snapshot.
     pub generation: u64,
+    /// Hash of the summary-relevant device fields (`id`, `name`, `percent`, live flags).
+    /// `sampled_at` is deliberately excluded so back-to-back refreshes with identical
+    /// readings don't invalidate consumers that cache rendered rows by revision.
+    pub revision: u64,
+}
+
+/// FNV-1a over the fields `wireless_battery_summary_pairs` renders. Equal readings across
+/// refreshes hash equally, so the revision only moves on a real user-visible change.
+fn bluetooth_summary_revision(devices: &[BluetoothBatteryDevice]) -> u64 {
+    const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+    const FNV_PRIME: u64 = 0x1000_0000_01b3;
+    let mut hash = FNV_OFFSET;
+    for dev in devices {
+        for text in [&dev.id, &dev.name] {
+            for byte in text.as_bytes() {
+                hash ^= u64::from(*byte);
+                hash = hash.wrapping_mul(FNV_PRIME);
+            }
+            hash ^= FNV_PRIME;
+        }
+        for flag in [
+            u64::from(dev.percent),
+            u64::from(dev.stale),
+            u64::from(dev.connected),
+            u64::from(dev.charging),
+        ] {
+            hash ^= flag;
+            hash = hash.wrapping_mul(FNV_PRIME);
+        }
+    }
+    hash
 }
 
 /// Applies a refresh result tagged with `generation`. Returns `false` (and leaves the cache
@@ -2244,6 +2352,7 @@ pub fn apply_bluetooth_snapshot(
     }
     cache.devices = devices;
     cache.generation = generation;
+    cache.revision = bluetooth_summary_revision(&cache.devices);
     cache.last_fetch = Some(Instant::now());
     true
 }
@@ -2259,6 +2368,7 @@ pub fn apply_bluetooth_error(cache: &mut BluetoothBatteryCache, generation: u64)
         device.connected = false;
         device.charging = false;
     }
+    cache.revision = bluetooth_summary_revision(&cache.devices);
     true
 }
 
@@ -4696,6 +4806,93 @@ pub fn ai_provider_detected(provider_id: &str) -> bool {
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn recycle_bin_ttl_throttles_repeated_queries() {
+        // No query yet: the first refresh_widgets call must be allowed to spawn one.
+        assert!(recycle_bin_query_due(0, 10_000));
+        // Within 5 s of the last completed query the cached bool is reused: no spawn.
+        assert!(!recycle_bin_query_due(10_000, 12_500));
+        assert!(!recycle_bin_query_due(10_000, 14_999));
+        // At/after the TTL boundary a fresh query is due again.
+        assert!(recycle_bin_query_due(10_000, 15_000));
+        assert!(recycle_bin_query_due(10_000, 60_000));
+    }
+
+    #[test]
+    fn smtc_empty_session_backoff_grows_and_resets() {
+        // Live cadence, then exponential growth after consecutive empty polls, capped at 30 s.
+        assert_eq!(smtc_poll_interval_secs(0), 3);
+        assert_eq!(smtc_poll_interval_secs(1), 10);
+        assert_eq!(smtc_poll_interval_secs(2), 30);
+        assert_eq!(smtc_poll_interval_secs(9), 30);
+        // Publishing an empty snapshot grows the streak; any live session resets it.
+        let mut snapshot = MediaSessionSnapshot::default();
+        snapshot.publish(MediaSessionSnapshot::default());
+        assert_eq!(snapshot.empty_poll_streak, 1);
+        snapshot.publish(MediaSessionSnapshot::default());
+        assert_eq!(snapshot.empty_poll_streak, 2);
+        snapshot.publish(MediaSessionSnapshot {
+            title: "Track".into(),
+            ..MediaSessionSnapshot::default()
+        });
+        assert_eq!(snapshot.empty_poll_streak, 0);
+    }
+
+    #[test]
+    fn uptime_string_is_cached_per_minute() {
+        // The formatter derives identical d/h/m from minutes as the old code did from seconds.
+        let secs_based = |secs: u64| {
+            let (d, h, m) = (secs / 86_400, (secs % 86_400) / 3600, (secs % 3600) / 60);
+            (d, h, m)
+        };
+        for minutes in [0u64, 59, 60, 90, 1_439, 1_440, 100_000] {
+            let (d, h, m) = secs_based(minutes * 60);
+            assert_eq!(
+                format_system_uptime(minutes),
+                if d > 0 {
+                    loc::t_fmt(
+                        "StatsUptimeDaysFormat",
+                        &[&d.to_string(), &h.to_string(), &m.to_string()],
+                    )
+                } else if h > 0 {
+                    loc::t_fmt("StatsUptimeHoursFormat", &[&h.to_string(), &m.to_string()])
+                } else {
+                    loc::t_fmt("StatsUptimeMinutesFormat", &[&m.to_string()])
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn bluetooth_summary_revision_only_tracks_visible_fields() {
+        let mut cache = BluetoothBatteryCache::default();
+        assert!(apply_bluetooth_snapshot(
+            &mut cache,
+            1,
+            vec![bt_row("bt:A", 41)]
+        ));
+        let first = cache.revision;
+        // Same id/name/percent on a later refresh: revision must not move even though
+        // `sampled_at` differs.
+        assert!(apply_bluetooth_snapshot(
+            &mut cache,
+            2,
+            vec![bt_row("bt:A", 41)]
+        ));
+        assert_eq!(cache.revision, first);
+        // A changed level is a real visible change.
+        assert!(apply_bluetooth_snapshot(
+            &mut cache,
+            3,
+            vec![bt_row("bt:A", 40)]
+        ));
+        assert_ne!(cache.revision, first);
+        // Error path marks rows stale: visible change, revision moves.
+        let before_error = cache.revision;
+        assert!(apply_bluetooth_error(&mut cache, 3));
+        assert_ne!(cache.revision, before_error);
+    }
 
     #[test]
     fn network_sampler_distinguishes_unavailable_zero_recovery_and_reset() {

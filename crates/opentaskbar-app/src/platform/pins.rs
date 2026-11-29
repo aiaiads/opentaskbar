@@ -23,7 +23,64 @@ use opentaskbar_core::i18n as loc;
 use super::taskbar_pin_monitor::extract_aumids;
 
 mod launch;
-pub use launch::{launch, launch_app, launch_elevated, launch_with_args};
+use launch::{
+    launch as launch_via_shell, launch_app as launch_app_via_shell,
+    launch_elevated as launch_elevated_via_shell, launch_with_args as launch_with_args_via_shell,
+};
+
+/// Direct launch target for the inbox File Explorer.
+///
+/// The default Explorer pin points at `shell:AppsFolder\Microsoft.Windows.Explorer`,
+/// but that AppsFolder spec names the desktop shell host, not a packaged app:
+/// handing it to `ShellExecuteExW` fails on some installs and Windows shows an
+/// error dialog. Launching `explorer.exe` directly always opens File Explorer
+/// cleanly, so every Explorer launch path is normalized here first.
+pub fn explorer_launch_target(spec: &str) -> Option<String> {
+    let id = apps_folder_id(spec)?;
+    id.eq_ignore_ascii_case(EXPLORER_AUMID).then(|| {
+        std::env::var_os("SystemRoot")
+            .map(|root| {
+                PathBuf::from(root)
+                    .join("explorer.exe")
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .unwrap_or_else(|| "explorer.exe".to_owned())
+    })
+}
+
+/// `spec` unchanged, except an Explorer AppsFolder pin becomes `explorer.exe`.
+fn explorer_normalized(spec: String) -> String {
+    explorer_launch_target(&spec).unwrap_or(spec)
+}
+
+/// Launches a shortcut, executable, or shell target (`ShellExecuteExW` worker).
+pub fn launch(target: String) {
+    launch_via_shell(explorer_normalized(target));
+}
+
+/// Launches `target` elevated (runas), normalizing Explorer AppsFolder pins first.
+pub fn launch_elevated(target: String) {
+    launch_elevated_via_shell(explorer_normalized(target));
+}
+
+/// Launches `target` with arguments, normalizing Explorer AppsFolder pins first.
+pub fn launch_with_args(target: String, args: String) {
+    launch_with_args_via_shell(explorer_normalized(target), args);
+}
+
+/// Launches a pinned/running app, window-aware, normalizing Explorer pins first.
+pub fn launch_app(source: String, window: Option<usize>, elevated: bool) {
+    if let Some(explorer) = explorer_launch_target(&source) {
+        if elevated {
+            launch_elevated_via_shell(explorer);
+        } else {
+            launch_via_shell(explorer);
+        }
+        return;
+    }
+    launch_app_via_shell(source, window, elevated);
+}
 
 /// `System.AppUserModel.ID` (`{9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3}, 5`).
 const PKEY_APPUSERMODEL_ID: PROPERTYKEY = PROPERTYKEY {
@@ -1050,6 +1107,35 @@ mod tests {
         assert!(resolve_packaged_app("not-an-aumid").is_none());
         // No Explorer Taskband on CI: must return an empty list, never panic.
         let _ = import_packaged_pins();
+    }
+
+    #[test]
+    fn explorer_pins_launch_explorer_exe_directly() {
+        // The default File Explorer pin must never be handed to the shell as a raw
+        // AppsFolder spec: ShellExecuteExW on it shows an error dialog on some installs.
+        let target = explorer_launch_target(r"shell:AppsFolder\Microsoft.Windows.Explorer")
+            .expect("Explorer AppsFolder pin resolves to a direct explorer.exe target");
+        assert!(target.to_ascii_lowercase().ends_with("explorer.exe"));
+        // ASCII case-insensitive, whitespace-tolerant, both AppsFolder prefixes.
+        assert_eq!(
+            explorer_launch_target(r"  SHELL:AppsFolder\MICROSOFT.WINDOWS.EXPLORER  ").as_deref(),
+            Some(target.as_str())
+        );
+        assert_eq!(
+            explorer_launch_target(
+                r"::{4234d49b-0245-4df3-b780-3893943456e1}\Microsoft.Windows.Explorer"
+            )
+            .as_deref(),
+            Some(target.as_str())
+        );
+        // Packaged apps and plain executables keep their own launch contract.
+        assert_eq!(
+            explorer_launch_target(
+                r"shell:AppsFolder\windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel"
+            ),
+            None
+        );
+        assert_eq!(explorer_launch_target(r"C:\Windows\explorer.exe"), None);
     }
 
     #[test]

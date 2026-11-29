@@ -1992,6 +1992,9 @@ fn show_flyout_impl<'a>(
         if host.is_some() && fg.is_some() {
             (host, fg)
         } else {
+            // Explicitly close any partial DComp/WinRT bindings before falling back.
+            drop(fg);
+            drop(host);
             set_dwm_u32(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND);
             set_dwm_u32(
                 hwnd,
@@ -2148,14 +2151,17 @@ fn show_flyout_impl<'a>(
     if let Some(ref handle) = state.live_update {
         handle.detach();
     }
-    state.icon_bitmaps.clear();
-    state.dcomp_fg = None;
-    state.spatial_glass = None;
     unsafe {
         KillTimer(hwnd, TIMER_ANIM);
         KillTimer(hwnd, TIMER_DISMISS);
         KillTimer(hwnd, TIMER_LIVE);
         set_window_long_ptr(hwnd, GWLP_USERDATA, 0);
+    }
+    state.icon_bitmaps.clear();
+    state.buffer = None;
+    state.dcomp_fg = None;
+    state.spatial_glass = None;
+    unsafe {
         DestroyWindow(hwnd);
     }
     // Focus return: best effort, only when the original window still exists.

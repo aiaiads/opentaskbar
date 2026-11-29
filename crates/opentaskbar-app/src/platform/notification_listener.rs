@@ -5,8 +5,9 @@
 //!   through `Windows.UI.Notifications.Management.UserNotificationListener` on a lazily spawned,
 //!   `AtomicBool`-guarded background worker (only created when
 //!   `is_msix_packaged() && settings.island_notifications_enabled()`). [`NotificationMirror::poll_msix`]
-//!   drains a bounded `Mutex<VecDeque<IslandNotification>>` with `try_lock` and dispatches at most
-//!   one background poll every 2 s, keeping the UI thread strictly O(1) non-blocking.
+//!   drains a bounded `Mutex<VecDeque<IslandNotification>>` with `try_lock` and dispatches at
+//!   most one background poll every 2 s while a toast is presenting, backing off to 15 s when
+//!   idle, keeping the UI thread strictly O(1) non-blocking.
 //! - [`NotificationMirrorMode::ShellAlertFallback`]: portable builds have no package identity,
 //!   so `UserNotificationListener` would throw; the dock feeds taskbar flashes /
 //!   `EVENT_SYSTEM_ALERT` windows through [`NotificationMirror::push_shell_alert`] instead.
@@ -46,8 +47,12 @@ const MAX_APP_CHARS: usize = 64;
 const SCAN_WINDOW: u32 = 32;
 /// Text elements read per toast (title + body lines).
 const MAX_TEXT_ELEMENTS: u32 = 4;
-/// `GetNotificationsAsync` is a cross-process call; never run it more often than this.
+/// `GetNotificationsAsync` is a cross-process call; never run it more often than this
+/// while the island is actively presenting a mirrored toast.
 const MSIX_POLL_INTERVAL: Duration = Duration::from_millis(2000);
+/// Idle/collapsed backoff: with nothing to present, the island only needs a slow
+/// liveness poll, cutting idle WinRT traffic from 30/min to 4/min.
+const MSIX_POLL_IDLE_INTERVAL: Duration = Duration::from_secs(15);
 /// Identical `(app, title, body)` alerts inside this window are dropped.
 const DUPLICATE_COOLDOWN: Duration = Duration::from_secs(10);
 const MAX_COOLDOWN_ENTRIES: usize = 16;
@@ -137,6 +142,9 @@ pub struct NotificationMirror {
     mode: NotificationMirrorMode,
     worker: Option<MsixWorker>,
     last_msix_poll: Option<Instant>,
+    /// When the last toast was accepted; keeps the fast poll cadence while the island
+    /// is still presenting it, then backs off to the idle interval.
+    last_accept: Option<Instant>,
     recent: VecDeque<IslandNotification>,
     cooldowns: VecDeque<(u64, Instant)>,
     next_id: u64,
@@ -164,6 +172,7 @@ impl NotificationMirror {
             mode,
             worker: None,
             last_msix_poll: None,
+            last_accept: None,
             recent: VecDeque::new(),
             cooldowns: VecDeque::new(),
             next_id: 1,
@@ -177,6 +186,22 @@ impl NotificationMirror {
     /// How long a mirrored notification pill stays in the island (`IslandNotificationsDurationMs`).
     pub fn display_duration(settings: &DockSettings) -> Duration {
         Duration::from_millis(u64::from(settings.island_notifications_duration_ms()))
+    }
+
+    /// Adaptive `GetNotificationsAsync` cadence: the fast 2 s interval while the
+    /// island is actively presenting a mirrored toast, the 15 s idle backoff otherwise.
+    pub fn msix_poll_interval(active: bool) -> Duration {
+        if active {
+            MSIX_POLL_INTERVAL
+        } else {
+            MSIX_POLL_IDLE_INTERVAL
+        }
+    }
+
+    /// True while a mirrored toast is still inside the island's display window.
+    fn is_presenting(&self, settings: &DockSettings, now: Instant) -> bool {
+        self.last_accept
+            .is_some_and(|at| now.saturating_duration_since(at) < Self::display_duration(settings))
     }
 
     /// True when the process has MSIX package identity (`GetCurrentPackageFullName`).
@@ -212,9 +237,11 @@ impl NotificationMirror {
             return None;
         }
 
+        // Fast cadence while the island is presenting a toast; idle backoff otherwise.
+        let interval = Self::msix_poll_interval(self.is_presenting(settings, now));
         let due = self
             .last_msix_poll
-            .is_none_or(|last| now.saturating_duration_since(last) >= MSIX_POLL_INTERVAL);
+            .is_none_or(|last| now.saturating_duration_since(last) >= interval);
         if due {
             self.last_msix_poll = Some(now);
             if self.worker.is_none() {
@@ -364,6 +391,7 @@ impl NotificationMirror {
             target_hwnd: candidate.target_hwnd,
         };
         self.next_id = self.next_id.wrapping_add(1).max(1);
+        self.last_accept = Some(now);
         while self.recent.len() >= MAX_NOTIFICATIONS {
             self.recent.pop_front();
         }
@@ -830,6 +858,42 @@ mod tests {
             .is_some()
         );
         assert_eq!(mirror.recent().len(), 3);
+    }
+
+    #[test]
+    fn poll_interval_backs_off_when_idle() {
+        assert_eq!(
+            NotificationMirror::msix_poll_interval(true),
+            MSIX_POLL_INTERVAL
+        );
+        assert_eq!(
+            NotificationMirror::msix_poll_interval(false),
+            MSIX_POLL_IDLE_INTERVAL
+        );
+        // While a toast is inside the island's display window the fast cadence holds.
+        let settings = enabled_settings();
+        let mut mirror = mirror();
+        assert!(!mirror.is_presenting(&settings, Instant::now()));
+        let now = Instant::now();
+        assert!(
+            mirror
+                .accept(
+                    Candidate {
+                        app_name: "Mail".to_owned(),
+                        title: "Report".to_owned(),
+                        body: String::new(),
+                        timestamp_unix: 1,
+                        target_hwnd: 0,
+                    },
+                    &settings,
+                    now,
+                )
+                .is_some()
+        );
+        assert!(mirror.is_presenting(&settings, now));
+        let past_display =
+            now + NotificationMirror::display_duration(&settings) + Duration::from_secs(1);
+        assert!(!mirror.is_presenting(&settings, past_display));
     }
 
     #[test]

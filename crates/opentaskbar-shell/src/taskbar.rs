@@ -11,7 +11,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 use windows_sys::Win32::UI::Shell::{ABE_BOTTOM, ABS_AUTOHIDE};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     FindWindowW, GetSystemMetrics, HWND_BROADCAST, IsWindowVisible, RegisterWindowMessageW,
-    SM_CXSCREEN, SM_CYSCREEN, SW_HIDE, SW_SHOW, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED,
+    SM_CMONITORS, SM_CXSCREEN, SM_CYSCREEN, SW_HIDE, SW_SHOW, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED,
     SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SendNotifyMessageW,
     SetWindowPos, ShowWindow,
 };
@@ -51,7 +51,18 @@ fn find_primary_tray() -> HWND {
     native_tray::find().map_or(std::ptr::null_mut(), |lease| lease.hwnd as HWND)
 }
 
+/// Explorer only draws extra `Shell_SecondaryTrayWnd` bars on multi-monitor
+/// setups, so single-monitor systems skip the full `EnumWindows` scan behind
+/// [`native_tray::find_secondary_leases`] on every 800 ms hide pass.
+fn has_secondary_trays() -> bool {
+    // SAFETY: plain display metric query.
+    unsafe { GetSystemMetrics(SM_CMONITORS) > 1 }
+}
+
 fn set_secondary_trays_visible(visible: bool) {
+    if !has_secondary_trays() {
+        return;
+    }
     let cmd = if visible { SW_SHOWNOACTIVATE } else { SW_HIDE };
     for lease in native_tray::find_secondary_leases() {
         if !lease.is_valid() {
@@ -81,6 +92,9 @@ fn native_taskbar_is_visible() -> bool {
     // SAFETY: lease-validated Explorer taskbar.
     if unsafe { IsWindowVisible(tray.hwnd as HWND) } == 0 {
         return false;
+    }
+    if !has_secondary_trays() {
+        return true;
     }
     native_tray::find_secondary_leases()
         .iter()

@@ -37,7 +37,9 @@ const RO_INIT_MULTITHREADED: i32 = 1;
 // ~2 s (3 * 600 ms) so a UI toggle never needs the Settings fallback.
 const ASYNC_POLL_LIMIT: usize = 300; // 600 ms at 2 ms
 const ASYNC_POLL_INTERVAL: Duration = Duration::from_millis(2);
-const REFRESH_INTERVAL: Duration = Duration::from_secs(4);
+/// Background cache cadence. Instant freshness comes from `refresh_async()` (flyout
+/// open, after `set()`); the monitor only keeps the cache from going stale while idle.
+const REFRESH_INTERVAL: Duration = Duration::from_secs(30);
 
 // IIDs from Windows.Foundation and Windows.Devices.Radios metadata.
 const IID_IASYNC_INFO: GUID = GUID::from_u128(0x0000_0036_0000_0000_c000_0000_0000_0046);
@@ -507,7 +509,7 @@ pub fn normalize_kind(kind: &str) -> Option<i32> {
 /// WS-1: this is called from the dock UI thread, which also owns the
 /// WH_MOUSE_LL / WH_KEYBOARD_LL hooks. It must NEVER do `thread::spawn + join`
 /// or COM polling here. A cold/unknown cache (`-1`) reads as `false`; the
-/// 4-second `install_state_monitor()` thread performs the real refresh.
+/// 30-second `install_state_monitor()` thread performs the real refresh.
 pub fn state(kind: &str) -> bool {
     let slot = match normalize_kind(kind) {
         Some(RADIO_KIND_WIFI) => &WIFI_STATE,
@@ -648,9 +650,11 @@ pub fn set(kind: &str, on: bool) -> bool {
     true
 }
 
-/// Starts a background state-refresh loop. Polling at 4 s keeps the cache
-/// fresh without a typed `StateChanged` delegate. The apartment is initialized
-/// once; `stop_state_monitor()` cancels the loop without joining it.
+/// Starts a background state-refresh loop. Polling at 30 s keeps the cache
+/// fresh without a typed `StateChanged` delegate; instant refreshes still come
+/// from `refresh_async()` on flyout open and after `set()`. The apartment is
+/// initialized once; `stop_state_monitor()` cancels the loop without joining it.
+/// Idempotent: a second call while the loop is running does nothing.
 pub fn install_state_monitor() {
     if MONITOR_STARTED.swap(true, Ordering::SeqCst) {
         return;
@@ -699,6 +703,16 @@ pub fn stop_state_monitor() {
         *stop = true;
     }
     MONITOR_WAKE.notify_all();
+}
+
+/// Idempotent toggle for dock settings reload: keeps the monitor running only while
+/// the Quick Settings widget is enabled, so a disabled widget costs zero WinRT polls.
+pub fn set_monitor_enabled(enabled: bool) {
+    if enabled {
+        install_state_monitor();
+    } else {
+        stop_state_monitor();
+    }
 }
 
 /// Last successful refresh timestamp (telemetry/diagnostics).

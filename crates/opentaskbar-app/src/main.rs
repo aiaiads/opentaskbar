@@ -211,7 +211,11 @@ fn main() {
         });
         platform::start_menu_state::install_hook();
         platform::taskbar_pin_monitor::start_watch();
-        platform::radio::install_state_monitor();
+        // Only start the WinRT radio poll loop when the Quick Settings widget can
+        // read it; `radio::set_monitor_enabled` toggles it on settings reload.
+        if settings.is_widget_enabled("quicksettings") {
+            platform::radio::install_state_monitor();
+        }
         opentaskbar_shell::session::install_shell_hooks(on_shell_change);
         // Non-blocking background update watcher: checks on startup and periodically,
         // applying silently via the native updater when AutoUpdate is enabled or

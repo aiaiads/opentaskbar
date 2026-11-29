@@ -174,6 +174,9 @@ pub struct HudMonitor {
     last_wifi_connected: Option<bool>,
     last_network_name: String,
     last_bt_keys: HashSet<String>,
+    /// Reused scratch set for `bluetooth_delta`: cleared and refilled in place instead
+    /// of allocating a fresh `HashSet<String>` on every poll tick.
+    bt_current_keys: HashSet<String>,
     bt_seeded: bool,
     last_brightness_poll: Option<Instant>,
     brightness_backoff_until: Option<Instant>,
@@ -355,7 +358,8 @@ impl HudMonitor {
                 events.push(event);
             }
         } else if self.bt_seeded || !self.last_bt_keys.is_empty() {
-            self.last_bt_keys = HashSet::new();
+            self.last_bt_keys.clear();
+            self.bt_current_keys.clear();
             self.bt_seeded = false;
         }
 
@@ -403,7 +407,19 @@ impl HudMonitor {
     }
 
     fn bluetooth_delta(&mut self, devices: &[(String, u8)]) -> Option<HudEvent> {
-        let mut current: HashSet<String> = HashSet::new();
+        // Fast path: an unchanged device list neither allocates nor rebuilds the
+        // key sets (this runs on every poll tick while the Bluetooth HUD is on).
+        let unchanged = self.bt_seeded
+            && devices.len() == self.last_bt_keys.len()
+            && devices.iter().all(|(name, _)| {
+                let key = name.trim();
+                !key.is_empty() && self.last_bt_keys.contains(key)
+            });
+        if unchanged {
+            return None;
+        }
+        let mut current = std::mem::take(&mut self.bt_current_keys);
+        current.clear();
         let mut newcomer: Option<(&str, u8)> = None;
         for (name, battery) in devices {
             let key = name.trim();
@@ -418,7 +434,8 @@ impl HudMonitor {
                 newcomer = Some((key, *battery));
             }
         }
-        self.last_bt_keys = current;
+        std::mem::swap(&mut self.last_bt_keys, &mut current);
+        self.bt_current_keys = current;
         self.bt_seeded = true;
         newcomer.map(|(name, battery)| bluetooth_event(name, battery))
     }

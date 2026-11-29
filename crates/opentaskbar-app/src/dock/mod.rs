@@ -153,6 +153,12 @@ const TIMER_PREVIEW_HIDE: usize = 3;
 const TIMER_WIDGETS: usize = 4;
 const TIMER_PREVIEW_WATCH: usize = 5;
 const TIMER_WINDOW_CLOSE: usize = 6;
+/// Fast close-watcher cadence while a close animation or recent window transition is active.
+const WINDOW_CLOSE_FAST_MS: u32 = 50;
+/// Steady-state fallback close-watcher cadence (4 Hz); `HSHELL_WINDOWDESTROYED` handles instant closes.
+const WINDOW_CLOSE_IDLE_MS: u32 = 250;
+/// Hold `TIMER_WINDOW_CLOSE` at `WINDOW_CLOSE_FAST_MS` briefly after a window transition settles.
+const WINDOW_CLOSE_FAST_HOLD: Duration = Duration::from_millis(600);
 const TIMER_WIDGET_ANIM: usize = 7;
 const TIMER_REVEALED_GUARD: usize = 8;
 const TIMER_DRAG_HOVER: usize = 9;
@@ -167,6 +173,7 @@ const TIMER_DRAG_MERGE: usize = 13;
 /// `GUID_SESSION_DISPLAY_STATUS` (`{2B84C20E-AD23-4DDF-93DB-05FFBD7EFCA5}`).
 const GUID_SESSION_DISPLAY_STATUS: windows_sys::core::GUID =
     windows_sys::core::GUID::from_u128(0x2b84c20e_ad23_4ddf_93db_05ffbd7efca5);
+const HSHELL_WINDOWDESTROYED_CODE: usize = 0x0002;
 const HSHELL_WINDOWACTIVATED_CODE: usize = 0x0004;
 const HSHELL_RUDEAPPACTIVATED_CODE: usize = 0x8004;
 const HSHELL_FLASH_CODE: usize = 0x8006;
@@ -1840,8 +1847,11 @@ struct DockState {
     bin_press_vel: f32,
     /// Last applied scroll-chevron inset state so `square_inset_clip_corners` marks dirty only on change.
     last_scroll_clip_inset: (bool, bool),
-    /// Tracks whether the 50 ms `TIMER_WINDOW_CLOSE` timer is currently armed.
-    window_close_timer_armed: bool,
+    /// Current `TIMER_WINDOW_CLOSE` interval in ms (`None` = disarmed, `Some(50)` = fast
+    /// transition/close-animation cadence, `Some(250)` = steady-state 4 Hz fallback cadence).
+    window_close_timer_ms: Option<u32>,
+    /// Deadline until which `TIMER_WINDOW_CLOSE` stays at `WINDOW_CLOSE_FAST_MS`.
+    window_close_fast_until: Option<Instant>,
     /// Display power setting notification handle (`GUID_SESSION_DISPLAY_STATUS`).
     power_notify: HPOWERNOTIFY,
     /// True while the Windows session is locked (`WTS_SESSION_LOCK`).
@@ -3303,6 +3313,23 @@ fn last_window_closed(slot: &DockSlot, is_visible: impl Fn(usize) -> bool) -> bo
     !slot.windows.is_empty() && slot.windows.iter().all(|window| !is_visible(window.hwnd))
 }
 
+fn desired_window_close_timer_ms(
+    suspended: bool,
+    has_live_windows: bool,
+    has_active_transition: bool,
+    fast_until: Option<Instant>,
+    now: Instant,
+) -> Option<u32> {
+    if suspended || (!has_live_windows && !has_active_transition) {
+        return None;
+    }
+    if has_active_transition || fast_until.is_some_and(|deadline| now < deadline) {
+        Some(WINDOW_CLOSE_FAST_MS)
+    } else {
+        Some(WINDOW_CLOSE_IDLE_MS)
+    }
+}
+
 fn tracked_window_is_visible(hwnd: usize) -> bool {
     // SAFETY: Windows checks the handle. Minimizing leaves WS_VISIBLE set.
     unsafe { IsWindowVisible(hwnd as HWND) != 0 }
@@ -3812,6 +3839,7 @@ impl DockState {
             let mut mgr = dynamic_island::DynamicIslandManager::new(shared);
             mgr.apply(&settings, &all_monitors, is_dark);
             sync_island_alert_forwarding(&settings);
+            sync_radio_state_monitor(&settings);
             Some(mgr)
         } else {
             None
@@ -3994,7 +4022,8 @@ impl DockState {
             bin_press_scale: 1.0,
             bin_press_vel: 0.0,
             last_scroll_clip_inset: (false, false),
-            window_close_timer_armed: false,
+            window_close_timer_ms: None,
+            window_close_fast_until: None,
             power_notify: 0,
             session_locked: false,
             display_off: false,
@@ -4136,21 +4165,43 @@ impl DockState {
         self.session_locked || self.display_off
     }
 
-    /// Arms `TIMER_WINDOW_CLOSE` (50 ms) ONLY when at least one slot has live windows
-    /// and the dock is not suspended; kills it immediately otherwise.
+    /// Arms `TIMER_WINDOW_CLOSE` at `50 ms` while a close animation or rapid window transition
+    /// is active, backs off to `250 ms` (4 Hz) in steady state, and kills it when suspended or
+    /// when no slot tracks live windows.
     fn sync_window_close_timer(&mut self) {
-        let want = !self.is_suspended() && self.slots.iter().any(|slot| !slot.windows.is_empty());
-        if want == self.window_close_timer_armed {
+        let now = Instant::now();
+        if self
+            .window_close_fast_until
+            .is_some_and(|deadline| now >= deadline)
+        {
+            self.window_close_fast_until = None;
+        }
+        let has_live_windows = self.slots.iter().any(|slot| !slot.windows.is_empty());
+        let has_active_transition = self
+            .slots
+            .iter()
+            .any(|slot| slot.close_started.is_some() || slot.open_started.is_some());
+        let want = desired_window_close_timer_ms(
+            self.is_suspended(),
+            has_live_windows,
+            has_active_transition,
+            self.window_close_fast_until,
+            now,
+        );
+        if want == self.window_close_timer_ms {
             return;
         }
         unsafe {
-            if want {
-                SetTimer(self.hwnd as HWND, TIMER_WINDOW_CLOSE, 50, None);
-            } else {
-                let _ = KillTimer(self.hwnd as HWND, TIMER_WINDOW_CLOSE);
+            match want {
+                Some(interval_ms) => {
+                    SetTimer(self.hwnd as HWND, TIMER_WINDOW_CLOSE, interval_ms, None);
+                }
+                None => {
+                    let _ = KillTimer(self.hwnd as HWND, TIMER_WINDOW_CLOSE);
+                }
             }
         }
-        self.window_close_timer_armed = want;
+        self.window_close_timer_ms = want;
     }
 
     fn update_suspension_state(&mut self, session_locked: bool, display_off: bool) {
@@ -4185,7 +4236,8 @@ impl DockState {
             let _ = KillTimer(hwnd, TIMER_DRAG_MERGE);
             let _ = KillTimer(hwnd, TIMER_HIDE_DELAY);
         }
-        self.window_close_timer_armed = false;
+        self.window_close_timer_ms = None;
+        self.window_close_fast_until = None;
     }
 
     fn resume_from_suspension(&mut self) {
@@ -5532,6 +5584,10 @@ impl DockState {
         self.settings = next;
         window_picker::set_picker_enabled(self.settings.previews_enabled);
         set_win_key_reveal_gate(&self.settings);
+        sync_keyboard_hook(win_key_reveal_enabled(
+            self.settings.reveal_dock_on_win_key,
+            self.settings.auto_hide,
+        ));
         crate::apply_native_flyout_reposition(&self.settings);
         self.refresh_shell_button_anchors();
         // The Settings window runs in a separate process: apply its language change here too.
@@ -5590,6 +5646,9 @@ impl DockState {
             island.apply(&self.settings, &self.all_monitors, self.is_dark);
         }
         sync_island_alert_forwarding(&self.settings);
+        if !self.is_secondary {
+            sync_radio_state_monitor(&self.settings);
+        }
         self.pins = load_effective_pins(&self.settings);
         for wv in &mut self.widget_visuals {
             wv.last_key.clear();
@@ -5997,12 +6056,12 @@ impl DockState {
                 Err(mpsc::TryRecvError::Empty) => {}
             }
         }
-        let mut running = self.running_windows.clone();
         let mut pruned_closed = false;
         if animate_closes {
-            let before = running.len();
-            running.retain(|window| tracked_window_is_visible(window.hwnd));
-            pruned_closed = running.len() != before;
+            let before = self.running_windows.len();
+            self.running_windows
+                .retain(|window| tracked_window_is_visible(window.hwnd));
+            pruned_closed = self.running_windows.len() != before;
         }
         if !self.window_snapshot_in_flight
             && (pruned_closed || layout::window_snapshot_due(self.last_window_snapshot, false, now))
@@ -6014,18 +6073,25 @@ impl DockState {
         }
         if self.light_strip {
             // A shelf strip reserves space and hosts shell buttons only.
-            running.clear();
+            self.running_windows.clear();
         } else if self.is_secondary
             && !self.settings.mirror_main_dock
             && !layout::secondary_apps_all_monitors(&self.settings)
         {
-            running.retain(|window| win32::is_window_on_monitor(window.hwnd, self.monitor.handle));
+            let monitor_handle = self.monitor.handle;
+            self.running_windows
+                .retain(|window| win32::is_window_on_monitor(window.hwnd, monitor_handle));
         }
         if self.settings.current_desktop_only {
-            running.retain(|window| tracker::is_on_current_desktop(window.hwnd));
+            self.running_windows
+                .retain(|window| tracker::is_on_current_desktop(window.hwnd));
         }
-        self.running_windows = running.clone();
-        let mut next = build_slots_for(&self.pins, &running, &self.slots, &self.settings);
+        let mut next = build_slots_for(
+            &self.pins,
+            &self.running_windows,
+            &self.slots,
+            &self.settings,
+        );
         // DComp close motion does not use the reference UI's client-area animation APIs, so the
         // OS `SPI_GETCLIENTAREAANIMATION` flag must not veto it (it is frequently
         // off in VMs / battery-saver even when the in-app toggle is on).
@@ -6065,7 +6131,7 @@ impl DockState {
         if let Ok(mut counts) = NOTIFICATION_COUNTS.lock() {
             for slot in &next {
                 if slot.is_foreground || slot.windows.is_empty() {
-                    let real_exe = slot_real_exe_path(slot, &self.pins, &running);
+                    let real_exe = slot_real_exe_path(slot, &self.pins, &self.running_windows);
                     counts.retain(|(exe, _)| {
                         !exe.eq_ignore_ascii_case(&slot.launch_path)
                             && real_exe.is_none_or(|re| !exe.eq_ignore_ascii_case(re))
@@ -6118,6 +6184,9 @@ impl DockState {
             })
         {
             self.ensure_animation();
+        }
+        if animate_closes && (pruned_closed || len_changed) {
+            self.window_close_fast_until = Some(now + WINDOW_CLOSE_FAST_HOLD);
         }
         self.sync_window_close_timer();
         self.request_missing_icons();
@@ -10959,13 +11028,33 @@ impl DockState {
         })
     }
 
-    /// Handles Win32 `"SHELLHOOK"` messages (`HSHELL_FLASH` / `HSHELL_WINDOWACTIVATED` /
-    /// `HSHELL_RUDEAPPACTIVATED`) for app attention blink and auto-clear on focus.
+    /// Handles Win32 `"SHELLHOOK"` messages (`HSHELL_WINDOWDESTROYED` / `HSHELL_FLASH` /
+    /// `HSHELL_WINDOWACTIVATED` / `HSHELL_RUDEAPPACTIVATED`) for instant close detection,
+    /// app attention blink, and auto-clear on focus.
     fn handle_shell_hook(&mut self, event: usize, target_hwnd: usize) {
         if target_hwnd == 0 {
             return;
         }
         match event {
+            HSHELL_WINDOWDESTROYED_CODE => {
+                if self.is_suspended() || self.drag.is_some() {
+                    return;
+                }
+                let tracked = self.running_windows.iter().any(|w| w.hwnd == target_hwnd)
+                    || self
+                        .slots
+                        .iter()
+                        .any(|slot| slot.windows.iter().any(|w| w.hwnd == target_hwnd));
+                if !tracked {
+                    return;
+                }
+                self.window_close_fast_until = Some(Instant::now() + WINDOW_CLOSE_FAST_HOLD);
+                if self.sync_slots(true) {
+                    self.update_visuals();
+                } else {
+                    self.sync_window_close_timer();
+                }
+            }
             HSHELL_FLASH_CODE => {
                 // Ignore if the flashing window is already the foreground window.
                 if unsafe { GetForegroundWindow() } as usize == target_hwnd {
@@ -12314,6 +12403,42 @@ fn sync_island_alert_forwarding(settings: &DockSettings) {
     }
 }
 
+/// Reconciles the background WinRT radio state monitor with the Quick Settings widget:
+/// starts it only when `quicksettings` is enabled and stops it immediately otherwise.
+fn sync_radio_state_monitor(settings: &DockSettings) {
+    if settings.is_widget_enabled("quicksettings") {
+        crate::platform::radio::install_state_monitor();
+    } else {
+        crate::platform::radio::stop_state_monitor();
+    }
+}
+
+/// Installs or removes the global `WH_KEYBOARD_LL` hook on the dock UI thread so
+/// Windows only routes system-wide keystrokes through `OpenTaskBar.exe` when
+/// Win-key dock reveal is actually enabled (`reveal_dock_on_win_key && auto_hide != Disabled`).
+fn sync_keyboard_hook(enabled: bool) {
+    KEYBOARD_HOOK.with(|slot| {
+        let current = slot.get();
+        if enabled {
+            if current.is_null() {
+                WIN_KEY_ALONE.with(|flag| flag.set(false));
+                let hinstance = unsafe { GetModuleHandleW(std::ptr::null()) };
+                let hook =
+                    unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(win_key_hook), hinstance, 0) };
+                slot.set(hook);
+            }
+        } else {
+            WIN_KEY_ALONE.with(|flag| flag.set(false));
+            if !current.is_null() {
+                unsafe {
+                    let _ = UnhookWindowsHookEx(current);
+                }
+                slot.set(std::ptr::null_mut());
+            }
+        }
+    });
+}
+
 #[repr(C)]
 struct KbdLlHookStruct {
     vk_code: u32,
@@ -12371,6 +12496,9 @@ unsafe extern "system" fn win_key_hook(code: i32, wparam: WPARAM, lparam: LPARAM
 
 thread_local! {
     static WIN_KEY_ALONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Active `WH_KEYBOARD_LL` hook handle on the dock UI thread (null when Win-key reveal is off).
+    static KEYBOARD_HOOK: std::cell::Cell<HHOOK> =
+        const { std::cell::Cell::new(std::ptr::null_mut()) };
     /// Prevents re-entrant `&mut DockState` aliasing when modal flyouts/menus or
     /// synchronous Win32 callbacks (`SetWindowPos`) dispatch messages back to the
     /// *same* dock window. HWND-keyed so a second dock on this UI thread is not
@@ -13291,9 +13419,13 @@ unsafe extern "system" fn wnd_proc(
                     .slots
                     .iter()
                     .any(|slot| last_window_closed(slot, tracked_window_is_visible))
-                && state.sync_slots(true)
             {
-                state.update_visuals();
+                state.window_close_fast_until = Some(Instant::now() + WINDOW_CLOSE_FAST_HOLD);
+                if state.sync_slots(true) {
+                    state.update_visuals();
+                }
+            } else {
+                state.sync_window_close_timer();
             }
             0
         }
@@ -13310,6 +13442,9 @@ unsafe extern "system" fn wnd_proc(
         }
         WM_DESTROY => {
             state.stop_vsync_thread();
+            if !state.is_secondary {
+                sync_keyboard_hook(false);
+            }
             unsafe {
                 KillTimer(hwnd, TIMER_POLL);
                 KillTimer(hwnd, TIMER_WINDOW_CLOSE);
@@ -13334,7 +13469,8 @@ unsafe extern "system" fn wnd_proc(
                     state.shell_hook_registered = false;
                 }
             }
-            state.window_close_timer_armed = false;
+            state.window_close_timer_ms = None;
+            state.window_close_fast_until = None;
             0
         }
         _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
@@ -13655,8 +13791,10 @@ pub fn run(mut settings: DockSettings) {
         }
         let wheel_hook: HHOOK =
             unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_wheel_hook), hinstance, 0) };
-        let key_hook: HHOOK =
-            unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(win_key_hook), hinstance, 0) };
+        sync_keyboard_hook(win_key_reveal_enabled(
+            settings.reveal_dock_on_win_key,
+            settings.auto_hide,
+        ));
         let alert_hook = install_notification_alert_hook();
 
         let mut msg: MSG = unsafe { std::mem::zeroed() };
@@ -13684,11 +13822,7 @@ pub fn run(mut settings: DockSettings) {
                 let _ = UnhookWindowsHookEx(wheel_hook);
             }
         }
-        if !key_hook.is_null() {
-            unsafe {
-                let _ = UnhookWindowsHookEx(key_hook);
-            }
-        }
+        sync_keyboard_hook(false);
         if !alert_hook.is_null() {
             unsafe {
                 let _ = UnhookWinEvent(alert_hook);
@@ -13701,6 +13835,7 @@ pub fn run(mut settings: DockSettings) {
         }
         if !rebuilding {
             tray_host::stop_host();
+            crate::platform::radio::stop_state_monitor();
         }
         DOCK_HWNDS.with(|list| list.borrow_mut().clear());
         if let Ok(mut anchors) = SHELL_BUTTON_ANCHORS.lock() {
@@ -15897,5 +16032,50 @@ mod tests {
         let mut mirror = base.clone();
         mirror.mirror_main_dock = !base.mirror_main_dock;
         assert!(monitor_topology_changed(&base, &mirror));
+    }
+
+    #[test]
+    fn window_close_timer_backs_off_to_250ms_when_idle_and_runs_50ms_during_transitions() {
+        let now = Instant::now();
+        assert_eq!(
+            desired_window_close_timer_ms(
+                true,
+                true,
+                true,
+                Some(now + WINDOW_CLOSE_FAST_HOLD),
+                now
+            ),
+            None
+        );
+        assert_eq!(
+            desired_window_close_timer_ms(false, false, false, None, now),
+            None
+        );
+        assert_eq!(
+            desired_window_close_timer_ms(false, true, false, None, now),
+            Some(WINDOW_CLOSE_IDLE_MS)
+        );
+        assert_eq!(
+            desired_window_close_timer_ms(false, true, true, None, now),
+            Some(WINDOW_CLOSE_FAST_MS)
+        );
+        assert_eq!(
+            desired_window_close_timer_ms(false, false, true, None, now),
+            Some(WINDOW_CLOSE_FAST_MS)
+        );
+        assert_eq!(
+            desired_window_close_timer_ms(
+                false,
+                true,
+                false,
+                Some(now + Duration::from_millis(100)),
+                now,
+            ),
+            Some(WINDOW_CLOSE_FAST_MS)
+        );
+        assert_eq!(
+            desired_window_close_timer_ms(false, true, false, Some(now), now),
+            Some(WINDOW_CLOSE_IDLE_MS)
+        );
     }
 }

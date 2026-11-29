@@ -1,6 +1,8 @@
 //! Win32 running-window enumeration with DWM cloaked filtering and activation helpers.
 
-use std::sync::mpsc;
+use std::collections::HashMap;
+use std::sync::OnceLock;
+use std::sync::mpsc::{self, SyncSender};
 
 use windows::Win32::Foundation::{HWND as WinHwnd, PROPERTYKEY, RPC_E_CHANGED_MODE};
 use windows::Win32::System::Com::StructuredStorage::{PropVariantClear, PropVariantToStringAlloc};
@@ -176,6 +178,159 @@ fn process_image_path(pid: u32) -> Option<String> {
         .filter(|path| !path.is_empty())
 }
 
+fn window_pid(hwnd: HWND) -> u32 {
+    let mut pid = 0u32;
+    // SAFETY: reading the owner PID of an arbitrary handle; the value is only compared.
+    unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
+    pid
+}
+
+/// Steady-state snapshots arrive every ~750 ms, so the cache only has to cover
+/// the windows on screen; the bound is a safety valve, not a hot path.
+const PID_CACHE_CAPACITY: usize = 256;
+
+/// Process facts remembered between enumeration passes.
+#[derive(Clone, Debug)]
+struct CachedPidInfo {
+    exe_path: String,
+    aumid: String,
+    /// Window the facts were read from. While that handle still belongs to
+    /// `pid` the process instance cannot have been recycled, so a cached entry
+    /// is proven fresh with one `GetWindowThreadProcessId` instead of
+    /// `OpenProcess` + `QueryFullProcessImageNameW` + `GetApplicationUserModelId`.
+    anchor: usize,
+}
+
+struct PidCacheEntry {
+    info: CachedPidInfo,
+    /// Enumeration pass that last observed this PID.
+    last_pass: u64,
+    /// Monotonic use counter; only used to pick the eviction victim.
+    last_used: u64,
+}
+
+/// Per-thread cache of `OpenProcess`/image-path/AUMID results, kept across
+/// snapshot passes so an unchanged desktop costs no process queries at all.
+struct SnapshotCache {
+    capacity: usize,
+    pass: u64,
+    tick: u64,
+    entries: HashMap<u32, PidCacheEntry>,
+}
+
+impl SnapshotCache {
+    fn new() -> Self {
+        Self::with_capacity(PID_CACHE_CAPACITY)
+    }
+
+    fn with_capacity(capacity: usize) -> Self {
+        Self {
+            capacity: capacity.max(1),
+            pass: 0,
+            tick: 0,
+            entries: HashMap::new(),
+        }
+    }
+
+    /// Opens a pass. Ends in [`Self::end_pass`], which evicts every PID the pass
+    /// did not observe (exited or recycled processes leave immediately).
+    fn begin_pass(&mut self) {
+        self.pass = self.pass.wrapping_add(1);
+    }
+
+    fn end_pass(&mut self) {
+        let pass = self.pass;
+        self.entries.retain(|_, entry| entry.last_pass == pass);
+    }
+
+    /// Cached facts for `pid`. `anchor_alive` must be `true` only when the
+    /// entry's anchor window was re-checked as owned by that same process.
+    fn lookup_pid(&mut self, pid: u32, anchor_alive: bool) -> Option<CachedPidInfo> {
+        if !anchor_alive {
+            return None;
+        }
+        self.tick = self.tick.wrapping_add(1);
+        let (pass, tick) = (self.pass, self.tick);
+        let entry = self.entries.get_mut(&pid)?;
+        entry.last_pass = pass;
+        entry.last_used = tick;
+        Some(entry.info.clone())
+    }
+
+    fn store_pid(&mut self, pid: u32, info: CachedPidInfo) {
+        self.tick = self.tick.wrapping_add(1);
+        if !self.entries.contains_key(&pid) && self.entries.len() >= self.capacity {
+            self.evict_stale_pid();
+            if self.entries.len() >= self.capacity {
+                // Every entry is live in this pass: stay uncached for now
+                // instead of shadowing a PID the pass is still reading.
+                return;
+            }
+        }
+        let (pass, tick) = (self.pass, self.tick);
+        self.entries.insert(
+            pid,
+            PidCacheEntry {
+                info,
+                last_pass: pass,
+                last_used: tick,
+            },
+        );
+    }
+
+    /// Drops the least recently used PID this pass did not observe, which is the
+    /// only entry safe to discard while a pass is running.
+    fn evict_stale_pid(&mut self) {
+        let pass = self.pass;
+        let victim = self
+            .entries
+            .iter()
+            .filter(|(_, entry)| entry.last_pass != pass)
+            .min_by_key(|(_, entry)| entry.last_used)
+            .map(|(pid, _)| *pid);
+        if let Some(pid) = victim {
+            self.entries.remove(&pid);
+        }
+    }
+
+    fn anchor_for_pid(&self, pid: u32) -> Option<usize> {
+        self.entries
+            .get(&pid)
+            .map(|entry| entry.info.anchor)
+            .filter(|&anchor| anchor != 0)
+    }
+
+    #[cfg(test)]
+    fn pid_count(&self) -> usize {
+        self.entries.len()
+    }
+}
+
+/// Facts for `pid`, answered from the pass cache whenever its anchor window is
+/// still owned by that process, and re-queried with a single `OpenProcess`
+/// otherwise.
+fn cached_process_info(cache: &mut SnapshotCache, pid: u32, anchor: HWND) -> Option<ProcessInfo> {
+    let anchor_alive = cache
+        .anchor_for_pid(pid)
+        .is_some_and(|cached_anchor| window_pid(cached_anchor as HWND) == pid);
+    if let Some(cached) = cache.lookup_pid(pid, anchor_alive) {
+        return Some(ProcessInfo {
+            exe_path: cached.exe_path,
+            aumid: cached.aumid,
+        });
+    }
+    let info = process_info(pid)?;
+    cache.store_pid(
+        pid,
+        CachedPidInfo {
+            exe_path: info.exe_path.clone(),
+            aumid: info.aumid.clone(),
+            anchor: anchor as usize,
+        },
+    );
+    Some(info)
+}
+
 struct EnumerationApartment(bool);
 
 impl Drop for EnumerationApartment {
@@ -224,6 +379,7 @@ fn hosted_process_info(
     frame_pid: u32,
     has_com: bool,
     window_id: Option<&str>,
+    cache: &mut SnapshotCache,
 ) -> Option<ProcessInfo> {
     struct Children {
         frame_pid: u32,
@@ -266,7 +422,7 @@ fn hosted_process_info(
         if !seen.insert(pid) {
             continue;
         }
-        let mut info = process_info(pid).unwrap_or_default();
+        let mut info = cached_process_info(cache, pid, child_hwnd).unwrap_or_default();
         if info.aumid.is_empty()
             && has_com
             && let Some(child_id) = window_aumid(child_hwnd)
@@ -312,17 +468,18 @@ fn is_shell_noise(exe_path: &str) -> bool {
         || lower.ends_with(r"\lockapp.exe")
 }
 
-struct EnumCtx {
+struct EnumCtx<'a> {
     self_pid: u32,
     has_com: bool,
     foreground: HWND,
-    out: Vec<RunningWindow>,
+    cache: &'a mut SnapshotCache,
+    out: &'a mut Vec<RunningWindow>,
 }
 
 unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
     // SAFETY: `lparam` points to `EnumCtx` alive for the duration of `EnumWindows`.
     unsafe {
-        let ctx = &mut *(lparam as *mut EnumCtx);
+        let ctx = &mut *(lparam as *mut EnumCtx<'_>);
         if IsWindowVisible(hwnd) == 0 {
             return 1;
         }
@@ -342,7 +499,7 @@ unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
             return 1;
         }
         let property_id = ctx.has_com.then(|| window_aumid(hwnd)).flatten();
-        let owner = process_info(pid).unwrap_or_default();
+        let owner = cached_process_info(&mut *ctx.cache, pid, hwnd).unwrap_or_default();
         if is_shell_noise(&owner.exe_path) {
             return 1;
         }
@@ -352,7 +509,14 @@ unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
                 .and_then(|name| name.to_str())
                 .is_some_and(|name| name.eq_ignore_ascii_case("ApplicationFrameHost.exe"));
         let info = if is_frame {
-            hosted_process_info(hwnd, pid, ctx.has_com, property_id.as_deref()).unwrap_or_default()
+            hosted_process_info(
+                hwnd,
+                pid,
+                ctx.has_com,
+                property_id.as_deref(),
+                &mut *ctx.cache,
+            )
+            .unwrap_or_default()
         } else {
             owner
         };
@@ -371,38 +535,115 @@ unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
     }
 }
 
+/// Per-thread enumeration state reused across passes: whether this thread owns a
+/// usable COM apartment, plus the process cache that outlives one snapshot.
+struct EnumerationSession {
+    has_com: bool,
+    cache: SnapshotCache,
+}
+
+fn run_enumeration_pass(session: &mut EnumerationSession) -> Vec<RunningWindow> {
+    session.cache.begin_pass();
+    let mut out = Vec::with_capacity(24);
+    {
+        let mut ctx = EnumCtx {
+            self_pid: std::process::id(),
+            has_com: session.has_com,
+            // SAFETY: reading the current foreground window handle.
+            foreground: unsafe { GetForegroundWindow() },
+            cache: &mut session.cache,
+            out: &mut out,
+        };
+        // SAFETY: `EnumWindows` invokes `enum_proc` synchronously on this thread
+        // while `ctx` stays alive.
+        unsafe {
+            EnumWindows(Some(enum_proc), (&mut ctx as *mut EnumCtx<'_>) as LPARAM);
+        }
+    }
+    // Evicts every PID this pass did not observe, so exited and recycled PIDs
+    // never answer a later snapshot.
+    session.cache.end_pass();
+    out
+}
+
 pub fn enumerate_windows() -> Vec<RunningWindow> {
     // SAFETY: COM initialization is per-thread. A caller's existing MTA can also use COM.
     let hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
     let _apartment = EnumerationApartment(hr.is_ok());
-    // SAFETY: `EnumWindows` invokes `enum_proc` synchronously on this thread.
-    let foreground = unsafe { GetForegroundWindow() };
-    let mut ctx = EnumCtx {
-        self_pid: std::process::id(),
+    let mut session = EnumerationSession {
         has_com: hr.is_ok() || hr == RPC_E_CHANGED_MODE,
-        foreground,
-        out: Vec::with_capacity(24),
+        cache: SnapshotCache::new(),
     };
-    unsafe {
-        EnumWindows(Some(enum_proc), (&mut ctx as *mut EnumCtx) as LPARAM);
-    }
-    ctx.out
+    run_enumeration_pass(&mut session)
 }
 
-/// Non-blocking snapshot: runs the synchronous enumeration on a worker thread
+/// A snapshot request: the worker replies with the enumeration result and then
+/// parks again.
+type SnapshotRequest = mpsc::Sender<Vec<RunningWindow>>;
+
+/// One in-flight request per dock, plus headroom, so no caller ever blocks.
+const SNAPSHOT_QUEUE_DEPTH: usize = 8;
+
+/// Request channel of the single parked enumeration thread, created on the first
+/// snapshot and kept for the process lifetime.
+static SNAPSHOT_WORKER: OnceLock<SyncSender<SnapshotRequest>> = OnceLock::new();
+static SNAPSHOT_QUEUE_FULL_LOGGED: OnceLock<()> = OnceLock::new();
+
+fn snapshot_worker() -> Option<&'static SyncSender<SnapshotRequest>> {
+    if let Some(worker) = SNAPSHOT_WORKER.get() {
+        return Some(worker);
+    }
+    // A failed spawn is not memoized: the next request retries instead of
+    // disabling snapshots for the rest of the session.
+    let started = spawn_snapshot_worker()?;
+    Some(SNAPSHOT_WORKER.get_or_init(|| started))
+}
+
+fn spawn_snapshot_worker() -> Option<SyncSender<SnapshotRequest>> {
+    let (requests, queue) = mpsc::sync_channel(SNAPSHOT_QUEUE_DEPTH);
+    match std::thread::Builder::new()
+        .name("opentaskbar-window-enum".into())
+        .spawn(move || snapshot_worker_main(queue))
+    {
+        Ok(_) => Some(requests),
+        Err(err) => {
+            opentaskbar_core::log::warn(format!("Window enumeration worker failed: {err}"));
+            None
+        }
+    }
+}
+
+fn snapshot_worker_main(queue: mpsc::Receiver<SnapshotRequest>) {
+    // One thread and one COM apartment for every snapshot this process takes;
+    // the previous design paid a thread create/destroy plus
+    // `CoInitializeEx`/`CoUninitialize` on each ~750 ms refresh.
+    // SAFETY: COM initialization is per-thread and balanced by the guard.
+    let hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+    let _apartment = EnumerationApartment(hr.is_ok());
+    let mut session = EnumerationSession {
+        has_com: hr.is_ok() || hr == RPC_E_CHANGED_MODE,
+        cache: SnapshotCache::new(),
+    };
+    // Parked on `recv()` between requests: no CPU, no stack churn.
+    while let Ok(reply) = queue.recv() {
+        let snapshot = run_enumeration_pass(&mut session);
+        let _ = reply.send(snapshot);
+    }
+}
+
+/// Non-blocking snapshot: hands the request to the persistent enumeration thread
 /// and delivers the result through `tx`. Callers (e.g. the dock's 800 ms
 /// refresh) must never block the UI thread on `OpenProcess`/DWM/COM calls.
 /// The synchronous [`enumerate_windows`] API is kept for callers that already
 /// run off the UI thread.
 pub fn enumerate_windows_async(tx: mpsc::Sender<Vec<RunningWindow>>) {
-    let result = std::thread::Builder::new()
-        .name("opentaskbar-window-enum".into())
-        .spawn(move || {
-            let windows = enumerate_windows();
-            let _ = tx.send(windows);
-        });
-    if let Err(err) = result {
-        opentaskbar_core::log::warn(format!("Window enumeration worker failed: {err}"));
+    let Some(worker) = snapshot_worker() else {
+        // Without a worker thread the request is dropped, so the caller's
+        // receiver reports `Disconnected` and retries on its next tick.
+        return;
+    };
+    if worker.try_send(tx).is_err() && SNAPSHOT_QUEUE_FULL_LOGGED.set(()).is_ok() {
+        opentaskbar_core::log::debug("Window snapshot request could not be queued; dropping it");
     }
 }
 
@@ -713,6 +954,82 @@ mod tests {
                 .iter()
                 .all(|window| window.hwnd != 0 && window.pid != 0 && !window.title.is_empty())
         );
+    }
+
+    #[test]
+    fn persistent_worker_serves_repeated_snapshots() {
+        // Same parked worker thread answers every request; nothing is respawned.
+        for _ in 0..3 {
+            let (tx, rx) = mpsc::channel();
+            enumerate_windows_async(tx);
+            rx.recv_timeout(std::time::Duration::from_secs(10))
+                .expect("the parked worker must answer every request");
+        }
+    }
+
+    fn cached(exe_path: &str, aumid: &str, anchor: usize) -> CachedPidInfo {
+        CachedPidInfo {
+            exe_path: exe_path.to_owned(),
+            aumid: aumid.to_owned(),
+            anchor,
+        }
+    }
+
+    #[test]
+    fn pid_cache_evicts_every_pid_the_current_pass_did_not_observe() {
+        let mut cache = SnapshotCache::with_capacity(8);
+        cache.begin_pass();
+        cache.store_pid(10, cached(r"C:\a.exe", "aumid-a", 100));
+        cache.store_pid(20, cached(r"C:\b.exe", "aumid-b", 200));
+        cache.end_pass();
+        assert_eq!(cache.pid_count(), 2);
+
+        // A pass that only sees PID 20 drops the vanished PID 10 immediately,
+        // so a recycled PID can never answer with the exited process' facts.
+        cache.begin_pass();
+        assert!(cache.lookup_pid(20, true).is_some());
+        cache.end_pass();
+        assert_eq!(cache.pid_count(), 1);
+        assert!(cache.lookup_pid(20, true).is_some());
+        assert!(cache.lookup_pid(10, true).is_none());
+    }
+
+    #[test]
+    fn pid_cache_rejects_an_entry_whose_anchor_window_changed_owner() {
+        let mut cache = SnapshotCache::with_capacity(4);
+        cache.begin_pass();
+        cache.store_pid(10, cached(r"C:\a.exe", "aumid-a", 100));
+        cache.end_pass();
+
+        cache.begin_pass();
+        // The anchor window no longer belongs to PID 10, so the facts are stale.
+        assert!(cache.lookup_pid(10, false).is_none());
+        cache.end_pass();
+        assert!(cache.lookup_pid(10, true).is_none());
+    }
+
+    #[test]
+    fn pid_cache_is_bounded_and_never_displaces_a_pid_seen_in_the_same_pass() {
+        let mut cache = SnapshotCache::with_capacity(2);
+        cache.begin_pass();
+        cache.store_pid(1, cached(r"C:\a.exe", "aumid-a", 100));
+        cache.store_pid(2, cached(r"C:\b.exe", "aumid-b", 200));
+        // Capacity reached and every entry is live in this pass: the newcomer
+        // stays uncached instead of shadowing a PID already in use.
+        cache.store_pid(3, cached(r"C:\c.exe", "aumid-c", 300));
+        assert_eq!(cache.pid_count(), 2);
+        assert!(cache.lookup_pid(3, true).is_none());
+        cache.end_pass();
+
+        // Next pass: PID 1 is read first, so PID 2 is the least recently used
+        // stale entry and the only eviction candidate.
+        cache.begin_pass();
+        assert!(cache.lookup_pid(1, true).is_some());
+        cache.store_pid(4, cached(r"C:\d.exe", "aumid-d", 400));
+        assert_eq!(cache.pid_count(), 2);
+        assert!(cache.lookup_pid(1, true).is_some());
+        assert!(cache.lookup_pid(4, true).is_some());
+        assert!(cache.lookup_pid(2, true).is_none());
     }
 
     #[test]

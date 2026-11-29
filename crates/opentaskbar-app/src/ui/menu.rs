@@ -1157,12 +1157,12 @@ fn create_pane_window(
 }
 
 fn destroy_pane(pane: &mut MenuPane) {
+    set_window_long_ptr(pane.hwnd, GWLP_USERDATA, 0);
     pane.dcomp_fg = None;
     pane.spatial_glass = None;
     pane.glass_formats = None;
     pane.d2d = None;
     unsafe {
-        set_window_long_ptr(pane.hwnd, GWLP_USERDATA, 0);
         DestroyWindow(pane.hwnd);
     }
 }

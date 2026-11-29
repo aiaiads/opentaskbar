@@ -7,7 +7,7 @@
 //! `NonPackaged` subtree are scanned.
 //!
 //! [`PrivacyProbe::poll`] makes zero registry calls while disabled and rescans at most every
-//! 1.5 s on one lazily spawned single-flight worker thread, so the UI thread never blocks on
+//! 5 s on one lazily spawned single-flight worker thread, so the UI thread never blocks on
 //! registry I/O; every opened `HKEY` is closed by an RAII guard. No notifications.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -28,9 +28,13 @@ use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use super::win32_helpers::wide;
 
 /// Minimum time between two consent-store scans.
-const SCAN_INTERVAL: Duration = Duration::from_millis(1500);
-const CONSENT_STORE: &str =
-    r"SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore";
+const SCAN_INTERVAL: Duration = Duration::from_millis(5000);
+/// `HKCU\...\ConsentStore\webcam`, hoisted out of the per-scan `format!`.
+const WEBCAM_CONSENT_STORE: &str =
+    r"SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\webcam";
+/// `HKCU\...\ConsentStore\microphone`, hoisted out of the per-scan `format!`.
+const MICROPHONE_CONSENT_STORE: &str =
+    r"SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone";
 const NON_PACKAGED: &str = "NonPackaged";
 /// Hard cap on subkeys visited per capability level (the store only grows with installs).
 const MAX_SUBKEYS: u32 = 512;
@@ -62,6 +66,9 @@ struct Shared {
     /// Bumped (under the `latest` lock) whenever the probe is disabled, so a scan that was in
     /// flight at that moment cannot resurrect stale state.
     epoch: AtomicU64,
+    /// Bumped (under the `latest` lock) whenever a finished scan is stored, so cached
+    /// pollers can skip the deep clone of `latest` while the generation is unchanged.
+    generation: AtomicU64,
     in_flight: AtomicBool,
     latest: Mutex<Option<PrivacyState>>,
 }
@@ -104,6 +111,9 @@ impl Job {
             if self.shared.epoch.load(Ordering::Acquire) == self.epoch {
                 *latest = Some(state);
             }
+            // Inside the `latest` lock: a poller that observes this generation is
+            // guaranteed to observe the store above it.
+            self.shared.generation.fetch_add(1, Ordering::AcqRel);
         }
     }
 }
@@ -140,6 +150,8 @@ pub struct PrivacyProbe {
     last_scan: Option<Instant>,
     state: PrivacyState,
     shared: Arc<Shared>,
+    /// Generation of `shared.latest` already folded into `state`; gates the deep clone.
+    seen_generation: u64,
 }
 
 impl PrivacyProbe {
@@ -179,8 +191,14 @@ impl PrivacyProbe {
                 schedule(job);
             }
         }
-        if let Some(state) = self.shared.latest().clone() {
-            self.state = state;
+        // Generation gate: the shared slot is deep-cloned only when a finished scan
+        // bumped it, not on every (400 ms) UI poll while the state is unchanged.
+        let generation = self.shared.generation.load(Ordering::Acquire);
+        if generation != self.seen_generation {
+            if let Some(state) = self.shared.latest().clone() {
+                self.state = state;
+            }
+            self.seen_generation = generation;
         }
         self.state.clone()
     }
@@ -334,9 +352,9 @@ fn subkey_active(parent: &RegKey, name: &str) -> bool {
     })
 }
 
-/// First app currently using `capability` (`"webcam"` / `"microphone"`).
-fn active_app(capability: &str) -> Option<String> {
-    let root = RegKey::open(HKEY_CURRENT_USER, &format!(r"{CONSENT_STORE}\{capability}"))?;
+/// First app currently using the capability at `path` (a hoisted consent-store subkey).
+fn active_app(path: &str) -> Option<String> {
+    let root = RegKey::open(HKEY_CURRENT_USER, path)?;
     let mut found: Option<String> = None;
     root.any_subkey(|name| {
         if name.eq_ignore_ascii_case(NON_PACKAGED) {
@@ -362,8 +380,8 @@ fn active_app(capability: &str) -> Option<String> {
 }
 
 fn scan_consent_store() -> PrivacyState {
-    let camera_app = active_app("webcam");
-    let mic_app = active_app("microphone");
+    let camera_app = active_app(WEBCAM_CONSENT_STORE);
+    let mic_app = active_app(MICROPHONE_CONSENT_STORE);
     PrivacyState {
         camera_active: camera_app.is_some(),
         mic_active: mic_app.is_some(),

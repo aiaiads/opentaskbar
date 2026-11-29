@@ -21,7 +21,8 @@
 //! source. A sidecar runs in a kill-on-close Job Object, is approved once by the
 //! user (manifest hash pinned), and can never block the UI thread.
 
-use std::collections::{HashMap, VecDeque};
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, HashMap, VecDeque};
 use std::ffi::c_void;
 use std::fmt::Write as FmtWrite;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -29,7 +30,8 @@ use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, LazyLock, Mutex, RwLock};
+use std::sync::mpsc;
+use std::sync::{Arc, LazyLock, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use opentaskbar_core::i18n as loc;
@@ -926,9 +928,96 @@ fn expire_request(sidecar: &Sidecar, token: u64, generation: u64, kind: RequestK
     }
 }
 
+/// One armed watchdog: kill `token` on `sidecar` once `deadline` passes.
+struct WatchdogEntry {
+    deadline: Instant,
+    sidecar: Arc<Sidecar>,
+    token: u64,
+    generation: u64,
+    kind: RequestKind,
+}
+
+// Ordered by deadline only: the heap pops the earliest-expiring request first and ties are
+// interchangeable (each entry carries everything `expire_request` needs).
+impl PartialEq for WatchdogEntry {
+    fn eq(&self, other: &Self) -> bool {
+        self.deadline == other.deadline
+    }
+}
+impl Eq for WatchdogEntry {}
+impl Ord for WatchdogEntry {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.deadline.cmp(&other.deadline)
+    }
+}
+impl PartialOrd for WatchdogEntry {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+/// Sender into the shared watchdog worker; `None` only when its thread failed to spawn.
+static WATCHDOG_TX: OnceLock<Option<mpsc::SyncSender<WatchdogEntry>>> = OnceLock::new();
+
+/// The single persistent deadline worker. Every dispatched request used to spawn its own
+/// 10 s sleeping OS thread; with three custom widgets polling every 5 s that churned two
+/// fresh threads per widget continuously. This worker owns a deadline heap instead and
+/// fires [`expire_request`] exactly when entries come due, reusing one thread for all
+/// widgets for the whole session.
+fn watchdog_worker(rx: mpsc::Receiver<WatchdogEntry>) {
+    let mut due: BinaryHeap<Reverse<WatchdogEntry>> = BinaryHeap::new();
+    loop {
+        let now = Instant::now();
+        while due
+            .peek()
+            .is_some_and(|Reverse(entry)| entry.deadline <= now)
+            && let Some(Reverse(entry)) = due.pop()
+        {
+            expire_request(&entry.sidecar, entry.token, entry.generation, entry.kind);
+        }
+        // Sleep until the next deadline (or forever when nothing is armed), waking early
+        // whenever a new request is enqueued.
+        match due.peek().map(|Reverse(entry)| entry.deadline) {
+            None => match rx.recv() {
+                Ok(entry) => due.push(Reverse(entry)),
+                Err(_) => break,
+            },
+            Some(deadline) => match rx.recv_timeout(deadline.saturating_duration_since(now)) {
+                Ok(entry) => due.push(Reverse(entry)),
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            },
+        }
+    }
+}
+
 /// Kills a request that is still active after `IO_TIMEOUT`, without relying on another poll.
 /// `in_flight` stays set: the worker's RAII guard clears it when the killed child unblocks it.
 fn spawn_watchdog(sidecar: &Arc<Sidecar>, token: u64, generation: u64, kind: RequestKind) {
+    let tx = WATCHDOG_TX.get_or_init(|| {
+        let (tx, rx) = mpsc::sync_channel::<WatchdogEntry>(MAX_PENDING_REQUESTS);
+        std::thread::Builder::new()
+            .name("otb-widget-watchdog".to_owned())
+            .spawn(move || watchdog_worker(rx))
+            .is_ok()
+            .then_some(tx)
+    });
+    if let Some(tx) = tx
+        && tx
+            .try_send(WatchdogEntry {
+                deadline: Instant::now() + IO_TIMEOUT,
+                sidecar: Arc::clone(sidecar),
+                token,
+                generation,
+                kind,
+            })
+            .is_ok()
+    {
+        return;
+    }
+    // Shared worker unavailable (spawn failure, full buffer, disconnect): keep the timeout
+    // guarantee with a one-shot sleeper. This path is a last resort, not the per-request
+    // default, and never blocks the UI thread.
     let handle = Arc::clone(sidecar);
     let _ = std::thread::Builder::new()
         .name(format!("otb-widget-watchdog-{token}"))
@@ -1440,6 +1529,34 @@ pub fn icon_for(chip: &CustomChip, id: &str, settings: &DockSettings) -> WidgetI
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shared_watchdog_worker_fires_due_entries() {
+        // One worker thread must expire a due entry without any per-request sleeper thread.
+        let sidecar = Arc::new(Sidecar::new());
+        let token = sidecar.seq.fetch_add(1, Ordering::Relaxed) + 1;
+        let generation = sidecar.generation.load(Ordering::Acquire);
+        sidecar.active_token.store(token, Ordering::Release);
+        let (tx, rx) = mpsc::sync_channel::<WatchdogEntry>(4);
+        std::thread::Builder::new()
+            .name("otb-test-watchdog".to_owned())
+            .spawn(move || watchdog_worker(rx))
+            .expect("test watchdog worker");
+        tx.send(WatchdogEntry {
+            deadline: Instant::now(),
+            sidecar: Arc::clone(&sidecar),
+            token,
+            generation,
+            kind: RequestKind::Poll,
+        })
+        .expect("enqueue watchdog entry");
+        let wait_until = Instant::now() + Duration::from_secs(10);
+        while sidecar.failures.load(Ordering::Relaxed) == 0 && Instant::now() < wait_until {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(sidecar.failures.load(Ordering::Relaxed), 1);
+        assert_eq!(sidecar.active_token.load(Ordering::Acquire), 0);
+    }
 
     static TEST_UNIQUE: AtomicU64 = AtomicU64::new(0);
 

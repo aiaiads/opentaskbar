@@ -307,7 +307,6 @@ impl TodoState {
 
     /// Polls an explicit `.ics` URL on a detached worker when non-empty and due.
     pub fn poll_ical_url(&mut self, url: &str, interval: Duration) {
-        self.sync_ical_events();
         let trimmed = url.trim();
         if trimmed.is_empty() {
             if !self.last_ical_url.is_empty() {
@@ -317,6 +316,10 @@ impl TodoState {
             }
             return;
         }
+        // Absorb any finished worker payload only once a feed is actually configured: the
+        // empty-URL early return above already cleared the cached events, so syncing there
+        // was a wasted `try_lock` on every tick for URL-less installs.
+        self.sync_ical_events();
         let normalized_url = normalize_ical_url(trimmed);
         let url_changed = normalized_url != self.last_ical_url;
         if !url_changed

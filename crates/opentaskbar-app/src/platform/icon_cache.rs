@@ -67,7 +67,8 @@ const CACHE_HEADER_LEN: usize = 24;
 const MAX_DIM: u32 = 256;
 const MEMORY_CACHE_CAPACITY: usize = 256;
 /// Upper bound on BGRA payload bytes held by the memory cache (high-DPI churn guard).
-const MEMORY_CACHE_MAX_BYTES: usize = 24 * 1024 * 1024;
+/// 12 MiB still holds 150+ dock icons at 64px (16 KiB each) while halving peak idle RAM.
+const MEMORY_CACHE_MAX_BYTES: usize = 12 * 1024 * 1024;
 const GENERIC_ICON_CACHE_CAPACITY: usize = 256;
 const WORKER_REQUEST_DEADLINE: Duration = Duration::from_millis(1500);
 const HWND_ICON_TIMEOUT_MS: u32 = 150;

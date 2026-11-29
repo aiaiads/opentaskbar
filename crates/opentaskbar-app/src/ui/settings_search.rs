@@ -154,8 +154,8 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
                 "hover thumbnail preview disabled hint",
             ),
             (
+                "WheelVolume",
                 "WheelVolumeEnabled",
-                "",
                 "mouse wheel over dock change volume",
             ),
         ],
@@ -593,8 +593,8 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
             ),
             ("Theme", "", "dark light system appearance"),
             (
+                "SearchLabelApplicationIcons",
                 "ThemeApplicationIcons",
-                "",
                 "application icons theme icon pack",
             ),
             ("DockBackground", "", "glass solid none background"),
@@ -993,6 +993,18 @@ mod tests {
                 "missing search entry {row_id}"
             );
         }
+        let wheel = catalog
+            .iter()
+            .find(|entry| entry.row_id == "WheelVolumeEnabled")
+            .expect("WheelVolumeEnabled entry");
+        assert_eq!(wheel.title, loc::t("WheelVolume"));
+        assert_ne!(wheel.title, "WheelVolumeEnabled");
+        let app_icons = catalog
+            .iter()
+            .find(|entry| entry.row_id == "ThemeApplicationIcons")
+            .expect("ThemeApplicationIcons entry");
+        assert_eq!(app_icons.title, loc::t("SearchLabelApplicationIcons"));
+        assert_ne!(app_icons.title, "ThemeApplicationIcons");
         let hits = search(&catalog, "ara");
         assert!(
             hits.iter().any(|entry| entry.row_id == "ShowSearchButton"),

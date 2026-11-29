@@ -155,8 +155,9 @@ mod imp {
     };
     use windows::UI::Composition::{
         CompositionBackdropBrush, CompositionBrush, CompositionColorBrush,
-        CompositionDrawingSurface, CompositionEffectSourceParameter, CompositionGeometricClip,
-        CompositionGraphicsDevice, CompositionRoundedRectangleGeometry, CompositionStretch,
+        CompositionDrawingSurface, CompositionEffectBrush, CompositionEffectFactory,
+        CompositionEffectSourceParameter, CompositionGeometricClip, CompositionGraphicsDevice,
+        CompositionRoundedRectangleGeometry, CompositionStretch, CompositionSurfaceBrush,
         Compositor, ContainerVisual, DropShadow, PointLight, SpriteVisual,
     };
     use windows::Win32::Foundation::{HWND as WinHwnd, POINT as WinPoint};
@@ -508,26 +509,55 @@ mod imp {
         top_flush: bool,
     }
 
+    /// Scope guard that runs a cleanup closure on early `?` returns unless disarmed.
+    struct CloseGuard<F: FnOnce()>(Option<F>);
+
+    impl<F: FnOnce()> CloseGuard<F> {
+        fn new(f: F) -> Self {
+            Self(Some(f))
+        }
+
+        fn disarm(mut self) {
+            self.0 = None;
+        }
+    }
+
+    impl<F: FnOnce()> Drop for CloseGuard<F> {
+        fn drop(&mut self) {
+            if let Some(f) = self.0.take() {
+                f();
+            }
+        }
+    }
+
     /// Live `Windows.UI.Composition` Clear Crystal glass host bound to one HWND.
     pub struct SpatialGlassHost {
-        compositor: Compositor,
-        _target: DesktopWindowTarget,
-        _d2d_device: ID2D1Device,
-        gfx_device: CompositionGraphicsDevice,
-        root: ContainerVisual,
-        backdrop: CompositionBackdropBrush,
-        point_light: PointLight,
-        geom: CompositionRoundedRectangleGeometry,
-        _clip: CompositionGeometricClip,
-        shadow_lift_visual: SpriteVisual,
-        drop_shadow_lift: DropShadow,
-        shadow_contact_visual: SpriteVisual,
-        drop_shadow_contact: DropShadow,
-        glass_visual: SpriteVisual,
-        rim_overlay_visual: SpriteVisual,
+        // Declared in reverse dependency order (leaves -> root -> target -> compositor)
+        // so Rust's post-Drop field teardown releases COM references cleanly.
+        effect_brush: Option<CompositionEffectBrush>,
+        effect_factory: Option<CompositionEffectFactory>,
+        tint_brush: Option<CompositionColorBrush>,
+        rim_mask_brush: Option<CompositionSurfaceBrush>,
+        pill_brush: Option<CompositionSurfaceBrush>,
+        overlay_brush: Option<CompositionSurfaceBrush>,
         pill_mask_surface: Option<CompositionDrawingSurface>,
         rim_mask_surface: Option<CompositionDrawingSurface>,
         rim_overlay_surface: Option<CompositionDrawingSurface>,
+        drop_shadow_lift: DropShadow,
+        drop_shadow_contact: DropShadow,
+        point_light: PointLight,
+        clip: CompositionGeometricClip,
+        geom: CompositionRoundedRectangleGeometry,
+        rim_overlay_visual: SpriteVisual,
+        glass_visual: SpriteVisual,
+        shadow_contact_visual: SpriteVisual,
+        shadow_lift_visual: SpriteVisual,
+        backdrop: CompositionBackdropBrush,
+        root: ContainerVisual,
+        gfx_device: CompositionGraphicsDevice,
+        target: DesktopWindowTarget,
+        compositor: Compositor,
+        _d2d_device: ID2D1Device,
         surface_key: Option<SurfaceKey>,
         config: SpatialGlassConfig,
         brush_dirty: bool,
@@ -542,6 +572,82 @@ mod imp {
         last_geom: Option<(u32, u32, u32, bool)>,
         /// Last successfully committed root opacity.
         last_opacity: f32,
+    }
+
+    impl Drop for SpatialGlassHost {
+        fn drop(&mut self) {
+            // WinRT Composition objects (`Compositor`, `DesktopWindowTarget`,
+            // `CompositionGraphicsDevice`, `CompositionDrawingSurface`, brushes, visuals)
+            // retain DWM channel/event/section kernel handles and GPU surface memory until
+            // `IClosable::Close()` is invoked explicitly. Dropping COM pointers alone leaves
+            // the `Compositor` pinned alive by the thread-local `DispatcherQueue`.
+            // Detach visual-tree references and close every `IClosable` in reverse dependency
+            // order before closing the `Compositor` itself.
+            if let Ok(targets) = self.point_light.Targets() {
+                let _ = targets.RemoveAll();
+            }
+            let _ = self.point_light.SetCoordinateSpace(None);
+            let _ = self.glass_visual.SetBrush(None);
+            let _ = self.glass_visual.SetClip(None);
+            let _ = self.rim_overlay_visual.SetBrush(None);
+            let _ = self.rim_overlay_visual.SetClip(None);
+            let _ = self.shadow_lift_visual.SetShadow(None);
+            let _ = self.shadow_contact_visual.SetShadow(None);
+            let _ = self.drop_shadow_lift.SetMask(None);
+            let _ = self.drop_shadow_contact.SetMask(None);
+            if let Ok(children) = self.root.Children() {
+                let _ = children.RemoveAll();
+            }
+            let _ = self.target.SetRoot(None);
+            let _ = self.clip.SetGeometry(None);
+
+            if let Some(brush) = self.effect_brush.take() {
+                let _ = brush.Close();
+            }
+            if let Some(factory) = self.effect_factory.take() {
+                let _ = factory.Close();
+            }
+            if let Some(brush) = self.tint_brush.take() {
+                let _ = brush.Close();
+            }
+            if let Some(brush) = self.rim_mask_brush.take() {
+                let _ = brush.SetSurface(None);
+                let _ = brush.Close();
+            }
+            if let Some(brush) = self.pill_brush.take() {
+                let _ = brush.SetSurface(None);
+                let _ = brush.Close();
+            }
+            if let Some(brush) = self.overlay_brush.take() {
+                let _ = brush.SetSurface(None);
+                let _ = brush.Close();
+            }
+            let _ = self.backdrop.Close();
+
+            if let Some(surf) = self.pill_mask_surface.take() {
+                let _ = surf.Close();
+            }
+            if let Some(surf) = self.rim_mask_surface.take() {
+                let _ = surf.Close();
+            }
+            if let Some(surf) = self.rim_overlay_surface.take() {
+                let _ = surf.Close();
+            }
+
+            let _ = self.drop_shadow_lift.Close();
+            let _ = self.drop_shadow_contact.Close();
+            let _ = self.point_light.Close();
+            let _ = self.clip.Close();
+            let _ = self.geom.Close();
+            let _ = self.rim_overlay_visual.Close();
+            let _ = self.glass_visual.Close();
+            let _ = self.shadow_contact_visual.Close();
+            let _ = self.shadow_lift_visual.Close();
+            let _ = self.root.Close();
+            let _ = self.gfx_device.Close();
+            let _ = self.target.Close();
+            let _ = self.compositor.Close();
+        }
     }
 
     impl SpatialGlassHost {
@@ -570,15 +676,34 @@ mod imp {
         ) -> WinResult<Self> {
             ensure_dispatcher_queue()?;
             let compositor = Compositor::new()?;
+            let compositor_guard = {
+                let c = compositor.clone();
+                CloseGuard::new(move || {
+                    let _ = c.Close();
+                })
+            };
             let desktop_interop: ICompositorDesktopInterop = compositor.cast()?;
             let target = unsafe {
                 desktop_interop.CreateDesktopWindowTarget(WinHwnd(hwnd as _), is_topmost)?
+            };
+            let target_guard = {
+                let t = target.clone();
+                CloseGuard::new(move || {
+                    let _ = t.SetRoot(None);
+                    let _ = t.Close();
+                })
             };
 
             let (_, d2d_device) = shared_d2d_resources()?;
 
             let comp_interop: ICompositorInterop = compositor.cast()?;
             let gfx_device = unsafe { comp_interop.CreateGraphicsDevice(&d2d_device)? };
+            let gfx_guard = {
+                let g = gfx_device.clone();
+                CloseGuard::new(move || {
+                    let _ = g.Close();
+                })
+            };
 
             let root = compositor.CreateContainerVisual()?;
             root.SetIsVisible(config.enabled)?;
@@ -624,25 +749,35 @@ mod imp {
             })?;
             point_light.Targets()?.Add(&glass_visual)?;
 
+            gfx_guard.disarm();
+            target_guard.disarm();
+            compositor_guard.disarm();
+
             Ok(Self {
-                compositor,
-                _target: target,
-                _d2d_device: d2d_device,
-                gfx_device,
-                root,
-                backdrop,
-                point_light,
-                geom,
-                _clip: clip,
-                shadow_lift_visual,
-                drop_shadow_lift,
-                shadow_contact_visual,
-                drop_shadow_contact,
-                glass_visual,
-                rim_overlay_visual,
+                effect_brush: None,
+                effect_factory: None,
+                tint_brush: None,
+                rim_mask_brush: None,
+                pill_brush: None,
+                overlay_brush: None,
                 pill_mask_surface: None,
                 rim_mask_surface: None,
                 rim_overlay_surface: None,
+                drop_shadow_lift,
+                drop_shadow_contact,
+                point_light,
+                clip,
+                geom,
+                rim_overlay_visual,
+                glass_visual,
+                shadow_contact_visual,
+                shadow_lift_visual,
+                backdrop,
+                root,
+                gfx_device,
+                target,
+                compositor,
+                _d2d_device: d2d_device,
                 surface_key: None,
                 config,
                 brush_dirty: true,
@@ -924,8 +1059,21 @@ mod imp {
                 DirectXPixelFormat::B8G8R8A8UIntNormalized,
                 DirectXAlphaMode::Premultiplied,
             )?;
+            let pill_surf_guard = {
+                let s = pill_surf.clone();
+                CloseGuard::new(move || {
+                    let _ = s.Close();
+                })
+            };
             upload_pill_mask(&pill_surf, w_px, h_px, radius_px, self.config.top_flush)?;
             let pill_brush = self.compositor.CreateSurfaceBrushWithSurface(&pill_surf)?;
+            let pill_brush_guard = {
+                let b = pill_brush.clone();
+                CloseGuard::new(move || {
+                    let _ = b.SetSurface(None);
+                    let _ = b.Close();
+                })
+            };
             pill_brush.SetStretch(CompositionStretch::Fill)?;
 
             self.drop_shadow_lift.SetMask(&pill_brush)?;
@@ -948,27 +1096,68 @@ mod imp {
                 Z: 0.0,
             })?;
             self.sync_shadow_visibility()?;
-            self.pill_mask_surface = Some(pill_surf);
+            pill_brush_guard.disarm();
+            pill_surf_guard.disarm();
+            if let Some(old_brush) = self.pill_brush.replace(pill_brush) {
+                let _ = old_brush.SetSurface(None);
+                let _ = old_brush.Close();
+            }
+            if let Some(old_surf) = self.pill_mask_surface.replace(pill_surf) {
+                let _ = old_surf.Close();
+            }
 
             let rim_surf = self.gfx_device.CreateDrawingSurface(
                 sz,
                 DirectXPixelFormat::B8G8R8A8UIntNormalized,
                 DirectXAlphaMode::Premultiplied,
             )?;
+            let rim_surf_guard = {
+                let s = rim_surf.clone();
+                CloseGuard::new(move || {
+                    let _ = s.Close();
+                })
+            };
             upload_razor_rim_mask(&rim_surf, w_px, h_px, radius_px, dpi, self.config.top_flush)?;
-            self.rim_mask_surface = Some(rim_surf);
+            if let Some(ref brush) = self.rim_mask_brush {
+                let _ = brush.SetSurface(&rim_surf);
+            }
+            rim_surf_guard.disarm();
+            if let Some(old_surf) = self.rim_mask_surface.replace(rim_surf) {
+                let _ = old_surf.Close();
+            }
 
             let overlay_surf = self.gfx_device.CreateDrawingSurface(
                 sz,
                 DirectXPixelFormat::B8G8R8A8UIntNormalized,
                 DirectXAlphaMode::Premultiplied,
             )?;
+            let overlay_surf_guard = {
+                let s = overlay_surf.clone();
+                CloseGuard::new(move || {
+                    let _ = s.Close();
+                })
+            };
             let overlay_brush = self
                 .compositor
                 .CreateSurfaceBrushWithSurface(&overlay_surf)?;
+            let overlay_brush_guard = {
+                let b = overlay_brush.clone();
+                CloseGuard::new(move || {
+                    let _ = b.SetSurface(None);
+                    let _ = b.Close();
+                })
+            };
             overlay_brush.SetStretch(CompositionStretch::Fill)?;
             self.rim_overlay_visual.SetBrush(&overlay_brush)?;
-            self.rim_overlay_surface = Some(overlay_surf);
+            overlay_brush_guard.disarm();
+            overlay_surf_guard.disarm();
+            if let Some(old_brush) = self.overlay_brush.replace(overlay_brush) {
+                let _ = old_brush.SetSurface(None);
+                let _ = old_brush.Close();
+            }
+            if let Some(old_surf) = self.rim_overlay_surface.replace(overlay_surf) {
+                let _ = old_surf.Close();
+            }
             self.redraw_static_rim(w_px, h_px, radius_px, dpi)?;
             Ok(())
         }
@@ -984,6 +1173,12 @@ mod imp {
             };
             let tint_brush: CompositionColorBrush =
                 self.compositor.CreateColorBrushWithColor(tint_rgb)?;
+            let tint_brush_guard = {
+                let b = tint_brush.clone();
+                CloseGuard::new(move || {
+                    let _ = b.Close();
+                })
+            };
 
             let backdrop_param: IGraphicsEffectSource =
                 CompositionEffectSourceParameter::Create(&HSTRING::from("Backdrop"))?.cast()?;
@@ -1070,16 +1265,63 @@ mod imp {
             };
 
             let factory = self.compositor.CreateEffectFactory(&final_effect)?;
+            let factory_guard = {
+                let f = factory.clone();
+                CloseGuard::new(move || {
+                    let _ = f.Close();
+                })
+            };
             let effect_brush = factory.CreateBrush()?;
+            let effect_brush_guard = {
+                let b = effect_brush.clone();
+                CloseGuard::new(move || {
+                    let _ = b.Close();
+                })
+            };
             effect_brush.SetSourceParameter(&HSTRING::from("Backdrop"), &self.backdrop)?;
             effect_brush.SetSourceParameter(&HSTRING::from("Tint"), &tint_brush)?;
-            if want_rim_light && let Some(ref rim_surf) = self.rim_mask_surface {
-                let rim_mask_brush = self.compositor.CreateSurfaceBrushWithSurface(rim_surf)?;
-                rim_mask_brush.SetStretch(CompositionStretch::Fill)?;
-                effect_brush.SetSourceParameter(&HSTRING::from("RimMask"), &rim_mask_brush)?;
-            }
+            let mut rim_mask_brush_guard = None;
+            let new_rim_mask_brush =
+                if want_rim_light && let Some(ref rim_surf) = self.rim_mask_surface {
+                    let rim_mask_brush = self.compositor.CreateSurfaceBrushWithSurface(rim_surf)?;
+                    let b = rim_mask_brush.clone();
+                    rim_mask_brush_guard = Some(CloseGuard::new(move || {
+                        let _ = b.SetSurface(None);
+                        let _ = b.Close();
+                    }));
+                    rim_mask_brush.SetStretch(CompositionStretch::Fill)?;
+                    effect_brush.SetSourceParameter(&HSTRING::from("RimMask"), &rim_mask_brush)?;
+                    Some(rim_mask_brush)
+                } else {
+                    None
+                };
             let brush: CompositionBrush = effect_brush.cast()?;
             self.glass_visual.SetBrush(&brush)?;
+
+            if let Some(guard) = rim_mask_brush_guard {
+                guard.disarm();
+            }
+            effect_brush_guard.disarm();
+            factory_guard.disarm();
+            tint_brush_guard.disarm();
+
+            if let Some(old) = self.effect_brush.replace(effect_brush) {
+                let _ = old.Close();
+            }
+            if let Some(old) = self.effect_factory.replace(factory) {
+                let _ = old.Close();
+            }
+            if let Some(old) = self.tint_brush.replace(tint_brush) {
+                let _ = old.Close();
+            }
+            let old_rim_mask_brush = match new_rim_mask_brush {
+                Some(b) => self.rim_mask_brush.replace(b),
+                None => self.rim_mask_brush.take(),
+            };
+            if let Some(old) = old_rim_mask_brush {
+                let _ = old.SetSurface(None);
+                let _ = old.Close();
+            }
 
             self.point_light.SetColor(point_light_color(p))?;
             self.drop_shadow_lift.SetColor(if p.is_dark {
@@ -1106,6 +1348,7 @@ mod imp {
             let ox = offset.x as f32;
             let oy = offset.y as f32;
             let is_dark = self.config.is_dark;
+            let top_flush = self.config.top_flush;
             let edge_scale = (self.config.edge_glow / 0.88).clamp(0.0, 1.35);
             let (rim_r, rim_g, rim_b) = match self.config.rim_rgb {
                 Some(rim) => blend_with_white(rim, 0.65),
@@ -1114,13 +1357,15 @@ mod imp {
 
             // EndDraw must run even if a gradient/brush creation fails below,
             // otherwise the surface stays locked and every later repaint fails.
+            // Move `dc` into the draw closure so it is released before `EndDraw`.
             crate::design::d2d::with_surface_draw(
-                || unsafe {
+                move || unsafe {
+                    let dc = dc;
                     dc.SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
                     dc.Clear(Some(&rgba_f(0, 0, 0, 0.0)));
 
                     if edge_scale > 0.01 {
-                        let top_shift = if self.config.top_flush { -r } else { 0.0 };
+                        let top_shift = if top_flush { -r } else { 0.0 };
                         // Subtle whisper of top atmospheric glass sheen.
                         let sheen_stops = [
                             D2D1_GRADIENT_STOP {
@@ -1270,7 +1515,8 @@ mod imp {
         let oy = offset.y as f32;
         let top_shift = if top_flush { -radius_px } else { 0.0 };
         crate::design::d2d::with_surface_draw(
-            || unsafe {
+            move || unsafe {
+                let dc = dc;
                 dc.SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
                 dc.Clear(Some(&rgba_f(0, 0, 0, 0.0)));
                 let white = dc.CreateSolidColorBrush(&rgba_f(255, 255, 255, 1.0), None)?;
@@ -1312,7 +1558,8 @@ mod imp {
         let inset = stroke_w * 0.5;
         let top_shift = if top_flush { -radius_px } else { 0.0 };
         crate::design::d2d::with_surface_draw(
-            || unsafe {
+            move || unsafe {
+                let dc = dc;
                 dc.SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
                 dc.Clear(Some(&rgba_f(0, 0, 0, 0.0)));
                 let white = dc.CreateSolidColorBrush(&rgba_f(255, 255, 255, 1.0), None)?;
@@ -1391,14 +1638,32 @@ mod imp {
     /// Draws premultiplied-alpha Direct2D content directly onto an `IDCompositionSurface` so the
     /// live Clear Crystal glass backdrop underneath shines through untouched.
     pub struct DCompForeground {
-        device: windows::Win32::Graphics::DirectComposition::IDCompositionDevice,
-        _target: windows::Win32::Graphics::DirectComposition::IDCompositionTarget,
-        root: windows::Win32::Graphics::DirectComposition::IDCompositionVisual,
+        // Declared in reverse dependency order so surfaces, visuals, and target
+        // release before the owning `IDCompositionDevice`.
+        spare: Option<windows::Win32::Graphics::DirectComposition::IDCompositionSurface>,
         surface: Option<windows::Win32::Graphics::DirectComposition::IDCompositionSurface>,
         opacity: Option<windows::Win32::Graphics::DirectComposition::IDCompositionVisual3>,
+        root: windows::Win32::Graphics::DirectComposition::IDCompositionVisual,
+        target: windows::Win32::Graphics::DirectComposition::IDCompositionTarget,
+        device: windows::Win32::Graphics::DirectComposition::IDCompositionDevice,
         alpha: Option<f32>,
-        spare: Option<windows::Win32::Graphics::DirectComposition::IDCompositionSurface>,
         surface_size: (u32, u32),
+    }
+
+    impl Drop for DCompForeground {
+        fn drop(&mut self) {
+            // Detach the foreground surface and visual tree from DWM and commit
+            // before dropping the COM objects so DWM drops server-side surface and
+            // target references immediately instead of holding them until HWND teardown.
+            unsafe {
+                let _ = self.root.SetContent(None);
+                let _ = self.target.SetRoot(None);
+                let _ = self.device.Commit();
+            }
+            self.surface = None;
+            self.spare = None;
+            self.opacity = None;
+        }
     }
 
     impl DCompForeground {
@@ -1423,13 +1688,13 @@ mod imp {
                 device.Commit()?;
             }
             Ok(Self {
-                device,
-                _target: target,
-                opacity: root.cast().ok(),
-                alpha: Some(1.0),
-                root,
-                surface: None,
                 spare: None,
+                surface: None,
+                opacity: root.cast().ok(),
+                root,
+                target,
+                device,
+                alpha: Some(1.0),
                 surface_size: (0, 0),
             })
         }
@@ -1507,6 +1772,7 @@ mod imp {
                 }));
             }
             let draw_res = draw_fn(&dc);
+            drop(dc);
             unsafe {
                 surface.EndDraw()?;
                 draw_res?;
