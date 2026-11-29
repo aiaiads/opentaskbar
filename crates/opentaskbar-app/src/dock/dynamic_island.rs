@@ -157,8 +157,35 @@ pub const AGENT_OVERLAY_SIZE: (f32, f32) = (460.0, 124.0);
 const EDGE_REVEAL_DIPS: f32 = 6.0;
 /// The owner island polls HUD / notifications / privacy / agents at most this often.
 const SERVICES_POLL_INTERVAL: Duration = Duration::from_millis(250);
-/// Reveal auto-close used when `DynamicIslandAutoCloseSecs` is `0` (never collapse details).
-const REVEAL_FALLBACK_CLOSE_MS: u32 = 1500;
+/// Auto-hide close delay once the pointer leaves the island (matches dock `AUTOHIDE_DELAY_MS`).
+const AUTO_HIDE_CLOSE_MS: u32 = 400;
+/// Collapse delay for an unexpanded hover-reveal in Minimal/Closed idle mode.
+const REVEAL_CLOSE_MS: u32 = 600;
+
+/// Computes how long to wait after pointer exit before collapsing `expanded` / `revealed`.
+fn compute_auto_close_delay_ms(
+    pinned: bool,
+    flyout_open: bool,
+    auto_hide: bool,
+    revealed: bool,
+    expanded: bool,
+    auto_close_secs: u32,
+) -> Option<u32> {
+    if pinned || flyout_open || (!revealed && !expanded) {
+        return None;
+    }
+    if auto_hide {
+        return Some(AUTO_HIDE_CLOSE_MS);
+    }
+    if !expanded {
+        return Some(REVEAL_CLOSE_MS);
+    }
+    if auto_close_secs == 0 {
+        revealed.then_some(REVEAL_CLOSE_MS)
+    } else {
+        Some(auto_close_secs.saturating_mul(1000))
+    }
+}
 /// An expiring overlay under the pointer is checked again after this delay.
 const OVERLAY_HOVER_RECHECK_MS: u32 = 800;
 const GULP_DURATION_SECS: f32 = 0.32;
@@ -2730,13 +2757,9 @@ impl DynamicIslandWindow {
         }
     }
 
-    /// Mirrors the owner's privacy bitmask into this island's chrome (redraw only on change).
+    /// Privacy indicator dots are disabled on the Dynamic Island capsule.
     fn sync_privacy_dots(&mut self) {
-        let bits = if self.settings.privacy_indicators_enabled() {
-            PRIVACY_BITS.with(std::cell::Cell::get) & 0b11
-        } else {
-            0
-        };
+        let bits = 0;
         if bits == self.privacy_dots {
             return;
         }
@@ -2999,15 +3022,14 @@ impl DynamicIslandWindow {
     }
 
     fn auto_close_delay_ms(&self) -> Option<u32> {
-        if self.pinned || self.flyout_open {
-            return None;
-        }
-        let secs = self.settings.dynamic_island_auto_close_secs();
-        match (secs, self.revealed, self.island.expanded) {
-            (0, true, _) => Some(REVEAL_FALLBACK_CLOSE_MS),
-            (0, false, _) | (_, false, false) => None,
-            (secs, _, _) => Some(secs.saturating_mul(1000)),
-        }
+        compute_auto_close_delay_ms(
+            self.pinned,
+            self.flyout_open,
+            self.settings.dynamic_island_auto_hide,
+            self.revealed,
+            self.island.expanded,
+            self.settings.dynamic_island_auto_close_secs(),
+        )
     }
 
     fn arm_auto_close(&mut self) {
@@ -3520,7 +3542,6 @@ impl DynamicIslandWindow {
             dividers_dips: &dividers,
             show_pin,
             pinned: self.pinned,
-            privacy_dots: self.privacy_dots,
             waveform_active,
             minimal,
             lyric_pill,
@@ -4220,6 +4241,23 @@ impl DynamicIslandWindow {
                 self.position_window();
             }
             self.render_all();
+        }
+
+        if self.is_visible
+            && self.pointer_inside
+            && !self.is_dragging
+            && !self.pointer_down
+            && let Some(pt) = cursor_pos()
+        {
+            let rect = self.visible_island_rect();
+            let inside =
+                pt.x >= rect.left && pt.x < rect.right && pt.y >= rect.top && pt.y < rect.bottom;
+            if !inside {
+                self.handle_mouse_leave();
+                if self.settings.dynamic_island_auto_hide {
+                    return;
+                }
+            }
         }
 
         let fg_probe = win32::try_get_foreground_application_window();
@@ -6354,5 +6392,49 @@ mod tests {
         assert!((MINIMAL_MIN_WIDTH_DIPS..=MINIMAL_MAX_WIDTH_DIPS).contains(&mid));
         assert_eq!(truncate_line("  short  ", 10), "short");
         assert_eq!(truncate_line("abcdefghijkl", 5).chars().count(), 5);
+    }
+
+    #[test]
+    fn auto_close_delay_uses_fast_close_for_auto_hide_and_unexpanded_reveal() {
+        assert_eq!(
+            compute_auto_close_delay_ms(false, false, true, true, false, 12),
+            Some(AUTO_HIDE_CLOSE_MS)
+        );
+        assert_eq!(
+            compute_auto_close_delay_ms(false, false, true, true, true, 12),
+            Some(AUTO_HIDE_CLOSE_MS)
+        );
+        assert_eq!(
+            compute_auto_close_delay_ms(false, false, true, false, true, 0),
+            Some(AUTO_HIDE_CLOSE_MS)
+        );
+        assert_eq!(
+            compute_auto_close_delay_ms(false, false, false, true, false, 12),
+            Some(REVEAL_CLOSE_MS)
+        );
+        assert_eq!(
+            compute_auto_close_delay_ms(false, false, false, false, true, 12),
+            Some(12_000)
+        );
+        assert_eq!(
+            compute_auto_close_delay_ms(false, false, false, false, true, 0),
+            None
+        );
+        assert_eq!(
+            compute_auto_close_delay_ms(false, false, false, true, true, 0),
+            Some(REVEAL_CLOSE_MS)
+        );
+        assert_eq!(
+            compute_auto_close_delay_ms(true, false, true, true, true, 12),
+            None
+        );
+        assert_eq!(
+            compute_auto_close_delay_ms(false, true, true, true, true, 12),
+            None
+        );
+        assert_eq!(
+            compute_auto_close_delay_ms(false, false, true, false, false, 12),
+            None
+        );
     }
 }

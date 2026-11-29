@@ -4432,11 +4432,9 @@ pub struct IslandChromeRender<'a> {
     /// Draw the pin toggle in `layout.pin` (expanded, hovered or pinned island).
     pub show_pin: bool,
     pub pinned: bool,
-    /// N9 privacy dots: `bit 0` = microphone (amber), `bit 1` = camera (green).
-    pub privacy_dots: u8,
     pub waveform_active: bool,
     /// Slim resting capsule (`DynamicIslandIdleMode::Minimal`): no navigation chrome, only
-    /// `lyric_pill` (lyric / clock / track / AI usage line), the waveform and privacy dots.
+    /// `lyric_pill` (lyric / clock / track / AI usage line) and the waveform.
     pub minimal: bool,
     /// Trimmed one-line text of the minimal capsule.
     pub lyric_pill: Option<&'a str>,
@@ -4480,43 +4478,6 @@ pub struct IslandOverlayRender<'a> {
     pub is_dark: bool,
     pub hovered: Option<IslandOverlayButton>,
     pub pressed: Option<IslandOverlayButton>,
-}
-
-/// N9: crisp 6 DIP glowing privacy dots (microphone amber, camera green) starting at `cx`.
-unsafe fn draw_privacy_dots(dc: &ID2D1DeviceContext, cx: f32, cy: f32, bits: u8) -> Result<()> {
-    const MIC_AMBER: Rgb = (255, 159, 10);
-    const CAMERA_GREEN: Rgb = (52, 199, 89);
-    let mut x = cx;
-    for (bit, color) in [(0b01_u8, MIC_AMBER), (0b10_u8, CAMERA_GREEN)] {
-        if bits & bit == 0 {
-            continue;
-        }
-        // SAFETY: `dc` is inside an active `BeginDraw` on the UI thread.
-        unsafe {
-            let glow =
-                dc.CreateSolidColorBrush(&color_rgba(color.0, color.1, color.2, 0.28), None)?;
-            dc.FillEllipse(
-                &D2D1_ELLIPSE {
-                    point: Vector2 { X: x, Y: cy },
-                    radiusX: 5.0,
-                    radiusY: 5.0,
-                },
-                &glow,
-            );
-            let core =
-                dc.CreateSolidColorBrush(&color_rgba(color.0, color.1, color.2, 1.0), None)?;
-            dc.FillEllipse(
-                &D2D1_ELLIPSE {
-                    point: Vector2 { X: x, Y: cy },
-                    radiusX: 3.0,
-                    radiusY: 3.0,
-                },
-                &core,
-            );
-        }
-        x -= 10.0;
-    }
-    Ok(())
 }
 
 /// Everything `create_island_detail_surface` needs to draw the expanded detail card.
@@ -4743,24 +4704,9 @@ impl DcompEngine {
 
             let wave_on = r.waveform_active;
             if r.minimal {
-                // Slim resting capsule: `[dots] line [waveform]`, symmetric side reserves.
+                // Slim resting capsule: `line [waveform]`, symmetric side reserves.
                 let pad = (radius * 0.55).clamp(10.0, 16.0);
-                let dots_w: f32 = match r.privacy_dots & 0b11 {
-                    0 => 0.0,
-                    0b11 => 22.0,
-                    _ => 12.0,
-                };
-                let wave_w: f32 = if wave_on { 22.0 } else { 0.0 };
-                let side = dots_w.max(wave_w);
-                if r.privacy_dots & 0b11 != 0 {
-                    let first = pad
-                        + if r.privacy_dots & 0b11 == 0b11 {
-                            13.0
-                        } else {
-                            3.0
-                        };
-                    draw_privacy_dots(dc, first, h * 0.5, r.privacy_dots)?;
-                }
+                let side: f32 = if wave_on { 22.0 } else { 0.0 };
                 if let (Some(text), Some(fmt)) = (r.lyric_pill, fmt_line.as_ref())
                     && !text.is_empty()
                 {
@@ -4787,17 +4733,6 @@ impl DcompEngine {
                             D2D1_DRAW_TEXT_OPTIONS_NONE,
                         );
                     }
-                }
-            } else {
-                if r.privacy_dots & 0b11 != 0 {
-                    // Top-trailing capsule corner, inside the rounded edge.
-                    let cx = w - (radius * 0.62).max(14.0);
-                    let cy = if r.top_flush {
-                        8.0
-                    } else {
-                        9.0_f32.min(h * 0.5)
-                    };
-                    draw_privacy_dots(dc, cx, cy, r.privacy_dots)?;
                 }
             }
             dc.SetTransform(&prev);
