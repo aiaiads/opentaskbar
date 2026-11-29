@@ -319,7 +319,9 @@ pub enum WidgetChipSpec {
     Media {
         title: String,
         artist: String,
-        time_text: String,
+        position_text: String,
+        duration_text: String,
+        progress: f32,
     },
     /// `AudioWidget.xaml`: `[Speaker 16px] [12.5px SemiBold 67%]` (scroll adjusts, click opens mixer)
     Audio { volume: u32, muted: bool },
@@ -523,11 +525,16 @@ impl WidgetChipSpec {
             Self::Media {
                 title,
                 artist,
-                time_text,
+                position_text,
+                duration_text,
+                ..
             } => vec![
                 line("WidgetDetailTitle", title.clone()),
                 line("WidgetDetailArtist", artist.clone()),
-                line("WidgetDetailElapsed", time_text.clone()),
+                line(
+                    "WidgetDetailElapsed",
+                    format!("{position_text} / {duration_text}"),
+                ),
             ],
             Self::Audio { volume, muted } => vec![
                 line("Volume", crate::widgets::format_percent(*volume)),
@@ -2793,7 +2800,9 @@ impl DcompEngine {
                 WidgetChipSpec::Media {
                     title,
                     artist,
-                    time_text,
+                    position_text,
+                    duration_text,
+                    progress,
                 } => {
                     draw_card(border_rgb)?;
                     let hint = crate::widgets::chip_media_hint();
@@ -2914,12 +2923,33 @@ impl DcompEngine {
                         let controls_l = (width_dips - 88.0).max(info_l + 24.0);
                         let mid = height_dips * 0.50;
                         draw_text(title, &fmt_11_b_l, rect(info_l, 1.0, controls_l - 4.0, mid), &p_brush);
-                        let subtitle = if artist.is_empty() {
-                            time_text.clone()
-                        } else {
-                            format!("{artist} · {time_text}")
-                        };
-                        draw_text(&subtitle, &fmt_9_l, rect(info_l, mid, controls_l - 4.0, height_dips - 1.0), &s_brush);
+                        if !artist.is_empty() {
+                            draw_text(artist, &fmt_10_l, rect(info_l, mid - 1.0, controls_l - 4.0, (height_dips - 15.0).max(mid + 7.0)), &s_brush);
+                        }
+
+                        let elapsed_w = measure_text_w(position_text, &fmt_9_l).min(34.0);
+                        let duration_w = measure_text_w(duration_text, &fmt_9_l).min(34.0);
+                        let time_y = (height_dips - 16.0).max(mid + 7.0);
+                        draw_text(position_text, &fmt_9_l, rect(8.0, time_y, 8.0 + elapsed_w, height_dips - 4.0), &s_brush);
+                        let duration_x = (width_dips - 8.0 - duration_w).max(8.0 + elapsed_w + 8.0);
+                        draw_text(duration_text, &fmt_9_l, rect(duration_x, time_y, width_dips - 8.0, height_dips - 4.0), &s_brush);
+                        let bar_x = 8.0 + elapsed_w + 5.0;
+                        let bar_width = duration_x - bar_x - 5.0;
+                        if bar_width > 4.0 {
+                            draw_bar(
+                                dc,
+                                bar_x,
+                                height_dips - 5.0,
+                                bar_width,
+                                2.5,
+                                1.25,
+                                *progress,
+                                1.5,
+                                &tr_brush,
+                                pal.accent,
+                                0.94,
+                            )?;
+                        }
 
                         // 3 sub-buttons: 0=Prev, 1=Play/Pause (dynamic glyph), 2=Next
                         let play_glyph = if hint.playing { "\u{E769}" } else { "\u{E768}" };
@@ -2949,9 +2979,6 @@ impl DcompEngine {
                                 pal.text_primary
                             };
                             draw_glyph(glyph, brc, if i == 1 { 12.0 } else { 10.5 }, glyph_col, 0.95)?;
-                        }
-                        if hint.progress > 0.005 {
-                            draw_chip_ratio(hint.progress, pal.accent)?;
                         }
                     }
                 }
@@ -5414,7 +5441,9 @@ mod tests {
         let media = WidgetChipSpec::Media {
             title: "Track".to_owned(),
             artist: "Artist".to_owned(),
-            time_text: "0:10 / 3:45".to_owned(),
+            position_text: "0:10".to_owned(),
+            duration_text: "3:45".to_owned(),
+            progress: 0.05,
         };
         crate::widgets::set_chip_media_hint(crate::widgets::MediaChipHint {
             playing: false,

@@ -5705,7 +5705,9 @@ impl SettingsView {
             WidgetChipSpec::Media {
                 title,
                 artist,
-                time_text,
+                position_text,
+                duration_text,
+                progress,
             } => chip(
                 hrow(7.0)
                     .child(
@@ -5722,7 +5724,12 @@ impl SettingsView {
                                     artist
                                 },
                             ))
-                            .child(txt(8.0, sub, time_text)),
+                            .child(
+                                hrow(3.0)
+                                    .child(txt(8.0, sub, position_text))
+                                    .child(mini_bar(progress, pal.accent, 28.0))
+                                    .child(txt(8.0, sub, duration_text)),
+                            ),
                     )
                     .child(vdiv())
                     .child(icon_glyph("\u{E892}", 10.0, fg))
@@ -11311,10 +11318,8 @@ impl SettingsView {
                 .bg(rgba(if accent_tinted {
                     t.accent_soft
                 } else {
-                    t.surface_muted
+                    t.surface
                 }))
-                .border_1()
-                .border_color(rgba(if accent_tinted { t.accent } else { t.border }))
                 .text_size(px(fonts::scaled_size(11.0)))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .text_color(rgba(if accent_tinted {
@@ -11341,10 +11346,10 @@ impl SettingsView {
                 let live_caps = hotkey::keycap_labels(rec.modifiers as u32, None);
                 let pill = div()
                     .id(btn_id)
-                    .min_w(px(140.0))
-                    .h(px(30.0))
-                    .px(px(8.0))
-                    .rounded(px(8.0))
+                    .min_w(px(148.0))
+                    .h(px(34.0))
+                    .px(px(10.0))
+                    .rounded(px(9.0))
                     .bg(rgba(t.accent_soft))
                     .border_1()
                     .border_color(rgba(t.accent))
@@ -11394,21 +11399,21 @@ impl SettingsView {
                 } else if has_conflict {
                     warn_bd
                 } else {
-                    t.border
+                    0x00000000
                 };
                 let mut pill = div()
                     .id(btn_id)
-                    .min_w(px(140.0))
-                    .h(px(30.0))
-                    .px(px(8.0))
-                    .rounded(px(8.0))
-                    .bg(rgba(t.surface))
+                    .min_w(px(148.0))
+                    .h(px(34.0))
+                    .px(px(10.0))
+                    .rounded(px(9.0))
+                    .bg(rgba(t.surface_muted))
                     .border_1()
                     .border_color(rgba(idle_border))
                     .flex()
                     .items_center()
-                    .justify_center()
-                    .gap(px(4.0))
+                    .justify_between()
+                    .gap(px(7.0))
                     .cursor_pointer()
                     .hover(move |style| style.bg(rgba(hover_bg)).border_color(rgba(hover_border)))
                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -11425,11 +11430,11 @@ impl SettingsView {
                             .child(loc::t("HotkeyDisabled")),
                     );
                 }
+                pill = pill.child(icon_glyph("\u{E70F}", 12.0, t.text_secondary));
                 pill.into_any_element()
             };
 
             let clear_hover_bg = t.destructive_soft;
-            let clear_hover_bd = t.destructive;
             div()
                 .flex()
                 .items_center()
@@ -11445,15 +11450,8 @@ impl SettingsView {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .bg(rgba(t.surface))
-                            .border_1()
-                            .border_color(rgba(t.border))
                             .cursor_pointer()
-                            .hover(move |style| {
-                                style
-                                    .bg(rgba(clear_hover_bg))
-                                    .border_color(rgba(clear_hover_bd))
-                            })
+                            .hover(move |style| style.bg(rgba(clear_hover_bg)))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.clear_hotkey(slot, window, cx);
                             }))
@@ -11672,20 +11670,31 @@ impl SettingsView {
                             cx,
                         ),
                     ),
-                    div()
-                        .w_full()
-                        .text_size(px(fonts::scaled_size(12.0)))
-                        .text_color(rgba(t.text_secondary))
-                        .child(self.update_status.clone())
-                        .into_any_element(),
                     {
-                        let mut controls = div().w_full().flex().gap(px(6.0)).child(button(
-                            "btn-check-update",
-                            t,
-                            loc::t("CheckForUpdates"),
-                            ButtonVariant::Secondary,
-                            cx.listener(|this, _, window, cx| this.check_updates(window, cx)),
-                        ));
+                        let mut controls = div()
+                            .w_full()
+                            .px(px(16.0))
+                            .py(px(10.0))
+                            .flex()
+                            .items_center()
+                            .gap(px(8.0))
+                            .child(button(
+                                "btn-check-update",
+                                t,
+                                loc::t("CheckForUpdates"),
+                                ButtonVariant::Secondary,
+                                cx.listener(|this, _, window, cx| this.check_updates(window, cx)),
+                            ))
+                            .when(!self.update_status.is_empty(), |row| {
+                                row.child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .text_size(px(fonts::scaled_size(12.0)))
+                                        .text_color(rgba(t.text_secondary))
+                                        .child(self.update_status.clone()),
+                                )
+                            });
                         if let Some(release) = &self.update_release {
                             controls = controls.child(button(
                                 "btn-download-update",

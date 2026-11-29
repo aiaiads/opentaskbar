@@ -27,9 +27,8 @@ const ROW_INSET: f32 = 16.0;
 /// Shared width of right-column controls (dropdown triggers, steppers) so a card's
 /// controls form one aligned vertical rail.
 const CONTROL_RAIL_WIDTH: f32 = 164.0;
-/// Fixed, right-aligned slider readout column; wide enough for "Otomatik" / "%132" so every
-/// slider track in a card starts and ends at the same x.
-const SLIDER_VALUE_WIDTH: f32 = 76.0;
+/// Fixed, right-aligned slider readout column wide enough for localized mode + value labels.
+const SLIDER_VALUE_WIDTH: f32 = 144.0;
 // Stepper = 2 x 28px buttons + 46px readout + gaps/padding/border; it must fit the rail.
 const _: () = assert!(CONTROL_RAIL_WIDTH >= 28.0 * 2.0 + 46.0 + 8.0 + 4.0 + 2.0);
 
