@@ -1,0 +1,504 @@
+// Legacy Win32/DirectComposition/GPUI FFI glue; new unsafe blocks must carry SAFETY comments.
+#![allow(clippy::undocumented_unsafe_blocks)]
+// Best-effort filesystem/registration cleanup; failures are intentionally ignored.
+#![allow(clippy::let_underscore_untyped)]
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::cast_lossless)]
+use crate::ui::flyout::*;
+
+/// Largest flyout height (physical px) that keeps the whole popup, including its
+/// bottom controls, inside the work area `work` (inset by `margin`). An anchored
+/// popup only gets the room on its own side of the anchor, but never less than a
+/// usable minimum: below that it is better to slide over the anchor than to shrink.
+pub fn flyout_available_height(
+    edge: FlyoutEdge,
+    anchored: bool,
+    work: &RECT,
+    anchor_y: i32,
+    margin: i32,
+    min_h: i32,
+) -> i32 {
+    let work_h = (work.bottom - work.top - 2 * margin).max(1);
+    let room = match edge {
+        FlyoutEdge::Top => work.bottom - margin - anchor_y,
+        FlyoutEdge::Bottom if anchored => anchor_y - work.top - margin,
+        _ => work_h,
+    };
+    room.max(min_h.min(work_h)).clamp(1, work_h)
+}
+
+/// Top-left corner (physical px) of a `width` x `height` flyout anchored at
+/// `(anchor_x, anchor_y)` on `edge`, clamped inside the work area `work`.
+pub fn flyout_origin(
+    edge: FlyoutEdge,
+    work: &RECT,
+    anchor_x: i32,
+    anchor_y: i32,
+    width: i32,
+    height: i32,
+    margin: i32,
+) -> (i32, i32) {
+    let side = match edge {
+        FlyoutEdge::Bottom => PopupSide::Above,
+        FlyoutEdge::Top => PopupSide::Below,
+        FlyoutEdge::Left => PopupSide::Right,
+        FlyoutEdge::Right => PopupSide::Left,
+    };
+    let result = place_popup(PlacementRequest {
+        anchor: ScreenRect {
+            left: anchor_x,
+            top: anchor_y,
+            right: anchor_x,
+            bottom: anchor_y,
+        },
+        work_area: ScreenRect {
+            left: work.left,
+            top: work.top,
+            right: work.right,
+            bottom: work.bottom,
+        },
+        popup_width: width,
+        popup_height: height,
+        preferred_side: side,
+        alignment: PopupAlignment::Center,
+        gap: 0,
+        margin,
+        flip_when_needed: false,
+    });
+    (result.rect.left, result.rect.top)
+}
+
+/// Culture weekday order for calendar headers. Indices follow the .NET
+/// `DayOfWeek` convention (`0 = Sunday .. 6 = Saturday`) used by
+/// `telemetry::weekday_name` / `weekday_of`.
+#[must_use]
+pub fn calendar_weekday_order(first_day_of_week: u32) -> [u32; 7] {
+    let first = first_day_of_week % 7;
+    std::array::from_fn(|i| (first + i as u32) % 7)
+}
+
+/// Leading blank cells before day 1 for the culture's first day of week.
+#[must_use]
+pub fn calendar_leading_blanks(first_day_of_week: u32, weekday_of_first: u32) -> i32 {
+    ((weekday_of_first + 7 - first_day_of_week % 7) % 7) as i32
+}
+
+/// A tick rebuilds a calendar flyout from "now"; keep the month/year/selection
+/// the user navigated to (only click-driven updates may change them).
+pub fn preserve_calendar_navigation(current: &FlyoutSpec, next: &mut FlyoutSpec) {
+    let Some((year, month, selected)) = current.blocks.iter().find_map(|block| match block {
+        FlyoutBlock::CalendarGrid {
+            year,
+            month,
+            selected,
+            ..
+        } => Some((*year, *month, *selected)),
+        _ => None,
+    }) else {
+        return;
+    };
+    for block in &mut next.blocks {
+        if let FlyoutBlock::CalendarGrid {
+            year: next_year,
+            month: next_month,
+            selected: next_selected,
+            ..
+        } = block
+        {
+            *next_year = year;
+            *next_month = month;
+            *next_selected = selected;
+            return;
+        }
+    }
+}
+
+/// Short localized weekday label (`Sun`, `Mon`, ...) for a .NET day index
+/// under an explicit language tag, avoiding Turkish 3-char collisions
+/// (`Pazar`/`Pazartesi` -> `Paz`/`Pzt`, `Cuma`/`Cumartesi` -> `Cum`/`Cmt`).
+#[must_use]
+pub fn weekday_short_label_for_lang(day_of_week: u32, lang: &str) -> String {
+    if lang.to_ascii_lowercase().starts_with("tr") {
+        return match day_of_week % 7 {
+            0 => "Paz",
+            1 => "Pzt",
+            2 => "Sal",
+            3 => "Çar",
+            4 => "Per",
+            5 => "Cum",
+            _ => "Cmt",
+        }
+        .to_owned();
+    }
+    telemetry::weekday_short_name(day_of_week)
+}
+
+/// Short localized weekday label (`Sun`, `Mon`, ...) for a .NET day index.
+#[must_use]
+pub fn weekday_short_label(day_of_week: u32) -> String {
+    weekday_short_label_for_lang(day_of_week, loc::language())
+}
+
+/// Convenience wrapper for consumers that only handle primary clicks.
+///
+/// Call sites without `DockSettings` get the palette hairline; use
+/// [`show_flyout_with_border`] to apply the persisted `widget_border_*` settings.
+pub fn show_flyout(
+    owner_hwnd: usize,
+    is_dark: bool,
+    anchor_center_x_px: i32,
+    anchor_bottom_y_px: i32,
+    spec: FlyoutSpec,
+) -> Option<u32> {
+    show_flyout_with_border(
+        owner_hwnd,
+        is_dark,
+        anchor_center_x_px,
+        anchor_bottom_y_px,
+        spec,
+        BorderStyle::default_for(is_dark),
+    )
+}
+
+/// Same as [`show_flyout`] with an explicit border stroke color/width.
+pub fn show_flyout_with_border(
+    owner_hwnd: usize,
+    is_dark: bool,
+    anchor_center_x_px: i32,
+    anchor_bottom_y_px: i32,
+    spec: FlyoutSpec,
+    border: BorderStyle,
+) -> Option<u32> {
+    show_primary_with_options(
+        owner_hwnd,
+        is_dark,
+        anchor_center_x_px,
+        anchor_bottom_y_px,
+        spec,
+        border,
+        FlyoutOptions::default(),
+    )
+}
+
+/// [`show_flyout_with_border`] with explicit placement options, e.g.
+/// `FlyoutOptions::default().with_edge(edge)` for the invoking dock edge.
+pub fn show_primary_with_options(
+    owner_hwnd: usize,
+    is_dark: bool,
+    anchor_center_x_px: i32,
+    anchor_bottom_y_px: i32,
+    spec: FlyoutSpec,
+    border: BorderStyle,
+    options: FlyoutOptions,
+) -> Option<u32> {
+    match show_flyout_interactive_with_options(
+        &spec.title.clone(),
+        owner_hwnd,
+        is_dark,
+        anchor_center_x_px,
+        anchor_bottom_y_px,
+        spec,
+        None,
+        border,
+        options,
+    ) {
+        Some(FlyoutAction::Primary(id)) => Some(id),
+        _ => None,
+    }
+}
+
+/// Interactive flyout with both a secondary-click callback and explicit
+/// lifecycle options. This is the tray entry point for WS-6: `FlyoutOptions::tray()`
+/// keeps the popup alive while the app's own native context menu is on screen.
+#[allow(clippy::too_many_arguments)]
+pub fn show_flyout_interactive_with_options(
+    tag: &str,
+    owner_hwnd: usize,
+    is_dark: bool,
+    anchor_center_x_px: i32,
+    anchor_bottom_y_px: i32,
+    spec: FlyoutSpec,
+    on_secondary: Option<&mut dyn FnMut(u32) -> bool>,
+    border: BorderStyle,
+    options: FlyoutOptions,
+) -> Option<FlyoutAction> {
+    show_flyout_impl(
+        tag,
+        owner_hwnd,
+        is_dark,
+        anchor_center_x_px,
+        anchor_bottom_y_px,
+        spec,
+        on_secondary,
+        None,
+        border,
+        options,
+    )
+}
+
+/// Live-updating flyout with explicit lifecycle options (stacks / widget ticks).
+#[allow(clippy::too_many_arguments)]
+pub fn show_flyout_live_with_options(
+    tag: &str,
+    owner_hwnd: usize,
+    is_dark: bool,
+    anchor_center_x_px: i32,
+    anchor_bottom_y_px: i32,
+    spec: FlyoutSpec,
+    border: BorderStyle,
+    options: FlyoutOptions,
+    on_live: impl FnMut(LiveEvent) -> LiveOutcome,
+) {
+    let mut on_live = on_live;
+    let _ = show_flyout_impl(
+        tag,
+        owner_hwnd,
+        is_dark,
+        anchor_center_x_px,
+        anchor_bottom_y_px,
+        spec,
+        None,
+        Some(&mut on_live),
+        border,
+        options,
+    );
+}
+
+/// Screen coordinates are carried through the private message as `(wparam,
+/// lparam)`. Cast via `u32` so negative multi-monitor coordinates survive the
+/// round trip regardless of pointer width.
+#[must_use]
+pub fn pack_point(x: i32, y: i32) -> (WPARAM, LPARAM) {
+    (x as u32 as WPARAM, y as u32 as LPARAM)
+}
+
+#[must_use]
+pub fn unpack_point(wparam: WPARAM, lparam: LPARAM) -> (i32, i32) {
+    (wparam as u32 as i32, lparam as u32 as i32)
+}
+
+/// The hook's entire payload path, factored so it can be tested without
+/// installing a real low-level hook. `target == 0` is a no-op.
+pub fn post_menu_candidate(
+    target: usize,
+    point: POINT,
+    mut post: impl FnMut(HWND, u32, WPARAM, LPARAM),
+) {
+    if target == 0 {
+        return;
+    }
+    let (x, y) = pack_point(point.x, point.y);
+    post(target as HWND, WM_APP_MENU_CANDIDATE, x, y);
+}
+
+/// Kept pure so the `#32768` discrimination can be tested off the UI thread.
+#[must_use]
+pub fn is_native_menu_class(class: &[u16]) -> bool {
+    String::from_utf16_lossy(class).starts_with("#32768")
+}
+
+/// How long a `WindowFromPoint` + `GetClassNameW` result is reused. One animation
+/// frame (~16 ms) is enough: a click posts several candidates in that window,
+/// but a genuinely new menu opened later is still detected.
+pub const MENU_CLASS_CACHE_TTL: Duration = Duration::from_millis(16);
+
+#[derive(Clone, Copy)]
+pub struct MenuClassProbe {
+    pub(crate) point: POINT,
+    pub(crate) is_menu: bool,
+    pub(crate) at: Option<Instant>,
+}
+
+impl MenuClassProbe {
+    pub(crate) const fn empty() -> Self {
+        Self {
+            point: POINT { x: 0, y: 0 },
+            is_menu: false,
+            at: None,
+        }
+    }
+
+    pub(crate) fn is_fresh(self, point: POINT, now: Instant) -> bool {
+        self.at
+            .is_some_and(|at| now.duration_since(at) < MENU_CLASS_CACHE_TTL)
+            && self.point.x == point.x
+            && self.point.y == point.y
+    }
+}
+
+/// Thread-safe handle allowing a background worker to wake an open live flyout
+/// (`show_flyout_live_with_options`) and dispatch `LiveEvent::Update` on its UI
+/// thread immediately without polling.
+#[derive(Clone)]
+pub struct LiveUpdateHandle {
+    pub(crate) inner: Arc<LiveUpdateSignal>,
+}
+
+pub struct LiveUpdateSignal {
+    pub(crate) hwnd: AtomicUsize,
+    pub(crate) pending: AtomicBool,
+    pub(crate) closed: AtomicBool,
+}
+
+impl Default for LiveUpdateHandle {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl LiveUpdateHandle {
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            inner: Arc::new(LiveUpdateSignal {
+                hwnd: AtomicUsize::new(0),
+                pending: AtomicBool::new(false),
+                closed: AtomicBool::new(false),
+            }),
+        }
+    }
+
+    /// Signals that new live data is ready. If the flyout window is already attached,
+    /// posts `WM_APP_LIVE_UPDATE`; otherwise leaves `pending` armed so `attach` fires it
+    /// as soon as the window is created.
+    pub fn notify(&self) {
+        if self.inner.closed.load(Ordering::SeqCst) {
+            return;
+        }
+        self.inner.pending.store(true, Ordering::SeqCst);
+        let hwnd = self.inner.hwnd.load(Ordering::SeqCst);
+        if hwnd != 0 && !self.inner.closed.load(Ordering::SeqCst) {
+            unsafe {
+                let _ = PostMessageW(hwnd as HWND, WM_APP_LIVE_UPDATE, 0, 0);
+            }
+        }
+    }
+
+    #[must_use]
+    pub fn is_closed(&self) -> bool {
+        self.inner.closed.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn attach(&self, hwnd: usize) {
+        if self.inner.closed.load(Ordering::SeqCst) {
+            return;
+        }
+        self.inner.hwnd.store(hwnd, Ordering::SeqCst);
+        if self.inner.pending.load(Ordering::SeqCst) && hwnd != 0 {
+            unsafe {
+                let _ = PostMessageW(hwnd as HWND, WM_APP_LIVE_UPDATE, 0, 0);
+            }
+        }
+    }
+
+    pub(crate) fn clear_pending(&self) {
+        self.inner.pending.store(false, Ordering::SeqCst);
+    }
+
+    pub fn detach(&self) {
+        self.inner.closed.store(true, Ordering::SeqCst);
+        self.inner.hwnd.store(0, Ordering::SeqCst);
+        self.inner.pending.store(false, Ordering::SeqCst);
+    }
+}
+
+/// Arms (or clears) hover-leave auto-dismiss for the next flyout opened on this UI thread.
+pub fn set_next_hover_anchor(rect: Option<(i32, i32, i32, i32)>) {
+    NEXT_HOVER_ANCHOR.with(|slot| {
+        *slot.borrow_mut() = rect.map(|(left, top, right, bottom)| RECT {
+            left,
+            top,
+            right,
+            bottom,
+        });
+    });
+}
+
+/// Binds an async wakeup handle to the next live flyout opened on this UI thread.
+pub fn set_next_live_update_handle(handle: Option<LiveUpdateHandle>) {
+    NEXT_LIVE_UPDATE_HANDLE.with(|slot| {
+        *slot.borrow_mut() = handle;
+    });
+}
+
+/// Returns whether `pt` lies inside the flyout, its originating widget rect, or the corridor
+/// connecting them so moving the cursor from a hovered widget up into its flyout never closes it.
+pub fn point_in_hover_safe_zone(pt: POINT, flyout: RECT, anchor: RECT, pad: i32) -> bool {
+    let in_rect = |r: RECT, p: i32| {
+        pt.x >= r.left - p && pt.x <= r.right + p && pt.y >= r.top - p && pt.y <= r.bottom + p
+    };
+    if in_rect(flyout, pad) || in_rect(anchor, pad) {
+        return true;
+    }
+    let bridge = RECT {
+        left: flyout.left.min(anchor.left),
+        top: flyout.top.min(anchor.top),
+        right: flyout.right.max(anchor.right),
+        bottom: flyout.bottom.max(anchor.bottom),
+    };
+    pt.x >= anchor.left.min(flyout.left) - pad
+        && pt.x <= anchor.right.max(flyout.right) + pad
+        && pt.y >= bridge.top - pad
+        && pt.y <= bridge.bottom + pad
+}
+
+pub fn mouse_buttons_mask() -> u8 {
+    unsafe {
+        let l = u8::from((GetAsyncKeyState(VK_LBUTTON as i32) as u16 & 0x8000) != 0);
+        let r = u8::from((GetAsyncKeyState(VK_RBUTTON as i32) as u16 & 0x8000) != 0);
+        let m = u8::from((GetAsyncKeyState(VK_MBUTTON as i32) as u16 & 0x8000) != 0);
+        l | (r << 1) | (m << 2)
+    }
+}
+
+/// Returns whether a native `#32768` menu sits under `point`, reusing a probe
+/// from the same animation frame. `unsafe` because Win32 window lookup is involved.
+pub fn external_menu_at(point: POINT) -> bool {
+    let now = Instant::now();
+    if MENU_CLASS_PROBE.with(|cache| cache.borrow().is_fresh(point, now)) {
+        return MENU_CLASS_PROBE.with(|cache| cache.borrow().is_menu);
+    }
+    let under_cursor = unsafe { WindowFromPoint(point) };
+    let mut class = [0u16; 64];
+    let len = unsafe { GetClassNameW(under_cursor, class.as_mut_ptr(), class.len() as i32) };
+    let is_menu = len > 0 && is_native_menu_class(&class[..len as usize]);
+    MENU_CLASS_PROBE.with(|cache| {
+        *cache.borrow_mut() = MenuClassProbe {
+            point,
+            is_menu,
+            at: Some(now),
+        };
+    });
+    is_menu
+}
+
+/// WH_MOUSE_LL observer for clicks (`DockFlyout` + `RetainForExternalContextMenu`).
+///
+/// Deliberately minimal: it only reads the system-provided point and posts a
+/// private message to our own flyout. All `WindowFromPoint`/`GetClassNameW`
+/// work happens later in `flyout_wnd_proc` on the UI thread, so a hung foreign
+/// window cannot stall the low-level hook and lock the whole system's input.
+pub unsafe extern "system" fn external_menu_hook(
+    code: i32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    if code == HC_ACTION as i32
+        && matches!(
+            wparam as u32,
+            WM_LBUTTONDOWN | WM_LBUTTONUP | WM_RBUTTONDOWN | WM_RBUTTONUP
+        )
+    {
+        // SAFETY: for HC_ACTION mouse messages the system supplies a valid
+        // MSLLHOOKSTRUCT pointer for the lifetime of this callback.
+        let info = unsafe { &*(lparam as *const MSLLHOOKSTRUCT) };
+        let target = HOOK_TARGET.load(Ordering::Acquire);
+        // SAFETY: a private message posted to the flyout window registered in
+        // HOOK_TARGET; no synchronous Win32 calls against the window under the
+        // cursor happen in the hook.
+        post_menu_candidate(target, info.pt, |hwnd, msg, x, y| unsafe {
+            PostMessageW(hwnd, msg, x, y);
+        });
+    }
+    unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) }
+}

@@ -5,6 +5,10 @@
 //! category filter, scrolls that exact row into view and briefly highlights it. The page
 //! and filter are only a means to make the target row reachable; the `row_id` is what makes
 //! the jump precise.
+// Legacy paths assume invariants established by the caller; migration tracked separately.
+#![allow(clippy::unwrap_used)]
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::redundant_closure_for_method_calls)]
 
 use opentaskbar_core::i18n as loc;
 
@@ -324,22 +328,6 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
             ),
         ],
     );
-    add(
-        SettingsPage::DynamicIsland,
-        "WidgetAiAgents",
-        &[
-            (
-                "AgentMonitorEnabled",
-                "",
-                "ai coding agent monitor claude codex cursor pipe dynamic island",
-            ),
-            (
-                "AgentApprovalBanners",
-                "",
-                "ai agent approval banners allow deny inline card diff",
-            ),
-        ],
-    );
     // Widgets — inline card settings
     const WIDGET_SETTINGS: &[(&str, &str, &str, &str, &str)] = &[
         (
@@ -460,48 +448,6 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
             "WidgetQuickSettings",
             "",
             "quick settings power lock sleep actions",
-        ),
-        (
-            "shelf",
-            "ShelfMaxItems",
-            "WidgetFileShelf",
-            "",
-            "file shelf max items drag drop limit",
-        ),
-        (
-            "clipboard",
-            "ClipboardMaxItems",
-            "WidgetClipboard",
-            "",
-            "clipboard history max items limit snippets",
-        ),
-        (
-            "clipboard",
-            "ClipboardIgnoreSensitive",
-            "WidgetClipboard",
-            "",
-            "clipboard ignore sensitive password manager secret",
-        ),
-        (
-            "todo",
-            "TodoRemindersEnabled",
-            "WidgetTodo",
-            "",
-            "todo tasks reminder alerts dynamic island calendar",
-        ),
-        (
-            "todo",
-            "TodoIcalUrl",
-            "WidgetTodo",
-            "",
-            "todo calendar ical ics feed url subscription",
-        ),
-        (
-            "todo",
-            "TodoIcalPollMinutes",
-            "WidgetTodo",
-            "",
-            "todo calendar ical refresh interval poll minutes",
         ),
         (
             "countdown",
@@ -679,22 +625,6 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
     // Preferences
     add(
         SettingsPage::Preferences,
-        "SectionSmartTools",
-        &[
-            (
-                "SmartOcrEnabled",
-                "",
-                "offline smart ocr extract text screen capture copy",
-            ),
-            (
-                "QuickScreenshotEnabled",
-                "",
-                "quick region screenshot capture screen png clipboard",
-            ),
-        ],
-    );
-    add(
-        SettingsPage::Preferences,
         "SectionHotkeys",
         &[
             ("LauncherHotkey", "", "hotkey shortcut launcher search open"),
@@ -703,21 +633,6 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
                 "HotkeyIslandToggle",
                 "",
                 "hotkey shortcut dynamic island toggle show hide",
-            ),
-            (
-                "HotkeySmartOcr",
-                "",
-                "hotkey shortcut smart ocr capture text",
-            ),
-            (
-                "HotkeyQuickScreenshot",
-                "",
-                "hotkey shortcut quick region screenshot capture",
-            ),
-            (
-                "HotkeyClipboardHistory",
-                "",
-                "hotkey shortcut clipboard history open",
             ),
         ],
     );
@@ -736,10 +651,7 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
     add(
         SettingsPage::Preferences,
         "Preferences",
-        &[
-            ("Language", "", "locale culture language translation"),
-            ("Profiles", "", "profile dock layout preset"),
-        ],
+        &[("Language", "", "locale culture language translation")],
     );
     add(
         SettingsPage::Preferences,
@@ -861,198 +773,8 @@ fn normalize(value: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn hit_ids<'a>(entries: &[&'a SettingsSearchEntry]) -> Vec<&'a str> {
-        entries.iter().map(|entry| entry.row_id.as_str()).collect()
-    }
-
-    fn fixture() -> Vec<SettingsSearchEntry> {
-        vec![
-            SettingsSearchEntry::new(
-                SettingsPage::Dock,
-                "DockAlignment",
-                "Layout",
-                "position edge bottom left right",
-            ),
-            SettingsSearchEntry::new(
-                SettingsPage::Themes,
-                "Animations",
-                "Effects",
-                "motion transitions",
-            ),
-        ]
-    }
-
-    #[test]
-    fn empty_query_returns_nothing() {
-        assert!(search(&fixture(), "  ").is_empty());
-    }
-
-    #[test]
-    fn all_terms_must_match() {
-        let entries = fixture();
-        let hits = search(&entries, "dock bottom");
-        assert_eq!(hits.len(), 1);
-        assert_eq!(hits[0].title, loc::t("DockAlignment"));
-        assert!(search(&entries, "bottom effects").is_empty());
-    }
-
-    #[test]
-    fn every_entry_has_a_stable_row_id() {
-        let catalog = catalog();
-        assert!(catalog.iter().all(|entry| !entry.row_id.is_empty()));
-        // The two opacity controls live in different sections, so they need distinct ids.
-        let opacity: Vec<&str> = catalog
-            .iter()
-            .filter(|entry| entry.row_id.starts_with("SurfaceOpacityLabel"))
-            .map(|entry| entry.row_id.as_str())
-            .collect();
-        assert!(opacity.contains(&"SurfaceOpacityLabel:Dock"));
-        assert!(opacity.contains(&"SurfaceOpacityLabel:Surfaces"));
-        // Widget results point at their card, not at a locale key.
-        assert!(
-            catalog
-                .iter()
-                .any(|entry| entry.widget_filter.is_some() && entry.row_id.starts_with("widget-"))
-        );
-    }
-
-    #[test]
-    fn explicit_row_id_overrides_locale_key() {
-        let entry = SettingsSearchEntry::with_row_id(
-            SettingsPage::Themes,
-            "SurfaceOpacityLabel",
-            "SectionTheme",
-            "opacity",
-            "SurfaceOpacityLabel:Dock",
-        );
-        assert_eq!(entry.row_id, "SurfaceOpacityLabel:Dock");
-        assert_eq!(
-            SettingsSearchEntry::new(SettingsPage::Dock, "DockAlignment", "Layout", "alignment")
-                .row_id,
-            "DockAlignment"
-        );
-    }
-
-    #[test]
-    fn new_start_placement_and_brush_picker_rows_are_searchable() {
-        let catalog = catalog();
-        for row_id in ["StartPlacement", "StartWidgetIndex", "ThemeBrushPicker"] {
-            assert!(
-                catalog.iter().any(|entry| entry.row_id == row_id),
-                "missing search entry {row_id}"
-            );
-        }
-        let hits = search(&catalog, "start placement");
-        assert!(hits.iter().any(|entry| entry.row_id == "StartPlacement"));
-        let hits = search(&catalog, "gradient stops alpha");
-        assert!(hits.iter().any(|entry| entry.row_id == "ThemeBrushPicker"));
-    }
-
-    #[test]
-    fn match_is_case_and_locale_insensitive() {
-        let entries = vec![SettingsSearchEntry::new(
-            SettingsPage::Preferences,
-            "Ölçekleme",
-            "Görünüm",
-            "İstanbul saati",
-        )];
-        assert_eq!(search(&entries, "ÖLÇEKLEME").len(), 1);
-        assert_eq!(search(&entries, "istanbul").len(), 1);
-    }
-
-    #[test]
-    fn new_runtime_rows_are_searchable() {
-        let catalog = super::catalog();
-        for row_id in [
-            "ContentAlignment",
-            "DockWidthMode",
-            "DockHeightMode",
-            "DockTopGap",
-            "PreviewsEnabled",
-            "WheelVolumeEnabled",
-            "MagnificationExpandsDock",
-            "FocusMinutes",
-            "FocusBreakMinutes",
-            "FocusSessions",
-            "AiUsageRingLabel",
-            "WindowPickerTitle",
-            "ShowSearchButton",
-            "ShowTaskViewButton",
-            "LauncherHotkey",
-            "DockHotkey",
-            "HotkeyIslandToggle",
-            "HotkeySmartOcr",
-            "HotkeyQuickScreenshot",
-            "HotkeyClipboardHistory",
-        ] {
-            assert!(
-                catalog.iter().any(|entry| entry.row_id == row_id),
-                "missing search entry {row_id}"
-            );
-        }
-        let wheel = catalog
-            .iter()
-            .find(|entry| entry.row_id == "WheelVolumeEnabled")
-            .expect("WheelVolumeEnabled entry");
-        assert_eq!(wheel.title, loc::t("WheelVolume"));
-        assert_ne!(wheel.title, "WheelVolumeEnabled");
-        let app_icons = catalog
-            .iter()
-            .find(|entry| entry.row_id == "ThemeApplicationIcons")
-            .expect("ThemeApplicationIcons entry");
-        assert_eq!(app_icons.title, loc::t("SearchLabelApplicationIcons"));
-        assert_ne!(app_icons.title, "ThemeApplicationIcons");
-        let hits = search(&catalog, "ara");
-        assert!(
-            hits.iter().any(|entry| entry.row_id == "ShowSearchButton"),
-            "'ara' must find the search-button hide setting: {:?}",
-            hit_ids(&hits)
-        );
-        let hits = search(&catalog, "gizle");
-        assert!(
-            hits.iter().any(|entry| entry.row_id == "ShowSearchButton")
-                && hits
-                    .iter()
-                    .any(|entry| entry.row_id == "ShowTaskViewButton"),
-            "'gizle' must find both hide settings: {:?}",
-            hit_ids(&hits)
-        );
-        let hits = search(&catalog, "task view");
-        assert!(
-            hits.iter()
-                .any(|entry| entry.row_id == "ShowTaskViewButton"),
-            "'task view' must find the task-view-button hide setting: {:?}",
-            hit_ids(&hits)
-        );
-        let needle = concat!("antig", "ravity");
-        assert!(
-            search(&catalog, needle).is_empty(),
-            "the {needle} alias must not surface in search results"
-        );
-        for row_id in [
-            "TargetDisplay",
-            "MirrorMainDock",
-            "SecondaryApps",
-            "SecondaryWidgets",
-        ] {
-            assert!(
-                catalog.iter().any(|entry| entry.row_id == row_id),
-                "missing display search entry {row_id}"
-            );
-        }
-        for query in ["ekran", "monitor", "2", "display"] {
-            let hits = search(&catalog, query);
-            assert!(
-                hits.iter().any(|entry| entry.row_id == "TargetDisplay"),
-                "query {query:?} must find TargetDisplay: {:?}",
-                hit_ids(&hits)
-            );
-        }
-    }
-}
+#[path = "../../tests/unit/ui/settings_search_tests.rs"]
+mod tests;
 
 // --- Dynamic search catalogue (reference SettingsWindow.Search.cs parity) ---
 
@@ -1162,12 +884,6 @@ settings_rows! {
         ("SearchLabelSyncedSongLyrics", "MediaLyricsEnabled", &["media", "lyrics", "lrclib", "music"]),
         ("SearchLabelLyricsPillClosedIsland", "MediaLyricsPillEnabled", &["media", "lyrics", "island", "pill"]),
         ("SearchLabelQuickPowerActions", "QuickPowerActionsEnabled", &["quicksettings", "lock", "sleep", "power"]),
-        ("SearchLabelMaximumShelfItems", "ShelfMaxItems", &["shelf", "files", "drag", "drop"]),
-        ("SearchLabelClipboardHistoryLimit", "ClipboardMaxItems", &["clipboard", "history", "limit"]),
-        ("SearchLabelIgnoreSensitiveClipboard", "ClipboardIgnoreSensitive", &["clipboard", "password", "sensitive"]),
-        ("SearchLabelTaskReminderAlerts", "TodoRemindersEnabled", &["todo", "tasks", "reminders"]),
-        ("SearchLabelCalendarIcalUrl", "TodoIcalUrl", &["todo", "calendar", "ical", "ics"]),
-        ("SearchLabelCalendarRefreshInterval", "TodoIcalPollMinutes", &["todo", "calendar", "ical", "poll"]),
     ],
     ("DynamicIsland", "DynamicIslandTitle") => [
         ("SearchLabelRestingIslandMode", "DynamicIslandIdleMode", &["island", "idle", "minimal", "closed", "full"]),
@@ -1191,10 +907,6 @@ settings_rows! {
         ("SearchLabelNotificationDuration", "IslandNotificationsDurationMs", &["notifications", "duration", "timeout"]),
         ("SearchLabelPauseNotificationsFocusMode", "IslandNotificationsRespectFocus", &["notifications", "focus", "pause"]),
     ],
-    ("DynamicIsland", "SearchSectionAiAgentMonitor") => [
-        ("SearchLabelEnableCodingAgentMonitor", "AgentMonitorEnabled", &["agent", "claude", "codex", "cursor", "monitor"]),
-        ("SearchLabelShowInlineApprovalBanners", "AgentApprovalBanners", &["agent", "approval", "banner", "diff"]),
-    ],
     ("Widgets", "SearchSectionWidgetDensity") => [
         ("SearchLabelDensityOverride", "WidgetDensityOverride", &["WidgetDensityCompact", "WidgetDensityFull", "per widget"]),
         ("SearchLabelShrinkPriority", "ShrinkPriority", &["compact", "overflow"]),
@@ -1203,17 +915,10 @@ settings_rows! {
         ("SearchLabelWindowPicker", "WindowPickerEnabled", &["WindowPickerTitle", "WindowPickerPrevious", "WindowPickerNext"]),
         ("Startup", "Startup", &["startup", "run", "registry"]),
     ],
-    ("Preferences", "SearchSectionSmartCaptureOcr") => [
-        ("SmartOcrEnabled", "SmartOcrEnabled", &["ocr", "extract text", "capture", "smart tools"]),
-        ("SearchLabelQuickRegionScreenshot", "QuickScreenshotEnabled", &["screenshot", "region", "capture", "png"]),
-    ],
     ("Preferences", "SearchSectionHotkeys") => [
         ("SearchLabelLauncherHotkey", "LauncherHotkey", &["capture", "shortcut", "key"]),
         ("SearchLabelDockHotkey", "DockHotkey", &["capture", "shortcut", "key"]),
         ("SearchLabelToggleIslandHotkey", "IslandToggleHotkey", &["capture", "shortcut", "island", "toggle"]),
-        ("SearchLabelSmartOcrHotkey", "OcrHotkey", &["capture", "shortcut", "ocr"]),
-        ("SearchLabelQuickScreenshotHotkey", "ScreenshotHotkey", &["capture", "shortcut", "screenshot"]),
-        ("SearchLabelClipboardHotkey", "ClipboardHotkey", &["capture", "shortcut", "clipboard"]),
     ],
     ("Preferences", "LauncherAccounts") => [
         ("SearchLabelCursorSignIn", "CursorAuth", &["oauth", "pkce", "ai", "account"]),
@@ -1358,54 +1063,5 @@ impl SearchCatalog {
 }
 
 #[cfg(test)]
-mod dynamic_tests {
-    use super::{SearchCatalog, widget_has_settings, widgets};
-
-    #[test]
-    fn catalog_is_built_from_the_live_widget_catalog() {
-        let catalog = SearchCatalog::new();
-        let ids: Vec<_> = catalog
-            .entries()
-            .iter()
-            .filter_map(|e| e.widget_id)
-            .collect();
-        assert!(ids.contains(&"weather"));
-        // The AI-usage panel group stays in sync with the live widget list.
-        assert!(ids.iter().any(|id| id.starts_with("aiusage_")));
-        assert!(ids.contains(&"stacks"));
-        assert!(ids.len() >= widgets_len());
-    }
-
-    fn widgets_len() -> usize {
-        crate::widgets::catalog_widgets().count()
-    }
-
-    #[test]
-    fn search_matches_ws_a_field_names_and_visible_labels() {
-        let catalog = SearchCatalog::new();
-        let by_field = catalog.search("docktopgappixels");
-        assert!(by_field.iter().any(|e| e.field == "DockTopGapPixels"));
-        let by_alias = catalog.search("LauncherHotkey");
-        assert!(by_alias.iter().any(|e| e.field == "LauncherHotkey"));
-        let by_label = catalog.search("weather");
-        assert!(by_label.iter().any(|e| e.label == "Weather"));
-        let multi = catalog.search("theme editor");
-        assert!(
-            multi
-                .iter()
-                .any(|e| e.label == opentaskbar_core::i18n::t("SearchLabelThemeEditor"))
-        );
-        assert!(catalog.search("zzzz-not-present").is_empty());
-        // The predicate must match the registry, not a second hand-written list.
-        for widget in crate::widgets::catalog_widgets() {
-            assert_eq!(
-                widget_has_settings(widget.id),
-                widgets::WidgetOption::for_id(widget.id).is_some_and(|option| option.has_settings),
-                "settings flag diverged for {}",
-                widget.id
-            );
-        }
-        assert!(widget_has_settings("weather"));
-        assert!(!widget_has_settings("dayprogress"));
-    }
-}
+#[path = "../../tests/unit/ui/settings_search_dynamic_tests.rs"]
+mod dynamic_tests;

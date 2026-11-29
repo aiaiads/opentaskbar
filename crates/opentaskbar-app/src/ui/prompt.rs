@@ -4,6 +4,14 @@
 //!
 //! The pickers use the modern COM API so dark mode, Acrylic shell and per-monitor DPI of the
 //! rest of the app are preserved.
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::ref_as_ptr)]
+// Legacy Win32/DirectComposition/GPUI FFI glue; new unsafe blocks must carry SAFETY comments.
+#![allow(clippy::borrow_as_ptr, clippy::undocumented_unsafe_blocks)]
+// Best-effort filesystem/registration cleanup; failures are intentionally ignored.
+#![allow(clippy::let_underscore_must_use, clippy::let_underscore_untyped)]
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::implicit_clone, clippy::semicolon_if_nothing_returned)]
 
 use crate::platform::win32_helpers::set_window_long_ptr;
 use opentaskbar_core::i18n as loc;
@@ -852,56 +860,5 @@ pub fn open_folder(title: &str) -> Option<PathBuf> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{PromptLayout, clamp_axis, prompt_button_width};
-
-    #[test]
-    fn clamp_axis_never_panics_on_narrow_or_short_work_areas() {
-        // Normal: centred on the cursor, inside the 12 px margins.
-        assert_eq!(clamp_axis(500, 340, 0, 1920, 12), 500);
-        assert_eq!(clamp_axis(-50, 340, 0, 1920, 12), 12);
-        assert_eq!(clamp_axis(1800, 340, 0, 1920, 12), 1920 - 340 - 12);
-        // Work area narrower than the window + margins: previously `min > max` panicked.
-        assert_eq!(clamp_axis(100, 340, 0, 300, 12), 12);
-        assert_eq!(clamp_axis(-400, 500, 1000, 1200, 12), 1012);
-        // Degenerate / empty work area.
-        assert_eq!(clamp_axis(0, 156, 0, 0, 12), 12);
-    }
-
-    #[test]
-    fn turkish_save_button_is_never_clipped() {
-        let dpi = 1.0;
-        // Short labels keep the 88 DIP minimum.
-        assert_eq!(prompt_button_width(40, dpi), 88);
-        // "Değişiklikleri kaydet" measures ~130 px at 13 px Segoe UI → 130 + 28 padding.
-        assert_eq!(prompt_button_width(130, dpi), 158);
-        assert_eq!(prompt_button_width(130, 1.5), 130 + 42);
-
-        let save_w = prompt_button_width(130, dpi);
-        let cancel_w = prompt_button_width(30, dpi);
-        let layout = PromptLayout::compute(dpi, 13, 120, save_w, cancel_w, 0);
-        // Right-to-left, inside the client area, no overlap.
-        assert_eq!(layout.save_x + layout.save_w, layout.client_w - layout.pad);
-        assert!(layout.cancel_x + layout.cancel_w <= layout.save_x);
-        assert!(layout.cancel_x >= layout.pad);
-        // Label tall enough for ğ/ş/ç/İ and the edit/buttons stacked below it.
-        assert!(layout.label_h >= 24);
-        assert!(layout.edit_top >= layout.label_top + layout.label_h);
-        assert!(layout.btn_y >= layout.edit_bottom);
-        assert!(layout.btn_y + layout.btn_h < layout.client_h);
-    }
-
-    #[test]
-    fn prompt_widens_for_wide_buttons_and_respects_real_client_width() {
-        let dpi = 1.25;
-        let save_w = prompt_button_width(260, dpi);
-        let cancel_w = prompt_button_width(120, dpi);
-        let layout = PromptLayout::compute(dpi, 16, 0, save_w, cancel_w, 0);
-        assert!(layout.client_w >= save_w + cancel_w + layout.pad * 2);
-        assert!(layout.cancel_x >= layout.pad);
-
-        let wider = PromptLayout::compute(dpi, 16, 0, save_w, cancel_w, layout.client_w + 40);
-        assert_eq!(wider.client_w, layout.client_w + 40);
-        assert_eq!(wider.save_x + wider.save_w, wider.client_w - wider.pad);
-    }
-}
+#[path = "../../tests/unit/ui/prompt_tests.rs"]
+mod tests;

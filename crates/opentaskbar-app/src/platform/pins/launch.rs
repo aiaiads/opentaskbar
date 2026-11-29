@@ -1,3 +1,7 @@
+// Legacy Win32/DirectComposition/GPUI FFI glue; new unsafe blocks must carry SAFETY comments.
+#![allow(clippy::borrow_as_ptr)]
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::redundant_closure_for_method_calls)]
 use std::fs;
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
@@ -84,32 +88,119 @@ fn resolve_app_target(source: String, window: Option<usize>) -> String {
     if !shortcut.as_ref().is_some_and(|meta| meta.has_arguments)
         && let Some(exe) = executable
         && is_helper(Path::new(exe))
-        && let Some(target) = resolve_helper_target(Path::new(exe))
     {
-        return target.to_string_lossy().into_owned();
+        // A helper is never an app on its own: map it back to the real launcher
+        // (Steam-style ancestor exe / Start-menu shortcut) when we can, and
+        // otherwise refuse instead of ShellExecute'ing a blank helper window.
+        return match helper_launch_result(Path::new(exe), resolve_helper_target(Path::new(exe))) {
+            Ok(target) => target,
+            Err(reason) => {
+                log::warn(reason);
+                String::new()
+            }
+        };
+    }
+    // A shortcut whose AUMID is not a packaged app (or a non-Explorer AUMID with
+    // arguments) still has a perfectly valid resolved target. Launch that instead
+    // of handing the `.lnk` path to the shell, which can fail when the shortcut's
+    // target was moved or points at a hosted/frame app.
+    if let Some(exe) = executable.filter(|exe| !is_helper(Path::new(exe))) {
+        return exe.to_owned();
     }
     source
 }
 
+/// Pure decision for a detected helper: a resolved launcher wins; an unresolved
+/// helper is rejected with a reason instead of being launched by the shell.
+fn helper_launch_result(exe: &Path, resolved: Option<PathBuf>) -> Result<String, String> {
+    match resolved {
+        Some(target) => Ok(target.to_string_lossy().into_owned()),
+        None => Err(format!(
+            "Refusing to launch unresolved helper executable: {}",
+            exe.display()
+        )),
+    }
+}
+
+/// Pure helper-name test. Deliberately token/suffix based rather than a bare
+/// substring match: `helper` in `HelpSelector.exe` or `cef` in `Cefalo.exe`
+/// must not turn a normal app into a "helper".
+#[must_use]
+fn is_helper_name(file_name: &str) -> bool {
+    let lower = file_name.to_ascii_lowercase();
+    let stem = lower.strip_suffix(".exe").unwrap_or(&lower);
+    const EXACT: &[&str] = &[
+        "helper",
+        "helpers",
+        "crashhandler",
+        "crashpad",
+        "crashpadhandler",
+        "crashpad_handler",
+        "chrome_crashpad_handler",
+        "gpu-process",
+        "gpu_process",
+        "utility",
+        "renderer",
+        "zygote",
+        "subprocess",
+        "webhelper",
+        "steamwebhelper",
+        "widevinecdmadapter",
+    ];
+    if EXACT.contains(&stem) {
+        return true;
+    }
+    if [
+        "helper",
+        "helpers",
+        "subprocess",
+        "crashhandler",
+        "webhelper",
+    ]
+    .iter()
+    .any(|suffix| stem.ends_with(suffix))
+    {
+        return true;
+    }
+    // Chromium builds prefix helper binaries with a versioned `cef` marker.
+    if let Some(rest) = stem.strip_prefix("cef")
+        && (rest.is_empty() || !rest.as_bytes()[0].is_ascii_alphabetic())
+    {
+        return true;
+    }
+    stem.split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|token| {
+            matches!(
+                token,
+                "cef" | "crashpad" | "subprocess" | "zygote" | "helper" | "crashhandler"
+            )
+        })
+}
+
+/// Helper-only directories. `bin` alone is intentionally excluded: plenty of
+/// real apps ship their main exe in `bin`, and refusing those would be worse.
+#[must_use]
+fn is_helper_dir(dir_name: &str) -> bool {
+    let dir = dir_name.to_ascii_lowercase();
+    dir == "cef"
+        || dir.starts_with("cef.")
+        || dir.starts_with("cef_")
+        || dir == "crashpad"
+        || dir == "swiftshader"
+}
+
 fn is_helper(exe: &Path) -> bool {
-    let file = exe
+    let file_name = exe
         .file_name()
         .and_then(|name| name.to_str())
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    ["helper", "cef", "subprocess", "crashhandler"]
-        .iter()
-        .any(|marker| file.contains(marker))
+        .unwrap_or_default();
+    is_helper_name(file_name)
         || exe
             .ancestors()
             .skip(1)
             .filter_map(Path::file_name)
-            .any(|dir| {
-                dir.to_str().is_some_and(|dir| {
-                    let dir = dir.to_ascii_lowercase();
-                    dir == "bin" || dir == "cef" || dir.starts_with("cef.")
-                })
-            })
+            .filter_map(|dir| dir.to_str())
+            .any(is_helper_dir)
 }
 
 fn resolve_helper_target(exe: &Path) -> Option<PathBuf> {
@@ -230,7 +321,14 @@ fn launch_impl(
                 log::warn("App launch COM initialization failed");
                 return;
             };
-            if let Err(error) = execute_shell_target(&target(), elevated, args.as_deref())
+            let target = target();
+            if target.trim().is_empty() {
+                // Resolve-to-helper failures are reported by `resolve_app_target`.
+                // Never hand an empty/unresolved helper back to the shell.
+                log::warn("Launch skipped: no launchable app target could be resolved");
+                return;
+            }
+            if let Err(error) = execute_shell_target(&target, elevated, args.as_deref())
                 && error != ERROR_CANCELLED
             {
                 log::warn(format!(
@@ -294,66 +392,5 @@ fn execute_shell_target(target: &str, elevated: bool, args: Option<&str>) -> Res
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn steam_helper_prefers_the_launcher_shortcut_without_special_arguments() {
-        let helper = Path::new(r"C:\Apps\Steam\bin\cef\steamwebhelper.exe");
-        let launcher = Path::new(r"C:\Apps\Steam\steam.exe");
-        let ancestors: Vec<_> = helper.ancestors().skip(1).take(4).collect();
-        assert!(is_helper(helper));
-        assert_eq!(
-            shortcut_rank(launcher, &ancestors, Some(launcher), false),
-            Some((0, false))
-        );
-        assert_eq!(
-            shortcut_rank(launcher, &ancestors, Some(launcher), true),
-            Some((0, true))
-        );
-        assert_eq!(
-            shortcut_rank(helper, &ancestors, Some(launcher), false),
-            None
-        );
-        assert!(shortcut_rank(launcher, &ancestors, None, false).is_some());
-        assert_eq!(
-            shortcut_rank(
-                Path::new(r"C:\Apps\Other\Other.exe"),
-                &ancestors,
-                None,
-                false
-            ),
-            None
-        );
-    }
-
-    #[test]
-    fn dock_launch_preserves_internet_shortcuts_and_normalizes_store_targets() {
-        let internet_shortcut = r"C:\Shortcuts\Steam game.url";
-        assert_eq!(
-            resolve_app_target(internet_shortcut.to_owned(), None),
-            internet_shortcut
-        );
-        assert_eq!(
-            resolve_app_target(
-                r"  shell:appsfolder\Example.Product_0123456789abc!Client  ".to_owned(),
-                None
-            ),
-            r"shell:AppsFolder\Example.Product_0123456789abc!Client"
-        );
-        assert_eq!(
-            resolve_app_target(
-                r"::{4234d49b-0245-4df3-b780-3893943456e1}\Microsoft.Windows.Explorer".to_owned(),
-                None
-            ),
-            r"shell:AppsFolder\Microsoft.Windows.Explorer"
-        );
-        assert_eq!(
-            resolve_app_target(
-                r"shell:AppsFolder\windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel".to_owned(),
-                None
-            ),
-            r"shell:AppsFolder\windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel"
-        );
-    }
-}
+#[path = "../../../tests/unit/platform/pins/launch_tests.rs"]
+mod tests;

@@ -4,6 +4,14 @@
 //! chain with subtly different proxy/timeout/User-Agent/body-limit settings.
 //! [`HttpCfg`] carries those differences as explicit parameters so behaviour
 //! stays exactly as before while the unsafe handle plumbing lives in one place.
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::ref_as_ptr)]
+// Legacy Win32/DirectComposition/GPUI FFI glue; new unsafe blocks must carry SAFETY comments.
+#![allow(clippy::borrow_as_ptr, clippy::undocumented_unsafe_blocks)]
+// Best-effort filesystem/registration cleanup; failures are intentionally ignored.
+#![allow(clippy::let_underscore_must_use, clippy::let_underscore_untyped)]
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::format_collect, clippy::semicolon_if_nothing_returned)]
 
 use std::io::{Read, Write};
 use std::mem::size_of;
@@ -326,38 +334,5 @@ pub fn loopback_get(authority: &str, path: &str) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parse_url_handles_ports_schemes_and_root_resources() {
-        assert_eq!(
-            parse_url("https://example.com/api/v1?q=1"),
-            Some(("example.com".into(), 443, true, "/api/v1?q=1".into()))
-        );
-        assert_eq!(
-            parse_url("https://example.com:8443"),
-            Some(("example.com".into(), 8443, true, "/".into()))
-        );
-        assert_eq!(
-            parse_url("http://127.0.0.1:9010/battery"),
-            Some(("127.0.0.1".into(), 9010, false, "/battery".into()))
-        );
-        assert_eq!(parse_url("not-a-url"), None);
-        assert_eq!(parse_url("https://"), None);
-    }
-
-    #[test]
-    fn cfg_keeps_each_caller_policy_explicit() {
-        let mut cfg = HttpCfg::new("OpenTaskbar/1.0");
-        cfg.timeouts = [2_000, 2_000, 3_000, 4_000];
-        cfg.max_response_bytes = Some(256 * 1024);
-        assert_eq!(cfg.proxy, Proxy::Automatic);
-        assert_eq!(cfg.timeouts[3], 4_000);
-        assert_eq!(cfg.max_response_bytes, Some(262_144));
-        let mut other = HttpCfg::download();
-        other.proxy = Proxy::Default;
-        assert_eq!(other.proxy, Proxy::Default);
-        assert_eq!(other.port, 443);
-    }
-}
+#[path = "../../tests/unit/platform/http_tests.rs"]
+mod tests;

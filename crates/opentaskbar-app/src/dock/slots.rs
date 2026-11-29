@@ -1,0 +1,1728 @@
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::map_unwrap_or, clippy::redundant_closure_for_method_calls)]
+use crate::dock::*;
+
+pub fn exe_display_name(exe_path: &str, fallback_title: &str) -> String {
+    Path::new(exe_path)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.is_empty())
+        .map(|s| {
+            let mut chars = s.chars();
+            match chars.next() {
+                Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+                None => fallback_title.to_owned(),
+            }
+        })
+        .unwrap_or_else(|| fallback_title.to_owned())
+}
+
+/// Parses leading unread notification counts from window titles such as
+/// `(3) Discord`, `(12) WhatsApp`, `(1) Slack`, `(99+) Telegram`, `[2] Teams`,
+/// or a leading unread dot (`• Discord` -> `UNREAD_DOT_BADGE`).
+pub fn parse_unread_badge_from_title(title: &str) -> u32 {
+    let trimmed = title.trim_start();
+    if trimmed.is_empty() {
+        return 0;
+    }
+    if let Some((open, close)) = trimmed
+        .starts_with('(')
+        .then_some(('(', ')'))
+        .or_else(|| trimmed.starts_with('[').then_some(('[', ']')))
+    {
+        let after_open = &trimmed[open.len_utf8()..];
+        if let Some(close_idx) = after_open.find(close)
+            && close_idx > 0
+            && close_idx <= 6
+            && after_open[close_idx + close.len_utf8()..].starts_with(' ')
+        {
+            let inner = after_open[..close_idx].trim();
+            let has_plus = inner.ends_with('+');
+            let digits = inner.strip_suffix('+').unwrap_or(inner);
+            if !digits.is_empty()
+                && digits.bytes().all(|b| b.is_ascii_digit())
+                && let Ok(count) = digits.parse::<u32>()
+                && count > 0
+                && (count <= 99 || has_plus)
+            {
+                return count.min(999);
+            }
+        }
+    }
+    if trimmed.starts_with("\u{2022} ") {
+        return UNREAD_DOT_BADGE;
+    }
+    0
+}
+
+pub fn title_badge_for_windows(windows: &[&RunningWindow]) -> u32 {
+    let mut max_numeric = 0u32;
+    let mut has_dot = false;
+    for win in windows {
+        let badge = parse_unread_badge_from_title(&win.title);
+        if badge == UNREAD_DOT_BADGE {
+            has_dot = true;
+        } else if badge > max_numeric {
+            max_numeric = badge;
+        }
+    }
+    if max_numeric > 0 {
+        max_numeric
+    } else if has_dot {
+        UNREAD_DOT_BADGE
+    } else {
+        0
+    }
+}
+
+pub fn title_badge_for_previews(windows: &[PreviewItem]) -> u32 {
+    let mut max_numeric = 0u32;
+    let mut has_dot = false;
+    for win in windows {
+        let badge = parse_unread_badge_from_title(&win.title);
+        if badge == UNREAD_DOT_BADGE {
+            has_dot = true;
+        } else if badge > max_numeric {
+            max_numeric = badge;
+        }
+    }
+    if max_numeric > 0 {
+        max_numeric
+    } else if has_dot {
+        UNREAD_DOT_BADGE
+    } else {
+        0
+    }
+}
+
+pub fn merge_slot_badge(title_badge: u32, alert_badge: u32) -> u32 {
+    if title_badge > 0 && title_badge != UNREAD_DOT_BADGE {
+        title_badge
+    } else if alert_badge > 0 {
+        alert_badge
+    } else {
+        title_badge
+    }
+}
+
+pub fn open_progress(started: Option<Instant>, now: Instant) -> f32 {
+    started.map_or(1.0, |started| {
+        (now.saturating_duration_since(started).as_secs_f32() / OPEN_DURATION.as_secs_f32())
+            .clamp(0.0, 1.0)
+    })
+}
+
+pub fn slot_bounce_offset_dips(
+    started: Option<Instant>,
+    kind: BounceKind,
+    now: Instant,
+) -> Option<f32> {
+    let started = started?;
+    let duration = match kind {
+        BounceKind::Launch => LAUNCH_BOUNCE_DURATION_SECS,
+        BounceKind::Restore => RESTORE_HOP_DURATION_SECS,
+    };
+    let tau = now.saturating_duration_since(started).as_secs_f32() / duration;
+    if !tau.is_finite() || tau >= 1.0 {
+        return None;
+    }
+    let dips = match kind {
+        BounceKind::Launch => launch_bounce_dips(tau),
+        BounceKind::Restore => restore_hop_dips(tau),
+    };
+    Some(dips)
+}
+
+/// 3 gentle pulse hops over `4.5s` (`1.5s` cadence, `0.55s` parabolic arc), then `0.0`.
+pub fn attention_hop_dips(started: Option<Instant>, now: Instant) -> f32 {
+    let Some(started) = started else {
+        return 0.0;
+    };
+    let elapsed = now.saturating_duration_since(started).as_secs_f32();
+    if !elapsed.is_finite() || elapsed <= 0.0 || elapsed >= ATTENTION_DURATION_SECS {
+        return 0.0;
+    }
+    let cycle = elapsed % 1.5;
+    if cycle < 0.55 {
+        let u = cycle / 0.55;
+        4.0 * 6.5 * u * (1.0 - u)
+    } else {
+        0.0
+    }
+}
+
+/// Returns `Some(target_idx)` when a dragged pinned icon's center sits inside
+/// the center 40% (`0.30..=0.70`) merge zone of another pinned slot; returns
+/// `None` in the outer 30%/30% reorder zones or for unpinned slots.
+pub fn drag_merge_zone_target(
+    spans: &[(f32, f32)],
+    pinned_flags: &[bool],
+    drag_idx: usize,
+    center_x: f32,
+) -> Option<usize> {
+    if !pinned_flags.get(drag_idx).copied().unwrap_or(false) {
+        return None;
+    }
+    for (idx, &(left, width)) in spans.iter().enumerate() {
+        if idx == drag_idx || width <= 0.0 || !pinned_flags.get(idx).copied().unwrap_or(false) {
+            continue;
+        }
+        let rel = (center_x - left) / width;
+        if (0.30..=0.70).contains(&rel) {
+            return Some(idx);
+        }
+    }
+    None
+}
+
+pub fn merge_user_pins(
+    items: &mut Vec<PinnedApp>,
+    settings: &DockSettings,
+    mut resolve_pin: impl FnMut(&str) -> Option<PinnedApp>,
+) {
+    for extra_path in &settings.user_pinned_apps {
+        let exists = items.iter().any(|p| pins::spec_matches_pin(extra_path, p));
+        if !exists
+            && let Some(pin) = resolve_pin(extra_path)
+            && !items
+                .iter()
+                .any(|existing| pins::pins_share_identity(existing, &pin))
+        {
+            items.push(pin);
+        }
+    }
+    if !settings.user_unpinned_apps.is_empty() {
+        items.retain(|p| {
+            !settings
+                .user_unpinned_apps
+                .iter()
+                .any(|u| pins::spec_matches_pin(u, p))
+        });
+    }
+}
+
+pub fn load_effective_pins(settings: &DockSettings) -> Vec<PinnedApp> {
+    let mut items = pins::load_pins();
+    merge_user_pins(&mut items, settings, pins::pin_from_path);
+    if let Some(ref order) = settings.pin_order {
+        items.sort_by_key(|p| {
+            order
+                .iter()
+                .position(|saved| saved.eq_ignore_ascii_case(&p.launch_path))
+                .unwrap_or(usize::MAX)
+        });
+    }
+    // WS-8 live placement: resolve the saved item order through the same
+    // pinned-group policy the settings UI previews. `End` / `InWidgets` move the
+    // Start token into the trailing group instead of leaving the setting inert.
+    let mut tokens: Vec<String> = settings.dock_item_order.clone();
+    tokens.extend(items.iter().map(|pin| pin.launch_path.clone()));
+    let grouped = layout::apply_pinned_groups(&tokens, settings);
+    items.sort_by_key(|pin| {
+        grouped
+            .iter()
+            .position(|token| token.eq_ignore_ascii_case(&pin.launch_path))
+            .unwrap_or(usize::MAX)
+    });
+    items
+}
+
+/// Canonical spec stored in `settings.user_pinned_background_apps`.
+///
+/// The rest of the dock (icon extraction, labels, opening) expects a launchable
+/// path, so a legacy `guid:` / `path:` / `path:...|uid` key is resolved back to
+/// its executable path via the registry snapshot. Everything else is stored as
+/// a trimmed path (including `shell:AppsFolder\<AUMID>` and packaged entries).
+pub fn canonical_background_pin_spec(path: &str) -> String {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    if (trimmed.starts_with("guid:") || trimmed.starts_with("path:") || trimmed.starts_with("uid:"))
+        && let Some(resolved) = crate::platform::tray_host::resolve_pin_path(trimmed)
+    {
+        return resolved;
+    }
+    trimmed.to_owned()
+}
+
+pub fn update_background_pin(settings: &mut DockSettings, path: &str, pinned: bool) {
+    let canonical = canonical_background_pin_spec(path);
+    if canonical.is_empty() {
+        return;
+    }
+    let matches = |entry: &String| {
+        entry.eq_ignore_ascii_case(&canonical)
+            || crate::platform::tray_host::pin_key_matches_path(entry, &canonical)
+            || crate::platform::tray_host::pin_keys_equal(entry, &canonical)
+    };
+    if pinned {
+        if !settings.user_pinned_background_apps.iter().any(matches) {
+            settings.user_pinned_background_apps.push(canonical.clone());
+        }
+        // Older Rust builds stored background pins as ordinary executable pins.
+        settings.user_pinned_apps.retain(|entry| !matches(entry));
+        if let Some(order) = &mut settings.pin_order {
+            order.retain(|entry| !matches(entry));
+        }
+    } else {
+        settings
+            .user_pinned_background_apps
+            .retain(|entry| !matches(entry));
+    }
+}
+
+pub fn is_frame_host_exe(path: &str) -> bool {
+    let file = path.rsplit(['\\', '/']).next().unwrap_or_default();
+    let file = file.split_once(',').map_or(file, |(name, _)| name.trim());
+    file.eq_ignore_ascii_case("ApplicationFrameHost.exe")
+}
+
+pub fn normalized_exe_path(path: &str) -> String {
+    let path = path.trim().to_ascii_lowercase();
+    let extended_unc = path
+        .strip_prefix(r"\\?\unc\")
+        .or_else(|| path.strip_prefix(r"\??\unc\"));
+    if let Some(rest) = extended_unc {
+        return if extended_path_segments_are_normalizable(rest) {
+            format!(r"\\{rest}")
+        } else {
+            path
+        };
+    }
+    if let Some(rest) = path
+        .strip_prefix(r"\\?\")
+        .or_else(|| path.strip_prefix(r"\??\"))
+    {
+        let is_drive_path =
+            rest.as_bytes().get(1) == Some(&b':') && rest.as_bytes().get(2) == Some(&b'\\');
+        return if is_drive_path && extended_path_segments_are_normalizable(rest) {
+            rest.trim_end_matches('\\').to_owned()
+        } else {
+            path
+        };
+    }
+    path.replace('/', "\\").trim_end_matches('\\').to_owned()
+}
+
+pub fn extended_path_segments_are_normalizable(path: &str) -> bool {
+    path.split('\\').all(|segment| {
+        segment != "." && segment != ".." && !segment.ends_with('.') && !segment.ends_with(' ')
+    })
+}
+
+pub fn apps_folder_aumid_from_spec(spec: &str) -> Option<&str> {
+    const PREFIXES: [&str; 2] = [
+        "shell:AppsFolder\\",
+        "::{4234d49b-0245-4df3-b780-3893943456e1}\\",
+    ];
+    let trimmed = spec.trim();
+    for prefix in PREFIXES {
+        if let Some(head) = trimmed.get(..prefix.len())
+            && head.eq_ignore_ascii_case(prefix)
+        {
+            let rest = trimmed[prefix.len()..].trim();
+            if !rest.is_empty() {
+                return Some(rest);
+            }
+        }
+    }
+    None
+}
+
+pub fn is_apps_folder_aumid(id: &str) -> bool {
+    let trimmed = id.trim();
+    if trimmed.eq_ignore_ascii_case("Microsoft.Windows.Explorer") {
+        return true;
+    }
+    let Some((family, app)) = trimmed.split_once('!') else {
+        return false;
+    };
+    let Some((name, publisher)) = family.rsplit_once('_') else {
+        return false;
+    };
+    !name.is_empty()
+        && publisher.len() == 13
+        && publisher.bytes().all(|c| c.is_ascii_alphanumeric())
+        && !app.is_empty()
+}
+
+pub fn pin_effective_aumid(pin: &PinnedApp) -> Option<String> {
+    pin.aumid
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .or_else(|| apps_folder_aumid_from_spec(&pin.launch_path).map(str::to_owned))
+        .or_else(|| apps_folder_aumid_from_spec(&pin.icon_source).map(str::to_owned))
+        .or_else(|| pins::resolve_windowsapps_aumid(&pin.launch_path))
+        .or_else(|| {
+            pin.target_exe
+                .as_deref()
+                .and_then(pins::resolve_windowsapps_aumid)
+        })
+}
+
+pub fn best_window_aumid(windows: &[&RunningWindow]) -> Option<String> {
+    windows
+        .iter()
+        .find_map(|w| {
+            let trimmed = w.aumid.trim();
+            (!trimmed.is_empty()).then(|| trimmed.to_owned())
+        })
+        .or_else(|| {
+            windows
+                .iter()
+                .find_map(|w| pins::resolve_windowsapps_aumid(&w.exe_path))
+        })
+}
+
+pub fn best_window_exe<'a>(windows: &[&'a RunningWindow]) -> Option<&'a str> {
+    windows
+        .iter()
+        .map(|w| w.exe_path.trim())
+        .find(|exe| !exe.is_empty() && !is_frame_host_exe(exe))
+        .or_else(|| {
+            windows
+                .iter()
+                .map(|w| w.exe_path.trim())
+                .find(|exe| !exe.is_empty())
+        })
+}
+
+pub fn representative_hwnd(windows: &[&RunningWindow]) -> Option<isize> {
+    windows
+        .iter()
+        .find(|w| w.is_foreground)
+        .or_else(|| windows.first())
+        .map(|w| w.hwnd as isize)
+}
+
+pub fn pinned_slot_identity(
+    pin: &PinnedApp,
+    matched_windows: &[&RunningWindow],
+) -> (Option<String>, String, Vec<String>, Option<isize>) {
+    let aumid = pin_effective_aumid(pin).or_else(|| best_window_aumid(matched_windows));
+    let exe_for_icons = pin
+        .target_exe
+        .as_deref()
+        .map(str::trim)
+        .filter(|exe| !exe.is_empty() && !is_frame_host_exe(exe))
+        .or_else(|| best_window_exe(matched_windows))
+        .unwrap_or("");
+    let mut candidates =
+        pins::icon_candidates_for_app(aumid.as_deref(), exe_for_icons, Some(&pin.launch_path));
+    let pin_icon = pin.icon_source.trim();
+    if !pin_icon.is_empty()
+        && !is_frame_host_exe(pin_icon)
+        && !candidates
+            .iter()
+            .any(|existing| existing.eq_ignore_ascii_case(pin_icon))
+    {
+        if candidates
+            .first()
+            .is_some_and(|first| apps_folder_aumid_from_spec(first).is_some())
+        {
+            candidates.insert(1, pin_icon.to_owned());
+        } else {
+            candidates.insert(0, pin_icon.to_owned());
+        }
+    }
+    let icon_source = candidates
+        .first()
+        .cloned()
+        .unwrap_or_else(|| pin.icon_source.clone());
+    (
+        aumid,
+        icon_source,
+        candidates,
+        representative_hwnd(matched_windows),
+    )
+}
+
+pub fn running_slot_identity(
+    windows: &[&RunningWindow],
+) -> (
+    Option<String>,
+    String,
+    String,
+    String,
+    Vec<String>,
+    Option<isize>,
+) {
+    let rep = windows
+        .iter()
+        .find(|w| !w.aumid.trim().is_empty() && !is_frame_host_exe(&w.exe_path))
+        .or_else(|| windows.iter().find(|w| !w.aumid.trim().is_empty()))
+        .or_else(|| windows.iter().find(|w| w.is_foreground))
+        .or_else(|| windows.first())
+        .copied();
+    let aumid = best_window_aumid(windows);
+    let exe_for_icons = best_window_exe(windows).unwrap_or("");
+    let candidates = pins::icon_candidates_for_app(aumid.as_deref(), exe_for_icons, None);
+    let apps_folder_target = candidates
+        .first()
+        .filter(|first| apps_folder_aumid_from_spec(first).is_some())
+        .cloned()
+        .or_else(|| {
+            aumid
+                .as_deref()
+                .filter(|id| is_apps_folder_aumid(id) || is_frame_host_exe(exe_for_icons))
+                .map(|id| format!(r"shell:AppsFolder\{id}"))
+        });
+    let fallback_exe = rep.map_or("", |w| w.exe_path.as_str());
+    let icon_source = candidates
+        .first()
+        .cloned()
+        .or_else(|| apps_folder_target.clone())
+        .unwrap_or_else(|| fallback_exe.to_owned());
+    let launch_path = apps_folder_target.unwrap_or_else(|| {
+        if !exe_for_icons.is_empty() {
+            exe_for_icons.to_owned()
+        } else {
+            fallback_exe.to_owned()
+        }
+    });
+    let rep_title = rep.map_or("", |w| w.title.trim());
+    let label = if exe_for_icons.is_empty() || is_frame_host_exe(exe_for_icons) {
+        if !rep_title.is_empty() {
+            rep_title.to_owned()
+        } else if let Some(name) = aumid
+            .as_deref()
+            .and_then(pins::resolve_packaged_app)
+            .map(|p| p.name)
+        {
+            name
+        } else {
+            exe_display_name(fallback_exe, rep_title)
+        }
+    } else {
+        exe_display_name(exe_for_icons, rep_title)
+    };
+    (
+        aumid,
+        label,
+        launch_path,
+        icon_source,
+        candidates,
+        representative_hwnd(windows),
+    )
+}
+
+pub fn slot_pin_target(slot: &DockSlot) -> String {
+    if slot.pinned {
+        return slot.launch_path.clone();
+    }
+    if apps_folder_aumid_from_spec(&slot.launch_path).is_some() {
+        return slot.launch_path.clone();
+    }
+    if let Some(aumid) = slot
+        .aumid
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        && (is_apps_folder_aumid(aumid)
+            || is_frame_host_exe(&slot.launch_path)
+            || slot
+                .launch_path
+                .to_ascii_lowercase()
+                .contains(r"\windowsapps\"))
+    {
+        return format!(r"shell:AppsFolder\{aumid}");
+    }
+    slot.launch_path.clone()
+}
+
+/// Groups running windows AUMID-first whenever an AppUserModelID is present,
+/// falling back to the normalized executable path for classic Win32 windows.
+/// Never collapses distinct hosted UWP apps onto `ApplicationFrameHost.exe`,
+/// and never collapses windows with empty `exe_path` + empty `aumid` into `"exe:"`.
+/// `AggregateByExecutablePath` forces executable grouping for non-frame-host windows
+/// that have a known executable path.
+pub fn running_group_key(win: &RunningWindow, aggregate_by_exe: bool) -> String {
+    let exe = normalized_exe_path(&win.exe_path);
+    let frame_host = is_frame_host_exe(&win.exe_path);
+    let aumid = win.aumid.trim();
+    if !aumid.is_empty() && (!aggregate_by_exe || frame_host || exe.is_empty()) {
+        format!("aumid:{}", aumid.to_ascii_lowercase())
+    } else if frame_host || exe.is_empty() {
+        // Unattached ApplicationFrameHost window or elevated/restricted window
+        // without an AUMID or readable image path: isolate by HWND so distinct
+        // apps never merge into a bogus `exe:` bucket.
+        format!("hwnd:{}", win.hwnd)
+    } else {
+        format!("exe:{exe}")
+    }
+}
+
+pub fn pin_real_exe_lower(pin: &PinnedApp) -> Option<String> {
+    pin.target_exe
+        .as_deref()
+        .map(str::trim)
+        .filter(|exe| !exe.is_empty() && !is_frame_host_exe(exe))
+        .or_else(|| {
+            let launch = pin.launch_path.trim();
+            (apps_folder_aumid_from_spec(launch).is_none()
+                && Path::new(launch)
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+                && !is_frame_host_exe(launch))
+            .then_some(launch)
+        })
+        .map(str::to_lowercase)
+}
+
+/// Stable cache key for a dock slot's icon surface/retry state. When a slot has
+/// no `exe_path` or `aumid` (empty `icon_source`) but does have a live HWND
+/// (e.g., elevated Task Manager), falls back to `"hwnd:<handle>"` so
+/// `extract_hwnd_icon_bgra` still runs and caches cleanly.
+pub fn slot_icon_key(slot: &DockSlot) -> Option<Cow<'_, str>> {
+    let source = slot.icon_source.trim();
+    if !source.is_empty() {
+        Some(Cow::Borrowed(source))
+    } else {
+        slot.rep_hwnd
+            .filter(|&hwnd| hwnd != 0)
+            .map(|hwnd| Cow::Owned(format!("hwnd:{hwnd}")))
+    }
+}
+
+/// Resolves the real non-host executable path to verify before terminating a window
+/// process ("End task"). Uses the target running window's actual `exe_path` rather
+/// than `slot.launch_path` (which may be `shell:AppsFolder\...` or a `.lnk`), and
+/// always refuses to terminate `ApplicationFrameHost.exe`.
+pub fn resolve_terminate_exe<'a>(
+    slot: &'a DockSlot,
+    target: &PreviewItem,
+    running_windows: &'a [RunningWindow],
+) -> Option<&'a str> {
+    let exe = running_windows
+        .iter()
+        .find(|w| w.hwnd == target.hwnd && w.pid == target.pid)
+        .map(|w| w.exe_path.trim())
+        .filter(|exe| !exe.is_empty())
+        .or_else(|| {
+            let launch = slot.launch_path.trim();
+            (apps_folder_aumid_from_spec(launch).is_none() && !launch.is_empty()).then_some(launch)
+        })?;
+    (!is_frame_host_exe(exe)).then_some(exe)
+}
+
+pub fn slot_real_exe_path<'a>(
+    slot: &'a DockSlot,
+    pins: &'a [PinnedApp],
+    running_windows: &'a [RunningWindow],
+) -> Option<&'a str> {
+    for item in &slot.windows {
+        if let Some(exe) = running_windows
+            .iter()
+            .find(|w| w.hwnd == item.hwnd && w.pid == item.pid)
+            .or_else(|| running_windows.iter().find(|w| w.hwnd == item.hwnd))
+            .map(|w| w.exe_path.trim())
+            .filter(|exe| !exe.is_empty() && !is_frame_host_exe(exe))
+        {
+            return Some(exe);
+        }
+    }
+    if let Some(pin) = pins.iter().find(|p| {
+        p.launch_path.eq_ignore_ascii_case(&slot.launch_path)
+            || slot.aumid.as_deref().is_some_and(|slot_id| {
+                pins::pin_normalized_aumid(p)
+                    .is_some_and(|pin_id| pin_id.eq_ignore_ascii_case(slot_id.trim()))
+            })
+    }) && let Some(exe) = pin
+        .target_exe
+        .as_deref()
+        .map(str::trim)
+        .filter(|exe| !exe.is_empty() && !is_frame_host_exe(exe))
+    {
+        return Some(exe);
+    }
+    for cand in &slot.icon_candidates {
+        let trimmed = cand.trim();
+        if apps_folder_aumid_from_spec(trimmed).is_none()
+            && !is_frame_host_exe(trimmed)
+            && Path::new(trimmed)
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+        {
+            return Some(trimmed);
+        }
+    }
+    let launch = slot.launch_path.trim();
+    (apps_folder_aumid_from_spec(launch).is_none()
+        && !is_frame_host_exe(launch)
+        && Path::new(launch)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("exe")))
+    .then_some(launch)
+}
+
+/// Launch target when files are dropped onto a dock icon: for packaged apps
+/// (`shell:AppsFolder\...`) that expose a known real non-host `exe_path`, prefer
+/// passing dropped file arguments to that executable, falling back to `launch_path`.
+pub fn drop_launch_target(
+    slot: &DockSlot,
+    pins: &[PinnedApp],
+    running_windows: &[RunningWindow],
+) -> String {
+    if apps_folder_aumid_from_spec(&slot.launch_path).is_some()
+        && let Some(exe) = slot_real_exe_path(slot, pins, running_windows)
+    {
+        return exe.to_owned();
+    }
+    slot.launch_path.clone()
+}
+
+pub fn group_member_matches_window(member_path: &str, window: &RunningWindow) -> bool {
+    let member = member_path.trim();
+    if member.is_empty() {
+        return false;
+    }
+    let w_exe = window.exe_path.trim();
+    if !w_exe.is_empty() && !is_frame_host_exe(w_exe) && w_exe.eq_ignore_ascii_case(member) {
+        return true;
+    }
+    let w_aumid = window.aumid.trim();
+    if let Some(member_aumid) = apps_folder_aumid_from_spec(member) {
+        if !w_aumid.is_empty() && w_aumid.eq_ignore_ascii_case(member_aumid) {
+            return true;
+        }
+        if !w_exe.is_empty()
+            && w_exe.to_ascii_lowercase().contains(r"\windowsapps\")
+            && pins::resolve_windowsapps_aumid(w_exe)
+                .is_some_and(|resolved| resolved.eq_ignore_ascii_case(member_aumid))
+        {
+            return true;
+        }
+    }
+    !w_aumid.is_empty()
+        && member.to_ascii_lowercase().contains(r"\windowsapps\")
+        && pins::resolve_windowsapps_aumid(member)
+            .is_some_and(|resolved| resolved.eq_ignore_ascii_case(w_aumid))
+}
+
+pub fn group_member_matches_slot(
+    member_path: &str,
+    slot: &DockSlot,
+    pins: &[PinnedApp],
+    running_windows: &[RunningWindow],
+) -> bool {
+    let member = member_path.trim();
+    if member.is_empty() {
+        return false;
+    }
+    if slot.launch_path.trim().eq_ignore_ascii_case(member) {
+        return true;
+    }
+    if let Some(slot_aumid) = slot
+        .aumid
+        .as_deref()
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .or_else(|| apps_folder_aumid_from_spec(&slot.launch_path))
+    {
+        if let Some(member_aumid) = apps_folder_aumid_from_spec(member)
+            && member_aumid.eq_ignore_ascii_case(slot_aumid)
+        {
+            return true;
+        }
+        if member.to_ascii_lowercase().contains(r"\windowsapps\")
+            && pins::resolve_windowsapps_aumid(member)
+                .is_some_and(|resolved| resolved.eq_ignore_ascii_case(slot_aumid))
+        {
+            return true;
+        }
+    }
+    if let Some(slot_exe) = slot_real_exe_path(slot, pins, running_windows)
+        && slot_exe.eq_ignore_ascii_case(member)
+    {
+        return true;
+    }
+    false
+}
+
+pub fn group_member_title(member_path: &str, slots: &[DockSlot]) -> String {
+    if let Some(slot) = slots.iter().find(|s| {
+        s.launch_path
+            .trim()
+            .eq_ignore_ascii_case(member_path.trim())
+    }) && !slot.label.trim().is_empty()
+    {
+        return slot.label.clone();
+    }
+    if let Some(aumid) = apps_folder_aumid_from_spec(member_path) {
+        if let Some(slot) = slots.iter().find(|s| {
+            s.aumid
+                .as_deref()
+                .is_some_and(|id| id.trim().eq_ignore_ascii_case(aumid))
+        }) && !slot.label.trim().is_empty()
+        {
+            return slot.label.clone();
+        }
+        if let Some(packaged) = pins::resolve_packaged_app(aumid) {
+            return packaged.name;
+        }
+    }
+    Path::new(member_path)
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or(member_path)
+        .to_owned()
+}
+
+pub fn group_aumid_lower(group_key: &str, list: &[&RunningWindow]) -> Option<String> {
+    if let Some(id) = group_key.strip_prefix("aumid:")
+        && !id.is_empty()
+    {
+        return Some(id.to_owned());
+    }
+    best_window_aumid(list).map(|id| id.to_ascii_lowercase())
+}
+
+pub fn group_matches_real_exe(list: &[&RunningWindow], exe_lower: &str) -> bool {
+    !exe_lower.is_empty()
+        && !is_frame_host_exe(exe_lower)
+        && list.iter().any(|w| {
+            let w_exe = w.exe_path.trim();
+            !w_exe.is_empty()
+                && !is_frame_host_exe(w_exe)
+                && normalized_exe_path(w_exe) == normalized_exe_path(exe_lower)
+        })
+}
+
+pub fn build_slots_for(
+    pins: &[PinnedApp],
+    running: &[RunningWindow],
+    prev: &[DockSlot],
+    settings: &DockSettings,
+) -> Vec<DockSlot> {
+    let aggregate = layout::aggregate_by_executable_path(settings);
+    // Deterministic ordering preserving exact window enumeration order (never HashMap iteration).
+    let mut groups: Vec<(String, Vec<&RunningWindow>)> = Vec::new();
+    let mut group_index: HashMap<String, usize> = HashMap::new();
+    for win in running {
+        let key = running_group_key(win, aggregate);
+        if let Some(&idx) = group_index.get(&key) {
+            groups[idx].1.push(win);
+        } else {
+            let idx = groups.len();
+            group_index.insert(key.clone(), idx);
+            groups.push((key, vec![win]));
+        }
+    }
+
+    let group_aumids: Vec<Option<String>> = groups
+        .iter()
+        .map(|(key, list)| group_aumid_lower(key, list))
+        .collect();
+
+    let pin_aumids: Vec<Option<String>> = pins
+        .iter()
+        .map(|pin| pin_effective_aumid(pin).map(|id| id.to_ascii_lowercase()))
+        .collect();
+    let pin_exes: Vec<Option<String>> = pins.iter().map(pin_real_exe_lower).collect();
+
+    // Explicitly pinned AUMIDs across ALL pins so non-host exe fallback never steals
+    // a running group that belongs to another pin's explicit AUMID (e.g. Chrome PWA).
+    let claimed_aumids: HashSet<&str> = pin_aumids.iter().filter_map(Option::as_deref).collect();
+    let mut pin_exe_counts: HashMap<&str, usize> = HashMap::new();
+    for exe in pin_exes.iter().flatten() {
+        *pin_exe_counts.entry(exe.as_str()).or_insert(0) += 1;
+    }
+
+    let mut pin_matches: Vec<Vec<&RunningWindow>> = vec![Vec::new(); pins.len()];
+    let mut claimed_group: Vec<bool> = vec![false; groups.len()];
+
+    // Priority 1: Exact normalized AUMID match across ALL pins first.
+    for (pin_idx, pin_aumid_lower) in pin_aumids.iter().enumerate() {
+        let Some(id) = pin_aumid_lower.as_deref() else {
+            continue;
+        };
+        let exact = format!("aumid:{id}");
+        let matched_idx = group_index
+            .get(&exact)
+            .copied()
+            .filter(|&idx| !claimed_group[idx])
+            .or_else(|| {
+                groups.iter().enumerate().find_map(|(idx, (_, list))| {
+                    (!claimed_group[idx]
+                        && list.iter().any(|w| w.aumid.trim().eq_ignore_ascii_case(id)))
+                    .then_some(idx)
+                })
+            });
+        if let Some(idx) = matched_idx {
+            claimed_group[idx] = true;
+            pin_matches[pin_idx].extend(groups[idx].1.iter().copied());
+        }
+    }
+
+    // Priority 2: Non-host real executable match for unmatched pins.
+    // Process pins without an explicit AUMID first (e.g. bare Chrome pin before a PWA pin
+    // sharing chrome.exe), merging all unclaimed groups for that non-host exe whose AUMID
+    // is not explicitly claimed by another pin.
+    let mut exe_pass_order: Vec<usize> = (0..pins.len())
+        .filter(|&i| pin_matches[i].is_empty() && pin_exes[i].is_some())
+        .collect();
+    exe_pass_order.sort_by_key(|&i| pin_aumids[i].is_some());
+    for pin_idx in exe_pass_order {
+        let Some(exe) = pin_exes[pin_idx].as_deref() else {
+            continue;
+        };
+        let own_aumid = pin_aumids[pin_idx].as_deref();
+        for (idx, (_, list)) in groups.iter().enumerate() {
+            if claimed_group[idx] || !group_matches_real_exe(list, exe) {
+                continue;
+            }
+            let aumid_claimed_elsewhere = group_aumids[idx]
+                .as_deref()
+                .is_some_and(|gid| claimed_aumids.contains(gid) && own_aumid != Some(gid));
+            if aumid_claimed_elsewhere {
+                continue;
+            }
+            claimed_group[idx] = true;
+            pin_matches[pin_idx].extend(list.iter().copied());
+        }
+    }
+
+    // Priority 2b: If a pin matched in Priority 1 and is the sole pin for its non-host exe,
+    // also coalesce any remaining unclaimed no-AUMID groups for that same non-host exe
+    // (e.g. Chrome windows without AUMID alongside Chrome windows with AUMID).
+    for pin_idx in 0..pins.len() {
+        if pin_matches[pin_idx].is_empty() {
+            continue;
+        }
+        let Some(exe) = pin_exes[pin_idx].as_deref() else {
+            continue;
+        };
+        if pin_exe_counts.get(exe).copied().unwrap_or(0) != 1 {
+            continue;
+        }
+        for (idx, (_, list)) in groups.iter().enumerate() {
+            if claimed_group[idx]
+                || group_aumids[idx].is_some()
+                || !group_matches_real_exe(list, exe)
+            {
+                continue;
+            }
+            claimed_group[idx] = true;
+            pin_matches[pin_idx].extend(list.iter().copied());
+        }
+    }
+
+    // Priority 3: Fallback filename stem match only for classic non-AUMID pins & non-frame-host exes.
+    for (pin_idx, pin) in pins.iter().enumerate() {
+        if !pin_matches[pin_idx].is_empty() || pin_aumids[pin_idx].is_some() {
+            continue;
+        }
+        let stem = pin.name.to_lowercase();
+        let matched_idx = groups.iter().enumerate().find_map(|(idx, (key, _))| {
+            if claimed_group[idx] {
+                return None;
+            }
+            let path = key.strip_prefix("exe:")?;
+            (!path.is_empty()
+                && !is_frame_host_exe(path)
+                && Path::new(path)
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .is_some_and(|s| s.eq_ignore_ascii_case(&stem)))
+            .then_some(idx)
+        });
+        if let Some(idx) = matched_idx {
+            claimed_group[idx] = true;
+            pin_matches[pin_idx].extend(groups[idx].1.iter().copied());
+        }
+    }
+
+    let mut next: Vec<DockSlot> = Vec::with_capacity(pins.len() + groups.len());
+    let mut emitted_keys: HashSet<String> = HashSet::new();
+    let now = Instant::now();
+    let animate_new = !prev.is_empty()
+        && effective_animations_enabled(settings.animations_enabled, settings.focus_mode);
+
+    for old in prev {
+        if old.pinned {
+            if let Some((pin_idx, pin)) = pins
+                .iter()
+                .enumerate()
+                .find(|(_, p)| p.launch_path.eq_ignore_ascii_case(&old.key))
+            {
+                let key = pin.launch_path.to_lowercase();
+                let list = pin_matches[pin_idx].as_slice();
+                let (aumid, icon_source, icon_candidates, rep_hwnd) =
+                    pinned_slot_identity(pin, list);
+                let is_foreground = list.iter().any(|w| w.is_foreground);
+                let no_windows = list.is_empty();
+                let clear_alerts = no_windows || is_foreground;
+                let alert_badge = if clear_alerts { 0 } else { old.alert_badge };
+                let title_badge = if no_windows {
+                    0
+                } else {
+                    title_badge_for_windows(list)
+                };
+                let badge = if no_windows {
+                    0
+                } else {
+                    merge_slot_badge(title_badge, alert_badge)
+                };
+                emitted_keys.insert(key.clone());
+                next.push(DockSlot {
+                    key,
+                    pinned: true,
+                    label: pin.name.clone(),
+                    launch_path: pin.launch_path.clone(),
+                    aumid,
+                    icon_source,
+                    icon_candidates,
+                    rep_hwnd,
+                    windows: list
+                        .iter()
+                        .map(|w| PreviewItem {
+                            hwnd: w.hwnd,
+                            pid: w.pid,
+                            title: w.title.clone(),
+                        })
+                        .collect(),
+                    is_foreground,
+                    scale: old.scale,
+                    scale_velocity: old.scale_velocity,
+                    slide_x: old.slide_x,
+                    slide_vel_x: old.slide_vel_x,
+                    press_scale: old.press_scale,
+                    press_vel: old.press_vel,
+                    bounce_started: old.bounce_started,
+                    bounce_kind: old.bounce_kind,
+                    open_started: old.open_started,
+                    close_started: None,
+                    indicator_presence: old.indicator_presence,
+                    indicator_presence_vel: old.indicator_presence_vel,
+                    indicator_active: old.indicator_active,
+                    indicator_active_vel: old.indicator_active_vel,
+                    attention_started: if clear_alerts {
+                        None
+                    } else {
+                        old.attention_started
+                    },
+                    attention_active: if clear_alerts {
+                        false
+                    } else {
+                        old.attention_active
+                    },
+                    alert_badge,
+                    badge,
+                    group_index: None,
+                    secondary_icon_source: None,
+                    secondary_icon_candidates: Vec::new(),
+                    secondary_rep_hwnd: None,
+                    secondary_label: None,
+                });
+            }
+        } else {
+            // Match an existing unpinned slot by its group key first; if its identity upgraded
+            // (e.g. an unattached ApplicationFrameHost window gained a real AUMID), match by
+            // shared live HWND so the slot keeps its dock position and upgrades its icon in place.
+            let matched_group_idx = group_index
+                .get(&old.key)
+                .copied()
+                .filter(|&idx| !claimed_group[idx] && !emitted_keys.contains(&groups[idx].0))
+                .or_else(|| {
+                    groups.iter().enumerate().find_map(|(idx, (key, list))| {
+                        (!claimed_group[idx]
+                            && !emitted_keys.contains(key)
+                            && list
+                                .iter()
+                                .any(|w| old.windows.iter().any(|prev_w| prev_w.hwnd == w.hwnd)))
+                        .then_some(idx)
+                    })
+                });
+            if let Some(group_idx) = matched_group_idx {
+                let (group_key, list) = &groups[group_idx];
+                emitted_keys.insert(group_key.clone());
+                let (new_aumid, new_label, new_launch, new_icon_source, new_candidates, rep_hwnd) =
+                    running_slot_identity(list);
+                let identity_upgraded = group_key != &old.key
+                    || (old.aumid.is_none() && new_aumid.is_some())
+                    || (is_frame_host_exe(&old.icon_source)
+                        && !is_frame_host_exe(&new_icon_source))
+                    || (old.icon_candidates != new_candidates && !new_candidates.is_empty());
+                let label = if identity_upgraded
+                    || old.label.is_empty()
+                    || old.label.eq_ignore_ascii_case("applicationframehost")
+                {
+                    new_label
+                } else {
+                    old.label.clone()
+                };
+                let launch_path = if identity_upgraded
+                    || old.launch_path.is_empty()
+                    || is_frame_host_exe(&old.launch_path)
+                    || apps_folder_aumid_from_spec(&new_launch).is_some()
+                {
+                    new_launch
+                } else {
+                    old.launch_path.clone()
+                };
+                let (icon_source, icon_candidates) = if !new_candidates.is_empty()
+                    || is_frame_host_exe(&old.icon_source)
+                    || old.icon_source.is_empty()
+                {
+                    (new_icon_source, new_candidates)
+                } else {
+                    (old.icon_source.clone(), old.icon_candidates.clone())
+                };
+                let is_foreground = list.iter().any(|w| w.is_foreground);
+                let no_windows = list.is_empty();
+                let clear_alerts = no_windows || is_foreground;
+                let alert_badge = if clear_alerts { 0 } else { old.alert_badge };
+                let title_badge = if no_windows {
+                    0
+                } else {
+                    title_badge_for_windows(list)
+                };
+                let badge = if no_windows {
+                    0
+                } else {
+                    merge_slot_badge(title_badge, alert_badge)
+                };
+                next.push(DockSlot {
+                    key: group_key.clone(),
+                    pinned: false,
+                    label,
+                    launch_path,
+                    aumid: new_aumid.or_else(|| old.aumid.clone()),
+                    icon_source,
+                    icon_candidates,
+                    rep_hwnd,
+                    windows: list
+                        .iter()
+                        .map(|w| PreviewItem {
+                            hwnd: w.hwnd,
+                            pid: w.pid,
+                            title: w.title.clone(),
+                        })
+                        .collect(),
+                    is_foreground,
+                    scale: old.scale,
+                    scale_velocity: old.scale_velocity,
+                    slide_x: old.slide_x,
+                    slide_vel_x: old.slide_vel_x,
+                    press_scale: old.press_scale,
+                    press_vel: old.press_vel,
+                    bounce_started: old.bounce_started,
+                    bounce_kind: old.bounce_kind,
+                    open_started: old.open_started,
+                    close_started: None,
+                    indicator_presence: old.indicator_presence,
+                    indicator_presence_vel: old.indicator_presence_vel,
+                    indicator_active: old.indicator_active,
+                    indicator_active_vel: old.indicator_active_vel,
+                    attention_started: if clear_alerts {
+                        None
+                    } else {
+                        old.attention_started
+                    },
+                    attention_active: if clear_alerts {
+                        false
+                    } else {
+                        old.attention_active
+                    },
+                    alert_badge,
+                    badge,
+                    group_index: None,
+                    secondary_icon_source: None,
+                    secondary_icon_candidates: Vec::new(),
+                    secondary_rep_hwnd: None,
+                    secondary_label: None,
+                });
+            }
+        }
+    }
+
+    for (pin_idx, pin) in pins.iter().enumerate() {
+        let key = pin.launch_path.to_lowercase();
+        if emitted_keys.contains(&key) {
+            continue;
+        }
+        let list = pin_matches[pin_idx].as_slice();
+        let (aumid, icon_source, icon_candidates, rep_hwnd) = pinned_slot_identity(pin, list);
+        let is_foreground = list.iter().any(|w| w.is_foreground);
+        let running = !list.is_empty();
+        let badge = if running {
+            title_badge_for_windows(list)
+        } else {
+            0
+        };
+        emitted_keys.insert(key.clone());
+        next.push(DockSlot {
+            key,
+            pinned: true,
+            label: pin.name.clone(),
+            launch_path: pin.launch_path.clone(),
+            aumid,
+            icon_source,
+            icon_candidates,
+            rep_hwnd,
+            windows: list
+                .iter()
+                .map(|w| PreviewItem {
+                    hwnd: w.hwnd,
+                    pid: w.pid,
+                    title: w.title.clone(),
+                })
+                .collect(),
+            is_foreground,
+            scale: 1.0,
+            scale_velocity: 0.0,
+            slide_x: 0.0,
+            slide_vel_x: 0.0,
+            press_scale: 1.0,
+            press_vel: 0.0,
+            bounce_started: None,
+            bounce_kind: BounceKind::Launch,
+            open_started: animate_new.then_some(now),
+            close_started: None,
+            indicator_presence: if running { 1.0 } else { 0.0 },
+            indicator_presence_vel: 0.0,
+            indicator_active: if running && is_foreground { 1.0 } else { 0.0 },
+            indicator_active_vel: 0.0,
+            attention_started: None,
+            attention_active: false,
+            alert_badge: 0,
+            badge,
+            group_index: None,
+            secondary_icon_source: None,
+            secondary_icon_candidates: Vec::new(),
+            secondary_rep_hwnd: None,
+            secondary_label: None,
+        });
+    }
+
+    for (idx, (key, list)) in groups.iter().enumerate() {
+        if claimed_group[idx] || emitted_keys.contains(key) {
+            continue;
+        }
+        emitted_keys.insert(key.clone());
+        let (aumid, label, launch_path, icon_source, icon_candidates, rep_hwnd) =
+            running_slot_identity(list);
+        let is_foreground = list.iter().any(|w| w.is_foreground);
+        let running = !list.is_empty();
+        let badge = if running {
+            title_badge_for_windows(list)
+        } else {
+            0
+        };
+        next.push(DockSlot {
+            key: key.clone(),
+            pinned: false,
+            label,
+            launch_path,
+            aumid,
+            icon_source,
+            icon_candidates,
+            rep_hwnd,
+            windows: list
+                .iter()
+                .map(|w| PreviewItem {
+                    hwnd: w.hwnd,
+                    pid: w.pid,
+                    title: w.title.clone(),
+                })
+                .collect(),
+            is_foreground,
+            scale: 1.0,
+            scale_velocity: 0.0,
+            slide_x: 0.0,
+            slide_vel_x: 0.0,
+            press_scale: 1.0,
+            press_vel: 0.0,
+            bounce_started: None,
+            bounce_kind: BounceKind::Launch,
+            open_started: animate_new.then_some(now),
+            close_started: None,
+            indicator_presence: if animate_new {
+                0.0
+            } else if running {
+                1.0
+            } else {
+                0.0
+            },
+            indicator_presence_vel: 0.0,
+            indicator_active: if running && is_foreground && !animate_new {
+                1.0
+            } else {
+                0.0
+            },
+            indicator_active_vel: 0.0,
+            attention_started: None,
+            attention_active: false,
+            alert_badge: 0,
+            badge,
+            group_index: None,
+            secondary_icon_source: None,
+            secondary_icon_candidates: Vec::new(),
+            secondary_rep_hwnd: None,
+            secondary_label: None,
+        });
+    }
+
+    collapse_app_groups(&mut next, settings, pins, running, prev);
+    next
+}
+
+/// Collapses multi-app groups (`settings.app_groups` with >= 2 members) into
+/// single stacked slots in the app strip: 1st member icon in front, 2nd
+/// member icon stacked behind, combined running windows/badges.
+pub fn collapse_app_groups(
+    slots: &mut Vec<DockSlot>,
+    settings: &DockSettings,
+    pins: &[PinnedApp],
+    running: &[RunningWindow],
+    prev: &[DockSlot],
+) {
+    for (gidx, group) in settings.app_groups.iter().enumerate() {
+        if group.executable_paths.len() < 2 {
+            continue;
+        }
+        let mut member_indices: Vec<usize> = Vec::new();
+        for (idx, slot) in slots.iter().enumerate() {
+            if slot.group_index.is_some() {
+                continue;
+            }
+            if group
+                .executable_paths
+                .iter()
+                .any(|p| group_member_matches_slot(p, slot, pins, running))
+            {
+                member_indices.push(idx);
+            }
+        }
+
+        let resolve_member = |path: &str| -> (
+            String,
+            Option<String>,
+            String,
+            Vec<String>,
+            Option<isize>,
+            String,
+        ) {
+            if let Some(&sidx) = member_indices
+                .iter()
+                .find(|&&i| group_member_matches_slot(path, &slots[i], pins, running))
+            {
+                let s = &slots[sidx];
+                return (
+                    s.launch_path.clone(),
+                    s.aumid.clone(),
+                    s.icon_source.clone(),
+                    s.icon_candidates.clone(),
+                    s.rep_hwnd,
+                    s.label.clone(),
+                );
+            }
+            if let Some(win) = running
+                .iter()
+                .find(|w| group_member_matches_window(path, w))
+            {
+                let exe = if !win.exe_path.trim().is_empty() {
+                    win.exe_path.clone()
+                } else {
+                    path.to_owned()
+                };
+                let candidates = if is_frame_host_exe(&exe) {
+                    Vec::new()
+                } else {
+                    vec![exe.clone()]
+                };
+                return (
+                    exe.clone(),
+                    apps_folder_aumid_from_spec(path).map(str::to_owned),
+                    exe,
+                    candidates,
+                    Some(win.hwnd as isize),
+                    group_member_title(path, slots),
+                );
+            }
+            let candidates = if is_frame_host_exe(path) {
+                Vec::new()
+            } else {
+                vec![path.to_owned()]
+            };
+            (
+                path.to_owned(),
+                apps_folder_aumid_from_spec(path).map(str::to_owned),
+                path.to_owned(),
+                candidates,
+                None,
+                group_member_title(path, slots),
+            )
+        };
+
+        let (
+            primary_launch,
+            primary_aumid,
+            primary_icon_source,
+            primary_candidates,
+            primary_hwnd,
+            _,
+        ) = resolve_member(&group.executable_paths[0]);
+        let (_, _, sec_icon_source, sec_candidates, sec_hwnd, sec_label) =
+            resolve_member(&group.executable_paths[1]);
+
+        let mut combined_windows = Vec::new();
+        let mut is_foreground = false;
+        let mut badge = 0u32;
+        for &idx in &member_indices {
+            let s = &slots[idx];
+            is_foreground |= s.is_foreground;
+            badge = badge.saturating_add(s.badge);
+            combined_windows.extend(s.windows.iter().cloned());
+        }
+
+        let group_key = format!("group:{}", group.id.to_lowercase());
+        let old = prev
+            .iter()
+            .find(|s| s.key == group_key)
+            .or_else(|| member_indices.first().map(|&i| &slots[i]));
+
+        let running = !combined_windows.is_empty();
+        let alert_badge = old
+            .filter(|_| running && !is_foreground)
+            .map_or(0, |o| o.alert_badge);
+        let grouped_slot = DockSlot {
+            key: group_key,
+            pinned: true,
+            label: if group.name.trim().is_empty() {
+                loc::t("AppGroups")
+            } else {
+                group.name.clone()
+            },
+            launch_path: primary_launch,
+            aumid: primary_aumid,
+            icon_source: primary_icon_source,
+            icon_candidates: primary_candidates,
+            rep_hwnd: primary_hwnd,
+            windows: combined_windows,
+            is_foreground,
+            scale: old.map_or(1.0, |o| o.scale),
+            scale_velocity: old.map_or(0.0, |o| o.scale_velocity),
+            slide_x: old.map_or(0.0, |o| o.slide_x),
+            bounce_started: old.and_then(|o| o.bounce_started),
+            close_started: None,
+            badge: merge_slot_badge(badge, alert_badge),
+            slide_vel_x: old.map_or(0.0, |o| o.slide_vel_x),
+            press_scale: old.map_or(1.0, |o| o.press_scale),
+            press_vel: old.map_or(0.0, |o| o.press_vel),
+            bounce_kind: old.map_or(BounceKind::Launch, |o| o.bounce_kind),
+            open_started: old.and_then(|o| o.open_started),
+            indicator_presence: old
+                .map_or(if running { 1.0 } else { 0.0 }, |o| o.indicator_presence),
+            indicator_presence_vel: old.map_or(0.0, |o| o.indicator_presence_vel),
+            indicator_active: old.map_or(if is_foreground { 1.0 } else { 0.0 }, |o| {
+                o.indicator_active
+            }),
+            indicator_active_vel: old.map_or(0.0, |o| o.indicator_active_vel),
+            attention_active: running && !is_foreground && old.is_some_and(|o| o.attention_active),
+            attention_started: old
+                .filter(|_| running && !is_foreground)
+                .and_then(|o| o.attention_started),
+            alert_badge,
+            group_index: Some(gidx),
+            secondary_icon_source: (!sec_icon_source.trim().is_empty()).then_some(sec_icon_source),
+            secondary_icon_candidates: sec_candidates,
+            secondary_rep_hwnd: sec_hwnd,
+            secondary_label: Some(sec_label),
+        };
+
+        if let Some(&first_idx) = member_indices.first() {
+            slots[first_idx] = grouped_slot;
+            for &rem_idx in member_indices.iter().skip(1).rev() {
+                slots.remove(rem_idx);
+            }
+        } else {
+            slots.push(grouped_slot);
+        }
+    }
+}
+
+/// Test/back-compatibility wrapper using default settings (executable grouping).
+pub fn build_slots(
+    pins: &[PinnedApp],
+    running: &[RunningWindow],
+    prev: &[DockSlot],
+) -> Vec<DockSlot> {
+    build_slots_for(pins, running, prev, &DockSettings::default())
+}
+
+pub fn close_progress(started: Option<Instant>, now: Instant) -> f32 {
+    started.map_or(0.0, |started| {
+        let time = (now.saturating_duration_since(started).as_secs_f32()
+            / CLOSE_DURATION.as_secs_f32())
+        .min(1.0);
+        // Smooth cubic ease-out so app-close shrink/fade decelerates naturally.
+        1.0 - (1.0 - time).powi(3)
+    })
+}
+
+/// A close animation still needs VSYNC frames while in progress, or once more
+/// after a `remove_on_next_frame` request so the slot can be dropped cleanly.
+pub fn close_needs_tick(
+    started: Option<Instant>,
+    now: Instant,
+    remove_on_next_frame: bool,
+) -> bool {
+    started.is_some() && (remove_on_next_frame || close_progress(started, now) < 1.0)
+}
+
+pub fn last_window_closed(slot: &DockSlot, is_visible: impl Fn(usize) -> bool) -> bool {
+    !slot.windows.is_empty() && slot.windows.iter().all(|window| !is_visible(window.hwnd))
+}
+
+pub fn tracked_window_is_visible(hwnd: usize) -> bool {
+    // SAFETY: Windows checks the handle. Minimizing leaves WS_VISIBLE set.
+    unsafe { IsWindowVisible(hwnd as HWND) != 0 }
+}
+
+pub fn keep_closing_slots(
+    previous: &[DockSlot],
+    next: &mut Vec<DockSlot>,
+    now: Instant,
+    is_visible: impl Fn(usize) -> bool,
+) {
+    for (index, old) in previous.iter().enumerate() {
+        let started = match old.close_started {
+            Some(started) if now.saturating_duration_since(started) < CLOSE_DURATION => started,
+            Some(_) => continue,
+            None if last_window_closed(old, &is_visible) => now,
+            None => continue,
+        };
+        if let Some(slot) = next.iter_mut().find(|slot| slot.key == old.key) {
+            if slot.windows.is_empty() {
+                slot.close_started = Some(started);
+                slot.bounce_started = None;
+                slot.open_started = None;
+                slot.attention_started = None;
+                slot.attention_active = false;
+            }
+        } else if !old.pinned {
+            let mut exiting = old.clone();
+            exiting.windows.clear();
+            exiting.is_foreground = false;
+            exiting.bounce_started = None;
+            exiting.open_started = None;
+            exiting.attention_started = None;
+            exiting.attention_active = false;
+            exiting.alert_badge = 0;
+            exiting.badge = 0;
+            exiting.close_started = Some(started);
+            next.insert(index.min(next.len()), exiting);
+        }
+    }
+}
+
+/// Visible pill thickness. `DockMetrics.For(...).Shelf` = 48/58/66 DIP.
+pub fn pill_height_dips(settings: &DockSettings) -> f32 {
+    layout::size_profile(settings).shelf
+}
+
+pub fn content_min_pill_width(settings: &DockSettings, slot_count: usize, mon_w_dips: f32) -> f32 {
+    let icons_w = app_strip_width(settings, slot_count);
+    pill_width_for_content(content_strip_width(
+        shell_section_width(settings),
+        icons_w,
+        widgets_section_width(settings, slot_count, mon_w_dips),
+        0.0,
+    ))
+}
+
+pub fn resting_pill_width(settings: &DockSettings, slot_count: usize, mon_w_dips: f32) -> f32 {
+    let max_w = (mon_w_dips - 16.0).max(200.0);
+    if full_width_active(settings) {
+        return max_w;
+    }
+    let natural_w = content_min_pill_width(settings, slot_count, mon_w_dips);
+    let floor_w = scroll_min_pill_width(settings).min(natural_w);
+    let target = settings
+        .dock_custom_width_dips
+        .map_or(natural_w, |custom| custom.max(floor_w));
+    target.min(max_w)
+}
+
+pub fn compute_window_dips_with(
+    settings: &DockSettings,
+    slot_count: usize,
+    mon_w_dips: f32,
+    effective: &EffectiveMetrics,
+) -> (f32, f32) {
+    let profile = layout::size_profile(settings);
+    let base = profile.cell;
+    let mut resting_w = resting_pill_width(settings, slot_count, mon_w_dips);
+    // WS-1 `effective_width` overrides Auto/Pixels/Percent width modes.
+    if let Some(width) = effective.width_dips {
+        resting_w = width.min((mon_w_dips - 16.0).max(200.0));
+    } else if !full_width_active(settings)
+        && settings.dock_custom_width_dips.is_none()
+        && let Some(live) = effective.live_rest_content_dips
+    {
+        // Live widget widths can exceed the static descriptors: never size the
+        // window below the real resting content.
+        resting_w = resting_w.max(live).min((mon_w_dips - 16.0).max(200.0));
+    }
+    let peak = profile_peak(settings);
+    let expands = magnification_expands_dock(settings);
+    // Fixed-width magnification happens in place (zero slot extras), so it
+    // needs no horizontal room. Only an expanding dock reserves a full arch so
+    // a hover can never pop scroll chevrons or clip the Tray/Recycle Bin.
+    let mag_extra =
+        if fisheye_enabled(settings) && !full_width_active(settings) && expands && slot_count > 0 {
+            layout::fisheye_expansion_reserve_dips(base + slot_gap(settings), peak) + 8.0
+        } else {
+            0.0
+        };
+    let mag_headroom = if expands {
+        // `MagnificationExpandsDock` grows the surface itself: no headroom strip.
+        0.0
+    } else if settings.magnification_enabled {
+        (profile.icon * peak + 14.0).max(MAG_HEADROOM)
+    } else {
+        MAG_HEADROOM
+    };
+    let width_dips = (resting_w + mag_extra + 24.0)
+        .clamp(160.0_f32.min(mon_w_dips), mon_w_dips)
+        .ceil();
+    let pill_h = effective
+        .height_dips
+        .unwrap_or_else(|| pill_height_dips(settings));
+    let bottom_inset = effective.bottom_inset_dips();
+    let height_dips = (pill_h + TOOLTIP_HEADROOM + mag_headroom + bottom_inset).ceil();
+    (width_dips, height_dips)
+}
+
+/// Fisheye extra-scale ceiling above 1.0: never above `DockMetrics.HoverScale - 1.0 = 0.5`.
+pub fn profile_peak(settings: &DockSettings) -> f32 {
+    settings
+        .fisheye_intensity
+        .peak()
+        .clamp(0.0, MAX_FISHEYE_SCALE - 1.0)
+}
+
+/// Absolute fisheye peak scale factor (`1.0..=MAX_FISHEYE_SCALE`, e.g. 1.20 / 1.42 / 1.50).
+pub fn profile_max_scale(settings: &DockSettings) -> f32 {
+    (1.0 + profile_peak(settings)).clamp(1.0, MAX_FISHEYE_SCALE)
+}
+
+/// Computes exact signed physical coordinates for a monitor (supports negative X on left monitors).
+pub fn compute_window_rect(
+    settings: &DockSettings,
+    slot_count: usize,
+    monitor: MonitorInfo,
+) -> (i32, i32, i32, i32) {
+    compute_window_rect_with(settings, slot_count, monitor, &EffectiveMetrics::default())
+}
+
+/// Same as `compute_window_rect` with the runtime-resolved WS-1 width/height/gaps.
+pub fn compute_window_rect_with(
+    settings: &DockSettings,
+    slot_count: usize,
+    monitor: MonitorInfo,
+    effective: &EffectiveMetrics,
+) -> (i32, i32, i32, i32) {
+    let dpi = monitor.dpi_scale;
+    let mon_w_dips = monitor.width() as f32 / dpi;
+    let (width_dips, height_dips) =
+        compute_window_dips_with(settings, slot_count, mon_w_dips, effective);
+    // `DockMetrics.SideInset` for side docks; bottom gap is baked into the window's
+    // internal `bottom_inset_dips()` so the HWND stays flush with `monitor.bottom` (never
+    // doubling `VERTICAL_EDGE_GAP` and never clipping the bottom Clear Crystal shadow).
+    let margin_px = (12.0 * dpi).round() as i32;
+    let edge = effective_edge(settings);
+    if layout::is_vertical(edge) {
+        // Side docks: the strip length runs along Y, thickness along X. Height is content
+        // driven (`ResizeSideDockToContent`); width keeps the magnification headroom.
+        let side_h = settings.dock_custom_width_dips.unwrap_or_else(|| {
+            layout::side_dock_height_dips(
+                slot_count + 3,
+                layout::size_profile(settings).cell + slot_gap(settings),
+                22.0,
+                settings.show_desktop_button,
+                monitor.height() as f32 / dpi - 24.0,
+            )
+        });
+        let cross = if magnification_expands_dock(settings) {
+            layout::size_profile(settings).shelf
+        } else {
+            layout::size_profile(settings).shelf + layout::HEADROOM_DIPS
+        };
+        return layout::window_rect_for_edge(
+            edge,
+            monitor,
+            settings.position,
+            side_h,
+            cross,
+            margin_px,
+            full_width_active(settings),
+        );
+    }
+    let monitor_top = monitor.top;
+    let (x, y, w, h) = layout::window_rect_for_edge(
+        edge,
+        monitor,
+        settings.position,
+        width_dips,
+        height_dips,
+        margin_px,
+        false,
+    );
+    let y = if effective.top_gap_dips.unwrap_or(0) > 0 && y == monitor_top {
+        y + ((effective.top_gap_dips.unwrap_or(0).max(0) as f32) * dpi).round() as i32
+    } else {
+        y
+    };
+    (x, y, w, h)
+}
+
+/// Persisted `settings.extra` toggle (`1` = on, `0` = off). The default keeps
+/// the WS-10 picker available.
+pub fn extra_flag(settings: &DockSettings, key: &str, default: bool) -> bool {
+    settings
+        .extra
+        .get(key)
+        .and_then(|value| value.as_i64())
+        .map(|value| value != 0)
+        .unwrap_or(default)
+}
+
+/// Native commands use small ids (`1`, `2`, ...) that collide with dock rows;
+/// remap them before adding them to our context menu and keep the original id
+/// for `menu::invoke_native_app_command`.
+pub fn remap_native_app_menu_entries(entries: Vec<MenuEntry>) -> (Vec<(u32, u32)>, Vec<MenuEntry>) {
+    let mut commands = Vec::new();
+    let mut items = Vec::new();
+    for (offset, entry) in entries.into_iter().enumerate() {
+        let remapped = NATIVE_APP_MENU_ID_BASE + offset as u32;
+        match entry {
+            MenuEntry::Item {
+                id,
+                icon,
+                label,
+                shortcut,
+                destructive,
+            } => {
+                commands.push((remapped, id));
+                items.push(MenuEntry::Item {
+                    id: remapped,
+                    icon,
+                    label,
+                    shortcut,
+                    destructive,
+                });
+            }
+            other => items.push(other),
+        }
+    }
+    (commands, items)
+}
+
+#[cfg(test)]
+#[path = "../../tests/unit/dock/slots_tests.rs"]
+mod tests;

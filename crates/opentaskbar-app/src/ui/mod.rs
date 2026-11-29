@@ -1,4 +1,8 @@
 //! Reusable UI surfaces: GPUI design system, Settings window, shared DockFlyout, and popup menu.
+// Legacy Win32/DirectComposition/GPUI FFI glue; new unsafe blocks must carry SAFETY comments.
+#![allow(clippy::borrow_as_ptr, clippy::undocumented_unsafe_blocks)]
+// Best-effort filesystem/registration cleanup; failures are intentionally ignored.
+#![allow(clippy::let_underscore_untyped)]
 
 pub mod components;
 pub mod flyout;
@@ -87,6 +91,10 @@ pub(crate) fn modal_loop(
             ModalStep::Skip => {}
         }
     }
+    // A context menu / prompt can make Explorer briefly reassert its taskbar
+    // while our modal loop owns the thread. Re-hide once the popup is gone,
+    // matching the dock's periodic `ensure_hidden` on TIMER_POLL.
+    let _ = opentaskbar_shell::taskbar::ensure_hidden();
 }
 
 #[cfg(test)]

@@ -1,0 +1,111 @@
+use super::{
+    AppIcon, MDL2_FALLBACKS, fluent_glyph, glyph_for_icon, lucide, lucide_names, mdl2_glyph,
+    mdl2_named,
+};
+
+#[test]
+fn all_fluent_icons_map_to_private_use_codepoints() {
+    let all = [
+        AppIcon::Search,
+        AppIcon::TaskView,
+        AppIcon::TrayChevron,
+        AppIcon::RecycleBinEmpty,
+        AppIcon::RecycleBinFull,
+        AppIcon::Folder,
+        AppIcon::LayoutGrid,
+        AppIcon::Settings,
+        AppIcon::Activity,
+        AppIcon::Terminal,
+        AppIcon::Shield,
+        AppIcon::Play,
+        AppIcon::Monitor,
+        AppIcon::RefreshCw,
+        AppIcon::Power,
+        AppIcon::Plus,
+        AppIcon::Pin,
+        AppIcon::Close,
+        AppIcon::Trash2,
+        AppIcon::ChevronLeft,
+        AppIcon::ChevronRight,
+        AppIcon::Layers,
+        AppIcon::Bell,
+        AppIcon::Moon,
+    ];
+    for icon in all {
+        let g = fluent_glyph(icon);
+        assert_eq!(g.chars().count(), 1, "expected single glyph for {icon:?}");
+        let cp = g.chars().next().unwrap() as u32;
+        assert!(
+            (0xE000..=0xF8FF).contains(&cp),
+            "expected PUA Fluent glyph for {icon:?}, got U+{cp:04X}"
+        );
+    }
+}
+
+#[test]
+fn recycle_bin_states_use_distinct_glyphs() {
+    assert_ne!(
+        fluent_glyph(AppIcon::RecycleBinEmpty),
+        fluent_glyph(AppIcon::RecycleBinFull)
+    );
+    assert_ne!(
+        mdl2_glyph(AppIcon::RecycleBinEmpty),
+        mdl2_glyph(AppIcon::RecycleBinFull)
+    );
+    assert_eq!(mdl2_glyph(AppIcon::RecycleBinFull), "\u{E922}");
+    assert_eq!(
+        fluent_glyph(AppIcon::Trash2),
+        fluent_glyph(AppIcon::RecycleBinEmpty)
+    );
+}
+
+#[test]
+fn mdl2_fallback_list_is_the_nine_win10_codepoints() {
+    assert_eq!(MDL2_FALLBACKS.len(), 9);
+    let expected = [
+        "\u{E70D}", "\u{E70E}", "\u{E710}", "\u{E711}", "\u{E73E}", "\u{E8BB}", "\u{E921}",
+        "\u{E922}", "\u{E923}",
+    ];
+    for glyph in expected {
+        assert!(
+            MDL2_FALLBACKS.iter().any(|(_, g)| *g == glyph),
+            "missing MDL2 fallback U+{:04X}",
+            glyph.chars().next().unwrap() as u32
+        );
+        assert_eq!(glyph.chars().count(), 1);
+    }
+    assert_eq!(mdl2_named("chevronup"), Some("\u{E70D}"));
+    assert_eq!(mdl2_named("Unknown"), None);
+    // Every icon still resolves to a single private-use glyph on either font.
+    for icon in [
+        AppIcon::Search,
+        AppIcon::RecycleBinEmpty,
+        AppIcon::RecycleBinFull,
+        AppIcon::Plus,
+        AppIcon::Close,
+    ] {
+        assert_eq!(mdl2_glyph(icon).chars().count(), 1);
+        assert_eq!(glyph_for_icon(icon).chars().count(), 1);
+    }
+}
+
+#[test]
+fn all_ninety_three_lucide_paths_parse_cleanly() {
+    let names: Vec<_> = lucide_names().collect();
+    assert_eq!(names.len(), 93, "expected 93 ported Lucide paths");
+    assert_eq!(
+        names.iter().filter(|name| name.starts_with("Icon")).count(),
+        91
+    );
+    for name in names {
+        let path = lucide(name).unwrap_or_else(|| panic!("missing Lucide path {name}"));
+        assert!(path.len() > 8, "empty Lucide path {name}");
+        let (_, ops, consumed) = crate::design::brand_paths::parse_stream_geometry(path);
+        assert_eq!(consumed, path.len(), "parser stopped early for {name}");
+        assert!(!ops.is_empty(), "no draw operations for {name}");
+    }
+    assert!(lucide("IconWifi").unwrap().contains("14.08"));
+    assert!(lucide("IconPlayFill").unwrap().starts_with('M'));
+    assert!(lucide("IconNavDock").unwrap().contains("M5 3H19"));
+    assert_eq!(lucide("NoSuchIcon"), None);
+}

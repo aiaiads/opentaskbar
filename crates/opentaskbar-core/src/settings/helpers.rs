@@ -1,0 +1,1087 @@
+use crate::settings::*;
+
+pub fn null_as_i32<'de, D>(deserializer: D) -> Result<i32, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Ok(Option::<i32>::deserialize(deserializer)?.unwrap_or(6))
+}
+
+pub fn deserialize_layout_bool<'de, D>(deserializer: D) -> Result<bool, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    struct LayoutVisitor;
+    impl Visitor<'_> for LayoutVisitor {
+        type Value = bool;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a bool or reference DockLayout string (Floating/FullWidth)")
+        }
+        fn visit_bool<E: DeError>(self, value: bool) -> Result<bool, E> {
+            Ok(value)
+        }
+        fn visit_str<E: DeError>(self, value: &str) -> Result<bool, E> {
+            if value.eq_ignore_ascii_case("FullWidth") {
+                Ok(true)
+            } else if value.eq_ignore_ascii_case("Floating") {
+                Ok(false)
+            } else {
+                Err(E::custom("unknown DockLayout value"))
+            }
+        }
+        fn visit_unit<E: DeError>(self) -> Result<bool, E> {
+            Ok(false)
+        }
+    }
+    deserializer.deserialize_any(LayoutVisitor)
+}
+
+// `JsonStringEnumConverter` writes `[Flags]` enums as "None", "All" or "A, B"; older files
+// sometimes carry raw integers. Both representations must round-trip.
+
+impl DockSettings {
+    /// Effective launcher hotkey: custom text wins over the persisted enum choice.
+    /// `"Disabled"`, `"Backspace"`, `"Esc"` and `"Escape"` are explicit opt-outs and never
+    /// fall back to the legacy binding (WIP behavior).
+    pub fn launcher_binding(&self) -> Option<crate::hotkey::HotkeyBinding> {
+        resolve_hotkey_binding(self.custom_launcher_hotkey.as_deref(), self.launcher_hotkey)
+    }
+
+    /// Effective dock hotkey: custom text wins over the persisted enum choice.
+    pub fn dock_binding(&self) -> Option<crate::hotkey::HotkeyBinding> {
+        resolve_hotkey_binding(self.custom_dock_hotkey.as_deref(), self.dock_hotkey)
+    }
+
+    /// Effective island background colour (`DynamicIslandBackgroundColor`). The typed field
+    /// wins; older builds kept the hex string in `extra`, so that key is the fallback. Invalid
+    /// values are ignored rather than being handed to a renderer as a colour.
+    pub fn dynamic_island_background_hex(&self) -> Option<&str> {
+        let raw = self
+            .dynamic_island_background_color
+            .as_deref()
+            .or_else(|| {
+                self.extra
+                    .get("DynamicIslandBackgroundColor")
+                    .and_then(Value::as_str)
+            })?
+            .trim();
+        let digits = raw.strip_prefix('#').unwrap_or(raw);
+        (digits.len() == 6 && digits.bytes().all(|byte| byte.is_ascii_hexdigit())).then_some(raw)
+    }
+
+    pub fn dynamic_island_style(&self) -> DynamicIslandStyle {
+        match self
+            .extra
+            .get("DynamicIslandStyle")
+            .and_then(Value::as_str)
+            .map(str::trim)
+        {
+            Some(value) if value.eq_ignore_ascii_case("Floating") => DynamicIslandStyle::Floating,
+            _ => DynamicIslandStyle::Notch,
+        }
+    }
+
+    pub fn set_dynamic_island_style(&mut self, style: DynamicIslandStyle) {
+        let value = match style {
+            DynamicIslandStyle::Notch => "Notch",
+            DynamicIslandStyle::Floating => "Floating",
+        };
+        self.extra.insert(
+            "DynamicIslandStyle".to_owned(),
+            Value::String(value.to_owned()),
+        );
+    }
+
+    pub fn dynamic_island_layout(&self) -> DynamicIslandLayout {
+        match self
+            .extra
+            .get("DynamicIslandLayout")
+            .and_then(Value::as_str)
+            .map(str::trim)
+        {
+            Some(value) if value.eq_ignore_ascii_case("Strip") => DynamicIslandLayout::Strip,
+            _ => DynamicIslandLayout::Paged,
+        }
+    }
+
+    pub fn set_dynamic_island_layout(&mut self, layout: DynamicIslandLayout) {
+        let value = match layout {
+            DynamicIslandLayout::Paged => "Paged",
+            DynamicIslandLayout::Strip => "Strip",
+        };
+        self.extra.insert(
+            "DynamicIslandLayout".to_owned(),
+            Value::String(value.to_owned()),
+        );
+    }
+
+    pub fn dynamic_island_show_focus_widgets(&self) -> bool {
+        self.extra
+            .get("DynamicIslandShowFocusWidgets")
+            .and_then(Value::as_bool)
+            .unwrap_or(true)
+    }
+
+    pub fn set_dynamic_island_show_focus_widgets(&mut self, enabled: bool) {
+        self.extra.insert(
+            "DynamicIslandShowFocusWidgets".to_owned(),
+            Value::Bool(enabled),
+        );
+    }
+
+    pub fn shrink_priority_bias(&self) -> i32 {
+        self.extra
+            .get("ShrinkPriority")
+            .and_then(Value::as_i64)
+            .map_or(0, |value| value.clamp(-10, 10) as i32)
+    }
+
+    pub fn set_shrink_priority_bias(&mut self, value: i32) {
+        self.extra.insert(
+            "ShrinkPriority".to_owned(),
+            Value::from(value.clamp(-10, 10)),
+        );
+    }
+
+    pub fn countdown_default_minutes(&self) -> u32 {
+        self.extra
+            .get("CountdownDefaultMinutes")
+            .and_then(Value::as_i64)
+            .map_or(15, |value| value.clamp(1, 180) as u32)
+    }
+
+    pub fn set_countdown_default_minutes(&mut self, minutes: u32) {
+        self.extra.insert(
+            "CountdownDefaultMinutes".to_owned(),
+            Value::from(minutes.clamp(1, 180)),
+        );
+    }
+
+    pub(crate) fn extra_bool(&self, key: &str, default: bool) -> bool {
+        self.extra
+            .get(key)
+            .and_then(Value::as_bool)
+            .unwrap_or(default)
+    }
+
+    pub(crate) fn set_extra_bool(&mut self, key: &str, value: bool) {
+        self.extra.insert(key.to_owned(), Value::Bool(value));
+    }
+
+    pub(crate) fn extra_u32_clamped(&self, key: &str, default: u32, min: u32, max: u32) -> u32 {
+        self.extra
+            .get(key)
+            .and_then(|value| {
+                value
+                    .as_u64()
+                    .map(|v| v.clamp(u64::from(min), u64::from(max)) as u32)
+                    .or_else(|| {
+                        value
+                            .as_i64()
+                            .map(|v| v.clamp(i64::from(min), i64::from(max)) as u32)
+                    })
+            })
+            .unwrap_or(default)
+    }
+
+    pub(crate) fn set_extra_u32_clamped(&mut self, key: &str, value: u32, min: u32, max: u32) {
+        self.extra
+            .insert(key.to_owned(), Value::from(value.clamp(min, max)));
+    }
+
+    pub(crate) fn extra_usize_clamped(
+        &self,
+        key: &str,
+        default: usize,
+        min: usize,
+        max: usize,
+    ) -> usize {
+        self.extra
+            .get(key)
+            .and_then(|value| {
+                value
+                    .as_u64()
+                    .map(|v| v.clamp(min as u64, max as u64) as usize)
+                    .or_else(|| {
+                        value
+                            .as_i64()
+                            .map(|v| v.clamp(min as i64, max as i64) as usize)
+                    })
+            })
+            .unwrap_or(default)
+    }
+
+    pub(crate) fn set_extra_usize_clamped(
+        &mut self,
+        key: &str,
+        value: usize,
+        min: usize,
+        max: usize,
+    ) {
+        self.extra
+            .insert(key.to_owned(), Value::from(value.clamp(min, max) as u64));
+    }
+
+    pub(crate) fn extra_string(&self, key: &str) -> String {
+        self.extra
+            .get(key)
+            .and_then(Value::as_str)
+            .map(|value| value.trim().to_owned())
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn set_extra_string(&mut self, key: &str, value: String) {
+        let trimmed = value.trim();
+        if trimmed.is_empty() {
+            self.extra.remove(key);
+        } else {
+            self.extra
+                .insert(key.to_owned(), Value::String(trimmed.to_owned()));
+        }
+    }
+
+    pub(crate) fn extra_string_list(&self, key: &str) -> Vec<String> {
+        let Some(items) = self.extra.get(key).and_then(Value::as_array) else {
+            return Vec::new();
+        };
+        let mut seen = BTreeSet::new();
+        let mut out = Vec::with_capacity(items.len());
+        for item in items {
+            let Some(text) = item.as_str() else {
+                continue;
+            };
+            let trimmed = text.trim();
+            if !trimmed.is_empty() && seen.insert(ordinal_ignore_case_key(trimmed)) {
+                out.push(trimmed.to_owned());
+            }
+        }
+        out
+    }
+
+    pub(crate) fn set_extra_string_list(&mut self, key: &str, values: Vec<String>) {
+        let mut seen = BTreeSet::new();
+        let mut cleaned = Vec::with_capacity(values.len());
+        for item in values {
+            let trimmed = item.trim();
+            if !trimmed.is_empty() && seen.insert(ordinal_ignore_case_key(trimmed)) {
+                cleaned.push(Value::String(trimmed.to_owned()));
+            }
+        }
+        if cleaned.is_empty() {
+            self.extra.remove(key);
+        } else {
+            self.extra.insert(key.to_owned(), Value::Array(cleaned));
+        }
+    }
+
+    // ---- N4 Dynamic Island Smart Behavior ----
+
+    pub fn dynamic_island_idle_mode(&self) -> DynamicIslandIdleMode {
+        match self
+            .extra
+            .get("DynamicIslandIdleMode")
+            .and_then(Value::as_str)
+            .map(str::trim)
+        {
+            Some(value) if value.eq_ignore_ascii_case("Minimal") => DynamicIslandIdleMode::Minimal,
+            Some(value) if value.eq_ignore_ascii_case("Closed") => DynamicIslandIdleMode::Closed,
+            _ => DynamicIslandIdleMode::Full,
+        }
+    }
+
+    pub fn set_dynamic_island_idle_mode(&mut self, v: DynamicIslandIdleMode) {
+        let value = match v {
+            DynamicIslandIdleMode::Full => "Full",
+            DynamicIslandIdleMode::Minimal => "Minimal",
+            DynamicIslandIdleMode::Closed => "Closed",
+        };
+        self.extra.insert(
+            "DynamicIslandIdleMode".to_owned(),
+            Value::String(value.to_owned()),
+        );
+    }
+
+    pub fn dynamic_island_closed_display(&self) -> DynamicIslandClosedDisplay {
+        match self
+            .extra
+            .get("DynamicIslandClosedDisplay")
+            .and_then(Value::as_str)
+            .map(str::trim)
+        {
+            Some(value) if value.eq_ignore_ascii_case("Clock") => DynamicIslandClosedDisplay::Clock,
+            Some(value) if value.eq_ignore_ascii_case("Music") => DynamicIslandClosedDisplay::Music,
+            Some(value) if value.eq_ignore_ascii_case("AiUsage") => {
+                DynamicIslandClosedDisplay::AiUsage
+            }
+            Some(value) if value.eq_ignore_ascii_case("Hidden") => {
+                DynamicIslandClosedDisplay::Hidden
+            }
+            _ => DynamicIslandClosedDisplay::MinimalLine,
+        }
+    }
+
+    pub fn set_dynamic_island_closed_display(&mut self, v: DynamicIslandClosedDisplay) {
+        let value = match v {
+            DynamicIslandClosedDisplay::MinimalLine => "MinimalLine",
+            DynamicIslandClosedDisplay::Clock => "Clock",
+            DynamicIslandClosedDisplay::Music => "Music",
+            DynamicIslandClosedDisplay::AiUsage => "AiUsage",
+            DynamicIslandClosedDisplay::Hidden => "Hidden",
+        };
+        self.extra.insert(
+            "DynamicIslandClosedDisplay".to_owned(),
+            Value::String(value.to_owned()),
+        );
+    }
+
+    pub fn dynamic_island_hover_expand(&self) -> bool {
+        self.extra_bool("DynamicIslandHoverExpand", false)
+    }
+
+    pub fn set_dynamic_island_hover_expand(&mut self, enabled: bool) {
+        self.set_extra_bool("DynamicIslandHoverExpand", enabled);
+    }
+
+    pub fn dynamic_island_hover_delay_ms(&self) -> u32 {
+        self.extra_u32_clamped("DynamicIslandHoverDelayMs", 220, 80, 1000)
+    }
+
+    pub fn set_dynamic_island_hover_delay_ms(&mut self, ms: u32) {
+        self.set_extra_u32_clamped("DynamicIslandHoverDelayMs", ms, 80, 1000);
+    }
+
+    pub fn dynamic_island_auto_close_secs(&self) -> u32 {
+        self.extra_u32_clamped("DynamicIslandAutoCloseSecs", 12, 0, 120)
+    }
+
+    pub fn set_dynamic_island_auto_close_secs(&mut self, secs: u32) {
+        self.set_extra_u32_clamped("DynamicIslandAutoCloseSecs", secs, 0, 120);
+    }
+
+    pub fn dynamic_island_follow_mouse(&self) -> bool {
+        self.extra_bool("DynamicIslandFollowMouse", false)
+    }
+
+    pub fn set_dynamic_island_follow_mouse(&mut self, enabled: bool) {
+        self.set_extra_bool("DynamicIslandFollowMouse", enabled);
+    }
+
+    pub fn dynamic_island_scale(&self) -> f32 {
+        self.extra
+            .get("DynamicIslandScale")
+            .and_then(Value::as_f64)
+            .filter(|value| value.is_finite())
+            .map_or(1.0, |value| (value as f32).clamp(0.8, 1.35))
+    }
+
+    pub fn set_dynamic_island_scale(&mut self, scale: f32) {
+        let clamped = if scale.is_finite() {
+            scale.clamp(0.8, 1.35)
+        } else {
+            1.0
+        };
+        self.extra.insert(
+            "DynamicIslandScale".to_owned(),
+            Value::from(f64::from(clamped)),
+        );
+    }
+
+    // ---- N1 System HUDs ----
+
+    pub fn hud_volume_enabled(&self) -> bool {
+        self.extra_bool("HudVolumeEnabled", true)
+    }
+
+    pub fn set_hud_volume_enabled(&mut self, enabled: bool) {
+        self.set_extra_bool("HudVolumeEnabled", enabled);
+    }
+
+    pub fn hud_brightness_enabled(&self) -> bool {
+        self.extra_bool("HudBrightnessEnabled", true)
+    }
+
+    pub fn set_hud_brightness_enabled(&mut self, enabled: bool) {
+        self.set_extra_bool("HudBrightnessEnabled", enabled);
+    }
+
+    pub fn hud_capslock_enabled(&self) -> bool {
+        self.extra_bool("HudCapsLockEnabled", true)
+    }
+
+    pub fn set_hud_capslock_enabled(&mut self, enabled: bool) {
+        self.set_extra_bool("HudCapsLockEnabled", enabled);
+    }
+
+    pub fn hud_keyboard_lang_enabled(&self) -> bool {
+        self.extra_bool("HudKeyboardLangEnabled", true)
+    }
+
+    pub fn set_hud_keyboard_lang_enabled(&mut self, enabled: bool) {
+        self.set_extra_bool("HudKeyboardLangEnabled", enabled);
+    }
+
+    pub fn hud_power_enabled(&self) -> bool {
+        self.extra_bool("HudPowerEnabled", true)
+    }
+
+    pub fn set_hud_power_enabled(&mut self, enabled: bool) {
+        self.set_extra_bool("HudPowerEnabled", enabled);
+    }
+
+    pub fn hud_network_enabled(&self) -> bool {
+        self.extra_bool("HudNetworkEnabled", true)
+    }
+
+    pub fn set_hud_network_enabled(&mut self, enabled: bool) {
+        self.set_extra_bool("HudNetworkEnabled", enabled);
+    }
+
+    pub fn hud_bluetooth_enabled(&self) -> bool {
+        self.extra_bool("HudBluetoothEnabled", true)
+    }
+
+    pub fn set_hud_bluetooth_enabled(&mut self, enabled: bool) {
+        self.set_extra_bool("HudBluetoothEnabled", enabled);
+    }
+
+    pub fn hud_duration_ms(&self) -> u32 {
+        self.extra_u32_clamped("HudDurationMs", 1600, 600, 6000)
+    }
+
+    pub fn set_hud_duration_ms(&mut self, ms: u32) {
+        self.set_extra_u32_clamped("HudDurationMs", ms, 600, 6000);
+    }
+
+    pub fn any_hud_enabled(&self) -> bool {
+        self.hud_volume_enabled()
+            || self.hud_brightness_enabled()
+            || self.hud_capslock_enabled()
+            || self.hud_keyboard_lang_enabled()
+            || self.hud_power_enabled()
+            || self.hud_network_enabled()
+            || self.hud_bluetooth_enabled()
+    }
+
+    // ---- O5 Windows Notification Mirroring ----
+
+    pub fn island_notifications_enabled(&self) -> bool {
+        self.extra_bool("IslandNotificationsEnabled", true)
+    }
+
+    pub fn set_island_notifications_enabled(&mut self, enabled: bool) {
+        self.set_extra_bool("IslandNotificationsEnabled", enabled);
+    }
+
+    pub fn island_notifications_duration_ms(&self) -> u32 {
+        self.extra_u32_clamped("IslandNotificationsDurationMs", 4500, 1500, 12000)
+    }
+
+    pub fn set_island_notifications_duration_ms(&mut self, ms: u32) {
+        self.set_extra_u32_clamped("IslandNotificationsDurationMs", ms, 1500, 12000);
+    }
+
+    pub fn island_notifications_respect_focus(&self) -> bool {
+        self.extra_bool("IslandNotificationsRespectFocus", true)
+    }
+
+    pub fn set_island_notifications_respect_focus(&mut self, enabled: bool) {
+        self.set_extra_bool("IslandNotificationsRespectFocus", enabled);
+    }
+
+    pub fn island_notifications_muted_apps(&self) -> Vec<String> {
+        self.extra_string_list("IslandNotificationsMutedApps")
+    }
+
+    pub fn set_island_notifications_muted_apps(&mut self, apps: Vec<String>) {
+        self.set_extra_string_list("IslandNotificationsMutedApps", apps);
+    }
+
+    // ---- N2 File Shelf ----
+
+    pub fn shelf_enabled(&self) -> bool {
+        self.extra_bool("ShelfEnabled", true)
+    }
+
+    pub fn set_shelf_enabled(&mut self, enabled: bool) {
+        self.set_extra_bool("ShelfEnabled", enabled);
+    }
+
+    pub fn shelf_max_items(&self) -> usize {
+        self.extra_usize_clamped("ShelfMaxItems", 16, 4, 32)
+    }
+
+    pub fn set_shelf_max_items(&mut self, max_items: usize) {
+        self.set_extra_usize_clamped("ShelfMaxItems", max_items, 4, 32);
+    }
+
+    // ---- N3 Clipboard History ----
+
+    pub fn clipboard_history_enabled(&self) -> bool {
+        self.extra_bool("ClipboardHistoryEnabled", false)
+    }
+
+    pub fn set_clipboard_history_enabled(&mut self, enabled: bool) {
+        self.set_extra_bool("ClipboardHistoryEnabled", enabled);
+    }
+
+    pub fn clipboard_max_items(&self) -> usize {
+        self.extra_usize_clamped("ClipboardMaxItems", 15, 5, 50)
+    }
+
+    pub fn set_clipboard_max_items(&mut self, max_items: usize) {
+        self.set_extra_usize_clamped("ClipboardMaxItems", max_items, 5, 50);
+    }
+
+    pub fn clipboard_ignore_sensitive(&self) -> bool {
+        self.extra_bool("ClipboardIgnoreSensitive", true)
+    }
+
+    pub fn set_clipboard_ignore_sensitive(&mut self, enabled: bool) {
+        self.set_extra_bool("ClipboardIgnoreSensitive", enabled);
+    }
+
+    // ---- N5 Smart OCR & Screenshot ----
+
+    pub fn smart_ocr_enabled(&self) -> bool {
+        self.extra_bool("SmartOcrEnabled", true)
+    }
+
+    pub fn set_smart_ocr_enabled(&mut self, enabled: bool) {
+        self.set_extra_bool("SmartOcrEnabled", enabled);
+    }
+
+    pub fn quick_screenshot_enabled(&self) -> bool {
+        self.extra_bool("QuickScreenshotEnabled", true)
+    }
+
+    pub fn set_quick_screenshot_enabled(&mut self, enabled: bool) {
+        self.set_extra_bool("QuickScreenshotEnabled", enabled);
+    }
+
+    // ---- N6 Media Waveform & Lyrics ----
+
+    pub fn media_waveform_enabled(&self) -> bool {
+        self.extra_bool("MediaWaveformEnabled", true)
+    }
+
+    pub fn set_media_waveform_enabled(&mut self, enabled: bool) {
+        self.set_extra_bool("MediaWaveformEnabled", enabled);
+    }
+
+    pub fn media_lyrics_enabled(&self) -> bool {
+        self.extra_bool("MediaLyricsEnabled", false)
+    }
+
+    pub fn set_media_lyrics_enabled(&mut self, enabled: bool) {
+        self.set_extra_bool("MediaLyricsEnabled", enabled);
+    }
+
+    pub fn media_lyrics_pill_enabled(&self) -> bool {
+        self.extra_bool("MediaLyricsPillEnabled", true)
+    }
+
+    pub fn set_media_lyrics_pill_enabled(&mut self, enabled: bool) {
+        self.set_extra_bool("MediaLyricsPillEnabled", enabled);
+    }
+
+    // ---- N7 AI Coding Agent Monitor ----
+
+    pub fn agent_monitor_enabled(&self) -> bool {
+        self.extra_bool("AgentMonitorEnabled", false)
+    }
+
+    pub fn set_agent_monitor_enabled(&mut self, enabled: bool) {
+        self.set_extra_bool("AgentMonitorEnabled", enabled);
+    }
+
+    pub fn agent_approval_banners(&self) -> bool {
+        self.extra_bool("AgentApprovalBanners", true)
+    }
+
+    pub fn set_agent_approval_banners(&mut self, enabled: bool) {
+        self.set_extra_bool("AgentApprovalBanners", enabled);
+    }
+
+    // ---- N8 To-Do & iCal Calendar ----
+
+    pub fn todo_reminders_enabled(&self) -> bool {
+        self.extra_bool("TodoRemindersEnabled", true)
+    }
+
+    pub fn set_todo_reminders_enabled(&mut self, enabled: bool) {
+        self.set_extra_bool("TodoRemindersEnabled", enabled);
+    }
+
+    pub fn ical_feed_url(&self) -> String {
+        self.extra_string("TodoIcalUrl")
+    }
+
+    pub fn set_ical_feed_url(&mut self, url: String) {
+        self.set_extra_string("TodoIcalUrl", url);
+    }
+
+    pub fn ical_poll_minutes(&self) -> u32 {
+        self.extra_u32_clamped("TodoIcalPollMinutes", 15, 5, 120)
+    }
+
+    pub fn set_ical_poll_minutes(&mut self, minutes: u32) {
+        self.set_extra_u32_clamped("TodoIcalPollMinutes", minutes, 5, 120);
+    }
+
+    // ---- N9 Privacy Dots, Quick Power & Multi-Hotkey Conflict Detection ----
+
+    pub fn privacy_indicators_enabled(&self) -> bool {
+        self.extra_bool("PrivacyIndicatorsEnabled", true)
+    }
+
+    pub fn set_privacy_indicators_enabled(&mut self, enabled: bool) {
+        self.set_extra_bool("PrivacyIndicatorsEnabled", enabled);
+    }
+
+    pub fn quick_power_actions_enabled(&self) -> bool {
+        self.extra_bool("QuickPowerActionsEnabled", true)
+    }
+
+    pub fn set_quick_power_actions_enabled(&mut self, enabled: bool) {
+        self.set_extra_bool("QuickPowerActionsEnabled", enabled);
+    }
+
+    pub fn island_toggle_hotkey(&self) -> String {
+        self.extra_string("IslandToggleHotkey")
+    }
+
+    pub fn set_island_toggle_hotkey(&mut self, hotkey: String) {
+        self.set_extra_string("IslandToggleHotkey", hotkey);
+    }
+
+    pub fn ocr_hotkey(&self) -> String {
+        self.extra_string("OcrHotkey")
+    }
+
+    pub fn set_ocr_hotkey(&mut self, hotkey: String) {
+        self.set_extra_string("OcrHotkey", hotkey);
+    }
+
+    pub fn screenshot_hotkey(&self) -> String {
+        self.extra_string("ScreenshotHotkey")
+    }
+
+    pub fn set_screenshot_hotkey(&mut self, hotkey: String) {
+        self.set_extra_string("ScreenshotHotkey", hotkey);
+    }
+
+    pub fn clipboard_hotkey(&self) -> String {
+        self.extra_string("ClipboardHotkey")
+    }
+
+    pub fn set_clipboard_hotkey(&mut self, hotkey: String) {
+        self.set_extra_string("ClipboardHotkey", hotkey);
+    }
+
+    pub fn extra_hotkey_binding(&self, key: &str) -> Option<crate::hotkey::HotkeyBinding> {
+        let raw = self.extra.get(key).and_then(Value::as_str)?.trim();
+        if is_disabled_hotkey(raw) {
+            return None;
+        }
+        HotkeyBinding::try_parse(raw)
+    }
+
+    pub fn detect_hotkey_conflicts(&self) -> Vec<(String, String)> {
+        let slots: [(&str, Option<HotkeyBinding>); 6] = [
+            ("LauncherHotkey", self.launcher_binding()),
+            ("DockHotkey", self.dock_binding()),
+            (
+                "IslandToggleHotkey",
+                self.extra_hotkey_binding("IslandToggleHotkey"),
+            ),
+            ("OcrHotkey", self.extra_hotkey_binding("OcrHotkey")),
+            (
+                "ScreenshotHotkey",
+                self.extra_hotkey_binding("ScreenshotHotkey"),
+            ),
+            (
+                "ClipboardHotkey",
+                self.extra_hotkey_binding("ClipboardHotkey"),
+            ),
+        ];
+        let mut conflicts = Vec::new();
+        for i in 0..slots.len() {
+            for j in (i + 1)..slots.len() {
+                if HotkeyBinding::equals_binding(slots[i].1.as_ref(), slots[j].1.as_ref()) {
+                    conflicts.push((slots[i].0.to_owned(), slots[j].0.to_owned()));
+                }
+            }
+        }
+        conflicts
+    }
+
+    // ---- Expanded Wireless Battery Controls ----
+
+    pub fn wireless_multi_brand_enabled(&self) -> bool {
+        self.extra_bool("WirelessMultiBrandEnabled", true)
+    }
+
+    pub fn set_wireless_multi_brand_enabled(&mut self, enabled: bool) {
+        self.set_extra_bool("WirelessMultiBrandEnabled", enabled);
+    }
+
+    pub fn wireless_disabled_vendors(&self) -> Vec<String> {
+        self.extra_string_list("WirelessDisabledVendors")
+    }
+
+    pub fn set_wireless_disabled_vendors(&mut self, v: Vec<String>) {
+        self.set_extra_string_list("WirelessDisabledVendors", v);
+    }
+
+    pub fn is_widget_enabled(&self, id: &str) -> bool {
+        let id = canonical_widget_setting_id(id);
+        // `WidgetCoordinator.Apply` deactivates every widget while Focus Mode is on. Clock and
+        // Focus stay available in this port because the focus timer is the mode's visible control.
+        if self.focus_mode && !id.eq_ignore_ascii_case("Focus") && !id.eq_ignore_ascii_case("Clock")
+        {
+            return false;
+        }
+        if id.eq_ignore_ascii_case("Clock") && self.show_clock_widget {
+            return true;
+        }
+        if id.eq_ignore_ascii_case("SystemStats") && self.show_system_stats_widget {
+            return true;
+        }
+        // Compare canonical IDs so files written by older port builds (lowercase/snake_case) and
+        // files written by reference (PascalCase) both resolve to the same widget.
+        self.enabled_widgets
+            .iter()
+            .any(|w| canonical_widget_setting_id(w).eq_ignore_ascii_case(&id))
+    }
+
+    pub fn set_widget_enabled(&mut self, id: &str, enabled: bool) {
+        let id = canonical_widget_setting_id(id);
+        if id.eq_ignore_ascii_case("Clock") {
+            self.show_clock_widget = enabled;
+        }
+        if id.eq_ignore_ascii_case("SystemStats") {
+            self.show_system_stats_widget = enabled;
+        }
+        let is_same = |w: &String| canonical_widget_setting_id(w).eq_ignore_ascii_case(&id);
+        if enabled {
+            if !self.enabled_widgets.iter().any(is_same) {
+                self.enabled_widgets.push(id.clone());
+            }
+            // reference keeps a widget installed when only its switch is turned off, so enabling one
+            // must also add it to `InstalledWidgets` or the next `Validate()` rejects the file
+            // and `load_from()` resets every setting to defaults.
+            if !self.installed_widgets.iter().any(is_same) {
+                self.installed_widgets.push(id.clone());
+            }
+        } else {
+            self.enabled_widgets.retain(|w| !is_same(w));
+        }
+    }
+}
+
+impl DockSettings {
+    /// Icon resting size in DIPs for the active size profile.
+    pub fn icon_dips(&self) -> f32 {
+        let base = match self.size {
+            DockSize::Compact => 36.0,
+            DockSize::Medium => 44.0,
+            DockSize::Large => 52.0,
+        };
+        (base * self.dock_scale.clamp(0.75, 1.5) as f32).round()
+    }
+
+    /// Corner radius in DIPs.
+    pub fn corner_radius_dips(&self) -> f32 {
+        match self.dock_corner_radius {
+            Some(r) => r.clamp(0, 32) as f32,
+            None => match self.size {
+                DockSize::Compact => 16.0,
+                DockSize::Medium => 18.0,
+                DockSize::Large => 20.0,
+            },
+        }
+    }
+
+    /// `DockMetrics.For` for the current size/scale/icon-padding settings.
+    pub fn size_profile(&self) -> dock_metrics::SizeProfile {
+        dock_metrics::for_size(self.size, self.dock_scale, self.dock_icon_padding)
+    }
+
+    pub fn effective_width(&self, monitor_w: f32) -> f32 {
+        effective_width(self, monitor_w)
+    }
+
+    pub fn effective_height(&self) -> f32 {
+        effective_height(self)
+    }
+
+    pub fn effective_height_for(&self, extent: f32) -> f32 {
+        effective_height_for(self, extent)
+    }
+
+    pub fn effective_top_gap(&self) -> i32 {
+        effective_top_gap(self)
+    }
+
+    pub fn effective_top_gap_for(&self, extent: f32) -> i32 {
+        effective_top_gap_for(self, extent)
+    }
+
+    pub fn effective_bottom_gap(&self) -> i32 {
+        effective_bottom_gap(self)
+    }
+
+    pub fn effective_bottom_gap_for(&self, extent: f32) -> i32 {
+        effective_bottom_gap_for(self, extent)
+    }
+
+    /// Effective density for a widget: an override (case-insensitive) wins over the global mode.
+    pub fn resolve_widget_density(&self, id: &str) -> WidgetDensityMode {
+        resolve_widget_density(self, id)
+    }
+
+    /// Width multiplier used by widget layout for the resolved density.
+    pub fn widget_density_for(&self, id: &str) -> f32 {
+        widget_density_for(self, id)
+    }
+
+    /// Applies every profile-scoped field at once (`DockProfileService.ApplyProfile`).
+    pub fn apply_full_profile(&mut self, profile: &DockProfile) {
+        apply_full_profile(self, profile);
+    }
+}
+
+/// Resolves the dock width in DIPs. `Auto` uses the content-fitted width when one was saved,
+/// `Fill` spans the whole monitor, and fixed modes clamp to the reference minimum/maximum.
+pub fn effective_width(settings: &DockSettings, monitor_w: f32) -> f32 {
+    let extent = monitor_w.max(0.0);
+    let maximum = extent.max(dock_metrics::MIN_DOCK_SURFACE_WIDTH);
+    match settings.dock_width_mode {
+        DockWidthMode::Auto => settings
+            .dock_custom_width_dips
+            .filter(|width| width.is_finite() && *width > 0.0)
+            .unwrap_or(dock_metrics::MIN_DOCK_SURFACE_WIDTH),
+        DockWidthMode::Pixels => {
+            (settings.dock_width_pixels as f32).clamp(dock_metrics::MIN_DOCK_SURFACE_WIDTH, maximum)
+        }
+        DockWidthMode::Percent => {
+            let requested = extent * settings.dock_width_percent.clamp(0, 100) as f32 / 100.0;
+            requested.clamp(dock_metrics::MIN_DOCK_SURFACE_WIDTH, maximum)
+        }
+        DockWidthMode::Fill => extent,
+    }
+}
+
+/// Resolves the thickness of the horizontal bar in DIPs against the default monitor extent.
+pub fn effective_height(settings: &DockSettings) -> f32 {
+    effective_height_for(settings, dock_metrics::DEFAULT_MONITOR_EXTENT)
+}
+
+/// Same as `effective_height` but resolves percentages against a real monitor extent.
+pub fn effective_height_for(settings: &DockSettings, extent: f32) -> f32 {
+    let minimum = settings.size_profile().surface_height();
+    match settings.dock_height_mode {
+        DockHeightMode::Auto | DockHeightMode::Fill => minimum,
+        DockHeightMode::Pixels | DockHeightMode::Percent => dock_metrics::resolve_height(
+            settings.dock_height_mode,
+            settings.dock_height_pixels,
+            settings.dock_height_percent,
+            extent,
+            minimum,
+        ),
+    }
+}
+
+/// External top gap in pixels, resolved against the default monitor extent.
+pub fn effective_top_gap(settings: &DockSettings) -> i32 {
+    effective_top_gap_for(settings, dock_metrics::DEFAULT_MONITOR_EXTENT)
+}
+
+pub fn effective_top_gap_for(settings: &DockSettings, extent: f32) -> i32 {
+    dock_metrics::resolve_gap(
+        settings.dock_top_gap_unit,
+        settings.dock_top_gap_pixels,
+        settings.dock_top_gap_percent,
+        extent,
+    )
+    .round()
+    .max(0.0) as i32
+}
+
+/// External bottom gap in pixels, resolved against the default monitor extent.
+pub fn effective_bottom_gap(settings: &DockSettings) -> i32 {
+    effective_bottom_gap_for(settings, dock_metrics::DEFAULT_MONITOR_EXTENT)
+}
+
+pub fn effective_bottom_gap_for(settings: &DockSettings, extent: f32) -> i32 {
+    dock_metrics::resolve_gap(
+        settings.dock_bottom_gap_unit,
+        settings.dock_bottom_gap_pixels,
+        settings.dock_bottom_gap_percent,
+        extent,
+    )
+    .round()
+    .max(0.0) as i32
+}
+
+/// `WidgetCoordinator.ResolveWidgetDensity`: override first, global mode otherwise.
+pub fn resolve_widget_density(settings: &DockSettings, id: &str) -> WidgetDensityMode {
+    let canonical = canonical_widget_setting_id(id);
+    settings
+        .widget_density_overrides
+        .iter()
+        .find(|(key, _)| canonical_widget_setting_id(key) == canonical)
+        .map_or(settings.global_widget_density, |(_, mode)| *mode)
+}
+
+/// Layout multiplier for a widget: compact cards are 82% of the full width.
+pub fn widget_density_for(settings: &DockSettings, id: &str) -> f32 {
+    match resolve_widget_density(settings, id) {
+        WidgetDensityMode::Compact => 0.82,
+        WidgetDensityMode::Auto | WidgetDensityMode::Full => 1.0,
+    }
+}
+
+/// `DockWidget.ShrinkPriority`: lower values are compacted first when the dock overflows.
+/// 100 is the `DockWidget` base value for widgets without a specific priority.
+pub fn widget_shrink_priority(id: &str) -> u8 {
+    // The dock passes its chip IDs (`stats`, `keyboard`, `aiusage_claude`), which do not
+    // compact to the PascalCase setting IDs below; canonicalize first without heap allocation
+    // so hot layout passes keep their real priority in O(1) time.
+    if let Some(canonical) = canonical_builtin_widget_id(id) {
+        return match canonical {
+            "Media" => 10,
+            "Weather" => 15,
+            "Audio" => 18,
+            "QuickSettings" => 20,
+            "SystemStats" | "NetSpeed" => 30,
+            "BluetoothBattery" => 32,
+            "Storage" => 35,
+            "Battery" => 36,
+            "FileShelf" => 38,
+            "Clipboard" => 42,
+            "Todo" => 46,
+            "Focus" => 50,
+            "DayProgress" => 60,
+            "KeyboardLayout" => 75,
+            "Clock" => 80,
+            other if other.starts_with("AiUsage") => 40,
+            _ => 100,
+        };
+    }
+    let compact = compact_id(id);
+    if compact == "aiusage" || compact.starts_with("aiusage") {
+        40
+    } else {
+        100
+    }
+}
+
+pub fn canonical_widget_list(ids: &[String]) -> Vec<String> {
+    let mut seen = BTreeSet::new();
+    ids.iter()
+        .map(|id| canonical_widget_setting_id(id))
+        .filter(|id| seen.insert(ordinal_ignore_case_key(id)))
+        .collect()
+}
+
+/// Applies all profile-scoped fields (the 15 `DockProfile` properties). A profile whose
+/// scoped fields are all unset only activates its name, matching the reference legacy-profile guard.
+pub fn apply_full_profile(settings: &mut DockSettings, profile: &DockProfile) {
+    let legacy = profile.enabled_widgets.is_empty()
+        && profile.installed_widgets.is_empty()
+        && profile.widget_order.is_empty()
+        && profile.dock_item_order.is_empty()
+        && profile.dock_width_mode.is_none()
+        && profile.dock_width_pixels.is_none()
+        && profile.dock_width_percent.is_none()
+        && profile.theme.is_none()
+        && profile.theme_pack.is_none()
+        && profile.theme_application_icons.is_none()
+        && profile.launcher_hotkey.is_none()
+        && profile.dock_hotkey.is_none()
+        && profile.custom_launcher_hotkey.is_none()
+        && profile.custom_dock_hotkey.is_none();
+
+    settings.active_profile = Some(profile.name.clone());
+    if legacy {
+        return;
+    }
+
+    settings.position = profile.position;
+    settings.size = profile.size;
+    if !profile.enabled_widgets.is_empty() {
+        settings.enabled_widgets = canonical_widget_list(&profile.enabled_widgets);
+    }
+    if !profile.installed_widgets.is_empty() {
+        let mut installed = canonical_widget_list(&profile.installed_widgets);
+        for id in &settings.enabled_widgets {
+            if !installed.iter().any(|known| known.eq_ignore_ascii_case(id)) {
+                installed.push(id.clone());
+            }
+        }
+        settings.installed_widgets = installed;
+    }
+    if settings.installed_widgets.is_empty() {
+        settings.installed_widgets = settings.enabled_widgets.clone();
+    }
+    if !profile.widget_order.is_empty() {
+        settings.widget_order = canonical_widget_list(&profile.widget_order);
+    }
+    if !profile.dock_item_order.is_empty() {
+        settings
+            .dock_item_order
+            .clone_from(&profile.dock_item_order);
+    }
+
+    if let Some(mode) = profile.dock_width_mode {
+        settings.dock_width_mode = mode;
+    }
+    if let Some(pixels) = profile.dock_width_pixels {
+        settings.dock_width_pixels = pixels;
+    }
+    if let Some(percent) = profile.dock_width_percent {
+        settings.dock_width_percent = percent;
+    }
+    if let Some(theme) = profile.theme {
+        settings.theme = theme;
+    }
+    // A profile without an explicit theme pack must not erase the current one.
+    if let Some(pack) = &profile.theme_pack {
+        settings.theme_pack.clone_from(pack);
+    }
+    if let Some(icons) = profile.theme_application_icons {
+        settings.theme_application_icons = icons;
+    }
+
+    let previous_launcher_custom = settings.custom_launcher_hotkey.clone();
+    let previous_dock_custom = settings.custom_dock_hotkey.clone();
+    if let Some(hotkey) = profile.launcher_hotkey {
+        settings.launcher_hotkey = hotkey;
+    }
+    if let Some(hotkey) = profile.dock_hotkey {
+        settings.dock_hotkey = hotkey;
+    }
+    settings.custom_launcher_hotkey = profile.custom_launcher_hotkey.clone().or_else(|| {
+        if profile.launcher_hotkey.is_some() {
+            None
+        } else {
+            previous_launcher_custom
+        }
+    });
+    settings.custom_dock_hotkey = profile.custom_dock_hotkey.clone().or_else(|| {
+        if profile.dock_hotkey.is_some() {
+            None
+        } else {
+            previous_dock_custom
+        }
+    });
+    settings.auto_hide = profile.auto_hide;
+
+    repair_widget_lists(
+        &mut settings.enabled_widgets,
+        &mut settings.installed_widgets,
+    );
+}
+
+// ---- Legacy migration (reference DockSettingsStore.NormalizeLegacyJson + Migrate*) ----

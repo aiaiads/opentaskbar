@@ -21,8 +21,8 @@ cargo build --workspace
 
 To produce a portable EXE and verify it:
 ```pwsh
-.\scripts\publish-portable.ps1 -Runtime win-x64
-.\scripts\check-portable.ps1 -ExecutableName OpenTaskbar-x64.exe
+.\scripts\release.ps1 -Step portable -Runtime win-x64
+cargo xtask gate portable --executable-name OpenTaskbar-x64.exe
 ```
 
 ### Running Tests
@@ -36,13 +36,19 @@ Before submitting a pull request, also run the same gates as CI:
 cargo check --workspace
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
+cargo deny check
+cargo xtask gate policy
+cargo xtask gate i18n
 cargo test --workspace
 ```
 
+MSRV and repository hygiene are checked by CI's `static-analysis` job (`cargo +1.95 check`, `taplo fmt --check`, `cargo machete`). Run them locally when changing dependencies or manifests.
+
 Locale and release changes have dedicated gates:
 ```pwsh
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\check-locale-parity.ps1
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\check-release-version.ps1 -Tag vX.Y.Z-dev
+cargo xtask gate locale
+cargo xtask gate i18n
+cargo xtask gate version --tag vX.Y.Z-dev
 ```
 
 Ensure all checks pass before submitting a pull request. Live Windows shell behavior still needs a manual smoke run; see `docs/development/windows-reliability-audit.md` and `docs/development/windows-taskbar-model.md`.
@@ -56,7 +62,7 @@ Ensure all checks pass before submitting a pull request. Live Windows shell beha
    - Use idiomatic Rust with workspace lint settings; keep platform P/Invoke code isolated in the app crate.
    - Write clear, meaningful comments in English explaining *why*, not just *what*.
    - Never commit credentials, personal data, or build artifacts.
-4. **Localization:** Keep all 14 locale catalogs in sync; `scripts/check-locale-parity.ps1` and `crates/opentaskbar-core/tests/i18n_parity.rs` enforce key parity.
+4. **Localization:** Keep all 14 locale catalogs in sync; `cargo xtask gate locale` and `crates/opentaskbar-core/tests/i18n_parity.rs` enforce key parity.
 
 ## Submitting a Pull Request
 

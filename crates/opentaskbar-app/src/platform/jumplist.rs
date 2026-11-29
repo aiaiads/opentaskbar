@@ -26,6 +26,20 @@
 //! Callers should invoke these functions from a worker thread: each call takes
 //! a shared `ComApartment::sta()` guard, which balances its own initialization
 //! and tolerates a thread that is already initialized (`RPC_E_CHANGED_MODE`).
+// Legacy Win32/DirectComposition/GPUI FFI glue; new unsafe blocks must carry SAFETY comments.
+#![allow(
+    clippy::borrow_as_ptr,
+    clippy::ref_as_ptr,
+    clippy::undocumented_unsafe_blocks
+)]
+// Best-effort filesystem/registration cleanup; failures are intentionally ignored.
+#![allow(clippy::let_underscore_must_use, clippy::let_underscore_untyped)]
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(
+    clippy::map_unwrap_or,
+    clippy::redundant_closure_for_method_calls,
+    clippy::struct_field_names
+)]
 
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -250,7 +264,10 @@ pub fn invoke_command(session_id: i64, command_id: i32, owner_hwnd: usize) -> bo
         let Some(launch) = session.commands.get(&command_id) else {
             return false;
         };
-        (launch.clone(), session.activation_hwnd)
+        let launch = launch.clone();
+        let activation_hwnd = session.activation_hwnd;
+        drop(sessions);
+        (launch, activation_hwnd)
     };
     if launch.target.trim().is_empty() {
         return false;
@@ -1105,61 +1122,8 @@ fn icon_executable_fallback(icon_location: &str) -> String {
 // ---------------------------------------------------------------------------
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn status_variants_are_comparable_and_distinct() {
-        let all = [
-            JumpListStatus::Ready,
-            JumpListStatus::Empty,
-            JumpListStatus::IdentityUnavailable,
-            JumpListStatus::Unsupported,
-            JumpListStatus::Unavailable,
-        ];
-        for (index, status) in all.iter().enumerate() {
-            for (other_index, other) in all.iter().enumerate() {
-                assert_eq!(status == other, index == other_index);
-            }
-        }
-    }
-
-    #[test]
-    fn entries_and_groups_preserve_titles_and_separators() {
-        let entry = JumpListEntry {
-            command_id: 7,
-            title: "Private window".to_owned(),
-            icon: None,
-            is_separator: false,
-        };
-        let separator = JumpListEntry {
-            command_id: 0,
-            title: String::new(),
-            icon: None,
-            is_separator: true,
-        };
-        let group = JumpListGroup {
-            title: "Tasks".to_owned(),
-            entries: vec![entry.clone(), separator.clone()],
-        };
-        assert_eq!(group.entries.len(), 2);
-        assert_eq!(group.entries[0].title, "Private window");
-        assert_eq!(group.entries[0].command_id, 7);
-        assert!(group.entries[1].is_separator);
-        assert_eq!(group.entries[1].command_id, 0);
-        assert_eq!(entry, group.entries[0].clone());
-        assert_eq!(separator, group.entries[1].clone());
-    }
-
-    #[test]
-    fn wide_strings_round_trip_including_non_ascii() {
-        let original = "Özel Görevler — özel pencere";
-        let encoded = wide(original);
-        assert_eq!(encoded.last(), Some(&0));
-        assert_eq!(from_wide(encoded.as_ptr()), original);
-        assert_eq!(from_wide_buffer(&encoded), original);
-    }
-}
+#[path = "../../tests/unit/platform/jumplist_tests.rs"]
+mod tests;
 
 // ---------------------------------------------------------------------------
 // WS-G: launch descriptors / Explorer-compatible argument quoting.
@@ -1346,43 +1310,5 @@ pub fn explorer_select(path: &str) -> BuildLaunchInfo {
 }
 
 #[cfg(test)]
-mod ws_g_tests {
-    use super::*;
-
-    #[test]
-    fn build_launch_info_shell_execute_and_working_dir() {
-        let mut info = BuildLaunchInfo::new(r"C:\Program Files\App\app.exe");
-        info.arguments = "--flag \"two words\"".into();
-        info.working_directory = r"C:\Program Files\App".into();
-        assert!(info.needs_shell());
-        info.use_shell_execute = false;
-        assert!(!info.needs_shell());
-        assert_eq!(
-            resolve_working_directory(r"C:\Tools\x.exe", ""),
-            r"C:\Tools"
-        );
-        assert_eq!(resolve_working_directory("x.exe", r"D:\work"), r"D:\work");
-    }
-
-    #[test]
-    fn argument_splitting_and_quoting() {
-        assert_eq!(
-            split_arguments(r#"--path "C:\Program Files\x" --n 2"#),
-            vec!["--path", r"C:\Program Files\x", "--n", "2"]
-        );
-        assert_eq!(split_arguments(r#"a\"b c"#), vec![r#"a"b"#, "c"]);
-        assert_eq!(quote_argument("plain"), "plain");
-        assert_eq!(
-            quote_argument(r#"a "quoted" path"#),
-            r#""a \"quoted\" path""#
-        );
-    }
-
-    #[test]
-    fn explorer_select_uses_shell_execute() {
-        let info = explorer_select(r"C:\Users\me\file.txt");
-        assert!(info.needs_shell());
-        assert!(info.arguments.starts_with("/select,"));
-        assert_eq!(info.display_name, "file.txt");
-    }
-}
+#[path = "../../tests/unit/platform/jumplist_ws_g_tests.rs"]
+mod ws_g_tests;

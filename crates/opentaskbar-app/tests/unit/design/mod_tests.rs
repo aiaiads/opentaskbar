@@ -1,0 +1,35 @@
+use super::parse_hex_rgb;
+
+#[test]
+fn focus_accent_does_not_override_danger() {
+    use super::theme::{apply_pack_tokens_to_palette, apply_token_overrides, theme_test_guard};
+    use super::tokens::{Rgba, TokenMap, TokenValue};
+
+    let _guard = theme_test_guard();
+    apply_pack_tokens_to_palette(TokenMap::new());
+    apply_token_overrides(TokenMap::new());
+    let default_danger = super::active_palette(true).danger;
+    let mut overrides = TokenMap::new();
+    overrides.insert(
+        "WidgetFocusAccent".to_owned(),
+        TokenValue::Solid(Rgba::from_rgb(0, 255, 0)),
+    );
+    apply_token_overrides(overrides.clone());
+    assert_eq!(super::active_palette(true).danger, default_danger);
+    overrides.insert(
+        "SurfaceDanger".to_owned(),
+        TokenValue::Solid(Rgba::from_rgb(180, 20, 30)),
+    );
+    apply_token_overrides(overrides);
+    assert_eq!(super::active_palette(true).danger, (180, 20, 30));
+    apply_token_overrides(TokenMap::new());
+}
+
+#[test]
+fn surface_colors_accept_short_hex_and_named_colors() {
+    assert_eq!(parse_hex_rgb("#38BDF8"), Some((0x38, 0xBD, 0xF8)));
+    assert_eq!(parse_hex_rgb("#0af"), Some((0, 0xAA, 0xFF)));
+    assert_eq!(parse_hex_rgb("#80FF0000"), Some((255, 0, 0)));
+    assert_eq!(parse_hex_rgb("Transparent"), Some((0, 0, 0)));
+    assert_eq!(parse_hex_rgb("not-a-color"), None);
+}

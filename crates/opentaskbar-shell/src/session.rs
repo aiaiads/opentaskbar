@@ -7,6 +7,12 @@
 //! reservation, and verified restore requiring two consecutive clean passes.
 //! The pure decisions stay unit-testable; this module also owns the bounded
 //! production drivers so the budgets are not left as dead constants.
+#![allow(clippy::borrow_as_ptr)] // windows-rs out-params intentionally take `&mut`/`&` receivers
+#![allow(clippy::let_underscore_must_use, clippy::let_underscore_untyped)] // best-effort filesystem/registration cleanup
+#![allow(clippy::undocumented_unsafe_blocks)]
+// legacy Win32 wrappers; new unsafe blocks must carry SAFETY comments
+// These step tuples mirror the reference state machine's independent flags.
+#![allow(clippy::struct_excessive_bools)]
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -15,6 +21,7 @@ use std::time::Duration;
 
 use windows_sys::Win32::Foundation::{HANDLE, HMODULE, HWND};
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+use windows_sys::Win32::UI::Shell::ABS_AUTOHIDE;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, GetClassNameW, GetMessageW, IsWindowVisible, MSG, PM_NOREMOVE, PeekMessageW,
     PostThreadMessageW, SW_SHOW, ShowWindow, WM_QUIT,
@@ -22,7 +29,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 use opentaskbar_core::log;
 
-use crate::{native_tray, taskbar};
+use crate::{appbar, native_tray, taskbar};
 
 pub const MAX_DEGRADED_RECONCILE_ATTEMPTS: u32 = 45;
 pub const NORMAL_HIDE_REQUIRED_CLEAN_PASSES: u32 = 2;
@@ -279,6 +286,28 @@ pub fn verify_restored(tray: usize, attempts: u32) -> bool {
     verify_restored_with(tray, attempts, || {})
 }
 
+/// Desired Explorer state for one replacement pass, computed once. Publishing
+/// `previous` first and then re-applying `ABS_AUTOHIDE` in the same pass made
+/// Explorer briefly reserve the bottom strip again on every reconcile; a single
+/// SETSTATE removes that state churn (and the failed-reply window between the
+/// two sends).
+#[must_use]
+pub const fn reconcile_desired_state(previous: u32, auto_hide: bool) -> u32 {
+    if auto_hide {
+        previous | ABS_AUTOHIDE
+    } else {
+        previous
+    }
+}
+
+/// Pure policy for the AppBar registration in a reconcile pass. Auto-hide is an
+/// absolute veto: even a stale registration would keep the bottom work area
+/// reserved while the UI reports *Always*.
+#[must_use]
+pub const fn may_register_appbar(auto_hide: bool, dock_hwnd: usize, desired_total_px: i32) -> bool {
+    !auto_hide && dock_hwnd != 0 && desired_total_px > 0
+}
+
 /// One bounded recovery attempt: re-assert AppBar state, enforce hiding and
 /// return whether the shell answered. Pure from the caller's perspective, so the
 /// UI loop can drive it on a timer without blocking.
@@ -297,13 +326,22 @@ pub fn reconcile_once(
     if native_tray::try_acquire().is_none() {
         log::result("Reconcile", reason, false, false, &[]);
         return false;
-    };
-    taskbar::apply_appbar_height(
-        dock_hwnd,
-        auto_hide,
-        desired_total_px,
-        taskbar::replacement_baseline(),
-    );
+    }
+    // Verified state publication (GetState -> SETSTATE -> GetState) replaces the
+    // old blind send so a failed Explorer reply cannot silently leave auto-hide off.
+    // One send with the *desired* state: never publish `previous` and then flip
+    // ABS_AUTOHIDE back on in the same pass. `replacement_baseline()` (upstream's
+    // stale-journal fix) keeps the pre-replacement state during Explorer recovery.
+    let previous = taskbar::replacement_baseline();
+    let desired = reconcile_desired_state(previous, auto_hide);
+    let _ = appbar::set_and_verify_state(desired, &format!("{reason}/SetState"));
+    if may_register_appbar(auto_hide, dock_hwnd, desired_total_px) {
+        taskbar::register_bottom_appbar(dock_hwnd, desired_total_px, previous);
+    } else if auto_hide {
+        // Heal a bottom reservation left behind by an earlier non-auto-hide pass
+        // (or a stale ABM_SETPOS that survived an Explorer restart).
+        taskbar::clear_appbar_registration();
+    }
     taskbar::ensure_hidden();
     log::result(
         "Reconcile",
@@ -415,7 +453,7 @@ pub fn end_replacement_session() {
 fn runtime() -> std::sync::MutexGuard<'static, RuntimeState> {
     RUNTIME
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// Records the live dock geometry when replacement starts so the hook-driven
@@ -430,21 +468,36 @@ pub fn configure_replacement(dock_hwnd: usize, auto_hide: bool, desired_total_px
     state.hide_attempts = 0;
     state.hide_clean = 0;
     state.degraded_attempts = 0;
+    drop(state);
     REPLACEMENT_ACTIVE.store(dock_hwnd != 0, Ordering::SeqCst);
 }
 
-/// Keeps Explorer recovery in sync with a live reload without resetting retry budgets.
+/// Propagates a live settings change into the replacement session **without**
+/// rebuilding the dock, re-arming hooks or resetting any retry budget. Called
+/// by the main dock's settings reload so a later Explorer restart / reconcile
+/// cannot fall back to the startup auto-hide value and reserve the bottom edge.
+/// Returns `true` only when an active session's config was actually updated; a
+/// dock with no active session is a no-op.
 pub(crate) fn update_replacement_config(
     dock_hwnd: usize,
     auto_hide: bool,
     desired_total_px: i32,
 ) -> bool {
     let mut state = runtime();
-    if !replacement_active() || state.config.dock_hwnd != dock_hwnd {
+    if !replacement_active() {
+        return false;
+    }
+    // A zero HWND means "keep the bound dock" (settings reload before the
+    // replacement session exists); a non-zero HWND must match the session's
+    // dock so a stale caller cannot retarget an active recovery session.
+    if dock_hwnd != 0 && state.config.dock_hwnd != dock_hwnd {
         return false;
     }
     state.config.auto_hide = auto_hide;
     state.config.desired_total_px = desired_total_px;
+    if dock_hwnd != 0 {
+        state.config.dock_hwnd = dock_hwnd;
+    }
     true
 }
 
@@ -882,214 +935,5 @@ pub fn uninstall_shell_hooks() {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The runtime config/identity cache is process-wide; tests that touch it
-    /// must not overlap with the shell-hook callback test.
-    static TEST_SERIAL: Mutex<()> = Mutex::new(());
-
-    fn serial() -> std::sync::MutexGuard<'static, ()> {
-        TEST_SERIAL.lock().unwrap_or_else(|p| p.into_inner())
-    }
-
-    #[test]
-    fn degraded_budget_covers_45_attempts_then_exhausts() {
-        for attempt in 1..=45 {
-            let decision = evaluate_degraded_reconcile_retry(attempt);
-            assert!(decision.should_retry, "attempt {attempt}");
-            assert!(!decision.exhausted);
-        }
-        let exhausted = evaluate_degraded_reconcile_retry(46);
-        assert!(!exhausted.should_retry);
-        assert!(exhausted.exhausted);
-        assert_eq!(evaluate_degraded_reconcile_retry(1).delay_ms, 500);
-        assert_eq!(evaluate_degraded_reconcile_retry(11).delay_ms, 1000);
-        assert_eq!(evaluate_degraded_reconcile_retry(26).delay_ms, 2000);
-    }
-
-    #[test]
-    fn hide_retry_requires_consecutive_clean_passes() {
-        let first = evaluate_hide_retry_step(HideObservation::AlreadyHidden, 1, 0, false);
-        assert!(!first.stop_timer);
-        assert_eq!(first.next_consecutive_clean, 1);
-        let second = evaluate_hide_retry_step(HideObservation::AlreadyHidden, 2, 1, false);
-        assert!(second.stop_timer && second.settled);
-
-        let startup = evaluate_hide_retry_step(HideObservation::AlreadyHidden, 1, 8, true);
-        assert!(!startup.stop_timer);
-        let startup = evaluate_hide_retry_step(HideObservation::AlreadyHidden, 2, 9, true);
-        assert!(startup.stop_timer && startup.settled);
-
-        let reset = evaluate_hide_retry_step(HideObservation::StillVisible, 3, 9, true);
-        assert_eq!(reset.next_consecutive_clean, 0);
-        assert!(!reset.settled);
-
-        let missing = evaluate_hide_retry_step(HideObservation::MissingTaskbar, 1, 0, false);
-        assert!(missing.needs_degraded_reconcile && missing.stop_timer);
-    }
-
-    #[test]
-    fn side_reservation_pins_the_requested_edge() {
-        assert_eq!(
-            compute_side_reservation(1, 1920, 72),
-            SideReservation {
-                edge: 1,
-                coordinate: 0,
-                width: 72,
-            }
-        );
-        assert_eq!(compute_side_reservation(2, 1920, 72).coordinate, 1848);
-        assert_eq!(
-            compute_side_reservation(2, 1920, 0),
-            SideReservation::default()
-        );
-    }
-
-    #[test]
-    fn taskbar_re_registration_detects_replaced_window_or_pid() {
-        assert!(should_re_register_taskbar(false, 0, 0, 1, 2));
-        assert!(!should_re_register_taskbar(true, 1, 2, 1, 2));
-        assert!(should_re_register_taskbar(true, 1, 2, 1, 3));
-        assert!(!should_re_register_taskbar(true, 0, 2, 1, 3));
-    }
-
-    static CALLBACK_CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
-    fn counting_callback() {
-        CALLBACK_CALLS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    }
-
-    fn panicking_callback() {
-        panic!("shell callback must never unwind across the WinEvent boundary");
-    }
-
-    #[test]
-    fn shell_hook_install_failure_keeps_the_flag_false_and_retryable() {
-        let _serial = serial();
-        FORCE_HOOK_FAILURE.store(true, Ordering::SeqCst);
-        assert!(!install_win_event_hook());
-        assert!(
-            !are_shell_hooks_installed(),
-            "a failed SetWinEventHook must not be reported as installed"
-        );
-        FORCE_HOOK_FAILURE.store(false, Ordering::SeqCst);
-    }
-
-    #[test]
-    fn shell_hook_callback_runs_and_its_panic_is_contained() {
-        let _serial = serial();
-        CALLBACK_CALLS.store(0, std::sync::atomic::Ordering::SeqCst);
-
-        set_shell_change_callback(Some(counting_callback));
-        invoke_shell_change_callback();
-        invoke_shell_change_callback();
-        assert_eq!(CALLBACK_CALLS.load(std::sync::atomic::Ordering::SeqCst), 2);
-
-        // The callback is stored as Option<fn()>; None disables it.
-        set_shell_change_callback(None);
-        invoke_shell_change_callback();
-        assert_eq!(CALLBACK_CALLS.load(std::sync::atomic::Ordering::SeqCst), 2);
-
-        // A panicking callback must be swallowed by catch_unwind, not abort.
-        set_shell_change_callback(Some(panicking_callback));
-        let result = std::panic::catch_unwind(invoke_shell_change_callback);
-        assert!(result.is_ok(), "callback panic escaped catch_unwind");
-        set_shell_change_callback(None);
-    }
-
-    #[test]
-    fn restore_verification_needs_two_consecutive_clean_passes() {
-        assert_eq!(restore_observation(false, 0), (0, false));
-        assert_eq!(restore_observation(true, 0), (1, false));
-        assert_eq!(restore_observation(true, 1), (2, true));
-        // A re-hide between two passes resets the streak.
-        assert_eq!(restore_observation(false, 1), (0, false));
-        assert_eq!(restore_observation(true, 0), (1, false));
-        assert_eq!(RESTORE_REQUIRED_CLEAN_PASSES, 2);
-    }
-
-    #[test]
-    fn taskbar_created_resets_both_budgets_and_identity_cache() {
-        let _serial = serial();
-        assert_eq!(reset_budgets(), (0, 0));
-        configure_replacement(0x1234, true, 72);
-        note_taskbar_identity(0xABCD, 4242);
-        assert_eq!(clear_cached_taskbar_identity(), (0xABCD, 4242));
-        assert_eq!(clear_cached_taskbar_identity(), (0, 0));
-        assert_eq!(
-            runtime().config,
-            ReplacementConfig {
-                dock_hwnd: 0x1234,
-                auto_hide: true,
-                desired_total_px: 72,
-            }
-        );
-        // Leave no dock configured for other tests / the shipped process.
-        configure_replacement(0, false, 0);
-    }
-
-    #[test]
-    fn live_appbar_update_changes_reconcile_config_for_the_active_dock() {
-        let _serial = serial();
-        configure_replacement(0x1234, false, 64);
-        runtime().degraded_attempts = 3;
-        assert!(!update_replacement_config(0x5678, true, 78));
-        assert!(update_replacement_config(0x1234, true, 78));
-        {
-            let state = runtime();
-            assert_eq!(
-                state.config,
-                ReplacementConfig {
-                    dock_hwnd: 0x1234,
-                    auto_hide: true,
-                    desired_total_px: 78,
-                }
-            );
-            assert_eq!(state.degraded_attempts, 3);
-        }
-        configure_replacement(0, false, 0);
-        assert!(!update_replacement_config(0x1234, false, 64));
-    }
-
-    #[test]
-    fn hide_budgets_match_the_reference_session() {
-        assert_eq!(NORMAL_HIDE_MAX_ATTEMPTS, 20);
-        assert_eq!(STARTUP_SETTLE_MAX_ATTEMPTS, 40);
-        assert_eq!(MAX_DEGRADED_RECONCILE_ATTEMPTS, 45);
-        assert_eq!(RECONCILE_PASS_COUNT, 2);
-        assert_eq!(hide_retry_initial_delay_ms(false), 250);
-        assert_eq!(hide_retry_initial_delay_ms(true), 500);
-        let exhausted = evaluate_hide_retry_step(
-            HideObservation::StillVisible,
-            STARTUP_SETTLE_MAX_ATTEMPTS,
-            0,
-            true,
-        );
-        assert!(exhausted.stop_timer && exhausted.exhausted && !exhausted.settled);
-    }
-
-    #[test]
-    fn end_replacement_session_disarms_all_hide_and_reconcile_paths() {
-        let _serial = serial();
-        configure_replacement(0x1234, false, 64);
-        assert!(replacement_active());
-
-        end_replacement_session();
-        assert!(!replacement_active());
-        assert_eq!(runtime().config, ReplacementConfig::default());
-
-        // Every hide/reconcile entry point must be a no-op once torn down.
-        assert!(!reconcile_once(0x1234, false, 64, "LateHook"));
-        assert!(!reconcile_after_taskbar_created());
-        let step = run_hide_retry_step();
-        assert!(step.stop_timer);
-        assert!(!step.needs_degraded_reconcile);
-        start_hide_retry(true);
-        assert!(!HIDE_RETRY_ACTIVE.load(Ordering::Acquire));
-
-        // Repeated teardown is idempotent.
-        end_replacement_session();
-        assert!(!replacement_active());
-    }
-}
+#[path = "../tests/unit/session_tests.rs"]
+mod tests;

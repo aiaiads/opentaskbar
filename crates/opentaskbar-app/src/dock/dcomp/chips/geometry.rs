@@ -1,0 +1,86 @@
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::struct_excessive_bools)]
+use crate::dock::dcomp::*;
+
+/// Everything `create_island_chrome_surface` needs; the island resolves colours,
+/// geometry and the symmetric header layout before asking for a surface.
+pub struct IslandChromeRender<'a> {
+    pub width_dips: f32,
+    pub height_dips: f32,
+    pub dpi: f32,
+    pub is_dark: bool,
+    pub opacity: f32,
+    pub background: SurfaceBackground,
+    /// Solid / tint fill (custom `#RRGGBB`, active theme surface or neutral pill).
+    pub fill_rgb: Rgb,
+    /// `Notch`: flat top edge flush with the monitor, rounded bottom corners.
+    /// `Floating`: four rounded corners (a detached capsule).
+    pub top_flush: bool,
+    pub radius_dips: f32,
+    pub layout: &'a crate::dock::dynamic_island::IslandHeaderLayout,
+    pub current_page: usize,
+    pub expanded: bool,
+    pub hovered_btn: Option<IslandButton>,
+    pub pressed_btn: Option<IslandButton>,
+    /// Hover / expanded / pinned: draw nav chevrons, dots, expand and pin.
+    /// Hidden controls leave the widget chips with the full capsule width.
+    pub controls_visible: bool,
+    pub border_rgb: Rgb,
+    pub border_width_dips: f32,
+    pub glass_host_active: bool,
+    /// Strip layout hairline divider x positions (island DIPs).
+    pub dividers_dips: &'a [f32],
+    /// Draw the pin toggle in `layout.pin` (expanded, hovered or pinned island).
+    pub show_pin: bool,
+    pub pinned: bool,
+    pub waveform_active: bool,
+    /// Slim resting capsule (`DynamicIslandIdleMode::Minimal`): no navigation chrome, only
+    /// `lyric_pill` (lyric / clock / track / AI usage line) and the waveform.
+    pub minimal: bool,
+    /// Trimmed one-line text of the minimal capsule.
+    pub lyric_pill: Option<&'a str>,
+    /// Overlay presentation: capsule only, the overlay node draws the content on top.
+    pub bare: bool,
+}
+
+/// Content of the single lazily allocated island overlay node.
+pub enum IslandOverlayContent<'a> {
+    /// N1 transient system HUD pill (progress bar for level HUDs, badge otherwise).
+    Hud {
+        icon: &'a str,
+        title: &'a str,
+        subtitle: &'a str,
+        progress: Option<f32>,
+        accent_rgb: Option<Rgb>,
+    },
+    /// O5 mirrored notification pill.
+    Notification {
+        app_name: &'a str,
+        title: &'a str,
+        body: &'a str,
+    },
+}
+
+/// Everything `create_island_overlay_surface` needs; geometry comes from
+/// `IslandOverlayLayout` so hit testing always matches what is drawn.
+pub struct IslandOverlayRender<'a> {
+    pub content: IslandOverlayContent<'a>,
+    pub layout: &'a crate::dock::dynamic_island::IslandOverlayLayout,
+    pub dpi: f32,
+    pub is_dark: bool,
+    pub hovered: Option<IslandOverlayButton>,
+    pub pressed: Option<IslandOverlayButton>,
+}
+
+/// Everything `create_island_detail_surface` needs to draw the expanded detail card.
+pub struct IslandDetailRender<'a> {
+    pub spec: &'a crate::widgets::IslandDetailSpec,
+    pub layout: &'a crate::dock::dynamic_island::IslandDetailLayout,
+    pub dpi: f32,
+    pub is_dark: bool,
+    pub glass_host_active: bool,
+    pub hovered_button: Option<usize>,
+    pub pressed_button: Option<usize>,
+    /// Localized label of the trailing "open the full flyout" button.
+    pub open_full_label: &'a str,
+}

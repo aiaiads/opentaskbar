@@ -6,6 +6,10 @@
 //! `OUT_DIR`, verifies its PE machine type, and exports the path as
 //! `OT_WATCHDOG_EXE` for `watchdog.rs`.
 
+// Build-time failures are intentional configuration/toolchain errors: abort the
+// build with a clear message instead of shipping a wrong-architecture binary.
+#![allow(clippy::expect_used, clippy::panic)]
+
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -42,7 +46,7 @@ fn main() {
             cfg!(windows),
             "opentaskbar-shell's native watchdog is built by tools/watchdog/build.ps1 \
              and requires a Windows build host"
-        )
+        );
     };
     let target_arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
     let (arch, expected_machine) = match target_arch.as_str() {
@@ -60,9 +64,11 @@ fn main() {
     // which powershell.exe -File would otherwise fail to resolve ($PSScriptRoot).
     let script = std::path::absolute(&script)
         .unwrap_or_else(|e| panic!("Bad watchdog build script path {}: {e}", script.display()));
-    if !script.is_file() {
-        panic!("Missing watchdog build script: {}", script.display());
-    }
+    assert!(
+        script.is_file(),
+        "Missing watchdog build script: {}",
+        script.display()
+    );
     let source = std::path::absolute(manifest_dir.join("../../tools/watchdog/watchdog.c"))
         .expect("Bad watchdog source path");
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));

@@ -1,0 +1,201 @@
+use super::*;
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DestroyWindow, WS_OVERLAPPEDWINDOW,
+};
+use windows_sys::core::PCWSTR;
+use windows_sys::w;
+
+struct HiddenWindow(HWND);
+
+impl HiddenWindow {
+    fn new(style: u32, title: PCWSTR) -> Self {
+        // SAFETY: STATIC is a system window class. No window is shown or activated.
+        let hwnd = unsafe {
+            CreateWindowExW(
+                style,
+                w!("STATIC"),
+                title,
+                WS_OVERLAPPEDWINDOW,
+                0,
+                0,
+                200,
+                100,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null(),
+            )
+        };
+        assert!(!hwnd.is_null());
+        Self(hwnd)
+    }
+}
+
+impl Drop for HiddenWindow {
+    fn drop(&mut self) {
+        // SAFETY: The same test thread owns the fixture window.
+        unsafe { DestroyWindow(self.0) };
+    }
+}
+
+#[test]
+fn background_app_lookup_skips_utility_windows_and_finds_a_hidden_app_window() {
+    let pid = std::process::id();
+    let _utility = HiddenWindow::new(WS_EX_TOOLWINDOW, w!("Utility"));
+    let _untitled = HiddenWindow::new(0, w!(""));
+    let _no_activate = HiddenWindow::new(WS_EX_NOACTIVATE, w!("Notification"));
+    assert_eq!(find_app_window(pid), None);
+
+    let app = HiddenWindow::new(0, w!("Application window"));
+    assert_eq!(find_app_window(pid), Some(app.0 as usize));
+}
+
+#[test]
+fn running_window_carries_the_packaged_aumid() {
+    let window = RunningWindow {
+        hwnd: 42,
+        pid: 7,
+        title: "WhatsApp".into(),
+        exe_path: r"C:\WhatsApp.Root.exe".into(),
+        aumid: "5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App".into(),
+        is_foreground: false,
+    };
+    let cloned = window.clone();
+    assert_eq!(cloned.aumid, "5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App");
+    assert_eq!(cloned.exe_path, r"C:\WhatsApp.Root.exe");
+    assert_eq!(cloned.hwnd, 42);
+
+    let classic = RunningWindow {
+        aumid: String::new(),
+        ..window
+    };
+    assert!(classic.aumid.is_empty());
+}
+
+#[test]
+fn process_info_rejects_an_invalid_pid_and_aumid_rejects_a_null_handle() {
+    assert!(process_info(u32::MAX).is_none());
+    assert!(process_image_path(u32::MAX).is_none());
+    // A null process handle is never a packaged app.
+    assert!(process_aumid(std::ptr::null_mut()).is_empty());
+}
+
+#[test]
+fn async_snapshot_delivers_a_vector_without_blocking() {
+    let (tx, rx) = mpsc::channel();
+    enumerate_windows_async(tx);
+    let snapshot = rx
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("worker must deliver a snapshot");
+    // In a headless CI run there may be no eligible windows; elevated or
+    // restricted windows may legitimately have an empty `exe_path`, so only
+    // require valid top-level identity fields.
+    assert!(
+        snapshot
+            .iter()
+            .all(|window| window.hwnd != 0 && window.pid != 0 && !window.title.is_empty())
+    );
+}
+
+#[test]
+fn enumeration_apartment_balances_com_init_and_tolerates_changed_mode() {
+    use windows::Win32::System::Com::COINIT_MULTITHREADED;
+
+    std::thread::spawn(|| {
+        // SAFETY: fresh thread initializes STA, then verifies RAII drop balances it.
+        let hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        assert!(hr.is_ok());
+        let apartment = EnumerationApartment(hr.is_ok());
+        drop(apartment);
+
+        // Switch thread to MTA, then verify STA init returns RPC_E_CHANGED_MODE
+        // without owning the foreign apartment.
+        let mta = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        assert!(mta.is_ok());
+        let mta_guard = EnumerationApartment(mta.is_ok());
+        let changed = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        assert_eq!(changed, RPC_E_CHANGED_MODE);
+        let nested = EnumerationApartment(changed.is_ok());
+        assert!(!nested.0);
+        drop(nested);
+        drop(mta_guard);
+    })
+    .join()
+    .expect("COM apartment guard must not fault");
+}
+
+#[test]
+fn persistent_worker_serves_repeated_snapshots() {
+    // Same parked worker thread answers every request; nothing is respawned.
+    for _ in 0..3 {
+        let (tx, rx) = mpsc::channel();
+        enumerate_windows_async(tx);
+        rx.recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the parked worker must answer every request");
+    }
+}
+
+fn cached(exe_path: &str, aumid: &str, anchor: usize) -> CachedPidInfo {
+    CachedPidInfo {
+        exe_path: exe_path.to_owned(),
+        aumid: aumid.to_owned(),
+        anchor,
+    }
+}
+
+#[test]
+fn pid_cache_evicts_every_pid_the_current_pass_did_not_observe() {
+    let mut cache = SnapshotCache::with_capacity(8);
+    cache.begin_pass();
+    cache.store_pid(10, cached(r"C:\a.exe", "aumid-a", 100));
+    cache.store_pid(20, cached(r"C:\b.exe", "aumid-b", 200));
+    cache.end_pass();
+    assert_eq!(cache.pid_count(), 2);
+
+    // A pass that only sees PID 20 drops the vanished PID 10 immediately,
+    // so a recycled PID can never answer with the exited process' facts.
+    cache.begin_pass();
+    assert!(cache.lookup_pid(20, true).is_some());
+    cache.end_pass();
+    assert_eq!(cache.pid_count(), 1);
+    assert!(cache.lookup_pid(20, true).is_some());
+    assert!(cache.lookup_pid(10, true).is_none());
+}
+
+#[test]
+fn pid_cache_rejects_an_entry_whose_anchor_window_changed_owner() {
+    let mut cache = SnapshotCache::with_capacity(4);
+    cache.begin_pass();
+    cache.store_pid(10, cached(r"C:\a.exe", "aumid-a", 100));
+    cache.end_pass();
+
+    cache.begin_pass();
+    // The anchor window no longer belongs to PID 10, so the facts are stale.
+    assert!(cache.lookup_pid(10, false).is_none());
+    cache.end_pass();
+    assert!(cache.lookup_pid(10, true).is_none());
+}
+
+#[test]
+fn pid_cache_is_bounded_and_never_displaces_a_pid_seen_in_the_same_pass() {
+    let mut cache = SnapshotCache::with_capacity(2);
+    cache.begin_pass();
+    cache.store_pid(1, cached(r"C:\a.exe", "aumid-a", 100));
+    cache.store_pid(2, cached(r"C:\b.exe", "aumid-b", 200));
+    // Capacity reached and every entry is live in this pass: the newcomer
+    // stays uncached instead of shadowing a PID already in use.
+    cache.store_pid(3, cached(r"C:\c.exe", "aumid-c", 300));
+    assert_eq!(cache.pid_count(), 2);
+    assert!(cache.lookup_pid(3, true).is_none());
+    cache.end_pass();
+
+    // Next pass: PID 1 is read first, so PID 2 is the least recently used
+    // stale entry and the only eviction candidate.
+    cache.begin_pass();
+    assert!(cache.lookup_pid(1, true).is_some());
+    cache.store_pid(4, cached(r"C:\d.exe", "aumid-d", 400));
+    assert_eq!(cache.pid_count(), 2);
+    assert!(cache.lookup_pid(1, true).is_some());
+    assert!(cache.lookup_pid(4, true).is_some());
+    assert!(cache.lookup_pid(2, true).is_none());
+}

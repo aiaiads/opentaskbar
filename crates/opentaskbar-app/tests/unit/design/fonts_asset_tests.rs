@@ -1,0 +1,33 @@
+use super::*;
+
+#[test]
+fn all_assets_embedded() {
+    assert_eq!(bundled_fonts().len(), 4);
+    assert!(bundled_fonts().iter().all(|bytes| bytes.len() > 100_000));
+    assert_eq!(FLAG_LOCALES.len(), 14);
+    assert!(
+        FLAG_LOCALES
+            .iter()
+            .all(|locale| flag_bytes(locale).is_some())
+    );
+    // 5 fonts + 16 locale flags + 249 country flags + 14 theme files/licenses.
+    assert_eq!(all_paths().len(), 5 + 16 + 249 + 14);
+}
+
+#[test]
+fn asset_source_lists_and_loads_every_path() {
+    let assets = EmbeddedAssets;
+    let paths = all_paths();
+    for path in paths {
+        assert!(assets.load(path).unwrap().is_some(), "missing {path}");
+    }
+    assert_eq!(assets.list("themes").unwrap().len(), 14);
+    assert_eq!(assets.list("flags").unwrap().len(), 16 + 249);
+    for (code, _) in crate::platform::country_city::COUNTRIES {
+        assert!(
+            assets.load(&format!("flags/{code}.png")).unwrap().is_some(),
+            "missing bundled flag for {code}"
+        );
+    }
+    assert!(assets.load("flags/xx-XX.png").unwrap().is_none());
+}

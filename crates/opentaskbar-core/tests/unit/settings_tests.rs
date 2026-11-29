@@ -1,0 +1,1650 @@
+use super::*;
+
+fn temp_dir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("ot-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn round_trip_preserves_unknown_fields() {
+    let dir = temp_dir("cfg-unknown");
+    let path = dir.join("settings.json");
+    let raw = r#"{
+            "Position": "Left",
+            "Size": "Large",
+            "Theme": "Dark",
+            "AutoHide": "Smart",
+            "DockOpacity": 0.75,
+            "CustomReferenceField": "keep-me"
+        }"#;
+    fs::write(&path, raw).unwrap();
+
+    let loaded = load_from(&path);
+    assert_eq!(loaded.position, DockPosition::Left);
+    assert_eq!(loaded.size, DockSize::Large);
+    assert_eq!(loaded.theme, AppTheme::Dark);
+    assert_eq!(loaded.auto_hide, AutoHideMode::Smart);
+    assert_eq!(
+        loaded
+            .extra
+            .get("CustomReferenceField")
+            .and_then(Value::as_str),
+        Some("keep-me")
+    );
+
+    save_to(&path, &loaded).unwrap();
+    let reloaded = load_from(&path);
+    assert_eq!(
+        reloaded
+            .extra
+            .get("CustomReferenceField")
+            .and_then(Value::as_str),
+        Some("keep-me")
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn corrupt_json_returns_defaults_and_creates_backup() {
+    let dir = temp_dir("cfg-corrupt");
+    let path = dir.join("settings.json");
+    fs::write(&path, "{not valid json").unwrap();
+
+    let loaded = load_from(&path);
+    assert_eq!(loaded.position, DockPosition::Center);
+    // WIP behavior: keep the original file and write a timestamped backup alongside it.
+    assert!(path.exists());
+    let has_backup = fs::read_dir(&dir).unwrap().flatten().any(|e| {
+        e.file_name()
+            .to_string_lossy()
+            .starts_with("settings.json.invalid-")
+    });
+    assert!(has_backup);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn widgets_are_opt_in_by_default_and_respect_focus_mode() {
+    let mut s = DockSettings::default();
+    assert!(s.enabled_widgets.is_empty());
+    assert!(!s.is_widget_enabled("clock"));
+    assert!(!s.is_widget_enabled("stats"));
+    assert!(!s.is_widget_enabled("audio"));
+
+    s.set_widget_enabled("clock", true);
+    s.set_widget_enabled("audio", true);
+    s.set_widget_enabled("focus", true);
+    assert!(s.is_widget_enabled("clock"));
+    assert!(s.is_widget_enabled("audio"));
+    assert!(s.is_widget_enabled("focus"));
+
+    s.focus_mode = true;
+    assert!(s.is_widget_enabled("clock"));
+    assert!(s.is_widget_enabled("focus"));
+    assert!(!s.is_widget_enabled("audio"));
+
+    s.focus_mode = false;
+    s.set_widget_enabled("clock", false);
+    assert!(!s.is_widget_enabled("clock"));
+    assert!(!s.show_clock_widget);
+}
+
+#[test]
+fn defaults_match_reference() {
+    let s = DockSettings::default();
+    assert_eq!(s.dock_opacity, 0.9);
+    assert_eq!(s.dock_bottom_gap_pixels, 6);
+    assert_eq!(s.weather_city, "");
+    assert_eq!(s.menu_opacity, 0.9);
+    assert_eq!(s.focus_minutes, 25);
+    assert_eq!(s.dock_width_pixels, 900);
+    assert_eq!(s.dock_height_percent, 7);
+    assert!(s.magnification_expands_dock);
+    assert!(!s.oled_reduce_glow_enabled);
+    assert!(!s.burn_in_shift_enabled);
+    assert_eq!(s.burn_in_shift_minutes, 30);
+    assert!(!s.oled_auto_trigger_enabled);
+    assert_eq!(s.oled_low_battery_threshold, 0);
+    assert!(!s.oled_auto_on_night_light);
+    assert!(!s.ambient_mode_enabled);
+    assert_eq!(s.animation_fps_cap, 0);
+    assert!(s.validate().is_empty(), "{:?}", s.validate());
+}
+
+#[test]
+fn oled_settings_round_trip_with_reference_names() {
+    let raw = json!({
+        "DockBackground": "TrueBlack",
+        "OledReduceGlowEnabled": true,
+        "BurnInShiftEnabled": true,
+        "BurnInShiftMinutes": 120,
+        "OledAutoTriggerEnabled": true,
+        "OledLowBatteryThreshold": 50,
+        "OledAutoOnNightLight": true,
+        "AmbientModeEnabled": true,
+        "AnimationFpsCap": 120,
+        "UnknownFutureKey": 7
+    });
+    let settings: DockSettings = serde_json::from_value(raw).unwrap();
+    assert_eq!(settings.dock_background, SurfaceBackground::TrueBlack);
+    assert!(settings.oled_reduce_glow_enabled);
+    assert!(settings.burn_in_shift_enabled);
+    assert_eq!(settings.burn_in_shift_minutes, 120);
+    assert!(settings.oled_auto_trigger_enabled);
+    assert_eq!(settings.oled_low_battery_threshold, 50);
+    assert!(settings.oled_auto_on_night_light);
+    assert!(settings.ambient_mode_enabled);
+    assert_eq!(settings.animation_fps_cap, 120);
+    let back = serde_json::to_value(&settings).unwrap();
+    for key in [
+        "DockBackground",
+        "OledReduceGlowEnabled",
+        "BurnInShiftEnabled",
+        "BurnInShiftMinutes",
+        "OledAutoTriggerEnabled",
+        "OledLowBatteryThreshold",
+        "OledAutoOnNightLight",
+        "AmbientModeEnabled",
+        "AnimationFpsCap",
+        "UnknownFutureKey",
+    ] {
+        assert!(back.get(key).is_some(), "missing serialized key {key}");
+    }
+    assert!(settings.validate().is_empty(), "{:?}", settings.validate());
+}
+
+#[test]
+fn reference_aliases_are_read() {
+    let dir = temp_dir("cfg-aliases");
+    let path = dir.join("settings.json");
+    fs::write(
+        &path,
+        r#"{
+                "Widgets": ["Clock", "Media"],
+                "ShowClock": true,
+                "ShowSystemStats": true,
+                "Layout": "FullWidth",
+                "FocusModeEnabled": true,
+                "PinnedTrayIcons": ["path:app.exe"]
+            }"#,
+    )
+    .unwrap();
+    let s = load_from(&path);
+    assert_eq!(s.enabled_widgets, ["Clock", "Media"]);
+    assert!(s.show_clock_widget);
+    assert!(s.show_system_stats_widget);
+    assert!(s.full_width);
+    assert!(s.focus_mode);
+    assert_eq!(s.user_pinned_background_apps, ["path:app.exe"]);
+
+    fs::write(&path, r#"{"Layout": "Floating", "Widgets": null}"#).unwrap();
+    let s = load_from(&path);
+    assert!(!s.full_width);
+    assert!(s.enabled_widgets.is_empty());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn reference_profile_fields_survive_round_trip() {
+    let dir = temp_dir("cfg-profile");
+    let path = dir.join("settings.json");
+    fs::write(
+        &path,
+        r#"{
+                "Profiles": [{
+                    "Name": "Focus",
+                    "HiddenApps": ["app.exe"],
+                    "Widgets": ["Clock"],
+                    "InstalledWidgets": ["Clock", "Media"],
+                    "WidgetOrder": ["Clock", "Media"],
+                    "DockItemOrder": ["start", "widget:Clock"],
+                    "DockWidthMode": "Pixels",
+                    "DockWidthPixels": 640,
+                    "DockWidthPercent": 42,
+                    "Theme": "Dark",
+                    "ThemePack": "nord",
+                    "ThemeApplicationIcons": false,
+                    "LauncherHotkey": "AltSpace",
+                    "DockHotkey": "CtrlAltD",
+                    "CustomLauncherHotkey": "Ctrl+Alt+L",
+                    "CustomDockHotkey": "Ctrl+Alt+K",
+                    "FutureReferenceProfileKey": {"keep": true}
+                }]
+            }"#,
+    )
+    .unwrap();
+    let loaded = load_from(&path);
+    let profile = &loaded.profiles[0];
+    assert_eq!(profile.name, "Focus");
+    assert_eq!(profile.hidden_apps, ["app.exe"]);
+    assert_eq!(profile.enabled_widgets, ["Clock"]);
+    assert_eq!(profile.installed_widgets, ["Clock", "Media"]);
+    assert_eq!(profile.widget_order, ["Clock", "Media"]);
+    assert_eq!(profile.dock_item_order, ["start", "widget:Clock"]);
+    assert_eq!(profile.dock_width_mode, Some(DockWidthMode::Pixels));
+    assert_eq!(profile.dock_width_pixels, Some(640));
+    assert_eq!(profile.theme, Some(AppTheme::Dark));
+    assert_eq!(profile.theme_pack.as_deref(), Some("nord"));
+    assert_eq!(profile.theme_application_icons, Some(false));
+    assert_eq!(profile.launcher_hotkey, Some(HotkeyChoice::AltSpace));
+    assert_eq!(
+        profile.custom_launcher_hotkey.as_deref(),
+        Some("Ctrl+Alt+L")
+    );
+    assert_eq!(
+        profile
+            .extra
+            .get("FutureReferenceProfileKey")
+            .and_then(Value::as_object)
+            .and_then(|o| o.get("keep")),
+        Some(&Value::Bool(true))
+    );
+
+    save_to(&path, &loaded).unwrap();
+    let again = load_from(&path);
+    assert_eq!(again.profiles[0], *profile);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn validate_reports_reference_rules() {
+    let mut s = DockSettings {
+        dock_width_pixels: 10,
+        dock_width_percent: 200,
+        dock_height_pixels: 10,
+        dock_height_percent: 99,
+        dock_top_gap_pixels: 400,
+        dock_top_gap_percent: 200,
+        dock_bottom_gap_pixels: 400,
+        dock_bottom_gap_percent: 200,
+        focus_minutes: 0,
+        focus_break_minutes: 99,
+        focus_sessions: 99,
+        wireless_battery_poll_seconds: 5,
+        wireless_battery_low_threshold: 15,
+        burn_in_shift_minutes: 4,
+        oled_low_battery_threshold: 15,
+        animation_fps_cap: 45,
+        dock_scale: 2.0,
+        widget_order: vec!["Clock".to_owned(), "Clock".to_owned()],
+        weather_city: "x".repeat(81),
+        ..DockSettings::default()
+    };
+    s.extra.insert("StatsMeters".to_owned(), Value::from(0xFF));
+    let errors = s.validate();
+    for rule in [
+        "DockWidthPixelsOutOfRange",
+        "DockWidthPercentOutOfRange",
+        "DockHeightPixelsOutOfRange",
+        "DockHeightPercentOutOfRange",
+        "DockTopGapPixelsOutOfRange",
+        "DockTopGapPercentOutOfRange",
+        "DockBottomGapPixelsOutOfRange",
+        "DockBottomGapPercentOutOfRange",
+        "FocusMinutesOutOfRange",
+        "FocusBreakMinutesOutOfRange",
+        "FocusSessionsOutOfRange",
+        "WirelessPollOutOfRange",
+        "WirelessThresholdInvalid",
+        "BurnInShiftMinutesOutOfRange",
+        "OledLowBatteryThresholdInvalid",
+        "AnimationFpsCapInvalid",
+        "DockScaleOutOfRange",
+        "StatsMetersInvalid",
+        "WidgetOrderInvalid",
+        "WeatherCityTooLong",
+    ] {
+        assert!(errors.contains(&rule), "missing {rule}: {errors:?}");
+    }
+    assert!(errors.len() >= 10);
+}
+
+#[test]
+fn validate_rejects_hotkey_conflict_and_widget_subset() {
+    let mut s = DockSettings {
+        custom_launcher_hotkey: Some("Ctrl+Alt+D".to_owned()),
+        ..DockSettings::default()
+    };
+    assert!(s.validate().contains(&"HotkeysConflict"));
+    s.custom_launcher_hotkey = Some("Ctrl+Alt+L".to_owned());
+    s.custom_dock_hotkey = Some("not a hotkey".to_owned());
+    assert!(s.validate().contains(&"CustomDockHotkeyInvalid"));
+    s.custom_dock_hotkey = None;
+
+    s.enabled_widgets = vec!["Clock".to_owned(), "RetiredWidget".to_owned()];
+    let errors = s.validate();
+    assert!(errors.contains(&"UnsupportedWidgetId"));
+    assert!(errors.contains(&"EnabledWidgetNotInstalled"));
+}
+
+#[test]
+fn legacy_json_migrations_are_applied() {
+    let raw = r#"{
+            "DockBottomGap": 12,
+            "SurfaceOpacity": 0.7,
+            "DockIconPaddingX": 99,
+            "Widgets": ["Memory", "Search", "AiUsage"],
+            "InstalledWidgets": ["AiUsage"],
+            "WidgetDensityOverrides": {"AiUsage": "Compact", "Memory": "Auto"},
+            "AiUsageProviders": 1,
+            "StatsMeters": "Cpu, Battery, Memory",
+            "PinnedTrayIcons": [" path:a.exe ", "path:a.exe", "   "]
+        }"#;
+    let normalized = normalize_legacy_json(raw);
+    let s: DockSettings = serde_json::from_str(&normalized).unwrap();
+    assert_eq!(s.dock_bottom_gap_pixels, 12);
+    assert_eq!(s.dock_opacity, 0.7);
+    assert_eq!(s.menu_opacity, 0.7);
+    assert_eq!(s.dock_icon_padding, MAX_ICON_PADDING);
+    assert!(
+        !s.enabled_widgets
+            .iter()
+            .any(|id| id == "Memory" || id == "Search")
+    );
+    assert!(s.enabled_widgets.iter().any(|id| id == "AiUsageClaude"));
+    assert!(s.installed_widgets.iter().any(|id| id == "AiUsageCursor"));
+    assert_eq!(s.ai_usage_providers, 0);
+    assert_eq!(
+        s.widget_density_overrides.get("AiUsageClaude"),
+        Some(&WidgetDensityMode::Compact)
+    );
+    assert!(!s.widget_density_overrides.contains_key("Memory"));
+    // The WIP port has a typed `stats_meters` field, so the reference string is decoded there
+    // instead of being left in `extra` (the raw normalization above still drops the
+    // retired flags).
+    assert_eq!(s.stats_meters, 1 | 2);
+    assert_eq!(s.user_pinned_background_apps, ["path:a.exe"]);
+}
+
+#[test]
+fn legacy_struct_migration_is_idempotent() {
+    let mut s = DockSettings {
+        enabled_widgets: vec!["AiUsage".to_owned(), "Tray".to_owned()],
+        installed_widgets: vec!["AiUsage".to_owned()],
+        ai_usage_providers: ai_providers::CODEX,
+        ..DockSettings::default()
+    };
+    s.migrate_legacy();
+    assert!(s.enabled_widgets.iter().any(|id| id == "AiUsageCodex"));
+    assert!(!s.enabled_widgets.iter().any(|id| id == "Tray"));
+    let once = s.clone();
+    s.migrate_legacy();
+    assert_eq!(s, once);
+}
+
+// ---- WIP behaviors preserved from the pre-integration port ----
+
+#[test]
+fn explicit_disabled_hotkey_does_not_fall_back_to_legacy_binding() {
+    let settings = DockSettings {
+        launcher_hotkey: HotkeyChoice::AltSpace,
+        custom_launcher_hotkey: Some("Disabled".into()),
+        dock_hotkey: HotkeyChoice::CtrlSpace,
+        custom_dock_hotkey: Some("Backspace".into()),
+        ..Default::default()
+    };
+    assert!(settings.launcher_binding().is_none());
+    assert!(settings.dock_binding().is_none());
+}
+
+#[test]
+fn disabled_hotkey_values_survive_load_validate_and_save_round_trip() {
+    let dir = temp_dir("cfg-disabled-hotkeys");
+    let path = dir.join("settings.json");
+    for value in ["Esc", "Escape", "Backspace", "", "Disabled"] {
+        fs::write(
+                &path,
+                format!(
+                    r#"{{"LauncherHotkey":"AltSpace","CustomLauncherHotkey":"{value}","DockHotkey":"CtrlSpace","CustomDockHotkey":"{value}"}}"#
+                ),
+            )
+            .unwrap();
+        let loaded = load_from(&path);
+        assert_eq!(
+            loaded.custom_launcher_hotkey.as_deref(),
+            Some(value),
+            "{value} must not reset the file"
+        );
+        assert!(
+            loaded.validate().is_empty(),
+            "{value}: {:?}",
+            loaded.validate()
+        );
+        assert!(loaded.launcher_binding().is_none(), "{value}");
+        assert!(loaded.dock_binding().is_none(), "{value}");
+        save_to(&path, &loaded).unwrap();
+        let reloaded = load_from(&path);
+        assert_eq!(reloaded.custom_launcher_hotkey.as_deref(), Some(value));
+        assert!(reloaded.validate().is_empty(), "{value}");
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn legacy_numeric_and_retired_stats_flags_are_sanitized() {
+    assert_eq!(
+        deserialize_stats_meters(&serde_json::json!(51)).unwrap(),
+        51
+    );
+    assert_eq!(
+        deserialize_stats_meters(&serde_json::json!("Cpu, CpuTemperature, Battery")).unwrap(),
+        1 | 4
+    );
+}
+
+#[test]
+fn oversized_flag_numbers_do_not_truncate_into_valid_bits() {
+    let raw = normalize_legacy_json(r#"{"AiUsageProviders":4294967297}"#);
+    let settings: DockSettings = serde_json::from_str(&raw).unwrap();
+    assert!(
+        settings.validate().contains(&"AiUsageProvidersInvalid"),
+        "a u64 overflow must not truncate to the Claude bit"
+    );
+}
+
+#[test]
+fn language_round_trips_with_the_reference_json_key() {
+    let dir = temp_dir("cfg-language");
+    let path = dir.join("settings.json");
+
+    fs::write(&path, r#"{"Language":"tr-TR"}"#).unwrap();
+    assert_eq!(load_from(&path).language, "tr-TR");
+
+    fs::write(&path, r#"{"Language":"Turkish"}"#).unwrap();
+    assert_eq!(load_from(&path).language, "tr-TR");
+    fs::write(&path, r#"{"Language":2}"#).unwrap();
+    assert_eq!(load_from(&path).language, "ja-JP");
+    fs::write(&path, r#"{"Language":"xx-YY"}"#).unwrap();
+    assert!(crate::i18n::is_supported(&load_from(&path).language));
+
+    let mut settings = load_from(&path);
+    settings.language = "de-DE".to_owned();
+    save_to(&path, &settings).unwrap();
+    let raw = fs::read_to_string(&path).unwrap();
+    assert!(raw.contains("\"Language\": \"de-DE\""), "{raw}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn reference_settings_fields_round_trip() {
+    let dir = temp_dir("cfg-deep");
+    let path = dir.join("settings.json");
+    fs::write(
+        &path,
+        r#"{
+                "Language":"de-DE",
+                "Clock24Hour":false,
+                "ClockShowSeconds":true,
+                "DateStyle":"NumericDate",
+                "DateFormat":"YyyyMmDd",
+                "ClockDateLayout":"Below",
+                "StatsMeters":3,
+                "MenuBackground":"Solid",
+                "WidgetBackground":"None",
+                "SurfaceOpacity":0.75,
+                "LauncherHotkey":"CtrlSpace",
+                "DockHotkey":"WinAltD",
+                "CheckUpdates":false
+            }"#,
+    )
+    .unwrap();
+    let settings = load_from(&path);
+    assert_eq!(settings.language, "de-DE");
+    assert!(!settings.clock_24_hour);
+    assert!(settings.clock_show_seconds);
+    assert_eq!(settings.date_style, ClockDateStyle::NumericDate);
+    assert_eq!(settings.date_format, ClockDateFormat::YyyyMmDd);
+    assert_eq!(settings.clock_date_layout, ClockDateLayout::Below);
+    assert_eq!(settings.stats_meters, 3);
+    assert_eq!(settings.menu_background, SurfaceBackground::Solid);
+    assert_eq!(settings.widget_background, SurfaceBackground::None);
+    assert!((settings.surface_opacity - 0.75).abs() < f64::EPSILON);
+    assert_eq!(settings.launcher_hotkey, HotkeyChoice::CtrlSpace);
+    assert!(!settings.check_updates);
+
+    save_to(&path, &settings).unwrap();
+    let raw = fs::read_to_string(&path).unwrap();
+    for key in [
+        "\"Language\"",
+        "\"Clock24Hour\"",
+        "\"ClockShowSeconds\"",
+        "\"DateStyle\"",
+        "\"DateFormat\"",
+        "\"ClockDateLayout\"",
+        "\"StatsMeters\"",
+        "\"MenuBackground\"",
+        "\"SurfaceOpacity\"",
+        "\"LauncherHotkey\"",
+        "\"CheckUpdates\"",
+    ] {
+        assert!(raw.contains(key), "missing {key} in {raw}");
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn reference_profile_and_string_flags_do_not_reset_settings() {
+    let dir = temp_dir("cfg-reference-migrate");
+    let path = dir.join("settings.json");
+    let raw = r#"{
+            "Position": "Left",
+            "StatsMeters": "Cpu, Memory, Gpu, GpuTemperature",
+            "Profiles": [{
+                "Name": "Default",
+                "HiddenApps": [],
+                "Widgets": ["Clock", "SystemStats"],
+                "InstalledWidgets": ["Clock", "SystemStats"],
+                "Theme": "Dark",
+                "AutoHide": "Smart"
+            }],
+            "ActiveProfile": "Default"
+        }"#;
+    fs::write(&path, raw).unwrap();
+
+    let loaded = load_from(&path);
+    assert_eq!(
+        loaded.position,
+        DockPosition::Left,
+        "reference settings must still load"
+    );
+    assert_eq!(loaded.stats_meters, 1 | 2 | 16 | 32);
+    assert_eq!(loaded.profiles.len(), 1);
+    assert_eq!(loaded.profiles[0].name, "Default");
+    assert_eq!(loaded.profiles[0].enabled_widgets, ["Clock", "SystemStats"]);
+    assert_eq!(loaded.profiles[0].auto_hide, AutoHideMode::Smart);
+    assert_eq!(loaded.profiles[0].position, DockPosition::Center);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn dynamic_island_settings_round_trip_with_reference_keys() {
+    let dir = temp_dir("cfg-island");
+    let path = dir.join("settings.json");
+    fs::write(
+        &path,
+        r##"{
+                "DynamicIslandPlacements": { "clock": "*", "media": "\\\\.\\DISPLAY1" },
+                "DynamicIslandVisibility": "DesktopOnly",
+                "DynamicIslandHideInFullscreen": false,
+                "DynamicIslandEnabled": false,
+                "DynamicIslandAutoHide": true,
+                "DynamicIslandBackground": "Solid",
+                "DynamicIslandBackgroundColor": "#102030",
+                "DynamicIslandOpacity": 0.65,
+                "DynamicIslandUseTheme": false,
+                "DynamicIslandWidgetOrders": { "\\\\.\\DISPLAY1": ["media", "clock"] }
+            }"##,
+    )
+    .unwrap();
+
+    let loaded = load_from(&path);
+    assert_eq!(
+        loaded.dynamic_island_visibility,
+        DynamicIslandVisibilityMode::DesktopOnly
+    );
+    assert!(!loaded.dynamic_island_hide_in_fullscreen);
+    assert!(
+        !loaded.dynamic_island_enable,
+        "reference alias must override the default"
+    );
+    assert!(loaded.dynamic_island_auto_hide);
+    assert_eq!(loaded.dynamic_island_background, SurfaceBackground::Solid);
+    assert_eq!(loaded.dynamic_island_background_hex(), Some("#102030"));
+    assert!((loaded.dynamic_island_opacity - 0.65).abs() < f64::EPSILON);
+    assert!(!loaded.dynamic_island_use_theme);
+    assert_eq!(
+        loaded
+            .dynamic_island_placements
+            .get("Clock")
+            .map(String::as_str),
+        Some("*")
+    );
+    // Island order values are widget IDs: lowercase legacy spellings are canonicalized
+    // on load instead of tripping `IslandOrderInvalid` on the next save.
+    assert_eq!(
+        loaded
+            .dynamic_island_widget_orders
+            .get(r"\\.\DISPLAY1")
+            .map(Vec::as_slice),
+        Some(["Media".to_owned(), "Clock".to_owned()].as_slice())
+    );
+
+    save_to(&path, &loaded).unwrap();
+    let raw = fs::read_to_string(&path).unwrap();
+    for key in [
+        "\"DynamicIslandPlacements\"",
+        "\"DynamicIslandVisibility\"",
+        "\"DynamicIslandHideInFullscreen\"",
+        "\"DynamicIslandEnable\"",
+        "\"DynamicIslandEnabled\"",
+        "\"DynamicIslandAutoHide\"",
+        "\"DynamicIslandBackground\"",
+        "\"DynamicIslandBackgroundColor\"",
+        "\"DynamicIslandOpacity\"",
+        "\"DynamicIslandUseTheme\"",
+        "\"DynamicIslandWidgetOrders\"",
+    ] {
+        assert!(raw.contains(key), "missing {key} in {raw}");
+    }
+    let reloaded = load_from(&path);
+    assert!(!reloaded.dynamic_island_enable);
+    assert_eq!(reloaded.dynamic_island_background_hex(), Some("#102030"));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn dynamic_island_enable_default_and_reference_alias_agree() {
+    // An absent reference key must keep the default; the reference spelling must override it.
+    assert!(DockSettings::default().dynamic_island_enable);
+    assert!(
+        serde_json::from_str::<DockSettings>(r#"{"DynamicIslandEnabled":true}"#)
+            .unwrap()
+            .dynamic_island_enable
+    );
+    assert!(
+        !serde_json::from_str::<DockSettings>(r#"{"DynamicIslandEnabled":false}"#)
+            .unwrap()
+            .dynamic_island_enable
+    );
+    // The reference-facing spelling wins a conflict because settings.json is shared.
+    let both = r#"{"DynamicIslandEnable":true,"DynamicIslandEnabled":false}"#;
+    let deduped = normalize_legacy_json(both);
+    let deduped: Value = serde_json::from_str(&deduped).unwrap();
+    assert!(deduped.get("DynamicIslandEnable").is_none());
+    assert!(deduped.get("DynamicIslandEnabled").is_some());
+    let deduped = serde_json::to_string(&deduped).unwrap();
+    assert!(
+        !serde_json::from_str::<DockSettings>(&deduped)
+            .unwrap()
+            .dynamic_island_enable
+    );
+}
+
+#[test]
+fn island_background_hex_reads_typed_field_and_legacy_extra() {
+    let mut settings = DockSettings::default();
+    assert_eq!(settings.dynamic_island_background_hex(), None);
+    settings.extra.insert(
+        "DynamicIslandBackgroundColor".to_owned(),
+        json!("  #abcdef  "),
+    );
+    assert_eq!(settings.dynamic_island_background_hex(), Some("#abcdef"));
+    settings.dynamic_island_background_color = Some("bad-colour".to_owned());
+    assert_eq!(settings.dynamic_island_background_hex(), None);
+    settings.dynamic_island_background_color = Some("112233".to_owned());
+    assert_eq!(settings.dynamic_island_background_hex(), Some("112233"));
+}
+
+#[test]
+fn middle_click_and_fisheye_intensity_round_trip() {
+    let dir = std::env::temp_dir().join(format!(
+        "opentaskbar-mclick-fisheye-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("settings.json");
+
+    let mut cfg = DockSettings::default();
+    assert_eq!(cfg.middle_click_action, MiddleClickAction::NewWindow);
+    assert_eq!(cfg.fisheye_intensity, FisheyeIntensity::Normal);
+    assert!((FisheyeIntensity::Low.peak() - 0.20).abs() < f32::EPSILON);
+    assert!((FisheyeIntensity::Normal.peak() - 0.42).abs() < f32::EPSILON);
+    assert!((FisheyeIntensity::Strong.peak() - 0.70).abs() < f32::EPSILON);
+
+    cfg.middle_click_action = MiddleClickAction::CloseWindow;
+    cfg.fisheye_intensity = FisheyeIntensity::Strong;
+    save_to(&path, &cfg).unwrap();
+
+    let loaded = load_from(&path);
+    assert_eq!(loaded.middle_click_action, MiddleClickAction::CloseWindow);
+    assert_eq!(loaded.fisheye_intensity, FisheyeIntensity::Strong);
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn invalid_settings_fall_back_to_defaults_and_are_backed_up() {
+    let dir = temp_dir("cfg-invalid");
+    let path = dir.join("settings.json");
+    // Both values are outside the reference slider ranges; the JSON itself is perfectly valid.
+    fs::write(&path, r#"{"FocusMinutes":0,"DockWidthPixels":10}"#).unwrap();
+
+    let loaded = load_from(&path);
+    assert_eq!(loaded.focus_minutes, 25);
+    assert_eq!(loaded.dock_width_pixels, 900);
+    assert!(path.exists(), "the rejected original must be kept");
+    let has_backup = fs::read_dir(&dir).unwrap().flatten().any(|e| {
+        e.file_name()
+            .to_string_lossy()
+            .starts_with("settings.json.invalid-")
+    });
+    assert!(has_backup, "invalid settings must be backed up");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn valid_settings_load_without_creating_a_backup() {
+    let dir = temp_dir("cfg-valid-no-backup");
+    let path = dir.join("settings.json");
+    fs::write(&path, r#"{"FocusMinutes":30,"DockWidthPixels":1200}"#).unwrap();
+
+    let loaded = load_from(&path);
+    assert_eq!(loaded.focus_minutes, 30);
+    assert_eq!(loaded.dock_width_pixels, 1200);
+    assert!(!fs::read_dir(&dir).unwrap().flatten().any(|e| {
+        e.file_name()
+            .to_string_lossy()
+            .starts_with("settings.json.invalid-")
+    }));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn save_writes_reference_aliases_next_to_canonical_keys() {
+    let dir = temp_dir("cfg-alias-write");
+    let path = dir.join("settings.json");
+    let settings = DockSettings {
+        enabled_widgets: vec!["Clock".to_owned(), "Media".to_owned()],
+        installed_widgets: vec!["Clock".to_owned(), "Media".to_owned()],
+        show_clock_widget: true,
+        show_system_stats_widget: true,
+        full_width: true,
+        focus_mode: true,
+        user_pinned_background_apps: vec!["path:app.exe".to_owned()],
+        profiles: vec![DockProfile {
+            name: "Focus".to_owned(),
+            enabled_widgets: vec!["Clock".to_owned()],
+            installed_widgets: vec!["Clock".to_owned()],
+            ..DockProfile::default()
+        }],
+        ..DockSettings::default()
+    };
+    save_to(&path, &settings).unwrap();
+
+    let raw = fs::read_to_string(&path).unwrap();
+    let value: Value = serde_json::from_str(&raw).unwrap();
+    let root = value.as_object().unwrap();
+    for (canonical, alias) in [
+        ("EnabledWidgets", "Widgets"),
+        ("ShowClockWidget", "ShowClock"),
+        ("ShowSystemStatsWidget", "ShowSystemStats"),
+        ("FocusMode", "FocusModeEnabled"),
+        ("UserPinnedBackgroundApps", "PinnedTrayIcons"),
+    ] {
+        assert_eq!(
+            root.get(canonical),
+            root.get(alias),
+            "missing {canonical}/{alias} pair in {raw}"
+        );
+    }
+    assert_eq!(root.get("FullWidth").and_then(Value::as_bool), Some(true));
+    assert_eq!(
+        root.get("Layout").and_then(Value::as_str),
+        Some("FullWidth")
+    );
+    assert_eq!(
+        root.get("Widgets").and_then(Value::as_array).unwrap().len(),
+        2
+    );
+    let profile = root
+        .get("Profiles")
+        .and_then(Value::as_array)
+        .and_then(|p| p.first())
+        .and_then(Value::as_object)
+        .unwrap();
+    assert_eq!(profile.get("EnabledWidgets"), profile.get("Widgets"));
+    assert_eq!(
+        profile
+            .get("Widgets")
+            .and_then(Value::as_array)
+            .unwrap()
+            .len(),
+        1
+    );
+
+    // Rust must still read its own double-spelled file, and keep the canonical values.
+    let loaded = load_from(&path);
+    assert_eq!(loaded.enabled_widgets, settings.enabled_widgets);
+    assert_eq!(loaded.show_clock_widget, settings.show_clock_widget);
+    assert_eq!(
+        loaded.show_system_stats_widget,
+        settings.show_system_stats_widget
+    );
+    assert!(loaded.full_width && loaded.focus_mode);
+    assert_eq!(
+        loaded.user_pinned_background_apps,
+        settings.user_pinned_background_apps
+    );
+    assert_eq!(loaded.profiles[0].enabled_widgets, ["Clock"]);
+    assert!(loaded.extra.is_empty(), "aliases must not leak into extra");
+    assert!(loaded.profiles[0].extra.is_empty());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn save_canonicalizes_repairable_settings_before_validating() {
+    let dir = temp_dir("cfg-canonicalize-before-validate");
+    let path = dir.join("settings.json");
+    let mut settings = DockSettings {
+        enabled_widgets: vec!["stats".to_owned()],
+        installed_widgets: vec!["SystemStats".to_owned()],
+        widget_density_overrides: BTreeMap::from([(
+            "stats".to_owned(),
+            WidgetDensityMode::Compact,
+        )]),
+        dynamic_island_placements: HashMap::from([("CUSTOM:Usd-Try".to_owned(), "*".to_owned())]),
+        dynamic_island_widget_orders: HashMap::from([(
+            "DISPLAY1".to_owned(),
+            vec!["systemstats".to_owned()],
+        )]),
+        ..DockSettings::default()
+    };
+    assert!(!settings.validate().is_empty(), "raw spellings are invalid");
+    // The caller did not canonicalize; save must do it before checking validity.
+    save_to(&path, &settings).unwrap();
+    settings.canonicalize_widget_keys();
+    assert!(settings.validate().is_empty(), "{:?}", settings.validate());
+
+    let loaded = load_from(&path);
+    assert!(loaded.validate().is_empty(), "{:?}", loaded.validate());
+    assert_eq!(loaded.enabled_widgets, ["SystemStats"]);
+    assert_eq!(loaded.installed_widgets, ["SystemStats"]);
+    assert_eq!(
+        loaded.widget_density_overrides.get("SystemStats"),
+        Some(&WidgetDensityMode::Compact)
+    );
+    assert_eq!(
+        loaded
+            .dynamic_island_placements
+            .get("custom:Usd-Try")
+            .map(String::as_str),
+        Some("*")
+    );
+    assert_eq!(
+        loaded.dynamic_island_widget_orders.get("DISPLAY1").unwrap(),
+        &vec!["SystemStats".to_owned()]
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn island_limits_are_not_tied_to_the_catalog_card_count() {
+    let mut placements = HashMap::new();
+    for index in 0..CATALOG_WIDGET_COUNT + 8 {
+        placements.insert(
+            format!("custom:card-{index}"),
+            DYNAMIC_ISLAND_ALL_DISPLAYS.to_owned(),
+        );
+    }
+    let mut settings = DockSettings {
+        dynamic_island_placements: placements,
+        dynamic_island_widget_orders: HashMap::from([(
+            "DISPLAY1".to_owned(),
+            (0..CATALOG_WIDGET_COUNT + 4)
+                .map(|i| format!("custom:card-{i}"))
+                .collect(),
+        )]),
+        ..DockSettings::default()
+    };
+    assert!(settings.validate().is_empty(), "{:?}", settings.validate());
+    settings
+        .dynamic_island_placements
+        .insert("Clock".to_owned(), "*".to_owned());
+    assert!(settings.validate().is_empty(), "{:?}", settings.validate());
+
+    let mut too_many = settings.clone();
+    for index in 0..=MAX_ISLAND_PLACEMENTS {
+        too_many
+            .dynamic_island_placements
+            .insert(format!("custom:extra-{index}"), "*".to_owned());
+    }
+    assert!(too_many.validate().contains(&"IslandPlacementInvalid"));
+    let mut too_many = settings;
+    too_many.dynamic_island_widget_orders.insert(
+        "DISPLAY2".to_owned(),
+        (0..=MAX_ISLAND_ORDER_IDS)
+            .map(|i| format!("custom:order-{i}"))
+            .collect(),
+    );
+    assert!(too_many.validate().contains(&"IslandOrderInvalid"));
+}
+
+#[test]
+fn invalid_backups_never_overwrite_each_other() {
+    let dir = temp_dir("cfg-invalid-backup-unique");
+    let path = dir.join("settings.json");
+    fs::write(&path, r#"{"FocusMinutes":0}"#).unwrap();
+    backup_invalid_settings(&path);
+    backup_invalid_settings(&path);
+    let backups: Vec<_> = fs::read_dir(&dir)
+        .unwrap()
+        .flatten()
+        .filter(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with("settings.json.invalid-")
+        })
+        .collect();
+    assert_eq!(backups.len(), 2, "{backups:?}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn save_uses_unique_guid_temporary_files() {
+    let dir = temp_dir("cfg-guid-tmp");
+    let path = dir.join("settings.json");
+    let first = unique_settings_tmp(&path);
+    let second = unique_settings_tmp(&path);
+    assert_ne!(first, second);
+    let name = first.file_name().unwrap().to_string_lossy();
+    assert!(name.starts_with("settings.json.") && name.ends_with(".tmp"));
+    let guid = name
+        .strip_prefix("settings.json.")
+        .and_then(|rest| rest.strip_suffix(".tmp"))
+        .unwrap();
+    assert_eq!(guid.len(), 36);
+    assert_eq!(guid.as_bytes()[14], b'4');
+    assert!(matches!(guid.as_bytes()[19], b'8' | b'9' | b'a' | b'b'));
+
+    save_to(&path, &DockSettings::default()).unwrap();
+    assert!(!dir.join("settings.json.tmp").exists());
+    assert_eq!(
+        fs::read_dir(&dir).unwrap().flatten().count(),
+        1,
+        "no temporary file may be left behind"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn conflicting_aliases_prefer_the_reference_spelling() {
+    let dir = temp_dir("cfg-alias-conflict");
+    let path = dir.join("settings.json");
+    fs::write(
+        &path,
+        r#"{
+                "EnabledWidgets": ["Clock"],
+                "Widgets": ["Media", "Weather"],
+                "FullWidth": true,
+                "Layout": "Floating",
+                "FocusMode": true,
+                "FocusModeEnabled": false,
+                "DynamicIslandEnable": true,
+                "DynamicIslandEnabled": false,
+                "Profiles": [{"Name":"P","EnabledWidgets":["Clock"],"Widgets":["Weather","Focus"]}]
+            }"#,
+    )
+    .unwrap();
+    let loaded = load_from(&path);
+    assert_eq!(loaded.enabled_widgets, ["Media", "Weather"]);
+    assert!(!loaded.full_width);
+    assert!(!loaded.focus_mode);
+    assert!(!loaded.dynamic_island_enable);
+    assert_eq!(loaded.profiles[0].enabled_widgets, ["Weather", "Focus"]);
+    assert!(loaded.extra.is_empty(), "aliases must not leak into extra");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn island_placements_dedupe_ordinal_ignore_case() {
+    let mut placements = HashMap::new();
+    placements.insert("Clock".to_owned(), "*".to_owned());
+    placements.insert("clock".to_owned(), "*".to_owned());
+    let mut s = DockSettings {
+        dynamic_island_placements: placements,
+        ..DockSettings::default()
+    };
+    assert!(s.validate().contains(&"IslandPlacementInvalid"));
+    // The shared-file reader normalizes case variants instead of resetting the file.
+    s.canonicalize_widget_keys();
+    assert!(s.validate().is_empty());
+    assert_eq!(s.dynamic_island_placements.len(), 1);
+
+    let dir = temp_dir("cfg-island-dedupe");
+    let path = dir.join("settings.json");
+    fs::write(
+        &path,
+        r#"{"DynamicIslandPlacements":{"Clock":"*","clock":"*"}}"#,
+    )
+    .unwrap();
+    let loaded = load_from(&path);
+    assert_eq!(loaded.dynamic_island_placements.len(), 1);
+    assert_eq!(
+        loaded
+            .dynamic_island_placements
+            .get("Clock")
+            .map(String::as_str),
+        Some("*")
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn profile_names_dedupe_with_current_culture_rules() {
+    let profile = |name: &str| DockProfile {
+        name: name.to_owned(),
+        ..DockProfile::default()
+    };
+    // Turkish CurrentCultureIgnoreCase treats i/İ and I/ı as the same letter.
+    let tr = DockSettings {
+        language: "tr-TR".to_owned(),
+        profiles: vec![profile("i"), profile("İ")],
+        ..DockSettings::default()
+    };
+    assert!(tr.validate().contains(&"ProfileInvalid"));
+    let tr = DockSettings {
+        language: "tr-TR".to_owned(),
+        profiles: vec![profile("I"), profile("ı")],
+        ..DockSettings::default()
+    };
+    assert!(tr.validate().contains(&"ProfileInvalid"));
+    // Invariant culture keeps i and İ apart but folds I and ı together.
+    let en = DockSettings {
+        language: "en-US".to_owned(),
+        profiles: vec![profile("i"), profile("İ")],
+        ..DockSettings::default()
+    };
+    assert!(en.validate().is_empty(), "{:?}", en.validate());
+    let en = DockSettings {
+        language: "en-US".to_owned(),
+        profiles: vec![profile("I"), profile("ı")],
+        ..DockSettings::default()
+    };
+    assert!(en.validate().contains(&"ProfileInvalid"));
+}
+
+#[test]
+fn backup_manifest_version_gate_matches_reference() {
+    assert!(backup_manifest_version_supported(Some(
+        br#"{"Format":"OpenTaskbarFullBackup","Version":1,"CreatedUtc":"2026-01-01T00:00:00Z"}"#
+    )));
+    assert!(backup_manifest_version_supported(Some(br#"{"version":1}"#)));
+    for raw in [
+        br#"{"Version":99}"#.as_slice(),
+        br#"{"Version":2}"#,
+        br#"{"Version":"1"}"#,
+        br#"{"Version":null}"#,
+        b"{}",
+        b"not json",
+    ] {
+        assert!(!backup_manifest_version_supported(Some(raw)), "{raw:?}");
+    }
+    assert!(!backup_manifest_version_supported(None));
+}
+
+#[test]
+fn border_color_accepts_rgb_and_argb_hex_and_rejects_invalid() {
+    for valid in [
+        None,
+        Some(""),
+        Some("   "),
+        Some("#112233"),
+        Some("#aAbBcC"),
+        Some("#FF112233"),
+        Some("#80aAbBcC"),
+    ] {
+        let settings = DockSettings {
+            dock_border_color: valid.map(str::to_owned),
+            ..DockSettings::default()
+        };
+        assert!(
+            !settings.validate().contains(&"BorderStyleInvalid"),
+            "expected valid border color {valid:?}"
+        );
+    }
+
+    for invalid in [
+        "#123",
+        "#12345",
+        "#1234567",
+        "#123456789",
+        "112233",
+        "#1122GG",
+        "#ZZ112233",
+    ] {
+        let settings = DockSettings {
+            dock_border_color: Some(invalid.to_owned()),
+            ..DockSettings::default()
+        };
+        assert!(
+            settings.validate().contains(&"BorderStyleInvalid"),
+            "expected BorderStyleInvalid for {invalid:?}"
+        );
+    }
+}
+
+#[test]
+fn theme_pack_id_accepts_unicode_and_rejects_traversal() {
+    for valid in [
+        "",
+        "catppuccin",
+        "tokyo-night",
+        "Tema_2",
+        "güneş-teması_1",
+        "İstanbul_Gece",
+        "日本語-theme",
+    ] {
+        let settings = DockSettings {
+            theme_pack: valid.to_owned(),
+            ..DockSettings::default()
+        };
+        assert!(
+            !settings.validate().contains(&"ThemePackInvalid"),
+            "expected valid theme pack id {valid:?}"
+        );
+    }
+
+    for invalid in [
+        "../x",
+        "../escape",
+        "a/b",
+        r"a\b",
+        "a:b",
+        "bad id",
+        ".hidden",
+        "a..b",
+        "bad\0id",
+    ] {
+        let settings = DockSettings {
+            theme_pack: invalid.to_owned(),
+            ..DockSettings::default()
+        };
+        assert!(
+            settings.validate().contains(&"ThemePackInvalid"),
+            "expected ThemePackInvalid for {invalid:?}"
+        );
+    }
+    let too_long = DockSettings {
+        theme_pack: "ğ".repeat(121),
+        ..DockSettings::default()
+    };
+    assert!(too_long.validate().contains(&"ThemePackInvalid"));
+}
+
+#[test]
+fn surface_opacity_validation_matches_load_clamp_range() {
+    let dir = temp_dir("cfg-surface-opacity-range");
+    let path = dir.join("settings.json");
+    fs::write(&path, r#"{"SurfaceOpacity": 0.45}"#).unwrap();
+
+    let loaded = load_from(&path);
+    assert!((loaded.surface_opacity - 0.45).abs() < f64::EPSILON);
+    assert!(loaded.validate().is_empty(), "{:?}", loaded.validate());
+    save_to(&path, &loaded).unwrap();
+
+    for invalid in [0.05, -0.1, 1.05, f64::NAN, f64::INFINITY] {
+        let s = DockSettings {
+            surface_opacity: invalid,
+            ..DockSettings::default()
+        };
+        assert!(
+            s.validate().contains(&"SurfaceOpacityOutOfRange"),
+            "expected SurfaceOpacityOutOfRange for {invalid}"
+        );
+    }
+
+    // Stale invalid extra["SurfaceOpacity"] is stripped during canonicalization so saves succeed.
+    let mut stale = DockSettings::default();
+    stale
+        .extra
+        .insert("SurfaceOpacity".to_owned(), json!("not-a-number"));
+    save_to(&path, &stale).unwrap();
+    let reloaded = try_load_from(&path).unwrap();
+    assert!(reloaded.validate().is_empty());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn try_load_from_returns_errors_instead_of_silently_defaulting() {
+    let dir = temp_dir("cfg-try-load");
+    let missing = dir.join("missing.json");
+    let err = try_load_from(&missing).unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::NotFound);
+
+    let corrupt = dir.join("corrupt.json");
+    fs::write(&corrupt, "{not valid json").unwrap();
+    let err = try_load_from(&corrupt).unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+
+    let invalid = dir.join("invalid.json");
+    fs::write(&invalid, r#"{"FocusMinutes": 0}"#).unwrap();
+    let err = try_load_from(&invalid).unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn concurrent_save_and_try_load_stress_has_zero_errors() {
+    let dir = temp_dir("cfg-concurrent-stress");
+    let path = dir.join("settings.json");
+    save_to(&path, &DockSettings::default()).unwrap();
+
+    let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let reader_done = std::sync::Arc::clone(&done);
+    let reader_path = path.clone();
+
+    let reader = std::thread::spawn(move || -> usize {
+        let mut reads = 0usize;
+        while !reader_done.load(Ordering::Acquire) || reads < 10 {
+            let loaded =
+                try_load_from(&reader_path).expect("concurrent try_load_from must never fail");
+            assert!(loaded.validate().is_empty(), "{:?}", loaded.validate());
+            reads += 1;
+        }
+        reads
+    });
+
+    for i in 0..40u32 {
+        let mut settings = DockSettings {
+            weather_city: format!("City-{i}"),
+            ..DockSettings::default()
+        };
+        settings.set_countdown_default_minutes((i % 60) + 1);
+        save_to(&path, &settings).expect("rapid save_to must succeed");
+    }
+    done.store(true, Ordering::Release);
+
+    let reads = reader.join().unwrap();
+    assert!(reads >= 10);
+
+    let final_loaded = try_load_from(&path).unwrap();
+    assert_eq!(final_loaded.weather_city, "City-39");
+    let leftovers: Vec<_> = fs::read_dir(&dir)
+        .unwrap()
+        .flatten()
+        .filter(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with("settings.json.")
+        })
+        .collect();
+    assert!(leftovers.is_empty(), "leftover tmp files: {leftovers:?}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn extra_backed_dynamic_island_and_widget_helpers_round_trip() {
+    let dir = temp_dir("cfg-extra-helpers");
+    let path = dir.join("settings.json");
+
+    let mut settings = DockSettings::default();
+    assert_eq!(settings.dynamic_island_style(), DynamicIslandStyle::Notch);
+    assert_eq!(settings.dynamic_island_layout(), DynamicIslandLayout::Paged);
+    assert!(settings.dynamic_island_show_focus_widgets());
+    assert_eq!(settings.shrink_priority_bias(), 0);
+    assert_eq!(settings.countdown_default_minutes(), 15);
+
+    settings.set_dynamic_island_style(DynamicIslandStyle::Floating);
+    settings.set_dynamic_island_layout(DynamicIslandLayout::Strip);
+    settings.set_dynamic_island_show_focus_widgets(false);
+    settings.set_shrink_priority_bias(42);
+    settings.set_countdown_default_minutes(999);
+    assert_eq!(settings.shrink_priority_bias(), 10);
+    assert_eq!(settings.countdown_default_minutes(), 180);
+
+    settings.set_shrink_priority_bias(-42);
+    settings.set_countdown_default_minutes(0);
+    assert_eq!(settings.shrink_priority_bias(), -10);
+    assert_eq!(settings.countdown_default_minutes(), 1);
+
+    settings.set_shrink_priority_bias(3);
+    settings.set_countdown_default_minutes(25);
+    save_to(&path, &settings).unwrap();
+
+    let reloaded = try_load_from(&path).unwrap();
+    assert_eq!(
+        reloaded.dynamic_island_style(),
+        DynamicIslandStyle::Floating
+    );
+    assert_eq!(reloaded.dynamic_island_layout(), DynamicIslandLayout::Strip);
+    assert!(!reloaded.dynamic_island_show_focus_widgets());
+    assert_eq!(reloaded.shrink_priority_bias(), 3);
+    assert_eq!(reloaded.countdown_default_minutes(), 25);
+    assert!(reloaded.validate().is_empty(), "{:?}", reloaded.validate());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn canonicalize_placements_preserves_recent_alias_updates() {
+    let mut settings = DockSettings::default();
+    settings
+        .dynamic_island_placements
+        .insert("SystemStats".to_owned(), "DISPLAY1".to_owned());
+    settings
+        .dynamic_island_placements
+        .insert("Clock".to_owned(), "*".to_owned());
+    // Simulate UI writing a legacy alias key on top of an already-canonical map.
+    settings
+        .dynamic_island_placements
+        .insert("stats".to_owned(), "DISPLAY2".to_owned());
+
+    settings.canonicalize_widget_keys();
+    assert_eq!(settings.dynamic_island_placements.len(), 2);
+    assert_eq!(
+        settings
+            .dynamic_island_placements
+            .get("SystemStats")
+            .map(String::as_str),
+        Some("DISPLAY2")
+    );
+    assert_eq!(
+        settings
+            .dynamic_island_placements
+            .get("Clock")
+            .map(String::as_str),
+        Some("*")
+    );
+}
+
+#[test]
+fn retired_agent_monitor_id_is_not_a_supported_widget() {
+    assert_eq!(SUPPORTED_WIDGET_IDS.len(), 24);
+    assert_eq!(CATALOG_WIDGET_COUNT, 22);
+
+    for retired in ["Clipboard", "FileShelf", "Todo", "AiAgents", "agents"] {
+        assert!(!is_supported_widget_id(retired), "{retired}");
+    }
+}
+
+#[test]
+fn extra_backed_feature_settings_defaults_clamping_and_round_trip() {
+    let dir = temp_dir("cfg-feature-extras");
+    let path = dir.join("settings.json");
+
+    let mut s = DockSettings::default();
+
+    // Verify defaults.
+    assert_eq!(s.dynamic_island_idle_mode(), DynamicIslandIdleMode::Full);
+    assert_eq!(
+        s.dynamic_island_closed_display(),
+        DynamicIslandClosedDisplay::MinimalLine
+    );
+    assert!(!s.dynamic_island_hover_expand());
+    assert_eq!(s.dynamic_island_hover_delay_ms(), 220);
+    assert_eq!(s.dynamic_island_auto_close_secs(), 12);
+    assert!(!s.dynamic_island_follow_mouse());
+    assert!((s.dynamic_island_scale() - 1.0).abs() < f32::EPSILON);
+
+    assert!(s.hud_volume_enabled());
+    assert!(s.hud_brightness_enabled());
+    assert!(s.hud_capslock_enabled());
+    assert!(s.hud_keyboard_lang_enabled());
+    assert!(s.hud_power_enabled());
+    assert!(s.hud_network_enabled());
+    assert!(s.hud_bluetooth_enabled());
+    assert_eq!(s.hud_duration_ms(), 1600);
+    assert!(s.any_hud_enabled());
+
+    assert!(s.island_notifications_enabled());
+    assert_eq!(s.island_notifications_duration_ms(), 4500);
+    assert!(s.island_notifications_respect_focus());
+    assert!(s.island_notifications_muted_apps().is_empty());
+
+    assert!(s.shelf_enabled());
+    assert_eq!(s.shelf_max_items(), 16);
+
+    assert!(!s.clipboard_history_enabled());
+    assert_eq!(s.clipboard_max_items(), 15);
+    assert!(s.clipboard_ignore_sensitive());
+
+    assert!(s.smart_ocr_enabled());
+    assert!(s.quick_screenshot_enabled());
+
+    assert!(s.media_waveform_enabled());
+    assert!(!s.media_lyrics_enabled());
+    assert!(s.media_lyrics_pill_enabled());
+
+    assert!(!s.agent_monitor_enabled());
+    assert!(s.agent_approval_banners());
+
+    assert!(s.todo_reminders_enabled());
+    assert_eq!(s.ical_feed_url(), "");
+    assert_eq!(s.ical_poll_minutes(), 15);
+
+    assert!(s.privacy_indicators_enabled());
+    assert!(s.quick_power_actions_enabled());
+    assert_eq!(s.island_toggle_hotkey(), "");
+    assert_eq!(s.ocr_hotkey(), "");
+    assert_eq!(s.screenshot_hotkey(), "");
+    assert_eq!(s.clipboard_hotkey(), "");
+
+    assert!(s.wireless_multi_brand_enabled());
+    assert!(s.wireless_disabled_vendors().is_empty());
+
+    // Verify clamping bounds.
+    s.set_dynamic_island_hover_delay_ms(10);
+    assert_eq!(s.dynamic_island_hover_delay_ms(), 80);
+    s.set_dynamic_island_hover_delay_ms(5000);
+    assert_eq!(s.dynamic_island_hover_delay_ms(), 1000);
+
+    s.set_dynamic_island_auto_close_secs(999);
+    assert_eq!(s.dynamic_island_auto_close_secs(), 120);
+
+    s.set_dynamic_island_scale(0.1);
+    assert!((s.dynamic_island_scale() - 0.8).abs() < f32::EPSILON);
+    s.set_dynamic_island_scale(3.0);
+    assert!((s.dynamic_island_scale() - 1.35).abs() < f32::EPSILON);
+    s.set_dynamic_island_scale(f32::NAN);
+    assert!((s.dynamic_island_scale() - 1.0).abs() < f32::EPSILON);
+
+    s.set_hud_duration_ms(100);
+    assert_eq!(s.hud_duration_ms(), 600);
+    s.set_hud_duration_ms(99999);
+    assert_eq!(s.hud_duration_ms(), 6000);
+
+    s.set_island_notifications_duration_ms(100);
+    assert_eq!(s.island_notifications_duration_ms(), 1500);
+    s.set_island_notifications_duration_ms(99999);
+    assert_eq!(s.island_notifications_duration_ms(), 12000);
+
+    s.set_shelf_max_items(1);
+    assert_eq!(s.shelf_max_items(), 4);
+    s.set_shelf_max_items(99);
+    assert_eq!(s.shelf_max_items(), 32);
+
+    s.set_clipboard_max_items(1);
+    assert_eq!(s.clipboard_max_items(), 5);
+    s.set_clipboard_max_items(99);
+    assert_eq!(s.clipboard_max_items(), 50);
+
+    s.set_ical_poll_minutes(1);
+    assert_eq!(s.ical_poll_minutes(), 5);
+    s.set_ical_poll_minutes(999);
+    assert_eq!(s.ical_poll_minutes(), 120);
+
+    // Verify `any_hud_enabled()` toggles off only when all 7 HUD flags are disabled.
+    s.set_hud_volume_enabled(false);
+    s.set_hud_brightness_enabled(false);
+    s.set_hud_capslock_enabled(false);
+    s.set_hud_keyboard_lang_enabled(false);
+    s.set_hud_power_enabled(false);
+    s.set_hud_network_enabled(false);
+    s.set_hud_bluetooth_enabled(false);
+    assert!(!s.any_hud_enabled());
+    s.set_hud_bluetooth_enabled(true);
+    assert!(s.any_hud_enabled());
+
+    // Set non-default values across every getter/setter and round-trip through disk.
+    s.set_dynamic_island_idle_mode(DynamicIslandIdleMode::Closed);
+    s.set_dynamic_island_closed_display(DynamicIslandClosedDisplay::AiUsage);
+    s.set_dynamic_island_hover_expand(true);
+    s.set_dynamic_island_hover_delay_ms(350);
+    s.set_dynamic_island_auto_close_secs(0);
+    s.set_dynamic_island_follow_mouse(true);
+    s.set_dynamic_island_scale(1.15);
+
+    s.set_hud_duration_ms(2400);
+    s.set_island_notifications_enabled(false);
+    s.set_island_notifications_duration_ms(6000);
+    s.set_island_notifications_respect_focus(false);
+    s.set_island_notifications_muted_apps(vec![
+        "Discord".to_owned(),
+        "discord".to_owned(),
+        "  Slack  ".to_owned(),
+        String::new(),
+    ]);
+
+    s.set_shelf_enabled(false);
+    s.set_shelf_max_items(24);
+
+    s.set_clipboard_history_enabled(true);
+    s.set_clipboard_max_items(30);
+    s.set_clipboard_ignore_sensitive(false);
+
+    s.set_smart_ocr_enabled(false);
+    s.set_quick_screenshot_enabled(false);
+
+    s.set_media_waveform_enabled(false);
+    s.set_media_lyrics_enabled(true);
+    s.set_media_lyrics_pill_enabled(false);
+
+    s.set_agent_monitor_enabled(true);
+    s.set_agent_approval_banners(false);
+
+    s.set_todo_reminders_enabled(false);
+    s.set_ical_feed_url("  https://example.com/cal.ics  ".to_owned());
+    s.set_ical_poll_minutes(45);
+
+    s.set_privacy_indicators_enabled(false);
+    s.set_quick_power_actions_enabled(false);
+    s.set_island_toggle_hotkey("Ctrl+Alt+I".to_owned());
+    s.set_ocr_hotkey("Ctrl+Shift+O".to_owned());
+    s.set_screenshot_hotkey("Ctrl+Shift+S".to_owned());
+    s.set_clipboard_hotkey("Ctrl+Shift+V".to_owned());
+
+    s.set_wireless_multi_brand_enabled(false);
+    s.set_wireless_disabled_vendors(vec![
+        "Logitech".to_owned(),
+        "logitech".to_owned(),
+        "Razer".to_owned(),
+    ]);
+
+    assert!(s.validate().is_empty(), "{:?}", s.validate());
+    save_to(&path, &s).unwrap();
+
+    let reloaded = try_load_from(&path).unwrap();
+    assert_eq!(
+        reloaded.dynamic_island_idle_mode(),
+        DynamicIslandIdleMode::Closed
+    );
+    assert_eq!(
+        reloaded.dynamic_island_closed_display(),
+        DynamicIslandClosedDisplay::AiUsage
+    );
+    assert!(reloaded.dynamic_island_hover_expand());
+    assert_eq!(reloaded.dynamic_island_hover_delay_ms(), 350);
+    assert_eq!(reloaded.dynamic_island_auto_close_secs(), 0);
+    assert!(reloaded.dynamic_island_follow_mouse());
+    assert!((reloaded.dynamic_island_scale() - 1.15).abs() < 1e-6);
+
+    assert!(!reloaded.hud_volume_enabled());
+    assert!(!reloaded.hud_brightness_enabled());
+    assert!(!reloaded.hud_capslock_enabled());
+    assert!(!reloaded.hud_keyboard_lang_enabled());
+    assert!(!reloaded.hud_power_enabled());
+    assert!(!reloaded.hud_network_enabled());
+    assert!(reloaded.hud_bluetooth_enabled());
+    assert_eq!(reloaded.hud_duration_ms(), 2400);
+    assert!(reloaded.any_hud_enabled());
+
+    assert!(!reloaded.island_notifications_enabled());
+    assert_eq!(reloaded.island_notifications_duration_ms(), 6000);
+    assert!(!reloaded.island_notifications_respect_focus());
+    assert_eq!(
+        reloaded.island_notifications_muted_apps(),
+        vec!["Discord", "Slack"]
+    );
+
+    assert!(!reloaded.shelf_enabled());
+    assert_eq!(reloaded.shelf_max_items(), 24);
+
+    assert!(reloaded.clipboard_history_enabled());
+    assert_eq!(reloaded.clipboard_max_items(), 30);
+    assert!(!reloaded.clipboard_ignore_sensitive());
+
+    assert!(!reloaded.smart_ocr_enabled());
+    assert!(!reloaded.quick_screenshot_enabled());
+
+    assert!(!reloaded.media_waveform_enabled());
+    assert!(reloaded.media_lyrics_enabled());
+    assert!(!reloaded.media_lyrics_pill_enabled());
+
+    assert!(reloaded.agent_monitor_enabled());
+    assert!(!reloaded.agent_approval_banners());
+
+    assert!(!reloaded.todo_reminders_enabled());
+    assert_eq!(reloaded.ical_feed_url(), "https://example.com/cal.ics");
+    assert_eq!(reloaded.ical_poll_minutes(), 45);
+
+    assert!(!reloaded.privacy_indicators_enabled());
+    assert!(!reloaded.quick_power_actions_enabled());
+    assert_eq!(reloaded.island_toggle_hotkey(), "Ctrl+Alt+I");
+    assert_eq!(reloaded.ocr_hotkey(), "Ctrl+Shift+O");
+    assert_eq!(reloaded.screenshot_hotkey(), "Ctrl+Shift+S");
+    assert_eq!(reloaded.clipboard_hotkey(), "Ctrl+Shift+V");
+
+    assert!(!reloaded.wireless_multi_brand_enabled());
+    assert_eq!(
+        reloaded.wireless_disabled_vendors(),
+        vec!["Logitech", "Razer"]
+    );
+    assert!(reloaded.detect_hotkey_conflicts().is_empty());
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn detect_hotkey_conflicts_catches_collisions_across_all_six_slots() {
+    let mut settings = DockSettings::default();
+    assert!(settings.detect_hotkey_conflicts().is_empty());
+
+    // Collide IslandToggleHotkey with LauncherHotkey (Alt+Space).
+    settings.set_island_toggle_hotkey("alt + space".to_owned());
+    // Collide OcrHotkey with DockHotkey (Ctrl+Alt+D).
+    settings.set_ocr_hotkey("Ctrl+Alt+D".to_owned());
+    // Collide ScreenshotHotkey with ClipboardHotkey (Ctrl+Shift+C).
+    settings.set_screenshot_hotkey("Ctrl+Shift+C".to_owned());
+    settings.set_clipboard_hotkey("shift+ctrl+c".to_owned());
+
+    let conflicts = settings.detect_hotkey_conflicts();
+    assert_eq!(
+        conflicts,
+        vec![
+            ("LauncherHotkey".to_owned(), "IslandToggleHotkey".to_owned()),
+            ("DockHotkey".to_owned(), "OcrHotkey".to_owned()),
+            ("ScreenshotHotkey".to_owned(), "ClipboardHotkey".to_owned()),
+        ]
+    );
+    assert!(
+        settings.extra_hotkey_binding("OcrHotkey").is_some(),
+        "valid extra hotkey must resolve"
+    );
+
+    // Disabled / empty extra hotkeys never conflict or fail validation.
+    settings.set_island_toggle_hotkey("Disabled".to_owned());
+    settings.set_ocr_hotkey(String::new());
+    settings.set_screenshot_hotkey("Esc".to_owned());
+    settings.set_clipboard_hotkey("Backspace".to_owned());
+    assert!(settings.detect_hotkey_conflicts().is_empty());
+    assert!(
+        settings
+            .extra_hotkey_binding("IslandToggleHotkey")
+            .is_none()
+    );
+    assert!(settings.validate().is_empty(), "{:?}", settings.validate());
+
+    // Invalid non-empty extra hotkeys are rejected by validate().
+    settings.set_ocr_hotkey("Win+O".to_owned());
+    settings.set_clipboard_hotkey("not a hotkey".to_owned());
+    let errors = settings.validate();
+    assert!(errors.contains(&"OcrHotkeyInvalid"), "{errors:?}");
+    assert!(errors.contains(&"ClipboardHotkeyInvalid"), "{errors:?}");
+}

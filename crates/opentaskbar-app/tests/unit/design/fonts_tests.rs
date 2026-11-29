@@ -1,0 +1,89 @@
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::redundant_closure_for_method_calls)]
+use super::*;
+use std::sync::Mutex;
+
+/// `FONT_SIZE_CENTI` is process-global: tests that overwrite it must not run
+/// concurrently, even though the backing atomic is thread-safe.
+static FONT_SIZE_TEST_LOCK: Mutex<()> = Mutex::new(());
+
+fn lock_font_size() -> std::sync::MutexGuard<'static, ()> {
+    FONT_SIZE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+#[test]
+fn native_face_is_non_empty_and_list_has_fallbacks() {
+    assert_eq!(native_ui_face(), INTER_FAMILY);
+    assert!(!system_menu_face().is_empty());
+    let list = ui_family_list();
+    assert!(list.starts_with(INTER_FAMILY), "{list}");
+    assert!(list.contains(','), "{list}");
+    assert!(list.to_ascii_lowercase().contains("arial"), "{list}");
+    assert_eq!(ui_locale().len(), 5);
+}
+
+#[test]
+fn all_four_inter_weights_are_registered() {
+    assert_eq!(INTER_WEIGHTS, [400, 500, 600, 700]);
+    for weight in INTER_WEIGHTS {
+        assert!(inter_font_file(weight).is_some());
+        assert_eq!(inter_family_for_weight(weight), INTER_FAMILY);
+    }
+    assert_eq!(
+        bundled_fonts(),
+        bundled_font_files().map(|(_, bytes)| bytes)
+    );
+    assert!(inter_font_file(800).is_none());
+}
+
+#[test]
+fn font_size_is_clamped_and_scales() {
+    let _font_lock = lock_font_size();
+    set_font_size(18.0);
+    assert!((font_size() - 18.0).abs() < 0.01);
+    assert!((scaled_size(13.0) - 18.0).abs() < 0.01);
+    set_font_size(13.0);
+}
+
+#[test]
+fn control_min_height_grows_with_font_scale_without_shrinking_below_base() {
+    let _font_lock = lock_font_size();
+    for size in [9.0_f32, 13.0, 18.0, 24.0] {
+        set_font_size(size);
+        let h = control_min_height(28.0, 11.5, 4.0);
+        assert!(h >= 28.0, "size={size} h={h}");
+        assert!(
+            h >= scaled_size(11.5) + 8.0,
+            "size={size} h={h} scaled={}",
+            scaled_size(11.5)
+        );
+    }
+    set_font_size(13.0);
+}
+
+#[test]
+fn installed_fonts_contains_system_face() {
+    assert!(
+        installed_fonts()
+            .iter()
+            .any(|f| f.eq_ignore_ascii_case(system_menu_face()))
+    );
+}
+
+#[test]
+fn dwrite_ui_family_is_single_installed_family_without_commas() {
+    let family = dwrite_ui_family();
+    assert!(!family.is_empty());
+    assert!(
+        !family.contains(','),
+        "DirectWrite family must be a single name, got {family:?}"
+    );
+    assert!(
+        installed_fonts()
+            .iter()
+            .any(|f| f.eq_ignore_ascii_case(&family)),
+        "resolved DirectWrite family {family:?} must exist in installed fonts"
+    );
+}

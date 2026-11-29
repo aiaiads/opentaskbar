@@ -1,0 +1,600 @@
+// Legacy Win32/DirectComposition/GPUI FFI glue; new unsafe blocks must carry SAFETY comments.
+#![allow(clippy::undocumented_unsafe_blocks)]
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::struct_excessive_bools)]
+use crate::dock::dynamic_island::*;
+
+pub struct DynamicIslandManager {
+    pub(crate) windows: HashMap<String, Box<DynamicIslandWindow>>,
+    pub(crate) reload_msg: u32,
+    pub(crate) runtime: SharedRuntime,
+    /// Island that owns the shared services (HUD / notifications / privacy) and
+    /// shows the transient overlays: the primary monitor's island, else the first one.
+    pub(crate) owner_key: Option<String>,
+}
+
+/// Resolves the user's chosen main display using the same rules as the dock.
+/// Falls back to the Windows-primary monitor, then the first connected monitor.
+fn main_dock_monitor<'a>(
+    monitors: &'a [MonitorInfo],
+    settings: &DockSettings,
+) -> Option<&'a MonitorInfo> {
+    settings
+        .target_display
+        .as_deref()
+        .filter(|target| !target.trim().is_empty())
+        .and_then(|target| {
+            monitors
+                .iter()
+                .find(|m| super::super::monitors::monitor_matches_target(m, target))
+        })
+        .or_else(|| monitors.iter().find(|m| m.is_primary))
+        .or_else(|| monitors.first())
+}
+
+impl DynamicIslandManager {
+    pub fn new(runtime: SharedRuntime) -> Self {
+        register_island_class();
+        let reload_msg =
+            unsafe { RegisterWindowMessageW(wide(settings_ui::RELOAD_MSG_NAME).as_ptr()) };
+        Self {
+            windows: HashMap::new(),
+            reload_msg,
+            runtime,
+            owner_key: None,
+        }
+    }
+
+    pub fn apply(&mut self, settings: &DockSettings, monitors: &[MonitorInfo], is_dark: bool) {
+        if !settings.dynamic_island_enable {
+            // Tear down any existing islands: a disabled feature owns no windows and renders nothing.
+            self.destroy_all();
+            return;
+        }
+
+        let focus_filter = settings.focus_mode;
+        let show_focus_widgets = settings.dynamic_island_show_focus_widgets();
+        let selected: Vec<String> = widgets::active_widgets(settings)
+            .into_iter()
+            .map(|w| w.id.to_owned())
+            .filter(|id| !focus_filter || (show_focus_widgets && is_focus_mode_widget(id)))
+            .collect();
+
+        let mut desired: HashMap<String, (MonitorInfo, Vec<String>)> = HashMap::new();
+        for mon in monitors {
+            let assigned = policy::widgets_for_display(
+                &selected,
+                &settings.dynamic_island_placements,
+                &mon.device_name,
+            );
+            if !assigned.is_empty() {
+                desired.insert(
+                    mon.device_name.to_ascii_lowercase(),
+                    (mon.clone(), assigned),
+                );
+            }
+        }
+        // Keep the island visible when the feature is enabled even before any widget is assigned.
+        // Use the same "main display" resolution as the dock (`target_display`) instead of
+        // the Windows-primary flag; on multi-monitor setups those often differ, which made
+        // the island appear on the small secondary monitor.
+        if desired.is_empty() {
+            let fallback_monitors: Vec<&MonitorInfo> = if settings.show_on_all_monitors {
+                monitors.iter().collect()
+            } else {
+                main_dock_monitor(monitors, settings).into_iter().collect()
+            };
+            for mon in fallback_monitors {
+                desired.insert(
+                    mon.device_name.to_ascii_lowercase(),
+                    (mon.clone(), Vec::new()),
+                );
+            }
+        }
+
+        // Follow-mouse: one island (one HWND, one DComp engine) carrying every assigned widget,
+        // placed on the monitor under the cursor and relocated by its visibility timer.
+        if settings.dynamic_island_follow_mouse() && !desired.is_empty() {
+            let mut merged: Vec<String> = Vec::new();
+            for (_, ids) in desired.values() {
+                for id in ids {
+                    if !merged.iter().any(|m| island_widget_matches(m, id)) {
+                        merged.push(id.clone());
+                    }
+                }
+            }
+            let cursor_monitor = cursor_monitor_handle();
+            let monitor = monitors
+                .iter()
+                .find(|m| cursor_monitor != 0 && m.handle == cursor_monitor)
+                .or_else(|| main_dock_monitor(monitors, settings))
+                .cloned();
+            desired.clear();
+            if let Some(monitor) = monitor {
+                desired.insert(FOLLOW_MOUSE_KEY.to_owned(), (monitor, merged));
+            }
+        }
+
+        let stale_keys: Vec<String> = self
+            .windows
+            .keys()
+            .filter(|k| !desired.contains_key(*k))
+            .cloned()
+            .collect();
+        for k in stale_keys {
+            if let Some(win) = self.windows.remove(&k) {
+                win.destroy();
+            }
+        }
+
+        for (key, (mon, widget_ids)) in desired {
+            if let Some(win) = self.windows.get_mut(&key) {
+                win.apply(mon, widget_ids, settings, monitors, is_dark);
+            } else if let Some(win) = DynamicIslandWindow::create(
+                mon,
+                widget_ids,
+                settings,
+                monitors,
+                is_dark,
+                self.reload_msg,
+                self.runtime,
+            ) {
+                self.windows.insert(key, win);
+            }
+        }
+        let preferred_owner =
+            main_dock_monitor(monitors, settings).map(|m| m.device_name.to_ascii_lowercase());
+        self.assign_owner(preferred_owner.as_deref());
+    }
+
+    /// Keeps exactly one island holding the shared services (moved, not duplicated).
+    /// The owner follows the user's main dock display, not the Windows-primary flag.
+    pub(crate) fn assign_owner(&mut self, preferred_device: Option<&str>) {
+        let mut keys: Vec<&String> = self.windows.keys().collect();
+        keys.sort();
+        let preferred = preferred_device
+            .filter(|dev| self.windows.contains_key(*dev))
+            .map(std::borrow::ToOwned::to_owned)
+            .or_else(|| {
+                keys.iter()
+                    .find(|k| {
+                        self.windows
+                            .get(k.as_str())
+                            .is_some_and(|w| w.monitor.is_primary)
+                    })
+                    .or_else(|| keys.first())
+                    .map(|k| k.as_str().to_owned())
+            });
+        let mut services: Option<Box<IslandServices>> = None;
+        for (key, win) in &mut self.windows {
+            if Some(key) != preferred.as_ref()
+                && let Some(moved) = win.services.take()
+            {
+                services.get_or_insert(moved);
+            }
+        }
+        if let Some(key) = &preferred
+            && let Some(win) = self.windows.get_mut(key)
+            && win.services.is_none()
+        {
+            win.services = Some(services.unwrap_or_else(|| Box::new(IslandServices::new())));
+        }
+        self.owner_key = preferred;
+    }
+
+    pub(crate) fn owner_mut(&mut self) -> Option<&mut DynamicIslandWindow> {
+        let key = self.owner_key.as_ref()?;
+        self.windows.get_mut(key).map(|win| &mut **win)
+    }
+
+    /// N1 / N5 / N8: shows a transient HUD (OCR, screenshot, reminders, shelf drops).
+    pub fn push_hud_event(&mut self, ev: HudEvent) {
+        if let Some(win) = self.owner_mut() {
+            win.push_overlay(IslandOverlay::Hud(ev));
+        }
+    }
+
+    /// O5: shows a mirrored notification pill.
+    pub fn push_notification(&mut self, n: IslandNotification) {
+        if let Some(win) = self.owner_mut() {
+            win.push_overlay(IslandOverlay::Notification(n));
+        }
+    }
+
+    /// O5 portable fallback: a flashing / alerting background window becomes a notification
+    /// pill (filtered by the mirror's mute list, Focus and duplicate cooldown).
+    pub fn push_shell_alert(&mut self, app_name: String, title: String, hwnd: isize) {
+        if let Some(win) = self.owner_mut() {
+            win.push_shell_alert(app_name, title, hwnd);
+        }
+    }
+
+    /// Global `IslandToggleHotkey`: opens (reveal + expand) or closes the island on the
+    /// monitor under the cursor, falling back to the owner island.
+    pub fn toggle_open(&mut self) {
+        if is_modal_flyout_active() {
+            return;
+        }
+        let cursor_monitor = cursor_monitor_handle();
+        let key = self
+            .windows
+            .iter()
+            .find(|(_, w)| cursor_monitor != 0 && w.monitor.handle == cursor_monitor)
+            .map(|(k, _)| k.clone())
+            .or_else(|| self.owner_key.clone());
+        if let Some(key) = key
+            && let Some(win) = self.windows.get_mut(&key)
+        {
+            win.toggle_open();
+        }
+    }
+
+    /// `true` while at least one island window exists (the feature is enabled).
+    pub fn has_islands(&self) -> bool {
+        !self.windows.is_empty()
+    }
+
+    /// Called from the dock's widget tick right after it advanced the shared runtime:
+    /// visible islands re-render dirty surfaces, hidden islands do nothing.
+    pub fn tick(&mut self) {
+        if is_modal_flyout_active() {
+            return;
+        }
+        for win in self.windows.values_mut() {
+            win.tick();
+        }
+    }
+
+    pub fn destroy_all(&mut self) {
+        for (_, win) in self.windows.drain() {
+            win.destroy();
+        }
+        self.owner_key = None;
+    }
+}
+
+/// HUD monitor, notification mirror and privacy probe of the owner island. Every probe is
+/// gated by its own setting, so a disabled feature does no work and keeps no state.
+pub struct IslandServices {
+    pub(crate) hud: HudMonitor,
+    pub(crate) notifications: NotificationMirror,
+    pub(crate) privacy: PrivacyProbe,
+    pub(crate) last_poll: Option<Instant>,
+}
+
+impl IslandServices {
+    pub(crate) fn new() -> Self {
+        Self {
+            hud: HudMonitor::new(),
+            notifications: NotificationMirror::new(),
+            privacy: PrivacyProbe::new(),
+            last_poll: None,
+        }
+    }
+}
+
+/// What the island window currently draws.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Presentation {
+    /// Header with widget pages (and the expanded detail card).
+    Full,
+    /// Slim resting capsule (`DynamicIslandIdleMode::Minimal`).
+    Minimal,
+    /// Transient overlay (HUD / notification).
+    Overlay,
+}
+
+impl Drop for DynamicIslandManager {
+    fn drop(&mut self) {
+        self.destroy_all();
+    }
+}
+
+pub struct SlideAnim {
+    pub(crate) from_px: f32,
+    pub(crate) to_px: f32,
+    pub(crate) start: Instant,
+}
+
+pub struct DynamicIslandWindow {
+    pub(crate) hwnd: usize,
+    pub(crate) monitor: MonitorInfo,
+    pub(crate) all_monitors: Vec<MonitorInfo>,
+    pub(crate) settings: DockSettings,
+    pub(crate) is_dark: bool,
+    pub(crate) reload_msg: u32,
+    pub(crate) runtime: SharedRuntime,
+    pub(crate) dcomp: DcompEngine,
+    pub(crate) spatial_glass: Option<design::spatial_glass::SpatialGlassHost>,
+    pub(crate) entrance_node: VisualNode,
+    pub(crate) entrance: Option<Instant>,
+    pub(crate) entrance_center: f32,
+    pub(crate) wave_nodes: [VisualNode; 4],
+    pub(crate) wave_color: Option<Rgb>,
+    pub(crate) wave_rect: Option<DipRect>,
+    pub(crate) modal_paused: bool,
+    pub(crate) overlay_deadline: Option<Instant>,
+    pub(crate) paused_overlay_ms: Option<u32>,
+    pub(crate) chrome_node: VisualNode,
+    pub(crate) viewport_node: VisualNode,
+    pub(crate) viewport_clip: IDCompositionRectangleClip,
+    /// One visual per widget (`page_ids`), positioned by its page group.
+    pub(crate) page_nodes: Vec<VisualNode>,
+    pub(crate) page_ids: Vec<String>,
+    /// Pages: `Paged` = one widget each, `Strip` = packed widget indices.
+    pub(crate) groups: Vec<Vec<usize>>,
+    pub(crate) current_page: usize,
+    /// Widget (index inside the current page) whose details the expanded card shows.
+    pub(crate) focus_slot: usize,
+    pub(crate) width_dips: f32,
+    pub(crate) slide_offset_px: f32,
+    pub(crate) slide_anim: Option<SlideAnim>,
+    pub(crate) pointer_down: bool,
+    pub(crate) is_dragging: bool,
+    pub(crate) drag_start_x: f32,
+    pub(crate) drag_start_page: usize,
+    pub(crate) hovered_btn: Option<IslandButton>,
+    pub(crate) pressed_btn: Option<IslandButton>,
+    pub(crate) hovered_chip: Option<usize>,
+    pub(crate) hovered_widget_sub: Option<u8>,
+    pub(crate) pressed_chip: Option<usize>,
+    pub(crate) hovered_action: Option<usize>,
+    pub(crate) pressed_action: Option<usize>,
+    pub(crate) tracking_mouse: bool,
+    pub(crate) is_visible: bool,
+    pub(crate) target_hidden: bool,
+    pub(crate) hide_progress: f32,
+    pub(crate) hide_last_tick: Option<Instant>,
+    /// Expanded-details state machine. Shared with the dock host so Escape and
+    /// paging follow one policy.
+    pub(crate) island: IslandState,
+    pub(crate) details_node: VisualNode,
+    /// `VisualNode::hide()` only parks the node with a zero transform; an
+    /// expand/collapse morph must not re-apply a live transform to a parked
+    /// node or its stale expanded surface reappears over the collapsed chip.
+    pub(crate) details_visible: bool,
+    pub(crate) detail_page_id: Option<String>,
+    pub(crate) detail_spec: Option<IslandDetailSpec>,
+    pub(crate) detail_layout: Option<IslandDetailLayout>,
+    /// Pairs the hook-routed wheel notch with its `WM_MOUSEWHEEL` twin.
+    pub(crate) wheel_dedup: WheelDedup,
+    pub(crate) last_wheel_page: Option<Instant>,
+    /// Monitor refresh rate cached at creation / display change (no per-frame
+    /// `EnumDisplaySettingsW`).
+    pub(crate) refresh_hz: u32,
+    pub(crate) last_fullscreen_scan: Option<Instant>,
+    pub(crate) fullscreen_cached: bool,
+    /// Surface cache keys: an unchanged key skips the redraw, and a render pass that
+    /// changed nothing skips `IDCompositionDevice::Commit`.
+    pub(crate) page_keys: Vec<String>,
+    pub(crate) page_pos: Vec<(f32, f32)>,
+    pub(crate) page_base: Vec<(f32, f32)>,
+    pub(crate) window_bounds: Option<(i32, i32, i32, i32)>,
+    pub(crate) chrome_key: String,
+    pub(crate) detail_key: String,
+    pub(crate) fast_tick: bool,
+    /// A modal widget flyout opened from this island is running.
+    pub(crate) flyout_open: bool,
+    /// `DynamicIslandScale` (`0.8..=1.35`), folded into the effective DPI.
+    pub(crate) scale: f32,
+    pub(crate) idle_mode: DynamicIslandIdleMode,
+    pub(crate) closed_display: DynamicIslandClosedDisplay,
+    /// Shared services; `Some` only on the owner island.
+    pub(crate) services: Option<Box<IslandServices>>,
+    /// Lazily created overlay visual; its surface is released whenever no overlay shows.
+    pub(crate) overlay_node: Option<VisualNode>,
+    pub(crate) active_overlay: Option<Box<IslandOverlay>>,
+    pub(crate) overlay_queue: VecDeque<IslandOverlay>,
+    pub(crate) overlay_layout: Option<IslandOverlayLayout>,
+    pub(crate) overlay_key: String,
+    pub(crate) hovered_overlay_btn: Option<IslandOverlayButton>,
+    pub(crate) pressed_overlay_btn: Option<IslandOverlayButton>,
+    /// Presentation whose visuals are currently attached (viewport / details / overlay).
+    pub(crate) presentation: Presentation,
+    /// Opened by hover, click, edge hover, file drag or the toggle hotkey; cleared by
+    /// auto-close. Minimal shows Full content and Closed is visible while revealed.
+    pub(crate) revealed: bool,
+    pub(crate) pinned: bool,
+    pub(crate) pointer_inside: bool,
+    pub(crate) privacy_dots: u8,
+    pub(crate) waveform_bars: [u8; 4],
+    pub(crate) waveform_timer: bool,
+    pub(crate) minimal_text: Option<String>,
+    pub(crate) minimal_is_lyric: bool,
+    pub(crate) gulp_start: Option<Instant>,
+    /// Active expand/collapse (maximize/minimize) morph animation `(start, expanding)`.
+    pub(crate) morph_anim: Option<(Instant, bool)>,
+}
+
+/// A parked details visual must stay parked for the whole morph: `hide()`
+/// only applies a zero transform, so re-applying a live transform would bring
+/// the stale expanded surface back over the collapsed capsule.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum DetailsMorph {
+    Park,
+    Transform {
+        sx: f32,
+        sy: f32,
+        tx: f32,
+        ty: f32,
+        alpha: f32,
+    },
+}
+
+#[allow(clippy::too_many_arguments)] // explicit morph inputs keep the test vectors readable
+pub fn details_morph(
+    visible: bool,
+    sx: f32,
+    sy: f32,
+    alpha: f32,
+    tx: f32,
+    ty: f32,
+    dx: f32,
+    dy: f32,
+) -> DetailsMorph {
+    if visible {
+        DetailsMorph::Transform {
+            sx,
+            sy,
+            tx: tx + dx * sx,
+            ty: ty + dy * sy,
+            alpha,
+        }
+    } else {
+        DetailsMorph::Park
+    }
+}
+
+/// `WidthForCurrentPage`: reference grows the island *height* to 246 DIP and picks an
+/// expanded width of at least 540 DIP (560 for media), never "collapsed + 246".
+pub fn width_for_page(widget_id: &str, expanded: bool) -> f32 {
+    let page = page_width(widget_id);
+    if expanded {
+        page.expanded
+    } else {
+        page.collapsed
+    }
+}
+
+pub fn page_width(widget_id: &str) -> PageWidth {
+    match widget_id.to_ascii_lowercase().as_str() {
+        "media" => MEDIA_PAGE,
+        "focus" | "stopwatch" | "countdown" => TIMED_PAGE,
+        _ => STANDARD_PAGE,
+    }
+}
+
+// Policy functions live only in `opentaskbar_core::dynamic_island` (`policy::*`).
+// The former local copies silently diverged from production (different arity,
+// different `move_widget` offset type) and were tested instead of the real code.
+
+/// Mutable island state. `SetExpanded` starts a 180ms eased width transition;
+/// `pre_process_input` consumes navigation keys while expanded.
+pub struct IslandState {
+    pub visible: bool,
+    pub page_index: usize,
+    pub expanded: bool,
+    pub page_ids: Vec<String>,
+    pub details: Option<WidgetDetails>,
+    pub(crate) animation_started: Option<Instant>,
+    pub(crate) details_requested: bool,
+}
+
+impl IslandState {
+    pub fn new(page_ids: Vec<String>) -> Self {
+        Self {
+            visible: true,
+            page_index: 0,
+            expanded: false,
+            page_ids,
+            details: None,
+            animation_started: None,
+            details_requested: false,
+        }
+    }
+
+    pub fn current_widget(&self) -> Option<&str> {
+        self.page_ids.get(self.page_index).map(String::as_str)
+    }
+
+    /// `SetExpanded()`.
+    pub fn set_expanded(&mut self, expanded: bool) -> bool {
+        if self.expanded == expanded {
+            return false;
+        }
+        self.expanded = expanded;
+        self.animation_started = Some(Instant::now());
+        if !expanded {
+            self.details = None;
+            self.details_requested = false;
+        }
+        true
+    }
+
+    pub fn animation_progress(&self, now: Instant) -> f32 {
+        let Some(started) = self.animation_started else {
+            return 1.0;
+        };
+        (now.saturating_duration_since(started).as_millis() as f32 / ISLAND_ANIM_MS as f32)
+            .clamp(0.0, 1.0)
+    }
+
+    pub fn animation_done(&self, now: Instant) -> bool {
+        self.animation_started.is_some_and(|started| {
+            now.saturating_duration_since(started) >= Duration::from_millis(ISLAND_ANIM_MS)
+        })
+    }
+
+    pub fn current_width(&self, now: Instant) -> f32 {
+        let id = self.current_widget().unwrap_or("");
+        let collapsed = width_for_page(id, false);
+        if !self.expanded {
+            return collapsed;
+        }
+        let expanded = width_for_page(id, true);
+        let t = cubic_ease_out(self.animation_progress(now));
+        collapsed + (expanded - collapsed) * t
+    }
+
+    pub fn go_page(&mut self, direction: isize) -> bool {
+        if self.page_ids.is_empty() {
+            return false;
+        }
+        let len = self.page_ids.len() as isize;
+        let next = (self.page_index as isize + direction).rem_euclid(len) as usize;
+        if next == self.page_index {
+            return false;
+        }
+        self.page_index = next;
+        self.details = None;
+        self.details_requested = false;
+        true
+    }
+
+    /// Global input pre-process: Escape collapses, arrows switch pages while expanded.
+    pub fn pre_process_input(&mut self, input: IslandInput) -> InputDisposition {
+        if !self.visible {
+            return InputDisposition::PassThrough;
+        }
+        match input {
+            IslandInput::Escape if self.expanded => {
+                self.set_expanded(false);
+                InputDisposition::Consumed
+            }
+            IslandInput::Left if self.expanded && self.page_ids.len() > 1 => {
+                self.go_page(-1);
+                InputDisposition::Consumed
+            }
+            IslandInput::Right if self.expanded && self.page_ids.len() > 1 => {
+                self.go_page(1);
+                InputDisposition::Consumed
+            }
+            _ => InputDisposition::PassThrough,
+        }
+    }
+
+    /// `TimedWidgetTile.DetailsRequested` hook: expand and ask the provider once per page.
+    pub fn request_details(
+        &mut self,
+        provider: impl FnOnce(&str) -> Option<WidgetDetails>,
+    ) -> bool {
+        let Some(id) = self.current_widget().map(str::to_owned) else {
+            return false;
+        };
+        self.set_expanded(true);
+        if self.details_requested {
+            return false;
+        }
+        self.details_requested = true;
+        self.details = provider(&id).filter(|d| !d.is_empty());
+        true
+    }
+
+    pub fn reset_transient(&mut self) {
+        self.expanded = false;
+        self.details = None;
+        self.details_requested = false;
+        self.animation_started = None;
+        self.page_index = 0;
+    }
+}

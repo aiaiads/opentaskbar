@@ -8,6 +8,18 @@
 //! still honours the same contract. The staging bridge is active: production
 //! now unpacks themes into a temporary `.staging-*` folder and removes it on
 //! success and failure (its own unit tests call the real import seam).
+// Integration tests exercise failure paths by design: `unwrap`/`expect`/`panic!`
+// keep assertions terse, and `let _ = ...` is best-effort cleanup of temp files.
+#![cfg_attr(
+    test,
+    allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::let_underscore_must_use,
+        clippy::let_underscore_untyped
+    )
+)]
 
 mod common;
 
@@ -21,7 +33,7 @@ const EOCD_SIG: u32 = 0x0605_4b50;
 fn crc32(data: &[u8]) -> u32 {
     let mut crc = 0xffff_ffffu32;
     for byte in data {
-        crc ^= *byte as u32;
+        crc ^= u32::from(*byte);
         for _ in 0..8 {
             crc = if crc & 1 != 0 {
                 (crc >> 1) ^ 0xedb8_8320
@@ -307,7 +319,7 @@ fn production_import_rejects_unsupported_manifest_version() {
     // Keep the archive producer's literal pinned so a v1-only gate cannot be
     // silently paired with a producer that writes a different version.
     common::assert_source_has(
-        "crates/opentaskbar-app/src/ui/settings.rs",
+        "crates/opentaskbar-app/src/ui/settings/backup.rs",
         &[
             "fn inspect_backup(",
             "\"OpenTaskbarFullBackup\"",
@@ -416,7 +428,7 @@ fn production_settings_backup_round_trip_in_a_temp_directory() {
     assert!(!dir.exists());
 
     common::assert_source_has(
-        "crates/opentaskbar-app/src/ui/settings.rs",
+        "crates/opentaskbar-app/src/ui/settings/backup.rs",
         &[
             "fn build_backup(",
             "fn inspect_backup(",
@@ -460,36 +472,37 @@ fn backup_entries_reject_traversal_executables_and_unsafe_theme_ids() {
     assert!(settings.validate().contains(&"ThemePackInvalid"));
 
     common::assert_source_has(
-        "crates/opentaskbar-app/src/ui/settings.rs",
+        "crates/opentaskbar-app/src/ui/settings/backup.rs",
         &["fn safe_backup_path(", "ParentDir", "theme/"],
     );
     common::assert_source_has(
-        "crates/opentaskbar-core/src/settings.rs",
+        "crates/opentaskbar-core/src/settings/validate.rs",
         &["fn is_safe_theme_id(", "ThemePackInvalid"],
     );
 }
 
-/// `import_backup_into` delegates theme staging, rollback, and cleanup to
-/// `restore_backup_themes`. The app tests exercise success and rollback against
-/// a temp directory. This bridge also checks cleanup on a local staging dir.
+/// Production bridge: `import_backup_into` now stages every theme payload in a
+/// unique `.staging-*` folder, commits it, and removes the folder on success,
+/// write failure and target conflict. The app crate's own unit tests call that
+/// real API against a temp directory; this bridge keeps the source contract
+/// anchored from core and exercises the same cleanup on a local staging dir.
 #[test]
 fn production_import_cleans_staging_directory() {
     common::assert_source_has(
-        "crates/opentaskbar-app/src/ui/settings.rs",
+        "crates/opentaskbar-app/src/ui/settings/backup.rs",
         &[
             "fn import_backup_into(",
-            "restore_backup_themes(root,",
             "fn staging_dir(",
             "THEME_STAGING_PREFIX",
-            "fs::create_dir(&staging)",
-            "fs::remove_dir_all(&staging)",
+            "remove_dir_all",
+            "std::fs::create_dir_all(&staging)",
         ],
     );
     common::assert_source_has(
-        "crates/opentaskbar-app/src/ui/settings.rs",
+        "crates/opentaskbar-app/tests/unit/ui/settings_tests.rs",
         &[
             "import_backup_stages_themes_and_cleans_staging_on_success",
-            "import_backup_rolls_back_overwritten_and_new_files_when_commit_fails",
+            "import_backup_cleans_staging_when_commit_fails",
         ],
     );
 

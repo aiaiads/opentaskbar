@@ -9,6 +9,15 @@
 //! [`PrivacyProbe::poll`] makes zero registry calls while disabled and rescans at most every
 //! 5 s on one lazily spawned single-flight worker thread, so the UI thread never blocks on
 //! registry I/O; every opened `HKEY` is closed by an RAII guard. No notifications.
+// Legacy Win32/DirectComposition/GPUI FFI glue; new unsafe blocks must carry SAFETY comments.
+#![allow(clippy::borrow_as_ptr)]
+// Best-effort filesystem/registration cleanup; failures are intentionally ignored.
+#![allow(clippy::let_underscore_must_use, clippy::let_underscore_untyped)]
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(
+    clippy::case_sensitive_file_extension_comparisons,
+    clippy::redundant_closure_for_method_calls
+)]
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -28,7 +37,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use super::win32_helpers::wide;
 
 /// Minimum time between two consent-store scans.
-const SCAN_INTERVAL: Duration = Duration::from_millis(5000);
+const SCAN_INTERVAL: Duration = Duration::from_secs(5);
 /// `HKCU\...\ConsentStore\webcam`, hoisted out of the per-scan `format!`.
 const WEBCAM_CONSENT_STORE: &str =
     r"SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\webcam";
@@ -114,6 +123,7 @@ impl Job {
             // Inside the `latest` lock: a poller that observes this generation is
             // guaranteed to observe the store above it.
             self.shared.generation.fetch_add(1, Ordering::AcqRel);
+            drop(latest);
         }
     }
 }
@@ -195,7 +205,8 @@ impl PrivacyProbe {
         // bumped it, not on every (400 ms) UI poll while the state is unchanged.
         let generation = self.shared.generation.load(Ordering::Acquire);
         if generation != self.seen_generation {
-            if let Some(state) = self.shared.latest().clone() {
+            let latest = self.shared.latest().clone();
+            if let Some(state) = latest {
                 self.state = state;
             }
             self.seen_generation = generation;
@@ -423,115 +434,5 @@ fn friendly_app_name(key: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn bitmask_encodes_mic_and_camera() {
-        let mut state = PrivacyState::default();
-        assert_eq!(state.bitmask(), 0);
-        state.mic_active = true;
-        assert_eq!(state.bitmask(), 0b01);
-        state.camera_active = true;
-        assert_eq!(state.bitmask(), 0b11);
-        state.mic_active = false;
-        assert_eq!(state.bitmask(), 0b10);
-    }
-
-    #[test]
-    fn friendly_names_are_normalized() {
-        assert_eq!(
-            friendly_app_name("C:#Program Files#Zoom#bin#Zoom.exe"),
-            "Zoom"
-        );
-        assert_eq!(friendly_app_name(r"C:\Tools\OBS64.EXE"), "OBS64");
-        assert_eq!(
-            friendly_app_name("Microsoft.WindowsCamera_8wekyb3d8bbwe"),
-            "WindowsCamera"
-        );
-        assert_eq!(
-            friendly_app_name("5319275A.WhatsAppDesktop_cv1g1gvanyjgm"),
-            "WhatsAppDesktop"
-        );
-        assert_eq!(friendly_app_name("Discord"), "Discord");
-        let long = format!("C:#{}.exe", "a".repeat(300));
-        assert!(friendly_app_name(&long).chars().count() <= MAX_APP_NAME_CHARS);
-    }
-
-    #[test]
-    fn activity_rule() {
-        assert!(is_active(133_000_000_000_000_000, 0));
-        assert!(!is_active(0, 0));
-        assert!(!is_active(5, 6));
-    }
-
-    #[test]
-    fn disabled_fast_path_never_scans() {
-        let mut probe = PrivacyProbe::new();
-        let state = probe.poll_with(false, Instant::now(), |_| panic!("must not scan"));
-        assert_eq!(state, PrivacyState::default());
-        assert!(probe.last_scan.is_none());
-        assert_eq!(probe.poll(false), PrivacyState::default());
-    }
-
-    #[test]
-    fn scans_are_throttled_and_disable_clears_cache() {
-        let mut probe = PrivacyProbe::new();
-        let start = Instant::now();
-        let active = PrivacyState {
-            camera_active: true,
-            mic_active: false,
-            camera_app: Some("Zoom".to_owned()),
-            mic_app: None,
-        };
-        let scans = std::cell::Cell::new(0u32);
-        let scan = || {
-            scans.set(scans.get() + 1);
-            active.clone()
-        };
-        assert_eq!(probe.poll_with(true, start, |job| job.run(scan)), active);
-        assert_eq!(
-            probe.poll_with(true, start + Duration::from_millis(500), |job| job
-                .run(scan)),
-            active
-        );
-        assert_eq!(scans.get(), 1);
-        probe.poll_with(true, start + SCAN_INTERVAL, |job| job.run(scan));
-        assert_eq!(scans.get(), 2);
-
-        assert_eq!(
-            probe.poll_with(false, start + SCAN_INTERVAL * 2, |_| unreachable!()),
-            PrivacyState::default()
-        );
-        assert!(probe.last_scan.is_none());
-        assert_eq!(probe.state, PrivacyState::default());
-    }
-
-    #[test]
-    fn single_flight_and_epoch_guard() {
-        let shared = Arc::new(Shared::default());
-        let job = shared.claim().expect("first claim");
-        assert!(shared.claim().is_none());
-        // Disabling while the scan is in flight discards its late result.
-        shared.invalidate();
-        job.run(|| PrivacyState {
-            mic_active: true,
-            ..PrivacyState::default()
-        });
-        assert!(shared.latest().is_none());
-        // The slot is released after the job, even when the scan panics.
-        let job = shared.claim().expect("claim after release");
-        job.run(|| panic!("scan failed"));
-        assert!(shared.latest().is_none());
-        assert!(shared.claim().is_some());
-    }
-
-    #[test]
-    fn busy_scanner_keeps_cached_state() {
-        let mut probe = PrivacyProbe::new();
-        let start = Instant::now();
-        let _held = probe.shared.claim().expect("claim");
-        let state = probe.poll_with(true, start, |_| panic!("scan already in flight"));
-        assert_eq!(state, PrivacyState::default());
-    }
-}
+#[path = "../../tests/unit/platform/privacy_dots_tests.rs"]
+mod tests;

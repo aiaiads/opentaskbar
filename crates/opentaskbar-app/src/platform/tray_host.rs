@@ -9,16 +9,28 @@
 //! `User Shell Folders` kayıt defterinden çözmek, `%DEĞİŞKEN%` genişletmek,
 //! (GUID, path, UID) bazında tekrar ayıklamak ve sabit pin anahtarı üretmek.
 //!
-//! TODO (bilinçli olarak güvenli no-op): gerçek `Shell_NotifyIcon` host'u.
-//! referans tarafı ManagedShell ile görünmez/topmost `Shell_TrayWnd` penceresi
-//! açıp bildirim ikonu mesajlarını yakalar, UIPI izinlerini kontrol edip
-//! tıklamaları sahiplerine iletir ve ABM paylaşımlı bellek çağrılarını
-//! Explorer'a yönlendirir. Rust tarafında bu, ayrı bir Win32 mesaj pompası
-//! ve `NotifyIcon` protokolünün yeniden uygulanmasını gerektirir; yanlış
-//! yapılırsa tüm sistem tepsisi kaybolabilir. Bu yüzden `start_host()`/
-//! `stop_host()` şimdilik no-op ve canlı ikon listesi registry keşfine
-//! dayanıyor. `broadcast_taskbar_created()` gerçek ve etkindir.
-
+//! Pin anahtarları tek bir biçimde kanonikleştirilir: `guid:<D>` veya
+//! `path:<küçük yol>`. `DockSettings` eski sürümlerde ham exe yolu (ve bazen
+//! `path:<yol>|<uid>` / `shell:AppsFolder\...`) sakladığı için `matches_pin()`
+//! bu biçimlerin hepsini kabul eder; yeni pinler de host başlangıcında registry
+//! anlık görüntüsü üzerinden çözümlenir.
+//!
+//! `start_host()` Explorer'ın `Shell_TrayWnd` penceresine dokunmaz; yalnızca
+//! dock'a sabitlenmiş uygulamalar için ikinci bir `Shell_NotifyIcon` ikonu
+//! açan `tray_icon_host` üzerinden gerçek host'u yönetir.
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::ref_as_ptr)]
+// Legacy Win32/DirectComposition/GPUI FFI glue; new unsafe blocks must carry SAFETY comments.
+#![allow(clippy::borrow_as_ptr)]
+// Best-effort filesystem/registration cleanup; failures are intentionally ignored.
+#![allow(clippy::let_underscore_untyped)]
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(
+    clippy::filter_map_next,
+    clippy::map_unwrap_or,
+    clippy::option_option,
+    clippy::redundant_closure_for_method_calls
+)]
 #![cfg(windows)]
 
 use std::collections::{HashMap, HashSet};
@@ -298,6 +310,137 @@ pub fn pin_key(guid: Option<&str>, path: Option<&str>, uid: Option<u32>) -> Stri
     format!("path:{}", path.to_lowercase())
 }
 
+/// Registry kaydının gerçek bir arka plan uygulaması olup olmadığını söyler.
+///
+/// Klasör ön eki (System32/SystemApps) *filtrelenmez*: örneğin
+/// `SecurityHealthSystray.exe` meşru bir System32 tepsi ikonudur. Yalnızca
+/// bilinen yardımcı/altyapı süreçleri ve görünmeyen kayıtlar ayıklanır.
+pub(crate) fn is_helper_executable(path: &str) -> bool {
+    let file = path.rsplit(['\\', '/']).next().unwrap_or_default();
+    let file = file.split_once(',').map_or(file, |(name, _)| name.trim());
+    const HELPERS: [&str; 18] = [
+        "explorer.exe",
+        "opentaskbar.exe",
+        "applicationframehost.exe",
+        "runtimebroker.exe",
+        "dllhost.exe",
+        "conhost.exe",
+        "sihost.exe",
+        "ctfmon.exe",
+        "taskhostw.exe",
+        "searchhost.exe",
+        "startmenuexperiencehost.exe",
+        "shellexperiencehost.exe",
+        "textinputhost.exe",
+        "widgets.exe",
+        "widgetservice.exe",
+        "msedgewebview2.exe",
+        "crashpad_handler.exe",
+        "rundll32.exe",
+    ];
+    HELPERS.iter().any(|name| file.eq_ignore_ascii_case(name))
+}
+
+/// Ham registry alanlarından (ExecutablePath, InitialTooltip, UID, GUID)
+/// doğrulanmış bir ikon kaydı üretir. Saf yardımcı; okuma/kapatma Win32
+/// çağrıları `enumerate_tray_icons()` içinde kalır.
+pub(super) fn registry_icon_record(
+    raw_path: Option<&str>,
+    tooltip: Option<&str>,
+    guid: Option<&str>,
+    uid: Option<u32>,
+    folders: &HashMap<String, String>,
+) -> Option<TrayIconInfo> {
+    let raw_path = raw_path?.trim();
+    if raw_path.is_empty() {
+        return None;
+    }
+    let executable_path = resolve_path(raw_path, folders);
+    let file_name = Path::new(&executable_path)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or_default();
+    if file_name.is_empty() || is_helper_executable(file_name) {
+        return None;
+    }
+    let guid = guid.and_then(normalize_guid);
+    Some(TrayIconInfo {
+        key: pin_key(guid.as_deref(), Some(&executable_path), uid),
+        name: clean_title(tooltip, &executable_path),
+        executable_path,
+        guid,
+        uid,
+    })
+}
+
+/// Her pin anahtarını tek kanonik biçime indirger.
+///
+/// - `guid:{...}` / `uid:{id}|{GUID}` -> `guid:<D>`
+/// - `path:<yol>`, eski `path:<yol>|<uid>`, `path:<yol>|*` ve **ham exe yolu**
+///   -> `path:<küçük yol>`
+/// - `shell:AppsFolder\...` gibi spec'ler aynen (küçük harf) döner; bunlar
+///   registry ikonu olmadığı için host tarafından ikon olarak host edilmez.
+///
+/// `DockSettings.user_pinned_background_apps` ham exe yolu sakladığı için ham
+/// yolun kabul edilmesi yeni pinlerin çözümlenmesini sağlar.
+pub fn canonical_pin_key(raw: &str) -> String {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return String::new();
+    }
+    if let Some(rest) = raw.strip_prefix("guid:") {
+        return normalize_guid(rest)
+            .map(|guid| format!("guid:{guid}"))
+            .unwrap_or_default();
+    }
+    if let Some(rest) = raw.strip_prefix("uid:") {
+        if let Some(guid) = rest.split('|').filter_map(normalize_guid).next() {
+            return format!("guid:{guid}");
+        }
+        return String::new();
+    }
+    let path = raw
+        .strip_prefix("path:")
+        .unwrap_or(raw)
+        .split('|')
+        .next()
+        .unwrap_or_default()
+        .trim();
+    if path.is_empty() {
+        return String::new();
+    }
+    if path.contains('\\') || path.contains('/') {
+        format!("path:{}", path.to_lowercase())
+    } else {
+        path.to_ascii_lowercase()
+    }
+}
+
+/// UID'li eski anahtarların UID'si: `Some(None)` joker (`|*`), `Some(Some(n))`
+/// açık UID, `None` anahtarda UID bulunmadığı anlamına gelir.
+fn key_uid(raw: &str) -> Option<Option<u32>> {
+    let suffix = raw.trim().split('|').nth(1)?;
+    if suffix == "*" {
+        return Some(None);
+    }
+    suffix.parse::<u32>().ok().map(Some)
+}
+
+/// Bir pin spec'inin (ham yol veya kanonik anahtar) bir exe yoluna işaret edip
+/// etmediğini söyler. Flyout satırlarının pin durumunu korur.
+pub fn pin_key_matches_path(key: &str, path: &str) -> bool {
+    let a = canonical_pin_key(key);
+    let b = canonical_pin_key(path);
+    !a.is_empty() && !b.is_empty() && a == b
+}
+
+/// İki pin anahtarının (ham yol dahil) aynı ikonu temsil edip etmediğini söyler.
+pub fn pin_keys_equal(a: &str, b: &str) -> bool {
+    let a = canonical_pin_key(a);
+    let b = canonical_pin_key(b);
+    !a.is_empty() && !b.is_empty() && a == b
+}
+
 /// Kayıtlı bir pin anahtarının bu ikona ait olup olmadığını söyler.
 ///
 /// GUID'li bir ikon, registry fallback'inden gelen path anahtarıyla da eşleşir
@@ -307,24 +450,72 @@ pub fn matches_pin(info: &TrayIconInfo, key: &str) -> bool {
     if key.is_empty() {
         return false;
     }
-    if key.eq_ignore_ascii_case(&info.key) {
+    let canonical = canonical_pin_key(key);
+    if canonical.is_empty() {
+        return false;
+    }
+    // Açık UID yalnızca aynı UID'li (veya joker) eski anahtarla eşleşir.
+    if let Some(Some(uid)) = key_uid(key)
+        && info.uid != Some(uid)
+    {
+        return false;
+    }
+    if canonical.eq_ignore_ascii_case(&info.key) {
         return true;
     }
-    let path = info.executable_path.trim().to_lowercase();
+    let path = info.executable_path.trim();
     if path.is_empty() {
         return false;
     }
-    let path_key = format!("path:{path}");
-    if key.eq_ignore_ascii_case(&path_key) {
-        return true;
+    // GUID'li ikonlar registry'den gelen path anahtarıyla da eşleşmelidir.
+    canonical.eq_ignore_ascii_case(&format!("path:{}", path.to_lowercase()))
+}
+
+/// Bir pin anahtarını kayıtlı ikonlar içinden gerçek exe yoluna çözümler.
+/// (Eski `guid:` / `path:` anahtarları ve yeni ham yollar aynı şekilde çalışır.)
+pub fn resolve_pin_path(key: &str) -> Option<String> {
+    enumerate_tray_icons()
+        .iter()
+        .find(|icon| matches_pin(icon, key))
+        .map(|icon| icon.executable_path.clone())
+}
+
+/// Host'un gerçekten host edebileceği exe yollarını üretir: anahtarları registry
+/// üzerinden çözümler, çözümlenemeyen (AppsFolder/packaged) spec'leri ayıklar.
+pub fn resolve_pinned_executables(pins: &[String]) -> Vec<String> {
+    let icons = enumerate_tray_icons();
+    let mut paths = Vec::new();
+    for pin in pins {
+        let pin = pin.trim();
+        if pin.is_empty() {
+            continue;
+        }
+        if let Some(icon) = icons.iter().find(|icon| matches_pin(icon, pin)) {
+            let path = icon.executable_path.clone();
+            if !paths
+                .iter()
+                .any(|existing: &String| existing.eq_ignore_ascii_case(&path))
+            {
+                paths.push(path);
+            }
+        } else if !pin.starts_with("guid:")
+            && !pin.starts_with("path:")
+            && !pin.starts_with("uid:")
+            && Path::new(pin)
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+        {
+            // Registry anlık görüntüsünde olmayan ham exe yolu: ikinci ikon
+            // doğrudan bu dosyadan çıkarılabilir.
+            if !paths
+                .iter()
+                .any(|existing: &String| existing.eq_ignore_ascii_case(pin))
+            {
+                paths.push(pin.to_owned());
+            }
+        }
     }
-    if let Some(uid) = info.uid
-        && (key.eq_ignore_ascii_case(&format!("{path_key}|{uid}"))
-            || key.eq_ignore_ascii_case(&format!("{path_key}|*")))
-    {
-        return true;
-    }
-    false
+    paths
 }
 
 /// İpucundaki ilk anlamlı satırı alır, bidi kontrol karakterlerini temizler.
@@ -359,9 +550,9 @@ fn clean_title(raw: Option<&str>, path: &str) -> String {
 
 /// `NotifyIconSettings` kayıtlarından çalışan/çalışmayan tüm arka plan ikonlarını okur.
 ///
-/// Canlı `Shell_NotifyIcon` host'u olmadığı için ikonları çalışan süreçlerle
-/// eşleştirme (`TrayIcons.RunningApps`) bu sürümde yoktur; kayıt defteri
-/// anlık görüntüsü döndürülür. Tekrarlar (GUID, küçük yol, UID) üzerinden ayıklanır.
+/// Kayıt defteri anlık görüntüsü döndürülür; klasör ön ekine göre filtreleme
+/// yapılmaz, yalnızca bilinen yardımcı süreçler ayıklanır. Tekrarlar kanonik
+/// pin anahtarı (GUID, küçük yol, UID) üzerinden ayıklanır.
 pub fn enumerate_tray_icons() -> Vec<TrayIconInfo> {
     let Some(root) = open_key(SETTINGS_KEY) else {
         return Vec::new();
@@ -369,7 +560,8 @@ pub fn enumerate_tray_icons() -> Vec<TrayIconInfo> {
     let (subkey_count, _) = key_counts(root);
     let folders = known_folders();
     let mut icons = Vec::new();
-    let mut seen = HashSet::new();
+    // Two notification icons from the same exe can have different UIDs; keep both.
+    let mut seen: HashSet<(String, Option<u32>)> = HashSet::new();
 
     for index in 0..subkey_count {
         let mut name = vec![0u16; 256];
@@ -400,28 +592,19 @@ pub fn enumerate_tray_icons() -> Vec<TrayIconInfo> {
         // SAFETY: `child` bu döngü yinelemesinde bir kez açıldı.
         unsafe { RegCloseKey(child) };
 
-        let Some(raw_path) = raw_path else {
+        let Some(icon) = registry_icon_record(
+            raw_path.as_deref(),
+            tooltip.as_deref(),
+            Some(&subkey),
+            uid,
+            &folders,
+        ) else {
             continue;
         };
-        let executable_path = resolve_path(&raw_path, &folders);
-        let file_name = Path::new(&executable_path)
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("");
-        if file_name.is_empty() || file_name.eq_ignore_ascii_case("explorer.exe") {
+        if !seen.insert((icon.key.clone(), icon.uid)) {
             continue;
         }
-        let guid = normalize_guid(&subkey);
-        if !seen.insert((guid.clone(), executable_path.to_lowercase(), uid)) {
-            continue;
-        }
-        icons.push(TrayIconInfo {
-            key: pin_key(guid.as_deref(), Some(&executable_path), uid),
-            name: clean_title(tooltip.as_deref(), &executable_path),
-            executable_path,
-            guid,
-            uid,
-        });
+        icons.push(icon);
     }
 
     // SAFETY: `root` bu fonksiyonda bir kez açıldı.
@@ -430,10 +613,32 @@ pub fn enumerate_tray_icons() -> Vec<TrayIconInfo> {
     icons
 }
 
-/// Starts real `Shell_NotifyIcon` hosting for the given executable paths.
-/// Explorer's tray is left untouched; only dock-pinned apps get a second icon.
-pub fn start_host(pinned_executables: &[String]) -> bool {
-    super::tray_icon_host::start(pinned_executables)
+/// Resolves a pin list to hostable executables. Callers normally pass the
+/// registry-resolved list, but if that came back empty we still read the saved
+/// settings so raw paths pinned this session are hosted on the next start.
+fn host_targets(pin_keys: &[String]) -> Vec<String> {
+    if !pin_keys.is_empty() {
+        return resolve_pinned_executables(pin_keys);
+    }
+    let settings =
+        opentaskbar_core::settings::load_from(&opentaskbar_core::settings::settings_path());
+    resolve_pinned_executables(&settings.user_pinned_background_apps)
+}
+
+/// Starts (or reconciles) real `Shell_NotifyIcon` hosting for the given pin
+/// keys. Raw exe paths, legacy `guid:` / `path:` keys and `path:...|uid` are all
+/// resolved against the registry snapshot before reaching the host. Explorer's
+/// tray is left untouched; only dock-pinned apps get a second icon.
+pub fn start_host(pin_keys: &[String]) -> bool {
+    let executables = host_targets(pin_keys);
+    super::tray_icon_host::start(&executables)
+}
+
+/// Updates the hosted icon set in place (adds/removes individual icons) without
+/// restarting the host thread.
+pub fn reconcile_host(pin_keys: &[String]) {
+    let executables = host_targets(pin_keys);
+    super::tray_icon_host::reconcile(&executables);
 }
 
 /// Removes all hosted icons and stops the host thread.
@@ -442,121 +647,5 @@ pub fn stop_host() {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    const GUID: &str = "6D2B4F40-1234-4ABC-9DEF-0123456789AB";
-
-    #[test]
-    fn pin_key_prefers_canonical_guid() {
-        let key = pin_key(
-            Some(&format!("{{{GUID}}}")),
-            Some(r"C:\Apps\Tray.EXE"),
-            Some(7),
-        );
-        assert_eq!(key, "guid:6d2b4f40-1234-4abc-9def-0123456789ab");
-    }
-
-    #[test]
-    fn pin_key_falls_back_to_lowercase_path() {
-        assert_eq!(
-            pin_key(None, Some(r"C:\Apps\Tray.EXE"), Some(7)),
-            r"path:c:\apps\tray.exe"
-        );
-        assert_eq!(pin_key(None, None, None), "");
-        assert_eq!(
-            pin_key(Some("not-a-guid"), Some("  X:\\A.EXE "), None),
-            "path:x:\\a.exe"
-        );
-    }
-
-    #[test]
-    fn matches_pin_supports_guid_path_and_legacy_uid() {
-        let info = TrayIconInfo {
-            key: pin_key(Some(GUID), Some(r"C:\Apps\Tray.exe"), Some(7)),
-            name: "Tray".to_owned(),
-            executable_path: r"C:\Apps\Tray.exe".to_owned(),
-            guid: Some(GUID.to_lowercase()),
-            uid: Some(7),
-        };
-        assert!(matches_pin(
-            &info,
-            "guid:6d2b4f40-1234-4abc-9def-0123456789ab"
-        ));
-        assert!(matches_pin(&info, r"path:c:\apps\tray.exe"));
-        assert!(matches_pin(
-            &info,
-            "GUID:6D2B4F40-1234-4ABC-9DEF-0123456789AB"
-        ));
-        assert!(matches_pin(&info, r"path:c:\apps\tray.exe|7"));
-        assert!(matches_pin(&info, r"path:c:\apps\tray.exe|*"));
-        assert!(!matches_pin(&info, r"path:c:\apps\other.exe"));
-        assert!(!matches_pin(&info, r"path:c:\apps\tray.exe|8"));
-        assert!(!matches_pin(&info, "  "));
-    }
-
-    #[test]
-    fn path_only_icon_does_not_match_guid_key() {
-        let info = TrayIconInfo {
-            key: pin_key(None, Some(r"C:\Apps\Tray.exe"), None),
-            name: "Tray".to_owned(),
-            executable_path: r"C:\Apps\Tray.exe".to_owned(),
-            guid: None,
-            uid: None,
-        };
-        assert!(matches_pin(&info, r"path:c:\apps\tray.exe"));
-        assert!(!matches_pin(
-            &info,
-            "guid:6d2b4f40-1234-4abc-9def-0123456789ab"
-        ));
-    }
-
-    #[test]
-    fn normalize_guid_rejects_junk() {
-        assert!(normalize_guid("1234").is_none());
-        assert!(normalize_guid("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz").is_none());
-        assert!(normalize_guid(GUID).is_some());
-    }
-
-    #[test]
-    fn clean_title_takes_first_line_and_removes_bidi_marks() {
-        let title = clean_title(
-            Some("\u{202a} My App \u{202c}\r\nsecond line"),
-            r"C:\Apps\fallback.exe",
-        );
-        assert_eq!(title, "My App");
-        assert_eq!(
-            clean_title(Some(" \n "), r"C:\Apps\fallback.exe"),
-            "fallback"
-        );
-    }
-
-    #[test]
-    fn expand_env_keeps_unknown_variables() {
-        assert_eq!(expand_env(r"C:\Apps\Tool.exe"), r"C:\Apps\Tool.exe");
-        assert_eq!(
-            expand_env(r"%OT_TEST_UNKNOWN_12345%\x"),
-            r"%OT_TEST_UNKNOWN_12345%\x"
-        );
-    }
-
-    #[test]
-    fn resolve_path_handles_known_folders_and_unresolved_guids() {
-        let mut folders = HashMap::new();
-        folders.insert(
-            "{aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee}".to_owned(),
-            r"C:\Users\Me\AppData".to_owned(),
-        );
-        assert_eq!(
-            resolve_path(
-                r"{AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE}\Local\app.exe",
-                &folders
-            ),
-            r"C:\Users\Me\AppData\Local\app.exe"
-        );
-        assert_eq!(
-            resolve_path(r"{11111111-2222-3333-4444-555555555555}\x.exe", &folders),
-            ""
-        );
-    }
-}
+#[path = "../../tests/unit/platform/tray_host_tests.rs"]
+mod tests;

@@ -3,6 +3,7 @@
 //! Mirrors `Services/App/DynamicIslandPolicy.cs`.
 
 use std::collections::{HashMap, HashSet};
+use std::hash::BuildHasher;
 
 use crate::settings::{DYNAMIC_ISLAND_ALL_DISPLAYS, DynamicIslandVisibilityMode};
 
@@ -102,8 +103,8 @@ fn canonical_widget_key(id: &str) -> String {
 }
 
 /// Returns whether `widget_id` is assigned to `device_name` (or `*` for all displays).
-pub fn is_assigned_to_display(
-    placements: &HashMap<String, String>,
+pub fn is_assigned_to_display<S: BuildHasher>(
+    placements: &HashMap<String, String, S>,
     widget_id: &str,
     device_name: &str,
 ) -> bool {
@@ -116,7 +117,7 @@ pub fn is_assigned_to_display(
 
 /// Returns whether `widget_id` is assigned to at least one connected display.
 pub fn is_assigned_to_any_display<S: AsRef<str>>(
-    placements: &HashMap<String, String>,
+    placements: &HashMap<String, String, impl BuildHasher>,
     widget_id: &str,
     connected_device_names: &[S],
 ) -> bool {
@@ -128,7 +129,7 @@ pub fn is_assigned_to_any_display<S: AsRef<str>>(
 /// Filters `selected_widgets` down to those assigned to `device_name` (or `*`).
 pub fn widgets_for_display<S: AsRef<str>>(
     selected_widgets: &[S],
-    placements: &HashMap<String, String>,
+    placements: &HashMap<String, String, impl BuildHasher>,
     device_name: &str,
 ) -> Vec<String> {
     selected_widgets
@@ -250,282 +251,5 @@ pub fn clamp_window_width(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn placement_single_and_all_displays() {
-        let displays = ["DISPLAY1", "DISPLAY2"];
-        let mut placements = HashMap::new();
-        placements.insert("Media".to_owned(), "DISPLAY1".to_owned());
-        placements.insert("Clock".to_owned(), DYNAMIC_ISLAND_ALL_DISPLAYS.to_owned());
-
-        assert!(is_assigned_to_display(&placements, "media", "display1"));
-        assert!(!is_assigned_to_display(&placements, "Media", "DISPLAY2"));
-        assert!(is_assigned_to_display(&placements, "Clock", "DISPLAY1"));
-        assert!(is_assigned_to_display(&placements, "Clock", "DISPLAY2"));
-
-        assert!(is_assigned_to_any_display(&placements, "Clock", &displays));
-        assert!(!is_assigned_to_any_display::<&str>(
-            &placements,
-            "Clock",
-            &[]
-        ));
-
-        let d2 = widgets_for_display(&["Media", "Clock"], &placements, "DISPLAY2");
-        assert_eq!(d2, vec!["Clock"]);
-    }
-
-    #[test]
-    fn visibility_and_fullscreen_suppression() {
-        assert!(should_show(
-            DynamicIslandVisibilityMode::Always,
-            false,
-            true,
-            false
-        ));
-        assert!(!should_show(
-            DynamicIslandVisibilityMode::DesktopOnly,
-            false,
-            true,
-            false
-        ));
-        assert!(should_show(
-            DynamicIslandVisibilityMode::DesktopOnly,
-            true,
-            true,
-            false
-        ));
-        assert!(!should_show(
-            DynamicIslandVisibilityMode::Always,
-            true,
-            true,
-            true
-        ));
-        assert!(should_show(
-            DynamicIslandVisibilityMode::Always,
-            true,
-            false,
-            true
-        ));
-    }
-
-    #[test]
-    fn ordering_and_moving_widgets() {
-        let available = vec!["Media".to_owned(), "Clock".to_owned(), "Weather".to_owned()];
-        let ordered = order_widgets(
-            &available,
-            Some(&["Media".to_owned()]),
-            Some(&["Clock".to_owned()]),
-            &["Weather", "Stopwatch"],
-        );
-        assert_eq!(ordered, vec!["Media", "Clock", "Weather"]);
-
-        let moved_left = move_widget(&available, "Clock", -1);
-        assert_eq!(moved_left, vec!["Clock", "Media", "Weather"]);
-
-        let moved_right = move_widget(&available, "Clock", 1);
-        assert_eq!(moved_right, vec!["Media", "Weather", "Clock"]);
-
-        let single = vec!["Media".to_owned()];
-        assert_eq!(move_widget(&single, "Media", -1), vec!["Media"]);
-    }
-
-    #[test]
-    fn clamp_width_respects_monitor_and_bounds() {
-        assert_eq!(clamp_window_width(800.0, 420.0, 430.0, 960.0, 16.0), 388.0);
-        assert_eq!(
-            clamp_window_width(1200.0, 1920.0, 360.0, 960.0, 16.0),
-            960.0
-        );
-        // Narrow / high-DPI monitors must never be forced wider than monitor_width - 2*inset.
-        let w_640_at_300pct = clamp_window_width(360.0, 640.0 / 3.0, 240.0, 960.0, 16.0);
-        assert!(w_640_at_300pct <= 640.0 / 3.0 - 32.0 + 0.01);
-        let w_800_at_300pct = clamp_window_width(360.0, 800.0 / 3.0, 240.0, 960.0, 16.0);
-        assert!(w_800_at_300pct <= 800.0 / 3.0 - 32.0 + 0.01);
-        let w_180 = clamp_window_width(360.0, 180.0, 240.0, 960.0, 16.0);
-        assert_eq!(w_180, 148.0);
-    }
-
-    /// Direct vectors from `DynamicIslandWindow.xaml.cs` (lines 22-25) and
-    /// `Design/Tokens/Radii.xaml`. Keeping them here catches port drift.
-    #[test]
-    fn reference_geometry_vectors() {
-        assert_eq!(island_height_dips(false), 50.0);
-        assert_eq!(island_height_dips(true), 246.0);
-        assert_eq!(geometry::COMPACT_MIN_WIDTH_DIPS, 360.0);
-        assert_eq!(geometry::EXPANDED_MIN_WIDTH_DIPS, 430.0);
-        assert_eq!(geometry::MAX_WIDTH_DIPS, 960.0);
-        assert_eq!(geometry::EDGE_INSET_DIPS, 16.0);
-        assert_eq!(geometry::BOTTOM_RADIUS_DIPS, 20.0);
-        assert_eq!(geometry::INNER_RADIUS_DIPS, 19.0);
-        assert_eq!(geometry::CHIP_RADIUS_DIPS, 12.0);
-        assert_eq!(geometry::BUTTON_RADIUS_DIPS, 5.0);
-        assert_eq!(geometry::FIELD_RADIUS_DIPS, 7.0);
-    }
-
-    #[test]
-    fn reference_width_for_current_page_vectors() {
-        // 280 (default FullWidthEstimate) + 176 chrome = 456 compact.
-        assert_eq!(preferred_window_width(None, 0.0, false), 456.0);
-        // Expanded prefers >= 540 even for a 280 DIP widget.
-        assert_eq!(preferred_window_width(None, 0.0, true), 540.0);
-        // A wide details panel can drive the width (reference: detailWidth + 32).
-        assert_eq!(preferred_window_width(Some(280.0), 620.0, true), 652.0);
-        // Clamped to the reference expanded minimum on a narrow monitor.
-        assert_eq!(window_width_for_page(None, 0.0, 420.0, true), 388.0);
-        assert_eq!(window_width_for_page(None, 0.0, 1920.0, false), 456.0);
-    }
-
-    #[test]
-    fn canonical_widget_matching_covers_aliases_and_all_ai_usage_providers() {
-        let pairs = [
-            ("stats", "SystemStats"),
-            ("keyboard", "KeyboardLayout"),
-            ("aiusage_claude", "AiUsageClaude"),
-            ("aiusage_codex", "AiUsageCodex"),
-            ("aiusage_opencode", "AiUsageOpenCode"),
-            ("aiusage_copilot", "AiUsageCopilot"),
-            ("aiusage_deepseek", "AiUsageDeepSeek"),
-            ("aiusage_openrouter", "AiUsageOpenRouter"),
-            ("aiusage_cursor", "AiUsageCursor"),
-        ];
-
-        let mut placements = HashMap::new();
-        for (alias, canonical) in pairs {
-            assert!(
-                same_widget_id(alias, canonical),
-                "{alias} must match {canonical}"
-            );
-            assert!(
-                same_widget_id(canonical, alias),
-                "{canonical} must match {alias}"
-            );
-            placements.insert(canonical.to_owned(), DYNAMIC_ISLAND_ALL_DISPLAYS.to_owned());
-        }
-        assert!(!same_widget_id("stats", "keyboard"));
-        assert!(!same_widget_id("aiusage_claude", "aiusage_cursor"));
-
-        for (alias, canonical) in pairs {
-            assert!(
-                is_assigned_to_display(&placements, alias, "DISPLAY1"),
-                "{alias} must match placement for {canonical}"
-            );
-            assert!(
-                is_assigned_to_any_display(&placements, alias, &["DISPLAY1"]),
-                "{alias} must match connected display placement for {canonical}"
-            );
-        }
-
-        let aliases: Vec<&str> = pairs.iter().map(|(alias, _)| *alias).collect();
-        let matched = widgets_for_display(&aliases, &placements, "DISPLAY1");
-        assert_eq!(matched.len(), pairs.len());
-
-        // Ordering matches canonical display_order/widget_order against snake_case available IDs.
-        let available = vec![
-            "stats".to_owned(),
-            "keyboard".to_owned(),
-            "aiusage_claude".to_owned(),
-            "aiusage_cursor".to_owned(),
-        ];
-        let ordered = order_widgets(
-            &available,
-            Some(&["AiUsageCursor".to_owned(), "SystemStats".to_owned()]),
-            Some(&["KeyboardLayout".to_owned(), "AiUsageClaude".to_owned()]),
-            &[],
-        );
-        assert_eq!(
-            ordered,
-            vec!["aiusage_cursor", "stats", "keyboard", "aiusage_claude"]
-        );
-
-        // Moving matches across aliases and emits canonical setting IDs.
-        let moved = move_widget(&available, "SystemStats", 1);
-        assert_eq!(
-            moved,
-            vec![
-                "KeyboardLayout",
-                "SystemStats",
-                "AiUsageClaude",
-                "AiUsageCursor"
-            ]
-        );
-        let moved_ai = move_widget(&moved, "aiusage_cursor", -1);
-        assert_eq!(
-            moved_ai,
-            vec![
-                "KeyboardLayout",
-                "SystemStats",
-                "AiUsageCursor",
-                "AiUsageClaude"
-            ]
-        );
-    }
-
-    #[test]
-    fn canonical_widget_matching_covers_new_catalog_widgets() {
-        let pairs = [
-            ("clipboard", "Clipboard"),
-            ("shelf", "FileShelf"),
-            ("fileshelf", "FileShelf"),
-            ("file_shelf", "FileShelf"),
-            ("todo", "Todo"),
-            ("tasks", "Todo"),
-            ("agents", "AiAgents"),
-            ("aiagents", "AiAgents"),
-            ("ai_agents", "AiAgents"),
-        ];
-
-        let mut placements = HashMap::new();
-        for (alias, canonical) in pairs {
-            assert!(
-                same_widget_id(alias, canonical),
-                "{alias} must match {canonical}"
-            );
-            assert!(
-                same_widget_id(canonical, alias),
-                "{canonical} must match {alias}"
-            );
-            placements.insert(canonical.to_owned(), DYNAMIC_ISLAND_ALL_DISPLAYS.to_owned());
-        }
-        assert!(!same_widget_id("clipboard", "shelf"));
-        assert!(!same_widget_id("todo", "agents"));
-        assert!(!same_widget_id("shelf", "todo"));
-
-        for (alias, canonical) in pairs {
-            assert!(
-                is_assigned_to_display(&placements, alias, "DISPLAY1"),
-                "{alias} must match placement for {canonical}"
-            );
-            assert!(
-                is_assigned_to_any_display(&placements, alias, &["DISPLAY1"]),
-                "{alias} must match connected display placement for {canonical}"
-            );
-        }
-
-        let available = vec![
-            "clipboard".to_owned(),
-            "shelf".to_owned(),
-            "todo".to_owned(),
-            "agents".to_owned(),
-        ];
-        let matched = widgets_for_display(&available, &placements, "DISPLAY1");
-        assert_eq!(matched.len(), 4);
-
-        let ordered = order_widgets(
-            &available,
-            Some(&["AiAgents".to_owned(), "FileShelf".to_owned()]),
-            Some(&["Todo".to_owned(), "Clipboard".to_owned()]),
-            &[],
-        );
-        assert_eq!(ordered, vec!["agents", "shelf", "todo", "clipboard"]);
-
-        let moved = move_widget(&available, "FileShelf", -1);
-        assert_eq!(moved, vec!["FileShelf", "Clipboard", "Todo", "AiAgents"]);
-        let moved_again = move_widget(&moved, "tasks", 1);
-        assert_eq!(
-            moved_again,
-            vec!["FileShelf", "Clipboard", "AiAgents", "Todo"]
-        );
-    }
-}
+#[path = "../tests/unit/dynamic_island_tests.rs"]
+mod tests;

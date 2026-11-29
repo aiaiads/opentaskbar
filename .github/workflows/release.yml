@@ -40,8 +40,9 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      # Gate before any build: tag <-> Cargo workspace version <-> Rust MSIX.
-      - name: Determine release tag and verify version gate
+      # The version gate runs as soon as the Rust toolchain is available and
+      # before any build: tag <-> Cargo workspace version <-> Rust MSIX.
+      - name: Determine release tag
         id: release_info
         shell: pwsh
         run: |
@@ -62,7 +63,6 @@ jobs:
           if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -and "${{ inputs.prerelease }}" -eq 'true') {
             $isPre = $true
           }
-          & "scripts/check-release-version.ps1" -Tag $tag
           "tag_name=$tag" >> $env:GITHUB_OUTPUT
           "version=$version" >> $env:GITHUB_OUTPUT
           "is_prerelease=$($isPre.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
@@ -74,25 +74,50 @@ jobs:
           rustup default stable
           rustup target add x86_64-pc-windows-msvc i686-pc-windows-msvc
 
+      - name: Verify release version gate
+        shell: pwsh
+        run: cargo xtask gate version --tag "${{ steps.release_info.outputs.tag_name }}"
+
       - name: Run Rust workspace tests
         run: cargo test --workspace
 
       - name: Build and verify Rust portable executables (x64 + x86)
         shell: pwsh
         run: |
-          & "scripts/publish-portable.ps1" -Runtime win-x64 -OutputDir artifacts/release
-          & "scripts/check-portable.ps1" -OutputDir artifacts/release -ExecutableName OpenTaskbar-x64.exe
-          & "scripts/publish-portable.ps1" -Runtime win-x86 -OutputDir artifacts/release
-          & "scripts/check-portable.ps1" -OutputDir artifacts/release -ExecutableName OpenTaskbar-x86.exe
+          & "scripts/release.ps1" -Step portable -Runtime win-x64 -OutputDir artifacts/release
+          cargo xtask gate portable --output-dir artifacts/release --executable-name OpenTaskbar-x64.exe
+          & "scripts/release.ps1" -Step portable -Runtime win-x86 -OutputDir artifacts/release
+          cargo xtask gate portable --output-dir artifacts/release --executable-name OpenTaskbar-x86.exe
+
+      # WiX is a pinned .NET tool; -InstallTool adds the tool and its UI
+      # extension on the fresh runner. The MSI is per-user and the InstallDir
+      # dialog lets users choose any destination folder.
+      - name: Build and verify Rust MSI installers (x64 + x86)
+        shell: pwsh
+        run: |
+          $tag = '${{ steps.release_info.outputs.tag_name }}'
+          & "scripts/release.ps1" -Step msi -Runtime win-x64 -Tag $tag -MsiDir artifacts/msi-rust -InstallTool
+          cargo xtask gate msi --msi-path "artifacts/msi-rust/OpenTaskbar-$tag-win-x64.msi" --architecture x64 --smoke-install --transform "artifacts/msi-rust/OpenTaskbar-$tag-win-x64-tr-TR.mst"
+          & "scripts/release.ps1" -Step msi -Runtime win-x86 -Tag $tag -MsiDir artifacts/msi-rust -InstallTool
+          cargo xtask gate msi --msi-path "artifacts/msi-rust/OpenTaskbar-$tag-win-x86.msi" --architecture x86 --smoke-install --transform "artifacts/msi-rust/OpenTaskbar-$tag-win-x86-tr-TR.mst"
 
       - name: Package Rust release artifacts, notes, checksums and manifest
         shell: pwsh
         run: |
-          & "scripts/package-rust-release.ps1" `
+          & "scripts/release.ps1" -Step package `
               -Tag '${{ steps.release_info.outputs.tag_name }}' `
               -Commit '${{ github.sha }}' `
               -Prerelease:('${{ steps.release_info.outputs.is_prerelease }}' -eq 'true') `
               -OutputDir artifacts/release
+
+      # winget/Scoop descriptors are derived from checksums.txt, never from a
+      # hand-maintained copy, so hashes stay in lockstep with the release.
+      - name: Generate and verify package-manager manifests
+        shell: pwsh
+        run: |
+          $tag = '${{ steps.release_info.outputs.tag_name }}'
+          & "scripts/release.ps1" -Step manifests -Tag $tag -OutputDir artifacts/release
+          cargo xtask gate manifests --tag $tag
 
       - name: Upload release assets
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -101,6 +126,10 @@ jobs:
           path: |
             artifacts/release/OpenTaskbar-v*-win-*.exe
             artifacts/release/OpenTaskbar-v*-win-*.zip
+            artifacts/release/OpenTaskbar-v*-win-*.msi
+            artifacts/release/OpenTaskbar-v*-win-*.mst
+            artifacts/release/OpenTaskbar-v*-winget-*.yaml
+            artifacts/release/OpenTaskbar-v*-scoop.json
             artifacts/release/checksums.txt
             artifacts/release/release-manifest.json
             artifacts/release/release-notes.md
@@ -130,8 +159,8 @@ jobs:
       - name: Package unsigned MSIX for both architectures
         shell: pwsh
         run: |
-          & "scripts/publish-rust-msix.ps1" -Runtime win-x64 -OutputDir artifacts/msix-rust
-          & "scripts/publish-rust-msix.ps1" -Runtime win-x86 -OutputDir artifacts/msix-rust
+          & "scripts/release.ps1" -Step msix -Runtime win-x64 -MsixDir artifacts/msix-rust
+          & "scripts/release.ps1" -Step msix -Runtime win-x86 -MsixDir artifacts/msix-rust
           $packages = @(Get-ChildItem -LiteralPath artifacts/msix-rust -Filter '*.msix' -File)
           if ($packages.Count -ne 2) { throw "Expected two Rust MSIX packages, found $($packages.Count)." }
 
@@ -201,7 +230,9 @@ jobs:
         if: ${{ env.VIRUSTOTAL_API_KEY != '' }}
         shell: pwsh
         run: |
-          foreach ($file in Get-ChildItem -LiteralPath artifacts/release -Filter 'OpenTaskbar-*.zip' -File) {
+          $scanned = @(Get-ChildItem -LiteralPath artifacts/release -Filter 'OpenTaskbar-*.zip' -File) +
+                     @(Get-ChildItem -LiteralPath artifacts/release -Filter 'OpenTaskbar-*.msi' -File)
+          foreach ($file in $scanned) {
             try {
               $response = & curl -sS -F "file=@$($file.FullName)" -H "x-apikey: $env:VIRUSTOTAL_API_KEY" `
                 'https://www.virustotal.com/api/v3/files' | ConvertFrom-Json
@@ -224,6 +255,10 @@ jobs:
           files: |
             artifacts/release/OpenTaskbar-v*-win-*.exe
             artifacts/release/OpenTaskbar-v*-win-*.zip
+            artifacts/release/OpenTaskbar-v*-win-*.msi
+            artifacts/release/OpenTaskbar-v*-win-*.mst
+            artifacts/release/OpenTaskbar-v*-winget-*.yaml
+            artifacts/release/OpenTaskbar-v*-scoop.json
             artifacts/release/*.msix
             artifacts/release/checksums.txt
             artifacts/release/release-manifest.json
@@ -240,10 +275,16 @@ jobs:
           $expected = @(
             "OpenTaskbar-$env:RELEASE_TAG-win-x64.exe",
             "OpenTaskbar-$env:RELEASE_TAG-win-x64.zip",
+            "OpenTaskbar-$env:RELEASE_TAG-win-x64.msi",
             "OpenTaskbar-$env:RELEASE_TAG-win-x86.exe",
             "OpenTaskbar-$env:RELEASE_TAG-win-x86.zip",
+            "OpenTaskbar-$env:RELEASE_TAG-win-x86.msi",
             "OpenTaskbar_${{ needs.build.outputs.version }}.0_x64.msix",
             "OpenTaskbar_${{ needs.build.outputs.version }}.0_x86.msix",
+            "OpenTaskbar-$env:RELEASE_TAG-winget-installer.yaml",
+            "OpenTaskbar-$env:RELEASE_TAG-winget-default.yaml",
+            "OpenTaskbar-$env:RELEASE_TAG-winget-locale-en-US.yaml",
+            "OpenTaskbar-$env:RELEASE_TAG-scoop.json",
             'checksums.txt',
             'release-manifest.json'
           )
@@ -252,8 +293,15 @@ jobs:
           if ($missing.Count -gt 0) {
             throw "Release $env:RELEASE_TAG is missing expected assets: $($missing -join ', ')."
           }
+          # 13 language transforms per architecture (en-US is the base MSI).
+          $transforms = @($release.assets | Where-Object { $_.name -like 'OpenTaskbar-*.mst' })
+          if ($transforms.Count -ne 26) {
+            throw "Release $env:RELEASE_TAG has $($transforms.Count) language transforms, expected 26."
+          }
 
-          $staleAssets = @($release.assets | Where-Object { $_.name -notin $expected })
+          $staleAssets = @($release.assets | Where-Object {
+              $_.name -notin $expected -and $_.name -notlike 'OpenTaskbar-*.mst'
+          })
           foreach ($asset in $staleAssets) {
             gh api --method DELETE "repos/$env:GITHUB_REPOSITORY/releases/assets/$($asset.id)"
             if ($LASTEXITCODE -ne 0) { throw "Could not remove stale release asset $($asset.name)." }

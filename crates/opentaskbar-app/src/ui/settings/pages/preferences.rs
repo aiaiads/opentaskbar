@@ -1,0 +1,608 @@
+// Best-effort filesystem/registration cleanup; failures are intentionally ignored.
+#![allow(clippy::let_underscore_must_use, clippy::let_underscore_untyped)]
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(
+    clippy::assigning_clones,
+    clippy::cast_lossless,
+    clippy::map_unwrap_or,
+    clippy::unreadable_literal
+)]
+use crate::ui::settings::*;
+
+impl SettingsView {
+    pub(crate) fn render_preferences(
+        &self,
+        t: &UiTheme,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let lang_opts: Vec<DropdownOption> = LANGUAGES
+            .iter()
+            .map(|(tag, _name)| {
+                let chosen = *tag;
+                let entity = cx.entity().downgrade();
+                let flag =
+                    fonts::flag_bytes(chosen).map(|_| SharedString::from(fonts::flag_path(chosen)));
+                DropdownOption {
+                    label: SharedString::from(loc::display_name(chosen)),
+                    flag_path: flag,
+                    glyph: None,
+                    selected: self.settings.language.eq_ignore_ascii_case(chosen),
+                    on_select: std::rc::Rc::new(move |_win, app| {
+                        let _ = entity.update(app, |this, cx| {
+                            this.open_dropdown = None;
+                            this.settings.language = chosen.to_owned();
+                            loc::set_language(chosen);
+                            this.auto_save(cx);
+                        });
+                    }),
+                }
+            })
+            .collect();
+
+        let is_dark = self.resolve_is_dark();
+        let warn_fg = if is_dark { 0xfcd34dff } else { 0xb45309ff };
+        let warn_bg = if is_dark { 0xf59e0b24 } else { 0xf59e0b1f };
+        let warn_bd = if is_dark { 0xf59e0b66 } else { 0xd9770666 };
+        let hotkey_conflicts = self.settings.detect_hotkey_conflicts();
+        let conflict_for_slot = |slot: HotkeySlot| -> Option<String> {
+            hotkey_conflicts.iter().find_map(|(a, b)| {
+                let a_slot = HotkeySlot::from_settings_key(a)?;
+                let b_slot = HotkeySlot::from_settings_key(b)?;
+                let other = if a_slot == slot {
+                    b_slot
+                } else if b_slot == slot {
+                    a_slot
+                } else {
+                    return None;
+                };
+                Some(loc::t_fmt("HotkeyConflict", &[&loc::t(other.title_key())]))
+            })
+        };
+
+        let render_keycap = |label: String, accent_tinted: bool| {
+            div()
+                .px(px(6.0))
+                .py(px(2.0))
+                .min_w(px(22.0))
+                .rounded(px(5.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(rgba(if accent_tinted {
+                    t.accent_soft
+                } else {
+                    t.surface
+                }))
+                .text_size(px(fonts::scaled_size(11.0)))
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(rgba(if accent_tinted {
+                    t.accent
+                } else {
+                    t.text_primary
+                }))
+                .child(label)
+        };
+
+        let animations_enabled = self.settings.animations_enabled;
+        let hotkey_control = |slot: HotkeySlot,
+                              btn_id: &'static str,
+                              clear_id: &'static str,
+                              cx: &mut Context<Self>|
+         -> AnyElement {
+            let binding = slot.binding(&self.settings);
+            let has_binding = binding.is_some();
+            let recording = self.recording_hotkey.filter(|rec| rec.slot == slot);
+            let has_error = self.hotkey_error.as_ref().is_some_and(|(s, _)| *s == slot);
+            let has_conflict = conflict_for_slot(slot).is_some();
+
+            let recorder_pill: AnyElement = if let Some(rec) = recording {
+                let live_caps = hotkey::keycap_labels(rec.modifiers as u32, None);
+                let pill = div()
+                    .id(btn_id)
+                    .min_w(px(148.0))
+                    .h(px(34.0))
+                    .px(px(10.0))
+                    .rounded(px(9.0))
+                    .bg(rgba(t.accent_soft))
+                    .border_1()
+                    .border_color(rgba(t.accent))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(4.0))
+                    .cursor_pointer()
+                    .on_mouse_down_out(cx.listener(
+                        move |this, _: &gpui::MouseDownEvent, window, cx| {
+                            this.cancel_hotkey_recording(Self::window_hwnd(window) as isize, cx);
+                        },
+                    ))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.start_hotkey_recording(slot, window, cx);
+                    }))
+                    .children(live_caps.into_iter().map(|cap| render_keycap(cap, true)))
+                    .child(
+                        div()
+                            .text_size(px(fonts::scaled_size(11.5)))
+                            .font_weight(gpui::FontWeight::MEDIUM)
+                            .text_color(rgba(t.accent))
+                            .child(loc::t("HotkeyRecording")),
+                    );
+
+                if animations_enabled {
+                    let accent_rgb = t.accent & 0xFFFF_FF00;
+                    pill.with_animation(
+                        SharedString::from(format!("{btn_id}-pulse")),
+                        Animation::new(Duration::from_millis(1400))
+                            .repeat()
+                            .with_easing(pulsating_between(0.42, 1.0)),
+                        move |el, delta| {
+                            let alpha = (delta.clamp(0.0, 1.0) * 255.0).round() as u32;
+                            el.border_color(rgba(accent_rgb | alpha))
+                        },
+                    )
+                    .into_any_element()
+                } else {
+                    pill.into_any_element()
+                }
+            } else {
+                let hover_bg = t.surface_hover;
+                let hover_border = t.accent;
+                let idle_border = if has_error {
+                    t.destructive
+                } else if has_conflict {
+                    warn_bd
+                } else {
+                    0x00000000
+                };
+                let mut pill = div()
+                    .id(btn_id)
+                    .min_w(px(148.0))
+                    .h(px(34.0))
+                    .px(px(10.0))
+                    .rounded(px(9.0))
+                    .bg(rgba(t.surface_muted))
+                    .border_1()
+                    .border_color(rgba(idle_border))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(7.0))
+                    .cursor_pointer()
+                    .hover(move |style| style.bg(rgba(hover_bg)).border_color(rgba(hover_border)))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.start_hotkey_recording(slot, window, cx);
+                    }));
+                if let Some(binding) = binding {
+                    let caps = hotkey::keycap_labels(binding.modifiers, Some(binding.virtual_key));
+                    pill = pill.children(caps.into_iter().map(|cap| render_keycap(cap, false)));
+                } else {
+                    pill = pill.child(
+                        div()
+                            .text_size(px(fonts::scaled_size(12.0)))
+                            .text_color(rgba(t.text_secondary))
+                            .child(loc::t("HotkeyDisabled")),
+                    );
+                }
+                pill = pill.child(icon_glyph("\u{E70F}", 12.0, t.text_secondary));
+                pill.into_any_element()
+            };
+
+            let clear_hover_bg = t.destructive_soft;
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .child(recorder_pill)
+                .when(has_binding, |row| {
+                    row.child(
+                        div()
+                            .id(clear_id)
+                            .w(px(28.0))
+                            .h(px(28.0))
+                            .rounded(px(7.0))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .hover(move |style| style.bg(rgba(clear_hover_bg)))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.clear_hotkey(slot, window, cx);
+                            }))
+                            .child(icon_glyph("\u{E711}", 10.0, t.text_secondary)),
+                    )
+                })
+                .into_any_element()
+        };
+
+        let wrap_hotkey_row = |slot: HotkeySlot, row: AnyElement| -> AnyElement {
+            let notice =
+                if let Some((_, msg)) = self.hotkey_error.as_ref().filter(|(s, _)| *s == slot) {
+                    Some((
+                        msg.clone(),
+                        t.destructive,
+                        t.destructive_soft,
+                        t.destructive,
+                        "\u{E783}",
+                    ))
+                } else {
+                    conflict_for_slot(slot).map(|msg| (msg, warn_fg, warn_bg, warn_bd, "\u{E7BA}"))
+                };
+            if let Some((msg, fg, bg, bd, glyph)) = notice {
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .child(row)
+                    .child(
+                        div().w_full().px(px(16.0)).pb(px(10.0)).child(
+                            div()
+                                .w_full()
+                                .px(px(10.0))
+                                .py(px(5.0))
+                                .rounded(px(7.0))
+                                .bg(rgba(bg))
+                                .border_1()
+                                .border_color(rgba(bd))
+                                .flex()
+                                .items_center()
+                                .gap(px(7.0))
+                                .child(icon_glyph(glyph, 12.0, fg))
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .text_size(px(fonts::scaled_size(11.5)))
+                                        .font_weight(gpui::FontWeight::MEDIUM)
+                                        .text_color(rgba(fg))
+                                        .child(msg),
+                                ),
+                        ),
+                    )
+                    .into_any_element()
+            } else {
+                row
+            }
+        };
+
+        let mut hotkey_rows: Vec<AnyElement> = vec![
+            div()
+                .w_full()
+                .px(px(16.0))
+                .py(px(10.0))
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .child(icon_glyph("\u{E946}", 12.0, t.text_secondary))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_size(px(fonts::scaled_size(11.5)))
+                        .text_color(rgba(t.text_secondary))
+                        .child(loc::t("HotkeyCaptureHint")),
+                )
+                .into_any_element(),
+            wrap_hotkey_row(
+                HotkeySlot::Launcher,
+                self.target_row(
+                    "LauncherHotkey",
+                    t,
+                    Some("\u{E721}"),
+                    loc::t("LauncherHotkey"),
+                    hotkey_control(
+                        HotkeySlot::Launcher,
+                        "btn-hotkey-launcher",
+                        "btn-hotkey-launcher-clear",
+                        cx,
+                    ),
+                ),
+            ),
+            wrap_hotkey_row(
+                HotkeySlot::Dock,
+                self.target_row(
+                    "DockHotkey",
+                    t,
+                    Some("\u{E765}"),
+                    loc::t("DockHotkey"),
+                    hotkey_control(
+                        HotkeySlot::Dock,
+                        "btn-hotkey-dock",
+                        "btn-hotkey-dock-clear",
+                        cx,
+                    ),
+                ),
+            ),
+            wrap_hotkey_row(
+                HotkeySlot::IslandToggle,
+                self.target_row(
+                    "HotkeyIslandToggle",
+                    t,
+                    Some("\u{E8A1}"),
+                    loc::t("HotkeyIslandToggle"),
+                    hotkey_control(
+                        HotkeySlot::IslandToggle,
+                        "btn-hotkey-island-toggle",
+                        "btn-hotkey-island-toggle-clear",
+                        cx,
+                    ),
+                ),
+            ),
+        ];
+        if !hotkey_conflicts.is_empty() {
+            let detail = hotkey_conflicts
+                .iter()
+                .map(|(a, b)| {
+                    let a_name = HotkeySlot::from_settings_key(a)
+                        .map(|s| loc::t(s.title_key()))
+                        .unwrap_or_else(|| a.clone());
+                    let b_name = HotkeySlot::from_settings_key(b)
+                        .map(|s| loc::t(s.title_key()))
+                        .unwrap_or_else(|| b.clone());
+                    loc::t_fmt("HotkeyConflictPair", &[&a_name, &b_name])
+                })
+                .collect::<Vec<_>>()
+                .join(" · ");
+            hotkey_rows.push(
+                div()
+                    .w_full()
+                    .px(px(16.0))
+                    .py(px(8.0))
+                    .child(
+                        div()
+                            .w_full()
+                            .px(px(10.0))
+                            .py(px(6.0))
+                            .rounded(px(8.0))
+                            .bg(rgba(warn_bg))
+                            .border_1()
+                            .border_color(rgba(warn_bd))
+                            .flex()
+                            .items_center()
+                            .gap(px(8.0))
+                            .child(icon_glyph("\u{E7BA}", 13.0, warn_fg))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_size(px(fonts::scaled_size(11.5)))
+                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                    .text_color(rgba(warn_fg))
+                                    .child(loc::t_fmt(
+                                        "HotkeyConflictWithDetail",
+                                        &[&loc::t("HotkeyConflictWarning"), &detail],
+                                    )),
+                            ),
+                    )
+                    .into_any_element(),
+            );
+        }
+
+        let mut out = vec![
+            section_card(
+                t,
+                loc::t("Language"),
+                vec![self.target_row_desc(
+                    "Language",
+                    t,
+                    Some("\u{E774}"),
+                    loc::t("Language"),
+                    loc::t("LanguageDescription"),
+                    self.make_dropdown("prefs-language", t, lang_opts, cx),
+                )],
+            )
+            .into_any_element(),
+            section_card(t, loc::t("SectionHotkeys"), hotkey_rows).into_any_element(),
+            section_card(
+                t,
+                loc::t("CheckForUpdates"),
+                vec![
+                    self.target_row(
+                        "CheckUpdatesSetting",
+                        t,
+                        Some("\u{E895}"),
+                        loc::t("CheckUpdatesSetting"),
+                        self.bool_switch(
+                            "sw-check-updates",
+                            t,
+                            self.settings.check_updates,
+                            |s| &mut s.check_updates,
+                            cx,
+                        ),
+                    ),
+                    self.target_row_desc(
+                        "AutoUpdateSetting",
+                        t,
+                        Some("\u{E896}"),
+                        loc::t("AutoUpdateSetting"),
+                        loc::t("AutoUpdateSettingDescription"),
+                        self.bool_switch(
+                            "sw-auto-update",
+                            t,
+                            self.settings.auto_update,
+                            |s| &mut s.auto_update,
+                            cx,
+                        ),
+                    ),
+                    {
+                        let mut controls = div()
+                            .w_full()
+                            .px(px(16.0))
+                            .py(px(10.0))
+                            .flex()
+                            .items_center()
+                            .gap(px(8.0))
+                            .child(button(
+                                "btn-check-update",
+                                t,
+                                loc::t("CheckForUpdates"),
+                                ButtonVariant::Secondary,
+                                cx.listener(|this, _, window, cx| this.check_updates(window, cx)),
+                            ))
+                            .when(!self.update_status.is_empty(), |row| {
+                                row.child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .text_size(px(fonts::scaled_size(12.0)))
+                                        .text_color(rgba(t.text_secondary))
+                                        .child(self.update_status.clone()),
+                                )
+                            });
+                        if let Some(release) = &self.update_release {
+                            controls = controls.child(button(
+                                "btn-download-update",
+                                t,
+                                loc::t_fmt("UpdateDownload", &[&release.version]),
+                                ButtonVariant::Secondary,
+                                cx.listener(|this, _, window, cx| this.download_update(window, cx)),
+                            ));
+                        }
+                        controls.into_any_element()
+                    },
+                ],
+            )
+            .into_any_element(),
+            section_card(t, loc::t("SectionSystem"), {
+                let rows: Vec<AnyElement> = vec![
+                    self.target_row(
+                        "Startup",
+                        t,
+                        Some("\u{E7E8}"),
+                        loc::t("Startup"),
+                        ios_switch(
+                            "sw-startup",
+                            t,
+                            self.startup_enabled,
+                            cx.listener(|this, _, _, cx| {
+                                let next = !this.startup_enabled;
+                                // set_enabled writes either the portable Run key (honouring
+                                // StartupApproved) or the MSIX StartupTask. sync_all only repairs
+                                // an existing registration and must stay on the startup path.
+                                let write_error = startup_registration::set_enabled(next);
+                                let observed = startup_registration::read();
+                                let (enabled, error) =
+                                    resolve_startup_toggle(next, write_error, observed);
+                                this.startup_enabled = enabled;
+                                this.startup_status = error.map(loc::t).unwrap_or_default();
+                                cx.notify();
+                            }),
+                        ),
+                    )
+                    .into_any_element(),
+                    div()
+                        .w_full()
+                        .text_size(px(fonts::scaled_size(12.0)))
+                        .text_color(rgba(t.text_secondary))
+                        .child(self.startup_status.clone())
+                        .into_any_element(),
+                    self.target_row_desc(
+                        "WindowPickerTitle",
+                        t,
+                        Some("\u{E7C4}"),
+                        loc::t("WindowPickerTitle"),
+                        loc::t("WindowPickerEnabledDesc"),
+                        ios_switch(
+                            "sw-window-picker",
+                            t,
+                            extra_number(&self.settings, "WindowPickerEnabled", 1) != 0,
+                            cx.listener(|this, _, _, cx| {
+                                let next =
+                                    extra_number(&this.settings, "WindowPickerEnabled", 1) == 0;
+                                set_extra_number(
+                                    &mut this.settings,
+                                    "WindowPickerEnabled",
+                                    i32::from(next),
+                                );
+                                this.auto_save(cx);
+                            }),
+                        ),
+                    ),
+                ];
+                rows
+            })
+            .into_any_element(),
+            section_card(
+                t,
+                loc::t("Backup"),
+                vec![
+                    self.target_row(
+                        "SettingsBackup",
+                        t,
+                        Some("\u{EDE1}"),
+                        loc::t("SettingsBackup"),
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.0))
+                            .child(button(
+                                "btn-export",
+                                t,
+                                loc::t("ExportSettings"),
+                                ButtonVariant::Secondary,
+                                cx.listener(|this, _, _, cx| {
+                                    this.sync_dock_pins();
+                                    let dst = settings::app_data_dir().join("settings.backup.json");
+                                    let _ = settings::save_to(&dst, &this.settings);
+                                    cx.notify();
+                                }),
+                            ))
+                            .child(button(
+                                "btn-import",
+                                t,
+                                loc::t("ImportSettings"),
+                                ButtonVariant::Secondary,
+                                cx.listener(|this, _, window, cx| {
+                                    let src = settings::app_data_dir().join("settings.backup.json");
+                                    if src.exists() {
+                                        this.settings = settings::load_from(&src);
+                                        this.sync_text_buffers_from_settings();
+                                        fonts::apply_settings(&this.settings);
+                                        loc::set_language(&this.settings.language);
+                                        sync_from_settings(&this.settings);
+                                        this.sync_settings_glass(window);
+                                        this.save_immediately(cx);
+                                    }
+                                }),
+                            )),
+                    )
+                    .into_any_element(),
+                    self.target_row(
+                        "ResetDefaults",
+                        t,
+                        Some("\u{E777}"),
+                        loc::t("ResetDefaults"),
+                        button(
+                            "btn-reset-all",
+                            t,
+                            loc::t("Reset"),
+                            ButtonVariant::Destructive,
+                            cx.listener(|this, _, window, cx| {
+                                this.settings = DockSettings::default();
+                                this.custom_theme_name.clear();
+                                this.custom_theme_name_selection = 0..0;
+                                this.sync_text_buffers_from_settings();
+                                this.theme_status.clear();
+                                this.token_apply_status.clear();
+                                fonts::apply_settings(&this.settings);
+                                loc::set_language(&this.settings.language);
+                                sync_from_settings(&this.settings);
+                                this.sync_settings_glass(window);
+                                this.save_immediately(cx);
+                            }),
+                        ),
+                    )
+                    .into_any_element(),
+                ],
+            )
+            .into_any_element(),
+        ];
+        out.push(
+            section_card(t, loc::t("AiAccountsHeading"), self.render_ai_auth(t, cx))
+                .into_any_element(),
+        );
+        out.push(
+            section_card(t, loc::t("FullBackup"), self.render_backup_ui(t, cx)).into_any_element(),
+        );
+        out
+    }
+}

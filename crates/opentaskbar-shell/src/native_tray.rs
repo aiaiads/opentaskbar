@@ -6,6 +6,7 @@
 //! recovery code must verify liveness and ownership immediately before acting.
 //! Creating a live tray host stays behind `enable_live_tray_host` (default off);
 //! this module only *finds and leases* windows, it never creates one.
+#![allow(clippy::borrow_as_ptr)] // windows-rs out-params intentionally take `&mut`/`&` receivers
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -114,26 +115,11 @@ pub fn find_secondary_leases() -> Vec<TaskbarLease> {
     let mut leases = Vec::new();
     // SAFETY: synchronous Win32 enumeration; the Vec outlives the callback.
     unsafe {
-        EnumWindows(
-            Some(visit),
-            (&mut leases as *mut Vec<TaskbarLease>) as LPARAM,
-        );
+        EnumWindows(Some(visit), std::ptr::from_mut(&mut leases) as LPARAM);
     }
     leases
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn lease_rejects_our_own_process_and_null_handles() {
-        let ours = TaskbarLease {
-            hwnd: 1,
-            pid: std::process::id(),
-        };
-        assert!(!ours.is_valid());
-        let null = TaskbarLease { hwnd: 0, pid: 4 };
-        assert!(!null.is_valid());
-    }
-}
+#[path = "../tests/unit/native_tray_tests.rs"]
+mod tests;

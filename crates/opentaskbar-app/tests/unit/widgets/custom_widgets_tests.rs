@@ -1,0 +1,499 @@
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::map_unwrap_or)]
+use super::*;
+
+#[test]
+fn shared_watchdog_worker_fires_due_entries() {
+    // One worker thread must expire a due entry without any per-request sleeper thread.
+    let sidecar = Arc::new(Sidecar::new());
+    let token = sidecar.seq.fetch_add(1, Ordering::Relaxed) + 1;
+    let generation = sidecar.generation.load(Ordering::Acquire);
+    sidecar.active_token.store(token, Ordering::Release);
+    let (tx, rx) = mpsc::sync_channel::<WatchdogEntry>(4);
+    std::thread::Builder::new()
+        .name("otb-test-watchdog".to_owned())
+        .spawn(move || watchdog_worker(rx))
+        .expect("test watchdog worker");
+    tx.send(WatchdogEntry {
+        deadline: Instant::now(),
+        sidecar: Arc::clone(&sidecar),
+        token,
+        generation,
+        kind: RequestKind::Poll,
+    })
+    .expect("enqueue watchdog entry");
+    let wait_until = Instant::now() + Duration::from_secs(10);
+    while sidecar.failures.load(Ordering::Relaxed) == 0 && Instant::now() < wait_until {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(sidecar.failures.load(Ordering::Relaxed), 1);
+    assert_eq!(sidecar.active_token.load(Ordering::Acquire), 0);
+}
+
+static TEST_UNIQUE: AtomicU64 = AtomicU64::new(0);
+
+/// Unique per invocation, even when several test binaries run at once.
+fn unique_test_tag(tag: &str) -> String {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    format!(
+        "{tag}-{}-{}-{nanos}",
+        std::process::id(),
+        TEST_UNIQUE.fetch_add(1, Ordering::Relaxed)
+    )
+}
+
+/// Private `%TEMP%` directory for a test; removed on drop (also after a panic).
+struct TestDir(PathBuf);
+
+impl TestDir {
+    fn new(tag: &str) -> Self {
+        let path = std::env::temp_dir().join(format!("otb-{tag}"));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TestDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn failed_poll_hides_stale_data_and_recovers_on_success() {
+    if !std::env::args().any(|arg| arg == "--exact") {
+        let executable = std::env::current_exe().expect("test executable path");
+        let output = std::process::Command::new(executable)
+                .args([
+                    "--exact",
+                    "widgets::custom_widgets::tests::failed_poll_hides_stale_data_and_recovers_on_success",
+                ])
+                .output()
+                .expect("run isolated widget health test");
+        assert!(
+            output.status.success()
+                && String::from_utf8_lossy(&output.stdout).contains("1 passed; 0 failed"),
+            "isolated widget health test failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+    *REGISTRY.write().expect("test registry lock") = CustomRegistry {
+        loaded: true,
+        ..Default::default()
+    };
+    let id = format!("custom:{}", unique_test_tag("health"));
+    let handle = sidecar(&id);
+    let generation = handle.generation.load(Ordering::Relaxed);
+    let first = serde_json::json!({
+        "chip": {"label": "Metric", "value": "42"},
+        "flyout": {"title": "Metric", "blocks": [{"kind": "note", "text": "42"}], "details": [["Metric", "42"]]}
+    });
+    assert!(apply_reply(&id, Ok(first), &handle, generation).is_some());
+    assert_eq!(chip(&id).map(|chip| chip.value), Some("42".to_owned()));
+    assert!(
+        apply_reply(
+            &id,
+            Err("internal diagnostic".to_owned()),
+            &handle,
+            generation
+        )
+        .is_none()
+    );
+    assert_eq!(
+        handle.snapshot.read().unwrap().chip.as_ref().unwrap().value,
+        "42"
+    );
+    assert!(chip(&id).is_none());
+    assert_eq!(error(&id), Some(loc::t("SystemDataUnavailable")));
+    assert_eq!(details(&id)[0].1, loc::t("SystemDataUnavailable"));
+    let unavailable = flyout(&id).expect("unavailable flyout");
+    assert!(
+        matches!(&unavailable.blocks[..], [FlyoutBlock::Note(text)] if *text == loc::t("SystemDataUnavailable"))
+    );
+
+    let recovered = serde_json::json!({"chip": {"label": "Metric", "value": "43"}});
+    assert!(apply_reply(&id, Ok(recovered), &handle, generation).is_some());
+    assert_eq!(chip(&id).map(|chip| chip.value), Some("43".to_owned()));
+    assert!(error(&id).is_none());
+    assert!(matches!(
+        &flyout(&id).unwrap().blocks[..],
+        [FlyoutBlock::Note(_)]
+    ));
+}
+
+#[test]
+fn poll_timeout_marks_unavailable_without_accepting_late_reply() {
+    let id = format!("custom:{}", unique_test_tag("timeout"));
+    let handle = sidecar(&id);
+    let initial = serde_json::json!({"chip": {"label": "Metric", "value": "42"}});
+    assert!(apply_reply(&id, Ok(initial), &handle, 0).is_some());
+    handle.active_token.store(1, Ordering::Release);
+    expire_request(&handle, 1, 0, RequestKind::Poll);
+    assert!(chip(&id).is_none());
+    assert_eq!(error(&id), Some(loc::t("SystemDataUnavailable")));
+    let late = serde_json::json!({"chip": {"label": "Metric", "value": "99"}});
+    assert!(apply_reply(&id, Ok(late), &handle, 0).is_none());
+    assert!(chip(&id).is_none());
+
+    let recovered = serde_json::json!({"chip": {"label": "Metric", "value": "43"}});
+    assert!(apply_reply(&id, Ok(recovered), &handle, 1).is_some());
+    handle.active_token.store(2, Ordering::Release);
+    expire_request(&handle, 2, 1, RequestKind::Click(1));
+    assert_eq!(chip(&id).map(|chip| chip.value), Some("43".to_owned()));
+    assert!(error(&id).is_none());
+
+    handle.active_token.store(3, Ordering::Release);
+    handle.invalidate();
+    expire_request(&handle, 3, 2, RequestKind::Poll);
+    assert!(chip(&id).is_none());
+    assert!(error(&id).is_none());
+}
+
+#[test]
+fn manifest_parses_and_clamps() {
+    let text = r#"{"name":"USD/TRY","category":"Time & Weather","width":9999,"pollSeconds":1,"exec":["python","widget.py"]}"#;
+    let value: Value = serde_json::from_str(text).unwrap();
+    let spec = parse_manifest(&value, text, "usd-try", Path::new("C:\\widgets"), "abc").unwrap();
+    assert_eq!(spec.id, "custom:usd-try");
+    assert_eq!(spec.category, "Time & Weather");
+    assert_eq!(spec.width, 512.0);
+    assert_eq!(spec.poll_seconds, MIN_POLL_SECS);
+    assert_eq!(spec.exec, ["python", "widget.py"]);
+    assert_eq!(spec.manifest_hash, "abc");
+}
+
+#[test]
+fn localized_names_and_manifest_hashes() {
+    let text = r#"{"name":{"en-US":"Weather","tr-TR":"Hava Durumu"},"exec":["python","w.py"]}"#;
+    let value: Value = serde_json::from_str(text).unwrap();
+    let spec = parse_manifest(&value, text, "weather", Path::new("C:\\widgets"), "hash").unwrap();
+    assert_eq!(spec.name, "Weather");
+    assert_eq!(spec.names.get("tr-TR").unwrap(), "Hava Durumu");
+    assert_eq!(hex_hash(b"abc"), hex_hash(b"abc"));
+    assert_ne!(hex_hash(b"abc"), hex_hash(b"abd"));
+
+    // Without en-US/en the *first JSON entry* wins, deterministically.
+    let text = r#"{"name":{"de-DE":"Wetter","fr-FR":"Meteo"},"exec":["python","w.py"]}"#;
+    let value: Value = serde_json::from_str(text).unwrap();
+    let spec = parse_manifest(&value, text, "weather", Path::new("C:\\widgets"), "hash").unwrap();
+    assert_eq!(spec.name, "Wetter");
+}
+
+#[test]
+fn manifest_hash_change_forces_sidecar_restart() {
+    let mut old = HashMap::new();
+    old.insert(
+        "custom:demo".to_owned(),
+        CustomWidgetSpec {
+            id: "custom:demo".to_owned(),
+            slug: "demo".to_owned(),
+            name: "Demo".to_owned(),
+            names: HashMap::new(),
+            category: "Productivity",
+            width: 120.0,
+            poll_seconds: 5,
+            exec: vec!["python".to_owned(), "old.py".to_owned()],
+            root: PathBuf::from("C:\\old"),
+            manifest_hash: "old-hash".to_owned(),
+        },
+    );
+    let mut next = old["custom:demo"].clone();
+    assert!(!hash_changed(&old, &next));
+    next.manifest_hash = "new-hash".to_owned();
+    next.root = PathBuf::from("C:\\new");
+    assert!(hash_changed(&old, &next));
+    // The descriptor is reusable (it does not depend on the hash), but the sidecar is not.
+    let descriptor = descriptor_for(&next);
+    assert!(descriptor_matches(&next, &descriptor));
+    assert_eq!(next.root, PathBuf::from("C:\\new"));
+}
+
+#[test]
+fn manifest_rejects_missing_exec_and_bad_names() {
+    let text = r#"{"name":"No exec"}"#;
+    let value: Value = serde_json::from_str(text).unwrap();
+    assert!(parse_manifest(&value, text, "x", Path::new("C:\\w"), "h").is_none());
+    let text = r#"{"name":"","exec":["python"]}"#;
+    let value: Value = serde_json::from_str(text).unwrap();
+    assert!(parse_manifest(&value, text, "x", Path::new("C:\\w"), "h").is_none());
+}
+
+#[test]
+fn protocol_maps_chips_and_blocks() {
+    let reply: Value = serde_json::from_str(
+        r#"{"protocol":1,"seq":4,
+                 "chip":{"label":"USD","value":"42","ratio":0.5,"icon":"M0 0 L1 1 Z"},
+                 "flyout":{"title":"Kur","details":[["Kur","42"]],
+                   "blocks":[{"kind":"stat","label":"USD","value":"42"},
+                   {"kind":"progress","label":"Dolu","ratio":0.5},{"kind":"note","text":"ok"},
+                   {"kind":"chart","label":"C","series":[{"name":"s","samples":[1,2]}]},
+                   {"kind":"iconBar","buttons":[{"id":1,"label":"A","glyph":58321}]}]}}"#,
+    )
+    .unwrap();
+    let chip = chip_from_value(&reply).unwrap();
+    assert_eq!(chip.value, "42");
+    assert_eq!(chip.ratio, Some(0.5));
+    let flyout = flyout_from_value(&reply).unwrap();
+    assert_eq!(flyout.title, "Kur");
+    assert_eq!(flyout.blocks.len(), 5);
+    assert!(matches!(flyout.blocks[0], FlyoutBlock::StatRow { .. }));
+    assert!(matches!(flyout.blocks[1], FlyoutBlock::ProgressBar { .. }));
+    assert!(matches!(flyout.blocks[2], FlyoutBlock::Note(_)));
+    assert!(matches!(flyout.blocks[3], FlyoutBlock::Chart { .. }));
+    assert!(matches!(flyout.blocks[4], FlyoutBlock::IconBar { .. }));
+    assert_eq!(
+        details_from_value(&reply),
+        [("Kur".to_owned(), "42".to_owned())]
+    );
+}
+
+#[test]
+fn replies_require_protocol_and_exact_sequence() {
+    assert!(reply_matches(&serde_json::json!({"protocol":1,"seq":4}), 4));
+    assert!(!reply_matches(&serde_json::json!({"seq":4}), 4));
+    assert!(!reply_matches(&serde_json::json!({"protocol":1}), 4));
+    assert!(!reply_matches(
+        &serde_json::json!({"protocol":1,"seq":3}),
+        4
+    ));
+    assert!(!reply_matches(
+        &serde_json::json!({"protocol":2,"seq":4}),
+        4
+    ));
+}
+
+#[test]
+fn oversized_reply_collections_are_capped_and_ranges_normalized() {
+    let blocks: Vec<serde_json::Value> = (0..MAX_BLOCKS + 20)
+        .map(|_| serde_json::json!({"kind":"note","text":"x"}))
+        .collect();
+    let samples: Vec<f64> = (0..MAX_SAMPLES + 50).map(|i| i as f64).collect();
+    let reply = serde_json::json!({
+        "flyout": {
+            "title": "many",
+            "blocks": blocks,
+            "details": (0..MAX_DETAILS + 10).map(|i| serde_json::json!([i.to_string(), "v"])).collect::<Vec<_>>()
+        },
+        "chart": {"series":[{"name":"s","samples":samples}]}
+    });
+    let flyout = flyout_from_value(&reply).unwrap();
+    assert_eq!(flyout.blocks.len(), MAX_BLOCKS);
+    assert_eq!(details_from_value(&reply).len(), MAX_DETAILS);
+
+    let bad_range = serde_json::json!({"kind":"textInput","min":100.0,"max":1.0});
+    let FlyoutBlock::TextInput { min, max, .. } = block_from_value(&bad_range).unwrap() else {
+        panic!("expected text input");
+    };
+    assert_eq!((min, max), (1.0, 100.0));
+    // Huge u64 values are clamped to the field width instead of truncating silently.
+    let huge = serde_json::json!({"kind":"button","id":u64::MAX,"label":"x"});
+    assert!(matches!(
+        block_from_value(&huge),
+        Some(FlyoutBlock::ActionRow { .. })
+    ));
+}
+
+#[test]
+fn custom_ids_are_recognized_without_unicode_panics() {
+    assert!(is_custom("custom:clock"));
+    assert!(is_custom("CUSTOM:x"));
+    assert!(!is_custom("clock"));
+    assert!(!is_custom("custom:"));
+    // The 7th byte falls inside the 2-byte 'ğ' — a byte slice used to panic here.
+    assert!(!is_custom("customğx"));
+    assert!(!is_custom("😀custom"));
+    assert!(is_custom("custom:ğ"));
+}
+
+#[test]
+fn sidecar_secret_handshake() {
+    let _guard = crate::design::theme::theme_test_guard();
+    let tag = unique_test_tag("secret");
+    let slug = format!("secret-{tag}");
+    let secret_name = format!("widget:{slug}:token");
+    assert!(crate::widgets::telemetry::save_dpapi_secret(
+        &secret_name,
+        "secret-value"
+    ));
+    let dir = TestDir::new(&tag);
+    let script = dir.path().join("secret.ps1");
+    std::fs::write(
+            &script,
+            format!(
+                r#"while (($line = [Console]::In.ReadLine()) -ne $null) {{
+    $msg = $line | ConvertFrom-Json
+    if ($msg.cmd -eq 'poll') {{
+        '{{"cmd":"secret","name":"{secret_name}","seq":99,"protocol":1}}'
+        $allowed = [Console]::In.ReadLine() | ConvertFrom-Json
+        '{{"cmd":"secret","name":"api-key:deepseek","seq":100,"protocol":1}}'
+        $denied = [Console]::In.ReadLine() | ConvertFrom-Json
+        '{{"protocol":1,"seq":' + $msg.seq + ',"chip":{{"label":"S","value":"' + $allowed.value + '|' + $denied.value + '"}}}}'
+    }}
+}}
+"#
+            ),
+        )
+        .unwrap();
+    let spec = CustomWidgetSpec {
+        id: format!("custom:{slug}"),
+        slug,
+        name: "Secret".to_owned(),
+        names: HashMap::new(),
+        category: "Productivity",
+        width: 120.0,
+        poll_seconds: 5,
+        exec: vec![
+            "powershell.exe".to_owned(),
+            "-NoProfile".to_owned(),
+            "-NonInteractive".to_owned(),
+            "-ExecutionPolicy".to_owned(),
+            "Bypass".to_owned(),
+            "-File".to_owned(),
+            script.to_string_lossy().into_owned(),
+        ],
+        root: dir.path().to_path_buf(),
+        manifest_hash: "test".to_owned(),
+    };
+    let id = spec.id.clone();
+    let state = sidecar(&id);
+    let reply = request(&id, &spec, &state, &serde_json::json!({"cmd":"poll"}), 1).unwrap();
+    // The scoped name resolves; the AI-provider namespace gets an empty secretResult.
+    assert_eq!(chip_from_value(&reply).unwrap().value, "secret-value|");
+    if let Ok(mut guard) = state.state.lock() {
+        terminate(&mut guard);
+    }
+    let _ = crate::widgets::telemetry::clear_dpapi_secret(&secret_name);
+}
+
+#[test]
+fn backoff_is_bounded() {
+    assert_eq!(backoff(0), Duration::from_secs(1));
+    assert_eq!(backoff(1), Duration::from_secs(2));
+    assert_eq!(backoff(99), Duration::from_secs(MAX_BACKOFF_SECS));
+}
+
+#[test]
+fn requests_are_queued_while_the_worker_slot_is_busy() {
+    let handle = Arc::new(Sidecar::new());
+    handle.in_flight.store(true, Ordering::Release);
+    let spec = CustomWidgetSpec {
+        id: "custom:demo".to_owned(),
+        slug: "demo".to_owned(),
+        name: "Demo".to_owned(),
+        names: HashMap::new(),
+        category: "Productivity",
+        width: 120.0,
+        poll_seconds: 5,
+        exec: vec!["python".to_owned()],
+        root: PathBuf::from("C:\\demo"),
+        manifest_hash: "h".to_owned(),
+    };
+    dispatch(
+        &handle,
+        spec.id.clone(),
+        spec.clone(),
+        RequestKind::Click(7),
+    );
+    assert_eq!(handle.pending.lock().unwrap().len(), 1);
+    assert!(matches!(
+        handle.pending.lock().unwrap().front(),
+        Some((_, _, RequestKind::Click(7)))
+    ));
+    handle.invalidate();
+    assert!(handle.pending.lock().unwrap().is_empty());
+}
+
+#[test]
+fn invalidated_sidecar_discards_late_replies() {
+    let handle = Arc::new(Sidecar::new());
+    handle.snapshot.write().unwrap().chip = Some(CustomChip {
+        label: "old".to_owned(),
+        ..Default::default()
+    });
+    handle.invalidate();
+    assert!(handle.snapshot.read().unwrap().chip.is_none());
+    let late = serde_json::json!({"protocol":1,"seq":7,"chip":{"label":"late","value":"99"}});
+    assert!(apply_reply("custom:demo", Ok(late), &handle, 0).is_none());
+    assert!(handle.snapshot.read().unwrap().chip.is_none());
+    assert_eq!(handle.failures.load(Ordering::Relaxed), 0);
+    assert!(
+        apply_reply(
+            "custom:demo",
+            Ok(serde_json::json!({"chip":{"label":"fresh"}})),
+            &handle,
+            handle.generation.load(Ordering::Relaxed)
+        )
+        .is_some()
+    );
+    assert_eq!(
+        handle.snapshot.read().unwrap().chip.as_ref().unwrap().label,
+        "fresh"
+    );
+}
+
+#[test]
+fn sidecar_process_round_trip() {
+    let _guard = crate::design::theme::theme_test_guard();
+    let dir = TestDir::new(&unique_test_tag("sidecar"));
+    let script = dir.path().join("sidecar.ps1");
+    std::fs::write(
+            &script,
+            r#"while (($line = [Console]::In.ReadLine()) -ne $null) {
+    $msg = $line | ConvertFrom-Json
+    if ($msg.cmd -eq 'poll') {
+        '{"protocol":1,"seq":' + $msg.seq + ',"chip":{"label":"TEMP","value":"42","ratio":0.5},"flyout":{"title":"TEMP","blocks":[{"kind":"stat","label":"Kur","value":"42"}]}}'
+    } elseif ($msg.cmd -eq 'click') {
+        '{"protocol":1,"seq":' + $msg.seq + ',"action":"none"}'
+    }
+}
+"#,
+        )
+        .unwrap();
+
+    let slug = format!("smoke-{}", unique_test_tag("widget"));
+    let spec = CustomWidgetSpec {
+        id: format!("custom:{slug}"),
+        slug,
+        name: "Smoke".to_owned(),
+        names: HashMap::new(),
+        category: "Productivity",
+        width: 120.0,
+        poll_seconds: 5,
+        exec: vec![
+            std::env::var_os("WINDIR")
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(|| std::path::PathBuf::from(r"C:\Windows"))
+                .join(r"System32\WindowsPowerShell\v1.0\powershell.exe")
+                .to_string_lossy()
+                .into_owned(),
+            "-NoProfile".to_owned(),
+            "-NonInteractive".to_owned(),
+            "-ExecutionPolicy".to_owned(),
+            "Bypass".to_owned(),
+            "-File".to_owned(),
+            script.to_string_lossy().into_owned(),
+        ],
+        root: dir.path().to_path_buf(),
+        manifest_hash: "test".to_owned(),
+    };
+    let id = spec.id.clone();
+    let state = sidecar(&id);
+    let reply = request(&id, &spec, &state, &serde_json::json!({"cmd": "poll"}), 1).unwrap();
+    let chip = chip_from_value(&reply).unwrap();
+    assert_eq!(chip.value, "42");
+    assert_eq!(chip.ratio, Some(0.5));
+    let flyout = flyout_from_value(&reply).unwrap();
+    assert_eq!(flyout.title, "TEMP");
+    if let Ok(mut guard) = state.state.lock() {
+        terminate(&mut guard);
+    }
+}

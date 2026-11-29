@@ -1,0 +1,1163 @@
+// Legacy Win32/DirectComposition/GPUI FFI glue; new unsafe blocks must carry SAFETY comments.
+#![allow(clippy::borrow_as_ptr, clippy::undocumented_unsafe_blocks)]
+// Best-effort filesystem/registration cleanup; failures are intentionally ignored.
+#![allow(clippy::let_underscore_must_use, clippy::let_underscore_untyped)]
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(
+    clippy::bool_to_int_with_if,
+    clippy::redundant_closure_for_method_calls
+)]
+use crate::dock::*;
+
+/// App slot chosen for a click point: geometry must actually be over the app
+/// area, and the index must come from `(mx, my)` — never from `hovered_idx`,
+/// which is only refreshed by `WM_MOUSEMOVE` and can be stale after a reveal,
+/// a modal close or an auto-hide slide.
+#[must_use]
+fn app_slot_from_point(hit_app_area: bool, slot_at_x: Option<usize>) -> Option<usize> {
+    if hit_app_area { slot_at_x } else { None }
+}
+
+impl DockState {
+    pub(crate) fn handle_mouse_move(&mut self, mx: f32, my: f32) {
+        if !self.tracking_mouse {
+            let mut tme = TRACKMOUSEEVENT {
+                cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+                dwFlags: TME_LEAVE,
+                hwndTrack: self.hwnd as HWND,
+                dwHoverTime: 0,
+            };
+            unsafe {
+                TrackMouseEvent(&mut tme);
+            }
+            self.tracking_mouse = true;
+            self.evaluate_auto_hide();
+        }
+
+        if let Some((start_mx, start_off, ref mut moved)) = self.scroll_pan {
+            let delta = start_mx - mx;
+            if delta.abs() > 3.0 {
+                *moved = true;
+            }
+            let max_s = self.live_scroll_metrics().max_scroll;
+            self.scroll_offset = (start_off + delta).clamp(0.0, max_s);
+            self.scroll_target = self.scroll_offset;
+            self.cancel_widget_hover();
+            self.update_visuals();
+            return;
+        }
+
+        if let Some(rdrag) = self.resize_drag {
+            self.hide_preview_now();
+            let mut pt = POINT { x: 0, y: 0 };
+            unsafe {
+                GetCursorPos(&mut pt);
+            }
+            let vertical = layout::is_vertical(effective_edge(&self.settings));
+            let delta_px = if vertical {
+                pt.y - rdrag.start_screen_y
+            } else {
+                pt.x - rdrag.start_screen_x
+            };
+            let delta_dips = delta_px as f32 / self.dpi;
+            let signed = match rdrag.edge {
+                ResizeEdge::Right | ResizeEdge::Bottom => delta_dips * 2.0,
+                ResizeEdge::Left | ResizeEdge::Top => -delta_dips * 2.0,
+            };
+            let natural_w = if vertical {
+                layout::side_dock_height_dips(
+                    self.slots.len() + 3,
+                    layout::size_profile(&self.settings).cell + slot_gap(&self.settings),
+                    22.0,
+                    self.settings.show_desktop_button,
+                    self.monitor.height() as f32 / self.dpi - 24.0,
+                )
+            } else {
+                content_min_pill_width(&self.settings, self.slots.len(), self.mon_w_dips())
+            };
+            let min_w = if vertical {
+                layout::MIN_CELL_SIZE_DIPS * 2.0
+            } else {
+                scroll_min_pill_width(&self.settings).min(natural_w)
+            };
+            let max_w = if vertical {
+                self.monitor.height() as f32 / self.dpi - 24.0
+            } else {
+                (self.mon_w_dips() - 16.0).max(min_w)
+            };
+            let next_w = (rdrag.start_width_dips + signed)
+                .clamp(min_w, max_w)
+                .round();
+            self.settings.dock_custom_width_dips = Some(next_w);
+            self.sync_window_bounds();
+            self.cancel_widget_hover();
+            self.update_visuals();
+            return;
+        }
+
+        if self.drag.is_some() {
+            self.hide_preview_now();
+            self.update_drag(mx);
+            self.cancel_widget_hover();
+            self.update_visuals();
+            self.ensure_animation();
+            return;
+        }
+
+        let resize_edge = self.hit_resize_edge(mx, my);
+        if resize_edge != self.hovered_resize {
+            self.hovered_resize = resize_edge;
+            if resize_edge.is_some() {
+                self.hovered_shell = None;
+                self.hovered_tray = false;
+                self.hovered_tray_pin = None;
+                self.hovered_bin = false;
+                self.hovered_stack = None;
+                self.stack_hover_x = None;
+                self.hovered_widget = None;
+                self.hover_mouse_x = None;
+                self.hovered_idx = None;
+                self.sync_preview_hover();
+                self.ensure_animation();
+                self.update_visuals();
+            }
+        }
+        if resize_edge.is_some() {
+            self.cancel_widget_hover();
+            return;
+        }
+
+        let over_scroll = self.hit_scroll_button(mx, my);
+        if over_scroll != self.hovered_scroll {
+            let had_widget = self.hovered_widget.is_some();
+            self.hovered_scroll = over_scroll;
+            if over_scroll.is_some() {
+                self.hovered_shell = None;
+                self.hovered_tray = false;
+                self.hovered_tray_pin = None;
+                self.hovered_bin = false;
+                self.hovered_stack = None;
+                self.stack_hover_x = None;
+                self.hovered_widget = None;
+                self.hovered_widget_sub = None;
+                self.hover_mouse_x = None;
+                self.hovered_idx = None;
+                self.sync_preview_hover();
+                if had_widget {
+                    self.refresh_widgets_throttled();
+                }
+            }
+            self.ensure_animation();
+            self.update_visuals();
+        }
+        if over_scroll.is_some() {
+            self.cancel_widget_hover();
+            return;
+        }
+
+        // `End` / `InWidgets` place the Start button inside the trailing group,
+        // so shell hit testing must precede the widget/tray boxes to win ties.
+        if let Some(shell) = self.hit_shell_button(mx, my) {
+            // Only the lead shell group shares the app fisheye. A Start button
+            // placed `AfterApps` / `InWidgets` is a non-magnified zone: hovering
+            // it must not start (or drag) an app arch (P1-6).
+            let magnifies = shell != ShellButton::Start
+                || layout::start_strip_group(&self.settings) == layout::StartStripGroup::Head;
+            let pointer = magnifies.then_some(mx);
+            let changed = self.hovered_shell != Some(shell)
+                || match (self.hover_mouse_x, pointer) {
+                    (Some(prev), Some(next)) => (prev - next).abs() >= 0.75,
+                    (None, None) => false,
+                    _ => true,
+                };
+            self.hovered_shell = Some(shell);
+            self.hovered_stack = None;
+            self.stack_hover_x = None;
+            if magnifies {
+                self.begin_hover_session();
+                self.fisheye_anchor_x = Some(mx);
+            }
+            // Shell hover feeds the same fisheye pointer as app icons: the shell
+            // glyphs then magnify around the pointer instead of staying at 1.0.
+            self.hover_mouse_x = pointer;
+            self.hovered_idx = None;
+            self.sync_preview_hover();
+            if changed {
+                self.ensure_animation();
+                self.update_visuals();
+            }
+            return;
+        }
+
+        let sm = self.live_scroll_metrics();
+        let (tray_rc, bin_rc, wrects) = self.right_widget_rects_dips();
+        let over_tray = Self::hit_rect_in_vp(&sm, tray_rc, mx, my);
+        let over_tray_pin = self.hit_tray_pin(tray_rc, mx, my);
+        let over_bin = Self::hit_rect_in_vp(&sm, bin_rc, mx, my);
+        let over_stack = self.hit_stack(mx, my);
+        if over_stack != self.hovered_stack
+            || (over_stack.is_some()
+                && self
+                    .stack_hover_x
+                    .is_none_or(|prev| (prev - mx).abs() >= 0.75))
+        {
+            let entered = over_stack != self.hovered_stack;
+            self.hovered_stack = over_stack;
+            self.stack_hover_x = over_stack.map(|_| mx);
+            if over_stack.is_some() {
+                self.hovered_shell = None;
+                self.hover_mouse_x = None;
+                self.hovered_idx = None;
+                self.sync_preview_hover();
+            }
+            self.ensure_animation();
+            if entered {
+                self.update_visuals();
+            }
+        }
+        if over_stack.is_some() {
+            self.cancel_widget_hover();
+            if self.hovered_tray
+                || self.hovered_tray_pin.is_some()
+                || self.hovered_bin
+                || self.hovered_widget.is_some()
+            {
+                let had_widget = self.hovered_widget.is_some();
+                self.hovered_tray = false;
+                self.hovered_tray_pin = None;
+                self.hovered_bin = false;
+                self.hovered_widget = None;
+                self.hovered_widget_sub = None;
+                if had_widget {
+                    self.refresh_widgets_throttled();
+                }
+                self.update_visuals();
+            }
+            return;
+        }
+        let over_widget_hit = wrects
+            .iter()
+            .find(|(_, rc)| Self::hit_rect_in_vp(&sm, Some(*rc), mx, my))
+            .copied();
+        let over_widget = over_widget_hit.map(|(id, _)| id);
+        let over_widget_sub = over_widget_hit.and_then(|(id, rc)| {
+            let rel_x = mx - rc.0;
+            let w = (rc.2 - rc.0).max(1.0);
+            match id {
+                "media" => {
+                    let controls_l = w - 88.0;
+                    if rel_x < controls_l {
+                        None
+                    } else if rel_x < controls_l + 26.0 {
+                        Some(0)
+                    } else if rel_x < controls_l + 56.0 {
+                        Some(1)
+                    } else if rel_x < controls_l + 82.0 {
+                        Some(2)
+                    } else {
+                        Some(3)
+                    }
+                }
+                // Three toggles plus the Control Center chevron (`3`).
+                "quicksettings" => Some(layout::quick_settings_zone(rel_x, w)),
+                "focus" | "stopwatch" | "countdown" => Some(if rel_x >= w - 36.0 { 1 } else { 0 }),
+                _ => None,
+            }
+        });
+        if over_tray != self.hovered_tray
+            || over_tray_pin != self.hovered_tray_pin
+            || over_bin != self.hovered_bin
+            || over_widget != self.hovered_widget
+            || over_widget_sub != self.hovered_widget_sub
+        {
+            let widget_changed =
+                over_widget != self.hovered_widget || over_widget_sub != self.hovered_widget_sub;
+            self.hovered_tray = over_tray;
+            self.hovered_tray_pin = over_tray_pin;
+            self.hovered_bin = over_bin;
+            self.hovered_widget = over_widget;
+            self.hovered_widget_sub = over_widget_sub;
+            if over_tray || over_tray_pin.is_some() || over_bin || over_widget.is_some() {
+                self.hovered_shell = None;
+                self.hover_mouse_x = None;
+                self.hovered_idx = None;
+                self.sync_preview_hover();
+            }
+            if widget_changed {
+                self.refresh_widgets();
+            }
+            self.ensure_animation();
+            self.update_visuals();
+        }
+        self.sync_widget_hover(mx, my);
+        if over_tray || over_tray_pin.is_some() || over_bin || over_widget.is_some() {
+            return;
+        }
+
+        let apps_left = sm.vp_left;
+        let apps_right = sm
+            .vp_right
+            .min(sm.apps_start_x + self.app_strip_width_at(Instant::now(), false) + 8.0);
+        if mx >= apps_left && mx <= apps_right && !self.slots.is_empty() {
+            if self.hovered_shell.is_some() {
+                self.hovered_shell = None;
+                self.pressed_shell = None;
+            }
+            if self
+                .hover_mouse_x
+                .is_some_and(|prev| (prev - mx).abs() < 0.75)
+            {
+                return;
+            }
+            let prev_idx = self.hovered_idx;
+            // Freeze the resting layout for this hover session (P0-3/P1-5).
+            self.begin_hover_session();
+            self.hover_mouse_x = Some(mx);
+            self.fisheye_anchor_x = Some(mx);
+            self.update_hovered_index_from_mouse();
+            if self.hovered_idx != prev_idx {
+                self.sync_preview_hover();
+            }
+            if fisheye_enabled(&self.settings) {
+                self.ensure_animation();
+            } else if self.hovered_idx != prev_idx {
+                self.update_visuals();
+            }
+        } else if self.hovered_shell.is_some() || self.hover_mouse_x.is_some() {
+            self.hovered_shell = None;
+            self.hover_mouse_x = None;
+            self.hovered_idx = None;
+            self.sync_preview_hover();
+            self.ensure_animation();
+            self.update_visuals();
+        }
+    }
+
+    pub(crate) fn is_cursor_over_dock_hit_area(&self) -> bool {
+        let mut pt = POINT { x: 0, y: 0 };
+        unsafe {
+            if GetCursorPos(&mut pt) == 0 {
+                return false;
+            }
+            ScreenToClient(self.hwnd as HWND, &mut pt);
+        }
+        let mx = pt.x as f32 / self.dpi;
+        let my = pt.y as f32 / self.dpi;
+        self.hit_test_dips(mx, my)
+    }
+
+    /// App slot under a click point, derived from the point itself. `hit_test_dips`
+    /// gates the geometry (including magnified icon rects and the Fitts edge strip)
+    /// and `slot_index_at` resolves which icon, so a click works even when no
+    /// `WM_MOUSEMOVE` was delivered before it.
+    pub(crate) fn app_slot_at(&self, mx: f32, my: f32) -> Option<usize> {
+        if self.slots.is_empty() {
+            return None;
+        }
+        app_slot_from_point(self.hit_test_dips(mx, my), self.slot_index_at(mx))
+    }
+
+    /// Widget chip under a click point, using the same viewport-aware rect test
+    /// as the down/up handlers (never the hover snapshot).
+    pub(crate) fn widget_at(&self, mx: f32, my: f32) -> Option<&'static str> {
+        let sm = self.live_scroll_metrics();
+        let (_, _, wrects) = self.right_widget_rects_dips();
+        wrects
+            .into_iter()
+            .find(|(_, rc)| Self::hit_rect_in_vp(&sm, Some(*rc), mx, my))
+            .map(|(id, _)| id)
+    }
+
+    pub(crate) fn has_active_hover(&self) -> bool {
+        self.hover_mouse_x.is_some()
+            || self.hovered_idx.is_some()
+            || self.hovered_shell.is_some()
+            || self.hovered_tray
+            || self.hovered_tray_pin.is_some()
+            || self.hovered_bin
+            || self.hovered_stack.is_some()
+            || self.hovered_widget.is_some()
+            || self.hovered_scroll.is_some()
+            || self.hovered_resize.is_some()
+    }
+
+    /// True when another top-level window (a context menu, a flyout, an app
+    /// window) is the one under the cursor, even though the cursor is inside
+    /// the dock's rect. Our own preview popup does not count as covering.
+    pub(crate) fn is_cursor_covered_by_other_window(&self) -> bool {
+        let Some(pt) = self.screen_cursor() else {
+            return false;
+        };
+        let top = unsafe { WindowFromPoint(pt) } as usize;
+        if top == 0 || top == self.hwnd {
+            return false;
+        }
+        let over_preview = self
+            .preview
+            .as_deref()
+            .and_then(|p| p.try_borrow().ok())
+            .and_then(|p| p.window_rect())
+            .is_some_and(|rc| {
+                pt.x >= rc.left && pt.x < rc.right && pt.y >= rc.top && pt.y < rc.bottom
+            });
+        !over_preview
+    }
+
+    /// Reconciles pointer hover and animation state after drags, modal flyouts, or context menus,
+    /// where `WM_MOUSELEAVE` or `WM_APP_VSYNC` may have been suppressed.
+    pub(crate) fn reconcile_pointer_after_interaction(&mut self) {
+        // Do NOT clear `tick_pending` here: it belongs to the VSync producer and
+        // clearing it on the interaction path floods the queue with new ticks.
+        if self.drag.is_some() || self.resize_drag.is_some() || self.scroll_pan.is_some() {
+            return;
+        }
+        // A menu/popup/window covering the dock means the pointer is no longer
+        // on the dock even if it is inside its rect: decay the magnification.
+        if self.has_active_hover()
+            && (self.is_cursor_covered_by_other_window() || !self.is_cursor_over_dock_hit_area())
+        {
+            self.handle_mouse_leave();
+        } else if (self.slots.iter().any(|s| (s.scale - 1.0).abs() > 0.004)
+            || self.shell_scales.iter().any(|s| (s - 1.0).abs() > 0.004)
+            || (self.bin_hover_scale - 1.0).abs() > 0.004
+            || self
+                .stack_visuals
+                .iter()
+                .any(|s| (s.scale - 1.0).abs() > 0.004))
+            && self.hover_mouse_x.is_none()
+        {
+            self.ensure_animation();
+        }
+    }
+
+    pub(crate) fn handle_mouse_leave(&mut self) {
+        self.tracking_mouse = false;
+        // Re-entry at the same coordinates must run hit testing again.
+        self.last_mouse_move = None;
+        // A slider capture keeps the panel open; `on_leave` is a no-op while captured.
+        self.cancel_widget_hover();
+        if self.drag.is_some() || self.resize_drag.is_some() || self.scroll_pan.is_some() {
+            return;
+        }
+        self.hover_mouse_x = None;
+        self.hovered_idx = None;
+        let had_widget = self.hovered_widget.is_some() || self.pressed_widget.is_some();
+        self.hovered_shell = None;
+        self.hovered_tray = false;
+        self.hovered_tray_pin = None;
+        self.hovered_bin = false;
+        self.hovered_stack = None;
+        self.pressed_stack = None;
+        self.stack_hover_x = None;
+        // The hover session ends: the next one re-freezes the resting layout.
+        self.hover_rest_sm = None;
+        self.hovered_widget = None;
+        self.hovered_widget_sub = None;
+        self.hovered_scroll = None;
+        self.hovered_resize = None;
+        self.pressed_shell = None;
+        self.pressed_tray = false;
+        self.pressed_tray_pin = None;
+        self.pressed_bin = false;
+        self.pressed_widget = None;
+        self.pressed_scroll = None;
+        self.scroll_pan = None;
+        self.pressed_idx = None;
+        if had_widget {
+            self.refresh_widgets();
+        }
+        self.schedule_preview_hide();
+        self.evaluate_auto_hide();
+        if self.settings.auto_hide != AutoHideMode::Disabled {
+            unsafe {
+                SetTimer(
+                    self.hwnd as HWND,
+                    TIMER_HIDE_DELAY,
+                    layout::AUTOHIDE_DELAY_MS as u32,
+                    None,
+                );
+            }
+        }
+        self.ensure_animation();
+        self.update_visuals();
+    }
+
+    /// Pointer-down snapshot for a shell button. The Start decision also folds
+    /// in WS-3's `was_open_at_press(now)`, which attributes a cloak that landed
+    /// immediately before the click to the same gesture.
+    pub(crate) fn press_shell_button(&mut self, shell: ShellButton) {
+        if shell == ShellButton::Start {
+            use crate::platform::start_menu_state;
+            let now = Instant::now();
+            start_menu_state::note_press(now);
+            let was_open = start_menu_state::is_open() || start_menu_state::was_open_at_press(now);
+            self.pressed_shell_start_was_open = was_open;
+            if !was_open {
+                let foreground = unsafe { GetForegroundWindow() } as usize;
+                let target = restore_target_for_press(
+                    foreground,
+                    start_menu_state::start_window(),
+                    self.hwnd,
+                );
+                if target != 0 {
+                    self.start_restore_hwnd = target;
+                }
+            }
+        }
+        self.pressed_shell = Some(shell);
+        self.ensure_animation();
+        self.update_visuals();
+    }
+
+    pub(crate) fn handle_lbutton_down(&mut self, mx: f32, my: f32) {
+        self.hide_preview_now();
+        // Remember the real app under the flyout before any modal takes focus.
+        let foreground = unsafe { GetForegroundWindow() } as usize;
+        self.flyout_focus_return =
+            restore_target_for_press(foreground, 0, self.hwnd).max(self.start_restore_hwnd);
+        self.note_external_foreground();
+        acquire_capture(self.hwnd as HWND, CAP_LEFT);
+        if let Some(edge) = self.hit_resize_edge(mx, my) {
+            let mut pt = POINT { x: 0, y: 0 };
+            unsafe {
+                GetCursorPos(&mut pt);
+            }
+            let (_, _, pill_w, pill_h) = self.live_pill_geometry();
+            let vertical = layout::is_vertical(effective_edge(&self.settings));
+            self.resize_drag = Some(ResizeDragState {
+                edge,
+                start_screen_x: pt.x,
+                start_screen_y: pt.y,
+                start_width_dips: if vertical { pill_h } else { pill_w },
+            });
+            return;
+        }
+        if let Some(is_next) = self.hit_scroll_button(mx, my) {
+            self.pressed_scroll = Some(is_next);
+            self.update_visuals();
+            return;
+        }
+        // Trailing Start (`End` / `InWidgets`) shares a box with widgets/tray.
+        if let Some(shell) = self.hit_shell_button(mx, my) {
+            self.press_shell_button(shell);
+            return;
+        }
+        let sm = self.live_scroll_metrics();
+        let (tray_rc, bin_rc, wrects) = self.right_widget_rects_dips();
+        if let Some(index) = self.hit_stack(mx, my) {
+            self.pressed_stack = Some(index);
+            self.ensure_animation();
+            self.update_visuals();
+            return;
+        }
+        if let Some(index) = self.hit_tray_pin(tray_rc, mx, my) {
+            self.pressed_tray_pin = self
+                .settings
+                .user_pinned_background_apps
+                .get(index)
+                .cloned();
+            self.ensure_animation();
+            self.update_visuals();
+            return;
+        }
+        if Self::hit_rect_in_vp(&sm, tray_rc, mx, my) {
+            self.pressed_tray = true;
+            self.ensure_animation();
+            self.update_visuals();
+            return;
+        }
+        if Self::hit_rect_in_vp(&sm, bin_rc, mx, my) {
+            self.pressed_bin = true;
+            self.ensure_animation();
+            self.update_visuals();
+            return;
+        }
+        if let Some((wid, _)) = wrects
+            .iter()
+            .find(|(_, rc)| Self::hit_rect_in_vp(&sm, Some(*rc), mx, my))
+        {
+            self.pressed_widget = Some(*wid);
+            // Explicit click wins over the post-flyout suppression window.
+            self.widget_runtime.hover.clear_suppression();
+            // Hold the coordinator in `Captured` for the duration of the press so a
+            // WM_MOUSELEAVE or gap-crossing cannot collapse the panel mid-interaction.
+            let slider_id = u32::from(self.hovered_widget_sub.unwrap_or(0)) + 1;
+            self.widget_runtime
+                .hover
+                .begin_slider_capture(wid, slider_id);
+            self.hover_capture_id = Some((*wid).to_owned());
+            self.refresh_widgets_throttled();
+            self.update_visuals();
+            return;
+        }
+
+        if let Some(idx) = self.app_slot_at(mx, my) {
+            let center = self.live_slot_center_x(idx);
+            self.pressed_idx = Some(idx);
+            self.drag = Some(DragState {
+                idx,
+                start_x: mx,
+                current_x: mx,
+                grab_offset_x: mx - center,
+                active: false,
+                merge_candidate: None,
+                merge_target: None,
+            });
+            self.ensure_animation();
+            self.update_visuals();
+        }
+    }
+
+    /// Start button toggle: a press that found Start open dismisses it and
+    /// returns focus to the previously active app; otherwise the Start flyout is
+    /// opened through the shell (`SC_TASKLIST`) and anchored by `on_opened`.
+    pub(crate) fn toggle_start_menu(&mut self) {
+        use crate::platform::start_menu_state;
+        if self.settings.start_action == StartButtonAction::Launcher {
+            self.request_flyout_anchor(FlyoutKind::Search);
+            opentaskbar_shell::taskbar::open_search();
+            self.pressed_shell_start_was_open = false;
+            return;
+        }
+        let now = Instant::now();
+        if !start_toggle_allowed(self.start_toggle_last, now) {
+            self.pressed_shell_start_was_open = false;
+            return;
+        }
+        self.start_toggle_last = Some(now);
+        // WS-3's was_open_at_press folds a cloak that landed immediately before
+        // the click into the down snapshot; a live re-query here would turn a
+        // dismiss into a reopen after the cloak.
+        let was_open =
+            self.pressed_shell_start_was_open || start_menu_state::was_open_at_press(now);
+        if was_open {
+            let hwnd = match start_menu_state::start_window() {
+                0 => opentaskbar_shell::flyout_reposition::find_start_window().unwrap_or(0),
+                hwnd => hwnd,
+            };
+            if hwnd != 0 {
+                let _ = opentaskbar_shell::flyout_reposition::close_start(hwnd);
+            }
+            // WS-B's reset() also clears start_window; the cloak alone stamps
+            // the dismissal grace, not a foreground-only change.
+            start_menu_state::reset();
+            restore_app_foreground(self.start_restore_hwnd, hwnd);
+        } else {
+            // `open_start_via_syscommand` already verifies the open and falls
+            // back to VK_LWIN internally — a second chord here would toggle it
+            // straight back closed.
+            let _ = opentaskbar_shell::flyout_reposition::open_start_via_syscommand(self.hwnd);
+        }
+        self.pressed_shell_start_was_open = false;
+    }
+
+    pub(crate) fn handle_lbutton_up(&mut self, mx: f32, my: f32) {
+        // Snapshot whether this gesture started on the dock before the handlers
+        // below take the individual press fields. It guards the up-path fallback
+        // so a release over an icon never activates it after a press that began
+        // outside the dock.
+        let had_dock_press = self.resize_drag.is_some()
+            || self.drag.is_some()
+            || self.pressed_scroll.is_some()
+            || self.pressed_shell.is_some()
+            || self.pressed_stack.is_some()
+            || self.pressed_tray_pin.is_some()
+            || self.pressed_tray
+            || self.pressed_bin
+            || self.pressed_widget.is_some()
+            || self.pressed_idx.is_some();
+        release_capture(CAP_LEFT);
+        if self.resize_drag.take().is_some() {
+            let _ = opentaskbar_core::settings::save_to(
+                &opentaskbar_core::settings::settings_path(),
+                &self.settings,
+            );
+            // Snap quantized SpatialGlass surfaces to the final resized pill width.
+            self.update_visuals();
+            return;
+        }
+        if let Some(is_next) = self.pressed_scroll.take() {
+            if self.hit_scroll_button(mx, my) == Some(is_next) {
+                self.scroll_by_step(is_next);
+            }
+            self.update_visuals();
+            return;
+        }
+        // Shell buttons are resolved before widgets/tray so a trailing Start
+        // button cannot be swallowed by an overlapping widget chip.
+        if let Some(shell) = self.pressed_shell.take() {
+            if self.animations_effective() {
+                let i = shell.index();
+                self.shell_press_scales[i] = self.shell_press_scales[i].min(0.92);
+                self.shell_press_vels[i] = self.shell_press_vels[i].min(-1.8);
+            }
+            self.ensure_animation();
+            self.update_visuals();
+            if self.hit_shell_button(mx, my) == Some(shell) {
+                // Re-publish the resting-layout anchors so the Start/Search flyout
+                // lands on the button even if the strip was magnified (P1-7).
+                self.refresh_shell_button_anchors();
+                match shell {
+                    ShellButton::Start => self.toggle_start_menu(),
+                    ShellButton::Search => {
+                        self.request_flyout_anchor(FlyoutKind::Search);
+                        opentaskbar_shell::taskbar::open_search();
+                    }
+                    ShellButton::TaskView => opentaskbar_shell::taskbar::open_task_view(),
+                }
+            }
+            return;
+        }
+        let sm = self.live_scroll_metrics();
+        let (tray_rc, bin_rc, wrects) = self.right_widget_rects_dips();
+        if let Some(index) = self.pressed_stack.take() {
+            if self.animations_effective()
+                && let Some(sv) = self.stack_visuals.get_mut(index)
+            {
+                sv.press_scale = sv.press_scale.min(0.92);
+                sv.press_vel = sv.press_vel.min(-1.8);
+            }
+            self.ensure_animation();
+            self.update_visuals();
+            if self.hit_stack(mx, my) == Some(index) {
+                self.open_stack_flyout(index);
+            }
+            return;
+        }
+        if let Some(path) = self.pressed_tray_pin.take() {
+            if self.animations_effective()
+                && let Some(pos) = self
+                    .settings
+                    .user_pinned_background_apps
+                    .iter()
+                    .position(|p| p.eq_ignore_ascii_case(&path))
+                && let Some(pin) = self.tray_pin_visuals.get_mut(pos)
+            {
+                pin.press_scale = pin.press_scale.min(0.92);
+                pin.press_vel = pin.press_vel.min(-1.8);
+            }
+            self.ensure_animation();
+            self.update_visuals();
+            if self.hit_tray_pin(tray_rc, mx, my).is_some_and(|index| {
+                self.settings.user_pinned_background_apps[index].eq_ignore_ascii_case(&path)
+            }) {
+                tray::open_pinned_app(self.hwnd, &path);
+            }
+            return;
+        }
+        if self.pressed_tray {
+            self.pressed_tray = false;
+            if self.animations_effective() {
+                self.tray_press_scale = self.tray_press_scale.min(0.92);
+                self.tray_press_vel = self.tray_press_vel.min(-1.8);
+            }
+            self.ensure_animation();
+            self.update_visuals();
+            if !self.hover_flyout_open
+                && let Some(rc) = tray_rc
+                && Self::hit_rect_in_vp(&sm, Some(rc), mx, my)
+            {
+                let (ax, ay) = self.flyout_anchor_px(rc);
+                let edge = self.dock_flyout_edge();
+                self.hide_tooltip_for_flyout();
+                self.hover_flyout_open = true;
+                let result = {
+                    let _modal_guard = dynamic_island::ModalFlyoutGuard::enter();
+                    tray::open_background_apps_flyout(
+                        self.hwnd,
+                        self.is_dark,
+                        &self.settings,
+                        ax,
+                        ay,
+                        edge,
+                        &self.settings.user_pinned_background_apps,
+                    )
+                };
+                self.hover_flyout_open = false;
+                if let Some((path, pinned)) = result {
+                    self.set_background_pin(&path, pinned);
+                }
+                self.reconcile_pointer_after_interaction();
+                self.update_visuals();
+            }
+            return;
+        }
+        if self.pressed_bin {
+            self.pressed_bin = false;
+            if self.animations_effective() {
+                self.bin_press_scale = self.bin_press_scale.min(0.92);
+                self.bin_press_vel = self.bin_press_vel.min(-1.8);
+            }
+            self.ensure_animation();
+            self.update_visuals();
+            if Self::hit_rect_in_vp(&sm, bin_rc, mx, my) {
+                pins::launch("shell:RecycleBinFolder".to_owned());
+            }
+            return;
+        }
+        if let Some(wid) = self.pressed_widget.take() {
+            self.update_visuals();
+            // The click that merely dismisses a flyout must not re-open it.
+            if self.widget_runtime.hover.is_suppressed(wid, Instant::now()) {
+                self.widget_runtime.hover.clear_suppression();
+                if self.flyout_focus_return != 0 {
+                    restore_app_foreground(self.flyout_focus_return, 0);
+                    self.flyout_focus_return = 0;
+                }
+                return;
+            }
+            if let Some((_, rc)) = wrects
+                .iter()
+                .find(|(id, rc)| *id == wid && Self::hit_rect_in_vp(&sm, Some(*rc), mx, my))
+            {
+                let rel_x = mx - rc.0;
+                let width = (rc.2 - rc.0).max(1.0);
+                // N6: the Media chip's album art cycles between SMTC sessions.
+                if dynamic_island::media_album_art_hit(wid, rel_x, rc.3 - rc.1) {
+                    dynamic_island::cycle_media_session_async();
+                    self.refresh_widgets_throttled();
+                    self.update_visuals();
+                    return;
+                }
+                let outcome =
+                    self.widget_runtime
+                        .handle_direct_click(wid, rel_x, width, &mut self.settings);
+                match outcome {
+                    widgets::DirectClickOutcome::SettingsChanged => {
+                        let _ = opentaskbar_core::settings::save_to(
+                            &opentaskbar_core::settings::settings_path(),
+                            &self.settings,
+                        );
+                        self.reload_settings_live();
+                    }
+                    widgets::DirectClickOutcome::Handled => {
+                        self.refresh_widgets_throttled();
+                        self.update_visuals();
+                    }
+                    widgets::DirectClickOutcome::OpenFlyout => {
+                        crate::ui::flyout::set_next_hover_anchor(None);
+                        let changed = self.open_widget_flyout_at(wid, *rc);
+                        if changed {
+                            let _ = opentaskbar_core::settings::save_to(
+                                &opentaskbar_core::settings::settings_path(),
+                                &self.settings,
+                            );
+                            self.reload_settings_live();
+                        } else {
+                            self.refresh_widgets_throttled();
+                            self.update_visuals();
+                        }
+                    }
+                }
+            }
+            return;
+        }
+        let was_drag = self.finish_drag();
+        // Re-hit-test on release like every other target: a modal, a slot list
+        // refresh or an auto-hide slide can invalidate the press snapshot, while
+        // `hovered_idx` alone is never a valid click target.
+        let clicked_idx = self
+            .pressed_idx
+            .take()
+            .or_else(|| had_dock_press.then(|| self.app_slot_at(mx, my)).flatten());
+        if was_drag {
+            self.ensure_animation();
+            self.update_visuals();
+            return;
+        }
+
+        if let Some(idx) = clicked_idx
+            && let Some(slot) = self.slots.get_mut(idx)
+        {
+            let group_index = slot.group_index;
+            let shift = win32::is_shift_down();
+            let ctrl = win32::is_ctrl_down();
+            let hwnds = slot.hwnds();
+            let slot_windows = slot.windows.clone();
+            let launch_path = slot.launch_path.clone();
+            let identities: Vec<(usize, u32)> =
+                slot.windows.iter().map(|w| (w.hwnd, w.pid)).collect();
+            let animations_on = effective_animations_enabled(
+                self.settings.animations_enabled,
+                self.settings.focus_mode,
+            );
+            if animations_on {
+                // Inject crisp tap impulse so ultra-fast clicks always feel tactile.
+                slot.press_scale = slot.press_scale.min(0.92);
+                slot.press_vel = slot.press_vel.min(-1.8);
+                if hwnds.is_empty() || shift {
+                    // Cold launch or Shift+click new instance: 2-arc parabolic gravity bounce.
+                    slot.bounce_started = Some(Instant::now());
+                    slot.bounce_kind = BounceKind::Launch;
+                } else if hwnds.len() == 1 && unsafe { IsIconic(hwnds[0] as HWND) != 0 } {
+                    // Restoring a minimized window: crisp 0.26s hop.
+                    slot.bounce_started = Some(Instant::now());
+                    slot.bounce_kind = BounceKind::Restore;
+                } else {
+                    // Already-running visible window click: no full launch bounce.
+                    slot.bounce_started = None;
+                }
+            }
+            self.ensure_animation();
+            self.update_visuals();
+
+            if let Some(gidx) = group_index {
+                self.open_group_flyout(gidx, &launch_path);
+                return;
+            }
+
+            // WS-10: a multi-window click opens the picker on this dock's monitor.
+            // A secondary dock instance reaches the exact same path with its own
+            // HWND/monitor, so the mirror slot is wired without a special case.
+            // Shift+click keeps the classic "launch a new instance" behaviour.
+            let picker_opened = !shift && self.show_picker_for_windows(&slot_windows, &launch_path);
+            if picker_opened {
+                self.reassert_taskbar_hidden_after_modal();
+            }
+            if !picker_opened && (shift || !tracker::activate_or_toggle_verified(&identities)) {
+                pins::launch_app(launch_path, hwnds.first().copied(), ctrl && shift);
+            }
+        } else {
+            self.update_visuals();
+        }
+    }
+
+    pub(crate) fn handle_mbutton_down(&mut self, mx: f32) {
+        self.hide_preview_now();
+        // Capture on every middle press, including a non-scrollable dock: without
+        // it a drag that leaves the window loses the matching WM_MBUTTONUP and
+        // leaves the dock (or the shell) in a stuck press state.
+        acquire_capture(self.hwnd as HWND, CAP_MIDDLE);
+        if has_scroll_overflow(self.live_scroll_metrics().max_scroll) {
+            self.scroll_pan = Some((mx, self.scroll_offset, false));
+        }
+    }
+
+    pub(crate) fn handle_mbutton_up(&mut self) {
+        self.hide_preview_now();
+        release_capture(CAP_MIDDLE);
+        if let Some(index) = self.hovered_tray_pin
+            && let Some(path) = self
+                .settings
+                .user_pinned_background_apps
+                .get(index)
+                .cloned()
+        {
+            tray::close_pinned_app(self.hwnd, &path);
+            return;
+        }
+        if let Some((_, _, moved)) = self.scroll_pan.take()
+            && moved
+        {
+            return;
+        }
+        // Widget chips own their middle click (mute, play/pause, lap, refresh, ...).
+        if let Some(wid) = self.hovered_widget {
+            if self.widget_runtime.handle_middle_click(wid, &self.settings) {
+                let _ = self.refresh_widgets();
+                self.tooltip_cache = None;
+                self.update_visuals();
+            }
+            return;
+        }
+        if let Some(idx) = self.hovered_idx
+            && let Some(slot) = self.slots.get_mut(idx)
+        {
+            match self.settings.middle_click_action {
+                MiddleClickAction::NewWindow => {
+                    if effective_animations_enabled(
+                        self.settings.animations_enabled,
+                        self.settings.focus_mode,
+                    ) {
+                        slot.bounce_started = Some(Instant::now());
+                        slot.bounce_kind = BounceKind::Launch;
+                    }
+                    let launch_path = slot.launch_path.clone();
+                    let window = slot.windows.first().map(|window| window.hwnd);
+                    self.ensure_animation();
+                    pins::launch_app(launch_path, window, false);
+                }
+                MiddleClickAction::CloseWindow => {
+                    let windows: Vec<(usize, u32)> =
+                        slot.windows.iter().map(|w| (w.hwnd, w.pid)).collect();
+                    for (hwnd, pid) in windows {
+                        tracker::close_window_verified(hwnd, pid);
+                    }
+                }
+                MiddleClickAction::Nothing => {}
+            }
+        }
+    }
+
+    /// Widget chip under `(mx, my)` for wheel routing. Uses the full pill height
+    /// (no 6 DIP top/bottom dead band like the hover/click rects).
+    pub(crate) fn wheel_widget_at(&self, mx: f32, my: f32) -> Option<&'static str> {
+        let (pill_left, pill_top, pill_w, pill_h) = self.live_pill_geometry();
+        if my < pill_top || my > pill_top + pill_h {
+            return None;
+        }
+        let sm = self.scroll_metrics_for_pill(pill_left, pill_w);
+        if mx < sm.vp_left || mx > sm.vp_right {
+            return None;
+        }
+        let (_, _, rects) = self.right_widget_rects_dips();
+        rects
+            .into_iter()
+            .find(|(_, (l, _, r, _))| mx >= *l && mx <= *r)
+            .map(|(id, _)| id)
+    }
+
+    /// Applies one volume wheel step and repaints `%`, speaker glyph and tooltip
+    /// on the same frame (unthrottled).
+    pub(crate) fn apply_volume_wheel(&mut self, delta: i16) {
+        self.widget_runtime.adjust_volume_wheel(i32::from(delta));
+        let _ = self.refresh_widgets();
+        self.tooltip_cache = None;
+        self.update_visuals();
+    }
+
+    pub(crate) fn handle_mouse_wheel(&mut self, mx: f32, my: f32, delta: i16, horizontal: bool) {
+        if delta == 0 {
+            return;
+        }
+        let hit_widget = self.wheel_widget_at(mx, my);
+        if !horizontal {
+            match hit_widget.map(registry::canonical_widget_id) {
+                // Only the Audio chip owns the volume wheel; Media does not adjust system volume
+                // on scroll, and `wheel_volume_enabled` governs dock-wide background scrolling.
+                Some("audio") => {
+                    self.apply_volume_wheel(delta);
+                    return;
+                }
+                Some("keyboard") => {
+                    self.note_external_foreground();
+                    if self.keyboard_target_hwnd != 0 {
+                        self.widget_runtime
+                            .set_keyboard_target_hwnd(self.keyboard_target_hwnd);
+                    }
+                    self.widget_runtime.cycle_keyboard_layout(delta < 0);
+                    let _ = self.refresh_widgets();
+                    self.tooltip_cache = None;
+                    self.update_visuals();
+                    return;
+                }
+                _ => {}
+            }
+        }
+        let sm = self.live_scroll_metrics();
+        if sm.max_scroll > 0.5 && delta != 0 {
+            let step = wheel_scroll_step(
+                layout::size_profile(&self.settings).cell,
+                slot_gap(&self.settings),
+            );
+            let signed =
+                wheel_to_axis_delta(delta, horizontal, effective_edge(&self.settings), step);
+            let base = if (self.scroll_offset - self.scroll_target).abs() > 1.0
+                && signed.signum() == (self.scroll_target - self.scroll_offset).signum()
+            {
+                self.scroll_target
+            } else {
+                self.scroll_offset
+            };
+            self.scroll_target = (base + signed).clamp(0.0, sm.max_scroll);
+            self.ensure_animation();
+            self.update_visuals();
+            return;
+        }
+        let over_slot = self.hovered_idx.or_else(|| self.slot_index_at(mx));
+        if !horizontal
+            && let Some(idx) = over_slot
+            && let Some(slot) = self.slots.get(idx)
+        {
+            if !slot.windows.is_empty() {
+                let hwnds = slot.hwnds();
+                tracker::cycle_windows(&hwnds, delta < 0);
+            }
+            return;
+        }
+        // Dock-wide background wheel (outside widgets and app icons) adjusts the
+        // volume only when the user enabled it.
+        if !horizontal && hit_widget.is_none() && self.settings.wheel_volume_enabled {
+            self.apply_volume_wheel(delta);
+        }
+    }
+
+    pub(crate) fn toggle_pin_for_slot(&mut self, idx: usize) {
+        let Some(slot) = self.slots.get(idx).cloned() else {
+            return;
+        };
+        let pin_target = slot_pin_target(&slot);
+        self.set_dock_pin(&pin_target, !slot.pinned);
+    }
+
+    /// Matches a live or pinned slot by HWND first, then by executable path
+    /// against running windows, `launch_path`, `icon_candidates`, and real exe.
+    pub(crate) fn find_slot_index_for_hwnd(&self, target_hwnd: usize) -> Option<usize> {
+        if target_hwnd == 0 {
+            return None;
+        }
+        if let Some(idx) = self.slots.iter().position(|slot| {
+            slot.windows.iter().any(|w| w.hwnd == target_hwnd)
+                || slot.rep_hwnd == Some(target_hwnd as isize)
+        }) {
+            return Some(idx);
+        }
+        let exe = exe_path_from_hwnd(target_hwnd as HWND);
+        if exe.is_empty() || is_frame_host_exe(&exe) {
+            return None;
+        }
+        self.find_slot_index_for_path(&exe)
+    }
+
+    pub(crate) fn find_slot_index_for_path(&self, exe_or_launch: &str) -> Option<usize> {
+        let target = exe_or_launch.trim();
+        if target.is_empty() {
+            return None;
+        }
+        self.slots.iter().position(|slot| {
+            slot.launch_path.eq_ignore_ascii_case(target)
+                || slot
+                    .icon_candidates
+                    .iter()
+                    .any(|cand| cand.eq_ignore_ascii_case(target))
+                || slot_real_exe_path(slot, &self.pins, &self.running_windows)
+                    .is_some_and(|real| real.eq_ignore_ascii_case(target))
+                || slot.windows.iter().any(|w| {
+                    self.running_windows
+                        .iter()
+                        .find(|rw| rw.hwnd == w.hwnd)
+                        .is_some_and(|rw| {
+                            !is_frame_host_exe(&rw.exe_path)
+                                && rw.exe_path.eq_ignore_ascii_case(target)
+                        })
+                })
+        })
+    }
+}
+
+impl Drop for DockState {
+    fn drop(&mut self) {
+        if self.power_notify != 0 {
+            unsafe {
+                let _ = UnregisterPowerSettingNotification(self.power_notify);
+            }
+            self.power_notify = 0;
+        }
+        let (lock, cvar) = &*self.anim_signal;
+        // Serialize shutdown with the VSync producer's HWND post: the producer
+        // checks `shutdown` while holding this same mutex, so no message can be
+        // posted to an HWND that is already being destroyed.
+        let mut guard = lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.shutdown.store(true, Ordering::Relaxed);
+        // Wake the condvar during teardown even if its mutex was poisoned.
+        *guard = true;
+        drop(guard);
+        cvar.notify_all();
+    }
+}
+
+#[cfg(test)]
+#[path = "../../../tests/unit/dock/input_tests.rs"]
+mod tests;

@@ -1,0 +1,254 @@
+// Legacy Win32/DirectComposition/GPUI FFI glue; new unsafe blocks must carry SAFETY comments.
+#![allow(clippy::borrow_as_ptr, clippy::undocumented_unsafe_blocks)]
+use crate::dock::dcomp::*;
+
+/// Shared widget card material used by every dock widget so all cards read as one family:
+/// a frosted-glass surface (vertical fill gradient), a 1px rim that is brightest at the top edge,
+/// and a thin specular line under the rim. Hover and press raise fill and rim opacity.
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn draw_chip_card(
+    style: &ChipCardStyle,
+    dc: &ID2D1DeviceContext,
+    width_dips: f32,
+    height_dips: f32,
+    is_dark: bool,
+    _active_tint: Option<Rgb>,
+    interaction: WidgetInteraction,
+    border_rgb: Option<Rgb>,
+    border_width_dips: f32,
+) -> Result<()> {
+    let ink = if is_dark { 0xff } else { 0x00 };
+    let rounded = |radius: f32, inset: f32| D2D1_ROUNDED_RECT {
+        rect: D2D_RECT_F {
+            left: inset,
+            top: inset,
+            right: (width_dips - inset).max(inset),
+            bottom: (height_dips - inset).max(inset),
+        },
+        radiusX: (radius - inset).max(0.0),
+        radiusY: (radius - inset).max(0.0),
+    };
+
+    // Dynamic Island: frameless chip, only a soft rounded hover/press pill.
+    if style.chrome == ChipChrome::Bare {
+        let alpha = match interaction {
+            WidgetInteraction::Idle => return Ok(()),
+            WidgetInteraction::Hovered(_) => 0.08,
+            WidgetInteraction::Pressed(_) => 0.13,
+        };
+        let radius = 12.0_f32.min(height_dips * 0.5);
+        unsafe {
+            let brush = dc.CreateSolidColorBrush(&color_rgba(ink, ink, ink, alpha), None)?;
+            dc.FillRoundedRectangle(&rounded(radius, 0.0), &brush);
+        }
+        return Ok(());
+    }
+
+    if style.surface.background == opentaskbar_core::settings::SurfaceBackground::None
+        && matches!(interaction, WidgetInteraction::Idle)
+        && border_rgb.is_none()
+    {
+        return Ok(());
+    }
+
+    if matches!(
+        style.surface.background,
+        opentaskbar_core::settings::SurfaceBackground::Solid
+            | opentaskbar_core::settings::SurfaceBackground::TrueBlack
+    ) {
+        let true_black =
+            style.surface.background == opentaskbar_core::settings::SurfaceBackground::TrueBlack;
+        let alpha = if true_black {
+            1.0
+        } else {
+            style.surface.opacity as f32
+        };
+        let (r, g, b) = if true_black {
+            (0, 0, 0)
+        } else if is_dark {
+            (24, 24, 27)
+        } else {
+            (255, 255, 255)
+        };
+        unsafe {
+            let brush = dc.CreateSolidColorBrush(&color_rgba(r, g, b, alpha), None)?;
+            dc.FillRoundedRectangle(&rounded(island_geo::CHIP_RADIUS_DIPS, 0.0), &brush);
+            if let Some(rgb) = border_rgb
+                && border_width_dips > 0.0
+            {
+                let border =
+                    dc.CreateSolidColorBrush(&color_rgba(rgb.0, rgb.1, rgb.2, 0.85), None)?;
+                dc.DrawRoundedRectangle(
+                    &rounded(island_geo::CHIP_RADIUS_DIPS, border_width_dips * 0.5),
+                    &border,
+                    border_width_dips,
+                    None,
+                );
+            }
+        }
+        return Ok(());
+    }
+
+    // Theme pack / editor overrides: tint the card from `ThemeManager` tokens.
+    if let Some(theme) = style.themed {
+        let radius = style.radius(height_dips);
+        let solid = |color: design::tokens::Rgba, alpha_scale: f32| {
+            color_rgba(
+                color.r,
+                color.g,
+                color.b,
+                (f32::from(color.a) / 255.0 * alpha_scale).clamp(0.0, 1.0),
+            )
+        };
+        unsafe {
+            if let Some(fill) = theme.fill {
+                let brush =
+                    dc.CreateSolidColorBrush(&solid(fill, style.surface.opacity as f32), None)?;
+                dc.FillRoundedRectangle(&rounded(radius, 0.0), &brush);
+            } else {
+                let base_alpha = if is_dark { 0.08 } else { 0.06 };
+                let brush = dc.CreateSolidColorBrush(
+                    &color_rgba(ink, ink, ink, base_alpha * style.surface.opacity as f32),
+                    None,
+                )?;
+                dc.FillRoundedRectangle(&rounded(radius, 0.0), &brush);
+            }
+            let overlay = match interaction {
+                WidgetInteraction::Idle => None,
+                WidgetInteraction::Hovered(_) => Some(theme.hover.map_or_else(
+                    || color_rgba(ink, ink, ink, if is_dark { 0.10 } else { 0.07 }),
+                    |c| solid(c, 1.0),
+                )),
+                WidgetInteraction::Pressed(_) => Some(theme.pressed.or(theme.hover).map_or_else(
+                    || color_rgba(ink, ink, ink, if is_dark { 0.16 } else { 0.12 }),
+                    |c| solid(c, if theme.pressed.is_some() { 1.0 } else { 1.4 }),
+                )),
+            };
+            if let Some(color) = overlay {
+                let brush = dc.CreateSolidColorBrush(&color, None)?;
+                dc.FillRoundedRectangle(&rounded(radius, 0.0), &brush);
+            }
+            let stroke = match (border_rgb, theme.stroke) {
+                (Some(rgb), _) if border_width_dips > 0.0 => {
+                    Some((color_rgba(rgb.0, rgb.1, rgb.2, 0.85), border_width_dips))
+                }
+                (_, Some(token)) => Some((solid(token, 1.0), 1.0)),
+                _ => None,
+            };
+            if let Some((color, width)) = stroke {
+                let brush = dc.CreateSolidColorBrush(&color, None)?;
+                dc.DrawRoundedRectangle(&rounded(radius, width * 0.5), &brush, width, None);
+            }
+        }
+        return Ok(());
+    }
+
+    // (top fill alpha, bottom fill alpha, rim top alpha, rim bottom alpha, specular alpha)
+    let (fill_top, fill_bottom, rim_top, rim_bottom, specular) = match (is_dark, interaction) {
+        (true, WidgetInteraction::Idle) => (0.105, 0.050, 0.24, 0.06, 0.14),
+        (true, WidgetInteraction::Hovered(_)) => (0.170, 0.100, 0.34, 0.12, 0.22),
+        (true, WidgetInteraction::Pressed(_)) => (0.230, 0.150, 0.28, 0.14, 0.10),
+        (false, WidgetInteraction::Idle) => (0.075, 0.045, 0.14, 0.06, 0.55),
+        (false, WidgetInteraction::Hovered(_)) => (0.115, 0.075, 0.20, 0.09, 0.70),
+        (false, WidgetInteraction::Pressed(_)) => (0.165, 0.120, 0.22, 0.11, 0.35),
+    };
+    let base = if is_dark { 0xff } else { 0x00 };
+    let rim_base = if is_dark { 0xff } else { 0x00 };
+    let gradient = |top: f32, bottom: f32, c: u8| -> Result<ID2D1LinearGradientBrush> {
+        unsafe {
+            linear_grad_brush(
+                dc,
+                (0.0, 0.0),
+                (0.0, height_dips),
+                &[
+                    (0.0, color_rgba(c, c, c, top * style.surface.opacity as f32)),
+                    (
+                        1.0,
+                        color_rgba(c, c, c, bottom * style.surface.opacity as f32),
+                    ),
+                ],
+            )
+        }
+    };
+    unsafe {
+        let fill_rr = rrect(
+            0.0,
+            0.0,
+            width_dips,
+            height_dips,
+            island_geo::CHIP_RADIUS_DIPS,
+        );
+        dc.FillRoundedRectangle(&fill_rr, &gradient(fill_top, fill_bottom, base)?);
+        let rim_rr = rrect(0.5, 0.5, width_dips - 0.5, height_dips - 0.5, 11.5);
+        dc.DrawRoundedRectangle(
+            &rim_rr,
+            &gradient(rim_top, rim_bottom, rim_base)?,
+            1.0,
+            None,
+        );
+        if let Some(rgb) = border_rgb
+            && border_width_dips > 0.0
+        {
+            let brush = dc.CreateSolidColorBrush(&color_rgba(rgb.0, rgb.1, rgb.2, 0.85), None)?;
+            dc.DrawRoundedRectangle(&rim_rr, &brush, border_width_dips, None);
+        }
+        if specular > 0.0 {
+            let line = dc.CreateSolidColorBrush(&color_rgba(0xff, 0xff, 0xff, specular), None)?;
+            dc.DrawLine(
+                Vector2 { X: 12.0, Y: 1.5 },
+                Vector2 {
+                    X: width_dips - 12.0,
+                    Y: 1.5,
+                },
+                &line,
+                1.0,
+                None,
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Exact `WidgetCardBorder` / `WidgetCardButton` hover/press-only overlay (transparent at rest,
+/// `#22FFFFFF` dark / `#18000000` light hover, `#38FFFFFF` / `#2A000000` press, `WidgetRadius = 12`).
+/// Used where a widget paints its own full-card surface (the liquid Battery card).
+pub unsafe fn draw_chip_overlay(
+    dc: &ID2D1DeviceContext,
+    width_dips: f32,
+    height_dips: f32,
+    is_dark: bool,
+    interaction: WidgetInteraction,
+) -> Result<()> {
+    let fill_c = match interaction {
+        WidgetInteraction::Idle => return Ok(()),
+        WidgetInteraction::Hovered(_) => {
+            if is_dark {
+                color_rgba(0xff, 0xff, 0xff, 0x22 as f32 / 255.0)
+            } else {
+                color_rgba(0x00, 0x00, 0x00, 0x18 as f32 / 255.0)
+            }
+        }
+        WidgetInteraction::Pressed(_) => {
+            if is_dark {
+                color_rgba(0xff, 0xff, 0xff, 0x38 as f32 / 255.0)
+            } else {
+                color_rgba(0x00, 0x00, 0x00, 0x2a as f32 / 255.0)
+            }
+        }
+    };
+    let rr = D2D1_ROUNDED_RECT {
+        rect: D2D_RECT_F {
+            left: 0.0,
+            top: 0.0,
+            right: width_dips,
+            bottom: height_dips,
+        },
+        radiusX: 12.0,
+        radiusY: 12.0,
+    };
+    unsafe {
+        let fb = dc.CreateSolidColorBrush(&fill_c, None)?;
+        dc.FillRoundedRectangle(&rr, &fb);
+    }
+    Ok(())
+}

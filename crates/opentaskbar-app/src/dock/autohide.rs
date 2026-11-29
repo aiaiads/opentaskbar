@@ -1,0 +1,306 @@
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::ref_as_ptr)]
+// Legacy Win32/DirectComposition/GPUI FFI glue; new unsafe blocks must carry SAFETY comments.
+#![allow(clippy::borrow_as_ptr, clippy::undocumented_unsafe_blocks)]
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::fn_params_excessive_bools)]
+use crate::dock::*;
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// Number of docks currently target-hidden. The low-level reveal hook uses this to skip
+/// posting a UI message on every mouse move while every dock is already visible.
+static HIDDEN_DOCK_COUNT: AtomicUsize = AtomicUsize::new(0);
+
+pub(crate) fn hidden_dock_count() -> usize {
+    HIDDEN_DOCK_COUNT.load(Ordering::Relaxed)
+}
+
+pub(crate) fn reset_hidden_dock_count() {
+    HIDDEN_DOCK_COUNT.store(0, Ordering::Relaxed);
+}
+
+/// Pure hit-test policy. A dock that is hiding / hidden must be completely
+/// transparent to pointer input — including the screen-edge band that the old
+/// `hide_progress > 0.5` branch kept as `HTCLIENT`. Using the target flag (not
+/// the slide progress) also makes the dock hittable again the instant a reveal
+/// starts. An interactive drag that began while the dock was still visible
+/// keeps its grab so drag/hover behaviour is unchanged.
+#[must_use]
+pub(crate) const fn dock_input_transparent(
+    target_hidden: bool,
+    drag_active: bool,
+    resize_active: bool,
+    scroll_pan_active: bool,
+) -> bool {
+    target_hidden && !(drag_active || resize_active || scroll_pan_active)
+}
+
+/// Pure policy for the low-level `WH_MOUSE_LL` edge reveal: a pointer moving in
+/// the monitor's trigger band asks a hidden dock to come back. A dock that is
+/// already revealed needs no work, so the UI-thread handler can skip it.
+#[must_use]
+pub(crate) const fn edge_reveal_requested(at_edge: bool, target_hidden: bool) -> bool {
+    at_edge && target_hidden
+}
+
+impl DockState {
+    pub(crate) fn evaluate_auto_hide(&mut self) {
+        self.evaluate_auto_hide_inner(true);
+    }
+
+    /// 200 ms revealed-guard tick: only cached shell data may be read here.
+    /// No overlap rescan, no Start-process validation (WS-2 hot path).
+    pub(crate) fn evaluate_auto_hide_guard(&mut self) {
+        self.evaluate_auto_hide_inner(false);
+    }
+
+    /// Reads `is_anchored()` at most once every `ANCHOR_CACHE_TTL`, and never from
+    /// the 200 ms guard tick. WS-3 owns the >=2 s PID -> exe cache inside the
+    /// shell API; this snapshot keeps its process query off the guard tick too.
+    pub(crate) fn anchored_for_decision(
+        &mut self,
+        now: Instant,
+        allow_cross_process: bool,
+    ) -> bool {
+        if !allow_cross_process {
+            return self.cached_anchored.is_some_and(|(_, value)| value);
+        }
+        let stale = self
+            .cached_anchored
+            .is_none_or(|(at, _)| now.saturating_duration_since(at) >= layout::ANCHOR_CACHE_TTL);
+        if stale {
+            let anchored = opentaskbar_shell::flyout_reposition::is_anchored();
+            self.cached_anchored = Some((now, anchored));
+        }
+        self.cached_anchored.is_some_and(|(_, value)| value)
+    }
+
+    /// A dock hides for a fullscreen app on **its own** monitor. Scans are throttled
+    /// with the same 1 s budget as the overlap scan and never run from the 200 ms
+    /// revealed-guard tick.
+    pub(crate) fn refresh_fullscreen_state(&mut self, now: Instant) {
+        if self
+            .last_fullscreen_scan
+            .is_none_or(|t| now.saturating_duration_since(t) >= layout::OVERLAP_SCAN_MIN_INTERVAL)
+        {
+            self.last_fullscreen_scan = Some(now);
+            let was_hidden = self.fullscreen_on_own_monitor;
+            self.fullscreen_on_own_monitor = win32::is_any_fullscreen_on_monitor(&self.monitor);
+            if self.fullscreen_on_own_monitor && !was_hidden {
+                // A modal picker covers the game while its window is alive.
+                window_picker::request_close_all();
+            }
+        }
+    }
+
+    /// Arms the one Win-key grace window. Every producer (low-level hook, direct
+    /// Win32 key path, keyboard navigation) goes through this gate, so the
+    /// `reveal_dock_on_win_key` / auto-hide settings can never be bypassed.
+    pub(crate) fn arm_win_key_reveal(&mut self) {
+        if win_key_reveal_enabled(
+            self.settings.reveal_dock_on_win_key,
+            self.settings.auto_hide,
+        ) {
+            self.win_key_reveal_until =
+                Some(Instant::now() + Duration::from_millis(layout::WIN_KEY_GRACE_MS));
+        }
+    }
+
+    pub(crate) fn evaluate_auto_hide_inner(&mut self, allow_cross_process: bool) {
+        let now = Instant::now();
+        if allow_cross_process {
+            self.refresh_fullscreen_state(now);
+        }
+        let pointer_busy = self.tracking_mouse
+            || self.drag.is_some()
+            || self
+                .preview
+                .as_deref()
+                .and_then(|p| p.try_borrow().ok())
+                .is_some_and(|p| p.is_visible() || p.is_pointer_inside());
+
+        let win_key_hold = win_key_reveal_enabled(
+            self.settings.reveal_dock_on_win_key,
+            self.settings.auto_hide,
+        ) && self
+            .win_key_reveal_until
+            .is_some_and(|until| Instant::now() < until);
+        let edge = effective_edge(&self.settings);
+        let mut pt = POINT { x: 0, y: 0 };
+        let at_edge = unsafe { GetCursorPos(&mut pt) != 0 }
+            && layout::is_at_edge_trigger(edge, self.monitor.clone(), pt.x, pt.y, self.dpi);
+        let overlap = if self.settings.auto_hide == AutoHideMode::Smart {
+            if allow_cross_process {
+                // `dirty` comes only from a real shell/foreground change; even then
+                // it cannot shorten the 1 s minimum between cross-process scans.
+                let periodic_due = self.last_overlap_scan.is_none_or(|t| {
+                    now.saturating_duration_since(t) >= layout::OVERLAP_SCAN_MIN_INTERVAL
+                });
+                if layout::overlap_scan_due(
+                    self.last_overlap_scan,
+                    self.overlap_dirty,
+                    periodic_due,
+                    now,
+                ) {
+                    self.overlap_dirty = false;
+                    self.last_overlap_scan = Some(now);
+                    self.cached_overlap = self.is_overlapped_by_window();
+                }
+            }
+            // The 200 ms guard tick deliberately reuses the cached result.
+            self.cached_overlap
+        } else {
+            false
+        };
+        // Cached state only: `is_open_now()` walks windows and is reserved for
+        // the WinEvent hook, where it does not block the UI thread.
+        let start_menu_open = crate::platform::start_menu_state::is_open();
+        let anchor_pending = opentaskbar_shell::flyout_reposition::anchor_pending();
+        if allow_cross_process
+            && (anchor_pending != self.last_anchor_pending
+                || start_menu_open != self.last_start_menu_open)
+        {
+            // An attempt concluded or Start visibility changed: the cached
+            // answer is stale and must be re-read on this (non-guard) scan.
+            self.last_anchor_pending = anchor_pending;
+            self.last_start_menu_open = start_menu_open;
+            self.cached_anchored = None;
+        }
+        let anchored = self.anchored_for_decision(now, allow_cross_process);
+        // If the shell's reposition attempt finished without anchoring Start,
+        // hiding the dock is the only way to guarantee no overlap remains.
+        // While the attempt is pending the dock must stay put (no ~800 ms flicker).
+        let should_hide = self.fullscreen_on_own_monitor
+            || start_menu_hide_fallback(
+                start_menu_open,
+                anchored,
+                anchor_pending,
+                self.settings.auto_hide,
+            )
+            || revealed_guard_should_hide(
+                self.settings.auto_hide,
+                pointer_busy,
+                at_edge,
+                overlap,
+                start_menu_open,
+                self.drag.is_some() || self.resize_drag.is_some() || self.scroll_pan.is_some(),
+                win_key_hold,
+            );
+
+        if self.target_hidden != should_hide {
+            if should_hide {
+                HIDDEN_DOCK_COUNT.fetch_add(1, Ordering::Relaxed);
+            } else {
+                HIDDEN_DOCK_COUNT
+                    .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+                        Some(n.saturating_sub(1))
+                    })
+                    .ok();
+            }
+            self.target_hidden = should_hide;
+            self.ensure_animation();
+        }
+        // 200 ms revealed guard: catches missed WM_MOUSELEAVE and foreground shifts.
+        unsafe {
+            if self.settings.auto_hide != AutoHideMode::Disabled && !self.target_hidden {
+                SetTimer(
+                    self.hwnd as HWND,
+                    TIMER_REVEALED_GUARD,
+                    layout::REVEALED_GUARD_MS as u32,
+                    None,
+                );
+            } else {
+                KillTimer(self.hwnd as HWND, TIMER_REVEALED_GUARD);
+            }
+        }
+    }
+
+    /// Checks whether any visible non-minimized, non-cloaked application window overlaps
+    /// this monitor's dock shelf (`DockAutoHideController.EvaluateWindowOverlap`).
+    /// Uses `DWMWA_EXTENDED_FRAME_BOUNDS` for the true visible frame and filters shell
+    /// overlays (Start/Alt+Tab/Task View) via `platform::win32_ex::is_shell_overlay` parity.
+    pub(crate) fn is_overlapped_by_window(&self) -> bool {
+        let rect = compute_window_rect_with(
+            &self.settings,
+            self.slots.len(),
+            self.monitor.clone(),
+            &self.effective,
+        );
+        let edge = effective_edge(&self.settings);
+        let headroom_px = (layout::HEADROOM_DIPS * self.dpi).round() as i32;
+        let (dl, dt, dr, db) = match edge {
+            opentaskbar_core::settings::DockEdge::Bottom => (
+                rect.0,
+                rect.1 + headroom_px,
+                rect.0 + rect.2,
+                rect.1 + rect.3,
+            ),
+            opentaskbar_core::settings::DockEdge::Left => (
+                rect.0,
+                rect.1,
+                rect.0 + rect.2 - headroom_px,
+                rect.1 + rect.3,
+            ),
+            opentaskbar_core::settings::DockEdge::Right => (
+                rect.0 + headroom_px,
+                rect.1,
+                rect.0 + rect.2,
+                rect.1 + rect.3,
+            ),
+        };
+        // Reuse the snapshot taken by `sync_slots`; a second full EnumWindows + OpenProcess pass
+        // per 800 ms poll was the single most expensive part of idle auto-hide evaluation.
+        for win in &self.running_windows {
+            let hwnd = win.hwnd as HWND;
+            unsafe {
+                if hwnd as usize == self.hwnd
+                    || IsWindowVisible(hwnd) == 0
+                    || IsIconic(hwnd) != 0
+                    || win.pid == std::process::id()
+                {
+                    continue;
+                }
+                let mut cloaked: i32 = 0;
+                if DwmGetWindowAttribute(
+                    hwnd,
+                    DWMWA_CLOAKED as u32,
+                    (&mut cloaked as *mut i32).cast(),
+                    size_of::<i32>() as u32,
+                ) == 0
+                    && cloaked != 0
+                {
+                    continue;
+                }
+                // Single source of truth (WS-B): class list plus exe/PID check
+                // for CoreWindow hosts, so a random UWP overlay is not ignored.
+                // The snapshot already holds the exe path, avoiding a second query.
+                if crate::platform::win32_ex::is_shell_overlay_for(win.hwnd, &win.exe_path) {
+                    continue;
+                }
+                let mut rc: RECT = std::mem::zeroed();
+                let hr = DwmGetWindowAttribute(
+                    hwnd,
+                    DWMWA_EXTENDED_FRAME_BOUNDS as u32,
+                    (&mut rc as *mut RECT).cast(),
+                    size_of::<RECT>() as u32,
+                );
+                if hr != 0 && GetWindowRect(hwnd, &mut rc) == 0 {
+                    continue;
+                }
+                if is_full_screen_on_monitor(
+                    (rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top),
+                    self.monitor.clone(),
+                    2,
+                ) || IsZoomed(hwnd) != 0
+                {
+                    return true;
+                }
+                if rc.right > dl && rc.left < dr && rc.bottom > dt && rc.top < db {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+}

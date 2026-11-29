@@ -68,7 +68,7 @@ All paths are Rust-only, from the workspace root:
 - **SEC-01:** Theme ZIP traversal, duplicate entries, reserved Windows names, size limits, import/export symmetry.
 - **SEC-02:** Update asset selection, SHA-256 verification, signing, atomic replacement, backup/rollback.
 - **SEC-03:** Shell command arguments, special-character paths, log privacy, permission boundaries.
-- **REL-01:** Reproducible release, checksums, pinned Actions, Windows test reporting. `check-release-version.ps1` gates tag ↔ Cargo `0.3.5` ↔ MSIX `0.3.5.0`; `package-rust-release.ps1` records watchdog architecture/PE machine/SHA-256 and verifies `checksums.txt` before SLSA attestation.
+- **REL-01:** Reproducible release, checksums, pinned Actions, Windows test reporting. `cargo xtask gate version` gates tag ↔ Cargo `0.3.5` ↔ MSIX `0.3.5.0`; `scripts/release.ps1 -Step package` records watchdog architecture/PE machine/SHA-256 and verifies `checksums.txt` before SLSA attestation.
 - **ARCH-01:** Reduce coupling between GPUI dock, Settings and the shell taskbar session in small tested changes.
 
 ## Cross-cutting regression controls
@@ -112,7 +112,7 @@ Displays / DPI:  <count, layout, per-display scale>
 Steps:           <exact actions, including CLI flags used>
 Expected:        <pass condition from the table>
 Actual:          pass | fail | not run
-Artifacts:       <screenshot/video path, %LOCALAPPDATA%\OpenTaskbar\opentaskbar.log excerpt>
+Artifacts:       <screenshot/video path, %LOCALAPPDATA%\OpenTaskbar\log.txt excerpt>
 Measurements:    <CPU / private bytes / handles if applicable>
 Automated link:  <test file or issue reference>
 ```
@@ -131,7 +131,7 @@ The Rust workspace applies the same three regression classes above through deter
 
 ## Rust live smoke list
 
-Run every row on a real Windows session before signing off a release candidate. Record OS build, commit, EXE architecture, display topology, DPI, actual result and logs; **not run** is the only valid initial status. All diagnostics and journals live in the single shared data folder: `%LOCALAPPDATA%\OpenTaskbar\opentaskbar.log` (rotated copy `opentaskbar.log.old`), `taskbar-state.txt` and `flyout-positions.txt`. There is no second data folder.
+Run every row on a real Windows session before signing off a release candidate. Record OS build, commit, EXE architecture, display topology, DPI, actual result and logs; **not run** is the only valid initial status. All diagnostics and journals live in the single shared data folder: `%LOCALAPPDATA%\OpenTaskbar\log.txt` (rotated copy `log.old.txt`), `taskbar-state.txt` and `flyout-positions.txt`. There is no second data folder.
 
 | # | Smoke case | Steps | Pass condition | Status |
 | :--- | :--- | :--- | :--- | :--- |

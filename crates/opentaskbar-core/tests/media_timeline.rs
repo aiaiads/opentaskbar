@@ -4,6 +4,18 @@
 //! assert that the production implementations in `widgets/media_ext.rs` still
 //! expose the same guards/signatures, including the WS-6 `librewolf_timeline`
 //! and `confirm_seek` surface.
+// Integration tests exercise failure paths by design: `unwrap`/`expect`/`panic!`
+// keep assertions terse, and `let _ = ...` is best-effort cleanup of temp files.
+#![cfg_attr(
+    test,
+    allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::let_underscore_must_use,
+        clippy::let_underscore_untyped
+    )
+)]
 
 mod common;
 

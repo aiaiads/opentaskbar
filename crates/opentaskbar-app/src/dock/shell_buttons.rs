@@ -1,0 +1,237 @@
+// Legacy Win32/DirectComposition/GPUI FFI glue; new unsafe blocks must carry SAFETY comments.
+#![allow(clippy::undocumented_unsafe_blocks)]
+// Best-effort filesystem/registration cleanup; failures are intentionally ignored.
+#![allow(clippy::let_underscore_untyped)]
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::cast_lossless)]
+use crate::dock::*;
+
+pub fn set_win_key_reveal_gate(settings: &DockSettings) {
+    WIN_KEY_REVEAL_GATE.store(
+        win_key_reveal_enabled(settings.reveal_dock_on_win_key, settings.auto_hide),
+        Ordering::Relaxed,
+    );
+}
+
+/// Restores focus to the app that owned the foreground before Start was opened.
+/// `AllowSetForegroundWindow` + `AttachThreadInput` cover the usual foreground
+/// lock when the shell currently owns the foreground. Both fallback results are
+/// checked so a failed attach is never reported as a successful focus return.
+pub fn restore_app_foreground(hwnd: usize, start_hwnd: usize) {
+    // Never hand focus back to the Start flyout itself.
+    if hwnd == 0 || hwnd == start_hwnd {
+        return;
+    }
+    unsafe {
+        let target = hwnd as HWND;
+        if IsWindow(target) == 0 {
+            return;
+        }
+        AllowSetForegroundWindow(ASFW_ANY);
+        let mut granted = SetForegroundWindow(target) != 0;
+        if !granted {
+            let foreground = GetForegroundWindow();
+            if foreground != target {
+                let target_thread = GetWindowThreadProcessId(target, std::ptr::null_mut());
+                let foreground_thread = GetWindowThreadProcessId(foreground, std::ptr::null_mut());
+                if target_thread != 0
+                    && foreground_thread != 0
+                    && target_thread != foreground_thread
+                    && AttachThreadInput(foreground_thread, target_thread, 1) != 0
+                {
+                    granted = SetForegroundWindow(target) != 0;
+                    let _ = AttachThreadInput(foreground_thread, target_thread, 0);
+                }
+            }
+        }
+        if GetForegroundWindow() != target {
+            opentaskbar_core::log::warn(format!(
+                "Focus return failed for {hwnd:#x} (SetForegroundWindow={granted})."
+            ));
+        }
+    }
+}
+
+/// A Start window that was already foreground when the button went down is not
+/// a valid restore target; keep the real app saved before the menu opened.
+pub fn restore_target_for_press(foreground: usize, start_hwnd: usize, dock_hwnd: usize) -> usize {
+    if foreground == 0 || foreground == start_hwnd || foreground == dock_hwnd {
+        0
+    } else {
+        foreground
+    }
+}
+
+pub fn start_toggle_allowed(last_toggle: Option<Instant>, now: Instant) -> bool {
+    last_toggle.is_none_or(|last| now.saturating_duration_since(last) >= START_TOGGLE_DEBOUNCE)
+}
+
+use opentaskbar_core::wide;
+
+pub fn loword_i16(v: isize) -> f32 {
+    (v as u32 & 0xffff) as i16 as f32
+}
+
+pub fn hiword_i16(v: isize) -> f32 {
+    ((v as u32 >> 16) & 0xffff) as i16 as f32
+}
+
+pub fn is_shell_button_visible(settings: &DockSettings, kind: ShellButton) -> bool {
+    match kind {
+        ShellButton::Start => {
+            settings.show_start_button && settings.start_placement != StartButtonPlacement::Hidden
+        }
+        ShellButton::Search => show_search_button(settings),
+        ShellButton::TaskView => show_task_view_button(settings),
+    }
+}
+
+pub fn is_lead_shell_button(settings: &DockSettings, kind: ShellButton) -> bool {
+    is_shell_button_visible(settings, kind)
+        && (kind != ShellButton::Start
+            || layout::start_strip_group(settings) == layout::StartStripGroup::Head)
+}
+
+pub fn lead_shell_count(settings: &DockSettings) -> usize {
+    ShellButton::ALL
+        .iter()
+        .filter(|&&kind| is_lead_shell_button(settings, kind))
+        .count()
+}
+
+/// Width of the lead shell group. When Start is `End` / `InWidgets` it leaves
+/// this group and is laid out with the trailing / widget group instead.
+pub fn shell_lead_width(settings: &DockSettings) -> f32 {
+    let base = layout::size_profile(settings).cell;
+    let count = lead_shell_count(settings);
+    if count == 0 {
+        0.0
+    } else {
+        section_width(base, shell_gap(settings), count) + 17.0
+    }
+}
+
+pub fn shell_section_width(settings: &DockSettings) -> f32 {
+    let base = layout::size_profile(settings).cell;
+    let count = ShellButton::ALL
+        .iter()
+        .filter(|&&k| is_shell_button_visible(settings, k))
+        .count();
+    if count == 0 {
+        0.0
+    } else {
+        section_width(base, shell_gap(settings), count) + 17.0
+    }
+}
+
+pub fn widgets_strip_width(settings: &DockSettings, has_apps: bool) -> f32 {
+    // `active_widgets` already honours the Settings toggle for every widget
+    // (Media included); a second `show_media` gate hid a freshly enabled Media chip.
+    let active = widgets::active_widgets(settings);
+    let start_in_widgets = layout::start_strip_group(settings)
+        == layout::StartStripGroup::InWidgets
+        && is_shell_button_visible(settings, ShellButton::Start);
+    if active.is_empty() && !start_in_widgets {
+        return 0.0;
+    }
+    let gap_before = if has_apps { 8.0 } else { 0.0 };
+    let cards_w: f32 = active
+        .iter()
+        .map(|wd| wd.width_dips + widget_gap(settings))
+        .sum();
+    gap_before
+        + cards_w
+        + if start_in_widgets {
+            layout::size_profile(settings).cell + widget_gap(settings)
+        } else {
+            0.0
+        }
+}
+
+pub fn base_trail_width(settings: &DockSettings) -> f32 {
+    base_trail_width_for(settings)
+}
+
+/// Folder stacks rendered as individual dock icons (one per non-empty path).
+pub fn stack_folder_count(settings: &DockSettings) -> usize {
+    settings
+        .stack_folders
+        .iter()
+        .filter(|path| !path.trim().is_empty())
+        .count()
+}
+
+pub fn app_strip_width(settings: &DockSettings, slot_count: usize) -> f32 {
+    let base = layout::size_profile(settings).cell;
+    let apps = section_width(base, slot_gap(settings), slot_count);
+    let folders = stack_folder_count(settings);
+    if folders == 0 {
+        return apps;
+    }
+    apps + folders as f32 * (base + widget_gap(settings))
+        - if slot_count == 0 {
+            widget_gap(settings)
+        } else {
+            0.0
+        }
+}
+
+pub fn base_trail_width_for(settings: &DockSettings) -> f32 {
+    let mut w = 0.0;
+    let base = layout::size_profile(settings).cell;
+    if settings.show_tray_button {
+        w += base + widget_gap(settings);
+    }
+    if settings.show_recycle_bin {
+        w += base + widget_gap(settings);
+    }
+    if w > 0.0 {
+        w + 13.0 // left TrayGroupDivider + breathing room
+    } else {
+        0.0
+    }
+}
+
+pub fn tray_pin_cell(base: f32) -> f32 {
+    (base * 0.78).max(24.0)
+}
+
+pub fn visible_tray_pin_count(
+    settings: &DockSettings,
+    slot_count: usize,
+    mon_w_dips: f32,
+) -> usize {
+    if !settings.show_tray_button {
+        return 0;
+    }
+    let base = layout::size_profile(settings).cell;
+    let apps = app_strip_width(settings, slot_count);
+    let has_app_items = slot_count > 0 || stack_folder_count(settings) > 0;
+    let magnification = if slot_count > 0 && fisheye_enabled(settings) {
+        base * (1.0 + settings.fisheye_intensity.peak())
+    } else {
+        0.0
+    };
+    let available = mon_w_dips
+        - 16.0
+        - shell_section_width(settings)
+        - widgets_strip_width(settings, has_app_items)
+        - base_trail_width(settings)
+        - apps
+        - magnification
+        - 30.0;
+    ((available.max(0.0) / tray_pin_cell(base)).floor() as usize)
+        .min(settings.user_pinned_background_apps.len())
+}
+
+pub fn widgets_section_width(settings: &DockSettings, slot_count: usize, mon_w_dips: f32) -> f32 {
+    widgets_strip_width(settings, slot_count > 0 || stack_folder_count(settings) > 0)
+        + base_trail_width(settings)
+        + visible_tray_pin_count(settings, slot_count, mon_w_dips) as f32
+            * tray_pin_cell(layout::size_profile(settings).cell)
+}
+
+pub fn tray_pin_rect(tray: DipRect, cell: f32, gap: f32, count: usize, index: usize) -> DipRect {
+    let right = tray.0 - gap - (count - 1 - index) as f32 * cell;
+    (right - cell, tray.1, right, tray.3)
+}

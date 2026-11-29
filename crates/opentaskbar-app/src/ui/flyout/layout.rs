@@ -1,0 +1,668 @@
+// Legacy Win32/DirectComposition/GPUI FFI glue; new unsafe blocks must carry SAFETY comments.
+#![allow(clippy::undocumented_unsafe_blocks)]
+use crate::ui::flyout::*;
+
+#[derive(Clone, Copy)]
+pub struct HitTarget {
+    pub(crate) id: u32,
+    pub(crate) rect: RECT,
+    pub(crate) menu_id: u32,
+    pub(crate) is_slider: bool,
+    /// C2 `SeekSlider`: draggable timeline emitting `LiveEvent::Seek`.
+    pub(crate) is_seek: bool,
+    /// C2 `TextInput`: click focuses an in-place editor.
+    pub(crate) is_text: bool,
+}
+
+impl HitTarget {
+    pub(crate) const fn click(id: u32, rect: RECT) -> Self {
+        Self::with_menu(id, id, rect)
+    }
+
+    pub(crate) const fn with_menu(id: u32, menu_id: u32, rect: RECT) -> Self {
+        Self {
+            id,
+            rect,
+            menu_id,
+            is_slider: false,
+            is_seek: false,
+            is_text: false,
+        }
+    }
+
+    pub(crate) const fn slider(id: u32, rect: RECT, is_seek: bool) -> Self {
+        Self {
+            id,
+            rect,
+            menu_id: id,
+            is_slider: true,
+            is_seek,
+            is_text: false,
+        }
+    }
+
+    pub(crate) const fn text(id: u32, rect: RECT) -> Self {
+        Self {
+            id,
+            rect,
+            menu_id: id,
+            is_slider: false,
+            is_seek: false,
+            is_text: true,
+        }
+    }
+}
+
+pub fn matching_target_index(targets: &[HitTarget], old: HitTarget) -> Option<usize> {
+    targets.iter().position(|target| {
+        target.id == old.id
+            && target.is_slider == old.is_slider
+            && target.is_seek == old.is_seek
+            && target.is_text == old.is_text
+    })
+}
+
+pub fn next_keyboard_target(
+    targets: &[HitTarget],
+    current: Option<usize>,
+    backwards: bool,
+    live: bool,
+) -> Option<usize> {
+    let count = targets.len();
+    if count == 0 {
+        return None;
+    }
+    let mut index = current.filter(|&index| index < count);
+    for _ in 0..count {
+        let next = match (index, backwards) {
+            (Some(index), false) => (index + 1) % count,
+            (Some(index), true) => (index + count - 1) % count,
+            (None, false) => 0,
+            (None, true) => count - 1,
+        };
+        if !targets[next].is_slider || live {
+            return Some(next);
+        }
+        index = Some(next);
+    }
+    None
+}
+
+#[derive(Debug, PartialEq)]
+pub enum KeyboardTargetAction {
+    Activate(u32),
+    Edit(u32),
+    Adjust { id: u32, ratio: f32, seek: bool },
+}
+
+pub fn keyboard_target_action(
+    target: HitTarget,
+    key: u16,
+    spec: &FlyoutSpec,
+    live: bool,
+) -> Option<KeyboardTargetAction> {
+    if target.is_slider {
+        if !live {
+            return None;
+        }
+        let delta = match key {
+            VK_LEFT | VK_DOWN => -0.05,
+            VK_RIGHT | VK_UP => 0.05,
+            _ => return None,
+        };
+        let ratio = spec.blocks.iter().find_map(|block| match block {
+            FlyoutBlock::AudioSliderSection {
+                slider_id, ratio, ..
+            } if !target.is_seek && *slider_id == target.id => Some(*ratio),
+            FlyoutBlock::SeekSlider { id, ratio, .. } if target.is_seek && *id == target.id => {
+                Some(*ratio)
+            }
+            _ => None,
+        })?;
+        if !ratio.is_finite() {
+            return None;
+        }
+        return Some(KeyboardTargetAction::Adjust {
+            id: target.id,
+            ratio: (ratio + delta).clamp(0.0, 1.0),
+            seek: target.is_seek,
+        });
+    }
+    if target.is_text {
+        return (key == VK_RETURN).then_some(KeyboardTargetAction::Edit(target.id));
+    }
+    if !matches!(key, VK_RETURN | VK_SPACE) {
+        return None;
+    }
+    Some(KeyboardTargetAction::Activate(target.id))
+}
+
+#[inline]
+pub const fn rect_i32(left: i32, top: i32, right: i32, bottom: i32) -> RECT {
+    RECT {
+        left,
+        top,
+        right,
+        bottom,
+    }
+}
+
+/// Null-terminated, empty-safe wrapper around `user32!DrawTextW` (kept for unit test coverage).
+#[cfg(test)]
+pub unsafe fn draw_gdi_text(hdc: HDC, text: &str, rc: &mut RECT, format: u32) {
+    if text.is_empty() {
+        return;
+    }
+    let mut buf: Vec<u16> = text.encode_utf16().chain(Some(0)).collect();
+    let len = (buf.len() - 1) as i32;
+    unsafe {
+        DrawTextW(hdc, buf.as_mut_ptr(), len, rc, format);
+    }
+}
+
+#[cfg(test)]
+pub fn rgb(r: u8, g: u8, b: u8) -> u32 {
+    u32::from(r) | (u32::from(g) << 8) | (u32::from(b) << 16)
+}
+
+#[cfg(test)]
+pub fn blend_rgb(from: u32, to: u32, t: f32) -> u32 {
+    let channel = |shift: u32| {
+        let a = ((from >> shift) & 0xff) as f32;
+        let b = ((to >> shift) & 0xff) as f32;
+        ((a + (b - a) * t.clamp(0.0, 1.0)).round() as u32) & 0xff
+    };
+    rgb(channel(0) as u8, channel(8) as u8, channel(16) as u8)
+}
+
+/// Shared slider track + filled bar + halo + circular thumb painter (`AudioSliderSection` & `SeekSlider`).
+#[allow(clippy::too_many_arguments)]
+pub fn draw_slider_track(
+    d2d: &DcD2d,
+    left: f32,
+    width: f32,
+    mid_y: f32,
+    ratio: f32,
+    hot: bool,
+    dpi: f32,
+    track_col: D2D1_COLOR_F,
+    fill_col: D2D1_COLOR_F,
+    ring_col: D2D1_COLOR_F,
+    thumb_core: D2D1_COLOR_F,
+    thumb_halo: D2D1_COLOR_F,
+) {
+    let sf = |v: f32| v * dpi;
+    let tr_h = sf(5.0).max(4.0);
+    let tr_r = tr_h * 0.5;
+    d2d.fill_rrect(
+        left,
+        mid_y - tr_r,
+        left + width,
+        mid_y + tr_r,
+        tr_r,
+        track_col,
+    );
+    let fill_w = width * ratio.clamp(0.0, 1.0);
+    if fill_w > sf(2.0) {
+        d2d.fill_rrect(
+            left,
+            mid_y - tr_r,
+            left + fill_w,
+            mid_y + tr_r,
+            tr_r,
+            fill_col,
+        );
+    }
+    let thumb_r = if hot { sf(6.5) } else { sf(5.5) };
+    let tx = (left + fill_w).clamp(left + thumb_r, left + width - thumb_r);
+    if hot {
+        d2d.fill_circle(tx, mid_y, thumb_r + sf(3.5), thumb_halo);
+    }
+    d2d.fill_circle(tx, mid_y, thumb_r, thumb_core);
+    d2d.stroke_circle(tx, mid_y, thumb_r, ring_col, sf(1.6).max(1.2));
+}
+
+/// Background-app row: `[app | pin | close]`. The two actions are 30 DIP square pills
+/// separated by a 5 DIP gap; the gap belongs to no target.
+pub fn app_row_targets(left: i32, right: i32, top: i32, dpi: f32) -> [RECT; 3] {
+    let action_w = (30.0 * dpi).round() as i32;
+    let gap = (5.0 * dpi).round() as i32;
+    let bottom = top + (42.0 * dpi).round() as i32;
+    let pin_left = right - action_w * 2 - gap;
+    let close_left = right - action_w;
+    [
+        (left, pin_left),
+        (pin_left, close_left - gap),
+        (close_left, right),
+    ]
+    .map(|(left, right)| RECT {
+        left,
+        top,
+        right,
+        bottom,
+    })
+}
+
+pub fn is_single_pua_glyph(s: &str) -> Option<char> {
+    let mut chars = s.chars();
+    let ch = chars.next()?;
+    if chars.next().is_none() && (0xE000..=0xF8FF).contains(&(ch as u32)) {
+        Some(ch)
+    } else {
+        None
+    }
+}
+
+pub fn is_audio_input_label(label: &str) -> bool {
+    label == loc::t("AudioInput") || label.eq_ignore_ascii_case("input")
+}
+
+/// Column count and per-tile width for `ToggleGrid`/`IconToggleGrid`.
+/// Drops from 2 columns to 1 column on narrow flyouts so tiles never overflow `content_w`.
+pub fn toggle_grid_layout(content_w: i32, gap: i32, min_tile_w: i32) -> (usize, i32) {
+    let two_col_w = (content_w - gap) / 2;
+    if two_col_w >= min_tile_w {
+        (2, two_col_w)
+    } else {
+        (1, content_w.max(1))
+    }
+}
+
+/// Computes the right-hand badge column width (in physical pixels) for
+/// `FlyoutBlock::ActionRow`, clamped to `[52 DIP, content_wf * 0.44]` so
+/// localized count labels (e.g. `"2 uygulama"`, `"2 applications"`,
+/// `"2 aplicaciones"`) render without ellipsis while keeping the title bounded.
+#[must_use]
+pub fn action_row_badge_width(badge: &str, content_wf: f32, dpi: f32) -> f32 {
+    let min_w = 52.0 * dpi;
+    let max_w = (content_wf * 0.44).max(min_w);
+    let font_px = design::fonts::scaled_size(11.0 * dpi).max(9.0);
+    let mut advance_em = 0.0_f32;
+    for ch in badge.chars() {
+        advance_em += if ch.is_ascii_whitespace() {
+            0.34
+        } else if matches!(
+            ch,
+            'i' | 'l' | 'I' | '!' | '.' | ',' | ':' | ';' | '|' | '\'' | '1'
+        ) {
+            0.42
+        } else if matches!(ch, 'm' | 'w' | 'M' | 'W' | '@' | '%' | '—') {
+            0.85
+        } else if ch.is_ascii() {
+            0.62
+        } else if (ch as u32) >= 0x2E80 {
+            1.05
+        } else {
+            0.66
+        };
+    }
+    let estimated = advance_em * font_px + 10.0 * dpi;
+    estimated.clamp(min_w, max_w)
+}
+
+/// Vertical advance (physical px) of one `FlyoutBlock` in both `layout_flyout` and `paint`.
+/// Keeping layout and viewport culling on a single helper ensures culled rows stay pixel-exact.
+#[must_use]
+pub fn block_height_px(block: &FlyoutBlock, dpi: f32) -> i32 {
+    block_height_px_for_width(block, dpi, (320.0 * dpi).round() as i32)
+}
+
+#[must_use]
+pub fn block_height_px_for_width(block: &FlyoutBlock, dpi: f32, content_w: i32) -> i32 {
+    let s = |v: f32| (v * dpi).round() as i32;
+    match block {
+        FlyoutBlock::Hero { caption, large, .. } => {
+            let val_h = if *large { s(46.0) } else { s(34.0) };
+            val_h + if caption.is_some() { s(22.0) } else { s(6.0) }
+        }
+        FlyoutBlock::HeroHeader { .. } => s(52.0),
+        FlyoutBlock::CalendarGrid { .. } => s(30.0) + s(8.0) + s(20.0) + 6 * s(32.0) + s(6.0),
+        FlyoutBlock::AudioSliderSection { .. } => s(22.0) + s(32.0) + s(8.0) + s(24.0),
+        FlyoutBlock::MetricTiles(tiles) => {
+            let rows = tiles.len().div_ceil(2) as i32;
+            rows * s(48.0) + (rows - 1).max(0) * s(8.0) + s(6.0)
+        }
+        FlyoutBlock::BadgeRow { .. } => s(38.0) + s(4.0),
+        FlyoutBlock::StatusHeader { .. } => s(28.0) + s(6.0),
+        FlyoutBlock::ToggleGrid(tiles) => {
+            let (cols, _) = toggle_grid_layout(content_w, s(8.0), s(80.0));
+            let rows = tiles.len().div_ceil(cols) as i32;
+            rows * s(52.0) + (rows - 1).max(0) * s(8.0) + s(6.0)
+        }
+        FlyoutBlock::IconToggleGrid(tiles) => {
+            let (cols, _) = toggle_grid_layout(content_w, s(8.0), s(80.0));
+            let rows = tiles.len().div_ceil(cols) as i32;
+            rows * s(56.0) + (rows - 1).max(0) * s(8.0) + s(6.0)
+        }
+        FlyoutBlock::GlyphStatRow { .. } => s(30.0),
+        FlyoutBlock::GlyphActionRow { subtitle, .. } => {
+            (if subtitle.is_some() { s(44.0) } else { s(38.0) }) + s(5.0)
+        }
+        FlyoutBlock::StatRow { .. } => s(24.0),
+        FlyoutBlock::ProgressBar {
+            label, value_text, ..
+        } => {
+            if label.is_empty() && value_text.is_empty() {
+                s(16.0)
+            } else {
+                s(34.0)
+            }
+        }
+        FlyoutBlock::ActionRow { subtitle, .. } => {
+            (if subtitle.is_some() { s(42.0) } else { s(34.0) }) + s(4.0)
+        }
+        FlyoutBlock::AppRow { .. } => s(42.0) + s(3.0),
+        FlyoutBlock::ButtonBar(_) => s(34.0) + s(6.0),
+        FlyoutBlock::SeekSlider { .. } => s(44.0),
+        FlyoutBlock::TextInput { .. } => s(56.0),
+        FlyoutBlock::Chart { .. } => s(80.0),
+        FlyoutBlock::Image { size_dips, .. } => s(image_size_dips(*size_dips)) + s(8.0),
+        FlyoutBlock::IconBar { buttons } => {
+            if buttons.is_empty() {
+                0
+            } else {
+                let cols = buttons.len().min(4) as i32;
+                let rows = buttons.len().div_ceil(cols as usize) as i32;
+                rows * s(48.0) + (rows - 1).max(0) * s(6.0) + s(6.0)
+            }
+        }
+        FlyoutBlock::Separator => s(14.0),
+        FlyoutBlock::Note(_) => s(24.0),
+    }
+}
+
+/// Returns `true` when a block spanning `[block_top, block_bottom)` overlaps the
+/// visible scroll clip `[clip_top, clip_bottom)`. Offscreen rows are skipped during paint.
+#[must_use]
+pub fn block_intersects_viewport(
+    block_top: i32,
+    block_bottom: i32,
+    clip_top: i32,
+    clip_bottom: i32,
+) -> bool {
+    block_bottom > clip_top && block_top < clip_bottom
+}
+
+/// Computes the layout height and content-space hit targets for `spec`.
+pub fn layout_flyout(spec: &FlyoutSpec, width_px: i32, dpi: f32) -> (i32, i32, Vec<HitTarget>) {
+    let s = |v: f32| (v * dpi).round() as i32;
+    let pad = s(FLYOUT_PAD_DIPS);
+    // Equal 16 DIP margins on both sides (the scrollbar overlays the right margin).
+    let content_right_pad = pad;
+    let has_header = !spec.title.is_empty();
+    let header_h = if !has_header {
+        0
+    } else if spec.subtitle.is_some() {
+        s(42.0)
+    } else {
+        s(24.0)
+    };
+    let content_top_px = if has_header {
+        pad + header_h + s(8.0)
+    } else {
+        pad
+    };
+
+    let mut y = content_top_px;
+    let mut targets = Vec::new();
+    let content_w = (width_px - pad - content_right_pad).max(s(120.0));
+
+    for block in &spec.blocks {
+        match block {
+            FlyoutBlock::Hero { caption, large, .. } => {
+                let val_h = if *large { s(46.0) } else { s(34.0) };
+                y += val_h + if caption.is_some() { s(22.0) } else { s(6.0) };
+            }
+            FlyoutBlock::HeroHeader { .. } => {
+                y += s(52.0);
+            }
+            FlyoutBlock::CalendarGrid {
+                prev_year_id,
+                prev_month_id,
+                title_id,
+                next_month_id,
+                next_year_id,
+                day_id_base,
+                ..
+            } => {
+                let nav_h = s(30.0);
+                let btn_w = s(28.0);
+                let gap = s(2.0);
+                let left = pad;
+                let right = pad + content_w;
+                for (id, bl, br) in [
+                    (*prev_year_id, left, left + btn_w),
+                    (*prev_month_id, left + btn_w + gap, left + btn_w * 2 + gap),
+                    (
+                        *title_id,
+                        left + btn_w * 2 + gap * 2,
+                        right - btn_w * 2 - gap * 2,
+                    ),
+                    (*next_month_id, right - btn_w * 2 - gap, right - btn_w - gap),
+                    (*next_year_id, right - btn_w, right),
+                ] {
+                    targets.push(HitTarget::click(id, rect_i32(bl, y, br, y + nav_h)));
+                }
+                y += nav_h + s(8.0);
+                // Weekday labels row
+                y += s(20.0);
+                // 6 rows x 7 cols of 32px day cells
+                let cell_w = content_w / 7;
+                let cell_h = s(32.0);
+                for cell in 0..42i32 {
+                    let cx = pad + (cell % 7) * cell_w;
+                    let cy = y + (cell / 7) * cell_h;
+                    targets.push(HitTarget::click(
+                        day_id_base + cell as u32,
+                        rect_i32(
+                            cx + s(2.0),
+                            cy + s(2.0),
+                            cx + cell_w - s(2.0),
+                            cy + cell_h - s(2.0),
+                        ),
+                    ));
+                }
+                y += 6 * cell_h + s(6.0);
+            }
+            FlyoutBlock::AudioSliderSection {
+                mute_id,
+                slider_id,
+                compact,
+                ..
+            } => {
+                if *compact {
+                    let card_h = s(58.0);
+                    let mute_sz = s(24.0);
+                    let row_top = y + s(29.0);
+                    let mute_l = pad + s(8.0);
+                    targets.push(HitTarget::click(
+                        *mute_id,
+                        rect_i32(mute_l, row_top, mute_l + mute_sz, row_top + mute_sz),
+                    ));
+                    let slider_l = mute_l + mute_sz + s(8.0);
+                    let slider_r = pad + content_w - s(10.0);
+                    targets.push(HitTarget::slider(
+                        *slider_id,
+                        rect_i32(slider_l, row_top, slider_r, row_top + mute_sz),
+                        false,
+                    ));
+                    y += card_h + s(5.0);
+                } else {
+                    let card_top = y + s(21.0);
+                    let card_h = s(64.0);
+                    let mute_sz = s(26.0);
+                    let row_top = card_top + s(32.0);
+                    let mute_l = pad + s(8.0);
+                    targets.push(HitTarget::click(
+                        *mute_id,
+                        rect_i32(mute_l, row_top, mute_l + mute_sz, row_top + mute_sz),
+                    ));
+                    let slider_l = mute_l + mute_sz + s(8.0);
+                    let slider_r = pad + content_w - s(10.0);
+                    targets.push(HitTarget::slider(
+                        *slider_id,
+                        rect_i32(slider_l, row_top, slider_r, row_top + mute_sz),
+                        false,
+                    ));
+                    y = card_top + card_h + s(6.0);
+                }
+            }
+            FlyoutBlock::MetricTiles(tiles) => {
+                let rows = tiles.len().div_ceil(2) as i32;
+                let tile_h = s(48.0);
+                let gap = s(8.0);
+                y += rows * tile_h + (rows - 1).max(0) * gap + s(6.0);
+            }
+            FlyoutBlock::BadgeRow { id, .. } => {
+                let h = s(38.0);
+                targets.push(HitTarget::click(
+                    *id,
+                    rect_i32(pad, y, pad + content_w, y + h),
+                ));
+                y += h + s(4.0);
+            }
+            FlyoutBlock::StatusHeader { action_id, .. } => {
+                let h = s(28.0);
+                if let Some(id) = *action_id {
+                    let bw = s(64.0);
+                    targets.push(HitTarget::click(
+                        id,
+                        rect_i32(pad + content_w - bw, y, pad + content_w, y + h),
+                    ));
+                }
+                y += h + s(6.0);
+            }
+            FlyoutBlock::ToggleGrid(tiles) => {
+                let tile_h = s(52.0);
+                let gap = s(8.0);
+                let (cols, tw) = toggle_grid_layout(content_w, gap, s(80.0));
+                let rows = tiles.len().div_ceil(cols) as i32;
+                for (i, (id, _, _, _)) in tiles.iter().enumerate() {
+                    let left = pad + (i % cols) as i32 * (tw + gap);
+                    let top = y + (i / cols) as i32 * (tile_h + gap);
+                    targets.push(HitTarget::click(
+                        *id,
+                        rect_i32(left, top, left + tw, top + tile_h),
+                    ));
+                }
+                y += rows * tile_h + (rows - 1).max(0) * gap + s(6.0);
+            }
+            FlyoutBlock::IconToggleGrid(tiles) => {
+                let tile_h = s(56.0);
+                let gap = s(8.0);
+                let (cols, tw) = toggle_grid_layout(content_w, gap, s(80.0));
+                let rows = tiles.len().div_ceil(cols) as i32;
+                for (i, (id, _, _, _, _)) in tiles.iter().enumerate() {
+                    let left = pad + (i % cols) as i32 * (tw + gap);
+                    let top = y + (i / cols) as i32 * (tile_h + gap);
+                    targets.push(HitTarget::click(
+                        *id,
+                        rect_i32(left, top, left + tw, top + tile_h),
+                    ));
+                }
+                y += rows * tile_h + (rows - 1).max(0) * gap + s(6.0);
+            }
+            FlyoutBlock::GlyphStatRow { .. } => y += s(30.0),
+            FlyoutBlock::GlyphActionRow { id, subtitle, .. } => {
+                let h = if subtitle.is_some() { s(44.0) } else { s(38.0) };
+                targets.push(HitTarget::click(
+                    *id,
+                    rect_i32(pad, y, pad + content_w, y + h),
+                ));
+                y += h + s(5.0);
+            }
+            FlyoutBlock::StatRow { .. } => y += s(24.0),
+            FlyoutBlock::ProgressBar {
+                label, value_text, ..
+            } => {
+                y += if label.is_empty() && value_text.is_empty() {
+                    s(16.0)
+                } else {
+                    s(34.0)
+                };
+            }
+            FlyoutBlock::ActionRow { id, subtitle, .. } => {
+                let h = if subtitle.is_some() { s(42.0) } else { s(34.0) };
+                targets.push(HitTarget::click(
+                    *id,
+                    rect_i32(pad, y, pad + content_w, y + h),
+                ));
+                y += h + s(4.0);
+            }
+            FlyoutBlock::AppRow {
+                id: menu_id,
+                pin_id,
+                close_id,
+                ..
+            } => {
+                let rects = app_row_targets(pad, pad + content_w, y, dpi);
+                for (id, rect) in [Some(*menu_id), Some(*pin_id), *close_id]
+                    .into_iter()
+                    .zip(rects)
+                {
+                    if let Some(id) = id {
+                        targets.push(HitTarget::with_menu(id, *menu_id, rect));
+                    }
+                }
+                y += s(42.0) + s(3.0);
+            }
+            FlyoutBlock::ButtonBar(buttons) => {
+                let h = s(34.0);
+                let count = buttons.len().max(1) as i32;
+                let gap = s(6.0);
+                let bw = ((content_w - gap * (count - 1)) / count).max(s(40.0));
+                for (i, (id, _, _)) in buttons.iter().enumerate() {
+                    let left = pad + (i as i32) * (bw + gap);
+                    targets.push(HitTarget::click(*id, rect_i32(left, y, left + bw, y + h)));
+                }
+                y += h + s(6.0);
+            }
+            // ---- C2 blocks ----
+            FlyoutBlock::SeekSlider { id, .. } => {
+                let track_top = y + s(20.0);
+                targets.push(HitTarget::slider(
+                    *id,
+                    rect_i32(pad, track_top, pad + content_w, track_top + s(18.0)),
+                    true,
+                ));
+                y += s(44.0);
+            }
+            FlyoutBlock::TextInput { id, .. } => {
+                let box_top = y + s(18.0);
+                targets.push(HitTarget::text(
+                    *id,
+                    rect_i32(pad, box_top, pad + content_w, box_top + s(32.0)),
+                ));
+                y += s(56.0);
+            }
+            FlyoutBlock::Chart { .. } => y += s(80.0),
+            FlyoutBlock::Image { size_dips, .. } => y += s(image_size_dips(*size_dips)) + s(8.0),
+            FlyoutBlock::IconBar { buttons } => {
+                if !buttons.is_empty() {
+                    let cols = buttons.len().min(4) as i32;
+                    let gap = s(6.0);
+                    let bw = ((content_w - gap * (cols - 1)) / cols).max(s(44.0));
+                    let bh = s(48.0);
+                    for (i, (id, _, _, _)) in buttons.iter().enumerate() {
+                        let left = pad + (i as i32 % cols) * (bw + gap);
+                        let top = y + (i as i32 / cols) * (bh + gap);
+                        targets.push(HitTarget::click(
+                            *id,
+                            rect_i32(left, top, left + bw, top + bh),
+                        ));
+                    }
+                    let rows = buttons.len().div_ceil(cols as usize) as i32;
+                    y += rows * bh + (rows - 1).max(0) * gap + s(6.0);
+                }
+            }
+            FlyoutBlock::Separator => y += s(14.0),
+            FlyoutBlock::Note(_) => y += s(24.0),
+        }
+    }
+    // A trailing button bar sits on the outer padding, so drop its inter-block gap
+    // to keep the footer padding equal to the header/side padding.
+    if matches!(spec.blocks.last(), Some(FlyoutBlock::ButtonBar(_))) {
+        y -= s(6.0);
+    }
+    (content_top_px, (y - content_top_px).max(s(24.0)), targets)
+}

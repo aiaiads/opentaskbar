@@ -5,6 +5,18 @@
 //! production `apply_pinned_groups` source in the app crate. The reference vectors
 //! are also executed against the real function by the app crate's own unit
 //! tests (the core crate cannot link a bin-only target).
+// Integration tests exercise failure paths by design: `unwrap`/`expect`/`panic!`
+// keep assertions terse, and `let _ = ...` is best-effort cleanup of temp files.
+#![cfg_attr(
+    test,
+    allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::let_underscore_must_use,
+        clippy::let_underscore_untyped
+    )
+)]
 
 mod common;
 
@@ -239,7 +251,11 @@ fn production_metrics_match_the_reference_vectors() {
 /// `reference_pinned_group_vectors_call_the_production_function` in `layout.rs`.
 #[test]
 fn production_pinned_group_tokens_match_the_reference() {
-    let source = common::source("crates/opentaskbar-app/src/dock/layout.rs");
+    let source = format!(
+        "{}{}",
+        common::source("crates/opentaskbar-app/src/dock/layout.rs"),
+        common::source("crates/opentaskbar-app/src/dock/layout/policy.rs")
+    );
     for token in ["start", "search", "taskview"] {
         assert!(
             source.contains(&format!("\"{token}\"")),
@@ -249,7 +265,8 @@ fn production_pinned_group_tokens_match_the_reference() {
     assert!(source.contains("pub fn apply_pinned_groups("));
     assert!(source.contains("PINNED_LEAD_TOKENS"));
     assert!(
-        source.contains("reference_pinned_group_vectors_call_the_production_function"),
+        common::source("crates/opentaskbar-app/tests/unit/dock/layout_tests.rs")
+            .contains("reference_pinned_group_vectors_call_the_production_function"),
         "the reference vectors must call the real app-side function"
     );
     assert_eq!(

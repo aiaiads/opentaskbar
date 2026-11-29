@@ -1,0 +1,369 @@
+use super::{
+    DropdownOption, Duration, Instant, SearchDebounce, SearchableDropdownState, SharedString,
+    StepMode, clamp_scroll_top, compute_popover_placement, filter_dropdown_options,
+    fold_search_text, no_results_message, options_fingerprint, scroll_top_for_active, step_index,
+    visible_row_range,
+};
+
+#[test]
+fn primary_button_colors_keep_text_contrast_on_hover() {
+    use crate::design::{self, tokens::Rgba};
+
+    let unpack =
+        |color: u32| Rgba::from_rgb((color >> 24) as u8, (color >> 16) as u8, (color >> 8) as u8);
+    for is_dark in [false, true] {
+        let mut palette = design::palette(is_dark);
+        for accent in [palette.accent, (128, 128, 128), (42, 161, 152)] {
+            palette.accent = accent;
+            let theme = super::UiTheme::from_palette(&palette, is_dark);
+            let foreground = unpack(theme.accent_fg);
+            assert!(unpack(theme.accent).contrast_ratio(foreground) >= 4.5);
+            assert!(unpack(theme.accent_hover).contrast_ratio(foreground) >= 4.5);
+            assert!(unpack(theme.accent_pressed).contrast_ratio(foreground) >= 4.5);
+            assert_eq!(theme.accent_hover & 0xff, 0xff);
+            assert_eq!(theme.accent_pressed & 0xff, 0xff);
+        }
+    }
+}
+
+fn options(labels: &[&str]) -> Vec<DropdownOption> {
+    labels
+        .iter()
+        .map(|label| DropdownOption {
+            label: SharedString::from((*label).to_owned()),
+            flag_path: None,
+            glyph: None,
+            selected: false,
+            on_select: std::rc::Rc::new(|_, _| {}),
+        })
+        .collect()
+}
+
+#[test]
+fn filter_is_case_insensitive_and_matches_every_token() {
+    let opts = options(&["Ankara", "İstanbul", "İzmir", "Antalya"]);
+    assert_eq!(filter_dropdown_options(&opts, ""), vec![0, 1, 2, 3]);
+    assert_eq!(filter_dropdown_options(&opts, "ANKARA"), vec![0]);
+    assert_eq!(filter_dropdown_options(&opts, "  an  "), vec![0, 1, 3]);
+    assert_eq!(filter_dropdown_options(&opts, "an ar"), vec![0]);
+    assert!(filter_dropdown_options(&opts, "istanbul").is_empty());
+}
+
+#[test]
+fn turkish_dotless_and_dotted_i_are_distinct() {
+    let opts = options(&["İstanbul", "Istanbul", "Isparta", "Izmir"]);
+    assert_eq!(fold_search_text("İ"), "İ");
+    assert_eq!(fold_search_text("i\u{307}"), "İ");
+    assert_eq!(fold_search_text("ı"), "ı");
+    assert_eq!(filter_dropdown_options(&opts, "İstanbul"), vec![0]);
+    assert_eq!(filter_dropdown_options(&opts, "i̇stanbul"), vec![0]);
+    assert!(filter_dropdown_options(&opts, "ıstanbul").is_empty());
+    assert_eq!(filter_dropdown_options(&opts, "istanbul"), vec![1]);
+    assert!(filter_dropdown_options(&opts, "ısparta").is_empty());
+}
+
+#[test]
+fn virtual_slice_covers_viewport_with_overscan_clamped_at_both_ends() {
+    assert_eq!(visible_row_range(0, 0, 8, 2), 0..0);
+    assert_eq!(visible_row_range(1000, 0, 8, 2), 0..10);
+    assert_eq!(visible_row_range(1000, 100, 8, 2), 98..110);
+    assert_eq!(visible_row_range(1000, 999, 8, 2), 990..1000);
+    assert_eq!(visible_row_range(5, 0, 8, 2), 0..5);
+    assert_eq!(visible_row_range(1000, 10, 0, 2), 0..0);
+    // Exhaustive invariants: bounded work regardless of list size or offset.
+    for total in [1usize, 8, 9, 100, 5000] {
+        for top in [0usize, 1, total / 2, total] {
+            let range = visible_row_range(total, top, 8, 2);
+            assert!(range.start <= range.end && range.end <= total);
+            assert!(range.end - range.start <= 12);
+        }
+    }
+}
+
+#[test]
+fn virtual_scroll_tracks_active_row_without_jitter() {
+    assert_eq!(scroll_top_for_active(3, 0, 8), 0);
+    assert_eq!(scroll_top_for_active(8, 0, 8), 1);
+    assert_eq!(scroll_top_for_active(2, 5, 8), 2);
+    assert_eq!(scroll_top_for_active(5, 5, 8), 5);
+    assert_eq!(scroll_top_for_active(0, 0, 0), 0);
+}
+
+#[test]
+fn search_debounce_settles_before_reusing_the_filter() {
+    let now = Instant::now();
+    let mut debounce = SearchDebounce::new(Duration::from_millis(120));
+    assert!(debounce.observe("a", now));
+    assert!(!debounce.observe("a", now + Duration::from_millis(10)));
+    assert!(!debounce.settled(now + Duration::from_millis(10)));
+    assert!(debounce.observe("an", now + Duration::from_millis(20)));
+    assert!(!debounce.settled(now + Duration::from_millis(139)));
+    assert!(debounce.settled(now + Duration::from_millis(140)));
+    assert!(!debounce.observe("an", now + Duration::from_millis(200)));
+}
+
+#[test]
+fn no_results_uses_the_shared_search_no_results_key() {
+    let message = no_results_message();
+    assert_eq!(&message[..], super::loc::t("SearchNoResults"));
+    assert!(!message.is_empty());
+}
+
+#[test]
+fn index_stepping_preserves_wrap_and_clamp_policies() {
+    assert_eq!(step_index(0, 5, -1, StepMode::Wrap), 4);
+    assert_eq!(step_index(4, 5, 1, StepMode::Wrap), 0);
+    assert_eq!(step_index(0, 5, -1, StepMode::Clamp), 0);
+    assert_eq!(step_index(4, 5, 1, StepMode::Clamp), 4);
+    assert_eq!(step_index(2, 0, 1, StepMode::Wrap), 0);
+}
+
+#[test]
+fn option_fingerprint_detects_same_length_replacement() {
+    let before = options(&["Ankara", "Izmir"]);
+    let mut after = options(&["Ankara", "Izmir"]);
+    assert_eq!(options_fingerprint(&before), options_fingerprint(&after));
+    after[1].label = SharedString::from("İzmir".to_owned());
+    assert_ne!(options_fingerprint(&before), options_fingerprint(&after));
+    let mut selected = options(&["Ankara", "Izmir"]);
+    selected[0].selected = true;
+    assert_ne!(options_fingerprint(&before), options_fingerprint(&selected));
+}
+
+#[test]
+fn scroll_top_uses_one_bound_for_keyboard_and_wheel() {
+    assert_eq!(clamp_scroll_top(50, 100, 8), 50);
+    assert_eq!(clamp_scroll_top(120, 100, 8), 92);
+    assert_eq!(clamp_scroll_top(3, 5, 8), 0);
+    assert_eq!(clamp_scroll_top(0, 0, 8), 0);
+}
+
+#[test]
+fn dropdown_state_clamps_navigation_and_tracks_active_option() {
+    let opts = options(&["Ankara", "Antalya", "İstanbul"]);
+    let mut state = SearchableDropdownState::new();
+    state.set_query("an".to_owned());
+    assert_eq!(state.filtered_indices(&opts), vec![0, 1, 2]);
+    assert_eq!(state.active_option(&opts), Some(0));
+    state.move_active(1, 3);
+    assert_eq!(state.active_option(&opts), Some(1));
+    state.move_active(5, 3);
+    assert_eq!(state.active, 2);
+    state.move_active(-5, 3);
+    assert_eq!(state.active, 0);
+    state.move_active(-1, 0);
+    assert_eq!(state.active, 0);
+    state.set_query("missing".to_owned());
+    assert_eq!(state.active_option(&opts), None);
+    state.clear();
+    assert_eq!(state.query, "");
+    assert_eq!(state.active, 0);
+}
+
+#[test]
+fn switch_thumb_is_muted_only_when_off() {
+    let theme = super::UiTheme::new(true);
+    assert_eq!(super::switch_thumb_color(&theme, true), theme.switch_thumb);
+    let off = super::switch_thumb_color(&theme, false);
+    assert_ne!(off, theme.switch_thumb);
+    assert_eq!(off & 0xffff_ff00, theme.switch_thumb & 0xffff_ff00);
+    assert!((off & 0xff) < (theme.switch_thumb & 0xff));
+}
+
+#[test]
+fn switch_off_boundary_contrasts_with_default_surfaces() {
+    use crate::design::tokens::Rgba;
+
+    for is_dark in [false, true] {
+        let palette = crate::design::palette(is_dark);
+        let stroke = Rgba::from_rgb(
+            palette.text_secondary.0,
+            palette.text_secondary.1,
+            palette.text_secondary.2,
+        );
+        for surface in [palette.surface, palette.elevated] {
+            let background = Rgba::from_rgb(surface.0, surface.1, surface.2);
+            assert!(stroke.contrast_ratio(background) >= 3.0);
+        }
+    }
+}
+
+#[test]
+fn settings_theme_distinguishes_glass_solid_none_and_true_black() {
+    use super::UiTheme;
+    use opentaskbar_core::settings::SurfaceBackground;
+    // `UiTheme` reads the live palette; serialize with the theme tests.
+    let _guard = crate::design::theme::theme_test_guard();
+    let glass = UiTheme::for_settings_background(true, SurfaceBackground::Glass);
+    let solid = UiTheme::for_settings_background(false, SurfaceBackground::Solid);
+    let none = UiTheme::for_settings_background(true, SurfaceBackground::None);
+    let black = UiTheme::for_settings_background(false, SurfaceBackground::TrueBlack);
+    assert_eq!(glass.canvas_bg, 0x0000_0000);
+    assert_ne!(solid.canvas_bg & 0xff, 0);
+    assert_eq!(none.canvas_bg, 0x0000_0000);
+    assert_eq!(black.canvas_bg, 0x0000_00ff);
+    assert_eq!(black.sidebar_bg, 0x0000_00ff);
+    assert_eq!(black.text_primary, 0xf4f4_f5ff);
+}
+
+#[test]
+fn settings_theme_follows_applied_pack_tokens() {
+    use super::UiTheme;
+    use crate::design::theme::{
+        ThemeManager, apply_pack_tokens_to_palette, apply_token_overrides,
+        has_active_theme_customization, theme_test_guard,
+    };
+    use crate::design::tokens::{Rgba, TokenMap, TokenValue};
+    use opentaskbar_core::settings::{AppTheme, SurfaceBackground};
+
+    let _guard = theme_test_guard();
+    ThemeManager::apply(AppTheme::Dark, None);
+    apply_token_overrides(TokenMap::new());
+    apply_pack_tokens_to_palette(TokenMap::new());
+    let stock_solid = UiTheme::for_settings_background(true, SurfaceBackground::Solid);
+    let stock_glass = UiTheme::for_settings_background(true, SurfaceBackground::Glass);
+
+    let mut pack = TokenMap::new();
+    pack.insert(
+        "AccentBrush".to_owned(),
+        TokenValue::Solid(Rgba::from_rgb(0x12, 0x34, 0x56)),
+    );
+    pack.insert(
+        "SettingsBackground".to_owned(),
+        TokenValue::Solid(Rgba::from_rgb(0x20, 0x30, 0x40)),
+    );
+    apply_pack_tokens_to_palette(&pack);
+    assert!(has_active_theme_customization());
+
+    let solid = UiTheme::for_settings_background(true, SurfaceBackground::Solid);
+    let glass = UiTheme::for_settings_background(true, SurfaceBackground::Glass);
+    let black = UiTheme::for_settings_background(true, SurfaceBackground::TrueBlack);
+
+    assert_eq!(solid.accent, 0x1234_56ff);
+    assert_ne!(solid.accent, stock_solid.accent);
+    assert_eq!(solid.canvas_bg, 0x2030_40ff);
+    assert_ne!(solid.canvas_bg, stock_solid.canvas_bg);
+    assert_eq!(glass.accent, 0x1234_56ff);
+    assert_ne!(glass.accent, stock_glass.accent);
+    assert_eq!(glass.canvas_bg, 0x0000_0000);
+    assert_eq!(black.canvas_bg, 0x0000_00ff);
+    assert_eq!(black.sidebar_bg, 0x0000_00ff);
+    assert_eq!(black.text_primary, 0xf4f4_f5ff);
+    assert_eq!(black.accent, 0x1234_56ff);
+
+    apply_pack_tokens_to_palette(TokenMap::new());
+    apply_token_overrides(TokenMap::new());
+}
+
+#[test]
+fn popover_opens_downward_when_there_is_room_below() {
+    // Trigger near the top of the 740 px Settings window, 240 px menu.
+    let (x, y, flipped) = compute_popover_placement(
+        120.0, 900.0, 32.0, 216.0, 240.0, 960.0, 740.0, 4.0, 8.0, 36.0,
+    );
+    assert!(!flipped);
+    assert_eq!(y, 120.0 + 32.0 + 4.0);
+    assert_eq!(x, 900.0 - 216.0);
+    assert!(y + 240.0 <= 740.0 - 8.0);
+}
+
+#[test]
+fn popover_flips_upward_near_the_bottom_without_covering_the_trigger() {
+    // "Tüm ekranlar" style trigger at the bottom of a 740 px window.
+    let trigger_top = 680.0;
+    let (x, y, flipped) = compute_popover_placement(
+        trigger_top,
+        900.0,
+        32.0,
+        216.0,
+        240.0,
+        960.0,
+        740.0,
+        4.0,
+        8.0,
+        36.0,
+    );
+    assert!(flipped);
+    assert_eq!(y, trigger_top - 4.0 - 240.0);
+    // Bottom edge of the menu stays above the trigger (no overlap).
+    assert!(y + 240.0 <= trigger_top);
+    assert!(y >= 36.0 + 8.0);
+    assert_eq!(x, 900.0 - 216.0);
+
+    // Same behaviour for the 216 px searchable menu under a 30 px trigger.
+    let (_, y, flipped) = compute_popover_placement(
+        650.0, 900.0, 30.0, 196.0, 216.0, 960.0, 740.0, 4.0, 8.0, 36.0,
+    );
+    assert!(flipped);
+    assert!(y + 216.0 <= 650.0);
+}
+
+#[test]
+fn popover_stays_inside_a_small_viewport() {
+    let (vp_w, vp_h) = (540.0, 540.0);
+    let (gap, margin, clearance) = (4.0, 8.0, 36.0);
+    for trigger_top in [40.0_f32, 120.0, 250.0, 380.0, 500.0] {
+        for trigger_right in [60.0_f32, 200.0, 540.0, 700.0] {
+            let (x, y, _) = compute_popover_placement(
+                trigger_top,
+                trigger_right,
+                32.0,
+                240.0,
+                240.0,
+                vp_w,
+                vp_h,
+                gap,
+                margin,
+                clearance,
+            );
+            assert!(y >= clearance + margin, "under titlebar at {trigger_top}");
+            assert!(
+                y + 240.0 <= vp_h - margin,
+                "clipped bottom at {trigger_top}"
+            );
+            assert!(x >= margin, "off left edge at {trigger_right}");
+            assert!(
+                x + 240.0 <= vp_w - margin,
+                "off right edge at {trigger_right}"
+            );
+        }
+    }
+    // A menu taller than the whole viewport pins to the titlebar instead of escaping it.
+    let (_, y, _) = compute_popover_placement(
+        300.0, 400.0, 32.0, 240.0, 900.0, vp_w, vp_h, gap, margin, clearance,
+    );
+    assert_eq!(y, clearance + margin);
+}
+
+#[test]
+fn bounded_popover_shrinks_inside_tiny_viewports() {
+    for (vp_w, vp_h) in [
+        (250.0_f32, 250.0),
+        (320.0, 360.0),
+        (360.0, 320.0),
+        (680.0, 450.0),
+        (1040.0, 740.0),
+    ] {
+        let p = super::compute_popover_placement_bounded(
+            100.0, 240.0, 32.0, 216.0, 240.0, vp_w, vp_h, 4.0, 8.0, 36.0,
+        );
+        assert!(p.x >= 8.0 && p.x + p.max_w <= vp_w - 8.0 + 0.01);
+        assert!(p.y >= 44.0 && p.y + p.max_h <= vp_h - 8.0 + 0.01);
+    }
+}
+
+#[test]
+fn slider_step_mapping_is_monotonic_and_bounded() {
+    for steps in [2usize, 40, 41, 226] {
+        assert_eq!(super::slider_step_from_ratio(0.0, steps), 0);
+        assert_eq!(super::slider_step_from_ratio(1.0, steps), steps - 1);
+        assert_eq!(super::slider_step_from_ratio(-0.5, steps), 0);
+        assert_eq!(super::slider_step_from_ratio(1.5, steps), steps - 1);
+        let mut prev = 0;
+        for i in 0..=100 {
+            let idx = super::slider_step_from_ratio(i as f32 / 100.0, steps);
+            assert!(idx >= prev && idx < steps);
+            prev = idx;
+        }
+    }
+}

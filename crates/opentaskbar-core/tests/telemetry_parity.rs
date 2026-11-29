@@ -2,6 +2,18 @@
 //! checking that every locale can actually *render* the AI-usage, speed-test,
 //! focus and media labels emitted by the Rust widgets — a missing key would
 //! otherwise surface as a raw key name in the flyout.
+// Integration tests exercise failure paths by design: `unwrap`/`expect`/`panic!`
+// keep assertions terse, and `let _ = ...` is best-effort cleanup of temp files.
+#![cfg_attr(
+    test,
+    allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::let_underscore_must_use,
+        clippy::let_underscore_untyped
+    )
+)]
 
 use opentaskbar_core::i18n;
 
@@ -101,7 +113,7 @@ fn formatted_labels_keep_their_placeholders_replaceable() {
 #[test]
 fn locale_key_counts_stay_at_the_contract_value() {
     for tag in LANGS {
-        assert_eq!(i18n::key_count(tag), 1690, "{tag} key count drifted");
+        assert_eq!(i18n::key_count(tag), 1796, "{tag} key count drifted");
     }
 }
 

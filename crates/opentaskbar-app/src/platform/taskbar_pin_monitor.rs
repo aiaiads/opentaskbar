@@ -5,6 +5,15 @@
 //! The monitor keeps a baseline AUMID set, re-arms after every notification,
 //! and never blocks callers: subscribers are invoked on the dedicated watch
 //! thread. A missing or inaccessible Taskband key simply disables the watch.
+// Legacy Win32/DirectComposition/GPUI FFI glue; new unsafe blocks must carry SAFETY comments.
+#![allow(clippy::borrow_as_ptr, clippy::undocumented_unsafe_blocks)]
+// Best-effort filesystem/registration cleanup; failures are intentionally ignored.
+#![allow(clippy::let_underscore_must_use, clippy::let_underscore_untyped)]
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::redundant_closure_for_method_calls, clippy::single_match_else)]
+// The STOP_EVENT guard is deliberately held across worker publication so
+// stop_watch cannot observe a half-published event/handle pair.
+#![allow(clippy::significant_drop_tightening)]
 
 use std::collections::HashSet;
 use std::sync::Mutex;
@@ -87,8 +96,7 @@ pub fn change_count() -> u64 {
 
 fn notify(change: PinChange) {
     CHANGE_COUNT.fetch_add(1, Ordering::Relaxed);
-    let listeners = LISTENERS.lock();
-    let Ok(listeners) = listeners else {
+    let Ok(listeners) = LISTENERS.lock() else {
         return;
     };
     for listener in listeners.iter() {
@@ -98,6 +106,7 @@ fn notify(change: PinChange) {
             log::warn("Taskbar pin listener failed.");
         }
     }
+    drop(listeners);
 }
 
 /// Reads and parses `HKCU\...\Taskband\Favorites`.
@@ -383,6 +392,7 @@ pub fn stop_watch() {
             .unwrap_or_else(|e| e.into_inner())
             .take()
     };
+    // Avoid joining the worker from within the worker thread itself.
     if let Some(thread) = thread
         && thread.thread().id() != std::thread::current().id()
     {
@@ -391,40 +401,5 @@ pub fn stop_watch() {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn taskband_blob_yields_packaged_aumids_at_both_alignments() {
-        let aumid = "Example.Product_0123456789abc!Client";
-        let mut blob = vec![0u8; 3];
-        for unit in aumid.encode_utf16() {
-            blob.extend_from_slice(&unit.to_le_bytes());
-        }
-        assert!(extract_aumids(&blob).contains(&aumid.to_owned()));
-
-        // Five leading zero bytes force the UTF-16 string to the odd byte offset.
-        let mut odd = vec![0u8; 5];
-        for unit in aumid.encode_utf16() {
-            odd.extend_from_slice(&unit.to_le_bytes());
-        }
-        assert!(extract_aumids(&odd).contains(&aumid.to_owned()));
-    }
-
-    #[test]
-    fn subscribe_registers_production_listener() {
-        let before = LISTENERS.lock().unwrap_or_else(|e| e.into_inner()).len();
-        subscribe(|_| {});
-        let after = LISTENERS.lock().unwrap_or_else(|e| e.into_inner()).len();
-        assert_eq!(after, before + 1);
-    }
-
-    #[test]
-    fn explorer_aumid_is_captured_with_word_boundaries() {
-        let mut blob = Vec::new();
-        for unit in " Microsoft.Windows.Explorer Shell".encode_utf16() {
-            blob.extend_from_slice(&unit.to_le_bytes());
-        }
-        assert!(extract_aumids(&blob).contains(&"Microsoft.Windows.Explorer".to_owned()));
-    }
-}
+#[path = "../../tests/unit/platform/taskbar_pin_monitor_tests.rs"]
+mod tests;

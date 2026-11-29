@@ -1,0 +1,821 @@
+// Legacy Win32/DirectComposition/GPUI FFI glue; new unsafe blocks must carry SAFETY comments.
+#![allow(clippy::borrow_as_ptr, clippy::undocumented_unsafe_blocks)]
+// Best-effort filesystem/registration cleanup; failures are intentionally ignored.
+#![allow(clippy::let_underscore_untyped)]
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::cast_lossless, clippy::verbose_bit_mask)]
+use crate::ui::flyout::*;
+use std::cell::RefCell;
+use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
+
+/// Tracks a flyout HWND whose wndproc is already dispatching on this thread.
+/// `SetWindowPos` and callbacks that open menus or drag-and-drop loops can
+/// reenter the same window while the outer handler holds `&mut FlyoutState`;
+/// reentrant `WM_CLOSE` / `WM_APP_LIVE_UPDATE` are deferred until it unwinds.
+#[derive(Default)]
+struct ActiveFlyoutDispatch {
+    hwnd: usize,
+    close_pending: bool,
+    update_pending: bool,
+}
+
+thread_local! {
+    static ACTIVE_FLYOUT_DISPATCHES: RefCell<Vec<ActiveFlyoutDispatch>> =
+        const { RefCell::new(Vec::new()) };
+}
+
+struct FlyoutDispatchGuard(usize);
+
+impl FlyoutDispatchGuard {
+    fn try_enter(hwnd: HWND, msg: u32) -> Option<Self> {
+        let hwnd = hwnd as usize;
+        ACTIVE_FLYOUT_DISPATCHES.with(|active| {
+            let mut active = active.borrow_mut();
+            if let Some(dispatch) = active.iter_mut().find(|dispatch| dispatch.hwnd == hwnd) {
+                dispatch.close_pending |= msg == WM_CLOSE;
+                dispatch.update_pending |= msg == WM_APP_LIVE_UPDATE;
+                return None;
+            }
+            active.push(ActiveFlyoutDispatch {
+                hwnd,
+                ..Default::default()
+            });
+            Some(Self(hwnd))
+        })
+    }
+}
+
+impl Drop for FlyoutDispatchGuard {
+    fn drop(&mut self) {
+        let dispatch = ACTIVE_FLYOUT_DISPATCHES.with(|active| {
+            let mut active = active.borrow_mut();
+            let index = active.iter().position(|dispatch| dispatch.hwnd == self.0)?;
+            Some(active.swap_remove(index))
+        });
+        if let Some(dispatch) = dispatch {
+            let hwnd = dispatch.hwnd as HWND;
+            unsafe {
+                if dispatch.close_pending {
+                    PostMessageW(hwnd, WM_CLOSE, 0, 0);
+                }
+                if dispatch.update_pending {
+                    PostMessageW(hwnd, WM_APP_LIVE_UPDATE, 0, 0);
+                }
+            }
+        }
+    }
+}
+
+impl FlyoutState<'_> {
+    pub(crate) fn apply_live_spec(&mut self, next: FlyoutSpec) {
+        if let Some((editing, _)) = &self.editing {
+            for block in &next.blocks {
+                if let FlyoutBlock::TextInput { id, value, .. } = block
+                    && *id == *editing
+                    && let Some(previous) = self.spec.blocks.iter_mut().find_map(|b| match b {
+                        FlyoutBlock::TextInput { id: old, value, .. } if old == editing => {
+                            Some(value)
+                        }
+                        _ => None,
+                    })
+                    && previous != value
+                {
+                    previous.clone_from(value);
+                }
+            }
+        }
+        if self.spec == next {
+            return;
+        }
+        self.icon_bitmaps.end_revision();
+        let focused = self
+            .keyboard_index
+            .and_then(|index| self.targets.get(index))
+            .copied();
+        let mut client = RECT::default();
+        unsafe { GetClientRect(self.hwnd, &mut client) };
+        let width_px = client.right.max(self.width_px).max(1);
+        let (ct, ch, targets) = layout_flyout(&next, width_px, self.dpi);
+        let s = |v: f32| (v * self.dpi).round() as i32;
+        let pad = s(FLYOUT_PAD_DIPS);
+        let margin = s(10.0);
+        let available_h = flyout_available_height(
+            self.edge,
+            self.use_anchor_position,
+            &self.screen,
+            self.anchor_y_px,
+            margin,
+            s(160.0),
+        );
+        let new_height_px = (ct + ch + pad).min(s(MAX_FLYOUT_H_DIPS)).min(available_h);
+        self.spec = next;
+        self.content_top_px = ct;
+        self.content_h_px = ch;
+        self.viewport_h_px = (new_height_px - ct - pad).max(1);
+        self.targets = targets;
+        self.keyboard_index = focused.and_then(|old| matching_target_index(&self.targets, old));
+        if new_height_px != self.height_px {
+            self.height_px = new_height_px;
+            if self.use_anchor_position {
+                let (nx, ny) = flyout_origin(
+                    self.edge,
+                    &self.screen,
+                    self.anchor_x_px,
+                    self.anchor_y_px,
+                    width_px,
+                    new_height_px,
+                    margin,
+                );
+                self.x_px = nx;
+                self.target_y_px = ny;
+            } else {
+                let top = self.screen.top + margin;
+                let max_y = (self.screen.bottom - new_height_px - margin).max(top);
+                self.target_y_px = self.target_y_px.clamp(top, max_y);
+            }
+            let offset = if self.animating && !self.closing && self.slide_px != 0 {
+                let elapsed = self.anim_start.elapsed().as_secs_f32() * 1000.0;
+                let t = (elapsed / OPEN_ANIM_MS).clamp(0.0, 1.0);
+                let eased = 1.0 - (1.0 - t).powi(3);
+                ((1.0 - eased) * self.slide_px as f32).round() as i32
+            } else {
+                0
+            };
+            let (dx, dy) = slide_offset(self.edge, offset);
+            unsafe {
+                SetWindowPos(
+                    self.hwnd,
+                    std::ptr::null_mut(),
+                    self.x_px + dx,
+                    self.target_y_px + dy,
+                    width_px,
+                    new_height_px,
+                    SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+            }
+            if let Some(ref mut glass) = self.spatial_glass {
+                glass.sync_rect(
+                    0.0,
+                    0.0,
+                    width_px as f32,
+                    new_height_px as f32,
+                    (8.0 * self.dpi).round(),
+                    self.dpi,
+                    0.0,
+                    0.0,
+                );
+            }
+        }
+        self.scroll_y = self.scroll_y.clamp(0, self.max_scroll());
+        unsafe {
+            InvalidateRect(self.hwnd, std::ptr::null(), 0);
+        }
+    }
+
+    pub(crate) fn dispatch_live(&mut self, event: LiveEvent) -> bool {
+        let is_tick = matches!(event, LiveEvent::Update);
+        let outcome = if let Some(cb) = self.on_live.as_deref_mut() {
+            cb(event)
+        } else {
+            return false;
+        };
+        // A tick rebuilds `live_spec("clock")` with the current month; resolving
+        // the outcome preserves the month the user navigated to.
+        match resolve_live_outcome(&self.spec, outcome, is_tick) {
+            Some(spec) => self.apply_live_spec(spec),
+            None => self.begin_close(),
+        }
+        true
+    }
+
+    /// WM_TIMER live tick. Uses the exact same `dispatch_live` path as clicks,
+    /// so a widget's `live_spec()` replaces the content in place (or closes the
+    /// flyout when its callback decides the timer has expired).
+    pub(crate) fn dispatch_live_tick(&mut self) {
+        if self.tick_enabled && live_tick_allowed(self.closing, self.on_live.is_some()) {
+            self.dispatch_live(LiveEvent::Update);
+        }
+    }
+
+    /// Focus a C2 `TextInput` in place; the buffer starts from the block's current value.
+    pub(crate) fn begin_editing(&mut self, id: u32) {
+        let initial = self.spec.blocks.iter().find_map(|block| match block {
+            FlyoutBlock::TextInput { id: bid, value, .. } if *bid == id => Some(value.clone()),
+            _ => None,
+        });
+        if let Some(value) = initial {
+            self.editing = Some((id, value));
+            unsafe { InvalidateRect(self.hwnd, std::ptr::null(), 0) };
+        }
+    }
+
+    /// Cancel editing without emitting an event.
+    pub(crate) fn cancel_editing(&mut self) {
+        if self.editing.take().is_some() {
+            unsafe { InvalidateRect(self.hwnd, std::ptr::null(), 0) };
+        }
+    }
+
+    /// Enter a printable character into the active C2 `TextInput` editor.
+    pub(crate) fn editing_char(&mut self, ch: char) {
+        let Some(id) = self.editing.as_ref().map(|(id, _)| *id) else {
+            return;
+        };
+        let numeric = self.spec.blocks.iter().any(|block| {
+            matches!(
+                block,
+                FlyoutBlock::TextInput { id: bid, numeric: true, .. } if *bid == id
+            )
+        });
+        let changed = self
+            .editing
+            .as_mut()
+            .is_some_and(|(_, buf)| push_char(buf, ch, numeric, MAX_TEXT_CHARS));
+        if changed {
+            unsafe { InvalidateRect(self.hwnd, std::ptr::null(), 0) };
+        }
+    }
+
+    /// Backspace in the active C2 `TextInput` editor.
+    pub(crate) fn editing_backspace(&mut self) {
+        if let Some((_, buf)) = self.editing.as_mut()
+            && buf.pop().is_some()
+        {
+            unsafe { InvalidateRect(self.hwnd, std::ptr::null(), 0) };
+        }
+    }
+
+    /// Delete the whole buffer, matching the GPUI `apply_keystroke("delete")` path.
+    pub(crate) fn editing_delete(&mut self) {
+        if let Some((_, buf)) = self.editing.as_mut()
+            && !buf.is_empty()
+        {
+            buf.clear();
+            unsafe { InvalidateRect(self.hwnd, std::ptr::null(), 0) };
+        }
+    }
+
+    /// Commit the active C2 `TextInput` as `LiveEvent::TextCommit` (clamped for numeric fields).
+    pub(crate) fn commit_editing(&mut self) {
+        let Some((id, mut buf)) = self.editing.take() else {
+            return;
+        };
+        let bounds = self.spec.blocks.iter().find_map(|block| match block {
+            FlyoutBlock::TextInput {
+                id: bid,
+                numeric,
+                min,
+                max,
+                ..
+            } if *bid == id => Some((*numeric, *min, *max)),
+            _ => None,
+        });
+        if let Some((true, min, max)) = bounds {
+            normalize_numeric(&mut buf, min, max);
+        }
+        unsafe { InvalidateRect(self.hwnd, std::ptr::null(), 0) };
+        let handled = self.dispatch_live(LiveEvent::TextCommit { id, text: buf });
+        if !handled {
+            self.selected = Some(FlyoutAction::Primary(id));
+            self.begin_close();
+        }
+    }
+
+    pub(crate) fn begin_close(&mut self) {
+        if self.closing {
+            return;
+        }
+        self.close_from = self.opacity;
+        self.closing = true;
+        self.sync_dismiss_timer();
+        unsafe {
+            KillTimer(self.hwnd, TIMER_LIVE);
+        }
+        if let Some(ref handle) = self.live_update {
+            handle.detach();
+        }
+        // Arm reopen suppression immediately when dismissal starts so a fast
+        // click releasing during `CLOSE_ANIM_MS` cannot reopen the flyout.
+        if self.selected.is_none() && !self.recorded_close {
+            record_closed(&self.tag);
+            self.recorded_close = true;
+        }
+        if self.close_from <= 0.0
+            || self.slide_px == 0
+            || !FLYOUT_ANIMATIONS_ENABLED.load(Ordering::Relaxed)
+        {
+            unsafe {
+                KillTimer(self.hwnd, TIMER_ANIM);
+            }
+            self.done.store(true, Ordering::Release);
+            return;
+        }
+        self.animating = true;
+        self.anim_start = Instant::now();
+        unsafe {
+            if SetTimer(self.hwnd, TIMER_ANIM, flyout_anim_interval_ms(), None) == 0 {
+                self.animating = false;
+                self.done.store(true, Ordering::Release);
+            }
+        }
+    }
+
+    pub(crate) fn sync_dismiss_timer(&self) {
+        unsafe {
+            if !self.closing
+                && !self.stays_open
+                && !self.suppress_blur
+                && self.dragging_slider.is_none()
+            {
+                SetTimer(self.hwnd, TIMER_DISMISS, DISMISS_POLL_MS, None);
+            } else {
+                KillTimer(self.hwnd, TIMER_DISMISS);
+            }
+        }
+    }
+    pub(crate) fn apply_alpha(&mut self, alpha: f32) {
+        if !alpha.is_finite() {
+            return;
+        }
+        let alpha = alpha.clamp(0.0, 1.0);
+        self.opacity = alpha;
+        if let Some(glass) = &mut self.spatial_glass {
+            glass.set_opacity(alpha);
+        }
+        if let Some(fg) = &mut self.dcomp_fg {
+            fg.set_opacity(alpha);
+        } else {
+            unsafe {
+                SetLayeredWindowAttributes(self.hwnd, 0, (255.0 * alpha).round() as u8, LWA_ALPHA);
+            }
+        }
+    }
+    pub(crate) fn step_animation(&mut self) {
+        if !self.animating {
+            return;
+        }
+        let ms = if self.closing {
+            CLOSE_ANIM_MS
+        } else {
+            OPEN_ANIM_MS
+        };
+        let t = if FLYOUT_ANIMATIONS_ENABLED.load(Ordering::Relaxed) {
+            (self.anim_start.elapsed().as_secs_f32() * 1000.0 / ms).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        let alpha = if self.closing {
+            self.close_from * (1.0 - t * t)
+        } else {
+            1.0 - (1.0 - t).powi(3)
+        };
+        let (dx, dy) = slide_offset(
+            self.edge,
+            ((1.0 - alpha) * self.slide_px as f32).round() as i32,
+        );
+        self.apply_alpha(alpha);
+        unsafe {
+            SetWindowPos(
+                self.hwnd,
+                std::ptr::null_mut(),
+                self.x_px + dx,
+                self.target_y_px + dy,
+                0,
+                0,
+                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+        }
+        if t >= 1.0 {
+            self.animating = false;
+            unsafe {
+                KillTimer(self.hwnd, TIMER_ANIM);
+            }
+            if self.closing {
+                self.done.store(true, Ordering::Release);
+            }
+        }
+    }
+
+    pub(crate) fn max_scroll(&self) -> i32 {
+        (self.content_h_px - self.viewport_h_px).max(0)
+    }
+
+    pub(crate) fn hit_at(&self, x: i32, y: i32) -> Option<HitTarget> {
+        if y < self.content_top_px || y >= self.content_top_px + self.viewport_h_px {
+            return None;
+        }
+        let cy = y + self.scroll_y;
+        self.targets
+            .iter()
+            .find(|t| pt_in_rect(&t.rect, x, cy))
+            .copied()
+    }
+
+    pub(crate) fn focus_next_target(&mut self, backwards: bool) {
+        let index = next_keyboard_target(
+            &self.targets,
+            self.keyboard_index,
+            backwards,
+            self.on_live.is_some(),
+        );
+        self.keyboard_index = index;
+        let Some(index) = index else {
+            return;
+        };
+        let rect = self.targets[index].rect;
+        let start = rect.bottom - self.content_top_px - self.viewport_h_px;
+        let end = rect.top - self.content_top_px;
+        self.scroll_y = self
+            .scroll_y
+            .max(start)
+            .min(end)
+            .clamp(0, self.max_scroll());
+        unsafe { InvalidateRect(self.hwnd, std::ptr::null(), 0) };
+    }
+}
+
+pub unsafe extern "system" fn flyout_wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut FlyoutState<'_> };
+    if ptr.is_null() {
+        return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
+    }
+    let Some(_guard) = FlyoutDispatchGuard::try_enter(hwnd, msg) else {
+        // A nested dispatch would alias the outer `&mut FlyoutState`; the guard
+        // records deferred close/update messages and re-posts them on unwind.
+        return match msg {
+            WM_CLOSE | WM_APP_LIVE_UPDATE => 0,
+            WM_ERASEBKGND => 1,
+            _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+        };
+    };
+    let state = unsafe { &mut *ptr };
+    match msg {
+        // WM_CLOSE must never reach `DefWindowProcW`: that would destroy the HWND
+        // while the modal loop still owns a state pointer to it. Commit any open
+        // editor and let the close animation end the loop via `state.done`.
+        msg if wm_close_action(msg, state.closing) == WmCloseAction::BeginClose => {
+            state.commit_editing();
+            state.begin_close();
+            0
+        }
+        WM_ERASEBKGND => 1,
+        WM_PAINT => {
+            state.paint();
+            0
+        }
+        WM_SETCURSOR => {
+            let cid = if state.hovered_id.is_some() || state.dragging_slider.is_some() {
+                IDC_HAND
+            } else {
+                IDC_ARROW
+            };
+            unsafe {
+                SetCursor(LoadCursorW(std::ptr::null_mut(), cid));
+            }
+            1
+        }
+        WM_MOUSEMOVE => {
+            if !state.tracking {
+                state.tracking = true;
+                let mut tme = TRACKMOUSEEVENT {
+                    cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+                    dwFlags: TME_LEAVE,
+                    hwndTrack: hwnd,
+                    dwHoverTime: 0,
+                };
+                unsafe {
+                    TrackMouseEvent(&mut tme);
+                }
+            }
+            let x = (lparam as u32 & 0xffff) as i16 as i32;
+            let y = ((lparam as u32 >> 16) & 0xffff) as i16 as i32;
+            if let Some(ref mut glass) = state.spatial_glass {
+                glass.set_pointer(x as f32, y as f32);
+            }
+            if let Some((sid, rect, seek)) = state.dragging_slider {
+                let w = (rect.right - rect.left).max(1) as f32;
+                let ratio = ((x - rect.left) as f32 / w).clamp(0.0, 1.0);
+                let event = if seek {
+                    LiveEvent::Seek { id: sid, ratio }
+                } else {
+                    LiveEvent::Slider { id: sid, ratio }
+                };
+                state.dispatch_live(event);
+                return 0;
+            }
+            let hit = state.hit_at(x, y).map(|target| target.id);
+            if hit != state.hovered_id {
+                state.hovered_id = hit;
+                unsafe {
+                    InvalidateRect(hwnd, std::ptr::null(), 0);
+                }
+            }
+            0
+        }
+        WM_MOUSELEAVE => {
+            state.tracking = false;
+            if let Some(ref mut glass) = state.spatial_glass {
+                glass.clear_pointer();
+            }
+            if state.dragging_slider.is_none() && state.hovered_id.take().is_some() {
+                unsafe {
+                    InvalidateRect(hwnd, std::ptr::null(), 0);
+                }
+            }
+            0
+        }
+        WM_MOUSEWHEEL => {
+            let max_s = state.max_scroll();
+            if max_s > 0 {
+                let delta = ((wparam >> 16) & 0xffff) as i16;
+                let step = (36.0 * state.dpi).round() as i32;
+                let next = (state.scroll_y - (i32::from(delta) * step) / 120).clamp(0, max_s);
+                if next != state.scroll_y {
+                    state.scroll_y = next;
+                    if state.keyboard_navigation {
+                        state.hovered_id = None;
+                    }
+                    unsafe {
+                        InvalidateRect(hwnd, std::ptr::null(), 0);
+                    }
+                }
+            }
+            0
+        }
+        WM_TIMER if wparam == TIMER_ANIM => {
+            state.step_animation();
+            0
+        }
+        WM_TIMER if wparam == TIMER_LIVE => {
+            state.dispatch_live_tick();
+            0
+        }
+        WM_APP_LIVE_UPDATE => {
+            if let Some(ref handle) = state.live_update {
+                handle.clear_pending();
+            }
+            if live_tick_allowed(state.closing, state.on_live.is_some()) {
+                state.dispatch_live(LiveEvent::Update);
+            }
+            0
+        }
+        WM_TIMER if wparam == TIMER_DISMISS => {
+            if !state.closing
+                && !state.suppress_blur
+                && !state.stays_open
+                && state.dragging_slider.is_none()
+                && !external_context_menu_active()
+            {
+                let mut pt = POINT::default();
+                let mut rc = RECT::default();
+                let have_geom =
+                    unsafe { GetCursorPos(&mut pt) != 0 && GetWindowRect(hwnd, &mut rc) != 0 };
+                let buttons = mouse_buttons_mask();
+                let newly_pressed = buttons & !state.prev_buttons_mask;
+                state.prev_buttons_mask = buttons;
+                if have_geom {
+                    let inside_flyout =
+                        pt.x >= rc.left && pt.x <= rc.right && pt.y >= rc.top && pt.y <= rc.bottom;
+                    // Outside click dismiss works reliably even when Windows foreground lock
+                    // prevented `SetForegroundWindow` from granting focus to the flyout.
+                    if newly_pressed != 0 && !inside_flyout && !external_menu_at(pt) {
+                        state.commit_editing();
+                        state.begin_close();
+                        return 0;
+                    }
+                    // Hover-opened flyouts also dismiss smoothly after the pointer leaves the
+                    // flyout + originating widget corridor for a short grace period.
+                    if let Some(anchor) = state.hover_anchor
+                        && state.editing.is_none()
+                    {
+                        let pad = (8.0 * state.dpi).round() as i32;
+                        if point_in_hover_safe_zone(pt, rc, anchor, pad) {
+                            state.hover_left_since = None;
+                        } else {
+                            let now = Instant::now();
+                            let since = *state.hover_left_since.get_or_insert(now);
+                            if now.duration_since(since) >= HOVER_LEAVE_GRACE {
+                                state.begin_close();
+                                return 0;
+                            }
+                        }
+                    }
+                }
+            } else {
+                state.prev_buttons_mask = mouse_buttons_mask();
+                state.hover_left_since = None;
+            }
+            0
+        }
+        // The low-level hook only posts coordinates; the class/identity check
+        // runs here on the UI thread, where a hung foreign window cannot block
+        // system-wide input. Preserves the #32768 retain/close behavior.
+        WM_APP_MENU_CANDIDATE => {
+            let (x, y) = unpack_point(wparam, lparam);
+            let point = POINT { x, y };
+            // SAFETY: the lookup/class read runs on the UI thread and is cached
+            // for one animation frame; a null point hit yields an empty class
+            // and is treated as an ordinary click.
+            if external_menu_at(point) {
+                EXTERNAL_MENU_ACTIVE.store(true, Ordering::Release);
+                // The native menu owns focus now; keep the flyout alive through
+                // the resulting WM_KILLFOCUS instead of dismissing underneath it.
+                state.stays_open = stays_open_for_external_menu(true, state.base_stays_open);
+                state.sync_dismiss_timer();
+            } else if EXTERNAL_MENU_ACTIVE.swap(false, Ordering::AcqRel) {
+                state.stays_open = stays_open_for_external_menu(false, state.base_stays_open);
+                state.begin_close();
+            }
+            0
+        }
+        WM_LBUTTONDOWN => {
+            if !state.closing {
+                let x = (lparam as u32 & 0xffff) as i16 as i32;
+                let y = ((lparam as u32 >> 16) & 0xffff) as i16 as i32;
+                if let Some(target) = state.hit_at(x, y) {
+                    if target.is_text {
+                        // C2 TextInput: clicking the field starts in-place editing.
+                        if state
+                            .editing
+                            .as_ref()
+                            .is_none_or(|(id, _)| *id != target.id)
+                        {
+                            state.commit_editing();
+                        }
+                        state.begin_editing(target.id);
+                    } else if (target.is_slider || target.is_seek) && state.on_live.is_some() {
+                        unsafe {
+                            SetCapture(hwnd);
+                        }
+                        state.dragging_slider = Some((target.id, target.rect, target.is_seek));
+                        state.sync_dismiss_timer();
+                        let w = (target.rect.right - target.rect.left).max(1) as f32;
+                        let ratio = ((x - target.rect.left) as f32 / w).clamp(0.0, 1.0);
+                        let event = if target.is_seek {
+                            LiveEvent::Seek {
+                                id: target.id,
+                                ratio,
+                            }
+                        } else {
+                            LiveEvent::Slider {
+                                id: target.id,
+                                ratio,
+                            }
+                        };
+                        state.dispatch_live(event);
+                    } else if state.editing.is_some() {
+                        state.commit_editing();
+                    }
+                } else if state.editing.is_some() {
+                    state.commit_editing();
+                }
+            }
+            0
+        }
+        windows_sys::Win32::UI::WindowsAndMessaging::WM_CAPTURECHANGED => {
+            if state.dragging_slider.take().is_some() {
+                state.sync_dismiss_timer();
+            }
+            0
+        }
+        WM_LBUTTONUP => {
+            if state.dragging_slider.take().is_some() {
+                state.sync_dismiss_timer();
+                unsafe {
+                    let _ = ReleaseCapture();
+                }
+                return 0;
+            }
+            if !state.closing {
+                let x = (lparam as u32 & 0xffff) as i16 as i32;
+                let y = ((lparam as u32 >> 16) & 0xffff) as i16 as i32;
+                if let Some(target) = state.hit_at(x, y) {
+                    if target.is_slider || target.is_text {
+                        // Sliders commit on drag; text fields commit on Enter/Escape.
+                    } else if state.on_live.is_some() {
+                        state.dispatch_live(LiveEvent::Click(target.id));
+                    } else {
+                        state.selected = Some(FlyoutAction::Primary(target.id));
+                        state.begin_close();
+                    }
+                } else if state.tag != "tray" && state.on_live.is_none() {
+                    state.begin_close();
+                }
+            }
+            0
+        }
+        WM_RBUTTONUP => {
+            if !state.closing {
+                let x = (lparam as u32 & 0xffff) as i16 as i32;
+                let y = ((lparam as u32 >> 16) & 0xffff) as i16 as i32;
+                if let Some(id) = state.hit_at(x, y).map(|target| target.menu_id) {
+                    if let Some(cb) = state.on_secondary.as_deref_mut() {
+                        state.suppress_blur = true;
+                        unsafe {
+                            KillTimer(hwnd, TIMER_DISMISS);
+                        }
+                        let should_close = cb(id);
+                        state.suppress_blur = false;
+                        state.sync_dismiss_timer();
+                        if should_close {
+                            state.begin_close();
+                        } else {
+                            unsafe {
+                                SetForegroundWindow(hwnd);
+                            }
+                        }
+                    } else {
+                        state.selected = Some(FlyoutAction::Secondary(id));
+                        state.begin_close();
+                    }
+                }
+            }
+            0
+        }
+        WM_KEYDOWN if state.editing.is_some() && !state.closing => {
+            match wparam as u16 {
+                VK_RETURN => state.commit_editing(),
+                VK_ESCAPE => state.cancel_editing(),
+                VK_BACK => state.editing_backspace(),
+                VK_DELETE => state.editing_delete(),
+                VK_TAB => {
+                    state.commit_editing();
+                    state.focus_next_target(unsafe { GetKeyState(VK_SHIFT as i32) } < 0);
+                }
+                _ => return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+            }
+            0
+        }
+        WM_CHAR if state.editing.is_some() && !state.closing => {
+            if let Some(ch) = char::from_u32(wparam as u32) {
+                state.editing_char(ch);
+            }
+            0
+        }
+        WM_KEYDOWN if wparam == VK_ESCAPE as usize => {
+            state.begin_close();
+            0
+        }
+        WM_KEYDOWN if state.keyboard_navigation && !state.closing => {
+            match wparam as u16 {
+                VK_TAB => state.focus_next_target(unsafe { GetKeyState(VK_SHIFT as i32) } < 0),
+                key @ (VK_RETURN | VK_SPACE | VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN) => {
+                    if (key == VK_RETURN || key == VK_SPACE) && (lparam & (1 << 30)) != 0 {
+                        return 0;
+                    }
+                    let action = state
+                        .keyboard_index
+                        .and_then(|index| state.targets.get(index))
+                        .and_then(|target| {
+                            keyboard_target_action(
+                                *target,
+                                key,
+                                &state.spec,
+                                state.on_live.is_some(),
+                            )
+                        });
+                    match action {
+                        Some(KeyboardTargetAction::Edit(id)) => state.begin_editing(id),
+                        Some(KeyboardTargetAction::Activate(id)) if state.on_live.is_some() => {
+                            state.dispatch_live(LiveEvent::Click(id));
+                        }
+                        Some(KeyboardTargetAction::Activate(id)) => {
+                            state.selected = Some(FlyoutAction::Primary(id));
+                            state.begin_close();
+                        }
+                        Some(KeyboardTargetAction::Adjust { id, ratio, seek }) => {
+                            state.dispatch_live(if seek {
+                                LiveEvent::Seek { id, ratio }
+                            } else {
+                                LiveEvent::Slider { id, ratio }
+                            });
+                        }
+                        None => {}
+                    }
+                }
+                _ => return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+            }
+            0
+        }
+        WM_KILLFOCUS => {
+            state.commit_editing();
+            if !state.suppress_blur && !state.stays_open && !external_context_menu_active() {
+                state.begin_close();
+            }
+            0
+        }
+        WM_ACTIVATE if (wparam & 0xffff) == 0 => {
+            state.commit_editing();
+            if !state.suppress_blur && !state.stays_open && !external_context_menu_active() {
+                state.begin_close();
+            }
+            0
+        }
+        _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+    }
+}

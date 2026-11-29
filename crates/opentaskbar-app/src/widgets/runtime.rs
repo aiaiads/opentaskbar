@@ -1,0 +1,1041 @@
+// Legacy Win32/DirectComposition/GPUI FFI glue; new unsafe blocks must carry SAFETY comments.
+#![allow(clippy::borrow_as_ptr, clippy::undocumented_unsafe_blocks)]
+// Best-effort filesystem/registration cleanup; failures are intentionally ignored.
+#![allow(clippy::let_underscore_untyped)]
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(
+    clippy::assigning_clones,
+    clippy::bool_to_int_with_if,
+    clippy::duration_suboptimal_units,
+    clippy::redundant_closure_for_method_calls,
+    clippy::semicolon_if_nothing_returned
+)]
+use crate::widgets::*;
+
+/// `StopwatchWidget` centisecond display: `mm:ss.cc`.
+pub fn format_mm_ss_cs(total_secs: u64, centis: u32) -> String {
+    format!(
+        "{:02}:{:02}.{:02}",
+        total_secs / 60,
+        total_secs % 60,
+        centis % 100
+    )
+}
+
+/// GPU availability hysteresis (`SystemStatsWidget`): 5 consecutive misses hide the meters
+/// and 2 consecutive samples bring them back. Returns `None` while the meters must stay hidden.
+/// `BluetoothBatteryWidget` low-alert threshold cycle (0 disables the alert).
+pub fn bt_next_threshold(current: i64) -> i64 {
+    const STEPS: [i64; 4] = [0, 10, 20, 30];
+    STEPS
+        .iter()
+        .find(|&&value| value > current)
+        .copied()
+        .unwrap_or(STEPS[0])
+}
+
+/// The single wireless poll cadence (the same 15..=300 s range the settings validator and
+/// the platform aggregator use).
+pub fn wireless_poll_secs(settings: &DockSettings) -> u64 {
+    setting_i64(
+        settings,
+        "WirelessBatteryPollSeconds",
+        i64::from(settings.wireless_battery_poll_seconds),
+    )
+    .clamp(15, 300) as u64
+}
+
+/// `IgnoredWirelessDevices` match by stable physical id (or legacy plain name).
+pub fn bt_is_ignored(ignored: &[String], device: &BluetoothBatteryDevice) -> bool {
+    ignored
+        .iter()
+        .any(|entry| device.matches_ignore_entry(entry))
+}
+
+pub fn notify_wireless_flyout(live_update: &Mutex<Option<flyout::LiveUpdateHandle>>) {
+    if let Ok(slot) = live_update.lock()
+        && let Some(handle) = slot.as_ref()
+    {
+        handle.notify();
+    }
+}
+
+/// Atomic queue coordinating the single background wireless battery worker.
+///
+/// Holding `in_flight` and `pending: Option<(DockSettings, bool)>` under one mutex prevents
+/// both lost-wakeup races and stale `DockSettings` clones when Listen-Only, ignore, or alias
+/// settings change mid-poll.
+#[derive(Default)]
+pub struct WirelessRefreshQueue {
+    pub(crate) in_flight: bool,
+    pub(crate) pending: Option<(DockSettings, bool)>,
+}
+
+/// Releases the wireless worker's `in_flight` claim and the cache `loading` flag on panic
+/// unwind, and wakes any open `bluetoothbattery` live flyout when the worker exits.
+pub struct WirelessRefreshGuard {
+    pub(crate) queue: Arc<Mutex<WirelessRefreshQueue>>,
+    pub(crate) cache: Arc<Mutex<telemetry::BluetoothBatteryCache>>,
+    pub(crate) live_update: Arc<Mutex<Option<flyout::LiveUpdateHandle>>>,
+    pub(crate) completed: bool,
+}
+
+impl Drop for WirelessRefreshGuard {
+    fn drop(&mut self) {
+        if !self.completed {
+            let mut q = self
+                .queue
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            q.in_flight = false;
+            q.pending = None;
+            drop(q);
+            if let Ok(mut cache) = self.cache.lock() {
+                cache.loading = false;
+            }
+        }
+        notify_wireless_flyout(&self.live_update);
+    }
+}
+
+pub fn wireless_kind_to_bt(kind: wireless_battery::WirelessDeviceKind) -> BluetoothDeviceKind {
+    match kind {
+        wireless_battery::WirelessDeviceKind::Mouse => BluetoothDeviceKind::Mouse,
+        wireless_battery::WirelessDeviceKind::Keyboard => BluetoothDeviceKind::Keyboard,
+        wireless_battery::WirelessDeviceKind::Headphones => BluetoothDeviceKind::Headphones,
+        wireless_battery::WirelessDeviceKind::Gamepad => BluetoothDeviceKind::Gamepad,
+        wireless_battery::WirelessDeviceKind::Other => BluetoothDeviceKind::Generic,
+    }
+}
+
+/// One aggregated reading -> one widget row, with level, spare level, sample time,
+/// staleness and link state taken from the same sample. Unknown levels yield `None`: they
+/// are never shown as 0%.
+pub fn wireless_reading_to_row(
+    reading: wireless_battery::WirelessReading,
+) -> Option<BluetoothBatteryDevice> {
+    let percent = u32::from(reading.level_percent_opt()?);
+    Some(BluetoothBatteryDevice {
+        kind: wireless_kind_to_bt(reading.device_kind),
+        percent,
+        source_label: reading.source.label().to_owned(),
+        charging: reading.is_charging && reading.is_connected && !reading.stale,
+        stale: reading.stale,
+        connected: reading.is_connected && !reading.stale,
+        sampled_at: Some(reading.sampled_at),
+        secondary_level: reading
+            .secondary_level
+            .map(|spare| (spare * 100.0).round().clamp(0.0, 100.0) as u8),
+        id: reading.id,
+        name: reading.name,
+    })
+}
+
+/// Returns `true` only when the PowerShell PnP fallback is permitted and needed: native
+/// providers returned no visible rows, native Bluetooth did not observe candidates that were
+/// merely hidden by `IgnoredWirelessDevices`, and `"bluetooth"` is not disabled.
+pub fn should_run_powershell_fallback(
+    settings: &DockSettings,
+    rows_empty: bool,
+    had_native_bluetooth: bool,
+) -> bool {
+    rows_empty && !had_native_bluetooth && wireless_battery::allows_bluetooth_fallback(settings)
+}
+
+/// Applies `IgnoredWirelessDevices` and `WirelessDeviceAliases` to PowerShell PnP fallback rows.
+pub fn filter_powershell_fallback_rows(
+    settings: &DockSettings,
+    rows: Vec<BluetoothBatteryDevice>,
+) -> Vec<BluetoothBatteryDevice> {
+    let ignored = setting_string_list(settings, "IgnoredWirelessDevices");
+    let agg_settings = wireless_battery::AggregatorSettings::from(settings);
+    rows.into_iter()
+        .filter(|d| {
+            !bt_is_ignored(&ignored, d) && !agg_settings.is_ignored_id_or_name(&d.id, &d.name)
+        })
+        .map(|mut d| {
+            d.name = agg_settings.display_name_id_or_name(&d.id, &d.name);
+            d
+        })
+        .collect()
+}
+
+/// One refresh pass tagged with `generation`: native providers first, then the PowerShell PnP
+/// fallback only when they reported nothing, native Bluetooth did not merely filter out ignored
+/// devices, and Bluetooth is not disabled. A failed fallback keeps the previous rows but marks
+/// them stale; nothing older than an applied generation can overwrite it.
+pub fn run_wireless_refresh(
+    settings: &DockSettings,
+    force: bool,
+    cache: &Arc<Mutex<telemetry::BluetoothBatteryCache>>,
+    generation: u64,
+) {
+    let outcome = wireless_battery::read_all_with_settings_forced_outcome(settings, force);
+    let rows: Vec<BluetoothBatteryDevice> = outcome
+        .readings
+        .into_iter()
+        .filter_map(wireless_reading_to_row)
+        .collect();
+    let snapshot = if should_run_powershell_fallback(
+        settings,
+        rows.is_empty(),
+        outcome.had_native_bluetooth,
+    ) {
+        telemetry::query_bluetooth_battery_powershell()
+            .map(|ps_rows| filter_powershell_fallback_rows(settings, ps_rows))
+    } else {
+        Ok(rows)
+    };
+    if let Ok(mut guard) = cache.lock() {
+        match snapshot {
+            Ok(rows) => {
+                telemetry::apply_bluetooth_snapshot(&mut guard, generation, rows);
+            }
+            Err(_) => {
+                telemetry::apply_bluetooth_error(&mut guard, generation);
+            }
+        }
+    }
+}
+
+/// `SystemStatsWidget` thermal bands: 70 °C warning, 85 °C critical.
+pub fn thermal_band(temp_c: u32) -> u8 {
+    if temp_c >= 85 {
+        2
+    } else if temp_c >= 70 {
+        1
+    } else {
+        0
+    }
+}
+
+pub fn gpu_metrics_visible(samples: u32, misses: u32) -> bool {
+    misses < 5 && samples >= 2
+}
+
+impl WidgetRuntime {
+    /// Monotonic seconds on the media timeline clock.
+    pub(crate) fn now_secs(&self) -> f64 {
+        self.timeline_epoch.elapsed().as_secs_f64()
+    }
+
+    /// SMTC snapshot with the extrapolated playback position applied.
+    pub(crate) fn media_snapshot(&self) -> telemetry::MediaSessionSnapshot {
+        let mut snap = self
+            .media_session
+            .lock()
+            .ok()
+            .map(|guard| guard.clone())
+            .unwrap_or_default();
+        snap.position_secs =
+            media_ext::displayed_position(&self.media_timeline, &snap, self.now_secs());
+        snap
+    }
+
+    /// Animation-only tick. The battery wave phase is derived from `battery_anim_start` inside
+    /// `chip_spec`, so this advances no sensor, no timer and leaves the snapshot untouched.
+    pub fn animation_tick(&mut self, _settings: &DockSettings) -> bool {
+        false
+    }
+
+    /// Advances timers with fractional-second accumulation. The stopwatch owns its own
+    /// accumulator so paused centiseconds stay frozen instead of drifting with background ticks;
+    /// countdown completion plays the native chime and shows a localized toast.
+    pub(crate) fn advance_timers(&mut self, settings: &DockSettings, elapsed_secs: f64) {
+        if !elapsed_secs.is_finite() || elapsed_secs <= 0.0 {
+            return;
+        }
+        let elapsed = elapsed_secs.floor() as u64;
+        let fractional = elapsed_secs.fract();
+        if self.stopwatch_running {
+            self.stopwatch_debt_secs += fractional;
+            let sw_whole = self.stopwatch_debt_secs.trunc() as u64;
+            self.stopwatch_debt_secs -= sw_whole as f64;
+            self.stopwatch_secs = self
+                .stopwatch_secs
+                .saturating_add(elapsed)
+                .saturating_add(sw_whole);
+            self.stopwatch_cs = ((self.stopwatch_debt_secs * 100.0).floor() as u32).min(99);
+        }
+        self.tick_debt_secs += fractional;
+        let carried = self.tick_debt_secs.trunc() as u64;
+        self.tick_debt_secs -= carried as f64;
+        let whole_secs = elapsed.saturating_add(carried);
+        if whole_secs == 0 {
+            return;
+        }
+        if self.countdown_running {
+            let was_positive = self.countdown_remaining_secs > 0;
+            self.countdown_remaining_secs =
+                self.countdown_remaining_secs.saturating_sub(whole_secs);
+            if self.countdown_remaining_secs == 0 {
+                self.countdown_running = false;
+                if was_positive {
+                    play_break_chime();
+                    let _ = toast::show_info_toast(&loc::t("CountdownFinished"));
+                }
+            }
+        }
+        // Shared focus/break session: crossing a phase boundary plays the Asterisk chime.
+        if settings.is_widget_enabled("focus") {
+            let event = self
+                .focus
+                .with_mut(|s| advance_focus(s, whole_secs))
+                .unwrap_or(FocusEvent::None);
+            match event {
+                FocusEvent::PhaseEnded(FocusPhase::Focus) | FocusEvent::CycleCompleted => {
+                    play_break_chime()
+                }
+                _ => {}
+            }
+            self.sync_focus_mirrors();
+        }
+    }
+
+    pub(crate) fn sync_focus_mirrors(&mut self) {
+        let s = self.focus.snapshot();
+        self.focus_running = s.running;
+        self.focus_preset_mins = s.focus_minutes;
+        self.focus_remaining_secs = s.remaining_secs;
+        self.focus_completed = s.sessions_completed as u32;
+    }
+
+    /// Lazy subsystem count (0 when every optional subsystem is disabled).
+    pub(crate) fn lazy_subsystems_allocated(&self) -> usize {
+        usize::from(self.lyrics.is_some())
+    }
+
+    /// Lazily instantiates or drops optional subsystems based on `settings`, keeping idle RAM
+    /// and background thread count at zero while disabled.
+    pub(crate) fn sync_lazy_subsystems(&mut self, settings: &DockSettings) {
+        if settings.media_lyrics_enabled() {
+            let _ = self
+                .lyrics
+                .get_or_insert_with(|| Box::new(lyrics::LyricsCache::new()));
+        } else if let Some(mut cache) = self.lyrics.take() {
+            cache.clear();
+        }
+    }
+
+    /// Live 4-bar audio peak waveform for the Dynamic Island media pill.
+    pub fn media_waveform_bars(&self, settings: &DockSettings) -> [u8; 4] {
+        media_ext::sample_audio_waveform_bars(
+            settings.media_waveform_enabled() && self.is_media_playing(),
+        )
+    }
+
+    /// Current synced lyric line at the active media timeline position, if enabled and cached.
+    pub fn current_lyric_line(&mut self, settings: &DockSettings) -> Option<String> {
+        if !settings.media_lyrics_enabled() {
+            if let Some(mut cache) = self.lyrics.take() {
+                cache.clear();
+            }
+            return None;
+        }
+        let snap = self.media_snapshot();
+        if snap.title.trim().is_empty() {
+            return None;
+        }
+        let pos_ms = if self.media_timeline.duration() > 0.0 {
+            (self.media_timeline.position_at(self.now_secs()) * 1000.0)
+                .round()
+                .max(0.0) as u64
+        } else {
+            snap.position_secs.saturating_mul(1000)
+        };
+        let duration_secs = (snap.duration_secs > 0).then_some(snap.duration_secs);
+        let cache = self
+            .lyrics
+            .get_or_insert_with(|| Box::new(lyrics::LyricsCache::new()));
+        let synced = cache.poll_for_track(true, &snap.title, &snap.artist, duration_secs)?;
+        synced.line_at(pos_ms).map(|(_, line)| line.text.clone())
+    }
+
+    /// Cached `(device_name, percent)` pairs for Dynamic Island Bluetooth HUDs. Retained
+    /// last-known rows are labelled as cached instead of being shown as live. Gated by the
+    /// telemetry revision so the 400 ms visibility tick reuses the built Vec while the
+    /// wireless battery readings are unchanged.
+    pub fn wireless_battery_summary_pairs(&self) -> Vec<(String, u8)> {
+        let revision = self
+            .bt_battery
+            .lock()
+            .ok()
+            .map_or(0, |cache| cache.revision);
+        if let Ok(cached) = self.bt_summary_pairs.lock()
+            && let Some((cached_revision, pairs)) = cached.as_ref()
+            && *cached_revision == revision
+        {
+            return pairs.clone();
+        }
+        let pairs: Vec<(String, u8)> = self
+            .bt_battery
+            .lock()
+            .ok()
+            .map(|cache| {
+                cache
+                    .devices
+                    .iter()
+                    .map(|dev| {
+                        let name = if dev.is_live() {
+                            dev.name.clone()
+                        } else {
+                            loc::t_fmt("WirelessBatteryStale", &[&dev.name])
+                        };
+                        (name, dev.percent.min(100) as u8)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        if let Ok(mut cached) = self.bt_summary_pairs.lock() {
+            *cached = Some((revision, pairs.clone()));
+        }
+        pairs
+    }
+
+    /// Cached `(volume_pct, muted)` snapshot for Dynamic Island Volume HUDs.
+    pub fn audio_volume_snapshot(&self) -> Option<(u8, bool)> {
+        Some((self.audio_vol.min(100) as u8, self.audio_muted))
+    }
+
+    /// Whether an SMTC media session is currently playing.
+    pub fn is_media_playing(&self) -> bool {
+        self.media_session
+            .lock()
+            .ok()
+            .is_some_and(|snap| snap.playing && !snap.title.is_empty())
+    }
+
+    pub fn tick(&mut self, settings: &DockSettings) {
+        let now = Instant::now();
+        let elapsed = now.duration_since(self.last_tick).as_secs_f64();
+        self.last_tick = now;
+        self.advance_timers(settings, elapsed);
+        self.sync_lazy_subsystems(settings);
+
+        let need_media = settings.is_widget_enabled("media");
+        let need_drives = settings.is_widget_enabled("storage");
+        let need_keyboard = settings.is_widget_enabled("keyboard");
+        self.poll_snapshot
+            .release_unused(need_drives, need_keyboard);
+        if !need_keyboard {
+            self.keyboard_override = None;
+        }
+        if !need_media {
+            telemetry::clear_media_session(&self.media_session);
+            self.media_timeline = MediaTimeline::default();
+        }
+        if !need_media || !settings.media_waveform_enabled() {
+            media_ext::release_audio_meter_cache();
+        }
+
+        // Keep dynamic settings-driven chip widths current even between 1 Hz sensor polls.
+        self.clock_width = clock_width_dips(settings);
+        let weather_compact = setting_bool(settings, "WeatherCompactMode", false)
+            || opentaskbar_core::settings::resolve_widget_density(settings, "weather")
+                == WidgetDensityMode::Compact;
+        self.weather_width = weather_width_dips(weather_compact);
+        let storage_compact = setting_bool(settings, "StorageCompactMode", false)
+            || opentaskbar_core::settings::resolve_widget_density(settings, "storage")
+                == WidgetDensityMode::Compact;
+        self.storage_width =
+            storage_width_dips(self.poll_snapshot.fixed_drives().len(), storage_compact);
+        if settings.is_widget_enabled("focus") {
+            self.focus.with_mut(|s| s.sync_from_settings(settings));
+            self.sync_focus_mirrors();
+        }
+
+        // `refresh_widgets` also runs on hover/click; those calls must not re-sample COM,
+        // registry, network and disk state. The 2 s widget timer still drives polling.
+        if self
+            .last_poll
+            .is_some_and(|t| now.duration_since(t) < POLL_TTL)
+        {
+            return;
+        }
+        self.last_poll = Some(now);
+        // Single cached read of the expensive chip inputs. Every renderer below (including the
+        // 144 Hz animation path) reads this snapshot instead of touching the disk / locale APIs.
+        self.poll_snapshot.refresh_for(need_drives, need_keyboard);
+        self.storage_width =
+            storage_width_dips(self.poll_snapshot.fixed_drives().len(), storage_compact);
+
+        // User widgets are polled on the same 1 Hz gate; each sidecar applies its
+        // own `pollSeconds` throttle and does its I/O on a worker thread.
+        for widget in registry::catalog_widgets() {
+            if custom_widgets::is_custom(widget.id) && settings.is_widget_enabled(widget.id) {
+                custom_widgets::poll_widget(widget.id, settings);
+            }
+        }
+
+        if settings.is_widget_enabled("stats") {
+            let show_cpu = settings.stats_meters & 1 != 0;
+            let show_ram = settings.stats_meters & 2 != 0;
+            let show_gpu = settings.stats_meters & 16 != 0;
+            let show_gpu_temp = settings.stats_meters & 32 != 0;
+            (self.cpu_pct, self.ram_pct) = self.stats.sample();
+            self.stats_uptime = telemetry::system_uptime_string();
+            self.sample_top_processes_async(now);
+            if (show_gpu || show_gpu_temp)
+                && let Some((pct, temp)) = telemetry::sample_gpu_temp()
+            {
+                self.gpu_pct = pct;
+                self.gpu_temp_c = temp;
+                self.gpu_engine_name = telemetry::sample_gpu_engine_name().unwrap_or_default();
+                self.stats.gpu_history.push(pct as f32 / 100.0);
+                self.gpu_samples = self.gpu_samples.saturating_add(1);
+                self.gpu_misses = 0;
+            } else if show_gpu || show_gpu_temp {
+                self.gpu_misses = self.gpu_misses.saturating_add(1);
+                if self.gpu_misses >= 5 {
+                    self.gpu_samples = 0;
+                    self.gpu_temp_c = None;
+                    self.gpu_pct = 0;
+                    self.stats.gpu_history.push(0.0);
+                }
+            }
+            self.update_gpu_thermal(self.gpu_temp_c);
+            let gpu_ready = gpu_metrics_visible(self.gpu_samples, self.gpu_misses);
+            let cols = u8::from(show_cpu)
+                + u8::from(show_ram)
+                + u8::from(show_gpu && gpu_ready)
+                + u8::from(show_gpu_temp && self.gpu_temp_c.is_some());
+            self.stats_col_count = cols.max(1);
+        }
+        if settings.is_widget_enabled("audio")
+            || settings.is_widget_enabled("media")
+            || settings.is_widget_enabled("quicksettings")
+        {
+            (self.audio_vol, self.audio_muted) = get_audio_state();
+        }
+        if need_media {
+            telemetry::refresh_media_session(&self.media_session, false);
+            // Re-anchor the extrapolated clock from the latest SMTC fetch. A repeated sample
+            // leaves the anchor alone; a confirmed seek survives stale echoes (WS-6 contract).
+            let mut playing = false;
+            if let Ok(guard) = self.media_session.lock() {
+                playing = guard.playing;
+                let now = self.now_secs();
+                let sample = media_ext::timeline_from_snapshot(&guard, self.timeline_epoch);
+                let rate = if guard.playing { 1.0 } else { 0.0 };
+                self.media_timeline.update(sample, rate, now, now);
+            }
+            if !playing {
+                media_ext::release_audio_meter_cache();
+            }
+            if settings.media_lyrics_enabled() {
+                let _ = self.current_lyric_line(settings);
+            }
+        }
+        if settings.is_widget_enabled("netspeed") {
+            if let Some((rx, tx)) = self.net.sample() {
+                if self.net_down_history.len() >= 10 {
+                    self.net_down_history.pop_front();
+                }
+                self.net_down_history.push_back(rx);
+                if self.net_up_history.len() >= 10 {
+                    self.net_up_history.pop_front();
+                }
+                self.net_up_history.push_back(tx);
+            } else {
+                self.net_down_history.clear();
+                self.net_up_history.clear();
+            }
+            self.poll_speedtest(now);
+        }
+        if settings.is_widget_enabled("weather") {
+            if !self
+                .weather_last_city
+                .eq_ignore_ascii_case(&settings.weather_city)
+            {
+                self.weather_last_city = settings.weather_city.clone();
+                self.weather_retry_at = None;
+            }
+            let can_fetch = self.weather_retry_at.is_none_or(|at| now >= at);
+            if can_fetch {
+                let had_data = self
+                    .weather
+                    .lock()
+                    .ok()
+                    .is_some_and(|g| !g.temp_c.is_empty());
+                telemetry::refresh_weather(&self.weather, &settings.weather_city, false);
+                self.weather_retry_at = if had_data {
+                    Some(now + std::time::Duration::from_secs(30 * 60))
+                } else {
+                    // 2-minute retry while there is no usable data.
+                    Some(now + std::time::Duration::from_secs(120))
+                };
+            }
+        }
+        if settings.is_widget_enabled("bluetoothbattery") {
+            // Wireless HID/GATT probes can take up to PROVIDER_TIMEOUT (1.2 s), so keep polling
+            // strictly off the UI thread. This tick is the single refresh clock: the worker
+            // always performs a real poll (the platform aggregate reuse window is bypassed).
+            let poll_secs = wireless_poll_secs(settings);
+            if self
+                .last_wb_poll
+                .is_none_or(|t| now.duration_since(t) >= Duration::from_secs(poll_secs))
+            {
+                self.last_wb_poll = Some(now);
+                self.refresh_bluetooth_devices(settings);
+            }
+            let ignored = setting_string_list(settings, "IgnoredWirelessDevices");
+            let visible_count = self.bt_battery.lock().ok().map_or(0, |cache| {
+                cache
+                    .devices
+                    .iter()
+                    .filter(|d| !bt_is_ignored(&ignored, d))
+                    .count()
+            });
+            self.bt_width = bluetooth_width_dips(visible_count);
+
+            let threshold = setting_i64(
+                settings,
+                "WirelessBatteryLowThreshold",
+                i64::from(settings.wireless_battery_low_threshold.max(0)),
+            )
+            .max(0) as u32;
+            if threshold == 0 {
+                self.notified_low_bt.clear();
+            } else if let Ok(cache) = self.bt_battery.lock() {
+                for dev in &cache.devices {
+                    // Retained last-known (stale / disconnected) rows never raise a toast.
+                    if bt_is_ignored(&ignored, dev) || !dev.is_live() {
+                        continue;
+                    }
+                    if dev.percent <= threshold {
+                        if self.notified_low_bt.insert(dev.id.clone()) {
+                            let msg = loc::t_fmt(
+                                "WirelessBatteryLowToast",
+                                &[&dev.name, &dev.percent.to_string()],
+                            );
+                            let _ = toast::show_info_toast(&msg);
+                        }
+                    } else if dev.percent > threshold.saturating_add(5) {
+                        self.notified_low_bt.remove(&dev.id);
+                    }
+                }
+            }
+        }
+        if settings.is_widget_enabled("quicksettings")
+            && self
+                .last_night_light_check
+                .is_none_or(|t| now.duration_since(t) >= Duration::from_secs(10))
+        {
+            self.last_night_light_check = Some(now);
+            self.night_light_on = telemetry::read_night_light().unwrap_or(self.night_light_on);
+            // C4: platform::radio::{state,set} — WinRT Radio control.
+            self.wifi_on = crate::platform::radio::state("wifi");
+            self.bluetooth_on = crate::platform::radio::state("bluetooth");
+            // Reconcile a previous toggle: access denied has no refresh at all, a failed write
+            // leaves a refresh but the state does not match the requested target (reference ChangeResult).
+            if let Some(target) = self.wifi_target.take()
+                && self.wifi_on != target
+            {
+                self.radio_failed = true;
+                self.radio_denied = crate::platform::radio::last_refresh().is_none();
+            }
+            if let Some(target) = self.bluetooth_target.take()
+                && self.bluetooth_on != target
+            {
+                self.radio_failed = true;
+                self.radio_denied = crate::platform::radio::last_refresh().is_none();
+            }
+            self.radio_loading = false;
+        }
+        if settings.is_widget_enabled("battery") {
+            let b = sample_battery();
+            self.battery_charging = b.has_battery && b.charging;
+        } else {
+            self.battery_charging = false;
+        }
+        let all_ai = settings.is_widget_enabled("aiusage_all");
+        for ai in telemetry::AI_PROVIDERS {
+            if all_ai || settings.is_widget_enabled(ai.id) {
+                telemetry::refresh_ai_provider(&self.ai_usage, ai.id, false);
+                if self.ai_full_detail(ai.id).is_none() {
+                    self.refresh_ai_full(ai.id);
+                }
+            }
+        }
+    }
+
+    /// Returns `true` when any dock widget needs a 15 FPS animation tick (e.g. reference Battery charging wave).
+    pub fn needs_animation_tick(&self, settings: &DockSettings) -> bool {
+        self.needs_animation_tick_with_os(
+            settings,
+            crate::platform::win32::client_area_animations_enabled(),
+        )
+    }
+
+    /// Pure variant of [`Self::needs_animation_tick`] taking the OS reduced-motion preference explicitly.
+    pub fn needs_animation_tick_with_os(
+        &self,
+        settings: &DockSettings,
+        os_animations: bool,
+    ) -> bool {
+        resolve_motion_policy(
+            settings.animations_enabled,
+            settings.focus_mode,
+            os_animations,
+        )
+        .allows_motion()
+            && settings.is_widget_enabled("battery")
+            && self.battery_charging
+    }
+
+    pub fn cycle_keyboard_layout(&mut self, forward: bool) {
+        if let Some(code) = telemetry::cycle_keyboard_layout(forward, self.keyboard_target_hwnd) {
+            self.keyboard_override = Some((code, Instant::now()));
+        }
+    }
+
+    pub(crate) fn current_keyboard_code(&self) -> String {
+        if let Some((ref code, at)) = self.keyboard_override
+            && at.elapsed().as_millis() < 450
+        {
+            return code.clone();
+        }
+        // Cached by `tick` behind the 1 s poll gate; a freshly booted runtime falls back once.
+        let cached = self.poll_snapshot.keyboard_code.clone();
+        if cached.is_empty() {
+            active_keyboard_code()
+        } else {
+            cached
+        }
+    }
+
+    /// Returns the live dynamic width for a dock widget (Clock, Weather, Stats, Storage,
+    /// and BluetoothBattery adapt to active settings, density, and connected counts).
+    pub fn widget_width_dips(&self, id: &str) -> f32 {
+        let canonical = if custom_widgets::is_custom(id) {
+            id
+        } else {
+            canonical_widget_id(id)
+        };
+        match canonical {
+            "clock" => self.clock_width,
+            "weather" => self.weather_width,
+            "stats" => stats_width_dips(self.stats_col_count),
+            "storage" => self.storage_width,
+            "bluetoothbattery" => self.bt_width,
+            _ => widget_descriptor(canonical).map_or(96.0, |d| d.width_dips),
+        }
+    }
+
+    /// Computes dynamic width directly from `settings` without waiting for the next `tick`.
+    pub fn widget_width_dips_with_settings(&self, id: &str, settings: &DockSettings) -> f32 {
+        let canonical = if custom_widgets::is_custom(id) {
+            id
+        } else {
+            canonical_widget_id(id)
+        };
+        match canonical {
+            "clock" => clock_width_dips(settings),
+            "weather" => {
+                let compact = setting_bool(settings, "WeatherCompactMode", false)
+                    || opentaskbar_core::settings::resolve_widget_density(settings, "weather")
+                        == WidgetDensityMode::Compact;
+                weather_width_dips(compact)
+            }
+            "stats" => stats_width_dips(self.stats_col_count),
+            "storage" => {
+                let compact = setting_bool(settings, "StorageCompactMode", false)
+                    || opentaskbar_core::settings::resolve_widget_density(settings, "storage")
+                        == WidgetDensityMode::Compact;
+                storage_width_dips(self.poll_snapshot.fixed_drives().len(), compact)
+            }
+            "bluetoothbattery" => {
+                let ignored = setting_string_list(settings, "IgnoredWirelessDevices");
+                let visible_count = self.bt_battery.lock().ok().map_or(0, |g| {
+                    g.devices
+                        .iter()
+                        .filter(|d| !bt_is_ignored(&ignored, d))
+                        .count()
+                });
+                bluetooth_width_dips(visible_count)
+            }
+            _ => widget_descriptor(canonical).map_or(96.0, |d| d.width_dips),
+        }
+    }
+
+    /// Width before monitor-dependent overflow compaction.
+    pub fn widget_width_dips_for_density(
+        &self,
+        id: &str,
+        settings: &DockSettings,
+        density: f32,
+    ) -> f32 {
+        self.widget_width_dips_with_settings(id, settings) * density
+    }
+
+    /// `AudioWidget` wheel handler: 120 delta = ±5% with fractional remainder carried across
+    /// events. Refreshes live audio state first, preserves mute when scrolling down, auto-unmutes
+    /// when scrolling up, and invalidates the cached tooltip immediately.
+    pub fn adjust_volume_wheel(&mut self, delta: i32) -> u32 {
+        (self.audio_vol, self.audio_muted) = get_audio_state();
+        let next = media_ext::volume_from_wheel_step(
+            self.audio_vol,
+            delta,
+            &mut self.volume_wheel_remainder,
+            5,
+        );
+        telemetry::set_audio_volume_preserving_mute(next, delta > 0);
+        (self.audio_vol, self.audio_muted) = get_audio_state();
+        self.tooltip_text = None;
+        self.audio_vol
+    }
+
+    /// Records the last external foreground HWND so Keyboard Layout flyout picks and wheel
+    /// scrolls always switch the application the user was typing in.
+    pub fn set_keyboard_target_hwnd(&mut self, hwnd: usize) {
+        if hwnd != 0 {
+            self.keyboard_target_hwnd = Some(hwnd);
+        }
+    }
+
+    /// Single radio toggle path for chip clicks and the Quick Settings flyout. A successful
+    /// write clears the sticky "Unavailable" flag and records the pending target; a failed
+    /// write opens the matching Settings page (reference `ChangeResult` reconciliation).
+    pub(crate) fn toggle_radio(&mut self, kind: &'static str) -> bool {
+        let (current, settings_uri) = match kind {
+            "wifi" => (self.wifi_on, "ms-settings:network-wifi"),
+            _ => (self.bluetooth_on, "ms-settings:bluetooth"),
+        };
+        let target = !current;
+        self.radio_failed = false;
+        self.radio_denied = false;
+        if crate::platform::radio::set(kind, target) {
+            if kind == "wifi" {
+                self.wifi_on = target;
+                self.wifi_target = Some(target);
+            } else {
+                self.bluetooth_on = target;
+                self.bluetooth_target = Some(target);
+            }
+            self.radio_unavailable = false;
+            true
+        } else {
+            self.radio_unavailable = true;
+            self.radio_denied = true;
+            self.radio_failed = true;
+            pins::launch(settings_uri.to_owned());
+            false
+        }
+    }
+
+    /// `KeyboardLayoutWidget`: send `WM_INPUTLANGCHANGEREQUEST` to the last *external*
+    /// foreground window (never our own dock/island/flyout windows).
+    pub fn activate_keyboard_on_last_external_window(&mut self) {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            GetForegroundWindow, GetWindowThreadProcessId,
+        };
+        unsafe {
+            let hwnd = GetForegroundWindow();
+            if hwnd.is_null() {
+                return;
+            }
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(hwnd, &mut pid);
+            if pid == std::process::id() {
+                return;
+            }
+            // Remember the last external target so a later wheel event that lands while our own
+            // window has focus still switches the app the user was actually typing in.
+            self.keyboard_target_hwnd = Some(hwnd as usize);
+            let layouts = telemetry::installed_keyboard_layouts();
+            if layouts.len() < 2 {
+                return;
+            }
+            let active_hkl = active_keyboard_hkl(Some(hwnd as usize));
+            let active_code = active_keyboard_code();
+            let idx = layouts
+                .iter()
+                .position(|(hkl, _, _)| active_hkl != 0 && *hkl == active_hkl)
+                .or_else(|| layouts.iter().position(|(_, code, _)| code == &active_code))
+                .unwrap_or(0);
+            let (hkl, ref next_code, _) = layouts[(idx + 1) % layouts.len()];
+            telemetry::activate_keyboard_layout_for(hwnd as usize, hkl);
+            self.keyboard_override = Some((next_code.clone(), Instant::now()));
+        }
+    }
+
+    /// Exposes the shared focus session to WS-D (island expanded details) and flyouts.
+    pub fn focus_session(&self) -> SharedFocusSession {
+        self.focus.clone()
+    }
+
+    /// Exposes the NetSpeed speed-test controller to the live flyout.
+    pub fn speedtest(&mut self) -> &mut SpeedTestController {
+        &mut self.speedtest
+    }
+
+    /// Off-thread wireless battery read used by the poll tick. Honours the persisted
+    /// ignored-device / alias / listen-only settings in the platform provider, so a refresh
+    /// never wakes a device that the user asked to listen to only.
+    pub fn refresh_bluetooth_devices(&self, settings: &DockSettings) {
+        self.spawn_wireless_refresh(settings, false);
+    }
+
+    /// Manual "Refresh": always performs a fresh poll. If a poll is already running, the
+    /// forced request is queued and that same worker polls again when it finishes (no
+    /// second thread).
+    pub fn refresh_bluetooth_devices_forced(&self, settings: &DockSettings) {
+        self.spawn_wireless_refresh(settings, true);
+    }
+
+    pub(crate) fn spawn_wireless_refresh(&self, settings: &DockSettings, force: bool) {
+        {
+            let mut q = self
+                .wb_queue
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if q.in_flight {
+                let prev_force = q.pending.as_ref().is_some_and(|(_, f)| *f);
+                q.pending = Some((settings.clone(), prev_force || force));
+                return;
+            }
+            q.in_flight = true;
+            drop(q);
+            if let Ok(mut cache) = self.bt_battery.lock() {
+                cache.loading = true;
+            }
+        }
+        let initial_settings = settings.clone();
+        let bt_cache = Arc::clone(&self.bt_battery);
+        let queue = Arc::clone(&self.wb_queue);
+        let generation = Arc::clone(&self.wb_generation);
+        let live_update = Arc::clone(&self.wb_live_update);
+        let spawned = std::thread::Builder::new()
+            .name("opentaskbar-wb".to_owned())
+            .spawn(move || {
+                // Releases `in_flight` and `loading` on panic unwind and wakes any open flyout.
+                let mut guard = WirelessRefreshGuard {
+                    queue: Arc::clone(&queue),
+                    cache: Arc::clone(&bt_cache),
+                    live_update: Arc::clone(&live_update),
+                    completed: false,
+                };
+                let mut cur_settings = initial_settings;
+                let mut cur_force = force;
+                let mut first_pass = true;
+                loop {
+                    let tag = generation.fetch_add(1, Ordering::AcqRel) + 1;
+                    run_wireless_refresh(&cur_settings, cur_force || first_pass, &bt_cache, tag);
+                    first_pass = false;
+                    let next = {
+                        let mut q = queue
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner());
+                        if let Some(next) = q.pending.take() {
+                            drop(q);
+                            Some(next)
+                        } else {
+                            if let Ok(mut cache) = bt_cache.lock() {
+                                cache.loading = false;
+                            }
+                            q.in_flight = false;
+                            guard.completed = true;
+                            drop(q);
+                            None
+                        }
+                    };
+                    match next {
+                        Some((next_settings, next_force)) => {
+                            cur_settings = next_settings;
+                            cur_force = next_force;
+                            notify_wireless_flyout(&live_update);
+                        }
+                        None => break,
+                    }
+                }
+            })
+            .is_ok();
+        if !spawned {
+            {
+                let mut q = self
+                    .wb_queue
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                q.in_flight = false;
+                q.pending = None;
+                drop(q);
+                if let Ok(mut cache) = self.bt_battery.lock() {
+                    cache.loading = false;
+                }
+            }
+            notify_wireless_flyout(&self.wb_live_update);
+        }
+    }
+
+    /// Whether the Stats flyout is currently open (its live-update handle has not been
+    /// detached by the flyout window yet).
+    pub(crate) fn stats_flyout_open(&self) -> bool {
+        self.stats_live_update
+            .lock()
+            .ok()
+            .and_then(|slot| slot.clone())
+            .is_some_and(|handle| !handle.is_closed())
+    }
+
+    /// Background top-process sweep interval: 5 s while the Stats flyout is open, 60 s
+    /// while it is closed. Opening the flyout calls `invalidate_top_processes`, so the
+    /// slow background cadence never shows stale rows to the user - it only stops the
+    /// idle dock from scanning ~1,024 processes (`EnumProcesses` + `OpenProcess` + icon
+    /// clones) every 5 seconds while nobody is looking.
+    pub(crate) fn stats_top_process_interval(flyout_open: bool) -> Duration {
+        Duration::from_secs(if flyout_open { 5 } else { 60 })
+    }
+
+    /// Requests a background top-process refresh at most once per interval / while one is
+    /// running.
+    pub(crate) fn sample_top_processes_async(&mut self, now: Instant) {
+        // TTL gate first: it is a pure read. Checking it after the `swap` leaked
+        // `in_flight = true` on the early-return path and wedged the sweep forever.
+        if self.last_stats_top.is_some_and(|t| {
+            now.duration_since(t) < Self::stats_top_process_interval(self.stats_flyout_open())
+        }) || self.stats_top_in_flight.swap(true, Ordering::AcqRel)
+        {
+            return;
+        }
+        self.last_stats_top = Some(now);
+        let shared = Arc::clone(&self.stats_top);
+        let in_flight = Arc::clone(&self.stats_top_in_flight);
+        let spawned = std::thread::Builder::new()
+            .name("opentaskbar-stats".to_owned())
+            .spawn(move || {
+                let top = telemetry::sample_top_processes(5)
+                    .into_iter()
+                    .map(|proc| {
+                        let icon = proc
+                            .exe_path
+                            .as_deref()
+                            .and_then(crate::platform::icon_cache::process_flyout_icon);
+                        (proc.name, icon, proc.bytes)
+                    })
+                    .collect();
+                if let Ok(mut guard) = shared.lock() {
+                    *guard = top;
+                }
+                in_flight.store(false, Ordering::Release);
+            })
+            .is_ok();
+        if !spawned {
+            self.stats_top_in_flight.store(false, Ordering::Release);
+        }
+    }
+
+    /// Explicit invalidation used by the Stats flyout open path and its Refresh button. Live
+    /// ticks must never reset the cache - that used to spawn a new thread every second.
+    pub fn invalidate_top_processes(&mut self) {
+        self.last_stats_top = None;
+        self.sample_top_processes_async(Instant::now());
+    }
+
+    /// Polls the speed test from the tick, the live flyout and the flyout buttons alike so
+    /// `speedtest_started_at` is always cleared when the controller reports completion.
+    pub(crate) fn poll_speedtest(&mut self, now: Instant) {
+        if self.speedtest.poll(now, self.speedtest_started_at) {
+            self.speedtest_started_at = None;
+        }
+    }
+}

@@ -1,0 +1,589 @@
+// Legacy Win32/DirectComposition/GPUI FFI glue; new unsafe blocks must carry SAFETY comments.
+#![allow(clippy::borrow_as_ptr, clippy::undocumented_unsafe_blocks)]
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::cast_lossless, clippy::map_unwrap_or)]
+use crate::dock::dynamic_island::*;
+
+impl DynamicIslandWindow {
+    /// `true` while the visible page needs a 1 s refresh.
+    pub(crate) fn needs_fast_tick(&mut self) -> bool {
+        if !self.is_visible || self.flyout_open || is_modal_flyout_active() {
+            return false;
+        }
+        if self.current_presentation() != Presentation::Full {
+            return false;
+        }
+        let Some(group) = self.groups.get(self.current_page) else {
+            return false;
+        };
+        group.iter().any(|idx| {
+            let Some(id) = self.page_ids.get(*idx) else {
+                return false;
+            };
+            let spec = self
+                .runtime
+                .get()
+                .chip_spec(id, &self.settings, self.is_dark);
+            (matches!(spec, WidgetChipSpec::Media { .. }) && self.runtime.get().is_media_playing())
+                || chip_is_time_sensitive(&spec, &self.settings)
+        })
+    }
+
+    pub(crate) fn update_fast_tick(&mut self) {
+        self.update_waveform_timer();
+        let wanted = self.needs_fast_tick();
+        if wanted == self.fast_tick {
+            return;
+        }
+        self.fast_tick = wanted;
+        unsafe {
+            if wanted {
+                SetTimer(self.hwnd as HWND, TIMER_WIDGETS, 1000, None);
+            } else {
+                KillTimer(self.hwnd as HWND, TIMER_WIDGETS);
+            }
+        }
+    }
+
+    pub(crate) fn anim_interval_ms(&self) -> u32 {
+        if !effective_animations_enabled(self.settings.animations_enabled, self.settings.focus_mode)
+        {
+            return 0;
+        }
+        let hz = self.refresh_hz.max(15);
+        let mut fps = self
+            .settings
+            .animation_fps
+            .map(|f| f.clamp(15, hz))
+            .unwrap_or(hz);
+        if self.settings.animation_fps_cap > 0 {
+            fps = fps.min(self.settings.animation_fps_cap as u32);
+        }
+        (1000 / fps.max(15)).max(4)
+    }
+
+    pub(crate) fn apply_hide_offset(&mut self) {
+        let dpi = self.dpi();
+        let (ox, oy) = self.origin_dips();
+        let offset_y = -(self.hide_progress * self.hide_slide_px()).round();
+        self.dcomp.set_root_offset_x((ox * dpi).round());
+        self.dcomp.set_root_offset_y((oy * dpi).round() + offset_y);
+        if self.morph_anim.is_none() && self.gulp_start.is_none() {
+            let scale = 1.0 - 0.14 * self.hide_progress;
+            let alpha = (1.0 - self.hide_progress * 1.15).clamp(0.0, 1.0);
+            self.apply_capsule_transform(scale, scale, alpha, true);
+        }
+        if let Some(ref glass) = self.spatial_glass {
+            glass.set_root_offset(0.0, offset_y);
+        }
+        self.dcomp.commit_if_dirty();
+    }
+
+    pub(crate) fn step_hide_animation(&mut self) {
+        let now = Instant::now();
+        let dt = self
+            .hide_last_tick
+            .map_or(1.0 / 60.0, |prev| now.duration_since(prev).as_secs_f32())
+            .clamp(0.001, 0.05);
+        let dt = if dt.is_finite() { dt } else { 1.0 / 60.0 };
+        self.hide_last_tick = Some(now);
+        let target = if self.target_hidden { 1.0 } else { 0.0 };
+        let k = 1.0 - (-18.0 * dt).exp();
+        let diff = target - self.hide_progress;
+        if diff.abs() <= 0.005
+            || !effective_animations_enabled(
+                self.settings.animations_enabled,
+                self.settings.focus_mode,
+            )
+        {
+            self.hide_progress = target;
+            self.hide_last_tick = None;
+            self.apply_hide_offset();
+            unsafe {
+                KillTimer(self.hwnd as HWND, TIMER_HIDE_ANIM);
+            }
+            if self.target_hidden && self.is_visible {
+                unsafe {
+                    ShowWindow(self.hwnd as HWND, SW_HIDE);
+                }
+                self.is_visible = false;
+                self.update_fast_tick();
+            }
+        } else {
+            self.hide_progress = (self.hide_progress + diff * k).clamp(0.0, 1.0);
+            self.apply_hide_offset();
+        }
+    }
+
+    pub(crate) fn set_current_page(&mut self, index: usize, animate: bool) {
+        if self.groups.is_empty() {
+            return;
+        }
+        let target = index.min(self.groups.len() - 1);
+        // Capture the previous page and visual drag offset before relayout may
+        // change the viewport width (Paged mode with differing adjacent widths).
+        let prev_page = self.current_page;
+        let prev_vp_px = self.viewport_width_px();
+        let prev_slide_offset = self.slide_offset_px;
+        self.current_page = target;
+        self.focus_slot = 0;
+        self.island.page_index = target.min(self.page_ids.len().saturating_sub(1));
+        self.hovered_chip = None;
+        self.hovered_widget_sub = None;
+        self.hovered_action = None;
+        self.pressed_action = None;
+        self.relayout();
+        self.position_window();
+        let new_vp_px = self.viewport_width_px();
+        let from_px = rebase_slide_offset(prev_slide_offset, prev_page, prev_vp_px, new_vp_px);
+        let target_offset = -(target as f32) * new_vp_px;
+        if animate
+            && prev_page.abs_diff(target) <= 1
+            && effective_animations_enabled(
+                self.settings.animations_enabled,
+                self.settings.focus_mode,
+            )
+        {
+            self.slide_offset_px = from_px;
+            self.slide_anim = Some(SlideAnim {
+                from_px,
+                to_px: target_offset,
+                start: Instant::now(),
+            });
+            let interval_ms = self.anim_interval_ms();
+            unsafe {
+                SetTimer(self.hwnd as HWND, TIMER_ANIM, interval_ms, None);
+            }
+        } else {
+            self.slide_anim = None;
+            unsafe {
+                KillTimer(self.hwnd as HWND, TIMER_ANIM);
+            }
+            self.slide_offset_px = target_offset;
+        }
+        self.render_all();
+        self.update_fast_tick();
+    }
+
+    pub(crate) fn move_page(&mut self, delta: isize) {
+        if self.groups.len() <= 1 {
+            return;
+        }
+        let target = (self.current_page as isize + delta).clamp(0, (self.groups.len() - 1) as isize)
+            as usize;
+        if target != self.current_page {
+            self.set_current_page(target, true);
+        }
+    }
+
+    /// Horizontal wheel / `Shift`+wheel paging (one page per gesture burst).
+    pub(crate) fn wheel_page(&mut self, direction: isize) {
+        let now = Instant::now();
+        if self
+            .last_wheel_page
+            .is_some_and(|last| now.duration_since(last) < WHEEL_PAGE_DEBOUNCE)
+        {
+            return;
+        }
+        self.last_wheel_page = Some(now);
+        self.move_page(direction);
+    }
+
+    pub(crate) fn step_slide_animation(&mut self) {
+        let Some(anim) = &self.slide_anim else {
+            unsafe {
+                KillTimer(self.hwnd as HWND, TIMER_ANIM);
+            }
+            return;
+        };
+        let t = if effective_animations_enabled(
+            self.settings.animations_enabled,
+            self.settings.focus_mode,
+        ) {
+            anim.start.elapsed().as_secs_f32() / SLIDE_DURATION_SECS
+        } else {
+            1.0
+        };
+        if t >= 1.0 {
+            self.slide_offset_px = anim.to_px;
+            self.slide_anim = None;
+            unsafe {
+                KillTimer(self.hwnd as HWND, TIMER_ANIM);
+            }
+            // Settled: restore the Strip dividers and redraw the now-current page.
+            self.render_all();
+        } else {
+            let e = cubic_ease_out(t);
+            self.slide_offset_px = anim.from_px + (anim.to_px - anim.from_px) * e;
+            self.update_page_positions_only();
+        }
+    }
+
+    /// In-place expand/collapse: the window grows from 50 to 246 DIP and shows the
+    /// live detail card of the current widget.
+    pub(crate) fn start_entrance(&mut self) {
+        self.entrance_center = 0.5 * self.capsule_width() * self.dpi();
+        let animate = self.is_visible
+            && effective_animations_enabled(
+                self.settings.animations_enabled,
+                self.settings.focus_mode,
+            )
+            && !is_modal_flyout_active();
+        self.entrance = animate.then(Instant::now);
+        if animate {
+            self.arm_transition_timer();
+        }
+        self.step_transition();
+    }
+    pub(crate) fn step_entrance(&mut self) {
+        let t = self.entrance.map_or(1.0, |start| {
+            (start.elapsed().as_secs_f32() * 1000.0 / ISLAND_ANIM_MS as f32).clamp(0.0, 1.0)
+        });
+        let t = if effective_animations_enabled(
+            self.settings.animations_enabled,
+            self.settings.focus_mode,
+        ) {
+            t
+        } else {
+            1.0
+        };
+        let a = cubic_ease_out(t);
+        let scale = 0.94 + 0.06 * a;
+        self.entrance_node
+            .set_transform(scale, scale, (1.0 - scale) * self.entrance_center, 0.0);
+        self.entrance_node.set_opacity(a);
+        if t >= 1.0 {
+            self.entrance = None;
+        }
+    }
+
+    pub(crate) fn set_expanded(&mut self, expanded: bool) {
+        if !self.island.set_expanded(expanded) {
+            return;
+        }
+        self.hovered_action = None;
+        self.pressed_action = None;
+        self.detail_key.clear();
+        self.chrome_key.clear();
+        self.apply_glass_config();
+        self.relayout();
+        self.position_window();
+        self.render_all();
+        self.start_morph_animation(expanded);
+        self.update_fast_tick();
+        self.start_entrance();
+    }
+
+    pub(crate) fn tick(&mut self) {
+        if !self.settings.dynamic_island_enable || is_modal_flyout_active() {
+            return;
+        }
+        if !self.is_visible || self.flyout_open {
+            self.update_fast_tick();
+            return;
+        }
+        if self.relayout() {
+            self.position_window();
+        }
+        if self.idle_mode == DynamicIslandIdleMode::Minimal
+            && self.refresh_minimal_text()
+            && self.current_presentation() == Presentation::Minimal
+        {
+            self.position_window();
+        }
+        self.render_all();
+        self.update_fast_tick();
+    }
+
+    /// Own 1 s timer for time-sensitive pages: advances the shared runtime (cheap:
+    /// sensor polls are gated inside) and redraws only what changed.
+    pub(crate) fn fast_tick(&mut self) {
+        if is_modal_flyout_active() {
+            return;
+        }
+        if !self.is_visible || self.flyout_open {
+            self.update_fast_tick();
+            return;
+        }
+        self.runtime.get().tick(&self.settings);
+        self.tick();
+    }
+
+    pub(crate) fn fullscreen_on_monitor(&mut self) -> bool {
+        let now = Instant::now();
+        if self
+            .last_fullscreen_scan
+            .is_none_or(|last| now.duration_since(last) >= FULLSCREEN_SCAN_INTERVAL)
+        {
+            self.fullscreen_cached = win32::is_any_fullscreen_on_monitor(&self.monitor);
+            self.last_fullscreen_scan = Some(now);
+        }
+        self.fullscreen_cached
+    }
+
+    pub(crate) fn pause_modal_timers(&mut self) {
+        if self.modal_paused {
+            return;
+        }
+        self.modal_paused = true;
+        self.paused_overlay_ms = self.overlay_deadline.take().map(|end| {
+            end.saturating_duration_since(Instant::now())
+                .as_millis()
+                .clamp(1, u32::MAX as u128) as u32
+        });
+        for id in [
+            TIMER_WIDGETS,
+            TIMER_ANIM,
+            TIMER_HIDE_ANIM,
+            TIMER_TRANSITION,
+            TIMER_GULP,
+            TIMER_WAVEFORM,
+            TIMER_HOVER_EXPAND,
+            TIMER_AUTO_CLOSE,
+            TIMER_OVERLAY,
+        ] {
+            unsafe {
+                KillTimer(self.hwnd as HWND, id);
+            }
+        }
+        self.fast_tick = false;
+        self.waveform_timer = false;
+        self.hide_last_tick = None;
+        if let Some(slide) = self.slide_anim.take() {
+            self.slide_offset_px = slide.to_px;
+        }
+        if self.gulp_start.take().is_some() {
+            self.chrome_node.set_transform(1.0, 1.0, 0.0, 0.0);
+            if self.presentation == Presentation::Full {
+                self.viewport_node.set_transform(1.0, 1.0, 0.0, 0.0);
+            }
+            if let Some(n) = &self.overlay_node {
+                n.set_transform(1.0, 1.0, 0.0, 0.0);
+            }
+        }
+        self.entrance = None;
+        if self.morph_anim.take().is_some() {
+            self.apply_capsule_transform(1.0, 1.0, 1.0, true);
+        }
+        self.step_transition();
+    }
+    pub(crate) fn resume_modal_timers(&mut self) {
+        if !self.modal_paused {
+            return;
+        }
+        self.modal_paused = false;
+        if let Some(ms) = self.paused_overlay_ms.take()
+            && self.active_overlay.is_some()
+        {
+            self.overlay_deadline = Some(Instant::now() + Duration::from_millis(u64::from(ms)));
+            unsafe {
+                SetTimer(self.hwnd as HWND, TIMER_OVERLAY, ms, None);
+            }
+        }
+        if self.is_visible
+            && let Some(pt) = cursor_pos()
+        {
+            let rect = self.visible_island_rect();
+            self.pointer_inside =
+                pt.x >= rect.left && pt.x < rect.right && pt.y >= rect.top && pt.y < rect.bottom;
+        }
+        if self.pointer_inside {
+            self.on_pointer_enter();
+        } else {
+            self.arm_auto_close();
+        }
+        self.update_fast_tick();
+        self.render_all();
+        self.refresh_visibility();
+    }
+    pub(crate) fn refresh_visibility(&mut self) {
+        if self.settings.dynamic_island_follow_mouse() {
+            self.follow_cursor_monitor();
+        }
+        // Owner island: HUD / notification / privacy / to-do polls (may start an
+        // overlay, which re-enters this function once with the overlay already active).
+        self.poll_services();
+        if self.active_overlay.is_none()
+            && !is_modal_flyout_active()
+            && let Some(next) = self.overlay_queue.pop_front()
+        {
+            self.start_overlay(next);
+        }
+        self.sync_privacy_dots();
+        if self.is_visible
+            && self.idle_mode == DynamicIslandIdleMode::Minimal
+            && !is_modal_flyout_active()
+            && self.refresh_minimal_text()
+        {
+            if self.current_presentation() == Presentation::Minimal {
+                self.position_window();
+            }
+            self.render_all();
+        }
+
+        if self.is_visible
+            && self.pointer_inside
+            && !self.is_dragging
+            && !self.pointer_down
+            && let Some(pt) = cursor_pos()
+        {
+            let rect = self.visible_island_rect();
+            let inside =
+                pt.x >= rect.left && pt.x < rect.right && pt.y >= rect.top && pt.y < rect.bottom;
+            if !inside {
+                self.handle_mouse_leave();
+                if self.settings.dynamic_island_auto_hide {
+                    return;
+                }
+            }
+        }
+
+        let fg_probe = win32::try_get_foreground_application_window();
+        let fg_on_display = match fg_probe {
+            ForegroundProbe::Window(hwnd) => win32::is_window_on_monitor(hwnd, self.monitor.handle),
+            ForegroundProbe::DesktopOrEmpty | ForegroundProbe::OwnProcess => false,
+        };
+        // Both opt-ins suppress the island while a full-screen app owns the display.
+        let suppress_fullscreen = self.settings.dynamic_island_hide_in_fullscreen
+            || self.settings.dynamic_island_auto_hide;
+        let fullscreen = suppress_fullscreen && self.fullscreen_on_monitor();
+
+        let auto_hide_allows = if self.settings.dynamic_island_auto_hide {
+            if self.is_dragging || self.pressed_chip.is_some() || self.pressed_btn.is_some() {
+                true
+            } else {
+                let mut pt = POINT { x: 0, y: 0 };
+                if unsafe { GetCursorPos(&mut pt) } != 0 {
+                    let dpi = self.dpi();
+                    let (_, oy) = self.origin_dips();
+                    let w_px = (self.capsule_width() * dpi).ceil() as i32;
+                    let h_px = ((self.height_dips() + oy) * dpi).ceil() as i32;
+                    let left = self.monitor.left + (self.monitor.width() - w_px) / 2;
+                    let pad_x = (24.0 * dpi).round() as i32;
+                    let in_x = pt.x >= left - pad_x && pt.x <= left + w_px + pad_x;
+                    let top_trigger = self.monitor.top + (6.0 * dpi).round().max(4.0) as i32;
+                    let keep_bottom = self.monitor.top + h_px + (8.0 * dpi).round() as i32;
+                    in_x && pt.y >= self.monitor.top
+                        && if self.is_visible {
+                            pt.y <= keep_bottom
+                        } else {
+                            pt.y <= top_trigger
+                        }
+                } else {
+                    false
+                }
+            }
+        } else {
+            true
+        };
+
+        // Focus Mode hides the island unless Clock/Focus are allowed to stay.
+        let focus_allows = !self.settings.focus_mode
+            || (self.settings.dynamic_island_show_focus_widgets() && !self.page_ids.is_empty());
+        // N4 idle modes: `Closed` (and a `Hidden` Minimal display) rest hidden until revealed.
+        let mut idle_visible = match self.idle_mode {
+            DynamicIslandIdleMode::Full => true,
+            DynamicIslandIdleMode::Minimal => {
+                self.closed_display != DynamicIslandClosedDisplay::Hidden
+                    || self.revealed
+                    || self.pinned
+                    || self.privacy_dots != 0
+            }
+            DynamicIslandIdleMode::Closed => self.revealed || self.pinned,
+        };
+        if !idle_visible && !is_modal_flyout_active() && self.edge_reveal_requested() {
+            self.set_revealed(true);
+            idle_visible = true;
+        }
+        let base_visible = idle_visible
+            && auto_hide_allows
+            && policy::should_show(
+                self.settings.dynamic_island_visibility,
+                !fg_on_display,
+                suppress_fullscreen,
+                fullscreen,
+            );
+        // Overlays and an explicit open (hotkey, pin) wake the island even when resting
+        // hidden, desktop-only or auto-hidden; a full-screen app still wins.
+        let woken = self.active_overlay.is_some() || self.revealed || self.pinned;
+        let fullscreen_blocks = suppress_fullscreen && fullscreen;
+        let should_show = self.settings.dynamic_island_enable
+            && focus_allows
+            && (base_visible || (woken && !fullscreen_blocks));
+
+        let next_hidden = !should_show;
+        let animate = effective_animations_enabled(
+            self.settings.animations_enabled,
+            self.settings.focus_mode,
+        );
+        self.target_hidden = next_hidden;
+
+        if !animate {
+            unsafe {
+                KillTimer(self.hwnd as HWND, TIMER_HIDE_ANIM);
+            }
+            self.hide_last_tick = None;
+            let progress = if next_hidden { 1.0 } else { 0.0 };
+            // Only touch (and commit) the visual tree when something actually changed:
+            // an idle island issues no DirectComposition commits on this poll.
+            let mut changed = (self.hide_progress - progress).abs() > f32::EPSILON;
+            self.hide_progress = progress;
+            if should_show && !self.is_visible {
+                self.show_window();
+                changed = true;
+            } else if !should_show && self.is_visible {
+                unsafe {
+                    ShowWindow(self.hwnd as HWND, SW_HIDE);
+                }
+                self.is_visible = false;
+                self.update_fast_tick();
+                changed = true;
+            }
+            if changed {
+                self.apply_hide_offset();
+            }
+            return;
+        }
+
+        if should_show && !self.is_visible {
+            self.hide_progress = 1.0;
+            self.show_window();
+            self.apply_hide_offset();
+        }
+
+        let target = if next_hidden { 1.0 } else { 0.0 };
+        if self.is_visible && (self.hide_progress - target).abs() > 0.005 {
+            if self.hide_last_tick.is_none() {
+                self.hide_last_tick = Some(Instant::now());
+            }
+            let interval_ms = self.anim_interval_ms();
+            unsafe {
+                SetTimer(self.hwnd as HWND, TIMER_HIDE_ANIM, interval_ms, None);
+            }
+        }
+    }
+
+    pub(crate) fn show_window(&mut self) {
+        unsafe {
+            ShowWindow(self.hwnd as HWND, SW_SHOWNOACTIVATE);
+            SetWindowPos(
+                self.hwnd as HWND,
+                HWND_TOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOACTIVATE
+                    | SWP_NOMOVE
+                    | windows_sys::Win32::UI::WindowsAndMessaging::SWP_NOSIZE,
+            );
+        }
+        self.is_visible = true;
+        // Rendering was skipped while hidden: catch up once, then keep ticking.
+        if self.relayout() {
+            self.position_window();
+        }
+        self.render_all();
+        self.update_fast_tick();
+    }
+}

@@ -1,0 +1,144 @@
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::duration_suboptimal_units)]
+use crate::widgets::*;
+
+impl WidgetRuntime {
+    /// Rebuilds a flyout spec from the *current* widget state. Called by the live flyout WM_TIMER
+    /// update path (WS-7 `LiveEvent::Update`) so Clock / Stats / Focus / Countdown / Stopwatch /
+    /// NetSpeed show live data instead of a frozen snapshot.
+    pub fn live_spec(&mut self, id: &str, settings: &DockSettings, is_dark: bool) -> FlyoutSpec {
+        if let Some(spec) = custom_widgets::flyout(id) {
+            return spec;
+        }
+        match id {
+            "clock" => {
+                let info = telemetry::local_clock_info();
+                Self::build_calendar_spec(
+                    info.year,
+                    info.month,
+                    Some((info.year, info.month, info.day)),
+                )
+            }
+            "stats" => {
+                (self.cpu_pct, self.ram_pct) = self.stats.sample();
+                self.stats_uptime = telemetry::system_uptime_string();
+                // Keep the cached top-process list: live ticks used to reset it every second.
+                self.build_stats_spec(settings, is_dark)
+            }
+            "focus" => focus_break::build_focus_flyout(&self.focus.snapshot(), is_dark),
+            "stopwatch" => self.build_stopwatch_spec(),
+            "countdown" => self.build_countdown_spec(),
+            "netspeed" => {
+                self.poll_speedtest(Instant::now());
+                let mut spec = speedtest::build_speedtest_flyout(
+                    self.speedtest.state(),
+                    self.speedtest.result(),
+                );
+                spec.blocks.insert(
+                    0,
+                    FlyoutBlock::MetricTiles(vec![
+                        (
+                            loc::t("NetworkDownload"),
+                            network_speed_text(self.net.rx_bps),
+                        ),
+                        (loc::t("NetworkUpload"), network_speed_text(self.net.tx_bps)),
+                    ]),
+                );
+                spec
+            }
+            _ => FlyoutSpec {
+                title: String::new(),
+                subtitle: None,
+                width_dips: 280.0,
+                blocks: vec![FlyoutBlock::Note(String::new())],
+            },
+        }
+    }
+
+    /// Applies 5-sample enter / 2-sample exit hysteresis to the GPU temperature badge so a single
+    /// driver spike cannot flip the colour band.
+    pub(crate) fn update_gpu_thermal(&mut self, temp_c: Option<u32>) -> u8 {
+        let target = temp_c.map_or(0, thermal_band);
+        if target == self.gpu_thermal_state {
+            self.gpu_thermal_enter = 0;
+            self.gpu_thermal_exit = 0;
+            return self.gpu_thermal_state;
+        }
+        if target > self.gpu_thermal_state {
+            self.gpu_thermal_exit = 0;
+            self.gpu_thermal_enter = self.gpu_thermal_enter.saturating_add(1);
+            if self.gpu_thermal_enter >= 5 {
+                self.gpu_thermal_state = target;
+                self.gpu_thermal_enter = 0;
+            }
+        } else {
+            self.gpu_thermal_enter = 0;
+            self.gpu_thermal_exit = self.gpu_thermal_exit.saturating_add(1);
+            if self.gpu_thermal_exit >= 2 {
+                self.gpu_thermal_state = target;
+                self.gpu_thermal_exit = 0;
+            }
+        }
+        self.gpu_thermal_state
+    }
+
+    /// Last successfully fetched full AI detail. The flyout never substitutes an empty default
+    /// when a cached payload exists.
+    pub fn ai_full_detail(&self, id: &str) -> Option<telemetry::AiFullDetail> {
+        self.ai_full.lock().ok()?.get(id).and_then(|(at, detail)| {
+            (at.elapsed() < Duration::from_secs(600)).then(|| detail.clone())
+        })
+    }
+
+    /// Fetches `ai_fetch_full` off the UI thread and writes the result into the shared cache.
+    /// Concurrent refreshes for the same provider are coalesced.
+    pub fn refresh_ai_full(&self, id: &'static str) {
+        let claimed = match self.ai_full_in_flight.lock() {
+            Ok(mut guard) => guard.insert(id.to_owned()),
+            Err(_) => false,
+        };
+        if !claimed {
+            return;
+        }
+        let cache = Arc::clone(&self.ai_full);
+        let in_flight = Arc::clone(&self.ai_full_in_flight);
+        let worker_in_flight = Arc::clone(&in_flight);
+        let spawned = std::thread::Builder::new()
+            .name(format!("otb-ai-full-{id}"))
+            .spawn(move || {
+                let detail = telemetry::ai_fetch_full(id);
+                if detail.error.is_none()
+                    && let Ok(mut guard) = cache.lock()
+                {
+                    guard.insert(id.to_owned(), (Instant::now(), detail));
+                }
+                if let Ok(mut guard) = worker_in_flight.lock() {
+                    guard.remove(id);
+                }
+            })
+            .is_ok();
+        if !spawned && let Ok(mut guard) = in_flight.lock() {
+            guard.remove(id);
+        }
+    }
+
+    /// Builds flyout detail from the cache, falling back to a severity-only snapshot while the
+    /// first full fetch is still in flight.
+    pub(crate) fn ai_flyout_detail(
+        &self,
+        id: &str,
+        snap: &telemetry::AiUsageSnapshot,
+    ) -> ai_flyout::AiFullDetail {
+        if let Some(full) = self.ai_full_detail(id) {
+            return ai_flyout::from_telemetry(&full);
+        }
+        let peak = snap.windows.iter().map(|w| w.used).fold(0.0f32, f32::max);
+        // Route through the same adapter as a fetched payload so severity and formatting
+        // have a single source of truth.
+        ai_flyout::from_telemetry(&telemetry::AiFullDetail {
+            provider_id: id.to_owned(),
+            used: peak,
+            ..Default::default()
+        })
+    }
+}

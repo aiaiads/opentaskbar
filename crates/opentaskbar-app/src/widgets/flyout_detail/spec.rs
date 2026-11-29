@@ -1,0 +1,518 @@
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::map_unwrap_or)]
+use crate::widgets::*;
+
+impl WidgetRuntime {
+    /// Maps a clicked calendar grid cell (`day_id_base + cell`, `0..42`) to a date.
+    /// The leading blanks come from the culture's first day of week, matching the
+    /// flyout grid; a hard-coded Monday offset silently shifted every click in
+    /// Sunday-first (en-US) and Saturday-first (Arabic) cultures.
+    pub(crate) fn calendar_cell_date(
+        year: i32,
+        month: u32,
+        cell: i32,
+        first_day_of_week: u32,
+    ) -> (i32, u32, u32) {
+        let first_wd = telemetry::weekday_of(year, month, 1);
+        let leading = telemetry::calendar_leading_blanks(first_day_of_week, first_wd) as i32;
+        let prev_m = if month == 1 { 12 } else { month - 1 };
+        let prev_y = if month == 1 { year - 1 } else { year };
+        let prev_days = telemetry::days_in_month(prev_y, prev_m) as i32;
+        let cur_days = telemetry::days_in_month(year, month) as i32;
+        let next_m = if month == 12 { 1 } else { month + 1 };
+        let next_y = if month == 12 { year + 1 } else { year };
+        let d_idx = cell - leading + 1;
+        if d_idx < 1 {
+            (prev_y, prev_m, (prev_days + d_idx) as u32)
+        } else if d_idx > cur_days {
+            (next_y, next_m, (d_idx - cur_days) as u32)
+        } else {
+            (year, month, d_idx as u32)
+        }
+    }
+
+    pub(crate) fn compact_tz_badge(tz_name: &str, tz_label: &str) -> String {
+        let offset = tz_label.trim();
+        if !offset.is_empty() {
+            return offset.to_owned();
+        }
+        let name = tz_name.trim();
+        if !name.is_empty() && name.chars().count() <= 10 {
+            name.to_owned()
+        } else {
+            "UTC".to_owned()
+        }
+    }
+
+    pub(crate) fn friendly_app_session_name(app_name: &str) -> String {
+        let trimmed = app_name.trim();
+        if trimmed.is_empty()
+            || trimmed.eq_ignore_ascii_case("SystemSounds")
+            || trimmed.eq_ignore_ascii_case("System Sounds")
+        {
+            loc::t("SystemSounds")
+        } else {
+            trimmed.to_owned()
+        }
+    }
+
+    pub(crate) fn build_calendar_spec(
+        shown_y: i32,
+        shown_m: u32,
+        selected: Option<(i32, u32, u32)>,
+    ) -> FlyoutSpec {
+        let info = telemetry::local_clock_info();
+        let today = (info.year, info.month, info.day);
+        FlyoutSpec {
+            title: String::new(),
+            subtitle: None,
+            width_dips: 316.0,
+            blocks: vec![
+                FlyoutBlock::Hero {
+                    value: info.time_hm,
+                    caption: Some(info.full_date.clone()),
+                    centered: false,
+                    large: false,
+                    right_meta: Some(Self::compact_tz_badge(&info.tz_name, &info.tz_label)),
+                },
+                FlyoutBlock::Separator,
+                FlyoutBlock::CalendarGrid {
+                    year: shown_y,
+                    month: shown_m,
+                    today,
+                    selected,
+                    prev_year_id: 1,
+                    prev_month_id: 2,
+                    title_id: 3,
+                    next_month_id: 4,
+                    next_year_id: 5,
+                    day_id_base: 100,
+                },
+                FlyoutBlock::Separator,
+                FlyoutBlock::StatRow {
+                    label: loc::t_fmt("TodayDate", &[&info.full_date]),
+                    value: String::new(),
+                },
+                FlyoutBlock::ButtonBar(vec![
+                    (10, loc::t("GoToToday"), false),
+                    (11, loc::t("LauncherDateTime"), false),
+                ]),
+            ],
+        }
+    }
+
+    pub(crate) fn build_audio_mixer_spec(&self) -> FlyoutSpec {
+        let (out_vol, out_muted) = get_audio_state();
+        let out_name =
+            telemetry::default_audio_device_name(false).unwrap_or_else(|| loc::t("Speakers"));
+        let mic = telemetry::get_mic_state();
+        let (in_vol, in_muted) = mic.unwrap_or((0, true));
+        let in_name =
+            telemetry::default_audio_device_name(true).unwrap_or_else(|| loc::t("NoMicDevice"));
+
+        let mut blocks = vec![
+            FlyoutBlock::AudioSliderSection {
+                label: loc::t("AudioOutput"),
+                device_name: out_name.clone(),
+                value_text: if out_muted {
+                    format_percent(0)
+                } else {
+                    format_percent(out_vol)
+                },
+                ratio: out_vol as f32 / 100.0,
+                muted: out_muted,
+                mute_id: 1,
+                slider_id: 2,
+                icon: None,
+                compact: false,
+            },
+            FlyoutBlock::AudioSliderSection {
+                label: loc::t("AudioInput"),
+                device_name: in_name.clone(),
+                value_text: if mic.is_none() {
+                    "-".to_owned()
+                } else if in_muted {
+                    format_percent(0)
+                } else {
+                    format_percent(in_vol)
+                },
+                ratio: if mic.is_some() {
+                    in_vol as f32 / 100.0
+                } else {
+                    0.0
+                },
+                muted: in_muted || mic.is_none(),
+                mute_id: 3,
+                slider_id: 4,
+                icon: None,
+                compact: false,
+            },
+        ];
+        // Per-app rows are deduplicated in `diagnostics` and rendered as compact cards with real
+        // process icons under a single section header.
+        let sessions = media_ext::list_app_sessions();
+        if !sessions.is_empty() {
+            blocks.push(FlyoutBlock::Separator);
+            blocks.push(FlyoutBlock::StatRow {
+                label: loc::t("AudioApps"),
+                value: String::new(),
+            });
+            for (index, session) in sessions.iter().take(6).enumerate() {
+                let icon = session
+                    .exe_path
+                    .as_deref()
+                    .and_then(crate::platform::icon_cache::process_flyout_icon);
+                blocks.push(FlyoutBlock::AudioSliderSection {
+                    label: String::new(),
+                    device_name: Self::friendly_app_session_name(&session.app_name),
+                    value_text: if session.muted {
+                        loc::t("AudioMuted")
+                    } else {
+                        format_percent(session.volume)
+                    },
+                    ratio: session.volume as f32 / 100.0,
+                    muted: session.muted,
+                    mute_id: 100 + index as u32 * 2,
+                    slider_id: 101 + index as u32 * 2,
+                    icon,
+                    compact: true,
+                });
+            }
+            if sessions.len() > 6 {
+                blocks.push(FlyoutBlock::Note(format!("+{}", sessions.len() - 6)));
+            }
+        }
+        let append_devices = |blocks: &mut Vec<FlyoutBlock>,
+                              devices: &[(String, String)],
+                              id_base: u32,
+                              glyph: &str,
+                              active_name: &str,
+                              heading_key: &str| {
+            if devices.is_empty() {
+                return;
+            }
+            blocks.push(FlyoutBlock::StatRow {
+                label: loc::t(heading_key),
+                value: String::new(),
+            });
+            blocks.extend(devices.iter().enumerate().take(6).map(|(i, (_, name))| {
+                FlyoutBlock::BadgeRow {
+                    id: id_base + i as u32,
+                    code: glyph.to_owned(),
+                    title: name.clone(),
+                    active: name.eq_ignore_ascii_case(active_name),
+                }
+            }));
+            if devices.len() > 6 {
+                blocks.push(FlyoutBlock::Note(format!("+{}", devices.len() - 6)));
+            }
+            blocks.push(FlyoutBlock::Separator);
+        };
+        append_devices(
+            &mut blocks,
+            &audio_output_devices(),
+            200,
+            "\u{E7F5}",
+            &out_name,
+            "AudioOutputDevices",
+        );
+        append_devices(
+            &mut blocks,
+            &audio_input_devices(),
+            300,
+            "\u{E720}",
+            &in_name,
+            "AudioInputDevices",
+        );
+        // No trailing button bar / bottom progress row: the mixer ends with the
+        // device lists so the flyout has no bottom "settings" strip.
+        FlyoutSpec {
+            title: loc::t("WidgetAudio"),
+            subtitle: None,
+            width_dips: 314.0,
+            blocks,
+        }
+    }
+
+    pub(crate) fn build_stopwatch_spec(&self) -> FlyoutSpec {
+        let mut blocks = vec![
+            FlyoutBlock::Hero {
+                value: format_mm_ss_cs(self.stopwatch_secs, self.stopwatch_cs),
+                caption: Some(loc::t("StopwatchQuickAction")),
+                centered: true,
+                large: true,
+                right_meta: None,
+            },
+            FlyoutBlock::ButtonBar(vec![(3, loc::t("StopwatchLap"), false)]),
+        ];
+        if self.stopwatch_laps.is_empty() {
+            blocks.push(FlyoutBlock::Note(loc::t("StopwatchNoLaps")));
+        } else {
+            for (i, &(lap_secs, lap_cs)) in self.stopwatch_laps.iter().rev().take(6).enumerate() {
+                let num = self.stopwatch_laps.len() - i;
+                blocks.push(FlyoutBlock::StatRow {
+                    label: format!("{num:02}"),
+                    value: format_mm_ss_cs(lap_secs, lap_cs),
+                });
+            }
+        }
+        blocks.push(FlyoutBlock::Separator);
+        blocks.push(FlyoutBlock::ButtonBar(vec![
+            (
+                1,
+                if self.stopwatch_running {
+                    loc::t("TimedWidgetPause")
+                } else {
+                    loc::t("TimedWidgetStart")
+                },
+                true,
+            ),
+            (2, loc::t("Reset"), false),
+        ]));
+        FlyoutSpec {
+            title: loc::t("WidgetStopwatch"),
+            subtitle: None,
+            width_dips: 300.0,
+            blocks,
+        }
+    }
+
+    pub(crate) fn build_countdown_spec(&self) -> FlyoutSpec {
+        let ratio = if self.countdown_total_secs > 0 {
+            (self.countdown_remaining_secs as f32 / self.countdown_total_secs as f32)
+                .clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let mins = self.countdown_total_secs / 60;
+        FlyoutSpec {
+            title: loc::t("WidgetCountdown"),
+            subtitle: None,
+            width_dips: 300.0,
+            blocks: vec![
+                FlyoutBlock::Hero {
+                    value: format_mm_secs(self.countdown_remaining_secs),
+                    caption: None,
+                    centered: true,
+                    large: true,
+                    right_meta: None,
+                },
+                FlyoutBlock::ProgressBar {
+                    label: String::new(),
+                    value_text: String::new(),
+                    ratio,
+                    tone: BarTone::Accent,
+                },
+                FlyoutBlock::ButtonBar(vec![
+                    (5, loc::t_fmt("CountdownMinutesShort", &["5"]), mins == 5),
+                    (10, loc::t_fmt("CountdownMinutesShort", &["10"]), mins == 10),
+                ]),
+                FlyoutBlock::ButtonBar(vec![
+                    (15, loc::t_fmt("CountdownMinutesShort", &["15"]), mins == 15),
+                    (30, loc::t_fmt("CountdownMinutesShort", &["30"]), mins == 30),
+                ]),
+                // `TimedWidgetPanel` custom duration (C2 TextInput, validated 1-1440 minutes).
+                FlyoutBlock::TextInput {
+                    id: 50,
+                    label: loc::t("CountdownCustomMinutes"),
+                    value: format!("{mins}"),
+                    numeric: true,
+                    min: 1.0,
+                    max: 1440.0,
+                },
+                FlyoutBlock::Separator,
+                FlyoutBlock::ButtonBar(vec![
+                    (
+                        1,
+                        if self.countdown_running {
+                            loc::t("TimedWidgetPause")
+                        } else {
+                            loc::t("TimedWidgetStart")
+                        },
+                        true,
+                    ),
+                    (2, loc::t("Reset"), false),
+                ]),
+            ],
+        }
+    }
+
+    /// Unified `SystemStatsWidget` flyout: localized metrics, hysteresis-gated GPU meters,
+    /// `Chart`/`Sparkline` series and cached top processes (sampled off the UI thread).
+    pub(crate) fn build_stats_spec(&self, settings: &DockSettings, is_dark: bool) -> FlyoutSpec {
+        let pal = design::palette(is_dark);
+        let top = self
+            .stats_top
+            .lock()
+            .map(|guard| guard.clone())
+            .unwrap_or_default();
+        let (_, used_gib, total_gib) = telemetry::sample_ram_info();
+        let cores = std::thread::available_parallelism()
+            .map(|n| n.get() as u64)
+            .unwrap_or(1);
+        let cpu_col = threshold_color(&pal, self.cpu_pct, pal.widget_blue);
+        let ram_col = threshold_color(&pal, self.ram_pct, pal.widget_accent);
+        let mut blocks = vec![
+            FlyoutBlock::Hero {
+                value: self.stats_uptime.clone(),
+                caption: Some(loc::t("StatsUptime")),
+                centered: false,
+                large: false,
+                right_meta: None,
+            },
+            FlyoutBlock::StatRow {
+                label: loc::t("StatsCpuShort"),
+                value: format!(
+                    "{} · {}",
+                    format_percent(self.cpu_pct),
+                    loc::t_fmt("StatsLogicalCores", &[&cores.to_string()])
+                ),
+            },
+            FlyoutBlock::StatRow {
+                label: loc::t("StatsRamShort"),
+                value: format!(
+                    "{} · {} · {}",
+                    format_percent(self.ram_pct),
+                    loc::t_fmt(
+                        "StatsMemoryUsed",
+                        &[&telemetry::format_bytes(
+                            (used_gib * 1_073_741_824.0) as u64
+                        )]
+                    ),
+                    loc::t_fmt(
+                        "StatsMemoryAvailable",
+                        &[&telemetry::format_bytes(
+                            ((total_gib - used_gib).max(0.0) * 1_073_741_824.0) as u64
+                        )]
+                    )
+                ),
+            },
+            // C2 `Chart` blocks with named CPU / RAM series (WS-C contract).
+            FlyoutBlock::Chart {
+                label: loc::t("StatsCpuShort"),
+                series: vec![(loc::t("StatsCpuShort"), self.stats.cpu_history.as_vec())],
+                accent: cpu_col,
+            },
+            FlyoutBlock::Chart {
+                label: loc::t_fmt(
+                    "StatsMemoryChart",
+                    &[&format!("{used_gib:.1}"), &format!("{total_gib:.0}")],
+                ),
+                series: vec![(loc::t("StatsRamShort"), self.stats.ram_history.as_vec())],
+                accent: ram_col,
+            },
+        ];
+        let temp_unit = weather_unit(settings);
+        if gpu_metrics_visible(self.gpu_samples, self.gpu_misses) {
+            let gpu_history = if self.stats.gpu_history.as_vec().is_empty() {
+                vec![self.gpu_pct as f32 / 100.0; 45]
+            } else {
+                self.stats.gpu_history.as_vec()
+            };
+            blocks.push(FlyoutBlock::Chart {
+                label: loc::t("StatsGpuShort"),
+                series: vec![(loc::t("StatsGpuShort"), gpu_history)],
+                accent: threshold_color(&pal, self.gpu_pct, pal.success),
+            });
+            if let Some(temp) = self.gpu_temp_c {
+                // Hysteresis-gated band: warning turns the bar amber, critical red.
+                let tone = match self.gpu_thermal_state {
+                    2 => BarTone::Usage,
+                    1 => BarTone::Accent,
+                    _ => BarTone::Level,
+                };
+                blocks.push(FlyoutBlock::ProgressBar {
+                    label: loc::t("GpuTemperature"),
+                    value_text: telemetry::format_temperature(f64::from(temp), temp_unit),
+                    ratio: (temp as f32 / 100.0).clamp(0.0, 1.0),
+                    tone,
+                });
+            }
+        }
+        // Flyout values come from the 1 Hz cache sampled by `tick`, not a second UI-thread
+        // probe — chip and flyout now always agree.
+        if settings.stats_meters & 16 != 0 && gpu_metrics_visible(self.gpu_samples, self.gpu_misses)
+        {
+            let value = if let Some(temp) = self.gpu_temp_c {
+                format!(
+                    "{} · {} · {}",
+                    format_percent(self.gpu_pct),
+                    telemetry::format_temperature(f64::from(temp), temp_unit),
+                    self.gpu_engine_name
+                )
+            } else {
+                format!(
+                    "{} · {}",
+                    format_percent(self.gpu_pct),
+                    self.gpu_engine_name
+                )
+            };
+            blocks.insert(
+                3,
+                FlyoutBlock::StatRow {
+                    label: loc::t("Gpu"),
+                    value,
+                },
+            );
+        } else if settings.stats_meters & 32 != 0
+            && let Some(temp) = self.gpu_temp_c
+        {
+            blocks.insert(
+                3,
+                FlyoutBlock::StatRow {
+                    label: loc::t("GpuTemperature"),
+                    value: telemetry::format_temperature(f64::from(temp), temp_unit),
+                },
+            );
+        }
+        blocks.push(FlyoutBlock::Separator);
+        if top.is_empty() {
+            // Wait for the background sampler; never do disk/process I/O on the UI thread.
+            let sampling = self.stats_top_in_flight.load(Ordering::Relaxed)
+                || self
+                    .last_stats_top
+                    .is_some_and(|t| t.elapsed() < Duration::from_secs(10));
+            blocks.push(FlyoutBlock::Note(loc::t(if sampling {
+                "StatsSamplingProcesses"
+            } else {
+                "StatsTopProcessesEmpty"
+            })));
+        } else {
+            blocks.push(FlyoutBlock::StatRow {
+                label: loc::t("StatsTopProcesses"),
+                value: String::new(),
+            });
+            for (name, icon, bytes) in top {
+                blocks.push(FlyoutBlock::GlyphStatRow {
+                    glyph: 0xE7FC,
+                    glyph_color: pal.accent,
+                    icon,
+                    label: name,
+                    detail: None,
+                    value: telemetry::format_bytes(bytes),
+                });
+            }
+        }
+        blocks.push(FlyoutBlock::Separator);
+        blocks.push(FlyoutBlock::ButtonBar(vec![
+            (1, loc::t("TaskManager"), false),
+            (2, loc::t("ResourceMonitor"), false),
+            (3, loc::t("AiUsageRefresh"), false),
+        ]));
+        blocks.push(FlyoutBlock::Note(loc::t("StatsAvailabilityNote")));
+        FlyoutSpec {
+            title: loc::t("WidgetSystemStats"),
+            subtitle: None,
+            width_dips: 320.0,
+            blocks,
+        }
+    }
+
+    /// WS-1: `open_widget_flyout`'s return value means "persist settings and reload
+    /// them live". Only a real `LiveEvent::Click` / `TextCommit` that actually
+    /// changed a setting may return `true`; opening a flyout on hover must never
+    /// do so (on the dock UI thread that chain blocks the WH_MOUSE_LL hook owner).
+    pub(crate) fn flyout_settings_changed(id: &str, live_change: bool) -> bool {
+        live_change && matches!(id, "quicksettings" | "bluetoothbattery")
+    }
+}

@@ -1,8 +1,20 @@
 //! §C3 locale-contract tests: all 14 embedded catalogs must expose exactly the
 //! same key set, including the new feature keys consumed by the Rust port.
 //! This is the CI-visible half of the key-parity
-//! check; `scripts/check-locale-parity.ps1` performs the same check over source
-//! JSON (reference vs Rust) without compiling.
+//! check; `cargo xtask gate locale` performs the same check over source JSON
+//! (reference vs Rust) before the workspace is compiled.
+// Integration tests exercise failure paths by design: `unwrap`/`expect`/`panic!`
+// keep assertions terse, and `let _ = ...` is best-effort cleanup of temp files.
+#![cfg_attr(
+    test,
+    allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::let_underscore_must_use,
+        clippy::let_underscore_untyped
+    )
+)]
 
 use opentaskbar_core::i18n::{self, DEFAULT_LANGUAGE};
 
@@ -11,7 +23,7 @@ const LANGS: &[&str] = &[
     "ru-RU", "tr-TR", "uk-UA", "zh-CN",
 ];
 
-const EXPECTED_KEY_COUNT: usize = 1690;
+const EXPECTED_KEY_COUNT: usize = 1796;
 
 const C3_NEW_KEYS: &[&str] = &[
     // Window picker and magnification labels.

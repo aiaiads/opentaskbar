@@ -1,0 +1,591 @@
+// Best-effort filesystem/registration cleanup; failures are intentionally ignored.
+#![allow(clippy::let_underscore_must_use, clippy::let_underscore_untyped)]
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::map_unwrap_or, clippy::redundant_closure_for_method_calls)]
+use crate::ui::settings::*;
+
+impl SettingsView {
+    pub(crate) fn render_widget_shared_drawer_rows(
+        &self,
+        wid: &'static str,
+        t: &UiTheme,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let mut rows: Vec<AnyElement> = Vec::new();
+        let canonical_id = settings::canonical_widget_setting_id(wid);
+        let current_density = read_density_override(&self.settings, &canonical_id);
+        let canonical_for_write = canonical_id.clone();
+        let density_control = self.enum_dropdown(
+            format!("w-density-{wid}"),
+            t,
+            vec![
+                (loc::t("WidgetDensityAuto"), WidgetDensityMode::Auto),
+                (loc::t("WidgetDensityCompact"), WidgetDensityMode::Compact),
+                (loc::t("WidgetDensityFull"), WidgetDensityMode::Full),
+            ],
+            current_density,
+            move |this, value, cx| {
+                write_density_override(&mut this.settings, &canonical_for_write, value);
+                this.auto_save(cx);
+            },
+            cx,
+        );
+        let density_target = match wid {
+            "clock" => Some("WidgetDensityOverrideClock"),
+            "weather" => Some("WidgetDensityOverrideWeather"),
+            "stats" => Some("WidgetDensityOverrideStats"),
+            _ => None,
+        };
+        rows.push(if let Some(target_id) = density_target {
+            self.target_row(
+                target_id,
+                t,
+                Some("\u{E80A}"),
+                loc::t("WidgetDensity"),
+                density_control,
+            )
+        } else {
+            setting_row_desc(
+                t,
+                Some("\u{E80A}"),
+                loc::t("WidgetDensity"),
+                loc::t("SettingDescWidgetDensity"),
+                density_control,
+            )
+            .into_any_element()
+        });
+
+        let monitors = win32::enumerate_monitors();
+        let current_placement = self
+            .settings
+            .dynamic_island_placements
+            .iter()
+            .find(|(k, _)| dynamic_island::same_widget_id(k, wid))
+            .map(|(_, v)| v.clone());
+        let mut choices: Vec<(Option<String>, String)> = vec![
+            (None, loc::t("DynamicIslandDock")),
+            (
+                Some(settings::DYNAMIC_ISLAND_ALL_DISPLAYS.to_owned()),
+                loc::t("DynamicIslandAllDisplays"),
+            ),
+        ];
+        for mon in &monitors {
+            choices.push((Some(mon.device_name.clone()), mon.display_label()));
+        }
+        let place_opts: Vec<DropdownOption> = choices
+            .into_iter()
+            .map(|(target, label)| {
+                let selected = match (&current_placement, &target) {
+                    (None, None) => true,
+                    (Some(cur), Some(tgt)) => cur.eq_ignore_ascii_case(tgt),
+                    _ => false,
+                };
+                let entity = cx.entity().downgrade();
+                DropdownOption {
+                    label: SharedString::from(label),
+                    flag_path: None,
+                    glyph: None,
+                    selected,
+                    on_select: std::rc::Rc::new(move |_win, app| {
+                        let _ = entity.update(app, |this, cx| {
+                            this.open_dropdown = None;
+                            this.settings
+                                .dynamic_island_placements
+                                .retain(|k, _| !dynamic_island::same_widget_id(k, wid));
+                            if let Some(ref dev) = target {
+                                this.settings.set_widget_enabled(wid, true);
+                                if wid == "media" {
+                                    this.settings.show_media = true;
+                                } else if wid == "clipboard" {
+                                    this.settings.set_clipboard_history_enabled(true);
+                                }
+                                let canonical = settings::canonical_widget_setting_id(wid);
+                                this.settings
+                                    .dynamic_island_placements
+                                    .insert(canonical, dev.clone());
+                            }
+                            this.auto_save(cx);
+                        });
+                    }),
+                }
+            })
+            .collect();
+        rows.push(
+            setting_row_desc(
+                t,
+                Some("\u{E8A1}"),
+                loc::t("DynamicIslandWidgetLocation"),
+                loc::t("SettingDescDynamicIslandWidgetLocation"),
+                self.make_dropdown(format!("w-di-place-{wid}"), t, place_opts, cx),
+            )
+            .into_any_element(),
+        );
+
+        rows
+    }
+
+    pub(crate) fn render_widget_inline_settings(
+        &self,
+        wid: &'static str,
+        t: &UiTheme,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let mut rows: Vec<AnyElement> = match wid {
+            "aiusage_claude" | "aiusage_codex" | "aiusage_opencode" | "aiusage_copilot"
+            | "aiusage_deepseek" | "aiusage_openrouter" | "aiusage_cursor" => {
+                self.render_ai_provider_drawer(wid, t, window, cx)
+            }
+            "clock" => vec![
+                self.target_row(
+                    "ClockFormat24Hour",
+                    t,
+                    Some("\u{E823}"),
+                    loc::t("ClockFormat24Hour"),
+                    self.bool_switch(
+                        "sw-24h",
+                        t,
+                        self.settings.clock_24_hour,
+                        |s| &mut s.clock_24_hour,
+                        cx,
+                    ),
+                ),
+                self.target_row(
+                    "ClockShowSeconds",
+                    t,
+                    Some("\u{E916}"),
+                    loc::t("ClockShowSeconds"),
+                    self.bool_switch(
+                        "sw-seconds",
+                        t,
+                        self.settings.clock_show_seconds,
+                        |s| &mut s.clock_show_seconds,
+                        cx,
+                    ),
+                ),
+                self.target_row(
+                    "DateStyleDayShort",
+                    t,
+                    Some("\u{E787}"),
+                    loc::t("DateStyleDayShort"),
+                    ios_switch(
+                        "sw-weekday",
+                        t,
+                        self.settings.date_style == ClockDateStyle::DayAndShortDate,
+                        cx.listener(|this, _, _, cx| {
+                            this.settings.date_style =
+                                if this.settings.date_style == ClockDateStyle::DayAndShortDate {
+                                    ClockDateStyle::ShortDateOnly
+                                } else {
+                                    ClockDateStyle::DayAndShortDate
+                                };
+                            this.auto_save(cx);
+                        }),
+                    ),
+                ),
+                self.target_row(
+                    "ClockDateLayout",
+                    t,
+                    Some("\u{E8A1}"),
+                    loc::t("ClockDateLayout"),
+                    self.enum_dropdown(
+                        "clock-date-layout",
+                        t,
+                        vec![
+                            (loc::t("ClockDateLayoutBeside"), ClockDateLayout::Beside),
+                            (loc::t("ClockDateLayoutBelow"), ClockDateLayout::Below),
+                        ],
+                        self.settings.clock_date_layout,
+                        |this, layout, cx| {
+                            this.settings.clock_date_layout = layout;
+                            this.auto_save(cx);
+                        },
+                        cx,
+                    ),
+                ),
+                self.target_row(
+                    "ClockDateFormat",
+                    t,
+                    Some("\u{E8BF}"),
+                    loc::t("ClockDateFormat"),
+                    self.enum_dropdown(
+                        "clock-date-format",
+                        t,
+                        vec![
+                            (loc::t("DateFormatSystem"), ClockDateFormat::System),
+                            (loc::t("DateFormatDdMmYyyy"), ClockDateFormat::DdMmYyyy),
+                            (loc::t("DateFormatYyyyMmDd"), ClockDateFormat::YyyyMmDd),
+                        ],
+                        self.settings.date_format,
+                        |this, fmt, cx| {
+                            this.settings.date_format = fmt;
+                            this.auto_save(cx);
+                        },
+                        cx,
+                    ),
+                ),
+            ],
+            "weather" => {
+                let mut weather_rows = self.render_weather_picker(t, cx);
+                weather_rows.push(self.target_row(
+                    "WeatherCompactMode",
+                    t,
+                    Some("\u{E753}"),
+                    loc::t("WeatherCompactMode"),
+                    self.widget_bool_switch("sw-weather-compact", t, "WeatherCompactMode", cx),
+                ));
+                weather_rows
+            }
+            "stats" => {
+                let meter_sw =
+                    |id: &'static str, mask: u32, cx: &mut Context<Self>| -> AnyElement {
+                        ios_switch(
+                            id,
+                            t,
+                            self.settings.stats_meters & mask != 0,
+                            cx.listener(move |this, _, _, cx| {
+                                this.settings.stats_meters ^= mask;
+                                this.auto_save(cx);
+                            }),
+                        )
+                        .into_any_element()
+                    };
+                vec![
+                    self.target_row(
+                        "Cpu",
+                        t,
+                        Some("\u{E950}"),
+                        loc::t("Cpu"),
+                        meter_sw("sw-meter-cpu", 1, cx),
+                    ),
+                    self.target_row(
+                        "Memory",
+                        t,
+                        Some("\u{E964}"),
+                        loc::t("Memory"),
+                        meter_sw("sw-meter-mem", 2, cx),
+                    ),
+                    self.target_row(
+                        "Gpu",
+                        t,
+                        Some("\u{E7F4}"),
+                        loc::t("Gpu"),
+                        meter_sw("sw-meter-gpu", 16, cx),
+                    ),
+                    self.target_row_desc(
+                        "GpuTemperature",
+                        t,
+                        Some("\u{E9CA}"),
+                        loc::t("GpuTemperature"),
+                        loc::t("StatsAvailabilityNote"),
+                        meter_sw("sw-meter-gputemp", 32, cx),
+                    ),
+                ]
+            }
+            "bluetoothbattery" => {
+                let extra_ignored = self
+                    .settings
+                    .extra
+                    .get("IgnoredWirelessDevices")
+                    .and_then(|v| v.as_array())
+                    .map(|a| a.len())
+                    .unwrap_or(0);
+                let ignored_count = self
+                    .settings
+                    .ignored_wireless_devices
+                    .len()
+                    .max(extra_ignored);
+                vec![
+                    self.target_row(
+                        "WirelessBatteryLowThreshold",
+                        t,
+                        Some("\u{E850}"),
+                        loc::t("WirelessBatteryAlertLabel"),
+                        self.enum_dropdown(
+                            "bt-low-threshold",
+                            t,
+                            vec![
+                                (loc::t("WirelessBatteryAlertOff"), 0),
+                                ("10%".to_owned(), 10),
+                                ("20%".to_owned(), 20),
+                                ("30%".to_owned(), 30),
+                            ],
+                            self.settings.wireless_battery_low_threshold,
+                            |this, threshold, cx| {
+                                this.settings.wireless_battery_low_threshold = threshold;
+                                this.auto_save(cx);
+                            },
+                            cx,
+                        ),
+                    ),
+                    self.target_row(
+                        "WirelessBatteryPollSeconds",
+                        t,
+                        Some("\u{E916}"),
+                        loc::t_fmt(
+                            "WirelessBatteryPollInterval",
+                            &[&self.settings.wireless_battery_poll_seconds.to_string()],
+                        ),
+                        self.enum_dropdown(
+                            "bt-poll-interval",
+                            t,
+                            [15, 30, 60, 120, 300]
+                                .into_iter()
+                                .map(|secs| {
+                                    (loc::t_fmt("SecondsValue", &[&secs.to_string()]), secs)
+                                })
+                                .collect(),
+                            self.settings.wireless_battery_poll_seconds,
+                            |this, secs, cx| {
+                                this.settings.wireless_battery_poll_seconds = secs;
+                                this.auto_save(cx);
+                            },
+                            cx,
+                        ),
+                    ),
+                    self.target_row(
+                        "WirelessBatteryListenOnly",
+                        t,
+                        Some("\u{E702}"),
+                        loc::t_fmt(
+                            "WirelessBatteryListenOnly",
+                            &[&loc::t(if self.settings.wireless_battery_listen_only {
+                                "WirelessBatteryListenOnlyOn"
+                            } else {
+                                "WirelessBatteryListenOnlyOff"
+                            })],
+                        ),
+                        self.bool_switch(
+                            "sw-bt-listen-only",
+                            t,
+                            self.settings.wireless_battery_listen_only,
+                            |s| &mut s.wireless_battery_listen_only,
+                            cx,
+                        ),
+                    ),
+                    self.target_row(
+                        "RestoreIgnoredDevices",
+                        t,
+                        Some("\u{E777}"),
+                        loc::t("RestoreIgnoredDevices"),
+                        button_with_state(
+                            "btn-bt-restore-ignored",
+                            t,
+                            if ignored_count > 0 {
+                                loc::t_fmt(
+                                    "RestoreIgnoredCount",
+                                    &[&loc::t("Restore"), &ignored_count.to_string()],
+                                )
+                            } else {
+                                loc::t("Restore")
+                            },
+                            ButtonVariant::Secondary,
+                            ignored_count > 0,
+                            cx.listener(|this, _, _, cx| {
+                                this.settings.ignored_wireless_devices.clear();
+                                this.settings.extra.remove("IgnoredWirelessDevices");
+                                this.auto_save(cx);
+                            }),
+                        ),
+                    ),
+                    self.target_row(
+                        "WirelessMultiBrandEnabled",
+                        t,
+                        Some("\u{E702}"),
+                        loc::t("WirelessMultiBrandEnabled"),
+                        ios_switch(
+                            "sw-bt-multi-brand",
+                            t,
+                            self.settings.wireless_multi_brand_enabled(),
+                            cx.listener(|this, _, _, cx| {
+                                let next = !this.settings.wireless_multi_brand_enabled();
+                                this.settings.set_wireless_multi_brand_enabled(next);
+                                this.auto_save(cx);
+                            }),
+                        ),
+                    ),
+                ]
+            }
+            "storage" => vec![self.target_row(
+                "StorageCompactMode",
+                t,
+                Some("\u{EDA2}"),
+                loc::t("StorageCompactMode"),
+                self.widget_bool_switch("sw-storage-compact", t, "StorageCompactMode", cx),
+            )],
+            "media" => vec![
+                self.target_row(
+                    "ShowMedia",
+                    t,
+                    Some("\u{E8D6}"),
+                    loc::t("WidgetShowInDockMedia"),
+                    ios_switch(
+                        "sw-show-media",
+                        t,
+                        self.settings.show_media,
+                        cx.listener(|this, _, _, cx| {
+                            let next = !this.settings.show_media;
+                            this.settings.show_media = next;
+                            if next && this.settings.focus_mode {
+                                this.settings.focus_mode = false;
+                            }
+                            this.settings.set_widget_enabled("media", next);
+                            this.auto_save(cx);
+                        }),
+                    ),
+                ),
+                self.target_row(
+                    "MediaWaveformEnabled",
+                    t,
+                    Some("\u{E9D2}"),
+                    loc::t("MediaWaveformEnabled"),
+                    ios_switch(
+                        "sw-media-waveform",
+                        t,
+                        self.settings.media_waveform_enabled(),
+                        cx.listener(|this, _, _, cx| {
+                            let next = !this.settings.media_waveform_enabled();
+                            this.settings.set_media_waveform_enabled(next);
+                            this.auto_save(cx);
+                        }),
+                    ),
+                ),
+                self.target_row(
+                    "MediaLyricsEnabled",
+                    t,
+                    Some("\u{E8D6}"),
+                    loc::t("MediaLyricsEnabled"),
+                    ios_switch(
+                        "sw-media-lyrics",
+                        t,
+                        self.settings.media_lyrics_enabled(),
+                        cx.listener(|this, _, _, cx| {
+                            let next = !this.settings.media_lyrics_enabled();
+                            this.settings.set_media_lyrics_enabled(next);
+                            this.auto_save(cx);
+                        }),
+                    ),
+                ),
+                self.target_row(
+                    "MediaLyricsPillEnabled",
+                    t,
+                    Some("\u{E8A1}"),
+                    loc::t("MediaLyricsPillEnabled"),
+                    ios_switch(
+                        "sw-media-lyrics-pill",
+                        t,
+                        self.settings.media_lyrics_pill_enabled(),
+                        cx.listener(|this, _, _, cx| {
+                            let next = !this.settings.media_lyrics_pill_enabled();
+                            this.settings.set_media_lyrics_pill_enabled(next);
+                            this.auto_save(cx);
+                        }),
+                    ),
+                ),
+            ],
+            "quicksettings" => vec![self.target_row(
+                "QuickPowerActionsEnabled",
+                t,
+                Some("\u{E7E8}"),
+                loc::t("QuickPowerActionsEnabled"),
+                ios_switch(
+                    "sw-quick-power-actions",
+                    t,
+                    self.settings.quick_power_actions_enabled(),
+                    cx.listener(|this, _, _, cx| {
+                        let next = !this.settings.quick_power_actions_enabled();
+                        this.settings.set_quick_power_actions_enabled(next);
+                        this.auto_save(cx);
+                    }),
+                ),
+            )],
+            "audio" => vec![
+                setting_row_desc(
+                    t,
+                    Some("\u{E767}"),
+                    loc::t("WheelVolume"),
+                    loc::t("WheelVolumeDescription"),
+                    self.bool_switch(
+                        "sw-audio-wheel-volume",
+                        t,
+                        self.settings.wheel_volume_enabled,
+                        |s| &mut s.wheel_volume_enabled,
+                        cx,
+                    ),
+                )
+                .into_any_element(),
+            ],
+            "focus" => vec![
+                self.target_row(
+                    "FocusMinutes",
+                    t,
+                    Some("\u{E7C8}"),
+                    loc::t("FocusMinutesLabel"),
+                    self.number_stepper(
+                        "focus-minutes",
+                        t,
+                        self.settings.focus_minutes,
+                        1,
+                        FOCUS_MINUTES_MAX,
+                        |s| s.focus_minutes,
+                        |s, value| s.focus_minutes = value,
+                        cx,
+                    ),
+                ),
+                self.target_row(
+                    "FocusBreakMinutes",
+                    t,
+                    Some("\u{E7C8}"),
+                    loc::t("FocusBreakMinutesLabel"),
+                    self.number_stepper(
+                        "focus-break-minutes",
+                        t,
+                        self.settings.focus_break_minutes,
+                        1,
+                        FOCUS_BREAK_MINUTES_MAX,
+                        |s| s.focus_break_minutes,
+                        |s, value| s.focus_break_minutes = value,
+                        cx,
+                    ),
+                ),
+                self.target_row(
+                    "FocusSessions",
+                    t,
+                    Some("\u{E7C8}"),
+                    loc::t("FocusSessionsLabel"),
+                    self.number_stepper(
+                        "focus-sessions",
+                        t,
+                        self.settings.focus_sessions,
+                        1,
+                        FOCUS_SESSIONS_MAX,
+                        |s| s.focus_sessions,
+                        |s, value| s.focus_sessions = value,
+                        cx,
+                    ),
+                ),
+            ],
+            "countdown" => vec![self.target_row(
+                "CountdownDefaultMinutes",
+                t,
+                Some("\u{EA8F}"),
+                loc::t("CountdownDefaultMinutes"),
+                self.number_stepper_with_suffix(
+                    "countdown-default-minutes",
+                    t,
+                    self.settings.countdown_default_minutes() as i32,
+                    &loc::t("MinutesSuffix"),
+                    1,
+                    180,
+                    1,
+                    |s| s.countdown_default_minutes() as i32,
+                    |s, value| s.set_countdown_default_minutes(value.clamp(1, 180) as u32),
+                    cx,
+                ),
+            )],
+            _ => Vec::new(),
+        };
+        rows.extend(self.render_widget_shared_drawer_rows(wid, t, cx));
+        rows
+    }
+}

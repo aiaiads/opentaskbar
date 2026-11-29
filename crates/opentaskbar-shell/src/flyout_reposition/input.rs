@@ -1,0 +1,278 @@
+//! ESC delivery, close/open verification and the non-blocking shell open.
+#![allow(clippy::undocumented_unsafe_blocks)] // legacy Win32 wrappers; new unsafe blocks must carry SAFETY comments
+
+use std::mem::size_of;
+use std::sync::atomic::Ordering;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use opentaskbar_core::log;
+use windows_sys::Win32::Foundation::{HWND, TRUE};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP,
+    MAPVK_VK_TO_VSC, MapVirtualKeyW, SendInput, VK_ESCAPE, VK_LWIN,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    IsWindow, PostMessageW, SC_TASKLIST, SetForegroundWindow, WM_KEYDOWN, WM_KEYUP, WM_SYSCOMMAND,
+};
+
+use super::discovery::{find_start_window, is_window_live};
+use super::model::{ANCHORED_HWND, EscDelivery, FlyoutKind};
+use super::state::{
+    CloseSessionGuard, begin_close, cancelled, close_session_is_current, invalidate_anchor,
+    mark_closed,
+};
+use crate::flyout_writer;
+
+/// `ESC` is delivered as a key-down/key-up pair, never as a `WM_CLOSE`: the
+/// Start XAML island only handles the keyboard dismissal. These posted
+/// messages are a best-effort fallback and are never reported as a verified
+/// close on their own.
+#[must_use]
+pub fn escape_messages() -> [(u32, u32); 2] {
+    [
+        (WM_KEYDOWN, u32::from(VK_ESCAPE)),
+        (WM_KEYUP, u32::from(VK_ESCAPE)),
+    ]
+}
+
+/// Injected `VK_ESCAPE` pair: physical scan code plus the extended-key flag,
+/// which is what the Win10 `CoreWindow` XAML island listens for.
+#[must_use]
+pub fn escape_inputs(scan: u16) -> [KEYBDINPUT; 2] {
+    [
+        KEYBDINPUT {
+            wVk: VK_ESCAPE,
+            wScan: scan,
+            dwFlags: KEYEVENTF_EXTENDEDKEY,
+            time: 0,
+            dwExtraInfo: 0,
+        },
+        KEYBDINPUT {
+            wVk: VK_ESCAPE,
+            wScan: scan,
+            dwFlags: KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP,
+            time: 0,
+            dwExtraInfo: 0,
+        },
+    ]
+}
+
+fn keyboard_input(ki: KEYBDINPUT) -> INPUT {
+    INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 { ki },
+    }
+}
+#[must_use]
+pub fn esc_delivery(foreground_acquired: bool) -> EscDelivery {
+    if foreground_acquired {
+        EscDelivery::SendInput
+    } else {
+        EscDelivery::Posted
+    }
+}
+
+/// The `VK_LWIN` fallback fires only when the shell post failed or the open
+/// could not be verified. Pure so the worker policy is testable.
+#[must_use]
+pub fn open_fallback_needed(posted: bool, verified: bool) -> bool {
+    !posted || !verified
+}
+/// Pure close verification: a close is genuine only when the original window
+/// is no longer live *and* discovery cannot find that same handle again.
+#[must_use]
+pub fn close_is_verified(still_live: bool, found_same_hwnd: bool) -> bool {
+    !still_live && !found_same_hwnd
+}
+
+fn start_is_closed(hwnd: usize) -> bool {
+    close_is_verified(is_window_live(hwnd), find_start_window() == Some(hwnd))
+}
+
+fn wait_for_close(hwnd: usize, timeout: Duration) -> bool {
+    let deadline = Instant::now() + timeout;
+    loop {
+        if start_is_closed(hwnd) {
+            return true;
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(30));
+    }
+}
+
+/// Pure open verification: the window we saw before the trigger must not be the
+/// one reported afterwards.
+#[must_use]
+pub fn open_is_verified(before: Option<usize>, found: Option<usize>) -> bool {
+    found.is_some() && found != before
+}
+
+fn wait_for_open(before: Option<usize>, timeout: Duration) -> bool {
+    let deadline = Instant::now() + timeout;
+    loop {
+        if open_is_verified(before, find_start_window()) {
+            return true;
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(30));
+    }
+}
+fn post_escape(handle: HWND) {
+    for (message, key) in escape_messages() {
+        // SAFETY: posting a keyboard notification with no pointer payload.
+        unsafe {
+            PostMessageW(handle, message, key as usize, 0);
+        }
+    }
+}
+/// Dismisses the flyout with an `VK_ESCAPE` pair and verifies the specific
+/// HWND is gone before clearing state.
+///
+/// `mark_closed()` is fenced by a token/HWND session: a new open clears the
+/// session and advances the generation, so a delayed close can no longer
+/// invalidate the newer open's worker. If the flyout cannot be focused, no
+/// global `SendInput` is injected — the ESC is posted directly to its HWND so
+/// it cannot land in an unrelated foreground window.
+pub fn close_start(hwnd: usize) -> bool {
+    let session = begin_close(hwnd);
+    let _guard = CloseSessionGuard(session);
+    let still_current = || close_session_is_current(session);
+
+    if !is_window_live(hwnd) {
+        // Already gone: only clear state if this close still owns the session.
+        if still_current() {
+            mark_closed();
+        }
+        return true;
+    }
+    let handle = hwnd as HWND;
+    // SAFETY: focusing a window that just passed the liveness check.
+    let focused = unsafe { SetForegroundWindow(handle) != 0 };
+    match esc_delivery(focused) {
+        EscDelivery::SendInput => {
+            let mapped = unsafe { MapVirtualKeyW(u32::from(VK_ESCAPE), MAPVK_VK_TO_VSC) };
+            let scan = if mapped == 0 { 1 } else { mapped as u16 };
+            let inputs = escape_inputs(scan).map(keyboard_input);
+            // SAFETY: two properly sized keyboard INPUT structures sent in order.
+            let sent = unsafe {
+                SendInput(
+                    inputs.len() as u32,
+                    inputs.as_ptr(),
+                    size_of::<INPUT>() as i32,
+                ) == inputs.len() as u32
+            };
+            if !sent {
+                log::warn(format!(
+                    "StartAnchor ESC SendInput failed for hwnd {hwnd:#x}."
+                ));
+            }
+        }
+        EscDelivery::Posted => {
+            log::warn(format!(
+                "StartAnchor could not focus hwnd {hwnd:#x}; posting ESC directly."
+            ));
+            post_escape(handle);
+        }
+    }
+    if still_current() && wait_for_close(hwnd, Duration::from_millis(180)) {
+        mark_closed();
+        return true;
+    }
+    // Best-effort fallback. A successful post by itself is NOT a success.
+    post_escape(handle);
+    let verified = wait_for_close(hwnd, Duration::from_millis(120));
+    if verified {
+        if still_current() {
+            mark_closed();
+        }
+    } else {
+        log::warn(format!(
+            "StartAnchor ESC could not verify close of hwnd {hwnd:#x}."
+        ));
+    }
+    verified
+}
+fn anchored_hwnd() -> Option<usize> {
+    let hwnd = ANCHORED_HWND.load(Ordering::Acquire);
+    (hwnd != 0).then_some(hwnd)
+}
+
+/// Verification of a shell open, moved off the UI thread. It only logs and may
+/// inject the `VK_LWIN` fallback: the UNCLOAKED hook is the sole owner of
+/// `mark_opened()`, and a generation change means that hook already took over.
+fn verify_open_worker(
+    owner_hwnd: usize,
+    before: Option<usize>,
+    posted: bool,
+    token: u64,
+    writer_token: u64,
+) {
+    if cancelled(FlyoutKind::Start, token, writer_token) {
+        return;
+    }
+    let mut verified = posted && wait_for_open(before, Duration::from_millis(220));
+    if open_fallback_needed(posted, verified) {
+        if cancelled(FlyoutKind::Start, token, writer_token) {
+            return;
+        }
+        if !crate::taskbar::send_chord(&[VK_LWIN]) {
+            log::warn("StartAnchor VK_LWIN fallback could not inject a chord.");
+        }
+        verified = wait_for_open(before, Duration::from_millis(260));
+    }
+    if verified {
+        log::result(
+            "StartAnchor",
+            "opened",
+            true,
+            true,
+            &[("owner", format!("{owner_hwnd:#x}"))],
+        );
+    } else {
+        log::warn("StartAnchor open could not be verified (SC_TASKLIST + VK_LWIN).");
+    }
+}
+
+/// Opens Start by posting `SC_TASKLIST` to the *owner* window (the dock), not
+/// to our own hidden window. This keeps Explorer's activation/focus bookkeeping
+/// intact and works when the keyboard hook filters injected Win keys.
+///
+/// **Non-blocking**: it returns the post result immediately. The old UI-thread
+/// `find_start_window()` scan and both verification waits now run in
+/// [`verify_open_worker`]. `mark_opened()` is never called here — it belongs
+/// exclusively to the UNCLOAKED hook, which fires *before* the new anchor
+/// worker captures its token. That removes the double generation bump which
+/// used to cancel the fresh worker.
+pub fn open_start_via_syscommand(owner_hwnd: usize) -> bool {
+    if owner_hwnd == 0 || unsafe { IsWindow(owner_hwnd as HWND) != TRUE } {
+        log::warn(format!(
+            "StartAnchor open_start_via_syscommand rejected owner {owner_hwnd:#x}."
+        ));
+        return false;
+    }
+    // Cheap snapshot from the last anchor; no full window/process enumeration
+    // on the UI thread.
+    let before = anchored_hwnd();
+    let token = invalidate_anchor();
+    let writer_token = flyout_writer::generation();
+    // SAFETY: a parameterless system command posted to a validated window.
+    let posted =
+        unsafe { PostMessageW(owner_hwnd as HWND, WM_SYSCOMMAND, SC_TASKLIST as usize, 0) == TRUE };
+    if !posted {
+        log::warn(format!(
+            "StartAnchor SC_TASKLIST post failed for owner {owner_hwnd:#x}."
+        ));
+    }
+    let spawned = thread::Builder::new()
+        .name("opentaskbar-start-verify".into())
+        .spawn(move || verify_open_worker(owner_hwnd, before, posted, token, writer_token));
+    if spawned.is_err() {
+        log::error("StartAnchor could not spawn its open verification worker.");
+    }
+    posted
+}

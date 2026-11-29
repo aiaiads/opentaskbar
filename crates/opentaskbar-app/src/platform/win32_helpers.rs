@@ -1,4 +1,8 @@
 //! Small Win32 helpers shared by the platform modules.
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::ref_as_ptr)]
+// Legacy Win32/DirectComposition/GPUI FFI glue; new unsafe blocks must carry SAFETY comments.
+#![allow(clippy::borrow_as_ptr, clippy::undocumented_unsafe_blocks)]
 
 /// `CreateProcess` flag that suppresses the console window for child processes.
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -109,13 +113,5 @@ pub fn set_window_long_ptr(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn wide_is_null_terminated_and_preserves_non_ascii() {
-        assert_eq!(wide(""), vec![0]);
-        assert_eq!(wide("AB"), vec![b'A' as u16, b'B' as u16, 0]);
-        assert_eq!(wide("ğ"), vec![0x011F, 0]);
-    }
-}
+#[path = "../../tests/unit/platform/win32_helpers_tests.rs"]
+mod tests;

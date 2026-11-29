@@ -5,6 +5,18 @@
 //! constants. The active bridge below also pins the public
 //! `has_taskbar_button_for_hwnd` entry point used by the running-window
 //! tracker.
+// Integration tests exercise failure paths by design: `unwrap`/`expect`/`panic!`
+// keep assertions terse, and `let _ = ...` is best-effort cleanup of temp files.
+#![cfg_attr(
+    test,
+    allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::let_underscore_must_use,
+        clippy::let_underscore_untyped
+    )
+)]
 
 mod common;
 
@@ -121,7 +133,7 @@ fn production_window_rule_constants_match_the_vectors() {
     );
     assert_eq!(
         common::numeric_const(&source, "CLOAKED_SHELL"),
-        Some(CLOAKED_SHELL as u64)
+        Some(u64::from(CLOAKED_SHELL))
     );
     common::assert_source_has(
         RULES,

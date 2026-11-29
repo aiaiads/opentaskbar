@@ -1,0 +1,536 @@
+use super::*;
+use std::cell::Cell;
+use std::sync::MutexGuard;
+
+/// Generation and close-session statics are process-wide, so tests that
+/// advance them must not overlap.
+static TEST_SERIAL: Mutex<()> = Mutex::new(());
+
+fn serial() -> MutexGuard<'static, ()> {
+    TEST_SERIAL
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn work() -> Anchor {
+    Anchor {
+        left: 0,
+        top: 0,
+        right: 1920,
+        bottom: 1080,
+    }
+}
+
+/// Deterministic geometry helper: the public entry point reads the live
+/// `TaskbarAl` registry value, which a source-level test must not depend on.
+fn target(anchor: Anchor, w: i32, h: i32, work: Anchor, edge: DockEdge, dpi: u32) -> (i32, i32) {
+    compute_target_with_alignment(anchor, w, h, work, edge, dpi, false)
+}
+
+#[test]
+fn centered_taskbar_centers_start_over_the_monitor() {
+    let anchor = Anchor {
+        left: 100,
+        top: 1000,
+        right: 160,
+        bottom: 1040,
+    };
+    assert_eq!(
+        target(anchor, 640, 724, work(), DockEdge::Bottom, 96),
+        (8, 264)
+    );
+}
+
+#[test]
+fn start_uses_cell_center_without_changing_search_or_control_center() {
+    let anchor = Anchor {
+        left: 100,
+        top: 1000,
+        right: 160,
+        bottom: 1040,
+    };
+    // A left-aligned taskbar keeps Start attached to its button cell.
+    let moved = Anchor {
+        left: anchor.left + 20,
+        right: anchor.right + 20,
+        ..anchor
+    };
+    let start = compute_target_with_alignment(anchor, 60, 724, work(), DockEdge::Bottom, 96, true);
+    let start_moved =
+        compute_target_with_alignment(moved, 60, 724, work(), DockEdge::Bottom, 96, true);
+    assert_eq!(start_moved.0 - start.0, 20);
+    assert_eq!(
+        compute_search_target(anchor, 640, 724, work(), DockEdge::Bottom, 96),
+        (92, 268)
+    );
+    assert_eq!(
+        compute_control_center_target(anchor, 640, 724, work(), DockEdge::Bottom, 96),
+        (8, 264)
+    );
+}
+
+#[test]
+fn left_edge_places_flyout_right_of_start_button() {
+    let anchor = Anchor {
+        left: 0,
+        top: 400,
+        right: 56,
+        bottom: 456,
+    };
+    // Above the middle third: top edge of the button is used directly.
+    assert_eq!(
+        target(anchor, 600, 700, work(), DockEdge::Left, 96),
+        (68, 78)
+    );
+}
+
+#[test]
+fn right_edge_places_flyout_left_of_start_button() {
+    let anchor = Anchor {
+        left: 1864,
+        top: 1000,
+        right: 1920,
+        bottom: 1040,
+    };
+    assert_eq!(
+        target(anchor, 600, 700, work(), DockEdge::Right, 96),
+        (1252, 340)
+    );
+}
+
+#[test]
+fn dpi_scales_margin_and_gap() {
+    let anchor = Anchor {
+        left: 100,
+        top: 1000,
+        right: 160,
+        bottom: 1040,
+    };
+    assert_eq!(
+        target(anchor, 640, 724, work(), DockEdge::Bottom, 192),
+        (16, 252)
+    );
+}
+
+#[test]
+fn full_screen_canvas_compensates_local_flyout_offset() {
+    let anchor = Anchor {
+        left: 100,
+        top: 1000,
+        right: 160,
+        bottom: 1040,
+    };
+    assert!(is_full_screen_canvas(1920, work().width()));
+    assert_eq!(
+        target(anchor, 1920, 1080, work(), DockEdge::Bottom, 96),
+        (0, -80)
+    );
+}
+
+#[test]
+fn side_flyout_y_is_clamped_to_work_area() {
+    let high = Anchor {
+        left: 0,
+        top: 10,
+        right: 56,
+        bottom: 50,
+    };
+    assert_eq!(side_flyout_y(high, 700, work(), 96), 10);
+    let low = Anchor {
+        left: 0,
+        top: 1040,
+        right: 56,
+        bottom: 1080,
+    };
+    assert_eq!(side_flyout_y(low, 700, work(), 96), 372);
+}
+
+#[test]
+fn anchor_and_hwnd_validation_reject_degenerate_inputs() {
+    assert!(!Anchor::default().is_valid());
+    assert!(
+        Anchor {
+            left: 10,
+            top: 10,
+            right: 11,
+            bottom: 11
+        }
+        .is_valid()
+    );
+    assert!(!hwnd_is_usable(0, true, true, false));
+    assert!(!hwnd_is_usable(42, false, true, false));
+    assert!(!hwnd_is_usable(42, true, true, true));
+    assert!(hwnd_is_usable(42, true, true, false));
+    assert!(!is_window_live(0));
+}
+
+#[test]
+fn escape_messages_are_keydown_then_keyup() {
+    assert_eq!(
+        escape_messages(),
+        [
+            (WM_KEYDOWN, u32::from(VK_ESCAPE)),
+            (WM_KEYUP, u32::from(VK_ESCAPE)),
+        ]
+    );
+    assert_eq!(WM_SYSCOMMAND, 0x0112);
+    assert_eq!(SC_TASKLIST, 0xF130);
+    assert_eq!(VK_LWIN, 91);
+}
+
+#[test]
+fn newer_generation_cancels_older_worker() {
+    let mut current = 7u64;
+    let captured = current;
+    assert!(token_is_current(captured, current));
+    current += 1;
+    assert!(!token_is_current(captured, current));
+    assert!(captured != current);
+}
+
+#[test]
+fn taskbar_alignment_shifts_canvas_local_x() {
+    assert_eq!(canvas_local_x(1920, 642, 12, false), 639);
+    assert_eq!(canvas_local_x(1920, 642, 12, true), 12);
+    let anchor = Anchor {
+        left: 100,
+        top: 1000,
+        right: 160,
+        bottom: 1040,
+    };
+    let centered =
+        compute_target_with_alignment(anchor, 1920, 1080, work(), DockEdge::Bottom, 96, false);
+    let left =
+        compute_target_with_alignment(anchor, 1920, 1080, work(), DockEdge::Bottom, 96, true);
+    assert_eq!(centered.0, 0);
+    assert_eq!(left.0, 88);
+    assert_eq!(left.1, centered.1);
+}
+
+#[test]
+fn localized_start_titles_are_case_insensitive_and_trimmed() {
+    assert_eq!(START_TITLES.len(), 24);
+    for title in START_TITLES {
+        assert!(is_start_title(title), "{title}");
+        assert!(
+            is_start_title(&format!("  {}  ", title.to_uppercase())),
+            "{title}"
+        );
+    }
+    assert!(!is_start_title("Search"));
+    assert!(!is_start_title(""));
+}
+
+#[test]
+fn start_host_exe_requires_exact_file_name() {
+    assert!(exe_is_start_host(
+        r"C:\Windows\SystemApps\StartMenuExperienceHost.exe"
+    ));
+    assert!(exe_is_start_host(
+        r"C:\Windows\SystemApps\ShellExperienceHost.exe"
+    ));
+    assert!(exe_is_start_host("STARTMENUEXPERIENCEHOST.EXE"));
+    assert!(!exe_is_start_host(
+        r"C:\Temp\evil-startmenuexperiencehost.exe"
+    ));
+    assert!(!exe_is_start_host(
+        r"C:\Temp\startmenuexperiencehost.exe.bak"
+    ));
+    assert!(!exe_is_start_host("explorer.exe"));
+}
+
+#[test]
+fn esc_close_requires_both_liveness_checks() {
+    assert!(close_is_verified(false, false));
+    assert!(!close_is_verified(true, false));
+    assert!(!close_is_verified(false, true));
+    assert!(!close_is_verified(true, true));
+    let inputs = escape_inputs(1);
+    assert_eq!(inputs[0].wVk, VK_ESCAPE);
+    assert_eq!(inputs[0].wScan, 1);
+    assert_eq!(inputs[0].dwFlags, KEYEVENTF_EXTENDEDKEY);
+    assert_eq!(inputs[1].dwFlags, KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP);
+}
+
+#[test]
+fn verified_open_needs_a_new_window() {
+    assert!(open_is_verified(None, Some(42)));
+    assert!(open_is_verified(Some(7), Some(42)));
+    assert!(!open_is_verified(Some(42), Some(42)));
+    assert!(!open_is_verified(None, None));
+}
+
+#[test]
+fn state_flags_transition_on_open_and_close() {
+    let _serial = serial();
+    set_enabled(Some(true));
+    assert!(is_enabled());
+    mark_opened();
+    assert!(!is_anchored());
+    assert!(!anchor_pending());
+    // A disabled feature must not schedule an attempt, even with a valid
+    // anchor; an invalid anchor is rejected independently.
+    set_enabled(Some(false));
+    assert!(!is_enabled());
+    assert!(!reposition_start(Anchor::default(), 0));
+    set_enabled(Some(true));
+    assert!(!reposition_start(Anchor::default(), 0));
+    assert!(!anchor_pending());
+    mark_closed();
+    assert!(!is_anchored());
+    set_enabled(None);
+}
+
+#[test]
+fn enable_override_defaults_to_true() {
+    assert!(override_is_enabled(-1));
+    assert!(override_is_enabled(1));
+    assert!(!override_is_enabled(0));
+    set_enabled(None);
+    assert!(is_enabled());
+}
+
+#[test]
+fn pid_exe_cache_expires_at_two_seconds() {
+    assert_eq!(PID_EXE_CACHE_TTL, Duration::from_secs(2));
+    let at = Instant::now();
+    assert!(cache_entry_fresh(
+        at,
+        at + Duration::from_millis(1999),
+        PID_EXE_CACHE_TTL
+    ));
+    assert!(!cache_entry_fresh(
+        at,
+        at + PID_EXE_CACHE_TTL,
+        PID_EXE_CACHE_TTL
+    ));
+    // A future timestamp must not panic the polling chain.
+    assert!(cache_entry_fresh(
+        at + Duration::from_secs(10),
+        at,
+        PID_EXE_CACHE_TTL
+    ));
+}
+
+#[test]
+fn pid_exe_lookup_is_skipped_until_ttl_expires() {
+    let pid = u32::MAX - 11; // test-only PID, never a real Start host
+    let base = Instant::now();
+    let calls = Cell::new(0);
+    let exe = r"C:\Windows\SystemApps\StartMenuExperienceHost.exe".to_owned();
+
+    let hit = cached_process_exe_with(pid, base, |_| {
+        calls.set(calls.get() + 1);
+        Some(exe.clone())
+    });
+    assert!(hit.is_some_and(|path| exe_is_start_host(&path)));
+    assert_eq!(calls.get(), 1);
+
+    // Still fresh: the lookup closure must not run at all (no OpenProcess /
+    // QueryFullProcessImageNameW on the 200 ms anchor tick).
+    let hit = cached_process_exe_with(pid, base + Duration::from_millis(1999), |_| {
+        calls.set(calls.get() + 1);
+        None
+    });
+    assert!(hit.is_some_and(|path| exe_is_start_host(&path)));
+    assert_eq!(calls.get(), 1);
+
+    // Expired: one fresh lookup, and a failure is cached as an empty string.
+    let expired = base + PID_EXE_CACHE_TTL;
+    assert!(
+        cached_process_exe_with(pid, expired, |_| {
+            calls.set(calls.get() + 1);
+            None
+        })
+        .is_none()
+    );
+    assert_eq!(calls.get(), 2);
+    assert!(
+        cached_process_exe_with(pid, expired + Duration::from_millis(1), |_| {
+            calls.set(calls.get() + 1);
+            Some(exe)
+        })
+        .is_none()
+    );
+    assert_eq!(calls.get(), 2);
+
+    let _ = pid_exe_cache().lock().map(|mut cache| cache.remove(&pid));
+}
+
+#[test]
+fn pid_zero_never_reaches_the_lookup() {
+    let calls = Cell::new(0);
+    assert!(
+        cached_process_exe_with(0, Instant::now(), |_| {
+            calls.set(calls.get() + 1);
+            Some("startmenuexperiencehost.exe".to_owned())
+        })
+        .is_none()
+    );
+    assert_eq!(calls.get(), 0);
+}
+
+// ---- P0 / parity regression tests ----------------------------------------
+
+#[test]
+fn open_trigger_does_not_cancel_the_new_worker() {
+    let _serial = serial();
+    set_enabled(Some(true));
+    let writer = flyout_writer::generation();
+
+    let base = generation_for(FlyoutKind::Start);
+    // Non-blocking open trigger: exactly one bump, no mark_opened().
+    let trigger = invalidate_anchor();
+    assert_eq!(trigger, base + 1);
+    // UNCLOAKED hook (main.rs): mark_opened(), then reposition_start().
+    mark_opened();
+    let hook = generation_for(FlyoutKind::Start);
+    assert_eq!(hook, trigger + 1);
+    let worker = bump_generation(FlyoutKind::Start);
+    assert_eq!(worker, hook + 1);
+    assert!(!cancelled(FlyoutKind::Start, worker, writer));
+
+    // The old P0 bug: a second mark_opened() after the worker was queued
+    // advanced the generation and cancelled that worker mid-entrance.
+    mark_opened();
+    assert!(cancelled(FlyoutKind::Start, worker, writer));
+}
+
+#[test]
+fn delayed_close_cannot_invalidate_a_new_open() {
+    let _serial = serial();
+    let old = begin_close(0x1234);
+    assert!(close_session_is_current(old));
+    assert!(token_is_current(old.0, generation_for(FlyoutKind::Start)));
+
+    // A fresh UNCLOAKED open clears the session and advances the generation.
+    mark_opened();
+    assert!(!close_session_is_current(old));
+    assert!(!token_is_current(old.0, generation_for(FlyoutKind::Start)));
+    clear_close_session();
+}
+
+#[test]
+fn close_session_is_pinned_to_its_hwnd() {
+    let _serial = serial();
+    let first = begin_close(0x1111);
+    let second = begin_close(0x2222);
+    assert!(!close_session_is_current(first));
+    assert!(close_session_is_current(second));
+    clear_close_session();
+    assert!(!close_session_is_current(second));
+}
+
+#[test]
+fn focus_failure_switches_esc_to_the_targeted_post_path() {
+    assert_eq!(esc_delivery(true), EscDelivery::SendInput);
+    assert_eq!(esc_delivery(false), EscDelivery::Posted);
+    // The posted pair is always keydown then keyup.
+    assert_eq!(escape_messages().len(), 2);
+}
+
+#[test]
+fn open_fallback_only_fires_for_an_unverified_post() {
+    assert!(!open_fallback_needed(true, true));
+    assert!(open_fallback_needed(true, false));
+    assert!(open_fallback_needed(false, true));
+    assert!(open_fallback_needed(false, false));
+}
+
+#[test]
+fn flyout_kinds_have_independent_generations() {
+    let _serial = serial();
+    let start = generation_for(FlyoutKind::Start);
+    let search = generation_for(FlyoutKind::Search);
+    let cc = generation_for(FlyoutKind::ControlCenter);
+    assert_eq!(bump_generation(FlyoutKind::Search), search + 1);
+    // Repositioning Search must not cancel a Start or Control Center worker.
+    assert_eq!(generation_for(FlyoutKind::Start), start);
+    assert_eq!(generation_for(FlyoutKind::ControlCenter), cc);
+    assert_eq!(FlyoutKind::Start.index(), 0);
+    assert_eq!(FlyoutKind::Search.index(), 1);
+    assert_eq!(FlyoutKind::ControlCenter.index(), 2);
+}
+
+#[test]
+fn all_three_flyout_kinds_use_their_own_geometry() {
+    let anchor = Anchor {
+        left: 100,
+        top: 1000,
+        right: 160,
+        bottom: 1040,
+    };
+    assert_eq!(
+        compute_flyout_target(
+            FlyoutKind::Start,
+            anchor,
+            640,
+            724,
+            work(),
+            DockEdge::Bottom,
+            96
+        ),
+        compute_target(anchor, 640, 724, work(), DockEdge::Bottom, 96)
+    );
+    assert_eq!(
+        compute_flyout_target(
+            FlyoutKind::Search,
+            anchor,
+            640,
+            724,
+            work(),
+            DockEdge::Bottom,
+            96
+        ),
+        compute_search_target(anchor, 640, 724, work(), DockEdge::Bottom, 96)
+    );
+    assert_eq!(
+        compute_flyout_target(
+            FlyoutKind::ControlCenter,
+            anchor,
+            640,
+            724,
+            work(),
+            DockEdge::Bottom,
+            96
+        ),
+        compute_control_center_target(anchor, 640, 724, work(), DockEdge::Bottom, 96)
+    );
+    // Search tracks the button with an 8 px margin; Control Center centers.
+    assert_eq!(
+        compute_search_target(anchor, 640, 724, work(), DockEdge::Bottom, 96),
+        (92, 268)
+    );
+    assert_eq!(
+        compute_control_center_target(anchor, 640, 724, work(), DockEdge::Bottom, 96),
+        (8, 264)
+    );
+}
+
+#[test]
+fn reposition_flyout_rejects_an_empty_anchor_for_every_kind() {
+    let _serial = serial();
+    set_enabled(Some(true));
+    for kind in [
+        FlyoutKind::Start,
+        FlyoutKind::Search,
+        FlyoutKind::ControlCenter,
+    ] {
+        assert!(!reposition_flyout(kind, Anchor::default(), 0), "{kind:?}");
+    }
+    assert_eq!(FlyoutKind::default(), FlyoutKind::Start);
+    assert_eq!(FlyoutKind::Start.label(), "Start");
+    assert_eq!(FlyoutKind::Search.label(), "Search");
+    assert_eq!(FlyoutKind::ControlCenter.label(), "ControlCenter");
+}
+
+#[test]
+fn search_and_control_center_workers_match_reference_timing() {
+    assert_eq!(SEARCH_ATTEMPTS, 35);
+    assert_eq!(SEARCH_DELAY_MS, 20);
+    assert_eq!(SEARCH_SETTLE_FRAMES, 5);
+    assert_eq!(SEARCH_SETTLE_DELAY_MS, 30);
+    assert_eq!(CONTROL_CENTER_ATTEMPTS, 24);
+    assert_eq!(CONTROL_CENTER_DELAY_MS, 25);
+    assert_eq!(CONTROL_CENTER_REASSERT_MS, 75);
+}

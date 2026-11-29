@@ -1,0 +1,342 @@
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::uninlined_format_args)]
+use crate::dock::dynamic_island::*;
+
+/// What an island button / chip click must do. Pure so the flyout dispatch can be
+/// unit tested without a HWND (WS-C: no island click may end in a dead end).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IslandClickAction {
+    PrevPage,
+    NextPage,
+    /// Toggles the in-place expanded detail card.
+    ToggleDetails,
+    /// Page indicator dot: jump straight to that page.
+    GoToPage(usize),
+    /// Pin toggle: a pinned island never auto-collapses.
+    TogglePin,
+}
+
+/// True when the widget opens a real flyout (`WidgetRuntime::open_widget_flyout_on_edge`).
+/// Delegates to the registry, so every flyout-capable catalog widget, legacy alias
+/// (`SystemStats`, `KeyboardLayout`, `AiUsageClaude`, ...) and `custom:*` widget opens
+/// its flyout from the island.
+pub fn has_real_widget_flyout(widget_id: &str) -> bool {
+    let id = widget_id.trim();
+    if id.is_empty() {
+        return false;
+    }
+    // `custom:<name>` (a bare `custom:` prefix names no widget).
+    let is_custom = id.len() > 7
+        && id
+            .get(..7)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("custom:"));
+    is_custom || registry::widget_has_flyout(registry::canonical_widget_id(id))
+}
+
+/// `true` when two widget IDs name the same widget (`stats` / `SystemStats`, ...).
+pub fn island_widget_matches(a: &str, b: &str) -> bool {
+    policy::same_widget_id(a, b)
+}
+
+/// Clock and Focus stay visible in the island during Focus Mode when
+/// `DynamicIslandShowFocusWidgets` is on.
+pub fn is_focus_mode_widget(widget_id: &str) -> bool {
+    island_widget_matches(widget_id, "clock") || island_widget_matches(widget_id, "focus")
+}
+
+/// Every widget has an expanded live detail card (`WidgetRuntime::island_detail_spec`);
+/// only an empty island has nothing to expand.
+pub fn has_expandable_content(widget_id: Option<&str>) -> bool {
+    widget_id.is_some_and(|id| !id.trim().is_empty())
+}
+
+/// `Previous_Click` / `Next_Click` / `Expand_Click` / page dot click.
+pub fn island_button_click_action(button: IslandButton) -> IslandClickAction {
+    match button {
+        IslandButton::Prev => IslandClickAction::PrevPage,
+        IslandButton::Next => IslandClickAction::NextPage,
+        IslandButton::Expand => IslandClickAction::ToggleDetails,
+        IslandButton::Pin => IslandClickAction::TogglePin,
+        IslandButton::Dot(page) => IslandClickAction::GoToPage(usize::from(page)),
+    }
+}
+
+/// `PageCount.Text` uses culture-aware `{0:00} / {1:00}` formatting. The
+/// catalog key is requested first; locales that omit it fall back to the
+/// numeric format instead of displaying a raw key.
+pub fn page_count_text(current_page: usize, total_pages: usize) -> String {
+    const KEY: &str = "DynamicIslandPageCount";
+    let template = loc::t(KEY);
+    if template == KEY {
+        format!("{:02} / {:02}", current_page + 1, total_pages)
+    } else {
+        loc::t_fmt(
+            KEY,
+            &[
+                &format!("{:02}", current_page + 1),
+                &format!("{:02}", total_pages),
+            ],
+        )
+    }
+}
+
+/// Approximates `_details.Measure(new Size(640, ...)).DesiredSize.Width`.
+pub fn details_desired_width(details: &WidgetDetails) -> f32 {
+    let longest = details
+        .lines
+        .iter()
+        .map(|line| line.label.chars().count() + line.value.chars().count() + 2)
+        .max()
+        .unwrap_or(0)
+        .max(details.title.chars().count());
+    (longest as f32 * 7.0).clamp(0.0, 640.0)
+}
+
+/// Widest Strip pill for a monitor of `monitor_dips` width.
+pub fn strip_max_width_dips(monitor_dips: f32) -> f32 {
+    let monitor = if monitor_dips.is_finite() && monitor_dips > 0.0 {
+        monitor_dips
+    } else {
+        1280.0
+    };
+    (monitor * STRIP_MONITOR_FRACTION).clamp(MIN_COMPACT_WIDTH_DIPS, STRIP_MAX_WIDTH_DIPS)
+}
+
+pub fn sanitize_width(width: f32) -> f32 {
+    if width.is_finite() && width > 1.0 {
+        width
+    } else {
+        island_geo::FALLBACK_WIDGET_WIDTH_DIPS * 0.5
+    }
+}
+
+/// `Paged` layout: one widget per page.
+pub fn paged_groups(count: usize) -> Vec<Vec<usize>> {
+    (0..count).map(|idx| vec![idx]).collect()
+}
+
+pub fn group_position(groups: &[Vec<usize>], widget_index: usize) -> Option<(usize, usize)> {
+    groups.iter().enumerate().find_map(|(page, group)| {
+        group
+            .iter()
+            .position(|&index| index == widget_index)
+            .map(|slot| (page, slot))
+    })
+}
+
+/// `Strip` layout: greedily packs widgets side by side into pages whose content
+/// (chip widths plus `gap` between neighbours) fits `max_content_dips`. A widget
+/// wider than the budget gets a page of its own. Never returns an empty page.
+pub fn pack_strip_pages(widths: &[f32], max_content_dips: f32, gap: f32) -> Vec<Vec<usize>> {
+    let budget = if max_content_dips.is_finite() && max_content_dips > 1.0 {
+        max_content_dips
+    } else {
+        STRIP_MAX_WIDTH_DIPS
+    };
+    let gap = if gap.is_finite() { gap.max(0.0) } else { 0.0 };
+    let mut pages: Vec<Vec<usize>> = Vec::new();
+    let mut current: Vec<usize> = Vec::new();
+    let mut used = 0.0_f32;
+    for (idx, raw) in widths.iter().enumerate() {
+        let w = sanitize_width(*raw).min(budget);
+        let needed = if current.is_empty() {
+            w
+        } else {
+            used + gap + w
+        };
+        if !current.is_empty() && needed > budget + 0.01 {
+            pages.push(std::mem::take(&mut current));
+            used = w;
+        } else {
+            used = needed;
+        }
+        current.push(idx);
+    }
+    if !current.is_empty() {
+        pages.push(current);
+    }
+    pages
+}
+
+/// Content width of one page: its chip widths plus the gaps between them.
+pub fn group_content_width(widths: &[f32], group: &[usize], gap: f32) -> f32 {
+    let chips: f32 = group
+        .iter()
+        .filter_map(|idx| widths.get(*idx))
+        .map(|w| sanitize_width(*w))
+        .sum();
+    chips + gap * group.len().saturating_sub(1) as f32
+}
+
+/// Width of each symmetric control cluster (`‹` on the left, `›` + expand on the right).
+/// Both sides reserve the same width so the content is always centered.
+pub fn island_side_cluster_dips(has_paging: bool, has_expand: bool) -> f32 {
+    let nav = if has_paging { NAV_BUTTON_DIPS } else { 0.0 };
+    let expand = if has_expand { EXPAND_BUTTON_DIPS } else { 0.0 };
+    // Left: `‹`. Right: `›` + expand. The wider side sets both.
+    nav + expand
+}
+
+/// Compact island width for `content_dips` of chips: symmetric padding and clusters.
+pub fn island_width_for_content(content_dips: f32, has_paging: bool, has_expand: bool) -> f32 {
+    let side = island_side_cluster_dips(has_paging, has_expand);
+    let gaps = if side > 0.0 {
+        CONTROL_GAP_DIPS * 2.0
+    } else {
+        0.0
+    };
+    HEADER_PAD_X_DIPS * 2.0 + side * 2.0 + gaps + sanitize_width(content_dips)
+}
+
+/// Header geometry shared by the renderer and the hit tester.
+#[derive(Clone, Debug, PartialEq)]
+pub struct IslandHeaderLayout {
+    pub content_left: f32,
+    pub content_right: f32,
+    pub prev: Option<DipRect>,
+    pub next: Option<DipRect>,
+    pub expand: Option<DipRect>,
+    /// Pin toggle slot mirrored opposite the expand chevron. Always reserved (no layout
+    /// shift); drawn only while the island is expanded, hovered or pinned, and otherwise
+    /// home of the media waveform.
+    pub pin: Option<DipRect>,
+    /// `(absolute page index, visual rect)`; the active page is a 14×6 DIP pill.
+    pub dots: Vec<(usize, DipRect)>,
+    pub chip_top: f32,
+    pub chip_h: f32,
+}
+
+impl IslandHeaderLayout {
+    pub fn content_width(&self) -> f32 {
+        (self.content_right - self.content_left).max(1.0)
+    }
+}
+
+/// Symmetric header: `[pad][‹ 28][gap][content][gap][› 28][expand 24][pad]`, with the
+/// left cluster as wide as the right one. Page dots sit centered under the content.
+/// Controls are always reserved, so callers that do not track hover keep the
+/// classic layout.
+pub fn island_header_layout(
+    width_dips: f32,
+    header_h: f32,
+    page_count: usize,
+    current_page: usize,
+    has_expand: bool,
+) -> IslandHeaderLayout {
+    island_header_layout_with_controls(
+        width_dips,
+        header_h,
+        page_count,
+        current_page,
+        has_expand,
+        true,
+    )
+}
+
+/// Same header, but `controls_visible = false` removes the side clusters and
+/// page dots so the widget chips use the full capsule width. The capsule's
+/// outer width is unchanged: only the content viewport grows. Renderer and hit
+/// tester must pass the same flag, otherwise invisible buttons stay clickable.
+pub fn island_header_layout_with_controls(
+    width_dips: f32,
+    header_h: f32,
+    page_count: usize,
+    current_page: usize,
+    has_expand: bool,
+    controls_visible: bool,
+) -> IslandHeaderLayout {
+    let width = if width_dips.is_finite() {
+        width_dips.max(1.0)
+    } else {
+        MIN_COMPACT_WIDTH_DIPS
+    };
+    let header_h = if header_h.is_finite() && header_h > 8.0 {
+        header_h
+    } else {
+        COMPACT_HEIGHT_DIPS
+    };
+    let has_paging = page_count > 1;
+    let show_controls = controls_visible;
+    let side = island_side_cluster_dips(has_paging && show_controls, has_expand && show_controls);
+    let gap = if side > 0.0 { CONTROL_GAP_DIPS } else { 0.0 };
+    let content_left = (HEADER_PAD_X_DIPS + side + gap).min(width * 0.5);
+    let content_right = (width - HEADER_PAD_X_DIPS - side - gap).max(content_left + 1.0);
+    let btn_h = 32.0_f32.min(header_h - 8.0);
+    let btn_top = (header_h - btn_h) * 0.5;
+    let prev = (has_paging && show_controls).then_some((
+        HEADER_PAD_X_DIPS,
+        btn_top,
+        HEADER_PAD_X_DIPS + NAV_BUTTON_DIPS,
+        btn_top + btn_h,
+    ));
+    let pin = (has_expand && show_controls).then(|| {
+        let left = HEADER_PAD_X_DIPS + if has_paging { NAV_BUTTON_DIPS } else { 0.0 };
+        (left, btn_top, left + EXPAND_BUTTON_DIPS, btn_top + btn_h)
+    });
+    let mut right_x = width - HEADER_PAD_X_DIPS;
+    let expand = (has_expand && show_controls).then(|| {
+        let rect = (
+            right_x - EXPAND_BUTTON_DIPS,
+            btn_top,
+            right_x,
+            btn_top + btn_h,
+        );
+        right_x -= EXPAND_BUTTON_DIPS;
+        rect
+    });
+    let next = (has_paging && show_controls).then_some((
+        right_x - NAV_BUTTON_DIPS,
+        btn_top,
+        right_x,
+        btn_top + btn_h,
+    ));
+
+    // Dots sit under the chips, so paged chips ride high while the dots exist.
+    // With controls hidden there is nothing under them: center the chip instead.
+    let (chip_top, chip_h) = if has_paging {
+        let h = PAGED_CHIP_H_DIPS.min(header_h - 12.0);
+        if show_controls {
+            (4.0, h)
+        } else {
+            ((header_h - h) * 0.5, h)
+        }
+    } else {
+        let h = CHIP_H_DIPS.min(header_h - 4.0);
+        ((header_h - h) * 0.5, h)
+    };
+
+    let mut dots = Vec::new();
+    if has_paging && show_controls {
+        let visible = page_count.min(MAX_VISIBLE_DOTS);
+        let current = current_page.min(page_count - 1);
+        let first = current
+            .saturating_sub(visible / 2)
+            .min(page_count - visible);
+        let total_w = ACTIVE_DOT_W_DIPS
+            + DOT_DIPS * (visible - 1) as f32
+            + DOT_GAP_DIPS * (visible - 1) as f32;
+        let mut x = (content_left + content_right - total_w) * 0.5;
+        let cy = header_h - 7.0;
+        for page in first..first + visible {
+            let w = if page == current {
+                ACTIVE_DOT_W_DIPS
+            } else {
+                DOT_DIPS
+            };
+            dots.push((page, (x, cy - DOT_DIPS * 0.5, x + w, cy + DOT_DIPS * 0.5)));
+            x += w + DOT_GAP_DIPS;
+        }
+    }
+
+    IslandHeaderLayout {
+        content_left,
+        content_right,
+        prev,
+        next,
+        expand,
+        pin,
+        dots,
+        chip_top,
+        chip_h,
+    }
+}

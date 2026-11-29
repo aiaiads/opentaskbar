@@ -92,14 +92,29 @@ Değer değişmediyse `SetWindowPos` çağrısını atlamak gerekir; aksi halde 
 | Watchdog (2. süreç) | `crates/opentaskbar-shell/src/watchdog.rs`, `tools/watchdog/watchdog.c`, `build.rs` | Yerleşik C PE, `--watchdog=<pid>:<token>`, 1 sn heartbeat, 4 sn × 3 kaçırma, clean-exit event'i, x64 `0x8664` / x86 `0x014C` |
 | Shell oturumu / `TaskbarCreated` | `crates/opentaskbar-shell/src/session.rs` | Kayıtlı mesaj, `wParam` kaynak etiketi (self/restore), idempotent yeniden kurulum |
 | Pencere takibi ve kuralları | `crates/opentaskbar-shell/src/tracker.rs`, `window_rules.rs` | Taskbar düğmesi olan gerçek uygulama pencereleri, cloak/hidden/sahip filtreleri |
-| Auto-hide / fullscreen | `crates/opentaskbar-app/src/dock/mod.rs`, `dock/layout.rs`, `platform/win32.rs` | Per-monitör 500 ms fullscreen taraması, shell overlay filtresi, flyout açıkken görünür kalma |
+| Auto-hide / fullscreen | `crates/opentaskbar-app/src/dock/{mod,autohide,shell_buttons,messages,run}.rs`, `dock/layout.rs`, `platform/win32.rs` | Per-monitör 500 ms fullscreen taraması, shell overlay filtresi, flyout açıkken görünür kalma |
 | GPUI dock ve ayarlar | `crates/opentaskbar-app/src/dock/`, `ui/`, `widgets/` | Fisheye, sürükle-bırak, 22 katalog widget'ı, on-demand Settings penceresi |
-| Paylaşılan veri | `crates/opentaskbar-core/src/paths.rs` | `%LOCALAPPDATA%\OpenTaskbar`: `settings.json`, `opentaskbar.log`, `Themes\`, `secrets\`, journal'lar |
+| Paylaşılan veri | `crates/opentaskbar-core/src/paths.rs` | `%LOCALAPPDATA%\OpenTaskbar`: `settings.json`, `log.txt`, `Themes\`, `secrets\`, journal'lar |
 | Deterministik kontroller | `crates/opentaskbar-core/tests/` | `shell_recovery.rs`, `production_seams.rs`, `i18n_parity.rs`, `dock_layout_extra.rs`, diğer sözleşme testleri |
 
 **Genelleştirilmiş iyi uygulamalar:** HWND'yi kullanmadan hemen önce doğrula (PID + generation),
 asenkron işlemin sonucunu bekle/doğrula, journal'ı yalnızca görünür taskbar doğrulandıktan sonra sil,
 kendi yayınladığın kabuk mesajını etiketle, ve tüm restore yollarını tek koordinatöre bağla.
+
+### Popup konumlandırması
+
+`opentaskbar-core/src/placement.rs` fiziksel ekran piksellerinde çalışan saf yerleşim hesabıdır.
+Dock kenarından popup'ın açılacağı tarafı türetir; hizalamayı popup'ın diğer ekseninde uygular ve
+anchor monitörünün `rcWork` alanına sığdırır. Uygulama flyout'ları, bağlam menüleri, alt menüler ve
+shell flyout'ları bu hesabı kullanır. Yeni bir dock yönelimi gerçek anchor dikdörtgenini sağladığı
+sürece bu API'nin eksen varsayımını değiştirmez.
+
+Windows Başlat menüsünde taşınan HWND tam ekran boyutlu bir XAML yüzeyidir. Görünen panelin boyutu
+Windows UI Automation ile ölçülene kadar bu özel uyarlama `642 × 724 DIP` tahminini kullanır;
+`StartAnchor` kaydı `panel_source=nominal` alanıyla bu durumu açıkça belirtir. Merkez hizalı Windows
+görev çubuğunda panel monitör çalışma alanının ortasına yerleşir; sol hizalı düzende Başlat anchor'ı
+kullanılır. Dikey dock'un tam 90 derece görsel dönüşü dock renderer'ında ayrıca tamamlanmalıdır;
+yerleşim API'si fiziksel anchor dikdörtgeniyle bu değişikliği destekler.
 
 ---
 
@@ -196,19 +211,19 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo check --workspace
 
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\check-locale-parity.ps1
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\check-release-version.ps1 -Tag v0.3.5
+cargo xtask gate locale
+cargo xtask gate version --tag v0.3.5-dev
 ```
 
 | Kontrol | Ne doğrular |
 | :--- | :--- |
 | `crates/opentaskbar-core/tests/shell_recovery.rs` | Journal satır ayrıştırma, retry/backoff, watchdog argümanları, `finally` modifier semantiği, 3 denemeli restore doğrulaması |
 | `crates/opentaskbar-core/tests/dock_layout_extra.rs` | Yay fiziği, raised-cosine falloff, overlap guard, gap/height çözümü, sabitlenmiş grup sırası |
-| `crates/opentaskbar-core/tests/i18n_parity.rs`, `telemetry_parity.rs` | 14 × 1375 Rust anahtarı, çeviri regresyonları, yer tutucu korunması |
+| `crates/opentaskbar-core/tests/i18n_parity.rs`, `telemetry_parity.rs` | 14 × 1796 Rust anahtarı, çeviri regresyonları, yer tutucu korunması |
 | `crates/opentaskbar-shell/src/journal.rs` (unit) | Bozuk/eski journal, `*.tmp` atomic yazım, desteklenen bit maskesi |
 | `crates/opentaskbar-shell/src/watchdog.rs` (unit) | `--watchdog` argümanı, heartbeat token'ı, clean-exit sinyali |
-| `scripts/check-locale-parity.ps1` | 14 × 1046 donmuş referans + 14 × 1375 Rust anahtarı, gerekli sözleşme anahtarları |
-| `scripts/check-release-version.ps1` | Tag ↔ Cargo workspace `0.3.5` ↔ MSIX `0.3.5.0` |
+| `cargo xtask gate locale` | 14 × 1046 donmuş referans + 14 × 1796 Rust anahtarı, gerekli sözleşme anahtarları |
+| `cargo xtask gate version` | Tag ↔ Cargo workspace `0.3.5` ↔ MSIX `0.3.5.0` |
 
 ### Canlı smoke kontrol listesi
 
@@ -230,7 +245,7 @@ Ayrıntılı senaryolar ve pass koşulları `docs/development/windows-reliabilit
 
 Her vaka için şunu kaydet: vaka kimliği, commit, OS build, EXE mimarisi, monitör topolojisi/DPI,
 atılan adımlar, beklenen/gerçek sonuç, ekran görüntüsü/video yolu,
-`%LOCALAPPDATA%\OpenTaskbar\opentaskbar.log` excerpt'i ve varsa CPU/bellek/handle ölçümleri.
+`%LOCALAPPDATA%\OpenTaskbar\log.txt` excerpt'i ve varsa CPU/bellek/handle ölçümleri.
 Statik inceleme veya simülasyon tek başına **geçerli kanıt değildir**; yapılamayan test **not run** olarak işaretlenir.
 Kaynak seviyesindeki bir testin geçmesi canlı Windows uyumluluğunu kanıtlamaz; her Windows sürüm
 yükseltmesinde §1'deki belgelenmemiş davranışlar yeniden doğrulanmalıdır.

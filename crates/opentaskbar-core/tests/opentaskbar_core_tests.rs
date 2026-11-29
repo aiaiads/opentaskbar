@@ -5,6 +5,18 @@
 //! (C1) directly: every `DockSettings` JSON key must survive a serde round-trip
 //! and the mandatory `DockProfile` fields must not be dropped. No private or
 //! not-yet-existing API is referenced.
+// Integration tests exercise failure paths by design: `unwrap`/`expect`/`panic!`
+// keep assertions terse, and `let _ = ...` is best-effort cleanup of temp files.
+#![cfg_attr(
+    test,
+    allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::let_underscore_must_use,
+        clippy::let_underscore_untyped
+    )
+)]
 
 use std::collections::BTreeSet;
 

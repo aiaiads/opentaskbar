@@ -1,0 +1,131 @@
+use super::*;
+use crate::design::tokens::TokenValue;
+
+#[test]
+fn built_in_ids_and_install_manifest_count() {
+    // Shares the bundled theme files with the widget-pack/i18n tests.
+    let _guard = crate::design::theme::theme_test_guard();
+    assert_eq!(built_in_ids().len(), 6);
+    assert!(is_built_in_theme("Tokyo-Night"));
+    assert!(!is_built_in_theme("unknown"));
+    let assets = EmbeddedAssets;
+    assert_eq!(assets.list("themes").unwrap().len(), 14);
+    for id in built_in_ids() {
+        let manifest = ThemePack::load(&Path::new(crate::resource!("themes")).join(id))
+            .unwrap_or_else(|e| panic!("{id}: {e}"));
+        assert_eq!(manifest.id, *id);
+        assert!(manifest.problems.is_empty());
+    }
+}
+
+#[test]
+fn manifest_limits_and_safe_ids() {
+    let long_author = "a".repeat(MAX_AUTHOR_LEN + 1);
+    assert!(
+        validate_manifest(&ThemePackManifest {
+            author: Some(long_author),
+            ..ThemePackManifest::default()
+        })
+        .is_some()
+    );
+    assert!(
+        validate_manifest(&ThemePackManifest {
+            description: Some("d".repeat(MAX_DESCRIPTION_LEN + 1)),
+            ..ThemePackManifest::default()
+        })
+        .is_some()
+    );
+    assert!(is_safe_id("my-theme_2"));
+    assert!(!is_safe_id("../evil"));
+    assert!(!is_safe_id("a/b"));
+    assert_eq!(sanitize("My Theme!"), Some("My-Theme".to_owned()));
+}
+
+#[test]
+fn plate_derives_colors_from_icon() {
+    let mut icon = RgbaImage::new(4, 4);
+    for pixel in icon.pixels_mut() {
+        *pixel = Rgba([200, 100, 50, 255]);
+    }
+    let light = auto_background(&icon);
+    assert!(light.r > 200 && light.g > light.b);
+    let dark = dark_plate_color(&icon);
+    assert_eq!(dark.r, (22.0_f64 + 200.0_f64 * 0.16).round() as u8);
+    let plate = plate_icon(&icon, true);
+    assert_eq!(plate.dimensions(), (RENDER_SIZE, RENDER_SIZE));
+    assert!(plate.get_pixel(0, 0).0[3] == 0 || plate.get_pixel(64, 64).0[3] > 0);
+}
+
+#[test]
+fn widget_override_is_typed() {
+    let _guard = crate::design::theme::theme_test_guard();
+    let pack = ThemePack::load(Path::new(crate::resource!("themes/nord"))).unwrap();
+    let tokens = widgets_override(&pack, opentaskbar_core::settings::AppTheme::Dark);
+    assert!(tokens.contains_key("WidgetAccent"));
+    assert!(matches!(
+        tokens.get("DockMaterial"),
+        Some(TokenValue::Gradient(_))
+    ));
+}
+
+#[test]
+fn save_custom_theme_validates_and_round_trips_swatches_export_import() {
+    let base = std::env::temp_dir().join(format!("ot-custom-theme-{}", unique_suffix()));
+    let root = base.join("themes");
+    let import_root = base.join("imported");
+    fs::create_dir_all(&root).expect("create root");
+
+    let manifest = ThemePackManifest {
+        name: Some("Midnight Berry".to_owned()),
+        author: Some("OpenTaskbar Test".to_owned()),
+        description: Some("Custom theme roundtrip".to_owned()),
+        preserve_original_icons: true,
+    };
+    let mut widgets = WidgetPackManifest {
+        name: Some("Midnight Berry Widgets".to_owned()),
+        ..WidgetPackManifest::default()
+    };
+    widgets
+        .dark
+        .insert("DockMaterial".to_owned(), Value::from("#FF21162E"));
+    widgets
+        .dark
+        .insert("SettingsControl".to_owned(), Value::from("#FF312242"));
+    widgets
+        .dark
+        .insert("AccentBrush".to_owned(), Value::from("#FFE06C9F"));
+    widgets
+        .dark
+        .insert("TextPrimary".to_owned(), Value::from("#FFF5EDF7"));
+    widgets
+        .dark
+        .insert("DockBorderMaterial".to_owned(), Value::from("#FF9D6BFF"));
+
+    // Built-in IDs (case-insensitive) and unsafe IDs must be rejected.
+    assert!(save_custom_theme(&root, Some("nord"), &manifest, &widgets).is_err());
+    assert!(save_custom_theme(&root, Some("Catppuccin"), &manifest, &widgets).is_err());
+    assert!(save_custom_theme(&root, Some("../escape"), &manifest, &widgets).is_err());
+
+    let saved = save_custom_theme(&root, None, &manifest, &widgets).expect("save custom");
+    assert_eq!(saved.id, "Midnight-Berry");
+    assert_eq!(saved.manifest.name, "Midnight Berry");
+    assert!(saved.manifest.preserve_original_icons);
+
+    let swatches = preview_swatches(&saved, opentaskbar_core::settings::AppTheme::Dark);
+    assert_eq!(swatches.surface, TokenRgba::from_rgb(0x21, 0x16, 0x2E));
+    assert_eq!(swatches.card, TokenRgba::from_rgb(0x31, 0x22, 0x42));
+    assert_eq!(swatches.accent, TokenRgba::from_rgb(0xE0, 0x6C, 0x9F));
+    assert_eq!(swatches.text, TokenRgba::from_rgb(0xF5, 0xED, 0xF7));
+    assert_eq!(swatches.border, TokenRgba::from_rgb(0x9D, 0x6B, 0xFF));
+
+    let archive = base.join("midnight-berry.ottheme");
+    export_theme(&root, &saved.id, &archive).expect("export custom theme");
+    let imported_id = import_theme(&import_root, &archive).expect("import custom theme");
+    let reloaded = ThemePack::load(&import_root.join(&imported_id)).expect("load imported");
+    assert_eq!(
+        preview_swatches(&reloaded, opentaskbar_core::settings::AppTheme::Dark),
+        swatches
+    );
+
+    let _ = fs::remove_dir_all(&base);
+}
