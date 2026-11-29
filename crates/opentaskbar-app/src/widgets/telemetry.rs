@@ -169,6 +169,12 @@ pub struct MediaSessionSnapshot {
     pub playing: bool,
     pub position_secs: u64,
     pub duration_secs: u64,
+    /// Raw SMTC `LastUpdatedTime.UniversalTime` (100ns ticks since 1601-01-01 UTC), or `None`
+    /// for unstamped providers and UIA live readouts.
+    pub timeline_updated_100ns: Option<i64>,
+    /// Monotonic instant corresponding to `timeline_updated_100ns`, preserved across repeated
+    /// polls of an unchanged SMTC timeline so `MediaTimeline` does not rewind on every refresh.
+    pub timeline_updated_at: Option<Instant>,
     /// Decoded, downsampled (<= `widget_icons::ARTWORK_MAX_EDGE`) artwork shared by every
     /// consumer; cloning the snapshot only bumps the `Arc` refcount.
     pub cover_pixels: Option<Arc<(u32, u32, Vec<u8>)>>,
@@ -194,6 +200,29 @@ pub(crate) struct ArtworkState {
     thumbnail_hash: Option<u64>,
 }
 
+fn now_filetime_100ns() -> Option<i64> {
+    const UNIX_EPOCH_FILETIME_100NS: i64 = 116_444_736_000_000_000;
+    let since_unix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?;
+    let ticks = i64::try_from(since_unix.as_nanos() / 100).ok()?;
+    UNIX_EPOCH_FILETIME_100NS.checked_add(ticks)
+}
+
+fn smtc_updated_instant(
+    last_updated_100ns: Option<i64>,
+    now_ft_100ns: i64,
+    now_mono: Instant,
+) -> Option<Instant> {
+    let ticks = last_updated_100ns.filter(|&t| t > 0)?;
+    let age_100ns = now_ft_100ns.checked_sub(ticks)?;
+    if age_100ns < 0 {
+        return None;
+    }
+    let age_nanos = (age_100ns as u64).checked_mul(100)?;
+    now_mono.checked_sub(Duration::from_nanos(age_nanos))
+}
+
 impl MediaSessionSnapshot {
     fn apply_artwork(&mut self, cover: Option<SmtcCoverPixels>, state: ArtworkState) {
         let same_pixels = match (&self.cover_pixels, &cover) {
@@ -208,7 +237,14 @@ impl MediaSessionSnapshot {
         self.artwork = state;
     }
 
-    fn publish(&mut self, next: Self) {
+    pub(crate) fn publish(&mut self, next: Self) {
+        let now = Instant::now();
+        let same_timeline = self.title == next.title
+            && self.artist == next.artist
+            && self.source_app_id == next.source_app_id
+            && self.position_secs == next.position_secs
+            && self.duration_secs == next.duration_secs
+            && self.timeline_updated_100ns == next.timeline_updated_100ns;
         self.apply_artwork(next.cover_pixels, next.artwork);
         self.title = next.title;
         self.artist = next.artist;
@@ -216,7 +252,14 @@ impl MediaSessionSnapshot {
         self.playing = next.playing;
         self.position_secs = next.position_secs;
         self.duration_secs = next.duration_secs;
-        self.fetched_at = Some(Instant::now());
+        if !same_timeline {
+            self.timeline_updated_100ns = next.timeline_updated_100ns;
+            self.timeline_updated_at = next.timeline_updated_at.or_else(|| {
+                now_filetime_100ns()
+                    .and_then(|ft| smtc_updated_instant(next.timeline_updated_100ns, ft, now))
+            });
+        }
+        self.fetched_at = Some(now);
     }
 }
 
@@ -293,6 +336,8 @@ pub fn refresh_media_session(cache: &Arc<Mutex<MediaSessionSnapshot>>, force: bo
                     {
                         next.position_secs = pos.round().max(0.0) as u64;
                         next.duration_secs = dur.round().max(0.0) as u64;
+                        next.timeline_updated_100ns = None;
+                        next.timeline_updated_at = None;
                     }
                     if manager.GetCurrentSession().ok() != session {
                         return;
@@ -395,10 +440,14 @@ fn query_smtc_session(
         .ok()
         .and_then(|info| info.PlaybackStatus().ok())
         .is_some_and(|st| st == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing);
-    let (pos_secs, dur_secs) = session
+    let (pos_secs, dur_secs, timeline_updated_100ns) = session
         .GetTimelineProperties()
         .ok()
         .map(|tl| {
+            let start = tl
+                .StartTime()
+                .map(|t| (t.Duration.max(0) / 10_000_000) as u64)
+                .unwrap_or(0);
             let pos = tl
                 .Position()
                 .map(|t| (t.Duration.max(0) / 10_000_000) as u64)
@@ -407,9 +456,16 @@ fn query_smtc_session(
                 .EndTime()
                 .map(|t| (t.Duration.max(0) / 10_000_000) as u64)
                 .unwrap_or(0);
-            (pos.min(end), end)
+            let dur = end.saturating_sub(start);
+            let rel_pos = pos.saturating_sub(start).min(dur);
+            let updated = tl
+                .LastUpdatedTime()
+                .ok()
+                .map(|dt| dt.UniversalTime)
+                .filter(|&ticks| ticks > 0);
+            (rel_pos, dur, updated)
         })
-        .unwrap_or((0, 0));
+        .unwrap_or((0, 0, None));
     Some(MediaSessionSnapshot {
         title,
         artist,
@@ -417,6 +473,7 @@ fn query_smtc_session(
         playing,
         position_secs: pos_secs,
         duration_secs: dur_secs,
+        timeline_updated_100ns,
         artwork,
         cover_pixels,
         ..MediaSessionSnapshot::default()

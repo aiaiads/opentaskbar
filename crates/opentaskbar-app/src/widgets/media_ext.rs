@@ -581,7 +581,7 @@ pub fn confirm_seek(timeline: &mut MediaTimeline, seconds: f64, timestamp_secs: 
 /// Converts the SMTC snapshot into a `TimelineSample` on a monotonic `WidgetRuntime` clock.
 pub fn timeline_from_snapshot(snap: &MediaSessionSnapshot, epoch: Instant) -> TimelineSample {
     let updated_at = snap
-        .fetched_at
+        .timeline_updated_at
         .and_then(|at| at.checked_duration_since(epoch))
         .map(|d| d.as_secs_f64());
     TimelineSample {
@@ -1452,7 +1452,7 @@ mod tests {
             ..Default::default()
         };
         let epoch = Instant::now();
-        snap.fetched_at = Some(epoch + std::time::Duration::from_millis(500));
+        snap.timeline_updated_at = Some(epoch + std::time::Duration::from_millis(500));
         let first = timeline_from_snapshot(&snap, epoch);
         let second = timeline_from_snapshot(&snap, epoch);
         assert_eq!(
@@ -1461,6 +1461,40 @@ mod tests {
         );
         assert_eq!(first.updated_at, Some(0.5));
         assert_eq!(first.identity, "Song\u{1f}Artist");
+    }
+
+    #[test]
+    fn repeated_frozen_smtc_poll_does_not_rewind_timeline() {
+        let epoch = Instant::now();
+        let mut cache = MediaSessionSnapshot::default();
+        let make_poll = || MediaSessionSnapshot {
+            title: "Track".into(),
+            artist: "Artist".into(),
+            source_app_id: "Spotify.exe".into(),
+            playing: true,
+            position_secs: 10,
+            duration_secs: 200,
+            timeline_updated_100ns: Some(133_000_000_000_000_000),
+            timeline_updated_at: Some(epoch + Duration::from_secs(1)),
+            ..Default::default()
+        };
+
+        cache.publish(make_poll());
+        let mut timeline = MediaTimeline::default();
+        let first = timeline_from_snapshot(&cache, epoch);
+        timeline.update(first, 1.0, 1.0, 1.0);
+        assert!((timeline.position_at(6.0) - 15.0).abs() < 0.01);
+
+        // Simulate a later SMTC poll returning the exact same frozen position & LastUpdatedTime.
+        let mut second_poll = make_poll();
+        second_poll.timeline_updated_at = Some(epoch + Duration::from_secs(6));
+        cache.publish(second_poll);
+        let second = timeline_from_snapshot(&cache, epoch);
+        timeline.update(second, 1.0, 6.0, 6.0);
+        assert!(
+            (timeline.position_at(9.0) - 18.0).abs() < 0.01,
+            "unchanged SMTC timeline must keep advancing instead of rewinding to 10s"
+        );
     }
 
     // --- Existing helpers ---
