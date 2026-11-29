@@ -188,6 +188,7 @@ const OVERLAY_HOVER_RECHECK_MS: u32 = 800;
 const GULP_DURATION_SECS: f32 = 0.32;
 const GULP_SCALE: f32 = 0.08;
 const MORPH_DURATION_SECS: f32 = 0.20;
+const CLOSE_AFTER_MORPH_MS: u32 = (MORPH_DURATION_SECS * 1000.0) as u32 + 24;
 /// Lower-priority overlays waiting behind the active one.
 const MAX_QUEUED_OVERLAYS: usize = 4;
 const WM_DROPFILES: u32 = 0x0233;
@@ -2921,6 +2922,22 @@ impl DynamicIslandWindow {
         }
         if self.island.expanded {
             self.set_expanded(false);
+            if effective_animations_enabled(
+                self.settings.animations_enabled,
+                self.settings.focus_mode,
+            ) {
+                // Let the detail panel finish its collapse before removing its content or
+                // hiding the island, so pointer exit does not make it snap shut.
+                unsafe {
+                    SetTimer(
+                        self.hwnd as HWND,
+                        TIMER_AUTO_CLOSE,
+                        CLOSE_AFTER_MORPH_MS,
+                        None,
+                    );
+                }
+                return;
+            }
         }
         if self.revealed {
             self.set_revealed(false);

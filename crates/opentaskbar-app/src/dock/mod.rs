@@ -4827,13 +4827,10 @@ impl DockState {
         self.cached_anchored.is_some_and(|(_, value)| value)
     }
 
-    /// A secondary strip hides only for a fullscreen game on **its own** monitor
-    /// (#179). Scans are throttled with the same 1 s budget as the overlap scan
-    /// and never run from the 200 ms revealed-guard tick.
+    /// A dock hides for a fullscreen app on **its own** monitor. Scans are throttled
+    /// with the same 1 s budget as the overlap scan and never run from the 200 ms
+    /// revealed-guard tick.
     fn refresh_fullscreen_state(&mut self, now: Instant) {
-        if !self.is_secondary {
-            return;
-        }
         if self
             .last_fullscreen_scan
             .is_none_or(|t| now.saturating_duration_since(t) >= layout::OVERLAP_SCAN_MIN_INTERVAL)
