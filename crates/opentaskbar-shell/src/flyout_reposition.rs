@@ -106,6 +106,8 @@ const SEARCH_ATTEMPTS: usize = 35;
 const SEARCH_DELAY_MS: u64 = 20;
 const SEARCH_SETTLE_FRAMES: usize = 5;
 const SEARCH_SETTLE_DELAY_MS: u64 = 30;
+const SEARCH_REANCHOR_CHECK_INTERVAL: Duration = Duration::from_millis(250);
+const SEARCH_REANCHOR_RETRY_INTERVAL: Duration = Duration::from_millis(900);
 /// `RepositionControlCenterAsync`: 24 attempts x 25 ms and one 75 ms re-assert.
 const CONTROL_CENTER_ATTEMPTS: usize = 24;
 const CONTROL_CENTER_DELAY_MS: u64 = 25;
@@ -1378,7 +1380,7 @@ fn start_worker(
                 ),
             ],
         );
-        monitor_while_open(hwnd, token, writer_token);
+        monitor_while_open(hwnd, token, writer_token, anchor, edge, work, (x, y));
         return;
     }
     log::result("StartAnchor", "window-not-found", false, false, &[]);
@@ -1389,8 +1391,19 @@ fn start_worker(
 
 /// Keeps `is_anchored()` honest: once the Start flyout closes (or its handle is
 /// recycled), the flag drops without needing a callback from the app crate.
-fn monitor_while_open(hwnd: usize, token: u64, writer_token: u64) {
+fn monitor_while_open(
+    hwnd: usize,
+    token: u64,
+    writer_token: u64,
+    anchor: Anchor,
+    edge: DockEdge,
+    work: Anchor,
+    target: (i32, i32),
+) {
     let mut misses = 0u8;
+    let mut last_search_hwnd = 0usize;
+    let mut last_search_reanchor = None;
+    let mut next_search_check = Instant::now();
     loop {
         thread::sleep(Duration::from_millis(100));
         if cancelled(FlyoutKind::Start, token, writer_token) {
@@ -1398,6 +1411,51 @@ fn monitor_while_open(hwnd: usize, token: u64, writer_token: u64) {
         }
         if is_valid_hwnd(hwnd) {
             misses = 0;
+            if let Some(rect) = window_rect(hwnd)
+                && (rect.left, rect.top) != target
+            {
+                apply_position(hwnd, target.0, target.1);
+            }
+
+            let now = Instant::now();
+            if now >= next_search_check {
+                next_search_check = now + SEARCH_REANCHOR_CHECK_INTERVAL;
+                let search_hwnd = largest_window(find_search_windows()).unwrap_or(0);
+                if search_hwnd == 0 {
+                    last_search_hwnd = 0;
+                    last_search_reanchor = None;
+                    continue;
+                }
+
+                let Some(rect) = window_rect(search_hwnd) else {
+                    continue;
+                };
+                let width = rect.right - rect.left;
+                let height = rect.bottom - rect.top;
+                if width < 100 || height < 100 {
+                    continue;
+                }
+                let target = compute_flyout_target(
+                    FlyoutKind::Search,
+                    anchor,
+                    width,
+                    height,
+                    work,
+                    edge,
+                    dpi_for(search_hwnd),
+                );
+                let moved_from_target = (rect.left, rect.top) != target;
+                let newly_opened = search_hwnd != last_search_hwnd;
+                last_search_hwnd = search_hwnd;
+                let retry_due = last_search_reanchor.is_none_or(|at: Instant| {
+                    now.saturating_duration_since(at) >= SEARCH_REANCHOR_RETRY_INTERVAL
+                });
+                if moved_from_target && (newly_opened || retry_due) {
+                    if reposition_flyout(FlyoutKind::Search, anchor, search_hwnd) {
+                        last_search_reanchor = Some(now);
+                    }
+                }
+            }
         } else {
             misses += 1;
             if misses >= 2 {
