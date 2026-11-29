@@ -4,6 +4,16 @@
 //! (`NONCLIENTMETRICSW.lfMenuFont`) and builds a DirectWrite family list with
 //! conservative fallbacks. The user can override that from Settings ΓåÆ Themes with
 //! any font installed on the system; the choice is persisted in `settings.json`.
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::ref_as_ptr)]
+// Legacy Win32/DirectComposition/GPUI FFI glue; new unsafe blocks must carry SAFETY comments.
+#![allow(clippy::borrow_as_ptr, clippy::undocumented_unsafe_blocks)]
+// Best-effort filesystem/registration cleanup; failures are intentionally ignored.
+#![allow(clippy::let_underscore_must_use, clippy::let_underscore_untyped)]
+// Legacy paths assume invariants established by the caller; migration tracked separately.
+#![allow(clippy::expect_used)]
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::map_unwrap_or)]
 
 use std::mem::size_of;
 use std::sync::OnceLock;
