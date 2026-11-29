@@ -6571,7 +6571,7 @@ impl SettingsView {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    update::apply_with_elevation(&update::DetailedRelease::from(&task_release))
+                    update::apply_in_place(&update::DetailedRelease::from(&task_release))
                 })
                 .await;
             let _ = this.update(cx, |view, cx| {
@@ -12271,6 +12271,20 @@ impl SettingsView {
                             t,
                             self.settings.check_updates,
                             |s| &mut s.check_updates,
+                            cx,
+                        ),
+                    ),
+                    self.target_row_desc(
+                        "AutoUpdateSetting",
+                        t,
+                        Some("\u{E896}"),
+                        loc::t("AutoUpdateSetting"),
+                        loc::t("AutoUpdateSettingDescription"),
+                        self.bool_switch(
+                            "sw-auto-update",
+                            t,
+                            self.settings.auto_update,
+                            |s| &mut s.auto_update,
                             cx,
                         ),
                     ),

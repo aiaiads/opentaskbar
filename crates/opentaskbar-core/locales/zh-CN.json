@@ -1686,5 +1686,7 @@
   "SearchLabelIconPadding": "图标内边距",
   "SearchLabelGitHub": "GitHub",
   "SearchLabelShowMedia": "显示媒体",
-  "SearchSectionLayoutDimensions": "布局与尺寸"
+  "SearchSectionLayoutDimensions": "布局与尺寸",
+  "AutoUpdateSetting": "自动安装更新",
+  "AutoUpdateSettingDescription": "在后台自动下载、校验并应用新版本后重新启动。"
 }

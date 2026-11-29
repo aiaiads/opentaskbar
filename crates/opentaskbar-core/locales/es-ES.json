@@ -1686,5 +1686,7 @@
   "SearchLabelIconPadding": "Relleno de iconos",
   "SearchLabelGitHub": "GitHub",
   "SearchLabelShowMedia": "Mostrar contenido multimedia",
-  "SearchSectionLayoutDimensions": "Diseño y dimensiones"
+  "SearchSectionLayoutDimensions": "Diseño y dimensiones",
+  "AutoUpdateSetting": "Instalar actualizaciones automáticamente",
+  "AutoUpdateSettingDescription": "Descarga, verifica y aplica nuevas versiones automáticamente en segundo plano."
 }

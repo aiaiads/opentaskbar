@@ -1590,7 +1590,7 @@
   "ClockPm": "PM",
   "AiUsageUnknownProvider": "Onbekende AI-provider",
   "SearchLabelNotificationDuration": "Meldingsduur",
-  "SearchSectionSystemHudsNotifications": "Systeem-HUD\u0027s en meldingen",
+  "SearchSectionSystemHudsNotifications": "Systeem-HUD's en meldingen",
   "SearchLabelClipboardHistoryLimit": "Limiet klembordgeschiedenis",
   "SearchLabelWidthMode": "Breedtemodus",
   "SearchLabelApplicationIcons": "Toepassingspictogrammen",
@@ -1686,5 +1686,7 @@
   "SearchLabelIconPadding": "Iconopvulling",
   "SearchLabelGitHub": "GitHub",
   "SearchLabelShowMedia": "Media tonen",
-  "SearchSectionLayoutDimensions": "Indeling en afmetingen"
+  "SearchSectionLayoutDimensions": "Indeling en afmetingen",
+  "AutoUpdateSetting": "Updates automatisch installeren",
+  "AutoUpdateSettingDescription": "Downloadt, controleert en installeert nieuwe versies automatisch op de achtergrond."
 }

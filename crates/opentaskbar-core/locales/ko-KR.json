@@ -1686,5 +1686,7 @@
   "SearchLabelIconPadding": "아이콘 여백",
   "SearchLabelGitHub": "GitHub",
   "SearchLabelShowMedia": "미디어 표시",
-  "SearchSectionLayoutDimensions": "레이아웃 및 크기"
+  "SearchSectionLayoutDimensions": "레이아웃 및 크기",
+  "AutoUpdateSetting": "업데이트 자동 설치",
+  "AutoUpdateSettingDescription": "백그라운드에서 새 버전을 다운로드하고 검증한 뒤 자동으로 적용하여 다시 시작합니다."
 }

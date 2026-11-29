@@ -213,19 +213,10 @@ fn main() {
         platform::taskbar_pin_monitor::start_watch();
         platform::radio::install_state_monitor();
         opentaskbar_shell::session::install_shell_hooks(on_shell_change);
-        // Non-blocking startup update check with an Action Center toast (reference NotificationService).
-        if settings.check_updates {
-            std::thread::spawn(|| {
-                if let Ok(Some(release)) = platform::update::find_newer() {
-                    let title = opentaskbar_core::i18n::t("UpdateAvailableTitle");
-                    let body =
-                        opentaskbar_core::i18n::t_fmt("UpdateToastBody", &[&release.version]);
-                    let action =
-                        opentaskbar_core::i18n::t_fmt("UpdateDownload", &[&release.version]);
-                    platform::toast::show_update_toast(&title, &body, &action, &release.url);
-                }
-            });
-        }
+        // Non-blocking background update watcher: checks on startup and periodically,
+        // applying silently via the native updater when AutoUpdate is enabled or
+        // showing an Action Center toast otherwise.
+        platform::update::start_background_watcher();
         opentaskbar_core::log::info("Starting OpenTaskBar hybrid dock.");
         let panicked = std::panic::catch_unwind(|| dock::run(settings)).is_err();
         // `end_replacement` restores the native taskbar first and only then

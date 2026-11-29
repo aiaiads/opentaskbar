@@ -1686,5 +1686,7 @@
   "SearchLabelIconPadding": "アイコンの余白",
   "SearchLabelGitHub": "GitHub",
   "SearchLabelShowMedia": "メディアを表示",
-  "SearchSectionLayoutDimensions": "レイアウトとサイズ"
+  "SearchSectionLayoutDimensions": "レイアウトとサイズ",
+  "AutoUpdateSetting": "更新プログラムを自動的にインストール",
+  "AutoUpdateSettingDescription": "新しいバージョンをバックグラウンドでダウンロード・検証し、自動的に適用して再起動します。"
 }

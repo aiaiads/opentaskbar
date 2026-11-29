@@ -744,7 +744,10 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
     add(
         SettingsPage::Preferences,
         "CheckForUpdates",
-        &[("CheckUpdatesSetting", "", "update check automatic version")],
+        &[
+            ("CheckUpdatesSetting", "", "update check automatic version"),
+            ("AutoUpdateSetting", "", "auto update install background"),
+        ],
     );
     add(
         SettingsPage::Preferences,

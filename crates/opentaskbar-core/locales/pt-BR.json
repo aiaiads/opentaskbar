@@ -1686,5 +1686,7 @@
   "SearchLabelIconPadding": "Espaçamento de ícones",
   "SearchLabelGitHub": "GitHub",
   "SearchLabelShowMedia": "Mostrar mídia",
-  "SearchSectionLayoutDimensions": "Layout e dimensões"
+  "SearchSectionLayoutDimensions": "Layout e dimensões",
+  "AutoUpdateSetting": "Instalar atualizações automaticamente",
+  "AutoUpdateSettingDescription": "Baixa, verifica e aplica novas versões automaticamente em segundo plano."
 }

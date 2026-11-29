@@ -1,4 +1,4 @@
-# Locale key-parity gate (WS-H / §C3).
+﻿# Locale key-parity gate (WS-H / §C3).
 # Compares the 14 frozen reference catalogs at tests/reference/locales with
 # the 14 embedded Rust catalogs and fails when key counts or key sets drift
 # within a family. Mirrors the Rust integration test tests/i18n_parity.rs but
@@ -24,7 +24,7 @@ $langs = @('de-DE','en-US','es-ES','fr-FR','it-IT','ja-JP','ko-KR','nl-NL','pl-P
 # gate, not just a display string.
 $expectedLanguages = 14
 $expectedCsKeys = 1046
-$expectedRustKeys = 1688
+$expectedRustKeys = 1690
 # The legacy source tree was removed in the Rust-only cleanup; these 14 catalogs
 # are the frozen reference snapshot of the last legacy release, kept for key parity.
 $csDir = Join-Path $RepoRoot 'tests\reference\locales'

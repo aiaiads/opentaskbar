@@ -1686,5 +1686,7 @@
   "SearchLabelIconPadding": "Відступ значків",
   "SearchLabelGitHub": "GitHub",
   "SearchLabelShowMedia": "Показувати медіа",
-  "SearchSectionLayoutDimensions": "Макет і розміри"
+  "SearchSectionLayoutDimensions": "Макет і розміри",
+  "AutoUpdateSetting": "Встановлювати оновлення автоматично",
+  "AutoUpdateSettingDescription": "Завантажує, перевіряє та автоматично застосовує нові версії у фоновому режимі."
 }

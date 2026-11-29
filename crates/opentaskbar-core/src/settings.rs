@@ -918,6 +918,10 @@ pub struct DockSettings {
     pub widget_flyout_trigger: WidgetFlyoutTrigger,
     #[serde(default = "default_true")]
     pub check_updates: bool,
+    /// When enabled alongside `check_updates`, downloads, verifies, and applies
+    /// updates automatically via the native background updater helper.
+    #[serde(default)]
+    pub auto_update: bool,
     pub menu_background: SurfaceBackground,
     pub widget_background: SurfaceBackground,
     pub settings_background: SurfaceBackground,
@@ -1141,6 +1145,7 @@ impl Default for DockSettings {
             global_widget_density: WidgetDensityMode::Auto,
             widget_flyout_trigger: WidgetFlyoutTrigger::Click,
             check_updates: true,
+            auto_update: false,
             menu_background: SurfaceBackground::Glass,
             widget_background: SurfaceBackground::Glass,
             settings_background: SurfaceBackground::Glass,

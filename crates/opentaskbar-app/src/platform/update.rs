@@ -725,9 +725,75 @@ impl UpdateOutcome {
     }
 }
 
-/// Downloads and applies an update, launching the copy/restart script via `ShellExecuteW("runas")`.
+/// Downloads, verifies, and applies an update using the embedded native `OpenTaskbarUpdater.exe`.
+///
+/// Elevates via UAC only when the target folder is not writable by the current user.
+pub fn apply_in_place(release: &DetailedRelease) -> UpdateOutcome {
+    apply_update(release, false)
+}
+
+/// Downloads and applies an update, forcing elevation via `ShellExecuteW("runas")`.
 pub fn apply_with_elevation(release: &DetailedRelease) -> UpdateOutcome {
     apply_update(release, true)
+}
+
+/// Starts the lightweight background update watcher thread (0% idle CPU).
+///
+/// Checks shortly after startup and every 4 hours thereafter while `CheckUpdates` is enabled.
+/// When a newer release is found:
+/// - if `AutoUpdate` is enabled: downloads, verifies SHA-256 + PE header, and hands off to
+///   `OpenTaskbarUpdater.exe` which gracefully closes the app, swaps the binary with `.bak`
+///   rollback protection, and launches the new version;
+/// - otherwise: displays a single deduplicated Action Center toast notification.
+pub fn start_background_watcher() {
+    if !supports_in_app_updates() {
+        return;
+    }
+    let _ = std::thread::Builder::new()
+        .name("opentaskbar-updater".into())
+        .spawn(|| {
+            use std::time::Duration;
+            // Let the dock settle on startup before hitting the network.
+            std::thread::sleep(Duration::from_secs(15));
+            let mut last_notified_tag: Option<String> = None;
+            loop {
+                let settings = opentaskbar_core::settings::load_from(
+                    &opentaskbar_core::paths::settings_path(),
+                );
+                if settings.check_updates
+                    && let Ok(Some(release)) = find_newer()
+                {
+                    if settings.auto_update {
+                        opentaskbar_core::log::info(format!(
+                            "Auto-update found {}, downloading and verifying...",
+                            release.version
+                        ));
+                        let outcome = apply_in_place(&DetailedRelease::from(&release));
+                        if outcome.success {
+                            opentaskbar_core::log::info(format!(
+                                "Native updater launched for {}; waiting for clean shutdown.",
+                                release.version
+                            ));
+                            return;
+                        }
+                        opentaskbar_core::log::warn(format!(
+                            "Auto-update for {} failed ({:?}); will notify user.",
+                            release.version, outcome.error_key
+                        ));
+                    }
+                    if last_notified_tag.as_deref() != Some(release.tag.as_str()) {
+                        let title = opentaskbar_core::i18n::t("UpdateAvailableTitle");
+                        let body =
+                            opentaskbar_core::i18n::t_fmt("UpdateToastBody", &[&release.version]);
+                        let action =
+                            opentaskbar_core::i18n::t_fmt("UpdateDownload", &[&release.version]);
+                        super::toast::show_update_toast(&title, &body, &action, &release.url);
+                        last_notified_tag = Some(release.tag);
+                    }
+                }
+                std::thread::sleep(Duration::from_secs(4 * 60 * 60));
+            }
+        });
 }
 
 fn apply_update(release: &DetailedRelease, force_elevation: bool) -> UpdateOutcome {
@@ -883,53 +949,148 @@ fn is_directory_writable(dir: &Path) -> bool {
     ok
 }
 
+#[cfg(windows)]
+const UPDATER_BYTES: &[u8] = include_bytes!(env!("OT_UPDATER_EXE"));
+
+/// Extracts the embedded architecture-matched `OpenTaskbarUpdater.exe` into `dir` atomically
+/// whenever missing or byte-mismatched (matching the watchdog's refresh discipline).
+#[cfg(windows)]
+fn ensure_updater_exe(dir: &Path) -> Option<PathBuf> {
+    let _ = fs::create_dir_all(dir);
+    let path = dir.join("OpenTaskbarUpdater.exe");
+    let up_to_date = fs::read(&path).is_ok_and(|bytes| bytes == UPDATER_BYTES);
+    if !up_to_date {
+        let tmp = path.with_extension("exe.tmp");
+        if fs::write(&tmp, UPDATER_BYTES).is_err() {
+            return None;
+        }
+        if fs::rename(&tmp, &path).is_err() {
+            let _ = fs::remove_file(&path);
+            if fs::rename(&tmp, &path).is_err() {
+                let _ = fs::remove_file(&tmp);
+                return None;
+            }
+        }
+    }
+    path.is_file().then_some(path)
+}
+
+/// Discovers the running dock process PID (via its `OpenTaskBarDock` top-level window) so an
+/// update triggered from `--settings` still closes the dock cleanly before replacing the binary.
+#[cfg(windows)]
+fn find_dock_pid() -> u32 {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, GetWindowThreadProcessId};
+    let class: Vec<u16> = "OpenTaskBarDock\0".encode_utf16().collect();
+    // SAFETY: null-terminated UTF-16 class name; null window title matches any title.
+    let hwnd = unsafe { FindWindowW(class.as_ptr(), std::ptr::null()) };
+    if hwnd.is_null() {
+        return std::process::id();
+    }
+    let mut pid: u32 = 0;
+    // SAFETY: valid HWND returned by FindWindowW.
+    unsafe {
+        GetWindowThreadProcessId(hwnd, &mut pid);
+    }
+    if pid != 0 { pid } else { std::process::id() }
+}
+
+/// Builds the command-line arguments consumed by `tools/updater/updater.c`.
+pub fn build_updater_args(
+    dock_pid: u32,
+    settings_pid: Option<u32>,
+    temp_exe: &Path,
+    target_exe: &Path,
+) -> Vec<String> {
+    let mut args = Vec::with_capacity(4);
+    args.push(format!("--pid={dock_pid}"));
+    if let Some(spid) = settings_pid
+        && spid != 0
+        && spid != dock_pid
+    {
+        args.push(format!("--settings-pid={spid}"));
+    }
+    args.push(format!("--src={}", temp_exe.to_string_lossy()));
+    args.push(format!("--dst={}", target_exe.to_string_lossy()));
+    args
+}
+
+#[cfg(windows)]
+fn quote_win_arg(arg: &str) -> String {
+    if !arg.contains([' ', '\t', '"']) {
+        return arg.to_owned();
+    }
+    let mut out = String::with_capacity(arg.len() + 2);
+    out.push('"');
+    for ch in arg.chars() {
+        if ch == '"' {
+            out.push_str("\\\"");
+        } else {
+            out.push(ch);
+        }
+    }
+    out.push('"');
+    out
+}
+
 fn launch_updater(temp_exe: &Path, target: &Path, force_elevation: bool) -> bool {
     let Some(parent) = target.parent() else {
         return false;
     };
-    let Some(script_dir) = temp_exe.parent() else {
+    let Some(work_dir) = temp_exe.parent() else {
         return false;
     };
-    let script = script_dir.join("apply-update.cmd");
-    if write_updater_script(&script, temp_exe, target).is_err() {
-        return false;
-    }
     let requires_elevation = force_elevation || !is_directory_writable(parent);
     #[cfg(windows)]
-    let spawned = if requires_elevation {
-        use windows_sys::Win32::UI::Shell::ShellExecuteW;
-        let verb: Vec<u16> = "runas\0".encode_utf16().collect();
-        let file: Vec<u16> = "cmd.exe\0".encode_utf16().collect();
-        let mut arguments = "/c \"".to_owned();
-        arguments.push_str(&script.to_string_lossy());
-        arguments.push('"');
-        let args: Vec<u16> = format!("{arguments}\0").encode_utf16().collect();
-        // SAFETY: all UTF-16 buffers are null-terminated and remain valid during the call.
-        unsafe {
-            ShellExecuteW(
-                std::ptr::null_mut(),
-                verb.as_ptr(),
-                file.as_ptr(),
-                args.as_ptr(),
-                std::ptr::null(),
-                0, // SW_HIDE
-            ) as isize
-                > 32
+    let spawned = {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+
+        let Some(updater_exe) = ensure_updater_exe(work_dir) else {
+            return false;
+        };
+        let self_pid = std::process::id();
+        let dock_pid = find_dock_pid();
+        let settings_pid = (self_pid != dock_pid).then_some(self_pid);
+        let args = build_updater_args(dock_pid, settings_pid, temp_exe, target);
+
+        if requires_elevation {
+            use windows_sys::Win32::UI::Shell::ShellExecuteW;
+            let verb: Vec<u16> = "runas\0".encode_utf16().collect();
+            let file: Vec<u16> = format!("{}\0", updater_exe.to_string_lossy())
+                .encode_utf16()
+                .collect();
+            let joined = args
+                .iter()
+                .map(|a| quote_win_arg(a))
+                .collect::<Vec<_>>()
+                .join(" ");
+            let params: Vec<u16> = format!("{joined}\0").encode_utf16().collect();
+            // SAFETY: all UTF-16 buffers are null-terminated and live for the duration of the call.
+            unsafe {
+                ShellExecuteW(
+                    std::ptr::null_mut(),
+                    verb.as_ptr(),
+                    file.as_ptr(),
+                    params.as_ptr(),
+                    std::ptr::null(),
+                    0, // SW_HIDE
+                ) as isize
+                    > 32
+            }
+        } else {
+            std::process::Command::new(&updater_exe)
+                .args(&args)
+                .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS)
+                .spawn()
+                .is_ok()
         }
-    } else {
-        std::process::Command::new("cmd.exe")
-            .arg("/c")
-            .arg(&script)
-            .spawn()
-            .is_ok()
     };
     #[cfg(not(windows))]
-    let spawned = !requires_elevation
-        && std::process::Command::new("cmd.exe")
-            .arg("/c")
-            .arg(&script)
-            .spawn()
-            .is_ok();
+    let spawned = {
+        let _ = (work_dir, requires_elevation);
+        false
+    };
 
     if spawned {
         let _ = fs::remove_file(temp_exe.with_extension("exe.part"));
@@ -1138,5 +1299,49 @@ mod parity_tests {
         ));
         assert!(text.contains(r#"set "DST=C:\Program Files\OpenTaskbar %%D\OpenTaskbar.exe""#));
         assert!(text.contains("goto launch"));
+    }
+
+    #[test]
+    fn embedded_updater_is_valid_pe_and_extracts_atomically() {
+        assert!(UPDATER_BYTES.len() > 2048);
+        assert_eq!(&UPDATER_BYTES[..2], b"MZ");
+        let dir = std::env::temp_dir().join(format!("otb-updater-test-{}", std::process::id()));
+        let extracted = ensure_updater_exe(&dir).expect("extract updater");
+        assert_eq!(fs::read(&extracted).unwrap(), UPDATER_BYTES);
+        // Calling a second time reuses the byte-identical binary cleanly.
+        let again = ensure_updater_exe(&dir).expect("reuse updater");
+        assert_eq!(extracted, again);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn build_updater_args_formats_pids_and_paths() {
+        let args = build_updater_args(
+            4200,
+            Some(4300),
+            Path::new(r"C:\Temp\new.exe"),
+            Path::new(r"C:\App Dir\OpenTaskBar.exe"),
+        );
+        assert_eq!(
+            args,
+            vec![
+                "--pid=4200",
+                "--settings-pid=4300",
+                r"--src=C:\Temp\new.exe",
+                r"--dst=C:\App Dir\OpenTaskBar.exe",
+            ]
+        );
+        // Duplicate PID (dock triggering its own update) omits --settings-pid.
+        let same = build_updater_args(
+            4200,
+            Some(4200),
+            Path::new(r"C:\Temp\new.exe"),
+            Path::new(r"C:\App\OpenTaskBar.exe"),
+        );
+        assert_eq!(same.len(), 3);
+        assert_eq!(
+            quote_win_arg(r"--dst=C:\App Dir\OpenTaskBar.exe"),
+            r#""--dst=C:\App Dir\OpenTaskBar.exe""#
+        );
     }
 }
