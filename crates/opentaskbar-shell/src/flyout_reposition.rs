@@ -39,6 +39,14 @@ use opentaskbar_core::placement::{
     PlacementRequest, PlacementResult, PopupAlignment, PopupSide, ScreenRect, place_popup,
 };
 use opentaskbar_core::settings::{DockEdge, load_from, settings_path};
+use windows::Win32::Foundation::HWND as WinHwnd;
+use windows::Win32::System::Com::{
+    CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
+    CoUninitialize,
+};
+use windows::Win32::UI::Accessibility::{
+    CUIAutomation, IUIAutomation, TreeScope_Descendants, UIA_PaneControlTypeId,
+};
 use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT, TRUE};
 use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows_sys::Win32::Graphics::Gdi::{
@@ -106,6 +114,7 @@ const SEARCH_ATTEMPTS: usize = 35;
 const SEARCH_DELAY_MS: u64 = 20;
 const SEARCH_SETTLE_FRAMES: usize = 5;
 const SEARCH_SETTLE_DELAY_MS: u64 = 30;
+const PANEL_REANCHOR_CHECK_INTERVAL: Duration = Duration::from_millis(250);
 const SEARCH_REANCHOR_CHECK_INTERVAL: Duration = Duration::from_millis(250);
 const SEARCH_REANCHOR_RETRY_INTERVAL: Duration = Duration::from_millis(900);
 /// `RepositionControlCenterAsync`: 24 attempts x 25 ms and one 75 ms re-assert.
@@ -298,6 +307,53 @@ fn place_dock_popup(
         margin,
         flip_when_needed: false,
     })
+}
+
+fn visible_panel_target(
+    anchor: Anchor,
+    width: i32,
+    height: i32,
+    work: Anchor,
+    edge: DockEdge,
+    dpi: u32,
+    left_aligned: bool,
+) -> (i32, i32) {
+    let placement_anchor = if edge == DockEdge::Bottom && !left_aligned {
+        Anchor {
+            left: work.left,
+            right: work.right,
+            ..anchor
+        }
+    } else {
+        anchor
+    };
+    let alignment = match edge {
+        DockEdge::Bottom if left_aligned => PopupAlignment::Start,
+        DockEdge::Bottom => PopupAlignment::Center,
+        DockEdge::Left | DockEdge::Right => side_flyout_alignment(anchor, work),
+    };
+    let visible = place_popup(PlacementRequest {
+        anchor: ScreenRect {
+            left: placement_anchor.left,
+            top: placement_anchor.top,
+            right: placement_anchor.right,
+            bottom: placement_anchor.bottom,
+        },
+        work_area: ScreenRect {
+            left: work.left,
+            top: work.top,
+            right: work.right,
+            bottom: work.bottom,
+        },
+        popup_width: width,
+        popup_height: height,
+        preferred_side: PopupSide::outward_from(edge),
+        alignment,
+        gap: scale_px(12, dpi),
+        margin: scale_px(8, dpi),
+        flip_when_needed: false,
+    });
+    (visible.rect.left, visible.rect.top)
 }
 
 /// Host-window origin that puts the flyout above/beside the dock Start button.
@@ -919,6 +975,78 @@ fn window_rect(hwnd: usize) -> Option<RECT> {
     ok.then_some(rect)
 }
 
+struct AutomationApartment(bool);
+
+impl AutomationApartment {
+    fn initialize() -> Option<Self> {
+        // SAFETY: This monitor thread owns its COM apartment for its lifetime.
+        let result = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        result.is_ok().then_some(Self(true))
+    }
+}
+
+impl Drop for AutomationApartment {
+    fn drop(&mut self) {
+        if self.0 {
+            // SAFETY: paired with the successful CoInitializeEx on this thread.
+            unsafe { CoUninitialize() };
+        }
+    }
+}
+
+fn visible_start_panel_rect(automation: &IUIAutomation, hwnd: usize, work: Anchor) -> Option<RECT> {
+    // SAFETY: hwnd is checked by the caller and all returned COM interfaces are scoped locally.
+    let root = unsafe { automation.ElementFromHandle(WinHwnd(hwnd as *mut _)) }.ok()?;
+    let condition = unsafe { automation.CreateTrueCondition() }.ok()?;
+    let descendants = unsafe { root.FindAll(TreeScope_Descendants, &condition) }.ok()?;
+    let count = unsafe { descendants.Length() }.ok()?.clamp(0, 512);
+    let host = window_rect(hwnd)?;
+    if !is_full_screen_canvas(host.right - host.left, work.width()) {
+        return None;
+    }
+    let host_area = rect_area(host);
+    let mut best: Option<(RECT, i64)> = None;
+
+    for index in 0..count {
+        // SAFETY: index is bounded by the valid array length above.
+        let Ok(element) = (unsafe { descendants.GetElement(index) }) else {
+            continue;
+        };
+        // SAFETY: CurrentControlType and CurrentBoundingRectangle are UIA read-only properties.
+        let Ok(control_type) = (unsafe { element.CurrentControlType() }) else {
+            continue;
+        };
+        if control_type != UIA_PaneControlTypeId {
+            continue;
+        }
+        if !unsafe { element.CurrentIsOffscreen() }.is_ok_and(|value| value.0 == 0) {
+            continue;
+        }
+        let Ok(uia_rect) = (unsafe { element.CurrentBoundingRectangle() }) else {
+            continue;
+        };
+        let rect = RECT {
+            left: uia_rect.left,
+            top: uia_rect.top,
+            right: uia_rect.right,
+            bottom: uia_rect.bottom,
+        };
+        let width = rect.right.saturating_sub(rect.left);
+        let height = rect.bottom.saturating_sub(rect.top);
+        if width <= 0 || height <= 0 {
+            continue;
+        }
+        let area = i64::from(width) * i64::from(height);
+        if area >= host_area || area < host_area / 16 {
+            continue;
+        }
+        if best.is_none_or(|(_, best_area)| area > best_area) {
+            best = Some((rect, area));
+        }
+    }
+    best.map(|(rect, _)| rect)
+}
+
 fn rect_area(rect: RECT) -> i64 {
     i64::from(rect.right - rect.left) * i64::from(rect.bottom - rect.top)
 }
@@ -1400,10 +1528,17 @@ fn monitor_while_open(
     work: Anchor,
     target: (i32, i32),
 ) {
+    let _apartment = AutomationApartment::initialize();
+    let automation = _apartment.as_ref().and_then(|_| {
+        // SAFETY: COM is initialized on this monitor thread.
+        unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }.ok()
+    });
+    let left_aligned = taskbar_left_aligned();
     let mut misses = 0u8;
     let mut last_search_hwnd = 0usize;
     let mut last_search_reanchor = None;
     let mut next_search_check = Instant::now();
+    let mut next_panel_check = Instant::now();
     loop {
         thread::sleep(Duration::from_millis(100));
         if cancelled(FlyoutKind::Start, token, writer_token) {
@@ -1411,13 +1546,43 @@ fn monitor_while_open(
         }
         if is_valid_hwnd(hwnd) {
             misses = 0;
-            if let Some(rect) = window_rect(hwnd)
+            let now = Instant::now();
+            let panel_check_due = now >= next_panel_check;
+            let measured_panel = if panel_check_due {
+                next_panel_check = now + PANEL_REANCHOR_CHECK_INTERVAL;
+                automation
+                    .as_ref()
+                    .and_then(|uia| visible_start_panel_rect(uia, hwnd, work))
+            } else {
+                None
+            };
+            if let (Some(panel), Some(host)) = (measured_panel, window_rect(hwnd)) {
+                let panel_width = panel.right.saturating_sub(panel.left);
+                let panel_height = panel.bottom.saturating_sub(panel.top);
+                let desired = visible_panel_target(
+                    anchor,
+                    panel_width,
+                    panel_height,
+                    work,
+                    edge,
+                    dpi_for(hwnd),
+                    left_aligned,
+                );
+                let host_target = (
+                    host.left
+                        .saturating_add(desired.0.saturating_sub(panel.left)),
+                    host.top.saturating_add(desired.1.saturating_sub(panel.top)),
+                );
+                if (host.left, host.top) != host_target {
+                    apply_position(hwnd, host_target.0, host_target.1);
+                }
+            } else if (automation.is_none() || panel_check_due)
+                && let Some(rect) = window_rect(hwnd)
                 && (rect.left, rect.top) != target
             {
                 apply_position(hwnd, target.0, target.1);
             }
 
-            let now = Instant::now();
             if now >= next_search_check {
                 next_search_check = now + SEARCH_REANCHOR_CHECK_INTERVAL;
                 let search_hwnd = largest_window(find_search_windows()).unwrap_or(0);
@@ -1450,10 +1615,11 @@ fn monitor_while_open(
                 let retry_due = last_search_reanchor.is_none_or(|at: Instant| {
                     now.saturating_duration_since(at) >= SEARCH_REANCHOR_RETRY_INTERVAL
                 });
-                if moved_from_target && (newly_opened || retry_due) {
-                    if reposition_flyout(FlyoutKind::Search, anchor, search_hwnd) {
-                        last_search_reanchor = Some(now);
-                    }
+                if moved_from_target
+                    && (newly_opened || retry_due)
+                    && reposition_flyout(FlyoutKind::Search, anchor, search_hwnd)
+                {
+                    last_search_reanchor = Some(now);
                 }
             }
         } else {
