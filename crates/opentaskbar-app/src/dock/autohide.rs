@@ -117,6 +117,7 @@ impl DockState {
             || self
                 .preview
                 .as_deref()
+                .and_then(|p| p.try_borrow().ok())
                 .is_some_and(|p| p.is_visible() || p.is_pointer_inside());
 
         let win_key_hold = win_key_reveal_enabled(

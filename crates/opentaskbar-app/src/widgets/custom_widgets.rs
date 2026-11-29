@@ -273,6 +273,23 @@ static REGISTRY: LazyLock<RwLock<CustomRegistry>> =
 static SIDECARS: LazyLock<Mutex<HashMap<String, Arc<Sidecar>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
+/// Acquires a mutex, recovering the guard when the lock is poisoned.
+///
+/// These locks are long-lived process-wide state. With `expect`, one panic in any thread while
+/// holding one poisoned it forever, so every later acquisition panicked too and the whole
+/// custom-widget subsystem (chips, flyouts, sidecar replies) stayed dead for the session.
+fn lock_recover<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// [`lock_recover`] for the write half of an [`RwLock`].
+fn write_recover<T>(lock: &RwLock<T>) -> std::sync::RwLockWriteGuard<'_, T> {
+    lock.write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 fn leak(text: String) -> &'static str {
     Box::leak(text.into_boxed_str())
 }
@@ -541,7 +558,7 @@ pub fn reload() -> usize {
         .filter(|(_, spec)| hash_changed(&old, spec))
         .map(|(id, _)| id.clone())
         .collect();
-    *REGISTRY.write().expect("custom widget registry poisoned") = CustomRegistry {
+    *write_recover(&*REGISTRY) = CustomRegistry {
         descriptors: Arc::new(descriptors),
         specs,
         loaded: true,
@@ -642,9 +659,7 @@ pub fn display_name(id: &str) -> String {
 }
 
 fn sidecar(id: &str) -> Arc<Sidecar> {
-    SIDECARS
-        .lock()
-        .expect("sidecar registry poisoned")
+    lock_recover(&*SIDECARS)
         .entry(id.to_owned())
         .or_insert_with(|| Arc::new(Sidecar::new()))
         .clone()
@@ -1226,7 +1241,7 @@ fn apply_reply(
 ) -> Option<Value> {
     // A reply from a killed worker (timeout / manifest change / removal) must never
     // overwrite a newer snapshot or reset its failure counter.
-    let mut snapshot = sidecar.snapshot.write().expect("sidecar snapshot poisoned");
+    let mut snapshot = write_recover(&sidecar.snapshot);
     if sidecar.generation.load(Ordering::Acquire) != generation {
         return None;
     }

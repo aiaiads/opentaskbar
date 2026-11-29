@@ -677,8 +677,14 @@ impl DockState {
         let preview_showing_for = self
             .preview
             .as_deref()
-            .filter(|p| p.is_visible())
-            .and_then(|p| p.owner_key());
+            .and_then(|p| p.try_borrow().ok())
+            .and_then(|p| {
+                if p.is_visible() {
+                    p.owner_key().map(str::to_owned)
+                } else {
+                    None
+                }
+            });
         // Borrow text from existing state; allocate only when the surface actually changes.
         // Cow keeps borrowed label strings allocation-free; only localized strings whose source
         // is produced by `loc::t` need an owned buffer.
@@ -762,7 +768,7 @@ impl DockState {
                 ))
             } else if let Some(idx) = self.hovered_idx
                 && let Some(slot) = self.slots.get(idx)
-                && preview_showing_for != Some(slot.key.as_str())
+                && preview_showing_for.as_deref() != Some(slot.key.as_str())
             {
                 let lift = self.slot_lift(slot);
                 let icon_top = icon_base_bottom - lift - icon_size * slot.scale;
@@ -828,7 +834,11 @@ impl DockState {
                 return false;
             }
         }
-        if let Some(rc) = self.preview.as_deref().and_then(|p| p.window_rect())
+        if let Some(rc) = self
+            .preview
+            .as_deref()
+            .and_then(|p| p.try_borrow().ok())
+            .and_then(|p| p.window_rect())
             && pt.x >= rc.left
             && pt.x < rc.right
             && pt.y >= rc.top
@@ -854,7 +864,11 @@ impl DockState {
         self.cancel_preview_timers();
         self.preview_pending_idx = None;
         preview::deactivate_live_preview();
-        if let Some(ref mut preview) = self.preview {
+        if let Some(mut preview) = self
+            .preview
+            .as_deref()
+            .and_then(|p| p.try_borrow_mut().ok())
+        {
             preview.hide();
         }
     }
@@ -884,13 +898,21 @@ impl DockState {
             unsafe {
                 let _ = KillTimer(self.hwnd as HWND, TIMER_PREVIEW_HIDE);
             }
-            let already_showing_this = self.preview.as_deref().is_some_and(|p| {
-                p.is_visible() && p.owner_key() == Some(self.slots[idx].key.as_str())
-            });
+            let already_showing_this = self
+                .preview
+                .as_deref()
+                .and_then(|p| p.try_borrow().ok())
+                .is_some_and(|p| {
+                    p.is_visible() && p.owner_key() == Some(self.slots[idx].key.as_str())
+                });
             if already_showing_this {
                 return;
             }
-            let preview_open = self.preview.as_deref().is_some_and(|p| p.is_visible());
+            let preview_open = self
+                .preview
+                .as_deref()
+                .and_then(|p| p.try_borrow().ok())
+                .is_some_and(|p| p.is_visible());
             self.preview_pending_idx = Some(idx);
             if preview_open {
                 self.show_preview_for_slot(idx);
@@ -904,7 +926,12 @@ impl DockState {
                     );
                 }
             }
-        } else if self.preview.as_deref().is_some_and(|p| p.is_visible()) {
+        } else if self
+            .preview
+            .as_deref()
+            .and_then(|p| p.try_borrow().ok())
+            .is_some_and(|p| p.is_visible())
+        {
             self.schedule_preview_hide();
         } else {
             self.preview_pending_idx = None;
@@ -951,7 +978,11 @@ impl DockState {
         let anchor_x = win_x + (self.rest_slot_center_x(idx) * self.dpi).round() as i32;
         let anchor_bottom_y = win_y + ((top_edge - 10.0) * self.dpi).round() as i32;
 
-        if let Some(ref mut preview) = self.preview {
+        if let Some(mut preview) = self
+            .preview
+            .as_deref()
+            .and_then(|p| p.try_borrow_mut().ok())
+        {
             // reference size-profile card dimensions (228x154 / 250x180 DIP).
             preview.set_card_size(profile.preview_card.0, profile.preview_card.1);
             // Clear Crystal optical glass config (strictly active in Glass mode).
@@ -970,7 +1001,7 @@ impl DockState {
             if preview::aero_peek_enabled()
                 && let Some(first) = items.first()
             {
-                preview::activate_live_preview(first.hwnd);
+                preview::activate_live_preview(first);
             }
             unsafe {
                 SetTimer(

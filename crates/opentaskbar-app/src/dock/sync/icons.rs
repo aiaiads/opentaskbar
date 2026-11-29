@@ -184,7 +184,21 @@ impl DockState {
                             })
                             .or_else(|| {
                                 req.candidates.iter().find_map(|c| {
-                                    icon_cache::instant_generic_icon_for_path(Path::new(c), false)
+                                    let path = Path::new(c);
+                                    // Prefer a real icon from an executable target over the
+                                    // generic shell "unknown file" (globe) icon.
+                                    if path
+                                        .extension()
+                                        .and_then(|ext| ext.to_str())
+                                        .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+                                        && let Some(icon) = icon_cache::resolve_first_valid(
+                                            std::slice::from_ref(c),
+                                            icon_cache::ICON_PX,
+                                        )
+                                    {
+                                        return Some(icon);
+                                    }
+                                    icon_cache::instant_generic_icon_for_path(path, false)
                                 })
                             })
                             .map(|(width, height, pixels)| RawIcon {

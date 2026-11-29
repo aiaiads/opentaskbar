@@ -96,6 +96,12 @@ pub fn active_state() -> u32 {
     journal::effective_state(get_taskbar_state(), native_taskbar_is_visible())
 }
 
+pub(crate) fn replacement_baseline() -> u32 {
+    // A live replacement can briefly see a visible tray during Explorer recovery.
+    // Keep using the pre-replacement state while the journal belongs to this session.
+    journal::read_state_valid().unwrap_or_else(active_state)
+}
+
 pub fn set_taskbar_state(state: u32) {
     // GetState -> SETSTATE -> GetState, no fake HWND fallback when Explorer is absent.
     let _ = appbar::set_and_verify_state(state, "SetState");
@@ -200,7 +206,11 @@ pub fn ensure_hidden() -> bool {
 
 pub fn begin_replacement(dock_hwnd: usize, auto_hide: bool, desired_total_px: i32) {
     END_REPLACEMENT_DONE.store(false, Ordering::SeqCst);
-    let prev = active_state();
+    let prev = if session::replacement_active() {
+        replacement_baseline()
+    } else {
+        active_state()
+    };
     // Arm the shell-hook drivers used by the 20/40 hide budget and the
     // 45-attempt degraded budget before any Explorer state is changed.
     session::configure_replacement(dock_hwnd, auto_hide, desired_total_px);
@@ -219,16 +229,8 @@ pub fn begin_replacement(dock_hwnd: usize, auto_hide: bool, desired_total_px: i3
     watchdog::arm();
     ensure_hidden();
 
-    if auto_hide {
-        let target_state = prev | ABS_AUTOHIDE;
-        if target_state != prev {
-            set_taskbar_state(target_state);
-            ensure_hidden();
-        }
-    } else {
-        register_bottom_appbar(dock_hwnd, desired_total_px, prev);
-        ensure_hidden();
-    }
+    apply_appbar_height(dock_hwnd, auto_hide, desired_total_px, prev);
+    ensure_hidden();
     // Bounded startup settle: 40 attempts / 10 consecutive clean passes.
     session::start_hide_retry(true);
 }
@@ -525,7 +527,22 @@ pub fn update_replacement_settings(dock_hwnd: usize, auto_hide: bool, desired_to
 /// are always re-asserted, so a stale strip heals even when Explorer already reports the
 /// requested state.
 pub fn update_appbar_height(dock_hwnd: usize, auto_hide: bool, desired_total_px: i32) {
-    let prev = active_state();
+    if session::update_replacement_config(dock_hwnd, auto_hide, desired_total_px) {
+        apply_appbar_height(
+            dock_hwnd,
+            auto_hide,
+            desired_total_px,
+            replacement_baseline(),
+        );
+    }
+}
+
+pub(crate) fn apply_appbar_height(
+    dock_hwnd: usize,
+    auto_hide: bool,
+    desired_total_px: i32,
+    prev: u32,
+) {
     if auto_hide {
         // Temporarily enable Explorer's ABS_AUTOHIDE while our dock is in
         // auto-hide mode so Windows releases the ~48px bottom work-area strip

@@ -451,13 +451,18 @@ impl DcompEngine {
                 dpiY: 96.0,
                 ..Default::default()
             };
+            let Some(pitch) = bgra_upload_pitch(w, h, premul.len()) else {
+                // Invalid dimensions or a short buffer would make D2D read past
+                // the allocation; skip the icon rather than risking OOB access.
+                return Ok(());
+            };
             let bitmap = dc.CreateBitmap(
                 D2D_SIZE_U {
                     width: w,
                     height: h,
                 },
                 Some(premul.as_ptr().cast()),
-                w * 4,
+                pitch,
                 &props,
             )?;
             dc.DrawBitmap(

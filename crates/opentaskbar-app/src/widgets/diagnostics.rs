@@ -76,10 +76,14 @@ fn sanitize_stem(stem: &str) -> String {
 /// File-name stem without the `.exe` suffix (case-insensitive).
 pub(crate) fn exe_stem(path: &str) -> &str {
     let name = path.rsplit(['\\', '/']).next().unwrap_or(path).trim();
-    if name.len() >= 4 && name[name.len() - 4..].eq_ignore_ascii_case(".exe") {
-        &name[..name.len() - 4]
-    } else {
-        name
+    let Some(cut) = name.len().checked_sub(4) else {
+        return name;
+    };
+    // `get()` also rejects a `cut` that lands inside a multi-byte UTF-8 character, where the
+    // previous `name[name.len() - 4..]` slice panicked.
+    match name.get(cut..) {
+        Some(suffix) if suffix.eq_ignore_ascii_case(".exe") => &name[..cut],
+        _ => name,
     }
 }
 

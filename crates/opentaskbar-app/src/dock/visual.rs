@@ -60,6 +60,17 @@ impl DockState {
                     if shutdown.load(Ordering::Relaxed) {
                         break;
                     }
+                    // Animation may have been paused while we slept; do not post
+                    // a VSYNC tick into a window that no longer needs frames.
+                    {
+                        let (lock, _) = &*signal;
+                        if !*lock
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        {
+                            continue;
+                        }
+                    }
                     if !tick_pending.swap(true, Ordering::AcqRel) {
                         let posted = unsafe { PostMessageW(hwnd_val as HWND, WM_APP_VSYNC, 0, 0) };
                         if posted == 0 {

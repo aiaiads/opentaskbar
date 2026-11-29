@@ -516,6 +516,12 @@ fn read_cached_sized(spec: &str, size: u32) -> Option<RawIcon> {
     decode_cache_bytes(bytes, expected_fp, Some(size))
 }
 
+/// Serializes the shared temp-file write/rename pair in [`write_cached_sized`]:
+/// concurrent resolvers (UI thread and background batches) writing the same
+/// entry share one `<hash>.tmp` path, and an interleaved truncate/write/rename
+/// would leave a torn or mixed OTICON07 payload in the persistent cache.
+static WRITE_TMP_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+
 fn write_cached_sized(spec: &str, size: u32, icon: &RawIcon) {
     if !has_visible_pixels(&icon.pixels, icon.width, icon.height) {
         return;
@@ -532,6 +538,10 @@ fn write_cached_sized(spec: &str, size: u32, icon: &RawIcon) {
     }
     let dst = cache_path_for_size(spec, size);
     let tmp = dst.with_extension("tmp");
+    let _guard = WRITE_TMP_LOCK
+        .get_or_init(|| Mutex::new(()))
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if fs::write(&tmp, &out).is_ok() {
         let _ = fs::rename(&tmp, &dst);
     }

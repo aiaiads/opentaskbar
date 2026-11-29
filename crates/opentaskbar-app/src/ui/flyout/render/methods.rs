@@ -317,8 +317,14 @@ pub fn show_flyout_impl<'a>(
             UnhookWindowsHookEx(hook);
         }
     }
-    HOOK_TARGET.store(0, Ordering::Release);
-    EXTERNAL_MENU_ACTIVE.store(false, Ordering::Release);
+    // Only the session that armed the #32768 retention hook owns these globals.
+    // A nested flyout (e.g. a hover-opened stack running inside this session's
+    // modal loop) must not orphan an outer tray flyout's hook by zeroing
+    // `HOOK_TARGET`, and must not drop its "native menu open" flag mid-session.
+    if options.retain_for_external_context_menu {
+        release_hook_target(&HOOK_TARGET, hwnd as usize);
+        EXTERNAL_MENU_ACTIVE.store(false, Ordering::Release);
+    }
     if let Some(ref handle) = state.live_update {
         handle.detach();
     }

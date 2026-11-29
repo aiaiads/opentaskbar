@@ -58,6 +58,42 @@ use crate::platform::icon_cache::RawIcon;
 
 thread_local! {static CLIPS:RefCell<HashMap<usize,ClipState>>=RefCell::new(HashMap::new());}
 
+/// Validated BGRA32 upload pitch: rejects `width * 4` overflow and buffer
+/// sizes that do not match the declared dimensions before calling D2D.
+pub(crate) fn bgra_upload_pitch(width: u32, height: u32, buffer_len: usize) -> Option<u32> {
+    let pitch = width.checked_mul(4)?;
+    let needed = (pitch as usize).checked_mul(height as usize)?;
+    (needed != 0 && needed <= buffer_len).then_some(pitch)
+}
+
+/// RAII D2D layer: guarantees `PopLayer` and COM mask/brush release even when
+/// an intermediate draw returns early with `?`.
+pub(crate) struct DrawingLayer<'a> {
+    dc: &'a ID2D1DeviceContext,
+    params: windows::Win32::Graphics::Direct2D::D2D1_LAYER_PARAMETERS1,
+}
+
+impl<'a> DrawingLayer<'a> {
+    /// `dc` must be in an active draw that outlives the layer.
+    pub(crate) unsafe fn push(
+        dc: &'a ID2D1DeviceContext,
+        params: windows::Win32::Graphics::Direct2D::D2D1_LAYER_PARAMETERS1,
+    ) -> Self {
+        unsafe { dc.PushLayer(&raw const params, None) };
+        Self { dc, params }
+    }
+}
+
+impl Drop for DrawingLayer<'_> {
+    fn drop(&mut self) {
+        unsafe {
+            self.dc.PopLayer();
+            std::mem::ManuallyDrop::drop(&mut self.params.geometricMask);
+            std::mem::ManuallyDrop::drop(&mut self.params.opacityBrush);
+        }
+    }
+}
+
 use crate::design::d2d::d2d_rect as rect;
 
 mod chips;

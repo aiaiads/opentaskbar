@@ -11,6 +11,9 @@
 #![allow(clippy::let_underscore_must_use, clippy::let_underscore_untyped)]
 // Legacy lint debt in this module; new code must satisfy the workspace lints.
 #![allow(clippy::redundant_closure_for_method_calls, clippy::single_match_else)]
+// The STOP_EVENT guard is deliberately held across worker publication so
+// stop_watch cannot observe a half-published event/handle pair.
+#![allow(clippy::significant_drop_tightening)]
 
 use std::collections::HashSet;
 use std::sync::Mutex;
@@ -271,6 +274,8 @@ fn arm(key: HKEY, event: HANDLE) -> bool {
 /// Starts the registry watcher. Idempotent; returns false if it could not open
 /// the key or arm the notification (e.g. no Explorer Taskband on this machine).
 pub fn start_watch() -> bool {
+    // Publish the stop event and its worker together with respect to stop_watch.
+    let mut stop_slot = STOP_EVENT.lock().unwrap_or_else(|e| e.into_inner());
     if RUNNING.swap(true, Ordering::SeqCst) {
         return true;
     }
@@ -300,8 +305,6 @@ pub fn start_watch() -> bool {
             return false;
         }
     };
-    *STOP_EVENT.lock().unwrap_or_else(|e| e.into_inner()) = Some(stop as usize);
-
     let key = SendHandle(key as usize);
     let event = SendHandle(event as usize);
     let stop_for_thread = SendHandle(stop as usize);
@@ -346,12 +349,19 @@ pub fn start_watch() -> bool {
             unsafe {
                 RegCloseKey(key);
                 CloseHandle(event);
+            }
+            // Clear the published handle before releasing it. In particular,
+            // stop_watch can run after a registry error ended this worker.
+            let mut stop_slot = STOP_EVENT.lock().unwrap_or_else(|e| e.into_inner());
+            *stop_slot = None;
+            unsafe {
                 CloseHandle(stop);
             }
             RUNNING.store(false, Ordering::SeqCst);
         });
     match thread {
         Ok(thread) => {
+            *stop_slot = Some(stop as usize);
             *WATCH_THREAD.lock().unwrap_or_else(|e| e.into_inner()) = Some(thread);
             true
         }
@@ -369,25 +379,25 @@ pub fn start_watch() -> bool {
 }
 
 pub fn stop_watch() {
-    let stop = STOP_EVENT
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .take()
-        .unwrap_or(0);
-    if stop != 0 {
-        // SAFETY: signalling the stop event wakes the watcher's wait.
-        unsafe {
-            windows_sys::Win32::System::Threading::SetEvent(stop as HANDLE);
+    let thread = {
+        let stop_slot = STOP_EVENT.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(stop) = *stop_slot {
+            // SAFETY: the worker takes this lock before closing the event.
+            unsafe {
+                windows_sys::Win32::System::Threading::SetEvent(stop as HANDLE);
+            }
         }
-    }
-    let thread = WATCH_THREAD
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .take();
-    if let Some(thread) = thread {
+        WATCH_THREAD
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+    };
+    // Avoid joining the worker from within the worker thread itself.
+    if let Some(thread) = thread
+        && thread.thread().id() != std::thread::current().id()
+    {
         let _ = thread.join();
     }
-    // The stop event is closed by the watcher itself when its wait wakes.
 }
 
 #[cfg(test)]

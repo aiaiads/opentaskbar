@@ -8,7 +8,15 @@ fn invalid_windows_produce_unavailable_thumbnail() {
         right: 100,
         bottom: 100,
     };
-    assert_eq!(register_dwm_thumbnail(std::ptr::null_mut(), 0, bounds), 0);
+    let item = PreviewItem {
+        hwnd: 0,
+        pid: std::process::id(),
+        title: String::new(),
+    };
+    assert_eq!(
+        register_dwm_thumbnail(std::ptr::null_mut(), &item, bounds),
+        0
+    );
 }
 
 #[test]

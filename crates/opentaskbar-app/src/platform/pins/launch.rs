@@ -100,6 +100,13 @@ fn resolve_app_target(source: String, window: Option<usize>) -> String {
             }
         };
     }
+    // A shortcut whose AUMID is not a packaged app (or a non-Explorer AUMID with
+    // arguments) still has a perfectly valid resolved target. Launch that instead
+    // of handing the `.lnk` path to the shell, which can fail when the shortcut's
+    // target was moved or points at a hosted/frame app.
+    if let Some(exe) = executable.filter(|exe| !is_helper(Path::new(exe))) {
+        return exe.to_owned();
+    }
     source
 }
 

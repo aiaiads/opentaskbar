@@ -2,7 +2,7 @@
 //!
 //! Release metadata and the binary itself are fetched with WinHTTP. Installation is
 //! gated on a GitHub `sha256:` asset digest, file size, and the PE `MZ` magic before a
-//! self-deleting `apply-update.cmd` replaces the running executable.
+//! self-deleting native updater replaces the running executable.
 // Legacy Win32/DirectComposition/GPUI FFI glue; new unsafe blocks must carry SAFETY comments.
 #![allow(clippy::borrow_as_ptr, clippy::large_stack_arrays)]
 // Best-effort filesystem/registration cleanup; failures are intentionally ignored.
@@ -10,6 +10,7 @@
 // Legacy lint debt in this module; new code must satisfy the workspace lints.
 #![allow(clippy::duration_suboptimal_units, clippy::map_unwrap_or)]
 
+use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -25,6 +26,7 @@ pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// User-facing version label shown in Settings → About and update status text.
 pub const DISPLAY_VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
 const MAX_METADATA_BYTES: usize = 512 * 1024;
+const MAX_PAYLOAD_BYTES: usize = 128 * 1024 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Release {
@@ -247,13 +249,6 @@ fn valid_digest(digest: Option<&str>) -> bool {
 
 fn escape_batch(value: &str) -> Result<String, &'static str> {
     escape_batch_value(value).map_err(|_| "ErrorUpdatePath")
-}
-
-/// `UpdateChecker` uses `%TEMP%\OpenTaskbar\update`, not LOCALAPPDATA. The
-/// shared `paths` contract has no updater helper, so this literal stays here.
-#[cfg(test)]
-fn update_dir() -> PathBuf {
-    std::env::temp_dir().join("OpenTaskbar").join("update")
 }
 
 /// Constant-time digest comparison: the number of compared bytes never depends
@@ -487,13 +482,13 @@ pub fn status_means_packaged(status: i32) -> bool {
 pub fn is_packaged() -> bool {
     #[cfg(windows)]
     {
-        use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+        use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
         let kernel = "kernel32.dll\0".encode_utf16().collect::<Vec<_>>();
         let function = b"GetCurrentPackageFullName\0";
-        // SAFETY: LoadLibraryW/GetProcAddress are safe with null-terminated literals; the
+        // SAFETY: kernel32 is loaded for the lifetime of the process; the
         // function pointer signature matches GetCurrentPackageFullName(UINT32*, PWSTR).
         unsafe {
-            let module = LoadLibraryW(kernel.as_ptr());
+            let module = GetModuleHandleW(kernel.as_ptr());
             if module.is_null() {
                 return false;
             }
@@ -627,12 +622,12 @@ impl UpdateOutcome {
 ///
 /// Elevates via UAC only when the target folder is not writable by the current user.
 pub fn apply_in_place(release: &DetailedRelease) -> UpdateOutcome {
-    apply_update(release, false)
+    apply_update(release, false, false)
 }
 
 /// Downloads and applies an update, forcing elevation via `ShellExecuteW("runas")`.
 pub fn apply_with_elevation(release: &DetailedRelease) -> UpdateOutcome {
-    apply_update(release, true)
+    apply_update(release, true, false)
 }
 
 /// Starts the lightweight background update watcher thread (0% idle CPU).
@@ -655,24 +650,25 @@ pub fn start_background_watcher() {
             std::thread::sleep(Duration::from_secs(15));
             let mut last_notified_tag: Option<String> = None;
             loop {
-                let settings = opentaskbar_core::settings::load_from(
+                let settings = opentaskbar_core::settings::try_load_from(
                     &opentaskbar_core::paths::settings_path(),
-                );
-                if settings.check_updates
-                    && let Ok(Some(release)) = find_newer()
-                {
-                    if settings.auto_update {
+                )
+                .ok();
+                let check_updates = settings.as_ref().is_none_or(|s| s.check_updates);
+                if check_updates && let Ok(Some(release)) = find_newer() {
+                    if settings.is_some_and(|settings| settings.auto_update) {
                         opentaskbar_core::log::info(format!(
                             "Auto-update found {}, downloading and verifying...",
                             release.version
                         ));
-                        let outcome = apply_in_place(&DetailedRelease::from(&release));
+                        let outcome = apply_update(&DetailedRelease::from(&release), false, true);
                         if outcome.success {
                             opentaskbar_core::log::info(format!(
                                 "Native updater launched for {}; waiting for clean shutdown.",
                                 release.version
                             ));
-                            return;
+                            std::thread::sleep(Duration::from_secs(4 * 60 * 60));
+                            continue;
                         }
                         opentaskbar_core::log::warn(format!(
                             "Auto-update for {} failed ({:?}); will notify user.",
@@ -694,7 +690,11 @@ pub fn start_background_watcher() {
         });
 }
 
-fn apply_update(release: &DetailedRelease, force_elevation: bool) -> UpdateOutcome {
+fn apply_update(
+    release: &DetailedRelease,
+    force_elevation: bool,
+    automatic: bool,
+) -> UpdateOutcome {
     if !supports_in_app_updates() {
         return UpdateOutcome::failure("UpdateFailed", None);
     }
@@ -702,24 +702,28 @@ fn apply_update(release: &DetailedRelease, force_elevation: bool) -> UpdateOutco
         return UpdateOutcome::failure("ErrorUpdatePath", None);
     };
     let Some(url) = release.download_url.as_deref() else {
-        let _ = std::process::Command::new("cmd.exe")
-            .args(["/c", "start", "", &release.url])
-            .spawn();
+        #[cfg(windows)]
+        if !automatic {
+            let page = super::win32_helpers::wide(RELEASES_PAGE);
+            // SAFETY: the URL is a NUL-terminated HTTPS constant. The shell opens it as a URL.
+            unsafe {
+                windows_sys::Win32::UI::Shell::ShellExecuteW(
+                    std::ptr::null_mut(),
+                    std::ptr::null(),
+                    page.as_ptr(),
+                    std::ptr::null(),
+                    std::ptr::null(),
+                    1, // SW_SHOWNORMAL
+                );
+            }
+        }
         return UpdateOutcome::failure("ErrorUpdateBinaryMissing", None);
     };
     if !is_valid_sha256_digest(release.sha256.as_deref()) {
         return UpdateOutcome::failure("ErrorUpdateExecutableInvalid", None);
     }
 
-    let temp_dir = std::env::temp_dir().join("OpenTaskbar").join("update");
-    if fs::create_dir_all(&temp_dir).is_err() {
-        return UpdateOutcome::failure("ErrorUpdateFailed", None);
-    }
-    let temp_exe = temp_dir.join("OpenTaskbar.exe");
-    let part = temp_dir.join("OpenTaskbar.exe.part");
-    let _ = fs::remove_file(&part);
-
-    let (status, bytes) = match http_get_detailed(url) {
+    let (status, bytes) = match http_get_detailed(url, release.size) {
         Ok(result) => result,
         Err(_) => return UpdateOutcome::failure("ErrorUpdateFailed", None),
     };
@@ -733,36 +737,33 @@ fn apply_update(release: &DetailedRelease, force_elevation: bool) -> UpdateOutco
         .size
         .is_some_and(|expected| expected > 0 && bytes.len() as i64 != expected)
     {
-        let _ = fs::remove_file(&part);
         return UpdateOutcome::failure("ErrorUpdateSizeMismatch", None);
     }
     if bytes.len() < 2 || bytes[0] != b'M' || bytes[1] != b'Z' {
-        let _ = fs::remove_file(&part);
         return UpdateOutcome::failure("ErrorUpdateExecutableInvalid", None);
     }
     let Some(expected) = release.sha256.as_deref().and_then(|value| value.get(7..)) else {
         return UpdateOutcome::failure("ErrorUpdateExecutableInvalid", None);
     };
-    let expected = (0..expected.len())
+    let expected_bytes = (0..expected.len())
         .step_by(2)
         .map(|i| u8::from_str_radix(&expected[i..i + 2], 16))
         .collect::<Result<Vec<_>, _>>();
-    if expected
+    if expected_bytes
         .map(|expected| !constant_time_eq(&sha256(&bytes), &expected))
         .unwrap_or(true)
     {
-        let _ = fs::remove_file(&part);
         return UpdateOutcome::failure("ErrorUpdateExecutableInvalid", None);
     }
 
-    if fs::write(&part, &bytes).is_err() {
+    // Opting out while the download was in progress must also cancel the install.
+    if automatic
+        && !opentaskbar_core::settings::try_load_from(&opentaskbar_core::paths::settings_path())
+            .is_ok_and(|settings| settings.check_updates && settings.auto_update)
+    {
         return UpdateOutcome::failure("ErrorUpdateFailed", None);
     }
-    let _ = fs::remove_file(&temp_exe);
-    if fs::rename(&part, &temp_exe).is_err() {
-        return UpdateOutcome::failure("ErrorUpdateFailed", None);
-    }
-    if !launch_updater(&temp_exe, &target, force_elevation) {
+    if !stage_and_launch_updater(&bytes, expected, &target, force_elevation) {
         return UpdateOutcome::failure("ErrorUpdateFailed", None);
     }
     UpdateOutcome {
@@ -840,37 +841,72 @@ pub fn write_updater_script(
     fs::write(path, script).map_err(|_| "ErrorUpdateFailed")
 }
 
-fn is_directory_writable(dir: &Path) -> bool {
-    let probe = dir.join(format!("_update_test_{}.tmp", std::process::id()));
-    let ok = fs::write(&probe, b"test").is_ok();
-    let _ = fs::remove_file(probe);
-    ok
+#[cfg(windows)]
+fn is_directory_writable(dir: &Path, nonce: &str) -> bool {
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_DELETE_ON_CLOSE;
+
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .custom_flags(FILE_FLAG_DELETE_ON_CLOSE)
+        .open(dir.join(format!(".opentaskbar-update-{nonce}.tmp")))
+        .is_ok()
 }
 
 #[cfg(windows)]
 const UPDATER_BYTES: &[u8] = include_bytes!(env!("OT_UPDATER_EXE"));
 
-/// Extracts the embedded architecture-matched `OpenTaskbarUpdater.exe` into `dir` atomically
-/// whenever missing or byte-mismatched (matching the watchdog's refresh discipline).
 #[cfg(windows)]
-fn ensure_updater_exe(dir: &Path) -> Option<PathBuf> {
-    let _ = fs::create_dir_all(dir);
-    let path = dir.join("OpenTaskbarUpdater.exe");
-    let up_to_date = fs::read(&path).is_ok_and(|bytes| bytes == UPDATER_BYTES);
-    if !up_to_date {
-        let tmp = path.with_extension("exe.tmp");
-        if fs::write(&tmp, UPDATER_BYTES).is_err() {
-            return None;
-        }
-        if fs::rename(&tmp, &path).is_err() {
-            let _ = fs::remove_file(&path);
-            if fs::rename(&tmp, &path).is_err() {
-                let _ = fs::remove_file(&tmp);
-                return None;
-            }
-        }
+fn create_update_dir() -> std::io::Result<PathBuf> {
+    // SAFETY: CoCreateGuid has no preconditions and does not require a COM apartment.
+    let nonce =
+        unsafe { windows::Win32::System::Com::CoCreateGuid() }.map_err(std::io::Error::other)?;
+    let dir = std::env::temp_dir().join(format!("OpenTaskbar-update-{nonce:?}"));
+    fs::create_dir(&dir)?;
+    Ok(dir)
+}
+
+#[cfg(windows)]
+fn write_new_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .share_mode(0)
+        .open(path)?;
+    file.write_all(bytes)?;
+    file.sync_all()
+}
+
+#[cfg(windows)]
+fn stage_and_launch_updater(
+    bytes: &[u8],
+    digest: &str,
+    target: &Path,
+    force_elevation: bool,
+) -> bool {
+    let Ok(dir) = create_update_dir() else {
+        return false;
+    };
+    let updater_exe = dir.join("OpenTaskbarUpdater.exe");
+    let payload = dir.join("payload.exe");
+    let spawned = write_new_file(&payload, bytes).is_ok()
+        && write_new_file(&updater_exe, UPDATER_BYTES).is_ok()
+        && launch_updater(&updater_exe, &payload, target, digest, force_elevation);
+    if !spawned {
+        let _ = fs::remove_file(updater_exe);
+        let _ = fs::remove_file(payload);
+        let _ = fs::remove_dir(dir);
     }
-    path.is_file().then_some(path)
+    spawned
+}
+
+#[cfg(not(windows))]
+fn stage_and_launch_updater(_: &[u8], _: &str, _: &Path, _: bool) -> bool {
+    false
 }
 
 /// Discovers the running dock process PID (via its `OpenTaskBarDock` top-level window) so an
@@ -898,120 +934,157 @@ pub fn build_updater_args(
     settings_pid: Option<u32>,
     temp_exe: &Path,
     target_exe: &Path,
-) -> Vec<String> {
-    let mut args = Vec::with_capacity(4);
-    args.push(format!("--pid={dock_pid}"));
+    digest: &str,
+) -> Vec<OsString> {
+    let mut args = Vec::with_capacity(5);
+    args.push(format!("--pid={dock_pid}").into());
     if let Some(spid) = settings_pid
         && spid != 0
         && spid != dock_pid
     {
-        args.push(format!("--settings-pid={spid}"));
+        args.push(format!("--settings-pid={spid}").into());
     }
-    args.push(format!("--src={}", temp_exe.to_string_lossy()));
-    args.push(format!("--dst={}", target_exe.to_string_lossy()));
+    let mut src = OsString::from("--src=");
+    src.push(temp_exe);
+    args.push(src);
+    let mut dst = OsString::from("--dst=");
+    dst.push(target_exe);
+    args.push(dst);
+    args.push(format!("--sha256={digest}").into());
     args
 }
 
 #[cfg(windows)]
-fn quote_win_arg(arg: &str) -> String {
-    if !arg.contains([' ', '\t', '"']) {
-        return arg.to_owned();
-    }
-    let mut out = String::with_capacity(arg.len() + 2);
-    out.push('"');
-    for ch in arg.chars() {
-        if ch == '"' {
-            out.push_str("\\\"");
-        } else {
-            out.push(ch);
+fn updater_parameters(args: &[OsString]) -> Option<Vec<u16>> {
+    use std::os::windows::ffi::OsStrExt;
+
+    let mut params = Vec::new();
+    for arg in args {
+        // Every argument ends in a PID, digest digit or executable filename.
+        // Reject invalid path characters before quoting for CommandLineToArgvW.
+        if arg.encode_wide().any(|unit| matches!(unit, 0 | 34))
+            || arg.encode_wide().last() == Some(u16::from(b'\\'))
+        {
+            return None;
         }
+        params.push(u16::from(b'"'));
+        params.extend(arg.encode_wide());
+        params.extend([u16::from(b'"'), u16::from(b' ')]);
     }
-    out.push('"');
-    out
+    params.pop();
+    params.push(0);
+    Some(params)
 }
 
-fn launch_updater(temp_exe: &Path, target: &Path, force_elevation: bool) -> bool {
+#[cfg(windows)]
+fn launch_updater(
+    updater_exe: &Path,
+    temp_exe: &Path,
+    target: &Path,
+    digest: &str,
+    force_elevation: bool,
+) -> bool {
+    use std::io::Read;
+    use std::os::windows::ffi::OsStrExt;
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::os::windows::process::CommandExt;
+    use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
+
     let Some(parent) = target.parent() else {
         return false;
     };
-    let Some(work_dir) = temp_exe.parent() else {
+    let Some(nonce) = temp_exe
+        .parent()
+        .and_then(Path::file_name)
+        .and_then(|name| name.to_str())
+    else {
         return false;
     };
-    let requires_elevation = force_elevation || !is_directory_writable(parent);
-    #[cfg(windows)]
-    let spawned = {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        const DETACHED_PROCESS: u32 = 0x0000_0008;
+    // Keep the verified helper open without write or delete sharing until the process is created.
+    let Ok(helper) = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(updater_exe)
+    else {
+        return false;
+    };
+    let mut embedded = Vec::with_capacity(UPDATER_BYTES.len());
+    if (&helper)
+        .take(UPDATER_BYTES.len() as u64 + 1)
+        .read_to_end(&mut embedded)
+        .is_err()
+        || embedded != UPDATER_BYTES
+    {
+        return false;
+    }
 
-        let Some(updater_exe) = ensure_updater_exe(work_dir) else {
+    let self_pid = std::process::id();
+    let dock_pid = find_dock_pid();
+    let settings_pid = (self_pid != dock_pid).then_some(self_pid);
+    let args = build_updater_args(dock_pid, settings_pid, temp_exe, target, digest);
+    if force_elevation || !is_directory_writable(parent, nonce) {
+        use windows_sys::Win32::UI::Shell::ShellExecuteW;
+        let verb = super::win32_helpers::wide("runas");
+        let file: Vec<u16> = updater_exe
+            .as_os_str()
+            .encode_wide()
+            .chain(Some(0))
+            .collect();
+        let Some(params) = updater_parameters(&args) else {
             return false;
         };
-        let self_pid = std::process::id();
-        let dock_pid = find_dock_pid();
-        let settings_pid = (self_pid != dock_pid).then_some(self_pid);
-        let args = build_updater_args(dock_pid, settings_pid, temp_exe, target);
-
-        if requires_elevation {
-            use windows_sys::Win32::UI::Shell::ShellExecuteW;
-            let verb: Vec<u16> = "runas\0".encode_utf16().collect();
-            let file: Vec<u16> = format!("{}\0", updater_exe.to_string_lossy())
-                .encode_utf16()
-                .collect();
-            let joined = args
-                .iter()
-                .map(|a| quote_win_arg(a))
-                .collect::<Vec<_>>()
-                .join(" ");
-            let params: Vec<u16> = format!("{joined}\0").encode_utf16().collect();
-            // SAFETY: all UTF-16 buffers are null-terminated and live for the duration of the call.
-            unsafe {
-                ShellExecuteW(
-                    std::ptr::null_mut(),
-                    verb.as_ptr(),
-                    file.as_ptr(),
-                    params.as_ptr(),
-                    std::ptr::null(),
-                    0, // SW_HIDE
-                ) as isize
-                    > 32
-            }
-        } else {
-            std::process::Command::new(&updater_exe)
-                .args(&args)
-                .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS)
-                .spawn()
-                .is_ok()
+        // SAFETY: all UTF-16 buffers are null-terminated and live for the duration of the call.
+        unsafe {
+            ShellExecuteW(
+                std::ptr::null_mut(),
+                verb.as_ptr(),
+                file.as_ptr(),
+                params.as_ptr(),
+                std::ptr::null(),
+                0, // SW_HIDE
+            ) as isize
+                > 32
         }
-    };
-    #[cfg(not(windows))]
-    let spawned = {
-        let _ = (work_dir, requires_elevation);
-        false
-    };
-
-    if spawned {
-        let _ = fs::remove_file(temp_exe.with_extension("exe.part"));
+    } else {
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        std::process::Command::new(updater_exe)
+            .args(&args)
+            .creation_flags(DETACHED_PROCESS)
+            .spawn()
+            .is_ok()
     }
-    spawned
 }
 
 /// Minimal synchronous HTTPS GET via the shared WinHTTP core (status + body).
-fn http_get_detailed(url: &str) -> Result<(u16, Vec<u8>), String> {
-    #[cfg(windows)]
-    {
-        // The old caller passed an `Accept` header pointer with length 0, which
-        // WinHTTP ignores, so no header is configured here either.
-        let mut cfg = http::HttpCfg::new(format!("{USER_AGENT}/{}", Version::current()));
-        cfg.proxy = Proxy::Default;
-        let (status, body) = http::get_body(&cfg, url).ok_or("WinHttp request failed")?;
-        Ok((status as u16, body))
+fn http_get_detailed(
+    url: &str,
+    expected_size: Option<i64>,
+) -> Result<(u16, Vec<u8>), &'static str> {
+    let (host, port, true, path) = http::parse_url(url).ok_or("Invalid update URL")? else {
+        return Err("Update URL requires HTTPS");
+    };
+    let limit = expected_size
+        .filter(|&size| size > 0)
+        .map_or(MAX_PAYLOAD_BYTES, |size| {
+            size.min(MAX_PAYLOAD_BYTES as i64) as usize
+        });
+    let mut cfg = http::HttpCfg::new(format!("{USER_AGENT}/{}", Version::current()));
+    cfg.proxy = Proxy::Default;
+    cfg.port = port;
+    let mut body = Vec::new();
+    let mut exceeded = false;
+    let (status, _) = http::request_with_meta(&cfg, &host, &path, "GET", false, |chunk| {
+        exceeded = chunk.len() > limit - body.len() || body.try_reserve(chunk.len()).is_err();
+        if !exceeded {
+            body.extend_from_slice(chunk);
+        }
+        !exceeded
+    })
+    .ok_or("WinHTTP request failed")?;
+    if exceeded && (200..300).contains(&status) {
+        return Err("Update response exceeded the download limit");
     }
-    #[cfg(not(windows))]
-    {
-        let _ = url;
-        Err("HTTPS is only available on Windows".into())
-    }
+    Ok((status as u16, body))
 }
 
 /// SHA-256 of release bytes, used to verify GitHub asset digests.

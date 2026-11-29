@@ -327,11 +327,12 @@ pub fn reconcile_once(
         log::result("Reconcile", reason, false, false, &[]);
         return false;
     }
-    let previous = taskbar::active_state();
     // Verified state publication (GetState -> SETSTATE -> GetState) replaces the
     // old blind send so a failed Explorer reply cannot silently leave auto-hide off.
     // One send with the *desired* state: never publish `previous` and then flip
-    // ABS_AUTOHIDE back on in the same pass.
+    // ABS_AUTOHIDE back on in the same pass. `replacement_baseline()` (upstream's
+    // stale-journal fix) keeps the pre-replacement state during Explorer recovery.
+    let previous = taskbar::replacement_baseline();
     let desired = reconcile_desired_state(previous, auto_hide);
     let _ = appbar::set_and_verify_state(desired, &format!("{reason}/SetState"));
     if may_register_appbar(auto_hide, dock_hwnd, desired_total_px) {
@@ -475,17 +476,29 @@ pub fn configure_replacement(dock_hwnd: usize, auto_hide: bool, desired_total_px
 /// rebuilding the dock, re-arming hooks or resetting any retry budget. Called
 /// by the main dock's settings reload so a later Explorer restart / reconcile
 /// cannot fall back to the startup auto-hide value and reserve the bottom edge.
-/// A dock with no active session is a no-op.
-pub fn update_replacement_config(dock_hwnd: usize, auto_hide: bool, desired_total_px: i32) {
-    if !replacement_active() {
-        return;
-    }
+/// Returns `true` only when an active session's config was actually updated; a
+/// dock with no active session is a no-op.
+pub(crate) fn update_replacement_config(
+    dock_hwnd: usize,
+    auto_hide: bool,
+    desired_total_px: i32,
+) -> bool {
     let mut state = runtime();
+    if !replacement_active() {
+        return false;
+    }
+    // A zero HWND means "keep the bound dock" (settings reload before the
+    // replacement session exists); a non-zero HWND must match the session's
+    // dock so a stale caller cannot retarget an active recovery session.
+    if dock_hwnd != 0 && state.config.dock_hwnd != dock_hwnd {
+        return false;
+    }
     state.config.auto_hide = auto_hide;
     state.config.desired_total_px = desired_total_px;
     if dock_hwnd != 0 {
         state.config.dock_hwnd = dock_hwnd;
     }
+    true
 }
 
 /// Drops the HWND/PID bound to the *old* Explorer instance. A recycled HWND

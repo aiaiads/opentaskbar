@@ -38,6 +38,17 @@ pub const WM_APP_LIVE_UPDATE: u32 = 0x800A;
 /// Tracks the native `WM_COMMAND`/`#32768` context menu opened from a flyout.
 pub static EXTERNAL_MENU_ACTIVE: AtomicBool = AtomicBool::new(false);
 pub static HOOK_TARGET: AtomicUsize = AtomicUsize::new(0);
+
+/// Clears the low-level-hook target only when `session_hwnd` still owns it.
+/// A nested flyout session runs its whole modal loop inside the outer session's
+/// loop, so its teardown would otherwise zero a target it never armed and
+/// orphan the outer tray flyout's still-installed `WH_MOUSE_LL` hook.
+pub fn release_hook_target(target: &AtomicUsize, session_hwnd: usize) -> bool {
+    target
+        .compare_exchange(session_hwnd, 0, Ordering::Release, Ordering::Relaxed)
+        .is_ok()
+}
+
 pub static FLYOUT_ANIMATIONS_ENABLED: AtomicBool = AtomicBool::new(true);
 /// Target FPS (`0` = auto / monitor refresh rate).
 pub static FLYOUT_TARGET_FPS: AtomicU32 = AtomicU32::new(0);

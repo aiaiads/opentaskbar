@@ -26,7 +26,9 @@ use crate::design::d2d::{TextAlign, d2d_color as d2d_rgba, d2d_rect, paint_dib_d
 use crate::platform::win32_helpers::{pt_in_rect, set_dwm_u32, set_window_long_ptr};
 use crate::ui::register_popup_class;
 use opentaskbar_core::wide;
+use std::cell::RefCell;
 use std::collections::HashSet;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
@@ -51,15 +53,18 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     ASFW_ANY, AllowSetForegroundWindow, CreateWindowExW, DefWindowProcW, DestroyWindow,
     DispatchMessageW, GWLP_USERDATA, GetMessageW, GetWindowLongPtrW, HWND_TOPMOST, IDC_ARROW,
-    IDC_HAND, IsWindow, LoadCursorW, MSG, PostMessageW, SW_HIDE, SW_SHOW, SWP_NOACTIVATE,
-    SetCursor, SetForegroundWindow, SetWindowPos, ShowWindow, TranslateMessage, WA_INACTIVE,
-    WM_ACTIVATE, WM_APP, WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_KEYDOWN,
-    WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_SETCURSOR, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    IDC_HAND, IsWindow, LoadCursorW, MSG, PostMessageW, PostQuitMessage, SW_HIDE, SW_SHOW,
+    SWP_NOACTIVATE, SetCursor, SetForegroundWindow, SetWindowPos, ShowWindow, TranslateMessage,
+    WA_INACTIVE, WM_ACTIVATE, WM_APP, WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND,
+    WM_KEYDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_SETCURSOR, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_POPUP,
 };
 
 /// Modal picker close signal. Broadcast by the settings process and posted to
 /// each live picker HWND by [`request_close_all`] (fullscreen / session switch).
 pub const PICKER_CLOSE_MSG: u32 = WM_APP + 9;
+const PICKER_REFRESH_MSG: u32 = WM_APP + 10;
+const PICKER_DPI_MSG: u32 = WM_APP + 11;
 const WM_WTSSESSION_CHANGE: u32 = 0x02B1;
 
 #[link(name = "wtsapi32")]
@@ -171,19 +176,16 @@ fn untrack(hwnd: usize) {
 /// Posts the modal close signal to every picker in this process. Safe to call
 /// from the settings watcher, a WinEvent hook or the dock UI thread.
 pub fn request_close_all() {
-    let hwnds = ACTIVE
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
-        .clone();
-    for hwnd in hwnds {
+    let hwnds = ACTIVE.lock().unwrap_or_else(|error| error.into_inner());
+    for &hwnd in hwnds.iter() {
         unsafe {
             let _ = PostMessageW(hwnd as HWND, PICKER_CLOSE_MSG, 0, 0);
         }
     }
 }
 
-fn state_ptr(hwnd: HWND) -> *mut PickerState {
-    unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut PickerState }
+fn state_ptr(hwnd: HWND) -> *const RefCell<PickerState> {
+    unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<PickerState> }
 }
 
 /// Same monitor identity as `DisplayService.GetWindowMonitor`: the `HMONITOR`
@@ -304,15 +306,16 @@ fn build_page(state: &mut PickerState) {
             right: rect.right - inner,
             bottom: rect.bottom - caption,
         };
+        let item = PreviewItem {
+            hwnd: window.hwnd,
+            pid: window.pid,
+            title: window.title.clone(),
+        };
         let card = Card {
-            item: PreviewItem {
-                hwnd: window.hwnd,
-                pid: window.pid,
-                title: window.title.clone(),
-            },
+            thumb: preview::register_dwm_thumbnail(state.hwnd, &item, preview),
+            item,
             rect,
             preview,
-            thumb: preview::register_dwm_thumbnail(state.hwnd, window.hwnd, preview),
         };
         state.cards.push(card);
     }
@@ -529,10 +532,8 @@ fn close(state: &mut PickerState) {
     }
     state.closed = true;
     release_thumbs(state);
-    unsafe {
-        ShowWindow(state.hwnd, SW_HIDE);
-        DestroyWindow(state.hwnd);
-    }
+    // Keep the HWND alive until the modal loop has stopped the refresh worker.
+    unsafe { ShowWindow(state.hwnd, SW_HIDE) };
 }
 
 fn select_window(state: &mut PickerState) {
@@ -660,7 +661,22 @@ unsafe extern "system" fn picker_wnd_proc(
     if ptr.is_null() {
         return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
     }
-    let state = unsafe { &mut *ptr };
+    // ShowWindow and SetWindowPos can synchronously call this procedure again.
+    let Ok(mut state) = (unsafe { &*ptr }).try_borrow_mut() else {
+        match msg {
+            WM_CLOSE | PICKER_CLOSE_MSG | WM_WTSSESSION_CHANGE => {
+                unsafe { PostMessageW(hwnd, PICKER_CLOSE_MSG, 0, 0) };
+                return 0;
+            }
+            WM_DPICHANGED => {
+                // Refresh reads the current DPI, so it needs no suggested-rect pointer.
+                unsafe { PostMessageW(hwnd, PICKER_DPI_MSG, 0, 0) };
+                return 0;
+            }
+            _ => return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+        }
+    };
+    let state = &mut *state;
     match msg {
         WM_ERASEBKGND => 1,
         WM_PAINT => {
@@ -723,9 +739,12 @@ unsafe extern "system" fn picker_wnd_proc(
             unsafe {
                 let _ = unregister_session_notification(hwnd);
             }
+            state.closed = true;
+            state.hwnd = std::ptr::null_mut();
             0
         }
-        WM_DPICHANGED => {
+        PICKER_REFRESH_MSG => 0,
+        WM_DPICHANGED | PICKER_DPI_MSG => {
             refresh_geometry(state);
             0
         }
@@ -811,15 +830,20 @@ unsafe extern "system" fn picker_wnd_proc(
 
 impl Drop for PickerState {
     fn drop(&mut self) {
+        let window_alive = !self.hwnd.is_null() && unsafe { IsWindow(self.hwnd) } != 0;
+        if window_alive {
+            untrack(self.hwnd as usize);
+            set_window_long_ptr(self.hwnd, GWLP_USERDATA, 0);
+        }
         self.refresh_cancel.store(true, Ordering::SeqCst);
         let _ = self.refresh_wake.take();
         if let Some(join) = self.refresh_join.take() {
             let _ = join.join();
         }
         release_thumbs(self);
-        if !self.hwnd.is_null() && unsafe { IsWindow(self.hwnd) } != 0 {
+        if window_alive {
             unsafe {
-                set_window_long_ptr(self.hwnd, GWLP_USERDATA, 0);
+                let _ = unregister_session_notification(self.hwnd);
                 DestroyWindow(self.hwnd);
             }
         }
@@ -914,6 +938,7 @@ pub fn show(monitor: usize, windows: Vec<RunningWindow>, anchor: (i32, i32, i32,
     let refresh_cancel = Arc::new(AtomicBool::new(false));
     let worker_cancel = Arc::clone(&refresh_cancel);
     let worker_target = target.clone();
+    let refresh_hwnd = hwnd as usize;
     let refresh_join = thread::Builder::new()
         .name("opentaskbar-picker-refresh".into())
         .spawn(move || {
@@ -931,11 +956,16 @@ pub fn show(monitor: usize, windows: Vec<RunningWindow>, anchor: (i32, i32, i32,
                 if refresh_tx.send((windows, fullscreen)).is_err() {
                     break;
                 }
+                // The modal loop is blocked in GetMessageW for this HWND.
+                let active = ACTIVE.lock().unwrap_or_else(|error| error.into_inner());
+                if active.contains(&refresh_hwnd) {
+                    unsafe { PostMessageW(refresh_hwnd as HWND, PICKER_REFRESH_MSG, 0, 0) };
+                }
             }
         })
         .ok();
 
-    let state = Box::new(PickerState {
+    let state = Rc::new(RefCell::new(PickerState {
         hwnd,
         dpi: win32::dpi_scale(hwnd as usize),
         is_dark,
@@ -976,9 +1006,8 @@ pub fn show(monitor: usize, windows: Vec<RunningWindow>, anchor: (i32, i32, i32,
         },
         closed: false,
         activating: false,
-    });
-    let ptr = Box::into_raw(state);
-    set_window_long_ptr(hwnd, GWLP_USERDATA, ptr as isize);
+    }));
+    set_window_long_ptr(hwnd, GWLP_USERDATA, Rc::as_ptr(&state) as isize);
     track(hwnd as usize);
     unsafe {
         SetWindowPos(hwnd, HWND_TOPMOST, x, y, width, height, SWP_NOACTIVATE);
@@ -991,30 +1020,37 @@ pub fn show(monitor: usize, windows: Vec<RunningWindow>, anchor: (i32, i32, i32,
     {
         // Register DWM thumbnails only after the destination window is visible,
         // matching `ContentRendered` -> `QueueThumbnails`.
-        let state = unsafe { &mut *ptr };
-        build_page(state);
+        build_page(&mut state.borrow_mut());
         unsafe { InvalidateRect(hwnd, std::ptr::null(), 1) };
     }
 
     let mut msg: MSG = unsafe { std::mem::zeroed() };
     loop {
-        let state = unsafe { &mut *ptr };
-        if state.closed || unsafe { IsWindow(hwnd) } == 0 {
-            break;
-        }
-        // Drain refresh replies before blocking for the next message.
-        while let Ok((fresh, fullscreen)) = state.refresh_rx.try_recv() {
-            if fullscreen {
-                close(state);
+        {
+            let mut state = state.borrow_mut();
+            if state.closed {
                 break;
             }
-            refresh_windows(state, fresh);
-        }
-        if state.closed {
-            break;
+            // Drain refresh replies before blocking for the next message.
+            while let Ok((fresh, fullscreen)) = state.refresh_rx.try_recv() {
+                if fullscreen {
+                    close(&mut state);
+                    break;
+                }
+                refresh_windows(&mut state, fresh);
+            }
+            if state.closed {
+                break;
+            }
         }
         let status = unsafe { GetMessageW(&mut msg, hwnd, 0, 0) };
-        if status <= 0 {
+        if status == 0 {
+            // The picker consumed the thread's WM_QUIT. Forward its exit code
+            // to the dock's outer message loop.
+            unsafe { PostQuitMessage(msg.wParam as i32) };
+            break;
+        }
+        if status < 0 {
             break;
         }
         unsafe {
@@ -1023,20 +1059,8 @@ pub fn show(monitor: usize, windows: Vec<RunningWindow>, anchor: (i32, i32, i32,
         }
     }
 
-    untrack(hwnd as usize);
-    unsafe {
-        let state = &mut *ptr;
-        state.refresh_cancel.store(true, Ordering::SeqCst);
-        // Waking the worker (by dropping its wake sender) lets us join it instead
-        // of leaving a second refresh thread alive for up to `REFRESH_POLL_MS`.
-        let _ = state.refresh_wake.take();
-        if let Some(join) = state.refresh_join.take() {
-            let _ = join.join();
-        }
-        let _ = unregister_session_notification(hwnd);
-        drop(Box::from_raw(ptr));
-        preview::deactivate_live_preview();
-    }
+    drop(state);
+    preview::deactivate_live_preview();
     true
 }
 

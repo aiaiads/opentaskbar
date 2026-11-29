@@ -135,6 +135,29 @@ fn shortcut_target_from_buffer(buffer: &[u16]) -> Option<String> {
         .then_some(expanded)
 }
 
+/// Expands an icon location, tolerating paths that do not exist *yet* at pin time.
+///
+/// A pinned shortcut may point at an icon resource inside a packaged app or a
+/// per-user WindowsApps location that is not enumerable by `Path::exists` from
+/// this process. Returning `None` for those made the pin fall back to a generic
+/// shell icon (the "globe" users report).
+fn resolve_icon_location(raw: &str, lnk_path: &str) -> Option<String> {
+    let expanded = expand_env_vars(raw.trim());
+    if expanded.is_empty() || is_frame_host_spec(&expanded) {
+        return None;
+    }
+    if PathBuf::from(&expanded).exists() || expanded.to_ascii_lowercase().contains(r"\windowsapps\")
+    {
+        return Some(expanded);
+    }
+    // IconLocation is sometimes relative to the shortcut itself.
+    let shortcut_dir = Path::new(lnk_path).parent()?;
+    let relative = shortcut_dir.join(&expanded);
+    relative
+        .exists()
+        .then(|| relative.to_string_lossy().into_owned())
+}
+
 fn resolve_shortcut(lnk_path: &str) -> ShortcutMeta {
     // SAFETY: COM STA calls to inspect `.lnk` metadata.
     unsafe {
@@ -175,8 +198,7 @@ fn resolve_shortcut(lnk_path: &str) -> ShortcutMeta {
                 .position(|&c| c == 0)
                 .unwrap_or(icon_buf.len());
             let raw = String::from_utf16_lossy(&icon_buf[..len]);
-            let expanded = expand_env_vars(raw.trim());
-            (!expanded.is_empty() && PathBuf::from(&expanded).exists()).then(|| {
+            resolve_icon_location(&raw, lnk_path).map(|expanded| {
                 if icon_idx != 0 {
                     format!("{expanded},{icon_idx}")
                 } else {

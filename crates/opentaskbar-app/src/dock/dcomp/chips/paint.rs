@@ -996,7 +996,7 @@ impl DcompEngine {
                             opacityBrush: std::mem::ManuallyDrop::new(None),
                             layerOptions: windows::Win32::Graphics::Direct2D::D2D1_LAYER_OPTIONS1_NONE,
                         };
-                        dc.PushLayer(&layer_params, None);
+                        let _layer = DrawingLayer::push(dc, layer_params);
 
                         // 1. Soft ambient glow halo along the meniscus into the empty side.
                         if *percent > 4 && *percent < 98 {
@@ -1144,8 +1144,7 @@ impl DcompEngine {
                             }
 
                         }
-                        dc.PopLayer();
-                        let _ = std::mem::ManuallyDrop::into_inner(layer_params.geometricMask);
+                        drop(_layer);
 
                         // Recessed inner hairline stroke around the capsule chamber.
                         let chamber_rim_b = dc.CreateSolidColorBrush(
@@ -1310,12 +1309,14 @@ impl DcompEngine {
                             dpiY: 96.0,
                             ..Default::default()
                         };
-                        if let Ok(bitmap) = dc.CreateBitmap(
-                            D2D_SIZE_U { width: *bw, height: *bh },
-                            Some(pixels.as_ptr().cast()),
-                            *bw * 4,
-                            &props,
-                        ) {
+                        if let Some(pitch) = bgra_upload_pitch(*bw, *bh, pixels.len())
+                            && let Ok(bitmap) = dc.CreateBitmap(
+                                D2D_SIZE_U { width: *bw, height: *bh },
+                                Some(pixels.as_ptr().cast()),
+                                pitch,
+                                &props,
+                            )
+                        {
                             let mask: windows::Win32::Graphics::Direct2D::ID2D1Geometry = self
                                 .d2d_factory
                                 .CreateRoundedRectangleGeometry(&art_rr)?
@@ -1329,10 +1330,9 @@ impl DcompEngine {
                                 opacityBrush: std::mem::ManuallyDrop::new(None),
                                 layerOptions: windows::Win32::Graphics::Direct2D::D2D1_LAYER_OPTIONS1_NONE,
                             };
-                            dc.PushLayer(&lp, None);
+                            let _layer = DrawingLayer::push(dc, lp);
                             dc.DrawBitmap(&bitmap, Some(&art_rect), 1.0, D2D1_INTERPOLATION_MODE_LINEAR, None, None);
-                            dc.PopLayer();
-                            let _ = std::mem::ManuallyDrop::into_inner(lp.geometricMask);
+                            drop(_layer);
                             drew_cover = true;
                         }
                     }

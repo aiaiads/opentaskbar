@@ -13,6 +13,25 @@ pub struct DynamicIslandManager {
     pub(crate) owner_key: Option<String>,
 }
 
+/// Resolves the user's chosen main display using the same rules as the dock.
+/// Falls back to the Windows-primary monitor, then the first connected monitor.
+fn main_dock_monitor<'a>(
+    monitors: &'a [MonitorInfo],
+    settings: &DockSettings,
+) -> Option<&'a MonitorInfo> {
+    settings
+        .target_display
+        .as_deref()
+        .filter(|target| !target.trim().is_empty())
+        .and_then(|target| {
+            monitors
+                .iter()
+                .find(|m| super::super::monitors::monitor_matches_target(m, target))
+        })
+        .or_else(|| monitors.iter().find(|m| m.is_primary))
+        .or_else(|| monitors.first())
+}
+
 impl DynamicIslandManager {
     pub fn new(runtime: SharedRuntime) -> Self {
         register_island_class();
@@ -56,16 +75,14 @@ impl DynamicIslandManager {
             }
         }
         // Keep the island visible when the feature is enabled even before any widget is assigned.
+        // Use the same "main display" resolution as the dock (`target_display`) instead of
+        // the Windows-primary flag; on multi-monitor setups those often differ, which made
+        // the island appear on the small secondary monitor.
         if desired.is_empty() {
             let fallback_monitors: Vec<&MonitorInfo> = if settings.show_on_all_monitors {
                 monitors.iter().collect()
             } else {
-                monitors
-                    .iter()
-                    .find(|m| m.is_primary)
-                    .or_else(|| monitors.first())
-                    .into_iter()
-                    .collect()
+                main_dock_monitor(monitors, settings).into_iter().collect()
             };
             for mon in fallback_monitors {
                 desired.insert(
@@ -90,8 +107,7 @@ impl DynamicIslandManager {
             let monitor = monitors
                 .iter()
                 .find(|m| cursor_monitor != 0 && m.handle == cursor_monitor)
-                .or_else(|| monitors.iter().find(|m| m.is_primary))
-                .or_else(|| monitors.first())
+                .or_else(|| main_dock_monitor(monitors, settings))
                 .cloned();
             desired.clear();
             if let Some(monitor) = monitor {
@@ -126,22 +142,29 @@ impl DynamicIslandManager {
                 self.windows.insert(key, win);
             }
         }
-        self.assign_owner();
+        let preferred_owner =
+            main_dock_monitor(monitors, settings).map(|m| m.device_name.to_ascii_lowercase());
+        self.assign_owner(preferred_owner.as_deref());
     }
 
     /// Keeps exactly one island holding the shared services (moved, not duplicated).
-    pub(crate) fn assign_owner(&mut self) {
+    /// The owner follows the user's main dock display, not the Windows-primary flag.
+    pub(crate) fn assign_owner(&mut self, preferred_device: Option<&str>) {
         let mut keys: Vec<&String> = self.windows.keys().collect();
         keys.sort();
-        let preferred = keys
-            .iter()
-            .find(|k| {
-                self.windows
-                    .get(k.as_str())
-                    .is_some_and(|w| w.monitor.is_primary)
-            })
-            .or_else(|| keys.first())
-            .map(|k| k.as_str().to_owned());
+        let preferred = preferred_device
+            .filter(|dev| self.windows.contains_key(*dev))
+            .map(std::borrow::ToOwned::to_owned)
+            .or_else(|| {
+                keys.iter()
+                    .find(|k| {
+                        self.windows
+                            .get(k.as_str())
+                            .is_some_and(|w| w.monitor.is_primary)
+                    })
+                    .or_else(|| keys.first())
+                    .map(|k| k.as_str().to_owned())
+            });
         let mut services: Option<Box<IslandServices>> = None;
         for (key, win) in &mut self.windows {
             if Some(key) != preferred.as_ref()

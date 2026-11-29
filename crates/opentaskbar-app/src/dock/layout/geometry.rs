@@ -491,10 +491,8 @@ pub fn side_dock_height_dips(
     let count = item_count.max(1) as f32;
     let desktop_inset = if show_desktop { 7.0 } else { 0.0 };
     let natural = cell_dips * count + chrome_dips + 24.0 + desktop_inset;
-    natural.clamp(
-        MIN_CELL_SIZE_DIPS + chrome_dips,
-        available_dips.max(MIN_CELL_SIZE_DIPS),
-    )
+    let available = available_dips.max(MIN_CELL_SIZE_DIPS);
+    natural.clamp((MIN_CELL_SIZE_DIPS + chrome_dips).min(available), available)
 }
 
 /// Window classes that must never be treated as overlapping application windows.

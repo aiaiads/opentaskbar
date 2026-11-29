@@ -1464,6 +1464,16 @@ pub fn close_progress(started: Option<Instant>, now: Instant) -> f32 {
     })
 }
 
+/// A close animation still needs VSYNC frames while in progress, or once more
+/// after a `remove_on_next_frame` request so the slot can be dropped cleanly.
+pub fn close_needs_tick(
+    started: Option<Instant>,
+    now: Instant,
+    remove_on_next_frame: bool,
+) -> bool {
+    started.is_some() && (remove_on_next_frame || close_progress(started, now) < 1.0)
+}
+
 pub fn last_window_closed(slot: &DockSlot, is_visible: impl Fn(usize) -> bool) -> bool {
     !slot.windows.is_empty() && slot.windows.iter().all(|window| !is_visible(window.hwnd))
 }
@@ -1578,7 +1588,7 @@ pub fn compute_window_dips_with(
         MAG_HEADROOM
     };
     let width_dips = (resting_w + mag_extra + 24.0)
-        .clamp(160.0, mon_w_dips)
+        .clamp(160.0_f32.min(mon_w_dips), mon_w_dips)
         .ceil();
     let pill_h = effective
         .height_dips

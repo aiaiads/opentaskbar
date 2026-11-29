@@ -625,7 +625,12 @@ pub unsafe extern "system" fn wnd_proc(
                 }
                 return 0;
             }
-            if state.preview.as_deref().is_some_and(|p| p.is_visible()) {
+            if state
+                .preview
+                .as_deref()
+                .and_then(|p| p.try_borrow().ok())
+                .is_some_and(|p| p.is_visible())
+            {
                 if !state.is_cursor_over_dock_or_preview() {
                     state.hide_preview_now();
                     state.hover_mouse_x = None;

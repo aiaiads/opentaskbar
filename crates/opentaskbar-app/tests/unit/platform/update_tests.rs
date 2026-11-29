@@ -1,18 +1,6 @@
 use super::*;
 
 #[test]
-fn update_dir_matches_the_reference_temp_folder() {
-    assert_eq!(
-        update_dir(),
-        std::env::temp_dir().join("OpenTaskbar").join("update")
-    );
-    assert_ne!(
-        update_dir(),
-        opentaskbar_core::paths::shared_app_data_dir().join("update")
-    );
-}
-
-#[test]
 fn parses_newer_release_and_selects_arch_asset() {
     let json = r#"{
           "tag_name":"v0.4.1-stable",

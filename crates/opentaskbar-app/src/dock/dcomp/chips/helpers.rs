@@ -41,13 +41,20 @@ pub unsafe fn draw_chip_icon(
                         dpiY: 96.0,
                         ..Default::default()
                     };
+                    let Some(pitch) = bgra_upload_pitch(*w, *h, pixels.len()) else {
+                        // Malformed dimensions could overflow the pitch or read
+                        // past the buffer; fall back to the glyph instead.
+                        return draw_fluent_str_d2d(
+                            engine, dc, "\u{E81E}", dest, size_dips, color, 0.96,
+                        );
+                    };
                     let bitmap = dc.CreateBitmap(
                         D2D_SIZE_U {
                             width: *w,
                             height: *h,
                         },
                         Some(pixels.as_ptr().cast()),
-                        *w * 4,
+                        pitch,
                         &props,
                     )?;
                     dc.DrawBitmap(

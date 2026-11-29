@@ -395,6 +395,7 @@ impl DockState {
         let over_preview = self
             .preview
             .as_deref()
+            .and_then(|p| p.try_borrow().ok())
             .and_then(|p| p.window_rect())
             .is_some_and(|rc| {
                 pt.x >= rc.left && pt.x < rc.right && pt.y >= rc.top && pt.y < rc.bottom
@@ -1142,10 +1143,15 @@ impl Drop for DockState {
             }
             self.power_notify = 0;
         }
-        self.shutdown.store(true, Ordering::Relaxed);
         let (lock, cvar) = &*self.anim_signal;
-        // Notify VSync condvar during teardown even if its mutex was poisoned.
-        let mut guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+        // Serialize shutdown with the VSync producer's HWND post: the producer
+        // checks `shutdown` while holding this same mutex, so no message can be
+        // posted to an HWND that is already being destroyed.
+        let mut guard = lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.shutdown.store(true, Ordering::Relaxed);
+        // Wake the condvar during teardown even if its mutex was poisoned.
         *guard = true;
         drop(guard);
         cvar.notify_all();

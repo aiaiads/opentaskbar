@@ -224,11 +224,8 @@ impl WidgetRuntime {
             &in_name,
             "AudioInputDevices",
         );
-        blocks.push(FlyoutBlock::ButtonBar(vec![(
-            5,
-            loc::t_fmt("RadioSettings", &[&loc::t("LauncherSound")]),
-            false,
-        )]));
+        // No trailing button bar / bottom progress row: the mixer ends with the
+        // device lists so the flyout has no bottom "settings" strip.
         FlyoutSpec {
             title: loc::t("WidgetAudio"),
             subtitle: None,

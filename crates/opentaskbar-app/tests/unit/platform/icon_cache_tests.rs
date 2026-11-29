@@ -388,3 +388,41 @@ fn memory_cache_replace_and_entry_cap_keep_bytes_exact() {
     cache.recompute_bytes();
     assert_eq!(cache.bytes, 25);
 }
+
+#[test]
+fn concurrent_disk_cache_writes_publish_one_intact_entry() {
+    let dir = std::env::temp_dir().join(format!(
+        "opentaskbar-icon-write-race-{}-{:x}",
+        std::process::id(),
+        hash_key(&format!("{:?}", std::time::SystemTime::now()))
+    ));
+    fs::create_dir_all(&dir).unwrap();
+    let exe = dir.join("app.exe");
+    fs::write(&exe, b"payload").unwrap();
+    let spec = exe.to_string_lossy().into_owned();
+    let icon = RawIcon {
+        width: 16,
+        height: 16,
+        pixels: Arc::from(vec![255u8; 16 * 16 * 4]),
+    };
+    let threads: Vec<_> = (0..8)
+        .map(|_| {
+            let spec = spec.clone();
+            let icon = icon.clone();
+            std::thread::spawn(move || {
+                for _ in 0..25 {
+                    write_cached_sized(&spec, 16, &icon);
+                }
+            })
+        })
+        .collect();
+    for handle in threads {
+        handle.join().unwrap();
+    }
+    let cached = read_cached_sized(&spec, 16).expect("concurrent writes must not tear the entry");
+    assert_eq!((cached.width, cached.height), (16, 16));
+    assert_eq!(cached.pixels.len(), 16 * 16 * 4);
+    let _ = fs::remove_file(cache_path_for_size(&spec, 16));
+    let _ = fs::remove_file(cache_path_for_size(&spec, 16).with_extension("tmp"));
+    let _ = fs::remove_dir_all(&dir);
+}

@@ -5,6 +5,8 @@
 // Legacy lint debt in this module; new code must satisfy the workspace lints.
 #![allow(clippy::map_unwrap_or, clippy::struct_excessive_bools)]
 use crate::dock::*;
+use std::cell::RefCell;
+use std::rc::Rc;
 
 pub struct WidgetVisual {
     pub(crate) id: &'static str,
@@ -510,7 +512,7 @@ pub struct DockState {
     pub(crate) drag_ghost_source: Option<(String, u64)>,
     pub(crate) tooltip_node: VisualNode,
     pub(crate) tooltip_cache: Option<TooltipCache>,
-    pub(crate) preview: Option<Box<PreviewPopup>>,
+    pub(crate) preview: Option<Rc<RefCell<PreviewPopup>>>,
     pub(crate) preview_pending_idx: Option<usize>,
     pub(crate) hover_mouse_x: Option<f32>,
     pub(crate) hovered_idx: Option<usize>,

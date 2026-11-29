@@ -177,35 +177,45 @@ fn write_updater_script_handles_unicode_spaces_and_percent() {
     assert!(text.contains("goto launch"));
 }
 
+#[cfg(windows)]
 #[test]
-fn embedded_updater_is_valid_pe_and_extracts_atomically() {
+fn embedded_updater_is_staged_exclusively_in_separate_directories() {
     assert!(UPDATER_BYTES.len() > 2048);
     assert_eq!(&UPDATER_BYTES[..2], b"MZ");
-    let dir = std::env::temp_dir().join(format!("otb-updater-test-{}", std::process::id()));
-    let extracted = ensure_updater_exe(&dir).expect("extract updater");
-    assert_eq!(fs::read(&extracted).unwrap(), UPDATER_BYTES);
-    // Calling a second time reuses the byte-identical binary cleanly.
-    let again = ensure_updater_exe(&dir).expect("reuse updater");
-    assert_eq!(extracted, again);
-    let _ = fs::remove_dir_all(&dir);
+    let first = create_update_dir().unwrap();
+    let second = create_update_dir().unwrap();
+    assert_ne!(first, second);
+    let helper = first.join("OpenTaskbarUpdater.exe");
+    write_new_file(&helper, UPDATER_BYTES).unwrap();
+    assert_eq!(
+        write_new_file(&helper, b"replacement").unwrap_err().kind(),
+        std::io::ErrorKind::AlreadyExists
+    );
+    assert_eq!(fs::read(&helper).unwrap(), UPDATER_BYTES);
+    fs::remove_file(helper).unwrap();
+    fs::remove_dir(first).unwrap();
+    fs::remove_dir(second).unwrap();
 }
 
 #[test]
-fn build_updater_args_formats_pids_and_paths() {
+fn build_updater_args_formats_pids_paths_and_digest() {
     let args = build_updater_args(
         4200,
         Some(4300),
         Path::new(r"C:\Temp\new.exe"),
         Path::new(r"C:\App Dir\OpenTaskBar.exe"),
+        "deadbeef",
     );
     assert_eq!(
         args,
-        vec![
+        [
             "--pid=4200",
             "--settings-pid=4300",
             r"--src=C:\Temp\new.exe",
             r"--dst=C:\App Dir\OpenTaskBar.exe",
+            "--sha256=deadbeef",
         ]
+        .map(OsString::from)
     );
     // Duplicate PID (dock triggering its own update) omits --settings-pid.
     let same = build_updater_args(
@@ -213,10 +223,23 @@ fn build_updater_args_formats_pids_and_paths() {
         Some(4200),
         Path::new(r"C:\Temp\new.exe"),
         Path::new(r"C:\App\OpenTaskBar.exe"),
+        "deadbeef",
     );
-    assert_eq!(same.len(), 3);
+    assert_eq!(same.len(), 4);
+}
+
+#[cfg(windows)]
+#[test]
+fn updater_parameters_preserve_unicode_spaced_paths() {
+    let args = [
+        OsString::from("--pid=4200"),
+        OsString::from(r"--dst=C:\Gürev üubugu\OpenTaskBar.exe"),
+    ];
+    let encoded = updater_parameters(&args).unwrap();
+    assert_eq!(encoded.last(), Some(&0));
     assert_eq!(
-        quote_win_arg(r"--dst=C:\App Dir\OpenTaskBar.exe"),
-        r#""--dst=C:\App Dir\OpenTaskBar.exe""#
+        String::from_utf16(&encoded[..encoded.len() - 1]).unwrap(),
+        r#""--pid=4200" "--dst=C:\Gürev üubugu\OpenTaskBar.exe""#
     );
+    assert!(updater_parameters(&[OsString::from("bad\"argument")]).is_none());
 }

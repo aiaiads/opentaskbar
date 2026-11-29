@@ -5,6 +5,66 @@
 // Legacy lint debt in this module; new code must satisfy the workspace lints.
 #![allow(clippy::cast_lossless, clippy::verbose_bit_mask)]
 use crate::ui::flyout::*;
+use std::cell::RefCell;
+use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
+
+/// Tracks a flyout HWND whose wndproc is already dispatching on this thread.
+/// `SetWindowPos` and callbacks that open menus or drag-and-drop loops can
+/// reenter the same window while the outer handler holds `&mut FlyoutState`;
+/// reentrant `WM_CLOSE` / `WM_APP_LIVE_UPDATE` are deferred until it unwinds.
+#[derive(Default)]
+struct ActiveFlyoutDispatch {
+    hwnd: usize,
+    close_pending: bool,
+    update_pending: bool,
+}
+
+thread_local! {
+    static ACTIVE_FLYOUT_DISPATCHES: RefCell<Vec<ActiveFlyoutDispatch>> =
+        const { RefCell::new(Vec::new()) };
+}
+
+struct FlyoutDispatchGuard(usize);
+
+impl FlyoutDispatchGuard {
+    fn try_enter(hwnd: HWND, msg: u32) -> Option<Self> {
+        let hwnd = hwnd as usize;
+        ACTIVE_FLYOUT_DISPATCHES.with(|active| {
+            let mut active = active.borrow_mut();
+            if let Some(dispatch) = active.iter_mut().find(|dispatch| dispatch.hwnd == hwnd) {
+                dispatch.close_pending |= msg == WM_CLOSE;
+                dispatch.update_pending |= msg == WM_APP_LIVE_UPDATE;
+                return None;
+            }
+            active.push(ActiveFlyoutDispatch {
+                hwnd,
+                ..Default::default()
+            });
+            Some(Self(hwnd))
+        })
+    }
+}
+
+impl Drop for FlyoutDispatchGuard {
+    fn drop(&mut self) {
+        let dispatch = ACTIVE_FLYOUT_DISPATCHES.with(|active| {
+            let mut active = active.borrow_mut();
+            let index = active.iter().position(|dispatch| dispatch.hwnd == self.0)?;
+            Some(active.swap_remove(index))
+        });
+        if let Some(dispatch) = dispatch {
+            let hwnd = dispatch.hwnd as HWND;
+            unsafe {
+                if dispatch.close_pending {
+                    PostMessageW(hwnd, WM_CLOSE, 0, 0);
+                }
+                if dispatch.update_pending {
+                    PostMessageW(hwnd, WM_APP_LIVE_UPDATE, 0, 0);
+                }
+            }
+        }
+    }
+}
 
 impl FlyoutState<'_> {
     pub(crate) fn apply_live_spec(&mut self, next: FlyoutSpec) {
@@ -384,6 +444,15 @@ pub unsafe extern "system" fn flyout_wnd_proc(
     if ptr.is_null() {
         return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
     }
+    let Some(_guard) = FlyoutDispatchGuard::try_enter(hwnd, msg) else {
+        // A nested dispatch would alias the outer `&mut FlyoutState`; the guard
+        // records deferred close/update messages and re-posts them on unwind.
+        return match msg {
+            WM_CLOSE | WM_APP_LIVE_UPDATE => 0,
+            WM_ERASEBKGND => 1,
+            _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+        };
+    };
     let state = unsafe { &mut *ptr };
     match msg {
         // WM_CLOSE must never reach `DefWindowProcW`: that would destroy the HWND
