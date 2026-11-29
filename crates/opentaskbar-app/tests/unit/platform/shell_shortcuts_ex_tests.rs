@@ -1,3 +1,5 @@
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::semicolon_if_nothing_returned)]
 use super::*;
 
 #[test]
