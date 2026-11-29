@@ -5,6 +5,18 @@
 //! constants and aggregator settings against production sources/core APIs.
 //! Live HID transport calls still need a device, but the shipped private
 //! report parsers are pinned by an active source bridge.
+// Integration tests exercise failure paths by design: `unwrap`/`expect`/`panic!`
+// keep assertions terse, and `let _ = ...` is best-effort cleanup of temp files.
+#![cfg_attr(
+    test,
+    allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::let_underscore_must_use,
+        clippy::let_underscore_untyped
+    )
+)]
 
 mod common;
 
@@ -109,19 +121,19 @@ fn outlier_filter(samples: &[u8]) -> Option<u8> {
     }
     let mut sorted = samples.to_vec();
     sorted.sort_unstable();
-    let median = sorted[sorted.len() / 2] as f64;
+    let median = f64::from(sorted[sorted.len() / 2]);
     let kept: Vec<u8> = samples
         .iter()
         .copied()
         .filter(|value| {
-            let delta = (*value as f64 - median).abs();
+            let delta = (f64::from(*value) - median).abs();
             delta <= median * 0.25
         })
         .collect();
     if kept.is_empty() {
         return None;
     }
-    let sum: u64 = kept.iter().map(|v| *v as u64).sum();
+    let sum: u64 = kept.iter().map(|v| u64::from(*v)).sum();
     percent((sum / kept.len() as u64) as u8)
 }
 
@@ -129,8 +141,7 @@ fn apply_alias(name: &str, aliases: &[(&str, &str)]) -> String {
     aliases
         .iter()
         .find(|(from, _)| from.eq_ignore_ascii_case(name))
-        .map(|(_, to)| (*to).to_owned())
-        .unwrap_or_else(|| name.to_owned())
+        .map_or_else(|| name.to_owned(), |(_, to)| (*to).to_owned())
 }
 
 fn is_ignored(name: &str, ignored: &[&str]) -> bool {
@@ -492,7 +503,7 @@ fn accuracy_reference_protocol_vectors() {
     let mut legacy = [0u8; 64];
     legacy[0] = 0xC9;
     legacy[1] = 0x64;
-    legacy[2] = 0x80 | 78;
+    legacy[2] = 0x80 | 0x4E;
     legacy[4] = 1;
     assert_eq!(reference_corsair_legacy(&legacy), Some((78, false)));
     legacy[4] = 0;

@@ -4,6 +4,18 @@
 //! as reference vectors. The bridge test below compares those vectors against
 //! the real provider flags and serde representation in
 //! `opentaskbar-core::settings`.
+// Integration tests exercise failure paths by design: `unwrap`/`expect`/`panic!`
+// keep assertions terse, and `let _ = ...` is best-effort cleanup of temp files.
+#![cfg_attr(
+    test,
+    allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::let_underscore_must_use,
+        clippy::let_underscore_untyped
+    )
+)]
 
 mod common;
 
@@ -15,9 +27,9 @@ fn b64url_encode(data: &[u8]) -> String {
     let mut out = String::new();
     let mut i = 0;
     while i < data.len() {
-        let a = data[i] as u32;
-        let b = data.get(i + 1).copied().unwrap_or(0) as u32;
-        let c = data.get(i + 2).copied().unwrap_or(0) as u32;
+        let a = u32::from(data[i]);
+        let b = u32::from(data.get(i + 1).copied().unwrap_or(0));
+        let c = u32::from(data.get(i + 2).copied().unwrap_or(0));
         let n = (a << 16) | (b << 8) | c;
         out.push(B64[((n >> 18) & 63) as usize] as char);
         out.push(B64[((n >> 12) & 63) as usize] as char);
@@ -40,14 +52,14 @@ fn b64url_decode(input: &str) -> Option<Vec<u8>> {
         if ch == b'=' {
             break;
         }
-        let value = match ch {
+        let value = u32::from(match ch {
             b'A'..=b'Z' => ch - b'A',
             b'a'..=b'z' => ch - b'a' + 26,
             b'0'..=b'9' => ch - b'0' + 52,
             b'-' => 62,
             b'_' => 63,
             _ => return None,
-        } as u32;
+        });
         acc = (acc << 6) | value;
         bits += 6;
         if bits >= 8 {

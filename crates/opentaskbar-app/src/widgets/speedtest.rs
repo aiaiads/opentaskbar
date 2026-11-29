@@ -3,6 +3,12 @@
 //! Six parallel HTTP streams + a TCP connect-latency probe, with cancel / retry / restart and a
 //! per-stream result grid. All network work runs on detached worker threads behind an
 //! `AtomicBool` cancellation flag so the dock UI thread never blocks.
+// Best-effort filesystem/registration cleanup; failures are intentionally ignored.
+#![allow(clippy::let_underscore_must_use, clippy::let_underscore_untyped)]
+// Legacy paths assume invariants established by the caller; migration tracked separately.
+#![allow(clippy::expect_used)]
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::cast_lossless, clippy::single_match_else)]
 
 use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::Arc;

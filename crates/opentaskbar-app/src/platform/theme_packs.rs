@@ -4,6 +4,14 @@
 //! Themes are plain directories under a caller-supplied root; a shared file is a zip
 //! whose entries are relative to the theme folder (usually under a folder named after it).
 //! All archive and identifier handling is validated before anything is written to disk.
+// Best-effort filesystem/registration cleanup; failures are intentionally ignored.
+#![allow(clippy::let_underscore_must_use, clippy::let_underscore_untyped)]
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(
+    clippy::cast_lossless,
+    clippy::map_unwrap_or,
+    clippy::unnecessary_debug_formatting
+)]
 
 use std::fs::{self, File};
 use std::io::{self, Read, Write};

@@ -12,7 +12,7 @@ where
     D: Deserializer<'de>,
 {
     struct LayoutVisitor;
-    impl<'de> Visitor<'de> for LayoutVisitor {
+    impl Visitor<'_> for LayoutVisitor {
         type Value = bool;
         fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
             f.write_str("a bool or reference DockLayout string (Floating/FullWidth)")
@@ -174,11 +174,11 @@ impl DockSettings {
             .and_then(|value| {
                 value
                     .as_u64()
-                    .map(|v| v.clamp(min as u64, max as u64) as u32)
+                    .map(|v| v.clamp(u64::from(min), u64::from(max)) as u32)
                     .or_else(|| {
                         value
                             .as_i64()
-                            .map(|v| v.clamp(min as i64, max as i64) as u32)
+                            .map(|v| v.clamp(i64::from(min), i64::from(max)) as u32)
                     })
             })
             .unwrap_or(default)
@@ -931,8 +931,7 @@ pub fn resolve_widget_density(settings: &DockSettings, id: &str) -> WidgetDensit
         .widget_density_overrides
         .iter()
         .find(|(key, _)| canonical_widget_setting_id(key) == canonical)
-        .map(|(_, mode)| *mode)
-        .unwrap_or(settings.global_widget_density)
+        .map_or(settings.global_widget_density, |(_, mode)| *mode)
 }
 
 /// Layout multiplier for a widget: compact cards are 82% of the full width.
@@ -1030,7 +1029,9 @@ pub fn apply_full_profile(settings: &mut DockSettings, profile: &DockProfile) {
         settings.widget_order = canonical_widget_list(&profile.widget_order);
     }
     if !profile.dock_item_order.is_empty() {
-        settings.dock_item_order = profile.dock_item_order.clone();
+        settings
+            .dock_item_order
+            .clone_from(&profile.dock_item_order);
     }
 
     if let Some(mode) = profile.dock_width_mode {
@@ -1047,7 +1048,7 @@ pub fn apply_full_profile(settings: &mut DockSettings, profile: &DockProfile) {
     }
     // A profile without an explicit theme pack must not erase the current one.
     if let Some(pack) = &profile.theme_pack {
-        settings.theme_pack = pack.clone();
+        settings.theme_pack.clone_from(pack);
     }
     if let Some(icons) = profile.theme_application_icons {
         settings.theme_application_icons = icons;

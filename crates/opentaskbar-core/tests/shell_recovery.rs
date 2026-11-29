@@ -6,6 +6,18 @@
 //! journal line is now written/read by `flyout_journal.rs` (in a separate file
 //! so the native watchdog's four-field position journal stays intact); the
 //! shell crate's own unit tests exercise the real file API.
+// Integration tests exercise failure paths by design: `unwrap`/`expect`/`panic!`
+// keep assertions terse, and `let _ = ...` is best-effort cleanup of temp files.
+#![cfg_attr(
+    test,
+    allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::let_underscore_must_use,
+        clippy::let_underscore_untyped
+    )
+)]
 
 mod common;
 

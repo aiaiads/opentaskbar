@@ -1,3 +1,5 @@
+// Best-effort filesystem/registration cleanup; failures are intentionally ignored.
+#![allow(clippy::let_underscore_untyped)]
 use crate::ui::menu::*;
 
 pub fn to_app_icon(icon: MenuIcon) -> AppIcon {

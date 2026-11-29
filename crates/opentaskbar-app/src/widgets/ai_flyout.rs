@@ -5,6 +5,8 @@
 //!
 //! The full provider payload is obtained through `widgets::telemetry::ai_fetch_full`, cached in
 //! `WidgetRuntime::ai_full` and passed to [`build_ai_flyout`] on every render.
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::bool_to_int_with_if, clippy::cast_lossless)]
 
 use std::time::{SystemTime, UNIX_EPOCH};
 

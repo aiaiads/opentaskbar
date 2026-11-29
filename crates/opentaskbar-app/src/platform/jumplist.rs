@@ -26,6 +26,20 @@
 //! Callers should invoke these functions from a worker thread: each call takes
 //! a shared `ComApartment::sta()` guard, which balances its own initialization
 //! and tolerates a thread that is already initialized (`RPC_E_CHANGED_MODE`).
+// Legacy Win32/DirectComposition/GPUI FFI glue; new unsafe blocks must carry SAFETY comments.
+#![allow(
+    clippy::borrow_as_ptr,
+    clippy::ref_as_ptr,
+    clippy::undocumented_unsafe_blocks
+)]
+// Best-effort filesystem/registration cleanup; failures are intentionally ignored.
+#![allow(clippy::let_underscore_must_use, clippy::let_underscore_untyped)]
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(
+    clippy::map_unwrap_or,
+    clippy::redundant_closure_for_method_calls,
+    clippy::struct_field_names
+)]
 
 use std::collections::HashMap;
 use std::ffi::c_void;

@@ -5,6 +5,10 @@
 //!   allocations whenever `enabled == false` or `title` is empty.
 //! - Keeps at most [`MAX_CACHED_TRACKS`] (8) tracks in memory (`< 32 KB` RAM) via LRU eviction.
 //! - Persists fetched `.lrc` files under `%LOCALAPPDATA%\OpenTaskbar\Lyrics\<hash>.lrc`.
+// Best-effort filesystem/registration cleanup; failures are intentionally ignored.
+#![allow(clippy::let_underscore_must_use, clippy::let_underscore_untyped)]
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::format_push_string)]
 
 use std::collections::{HashSet, VecDeque};
 use std::path::PathBuf;

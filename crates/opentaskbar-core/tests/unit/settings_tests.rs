@@ -899,7 +899,7 @@ fn island_limits_are_not_tied_to_the_catalog_card_count() {
     assert!(settings.validate().is_empty(), "{:?}", settings.validate());
 
     let mut too_many = settings.clone();
-    for index in 0..MAX_ISLAND_PLACEMENTS + 1 {
+    for index in 0..=MAX_ISLAND_PLACEMENTS {
         too_many
             .dynamic_island_placements
             .insert(format!("custom:extra-{index}"), "*".to_owned());
@@ -908,7 +908,7 @@ fn island_limits_are_not_tied_to_the_catalog_card_count() {
     let mut too_many = settings;
     too_many.dynamic_island_widget_orders.insert(
         "DISPLAY2".to_owned(),
-        (0..MAX_ISLAND_ORDER_IDS + 1)
+        (0..=MAX_ISLAND_ORDER_IDS)
             .map(|i| format!("custom:order-{i}"))
             .collect(),
     );
@@ -956,7 +956,7 @@ fn save_uses_unique_guid_temporary_files() {
     save_to(&path, &DockSettings::default()).unwrap();
     assert!(!dir.join("settings.json.tmp").exists());
     assert_eq!(
-        fs::read_dir(&dir).unwrap().filter(|e| e.is_ok()).count(),
+        fs::read_dir(&dir).unwrap().flatten().count(),
         1,
         "no temporary file may be left behind"
     );
@@ -1489,7 +1489,7 @@ fn extra_backed_feature_settings_defaults_clamping_and_round_trip() {
         "Discord".to_owned(),
         "discord".to_owned(),
         "  Slack  ".to_owned(),
-        "".to_owned(),
+        String::new(),
     ]);
 
     s.set_shelf_enabled(false);

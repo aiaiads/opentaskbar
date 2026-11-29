@@ -8,6 +8,18 @@
 //! still honours the same contract. The staging bridge is active: production
 //! now unpacks themes into a temporary `.staging-*` folder and removes it on
 //! success and failure (its own unit tests call the real import seam).
+// Integration tests exercise failure paths by design: `unwrap`/`expect`/`panic!`
+// keep assertions terse, and `let _ = ...` is best-effort cleanup of temp files.
+#![cfg_attr(
+    test,
+    allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::let_underscore_must_use,
+        clippy::let_underscore_untyped
+    )
+)]
 
 mod common;
 
@@ -21,7 +33,7 @@ const EOCD_SIG: u32 = 0x0605_4b50;
 fn crc32(data: &[u8]) -> u32 {
     let mut crc = 0xffff_ffffu32;
     for byte in data {
-        crc ^= *byte as u32;
+        crc ^= u32::from(*byte);
         for _ in 0..8 {
             crc = if crc & 1 != 0 {
                 (crc >> 1) ^ 0xedb8_8320

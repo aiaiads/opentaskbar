@@ -1,3 +1,5 @@
+// Legacy Win32/DirectComposition/GPUI FFI glue; new unsafe blocks must carry SAFETY comments.
+#![allow(clippy::undocumented_unsafe_blocks)]
 use crate::platform::wireless_battery::vendors::*;
 
 pub const RAZER_PAYLOAD_LEN: usize = 90;

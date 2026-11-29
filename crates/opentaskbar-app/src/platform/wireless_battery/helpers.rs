@@ -1,3 +1,5 @@
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::redundant_closure_for_method_calls)]
 use crate::platform::wireless_battery::*;
 
 /// Reads either this port's snake_case cache key or the reference PascalCase

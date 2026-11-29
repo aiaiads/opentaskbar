@@ -9,6 +9,18 @@
 //! Private app helpers now have in-crate unit tests that call the real API
 //! (Night Light encode/decode and the pure monitor-enumeration seam), so their
 //! core bridges are active too.
+// Integration tests exercise failure paths by design: `unwrap`/`expect`/`panic!`
+// keep assertions terse, and `let _ = ...` is best-effort cleanup of temp files.
+#![cfg_attr(
+    test,
+    allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::let_underscore_must_use,
+        clippy::let_underscore_untyped
+    )
+)]
 
 mod common;
 
@@ -266,7 +278,7 @@ fn watchdog_process_contract_is_one_process_arg_heartbeat_clean_exit() {
             "WATCHDOG_BYTES",
             "--watchdog={pid}:{token}",
             "HEARTBEAT_PREFIX",
-            "from_millis(1000)",
+            "Duration::from_secs(1)",
             "notify_clean_exit",
         ],
     );

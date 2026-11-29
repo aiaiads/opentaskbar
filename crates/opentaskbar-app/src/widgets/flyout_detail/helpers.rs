@@ -1,3 +1,5 @@
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::duration_suboptimal_units)]
 use crate::widgets::*;
 
 impl WidgetRuntime {

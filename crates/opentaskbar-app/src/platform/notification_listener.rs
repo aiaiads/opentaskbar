@@ -18,6 +18,16 @@
 //! Settings come from the typed `DockSettings` accessors:
 //! `island_notifications_enabled`, `island_notifications_duration_ms`,
 //! `island_notifications_respect_focus` and `island_notifications_muted_apps`.
+// Best-effort filesystem/registration cleanup; failures are intentionally ignored.
+#![allow(clippy::let_underscore_must_use, clippy::let_underscore_untyped)]
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(
+    clippy::assigning_clones,
+    clippy::duration_suboptimal_units,
+    clippy::map_unwrap_or,
+    clippy::redundant_closure_for_method_calls,
+    clippy::single_match_else
+)]
 
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashSet, VecDeque};

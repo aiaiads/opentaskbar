@@ -3,6 +3,8 @@
 //! Grouped settings with a responsive navigation pane and immediate dock updates.
 //! Includes the full `.otbackup` archive UI, theme editor/gallery, hotkey capture,
 //! dynamic search catalogue and widget panel host (`SettingsWindow` parity).
+// Best-effort filesystem/registration cleanup; failures are intentionally ignored.
+#![allow(clippy::let_underscore_must_use, clippy::let_underscore_untyped)]
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;

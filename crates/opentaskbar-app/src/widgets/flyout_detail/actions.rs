@@ -1,3 +1,10 @@
+// Best-effort filesystem/registration cleanup; failures are intentionally ignored.
+#![allow(clippy::let_underscore_untyped)]
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(
+    clippy::duration_suboptimal_units,
+    clippy::redundant_closure_for_method_calls
+)]
 use crate::widgets::*;
 
 impl WidgetRuntime {

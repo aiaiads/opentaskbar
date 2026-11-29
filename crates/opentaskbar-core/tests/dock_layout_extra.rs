@@ -5,6 +5,18 @@
 //! production `apply_pinned_groups` source in the app crate. The reference vectors
 //! are also executed against the real function by the app crate's own unit
 //! tests (the core crate cannot link a bin-only target).
+// Integration tests exercise failure paths by design: `unwrap`/`expect`/`panic!`
+// keep assertions terse, and `let _ = ...` is best-effort cleanup of temp files.
+#![cfg_attr(
+    test,
+    allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::let_underscore_must_use,
+        clippy::let_underscore_untyped
+    )
+)]
 
 mod common;
 

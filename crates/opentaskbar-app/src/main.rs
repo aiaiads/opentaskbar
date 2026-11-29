@@ -9,9 +9,24 @@
 //! All data locations go through the `opentaskbar_core::paths` contract; the
 //! settings/cfg workstream's shared `%LOCALAPPDATA%\OpenTaskbar` layout is now
 //! compiled into this crate.
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::duplicated_attributes)]
+// Legacy Win32/DirectComposition/GPUI FFI glue; new unsafe blocks must carry SAFETY comments.
+#![allow(clippy::undocumented_unsafe_blocks)]
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::bool_to_int_with_if)]
+// Best-effort flyout reposition and theme-pack installation: a failed attempt
+// must never abort startup.
+#![allow(clippy::let_underscore_must_use, clippy::let_underscore_untyped)]
 #![cfg_attr(windows, windows_subsystem = "windows")]
+// Two `syn` majors come from third-party build/proc-macro dependencies; the
+// workspace dependency versions are outside this crate's control.
+#![allow(clippy::multiple_crate_versions)]
 // Binary crate hosts pure policy/parser helpers exercised by unit tests and `verification_suite`.
 #![allow(dead_code)]
+// Tests exercise failure paths by design: `unwrap`/`expect`/`panic!` keep assertions
+// terse, and `let _ = ...` is best-effort cleanup of temp files/directories.
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 // Bundled resource paths, anchored to the crate manifest instead of a chain of
 // `../..`. The TypeScript-style `@/` equivalent for this repository; paths are

@@ -1,3 +1,5 @@
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::struct_excessive_bools)]
 #![allow(unused_imports)]
 use crate::ui::flyout::*;
 

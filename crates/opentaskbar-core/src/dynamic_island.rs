@@ -3,6 +3,7 @@
 //! Mirrors `Services/App/DynamicIslandPolicy.cs`.
 
 use std::collections::{HashMap, HashSet};
+use std::hash::BuildHasher;
 
 use crate::settings::{DYNAMIC_ISLAND_ALL_DISPLAYS, DynamicIslandVisibilityMode};
 
@@ -102,8 +103,8 @@ fn canonical_widget_key(id: &str) -> String {
 }
 
 /// Returns whether `widget_id` is assigned to `device_name` (or `*` for all displays).
-pub fn is_assigned_to_display(
-    placements: &HashMap<String, String>,
+pub fn is_assigned_to_display<S: BuildHasher>(
+    placements: &HashMap<String, String, S>,
     widget_id: &str,
     device_name: &str,
 ) -> bool {
@@ -116,7 +117,7 @@ pub fn is_assigned_to_display(
 
 /// Returns whether `widget_id` is assigned to at least one connected display.
 pub fn is_assigned_to_any_display<S: AsRef<str>>(
-    placements: &HashMap<String, String>,
+    placements: &HashMap<String, String, impl BuildHasher>,
     widget_id: &str,
     connected_device_names: &[S],
 ) -> bool {
@@ -128,7 +129,7 @@ pub fn is_assigned_to_any_display<S: AsRef<str>>(
 /// Filters `selected_widgets` down to those assigned to `device_name` (or `*`).
 pub fn widgets_for_display<S: AsRef<str>>(
     selected_widgets: &[S],
-    placements: &HashMap<String, String>,
+    placements: &HashMap<String, String, impl BuildHasher>,
     device_name: &str,
 ) -> Vec<String> {
     selected_widgets

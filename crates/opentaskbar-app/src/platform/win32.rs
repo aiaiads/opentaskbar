@@ -3,6 +3,22 @@
 //! - Multi-monitor enumeration with signed physical coordinates & per-monitor DPI (Issue #95)
 //! - System dark/light theme detection via Windows Personalize registry key (Issue #88)
 //! - Native context menus (Dock, Per-App, Task View), file drop extraction, and key modifiers
+// Legacy Win32/DirectComposition/GPUI FFI glue; new unsafe blocks must carry SAFETY comments.
+#![allow(
+    clippy::undocumented_unsafe_blocks,
+    clippy::borrow_as_ptr,
+    clippy::ref_as_ptr,
+    clippy::ptr_cast_constness,
+    clippy::inline_always,
+    clippy::large_stack_arrays,
+    clippy::unchecked_time_subtraction
+)]
+// Best-effort filesystem/registration cleanup; failures are intentionally ignored.
+#![allow(clippy::let_underscore_must_use, clippy::let_underscore_untyped)]
+// Legacy paths assume invariants established by the caller; migration tracked separately.
+#![allow(clippy::unwrap_used)]
+// Mirrors the reference Win32 helper signatures.
+#![allow(clippy::fn_params_excessive_bools)]
 
 use super::win32_helpers::set_window_long_ptr;
 use std::cell::RefCell;

@@ -1,3 +1,10 @@
+// Best-effort filesystem/registration cleanup; failures are intentionally ignored.
+#![allow(clippy::let_underscore_must_use, clippy::let_underscore_untyped)]
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(
+    clippy::duration_suboptimal_units,
+    clippy::redundant_closure_for_method_calls
+)]
 use crate::widgets::*;
 
 pub fn action_row(id: u32, title: impl Into<String>, badge: Option<String>) -> FlyoutBlock {

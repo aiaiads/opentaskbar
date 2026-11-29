@@ -1,3 +1,5 @@
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::implicit_clone, clippy::map_unwrap_or)]
 use crate::ui::settings::*;
 
 impl SettingsView {

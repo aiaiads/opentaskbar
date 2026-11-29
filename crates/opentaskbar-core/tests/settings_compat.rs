@@ -1,4 +1,16 @@
 //! `settings.json` compatibility checks against the public core API.
+// Integration tests exercise failure paths by design: `unwrap`/`expect`/`panic!`
+// keep assertions terse, and `let _ = ...` is best-effort cleanup of temp files.
+#![cfg_attr(
+    test,
+    allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::let_underscore_must_use,
+        clippy::let_underscore_untyped
+    )
+)]
 
 use std::fs;
 use std::path::PathBuf;
@@ -181,7 +193,7 @@ fn reference_settings_file_survives_load_save_load() {
         first.profiles[0]
             .extra
             .get("ProfileSpecificFutureKey")
-            .and_then(|value| value.as_u64()),
+            .and_then(serde_json::Value::as_u64),
         Some(42)
     );
     assert!(first.extra.get("FutureReferenceOnlySetting").is_some());

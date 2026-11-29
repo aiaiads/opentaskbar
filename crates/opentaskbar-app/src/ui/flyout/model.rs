@@ -1,3 +1,5 @@
+// Legacy Win32/DirectComposition/GPUI FFI glue; new unsafe blocks must carry SAFETY comments.
+#![allow(clippy::borrow_as_ptr)]
 use crate::ui::flyout::*;
 
 pub const WM_MOUSELEAVE: u32 = 0x02A3;

@@ -5,6 +5,10 @@
 //! `EVENT <name> seq=<n> key=value ...` and
 //! `Result(reason/ok/verified/ms/error)` records.
 
+// Logging is best-effort by design: a failed directory create, rename or write
+// must never take down the dock, and there is nowhere to report the error.
+#![allow(clippy::let_underscore_must_use, clippy::let_underscore_untyped)]
+
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};

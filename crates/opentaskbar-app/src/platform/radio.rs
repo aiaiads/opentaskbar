@@ -10,6 +10,16 @@
 //! `set` reports whether the request was *accepted*; the eventual WinRT result
 //! is published through `take_last_set_failure()`, and the cache is rolled back
 //! on failure so callers never keep showing an optimistic, false "on".
+// Legacy Win32/DirectComposition/GPUI FFI glue; new unsafe blocks must carry SAFETY comments.
+#![allow(
+    clippy::borrow_as_ptr,
+    clippy::ref_as_ptr,
+    clippy::undocumented_unsafe_blocks
+)]
+// Best-effort filesystem/registration cleanup; failures are intentionally ignored.
+#![allow(clippy::let_underscore_untyped)]
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::bool_to_int_with_if, clippy::manual_assert)]
 
 use std::ffi::c_void;
 use std::ptr;

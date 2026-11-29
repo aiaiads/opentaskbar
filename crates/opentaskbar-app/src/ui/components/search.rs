@@ -1,3 +1,5 @@
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::assigning_clones, clippy::map_unwrap_or)]
 use crate::ui::components::*;
 
 /// Case fold used by the searchable pickers.

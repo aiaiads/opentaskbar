@@ -254,7 +254,7 @@ pub fn sanitize_ai_provider_flags(map: &mut Map<String, Value>) {
     match value {
         Value::Number(number) => {
             if let Some(bits) = number.as_u64() {
-                let kept = bits & !(ai_providers::RETIRED_BIT as u64);
+                let kept = bits & !u64::from(ai_providers::RETIRED_BIT);
                 if kept != bits {
                     *number = serde_json::Number::from(kept);
                 }

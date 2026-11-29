@@ -1,3 +1,5 @@
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::map_unwrap_or)]
 use super::*;
 
 static TEST_UNIQUE: AtomicU64 = AtomicU64::new(0);

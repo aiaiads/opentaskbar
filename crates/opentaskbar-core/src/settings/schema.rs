@@ -1,3 +1,9 @@
+// Best-effort backup/rename/attribute cleanup: these helpers migrate or replace a
+// user's settings file, and a failed cleanup must not hide the original I/O result.
+#![allow(clippy::let_underscore_must_use, clippy::let_underscore_untyped)]
+
+use std::hash::BuildHasher;
+
 use crate::settings::*;
 
 pub fn is_retired_widget(id: &str) -> bool {
@@ -28,30 +34,24 @@ pub fn filter_object_keys(value: &mut Value, mut keep: impl FnMut(&str) -> bool)
 }
 
 pub fn array_mentions(value: Option<&Value>, needle: &str) -> bool {
-    value
-        .and_then(Value::as_array)
-        .map(|items| {
-            items.iter().any(|item| {
-                item.as_str().is_some_and(|s| {
-                    s.eq_ignore_ascii_case(needle)
-                        || s.eq_ignore_ascii_case(&format!("widget:{needle}"))
-                })
+    value.and_then(Value::as_array).is_some_and(|items| {
+        items.iter().any(|item| {
+            item.as_str().is_some_and(|s| {
+                s.eq_ignore_ascii_case(needle)
+                    || s.eq_ignore_ascii_case(&format!("widget:{needle}"))
             })
         })
-        .unwrap_or(false)
+    })
 }
 
 pub fn dock_order_mentions_widget(value: Option<&Value>, needle: &str) -> bool {
     let widget_token = format!("widget:{needle}");
-    value
-        .and_then(Value::as_array)
-        .map(|items| {
-            items.iter().any(|item| {
-                item.as_str()
-                    .is_some_and(|s| s.eq_ignore_ascii_case(&widget_token))
-            })
+    value.and_then(Value::as_array).is_some_and(|items| {
+        items.iter().any(|item| {
+            item.as_str()
+                .is_some_and(|s| s.eq_ignore_ascii_case(&widget_token))
         })
-        .unwrap_or(false)
+    })
 }
 
 pub fn ai_bits(root: &Map<String, Value>) -> u32 {
@@ -330,7 +330,7 @@ pub fn normalize_legacy_json(raw: &str) -> String {
     if let Some(padding) = root
         .get("DockIconPaddingX")
         .and_then(Value::as_i64)
-        .map(|value| value.clamp(0, MAX_ICON_PADDING as i64) as i32)
+        .map(|value| value.clamp(0, i64::from(MAX_ICON_PADDING)) as i32)
     {
         root.insert("DockIconPadding".to_owned(), Value::from(padding));
         root.remove("DockIconPaddingX");
@@ -417,7 +417,7 @@ pub fn canonicalize_density_map(map: &mut BTreeMap<String, WidgetDensityMode>) {
     }
 }
 
-pub fn canonicalize_placements(map: &mut HashMap<String, String>) {
+pub fn canonicalize_placements<S: BuildHasher + Default>(map: &mut HashMap<String, String, S>) {
     for (canonical, value) in sorted_canonical_entries(std::mem::take(map)) {
         map.insert(canonical, value);
     }
@@ -425,7 +425,9 @@ pub fn canonicalize_placements(map: &mut HashMap<String, String>) {
 
 /// Island order values are widget IDs (not free-form tokens): normalize them with the same
 /// canonicalizer as every other widget list. Monitor keys are device names and stay untouched.
-pub fn canonicalize_island_orders(map: &mut HashMap<String, Vec<String>>) {
+pub fn canonicalize_island_orders<S: BuildHasher + Default>(
+    map: &mut HashMap<String, Vec<String>, S>,
+) {
     let previous = std::mem::take(map);
     for (monitor, mut ids) in previous {
         normalize_widget_ids(&mut ids);
@@ -809,7 +811,7 @@ pub fn unique_settings_tmp(path: &Path) -> PathBuf {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos() as u64);
-    let salt = &nanos as *const u64 as usize as u64;
+    let salt = std::ptr::from_ref(&nanos) as usize as u64;
     let sequence = TMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
     let mut bytes = [0u8; 16];
     bytes[0..8].copy_from_slice(&nanos.to_le_bytes());
@@ -827,10 +829,10 @@ pub fn unique_settings_tmp(path: &Path) -> PathBuf {
         hex[8..10].concat(),
         hex[10..16].concat()
     );
-    let name = path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "settings.json".to_owned());
+    let name = path.file_name().map_or_else(
+        || "settings.json".to_owned(),
+        |name| name.to_string_lossy().into_owned(),
+    );
     path.with_file_name(format!("{name}.{guid}.tmp"))
 }
 

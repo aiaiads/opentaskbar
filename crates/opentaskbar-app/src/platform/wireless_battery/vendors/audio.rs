@@ -1,3 +1,9 @@
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(
+    clippy::cast_lossless,
+    clippy::map_unwrap_or,
+    clippy::redundant_closure_for_method_calls
+)]
 use crate::platform::wireless_battery::vendors::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

@@ -27,9 +27,7 @@ fn from_base(base: &Path) -> PathBuf {
 /// `%LOCALAPPDATA%\OpenTaskbar`; falls back to `%TEMP%\OpenTaskbar` when the
 /// environment variable is absent (e.g. tests or a stripped-down service host).
 pub fn shared_app_data_dir() -> PathBuf {
-    let base = std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir);
+    let base = std::env::var_os("LOCALAPPDATA").map_or_else(std::env::temp_dir, PathBuf::from);
     from_base(&base)
 }
 

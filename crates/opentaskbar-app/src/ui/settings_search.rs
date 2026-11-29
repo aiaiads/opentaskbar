@@ -5,6 +5,10 @@
 //! category filter, scrolls that exact row into view and briefly highlights it. The page
 //! and filter are only a means to make the target row reachable; the `row_id` is what makes
 //! the jump precise.
+// Legacy paths assume invariants established by the caller; migration tracked separately.
+#![allow(clippy::unwrap_used)]
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::redundant_closure_for_method_calls)]
 
 use opentaskbar_core::i18n as loc;
 

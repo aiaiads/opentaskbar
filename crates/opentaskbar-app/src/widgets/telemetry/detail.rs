@@ -1,3 +1,10 @@
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(
+    clippy::assigning_clones,
+    clippy::cast_lossless,
+    clippy::map_unwrap_or,
+    clippy::redundant_closure_for_method_calls
+)]
 use crate::widgets::telemetry::*;
 
 // ============================================================================================

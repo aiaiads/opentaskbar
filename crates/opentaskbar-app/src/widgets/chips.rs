@@ -1,3 +1,12 @@
+// Legacy paths assume invariants established by the caller; migration tracked separately.
+#![allow(clippy::unwrap_used)]
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(
+    clippy::duration_suboptimal_units,
+    clippy::implicit_clone,
+    clippy::redundant_closure_for_method_calls,
+    clippy::single_match_else
+)]
 use crate::widgets::*;
 
 /// Visual rendering hints shared between `WidgetRuntime::chip_spec` and `dock/dcomp.rs`

@@ -3,6 +3,8 @@
 //! Metadata lives in [`super::registry`]; this module keeps persisted-settings
 //! access (the `extra` bridge) and the installed-widget view. JSON round-tripping
 //! means a key works whether it is a typed `DockSettings` field or an `extra` key.
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::needless_continue)]
 
 use opentaskbar_core::settings::DockSettings;
 

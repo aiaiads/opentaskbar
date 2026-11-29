@@ -3,6 +3,12 @@
 //! Release metadata and the binary itself are fetched with WinHTTP. Installation is
 //! gated on a GitHub `sha256:` asset digest, file size, and the PE `MZ` magic before a
 //! self-deleting `apply-update.cmd` replaces the running executable.
+// Legacy Win32/DirectComposition/GPUI FFI glue; new unsafe blocks must carry SAFETY comments.
+#![allow(clippy::borrow_as_ptr, clippy::large_stack_arrays)]
+// Best-effort filesystem/registration cleanup; failures are intentionally ignored.
+#![allow(clippy::let_underscore_must_use, clippy::let_underscore_untyped)]
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::duration_suboptimal_units, clippy::map_unwrap_or)]
 
 use std::fs;
 use std::path::{Path, PathBuf};

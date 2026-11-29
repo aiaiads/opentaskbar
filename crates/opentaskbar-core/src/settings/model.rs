@@ -1,3 +1,7 @@
+// `DockSettings`/`DockProfile` mirror the reference C# persisted JSON schema;
+// their boolean fields are part of that contract and cannot be grouped into an enum.
+#![allow(clippy::struct_excessive_bools)]
+
 use crate::settings::*;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -437,7 +441,7 @@ pub const AI_PROVIDER_NAMES: [(u32, &str); 7] = [
 /// comparisons; persisted IDs keep their original slug via `canonical_widget_setting_id`.
 pub fn compact_id(id: &str) -> String {
     id.chars()
-        .filter(|c| c.is_ascii_alphanumeric())
+        .filter(char::is_ascii_alphanumeric)
         .flat_map(char::to_lowercase)
         .collect()
 }
@@ -567,7 +571,7 @@ pub fn eq_compact_ascii(a: &str, b: &str) -> bool {
         .map(|byte| byte.to_ascii_lowercase());
     loop {
         match (ai.next(), bi.next()) {
-            (Some(ac), Some(bc)) if ac == bc => continue,
+            (Some(ac), Some(bc)) if ac == bc => {}
             (None, None) => return true,
             _ => return false,
         }

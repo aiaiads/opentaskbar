@@ -1,3 +1,5 @@
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::unreadable_literal)]
 use crate::ui::components::*;
 
 /// Desktop toggle with a 36x20 track and a larger interactive target.

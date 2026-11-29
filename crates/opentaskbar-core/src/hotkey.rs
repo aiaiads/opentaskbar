@@ -218,7 +218,7 @@ impl HotkeyBinding {
         if !is_valid_virtual_key(vk) {
             return None;
         }
-        let modifiers = modifiers.0 as u32;
+        let modifiers = u32::from(modifiers.0);
         let text = format_display_text(modifiers, vk);
         Some(Self {
             modifiers,
@@ -235,12 +235,12 @@ impl HotkeyBinding {
 
     /// Port of `HotkeyBinding.TryFromKeyEvent`.
     pub fn try_from_key_event(modifiers: Modifiers, virtual_key: u16) -> Result<Self, HotkeyError> {
-        let _ = Self::try_from(KeyEvent {
+        Self::try_from(KeyEvent {
             modifiers,
             virtual_key,
         })?;
-        let modifiers = modifiers.0 as u32;
-        let virtual_key = virtual_key as u32;
+        let modifiers = u32::from(modifiers.0);
+        let virtual_key = u32::from(virtual_key);
         let text = format_display_text(modifiers, virtual_key);
         Ok(Self {
             modifiers,
@@ -263,7 +263,7 @@ impl HotkeyBinding {
             HotkeyChoice::Disabled | HotkeyChoice::WinAltD => return None,
         };
         Some(Self {
-            modifiers: modifiers as u32,
+            modifiers: u32::from(modifiers),
             virtual_key: vk as u32,
             display_text: text.to_owned(),
             display: text.to_owned(),
@@ -314,19 +314,19 @@ impl TryFrom<KeyEvent> for HotkeyBinding {
         if !modifiers.contains(Modifiers::ALT) && !modifiers.contains(Modifiers::CONTROL) {
             return Err(HotkeyError::ModifierRequired);
         }
-        if !is_valid_virtual_key(vk as u32) {
+        if !is_valid_virtual_key(u32::from(vk)) {
             return Err(HotkeyError::DisallowedKey);
         }
         // A key without a parseable name would persist as e.g. `Ctrl+Vk93`, which `try_parse`
         // rejects, silently reverting the slot to its preset on the next load.
-        if !is_recordable_virtual_key(vk as u32) {
+        if !is_recordable_virtual_key(u32::from(vk)) {
             return Err(HotkeyError::InvalidVirtualKey);
         }
-        let modifiers = modifiers.0 as u32;
-        let text = format_display_text(modifiers, vk as u32);
+        let modifiers = u32::from(modifiers.0);
+        let text = format_display_text(modifiers, u32::from(vk));
         Ok(Self {
             modifiers,
-            virtual_key: vk as u32,
+            virtual_key: u32::from(vk),
             display_text: text.clone(),
             display: text,
         })
@@ -409,8 +409,8 @@ pub fn parse_key_token(token: &str) -> Option<u32> {
     if token.len() == 1 {
         let ch = token.as_bytes()[0].to_ascii_uppercase();
         return match ch {
-            b'A'..=b'Z' => Some(0x41 + (ch - b'A') as u32),
-            b'0'..=b'9' => Some(0x30 + (ch - b'0') as u32),
+            b'A'..=b'Z' => Some(0x41 + u32::from(ch - b'A')),
+            b'0'..=b'9' => Some(0x30 + u32::from(ch - b'0')),
             b'+' => Some(0xBB),
             b'-' => Some(0xBD),
             b',' => Some(0xBC),
@@ -516,7 +516,7 @@ pub fn keycap_labels(modifiers: u32, vk: Option<u32>) -> Vec<String> {
     if modifiers & MOD_SHIFT != 0 {
         labels.push("Shift".to_owned());
     }
-    if modifiers & Modifiers::WIN.0 as u32 != 0 {
+    if modifiers & u32::from(Modifiers::WIN.0) != 0 {
         labels.push("Win".to_owned());
     }
     if let Some(vk) = vk {

@@ -5,6 +5,13 @@
 //! to that folder. Lookup order matches reference exactly:
 //! special key → AUMID (and package name) → full exe path → exe file name → stem.
 //! No COM/GDI is used; this module only resolves paths.
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(
+    clippy::map_unwrap_or,
+    clippy::redundant_closure_for_method_calls,
+    clippy::single_char_pattern,
+    clippy::single_match_else
+)]
 
 use std::collections::BTreeMap;
 use std::fs;

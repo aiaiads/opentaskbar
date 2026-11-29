@@ -1,3 +1,7 @@
+// Build-time failures are intentional configuration/toolchain errors: abort the
+// build with a clear message instead of shipping a wrong-architecture binary.
+#![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
+
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};

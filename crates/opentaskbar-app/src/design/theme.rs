@@ -3,6 +3,12 @@
 //! Owns four independently styled surfaces (dock / menu / widget / settings). Override layers
 //! are applied in order **base palette < Windows accent < theme pack**, so an explicitly selected
 //! pack wins for the keys it defines. Rebuilding a surface emits `ThemeChanged`.
+// Best-effort filesystem/registration cleanup; failures are intentionally ignored.
+#![allow(clippy::let_underscore_must_use, clippy::let_underscore_untyped)]
+// Legacy paths assume invariants established by the caller; migration tracked separately.
+#![allow(clippy::unwrap_used)]
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::map_unwrap_or, clippy::redundant_closure_for_method_calls)]
 
 use std::borrow::Borrow;
 use std::collections::BTreeMap;

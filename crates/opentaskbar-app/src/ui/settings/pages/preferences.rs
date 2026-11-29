@@ -1,3 +1,12 @@
+// Best-effort filesystem/registration cleanup; failures are intentionally ignored.
+#![allow(clippy::let_underscore_must_use, clippy::let_underscore_untyped)]
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(
+    clippy::assigning_clones,
+    clippy::cast_lossless,
+    clippy::map_unwrap_or,
+    clippy::unreadable_literal
+)]
 use crate::ui::settings::*;
 
 impl SettingsView {

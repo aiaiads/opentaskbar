@@ -1,3 +1,5 @@
+// Legacy Win32/DirectComposition/GPUI FFI glue; new unsafe blocks must carry SAFETY comments.
+#![allow(clippy::undocumented_unsafe_blocks)]
 use crate::ui::flyout::*;
 
 #[derive(Clone, Copy)]

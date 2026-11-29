@@ -1,3 +1,5 @@
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::ignored_unit_patterns, clippy::ref_option)]
 use crate::ui::settings::*;
 
 /// Circular progress ring drawn via GPUI `canvas` + `PathBuilder`, matching DComp's arc meters.

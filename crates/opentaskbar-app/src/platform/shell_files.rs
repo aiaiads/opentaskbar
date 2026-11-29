@@ -5,7 +5,10 @@
 //! penceresi ve çakışma yeniden adlandırma davranışları korunur. Tüm çağrılar
 //! `hwnd = 0` ile yapılır; böylece arka planda çalışan bir iş parçacığı
 //! progress/conflict diyaloğunda kilitlenmez.
-
+// Legacy Win32/DirectComposition/GPUI FFI glue; new unsafe blocks must carry SAFETY comments.
+#![allow(clippy::borrow_as_ptr, clippy::undocumented_unsafe_blocks)]
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::redundant_closure_for_method_calls)]
 #![cfg(windows)]
 
 use std::collections::HashSet;

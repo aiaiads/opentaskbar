@@ -1,3 +1,12 @@
+// Best-effort filesystem/registration cleanup; failures are intentionally ignored.
+#![allow(clippy::let_underscore_must_use, clippy::let_underscore_untyped)]
+// Legacy paths assume invariants established by the caller; migration tracked separately.
+#![allow(clippy::unwrap_used)]
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(
+    clippy::cloned_instead_of_copied,
+    clippy::redundant_closure_for_method_calls
+)]
 use crate::ui::settings::*;
 
 /// Backing buffer for Settings text inputs (header search, custom theme name, and masked

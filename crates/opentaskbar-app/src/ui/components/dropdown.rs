@@ -1,3 +1,5 @@
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::unreadable_literal)]
 use crate::ui::components::*;
 
 /// One popover row shared by all three dropdown builders. `min_h`/`gap` are the

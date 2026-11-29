@@ -118,7 +118,7 @@ impl DockSettings {
                     _ => 0,
                 }
             }),
-            None => self.stats_meters as u64,
+            None => u64::from(self.stats_meters),
             _ => 0,
         }
     }
