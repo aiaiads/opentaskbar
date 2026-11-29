@@ -169,6 +169,7 @@ impl FlyoutState<'_> {
                 let action_label = spec.blocks.iter().find_map(|block| match block {
                     FlyoutBlock::AppRow {
                         pin_id,
+                        stop_id,
                         close_id,
                         pinned,
                         ..
@@ -180,6 +181,8 @@ impl FlyoutState<'_> {
                             } else {
                                 "PinTrayIcon"
                             }))
+                        } else if active.is_some() && active == *stop_id {
+                            Some(loc::t("Terminate"))
                         } else if active.is_some() && active == *close_id {
                             Some(loc::t("CloseWindow"))
                         } else {
@@ -1534,12 +1537,14 @@ impl FlyoutState<'_> {
                         icon,
                         pin_id,
                         pinned,
+                        stop_id,
                         close_id,
                     } => {
-                        let [app, pin, close] = app_row_targets(pad, pad + content_w, y, dpi);
+                        let [app, pin, stop, close] = app_row_targets(pad, pad + content_w, y, dpi);
                         let row_hovered = hovered_id == Some(*id)
                             || focused_id == Some(*id)
                             || hovered_id == Some(*pin_id)
+                            || (*stop_id).is_some_and(|sid| hovered_id == Some(sid))
                             || (*close_id).is_some_and(|cid| hovered_id == Some(cid));
                         if row_hovered {
                             // The hover pill bleeds 4 DIP into the side margins so the
@@ -1596,12 +1601,18 @@ impl FlyoutState<'_> {
                                 sel_fill,
                                 sel_fg,
                             ),
-                            (*close_id, close, '\u{E711}', false, danger_bg, danger_fg),
+                            // Stop is the explicit force-terminate action. It uses the
+                            // Power glyph (same as the "Terminate" context-menu icon)
+                            // on a danger (red) fill so it reads as destructive at a
+                            // glance, distinct from the graceful-close X beside it.
+                            (*stop_id, stop, '\u{E7E8}', false, danger_bg, danger_fg),
+                            (*close_id, close, '\u{E711}', false, hover_bg, text_fg),
                         ] {
                             let Some(btn_id) = btn_id else { continue };
                             let active = hovered_id == Some(btn_id) || focused_id == Some(btn_id);
                             // 30x30 DIP pill: full target width, 6 DIP vertical inset
-                            // inside the 42 DIP row. Close uses the danger (red) fill.
+                            // inside the 42 DIP row. Stop uses the danger (red) fill;
+                            // graceful close stays neutral.
                             let inset = sf(6.0);
                             if active || selected {
                                 d2d.fill_rrect(
@@ -1621,7 +1632,11 @@ impl FlyoutState<'_> {
                                     rect.right as f32,
                                     rect.bottom as f32,
                                 ),
-                                sf(12.0),
+                                if *stop_id == Some(btn_id) {
+                                    sf(13.0)
+                                } else {
+                                    sf(12.0)
+                                },
                                 if active || selected { ink } else { muted_fg },
                             );
                         }

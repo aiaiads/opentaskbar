@@ -207,13 +207,14 @@ fn main() {
         apply_native_flyout_reposition(&settings);
         // UNCLOAKED Start flyout: pin it above the dock Start button. If the
         // reposition thread cannot anchor it, `evaluate_auto_hide` hides the dock.
-        platform::start_menu_state::on_opened(|hwnd| {
+        platform::start_menu_state::on_opened(|hwnd, dock_hwnd| {
             // Invalidate the previous anchor first, even when no dock anchor is
             // available yet, so cached anchored state never hides a fresh menu.
             opentaskbar_shell::flyout_reposition::mark_opened();
-            // Multi-monitor: the dock on the Start window's monitor owns the
-            // anchor; a single global rect would target the wrong screen.
-            let (left, top, right, bottom) = dock::start_button_anchor_for(hwnd);
+            // Multi-monitor: prefer the dock that was actually clicked. Its
+            // press-time button rect (published by `toggle_start_menu`) wins
+            // over a monitor guess from the Start window.
+            let (left, top, right, bottom) = dock::start_button_anchor_for_dock(hwnd, dock_hwnd);
             if left == right || top == bottom {
                 return;
             }

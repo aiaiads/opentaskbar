@@ -138,12 +138,14 @@ fn draw_gdi_text_ignores_empty_strings_without_crashing() {
 fn background_app_targets_do_not_overlap_at_supported_scales() {
     for dpi in [1.0, 1.25, 1.5, 2.0] {
         let right = (300.0 * dpi) as i32;
-        let [app, pin, close] = app_row_targets(12, right, 40, dpi);
+        let [app, pin, stop, close] = app_row_targets(12, right, 40, dpi);
 
         assert!(pt_in_rect(&app, pin.left - 1, 40));
         assert!(!pt_in_rect(&app, pin.left, 40));
         assert!(pt_in_rect(&pin, pin.left, 40));
-        assert!(!pt_in_rect(&pin, close.left, 40));
+        assert!(!pt_in_rect(&pin, stop.left, 40));
+        assert!(pt_in_rect(&stop, stop.left, 40));
+        assert!(!pt_in_rect(&stop, close.left, 40));
         assert!(pt_in_rect(&close, close.left, 40));
         assert!(!pt_in_rect(&close, right, 40));
         assert!(!pt_in_rect(&close, close.left, close.bottom));

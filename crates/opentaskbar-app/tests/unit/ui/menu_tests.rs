@@ -82,6 +82,104 @@ fn native_commands_encode_system_flag_without_losing_the_id() {
 }
 
 #[test]
+fn native_menu_nested_popups_become_submenus_and_keep_system_flag() {
+    use super::{NativeMenuNode, build_native_entries};
+    let nodes = vec![
+        NativeMenuNode::Command {
+            id: 1,
+            label: "Open".into(),
+            system: false,
+        },
+        NativeMenuNode::Separator,
+        NativeMenuNode::Popup {
+            label: "File".into(),
+            children: vec![
+                NativeMenuNode::Command {
+                    id: 7,
+                    label: "Save".into(),
+                    system: false,
+                },
+                NativeMenuNode::Popup {
+                    label: "Recent".into(),
+                    children: vec![NativeMenuNode::Command {
+                        id: 0xF060,
+                        label: "Close".into(),
+                        system: true,
+                    }],
+                },
+            ],
+        },
+    ];
+    let entries = build_native_entries(nodes);
+    assert_eq!(entries.len(), 3);
+    assert!(matches!(entries[1], MenuEntry::Separator));
+    let MenuEntry::Item { id, .. } = entries[0] else {
+        panic!("flat command must stay an item");
+    };
+    assert_eq!(id, encode_native_command(1, false));
+    let MenuEntry::Submenu { label, items, .. } = &entries[2] else {
+        panic!("popup must become a submenu");
+    };
+    assert_eq!(label, "File");
+    assert_eq!(items.len(), 2);
+    let MenuEntry::Submenu { items: nested, .. } = &items[1] else {
+        panic!("nested popup must become a nested submenu");
+    };
+    let MenuEntry::Item { id, .. } = nested[0] else {
+        panic!("nested command must stay an item");
+    };
+    assert_eq!(id, encode_native_command(0xF060, true));
+}
+
+#[test]
+fn native_menu_item_budget_is_bounded() {
+    use super::{NATIVE_MENU_MAX_ITEMS, NativeMenuNode, build_native_entries};
+    let nodes = (0..NATIVE_MENU_MAX_ITEMS + 40)
+        .map(|i| NativeMenuNode::Command {
+            id: i as u32,
+            label: format!("Item {i}"),
+            system: false,
+        })
+        .collect();
+    let entries = build_native_entries(nodes);
+    assert_eq!(entries.len(), NATIVE_MENU_MAX_ITEMS);
+}
+
+#[test]
+fn native_menu_depth_cap_hoists_deep_commands() {
+    use super::{NATIVE_MENU_MAX_DEPTH, NativeMenuNode, build_native_entries};
+    let mut node = NativeMenuNode::Command {
+        id: 9,
+        label: "Deep".into(),
+        system: false,
+    };
+    for level in 0..NATIVE_MENU_MAX_DEPTH + 2 {
+        node = NativeMenuNode::Popup {
+            label: format!("Level {level}"),
+            children: vec![node],
+        };
+    }
+    let entries = build_native_entries(vec![node]);
+    // Once the depth cap is reached the nested popups are hoisted rather than
+    // dropped, so the command is still reachable.
+    let mut current = &entries;
+    loop {
+        if current.len() != 1 {
+            break;
+        }
+        match &current[0] {
+            MenuEntry::Submenu { items, .. } => current = items,
+            MenuEntry::Item { id, .. } => {
+                assert_eq!(*id, 9);
+                return;
+            }
+            MenuEntry::Separator => panic!("unexpected separator"),
+        }
+    }
+    panic!("deep native command was lost");
+}
+
+#[test]
 fn submenu_lifetime_keeps_pointer_on_parent_row_or_submenu() {
     let parent = RECT {
         left: 100,

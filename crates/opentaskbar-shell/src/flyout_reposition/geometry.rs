@@ -229,18 +229,11 @@ pub(crate) fn compute_target_with_alignment(
 ) -> (i32, i32) {
     let gap = scale_px(12, dpi);
     let canvas = is_full_screen_canvas(flyout_width, work.width());
-    // A centered Windows taskbar places Start over the monitor's centered
-    // taskbar group. With left alignment, keep the menu on the actual Start
-    // button anchor instead.
-    let placement_anchor = if canvas && edge == DockEdge::Bottom && !left_aligned {
-        Anchor {
-            left: work.left,
-            right: work.right,
-            ..anchor
-        }
-    } else {
-        anchor
-    };
+    // Always position from the clicked button anchor. Re-centering on the whole
+    // work area for a centered Win11 taskbar drifted the flyout away from the
+    // button the user actually clicked (especially on a magnified or
+    // non-centered dock). `left_inset_dips` below absorbs the canvas offset.
+    let placement_anchor = anchor;
     let bottom_alignment = if canvas && left_aligned {
         PopupAlignment::Start
     } else {

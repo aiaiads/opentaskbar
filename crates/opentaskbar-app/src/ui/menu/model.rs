@@ -1,6 +1,7 @@
 // Best-effort filesystem/registration cleanup; failures are intentionally ignored.
 #![allow(clippy::let_underscore_untyped)]
 use crate::ui::menu::*;
+use windows_sys::Win32::UI::WindowsAndMessaging::GetSubMenu;
 
 pub fn to_app_icon(icon: MenuIcon) -> AppIcon {
     match icon {
@@ -74,8 +75,83 @@ pub fn encode_native_command(id: u32, system: bool) -> u32 {
     }
 }
 
+/// A raw item read from a Win32 menu tree, before it becomes a `MenuEntry`.
+/// Keeping this layer pure makes nested parsing testable without real HWNDs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum NativeMenuNode {
+    Command {
+        id: u32,
+        label: String,
+        system: bool,
+    },
+    Popup {
+        label: String,
+        children: Vec<NativeMenuNode>,
+    },
+    Separator,
+}
+
+/// Maximum recursion depth for native menus (top level is 0). Deep Windows
+/// menus are truncated instead of risking unbounded recursion on malformed data.
+pub(crate) const NATIVE_MENU_MAX_DEPTH: usize = 3;
+/// Hard cap on the number of emitted menu rows across the whole native tree.
+pub(crate) const NATIVE_MENU_MAX_ITEMS: usize = 128;
+
+fn clean_native_label(raw: &[u16]) -> Option<String> {
+    let text = String::from_utf16_lossy(raw)
+        .replace('&', "")
+        .trim()
+        .to_owned();
+    (!text.is_empty()).then_some(text)
+}
+
+/// Pure tree → menu conversion: preserves command ids (including the
+/// `NATIVE_SYS_COMMAND_FLAG` system bit) and builds nested submenu entries.
+pub(crate) fn build_native_entries(nodes: Vec<NativeMenuNode>) -> Vec<MenuEntry> {
+    let mut budget = NATIVE_MENU_MAX_ITEMS;
+    build_native_entries_inner(nodes, 0, &mut budget)
+}
+
+fn build_native_entries_inner(
+    nodes: Vec<NativeMenuNode>,
+    depth: usize,
+    budget: &mut usize,
+) -> Vec<MenuEntry> {
+    let mut out = Vec::new();
+    for node in nodes {
+        if *budget == 0 {
+            break;
+        }
+        *budget -= 1;
+        match node {
+            NativeMenuNode::Command { id, label, system } => {
+                out.push(MenuEntry::item(
+                    encode_native_command(id, system),
+                    MenuIcon::Terminal,
+                    label,
+                ));
+            }
+            NativeMenuNode::Popup { label, children } => {
+                if depth + 1 >= NATIVE_MENU_MAX_DEPTH {
+                    // At the depth limit, hoist the children in place so their
+                    // commands stay reachable instead of vanishing entirely.
+                    let flat = build_native_entries_inner(children, depth + 1, budget);
+                    out.extend(flat);
+                } else {
+                    let items = build_native_entries_inner(children, depth + 1, budget);
+                    if !items.is_empty() {
+                        out.push(MenuEntry::submenu(MenuIcon::Terminal, label, items));
+                    }
+                }
+            }
+            NativeMenuNode::Separator => out.push(MenuEntry::Separator),
+        }
+    }
+    out
+}
+
 /// Reads the target window's own `GetMenu` / `GetSystemMenu` commands (reference
-/// `ApplicationWindowMenu.cs`).
+/// `ApplicationWindowMenu.cs`), recursing into popup submenus.
 ///
 /// Public entry point used by `dock::tray`, the window picker and their tests.
 pub fn native_app_menu_entries(target_hwnd: usize) -> Vec<MenuEntry> {
@@ -83,53 +159,66 @@ pub fn native_app_menu_entries(target_hwnd: usize) -> Vec<MenuEntry> {
         return Vec::new();
     }
     let hwnd = target_hwnd as HWND;
-    let mut out = Vec::new();
+    let mut nodes = Vec::new();
     // SAFETY: `hwnd` is a caller-supplied live window; menu handles belong to it.
+    // Menu handles are only used synchronously while the window is alive.
     unsafe {
         for (menu, system) in [(GetMenu(hwnd), false), (GetSystemMenu(hwnd, 0), true)] {
             if menu.is_null() {
                 continue;
             }
-            let count = GetMenuItemCount(menu).max(0) as usize;
-            for pos in 0..count.min(64) {
-                let id = GetMenuItemID(menu, pos as i32);
-                if id == u32::MAX {
-                    // Separator or submenu entry: expose only separators for now.
-                    let mut probe = [0u16; 2];
-                    let len =
-                        GetMenuStringW(menu, pos as u32, probe.as_mut_ptr(), 2, MF_BYPOSITION);
-                    if len == 0 {
-                        out.push(MenuEntry::Separator);
-                    }
-                    continue;
-                }
-                let mut label = vec![0u16; 128];
-                let len = GetMenuStringW(
-                    menu,
-                    pos as u32,
-                    label.as_mut_ptr(),
-                    label.len() as i32,
-                    MF_BYPOSITION,
-                );
-                if len <= 0 {
-                    continue;
-                }
-                let text = String::from_utf16_lossy(&label[..len as usize])
-                    .replace('&', "")
-                    .trim()
-                    .to_owned();
-                if text.is_empty() {
-                    continue;
-                }
-                out.push(MenuEntry::item(
-                    encode_native_command(id, system),
-                    MenuIcon::Terminal,
-                    text,
-                ));
-            }
+            nodes.extend(read_native_menu_nodes(menu, system, 0));
         }
     }
-    out
+    build_native_entries(nodes)
+}
+
+/// Reads one Win32 menu (and its popups) into the pure node tree.
+///
+/// # Safety
+/// `menu` must be a live HMENU (or popup) belonging to the target window.
+unsafe fn read_native_menu_nodes(menu: HWND, system: bool, depth: usize) -> Vec<NativeMenuNode> {
+    if menu.is_null() || depth > NATIVE_MENU_MAX_DEPTH {
+        return Vec::new();
+    }
+    // SAFETY: all calls below operate on `menu` (or a popup obtained from it),
+    // which the caller guarantees is a live menu handle for this window.
+    unsafe {
+        let mut out = Vec::new();
+        let count = GetMenuItemCount(menu).max(0) as usize;
+        for pos in 0..count.min(64) {
+            let mut label = vec![0u16; 128];
+            let len = GetMenuStringW(
+                menu,
+                pos as u32,
+                label.as_mut_ptr(),
+                label.len() as i32,
+                MF_BYPOSITION,
+            );
+            let id = GetMenuItemID(menu, pos as i32);
+            if id == u32::MAX {
+                // SAFETY: `pos` was validated by GetMenuItemCount on the same menu.
+                let submenu = GetSubMenu(menu, pos as i32);
+                if !submenu.is_null() {
+                    // SAFETY: popup handles returned by GetSubMenu belong to the same live menu tree.
+                    let children = read_native_menu_nodes(submenu, system, depth + 1);
+                    if let Some(label) = clean_native_label(&label[..len.max(0) as usize]) {
+                        out.push(NativeMenuNode::Popup { label, children });
+                    } else {
+                        out.extend(children);
+                    }
+                } else if len == 0 {
+                    out.push(NativeMenuNode::Separator);
+                }
+                continue;
+            }
+            let Some(label) = clean_native_label(&label[..len.max(0) as usize]) else {
+                continue;
+            };
+            out.push(NativeMenuNode::Command { id, label, system });
+        }
+        out
+    }
 }
 
 /// Executes a native menu command on the target window via `WM_COMMAND` / `WM_SYSCOMMAND`.

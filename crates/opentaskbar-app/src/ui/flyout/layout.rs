@@ -222,17 +222,23 @@ pub fn draw_slider_track(
     d2d.stroke_circle(tx, mid_y, thumb_r, ring_col, sf(1.6).max(1.2));
 }
 
-/// Background-app row: `[app | pin | close]`. The two actions are 30 DIP square pills
-/// separated by a 5 DIP gap; the gap belongs to no target.
-pub fn app_row_targets(left: i32, right: i32, top: i32, dpi: f32) -> [RECT; 3] {
+/// Background-app row: `[app | pin | stop | close]`.
+///
+/// Three 30 DIP square action pills are separated by 5 DIP gaps; a gap belongs
+/// to no target. `stop` force-terminates the owning process (`PROCESS_TERMINATE`)
+/// while `close` sends `WM_CLOSE` for a graceful shutdown — both stay visible so
+/// the user can pick the explicit stop action restored in the tray flyout.
+pub fn app_row_targets(left: i32, right: i32, top: i32, dpi: f32) -> [RECT; 4] {
     let action_w = (30.0 * dpi).round() as i32;
     let gap = (5.0 * dpi).round() as i32;
     let bottom = top + (42.0 * dpi).round() as i32;
-    let pin_left = right - action_w * 2 - gap;
+    let pin_left = right - action_w * 3 - gap * 2;
+    let stop_left = right - action_w * 2 - gap;
     let close_left = right - action_w;
     [
         (left, pin_left),
-        (pin_left, close_left - gap),
+        (pin_left, stop_left - gap),
+        (stop_left, close_left - gap),
         (close_left, right),
     ]
     .map(|(left, right)| RECT {
@@ -592,11 +598,12 @@ pub fn layout_flyout(spec: &FlyoutSpec, width_px: i32, dpi: f32) -> (i32, i32, V
             FlyoutBlock::AppRow {
                 id: menu_id,
                 pin_id,
+                stop_id,
                 close_id,
                 ..
             } => {
                 let rects = app_row_targets(pad, pad + content_w, y, dpi);
-                for (id, rect) in [Some(*menu_id), Some(*pin_id), *close_id]
+                for (id, rect) in [Some(*menu_id), Some(*pin_id), *stop_id, *close_id]
                     .into_iter()
                     .zip(rects)
                 {

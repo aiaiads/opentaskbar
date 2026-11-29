@@ -516,6 +516,9 @@ struct VirtualList {
     cached_query: String,
     cached_fingerprint: u64,
     scroll_top: usize,
+    /// True after a wheel scroll so the render pass does not drag the viewport
+    /// back to the active row. Keyboard navigation clears it again.
+    user_scrolled: bool,
 }
 
 thread_local! {

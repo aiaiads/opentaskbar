@@ -142,6 +142,62 @@ pub fn shell_button_anchor_for(hwnd: usize, kind: FlyoutKind) -> (i32, i32, i32,
     select_anchor_for(&anchors, kind, hwnd, monitor_of)
 }
 
+/// Picks the anchor for a flyout opened by a *known* dock. When the clicked
+/// dock has a valid rect, that rect wins outright; a monitor match on the
+/// flyout HWND is only a fallback. Pure so multi-monitor and per-kind choices
+/// stay unit testable.
+#[must_use]
+pub fn select_anchor_for_owner(
+    anchors: &[AnchorEntry],
+    kind: FlyoutKind,
+    owner_hwnd: usize,
+    flyout_hwnd: usize,
+    monitor_of: impl Fn(usize) -> usize,
+) -> (i32, i32, i32, i32) {
+    if owner_hwnd != 0 {
+        let owned = anchors
+            .iter()
+            .find(|(dock_hwnd, k, rect)| {
+                *dock_hwnd == owner_hwnd && *k == kind && anchor_is_valid(*rect)
+            })
+            .map(|(_, _, rect)| *rect);
+        if let Some(rect) = owned {
+            return rect;
+        }
+    }
+    select_anchor_for(anchors, kind, flyout_hwnd, monitor_of)
+}
+
+/// Start lookup used by `on_opened` when the clicked dock is known. The owning
+/// dock's rect wins over a monitor guess from the Start window.
+pub fn start_button_anchor_for_dock(flyout_hwnd: usize, dock_hwnd: usize) -> (i32, i32, i32, i32) {
+    let Ok(anchors) = SHELL_BUTTON_ANCHORS.lock() else {
+        return (0, 0, 0, 0);
+    };
+    let monitor_of = |handle: usize| -> usize {
+        if handle == 0 {
+            return 0;
+        }
+        // SAFETY: monitor queries tolerate stale handles and return NULL.
+        unsafe { MonitorFromWindow(handle as HWND, MONITOR_DEFAULTTONEAREST) as usize }
+    };
+    let selected = select_anchor_for_owner(
+        &anchors,
+        FlyoutKind::Start,
+        dock_hwnd,
+        flyout_hwnd,
+        monitor_of,
+    );
+    // The rect captured at press wins whenever it is valid, even if the
+    // registry refresh has not landed yet on the WinEvent thread.
+    let (owner, clicked) = crate::platform::start_menu_state::pressed_start_anchor();
+    if owner == dock_hwnd && dock_hwnd != 0 {
+        crate::platform::start_menu_state::choose_start_anchor(clicked, selected)
+    } else {
+        selected
+    }
+}
+
 /// Back-compatible per-monitor Start lookup used by `on_opened`.
 pub fn start_button_anchor_for(hwnd: usize) -> (i32, i32, i32, i32) {
     shell_button_anchor_for(hwnd, FlyoutKind::Start)

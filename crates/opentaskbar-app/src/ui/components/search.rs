@@ -77,6 +77,25 @@ pub fn clamp_scroll_top(top: usize, len: usize, viewport: usize) -> usize {
     top.min(len.saturating_sub(viewport))
 }
 
+/// Maps one raw wheel delta (in pixels) to a new virtualized `scroll_top`.
+///
+/// Mirrors GPUI's `ScrollDelta::pixel_delta(px(SEARCH_ROW_H_PX))` followed by
+/// the same row rounding and clamp used by the wheel event handler, but stays
+/// free of window/app state so it can be unit tested exhaustively.
+#[must_use]
+pub fn scroll_top_from_wheel(
+    scroll_top: usize,
+    delta_px: f32,
+    len: usize,
+    viewport: usize,
+) -> usize {
+    if delta_px == 0.0 {
+        return clamp_scroll_top(scroll_top, len, viewport);
+    }
+    let rows = (delta_px / SEARCH_ROW_H_PX).round() as isize;
+    clamp_scroll_top((scroll_top as isize + rows).max(0) as usize, len, viewport)
+}
+
 /// Half-open range of filtered rows that should be materialised by the
 /// virtualized dropdown. Overscan is clamped at both ends so a short list never
 /// produces indices outside `0..total`.
@@ -262,6 +281,7 @@ pub fn searchable_dropdown(
             let changed = slot.debounce.observe(&state.query, now);
             if changed {
                 slot.scroll_top = 0;
+                slot.user_scrolled = false;
             }
             let settled = !changed && slot.debounce.settled(now);
             if !settled
@@ -272,11 +292,15 @@ pub fn searchable_dropdown(
                 slot.cached_query = state.query.clone();
                 slot.cached_fingerprint = fingerprint;
             }
-            slot.scroll_top = clamp_scroll_top(
-                scroll_top_for_active(state.active, slot.scroll_top, SEARCH_VIEWPORT_ROWS),
-                slot.cached.len(),
-                SEARCH_VIEWPORT_ROWS,
-            );
+            // Only the keyboard handler drags the viewport to the active row.
+            // A wheel-driven offset must survive the next repaint, otherwise the
+            // scroll would snap straight back to row zero.
+            if !slot.user_scrolled {
+                slot.scroll_top =
+                    scroll_top_for_active(state.active, slot.scroll_top, SEARCH_VIEWPORT_ROWS);
+            }
+            slot.scroll_top =
+                clamp_scroll_top(slot.scroll_top, slot.cached.len(), SEARCH_VIEWPORT_ROWS);
             (
                 slot.cached.clone(),
                 visible_row_range(
@@ -322,6 +346,9 @@ pub fn searchable_dropdown(
                         let next_active = read_active(cx).min(len.saturating_sub(1));
                         SEARCH_LISTS.with(|lists| {
                             if let Some(slot) = lists.borrow_mut().get_mut(&key_scroll_id) {
+                                // Keyboard navigation resumes following the active
+                                // row after a wheel-driven offset.
+                                slot.user_scrolled = false;
                                 slot.scroll_top = clamp_scroll_top(
                                     scroll_top_for_active(
                                         next_active,
@@ -369,28 +396,35 @@ pub fn searchable_dropdown(
             .flex_col()
             .gap(px(2.0));
 
-        // Wheel paging updates the virtual scroll offset instead of relying on
-        // a native scroll container that would need every row to exist.
-        let menu_base = menu_base.on_scroll_wheel(move |event, _window, cx| {
-            let delta: f32 = event.delta.pixel_delta(px(SEARCH_ROW_H_PX)).y.into();
-            if delta == 0.0 {
-                return;
-            }
-            let rows = (delta / SEARCH_ROW_H_PX).round() as isize;
-            SEARCH_LISTS.with(|lists| {
-                if let Some(slot) = lists.borrow_mut().get_mut(&wheel_id) {
-                    slot.scroll_top = clamp_scroll_top(
-                        (slot.scroll_top as isize + rows).max(0) as usize,
-                        slot.cached.len(),
-                        SEARCH_VIEWPORT_ROWS,
-                    );
-                }
-            });
-            cx.refresh_windows();
-        });
-
         let mut menu_list = menu_base
             .id(SharedString::from(format!("sdd-menu-{id}")))
+            // Wheel paging updates the virtual scroll offset instead of relying on
+            // a native scroll container that would need every row to exist. The
+            // listener lives on the same element as the stable `id()` so GPUI can
+            // dispatch wheel events to the popover even though its body is drawn
+            // deferred with a prepaint-only offset.
+            .on_scroll_wheel(move |event, _window, cx| {
+                let delta_px: f32 = event.delta.pixel_delta(px(SEARCH_ROW_H_PX)).y.into();
+                if delta_px == 0.0 {
+                    return;
+                }
+                SEARCH_LISTS.with(|lists| {
+                    if let Some(slot) = lists.borrow_mut().get_mut(&wheel_id) {
+                        slot.scroll_top = scroll_top_from_wheel(
+                            slot.scroll_top,
+                            delta_px,
+                            slot.cached.len(),
+                            SEARCH_VIEWPORT_ROWS,
+                        );
+                        // Keep the new offset across the repaint triggered below.
+                        slot.user_scrolled = true;
+                    }
+                });
+                // The wheel belongs to the dropdown, not to the enclosing
+                // `settings-scroll`; stop the bubble before it scrolls the page.
+                cx.stop_propagation();
+                cx.refresh_windows();
+            })
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
                 div()
