@@ -36,12 +36,18 @@ Before submitting a pull request, also run the same gates as CI:
 cargo check --workspace
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
+cargo deny check
+cargo xtask gate policy
+cargo xtask gate i18n
 cargo test --workspace
 ```
+
+MSRV and repository hygiene are checked by CI's `static-analysis` job (`cargo +1.95 check`, `taplo fmt --check`, `cargo machete`). Run them locally when changing dependencies or manifests.
 
 Locale and release changes have dedicated gates:
 ```pwsh
 cargo xtask gate locale
+cargo xtask gate i18n
 cargo xtask gate version --tag vX.Y.Z-dev
 ```
 

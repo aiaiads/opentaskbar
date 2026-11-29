@@ -1,5 +1,18 @@
 //! Core settings, logging, localization, and single-instance coordination for OpenTaskbar.
 
+// Tests exercise failure paths by design: `unwrap`/`expect`/`panic!` keep assertions
+// terse, and `let _ = ...` is best-effort cleanup of temp files/directories.
+#![cfg_attr(
+    test,
+    allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::let_underscore_must_use,
+        clippy::let_underscore_untyped
+    )
+)]
+
 pub mod dynamic_island;
 pub mod hotkey;
 pub mod i18n;

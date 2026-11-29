@@ -63,9 +63,10 @@ pub fn run(tag: Option<String>, output_dir: Option<String>) -> Result<String, Ve
             "Tag must look like v0.3.5-dev, v0.3.5-dev.2 or v0.3.5-stable (got: {tag})."
         )]);
     };
-    let directory: PathBuf = output_dir
-        .map(|value| repo_path(&value))
-        .unwrap_or_else(|| crate::repo_root().join("artifacts/release"));
+    let directory: PathBuf = output_dir.map_or_else(
+        || crate::repo_root().join("artifacts/release"),
+        |value| repo_path(&value),
+    );
 
     let installer_path = directory.join(format!("OpenTaskbar-{tag}-winget-installer.yaml"));
     let default_path = directory.join(format!("OpenTaskbar-{tag}-winget-default.yaml"));

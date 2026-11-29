@@ -1,0 +1,566 @@
+//! i18n lint gate.
+//!
+//! `loc::t()` falls back to the key itself when a key is missing, so a typo in a
+//! literal key silently renders English "KeyName" in every locale. This gate checks
+//! every literal key used in Rust source against all 14 catalogs, and forbids bare
+//! string literals in the text positions of UI helper calls (symbols/glyphs aside).
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use crate::repo_root;
+
+/// Marker words are learned from each catalog itself: the most frequent tokens that
+/// occur in that locale but NOT in en-US. Adding a new language needs no lint change.
+const MIN_MARKER_FREQUENCY: usize = 2;
+
+/// Helper name → indices of arguments that are user-visible text.
+const TEXT_ARGS: &[(&str, &[usize])] = &[
+    ("button", &[2]),
+    ("button_with_state", &[2]),
+    ("card_button", &[3]),
+    ("compact_card_button", &[2]),
+    ("segmented_item", &[2]),
+    ("live_slider", &[4]),
+    ("stepper", &[3]),
+    ("sidebar_nav_item", &[3]),
+    ("section_card", &[1]),
+    ("setting_row", &[2]),
+    ("setting_row_desc", &[2, 3]),
+    ("setting_row_with_id", &[5]),
+    ("setting_row_with_id_desc", &[5, 6]),
+    ("badge", &[1]),
+    ("target_row", &[3]),
+    ("target_row_desc", &[3, 4]),
+    ("setting_slider", &[4]),
+    ("dropdown_labeled", &[3]),
+    ("searchable_dropdown", &[6, 7]),
+];
+
+fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            rust_files(&path, out);
+        } else if path.extension().is_some_and(|ext| ext == "rs") {
+            out.push(path);
+        }
+    }
+}
+
+fn line_of(text: &str, offset: usize) -> usize {
+    text[..offset.min(text.len())]
+        .bytes()
+        .filter(|byte| *byte == b'\n')
+        .count()
+        + 1
+}
+
+/// Finds `name(...)` calls with their top-level argument slices and byte offsets.
+fn find_calls(text: &str, name: &str) -> Vec<(usize, Vec<String>)> {
+    let mut calls = Vec::new();
+    let mut search = 0;
+    while let Some(index) = text[search..].find(name) {
+        let start = search + index;
+        let boundary_before = text[..start]
+            .chars()
+            .next_back()
+            .is_some_and(|ch| ch.is_ascii_alphanumeric() || ch == '_');
+        let after = text.as_bytes().get(start + name.len()).copied();
+        let boundary_after = after.is_some_and(|byte| byte.is_ascii_alphanumeric() || byte == b'_');
+        if boundary_before || boundary_after || after != Some(b'(') {
+            search = start + name.len();
+            continue;
+        }
+        let mut depth = 0usize;
+        let mut in_string = false;
+        let mut escaped = false;
+        let mut arg_start = start + name.len() + 1;
+        let mut args = Vec::new();
+        let mut pos = arg_start;
+        while pos < text.len() {
+            let byte = text.as_bytes()[pos];
+            if in_string {
+                if escaped {
+                    escaped = false;
+                } else if byte == b'\\' {
+                    escaped = true;
+                } else if byte == b'"' {
+                    in_string = false;
+                }
+            } else {
+                match byte {
+                    b'"' => in_string = true,
+                    b'(' | b'[' | b'{' => depth += 1,
+                    b')' if depth == 0 => {
+                        args.push(text[arg_start..pos].trim().to_owned());
+                        break;
+                    }
+                    b')' | b']' | b'}' => depth = depth.saturating_sub(1),
+                    b',' if depth == 0 => {
+                        args.push(text[arg_start..pos].trim().to_owned());
+                        arg_start = pos + 1;
+                    }
+                    _ => {}
+                }
+            }
+            pos += 1;
+        }
+        calls.push((start, args));
+        search = pos.max(start + name.len());
+    }
+    calls
+}
+
+fn is_bare_literal(arg: &str) -> bool {
+    let value = arg.trim();
+    value.starts_with('"') && value.ends_with('"') && value.len() >= 2
+}
+
+/// Symbols such as `▲`, `▼`, `×` and glyph literals are not translatable text.
+fn is_symbol(arg: &str) -> bool {
+    let value = arg.trim();
+    let inner = &value[1..value.len() - 1];
+    inner.is_empty() || inner.starts_with("\\u{") || inner.chars().all(|ch| !ch.is_alphanumeric())
+}
+
+fn literal_keys(text: &str) -> Vec<String> {
+    let mut keys = Vec::new();
+    for prefix in ["loc::t(\"", "loc::t_fmt(\""] {
+        let mut search = 0;
+        while let Some(index) = text[search..].find(prefix) {
+            let start = search + index + prefix.len();
+            if let Some(end) = text[start..].find('"') {
+                keys.push(text[start..start + end].to_owned());
+                search = start + end + 1;
+            } else {
+                break;
+            }
+        }
+    }
+    keys
+}
+
+/// Scripts that must never appear in a given locale's values.
+fn foreign_script(locale: &str, value: &str) -> Option<&'static str> {
+    for ch in value.chars() {
+        let code = ch as u32;
+        if matches!(ch, 'ı' | 'İ' | 'ş' | 'Ş' | 'ğ' | 'Ğ') && locale != "tr-TR" {
+            return Some("Turkish-specific letter");
+        }
+        if (0x0400..=0x04FF).contains(&code) && !matches!(locale, "ru-RU" | "uk-UA") {
+            return Some("Cyrillic");
+        }
+        if (0x3040..=0x30FF).contains(&code) && locale != "ja-JP" {
+            return Some("Japanese kana");
+        }
+        if (0xAC00..=0xD7AF).contains(&code) && locale != "ko-KR" {
+            return Some("Hangul");
+        }
+        if (0x4E00..=0x9FFF).contains(&code) && !matches!(locale, "ja-JP" | "ko-KR" | "zh-CN") {
+            return Some("CJK ideograph");
+        }
+        if (0x0370..=0x03FF).contains(&code) || (0x0600..=0x06FF).contains(&code) {
+            return Some("Greek/Arabic script");
+        }
+    }
+    None
+}
+
+/// Reads the one authoritative language list (`opentaskbar_core::i18n::LANGUAGES`)
+/// so adding a locale never requires editing this gate.
+fn locales_from_source(root: &Path, errors: &mut Vec<String>) -> Vec<String> {
+    let path = root.join("crates/opentaskbar-core/src/i18n.rs");
+    let Ok(source) = fs::read_to_string(path) else {
+        errors.push("Cannot read i18n.rs for the language list".to_owned());
+        return Vec::new();
+    };
+    let Some(list) = source.split("pub const LANGUAGES").nth(1) else {
+        errors.push("LANGUAGES not found in i18n.rs".to_owned());
+        return Vec::new();
+    };
+    let Some(block) = list.split("];").next() else {
+        return Vec::new();
+    };
+    block
+        .split('(')
+        .filter_map(|piece| piece.split('"').nth(1).map(str::to_owned))
+        .filter(|tag| tag.contains('-'))
+        .collect()
+}
+
+fn tokens(value: &str) -> Vec<String> {
+    value
+        .to_lowercase()
+        .split(|ch: char| !ch.is_alphanumeric())
+        .filter(|token| !token.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Learns one distinctive token per locale from its own catalog: a token appearing in
+/// at least MIN_MARKER_FREQUENCY values of that locale but never in en-US.
+fn learn_markers(
+    catalogs: &[(String, Vec<(String, String)>)],
+    english: &[(String, String)],
+) -> Vec<(String, Vec<String>)> {
+    // Cyrillic locales share most vocabulary; marker-based cross-language detection
+    // would produce false positives between Russian and Ukrainian.
+    let cyrillic = |locale: &str| matches!(locale, "ru-RU" | "uk-UA");
+    let english_words: std::collections::HashSet<String> = english
+        .iter()
+        .flat_map(|(_, value)| tokens(value))
+        .chain(
+            crate::locale_groups::CATEGORIES
+                .iter()
+                .map(|c| (*c).to_owned()),
+        )
+        .collect();
+    catalogs
+        .iter()
+        .filter(|(locale, _)| locale != "en-US" && !cyrillic(locale))
+        .map(|(locale, entries)| {
+            let mut counts: std::collections::HashMap<String, usize> =
+                std::collections::HashMap::new();
+            for (_, value) in entries {
+                for word in tokens(value) {
+                    if !english_words.contains(&word)
+                        && !crate::locale_groups::CATEGORIES.contains(&word.as_str())
+                        && word.chars().count() >= 3
+                    {
+                        *counts.entry(word).or_default() += 1;
+                    }
+                }
+            }
+            let mut learned: Vec<(usize, String)> = counts
+                .into_iter()
+                .filter(|(_, count)| *count >= MIN_MARKER_FREQUENCY)
+                .map(|(word, count)| (count, word))
+                .collect();
+            learned.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+            (
+                locale.clone(),
+                learned.into_iter().take(16).map(|(_, word)| word).collect(),
+            )
+        })
+        .collect()
+}
+
+fn marker_counts<'a>(value: &str, markers: &'a [(String, Vec<String>)]) -> Vec<(&'a str, usize)> {
+    let value_tokens = tokens(value);
+    markers
+        .iter()
+        .filter_map(|(locale, words)| {
+            let count = words
+                .iter()
+                .filter(|word| value_tokens.iter().any(|token| token == *word))
+                .count();
+            (count > 0).then_some((locale.as_str(), count))
+        })
+        .collect()
+}
+
+/// Values that are legitimately identical across locales: format-only strings,
+/// product names and conventional technical terms.
+const SHARED_VALUE_KEYS: &[&str] = &[
+    "WiFi",
+    "RadioWifi",
+    "Bluetooth",
+    "RadioBluetooth",
+    "Windows",
+    "OpenTerminal",
+    "LauncherWifi",
+    "LauncherWindowsUpdate",
+    "GitHub",
+    "SearchLabelGitHub",
+    "Dock",
+    "DynamicIslandTitle",
+    "OpenTaskbar",
+    "Ok",
+    "Cancel",
+    "Percent",
+    "BatteryPercent",
+    "OpacityPercent",
+    "GpuCelsius",
+    "GpuFahrenheit",
+    "FisheyeNormal",
+    "FisheyeAuto",
+    "AnimationFpsAuto",
+    "AnimationFpsAutoWithCap",
+    "AnimationFpsValue",
+    "DimensionWithUnit",
+    "PixelsValue",
+    "AiUsagePlan",
+    "BackupErrorWithPath",
+    "SettingsSaveErrorWithReason",
+    "SettingsSearchResultLocation",
+    "AiUsageStatusWithSource",
+    "AiUsageEnvActiveWithVariable",
+    "AiUsageApiKeyPlaceholderWithVariable",
+    "RestoreIgnoredCount",
+    "BorderStyleRowLabel",
+    "WeatherCityWithUnit",
+    "StatsCpuRamSummary",
+    "HotkeyConflictPair",
+    "HotkeyConflictWithDetail",
+    "MillisecondsSuffix",
+    "MinutesSuffix",
+    "TodoIcalUrlPlaceholder",
+    "DateFormatMmDdYyyy",
+    "DateFormatDdMmYyyy",
+    "DateFormatYyyyMmDd",
+    "DateFormatDdMmYyyy",
+    "DateFormatDdMmYyyyDots",
+    "WeatherWindSpeedMph",
+];
+
+fn is_format_or_term(key: &str, value: &str) -> bool {
+    if SHARED_VALUE_KEYS.contains(&key) {
+        return true;
+    }
+    let stripped = value
+        .replace("{0}", "")
+        .replace("{1}", "")
+        .replace("{2}", "")
+        .replace("%LOCALAPPDATA%", "")
+        .trim()
+        .to_owned();
+    // URL, hotkey, unit/format pattern or symbol-only value.
+    stripped.is_empty()
+        || value.starts_with("https://")
+        || value.starts_with("Win+")
+        || value.starts_with("CTRL+")
+        || stripped.chars().all(|ch| !ch.is_alphabetic())
+}
+
+/// Flags values that still look like another language (typically untranslated English).
+/// Existing catalogs still contain a large legacy debt of values identical to en-US.
+/// New ones must not be added, but the debt is reported as a warning with a baseline count.
+const UNTRANSLATED_BASELINE: usize = 630;
+
+fn check_language_mix(
+    catalogs: &[(String, Vec<(String, String)>)],
+    english: &[(String, String)],
+    markers: &[(String, Vec<String>)],
+    errors: &mut Vec<String>,
+) -> usize {
+    let mut unchanged = 0usize;
+    for (locale, entries) in catalogs {
+        if locale == "en-US" {
+            continue;
+        }
+        for (key, value) in entries {
+            if value.chars().count() < 4 {
+                continue;
+            }
+            // Untranslated values are byte-identical to en-US and contain none of this
+            // locale's distinctive markers. Format strings and product names are allowed.
+            if let Some((_, en_value)) = english.iter().find(|(name, _)| name == key)
+                && value == en_value
+                && !is_format_or_term(key, value)
+                && !marker_counts(value, markers)
+                    .iter()
+                    .any(|(name, count)| name == locale && *count > 0)
+            {
+                unchanged += 1;
+                if unchanged > UNTRANSLATED_BASELINE {
+                    errors.push(format!(
+                        "{locale}/{key}: NEW untranslated value (baseline {UNTRANSLATED_BASELINE} exceeded): {value}"
+                    ));
+                }
+                continue;
+            }
+            if value.chars().count() < 8 {
+                continue;
+            }
+            if let Some(script) = foreign_script(locale, value) {
+                errors.push(format!(
+                    "{locale}/{key}: value contains {script} outside its locale: {value}"
+                ));
+            }
+            let counts = marker_counts(value, markers);
+            let own = counts
+                .iter()
+                .find(|(name, _)| name == locale)
+                .map_or(0, |(_, count)| *count);
+            if let Some((foreign, count)) = counts
+                .iter()
+                .filter(|(name, _)| name != locale)
+                .max_by_key(|(_, count)| *count)
+                && *count >= 2
+                && *count > own
+            {
+                errors.push(format!(
+                    "{locale}/{key}: value looks like {foreign}, not {locale}: {value}"
+                ));
+            }
+        }
+    }
+    unchanged
+}
+
+pub fn run() -> Result<String, Vec<String>> {
+    let root = repo_root();
+    let mut errors = Vec::new();
+
+    let mut catalogs: Vec<(String, Vec<(String, String)>)> = Vec::new();
+    let locales = locales_from_source(&root, &mut errors);
+    for locale in &locales {
+        let path = root
+            .join("crates/opentaskbar-core/locales")
+            .join(format!("{locale}.json"));
+        let Ok(raw) = fs::read_to_string(&path) else {
+            errors.push(format!("Missing locale catalog: {}", path.display()));
+            continue;
+        };
+        match serde_json::from_str::<serde_json::Value>(&raw) {
+            Ok(value) => {
+                let entries: Vec<(String, String)> = value
+                    .as_object()
+                    .map(|object| {
+                        object
+                            .iter()
+                            .flat_map(|(category, group)| {
+                                let mut out = Vec::new();
+                                if let Some(group) = group.as_object() {
+                                    for (key, entry) in group {
+                                        out.push((
+                                            format!("{category}.{key}"),
+                                            entry.as_str().unwrap_or_default().to_owned(),
+                                        ));
+                                    }
+                                }
+                                out
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                catalogs.push((locale.clone(), entries));
+            }
+            Err(error) => errors.push(format!("Invalid locale catalog {locale}: {error}")),
+        }
+    }
+
+    let mut files = Vec::new();
+    for crate_name in ["opentaskbar-core", "opentaskbar-app"] {
+        rust_files(
+            &root.join("crates").join(crate_name).join("src"),
+            &mut files,
+        );
+    }
+
+    let mut checked_keys = 0usize;
+    let mut checked_calls = 0usize;
+    for file in files {
+        let Ok(text) = fs::read_to_string(&file) else {
+            continue;
+        };
+        let display = file.display();
+
+        for key in literal_keys(&text) {
+            checked_keys += 1;
+            let path = crate::locale_groups::path_for(&key);
+            for (locale, entries) in &catalogs {
+                if !entries.iter().any(|(name, _)| name == &path) {
+                    errors.push(format!("{display}: missing i18n key `{key}` in {locale}"));
+                }
+            }
+        }
+
+        for (name, indices) in TEXT_ARGS {
+            for (offset, args) in find_calls(&text, name) {
+                for index in indices.iter().copied() {
+                    if let Some(arg) = args.get(index)
+                        && is_bare_literal(arg)
+                        && !is_symbol(arg)
+                    {
+                        errors.push(format!(
+                            "{display}:{}: hardcoded text passed to `{name}` argument #{index}: {arg}",
+                            line_of(&text, offset)
+                        ));
+                    }
+                    checked_calls += 1;
+                }
+            }
+        }
+    }
+
+    let english = catalogs
+        .iter()
+        .find(|(locale, _)| locale == "en-US")
+        .map(|(_, entries)| entries.clone())
+        .unwrap_or_default();
+    let markers = learn_markers(&catalogs, &english);
+    let unchanged = check_language_mix(&catalogs, &english, &markers, &mut errors);
+
+    if errors.is_empty() {
+        Ok(format!(
+            "i18n gate OK: {checked_keys} literal keys, {checked_calls} UI text arguments, 14 locale catalogs; untranslated legacy debt: {unchanged}/{UNTRANSLATED_BASELINE}"
+        ))
+    } else {
+        Err(errors)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detects_foreign_scripts_and_turkish_letters() {
+        assert_eq!(foreign_script("tr-TR", "Merhaba dünya"), None);
+        assert_eq!(foreign_script("de-DE", "Einstellungen"), None);
+        assert_eq!(
+            foreign_script("de-DE", "İçin"),
+            Some("Turkish-specific letter")
+        );
+        assert_eq!(foreign_script("tr-TR", "Настройки"), Some("Cyrillic"));
+        assert_eq!(foreign_script("en-US", "設定"), Some("CJK ideograph"));
+        assert_eq!(foreign_script("zh-CN", "設定"), None);
+    }
+
+    #[test]
+    fn learns_markers_from_catalogs() {
+        let english = vec![
+            ("Settings".to_owned(), "Settings".to_owned()),
+            ("Cancel".to_owned(), "Cancel".to_owned()),
+        ];
+        let turkish = vec![
+            ("Settings".to_owned(), "Ayarlar".to_owned()),
+            ("Cancel".to_owned(), "İptal".to_owned()),
+            ("Save".to_owned(), "Ayarlar".to_owned()),
+        ];
+        let markers = learn_markers(&[("tr-TR".to_owned(), turkish)], &english);
+        assert!(markers[0].1.contains(&"ayarlar".to_owned()));
+        assert!(
+            marker_counts("Ayarlar ve hava durumu", &markers)
+                .iter()
+                .any(|(locale, _)| *locale == "tr-TR")
+        );
+    }
+
+    #[test]
+    fn language_list_comes_from_core_source() {
+        let root = repo_root();
+        let mut errors = Vec::new();
+        let locales = locales_from_source(&root, &mut errors);
+        assert!(errors.is_empty());
+        assert!(locales.contains(&"tr-TR".to_owned()));
+        assert_eq!(locales.len(), 14);
+    }
+
+    #[test]
+    fn finds_literal_keys_and_hardcoded_helper_text() {
+        let source = "let a = loc::t(\"SettingsTitle\");\nbutton(\"btn-x\", t, \"Save\", ButtonVariant::Primary, cx.listener(|_,_,_,_| {}));";
+        assert_eq!(literal_keys(source), vec!["SettingsTitle"]);
+        let calls = find_calls(source, "button");
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].1.get(2).map(String::as_str), Some("\"Save\""));
+        assert!(is_bare_literal("\"Save\""));
+        assert!(is_symbol("\"▲\""));
+        assert!(!is_symbol("\"Save\""));
+    }
+}

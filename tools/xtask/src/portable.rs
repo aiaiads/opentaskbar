@@ -59,7 +59,11 @@ fn sidecar_dlls(directory: &Path) -> Result<Vec<String>, String> {
         let entry = entry.map_err(|error| format!("Cannot read directory entry: {error}"))?;
         let name = entry.file_name().to_string_lossy().into_owned();
         let lower = name.to_ascii_lowercase();
-        if lower.ends_with(".dll") && !lower.starts_with("api-ms-win-") {
+        if std::path::Path::new(&lower)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("dll"))
+            && !lower.starts_with("api-ms-win-")
+        {
             names.push(name);
         }
     }
@@ -110,9 +114,10 @@ pub fn run(
     executable_name: Option<String>,
     architecture: Option<String>,
 ) -> Result<String, Vec<String>> {
-    let directory = output_dir
-        .map(|value| repo_path(&value))
-        .unwrap_or_else(|| crate::repo_root().join("artifacts/release"));
+    let directory = output_dir.map_or_else(
+        || crate::repo_root().join("artifacts/release"),
+        |value| repo_path(&value),
+    );
     let name = executable_name.unwrap_or_else(|| "OpenTaskbar-x64.exe".to_owned());
     let architecture = architecture
         .or_else(|| infer_architecture(&name).map(str::to_owned))

@@ -4,11 +4,22 @@
 //! with the Rust workspace: locale parity, release version, portable EXE,
 //! package-manager manifests and the MSI installer contract. Publishing and
 //! packaging orchestration stays in PowerShell.
+// Gate tooling deliberately fails fast on malformed manifests/input files and ignores
+// best-effort cleanup Results; library crates keep the stricter panic-free policy.
+#![allow(
+    clippy::panic,
+    clippy::expect_used,
+    clippy::let_underscore_must_use,
+    clippy::let_underscore_untyped
+)]
 
 mod guards;
+mod i18n_lint;
 mod locale;
+mod locale_groups;
 mod manifests;
 mod msi;
+mod policy;
 mod portable;
 mod version;
 
@@ -55,12 +66,16 @@ fn flag(args: &[String], name: &str) -> bool {
 }
 
 fn usage() {
-    eprintln!("Usage: cargo xtask gate <locale|version|portable|manifests|msi> [options]");
+    eprintln!(
+        "Usage: cargo xtask gate <locale|i18n|version|portable|manifests|msi|policy> [options]"
+    );
     eprintln!("  locale     parity of the 14 frozen reference and Rust locale catalogs");
+    eprintln!("  i18n       literal key validity and localized UI text arguments");
     eprintln!("  version    tag <-> Cargo workspace version <-> MSIX identity");
     eprintln!("  portable   PE architecture, sidecar DLLs and icon-worker smoke test");
     eprintln!("  manifests  winget/Scoop manifests against release checksums");
     eprintln!("  msi        WiX ICE, dialog/payload contract and optional smoke install");
+    eprintln!("  policy     flag asset parity, logging and shared-path invariants");
     eprintln!(
         "Common: --quiet; --tag, --output-dir, --architecture, --msi-path, --transform, --smoke-install"
     );
@@ -73,6 +88,7 @@ fn run_gate(args: &[String]) -> Result<String, Vec<String>> {
         .map(String::as_str);
     match subcommand {
         Some("locale") => locale::run(),
+        Some("i18n") => i18n_lint::run(),
         Some("version") => version::run(option(args, "tag").as_deref()),
         Some("portable") => portable::run(
             option(args, "output-dir"),
@@ -80,6 +96,7 @@ fn run_gate(args: &[String]) -> Result<String, Vec<String>> {
             option(args, "architecture"),
         ),
         Some("manifests") => manifests::run(option(args, "tag"), option(args, "output-dir")),
+        Some("policy") => policy::run(),
         Some("msi") => msi::run(
             option(args, "msi-path"),
             option(args, "architecture"),
@@ -90,7 +107,7 @@ fn run_gate(args: &[String]) -> Result<String, Vec<String>> {
         ),
         Some(other) => Err(vec![format!("Unknown gate: {other}")]),
         None => Err(vec![
-            "Missing gate name (locale, version, portable, manifests or msi).".to_owned(),
+            "Missing gate name (locale, version, portable, manifests, msi or policy).".to_owned(),
         ]),
     }
 }

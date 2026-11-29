@@ -200,7 +200,173 @@ const ENGLISH_IDENTICAL_BUDGET: [(&str, usize); 13] = [
     ("zh-CN", 193),
 ];
 
-type Catalog = BTreeMap<String, String>;
+/// Nested catalog: category → key → value.
+type Catalog = BTreeMap<String, BTreeMap<String, String>>;
+
+fn catalog_paths(catalog: &Catalog) -> Vec<(String, &String)> {
+    catalog
+        .iter()
+        .flat_map(|(category, group)| {
+            group
+                .iter()
+                .map(move |(key, value)| (format!("{category}.{key}"), value))
+        })
+        .collect()
+}
+
+fn catalog_get<'a>(catalog: &'a Catalog, path: &str) -> Option<&'a String> {
+    let (category, key) = path.split_once('.')?;
+    catalog.get(category)?.get(key)
+}
+
+fn valid_key(key: &str) -> bool {
+    key.bytes()
+        .next()
+        .is_some_and(|byte| byte.is_ascii_alphabetic())
+        && key.bytes().all(|byte| byte.is_ascii_alphanumeric())
+}
+
+fn has_forbidden_char(value: &str) -> bool {
+    value.chars().any(|ch| {
+        let code = ch as u32;
+        (code <= 0x08)
+            || code == 0x0B
+            || code == 0x0C
+            || (0x0E..=0x1F).contains(&code)
+            || (0x2500..=0x257F).contains(&code)
+    })
+}
+
+fn placeholder_indices(value: &str) -> Result<Vec<usize>, String> {
+    let mut indices = Vec::new();
+    let mut rest = value;
+    while let Some(start) = rest.find('{') {
+        rest = &rest[start + 1..];
+        let Some(end) = rest.find('}') else {
+            return Err("unclosed placeholder".to_owned());
+        };
+        let token = &rest[..end];
+        match token.parse::<usize>() {
+            Ok(index) => indices.push(index),
+            Err(_) => {
+                return Err(format!("invalid placeholder {{{token}}}, expected {{N}}"));
+            }
+        }
+        rest = &rest[end + 1..];
+    }
+    indices.sort_unstable();
+    Ok(indices)
+}
+
+/// Regex-free validation of the flat map contract declared in `schemas/locale.schema.json`.
+/// JSON Schema cannot express cross-file/per-key rules; those stay procedural below.
+fn validate_schema(root: &Path, catalogs: &BTreeMap<&str, Catalog>, failures: &mut Vec<String>) {
+    let schema_path = root.join("schemas/locale.schema.json");
+    let raw = match fs::read_to_string(&schema_path) {
+        Ok(raw) => raw,
+        Err(error) => {
+            failures.push(format!("Cannot read locale schema: {error}"));
+            return;
+        }
+    };
+    let schema: Value = match serde_json::from_str(&raw) {
+        Ok(value) => value,
+        Err(error) => {
+            failures.push(format!("Invalid locale schema JSON: {error}"));
+            return;
+        }
+    };
+    if schema.get("type").and_then(Value::as_str) != Some("object") {
+        failures.push("Locale schema must declare type: object".to_owned());
+    }
+    let min = schema
+        .get("minProperties")
+        .and_then(Value::as_u64)
+        .unwrap_or_default() as usize;
+    let max_length = schema
+        .get("additionalProperties")
+        .and_then(|value| value.get("maxLength"))
+        .and_then(Value::as_u64)
+        .unwrap_or_default() as usize;
+
+    let mut reference: Option<(&str, &Catalog)> = None;
+    for (lang, catalog) in catalogs {
+        let total: usize = catalog.values().map(BTreeMap::len).sum();
+        if total < min {
+            failures.push(format!("{lang}: schema minProperties {min}, got {total}"));
+        }
+        for (category, group) in catalog {
+            if !crate::locale_groups::CATEGORIES.contains(&category.as_str()) {
+                failures.push(format!("{lang}: unknown category `{category}`"));
+            }
+            for (key, value) in group {
+                let path = format!("{category}.{key}");
+                if !valid_key(key) {
+                    failures.push(format!("{lang}/{path}: key breaks ^[A-Za-z][A-Za-z0-9]*$"));
+                }
+                if crate::locale_groups::category_for(key) != category {
+                    failures.push(format!(
+                        "{lang}/{path}: key belongs in category `{}`",
+                        crate::locale_groups::category_for(key)
+                    ));
+                }
+                if value.trim().is_empty() {
+                    failures.push(format!("{lang}/{path}: schema minLength 1 violated"));
+                }
+                if value.chars().count() > max_length {
+                    failures.push(format!(
+                        "{lang}/{path}: schema maxLength {max_length} violated"
+                    ));
+                }
+                if has_forbidden_char(value) {
+                    failures.push(format!(
+                        "{lang}/{path}: forbidden control/mojibake character"
+                    ));
+                }
+                let mut indices = match placeholder_indices(value) {
+                    Ok(indices) => indices,
+                    Err(reason) => {
+                        failures.push(format!("{lang}/{path}: {reason}"));
+                        continue;
+                    }
+                };
+                indices.sort_unstable();
+                if let Some((_, english)) = reference
+                    && let Some(expected) = catalog_get(english, &path)
+                {
+                    let mut expected_indices = placeholder_indices(expected).unwrap_or_default();
+                    expected_indices.sort_unstable();
+                    if indices != expected_indices {
+                        failures.push(format!(
+                            "{lang}/{path}: placeholder indices differ from en-US"
+                        ));
+                    }
+                }
+            }
+        }
+        // Keep every catalog visually diffable: identical key order to en-US.
+        if *lang == "en-US" {
+            reference = Some((lang, catalog));
+        } else if let Some((_, english)) = reference {
+            for ((category, key), (en_category, en_key)) in catalog
+                .iter()
+                .flat_map(|(c, g)| g.keys().map(move |k| (c, k)))
+                .zip(
+                    english
+                        .iter()
+                        .flat_map(|(c, g)| g.keys().map(move |k| (c, k))),
+                )
+            {
+                if category != en_category || key != en_key {
+                    failures.push(format!(
+                        "{lang}: key order differs from en-US at {category}.{key}"
+                    ));
+                    break;
+                }
+            }
+        }
+    }
+}
 
 fn read_catalog(path: &Path) -> Result<Catalog, String> {
     let text = fs::read_to_string(path)
@@ -211,11 +377,21 @@ fn read_catalog(path: &Path) -> Result<Catalog, String> {
         .as_object()
         .ok_or_else(|| format!("Catalog {} is not a JSON object", path.display()))?;
     let mut catalog = Catalog::new();
-    for (key, value) in object {
-        let text = value
-            .as_str()
-            .ok_or_else(|| format!("{}: value of {key} is not a string", path.display()))?;
-        catalog.insert(key.clone(), text.to_owned());
+    for (category, group) in object {
+        let group = group
+            .as_object()
+            .ok_or_else(|| format!("{}: category {category} is not an object", path.display()))?;
+        let mut entries = BTreeMap::new();
+        for (key, value) in group {
+            let text = value.as_str().ok_or_else(|| {
+                format!(
+                    "{}: value of {category}.{key} is not a string",
+                    path.display()
+                )
+            })?;
+            entries.insert(key.clone(), text.to_owned());
+        }
+        catalog.insert(category.clone(), entries);
     }
     Ok(catalog)
 }
@@ -252,16 +428,19 @@ pub fn run() -> Result<String, Vec<String>> {
         return Err(failures);
     };
 
-    if reference_en.len() != EXPECTED_REFERENCE_KEYS {
+    validate_schema(&root, &reference, &mut failures);
+    validate_schema(&root, &rust, &mut failures);
+
+    if catalog_paths(reference_en).len() != EXPECTED_REFERENCE_KEYS {
         failures.push(format!(
             "Reference en-US has {} keys; expected {EXPECTED_REFERENCE_KEYS}",
-            reference_en.len()
+            catalog_paths(reference_en).len()
         ));
     }
-    if rust_en.len() != EXPECTED_RUST_KEYS {
+    if catalog_paths(rust_en).len() != EXPECTED_RUST_KEYS {
         failures.push(format!(
             "Rust en-US has {} keys; expected {EXPECTED_RUST_KEYS}",
-            rust_en.len()
+            catalog_paths(rust_en).len()
         ));
     }
 
@@ -272,26 +451,44 @@ pub fn run() -> Result<String, Vec<String>> {
         let Some(catalog) = rust.get(lang) else {
             continue;
         };
-        if reference_catalog.len() != EXPECTED_REFERENCE_KEYS {
+        if catalog_paths(reference_catalog).len() != EXPECTED_REFERENCE_KEYS {
             failures.push(format!(
                 "Frozen reference catalog {lang} has {} keys; expected {EXPECTED_REFERENCE_KEYS}",
-                reference_catalog.len()
+                catalog_paths(reference_catalog).len()
             ));
         }
-        if catalog.len() != EXPECTED_RUST_KEYS {
+        if catalog_paths(catalog).len() != EXPECTED_RUST_KEYS {
             failures.push(format!(
                 "Rust catalog {lang} has {} keys; expected {EXPECTED_RUST_KEYS}",
-                catalog.len()
+                catalog_paths(catalog).len()
             ));
         }
-        if reference_catalog.keys().collect::<Vec<_>>() != reference_en.keys().collect::<Vec<_>>() {
+        let ref_paths: Vec<String> = catalog_paths(reference_catalog)
+            .into_iter()
+            .map(|(path, _)| path)
+            .collect();
+        if ref_paths
+            != catalog_paths(reference_en)
+                .into_iter()
+                .map(|(path, _)| path)
+                .collect::<Vec<_>>()
+        {
             failures.push(format!("Frozen reference key set differs for {lang}"));
         }
-        if catalog.keys().collect::<Vec<_>>() != rust_en.keys().collect::<Vec<_>>() {
+        let paths: Vec<String> = catalog_paths(catalog)
+            .into_iter()
+            .map(|(path, _)| path)
+            .collect();
+        if paths
+            != catalog_paths(rust_en)
+                .into_iter()
+                .map(|(path, _)| path)
+                .collect::<Vec<_>>()
+        {
             failures.push(format!("Rust key set differs for {lang}"));
         }
         for &key in REQUIRED {
-            if !catalog.contains_key(key) {
+            if catalog_get(catalog, &crate::locale_groups::path_for(key)).is_none() {
                 failures.push(format!("{lang} missing required key {key}"));
             }
         }
@@ -299,7 +496,9 @@ pub fn run() -> Result<String, Vec<String>> {
             continue;
         }
         for &key in HIGH_VISIBILITY {
-            if let (Some(value), Some(english)) = (catalog.get(key), rust_en.get(key))
+            let path = crate::locale_groups::path_for(key);
+            if let (Some(value), Some(english)) =
+                (catalog_get(catalog, &path), catalog_get(rust_en, &path))
                 && value == english
             {
                 failures.push(format!(
@@ -307,9 +506,9 @@ pub fn run() -> Result<String, Vec<String>> {
                 ));
             }
         }
-        let identical = rust_en
-            .iter()
-            .filter(|(key, english)| catalog.get(*key) == Some(english))
+        let identical = catalog_paths(rust_en)
+            .into_iter()
+            .filter(|(path, english)| catalog_get(catalog, path) == Some(english))
             .count();
         let Some((_, budget)) = ENGLISH_IDENTICAL_BUDGET
             .iter()
@@ -335,4 +534,35 @@ pub fn run() -> Result<String, Vec<String>> {
         REQUIRED.len(),
         HIGH_VISIBILITY.len()
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+    use super::*;
+
+    #[test]
+    fn schema_shape_is_checked() {
+        assert!(valid_key("WeatherCityProvince"));
+        assert!(!valid_key("weather-city"));
+        assert!(!valid_key("1Key"));
+        assert!(has_forbidden_char("bo\u{2500}x"));
+        assert!(!has_forbidden_char("Merhaba dünya"));
+    }
+
+    #[test]
+    fn placeholder_rules_are_checked() {
+        assert_eq!(placeholder_indices("Force quit {1} of {0}"), Ok(vec![0, 1]));
+        assert!(placeholder_indices("{name}").is_err());
+        assert!(placeholder_indices("{0} and {").is_err());
+    }
+
+    #[test]
+    fn schema_file_declares_flat_map_contract() {
+        let raw = fs::read_to_string(repo_root().join("schemas/locale.schema.json")).unwrap();
+        let schema: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(schema["type"], "object");
+        assert_eq!(schema["additionalProperties"]["type"], "string");
+        assert!(schema["minProperties"].as_u64().unwrap() >= 1046);
+    }
 }
