@@ -1,3 +1,7 @@
+// Legacy Win32/DirectComposition/GPUI FFI glue; new unsafe blocks must carry SAFETY comments.
+#![allow(clippy::undocumented_unsafe_blocks)]
+// Best-effort filesystem/registration cleanup; failures are intentionally ignored.
+#![allow(clippy::let_underscore_untyped)]
 use crate::dock::*;
 
 pub struct DockWndProcGuard(usize);

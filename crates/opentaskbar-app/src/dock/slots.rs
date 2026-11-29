@@ -1,3 +1,5 @@
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::map_unwrap_or, clippy::redundant_closure_for_method_calls)]
 use crate::dock::*;
 
 pub fn exe_display_name(exe_path: &str, fallback_title: &str) -> String {

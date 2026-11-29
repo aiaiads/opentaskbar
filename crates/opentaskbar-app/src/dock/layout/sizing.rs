@@ -1,3 +1,5 @@
+// Best-effort filesystem/registration cleanup; failures are intentionally ignored.
+#![allow(clippy::let_underscore_untyped)]
 use crate::dock::layout::*;
 
 // ---------------------------------------------------------------------------

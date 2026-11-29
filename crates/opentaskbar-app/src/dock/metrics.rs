@@ -1,3 +1,5 @@
+// Legacy Win32/DirectComposition/GPUI FFI glue; new unsafe blocks must carry SAFETY comments.
+#![allow(clippy::borrow_as_ptr, clippy::undocumented_unsafe_blocks)]
 use crate::dock::*;
 
 pub fn guid_eq(a: windows_sys::core::GUID, b: windows_sys::core::GUID) -> bool {

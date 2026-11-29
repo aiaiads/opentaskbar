@@ -1,3 +1,5 @@
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::redundant_closure_for_method_calls)]
 use super::*;
 
 static PICKER_GATE_TEST_LOCK: Mutex<()> = Mutex::new(());

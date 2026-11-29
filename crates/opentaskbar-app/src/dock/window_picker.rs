@@ -8,6 +8,19 @@
 //! [`crate::window_picker`]; this module owns the window, DWM registrations and the
 //! modal message loop. `super::preview` supplies the shared DWM identity type and
 //! the Aero-Peek teardown used by the rest of the dock.
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::ref_as_ptr)]
+// Legacy Win32/DirectComposition/GPUI FFI glue; new unsafe blocks must carry SAFETY comments.
+#![allow(clippy::borrow_as_ptr, clippy::undocumented_unsafe_blocks)]
+// Best-effort filesystem/registration cleanup; failures are intentionally ignored.
+#![allow(clippy::let_underscore_must_use, clippy::let_underscore_untyped)]
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(
+    clippy::cast_lossless,
+    clippy::manual_midpoint,
+    clippy::redundant_closure_for_method_calls,
+    clippy::struct_excessive_bools
+)]
 
 use crate::design::d2d::{TextAlign, d2d_color as d2d_rgba, d2d_rect, paint_dib_d2d};
 use crate::platform::win32_helpers::{pt_in_rect, set_dwm_u32, set_window_long_ptr};

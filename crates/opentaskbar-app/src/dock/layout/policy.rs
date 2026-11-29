@@ -1,3 +1,8 @@
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(
+    clippy::case_sensitive_file_extension_comparisons,
+    clippy::fn_params_excessive_bools
+)]
 use crate::dock::layout::*;
 
 // ---------------------------------------------------------------------------

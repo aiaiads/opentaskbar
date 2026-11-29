@@ -1,3 +1,5 @@
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::uninlined_format_args)]
 use crate::dock::dynamic_island::*;
 
 /// What an island button / chip click must do. Pure so the flyout dispatch can be

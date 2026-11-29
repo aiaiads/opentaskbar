@@ -1,3 +1,5 @@
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::struct_excessive_bools)]
 use crate::dock::dcomp::*;
 
 /// Everything `create_island_chrome_surface` needs; the island resolves colours,

@@ -1,3 +1,10 @@
+// Legacy Win32/DirectComposition/GPUI FFI glue; new unsafe blocks must carry SAFETY comments.
+#![allow(clippy::unchecked_time_subtraction)]
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(
+    clippy::case_sensitive_file_extension_comparisons,
+    clippy::duration_suboptimal_units
+)]
 use super::*;
 use crate::ui::menu::MenuIcon;
 

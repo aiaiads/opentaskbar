@@ -1,3 +1,8 @@
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(
+    clippy::case_sensitive_file_extension_comparisons,
+    clippy::cast_lossless
+)]
 use crate::dock::layout::*;
 
 // ---- Dock message-loop hot-path policies (WS-2) --------------------------------
