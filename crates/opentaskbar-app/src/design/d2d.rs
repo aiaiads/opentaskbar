@@ -92,7 +92,7 @@ pub fn d2d_color_channels(
 #[cfg(windows)]
 pub use dc_renderer::{
     D2dIconBitmapCache, DcD2d, DibBuffer, TextAlign, d2d_rect, paint_buffered_d2d, paint_dib_d2d,
-    release_transient_covers,
+    release_thread_resources, release_transient_covers,
 };
 
 #[cfg(windows)]
@@ -172,17 +172,19 @@ mod dc_renderer {
     /// every popup gets cached DirectWrite formats, tabular numerals, and antialiased
     /// primitives without duplicating GDI/DIB/D2D setup.
     pub struct DcD2d {
-        _factory: ID2D1Factory1,
-        dwrite: IDWriteFactory,
-        target: ID2D1DCRenderTarget,
-        target_generation: u64,
-        tabular: Option<IDWriteTypography>,
-        formats: HashMap<(bool, u16, u16, u8, String), IDWriteTextFormat>,
+        // Declared in reverse dependency order (bitmaps/formats/typography -> render target ->
+        // DirectWrite/Direct2D factories) so child COM objects drop before their owning factories.
         /// Album-cover bitmaps keyed by path: `(LRU clock, bitmap, byte size)`.
         /// Failed loads stay cached as `(clock, None, 0)` to skip re-reading disk.
         covers: HashMap<String, (u64, Option<ID2D1Bitmap>, usize)>,
         cover_bytes: usize,
         cover_clock: u64,
+        formats: HashMap<(bool, u16, u16, u8, String), IDWriteTextFormat>,
+        tabular: Option<IDWriteTypography>,
+        target: ID2D1DCRenderTarget,
+        target_generation: u64,
+        dwrite: IDWriteFactory,
+        _factory: ID2D1Factory1,
     }
 
     thread_local! {
@@ -826,6 +828,37 @@ mod dc_renderer {
                 d2d.cover_bytes = 0;
             }
         });
+    }
+
+    /// Releases the calling thread's cached Direct2D/DirectWrite/WARP render target.
+    ///
+    /// Must run on the owning UI thread before `CoUninitialize()` and before
+    /// `std::process::exit()` enters `LdrShutdownProcess`: dropping an
+    /// `ID2D1DCRenderTarget` from a TLS destructor during loader teardown tears down
+    /// `d3d10warp.dll`'s threadpool after worker threads are killed and faults in
+    /// `ntdll!TpReleaseTimer` with `STATUS_INVALID_PARAMETER` (`0xC000000D`).
+    pub fn release_thread_resources() {
+        DC_D2D.with(|slot| {
+            if let Ok(mut guard) = slot.try_borrow_mut() {
+                *guard = None;
+            }
+        });
+    }
+
+    #[cfg(test)]
+    pub(super) fn ensure_thread_resources_for_test() -> bool {
+        DC_D2D.with(|slot| {
+            let mut guard = slot.borrow_mut();
+            if guard.is_none() {
+                *guard = DcD2d::create();
+            }
+            guard.is_some()
+        })
+    }
+
+    #[cfg(test)]
+    pub(super) fn has_thread_resources_for_test() -> bool {
+        DC_D2D.with(|slot| slot.borrow().is_some())
     }
 
     /// Runs `BeginPaint`, allocates a 32-bit top-down DIB section, binds the thread-local

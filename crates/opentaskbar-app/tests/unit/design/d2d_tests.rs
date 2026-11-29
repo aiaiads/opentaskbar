@@ -84,3 +84,36 @@ fn d2d_bitmap_cache_budget_accepts_only_fitting_entries() {
         D2D_BITMAP_CACHE_LIMIT
     ));
 }
+
+#[cfg(windows)]
+#[test]
+fn release_thread_resources_clears_dc_d2d_before_com_uninitialize() {
+    use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
+
+    std::thread::spawn(|| {
+        // SAFETY: dedicated STA thread tests real DcD2d/WARP teardown before CoUninitialize.
+        let com_ok = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
+        assert!(com_ok, "fresh STA thread must initialize COM");
+        assert!(!dc_renderer::has_thread_resources_for_test());
+        assert!(
+            dc_renderer::ensure_thread_resources_for_test(),
+            "DcD2d must initialize on STA thread"
+        );
+        assert!(dc_renderer::has_thread_resources_for_test());
+
+        release_thread_resources();
+        assert!(
+            !dc_renderer::has_thread_resources_for_test(),
+            "release_thread_resources must drop DC_D2D before CoUninitialize/LdrShutdownProcess"
+        );
+        // Repeated release is an idempotent no-op.
+        release_thread_resources();
+
+        // SAFETY: paired with the successful CoInitializeEx above.
+        unsafe {
+            CoUninitialize();
+        }
+    })
+    .join()
+    .expect("DcD2d thread teardown must complete cleanly");
+}

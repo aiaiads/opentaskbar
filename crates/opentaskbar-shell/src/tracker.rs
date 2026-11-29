@@ -48,29 +48,67 @@ unsafe extern "system" {
     ) -> u32;
 }
 
+enum VirtualDesktopCache {
+    Uninitialized,
+    Unavailable,
+    Ready(IVirtualDesktopManager),
+}
+
 thread_local! {
     /// `IVirtualDesktopManager` is apartment-bound, so it is cached per dock UI thread.
-    static VIRTUAL_DESKTOP_MANAGER: std::cell::OnceCell<Option<IVirtualDesktopManager>> =
-        const { std::cell::OnceCell::new() };
+    static VIRTUAL_DESKTOP_MANAGER: std::cell::RefCell<VirtualDesktopCache> =
+        const { std::cell::RefCell::new(VirtualDesktopCache::Uninitialized) };
+}
+
+/// Releases the calling thread's cached `IVirtualDesktopManager` COM proxy.
+///
+/// Must be called before `CoUninitialize()` and process exit so the apartment-bound
+/// COM proxy is never released from a TLS destructor during `LdrShutdownProcess`.
+pub fn release_thread_resources() {
+    VIRTUAL_DESKTOP_MANAGER.with(|cell| {
+        if let Ok(mut guard) = cell.try_borrow_mut() {
+            *guard = VirtualDesktopCache::Uninitialized;
+        }
+    });
+}
+
+#[cfg(test)]
+pub(crate) fn has_cached_virtual_desktop_manager() -> bool {
+    VIRTUAL_DESKTOP_MANAGER
+        .with(|cell| !matches!(*cell.borrow(), VirtualDesktopCache::Uninitialized))
 }
 
 /// True when `hwnd` belongs to the active virtual desktop. Reader-friendly fallback:
 /// if the COM manager is unavailable (older Windows / no COM), keep the window visible.
 pub fn is_on_current_desktop(hwnd: usize) -> bool {
-    VIRTUAL_DESKTOP_MANAGER.with(|cell| {
-        let manager = cell.get_or_init(|| {
+    // Clone the COM interface out of the `RefCell` before making the out-of-proc STA
+    // RPC call, which can pump inbound messages and re-enter this thread.
+    let manager = VIRTUAL_DESKTOP_MANAGER.with(|cell| {
+        let Ok(mut guard) = cell.try_borrow_mut() else {
+            return None;
+        };
+        if matches!(*guard, VirtualDesktopCache::Uninitialized) {
             // CLSID_VirtualDesktopManager (not exported by the windows crate).
             let clsid = GUID::from_u128(0xaa509086_5ca9_4c25_8f95_589d3c07b48a);
             // SAFETY: COM is initialized by the dock before window enumeration.
-            unsafe { CoCreateInstance::<_, IVirtualDesktopManager>(&clsid, None, CLSCTX_ALL) }.ok()
-        });
-        let Some(manager) = manager else {
-            return true;
-        };
-        // SAFETY: `hwnd` is a live top-level window handle from EnumWindows.
-        unsafe { manager.IsWindowOnCurrentVirtualDesktop(WinHwnd(hwnd as *mut core::ffi::c_void)) }
-            .map_or(true, windows::core::BOOL::as_bool)
-    })
+            *guard = match unsafe {
+                CoCreateInstance::<_, IVirtualDesktopManager>(&clsid, None, CLSCTX_ALL)
+            } {
+                Ok(mgr) => VirtualDesktopCache::Ready(mgr),
+                Err(_) => VirtualDesktopCache::Unavailable,
+            };
+        }
+        match &*guard {
+            VirtualDesktopCache::Ready(mgr) => Some(mgr.clone()),
+            VirtualDesktopCache::Uninitialized | VirtualDesktopCache::Unavailable => None,
+        }
+    });
+    let Some(manager) = manager else {
+        return true;
+    };
+    // SAFETY: `hwnd` is a live top-level window handle from EnumWindows.
+    unsafe { manager.IsWindowOnCurrentVirtualDesktop(WinHwnd(hwnd as *mut core::ffi::c_void)) }
+        .map_or(true, windows::core::BOOL::as_bool)
 }
 
 #[derive(Clone, Debug)]

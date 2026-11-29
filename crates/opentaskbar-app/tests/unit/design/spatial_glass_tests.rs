@@ -93,3 +93,35 @@ fn with_theme_tint_applies_only_in_glass_mode() {
         assert_eq!(disabled.rim_rgb, None, "{mode:?}");
     }
 }
+
+#[cfg(windows)]
+#[test]
+fn release_thread_resources_clears_dispatcher_queue_before_com_uninitialize() {
+    use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
+
+    std::thread::spawn(|| {
+        // SAFETY: dedicated STA thread tests DispatcherQueueController teardown before CoUninitialize.
+        let com_ok = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
+        assert!(com_ok, "fresh STA thread must initialize COM");
+        assert!(!imp::has_thread_dispatcher_for_test());
+        assert!(
+            imp::ensure_dispatcher_queue_for_test(),
+            "DispatcherQueueController must initialize on STA thread"
+        );
+        assert!(imp::has_thread_dispatcher_for_test());
+
+        release_thread_resources();
+        assert!(
+            !imp::has_thread_dispatcher_for_test(),
+            "release_thread_resources must drop THREAD_DISPATCHER before CoUninitialize"
+        );
+        release_thread_resources();
+
+        // SAFETY: paired with the successful CoInitializeEx above.
+        unsafe {
+            CoUninitialize();
+        }
+    })
+    .join()
+    .expect("DispatcherQueueController teardown must complete cleanly");
+}

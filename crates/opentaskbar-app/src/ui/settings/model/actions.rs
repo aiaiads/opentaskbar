@@ -528,6 +528,12 @@ impl SettingsView {
                     let body = loc::t_fmt("UpdateToastBody", &[&release.version]);
                     let action = loc::t_fmt("UpdateDownload", &[&release.version]);
                     toast::show_update_toast(&title, &body, &action, &release.url);
+                    // Release this process's COM/WinRT/D2D resources before exiting so
+                    // `LdrShutdownProcess` never drops them under the loader lock.
+                    view.spatial_glass = None;
+                    crate::design::d2d::release_thread_resources();
+                    crate::design::spatial_glass::release_thread_resources();
+                    crate::design::spatial_glass::release_shared_resources();
                     // Release this process's lock so the updater can replace the executable.
                     std::process::exit(0);
                 }

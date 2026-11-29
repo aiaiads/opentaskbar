@@ -157,6 +157,9 @@ pub fn run_settings_window() {
             );
             cx.activate(true);
         });
+    crate::design::d2d::release_thread_resources();
+    crate::design::spatial_glass::release_thread_resources();
+    crate::design::spatial_glass::release_shared_resources();
 }
 
 #[cfg(test)]

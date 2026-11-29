@@ -213,9 +213,10 @@ mod imp {
     }
 
     struct RenderingResources {
-        d3d: ID3D11Device,
-        factory: ID2D1Factory1,
+        // Declared in reverse dependency order so Direct2D releases before Direct3D.
         d2d: ID2D1Device,
+        factory: ID2D1Factory1,
+        d3d: ID3D11Device,
     }
 
     static RENDERING_RESOURCES: OnceLock<Mutex<Option<RenderingResources>>> = OnceLock::new();
@@ -307,6 +308,38 @@ mod imp {
             *guard = Some(controller);
             Ok(())
         })
+    }
+
+    /// Releases the calling thread's WinRT `DispatcherQueueController` before
+    /// `CoUninitialize()` / `LdrShutdownProcess`. Call only after every
+    /// `SpatialGlassHost` on this thread has already been dropped.
+    pub(crate) fn release_thread_resources() {
+        THREAD_DISPATCHER.with(|slot| {
+            if let Ok(mut guard) = slot.try_borrow_mut() {
+                *guard = None;
+            }
+        });
+    }
+
+    /// Releases the process-wide shared D3D11/D2D devices once all composition
+    /// hosts have been destroyed during process shutdown.
+    pub(crate) fn release_shared_resources() {
+        if let Some(slot) = RENDERING_RESOURCES.get() {
+            let mut guard = slot
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            *guard = None;
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn ensure_dispatcher_queue_for_test() -> bool {
+        ensure_dispatcher_queue().is_ok()
+    }
+
+    #[cfg(test)]
+    pub(super) fn has_thread_dispatcher_for_test() -> bool {
+        THREAD_DISPATCHER.with(|slot| slot.borrow().is_some())
     }
 
     fn rgba_f(r: u8, g: u8, b: u8, a: f32) -> D2D1_COLOR_F {
@@ -1966,7 +1999,9 @@ mod imp {
 
 pub use imp::{DCompForeground, SpatialGlassHost, configure_host_backdrop_window};
 #[cfg(windows)]
-pub(crate) use imp::{shared_d2d_resources, shared_d3d11_device};
+pub(crate) use imp::{
+    release_shared_resources, release_thread_resources, shared_d2d_resources, shared_d3d11_device,
+};
 
 #[cfg(test)]
 #[path = "../../tests/unit/design/spatial_glass_tests.rs"]

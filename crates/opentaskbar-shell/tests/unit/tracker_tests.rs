@@ -199,3 +199,35 @@ fn pid_cache_is_bounded_and_never_displaces_a_pid_seen_in_the_same_pass() {
     assert!(cache.lookup_pid(4, true).is_some());
     assert!(cache.lookup_pid(2, true).is_none());
 }
+
+#[test]
+fn virtual_desktop_manager_cache_releases_before_com_uninitialize() {
+    std::thread::spawn(|| {
+        // SAFETY: dedicated STA thread initializes COM, exercises the thread-local
+        // IVirtualDesktopManager cache, releases it, then uninitializes COM.
+        let hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        assert!(hr.is_ok());
+        assert!(!has_cached_virtual_desktop_manager());
+        // Use an untitled WS_EX_TOOLWINDOW so parallel `find_app_window(pid)` tests ignore it.
+        let window = HiddenWindow::new(WS_EX_TOOLWINDOW, w!(""));
+        let _ = is_on_current_desktop(window.0 as usize);
+        assert!(
+            has_cached_virtual_desktop_manager(),
+            "is_on_current_desktop must populate the per-thread cache"
+        );
+        release_thread_resources();
+        assert!(
+            !has_cached_virtual_desktop_manager(),
+            "release_thread_resources must drop the COM proxy before CoUninitialize"
+        );
+        // Repeated release is idempotent.
+        release_thread_resources();
+        drop(window);
+        // SAFETY: balances the successful CoInitializeEx above.
+        unsafe {
+            CoUninitialize();
+        }
+    })
+    .join()
+    .expect("virtual desktop manager thread teardown must complete cleanly");
+}

@@ -438,10 +438,46 @@ pub fn delete_files_to_recycle_bin(owner_hwnd: usize, paths: &[String]) -> bool 
     unsafe { SHFileOperationW(&mut op) == 0 && op.f_any_operations_aborted == 0 }
 }
 
-pub fn run(mut settings: DockSettings) {
-    unsafe {
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+/// RAII guard for the dock UI thread's COM STA apartment and thread-local
+/// COM/WinRT/D2D/WARP caches.
+///
+/// Releasing these caches *before* `CoUninitialize()` and *before* `main()` calls
+/// `std::process::exit()` guarantees no `ID2D1DCRenderTarget` (WARP/D3D11),
+/// `DispatcherQueueController`, `IVirtualDesktopManager`, or `IAudioMeterInformation`
+/// is dropped inside `LdrShutdownProcess`'s TLS teardown (where `d3d10warp.dll`
+/// faults in `ntdll!TpReleaseTimer` with `0xC000000D` / `STATUS_INVALID_PARAMETER`).
+struct DockUiComGuard {
+    com_initialized: bool,
+}
+
+impl DockUiComGuard {
+    fn init() -> Self {
+        // SAFETY: initializes COM STA on the dock UI thread; `Drop` balances
+        // `CoUninitialize` only when this call succeeded (not `RPC_E_CHANGED_MODE`).
+        let com_initialized = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
+        Self { com_initialized }
     }
+}
+
+impl Drop for DockUiComGuard {
+    fn drop(&mut self) {
+        crate::design::d2d::release_thread_resources();
+        crate::widgets::media_ext::release_audio_meter_cache();
+        opentaskbar_shell::tracker::release_thread_resources();
+        crate::design::spatial_glass::release_thread_resources();
+        crate::design::spatial_glass::release_shared_resources();
+        if self.com_initialized {
+            // SAFETY: balances the successful `CoInitializeEx` in `init`, after
+            // all UI-thread COM/WinRT/D2D objects have been released.
+            unsafe {
+                CoUninitialize();
+            }
+        }
+    }
+}
+
+pub fn run(mut settings: DockSettings) {
+    let _com_guard = DockUiComGuard::init();
 
     let class_name = wide("OpenTaskBarDock");
     let hinstance = unsafe { GetModuleHandleW(std::ptr::null()) };
@@ -842,9 +878,5 @@ pub fn run(mut settings: DockSettings) {
         settings = settings::load_from(&settings::settings_path());
         loc::set_language(&settings.language);
         design::fonts::apply_settings(&settings);
-    }
-
-    unsafe {
-        CoUninitialize();
     }
 }
