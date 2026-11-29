@@ -29,7 +29,6 @@
 use crate::platform::win32_helpers::set_window_long_ptr;
 use std::collections::{HashMap, VecDeque};
 use std::fmt::Write as _;
-use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use opentaskbar_core::dynamic_island as policy;
@@ -68,7 +67,7 @@ use super::layout::{
     ISLAND_ANIM_MS, WheelDedup, WheelSource, cubic_ease_out, effective_animations_enabled,
 };
 use crate::design::{self, Rgb};
-use crate::platform::hud_monitor::{self, HudEvent, HudMonitor};
+use crate::platform::hud_monitor::{HudEvent, HudMonitor};
 use crate::platform::notification_listener::{IslandNotification, NotificationMirror};
 use crate::platform::privacy_dots::PrivacyProbe;
 use crate::platform::win32::{self, ForegroundProbe, MonitorInfo, WidgetContextAction};
@@ -1895,10 +1894,9 @@ impl DynamicIslandWindow {
             self.minimal_text = None;
             self.minimal_is_lyric = false;
         }
-        // N2: the island takes file drops only while the Shelf is enabled.
         // SAFETY: `self.hwnd` is this island's live window.
         unsafe {
-            DragAcceptFiles(self.hwnd as HWND, i32::from(settings.shelf_enabled()));
+            DragAcceptFiles(self.hwnd as HWND, 0);
             if !settings.dynamic_island_hover_expand() {
                 KillTimer(self.hwnd as HWND, TIMER_HOVER_EXPAND);
             }
@@ -2703,19 +2701,6 @@ impl DynamicIslandWindow {
 
         self.poll_agent_approval(&mut incoming);
 
-        // N8: due to-do reminders become a toast HUD.
-        if self.settings.todo_reminders_enabled()
-            && let Some(task) = self.runtime.get().poll_todo_reminder(&self.settings)
-        {
-            let subtitle = task.due_hhmm.clone().unwrap_or_default();
-            incoming.push(IslandOverlay::Hud(hud_monitor::make_toast_hud(
-                "\u{E823}",
-                task.title.clone(),
-                subtitle,
-                6000,
-            )));
-        }
-
         for overlay in incoming {
             self.push_overlay(overlay);
         }
@@ -3153,37 +3138,9 @@ impl DynamicIslandWindow {
         }
     }
 
-    /// N2: files dropped on the island go to the Shelf, with a "gulp" bounce and a HUD.
     fn handle_drop_files(&mut self, hdrop: usize) {
-        let paths: Vec<PathBuf> = win32::extract_dropped_files(hdrop)
-            .into_iter()
-            .map(PathBuf::from)
-            .collect();
-        if paths.is_empty() || !self.settings.shelf_enabled() || is_modal_flyout_active() {
-            return;
-        }
-        let added = self.runtime.get().add_shelf_files(&paths, &self.settings);
-        self.start_gulp();
-        let title = localized_or("ShelfAddedTitle", "Added to Shelf");
-        let subtitle = if added == 0 {
-            localized_or("ShelfAlreadyThere", "Already on the Shelf")
-        } else {
-            format!("+{added}")
-        };
-        // Package glyph (E7B8).
-        self.push_overlay(IslandOverlay::Hud(hud_monitor::make_toast_hud(
-            "\u{E7B8}", title, subtitle, 1600,
-        )));
-        // Land on the Shelf page so the user sees where the files went.
-        if let Some(idx) = self
-            .page_ids
-            .iter()
-            .position(|id| registry::canonical_widget_id(id) == "shelf")
-            && let Some(page) = self.groups.iter().position(|g| g.contains(&idx))
-            && page != self.current_page
-        {
-            self.set_current_page(page, true);
-        }
+        // Release the HDROP handle cleanly now that File Shelf is removed.
+        let _ = win32::extract_dropped_files(hdrop);
     }
 
     fn start_gulp(&mut self) {

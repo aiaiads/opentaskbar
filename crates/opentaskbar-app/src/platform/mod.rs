@@ -23,7 +23,6 @@ pub mod radio;
 pub mod render_mode;
 pub mod shell_files;
 pub mod shell_shortcuts_ex;
-pub mod smart_tools;
 pub mod start_menu_state;
 pub mod startup_registration;
 pub mod taskbar_pin_monitor;

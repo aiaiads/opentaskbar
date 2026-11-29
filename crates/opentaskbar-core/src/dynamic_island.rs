@@ -465,15 +465,11 @@ mod tests {
     #[test]
     fn canonical_widget_matching_covers_new_catalog_widgets() {
         let pairs = [
-            ("clipboard", "Clipboard"),
-            ("shelf", "FileShelf"),
-            ("fileshelf", "FileShelf"),
-            ("file_shelf", "FileShelf"),
-            ("todo", "Todo"),
-            ("tasks", "Todo"),
             ("agents", "AiAgents"),
             ("aiagents", "AiAgents"),
             ("ai_agents", "AiAgents"),
+            ("stats", "SystemStats"),
+            ("keyboard", "KeyboardLayout"),
         ];
 
         let mut placements = HashMap::new();
@@ -488,9 +484,8 @@ mod tests {
             );
             placements.insert(canonical.to_owned(), DYNAMIC_ISLAND_ALL_DISPLAYS.to_owned());
         }
-        assert!(!same_widget_id("clipboard", "shelf"));
-        assert!(!same_widget_id("todo", "agents"));
-        assert!(!same_widget_id("shelf", "todo"));
+        assert!(!same_widget_id("stats", "agents"));
+        assert!(!same_widget_id("keyboard", "agents"));
 
         for (alias, canonical) in pairs {
             assert!(
@@ -504,28 +499,22 @@ mod tests {
         }
 
         let available = vec![
-            "clipboard".to_owned(),
-            "shelf".to_owned(),
-            "todo".to_owned(),
+            "stats".to_owned(),
+            "keyboard".to_owned(),
             "agents".to_owned(),
         ];
         let matched = widgets_for_display(&available, &placements, "DISPLAY1");
-        assert_eq!(matched.len(), 4);
+        assert_eq!(matched.len(), 3);
 
         let ordered = order_widgets(
             &available,
-            Some(&["AiAgents".to_owned(), "FileShelf".to_owned()]),
-            Some(&["Todo".to_owned(), "Clipboard".to_owned()]),
+            Some(&["AiAgents".to_owned(), "KeyboardLayout".to_owned()]),
+            Some(&["SystemStats".to_owned()]),
             &[],
         );
-        assert_eq!(ordered, vec!["agents", "shelf", "todo", "clipboard"]);
+        assert_eq!(ordered, vec!["agents", "keyboard", "stats"]);
 
-        let moved = move_widget(&available, "FileShelf", -1);
-        assert_eq!(moved, vec!["FileShelf", "Clipboard", "Todo", "AiAgents"]);
-        let moved_again = move_widget(&moved, "tasks", 1);
-        assert_eq!(
-            moved_again,
-            vec!["FileShelf", "Clipboard", "AiAgents", "Todo"]
-        );
+        let moved = move_widget(&available, "KeyboardLayout", -1);
+        assert_eq!(moved, vec!["KeyboardLayout", "SystemStats", "AiAgents"]);
     }
 }

@@ -639,7 +639,7 @@ fn is_retired_ai_provider_widget(id: &str) -> bool {
 }
 
 /// All `DockWidgetService` IDs, including the hidden legacy aliases `Date` and `ShowDesktop`.
-pub const SUPPORTED_WIDGET_IDS: [&str; 28] = [
+pub const SUPPORTED_WIDGET_IDS: [&str; 25] = [
     "Clock",
     "Weather",
     "DayProgress",
@@ -662,9 +662,6 @@ pub const SUPPORTED_WIDGET_IDS: [&str; 28] = [
     "QuickSettings",
     "KeyboardLayout",
     "Focus",
-    "Clipboard",
-    "FileShelf",
-    "Todo",
     "AiAgents",
     "Date",
     "ShowDesktop",
@@ -682,7 +679,17 @@ pub const MAX_ISLAND_PLACEMENTS: usize = 64;
 pub const MAX_ISLAND_ORDER_IDS: usize = 64;
 pub const MAX_ISLAND_MONITOR_ORDERS: usize = 32;
 
-const RETIRED_WIDGET_IDS: [&str; 4] = ["Memory", "Search", "Desktops", "Tray"];
+const RETIRED_WIDGET_IDS: [&str; 9] = [
+    "Memory",
+    "Search",
+    "Desktops",
+    "Tray",
+    "Clipboard",
+    "FileShelf",
+    "Shelf",
+    "Todo",
+    "Tasks",
+];
 const MAX_PINNED_TRAY_ICONS: usize = 64;
 const MAX_PINNED_TRAY_KEY_LEN: usize = 512;
 const MAX_ICON_PADDING: i32 = 12;
@@ -770,12 +777,6 @@ fn canonical_builtin_widget_id(id: &str) -> Option<&'static str> {
     }
     if eq_compact_ascii(id, "keyboard") {
         return Some("KeyboardLayout");
-    }
-    if eq_compact_ascii(id, "shelf") {
-        return Some("FileShelf");
-    }
-    if eq_compact_ascii(id, "tasks") {
-        return Some("Todo");
     }
     if eq_compact_ascii(id, "agents") {
         return Some("AiAgents");
@@ -5323,19 +5324,11 @@ mod tests {
 
     #[test]
     fn new_catalog_widgets_are_supported_canonicalized_and_default_disabled() {
-        assert_eq!(SUPPORTED_WIDGET_IDS.len(), 28);
-        assert_eq!(CATALOG_WIDGET_COUNT, 26);
+        assert_eq!(SUPPORTED_WIDGET_IDS.len(), 25);
+        assert_eq!(CATALOG_WIDGET_COUNT, 23);
 
         let mut settings = DockSettings::default();
         for (alias, canonical, expected_priority) in [
-            ("clipboard", "Clipboard", 42),
-            ("Clipboard", "Clipboard", 42),
-            ("shelf", "FileShelf", 38),
-            ("fileshelf", "FileShelf", 38),
-            ("FileShelf", "FileShelf", 38),
-            ("todo", "Todo", 46),
-            ("Todo", "Todo", 46),
-            ("tasks", "Todo", 46),
             ("agents", "AiAgents", 44),
             ("aiagents", "AiAgents", 44),
             ("AiAgents", "AiAgents", 44),
@@ -5346,14 +5339,12 @@ mod tests {
             assert!(!settings.is_widget_enabled(alias), "{alias}");
         }
 
-        settings.set_widget_enabled("clipboard", true);
-        settings.set_widget_enabled("shelf", true);
-        settings.set_widget_enabled("tasks", true);
+        for retired in ["Clipboard", "FileShelf", "Todo"] {
+            assert!(!is_supported_widget_id(retired), "{retired}");
+        }
+
         settings.set_widget_enabled("agents", true);
-        assert_eq!(
-            settings.enabled_widgets,
-            vec!["Clipboard", "FileShelf", "Todo", "AiAgents"]
-        );
+        assert_eq!(settings.enabled_widgets, vec!["AiAgents"]);
         assert!(settings.validate().is_empty(), "{:?}", settings.validate());
     }
 

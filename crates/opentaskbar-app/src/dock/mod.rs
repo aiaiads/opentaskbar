@@ -112,7 +112,6 @@ use crate::design;
 use crate::platform::icon_cache::{self, RawIcon};
 use crate::platform::pins::{self, PinnedApp};
 use crate::platform::shell_files;
-use crate::platform::smart_tools;
 use crate::platform::tray_host;
 use crate::platform::win32::{
     self, AppContextAction, ContextAction, MonitorInfo, RecycleBinAction, TaskViewAction,
@@ -198,27 +197,9 @@ const HOTKEY_LAUNCHER_ID: i32 = 0x4F01;
 const HOTKEY_DOCK_ID: i32 = 0x4F02;
 /// Optional global hotkeys, registered only when bound in `DockSettings::extra`.
 const HOTKEY_ISLAND_TOGGLE: i32 = 0x4F03;
-const HOTKEY_SMART_OCR: i32 = 0x4F04;
-const HOTKEY_QUICK_SCREENSHOT: i32 = 0x4F05;
-const HOTKEY_CLIPBOARD: i32 = 0x4F06;
 /// `(hotkey id, DockSettings::extra key)` of the optional global hotkeys.
-const EXTRA_HOTKEYS: [(i32, &str); 4] = [
-    (HOTKEY_ISLAND_TOGGLE, "IslandToggleHotkey"),
-    (HOTKEY_SMART_OCR, "OcrHotkey"),
-    (HOTKEY_QUICK_SCREENSHOT, "ScreenshotHotkey"),
-    (HOTKEY_CLIPBOARD, "ClipboardHotkey"),
-];
-const ALL_HOTKEY_IDS: [i32; 6] = [
-    HOTKEY_LAUNCHER_ID,
-    HOTKEY_DOCK_ID,
-    HOTKEY_ISLAND_TOGGLE,
-    HOTKEY_SMART_OCR,
-    HOTKEY_QUICK_SCREENSHOT,
-    HOTKEY_CLIPBOARD,
-];
-/// Smart OCR / quick screenshot workers finished: the UI thread drains
-/// `SMART_CAPTURE_RESULTS` and shows the confirmation HUD on the island.
-const WM_APP_SMART_CAPTURE_DONE: u32 = WM_APP + 0x21;
+const EXTRA_HOTKEYS: [(i32, &str); 1] = [(HOTKEY_ISLAND_TOGGLE, "IslandToggleHotkey")];
+const ALL_HOTKEY_IDS: [i32; 3] = [HOTKEY_LAUNCHER_ID, HOTKEY_DOCK_ID, HOTKEY_ISLAND_TOGGLE];
 /// Background folder snapshot scan finished; drained into `DockState::folder_snapshots`.
 const WM_APP_FOLDER_SNAPSHOT: u32 = WM_APP + 0x22;
 /// Folder snapshot cache TTL for stack hover tooltips and instant stack flyout opens.
@@ -4720,8 +4701,6 @@ impl DockState {
         if dynamic_island::is_modal_flyout_active() {
             return false;
         }
-        // Capture results that arrived while a modal flyout was pumping messages.
-        self.drain_smart_capture_results();
         // A newly enabled/removed widget changes the strip width; the window
         // must follow, or the pill stays clamped to the old window (bogus
         // overflow + scroll chevrons) until some unrelated resize happens.
@@ -11040,118 +11019,6 @@ impl DockState {
         }
     }
 
-    /// Global `OcrHotkey`: region select + offline OCR on a worker; the result comes back
-    /// through `WM_APP_SMART_CAPTURE_DONE`.
-    fn start_smart_ocr(&mut self) {
-        if !self.settings.smart_ocr_enabled() || smart_tools::is_capture_active() {
-            return;
-        }
-        let hwnd = self.hwnd;
-        smart_tools::capture_and_ocr_async(move |outcome| {
-            post_smart_capture(hwnd, SmartCaptureOutcome::Ocr(outcome));
-        });
-    }
-
-    /// Global `ScreenshotHotkey`: region screenshot to the clipboard and a PNG on a worker.
-    fn start_quick_screenshot(&mut self) {
-        if !self.settings.quick_screenshot_enabled() || smart_tools::is_capture_active() {
-            return;
-        }
-        let hwnd = self.hwnd;
-        smart_tools::capture_region_screenshot_async(None, move |outcome| {
-            post_smart_capture(hwnd, SmartCaptureOutcome::Screenshot(outcome));
-        });
-    }
-
-    /// UI thread: turns finished captures into island HUDs (and Shelf entries).
-    fn drain_smart_capture_results(&mut self) {
-        if dynamic_island::is_modal_flyout_active() {
-            // `refresh_widgets` drains them once the modal loop is gone.
-            return;
-        }
-        let results: Vec<SmartCaptureOutcome> = SMART_CAPTURE_RESULTS
-            .lock()
-            .map(|mut queue| std::mem::take(&mut *queue))
-            .unwrap_or_default();
-        for outcome in results {
-            let event = match outcome {
-                SmartCaptureOutcome::Ocr(Ok(text)) => {
-                    let text = text.trim();
-                    if text.is_empty() {
-                        capture_toast(
-                            "\u{E8C8}",
-                            localized_or("SmartOcrNoText", "No text found"),
-                            String::new(),
-                        )
-                    } else {
-                        let preview: String = text
-                            .split_whitespace()
-                            .collect::<Vec<_>>()
-                            .join(" ")
-                            .chars()
-                            .take(120)
-                            .collect();
-                        capture_toast(
-                            "\u{E8C8}",
-                            localized_or("SmartOcrCopied", "Text copied"),
-                            preview,
-                        )
-                    }
-                }
-                SmartCaptureOutcome::Screenshot(Ok(result)) => {
-                    if self.settings.shelf_enabled()
-                        && let Some(path) = &result.saved_path
-                    {
-                        let _ = self
-                            .widget_runtime
-                            .add_shelf_files(std::slice::from_ref(path), &self.settings);
-                    }
-                    capture_toast(
-                        "\u{E722}",
-                        localized_or("QuickScreenshotSaved", "Screenshot saved"),
-                        result.summary,
-                    )
-                }
-                SmartCaptureOutcome::Ocr(Err(err)) | SmartCaptureOutcome::Screenshot(Err(err)) => {
-                    if is_capture_cancel(&err) {
-                        continue;
-                    }
-                    capture_toast(
-                        "\u{E783}",
-                        localized_or("SmartCaptureFailed", "Capture failed"),
-                        err,
-                    )
-                }
-            };
-            if let Some(island) = self.dynamic_island.as_mut() {
-                island.push_hud_event(event);
-            }
-        }
-    }
-
-    /// Global `ClipboardHotkey`: opens the Clipboard History flyout above the dock.
-    fn open_clipboard_flyout_from_hotkey(&mut self) {
-        if self.hover_flyout_open || dynamic_island::is_modal_flyout_active() {
-            return;
-        }
-        if !widgets::widget_has_flyout("clipboard") {
-            return;
-        }
-        let sm = self.live_scroll_metrics();
-        let cx = (sm.vp_left + sm.vp_right) * 0.5;
-        crate::ui::flyout::set_next_hover_anchor(None);
-        if self.open_widget_flyout_at("clipboard", (cx, 0.0, cx, 0.0)) {
-            let _ = opentaskbar_core::settings::save_to(
-                &opentaskbar_core::settings::settings_path(),
-                &self.settings,
-            );
-            self.reload_settings_live();
-        } else {
-            self.refresh_widgets_throttled();
-            self.update_visuals();
-        }
-    }
-
     /// Drains EVENT_SYSTEM_ALERT posts on the UI thread. Even when badges are
     /// disabled the queue is cleared so it cannot grow across a long session.
     fn drain_notification_badges(&mut self) {
@@ -12190,42 +12057,6 @@ fn register_global_hotkeys(hwnd: HWND, settings: &DockSettings) {
     }
 }
 
-/// Finished Smart OCR / screenshot capture, produced on a worker thread.
-enum SmartCaptureOutcome {
-    Ocr(Result<String, String>),
-    Screenshot(Result<smart_tools::CaptureResult, String>),
-}
-
-/// Worker -> UI thread hand-off; drained by `WM_APP_SMART_CAPTURE_DONE` (bounded).
-static SMART_CAPTURE_RESULTS: Mutex<Vec<SmartCaptureOutcome>> = Mutex::new(Vec::new());
-const MAX_SMART_CAPTURE_RESULTS: usize = 8;
-
-fn post_smart_capture(dock_hwnd: usize, outcome: SmartCaptureOutcome) {
-    if let Ok(mut queue) = SMART_CAPTURE_RESULTS.lock() {
-        if queue.len() >= MAX_SMART_CAPTURE_RESULTS {
-            queue.remove(0);
-        }
-        queue.push(outcome);
-    }
-    // SAFETY: posting to the dock window; a destroyed window just drops the message.
-    unsafe {
-        let _ = PostMessageW(dock_hwnd as HWND, WM_APP_SMART_CAPTURE_DONE, 0, 0);
-    }
-}
-
-fn is_capture_cancel(err: &str) -> bool {
-    err.eq_ignore_ascii_case("Capture cancelled")
-        || err.eq_ignore_ascii_case("Capture already in progress")
-}
-
-fn capture_toast(
-    icon: &'static str,
-    title: String,
-    subtitle: String,
-) -> crate::platform::hud_monitor::HudEvent {
-    crate::platform::hud_monitor::make_toast_hud(icon, title, subtitle, 2600)
-}
-
 /// Localized string with an English fallback while a catalog lacks the key.
 fn localized_or(key: &str, fallback: &str) -> String {
     let text = loc::t(key);
@@ -12940,10 +12771,6 @@ unsafe extern "system" fn wnd_proc(
             state.drain_notification_badges();
             0
         }
-        WM_APP_SMART_CAPTURE_DONE => {
-            state.drain_smart_capture_results();
-            0
-        }
         WM_APP_FOLDER_SNAPSHOT => {
             state.drain_folder_snapshots();
             0
@@ -12967,9 +12794,6 @@ unsafe extern "system" fn wnd_proc(
                     state.start_keyboard_navigation();
                 }
                 HOTKEY_ISLAND_TOGGLE => state.toggle_island_from_hotkey(),
-                HOTKEY_SMART_OCR => state.start_smart_ocr(),
-                HOTKEY_QUICK_SCREENSHOT => state.start_quick_screenshot(),
-                HOTKEY_CLIPBOARD => state.open_clipboard_flyout_from_hotkey(),
                 _ => {}
             }
             0

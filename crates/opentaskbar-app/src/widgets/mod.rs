@@ -15,7 +15,6 @@
 pub mod agents;
 pub mod ai_flyout;
 pub mod catalog_ops;
-pub mod clipboard;
 pub mod custom_widgets;
 pub mod diagnostics;
 pub mod focus_break;
@@ -23,10 +22,8 @@ pub mod hover;
 pub mod lyrics;
 pub mod media_ext;
 pub mod registry;
-pub mod shelf;
 pub mod speedtest;
 pub mod telemetry;
-pub mod todo;
 pub mod uia_raw;
 pub mod widget_icons;
 pub mod widget_snapshot;
@@ -34,7 +31,7 @@ pub mod widget_snapshot;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use opentaskbar_core::i18n as loc;
 use opentaskbar_core::settings::{
@@ -487,12 +484,6 @@ pub struct WidgetRuntime {
     /// 2 s TTL cache for `installed_keyboard_layouts` so `island_detail_spec("keyboard")`
     /// never repeats `GetLocaleInfoW` queries at VSync frequency.
     keyboard_layouts_cache: Option<KeyboardLayoutsCache>,
-    /// Lazy N2 File Shelf state (`None` unless enabled or files added).
-    shelf: Option<Box<shelf::FileShelfState>>,
-    /// Lazy N3 Clipboard History store (`None` unless enabled).
-    clipboard: Option<Box<clipboard::ClipboardStore>>,
-    /// Lazy N8 To-Do & iCal state (`None` unless `todo` enabled or `.ics` URL configured).
-    todo: Option<Box<todo::TodoState>>,
     /// Lazy N7 AI Coding Agent Monitor (`None` unless enabled; dropping stops its pipe thread).
     agents: Option<Box<agents::AgentMonitorState>>,
     /// Lazy N6 Synced Lyrics cache (`None` unless `media_lyrics_enabled` is true).
@@ -582,9 +573,6 @@ impl Default for WidgetRuntime {
             ai_detected_cache: HashMap::new(),
             audio_detail_cache: None,
             keyboard_layouts_cache: None,
-            shelf: None,
-            clipboard: None,
-            todo: None,
             agents: None,
             lyrics: None,
         }
@@ -1373,41 +1361,12 @@ impl WidgetRuntime {
 
     /// Lazy subsystem count (0 when all 5 optional subsystems are disabled).
     pub(crate) fn lazy_subsystems_allocated(&self) -> usize {
-        usize::from(self.shelf.is_some())
-            + usize::from(self.clipboard.is_some())
-            + usize::from(self.todo.is_some())
-            + usize::from(self.agents.is_some())
-            + usize::from(self.lyrics.is_some())
+        usize::from(self.agents.is_some()) + usize::from(self.lyrics.is_some())
     }
 
     /// Lazily instantiates or drops optional subsystems based on `settings`, keeping idle RAM
     /// and background thread count at zero while disabled.
     fn sync_lazy_subsystems(&mut self, settings: &DockSettings) {
-        if !settings.shelf_enabled() && !settings.is_widget_enabled("shelf") {
-            self.shelf = None;
-        } else if settings.is_widget_enabled("shelf") && self.shelf.is_none() {
-            self.shelf = Some(Box::new(shelf::FileShelfState::load_default()));
-        }
-
-        if settings.clipboard_history_enabled() || settings.is_widget_enabled("clipboard") {
-            let store = self
-                .clipboard
-                .get_or_insert_with(|| Box::new(clipboard::ClipboardStore::new()));
-            store.poll(settings);
-        } else {
-            self.clipboard = None;
-        }
-
-        if settings.is_widget_enabled("todo") || !settings.ical_feed_url().trim().is_empty() {
-            let todo = self
-                .todo
-                .get_or_insert_with(|| Box::new(todo::TodoState::load_default()));
-            let interval = Duration::from_secs(u64::from(settings.ical_poll_minutes()) * 60);
-            todo.poll_ical_url(settings.ical_feed_url().trim(), interval);
-        } else {
-            self.todo = None;
-        }
-
         if settings.agent_monitor_enabled() || settings.is_widget_enabled("agents") {
             let agents = self
                 .agents
@@ -1426,25 +1385,6 @@ impl WidgetRuntime {
         }
     }
 
-    /// Adds dropped file paths onto the lazy File Shelf (no-op when shelf is disabled).
-    pub fn add_shelf_files(
-        &mut self,
-        paths: &[std::path::PathBuf],
-        settings: &DockSettings,
-    ) -> usize {
-        if paths.is_empty() || (!settings.shelf_enabled() && !settings.is_widget_enabled("shelf")) {
-            return 0;
-        }
-        let shelf = self
-            .shelf
-            .get_or_insert_with(|| Box::new(shelf::FileShelfState::load_default()));
-        let added = shelf.add_files(paths, settings.shelf_max_items());
-        if added > 0 {
-            let _ = shelf.save_default();
-        }
-        added
-    }
-
     /// Highest-priority pending AI coding agent approval request, if monitoring is active.
     pub fn pending_agent_approval(&self) -> Option<agents::AgentApprovalRequest> {
         self.agents
@@ -1457,21 +1397,6 @@ impl WidgetRuntime {
         self.agents
             .as_mut()
             .is_some_and(|agents| agents.respond_approval(request_id, decision))
-    }
-
-    /// Polls for any due or snooze-expired local to-do reminder without allocating when disabled.
-    pub fn poll_todo_reminder(&mut self, settings: &DockSettings) -> Option<todo::TodoTask> {
-        if !settings.todo_reminders_enabled() {
-            return None;
-        }
-        let todo = self.todo.as_mut()?;
-        let now_unix = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs();
-        let info = telemetry::local_clock_info();
-        let now_hhmm = format!("{:02}:{:02}", info.hour, info.minute);
-        todo.poll_due_reminder(now_unix, &now_hhmm, true)
     }
 
     /// Live 4-bar audio peak waveform for the Dynamic Island media pill.
@@ -3237,81 +3162,6 @@ impl WidgetRuntime {
                     Vec::new(),
                 )
             }
-            "clipboard" => {
-                let mut spec = self.clipboard.as_ref().map_or_else(
-                    || {
-                        make_spec(
-                            loc::t("DetailClipboardNoHistory"),
-                            if settings.clipboard_history_enabled() {
-                                loc::t("DetailClipboardCopyHint")
-                            } else {
-                                loc::t("DetailClipboardPaused")
-                            },
-                            vec![row(
-                                loc::t("DetailClipboardReady"),
-                                loc::t("DetailClipboardWaiting"),
-                                None,
-                            )],
-                            Vec::new(),
-                        )
-                    },
-                    |store| store.build_island_detail(),
-                );
-                spec.widget_id = canonical;
-                spec.title = title;
-                spec.has_full_flyout = has_full_flyout;
-                spec
-            }
-            "shelf" => {
-                let mut spec = self.shelf.as_ref().map_or_else(
-                    || {
-                        make_spec(
-                            loc::t("DetailShelfEmpty"),
-                            loc::t("DetailShelfDropHint"),
-                            vec![row(
-                                loc::t("DetailTip"),
-                                loc::t("DetailShelfDragHint"),
-                                None,
-                            )],
-                            vec![Self::island_detail_action(
-                                "paste_text",
-                                loc::t("DetailShelfAddClipboard"),
-                                true,
-                            )],
-                        )
-                    },
-                    |shelf| shelf.build_island_detail(),
-                );
-                spec.widget_id = canonical;
-                spec.title = title;
-                spec.has_full_flyout = has_full_flyout;
-                spec
-            }
-            "todo" => {
-                let now_unix = SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_secs();
-                let mut spec = self.todo.as_ref().map_or_else(
-                    || {
-                        make_spec(
-                            loc::t("TodoAllClear"),
-                            loc::t("DetailTodoNoPending"),
-                            vec![row(
-                                loc::t("DetailTip"),
-                                loc::t("DetailTodoScheduleHint"),
-                                None,
-                            )],
-                            Vec::new(),
-                        )
-                    },
-                    |todo| todo.build_island_detail(now_unix),
-                );
-                spec.widget_id = canonical;
-                spec.title = title;
-                spec.has_full_flyout = has_full_flyout;
-                spec
-            }
             "agents" => {
                 let mut spec = self.agents.as_ref().map_or_else(
                     || {
@@ -3567,37 +3417,6 @@ impl WidgetRuntime {
                     self.refresh_ai_full(ai.id);
                 }
                 true
-            }
-            ("clipboard", _) => {
-                if self.clipboard.is_none()
-                    && (settings.clipboard_history_enabled()
-                        || settings.is_widget_enabled("clipboard"))
-                {
-                    self.clipboard = Some(Box::new(clipboard::ClipboardStore::new()));
-                }
-                self.clipboard
-                    .as_mut()
-                    .is_some_and(|store| store.handle_flyout_action(action_id))
-            }
-            ("shelf", _) => {
-                let shelf = self
-                    .shelf
-                    .get_or_insert_with(|| Box::new(shelf::FileShelfState::load_default()));
-                let changed = shelf.handle_flyout_action(action_id);
-                if changed {
-                    let _ = shelf.save_default();
-                }
-                changed
-            }
-            ("todo", _) => {
-                let todo = self
-                    .todo
-                    .get_or_insert_with(|| Box::new(todo::TodoState::load_default()));
-                let changed = todo.handle_flyout_action(action_id, None);
-                if changed {
-                    let _ = todo.save_default();
-                }
-                changed
             }
             ("agents", _) => {
                 if let Some(agents) = self.agents.as_mut() {
@@ -4206,81 +4025,6 @@ impl WidgetRuntime {
                 top: loc::t("GroupsShort"),
                 bottom: loc::t_fmt("GroupCount", &[&settings.app_groups.len().to_string()]),
             },
-            "clipboard" => {
-                let bottom = self.clipboard.as_ref().map_or_else(
-                    || loc::t("SystemDataUnavailable"),
-                    |clipboard| match clipboard.entries().len() {
-                        0 => loc::t("WidgetCountEmpty"),
-                        1 => loc::t("ClipboardClipCountOne"),
-                        n => loc::t_fmt("ClipboardClipCountMany", &[&n.to_string()]),
-                    },
-                );
-                WidgetChipSpec::Simple {
-                    icon: widget_icons::resolve_widget_icon(
-                        id,
-                        settings,
-                        WidgetIcon::Glyph(0xE77F),
-                    ),
-                    icon_color: pal.widget_blue,
-                    top: loc::t("WidgetClipboard"),
-                    bottom,
-                }
-            }
-            "shelf" => {
-                let bottom = self.shelf.as_ref().map_or_else(
-                    || loc::t("SystemDataUnavailable"),
-                    |shelf| match shelf.count() {
-                        0 => loc::t("WidgetCountEmpty"),
-                        1 => loc::t("ShelfItemCountOne"),
-                        n => loc::t_fmt("ShelfItemCountMany", &[&n.to_string()]),
-                    },
-                );
-                WidgetChipSpec::Simple {
-                    icon: widget_icons::resolve_widget_icon(
-                        id,
-                        settings,
-                        WidgetIcon::Glyph(0xE8B7),
-                    ),
-                    icon_color: pal.widget_accent,
-                    top: loc::t("WidgetFileShelf"),
-                    bottom,
-                }
-            }
-            "todo" => {
-                let now_unix = SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_secs();
-                let bottom = self.todo.as_ref().map_or_else(
-                    || loc::t("SystemDataUnavailable"),
-                    |todo| {
-                        if let Some(ev) = todo.next_event(now_unix) {
-                            format!(
-                                "{} · {}",
-                                todo::format_countdown(ev.start_unix, ev.end_unix, now_unix),
-                                ev.summary
-                            )
-                        } else {
-                            let open = todo.tasks().iter().filter(|t| !t.done).count();
-                            match open {
-                                0 => loc::t("TodoAllClear"),
-                                1 => loc::t("TodoTaskCountOne"),
-                                n => loc::t_fmt("TodoTaskCountMany", &[&n.to_string()]),
-                            }
-                        }
-                    },
-                );
-                WidgetChipSpec::Simple {
-                    icon: widget_icons::resolve_widget_icon(
-                        id,
-                        settings,
-                        WidgetIcon::Glyph(0xE73A),
-                    ),
-                    icon_color: pal.widget_accent,
-                    top: loc::t("WidgetTodo"),
-                    bottom,
-                }
-            }
             "agents" => {
                 let has_pending = self
                     .agents
@@ -6599,16 +6343,6 @@ impl WidgetRuntime {
                             (20, loc::t("QuickActionLock"), false),
                             (21, loc::t("QuickActionSleep"), false),
                         ]));
-                        let mut capture_buttons = Vec::new();
-                        if settings.quick_screenshot_enabled() {
-                            capture_buttons.push((22, loc::t("QuickActionScreenshot"), false));
-                        }
-                        if settings.smart_ocr_enabled() {
-                            capture_buttons.push((23, loc::t("QuickActionOcr"), false));
-                        }
-                        if !capture_buttons.is_empty() {
-                            spec.blocks.push(FlyoutBlock::ButtonBar(capture_buttons));
-                        }
                     }
                     spec
                 };
@@ -6685,30 +6419,6 @@ impl WidgetRuntime {
                         let _ = crate::platform::privacy_dots::sleep_system();
                         LiveOutcome::Close
                     }
-                    LiveEvent::Click(22) => {
-                        crate::platform::smart_tools::capture_region_screenshot_async(
-                            None,
-                            |res| {
-                                if let Ok(done) = res {
-                                    let _ = toast::show_info_toast(&done.summary);
-                                }
-                            },
-                        );
-                        LiveOutcome::Close
-                    }
-                    LiveEvent::Click(23) => {
-                        crate::platform::smart_tools::capture_and_ocr_async(|res| {
-                            if let Ok(text) = res
-                                && !text.trim().is_empty()
-                            {
-                                let _ = toast::show_info_toast(&loc::t_fmt(
-                                    "OcrCopiedChars",
-                                    &[&text.chars().count().to_string()],
-                                ));
-                            }
-                        });
-                        LiveOutcome::Close
-                    }
                     _ => LiveOutcome::Close,
                 });
                 return Self::flyout_settings_changed("quicksettings", settings_changed);
@@ -6778,125 +6488,6 @@ impl WidgetRuntime {
                         }
                     }
                 }
-            }
-            "clipboard" => {
-                let store = self
-                    .clipboard
-                    .get_or_insert_with(|| Box::new(clipboard::ClipboardStore::new()));
-                if settings.clipboard_history_enabled() || settings.is_widget_enabled("clipboard") {
-                    store.poll(settings);
-                }
-                let init = store.build_flyout(is_dark);
-                flyout::show_flyout_live_with_options(
-                    "clipboard",
-                    owner_hwnd,
-                    is_dark,
-                    anchor_x,
-                    anchor_y,
-                    init,
-                    border,
-                    options,
-                    |ev| match ev {
-                        LiveEvent::Click(click_id) => {
-                            if let Some(store) = self.clipboard.as_mut()
-                                && let Some(action) = store.flyout_action_id_for_click(click_id)
-                            {
-                                let _ = store.handle_flyout_action(&action);
-                            }
-                            let spec = self.clipboard.as_ref().map_or_else(
-                                || clipboard::ClipboardStore::new().build_flyout(is_dark),
-                                |store| store.build_flyout(is_dark),
-                            );
-                            LiveOutcome::Update(spec)
-                        }
-                        _ => LiveOutcome::Close,
-                    },
-                );
-            }
-            "shelf" => {
-                let shelf = self
-                    .shelf
-                    .get_or_insert_with(|| Box::new(shelf::FileShelfState::load_default()));
-                let init = shelf.build_flyout(is_dark);
-                flyout::show_flyout_live_with_options(
-                    "shelf",
-                    owner_hwnd,
-                    is_dark,
-                    anchor_x,
-                    anchor_y,
-                    init,
-                    border,
-                    options,
-                    |ev| match ev {
-                        LiveEvent::Click(click_id) => {
-                            if let Some(shelf) = self.shelf.as_mut()
-                                && let Some(action) = shelf.flyout_action_id_for_click(click_id)
-                                && shelf.handle_flyout_action(&action)
-                            {
-                                let _ = shelf.save_default();
-                            }
-                            let spec = self.shelf.as_ref().map_or_else(
-                                || shelf::FileShelfState::default().build_flyout(is_dark),
-                                |shelf| shelf.build_flyout(is_dark),
-                            );
-                            LiveOutcome::Update(spec)
-                        }
-                        _ => LiveOutcome::Close,
-                    },
-                );
-            }
-            "todo" => {
-                let now_unix = || {
-                    SystemTime::now()
-                        .duration_since(UNIX_EPOCH)
-                        .unwrap_or_default()
-                        .as_secs()
-                };
-                let todo = self
-                    .todo
-                    .get_or_insert_with(|| Box::new(todo::TodoState::load_default()));
-                let init = todo.build_flyout(now_unix(), is_dark);
-                flyout::show_flyout_live_with_options(
-                    "todo",
-                    owner_hwnd,
-                    is_dark,
-                    anchor_x,
-                    anchor_y,
-                    init,
-                    border,
-                    options,
-                    |ev| match ev {
-                        LiveEvent::Click(click_id) => {
-                            if let Some(todo) = self.todo.as_mut()
-                                && let Some(action) = todo.flyout_action_id_for_click(click_id)
-                                && todo.handle_flyout_action(&action, None)
-                            {
-                                let _ = todo.save_default();
-                            }
-                            let spec = self.todo.as_ref().map_or_else(
-                                || todo::TodoState::default().build_flyout(now_unix(), is_dark),
-                                |todo| todo.build_flyout(now_unix(), is_dark),
-                            );
-                            LiveOutcome::Update(spec)
-                        }
-                        LiveEvent::TextCommit {
-                            id: todo::FLYOUT_ADD_INPUT_ID,
-                            text,
-                        } => {
-                            if let Some(todo) = self.todo.as_mut()
-                                && todo.handle_flyout_action("add", Some(&text))
-                            {
-                                let _ = todo.save_default();
-                            }
-                            let spec = self.todo.as_ref().map_or_else(
-                                || todo::TodoState::default().build_flyout(now_unix(), is_dark),
-                                |todo| todo.build_flyout(now_unix(), is_dark),
-                            );
-                            LiveOutcome::Update(spec)
-                        }
-                        _ => LiveOutcome::Close,
-                    },
-                );
             }
             "agents" => {
                 let agents = self
@@ -7865,13 +7456,11 @@ mod tests {
     fn uninitialized_data_chips_report_unavailable() {
         let runtime = WidgetRuntime::default();
         let settings = DockSettings::default();
-        for id in ["todo", "agents", "clipboard", "shelf"] {
-            let WidgetChipSpec::Simple { bottom, .. } = runtime.chip_spec(id, &settings, true)
-            else {
-                panic!("expected a simple chip for {id}");
-            };
-            assert_eq!(bottom, loc::t("SystemDataUnavailable"));
-        }
+        let WidgetChipSpec::Simple { bottom, .. } = runtime.chip_spec("agents", &settings, true)
+        else {
+            panic!("expected a simple chip for agents");
+        };
+        assert_eq!(bottom, loc::t("SystemDataUnavailable"));
     }
 
     #[test]
@@ -7983,13 +7572,6 @@ mod tests {
         let mut runtime = WidgetRuntime::default();
         let mut settings = DockSettings::default();
         assert_eq!(runtime.lazy_subsystems_allocated(), 0);
-        runtime.tick(&settings);
-        assert_eq!(runtime.lazy_subsystems_allocated(), 0);
-
-        settings.set_clipboard_history_enabled(true);
-        runtime.tick(&settings);
-        assert_eq!(runtime.lazy_subsystems_allocated(), 1);
-        settings.set_clipboard_history_enabled(false);
         runtime.tick(&settings);
         assert_eq!(runtime.lazy_subsystems_allocated(), 0);
 

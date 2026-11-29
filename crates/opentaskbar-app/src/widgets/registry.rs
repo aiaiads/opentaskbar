@@ -207,12 +207,10 @@ pub const WIDGET_ALIASES: &[(&str, &str)] = &[
     ("deepseek", "aiusage_deepseek"),
     ("openrouter", "aiusage_openrouter"),
     ("cursor", "aiusage_cursor"),
-    ("fileshelf", "shelf"),
-    ("tasks", "todo"),
     ("aiagents", "agents"),
 ];
 
-/// Every built-in widget descriptor in one table: 26 catalog cards, two
+/// Every built-in widget descriptor in one table: 23 catalog cards, two
 /// dock-only helpers, one shell action and one virtual aggregate.
 pub const BUILTINS: &[WidgetDescriptor] = &[
     // Time & Weather
@@ -457,39 +455,6 @@ pub const BUILTINS: &[WidgetDescriptor] = &[
         "WidgetFocus",
         "Productivity",
         128.0,
-        true,
-        true,
-        HardwareNeed::None,
-        ShrinkPriority::Normal,
-    ),
-    catalog_wd(
-        "clipboard",
-        "Clipboard",
-        "WidgetClipboard",
-        "Productivity",
-        76.0,
-        true,
-        true,
-        HardwareNeed::None,
-        ShrinkPriority::Normal,
-    ),
-    catalog_wd(
-        "shelf",
-        "File Shelf",
-        "WidgetFileShelf",
-        "Productivity",
-        76.0,
-        true,
-        true,
-        HardwareNeed::None,
-        ShrinkPriority::Normal,
-    ),
-    catalog_wd(
-        "todo",
-        "Tasks & Calendar",
-        "WidgetTodo",
-        "Productivity",
-        96.0,
         true,
         true,
         HardwareNeed::None,

@@ -462,48 +462,6 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
             "quick settings power lock sleep actions",
         ),
         (
-            "shelf",
-            "ShelfMaxItems",
-            "WidgetFileShelf",
-            "",
-            "file shelf max items drag drop limit",
-        ),
-        (
-            "clipboard",
-            "ClipboardMaxItems",
-            "WidgetClipboard",
-            "",
-            "clipboard history max items limit snippets",
-        ),
-        (
-            "clipboard",
-            "ClipboardIgnoreSensitive",
-            "WidgetClipboard",
-            "",
-            "clipboard ignore sensitive password manager secret",
-        ),
-        (
-            "todo",
-            "TodoRemindersEnabled",
-            "WidgetTodo",
-            "",
-            "todo tasks reminder alerts dynamic island calendar",
-        ),
-        (
-            "todo",
-            "TodoIcalUrl",
-            "WidgetTodo",
-            "",
-            "todo calendar ical ics feed url subscription",
-        ),
-        (
-            "todo",
-            "TodoIcalPollMinutes",
-            "WidgetTodo",
-            "",
-            "todo calendar ical refresh interval poll minutes",
-        ),
-        (
             "countdown",
             "CountdownDefaultMinutes",
             "WidgetCountdown",
@@ -679,22 +637,6 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
     // Preferences
     add(
         SettingsPage::Preferences,
-        "SectionSmartTools",
-        &[
-            (
-                "SmartOcrEnabled",
-                "",
-                "offline smart ocr extract text screen capture copy",
-            ),
-            (
-                "QuickScreenshotEnabled",
-                "",
-                "quick region screenshot capture screen png clipboard",
-            ),
-        ],
-    );
-    add(
-        SettingsPage::Preferences,
         "SectionHotkeys",
         &[
             ("LauncherHotkey", "", "hotkey shortcut launcher search open"),
@@ -703,21 +645,6 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
                 "HotkeyIslandToggle",
                 "",
                 "hotkey shortcut dynamic island toggle show hide",
-            ),
-            (
-                "HotkeySmartOcr",
-                "",
-                "hotkey shortcut smart ocr capture text",
-            ),
-            (
-                "HotkeyQuickScreenshot",
-                "",
-                "hotkey shortcut quick region screenshot capture",
-            ),
-            (
-                "HotkeyClipboardHistory",
-                "",
-                "hotkey shortcut clipboard history open",
             ),
         ],
     );
@@ -736,10 +663,7 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
     add(
         SettingsPage::Preferences,
         "Preferences",
-        &[
-            ("Language", "", "locale culture language translation"),
-            ("Profiles", "", "profile dock layout preset"),
-        ],
+        &[("Language", "", "locale culture language translation")],
     );
     add(
         SettingsPage::Preferences,
@@ -984,9 +908,6 @@ mod tests {
             "LauncherHotkey",
             "DockHotkey",
             "HotkeyIslandToggle",
-            "HotkeySmartOcr",
-            "HotkeyQuickScreenshot",
-            "HotkeyClipboardHistory",
         ] {
             assert!(
                 catalog.iter().any(|entry| entry.row_id == row_id),
@@ -1150,12 +1071,6 @@ settings_rows! {
         ("SearchLabelSyncedSongLyrics", "MediaLyricsEnabled", &["media", "lyrics", "lrclib", "music"]),
         ("SearchLabelLyricsPillClosedIsland", "MediaLyricsPillEnabled", &["media", "lyrics", "island", "pill"]),
         ("SearchLabelQuickPowerActions", "QuickPowerActionsEnabled", &["quicksettings", "lock", "sleep", "power"]),
-        ("SearchLabelMaximumShelfItems", "ShelfMaxItems", &["shelf", "files", "drag", "drop"]),
-        ("SearchLabelClipboardHistoryLimit", "ClipboardMaxItems", &["clipboard", "history", "limit"]),
-        ("SearchLabelIgnoreSensitiveClipboard", "ClipboardIgnoreSensitive", &["clipboard", "password", "sensitive"]),
-        ("SearchLabelTaskReminderAlerts", "TodoRemindersEnabled", &["todo", "tasks", "reminders"]),
-        ("SearchLabelCalendarIcalUrl", "TodoIcalUrl", &["todo", "calendar", "ical", "ics"]),
-        ("SearchLabelCalendarRefreshInterval", "TodoIcalPollMinutes", &["todo", "calendar", "ical", "poll"]),
     ],
     ("DynamicIsland", "DynamicIslandTitle") => [
         ("SearchLabelRestingIslandMode", "DynamicIslandIdleMode", &["island", "idle", "minimal", "closed", "full"]),
@@ -1191,17 +1106,10 @@ settings_rows! {
         ("SearchLabelWindowPicker", "WindowPickerEnabled", &["WindowPickerTitle", "WindowPickerPrevious", "WindowPickerNext"]),
         ("Startup", "Startup", &["startup", "run", "registry"]),
     ],
-    ("Preferences", "SearchSectionSmartCaptureOcr") => [
-        ("SmartOcrEnabled", "SmartOcrEnabled", &["ocr", "extract text", "capture", "smart tools"]),
-        ("SearchLabelQuickRegionScreenshot", "QuickScreenshotEnabled", &["screenshot", "region", "capture", "png"]),
-    ],
     ("Preferences", "SearchSectionHotkeys") => [
         ("SearchLabelLauncherHotkey", "LauncherHotkey", &["capture", "shortcut", "key"]),
         ("SearchLabelDockHotkey", "DockHotkey", &["capture", "shortcut", "key"]),
         ("SearchLabelToggleIslandHotkey", "IslandToggleHotkey", &["capture", "shortcut", "island", "toggle"]),
-        ("SearchLabelSmartOcrHotkey", "OcrHotkey", &["capture", "shortcut", "ocr"]),
-        ("SearchLabelQuickScreenshotHotkey", "ScreenshotHotkey", &["capture", "shortcut", "screenshot"]),
-        ("SearchLabelClipboardHotkey", "ClipboardHotkey", &["capture", "shortcut", "clipboard"]),
     ],
     ("Preferences", "LauncherAccounts") => [
         ("SearchLabelCursorSignIn", "CursorAuth", &["oauth", "pkce", "ai", "account"]),

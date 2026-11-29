@@ -1604,9 +1604,7 @@ fn disabled_features_stay_lazy_and_memory_bounded() {
     use crate::platform::notification_listener::{
         MAX_BODY_CHARS, MAX_NOTIFICATIONS, NotificationMirror,
     };
-    use crate::widgets::clipboard::{ClipboardStore, MAX_ENTRY_BYTES};
     use crate::widgets::lyrics::{LyricsCache, MAX_CACHED_TRACKS, SyncedLyrics};
-    use crate::widgets::shelf::FileShelfState;
 
     // 7a. Default WidgetRuntime must keep all opt-in lazy subsystems unallocated.
     let runtime = WidgetRuntime::default();
@@ -1650,42 +1648,6 @@ fn disabled_features_stay_lazy_and_memory_bounded() {
             entry.title.chars().count()
         );
     }
-
-    // 7c. ClipboardStore stays <= clipboard_max_items after 100 entries and caps > 16 KB payloads.
-    let default_settings = DockSettings::default();
-    let clip_cap = default_settings.clipboard_max_items();
-    let mut clip = ClipboardStore::new();
-    for i in 0..100usize {
-        assert!(clip.ingest_text(
-            &format!("clip-entry-{i}"),
-            clip_cap,
-            1_700_000_000 + i as u64
-        ));
-    }
-    assert!(
-        clip.entries().len() <= clip_cap,
-        "ClipboardStore exceeded clipboard_max_items ({clip_cap}): {}",
-        clip.entries().len()
-    );
-    let oversized = "A".repeat(MAX_ENTRY_BYTES * 2 + 512);
-    assert!(clip.ingest_text(&oversized, clip_cap, 1_700_001_000));
-    assert!(
-        clip.entries()[0].text.len() <= MAX_ENTRY_BYTES,
-        "ClipboardStore failed to truncate > 16 KB payload: {} bytes",
-        clip.entries()[0].text.len()
-    );
-
-    // 7d. FileShelfState stays <= shelf_max_items after adding 100 items.
-    let shelf_cap = default_settings.shelf_max_items();
-    let mut shelf = FileShelfState::default();
-    for i in 0..100usize {
-        assert!(shelf.add_text(&format!("shelf-snippet-{i}"), shelf_cap));
-    }
-    assert!(
-        shelf.count() <= shelf_cap,
-        "FileShelfState exceeded shelf_max_items ({shelf_cap}): {}",
-        shelf.count()
-    );
 
     // 7e. LyricsCache stays <= 8 tracks after inserting 30 tracks.
     let mut lyrics = LyricsCache::new();

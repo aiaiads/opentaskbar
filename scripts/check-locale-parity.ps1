@@ -24,7 +24,7 @@ $langs = @('de-DE','en-US','es-ES','fr-FR','it-IT','ja-JP','ko-KR','nl-NL','pl-P
 # gate, not just a display string.
 $expectedLanguages = 14
 $expectedCsKeys = 1046
-$expectedRustKeys = 1690
+$expectedRustKeys = 1795
 # The legacy source tree was removed in the Rust-only cleanup; these 14 catalogs
 # are the frozen reference snapshot of the last legacy release, kept for key parity.
 $csDir = Join-Path $RepoRoot 'tests\reference\locales'

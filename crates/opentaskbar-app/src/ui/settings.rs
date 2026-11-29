@@ -57,7 +57,7 @@ use crate::ui::components::{
     ButtonVariant, DropdownOption, DropdownSelectHandler, SearchableDropdownHandlers,
     SearchableDropdownState, UiTheme, badge, button, button_with_state, card_button,
     compact_card_button, dim_when, dropdown, icon_action_menu, icon_glyph, icon_glyph_owned,
-    ios_switch, live_slider, searchable_dropdown, section_card, setting_row, setting_row_desc,
+    ios_switch, live_slider, searchable_dropdown, section_card, setting_row_desc,
     setting_row_with_id, setting_row_with_id_desc, sidebar_nav_item, stepper,
 };
 use crate::ui::hotkey_capture::{self, CaptureEvent};
@@ -310,13 +310,128 @@ const WIDGET_GLYPHS: &[(&str, &str)] = &[
     ("quicksettings", "\u{E9E9}"),
     ("keyboard", "\u{E765}"),
     ("focus", "\u{E7C8}"),
-    ("clipboard", "\u{E77F}"),
-    ("shelf", "\u{E8B7}"),
-    ("todo", "\u{E73A}"),
     ("agents", "\u{E943}"),
 ];
 const AI_USAGE_GLYPH: &str = "\u{E99A}";
 const FALLBACK_WIDGET_GLYPH: &str = "\u{F246}";
+
+/// Maps every Settings `target_row` ID to its localized description key so no setting row
+/// renders without a concise explanation.
+fn setting_description_key(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "DockAlignment" => "DockAlignmentDescription",
+        "ContentAlignment" => "ContentAlignmentDescription",
+        "DockWidthMode" => "DockWidthModeDescription",
+        "DockWidthValue" => "DockWidthValueDescription",
+        "DockHeightMode" => "DockHeightModeDescription",
+        "DockHeightValue" => "DockHeightValueDescription",
+        "DockTopGap" => "DockTopGapDescription",
+        "DockTopGapValue" => "SettingDescDockTopGapValue",
+        "DockSize" => "DockSizeDescription",
+        "StartPlacement" => "StartPlacementDescription",
+        "StartWidgetIndex" => "SettingDescStartWidgetIndex",
+        "DockScale" => "SettingDescDockScale",
+        "DockBottomGap" => "DockBottomGapDescription",
+        "DockIconPadding" => "SettingDescDockIconPadding",
+        "LayoutFullWidth" => "SettingDescLayoutFullWidth",
+        "AutoHide" => "SettingDescAutoHide",
+        "WheelVolumeEnabled" => "SettingDescWheelVolume",
+        "FocusMode" => "FocusModeDescription",
+        "RevealDockOnWinKey" => "RevealDockOnWinKeyDescription",
+        "CurrentDesktopOnly" => "CurrentDesktopOnlyDescription",
+        "ShowStartButton" => "SettingDescShowStartButton",
+        "ShowSearchButton" => "SettingDescShowSearchButton",
+        "ShowTaskViewButton" => "SettingDescShowTaskViewButton",
+        "TrayApps" => "SettingDescTrayApps",
+        "RecycleBin" => "SettingDescRecycleBin",
+        "WidgetShowDesktop" => "WidgetShowDesktopDescription",
+        "MiddleClickAction" => "SettingDescMiddleClickAction",
+        "Theme" => "SettingDescTheme",
+        "ThemeApplicationIcons" => "SettingDescThemeApplicationIcons",
+        "DockCornerRadius" => "DockCornerRadiusDescription",
+        "GlassBlurLabel" => "SettingDescGlassBlur",
+        "GlassSaturationLabel" => "SettingDescGlassSaturation",
+        "GlassEdgeGlowLabel" => "SettingDescGlassEdgeGlow",
+        "GlassPointerLightLabel" => "SettingDescGlassPointerLight",
+        "SurfaceDock" => "SettingDescSurfaceDock",
+        "SurfaceMenu" => "SettingDescSurfaceMenu",
+        "SurfaceWidget" => "SettingDescSurfaceWidget",
+        "SurfaceSettings" => "SettingDescSurfaceSettings",
+        "SurfaceOpacityLabel:Dock" => "SettingDescSurfaceOpacityDock",
+        "SurfaceOpacityLabel:Menu" => "SettingDescSurfaceOpacityMenu",
+        "SurfaceOpacityLabel:Widget" => "SettingDescSurfaceOpacityWidget",
+        "SurfaceOpacityLabel:Settings" => "SettingDescSurfaceOpacitySettings",
+        "ThemeBrushPicker" => "SettingDescThemeBrushPicker",
+        "Animations" => "AnimationsDescription",
+        "Magnification" => "MagnificationDescription",
+        "FisheyeIntensity" => "SettingDescFisheyeIntensity",
+        "AnimationFps" => "SettingDescAnimationFps",
+        "WidgetDensityOverrideClock"
+        | "WidgetDensityOverrideWeather"
+        | "WidgetDensityOverrideStats" => "SettingDescWidgetDensity",
+        "AiUsageRingLabel" => "SettingDescAiUsageRing",
+        "ClockFormat24Hour" => "SettingDescClockFormat24Hour",
+        "ClockShowSeconds" => "SettingDescClockShowSeconds",
+        "DateStyleDayShort" => "SettingDescDateStyleDayShort",
+        "ClockDateLayout" => "SettingDescClockDateLayout",
+        "ClockDateFormat" => "SettingDescClockDateFormat",
+        "WeatherUnit" => "SettingDescWeatherUnit",
+        "WeatherCompactMode" => "SettingDescWeatherCompactMode",
+        "Cpu" => "SettingDescCpu",
+        "Memory" => "SettingDescMemory",
+        "Gpu" => "SettingDescGpu",
+        "WirelessBatteryLowThreshold" => "SettingDescWirelessBatteryLowThreshold",
+        "WirelessBatteryPollSeconds" => "SettingDescWirelessBatteryPollSeconds",
+        "WirelessBatteryListenOnly" => "SettingDescWirelessBatteryListenOnly",
+        "RestoreIgnoredDevices" => "SettingDescRestoreIgnoredDevices",
+        "WirelessMultiBrandEnabled" => "SettingDescWirelessMultiBrand",
+        "StorageCompactMode" => "SettingDescStorageCompactMode",
+        "ShowMedia" => "SettingDescShowMedia",
+        "MediaWaveformEnabled" => "SettingDescMediaWaveform",
+        "MediaLyricsEnabled" => "SettingDescMediaLyrics",
+        "MediaLyricsPillEnabled" => "SettingDescMediaLyricsPill",
+        "QuickPowerActionsEnabled" => "SettingDescQuickPowerActions",
+        "FocusMinutes" => "SettingDescFocusMinutes",
+        "FocusBreakMinutes" => "SettingDescFocusBreakMinutes",
+        "FocusSessions" => "SettingDescFocusSessions",
+        "CountdownDefaultMinutes" => "SettingDescCountdownDefaultMinutes",
+        "WidgetDensityCompact" => "SettingDescWidgetDensityCompact",
+        "DynamicIslandIdleMode" => "SettingDescDynamicIslandIdleMode",
+        "DynamicIslandClosedDisplay" => "SettingDescDynamicIslandClosedDisplay",
+        "DynamicIslandHoverExpand" => "SettingDescDynamicIslandHoverExpand",
+        "DynamicIslandAutoClose" => "SettingDescDynamicIslandAutoClose",
+        "DynamicIslandFollowMouse" => "SettingDescDynamicIslandFollowMouse",
+        "DynamicIslandScale" => "SettingDescDynamicIslandScale",
+        "PrivacyIndicatorsEnabled" => "SettingDescPrivacyIndicators",
+        "DynamicIslandStyleLabel" => "SettingDescDynamicIslandStyle",
+        "DynamicIslandLayoutLabel" => "SettingDescDynamicIslandLayout",
+        "DynamicIslandShowFocusWidgets" => "SettingDescDynamicIslandShowFocusWidgets",
+        "HudVolumeEnabled" => "SettingDescHudVolume",
+        "HudBrightnessEnabled" => "SettingDescHudBrightness",
+        "HudCapsLockEnabled" => "SettingDescHudCapsLock",
+        "HudKeyboardLangEnabled" => "SettingDescHudKeyboardLang",
+        "HudPowerEnabled" => "SettingDescHudPower",
+        "HudNetworkEnabled" => "SettingDescHudNetwork",
+        "HudBluetoothEnabled" => "SettingDescHudBluetooth",
+        "HudDurationMs" => "SettingDescHudDurationMs",
+        "IslandNotificationsDuration" => "SettingDescIslandNotificationsDuration",
+        "IslandNotificationsRespectFocus" => "SettingDescIslandNotificationsRespectFocus",
+        "AgentMonitorEnabled" => "SettingDescAgentMonitorEnabled",
+        "AgentApprovalBanners" => "SettingDescAgentApprovalBanners",
+        "LauncherHotkey" => "LauncherHotkeyDescription",
+        "DockHotkey" => "DockHotkeyDescription",
+        "HotkeyIslandToggle" => "SettingDescHotkeyIslandToggle",
+        "CheckUpdatesSetting" => "CheckUpdatesSettingDescription",
+        "Startup" => "StartupDescription",
+        "SettingsBackup" => "SettingDescSettingsBackup",
+        "ResetDefaults" => "SettingDescResetDefaults",
+        "Version" => "SettingDescVersion",
+        "DataFolder" => "SettingDescDataFolder",
+        "OpenLogFile" => "OpenLogFileDescription",
+        "WindowsTaskbar" => "SettingDescWindowsTaskbar",
+        _ => return None,
+    })
+}
 
 fn widget_glyph(id: &str) -> &'static str {
     if id.starts_with("aiusage_") {
@@ -1670,7 +1785,6 @@ fn notify_docks_reload() {
 enum ActiveTextField {
     Search,
     CustomThemeName,
-    TodoIcalUrl,
     AiSecret(&'static str),
 }
 
@@ -1679,29 +1793,16 @@ enum HotkeySlot {
     Launcher,
     Dock,
     IslandToggle,
-    SmartOcr,
-    QuickScreenshot,
-    ClipboardHistory,
 }
 
 impl HotkeySlot {
-    const ALL: [Self; 6] = [
-        Self::Launcher,
-        Self::Dock,
-        Self::IslandToggle,
-        Self::SmartOcr,
-        Self::QuickScreenshot,
-        Self::ClipboardHistory,
-    ];
+    const ALL: [Self; 3] = [Self::Launcher, Self::Dock, Self::IslandToggle];
 
     fn title_key(self) -> &'static str {
         match self {
             Self::Launcher => "LauncherHotkey",
             Self::Dock => "DockHotkey",
             Self::IslandToggle => "HotkeyIslandToggle",
-            Self::SmartOcr => "HotkeySmartOcr",
-            Self::QuickScreenshot => "HotkeyQuickScreenshot",
-            Self::ClipboardHistory => "HotkeyClipboardHistory",
         }
     }
 
@@ -1710,9 +1811,6 @@ impl HotkeySlot {
             "LauncherHotkey" => Some(Self::Launcher),
             "DockHotkey" => Some(Self::Dock),
             "IslandToggleHotkey" => Some(Self::IslandToggle),
-            "OcrHotkey" => Some(Self::SmartOcr),
-            "ScreenshotHotkey" => Some(Self::QuickScreenshot),
-            "ClipboardHotkey" => Some(Self::ClipboardHistory),
             _ => None,
         }
     }
@@ -1722,9 +1820,6 @@ impl HotkeySlot {
             Self::Launcher => settings.launcher_binding(),
             Self::Dock => settings.dock_binding(),
             Self::IslandToggle => settings.extra_hotkey_binding("IslandToggleHotkey"),
-            Self::SmartOcr => settings.extra_hotkey_binding("OcrHotkey"),
-            Self::QuickScreenshot => settings.extra_hotkey_binding("ScreenshotHotkey"),
-            Self::ClipboardHistory => settings.extra_hotkey_binding("ClipboardHotkey"),
         }
     }
 
@@ -1747,15 +1842,6 @@ impl HotkeySlot {
             }
             Self::IslandToggle => {
                 settings.set_island_toggle_hotkey(if disabled { String::new() } else { value });
-            }
-            Self::SmartOcr => {
-                settings.set_ocr_hotkey(if disabled { String::new() } else { value });
-            }
-            Self::QuickScreenshot => {
-                settings.set_screenshot_hotkey(if disabled { String::new() } else { value });
-            }
-            Self::ClipboardHistory => {
-                settings.set_clipboard_hotkey(if disabled { String::new() } else { value });
             }
         }
     }
@@ -1780,14 +1866,8 @@ struct SettingsView {
     custom_theme_name: String,
     custom_theme_name_selection: Range<usize>,
     custom_theme_name_focus: FocusHandle,
-    /// Calendar iCal (.ics) feed URL input inside the To-Do widget drawer.
-    todo_ical_url: String,
-    todo_ical_url_selection: Range<usize>,
-    todo_ical_url_focus: FocusHandle,
     /// Inline feedback message after clicking `AgentInstallHook`.
     agent_hook_status: Option<String>,
-    /// Inline feedback message after triggering Smart OCR / Quick Screenshot.
-    smart_tool_status: Option<String>,
     /// Collapsible advanced token inspector in Theme Studio.
     advanced_tokens_open: bool,
     /// Per-provider API key/token input buffers & focus handles (masked in UI, never persisted
@@ -1799,7 +1879,6 @@ struct SettingsView {
     ai_testing: HashSet<&'static str>,
     settings: DockSettings,
     widget_runtime: widgets::WidgetRuntime,
-    widget_filter: &'static str,
     expanded_widget: Option<&'static str>,
     open_dropdown: Option<String>,
     startup_enabled: bool,
@@ -1961,8 +2040,6 @@ impl SettingsView {
             settings.show_system_stats_widget,
             settings.show_media,
         );
-        let initial_ical_url = settings.ical_feed_url();
-        let initial_ical_url_len = initial_ical_url.encode_utf16().count();
         let mut view = Self {
             page: SettingsPage::Dock,
             focus,
@@ -1972,11 +2049,7 @@ impl SettingsView {
             custom_theme_name: initial_theme_name,
             custom_theme_name_selection: initial_theme_name_len..initial_theme_name_len,
             custom_theme_name_focus: cx.focus_handle(),
-            todo_ical_url: initial_ical_url,
-            todo_ical_url_selection: initial_ical_url_len..initial_ical_url_len,
-            todo_ical_url_focus: cx.focus_handle(),
             agent_hook_status: None,
-            smart_tool_status: None,
             advanced_tokens_open: false,
             ai_secret_buffers: HashMap::new(),
             ai_secret_selections: HashMap::new(),
@@ -1985,7 +2058,6 @@ impl SettingsView {
             ai_testing: HashSet::new(),
             settings,
             widget_runtime,
-            widget_filter: "All",
             expanded_widget: None,
             open_dropdown: None,
             startup_enabled,
@@ -2051,9 +2123,6 @@ impl SettingsView {
         if self.custom_theme_name_focus.is_focused(window) {
             return ActiveTextField::CustomThemeName;
         }
-        if self.todo_ical_url_focus.is_focused(window) {
-            return ActiveTextField::TodoIcalUrl;
-        }
         for (&provider_id, handle) in &self.ai_secret_focus {
             if handle.is_focused(window) {
                 return ActiveTextField::AiSecret(provider_id);
@@ -2068,10 +2137,6 @@ impl SettingsView {
             ActiveTextField::CustomThemeName => (
                 self.custom_theme_name.as_str(),
                 self.custom_theme_name_selection.clone(),
-            ),
-            ActiveTextField::TodoIcalUrl => (
-                self.todo_ical_url.as_str(),
-                self.todo_ical_url_selection.clone(),
             ),
             ActiveTextField::AiSecret(pid) => {
                 let text = self
@@ -2096,7 +2161,7 @@ impl SettingsView {
         range: Range<usize>,
         text: &str,
     ) {
-        // Strip newlines from single-line inputs (e.g. pasted API keys, iCal URLs, or theme names).
+        // Strip newlines from single-line inputs (e.g. pasted API keys or theme names).
         let clean: String = text
             .chars()
             .filter(|ch| !matches!(ch, '\r' | '\n'))
@@ -2107,9 +2172,6 @@ impl SettingsView {
                 &mut self.custom_theme_name,
                 &mut self.custom_theme_name_selection,
             ),
-            ActiveTextField::TodoIcalUrl => {
-                (&mut self.todo_ical_url, &mut self.todo_ical_url_selection)
-            }
             ActiveTextField::AiSecret(pid) => {
                 let buf = self.ai_secret_buffers.entry(pid).or_default();
                 let len = buf.encode_utf16().count();
@@ -2135,8 +2197,6 @@ impl SettingsView {
             // Any edit means the user is searching again; the previous jump marker is stale.
             self.highlight_row = None;
             self.scroll_anchor = None;
-        } else if field == ActiveTextField::TodoIcalUrl {
-            self.settings.set_ical_feed_url(self.todo_ical_url.clone());
         }
     }
 
@@ -2152,11 +2212,7 @@ impl SettingsView {
                 if let Some(pasted) = cx.read_from_clipboard().and_then(|item| item.text()) {
                     let (_, sel) = self.text_field_ref(field);
                     self.replace_text_field_range(field, sel, &pasted);
-                    if field == ActiveTextField::TodoIcalUrl {
-                        self.auto_save(cx);
-                    } else {
-                        cx.notify();
-                    }
+                    cx.notify();
                 }
                 return true;
             }
@@ -2166,7 +2222,6 @@ impl SettingsView {
                 match field {
                     ActiveTextField::Search => self.search_selection = 0..len,
                     ActiveTextField::CustomThemeName => self.custom_theme_name_selection = 0..len,
-                    ActiveTextField::TodoIcalUrl => self.todo_ical_url_selection = 0..len,
                     ActiveTextField::AiSecret(pid) => {
                         self.ai_secret_selections.insert(pid, 0..len);
                     }
@@ -2185,11 +2240,7 @@ impl SettingsView {
                 } else if end > 0 {
                     self.replace_text_field_range(field, end - 1..end, "");
                 }
-                if field == ActiveTextField::TodoIcalUrl {
-                    self.auto_save(cx);
-                } else {
-                    cx.notify();
-                }
+                cx.notify();
                 true
             }
             "delete" => {
@@ -2202,11 +2253,7 @@ impl SettingsView {
                 } else if start < len {
                     self.replace_text_field_range(field, start..start + 1, "");
                 }
-                if field == ActiveTextField::TodoIcalUrl {
-                    self.auto_save(cx);
-                } else {
-                    cx.notify();
-                }
+                cx.notify();
                 true
             }
             _ => false,
@@ -2239,6 +2286,9 @@ impl SettingsView {
         title: impl Into<SharedString>,
         control: impl IntoElement,
     ) -> AnyElement {
+        if let Some(desc_key) = setting_description_key(id) {
+            return self.target_row_desc(id, t, icon, title, loc::t(desc_key), control);
+        }
         let highlighted = self.highlight_row.as_deref() == Some(id);
         let anchor = if highlighted {
             self.scroll_anchor.clone()
@@ -2878,11 +2928,7 @@ impl SettingsView {
         self.clear_search();
         self.open_dropdown = None;
         self.page = entry.page;
-        if let Some(filter) = entry.widget_filter {
-            self.widget_filter = filter;
-        }
         if let Some(expand) = entry.expand_widget {
-            self.widget_filter = "All";
             self.expanded_widget = Some(expand);
         }
         self.scroll_handle.set_offset(gpui::point(px(0.0), px(0.0)));
@@ -3313,10 +3359,11 @@ impl SettingsView {
         .collect();
 
         vec![
-            setting_row(
+            setting_row_desc(
                 t,
                 Some("\u{E774}"),
                 loc::t("WeatherCountry"),
+                loc::t("SettingDescWeatherCountry"),
                 self.make_searchable_dropdown(
                     "weather-country",
                     t,
@@ -3326,10 +3373,11 @@ impl SettingsView {
                 ),
             )
             .into_any_element(),
-            setting_row(
+            setting_row_desc(
                 t,
                 Some("\u{E707}"),
                 loc::t("WeatherCityProvince"),
+                loc::t("SettingDescWeatherCity"),
                 self.make_searchable_dropdown(
                     "weather-city",
                     t,
@@ -3339,10 +3387,11 @@ impl SettingsView {
                 ),
             )
             .into_any_element(),
-            setting_row(
+            setting_row_desc(
                 t,
                 Some("\u{E896}"),
                 loc::t("WeatherRefreshCities"),
+                loc::t("SettingDescWeatherRefreshCities"),
                 button(
                     "btn-weather-fetch-cities",
                     t,
@@ -3383,10 +3432,11 @@ impl SettingsView {
         // The badge reflects the encrypted token file, not a stale settings slot.
         let signed_in = cursor_auth::has_session();
         let rows = vec![
-            setting_row(
+            setting_row_desc(
                 t,
                 Some("\u{E99A}"),
                 loc::t("AiUsageCursorAccountLabel"),
+                loc::t("SettingDescAiUsageCursorAccount"),
                 div()
                     .flex()
                     .items_center()
@@ -3462,10 +3512,11 @@ impl SettingsView {
             self.backup_status.clone()
         };
         let mut rows: Vec<AnyElement> = vec![
-            setting_row(
+            setting_row_desc(
                 t,
                 Some("\u{EDE1}"),
                 loc::t("FullBackupArchive"),
+                loc::t("SettingDescFullBackupArchive"),
                 div()
                     .flex()
                     .items_center()
@@ -4366,19 +4417,21 @@ impl SettingsView {
                 .child(icon_glyph("\u{E790}", 12.0, t.text_secondary));
 
             body.push(
-                setting_row(
+                setting_row_desc(
                     t,
                     Some("\u{E790}"),
                     loc::t("ThemeTokenCategory"),
+                    loc::t("SettingDescThemeTokenCategory"),
                     self.make_dropdown("token-cat", t, cat_opts, cx),
                 )
                 .into_any_element(),
             );
             body.push(
-                setting_row(
+                setting_row_desc(
                     t,
                     Some("\u{E790}"),
                     loc::t("ThemeTokenName"),
+                    loc::t("SettingDescThemeTokenName"),
                     self.make_dropdown("token-key", t, token_opts, cx),
                 )
                 .into_any_element(),
@@ -4407,10 +4460,11 @@ impl SettingsView {
                 let remove_key = name.clone();
                 let edit_key = name.clone();
                 body.push(
-                    setting_row(
+                    setting_row_desc(
                         t,
                         Some("\u{E790}"),
                         name.clone(),
+                        loc::t("SettingDescThemeCustomEntry"),
                         div()
                             .flex()
                             .items_center()
@@ -6191,43 +6245,7 @@ impl SettingsView {
         .detach();
     }
 
-    fn trigger_smart_ocr(&mut self, cx: &mut Context<Self>) {
-        self.smart_tool_status = Some(loc::t("QuickActionOcr"));
-        cx.notify();
-        crate::platform::smart_tools::capture_and_ocr_async(|outcome| match outcome {
-            Ok(text) => {
-                opentaskbar_core::log::info(format!(
-                    "Smart OCR captured {} characters.",
-                    text.chars().count()
-                ));
-            }
-            Err(err) => {
-                opentaskbar_core::log::warn(format!("Smart OCR finished: {err}"));
-            }
-        });
-    }
-
-    fn trigger_quick_screenshot(&mut self, cx: &mut Context<Self>) {
-        self.smart_tool_status = Some(loc::t("QuickActionScreenshot"));
-        cx.notify();
-        crate::platform::smart_tools::capture_region_screenshot_async(
-            None,
-            |outcome| match outcome {
-                Ok(res) => {
-                    opentaskbar_core::log::info(format!("Quick screenshot: {}", res.summary));
-                }
-                Err(err) => {
-                    opentaskbar_core::log::warn(format!("Quick screenshot finished: {err}"));
-                }
-            },
-        );
-    }
-
-    fn sync_text_buffers_from_settings(&mut self) {
-        self.todo_ical_url = self.settings.ical_feed_url();
-        let len = self.todo_ical_url.encode_utf16().count();
-        self.todo_ical_url_selection = len..len;
-    }
+    fn sync_text_buffers_from_settings(&mut self) {}
     // ---- Theme brush picker value helpers -----------------------------------
     // The visual picker edits HSV directly; these helpers keep the preview hex, the
     // selected gradient stop and `design::brush` state in sync.
@@ -6444,93 +6462,6 @@ impl SettingsView {
                 },
             ),
         )
-    }
-
-    fn new_profile(&mut self, cx: &mut Context<Self>) {
-        let title = loc::t("ProfileNew");
-        let label = loc::t("ProfileNamePrompt");
-        let Some(name) = prompt::ask_name(0, true, &title, &label, "") else {
-            return;
-        };
-        if self
-            .settings
-            .profiles
-            .iter()
-            .any(|p| p.name.eq_ignore_ascii_case(&name))
-        {
-            return;
-        }
-        self.settings
-            .profiles
-            .push(snapshot_profile(&self.settings, name.clone()));
-        self.settings.active_profile = Some(name);
-        self.auto_save(cx);
-    }
-
-    /// Overwrite the active profile with the current layout/widget/theme/hotkey state.
-    fn save_active_profile(&mut self, cx: &mut Context<Self>) {
-        let Some(active) = self.settings.active_profile.clone() else {
-            return;
-        };
-        let Some(index) = self.settings.profiles.iter().position(|p| p.name == active) else {
-            return;
-        };
-        let snapshot = snapshot_profile(&self.settings, active);
-        self.settings.profiles[index] = snapshot;
-        self.auto_save(cx);
-    }
-
-    fn rename_profile(&mut self, index: usize, cx: &mut Context<Self>) {
-        let Some(profile) = self.settings.profiles.get(index) else {
-            return;
-        };
-        let old_name = profile.name.clone();
-        let title = loc::t_fmt("ProfileRename", &[&old_name]);
-        let label = loc::t("ProfileRenamePrompt");
-        let Some(name) = prompt::ask_name(0, true, &title, &label, &old_name) else {
-            return;
-        };
-        if name.is_empty()
-            || self
-                .settings
-                .profiles
-                .iter()
-                .enumerate()
-                .any(|(i, p)| i != index && p.name.eq_ignore_ascii_case(&name))
-        {
-            return;
-        }
-        if let Some(profile) = self.settings.profiles.get_mut(index) {
-            profile.name = name.clone();
-        }
-        if self
-            .settings
-            .active_profile
-            .as_deref()
-            .is_some_and(|a| a == old_name)
-        {
-            self.settings.active_profile = Some(name);
-        }
-        self.auto_save(cx);
-    }
-
-    fn delete_profile(&mut self, index: usize, cx: &mut Context<Self>) {
-        if self.settings.profiles.len() <= 1 {
-            return;
-        }
-        let Some(name) = self.settings.profiles.get(index).map(|p| p.name.clone()) else {
-            return;
-        };
-        self.settings.profiles.remove(index);
-        if self
-            .settings
-            .active_profile
-            .as_deref()
-            .is_some_and(|a| a == name)
-        {
-            self.settings.active_profile = self.settings.profiles.first().map(|p| p.name.clone());
-        }
-        self.auto_save(cx);
     }
 
     fn check_updates(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -6994,10 +6925,11 @@ impl SettingsView {
                     cx,
                 ),
             ),
-            setting_row(
+            setting_row_desc(
                 t,
                 Some("\u{E72C}"),
                 width_label,
+                loc::t("SettingDescResetDockWidth"),
                 button(
                     "btn-reset-width",
                     t,
@@ -8254,13 +8186,14 @@ impl SettingsView {
                         .child(color.unwrap_or_else(|| loc::t("Automatic"))),
                 );
             surface_rows.push(
-                setting_row(
+                setting_row_desc(
                     t,
                     Some("\u{E790}"),
                     loc::t_fmt(
                         "BorderStyleRowLabel",
                         &[&label, &loc::t("BorderStyleLabel")],
                     ),
+                    loc::t("SettingDescBorderStyle"),
                     div()
                         .flex()
                         .items_center()
@@ -8335,10 +8268,11 @@ impl SettingsView {
                                 }),
                             });
                         }
-                        setting_row(
+                        setting_row_desc(
                             t,
                             Some("\u{E8D3}"),
                             loc::t("UiFontFamily"),
+                            loc::t("SettingDescUiFontFamily"),
                             self.make_searchable_dropdown(
                                 "ui-font-family",
                                 t,
@@ -8349,10 +8283,11 @@ impl SettingsView {
                         )
                         .into_any_element()
                     },
-                    setting_row(
+                    setting_row_desc(
                         t,
                         Some("\u{E8D3}"),
                         loc::t("UiFontSize"),
+                        loc::t("SettingDescUiFontSize"),
                         self.setting_slider(
                             "ui-font-size",
                             t,
@@ -8811,10 +8746,11 @@ impl SettingsView {
                 density_control,
             )
         } else {
-            setting_row(
+            setting_row_desc(
                 t,
                 Some("\u{E80A}"),
                 loc::t("WidgetDensity"),
+                loc::t("SettingDescWidgetDensity"),
                 density_control,
             )
             .into_any_element()
@@ -8878,10 +8814,11 @@ impl SettingsView {
             })
             .collect();
         rows.push(
-            setting_row(
+            setting_row_desc(
                 t,
                 Some("\u{E8A1}"),
                 loc::t("DynamicIslandWidgetLocation"),
+                loc::t("SettingDescDynamicIslandWidgetLocation"),
                 self.make_dropdown(format!("w-di-place-{wid}"), t, place_opts, cx),
             )
             .into_any_element(),
@@ -8983,10 +8920,11 @@ impl SettingsView {
             ));
         }
         rows.push(
-            setting_row(
+            setting_row_desc(
                 t,
                 Some("\u{E99A}"),
                 loc::t("AiUsageAccountLabel"),
+                loc::t("SettingDescAiUsageAccount"),
                 status_controls,
             )
             .into_any_element(),
@@ -9350,10 +9288,11 @@ impl SettingsView {
                 ring_dropdown,
             )
         } else {
-            setting_row(
+            setting_row_desc(
                 t,
                 Some("\u{E99A}"),
                 loc::t("AiUsageRingLabel"),
+                loc::t("SettingDescAiUsageRing"),
                 ring_dropdown,
             )
             .into_any_element()
@@ -9736,204 +9675,13 @@ impl SettingsView {
                     }),
                 ),
             )],
-            "shelf" => vec![self.target_row(
-                "ShelfMaxItems",
-                t,
-                Some("\u{E8B7}"),
-                loc::t("ShelfMaxItems"),
-                self.number_stepper(
-                    "shelf-max-items",
-                    t,
-                    self.settings.shelf_max_items() as i32,
-                    4,
-                    32,
-                    |s| s.shelf_max_items() as i32,
-                    |s, value| s.set_shelf_max_items(value.clamp(4, 32) as usize),
-                    cx,
-                ),
-            )],
-            "clipboard" => vec![
-                self.target_row_desc(
-                    "ClipboardHistoryEnabled",
-                    t,
-                    Some("\u{E77F}"),
-                    loc::t("WidgetClipboard"),
-                    loc::t("WidgetClipboardDesc"),
-                    ios_switch(
-                        "sw-clipboard-history",
-                        t,
-                        self.settings.clipboard_history_enabled(),
-                        cx.listener(|this, _, _, cx| {
-                            let next = !this.settings.clipboard_history_enabled();
-                            this.settings.set_clipboard_history_enabled(next);
-                            if next && this.settings.focus_mode {
-                                this.settings.focus_mode = false;
-                            }
-                            this.settings.set_widget_enabled("clipboard", next);
-                            this.auto_save(cx);
-                        }),
-                    ),
-                ),
-                self.target_row(
-                    "ClipboardMaxItems",
-                    t,
-                    Some("\u{E77F}"),
-                    loc::t("ClipboardMaxItems"),
-                    self.number_stepper(
-                        "clipboard-max-items",
-                        t,
-                        self.settings.clipboard_max_items() as i32,
-                        5,
-                        50,
-                        |s| s.clipboard_max_items() as i32,
-                        |s, value| s.set_clipboard_max_items(value.clamp(5, 50) as usize),
-                        cx,
-                    ),
-                ),
-                self.target_row(
-                    "ClipboardIgnoreSensitive",
-                    t,
-                    Some("\u{E72E}"),
-                    loc::t("ClipboardIgnoreSensitive"),
-                    ios_switch(
-                        "sw-clipboard-ignore-sensitive",
-                        t,
-                        self.settings.clipboard_ignore_sensitive(),
-                        cx.listener(|this, _, _, cx| {
-                            let next = !this.settings.clipboard_ignore_sensitive();
-                            this.settings.set_clipboard_ignore_sensitive(next);
-                            this.auto_save(cx);
-                        }),
-                    ),
-                ),
-            ],
-            "todo" => {
-                let url_focused = self.todo_ical_url_focus.is_focused(window);
-                let url_caret = Self::byte_index_for_utf16(
-                    &self.todo_ical_url,
-                    self.todo_ical_url_selection.start,
-                );
-                let (url_before, url_after) = self.todo_ical_url.split_at(url_caret);
-                let url_display = if self.todo_ical_url.is_empty() {
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .overflow_hidden()
-                        .text_size(px(fonts::scaled_size(12.0)))
-                        .text_color(rgba(t.text_secondary))
-                        .child(loc::t("TodoIcalUrlPlaceholder"))
-                } else {
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .items_center()
-                        .overflow_hidden()
-                        .child(
-                            div()
-                                .text_size(px(fonts::scaled_size(12.0)))
-                                .text_color(rgba(t.text_primary))
-                                .child(url_before.to_owned()),
-                        )
-                        .when(url_focused, |line| {
-                            line.child(
-                                div()
-                                    .flex_shrink_0()
-                                    .w(px(1.0))
-                                    .h(px(13.0))
-                                    .bg(rgba(t.accent)),
-                            )
-                        })
-                        .child(
-                            div()
-                                .text_size(px(fonts::scaled_size(12.0)))
-                                .text_color(rgba(t.text_primary))
-                                .child(url_after.to_owned()),
-                        )
-                };
-                let url_input_inner = div()
-                    .id("todo-ical-url-input")
-                    .track_focus(&self.todo_ical_url_focus)
-                    .tab_index(0)
-                    .w(px(220.0))
-                    .h(px(30.0))
-                    .px(px(10.0))
-                    .rounded(px(8.0))
-                    .bg(rgba(t.surface_muted))
-                    .border_1()
-                    .border_color(rgba(if url_focused { t.accent } else { t.border }))
-                    .flex()
-                    .items_center()
-                    .cursor_text()
-                    .on_click(cx.listener(|this, _, win, cx| {
-                        this.todo_ical_url_focus.focus(win);
-                        cx.notify();
-                    }))
-                    .on_key_down(cx.listener(|this, event: &KeyDownEvent, win, cx| {
-                        if !this.todo_ical_url_focus.is_focused(win) {
-                            return;
-                        }
-                        if this.handle_text_field_key_down(ActiveTextField::TodoIcalUrl, event, cx)
-                        {
-                            cx.stop_propagation();
-                        }
-                    }))
-                    .child(url_display);
-                let url_input = TextInput::new(
-                    url_input_inner,
-                    self.todo_ical_url_focus.clone(),
-                    cx.entity(),
-                );
-                vec![
-                    self.target_row(
-                        "TodoRemindersEnabled",
-                        t,
-                        Some("\u{EA8F}"),
-                        loc::t("TodoRemindersEnabled"),
-                        ios_switch(
-                            "sw-todo-reminders",
-                            t,
-                            self.settings.todo_reminders_enabled(),
-                            cx.listener(|this, _, _, cx| {
-                                let next = !this.settings.todo_reminders_enabled();
-                                this.settings.set_todo_reminders_enabled(next);
-                                this.auto_save(cx);
-                            }),
-                        ),
-                    ),
-                    self.target_row(
-                        "TodoIcalUrl",
-                        t,
-                        Some("\u{E787}"),
-                        loc::t("TodoIcalUrl"),
-                        url_input,
-                    ),
-                    self.target_row(
-                        "TodoIcalPollMinutes",
-                        t,
-                        Some("\u{E916}"),
-                        loc::t("TodoIcalPollMinutes"),
-                        self.number_stepper_with_suffix(
-                            "todo-ical-poll-minutes",
-                            t,
-                            self.settings.ical_poll_minutes() as i32,
-                            &loc::t("MinutesSuffix"),
-                            5,
-                            120,
-                            5,
-                            |s| s.ical_poll_minutes() as i32,
-                            |s, value| s.set_ical_poll_minutes(value.clamp(5, 120) as u32),
-                            cx,
-                        ),
-                    ),
-                ]
-            }
             "agents" => {
                 let mut agent_rows = vec![
-                    setting_row(
+                    setting_row_desc(
                         t,
                         Some("\u{E943}"),
                         loc::t("AgentMonitorEnabled"),
+                        loc::t("SettingDescAgentMonitorEnabled"),
                         ios_switch(
                             "sw-agents-drawer-monitor",
                             t,
@@ -9950,10 +9698,11 @@ impl SettingsView {
                         ),
                     )
                     .into_any_element(),
-                    setting_row(
+                    setting_row_desc(
                         t,
                         Some("\u{E7BA}"),
                         loc::t("AgentApprovalBanners"),
+                        loc::t("SettingDescAgentApprovalBanners"),
                         ios_switch(
                             "sw-agents-drawer-approval",
                             t,
@@ -9966,10 +9715,11 @@ impl SettingsView {
                         ),
                     )
                     .into_any_element(),
-                    setting_row(
+                    setting_row_desc(
                         t,
                         Some("\u{E896}"),
                         loc::t("AgentInstallHook"),
+                        loc::t("SettingDescAgentInstallHook"),
                         button(
                             "btn-agents-drawer-install-hook",
                             t,
@@ -10415,96 +10165,10 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let mut out: Vec<AnyElement> = Vec::new();
-        let active_count = widgets::catalog_widgets()
-            .filter(|w| self.settings.is_widget_enabled(w.id))
-            .count();
-
-        let filter_opts: Vec<DropdownOption> = std::iter::once("All")
-            .chain(std::iter::once("Active"))
-            .chain(widgets::WIDGET_CATEGORIES.iter().copied())
-            .map(|cat| {
-                let entity = cx.entity().downgrade();
-                DropdownOption {
-                    label: SharedString::from(category_label(cat)),
-                    flag_path: None,
-                    glyph: None,
-                    selected: self.widget_filter == cat,
-                    on_select: std::rc::Rc::new(move |_win, app| {
-                        let _ = entity.update(app, |this, cx| {
-                            this.open_dropdown = None;
-                            this.widget_filter = cat;
-                            cx.notify();
-                        });
-                    }),
-                }
-            })
-            .collect();
-
-        out.push(
-            div()
-                .w_full()
-                .flex()
-                .flex_wrap()
-                .items_center()
-                .justify_between()
-                .gap(px(10.0))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(10.0))
-                        .child(badge(
-                            t,
-                            loc::t_fmt(
-                                "WidgetsActiveCount",
-                                &[
-                                    &active_count.to_string(),
-                                    &widgets::catalog_widgets().count().to_string(),
-                                ],
-                            ),
-                            active_count > 0,
-                        ))
-                        .child(self.make_dropdown("widget-cat-filter", t, filter_opts, cx)),
-                )
-                .child(button(
-                    "btn-reload-custom-widgets",
-                    t,
-                    loc::t("ThemePackReload"),
-                    ButtonVariant::Secondary,
-                    cx.listener(|_, _, _, cx| {
-                        widgets::custom_widgets::reload();
-                        cx.notify();
-                    }),
-                ))
-                .child(button_with_state(
-                    "btn-clear-widgets",
-                    t,
-                    loc::t("ClearAll"),
-                    ButtonVariant::Secondary,
-                    active_count > 0,
-                    cx.listener(|this, _, _, cx| {
-                        this.settings.show_clock_widget = false;
-                        this.settings.show_system_stats_widget = false;
-                        this.settings.show_media = false;
-                        this.settings.enabled_widgets.clear();
-                        this.auto_save(cx);
-                    }),
-                ))
-                .into_any_element(),
-        );
 
         for &cat in widgets::WIDGET_CATEGORIES.iter() {
-            if self.widget_filter != "All"
-                && self.widget_filter != "Active"
-                && self.widget_filter != cat
-            {
-                continue;
-            }
             let items: Vec<&'static widgets::WidgetDescriptor> = widgets::catalog_widgets()
-                .filter(|w| {
-                    w.category == cat
-                        && (self.widget_filter != "Active" || self.settings.is_widget_enabled(w.id))
-                })
+                .filter(|w| w.category == cat)
                 .collect();
             if items.is_empty() {
                 continue;
@@ -10626,10 +10290,11 @@ impl SettingsView {
                 t,
                 loc::t("WidgetDensity"),
                 vec![
-                    setting_row(
+                    setting_row_desc(
                         t,
                         Some("\u{E8B0}"),
                         loc::t("WidgetFlyoutTrigger"),
+                        loc::t("SettingDescWidgetFlyoutTrigger"),
                         self.make_dropdown("widget-flyout-trigger", t, trigger_opts, cx),
                     )
                     .into_any_element(),
@@ -11062,10 +10727,11 @@ impl SettingsView {
                     .into_any_element(),
                     dim_when(
                         di_disabled,
-                        setting_row(
+                        setting_row_desc(
                             t,
                             Some("\u{E790}"),
                             loc::t("DynamicIslandUseTheme"),
+                            loc::t("SettingDescDynamicIslandUseTheme"),
                             self.bool_switch(
                                 "di-use-theme",
                                 t,
@@ -11377,10 +11043,11 @@ impl SettingsView {
                             }),
                         ),
                     ),
-                    setting_row(
+                    setting_row_desc(
                         t,
                         Some("\u{E896}"),
                         loc::t("AgentInstallHook"),
+                        loc::t("SettingDescAgentInstallHook"),
                         button(
                             "btn-di-agent-install-hook",
                             t,
@@ -11615,10 +11282,11 @@ impl SettingsView {
                     control,
                 )
             } else {
-                setting_row(
+                setting_row_desc(
                     t,
                     Some(widget_glyph(wid)),
                     widgets::widget_name(wid),
+                    loc::t("SettingDescDynamicIslandWidgetToggle"),
                     control,
                 )
                 .into_any_element()
@@ -11954,51 +11622,6 @@ impl SettingsView {
                     ),
                 ),
             ),
-            wrap_hotkey_row(
-                HotkeySlot::SmartOcr,
-                self.target_row(
-                    "HotkeySmartOcr",
-                    t,
-                    Some("\u{E8C1}"),
-                    loc::t("HotkeySmartOcr"),
-                    hotkey_control(
-                        HotkeySlot::SmartOcr,
-                        "btn-hotkey-smart-ocr",
-                        "btn-hotkey-smart-ocr-clear",
-                        cx,
-                    ),
-                ),
-            ),
-            wrap_hotkey_row(
-                HotkeySlot::QuickScreenshot,
-                self.target_row(
-                    "HotkeyQuickScreenshot",
-                    t,
-                    Some("\u{E722}"),
-                    loc::t("HotkeyQuickScreenshot"),
-                    hotkey_control(
-                        HotkeySlot::QuickScreenshot,
-                        "btn-hotkey-quick-screenshot",
-                        "btn-hotkey-quick-screenshot-clear",
-                        cx,
-                    ),
-                ),
-            ),
-            wrap_hotkey_row(
-                HotkeySlot::ClipboardHistory,
-                self.target_row(
-                    "HotkeyClipboardHistory",
-                    t,
-                    Some("\u{E77F}"),
-                    loc::t("HotkeyClipboardHistory"),
-                    hotkey_control(
-                        HotkeySlot::ClipboardHistory,
-                        "btn-hotkey-clipboard-history",
-                        "btn-hotkey-clipboard-history-clear",
-                        cx,
-                    ),
-                ),
-            ),
         ];
         if !hotkey_conflicts.is_empty() {
             let detail = hotkey_conflicts
@@ -12049,78 +11672,6 @@ impl SettingsView {
             );
         }
 
-        let mut smart_tools_rows: Vec<AnyElement> = vec![
-            self.target_row_desc(
-                "SmartOcrEnabled",
-                t,
-                Some("\u{E8C1}"),
-                loc::t("SmartOcrEnabled"),
-                loc::t("SmartOcrDesc"),
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.0))
-                    .child(button_with_state(
-                        "btn-smart-ocr-trigger",
-                        t,
-                        loc::t("QuickActionOcr"),
-                        ButtonVariant::Secondary,
-                        self.settings.smart_ocr_enabled(),
-                        cx.listener(|this, _, _, cx| this.trigger_smart_ocr(cx)),
-                    ))
-                    .child(ios_switch(
-                        "sw-smart-ocr",
-                        t,
-                        self.settings.smart_ocr_enabled(),
-                        cx.listener(|this, _, _, cx| {
-                            let next = !this.settings.smart_ocr_enabled();
-                            this.settings.set_smart_ocr_enabled(next);
-                            this.auto_save(cx);
-                        }),
-                    )),
-            ),
-            self.target_row(
-                "QuickScreenshotEnabled",
-                t,
-                Some("\u{E722}"),
-                loc::t("QuickScreenshotEnabled"),
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.0))
-                    .child(button_with_state(
-                        "btn-quick-screenshot-trigger",
-                        t,
-                        loc::t("QuickActionScreenshot"),
-                        ButtonVariant::Secondary,
-                        self.settings.quick_screenshot_enabled(),
-                        cx.listener(|this, _, _, cx| this.trigger_quick_screenshot(cx)),
-                    ))
-                    .child(ios_switch(
-                        "sw-quick-screenshot",
-                        t,
-                        self.settings.quick_screenshot_enabled(),
-                        cx.listener(|this, _, _, cx| {
-                            let next = !this.settings.quick_screenshot_enabled();
-                            this.settings.set_quick_screenshot_enabled(next);
-                            this.auto_save(cx);
-                        }),
-                    )),
-            ),
-        ];
-        if let Some(status) = &self.smart_tool_status {
-            smart_tools_rows.push(
-                div()
-                    .w_full()
-                    .px(px(16.0))
-                    .py(px(6.0))
-                    .text_size(px(fonts::scaled_size(11.5)))
-                    .text_color(rgba(t.text_secondary))
-                    .child(status.clone())
-                    .into_any_element(),
-            );
-        }
-
         let mut out = vec![
             section_card(
                 t,
@@ -12135,128 +11686,7 @@ impl SettingsView {
                 )],
             )
             .into_any_element(),
-            section_card(t, loc::t("SectionSmartTools"), smart_tools_rows).into_any_element(),
             section_card(t, loc::t("SectionHotkeys"), hotkey_rows).into_any_element(),
-            section_card(
-                t,
-                loc::t("Profiles"),
-                vec![
-                    self.mark_target(
-                        "Profiles",
-                        t,
-                        div().w_full().flex().flex_wrap().gap(px(6.0)).children(
-                            self.settings
-                                .profiles
-                                .iter()
-                                .enumerate()
-                                .map(|(index, profile)| {
-                                    let profile_name = profile.name.clone();
-                                    let active = self
-                                        .settings
-                                        .active_profile
-                                        .as_deref()
-                                        .is_some_and(|name| name == profile.name);
-                                    let label = format!(
-                                        "{} {}{}",
-                                        profile.name,
-                                        if active { "•" } else { "" },
-                                        ""
-                                    );
-                                    div()
-                                        .id(SharedString::from(format!("profile-{index}")))
-                                        .px(px(10.0))
-                                        .py(px(5.0))
-                                        .rounded(px(8.0))
-                                        .bg(rgba(if active { t.accent } else { t.surface_muted }))
-                                        .text_color(rgba(if active {
-                                            t.accent_fg
-                                        } else {
-                                            t.text_primary
-                                        }))
-                                        .text_size(px(fonts::scaled_size(12.0)))
-                                        .cursor_pointer()
-                                        .child(label)
-                                        .on_click(cx.listener(move |this, _, window, cx| {
-                                            this.cancel_hotkey_recording(
-                                                Self::window_hwnd(window) as isize,
-                                                cx,
-                                            );
-                                            this.hotkey_error = None;
-                                            if let Some(profile) = this
-                                                .settings
-                                                .profiles
-                                                .iter()
-                                                .find(|p| p.name == profile_name)
-                                                .cloned()
-                                            {
-                                                settings::apply_full_profile(
-                                                    &mut this.settings,
-                                                    &profile,
-                                                );
-                                            }
-                                            this.settings.active_profile =
-                                                Some(profile_name.clone());
-                                            this.sync_text_buffers_from_settings();
-                                            fonts::apply_settings(&this.settings);
-                                            loc::set_language(&this.settings.language);
-                                            sync_from_settings(&this.settings);
-                                            this.sync_settings_glass(window);
-                                            this.widget_runtime.tick(&this.settings);
-                                            this.auto_save(cx);
-                                        }))
-                                }),
-                        ),
-                    )
-                    .into_any_element(),
-                    div()
-                        .w_full()
-                        .flex()
-                        .gap(px(6.0))
-                        .child(button(
-                            "btn-profile-new",
-                            t,
-                            loc::t("ProfileNew"),
-                            ButtonVariant::Secondary,
-                            cx.listener(|this, _, _, cx| this.new_profile(cx)),
-                        ))
-                        .child(button(
-                            "btn-profile-save",
-                            t,
-                            loc::t("Apply"),
-                            ButtonVariant::Secondary,
-                            cx.listener(|this, _, _, cx| this.save_active_profile(cx)),
-                        ))
-                        .children(self.settings.profiles.iter().enumerate().take(12).map(
-                            |(index, profile)| {
-                                let rename_title = loc::t_fmt("ProfileRename", &[&profile.name]);
-                                let delete_title = loc::t_fmt("ProfileDelete", &[&profile.name]);
-                                div()
-                                    .flex()
-                                    .gap(px(4.0))
-                                    .child(button(
-                                        SharedString::from(format!("profile-rename-{index}")),
-                                        t,
-                                        rename_title,
-                                        ButtonVariant::Secondary,
-                                        cx.listener(move |this, _, _, cx| {
-                                            this.rename_profile(index, cx)
-                                        }),
-                                    ))
-                                    .child(button(
-                                        SharedString::from(format!("profile-delete-{index}")),
-                                        t,
-                                        delete_title,
-                                        ButtonVariant::Destructive,
-                                        cx.listener(move |this, _, _, cx| {
-                                            this.delete_profile(index, cx)
-                                        }),
-                                    ))
-                            },
-                        ))
-                        .into_any_element(),
-                ],
-            )
-            .into_any_element(),
             section_card(
                 t,
                 loc::t("CheckForUpdates"),
@@ -12436,7 +11866,6 @@ impl SettingsView {
                                 this.custom_theme_name_selection = 0..0;
                                 this.sync_text_buffers_from_settings();
                                 this.agent_hook_status = None;
-                                this.smart_tool_status = None;
                                 this.theme_status.clear();
                                 this.token_apply_status.clear();
                                 fonts::apply_settings(&this.settings);
@@ -12478,10 +11907,11 @@ impl SettingsView {
                         badge(t, update::DISPLAY_VERSION, true),
                     )
                     .into_any_element(),
-                    setting_row(
+                    setting_row_desc(
                         t,
                         Some("\u{E1D2}"),
                         loc::t("GitHubRepository"),
+                        loc::t("SettingDescGitHubRepository"),
                         button(
                             "btn-github",
                             t,
@@ -12607,11 +12037,7 @@ impl EntityInputHandler for SettingsView {
         let field = self.focused_text_field(window);
         let range = range.unwrap_or_else(|| self.text_field_ref(field).1);
         self.replace_text_field_range(field, range, text);
-        if field == ActiveTextField::TodoIcalUrl {
-            self.auto_save(cx);
-        } else {
-            cx.notify();
-        }
+        cx.notify();
     }
 
     fn replace_and_mark_text_in_range(
@@ -12625,11 +12051,7 @@ impl EntityInputHandler for SettingsView {
         let field = self.focused_text_field(window);
         let range = range.unwrap_or_else(|| self.text_field_ref(field).1);
         self.replace_text_field_range(field, range, new_text);
-        if field == ActiveTextField::TodoIcalUrl {
-            self.auto_save(cx);
-        } else {
-            cx.notify();
-        }
+        cx.notify();
     }
 
     fn bounds_for_range(
@@ -13747,14 +13169,7 @@ mod tests {
             assert_eq!(hits[0].title, loc::t(row_id));
             assert_eq!(hits[0].section, loc::t("SectionInteractions"));
         }
-        for row_id in [
-            "LauncherHotkey",
-            "DockHotkey",
-            "HotkeyIslandToggle",
-            "HotkeySmartOcr",
-            "HotkeyQuickScreenshot",
-            "HotkeyClipboardHistory",
-        ] {
+        for row_id in ["LauncherHotkey", "DockHotkey", "HotkeyIslandToggle"] {
             assert!(
                 rendered_ids.contains(&row_id),
                 "{row_id} is not a rendered target_row id"
