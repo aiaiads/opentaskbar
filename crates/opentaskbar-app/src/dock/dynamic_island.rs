@@ -21,9 +21,9 @@
 //! until an edge hover, the global toggle hotkey, a file drag or a transient overlay), hover
 //! expand, auto-close, pinning (`Ctrl+P` / pin button), follow-mouse (one window relocated
 //! between monitors) and `DynamicIslandScale`. One lazily allocated overlay node shows the
-//! transient N7 agent approval banner, N1 system HUDs and O5 notification pills, in that
+//! transient N1 system HUDs and O5 notification pills, in that
 //! priority. The services behind them (HUD monitor, notification mirror, privacy probe,
-//! agent / to-do polls) ride the visibility timer of a single owner island; disabled
+//! to-do polls) ride the visibility timer of a single owner island; disabled
 //! features arm no timers.
 
 use crate::platform::win32_helpers::set_window_long_ptr;
@@ -72,7 +72,6 @@ use crate::platform::notification_listener::{IslandNotification, NotificationMir
 use crate::platform::privacy_dots::PrivacyProbe;
 use crate::platform::win32::{self, ForegroundProbe, MonitorInfo, WidgetContextAction};
 use crate::ui::settings as settings_ui;
-use crate::widgets::agents::AgentApprovalRequest;
 use crate::widgets::{self, IslandDetailSpec, WidgetRuntime, registry};
 
 // All geometry comes from the reference vectors in `opentaskbar_core::dynamic_island::geometry`.
@@ -151,10 +150,9 @@ pub const MINIMAL_MAX_WIDTH_DIPS: f32 = 340.0;
 /// Overlay capsule sizes `(width, height)` in DIPs.
 pub const HUD_OVERLAY_SIZE: (f32, f32) = (320.0, 50.0);
 pub const NOTIFICATION_OVERLAY_SIZE: (f32, f32) = (380.0, 66.0);
-pub const AGENT_OVERLAY_SIZE: (f32, f32) = (460.0, 124.0);
 /// `Closed` idle mode: a pointer this close to the monitor top reveals the island.
 const EDGE_REVEAL_DIPS: f32 = 6.0;
-/// The owner island polls HUD / notifications / privacy / agents at most this often.
+/// The owner island polls HUD / notifications / privacy at most this often.
 const SERVICES_POLL_INTERVAL: Duration = Duration::from_millis(250);
 /// Auto-hide close delay once the pointer leaves the island (matches dock `AUTOHIDE_DELAY_MS`).
 const AUTO_HIDE_CLOSE_MS: u32 = 400;
@@ -719,10 +717,9 @@ pub fn island_header_layout_with_controls(
     }
 }
 
-/// Which transient overlay the island shows. Priority: agent approval > HUD > notification.
+/// Which transient overlay the island shows. HUDs preempt mirrored notifications.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IslandOverlayKind {
-    AgentApproval,
     Hud,
     Notification,
 }
@@ -730,7 +727,6 @@ pub enum IslandOverlayKind {
 impl IslandOverlayKind {
     pub fn priority(self) -> u8 {
         match self {
-            Self::AgentApproval => 3,
             Self::Hud => 2,
             Self::Notification => 1,
         }
@@ -746,7 +742,6 @@ pub fn overlay_preempts(active: Option<IslandOverlayKind>, incoming: IslandOverl
 /// One transient island overlay.
 #[derive(Clone, Debug, PartialEq)]
 pub enum IslandOverlay {
-    AgentApproval(AgentApprovalRequest),
     Hud(HudEvent),
     Notification(IslandNotification),
 }
@@ -754,16 +749,14 @@ pub enum IslandOverlay {
 impl IslandOverlay {
     pub fn kind(&self) -> IslandOverlayKind {
         match self {
-            Self::AgentApproval(_) => IslandOverlayKind::AgentApproval,
             Self::Hud(_) => IslandOverlayKind::Hud,
             Self::Notification(_) => IslandOverlayKind::Notification,
         }
     }
 
-    /// On-screen time; `None` keeps the overlay until it is answered (agent approval).
+    /// On-screen time.
     pub fn duration_ms(&self, settings: &DockSettings) -> Option<u32> {
         match self {
-            Self::AgentApproval(_) => None,
             Self::Hud(event) => Some(event.duration_ms.max(500)),
             Self::Notification(_) => Some(settings.island_notifications_duration_ms()),
         }
@@ -780,14 +773,12 @@ pub struct IslandOverlayLayout {
     pub width: f32,
     pub height: f32,
     pub icon: DipRect,
-    /// Small secondary line (app name, `agent · project`) or the HUD value / badge.
+    /// Small secondary line (app name) or the HUD value / badge.
     pub subtitle: DipRect,
     pub title: DipRect,
     pub body: DipRect,
     /// HUD level bar.
     pub progress: Option<DipRect>,
-    /// Agent diff summary (`+N −M`).
-    pub meta: Option<DipRect>,
     pub buttons: Vec<(IslandOverlayButton, DipRect)>,
 }
 
@@ -831,7 +822,6 @@ pub fn island_overlay_layout(
                 title,
                 body: subtitle,
                 progress,
-                meta: None,
                 buttons: Vec::new(),
             }
         }
@@ -851,62 +841,10 @@ pub fn island_overlay_layout(
                 title: (text_l, 21.0, text_r, 40.0),
                 body: (text_l, 40.0, (width - 18.0).max(text_l + 40.0), 58.0),
                 progress: None,
-                meta: None,
                 buttons: vec![(IslandOverlayButton::Dismiss, dismiss)],
             }
         }
-        IslandOverlayKind::AgentApproval => {
-            let (width, height) = (fit(AGENT_OVERLAY_SIZE.0), AGENT_OVERLAY_SIZE.1);
-            let text_l = 56.0;
-            let text_r = (width - 16.0).max(text_l + 80.0);
-            let meta_l = text_r - 76.0;
-            let btn_h = 30.0;
-            let btn_top = height - 14.0 - btn_h;
-            let gap = 8.0;
-            let order = [
-                IslandOverlayButton::Allow,
-                IslandOverlayButton::Deny,
-                IslandOverlayButton::Always,
-                IslandOverlayButton::Jump,
-            ];
-            let bw = ((width - 28.0 - gap * 3.0) / 4.0).max(40.0);
-            let mut x = 14.0;
-            let buttons = order
-                .into_iter()
-                .map(|button| {
-                    let rect = (x, btn_top, x + bw, btn_top + btn_h);
-                    x += bw + gap;
-                    (button, rect)
-                })
-                .collect();
-            IslandOverlayLayout {
-                width,
-                height,
-                icon: (14.0, 14.0, 46.0, 46.0),
-                subtitle: (text_l, 10.0, text_r, 26.0),
-                title: (text_l, 26.0, text_r, 46.0),
-                body: (text_l, 46.0, meta_l - 6.0, 64.0),
-                progress: None,
-                meta: Some((meta_l, 46.0, text_r, 64.0)),
-                buttons,
-            }
-        }
     }
-}
-
-/// `(added, removed)` line counts of a unified diff preview (`+++` / `---` headers excluded).
-pub fn diff_stats(preview: &str) -> (usize, usize) {
-    preview.lines().fold((0, 0), |(added, removed), line| {
-        if line.starts_with("+++") || line.starts_with("---") {
-            (added, removed)
-        } else if line.starts_with('+') {
-            (added + 1, removed)
-        } else if line.starts_with('-') {
-            (added, removed + 1)
-        } else {
-            (added, removed)
-        }
-    })
 }
 
 /// N6: the album-art square at the leading edge of a Media chip (`dcomp` draws it at
@@ -993,7 +931,7 @@ fn cursor_monitor_handle() -> usize {
     })
 }
 
-/// Brings a notification / agent terminal window to the foreground (restores it if minimized).
+/// Brings a notification window to the foreground (restores it if minimized).
 fn focus_target_window(hwnd: isize) {
     if hwnd == 0 {
         return;
@@ -1250,7 +1188,7 @@ pub struct DynamicIslandManager {
     windows: HashMap<String, Box<DynamicIslandWindow>>,
     reload_msg: u32,
     runtime: SharedRuntime,
-    /// Island that owns the shared services (HUD / notifications / privacy / agents) and
+    /// Island that owns the shared services (HUD / notifications / privacy) and
     /// shows the transient overlays: the primary monitor's island, else the first one.
     owner_key: Option<String>,
 }
@@ -1499,7 +1437,7 @@ enum Presentation {
     Full,
     /// Slim resting capsule (`DynamicIslandIdleMode::Minimal`).
     Minimal,
-    /// Transient overlay (agent approval / HUD / notification).
+    /// Transient overlay (HUD / notification).
     Overlay,
 }
 
@@ -1608,8 +1546,6 @@ struct DynamicIslandWindow {
     overlay_key: String,
     hovered_overlay_btn: Option<IslandOverlayButton>,
     pressed_overlay_btn: Option<IslandOverlayButton>,
-    /// Agent request dismissed with Escape or answered; not shown again while pending.
-    dismissed_agent_request: Option<String>,
     /// Presentation whose visuals are currently attached (viewport / details / overlay).
     presentation: Presentation,
     /// Opened by hover, click, edge hover, file drag or the toggle hotkey; cleared by
@@ -1841,7 +1777,6 @@ impl DynamicIslandWindow {
             overlay_key: String::new(),
             hovered_overlay_btn: None,
             pressed_overlay_btn: None,
-            dismissed_agent_request: None,
             presentation: Presentation::Full,
             revealed: false,
             pinned: false,
@@ -2463,17 +2398,6 @@ impl DynamicIslandWindow {
             return false;
         };
         let content = match overlay {
-            IslandOverlay::AgentApproval(req) => {
-                let (added, removed) = diff_stats(&req.diff_preview);
-                IslandOverlayContent::AgentApproval {
-                    agent: &req.agent,
-                    project: &req.project,
-                    action_title: &req.action_title,
-                    detail: &req.detail,
-                    added,
-                    removed,
-                }
-            }
             IslandOverlay::Hud(event) => IslandOverlayContent::Hud {
                 icon: event.icon,
                 title: &event.title,
@@ -2599,11 +2523,7 @@ impl DynamicIslandWindow {
     }
 
     fn on_overlay_timer(&mut self) {
-        let sticky = self
-            .active_overlay
-            .as_ref()
-            .is_none_or(|o| o.kind() == IslandOverlayKind::AgentApproval);
-        if self.pointer_inside && !sticky {
+        if self.pointer_inside && self.active_overlay.is_some() {
             self.overlay_deadline =
                 Some(Instant::now() + Duration::from_millis(u64::from(OVERLAY_HOVER_RECHECK_MS)));
             // Never yank a pill away from under the pointer; look again shortly.
@@ -2648,8 +2568,8 @@ impl DynamicIslandWindow {
         }
     }
 
-    /// Owner island only: N9 privacy, N1 HUD, O5 Action Center, N7 agent approval and N8
-    /// to-do polls on the existing visibility tick (rate-limited, each gated by its setting).
+    /// Owner island only: N9 privacy, N1 HUD and O5 Action Center polls on the existing
+    /// visibility tick (rate-limited, each gated by its setting).
     fn poll_services(&mut self) {
         if self.services.is_none() || is_modal_flyout_active() {
             return;
@@ -2699,46 +2619,8 @@ impl DynamicIslandWindow {
         }
         self.services = Some(services);
 
-        self.poll_agent_approval(&mut incoming);
-
         for overlay in incoming {
             self.push_overlay(overlay);
-        }
-    }
-
-    /// N7: a pending approval shows a sticky banner; a resolved one removes it.
-    fn poll_agent_approval(&mut self, incoming: &mut Vec<IslandOverlay>) {
-        let enabled =
-            self.settings.agent_monitor_enabled() && self.settings.agent_approval_banners();
-        let pending = if enabled {
-            self.runtime.get().pending_agent_approval()
-        } else {
-            None
-        };
-        let showing = match self.active_overlay.as_deref() {
-            Some(IslandOverlay::AgentApproval(req)) => Some(req.request_id.clone()),
-            _ => None,
-        };
-        match pending {
-            Some(req) => {
-                let id = req.request_id.as_str();
-                let known = self.dismissed_agent_request.as_deref() == Some(id)
-                    || showing.as_deref() == Some(id)
-                    || self.overlay_queue.iter().any(
-                        |q| matches!(q, IslandOverlay::AgentApproval(r) if r.request_id == id),
-                    );
-                if !known {
-                    incoming.push(IslandOverlay::AgentApproval(req));
-                }
-            }
-            None => {
-                self.dismissed_agent_request = None;
-                self.overlay_queue
-                    .retain(|q| !matches!(q, IslandOverlay::AgentApproval(_)));
-                if showing.is_some() {
-                    self.finish_overlay();
-                }
-            }
         }
     }
 
@@ -3337,32 +3219,6 @@ impl DynamicIslandWindow {
     fn dispatch_overlay_button(&mut self, button: IslandOverlayButton) {
         match button {
             IslandOverlayButton::Dismiss => self.finish_overlay(),
-            IslandOverlayButton::Jump => {
-                if let Some(IslandOverlay::AgentApproval(req)) = self.active_overlay.as_deref() {
-                    focus_target_window(req.terminal_hwnd);
-                }
-            }
-            IslandOverlayButton::Allow
-            | IslandOverlayButton::Deny
-            | IslandOverlayButton::Always => {
-                let Some(IslandOverlay::AgentApproval(req)) = self.active_overlay.as_deref() else {
-                    return;
-                };
-                let id = req.request_id.clone();
-                let decision = match button {
-                    IslandOverlayButton::Allow => "allow",
-                    IslandOverlayButton::Deny => "deny",
-                    _ => "always",
-                };
-                if !self.runtime.get().respond_agent_approval(&id, decision) {
-                    opentaskbar_core::log::warn(format!(
-                        "Agent approval {id} ({decision}) was not accepted by the runtime"
-                    ));
-                }
-                // Never re-show the answered request while the runtime catches up.
-                self.dismissed_agent_request = Some(id);
-                self.finish_overlay();
-            }
         }
     }
 
@@ -3374,7 +3230,7 @@ impl DynamicIslandWindow {
                 self.finish_overlay();
             }
             Some(IslandOverlay::Hud(_)) => self.finish_overlay(),
-            Some(IslandOverlay::AgentApproval(_)) | None => {}
+            None => {}
         }
     }
 
@@ -4179,7 +4035,7 @@ impl DynamicIslandWindow {
         if self.settings.dynamic_island_follow_mouse() {
             self.follow_cursor_monitor();
         }
-        // Owner island: HUD / notification / privacy / agent / to-do polls (may start an
+        // Owner island: HUD / notification / privacy / to-do polls (may start an
         // overlay, which re-enters this function once with the overlay already active).
         self.poll_services();
         if self.active_overlay.is_none()
@@ -4935,14 +4791,7 @@ impl DynamicIslandWindow {
     fn handle_rbutton_up(&mut self) {
         match self.current_presentation() {
             Presentation::Overlay => {
-                // Right-click dismisses a timed pill; agent banners need an explicit answer.
-                if self
-                    .active_overlay
-                    .as_ref()
-                    .is_some_and(|o| o.kind() != IslandOverlayKind::AgentApproval)
-                {
-                    self.finish_overlay();
-                }
+                self.finish_overlay();
                 return;
             }
             Presentation::Minimal => {
@@ -5171,10 +5020,7 @@ impl DynamicIslandWindow {
     }
 
     fn handle_escape(&mut self) {
-        if let Some(overlay) = self.active_overlay.as_deref() {
-            if let IslandOverlay::AgentApproval(req) = overlay {
-                self.dismissed_agent_request = Some(req.request_id.clone());
-            }
+        if self.active_overlay.is_some() {
             self.finish_overlay();
             return;
         }
@@ -6263,16 +6109,14 @@ mod tests {
     }
 
     #[test]
-    fn overlay_priority_is_agent_then_hud_then_notification() {
-        use IslandOverlayKind::{AgentApproval, Hud, Notification};
+    fn hud_overlays_preempt_notifications() {
+        use IslandOverlayKind::{Hud, Notification};
         assert!(overlay_preempts(None, Notification));
         assert!(overlay_preempts(Some(Notification), Hud));
         assert!(
             overlay_preempts(Some(Hud), Hud),
             "a newer HUD replaces the old one"
         );
-        assert!(overlay_preempts(Some(Hud), AgentApproval));
-        assert!(!overlay_preempts(Some(AgentApproval), Hud));
         assert!(!overlay_preempts(Some(Hud), Notification));
     }
 
@@ -6281,11 +6125,7 @@ mod tests {
         let inside = |rect: DipRect, w: f32, h: f32| {
             rect.0 >= 0.0 && rect.1 >= 0.0 && rect.2 <= w + 0.01 && rect.3 <= h + 0.01
         };
-        for kind in [
-            IslandOverlayKind::AgentApproval,
-            IslandOverlayKind::Hud,
-            IslandOverlayKind::Notification,
-        ] {
+        for kind in [IslandOverlayKind::Hud, IslandOverlayKind::Notification] {
             for max_width in [f32::NAN, 1920.0, 300.0] {
                 for has_progress in [false, true] {
                     let layout = island_overlay_layout(kind, has_progress, max_width);
@@ -6300,29 +6140,11 @@ mod tests {
                 }
             }
         }
-        let agent = island_overlay_layout(IslandOverlayKind::AgentApproval, false, 1920.0);
-        let buttons: Vec<_> = agent.buttons.iter().map(|(b, _)| *b).collect();
-        assert_eq!(
-            buttons,
-            [
-                IslandOverlayButton::Allow,
-                IslandOverlayButton::Deny,
-                IslandOverlayButton::Always,
-                IslandOverlayButton::Jump,
-            ]
-        );
         let notification = island_overlay_layout(IslandOverlayKind::Notification, false, 1920.0);
         assert_eq!(notification.buttons.len(), 1);
         assert_eq!(notification.buttons[0].0, IslandOverlayButton::Dismiss);
         let hud = island_overlay_layout(IslandOverlayKind::Hud, true, 1920.0);
         assert!(hud.progress.is_some() && hud.buttons.is_empty());
-    }
-
-    #[test]
-    fn diff_stats_skip_file_headers() {
-        let preview = "--- a/x.rs\n+++ b/x.rs\n@@ -1 +1 @@\n-old\n+new\n+more\n context";
-        assert_eq!(diff_stats(preview), (2, 1));
-        assert_eq!(diff_stats(""), (0, 0));
     }
 
     #[test]

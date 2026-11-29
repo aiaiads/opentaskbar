@@ -463,14 +463,8 @@ mod tests {
     }
 
     #[test]
-    fn canonical_widget_matching_covers_new_catalog_widgets() {
-        let pairs = [
-            ("agents", "AiAgents"),
-            ("aiagents", "AiAgents"),
-            ("ai_agents", "AiAgents"),
-            ("stats", "SystemStats"),
-            ("keyboard", "KeyboardLayout"),
-        ];
+    fn canonical_widget_matching_covers_new_catalog_aliases() {
+        let pairs = [("stats", "SystemStats"), ("keyboard", "KeyboardLayout")];
 
         let mut placements = HashMap::new();
         for (alias, canonical) in pairs {
@@ -484,8 +478,6 @@ mod tests {
             );
             placements.insert(canonical.to_owned(), DYNAMIC_ISLAND_ALL_DISPLAYS.to_owned());
         }
-        assert!(!same_widget_id("stats", "agents"));
-        assert!(!same_widget_id("keyboard", "agents"));
 
         for (alias, canonical) in pairs {
             assert!(
@@ -498,23 +490,19 @@ mod tests {
             );
         }
 
-        let available = vec![
-            "stats".to_owned(),
-            "keyboard".to_owned(),
-            "agents".to_owned(),
-        ];
+        let available = vec!["stats".to_owned(), "keyboard".to_owned()];
         let matched = widgets_for_display(&available, &placements, "DISPLAY1");
-        assert_eq!(matched.len(), 3);
+        assert_eq!(matched.len(), 2);
 
         let ordered = order_widgets(
             &available,
-            Some(&["AiAgents".to_owned(), "KeyboardLayout".to_owned()]),
+            Some(&["KeyboardLayout".to_owned()]),
             Some(&["SystemStats".to_owned()]),
             &[],
         );
-        assert_eq!(ordered, vec!["agents", "keyboard", "stats"]);
+        assert_eq!(ordered, vec!["keyboard", "stats"]);
 
         let moved = move_widget(&available, "KeyboardLayout", -1);
-        assert_eq!(moved, vec!["KeyboardLayout", "SystemStats", "AiAgents"]);
+        assert_eq!(moved, vec!["KeyboardLayout", "SystemStats"]);
     }
 }

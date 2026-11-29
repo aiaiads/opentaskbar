@@ -1,18 +1,17 @@
-//! Unified 26-widget registry, runtime state, and reference parity `DockFlyout` builders.
+//! Unified widget registry, runtime state, and reference parity `DockFlyout` builders.
 //!
 //! Categories (matching `DockWidgetService.cs`):
 //! - `Time & Weather`    (5): `clock`, `weather`, `dayprogress`, `stopwatch`, `countdown`
 //! - `System & Hardware` (5): `stats`, `netspeed`, `battery`, `bluetoothbattery`, `storage`
 //! - `AI Quotas`         (8): `aiusage_claude`, `aiusage_codex`,
 //!   `aiusage_opencode`, `aiusage_copilot`, `aiusage_deepseek`,
-//!   `aiusage_openrouter`, `aiusage_cursor`, `agents`
+//!   `aiusage_openrouter`, `aiusage_cursor`
 //! - `Media & Controls`  (4): `media`, `audio`, `quicksettings`, `keyboard`
 //! - `Productivity`      (4): `focus`, `clipboard`, `shelf`, `todo`
 
 // Public API is re-exported for the dock and UI layers. Most of those re-exports are used by
 // other crates / test harnesses only, so silence `dead_code` at the re-export sites below.
 
-pub mod agents;
 pub mod ai_flyout;
 pub mod catalog_ops;
 pub mod custom_widgets;
@@ -484,8 +483,6 @@ pub struct WidgetRuntime {
     /// 2 s TTL cache for `installed_keyboard_layouts` so `island_detail_spec("keyboard")`
     /// never repeats `GetLocaleInfoW` queries at VSync frequency.
     keyboard_layouts_cache: Option<KeyboardLayoutsCache>,
-    /// Lazy N7 AI Coding Agent Monitor (`None` unless enabled; dropping stops its pipe thread).
-    agents: Option<Box<agents::AgentMonitorState>>,
     /// Lazy N6 Synced Lyrics cache (`None` unless `media_lyrics_enabled` is true).
     lyrics: Option<Box<lyrics::LyricsCache>>,
 }
@@ -573,7 +570,6 @@ impl Default for WidgetRuntime {
             ai_detected_cache: HashMap::new(),
             audio_detail_cache: None,
             keyboard_layouts_cache: None,
-            agents: None,
             lyrics: None,
         }
     }
@@ -1359,23 +1355,14 @@ impl WidgetRuntime {
         self.focus_completed = s.sessions_completed as u32;
     }
 
-    /// Lazy subsystem count (0 when all 5 optional subsystems are disabled).
+    /// Lazy subsystem count (0 when every optional subsystem is disabled).
     pub(crate) fn lazy_subsystems_allocated(&self) -> usize {
-        usize::from(self.agents.is_some()) + usize::from(self.lyrics.is_some())
+        usize::from(self.lyrics.is_some())
     }
 
     /// Lazily instantiates or drops optional subsystems based on `settings`, keeping idle RAM
     /// and background thread count at zero while disabled.
     fn sync_lazy_subsystems(&mut self, settings: &DockSettings) {
-        if settings.agent_monitor_enabled() || settings.is_widget_enabled("agents") {
-            let agents = self
-                .agents
-                .get_or_insert_with(|| Box::new(agents::AgentMonitorState::start()));
-            agents.poll_events();
-        } else {
-            self.agents = None;
-        }
-
         if settings.media_lyrics_enabled() {
             let _ = self
                 .lyrics
@@ -1383,20 +1370,6 @@ impl WidgetRuntime {
         } else if let Some(mut cache) = self.lyrics.take() {
             cache.clear();
         }
-    }
-
-    /// Highest-priority pending AI coding agent approval request, if monitoring is active.
-    pub fn pending_agent_approval(&self) -> Option<agents::AgentApprovalRequest> {
-        self.agents
-            .as_ref()
-            .and_then(|agents| agents.pending_approval().cloned())
-    }
-
-    /// Dispatches an approval decision (`"allow"`, `"deny"`, `"always"`) to the agent monitor.
-    pub fn respond_agent_approval(&mut self, request_id: &str, decision: &str) -> bool {
-        self.agents
-            .as_mut()
-            .is_some_and(|agents| agents.respond_approval(request_id, decision))
     }
 
     /// Live 4-bar audio peak waveform for the Dynamic Island media pill.
@@ -3162,31 +3135,6 @@ impl WidgetRuntime {
                     Vec::new(),
                 )
             }
-            "agents" => {
-                let mut spec = self.agents.as_ref().map_or_else(
-                    || {
-                        make_spec(
-                            loc::t("DetailAgentMonitorOff"),
-                            loc::t("DetailAgentMonitorHint"),
-                            vec![row(
-                                loc::t("WidgetDetailStatus"),
-                                loc::t("DetailAgentIdle"),
-                                None,
-                            )],
-                            vec![Self::island_detail_action(
-                                "install_hook",
-                                loc::t("DetailAgentInstallHook"),
-                                false,
-                            )],
-                        )
-                    },
-                    |agents| agents.build_island_detail(),
-                );
-                spec.widget_id = canonical;
-                spec.title = title;
-                spec.has_full_flyout = has_full_flyout;
-                spec
-            }
             _ => make_spec(
                 title.clone(),
                 loc::t("WidgetDetails"),
@@ -3417,15 +3365,6 @@ impl WidgetRuntime {
                     self.refresh_ai_full(ai.id);
                 }
                 true
-            }
-            ("agents", _) => {
-                if let Some(agents) = self.agents.as_mut() {
-                    agents.handle_flyout_action(action_id)
-                } else if action_id == "install_hook" {
-                    agents::install_claude_code_hook().is_ok()
-                } else {
-                    false
-                }
             }
             _ => false,
         }
@@ -4017,7 +3956,7 @@ impl WidgetRuntime {
                         settings,
                         WidgetIcon::Glyph(0xE81E),
                     ),
-                    icon_color: pal.widget_accent,
+                    icon_color: pal.accent,
                     top: loc::t_fmt("AiUsageActiveCount", &[&active_count.to_string()]),
                     bottom,
                 }
@@ -4025,7 +3964,7 @@ impl WidgetRuntime {
             "stacks" => WidgetChipSpec::Simple {
                 // AppIcon::Folder
                 icon: widget_icons::resolve_widget_icon(id, settings, WidgetIcon::Glyph(0xE8B7)),
-                icon_color: pal.warning,
+                icon_color: pal.accent,
                 top: loc::t("StacksShort"),
                 bottom: loc::t_fmt("FolderCount", &[&settings.stack_folders.len().to_string()]),
             },
@@ -4036,30 +3975,6 @@ impl WidgetRuntime {
                 top: loc::t("GroupsShort"),
                 bottom: loc::t_fmt("GroupCount", &[&settings.app_groups.len().to_string()]),
             },
-            "agents" => {
-                let has_pending = self
-                    .agents
-                    .as_ref()
-                    .is_some_and(|a| a.pending_approval().is_some());
-                let bottom = self
-                    .agents
-                    .as_ref()
-                    .map_or_else(|| loc::t("SystemDataUnavailable"), |a| a.summary_badge());
-                WidgetChipSpec::Simple {
-                    icon: widget_icons::resolve_widget_icon(
-                        id,
-                        settings,
-                        WidgetIcon::Glyph(0xE99A),
-                    ),
-                    icon_color: if has_pending {
-                        pal.warning
-                    } else {
-                        pal.widget_accent
-                    },
-                    top: loc::t("WidgetAiAgents"),
-                    bottom,
-                }
-            }
             _ => WidgetChipSpec::Keyboard {
                 code: id.chars().take(3).collect::<String>().to_uppercase(),
             },
@@ -4405,8 +4320,9 @@ impl WidgetRuntime {
                 DirectClickOutcome::Handled
             }
             "clock" | "audio" | "weather" | "dayprogress" | "stats" | "netspeed" | "storage"
-            | "keyboard" | "aiusage_all" | "stacks" | "groups" | "clipboard" | "shelf" | "todo"
-            | "agents" => DirectClickOutcome::OpenFlyout,
+            | "keyboard" | "aiusage_all" | "stacks" | "groups" | "clipboard" | "shelf" | "todo" => {
+                DirectClickOutcome::OpenFlyout
+            }
             _ => DirectClickOutcome::Handled,
         }
     }
@@ -5006,7 +4922,7 @@ impl WidgetRuntime {
             for (name, icon, bytes) in top {
                 blocks.push(FlyoutBlock::GlyphStatRow {
                     glyph: 0xE7FC,
-                    glyph_color: pal.widget_accent,
+                    glyph_color: pal.accent,
                     icon,
                     label: name,
                     detail: None,
@@ -6132,7 +6048,7 @@ impl WidgetRuntime {
                                         id: 1000 + line_idx as u32,
                                         glyph: if is_current { 0xE768 } else { 0xE8D2 },
                                         glyph_color: if is_current {
-                                            pal.widget_accent
+                                            pal.accent
                                         } else {
                                             pal.text_secondary
                                         },
@@ -6499,37 +6415,6 @@ impl WidgetRuntime {
                         }
                     }
                 }
-            }
-            "agents" => {
-                let agents = self
-                    .agents
-                    .get_or_insert_with(|| Box::new(agents::AgentMonitorState::start()));
-                agents.poll_events();
-                let init = agents.build_flyout(is_dark);
-                flyout::show_flyout_live_with_options(
-                    "agents",
-                    owner_hwnd,
-                    is_dark,
-                    anchor_x,
-                    anchor_y,
-                    init,
-                    border,
-                    options,
-                    |ev| match ev {
-                        LiveEvent::Click(click_id) => {
-                            if let Some(agents) = self.agents.as_mut() {
-                                agents.poll_events();
-                                let _ = agents.handle_flyout_click(click_id);
-                            }
-                            let spec = self.agents.as_ref().map_or_else(
-                                || agents::AgentMonitorState::disabled().build_flyout(is_dark),
-                                |agents| agents.build_flyout(is_dark),
-                            );
-                            LiveOutcome::Update(spec)
-                        }
-                        _ => LiveOutcome::Close,
-                    },
-                );
             }
             _ => {}
         }
@@ -7461,17 +7346,6 @@ mod tests {
             battery_wave_phase_with_os(&settings, true, true, elapsed, true),
             0.0
         );
-    }
-
-    #[test]
-    fn uninitialized_data_chips_report_unavailable() {
-        let runtime = WidgetRuntime::default();
-        let settings = DockSettings::default();
-        let WidgetChipSpec::Simple { bottom, .. } = runtime.chip_spec("agents", &settings, true)
-        else {
-            panic!("expected a simple chip for agents");
-        };
-        assert_eq!(bottom, loc::t("SystemDataUnavailable"));
     }
 
     #[test]

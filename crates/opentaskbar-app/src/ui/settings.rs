@@ -310,7 +310,6 @@ const WIDGET_GLYPHS: &[(&str, &str)] = &[
     ("quicksettings", "\u{E9E9}"),
     ("keyboard", "\u{E765}"),
     ("focus", "\u{E7C8}"),
-    ("agents", "\u{E943}"),
 ];
 const AI_USAGE_GLYPH: &str = "\u{E99A}";
 const FALLBACK_WIDGET_GLYPH: &str = "\u{F246}";
@@ -416,8 +415,6 @@ fn setting_description_key(id: &str) -> Option<&'static str> {
         "HudDurationMs" => "SettingDescHudDurationMs",
         "IslandNotificationsDuration" => "SettingDescIslandNotificationsDuration",
         "IslandNotificationsRespectFocus" => "SettingDescIslandNotificationsRespectFocus",
-        "AgentMonitorEnabled" => "SettingDescAgentMonitorEnabled",
-        "AgentApprovalBanners" => "SettingDescAgentApprovalBanners",
         "LauncherHotkey" => "LauncherHotkeyDescription",
         "DockHotkey" => "DockHotkeyDescription",
         "HotkeyIslandToggle" => "SettingDescHotkeyIslandToggle",
@@ -1866,8 +1863,6 @@ struct SettingsView {
     custom_theme_name: String,
     custom_theme_name_selection: Range<usize>,
     custom_theme_name_focus: FocusHandle,
-    /// Inline feedback message after clicking `AgentInstallHook`.
-    agent_hook_status: Option<String>,
     /// Collapsible advanced token inspector in Theme Studio.
     advanced_tokens_open: bool,
     /// Per-provider API key/token input buffers & focus handles (masked in UI, never persisted
@@ -2049,7 +2044,6 @@ impl SettingsView {
             custom_theme_name: initial_theme_name,
             custom_theme_name_selection: initial_theme_name_len..initial_theme_name_len,
             custom_theme_name_focus: cx.focus_handle(),
-            agent_hook_status: None,
             advanced_tokens_open: false,
             ai_secret_buffers: HashMap::new(),
             ai_secret_selections: HashMap::new(),
@@ -5290,6 +5284,32 @@ impl SettingsView {
         let vcol = |gap: f32| div().flex().flex_col().gap(px(gap));
         let fg = t.dock_preview_fg;
         let sub = t.dock_preview_sub;
+        let ai_data_missing = match &spec {
+            WidgetChipSpec::AiDual { rows, .. } => rows.iter().all(|row| row.1.is_none()),
+            WidgetChipSpec::AiOpenCode { columns } => {
+                columns.iter().all(|column| column.2.is_none())
+            }
+            WidgetChipSpec::AiCopilot { used, .. } => used.is_none(),
+            WidgetChipSpec::AiBalance { value_text, .. } => value_text == "—",
+            _ => false,
+        };
+        if id.starts_with("aiusage_") && ai_data_missing {
+            let auth = widgets::telemetry::ai_auth_probe(id);
+            let status = if auth.env_override || auth.has_token {
+                loc::t("SystemDataUnavailable")
+            } else {
+                loc::t("AiUsageAccountSignInRequired")
+            };
+            return chip(
+                hrow(7.0)
+                    .child(icon_glyph(
+                        widget_glyph(id),
+                        13.0,
+                        crate::design::gpui_rgba(pal.accent, 0xff),
+                    ))
+                    .child(txt(10.0, sub, status)),
+            );
+        }
 
         match spec {
             WidgetChipSpec::Clock {
@@ -6236,25 +6256,6 @@ impl SettingsView {
             self.hotkey_error = None;
         }
         self.auto_save(cx);
-    }
-
-    fn install_agent_hook(&mut self, cx: &mut Context<Self>) {
-        self.agent_hook_status = Some(loc::t("QuickLoading"));
-        cx.notify();
-        cx.spawn(async move |this, cx| {
-            let result = cx
-                .background_executor()
-                .spawn(async { crate::widgets::agents::install_claude_code_hook() })
-                .await;
-            let _ = this.update(cx, |view, cx| {
-                view.agent_hook_status = Some(match result {
-                    Ok(msg) => msg,
-                    Err(err) => err,
-                });
-                cx.notify();
-            });
-        })
-        .detach();
     }
 
     fn sync_text_buffers_from_settings(&mut self) {}
@@ -8807,8 +8808,6 @@ impl SettingsView {
                                     this.settings.show_media = true;
                                 } else if wid == "clipboard" {
                                     this.settings.set_clipboard_history_enabled(true);
-                                } else if wid == "agents" {
-                                    this.settings.set_agent_monitor_enabled(true);
                                 }
                                 let canonical = settings::canonical_widget_setting_id(wid);
                                 this.settings
@@ -9683,75 +9682,6 @@ impl SettingsView {
                     }),
                 ),
             )],
-            "agents" => {
-                let mut agent_rows = vec![
-                    setting_row_desc(
-                        t,
-                        Some("\u{E943}"),
-                        loc::t("AgentMonitorEnabled"),
-                        loc::t("SettingDescAgentMonitorEnabled"),
-                        ios_switch(
-                            "sw-agents-drawer-monitor",
-                            t,
-                            self.settings.agent_monitor_enabled(),
-                            cx.listener(|this, _, _, cx| {
-                                let next = !this.settings.agent_monitor_enabled();
-                                this.settings.set_agent_monitor_enabled(next);
-                                if next && this.settings.focus_mode {
-                                    this.settings.focus_mode = false;
-                                }
-                                this.settings.set_widget_enabled("agents", next);
-                                this.auto_save(cx);
-                            }),
-                        ),
-                    )
-                    .into_any_element(),
-                    setting_row_desc(
-                        t,
-                        Some("\u{E7BA}"),
-                        loc::t("AgentApprovalBanners"),
-                        loc::t("SettingDescAgentApprovalBanners"),
-                        ios_switch(
-                            "sw-agents-drawer-approval",
-                            t,
-                            self.settings.agent_approval_banners(),
-                            cx.listener(|this, _, _, cx| {
-                                let next = !this.settings.agent_approval_banners();
-                                this.settings.set_agent_approval_banners(next);
-                                this.auto_save(cx);
-                            }),
-                        ),
-                    )
-                    .into_any_element(),
-                    setting_row_desc(
-                        t,
-                        Some("\u{E896}"),
-                        loc::t("AgentInstallHook"),
-                        loc::t("SettingDescAgentInstallHook"),
-                        button(
-                            "btn-agents-drawer-install-hook",
-                            t,
-                            loc::t("AgentInstallHook"),
-                            ButtonVariant::Secondary,
-                            cx.listener(|this, _, _, cx| this.install_agent_hook(cx)),
-                        ),
-                    )
-                    .into_any_element(),
-                ];
-                if let Some(status) = &self.agent_hook_status {
-                    agent_rows.push(
-                        div()
-                            .w_full()
-                            .px(px(16.0))
-                            .py(px(6.0))
-                            .text_size(px(fonts::scaled_size(11.5)))
-                            .text_color(rgba(t.text_secondary))
-                            .child(status.clone())
-                            .into_any_element(),
-                    );
-                }
-                agent_rows
-            }
             "audio" => vec![
                 setting_row_desc(
                     t,
@@ -9997,8 +9927,6 @@ impl SettingsView {
                     this.settings.show_media = next;
                 } else if wid == "clipboard" {
                     this.settings.set_clipboard_history_enabled(next);
-                } else if wid == "agents" {
-                    this.settings.set_agent_monitor_enabled(next);
                 }
                 this.auto_save(cx);
             }),
@@ -10969,71 +10897,6 @@ impl SettingsView {
                 ],
             )
             .into_any_element(),
-            section_card(t, loc::t("WidgetAiAgents"), {
-                let mut rows = vec![
-                    self.target_row(
-                        "AgentMonitorEnabled",
-                        t,
-                        Some("\u{E943}"),
-                        loc::t("AgentMonitorEnabled"),
-                        ios_switch(
-                            "sw-di-agent-monitor",
-                            t,
-                            self.settings.agent_monitor_enabled(),
-                            cx.listener(|this, _, _, cx| {
-                                let next = !this.settings.agent_monitor_enabled();
-                                this.settings.set_agent_monitor_enabled(next);
-                                this.settings.set_widget_enabled("agents", next);
-                                this.auto_save(cx);
-                            }),
-                        ),
-                    ),
-                    self.target_row(
-                        "AgentApprovalBanners",
-                        t,
-                        Some("\u{E7BA}"),
-                        loc::t("AgentApprovalBanners"),
-                        ios_switch(
-                            "sw-di-agent-approval",
-                            t,
-                            self.settings.agent_approval_banners(),
-                            cx.listener(|this, _, _, cx| {
-                                let next = !this.settings.agent_approval_banners();
-                                this.settings.set_agent_approval_banners(next);
-                                this.auto_save(cx);
-                            }),
-                        ),
-                    ),
-                    setting_row_desc(
-                        t,
-                        Some("\u{E896}"),
-                        loc::t("AgentInstallHook"),
-                        loc::t("SettingDescAgentInstallHook"),
-                        button(
-                            "btn-di-agent-install-hook",
-                            t,
-                            loc::t("AgentInstallHook"),
-                            ButtonVariant::Secondary,
-                            cx.listener(|this, _, _, cx| this.install_agent_hook(cx)),
-                        ),
-                    )
-                    .into_any_element(),
-                ];
-                if let Some(status) = &self.agent_hook_status {
-                    rows.push(
-                        div()
-                            .w_full()
-                            .px(px(16.0))
-                            .py(px(6.0))
-                            .text_size(px(fonts::scaled_size(11.5)))
-                            .text_color(rgba(t.text_secondary))
-                            .child(status.clone())
-                            .into_any_element(),
-                    );
-                }
-                rows
-            })
-            .into_any_element(),
         ];
 
         let all_widgets: Vec<&'static widgets::WidgetDescriptor> =
@@ -11125,8 +10988,6 @@ impl SettingsView {
                                         this.settings.show_media = true;
                                     } else if wid == "clipboard" {
                                         this.settings.set_clipboard_history_enabled(true);
-                                    } else if wid == "agents" {
-                                        this.settings.set_agent_monitor_enabled(true);
                                     }
                                     let canonical = settings::canonical_widget_setting_id(wid);
                                     this.settings
@@ -11159,8 +11020,6 @@ impl SettingsView {
                             this.settings.show_media = true;
                         } else if wid == "clipboard" {
                             this.settings.set_clipboard_history_enabled(true);
-                        } else if wid == "agents" {
-                            this.settings.set_agent_monitor_enabled(true);
                         }
                         let canonical = settings::canonical_widget_setting_id(wid);
                         this.settings
@@ -11828,7 +11687,6 @@ impl SettingsView {
                                 this.custom_theme_name.clear();
                                 this.custom_theme_name_selection = 0..0;
                                 this.sync_text_buffers_from_settings();
-                                this.agent_hook_status = None;
                                 this.theme_status.clear();
                                 this.token_apply_status.clear();
                                 fonts::apply_settings(&this.settings);

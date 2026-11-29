@@ -639,7 +639,7 @@ fn is_retired_ai_provider_widget(id: &str) -> bool {
 }
 
 /// All `DockWidgetService` IDs, including the hidden legacy aliases `Date` and `ShowDesktop`.
-pub const SUPPORTED_WIDGET_IDS: [&str; 25] = [
+pub const SUPPORTED_WIDGET_IDS: [&str; 24] = [
     "Clock",
     "Weather",
     "DayProgress",
@@ -662,7 +662,6 @@ pub const SUPPORTED_WIDGET_IDS: [&str; 25] = [
     "QuickSettings",
     "KeyboardLayout",
     "Focus",
-    "AiAgents",
     "Date",
     "ShowDesktop",
 ];
@@ -679,7 +678,7 @@ pub const MAX_ISLAND_PLACEMENTS: usize = 64;
 pub const MAX_ISLAND_ORDER_IDS: usize = 64;
 pub const MAX_ISLAND_MONITOR_ORDERS: usize = 32;
 
-const RETIRED_WIDGET_IDS: [&str; 9] = [
+const RETIRED_WIDGET_IDS: [&str; 10] = [
     "Memory",
     "Search",
     "Desktops",
@@ -689,6 +688,7 @@ const RETIRED_WIDGET_IDS: [&str; 9] = [
     "Shelf",
     "Todo",
     "Tasks",
+    "AiAgents",
 ];
 const MAX_PINNED_TRAY_ICONS: usize = 64;
 const MAX_PINNED_TRAY_KEY_LEN: usize = 512;
@@ -777,9 +777,6 @@ fn canonical_builtin_widget_id(id: &str) -> Option<&'static str> {
     }
     if eq_compact_ascii(id, "keyboard") {
         return Some("KeyboardLayout");
-    }
-    if eq_compact_ascii(id, "agents") {
-        return Some("AiAgents");
     }
     None
 }
@@ -2334,7 +2331,6 @@ pub fn widget_shrink_priority(id: &str) -> u8 {
             "Battery" => 36,
             "FileShelf" => 38,
             "Clipboard" => 42,
-            "AiAgents" => 44,
             "Todo" => 46,
             "Focus" => 50,
             "DayProgress" => 60,
@@ -5323,29 +5319,13 @@ mod tests {
     }
 
     #[test]
-    fn new_catalog_widgets_are_supported_canonicalized_and_default_disabled() {
-        assert_eq!(SUPPORTED_WIDGET_IDS.len(), 25);
-        assert_eq!(CATALOG_WIDGET_COUNT, 23);
+    fn retired_agent_monitor_id_is_not_a_supported_widget() {
+        assert_eq!(SUPPORTED_WIDGET_IDS.len(), 24);
+        assert_eq!(CATALOG_WIDGET_COUNT, 22);
 
-        let mut settings = DockSettings::default();
-        for (alias, canonical, expected_priority) in [
-            ("agents", "AiAgents", 44),
-            ("aiagents", "AiAgents", 44),
-            ("AiAgents", "AiAgents", 44),
-        ] {
-            assert!(is_supported_widget_id(canonical), "{canonical}");
-            assert_eq!(canonical_widget_setting_id(alias), canonical, "{alias}");
-            assert_eq!(widget_shrink_priority(alias), expected_priority, "{alias}");
-            assert!(!settings.is_widget_enabled(alias), "{alias}");
-        }
-
-        for retired in ["Clipboard", "FileShelf", "Todo"] {
+        for retired in ["Clipboard", "FileShelf", "Todo", "AiAgents", "agents"] {
             assert!(!is_supported_widget_id(retired), "{retired}");
         }
-
-        settings.set_widget_enabled("agents", true);
-        assert_eq!(settings.enabled_widgets, vec!["AiAgents"]);
-        assert!(settings.validate().is_empty(), "{:?}", settings.validate());
     }
 
     #[test]

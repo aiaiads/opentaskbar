@@ -207,7 +207,6 @@ pub const WIDGET_ALIASES: &[(&str, &str)] = &[
     ("deepseek", "aiusage_deepseek"),
     ("openrouter", "aiusage_openrouter"),
     ("cursor", "aiusage_cursor"),
-    ("aiagents", "agents"),
 ];
 
 /// Every built-in widget descriptor in one table: 23 catalog cards, two
@@ -455,17 +454,6 @@ pub const BUILTINS: &[WidgetDescriptor] = &[
         "WidgetFocus",
         "Productivity",
         128.0,
-        true,
-        true,
-        HardwareNeed::None,
-        ShrinkPriority::Normal,
-    ),
-    catalog_wd(
-        "agents",
-        "AI Agent Monitor",
-        "WidgetAiAgents",
-        "AI Quotas",
-        96.0,
         true,
         true,
         HardwareNeed::None,

@@ -84,33 +84,17 @@ pub enum IslandButton {
     Dot(u8),
 }
 
-/// Hit-tested buttons of the transient island overlay (agent approval / notification pill).
+/// Hit-tested buttons of the transient island overlay.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IslandOverlayButton {
-    Allow,
-    Deny,
-    Always,
-    /// Jump to the agent's terminal window.
-    Jump,
     /// Notification pill `×`.
     Dismiss,
 }
 
 impl IslandOverlayButton {
-    /// Localized label (English fallback while a catalog lacks the key).
     pub fn label(self) -> String {
-        let (key, fallback) = match self {
-            Self::Allow => ("AgentApprove", "Allow"),
-            Self::Deny => ("AgentDeny", "Deny"),
-            Self::Always => ("AgentAlways", "Always"),
-            Self::Jump => ("AgentJumpToTerminal", "Terminal"),
-            Self::Dismiss => return String::new(),
-        };
-        let text = loc::t(key);
-        if text == key || text.trim().is_empty() {
-            fallback.to_owned()
-        } else {
-            text
+        match self {
+            Self::Dismiss => String::new(),
         }
     }
 }
@@ -4482,15 +4466,6 @@ pub struct IslandChromeRender<'a> {
 
 /// Content of the single lazily allocated island overlay node.
 pub enum IslandOverlayContent<'a> {
-    /// N7 agent approval banner.
-    AgentApproval {
-        agent: &'a str,
-        project: &'a str,
-        action_title: &'a str,
-        detail: &'a str,
-        added: usize,
-        removed: usize,
-    },
     /// N1 transient system HUD pill (progress bar for level HUDs, badge otherwise).
     Hud {
         icon: &'a str,
@@ -4779,8 +4754,7 @@ impl DcompEngine {
     }
 
     /// Transient Dynamic Island overlay drawn into the single lazily allocated overlay node:
-    /// N7 agent approval banner (agent, project, action, `+N -M` diff summary and
-    /// Allow / Deny / Always / Terminal buttons), N1 system HUD pill (icon, title and a smooth
+    /// N1 system HUD pill (icon, title and a smooth
     /// progress bar or badge) and O5 notification pill (app badge, title, one-line body, `×`).
     /// The capsule background comes from the chrome surface underneath.
     pub fn create_island_overlay_surface(
@@ -4974,128 +4948,20 @@ impl DcompEngine {
                     draw_text(title, &fmt_title, rect(layout.title), &p_brush);
                     draw_text(body, &fmt_body, rect(layout.body), &s_brush);
                 }
-                IslandOverlayContent::AgentApproval {
-                    agent,
-                    project,
-                    action_title,
-                    detail,
-                    added,
-                    removed,
-                } => {
-                    icon_disc(pal.warning, if r.is_dark { 0.24 } else { 0.18 })?;
-                    // Robot glyph (E99A).
-                    draw_fluent_str_d2d(
-                        self,
-                        dc,
-                        "\u{E99A}",
-                        rect(layout.icon),
-                        15.0,
-                        pal.warning,
-                        0.98,
-                    )?;
-                    let header = match (agent.is_empty(), project.is_empty()) {
-                        (false, false) => format!("{agent} \u{00B7} {project}"),
-                        (false, true) => (*agent).to_owned(),
-                        (true, false) => (*project).to_owned(),
-                        (true, true) => String::new(),
-                    };
-                    draw_text(&header, &fmt_small, rect(layout.subtitle), &s_brush);
-                    draw_text(action_title, &fmt_title, rect(layout.title), &p_brush);
-                    draw_text(detail, &fmt_body, rect(layout.body), &s_brush);
-                    if let Some(meta) = layout.meta
-                        && (*added > 0 || *removed > 0)
-                    {
-                        let meta = rect(meta);
-                        let half = (meta.right - meta.left) * 0.5;
-                        let green = dc.CreateSolidColorBrush(
-                            &color_rgba(pal.success.0, pal.success.1, pal.success.2, 0.98),
-                            None,
-                        )?;
-                        let red = dc.CreateSolidColorBrush(
-                            &color_rgba(pal.danger.0, pal.danger.1, pal.danger.2, 0.98),
-                            None,
-                        )?;
-                        draw_text(
-                            &format!("+{added}"),
-                            &fmt_value,
-                            D2D_RECT_F {
-                                right: meta.left + half - 4.0,
-                                ..meta
-                            },
-                            &green,
-                        );
-                        draw_text(
-                            &format!("\u{2212}{removed}"),
-                            &fmt_body,
-                            D2D_RECT_F {
-                                left: meta.left + half + 4.0,
-                                ..meta
-                            },
-                            &red,
-                        );
-                    }
-                }
             }
 
             for (button, rc) in &layout.buttons {
                 let hovered = r.hovered == Some(*button);
                 let pressed = r.pressed == Some(*button);
                 let rc = rect(*rc);
-                if *button == IslandOverlayButton::Dismiss {
-                    if hovered || pressed {
-                        let alpha = if pressed { 0.18 } else { 0.10 };
-                        let hb = dc
-                            .CreateSolidColorBrush(&color_rgba(ink.0, ink.1, ink.2, alpha), None)?;
-                        let radius = ((rc.right - rc.left).min(rc.bottom - rc.top) * 0.5).max(1.0);
-                        dc.FillRoundedRectangle(&rounded(rc, radius), &hb);
-                    }
-                    // Cancel glyph (E711).
-                    draw_fluent_str_d2d(
-                        self,
-                        dc,
-                        "\u{E711}",
-                        rc,
-                        10.0,
-                        pal.text_primary,
-                        if hovered || pressed { 0.95 } else { 0.62 },
-                    )?;
-                    continue;
+                if hovered || pressed {
+                    let alpha = if pressed { 0.18 } else { 0.10 };
+                    let hb =
+                        dc.CreateSolidColorBrush(&color_rgba(ink.0, ink.1, ink.2, alpha), None)?;
+                    let radius = ((rc.right - rc.left).min(rc.bottom - rc.top) * 0.5).max(1.0);
+                    dc.FillRoundedRectangle(&rounded(rc, radius), &hb);
                 }
-                let primary = *button == IslandOverlayButton::Allow;
-                let fill = if primary {
-                    let alpha = if pressed {
-                        0.78
-                    } else if hovered {
-                        1.0
-                    } else {
-                        0.90
-                    };
-                    color_rgba(accent.0, accent.1, accent.2, alpha)
-                } else {
-                    let alpha = match (pressed, hovered, r.is_dark) {
-                        (true, _, true) => 0.20,
-                        (true, _, false) => 0.15,
-                        (false, true, true) => 0.14,
-                        (false, true, false) => 0.10,
-                        (false, false, true) => 0.08,
-                        (false, false, false) => 0.06,
-                    };
-                    color_rgba(ink.0, ink.1, ink.2, alpha)
-                };
-                let fill_brush = dc.CreateSolidColorBrush(&fill, None)?;
-                dc.FillRoundedRectangle(&rounded(rc, 8.0), &fill_brush);
-                let label = button.label();
-                let text_brush = if primary { &white } else { &p_brush };
-                draw_text(
-                    &label,
-                    &fmt_button,
-                    D2D_RECT_F {
-                        left: rc.left + 6.0,
-                        right: rc.right - 6.0,
-                        ..rc
-                    },
-                    text_brush,
-                );
+                draw_text(&button.label(), &fmt_button, rc, &p_brush);
             }
             dc.SetTransform(&prev);
             Ok(())

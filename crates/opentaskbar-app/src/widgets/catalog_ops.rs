@@ -123,8 +123,6 @@ pub fn setting_value(settings: &DockSettings, key: &str) -> Option<serde_json::V
             | "mediawaveformenabled"
             | "medialyricsenabled"
             | "medialyricspillenabled"
-            | "agentmonitorenabled"
-            | "agentapprovalbanners"
             | "todoremindersenabled"
             | "todoicalurl"
             | "todoicalpollminutes"

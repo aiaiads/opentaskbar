@@ -324,22 +324,6 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
             ),
         ],
     );
-    add(
-        SettingsPage::DynamicIsland,
-        "WidgetAiAgents",
-        &[
-            (
-                "AgentMonitorEnabled",
-                "",
-                "ai coding agent monitor claude codex cursor pipe dynamic island",
-            ),
-            (
-                "AgentApprovalBanners",
-                "",
-                "ai agent approval banners allow deny inline card diff",
-            ),
-        ],
-    );
     // Widgets — inline card settings
     const WIDGET_SETTINGS: &[(&str, &str, &str, &str, &str)] = &[
         (
@@ -1093,10 +1077,6 @@ settings_rows! {
         ("SearchLabelMirrorNotifications", "IslandNotificationsEnabled", &["notifications", "toast", "island"]),
         ("SearchLabelNotificationDuration", "IslandNotificationsDurationMs", &["notifications", "duration", "timeout"]),
         ("SearchLabelPauseNotificationsFocusMode", "IslandNotificationsRespectFocus", &["notifications", "focus", "pause"]),
-    ],
-    ("DynamicIsland", "SearchSectionAiAgentMonitor") => [
-        ("SearchLabelEnableCodingAgentMonitor", "AgentMonitorEnabled", &["agent", "claude", "codex", "cursor", "monitor"]),
-        ("SearchLabelShowInlineApprovalBanners", "AgentApprovalBanners", &["agent", "approval", "banner", "diff"]),
     ],
     ("Widgets", "SearchSectionWidgetDensity") => [
         ("SearchLabelDensityOverride", "WidgetDensityOverride", &["WidgetDensityCompact", "WidgetDensityFull", "per widget"]),
