@@ -280,31 +280,34 @@ fn flyout_origin(
     height: i32,
     margin: i32,
 ) -> (i32, i32) {
-    let left = work.left + margin;
-    let top = work.top + margin;
-    let max_x = (work.right - width - margin).max(left);
-    let max_y = (work.bottom - height - margin).max(top);
-    match edge {
-        // Bottom dock: open upward, the popup's bottom edge sits on the anchor.
-        FlyoutEdge::Bottom => (
-            (anchor_x - width / 2).clamp(left, max_x),
-            (anchor_y - height).clamp(top, max_y),
-        ),
-        // Top dock / Dynamic Island: open downward directly below the anchor.
-        FlyoutEdge::Top => (
-            (anchor_x - width / 2).clamp(left, max_x),
-            anchor_y.clamp(top, max_y),
-        ),
-        // Side docks: open beside the anchor, vertically centred on it.
-        FlyoutEdge::Left => (
-            anchor_x.clamp(left, max_x),
-            (anchor_y - height / 2).clamp(top, max_y),
-        ),
-        FlyoutEdge::Right => (
-            (anchor_x - width).clamp(left, max_x),
-            (anchor_y - height / 2).clamp(top, max_y),
-        ),
-    }
+    let side = match edge {
+        FlyoutEdge::Bottom => PopupSide::Above,
+        FlyoutEdge::Top => PopupSide::Below,
+        FlyoutEdge::Left => PopupSide::Right,
+        FlyoutEdge::Right => PopupSide::Left,
+    };
+    let result = place_popup(PlacementRequest {
+        anchor: ScreenRect {
+            left: anchor_x,
+            top: anchor_y,
+            right: anchor_x,
+            bottom: anchor_y,
+        },
+        work_area: ScreenRect {
+            left: work.left,
+            top: work.top,
+            right: work.right,
+            bottom: work.bottom,
+        },
+        popup_width: width,
+        popup_height: height,
+        preferred_side: side,
+        alignment: PopupAlignment::Center,
+        gap: 0,
+        margin,
+        flip_when_needed: false,
+    });
+    (result.rect.left, result.rect.top)
 }
 
 /// Per-target close timestamps. A global "last closed" slot wrongly suppresses
@@ -919,6 +922,9 @@ struct FlyoutState<'a> {
     done: AtomicBool,
 }
 
+use opentaskbar_core::placement::{
+    PlacementRequest, PopupAlignment, PopupSide, ScreenRect, place_popup,
+};
 use opentaskbar_core::wide;
 
 /// Null-terminated, empty-safe wrapper around `user32!DrawTextW` (kept for unit test coverage).

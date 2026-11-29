@@ -62,6 +62,9 @@ use crate::design::spatial_glass::{
 };
 use crate::design::{self, Rgb};
 use crate::platform::win32;
+use opentaskbar_core::placement::{
+    PlacementRequest, PopupAlignment, PopupSide, ScreenRect, place_popup,
+};
 
 const WM_MOUSELEAVE: u32 = 0x02A3;
 const DWMWCP_ROUND: u32 = 2;
@@ -837,99 +840,84 @@ fn compute_popup_origin(
     cursor: POINT,
     menu_w: i32,
     menu_h: i32,
-    monitor: &win32::MonitorInfo,
+    work: ScreenRect,
     dpi: f32,
     anchor: Option<MenuAnchor>,
 ) -> (i32, i32) {
     let dpi = dpi.max(0.5);
     let margin = (8.0 * dpi).round() as i32;
     let gap = (DOCK_POPUP_GAP_DIPS * dpi).round() as i32;
-    let work_left = monitor.left;
-    let work_top = monitor.top;
-    let work_right = monitor.right;
-    let work_bottom = monitor.bottom;
-    let min_x = work_left + margin;
-    let max_x = (work_right - margin - menu_w).max(min_x);
-    let min_y = work_top + margin;
-    let max_y = (work_bottom - margin - menu_h).max(min_y);
-
-    let smart_cursor_x = || {
-        let raw_x = if cursor.x + menu_w > work_right - margin {
-            cursor.x - menu_w
-        } else {
-            cursor.x
-        };
-        raw_x.clamp(min_x, max_x)
-    };
-    let smart_cursor_y = || {
-        let raw_y = if cursor.y + menu_h > work_bottom - margin {
-            cursor.y - menu_h
-        } else {
-            cursor.y
-        };
-        raw_y.clamp(min_y, max_y)
-    };
-
-    if let Some(MenuAnchor {
+    let (anchor_rect, preferred_side, alignment, flip_when_needed) = if let Some(MenuAnchor {
         visible_rect,
         edge: Some(edge),
     }) = anchor
     {
-        return match edge {
-            MenuEdge::Bottom => {
-                let x = smart_cursor_x();
-                let above_y = visible_rect.top - gap - menu_h;
-                let raw_y = if above_y >= min_y {
-                    above_y
-                } else {
-                    let below_y = visible_rect.bottom + gap;
-                    if below_y + menu_h <= work_bottom - margin {
-                        below_y
-                    } else {
-                        above_y
-                    }
-                };
-                (x, raw_y.clamp(min_y, max_y))
-            }
-            MenuEdge::Top => {
-                let x = smart_cursor_x();
-                let below_y = visible_rect.bottom + gap;
-                let raw_y = if below_y + menu_h <= work_bottom - margin {
-                    below_y
-                } else {
-                    let above_y = visible_rect.top - gap - menu_h;
-                    if above_y >= min_y { above_y } else { below_y }
-                };
-                (x, raw_y.clamp(min_y, max_y))
-            }
-            MenuEdge::Left => {
-                let right_x = visible_rect.right + gap;
-                let raw_x = if right_x + menu_w <= work_right - margin {
-                    right_x
-                } else {
-                    let left_x = visible_rect.left - gap - menu_w;
-                    if left_x >= min_x { left_x } else { right_x }
-                };
-                (raw_x.clamp(min_x, max_x), smart_cursor_y())
-            }
-            MenuEdge::Right => {
-                let left_x = visible_rect.left - gap - menu_w;
-                let raw_x = if left_x >= min_x {
-                    left_x
-                } else {
-                    let right_x = visible_rect.right + gap;
-                    if right_x + menu_w <= work_right - margin {
-                        right_x
-                    } else {
-                        left_x
-                    }
-                };
-                (raw_x.clamp(min_x, max_x), smart_cursor_y())
-            }
+        let side = match edge {
+            MenuEdge::Bottom => PopupSide::Above,
+            MenuEdge::Top => PopupSide::Below,
+            MenuEdge::Left => PopupSide::Right,
+            MenuEdge::Right => PopupSide::Left,
         };
-    }
-
-    (smart_cursor_x(), smart_cursor_y())
+        let alignment = match edge {
+            MenuEdge::Bottom | MenuEdge::Top
+                if cursor.x.saturating_add(menu_w) > work.right - margin =>
+            {
+                PopupAlignment::Before(cursor.x)
+            }
+            MenuEdge::Bottom | MenuEdge::Top => PopupAlignment::At(cursor.x),
+            MenuEdge::Left | MenuEdge::Right
+                if cursor.y.saturating_add(menu_h) > work.bottom - margin =>
+            {
+                PopupAlignment::Before(cursor.y)
+            }
+            MenuEdge::Left | MenuEdge::Right => PopupAlignment::At(cursor.y),
+        };
+        (
+            ScreenRect {
+                left: visible_rect.left,
+                top: visible_rect.top,
+                right: visible_rect.right,
+                bottom: visible_rect.bottom,
+            },
+            side,
+            alignment,
+            true,
+        )
+    } else {
+        let side = if cursor.y.saturating_add(menu_h) <= work.bottom - margin {
+            PopupSide::Below
+        } else {
+            PopupSide::Above
+        };
+        let alignment = if cursor.x.saturating_add(menu_w) <= work.right - margin {
+            PopupAlignment::Start
+        } else {
+            PopupAlignment::End
+        };
+        (
+            ScreenRect {
+                left: cursor.x,
+                top: cursor.y,
+                right: cursor.x,
+                bottom: cursor.y,
+            },
+            side,
+            alignment,
+            false,
+        )
+    };
+    let result = place_popup(PlacementRequest {
+        anchor: anchor_rect,
+        work_area: work,
+        popup_width: menu_w,
+        popup_height: menu_h,
+        preferred_side,
+        alignment,
+        gap: if flip_when_needed { gap } else { 0 },
+        margin,
+        flip_when_needed,
+    });
+    (result.rect.left, result.rect.top)
 }
 
 /// Shared pixel-snapped menu metrics used by both `measure_entries` (hit-testing)
@@ -1186,13 +1174,21 @@ pub fn show_popup_menu_with_anchor(
     unsafe {
         GetCursorPos(&mut pt);
     }
-    let monitor = win32::monitor_for_point_px(pt.x, pt.y);
-    let dpi = if monitor.dpi_scale.is_finite() && monitor.dpi_scale > 0.0 {
-        monitor.dpi_scale
-    } else {
-        win32::dpi_scale(owner_hwnd)
-    }
-    .max(0.5);
+    let monitor_point = anchor
+        .filter(|anchor| anchor.edge.is_some())
+        .map(|anchor| {
+            (
+                (anchor.visible_rect.left + anchor.visible_rect.right) / 2,
+                (anchor.visible_rect.top + anchor.visible_rect.bottom) / 2,
+            )
+        })
+        .unwrap_or((pt.x, pt.y));
+    let (work_area, monitor_dpi) =
+        crate::ui::flyout::monitor_work_area_at(monitor_point.0, monitor_point.1);
+    let dpi = monitor_dpi
+        .filter(|scale| scale.is_finite() && *scale > 0.0)
+        .unwrap_or_else(|| win32::dpi_scale(owner_hwnd))
+        .max(0.5);
 
     let formats = create_menu_formats();
     let menu_width_dips = compute_menu_width_dips_with_formats(
@@ -1202,7 +1198,13 @@ pub fn show_popup_menu_with_anchor(
         formats.as_ref(),
     );
     let (menu_w, menu_h, _) = measure_entries(entries, menu_width_dips, dpi);
-    let (x, y) = compute_popup_origin(pt, menu_w, menu_h, &monitor, dpi, anchor);
+    let work = ScreenRect {
+        left: work_area.left,
+        top: work_area.top,
+        right: work_area.right,
+        bottom: work_area.bottom,
+    };
+    let (x, y) = compute_popup_origin(pt, menu_w, menu_h, work, dpi, anchor);
 
     let mut session = Box::new(MenuSession {
         hinstance,
@@ -1287,29 +1289,42 @@ impl MenuSession {
         );
         let dpi = self.dpi.max(0.5);
         let (sub_w, sub_h, _) = measure_entries(&items, sub_width_dips, dpi);
-        let monitor = win32::monitor_for_point_px(root.screen_rect.left, root.screen_rect.top);
+        let (work_area, _) =
+            crate::ui::flyout::monitor_work_area_at(root.screen_rect.left, root.screen_rect.top);
         let margin = (8.0 * dpi).round() as i32;
         let pad_y = (PAD_Y_DIPS * dpi).round() as i32;
-        let min_x = monitor.left + margin;
-        let max_x = (monitor.right - margin - sub_w).max(min_x);
-        let min_y = monitor.top + margin;
-        let max_y = (monitor.bottom - margin - sub_h).max(min_y);
-
-        // Open to the right of the parent menu; flip to the left if near the display edge.
-        let right_x = root.screen_rect.right - (2.0 * dpi).round() as i32;
-        let left_x = root.screen_rect.left - sub_w + (2.0 * dpi).round() as i32;
-        let raw_sub_x = if right_x + sub_w <= monitor.right - margin {
-            right_x
-        } else {
-            left_x
-        };
-        let sub_x = raw_sub_x.clamp(min_x, max_x);
         let ideal_y = root.screen_rect.top + row_rect.top - pad_y;
-        let sub_y = ideal_y.clamp(min_y, max_y);
+        let placement = place_popup(PlacementRequest {
+            anchor: ScreenRect {
+                left: root.screen_rect.left,
+                top: root.screen_rect.top,
+                right: root.screen_rect.right,
+                bottom: root.screen_rect.bottom,
+            },
+            work_area: ScreenRect {
+                left: work_area.left,
+                top: work_area.top,
+                right: work_area.right,
+                bottom: work_area.bottom,
+            },
+            popup_width: sub_w,
+            popup_height: sub_h,
+            preferred_side: PopupSide::Right,
+            alignment: PopupAlignment::At(ideal_y),
+            gap: 0,
+            margin,
+            flip_when_needed: true,
+        });
 
-        if let Some(sub_pane) =
-            create_pane_window(info, items, sub_width_dips, sub_x, sub_y, true, sub_formats)
-        {
+        if let Some(sub_pane) = create_pane_window(
+            info,
+            items,
+            sub_width_dips,
+            placement.rect.left,
+            placement.rect.top,
+            true,
+            sub_formats,
+        ) {
             self.submenu = Some(sub_pane);
             root.open_submenu_idx = Some(parent_idx);
             self.submenu_opened_at = Some(Instant::now());
@@ -2198,6 +2213,7 @@ mod tests {
     };
     use crate::design::icons::AppIcon;
     use crate::platform::win32::MonitorInfo;
+    use opentaskbar_core::placement::ScreenRect;
     use windows::Win32::Foundation::RECT as WinRect;
 
     use windows_sys::Win32::Foundation::{POINT, RECT};
@@ -2205,6 +2221,15 @@ mod tests {
         VK_DOWN, VK_END, VK_ESCAPE, VK_LEFT, VK_RETURN, VK_RIGHT, VK_SPACE, VK_UP,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{WM_CLOSE, WM_KEYDOWN, WM_PAINT};
+
+    fn test_work_area(monitor: &MonitorInfo) -> ScreenRect {
+        ScreenRect {
+            left: monitor.left,
+            top: monitor.top,
+            right: monitor.right,
+            bottom: monitor.bottom,
+        }
+    }
 
     #[test]
     fn pointer_hover_does_not_hide_keyboard_focus() {
@@ -2517,7 +2542,7 @@ mod tests {
             POINT { x: 960, y: 1038 },
             menu_w,
             menu_h,
-            &monitor,
+            test_work_area(&monitor),
             1.0,
             Some(MenuAnchor {
                 visible_rect: dock_rect,
@@ -2542,7 +2567,7 @@ mod tests {
             POINT { x: 960, y: 1038 },
             menu_w,
             menu_h,
-            &hidpi_monitor,
+            test_work_area(&hidpi_monitor),
             1.5,
             Some(MenuAnchor {
                 visible_rect: dock_rect,
@@ -2568,7 +2593,7 @@ mod tests {
             POINT { x: 960, y: 40 },
             menu_w,
             menu_h,
-            &monitor,
+            test_work_area(&monitor),
             1.0,
             Some(MenuAnchor {
                 visible_rect: top_dock,
@@ -2587,7 +2612,7 @@ mod tests {
             POINT { x: 40, y: 540 },
             menu_w,
             menu_h,
-            &monitor,
+            test_work_area(&monitor),
             1.0,
             Some(MenuAnchor {
                 visible_rect: left_dock,
@@ -2606,7 +2631,7 @@ mod tests {
             POINT { x: 1878, y: 540 },
             menu_w,
             menu_h,
-            &monitor,
+            test_work_area(&monitor),
             1.0,
             Some(MenuAnchor {
                 visible_rect: right_dock,
@@ -2652,7 +2677,14 @@ mod tests {
                 x: margin_edge + (60.0 * dpi).round() as i32,
                 y: visible_rect.top + dock_h / 2,
             };
-            let (x, y) = compute_popup_origin(cursor_left, menu_w, menu_h, &monitor, dpi, anchor);
+            let (x, y) = compute_popup_origin(
+                cursor_left,
+                menu_w,
+                menu_h,
+                test_work_area(&monitor),
+                dpi,
+                anchor,
+            );
             assert_eq!(x, cursor_left.x, "dpi={dpi}: x must stay at cursor");
             assert_ne!(
                 x,
@@ -2670,8 +2702,14 @@ mod tests {
                 x: monitor.right - (40.0 * dpi).round() as i32,
                 y: visible_rect.top + dock_h / 2,
             };
-            let (rx, ry) =
-                compute_popup_origin(cursor_right, menu_w, menu_h, &monitor, dpi, anchor);
+            let (rx, ry) = compute_popup_origin(
+                cursor_right,
+                menu_w,
+                menu_h,
+                test_work_area(&monitor),
+                dpi,
+                anchor,
+            );
             assert_eq!(
                 rx,
                 cursor_right.x - menu_w,
@@ -2702,7 +2740,7 @@ mod tests {
 
         let cursor = POINT { x: 520, y: 310 };
         assert_eq!(
-            compute_popup_origin(cursor, menu_w, menu_h, &monitor, 1.0, None),
+            compute_popup_origin(cursor, menu_w, menu_h, test_work_area(&monitor), 1.0, None),
             (520, 310)
         );
 
@@ -2716,13 +2754,20 @@ mod tests {
             edge: None,
         });
         assert_eq!(
-            compute_popup_origin(cursor, menu_w, menu_h, &monitor, 1.0, no_edge_anchor),
+            compute_popup_origin(
+                cursor,
+                menu_w,
+                menu_h,
+                test_work_area(&monitor),
+                1.0,
+                no_edge_anchor,
+            ),
             (520, 310)
         );
 
         let corner = POINT { x: 1850, y: 980 };
         assert_eq!(
-            compute_popup_origin(corner, menu_w, menu_h, &monitor, 1.0, None),
+            compute_popup_origin(corner, menu_w, menu_h, test_work_area(&monitor), 1.0, None),
             (1850 - menu_w, 980 - menu_h)
         );
 
@@ -2733,7 +2778,14 @@ mod tests {
             ..monitor
         };
         assert_eq!(
-            compute_popup_origin(POINT { x: 150, y: 150 }, menu_w, menu_h, &tiny, 1.0, None),
+            compute_popup_origin(
+                POINT { x: 150, y: 150 },
+                menu_w,
+                menu_h,
+                test_work_area(&tiny),
+                1.0,
+                None,
+            ),
             (8, 8)
         );
     }

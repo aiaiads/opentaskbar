@@ -35,6 +35,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use opentaskbar_core::log;
+use opentaskbar_core::placement::{
+    PlacementRequest, PlacementResult, PopupAlignment, PopupSide, ScreenRect, place_popup,
+};
 use opentaskbar_core::settings::{DockEdge, load_from, settings_path};
 use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT, TRUE};
 use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
@@ -229,6 +232,72 @@ pub fn side_flyout_y(anchor: Anchor, flyout_height: i32, work: Anchor, dpi: u32)
     clamp(desired, min_y, max_y)
 }
 
+fn side_flyout_alignment(anchor: Anchor, work: Anchor) -> PopupAlignment {
+    let work_height = work.height().max(1);
+    let center = (anchor.top + anchor.bottom) / 2;
+    let relative = f64::from(center - work.top) / f64::from(work_height);
+    if relative <= 0.33 {
+        PopupAlignment::Start
+    } else if relative >= 0.67 {
+        PopupAlignment::End
+    } else {
+        PopupAlignment::Center
+    }
+}
+
+fn place_dock_popup(
+    anchor: Anchor,
+    width: i32,
+    height: i32,
+    work: Anchor,
+    edge: DockEdge,
+    dpi: u32,
+    gap_dips: i32,
+    bottom_alignment: PopupAlignment,
+    left_inset_dips: i32,
+) -> PlacementResult {
+    let margin = scale_px(8, dpi);
+    let gap = scale_px(
+        if edge == DockEdge::Bottom {
+            gap_dips
+        } else {
+            12
+        },
+        dpi,
+    );
+    let mut work_area = ScreenRect {
+        left: work.left,
+        top: work.top,
+        right: work.right,
+        bottom: work.bottom,
+    };
+    if edge == DockEdge::Bottom && left_inset_dips > 0 {
+        work_area.left = work_area
+            .left
+            .saturating_add(scale_px(left_inset_dips, dpi));
+    }
+    let alignment = match edge {
+        DockEdge::Bottom => bottom_alignment,
+        DockEdge::Left | DockEdge::Right => side_flyout_alignment(anchor, work),
+    };
+    place_popup(PlacementRequest {
+        anchor: ScreenRect {
+            left: anchor.left,
+            top: anchor.top,
+            right: anchor.right,
+            bottom: anchor.bottom,
+        },
+        work_area,
+        popup_width: width,
+        popup_height: height,
+        preferred_side: PopupSide::outward_from(edge),
+        alignment,
+        gap,
+        margin,
+        flip_when_needed: false,
+    })
+}
+
 /// Host-window origin that puts the flyout above/beside the dock Start button.
 ///
 /// `work` is the monitor work area containing the anchor, in physical pixels;
@@ -278,13 +347,27 @@ fn compute_target_with_alignment(
     dpi: u32,
     left_aligned: bool,
 ) -> (i32, i32) {
-    let margin = scale_px(8, dpi);
     let gap = scale_px(12, dpi);
-    // #185: Start is anchored from the center of its shell cell (the same
-    // center the dock draws/hit-tests), never from the cell's leading edge.
-    let anchor_center_x = (anchor.left + anchor.right) / 2;
+    let canvas = is_full_screen_canvas(flyout_width, work.width());
+    // A centered Windows taskbar places Start over the monitor's centered
+    // taskbar group. With left alignment, keep the menu on the actual Start
+    // button anchor instead.
+    let placement_anchor = if canvas && edge == DockEdge::Bottom && !left_aligned {
+        Anchor {
+            left: work.left,
+            right: work.right,
+            ..anchor
+        }
+    } else {
+        anchor
+    };
+    let bottom_alignment = if canvas && left_aligned {
+        PopupAlignment::Start
+    } else {
+        PopupAlignment::Center
+    };
 
-    if is_full_screen_canvas(flyout_width, work.width()) {
+    if canvas {
         // UIA measurement is not available in the shell crate, so use the same
         // nominal flyout size as the reference parity implementation and subtract its
         // local offset inside the canvas.
@@ -292,48 +375,40 @@ fn compute_target_with_alignment(
         let panel_h = scale_px(724, dpi);
         let local_x = canvas_local_x(work.width(), panel_w, gap, left_aligned);
         let local_y = work.height() - panel_h - gap;
-        let slack = scale_px((720 - 642) / 2, dpi);
-        let min_x = work.left + margin + (if edge == DockEdge::Bottom { slack } else { 0 });
-        let max_x = max(min_x, work.right - panel_w - margin);
-        let desired = match edge {
-            DockEdge::Left => (
-                clamp(anchor.right + gap, min_x, max_x),
-                side_flyout_y(anchor, panel_h, work, dpi),
-            ),
-            DockEdge::Right => (
-                clamp(anchor.left - panel_w - gap, min_x, max_x),
-                side_flyout_y(anchor, panel_h, work, dpi),
-            ),
-            DockEdge::Bottom => (
-                clamp(anchor_center_x - panel_w / 2 - margin, min_x, max_x),
-                clamp(
-                    anchor.top - panel_h - gap,
-                    work.top + margin,
-                    max(work.top + margin, work.bottom - panel_h - margin),
-                ),
-            ),
-        };
-        return (desired.0 - local_x, desired.1 - local_y);
+        let visible = place_dock_popup(
+            placement_anchor,
+            panel_w,
+            panel_h,
+            work,
+            edge,
+            dpi,
+            12,
+            bottom_alignment,
+            if edge == DockEdge::Bottom {
+                (720 - 642) / 2
+            } else {
+                0
+            },
+        );
+        return (visible.rect.left - local_x, visible.rect.top - local_y);
     }
-
-    let min_x = work.left + margin;
-    let max_x = max(min_x, work.right - flyout_width - margin);
-    let min_y = work.top + margin;
-    let max_y = max(min_y, work.bottom - flyout_height - margin);
-    match edge {
-        DockEdge::Left => (
-            clamp(anchor.right + gap, min_x, max_x),
-            side_flyout_y(anchor, flyout_height, work, dpi),
-        ),
-        DockEdge::Right => (
-            clamp(anchor.left - flyout_width - gap, min_x, max_x),
-            side_flyout_y(anchor, flyout_height, work, dpi),
-        ),
-        DockEdge::Bottom => (
-            clamp(anchor_center_x - flyout_width / 2 - margin, min_x, max_x),
-            clamp(anchor.top - flyout_height - gap, min_y, max_y),
-        ),
-    }
+    let visible = place_dock_popup(
+        placement_anchor,
+        flyout_width,
+        flyout_height,
+        work,
+        edge,
+        dpi,
+        12,
+        bottom_alignment,
+        0,
+    );
+    let y = if edge == DockEdge::Bottom {
+        visible.rect.top
+    } else {
+        side_flyout_y(anchor, flyout_height, work, dpi)
+    };
+    (visible.rect.left, y)
 }
 
 fn max(a: i32, b: i32) -> i32 {
@@ -353,25 +428,32 @@ pub fn compute_search_target(
     dpi: u32,
 ) -> (i32, i32) {
     let margin = scale_px(8, dpi);
-    let gap = scale_px(12, dpi);
-    let min_x = work.left + margin;
-    let max_x = max(min_x, work.right - flyout_width - margin);
-    let min_y = work.top + margin;
-    let max_y = max(min_y, work.bottom - flyout_height - margin);
-    match edge {
-        DockEdge::Left => (
-            clamp(anchor.right + gap, min_x, max_x),
-            side_flyout_y(anchor, flyout_height, work, dpi),
-        ),
-        DockEdge::Right => (
-            clamp(anchor.left - flyout_width - gap, min_x, max_x),
-            side_flyout_y(anchor, flyout_height, work, dpi),
-        ),
-        DockEdge::Bottom => (
-            clamp(anchor.left - margin, min_x, max_x),
-            clamp(anchor.top - flyout_height - margin, min_y, max_y),
-        ),
-    }
+    let placement_anchor = if edge == DockEdge::Bottom {
+        Anchor {
+            left: anchor.left - margin,
+            right: anchor.right - margin,
+            ..anchor
+        }
+    } else {
+        anchor
+    };
+    let visible = place_dock_popup(
+        placement_anchor,
+        flyout_width,
+        flyout_height,
+        work,
+        edge,
+        dpi,
+        8,
+        PopupAlignment::Start,
+        0,
+    );
+    let y = if edge == DockEdge::Bottom {
+        visible.rect.top
+    } else {
+        side_flyout_y(anchor, flyout_height, work, dpi)
+    };
+    (visible.rect.left, y)
 }
 
 /// `RepositionControlCenterAsync` parity: the panel is centered on the
@@ -385,28 +467,18 @@ pub fn compute_control_center_target(
     edge: DockEdge,
     dpi: u32,
 ) -> (i32, i32) {
-    let margin = scale_px(8, dpi);
-    let gap = scale_px(12, dpi);
-    let min_x = work.left + margin;
-    let max_x = max(min_x, work.right - flyout_width - margin);
-    let min_y = work.top + margin;
-    let max_y = max(min_y, work.bottom - flyout_height - margin);
-    let center_x = (anchor.left + anchor.right) / 2;
-    let center_y = (anchor.top + anchor.bottom) / 2;
-    match edge {
-        DockEdge::Left => (
-            clamp(anchor.right + gap, min_x, max_x),
-            clamp(center_y - flyout_height / 2, min_y, max_y),
-        ),
-        DockEdge::Right => (
-            clamp(anchor.left - flyout_width - gap, min_x, max_x),
-            clamp(center_y - flyout_height / 2, min_y, max_y),
-        ),
-        DockEdge::Bottom => (
-            clamp(center_x - flyout_width / 2, min_x, max_x),
-            clamp(anchor.top - flyout_height - gap, min_y, max_y),
-        ),
-    }
+    let visible = place_dock_popup(
+        anchor,
+        flyout_width,
+        flyout_height,
+        work,
+        edge,
+        dpi,
+        12,
+        PopupAlignment::Center,
+        0,
+    );
+    (visible.rect.left, visible.rect.top)
 }
 
 /// Geometry for a specific flyout kind. Start keeps the full-screen canvas
@@ -1204,6 +1276,7 @@ fn start_worker(
         token,
         kind: FlyoutKind::Start,
     };
+    let mut previous_rect = None;
     for _ in 0..ATTEMPTS {
         thread::sleep(Duration::from_millis(ATTEMPT_DELAY_MS));
         if cancelled(FlyoutKind::Start, token, writer_token) {
@@ -1228,6 +1301,10 @@ fn start_worker(
         let width = rect.right - rect.left;
         let height = rect.bottom - rect.top;
         if width <= 0 || height <= 0 {
+            continue;
+        }
+        let observed_rect = (rect.left, rect.top, rect.right, rect.bottom);
+        if previous_rect.replace(observed_rect) != Some(observed_rect) {
             continue;
         }
         let mut pid = 0u32;
@@ -1274,6 +1351,31 @@ fn start_worker(
                 ("hwnd", format!("{hwnd:#x}")),
                 ("x", x.to_string()),
                 ("y", y.to_string()),
+                (
+                    "anchor",
+                    format!(
+                        "{},{},{},{}",
+                        anchor.left, anchor.top, anchor.right, anchor.bottom
+                    ),
+                ),
+                (
+                    "work",
+                    format!("{},{},{},{}", work.left, work.top, work.right, work.bottom),
+                ),
+                (
+                    "window",
+                    format!("{},{},{},{}", width, height, rect.left, rect.top),
+                ),
+                ("dpi", dpi.to_string()),
+                ("canvas", canvas.to_string()),
+                (
+                    "panel_source",
+                    if canvas {
+                        "nominal".to_owned()
+                    } else {
+                        "window".to_owned()
+                    },
+                ),
             ],
         );
         monitor_while_open(hwnd, token, writer_token);
@@ -1691,7 +1793,7 @@ mod tests {
     }
 
     #[test]
-    fn bottom_edge_places_flyout_above_start_button() {
+    fn centered_taskbar_centers_start_over_the_monitor() {
         let anchor = Anchor {
             left: 100,
             top: 1000,
@@ -1712,16 +1814,16 @@ mod tests {
             right: 160,
             bottom: 1040,
         };
-        // Moving the cell right by 20 DIP moves Start by the same 20 DIP.
+        // A left-aligned taskbar keeps Start attached to its button cell.
         let moved = Anchor {
             left: anchor.left + 20,
             right: anchor.right + 20,
             ..anchor
         };
-        // A narrow panel is not clamped to the work area, so the 20 DIP shift
-        // of the cell center is observable (a 640 px panel would clamp at 8).
-        let start = target(anchor, 60, 724, work(), DockEdge::Bottom, 96);
-        let start_moved = target(moved, 60, 724, work(), DockEdge::Bottom, 96);
+        let start =
+            compute_target_with_alignment(anchor, 60, 724, work(), DockEdge::Bottom, 96, true);
+        let start_moved =
+            compute_target_with_alignment(moved, 60, 724, work(), DockEdge::Bottom, 96, true);
         assert_eq!(start_moved.0 - start.0, 20);
         assert_eq!(
             compute_search_target(anchor, 640, 724, work(), DockEdge::Bottom, 96),
@@ -1787,7 +1889,7 @@ mod tests {
         assert!(is_full_screen_canvas(1920, work().width()));
         assert_eq!(
             target(anchor, 1920, 1080, work(), DockEdge::Bottom, 96),
-            (-592, -80)
+            (0, -80)
         );
     }
 
@@ -1863,7 +1965,8 @@ mod tests {
             compute_target_with_alignment(anchor, 1920, 1080, work(), DockEdge::Bottom, 96, false);
         let left =
             compute_target_with_alignment(anchor, 1920, 1080, work(), DockEdge::Bottom, 96, true);
-        assert_eq!(left.0 - centered.0, 639 - 12);
+        assert_eq!(centered.0, 0);
+        assert_eq!(left.0, 88);
         assert_eq!(left.1, centered.1);
     }
 

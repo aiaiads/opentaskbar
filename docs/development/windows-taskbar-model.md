@@ -101,6 +101,21 @@ Değer değişmediyse `SetWindowPos` çağrısını atlamak gerekir; aksi halde 
 asenkron işlemin sonucunu bekle/doğrula, journal'ı yalnızca görünür taskbar doğrulandıktan sonra sil,
 kendi yayınladığın kabuk mesajını etiketle, ve tüm restore yollarını tek koordinatöre bağla.
 
+### Popup konumlandırması
+
+`opentaskbar-core/src/placement.rs` fiziksel ekran piksellerinde çalışan saf yerleşim hesabıdır.
+Dock kenarından popup'ın açılacağı tarafı türetir; hizalamayı popup'ın diğer ekseninde uygular ve
+anchor monitörünün `rcWork` alanına sığdırır. Uygulama flyout'ları, bağlam menüleri, alt menüler ve
+shell flyout'ları bu hesabı kullanır. Yeni bir dock yönelimi gerçek anchor dikdörtgenini sağladığı
+sürece bu API'nin eksen varsayımını değiştirmez.
+
+Windows Başlat menüsünde taşınan HWND tam ekran boyutlu bir XAML yüzeyidir. Görünen panelin boyutu
+Windows UI Automation ile ölçülene kadar bu özel uyarlama `642 × 724 DIP` tahminini kullanır;
+`StartAnchor` kaydı `panel_source=nominal` alanıyla bu durumu açıkça belirtir. Merkez hizalı Windows
+görev çubuğunda panel monitör çalışma alanının ortasına yerleşir; sol hizalı düzende Başlat anchor'ı
+kullanılır. Dikey dock'un tam 90 derece görsel dönüşü dock renderer'ında ayrıca tamamlanmalıdır;
+yerleşim API'si fiziksel anchor dikdörtgeniyle bu değişikliği destekler.
+
 ---
 
 ## Bölüm 3 — Neden tekrar tekrar aynı sınıf hatalar çıkıyor?

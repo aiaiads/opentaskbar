@@ -5,6 +5,7 @@ pub mod hotkey;
 pub mod i18n;
 pub mod log;
 pub mod paths;
+pub mod placement;
 pub mod settings;
 #[cfg(windows)]
 pub mod single_instance;

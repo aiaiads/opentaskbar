@@ -6847,22 +6847,52 @@ impl DockState {
     /// docks anchor beside the pill.
     fn flyout_anchor_px(&self, rect: DipRect) -> (i32, i32) {
         let gap = (8.0 * self.dpi).round() as i32;
+        let edge = self.dock_flyout_edge();
+        let (pill_left, pill_top, pill_w, pill_h) = self.live_pill_geometry();
         let Some(pill) = self.visible_pill_screen_rect() else {
-            let (_, pill_top, _, _) = self.live_pill_geometry();
-            let sm = self.live_scroll_metrics();
             let (win_x, win_y, _, _) = self.dock_screen_rect();
-            let cx_dips = ((rect.0 + rect.2) * 0.5).clamp(sm.vp_left, sm.vp_right);
-            return (
-                win_x + (cx_dips * self.dpi).round() as i32,
-                win_y + ((pill_top - 8.0) * self.dpi).round() as i32,
-            );
+            return match edge {
+                FlyoutEdge::Left => {
+                    let center_y = ((rect.1 + rect.3) * 0.5).clamp(pill_top, pill_top + pill_h);
+                    (
+                        win_x + ((pill_left + pill_w) * self.dpi).round() as i32 + gap,
+                        win_y + (center_y * self.dpi).round() as i32,
+                    )
+                }
+                FlyoutEdge::Right => {
+                    let center_y = ((rect.1 + rect.3) * 0.5).clamp(pill_top, pill_top + pill_h);
+                    (
+                        win_x + (pill_left * self.dpi).round() as i32 - gap,
+                        win_y + (center_y * self.dpi).round() as i32,
+                    )
+                }
+                FlyoutEdge::Bottom | FlyoutEdge::Top => {
+                    let sm = self.live_scroll_metrics();
+                    let center_x = ((rect.0 + rect.2) * 0.5).clamp(sm.vp_left, sm.vp_right);
+                    (
+                        win_x + (center_x * self.dpi).round() as i32,
+                        win_y + ((pill_top - 8.0) * self.dpi).round() as i32,
+                    )
+                }
+            };
         };
-        match self.dock_flyout_edge() {
-            FlyoutEdge::Left => (pill.right + gap, (pill.top + pill.bottom) / 2),
-            FlyoutEdge::Right => (pill.left - gap, (pill.top + pill.bottom) / 2),
+        match edge {
+            FlyoutEdge::Left => {
+                let center_y = ((rect.1 + rect.3) * 0.5).clamp(pill_top, pill_top + pill_h);
+                (
+                    pill.right + gap,
+                    pill.top + ((center_y - pill_top) * self.dpi).round() as i32,
+                )
+            }
+            FlyoutEdge::Right => {
+                let center_y = ((rect.1 + rect.3) * 0.5).clamp(pill_top, pill_top + pill_h);
+                (
+                    pill.left - gap,
+                    pill.top + ((center_y - pill_top) * self.dpi).round() as i32,
+                )
+            }
             FlyoutEdge::Bottom | FlyoutEdge::Top => {
                 let sm = self.live_scroll_metrics();
-                let (pill_left, _, _, _) = self.live_pill_geometry();
                 let center = ((rect.0 + rect.2) * 0.5).clamp(sm.vp_left, sm.vp_right);
                 (
                     pill.left + ((center - pill_left) * self.dpi).round() as i32,
