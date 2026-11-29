@@ -8,8 +8,16 @@
 //! `<hwnd> <pid> <left> <top>` per line). Writing is gated by the
 //! `native_flyout_reposition` flag (default **false**) because an incorrect
 //! reposition loop can disturb Explorer; recovery reading always stays active.
+#![allow(clippy::borrow_as_ptr)] // windows-rs out-params intentionally take `&mut`/`&` receivers
+#![allow(clippy::let_underscore_must_use, clippy::let_underscore_untyped)] // best-effort filesystem/registration cleanup
+#![allow(clippy::undocumented_unsafe_blocks)]
+// legacy Win32 wrappers; new unsafe blocks must carry SAFETY comments
+// `serde_json` is only a transitive dependency here, so the method-call closure
+// cannot be spelled as `serde_json::Value::as_bool`.
+#![allow(clippy::redundant_closure_for_method_calls)]
 
 use crate::flyout_journal;
+use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -161,10 +169,11 @@ fn persist(registry: &Registry) {
     }
     let mut contents = String::new();
     for position in registry.positions.iter().take(MAX_ENTRIES) {
-        contents.push_str(&format!(
-            "{} {} {} {}\n",
+        let _ = writeln!(
+            contents,
+            "{} {} {} {}",
             position.hwnd, position.pid, position.left, position.top
-        ));
+        );
     }
     let tmp = temp_path(&path);
     if let Err(err) = fs::write(&tmp, contents) {
@@ -351,7 +360,7 @@ fn is_cloaked(hwnd: HWND) -> bool {
         DwmGetWindowAttribute(
             hwnd,
             DWMWA_CLOAKED as u32,
-            (&mut cloaked as *mut u32).cast(),
+            std::ptr::from_mut(&mut cloaked).cast(),
             size_of::<u32>() as u32,
         )
     };
@@ -397,7 +406,7 @@ pub fn find_flyout_windows(exe_names: &[&str]) -> Vec<(usize, u32)> {
     let mut context: (&[&str], Vec<(usize, u32)>) = (exe_names, Vec::new());
     // SAFETY: synchronous enumeration; the context outlives every callback.
     unsafe {
-        EnumWindows(Some(visit), (&mut context as *mut _) as LPARAM);
+        EnumWindows(Some(visit), std::ptr::from_mut(&mut context) as LPARAM);
     }
     context.1
 }

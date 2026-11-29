@@ -1,3 +1,7 @@
+// Legacy Win32/DirectComposition/GPUI FFI glue; new unsafe blocks must carry SAFETY comments.
+#![allow(clippy::unchecked_time_subtraction, clippy::undocumented_unsafe_blocks)]
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(clippy::unreadable_literal)]
 use super::{
     DT_END_ELLIPSIS, DT_LEFT, DT_SINGLELINE, DT_VCENTER, Duration, FLYOUT_CLASS_NAME,
     FLYOUT_CLASS_STYLE, FlyoutBlock, FlyoutEdge, FlyoutOptions, FlyoutSpec, Instant, LiveEvent,

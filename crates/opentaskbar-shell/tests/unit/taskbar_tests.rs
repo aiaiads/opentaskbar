@@ -9,7 +9,7 @@ fn empty_chord_is_rejected_without_injecting_keys() {
 fn win_key_is_marked_extended() {
     assert!(is_extended_key(VK_LWIN));
     assert!(is_extended_key(VK_RWIN));
-    assert!(!is_extended_key(b'S' as u16));
+    assert!(!is_extended_key(u16::from(b'S')));
     assert!(!is_extended_key(VK_TAB));
 }
 
@@ -17,7 +17,7 @@ fn win_key_is_marked_extended() {
 fn key_input_sets_extended_and_keyup_flags() {
     let down = key_input(VK_LWIN, false, true);
     let up = key_input(VK_LWIN, true, true);
-    let plain = key_input(b'S' as u16, false, false);
+    let plain = key_input(u16::from(b'S'), false, false);
     // SAFETY: these INPUT unions were just built by `key_input` with the
     // keyboard variant active, so reading `ki` is well defined.
     unsafe {

@@ -7,6 +7,12 @@
 //! reservation, and verified restore requiring two consecutive clean passes.
 //! The pure decisions stay unit-testable; this module also owns the bounded
 //! production drivers so the budgets are not left as dead constants.
+#![allow(clippy::borrow_as_ptr)] // windows-rs out-params intentionally take `&mut`/`&` receivers
+#![allow(clippy::let_underscore_must_use, clippy::let_underscore_untyped)] // best-effort filesystem/registration cleanup
+#![allow(clippy::undocumented_unsafe_blocks)]
+// legacy Win32 wrappers; new unsafe blocks must carry SAFETY comments
+// These step tuples mirror the reference state machine's independent flags.
+#![allow(clippy::struct_excessive_bools)]
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -320,7 +326,7 @@ pub fn reconcile_once(
     if native_tray::try_acquire().is_none() {
         log::result("Reconcile", reason, false, false, &[]);
         return false;
-    };
+    }
     let previous = taskbar::active_state();
     // Verified state publication (GetState -> SETSTATE -> GetState) replaces the
     // old blind send so a failed Explorer reply cannot silently leave auto-hide off.
@@ -446,7 +452,7 @@ pub fn end_replacement_session() {
 fn runtime() -> std::sync::MutexGuard<'static, RuntimeState> {
     RUNTIME
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// Records the live dock geometry when replacement starts so the hook-driven

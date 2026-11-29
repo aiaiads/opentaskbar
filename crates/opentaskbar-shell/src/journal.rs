@@ -5,6 +5,7 @@
 //! Wire format is `TaskbarReplacementSession.WriteJournal` parity: a single
 //! decimal number with **no trailing newline**, containing only the two
 //! supported AppBar state bits (`ABS_AUTOHIDE | ABS_ALWAYSONTOP`).
+#![allow(clippy::let_underscore_must_use, clippy::let_underscore_untyped)] // best-effort filesystem/registration cleanup
 
 use std::fs;
 use std::path::{Path, PathBuf};

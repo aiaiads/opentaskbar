@@ -1,4 +1,6 @@
 //! Reposition workers and the open-flyout monitor loop (including UIA panel measurement).
+#![allow(clippy::borrow_as_ptr)] // windows-rs out-params intentionally take `&mut`/`&` receivers
+#![allow(clippy::undocumented_unsafe_blocks)] // legacy Win32 wrappers; new unsafe blocks must carry SAFETY comments
 
 use std::sync::atomic::Ordering;
 use std::thread;

@@ -3,6 +3,20 @@
 //! Uses `DWMWA_SYSTEMBACKDROP_TYPE = DWMSBT_TRANSIENTWINDOW` (Windows 11 Acrylic glass)
 //! with hardware-accelerated Direct2D rounded hover pills, DirectWrite grayscale anti-aliasing,
 //! `Segoe UI Variable Text`, and `Segoe Fluent Icons`.
+// Legacy Win32/DirectComposition/GPUI FFI glue; new unsafe blocks must carry SAFETY comments.
+#![allow(
+    clippy::borrow_as_ptr,
+    clippy::ref_as_ptr,
+    clippy::undocumented_unsafe_blocks
+)]
+// Best-effort filesystem/registration cleanup; failures are intentionally ignored.
+#![allow(clippy::let_underscore_must_use, clippy::let_underscore_untyped)]
+// Legacy lint debt in this module; new code must satisfy the workspace lints.
+#![allow(
+    clippy::cast_lossless,
+    clippy::ref_option,
+    clippy::struct_excessive_bools
+)]
 #![allow(unused_imports)]
 
 use crate::design::d2d::d2d_color_channels as rgba_f;

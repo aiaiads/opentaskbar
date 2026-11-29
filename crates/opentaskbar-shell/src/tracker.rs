@@ -1,4 +1,7 @@
 //! Win32 running-window enumeration with DWM cloaked filtering and activation helpers.
+#![allow(clippy::borrow_as_ptr)] // windows-rs out-params intentionally take `&mut`/`&` receivers
+#![allow(clippy::let_underscore_must_use, clippy::let_underscore_untyped)] // best-effort filesystem/registration cleanup
+#![allow(clippy::undocumented_unsafe_blocks)] // legacy Win32 wrappers; new unsafe blocks must carry SAFETY comments
 
 use std::sync::mpsc;
 
@@ -64,8 +67,7 @@ pub fn is_on_current_desktop(hwnd: usize) -> bool {
         };
         // SAFETY: `hwnd` is a live top-level window handle from EnumWindows.
         unsafe { manager.IsWindowOnCurrentVirtualDesktop(WinHwnd(hwnd as *mut core::ffi::c_void)) }
-            .map(|on_current| on_current.as_bool())
-            .unwrap_or(true)
+            .map_or(true, windows::core::BOOL::as_bool)
     })
 }
 
@@ -90,7 +92,7 @@ fn cloak_state(hwnd: HWND) -> u32 {
         DwmGetWindowAttribute(
             hwnd,
             DWMWA_CLOAKED as u32,
-            (&mut cloaked as *mut u32).cast(),
+            std::ptr::from_mut(&mut cloaked).cast(),
             size_of::<u32>() as u32,
         )
     };
@@ -256,7 +258,7 @@ fn hosted_process_info(
         EnumChildWindows(
             hwnd,
             Some(visit),
-            (&mut children as *mut Children) as LPARAM,
+            std::ptr::from_mut(&mut children) as LPARAM,
         );
     }
     children.entries.sort_by_key(|&(is_core, _, _)| !is_core);
@@ -384,7 +386,7 @@ pub fn enumerate_windows() -> Vec<RunningWindow> {
         out: Vec::with_capacity(24),
     };
     unsafe {
-        EnumWindows(Some(enum_proc), (&mut ctx as *mut EnumCtx) as LPARAM);
+        EnumWindows(Some(enum_proc), std::ptr::from_mut(&mut ctx) as LPARAM);
     }
     ctx.out
 }
@@ -437,7 +439,7 @@ pub fn find_app_window(pid: u32) -> Option<usize> {
 
     let mut search = Search { pid, hwnd: None };
     // SAFETY: The local Search outlives every synchronous callback.
-    unsafe { EnumWindows(Some(visit), (&mut search as *mut Search) as LPARAM) };
+    unsafe { EnumWindows(Some(visit), std::ptr::from_mut(&mut search) as LPARAM) };
     search.hwnd
 }
 

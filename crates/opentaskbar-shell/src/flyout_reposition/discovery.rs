@@ -1,4 +1,6 @@
 //! Process/window discovery, the PID image-path cache and Win32 window helpers.
+#![allow(clippy::borrow_as_ptr)] // windows-rs out-params intentionally take `&mut`/`&` receivers
+#![allow(clippy::undocumented_unsafe_blocks)] // legacy Win32 wrappers; new unsafe blocks must carry SAFETY comments
 
 use std::collections::{HashMap, HashSet};
 use std::mem::size_of;
@@ -101,7 +103,7 @@ fn is_cloaked(hwnd: HWND) -> bool {
         DwmGetWindowAttribute(
             hwnd,
             DWMWA_CLOAKED as u32,
-            (&mut cloaked as *mut u32).cast(),
+            std::ptr::from_mut(&mut cloaked).cast(),
             size_of::<u32>() as u32,
         )
     };
@@ -230,7 +232,7 @@ pub fn find_start_window() -> Option<usize> {
     unsafe {
         EnumWindows(
             Some(visit_window),
-            (&mut discovery as *mut Discovery<'_>) as LPARAM,
+            std::ptr::from_mut(&mut discovery) as LPARAM,
         );
     }
     if discovery.hwnd != 0 {
@@ -373,7 +375,7 @@ pub(crate) fn work_area(anchor: Anchor) -> Anchor {
         let mut info: MONITORINFOEXW = std::mem::zeroed();
         info.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
         if !monitor.is_null()
-            && GetMonitorInfoW(monitor, (&mut info as *mut MONITORINFOEXW).cast()) == TRUE
+            && GetMonitorInfoW(monitor, std::ptr::from_mut(&mut info).cast()) == TRUE
         {
             let work = info.monitorInfo.rcWork;
             return Anchor {

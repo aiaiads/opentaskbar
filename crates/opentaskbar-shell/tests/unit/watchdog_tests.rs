@@ -31,8 +31,10 @@ fn is_signalled(event: &EventHandle) -> bool {
 fn wait_signalled(event: &EventHandle, timeout: Duration) -> bool {
     // SAFETY: owned event handle; bounded wait.
     unsafe {
-        WaitForSingleObject(event.raw, timeout.as_millis().min(u32::MAX as u128) as u32)
-            == WAIT_OBJECT_0
+        WaitForSingleObject(
+            event.raw,
+            timeout.as_millis().min(u128::from(u32::MAX)) as u32,
+        ) == WAIT_OBJECT_0
     }
 }
 
@@ -194,10 +196,14 @@ fn clean_exit_stops_heartbeat_before_signalling() {
 
 #[test]
 fn clean_exit_signal_waits_for_verified_restore() {
-    let _serial = GATE_SERIAL.lock().unwrap_or_else(|p| p.into_inner());
+    let _serial = GATE_SERIAL
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let clean_exit = test_event("gate-clean", true);
     let heartbeat = test_event("gate-heartbeat", false);
-    *WATCHDOG.lock().unwrap_or_else(|p| p.into_inner()) = Some(WatchdogState {
+    *WATCHDOG
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(WatchdogState {
         clean_exit: clean_exit.clone(),
         heartbeat,
         stop: Arc::new(AtomicBool::new(false)),

@@ -13,7 +13,10 @@
 //!
 //! The core is pure std. `read_valid()` / `is_current()` additionally verify on
 //! Windows that a recycled HWND still belongs to the recorded PID.
+#![allow(clippy::borrow_as_ptr)] // windows-rs out-params intentionally take `&mut`/`&` receivers
+#![allow(clippy::let_underscore_must_use, clippy::let_underscore_untyped)] // best-effort filesystem/registration cleanup
 
+use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
@@ -134,7 +137,7 @@ pub fn write_tag(tag: &str, left: i32, top: i32) {
     }
     let mut text = String::new();
     for (name, x, y) in entries {
-        text.push_str(&format!("{name} {x} {y}\n"));
+        let _ = writeln!(text, "{name} {x} {y}");
     }
     let tmp = tmp_path(&path);
     if let Err(err) = fs::write(&tmp, text) {
@@ -258,7 +261,7 @@ pub fn journal_path() -> PathBuf {
 pub fn tmp_path(path: &Path) -> PathBuf {
     let mut file_name = path
         .file_name()
-        .map(|name| name.to_os_string())
+        .map(std::ffi::OsStr::to_os_string)
         .unwrap_or_default();
     file_name.push(".tmp");
     path.with_file_name(file_name)
@@ -323,19 +326,25 @@ fn write_all_to_with_meta_inner(
             continue;
         }
         match meta {
-            Some(meta) => content.push_str(&format!(
-                "{} {} {} {} generation={} seq={}\n",
-                position.handle,
-                position.pid,
-                position.left,
-                position.top,
-                meta.generation,
-                meta.seq
-            )),
-            None => content.push_str(&format!(
-                "{} {} {} {}\n",
-                position.handle, position.pid, position.left, position.top
-            )),
+            Some(meta) => {
+                let _ = writeln!(
+                    content,
+                    "{} {} {} {} generation={} seq={}",
+                    position.handle,
+                    position.pid,
+                    position.left,
+                    position.top,
+                    meta.generation,
+                    meta.seq
+                );
+            }
+            None => {
+                let _ = writeln!(
+                    content,
+                    "{} {} {} {}",
+                    position.handle, position.pid, position.left, position.top
+                );
+            }
         }
     }
     let tmp = tmp_path(path);

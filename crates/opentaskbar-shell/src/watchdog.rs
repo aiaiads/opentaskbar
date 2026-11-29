@@ -11,6 +11,8 @@
 //! watchdog restores Explorer's taskbar on its own. This module owns that pulse
 //! thread and stops it on a clean exit so no stale signal can ever keep a dead
 //! dock "alive".
+#![allow(clippy::let_underscore_must_use, clippy::let_underscore_untyped)] // best-effort filesystem/registration cleanup
+#![allow(clippy::undocumented_unsafe_blocks)] // legacy Win32 wrappers; new unsafe blocks must carry SAFETY comments
 
 use std::fs;
 use std::hash::{BuildHasher, RandomState};
@@ -44,7 +46,7 @@ const WATCHDOG_BYTES: &[u8] = include_bytes!(env!("OT_WATCHDOG_EXE"));
 const EVENT_PREFIX: &str = r"Local\OpenTaskbar.CleanExit.";
 const HEARTBEAT_PREFIX: &str = r"Local\OpenTaskbar.Heartbeat.";
 /// Well below the C watchdog's 4 s timeout / 3-miss budget.
-const HEARTBEAT_INTERVAL: Duration = Duration::from_millis(1000);
+const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(1);
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
 

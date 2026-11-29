@@ -1,4 +1,5 @@
 //! ESC delivery, close/open verification and the non-blocking shell open.
+#![allow(clippy::undocumented_unsafe_blocks)] // legacy Win32 wrappers; new unsafe blocks must carry SAFETY comments
 
 use std::mem::size_of;
 use std::sync::atomic::Ordering;
@@ -29,7 +30,10 @@ use crate::flyout_writer;
 /// close on their own.
 #[must_use]
 pub fn escape_messages() -> [(u32, u32); 2] {
-    [(WM_KEYDOWN, VK_ESCAPE as u32), (WM_KEYUP, VK_ESCAPE as u32)]
+    [
+        (WM_KEYDOWN, u32::from(VK_ESCAPE)),
+        (WM_KEYUP, u32::from(VK_ESCAPE)),
+    ]
 }
 
 /// Injected `VK_ESCAPE` pair: physical scan code plus the extended-key flag,
@@ -151,7 +155,7 @@ pub fn close_start(hwnd: usize) -> bool {
     let focused = unsafe { SetForegroundWindow(handle) != 0 };
     match esc_delivery(focused) {
         EscDelivery::SendInput => {
-            let mapped = unsafe { MapVirtualKeyW(VK_ESCAPE as u32, MAPVK_VK_TO_VSC) };
+            let mapped = unsafe { MapVirtualKeyW(u32::from(VK_ESCAPE), MAPVK_VK_TO_VSC) };
             let scan = if mapped == 0 { 1 } else { mapped as u16 };
             let inputs = escape_inputs(scan).map(keyboard_input);
             // SAFETY: two properly sized keyboard INPUT structures sent in order.

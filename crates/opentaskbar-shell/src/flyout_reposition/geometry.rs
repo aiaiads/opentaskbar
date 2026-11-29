@@ -1,4 +1,5 @@
 //! Pure placement math and the Win32 taskbar-alignment probe.
+#![allow(clippy::borrow_as_ptr)] // windows-rs out-params intentionally take `&mut`/`&` receivers
 
 use std::mem::size_of;
 
@@ -20,7 +21,7 @@ fn clamp(value: i32, min: i32, max: i32) -> i32 {
 }
 
 fn scale_px(dips: i32, dpi: u32) -> i32 {
-    ((dips as f64) * (dpi.max(1) as f64) / 96.0).round() as i32
+    (f64::from(dips) * f64::from(dpi.max(1)) / 96.0).round() as i32
 }
 
 /// True when the reported window is the monitor-sized Windows 11 Start canvas
@@ -39,7 +40,7 @@ pub fn side_flyout_y(anchor: Anchor, flyout_height: i32, work: Anchor, dpi: u32)
     let min_y = work.top + margin;
     let max_y = max(min_y, work.bottom - flyout_height - margin);
     let work_height = work.height().max(1);
-    let center = (anchor.top + anchor.bottom) / 2;
+    let center = i32::midpoint(anchor.top, anchor.bottom);
     let relative = f64::from(center - work.top) / f64::from(work_height);
     let desired = if relative <= 0.33 {
         anchor.top
@@ -53,7 +54,7 @@ pub fn side_flyout_y(anchor: Anchor, flyout_height: i32, work: Anchor, dpi: u32)
 
 fn side_flyout_alignment(anchor: Anchor, work: Anchor) -> PopupAlignment {
     let work_height = work.height().max(1);
-    let center = (anchor.top + anchor.bottom) / 2;
+    let center = i32::midpoint(anchor.top, anchor.bottom);
     let relative = f64::from(center - work.top) / f64::from(work_height);
     if relative <= 0.33 {
         PopupAlignment::Start
@@ -397,7 +398,7 @@ pub(crate) fn taskbar_left_aligned() -> bool {
             name.as_ptr(),
             std::ptr::null(),
             &mut kind,
-            (&mut value as *mut u32).cast(),
+            std::ptr::from_mut(&mut value).cast(),
             &mut size,
         ) == 0
             && size >= size_of::<u32>() as u32;

@@ -10,6 +10,7 @@
 //! register an AppBar callback WndProc (reconcile is driven by WinEvent hooks),
 //! so the gate is a defensive guard for any future callback handler, not a
 //! currently wired `ABN_*` dispatcher.
+#![allow(clippy::undocumented_unsafe_blocks)] // legacy Win32 wrappers; new unsafe blocks must carry SAFETY comments
 
 use std::sync::atomic::{AtomicU32, Ordering};
 

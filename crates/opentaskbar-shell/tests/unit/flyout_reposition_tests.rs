@@ -9,7 +9,7 @@ static TEST_SERIAL: Mutex<()> = Mutex::new(());
 fn serial() -> MutexGuard<'static, ()> {
     TEST_SERIAL
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 fn work() -> Anchor {
@@ -168,7 +168,10 @@ fn anchor_and_hwnd_validation_reject_degenerate_inputs() {
 fn escape_messages_are_keydown_then_keyup() {
     assert_eq!(
         escape_messages(),
-        [(WM_KEYDOWN, VK_ESCAPE as u32), (WM_KEYUP, VK_ESCAPE as u32)]
+        [
+            (WM_KEYDOWN, u32::from(VK_ESCAPE)),
+            (WM_KEYUP, u32::from(VK_ESCAPE)),
+        ]
     );
     assert_eq!(WM_SYSCOMMAND, 0x0112);
     assert_eq!(SC_TASKLIST, 0xF130);

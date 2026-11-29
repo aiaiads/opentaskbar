@@ -1,5 +1,8 @@
 //! Explorer taskbar hiding, restoration, exact delta AppBar reservation, and
 //! native Windows shell shortcut triggers (Start, Search, Task View).
+#![allow(clippy::borrow_as_ptr)] // windows-rs out-params intentionally take `&mut`/`&` receivers
+#![allow(clippy::let_underscore_must_use, clippy::let_underscore_untyped)] // best-effort filesystem/registration cleanup
+#![allow(clippy::undocumented_unsafe_blocks)] // legacy Win32 wrappers; new unsafe blocks must carry SAFETY comments
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
@@ -485,7 +488,7 @@ pub fn open_start_menu() {
 }
 
 pub fn open_search() {
-    send_chord(&[VK_LWIN, b'S' as u16]);
+    send_chord(&[VK_LWIN, u16::from(b'S')]);
 }
 
 pub fn open_task_view() {
@@ -493,11 +496,11 @@ pub fn open_task_view() {
 }
 
 pub fn show_desktop() {
-    send_chord(&[VK_LWIN, b'D' as u16]);
+    send_chord(&[VK_LWIN, u16::from(b'D')]);
 }
 
 pub fn open_run_dialog() {
-    send_chord(&[VK_LWIN, b'R' as u16]);
+    send_chord(&[VK_LWIN, u16::from(b'R')]);
 }
 
 pub fn previous_desktop() {
@@ -545,11 +548,11 @@ pub fn update_appbar_height(dock_hwnd: usize, auto_hide: bool, desired_total_px:
 }
 
 pub fn new_desktop() {
-    send_chord(&[VK_CONTROL, VK_LWIN, b'D' as u16]);
+    send_chord(&[VK_CONTROL, VK_LWIN, u16::from(b'D')]);
 }
 
 pub fn open_notifications() {
-    send_chord(&[VK_LWIN, b'N' as u16]);
+    send_chord(&[VK_LWIN, u16::from(b'N')]);
 }
 
 /// Opens Windows' hidden background-apps tray overflow popup.
@@ -567,7 +570,7 @@ pub fn open_tray_overflow() {
         }
     }
     // Trigger Explorer's native notification-area chevron via Win+B then Space.
-    send_chord(&[VK_LWIN, b'B' as u16]);
+    send_chord(&[VK_LWIN, u16::from(b'B')]);
     std::thread::Builder::new()
         .name("opentaskbar-tray".into())
         .spawn(|| {

@@ -1,4 +1,5 @@
 //! Generation, anchor and close-session gates.
+#![allow(clippy::let_underscore_must_use, clippy::let_underscore_untyped)] // best-effort filesystem/registration cleanup
 
 use std::sync::Mutex;
 use std::sync::atomic::Ordering;
