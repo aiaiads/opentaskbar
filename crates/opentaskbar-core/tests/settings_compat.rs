@@ -1163,3 +1163,37 @@ fn custom_widget_ids_are_supported_but_constrained() {
     assert!(settings.validate().is_empty(), "{:?}", settings.validate());
     assert!(settings.is_widget_enabled("custom:usd-try"));
 }
+
+#[test]
+fn dock_item_order_shell_tokens_do_not_disable_search_or_tray_buttons() {
+    let raw = r#"{
+        "ShowSearchButton": true,
+        "ShowTaskViewButton": true,
+        "ShowTrayButton": true,
+        "DockItemOrder": ["start", "search", "taskview", "tray", "bin"],
+        "Widgets": ["Clock"]
+    }"#;
+    let normalized = normalize_legacy_json(raw);
+    let mut settings: DockSettings = serde_json::from_str(&normalized).unwrap();
+    assert!(settings.show_search_button);
+    assert!(settings.show_task_view_button);
+    assert!(settings.show_tray_button);
+
+    settings.migrate_legacy();
+    assert!(settings.show_search_button);
+    assert!(settings.show_task_view_button);
+    assert!(settings.show_tray_button);
+
+    // Actual retired widget tokens (`widget:Search`, `widget:Tray`) still migrate as expected.
+    let legacy_raw = r#"{
+        "ShowSearchButton": true,
+        "ShowTrayButton": true,
+        "DockItemOrder": ["start", "widget:Search", "widget:Tray"],
+        "Widgets": ["Clock"]
+    }"#;
+    let legacy_normalized = normalize_legacy_json(legacy_raw);
+    let legacy: DockSettings = serde_json::from_str(&legacy_normalized).unwrap();
+    assert!(!legacy.show_search_button);
+    assert!(!legacy.show_tray_button);
+    assert_eq!(legacy.dock_item_order, ["start"]);
+}

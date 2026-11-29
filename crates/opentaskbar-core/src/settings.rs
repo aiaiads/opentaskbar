@@ -2499,6 +2499,19 @@ fn array_mentions(value: Option<&Value>, needle: &str) -> bool {
         .unwrap_or(false)
 }
 
+fn dock_order_mentions_widget(value: Option<&Value>, needle: &str) -> bool {
+    let widget_token = format!("widget:{needle}");
+    value
+        .and_then(Value::as_array)
+        .map(|items| {
+            items.iter().any(|item| {
+                item.as_str()
+                    .is_some_and(|s| s.eq_ignore_ascii_case(&widget_token))
+            })
+        })
+        .unwrap_or(false)
+}
+
 fn ai_bits(root: &Map<String, Value>) -> u32 {
     match root.get("AiUsageProviders") {
         Some(Value::Number(number)) => {
@@ -2583,16 +2596,18 @@ fn expand_ai_usage_json_arrays(obj: &mut Map<String, Value>, enabled: &[String],
 
 fn migrate_widget_lists(map: &mut Map<String, Value>) {
     // Remember what the legacy widget meant before removing it (reference mirrors these into buttons).
+    // In `DockItemOrder`, only `widget:<id>` entries are retired widgets; bare `"search"` / `"tray"`
+    // are live pinned shell-button tokens written by `apply_pinned_groups`.
     let mentioned = |id: &str| {
         [
             "Widgets",
             "EnabledWidgets",
             "InstalledWidgets",
             "WidgetOrder",
-            "DockItemOrder",
         ]
         .iter()
         .any(|key| array_mentions(map.get(*key), id))
+            || dock_order_mentions_widget(map.get("DockItemOrder"), id)
     };
     let legacy_buttons = [
         ("Search", "ShowSearchButton"),
@@ -2933,12 +2948,16 @@ impl DockSettings {
     /// Re-applies the legacy migrations to already-deserialized settings (no raw JSON needed).
     pub fn migrate_legacy(&mut self) {
         let mentioned = |needle: &str| {
+            let widget_token = format!("widget:{needle}");
             self.enabled_widgets
                 .iter()
                 .chain(self.installed_widgets.iter())
                 .chain(self.widget_order.iter())
-                .chain(self.dock_item_order.iter())
-                .any(|id| id.eq_ignore_ascii_case(needle))
+                .any(|id| id.eq_ignore_ascii_case(needle) || id.eq_ignore_ascii_case(&widget_token))
+                || self
+                    .dock_item_order
+                    .iter()
+                    .any(|id| id.eq_ignore_ascii_case(&widget_token))
         };
         let enabled_in = |needle: &str| {
             self.enabled_widgets
