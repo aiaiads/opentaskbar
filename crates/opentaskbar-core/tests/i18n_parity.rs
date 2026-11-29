@@ -3,6 +3,18 @@
 //! This is the CI-visible half of the key-parity
 //! check; `cargo xtask gate locale` performs the same check over source JSON
 //! (reference vs Rust) before the workspace is compiled.
+// Integration tests exercise failure paths by design: `unwrap`/`expect`/`panic!`
+// keep assertions terse, and `let _ = ...` is best-effort cleanup of temp files.
+#![cfg_attr(
+    test,
+    allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::let_underscore_must_use,
+        clippy::let_underscore_untyped
+    )
+)]
 
 use opentaskbar_core::i18n::{self, DEFAULT_LANGUAGE};
 

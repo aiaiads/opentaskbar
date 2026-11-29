@@ -51,7 +51,38 @@ const CATALOG_SOURCES: &[(&str, &str)] = &[
 
 pub const DEFAULT_LANGUAGE: &str = "en-US";
 
-type Catalog = HashMap<String, String>;
+/// Nested catalog: `category -> key -> translated value`.
+type Catalog = HashMap<String, HashMap<String, String>>;
+
+/// Resolves `"category.Key"` in a nested catalog. Legacy flat keys are also accepted
+/// during migration so a partially converted catalog set keeps working.
+fn catalog_lookup(catalog: &Catalog, key: &str) -> Option<String> {
+    if let Some((category, leaf)) = key.split_once('.')
+        && let Some(value) = catalog.get(category).and_then(|group| group.get(leaf))
+    {
+        return Some(value.clone());
+    }
+    for group in catalog.values() {
+        if let Some(value) = group.get(key) {
+            return Some(value.clone());
+        }
+    }
+    None
+}
+
+fn flatten(catalog: &Catalog) -> Vec<String> {
+    let mut keys: Vec<String> = catalog
+        .iter()
+        .flat_map(|(category, group)| {
+            group
+                .keys()
+                .map(|key| format!("{category}.{key}"))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    keys.sort();
+    keys
+}
 
 struct Catalogs {
     /// Parsed on demand. Keeping all 14 catalogs alive costs ~2–3 MiB of heap for a
@@ -73,7 +104,7 @@ fn catalog_for(culture: &str) -> Option<Arc<Catalog>> {
     let by_culture = &catalogs().by_culture;
     if let Some(catalog) = by_culture
         .read()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .get(tag)
     {
         return Some(Arc::clone(catalog));
@@ -94,7 +125,7 @@ fn catalog_for(culture: &str) -> Option<Arc<Catalog>> {
     let catalog = {
         let mut guard = by_culture
             .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         Arc::clone(guard.entry(tag).or_insert_with(|| Arc::new(parsed)))
     };
     Some(catalog)
@@ -125,7 +156,7 @@ pub fn is_supported(culture: &str) -> bool {
 pub fn language() -> &'static str {
     *current_slot()
         .read()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// Switch the UI language. Returns false for unsupported tags.
@@ -135,17 +166,17 @@ pub fn set_language(culture: &str) -> bool {
     };
     *current_slot()
         .write()
-        .unwrap_or_else(|poisoned| poisoned.into_inner()) = tag;
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = tag;
     true
 }
 
 /// Initialize from a persisted settings value, falling back to the Windows UI language.
 pub fn init(culture: Option<&str>) {
     if let Some(tag) = culture.and_then(canonical) {
-        let _ = set_language(tag);
+        set_language(tag);
         return;
     }
-    let _ = set_language(&system_language());
+    set_language(&system_language());
 }
 
 pub fn display_name(culture: &str) -> String {
@@ -156,8 +187,7 @@ pub fn display_name(culture: &str) -> String {
                 .find(|(t, _)| *t == tag)
                 .map(|(_, name)| *name)
         })
-        .map(str::to_owned)
-        .unwrap_or_else(|| culture.to_owned())
+        .map_or_else(|| culture.to_owned(), str::to_owned)
 }
 
 /// Windows UI language mapped to the closest bundled catalog.
@@ -166,6 +196,8 @@ pub fn system_language() -> String {
     {
         use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;
         // Primary language IDs (low byte of a LANGID) for the 14 bundled cultures.
+        // SAFETY: `GetUserDefaultUILanguage` is a parameterless Win32 query with no
+        // preconditions; it only reads the thread/UI language from the OS.
         let id = (unsafe { GetUserDefaultUILanguage() } & 0xff) as u16;
         let primary = match id {
             0x07 => "de",
@@ -196,7 +228,7 @@ pub fn system_language() -> String {
 
 fn lookup(culture: &str, key: &str) -> Option<String> {
     if let Some(catalog) = canonical(culture).and_then(catalog_for)
-        && let Some(value) = catalog.get(key)
+        && let Some(value) = catalog_lookup(&catalog, key)
     {
         return Some(value.clone());
     }
@@ -206,13 +238,13 @@ fn lookup(culture: &str, key: &str) -> Option<String> {
             continue;
         }
         if let Some(catalog) = catalog_for(tag)
-            && let Some(value) = catalog.get(key)
+            && let Some(value) = catalog_lookup(&catalog, key)
         {
             return Some(value.clone());
         }
     }
     if let Some(catalog) = catalog_for(DEFAULT_LANGUAGE)
-        && let Some(value) = catalog.get(key)
+        && let Some(value) = catalog_lookup(&catalog, key)
     {
         return Some(value.clone());
     }
@@ -234,16 +266,14 @@ pub fn tr(culture: &str, key: &str) -> String {
 /// Exposed so the integration key-parity tests can assert that all 14 embedded
 /// catalogs share one identical key set (§C3 / DoD #3).
 pub fn keys(culture: &str) -> Vec<String> {
-    let mut keys: Vec<String> = catalog_for(culture)
-        .map(|catalog| catalog.keys().cloned().collect())
-        .unwrap_or_default();
-    keys.sort();
-    keys
+    catalog_for(culture)
+        .map(|catalog| flatten(&catalog))
+        .unwrap_or_default()
 }
 
 /// Number of entries in a catalog (0 for an unsupported culture).
 pub fn key_count(culture: &str) -> usize {
-    catalog_for(culture).map_or(0, |catalog| catalog.len())
+    catalog_for(culture).map_or(0, |catalog| catalog.values().map(HashMap::len).sum())
 }
 
 /// Single-pass `{0}`, `{1}`, ... substitution shared with `log::resolve_message`.

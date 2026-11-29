@@ -11,7 +11,7 @@ fn all_fourteen_catalogs_are_embedded() {
 
 #[test]
 fn english_catalog_covers_more_than_a_thousand_keys() {
-    assert!(catalog_for(DEFAULT_LANGUAGE).unwrap().len() > 1000);
+    assert!(key_count(DEFAULT_LANGUAGE) > 1000);
 }
 
 #[test]
@@ -38,7 +38,7 @@ fn format_replaces_placeholders() {
     // exercise `set_language`, so `t()` here would make this test order-dependent.
     let template = tr(DEFAULT_LANGUAGE, "CountdownEditingHelp");
     let formatted = t_fmt_culture(DEFAULT_LANGUAGE, "CountdownEditingHelp", &["1", "1440"]);
-    assert!(formatted.contains("1"));
+    assert!(formatted.contains('1'));
     assert!(formatted.contains("1440"));
     assert!(!formatted.contains("{0}"));
     assert!(template.contains("minutes"));
