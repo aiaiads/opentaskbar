@@ -682,7 +682,7 @@ pub struct SettingsView {
     /// timer flushes to disk + broadcasts reload.
     pub save_pending: bool,
     pub save_generation: u64,
-    pub saved_widget_state: (Vec<String>, Vec<String>, bool, bool, bool),
+    pub saved_settings: DockSettings,
     pub update_status: String,
     pub update_release: Option<update::Release>,
     // Search (reference SettingsWindow.Search.cs parity)
@@ -704,6 +704,7 @@ pub struct SettingsView {
     pub city_picker_focus: FocusHandle,
     /// True while the displayed location came from the automatic geolocation probe.
     pub weather_auto_applied: bool,
+    pub weather_reload_generation: u64,
     pub theme_category: usize,
     pub token_name: String,
     pub token_apply_status: String,

@@ -4,46 +4,6 @@ use crate::ui::settings::*;
 
 impl SettingsView {
     // ---- Settings feature panels --------------------------------------------
-    pub(crate) fn sync_dock_pins(&mut self) {
-        if let Ok(saved) = settings::try_load_from(&settings::settings_path()) {
-            self.settings.user_pinned_apps = saved.user_pinned_apps;
-            self.settings.user_unpinned_apps = saved.user_unpinned_apps;
-            self.settings.user_pinned_background_apps = saved.user_pinned_background_apps;
-            self.settings.pin_order = saved.pin_order;
-        }
-    }
-
-    /// Flushes a debounced write before the window goes away so a quick close cannot lose changes.
-    pub(crate) fn flush_pending_save(&mut self, cx: &mut Context<Self>) {
-        if self.save_pending {
-            self.save_pending = false;
-            self.save_generation = self.save_generation.wrapping_add(1);
-            self.sync_dock_pins();
-            self.save_settings(cx);
-        }
-    }
-
-    pub(crate) fn save_settings(&mut self, cx: &mut Context<Self>) {
-        match settings::save_to(&settings::settings_path(), &self.settings) {
-            Ok(()) => {
-                self.save_error = None;
-                self.saved_widget_state = (
-                    self.settings.enabled_widgets.clone(),
-                    self.settings.installed_widgets.clone(),
-                    self.settings.show_clock_widget,
-                    self.settings.show_system_stats_widget,
-                    self.settings.show_media,
-                );
-                notify_docks_reload();
-            }
-            Err(err) => {
-                opentaskbar_core::log::error(format!("Settings save failed: {err}"));
-                self.save_error = Some(err.to_string());
-            }
-        }
-        cx.notify();
-    }
-
     pub(crate) fn window_hwnd(window: &Window) -> usize {
         let Ok(handle) = HasWindowHandle::window_handle(window) else {
             return 0;
@@ -570,14 +530,13 @@ impl SettingsView {
                     toast::show_update_toast(&title, &body, &action, &release.url);
                     // Release this process's lock so the updater can replace the executable.
                     std::process::exit(0);
-                } else {
-                    let key = result.error_key.unwrap_or("UpdateFailed");
-                    view.update_status = if key.is_empty() {
-                        loc::t("UpdateFailed")
-                    } else {
-                        loc::t(key)
-                    };
                 }
+                let key = result.error_key.unwrap_or("UpdateFailed");
+                view.update_status = if key.is_empty() {
+                    loc::t("UpdateFailed")
+                } else {
+                    loc::t(key)
+                };
                 cx.notify();
             });
         })

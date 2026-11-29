@@ -34,6 +34,10 @@ impl DockState {
         let target_fps = self.target_fps.clone();
         std::thread::Builder::new()
             .name("dock-vsync".to_owned())
+            // The parked worker only sleeps, parks on the condvar and posts ticks:
+            // a compact 256 KiB stack keeps its reserved address space (and peak
+            // commit) a fraction of the 2 MiB default.
+            .stack_size(256 * 1024)
             .spawn(move || {
                 let (lock, cvar) = &*signal;
                 loop {

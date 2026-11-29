@@ -341,7 +341,7 @@ fn raised_cosine_falloff_is_c1_and_bounded() {
     assert_eq!(compute_falloff(100.0, 100.0), 0.0);
     assert_eq!(compute_falloff(150.0, 100.0), 0.0);
     assert!((compute_falloff(50.0, 100.0) - 0.5).abs() < 0.0001);
-    assert!(compute_falloff(10.0, 0.0) == 0.0);
+    assert_eq!(compute_falloff(10.0, 0.0), 0.0);
 }
 
 #[test]
@@ -376,7 +376,7 @@ fn spring_step_settles_without_overshoot() {
     }
     assert!((value - 1.5).abs() < 0.01);
     assert!(value <= 1.52);
-    assert!(compute_target_scale(1000.0, 100.0, 1.5) == 1.0);
+    assert_eq!(compute_target_scale(1000.0, 100.0, 1.5), 1.0);
 }
 
 #[test]

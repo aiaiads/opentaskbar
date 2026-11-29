@@ -197,7 +197,18 @@ impl ModalFlyoutGuard {
 
 impl Drop for ModalFlyoutGuard {
     fn drop(&mut self) {
-        MODAL_FLYOUT_DEPTH.with(|depth| depth.set(depth.get().saturating_sub(1)));
+        MODAL_FLYOUT_DEPTH.with(|depth| {
+            let next = depth.get().saturating_sub(1);
+            depth.set(next);
+            // The outermost guard released: every modal flyout on this UI thread
+            // just closed. Drop the flyout's transient cover bitmaps and give back
+            // its D2D/DComp/GDI working-set pages (throttled, so nested or bursty
+            // closes cannot trim-thrash).
+            if next == 0 {
+                crate::design::d2d::release_transient_covers();
+                crate::dock::maybe_trim_working_set();
+            }
+        });
     }
 }
 

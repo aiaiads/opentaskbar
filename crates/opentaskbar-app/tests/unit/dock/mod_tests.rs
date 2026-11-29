@@ -1605,7 +1605,8 @@ fn audio_wheel_is_never_gated_and_menus_use_the_dock_anchor() {
     assert!(!code.contains(&["show_dock_context", "_menu(self.hwnd"].concat()));
     assert!(code.contains("open_widget_flyout_on_edge("));
     assert!(code.contains("handle_middle_click(wid, &self.settings)"));
-    assert!(!code.contains("settings.show_media"));
+    // Dock behavior uses widget enablement. Profile application also maintains the legacy flag.
+    assert!(!code.contains("self.settings.show_media"));
 }
 
 /// QA `01_dock_rest`: a pill wider than its content must not open a gap
@@ -2885,4 +2886,26 @@ fn window_close_timer_backs_off_to_250ms_when_idle_and_runs_50ms_during_transiti
         desired_window_close_timer_ms(false, true, false, Some(now), now),
         Some(WINDOW_CLOSE_IDLE_MS)
     );
+}
+
+#[test]
+fn working_set_trim_is_throttled_to_one_per_interval() {
+    let now = Instant::now();
+    assert!(
+        working_set_trim_due(None, now),
+        "the first trim request is always due"
+    );
+    assert!(
+        !working_set_trim_due(Some(now), now),
+        "a request right after a trim is skipped"
+    );
+    assert!(
+        !working_set_trim_due(Some(now - WORKING_SET_TRIM_INTERVAL / 2), now),
+        "a request inside the interval is skipped"
+    );
+    assert!(
+        working_set_trim_due(Some(now - WORKING_SET_TRIM_INTERVAL), now),
+        "a request after the full interval is due again"
+    );
+    assert_eq!(WORKING_SET_TRIM_INTERVAL, Duration::from_secs(45));
 }

@@ -25,8 +25,7 @@ impl SettingsView {
                         loc::t("ThemePackExport"),
                         ButtonVariant::Secondary,
                         cx.listener(|this, _, _, cx| {
-                            this.sync_dock_pins();
-                            let data = build_backup(&this.settings);
+                            let data = build_backup(&this.settings_for_export());
                             if let Some(path) = prompt::save_file(
                                 &loc::t("FullBackupExport"),
                                 "opentaskbar-backup.otbackup",
@@ -93,7 +92,7 @@ impl SettingsView {
                         t,
                         loc::t("ThemePackImport"),
                         ButtonVariant::Secondary,
-                        cx.listener(|this, _, window, cx| {
+                        cx.listener(|this, _, _, cx| {
                             if let Some(path) = prompt::open_file(
                                 &loc::t("FullBackupImport"),
                                 &loc::t("BackupArchiveName"),
@@ -104,16 +103,15 @@ impl SettingsView {
                                     .and_then(|data| import_backup(&data))
                                 {
                                     Ok(settings) => {
-                                        this.settings = settings;
-                                        fonts::apply_settings(&this.settings);
-                                        loc::set_language(&this.settings.language);
-                                        sync_from_settings(&this.settings);
-                                        this.sync_settings_glass(window);
-                                        this.backup_status = loc::t_fmt(
-                                            "BackupImported",
-                                            &[path.to_string_lossy().as_ref()],
-                                        );
-                                        this.save_immediately(cx);
+                                        if this.replace_settings(settings, cx) {
+                                            this.backup_status = loc::t_fmt(
+                                                "BackupImported",
+                                                &[path.to_string_lossy().as_ref()],
+                                            );
+                                        } else if let Some(err) = &this.save_error {
+                                            this.backup_status =
+                                                loc::t_fmt("BackupImportFailed", &[err]);
+                                        }
                                     }
                                     Err(err) => {
                                         this.backup_status =

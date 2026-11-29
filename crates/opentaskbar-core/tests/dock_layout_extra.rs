@@ -39,7 +39,7 @@ fn raised_cosine_scale(distance: f32, radius: f32, max_scale: f32) -> f32 {
         return 1.0;
     }
     let t = distance / radius;
-    let weight = 0.5 * (1.0 + (std::f32::consts::PI * t).cos());
+    let weight = f32::midpoint(1.0, (std::f32::consts::PI * t).cos());
     1.0 + (max_scale - 1.0) * weight
 }
 

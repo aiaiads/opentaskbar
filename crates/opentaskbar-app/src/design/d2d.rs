@@ -47,6 +47,22 @@ impl<T, S: Fn(&T)> Drop for TransformGuard<'_, T, S> {
     }
 }
 
+/// RAM budget of the per-flyout premultiplied icon `ID2D1Bitmap` cache. 8 MiB holds
+/// every icon bitmap of an open flyout; the LRU evicts beyond it so a long-lived UI
+/// thread's icon cache cannot grow with browsing history. (Album covers keep their
+/// own, larger budget: see `COVER_CACHE_LIMIT`.)
+pub const D2D_BITMAP_CACHE_LIMIT: usize = 8 * 1024 * 1024;
+
+/// `true` when a bitmap of `entry_bytes` may be cached on top of `cached_bytes`
+/// within `limit`. An entry larger than the whole budget is drawn but never cached.
+pub const fn d2d_bitmap_cache_entry_fits(
+    cached_bytes: usize,
+    entry_bytes: usize,
+    limit: usize,
+) -> bool {
+    entry_bytes <= limit && cached_bytes.saturating_add(entry_bytes) <= limit
+}
+
 /// Converts a design `Rgb` + alpha into the normalized Direct2D colour used by
 /// every dock popup/renderer. Keeps the conversion math in one place instead of
 /// five near-identical local helpers.
@@ -76,6 +92,7 @@ pub fn d2d_color_channels(
 #[cfg(windows)]
 pub use dc_renderer::{
     D2dIconBitmapCache, DcD2d, DibBuffer, TextAlign, d2d_rect, paint_buffered_d2d, paint_dib_d2d,
+    release_transient_covers,
 };
 
 #[cfg(windows)]
@@ -161,7 +178,10 @@ mod dc_renderer {
         target_generation: u64,
         tabular: Option<IDWriteTypography>,
         formats: HashMap<(bool, u16, u16, u8, String), IDWriteTextFormat>,
-        covers: HashMap<String, (u64, Option<ID2D1Bitmap>)>,
+        /// Album-cover bitmaps keyed by path: `(LRU clock, bitmap, byte size)`.
+        /// Failed loads stay cached as `(clock, None, 0)` to skip re-reading disk.
+        covers: HashMap<String, (u64, Option<ID2D1Bitmap>, usize)>,
+        cover_bytes: usize,
         cover_clock: u64,
     }
 
@@ -205,6 +225,7 @@ mod dc_renderer {
                     tabular,
                     formats: HashMap::new(),
                     covers: HashMap::new(),
+                    cover_bytes: 0,
                     cover_clock: 0,
                 })
             }
@@ -585,14 +606,16 @@ mod dc_renderer {
             }
         }
 
-        fn load_cover_bitmap(&self, path: &str) -> Option<ID2D1Bitmap> {
+        /// Loads an album cover from disk and premultiplies it for D2D. Returns the
+        /// bitmap together with its `w * h * 4` byte size so the caller can budget it.
+        fn load_cover_bitmap(&self, path: &str) -> Option<(ID2D1Bitmap, usize)> {
             let img = image::open(path).ok()?.to_rgba8();
             let (w, h) = (img.width(), img.height());
             if w == 0 || h == 0 {
                 return None;
             }
-            let mut premul =
-                Vec::with_capacity((w as usize).checked_mul(h as usize)?.checked_mul(4)?);
+            let bytes = (w as usize).checked_mul(h as usize)?.checked_mul(4)?;
+            let mut premul = Vec::with_capacity(bytes);
             for px in img.as_raw().as_chunks::<4>().0 {
                 let a = u16::from(px[3]);
                 premul.push(((u16::from(px[2]) * a + 127) / 255) as u8);
@@ -600,26 +623,44 @@ mod dc_renderer {
                 premul.push(((u16::from(px[0]) * a + 127) / 255) as u8);
                 premul.push(px[3]);
             }
-            self.create_premul_bitmap(w, h, &premul)
+            let bitmap = self.create_premul_bitmap(w, h, &premul)?;
+            Some((bitmap, bytes))
         }
 
         pub fn draw_cover_image(&mut self, path: &str, dst: D2D_RECT_F) {
             self.cover_clock = self.cover_clock.wrapping_add(1);
             if !self.covers.contains_key(path) {
-                let bitmap = self.load_cover_bitmap(path);
-                if self.covers.len() >= 64
-                    && let Some(old) = self
+                let loaded = self.load_cover_bitmap(path);
+                let bytes = loaded.as_ref().map_or(0, |(_, bytes)| *bytes);
+                // Evict LRU until the byte budget fits the new entry. An entry
+                // larger than the whole budget is still cached (alone): repeated
+                // paints must never re-decode the same cover from disk per frame.
+                while self.covers.len() >= MAX_CACHED_COVERS
+                    || !super::d2d_bitmap_cache_entry_fits(
+                        self.cover_bytes,
+                        bytes,
+                        COVER_CACHE_LIMIT,
+                    )
+                {
+                    let Some(old) = self
                         .covers
                         .iter()
                         .min_by_key(|(_, v)| v.0)
                         .map(|(k, _)| k.clone())
-                {
-                    self.covers.remove(&old);
+                    else {
+                        break;
+                    };
+                    if let Some((_, _, old_bytes)) = self.covers.remove(&old) {
+                        self.cover_bytes -= old_bytes;
+                    }
                 }
-                self.covers
-                    .insert(path.to_owned(), (self.cover_clock, bitmap));
+                self.cover_bytes += bytes;
+                self.covers.insert(
+                    path.to_owned(),
+                    (self.cover_clock, loaded.map(|(bitmap, _)| bitmap), bytes),
+                );
             }
-            let Some((stamp, bitmap)) = self.covers.get_mut(path) else {
+            let Some((stamp, bitmap, _)) = self.covers.get_mut(path) else {
                 return;
             };
             *stamp = self.cover_clock;
@@ -639,6 +680,14 @@ mod dc_renderer {
     }
 
     const MAX_CACHED_ICON_BITMAPS: usize = 128;
+    /// Entry ceiling of the thread-local cover cache. The byte budget below is
+    /// the primary bound; this only keeps thousands of tiny covers out of the map.
+    const MAX_CACHED_COVERS: usize = 64;
+    /// Byte ceiling of the cover cache: generous enough that the visible rows of
+    /// an open music flyout never evict each other (the historic ceiling was 64
+    /// bitmaps with no byte bound at all), while a session of huge embedded art
+    /// cannot grow it without limit. Cleared entirely on flyout close.
+    const COVER_CACHE_LIMIT: usize = 32 * 1024 * 1024;
 
     /// Fast 64-bit content fingerprint for an icon BGRA buffer (`chunks_exact(8)`).
     fn bgra_content_hash(width: u32, height: u32, bgra: &[u8]) -> u64 {
@@ -738,11 +787,11 @@ mod dc_renderer {
             }
             if let Some(bitmap) = d2d.create_bgra_bitmap(width, height, pixels) {
                 d2d.draw_bitmap(&bitmap, dst);
-                const LIMIT: usize = 16 * 1024 * 1024;
-                if expected > LIMIT {
+                if expected > super::D2D_BITMAP_CACHE_LIMIT {
                     return;
                 }
-                while self.entries.len() >= MAX_CACHED_ICON_BITMAPS || self.bytes + expected > LIMIT
+                while self.entries.len() >= MAX_CACHED_ICON_BITMAPS
+                    || self.bytes + expected > super::D2D_BITMAP_CACHE_LIMIT
                 {
                     let Some(old) = self
                         .entries
@@ -760,6 +809,23 @@ mod dc_renderer {
                 self.bytes += expected;
             }
         }
+    }
+
+    /// Frees the thread-local renderer's album-cover bitmaps. Called when a modal
+    /// flyout session ends so an idle UI thread retains no cover pixel memory;
+    /// the tiny shared text-format cache is intentionally kept.
+    pub fn release_transient_covers() {
+        DC_D2D.with(|slot| {
+            // A paint in progress on this thread keeps its cache; the next
+            // flyout-close drops it instead.
+            let Ok(mut guard) = slot.try_borrow_mut() else {
+                return;
+            };
+            if let Some(d2d) = guard.as_mut() {
+                d2d.covers.clear();
+                d2d.cover_bytes = 0;
+            }
+        });
     }
 
     /// Runs `BeginPaint`, allocates a 32-bit top-down DIB section, binds the thread-local

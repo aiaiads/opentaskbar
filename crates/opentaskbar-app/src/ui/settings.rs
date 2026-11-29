@@ -144,7 +144,16 @@ pub fn run_settings_window() {
             };
             let _ = cx.open_window(
                 settings_window_options(Some(WindowBounds::Windowed(bounds))),
-                |window, cx| cx.new(|cx| SettingsView::new(loaded.clone(), window, cx)),
+                |window, cx| {
+                    let view = cx.new(|cx| SettingsView::new(loaded.clone(), window, cx));
+                    let weak_view = view.downgrade();
+                    // Native close requests bypass the Settings caption button.
+                    window.on_window_should_close(cx, move |_, cx| {
+                        let _ = weak_view.update(cx, SettingsView::flush_pending_save);
+                        true
+                    });
+                    view
+                },
             );
             cx.activate(true);
         });
@@ -153,3 +162,16 @@ pub fn run_settings_window() {
 #[cfg(test)]
 #[path = "../../tests/unit/ui/settings_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod close_tests {
+    #[test]
+    fn native_close_flushes_pending_settings() {
+        // Check the close wiring without creating a native Settings window.
+        let source = include_str!("settings.rs");
+        let (_, handler) = source.split_once("window.on_window_should_close(").unwrap();
+        let (handler, _) = handler.split_once("});").unwrap();
+        assert!(handler.contains("weak_view.update(cx, SettingsView::flush_pending_save)"));
+        assert!(handler.trim_end().ends_with("true"));
+    }
+}

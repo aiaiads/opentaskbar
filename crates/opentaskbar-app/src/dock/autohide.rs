@@ -193,7 +193,7 @@ impl DockState {
                 HIDDEN_DOCK_COUNT.fetch_add(1, Ordering::Relaxed);
             } else {
                 HIDDEN_DOCK_COUNT
-                    .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+                    .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
                         Some(n.saturating_sub(1))
                     })
                     .ok();

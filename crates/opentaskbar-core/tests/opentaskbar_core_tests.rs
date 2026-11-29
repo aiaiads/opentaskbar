@@ -554,7 +554,10 @@ fn focus_mode_and_widget_flags_keep_effective_state() {
     settings.focus_mode = true;
     assert!(!settings.is_widget_enabled("media"));
     assert!(settings.is_widget_enabled("focus"));
-    assert!(settings.is_widget_enabled("clock") == settings.show_clock_widget);
+    assert_eq!(
+        settings.is_widget_enabled("clock"),
+        settings.show_clock_widget
+    );
 
     settings.focus_mode = false;
     assert!(settings.is_widget_enabled("media"));

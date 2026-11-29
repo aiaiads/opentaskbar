@@ -35,6 +35,9 @@ const REG_NOTIFY_CHANGE_ATTRIBUTES: u32 = 0x2;
 const REG_NOTIFY_CHANGE_LAST_SET: u32 = 0x4;
 const NOTIFY_FILTER: u32 =
     REG_NOTIFY_CHANGE_NAME | REG_NOTIFY_CHANGE_ATTRIBUTES | REG_NOTIFY_CHANGE_LAST_SET;
+/// The watch thread only blocks in `WaitForMultipleObjects` and re-reads one registry value, so
+/// 256 KiB is ample and saves the three quarters of a MiB a default-stack thread reserves.
+const WATCH_STACK_BYTES: usize = 256 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PinChangeKind {
@@ -310,6 +313,7 @@ pub fn start_watch() -> bool {
     let stop_for_thread = SendHandle(stop as usize);
     let thread = std::thread::Builder::new()
         .name("opentaskbar-pin-watch".into())
+        .stack_size(WATCH_STACK_BYTES)
         .spawn(move || {
             let key = key.0 as HKEY;
             let event = event.0 as HANDLE;

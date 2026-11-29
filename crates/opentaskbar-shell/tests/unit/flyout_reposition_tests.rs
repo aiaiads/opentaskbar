@@ -185,7 +185,7 @@ fn newer_generation_cancels_older_worker() {
     assert!(token_is_current(captured, current));
     current += 1;
     assert!(!token_is_current(captured, current));
-    assert!(captured != current);
+    assert_ne!(captured, current);
 }
 
 #[test]

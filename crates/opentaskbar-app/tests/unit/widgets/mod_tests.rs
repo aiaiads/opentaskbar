@@ -145,7 +145,7 @@ fn widget_poll_snapshot_has_one_second_ttl() {
     assert!(!snap.is_fresh(now + POLL_TTL));
     // A subsequent refresh produces an empty drive list without touching the cache timestamp.
     snap.drives.clear();
-    assert!(snap.keyboard_code == "EN");
+    assert_eq!(snap.keyboard_code, "EN");
 }
 
 #[test]
@@ -585,7 +585,7 @@ fn catalog_and_ai_flyout_use_the_seven_remaining_providers() {
             .count(),
         7
     );
-    assert!(canonical_widget_id("btbattery") == "bluetoothbattery");
+    assert_eq!(canonical_widget_id("btbattery"), "bluetoothbattery");
 }
 
 #[test]

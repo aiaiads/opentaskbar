@@ -363,6 +363,41 @@ pub(crate) fn desired_window_close_timer_ms(
     }
 }
 
+/// Minimum spacing between working-set trims. `K32EmptyWorkingSet` pages everything
+/// out only for the pages to soft-fault back in, so repeated trims would churn CPU
+/// for no RAM win; popups and settings rebuilds coalesce into one trim per interval.
+pub(crate) const WORKING_SET_TRIM_INTERVAL: Duration = Duration::from_secs(45);
+
+/// Process-wide timestamp of the last accepted working-set trim.
+static LAST_WORKING_SET_TRIM: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// Pure decision core of [`maybe_trim_working_set`]: a trim requested at `now` is
+/// due when no earlier trim happened within [`WORKING_SET_TRIM_INTERVAL`].
+pub(crate) fn working_set_trim_due(last: Option<Instant>, now: Instant) -> bool {
+    last.is_none_or(|previous| now.duration_since(previous) >= WORKING_SET_TRIM_INTERVAL)
+}
+
+/// Throttled working-set trim for popup teardown and settled settings rebuilds.
+/// The transient D2D/DComp/GDI pages a flyout, context menu or full dock rebuild
+/// touched are reclaimed once per [`WORKING_SET_TRIM_INTERVAL`] at most, so the
+/// idle dock keeps its 0-FPS / zero-commit profile and never trim-thrashes.
+/// Call sites: `dynamic_island::ModalFlyoutGuard` drop (flyout close),
+/// `reassert_taskbar_hidden_after_modal` (context-menu close) and the tail of
+/// `reload_settings_live` (rebuild settled).
+pub(crate) fn maybe_trim_working_set() {
+    // Hold the guard across the trim so concurrent dock UI threads cannot trim twice.
+    let mut last = LAST_WORKING_SET_TRIM
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let now = Instant::now();
+    if !working_set_trim_due(*last, now) {
+        return;
+    }
+    *last = Some(now);
+    win32::trim_working_set();
+    drop(last);
+}
+
 /// `CF_HDROP` is placed on the clipboard by Explorer's OLE file drag. Checking it
 /// once when a dock drag becomes active keeps the 450 ms bring-to-front gesture
 /// scoped to external file drags rather than ordinary icon reordering.

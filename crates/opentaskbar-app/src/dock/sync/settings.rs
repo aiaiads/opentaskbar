@@ -28,6 +28,7 @@ impl DockState {
         // rebuild; the cached values feed every subsequent hot-path frame.
         self.effective = EffectiveMetrics::for_monitor(&next, self.mon_w_dips(), self.dpi);
         self.settings = next;
+        self.widget_runtime.sync_countdown_default(&self.settings);
         window_picker::set_picker_enabled(self.settings.previews_enabled);
         set_win_key_reveal_gate(&self.settings);
         sync_keyboard_hook(win_key_reveal_enabled(
@@ -165,5 +166,8 @@ impl DockState {
         let _ = self.refresh_widgets();
         self.evaluate_auto_hide();
         self.update_visuals();
+        // The rebuild settled: reclaim the transient D2D/DComp/GDI working-set pages
+        // it touched (throttled to once per WORKING_SET_TRIM_INTERVAL).
+        maybe_trim_working_set();
     }
 }

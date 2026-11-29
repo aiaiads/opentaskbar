@@ -22,6 +22,47 @@ pub(crate) const CAP_RIGHT: u8 = 2;
 pub(crate) const CAP_MIDDLE: u8 = 4;
 const WM_CAPTURECHANGED_LOCAL: u32 = 0x021D;
 
+fn apply_dock_profile(settings: &mut DockSettings, profile: &settings::DockProfile) {
+    settings.apply_full_profile(profile);
+    // Older dock snapshots could contain only geometry and enabled widgets.
+    settings.position = profile.position;
+    settings.size = profile.size;
+    settings.auto_hide = profile.auto_hide;
+    if profile.enabled_widgets.is_empty() {
+        settings.enabled_widgets.clear();
+    }
+    // The schema defaults missing lists to empty. Full snapshots always include
+    // these optional settings, so their empty lists represent explicit clears.
+    let full_snapshot = profile.dock_width_mode.is_some()
+        && profile.dock_width_pixels.is_some()
+        && profile.dock_width_percent.is_some()
+        && profile.theme.is_some()
+        && profile.theme_pack.is_some()
+        && profile.theme_application_icons.is_some()
+        && profile.launcher_hotkey.is_some()
+        && profile.dock_hotkey.is_some();
+    if full_snapshot {
+        if profile.installed_widgets.is_empty() {
+            settings.installed_widgets.clear();
+        }
+        if profile.widget_order.is_empty() {
+            settings.widget_order.clear();
+        }
+        if profile.dock_item_order.is_empty() {
+            settings.dock_item_order.clear();
+        }
+    }
+    if full_snapshot || !profile.hidden_apps.is_empty() {
+        settings.user_unpinned_apps.clone_from(&profile.hidden_apps);
+    }
+    settings.extra.extend(profile.extra.clone());
+    settings.canonicalize_widget_keys();
+    let (show_clock, show_stats) = profile_widget_flags(&settings.enabled_widgets);
+    settings.show_clock_widget = show_clock;
+    settings.show_system_stats_widget = show_stats;
+    settings.show_media = settings.enabled_widgets.iter().any(|id| id == "Media");
+}
+
 /// Acquires capture for one mouse button, keeping a per-button mask.
 pub(crate) fn acquire_capture(hwnd: HWND, button: u8) {
     CAPTURED_BUTTONS.with(|mask| {
@@ -811,6 +852,9 @@ impl DockState {
         if !self.is_secondary {
             let _ = opentaskbar_shell::taskbar::ensure_hidden();
         }
+        // The context menu just closed: give back its transient GDI/D2D
+        // working-set pages (throttled by `maybe_trim_working_set`).
+        maybe_trim_working_set();
     }
 
     pub(crate) fn handle_rbutton_up(&mut self, mx: f32, my: f32) {
@@ -1228,20 +1272,19 @@ impl DockState {
                 opentaskbar_shell::taskbar::open_search();
             }
             ContextAction::ApplyProfile(idx) => {
-                if let Some(prof) = self.settings.profiles.get(idx).cloned() {
-                    self.settings.position = prof.position;
-                    self.settings.size = prof.size;
-                    self.settings.auto_hide = prof.auto_hide;
-                    self.settings.enabled_widgets = prof.enabled_widgets.clone();
-                    // Canonical, case-insensitive match: profiles written by the
-                    // reference app use `Clock` / `SystemStats`, older port builds
-                    // `clock` / `stats`.
-                    let (show_clock, show_stats) = profile_widget_flags(&prof.enabled_widgets);
-                    self.settings.show_clock_widget = show_clock;
-                    self.settings.show_system_stats_widget = show_stats;
-                    self.settings.active_profile = Some(prof.name);
-                    let _ = settings::save_to(&settings::settings_path(), &self.settings);
-                    self.reload_settings_live();
+                if let Some(profile) = self.settings.profiles.get(idx) {
+                    let mut next = self.settings.clone();
+                    apply_dock_profile(&mut next, profile);
+                    if settings::save_to(&settings::settings_path(), &next).is_ok() {
+                        // Reload against the previous settings so monitor geometry changes
+                        // can request a dock rebuild. Notify the other docks asynchronously.
+                        self.reload_settings_live();
+                        if self.reload_msg != 0 {
+                            unsafe {
+                                let _ = PostMessageW(HWND_BROADCAST, self.reload_msg, self.hwnd, 0);
+                            }
+                        }
+                    }
                 }
             }
             ContextAction::SaveNewProfile => {
@@ -1250,14 +1293,7 @@ impl DockState {
                 if let Some(name) =
                     crate::ui::prompt::ask_name(self.hwnd, self.is_dark, &title, &label, "")
                 {
-                    let snap = opentaskbar_core::settings::DockProfile {
-                        name: name.clone(),
-                        position: self.settings.position,
-                        size: self.settings.size,
-                        auto_hide: self.settings.auto_hide,
-                        enabled_widgets: self.settings.enabled_widgets.clone(),
-                        ..Default::default()
-                    };
+                    let snap = crate::ui::settings::snapshot_profile(&self.settings, name.clone());
                     self.settings
                         .profiles
                         .retain(|p| !p.name.eq_ignore_ascii_case(&name));
@@ -1473,5 +1509,96 @@ impl DockState {
             VK_RETURN => self.activate_keyboard_slot(),
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod profile_tests {
+    use super::*;
+    use opentaskbar_core::hotkey::HotkeyChoice;
+    use settings::{DockPosition, DockProfile, DockSize};
+
+    #[test]
+    fn dock_profile_applies_full_snapshot() {
+        let source = DockSettings {
+            position: DockPosition::Left,
+            size: DockSize::Compact,
+            auto_hide: AutoHideMode::Smart,
+            enabled_widgets: vec!["Clock".to_owned(), "Media".to_owned()],
+            installed_widgets: vec!["Clock".to_owned(), "Media".to_owned(), "Weather".to_owned()],
+            widget_order: vec!["Media".to_owned(), "Clock".to_owned()],
+            dock_item_order: vec!["start".to_owned(), "widget:Clock".to_owned()],
+            user_unpinned_apps: vec!["hidden.exe".to_owned()],
+            dock_width_mode: DockWidthMode::Percent,
+            dock_width_pixels: 1200,
+            dock_width_percent: 70,
+            theme: AppTheme::Dark,
+            theme_pack: "nord".to_owned(),
+            theme_application_icons: false,
+            launcher_hotkey: HotkeyChoice::CtrlSpace,
+            dock_hotkey: HotkeyChoice::WinAltD,
+            custom_launcher_hotkey: Some("Ctrl+Alt+W".to_owned()),
+            custom_dock_hotkey: Some("Ctrl+Alt+D".to_owned()),
+            extra: serde_json::Map::from_iter([(
+                "CustomAppearance".to_owned(),
+                serde_json::json!("nord"),
+            )]),
+            ..DockSettings::default()
+        };
+        let profile = crate::ui::settings::snapshot_profile(&source, "Work".to_owned());
+        let mut target = DockSettings {
+            theme: AppTheme::Light,
+            theme_application_icons: true,
+            show_system_stats_widget: true,
+            user_pinned_apps: vec!["pinned.exe".to_owned()],
+            ..DockSettings::default()
+        };
+
+        apply_dock_profile(&mut target, &profile);
+
+        assert_eq!(target.active_profile.as_deref(), Some("Work"));
+        assert_eq!(target.position, source.position);
+        assert_eq!(target.size, source.size);
+        assert_eq!(target.auto_hide, source.auto_hide);
+        assert_eq!(target.enabled_widgets, source.enabled_widgets);
+        assert_eq!(target.installed_widgets, source.installed_widgets);
+        assert_eq!(target.widget_order, source.widget_order);
+        assert_eq!(target.dock_item_order, source.dock_item_order);
+        assert_eq!(target.user_unpinned_apps, source.user_unpinned_apps);
+        assert_eq!(target.user_pinned_apps, ["pinned.exe"]);
+        assert_eq!(target.dock_width_mode, source.dock_width_mode);
+        assert_eq!(target.dock_width_pixels, source.dock_width_pixels);
+        assert_eq!(target.dock_width_percent, source.dock_width_percent);
+        assert_eq!(target.theme, source.theme);
+        assert_eq!(target.theme_pack, source.theme_pack);
+        assert_eq!(
+            target.theme_application_icons,
+            source.theme_application_icons
+        );
+        assert_eq!(target.launcher_hotkey, source.launcher_hotkey);
+        assert_eq!(target.dock_hotkey, source.dock_hotkey);
+        assert_eq!(target.custom_launcher_hotkey, source.custom_launcher_hotkey);
+        assert_eq!(target.custom_dock_hotkey, source.custom_dock_hotkey);
+        assert_eq!(target.extra, source.extra);
+        assert!(target.show_clock_widget && target.show_media);
+        assert!(!target.show_system_stats_widget);
+
+        let legacy = DockProfile {
+            name: "Legacy".to_owned(),
+            ..DockProfile::default()
+        };
+        apply_dock_profile(&mut target, &legacy);
+        assert!(target.enabled_widgets.is_empty());
+        assert_eq!(target.installed_widgets, source.installed_widgets);
+        assert_eq!(target.theme_pack, "nord");
+
+        let empty =
+            crate::ui::settings::snapshot_profile(&DockSettings::default(), "Empty".to_owned());
+        apply_dock_profile(&mut target, &empty);
+        assert!(target.enabled_widgets.is_empty() && target.installed_widgets.is_empty());
+        assert!(target.widget_order.is_empty() && target.dock_item_order.is_empty());
+        assert!(target.user_unpinned_apps.is_empty());
+        assert!(!target.show_clock_widget && !target.show_media);
+        assert!(target.theme_pack.is_empty());
     }
 }

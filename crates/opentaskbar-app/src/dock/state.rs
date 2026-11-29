@@ -899,7 +899,7 @@ impl DockState {
 
         let corner_h = pill_h + settings.dock_bottom_gap_pixels.max(0) as f32;
         let all_monitors = win32::enumerate_monitors();
-        let mut widget_runtime = Box::<WidgetRuntime>::default();
+        let mut widget_runtime = Box::new(WidgetRuntime::with_settings(&settings));
         widget_runtime.tick(&settings);
         let dynamic_island = if !is_secondary {
             // SAFETY: the runtime is boxed (stable address), owned by this `DockState`

@@ -546,7 +546,7 @@ impl WidgetRuntime {
                     let low = setting_i64(cfg, "WirelessBatteryLowThreshold", 20) as u32;
                     let interval = wireless_poll_secs(cfg);
                     let listen_only = setting_bool(cfg, "WirelessBatteryListenOnly", false);
-                    let loading = self.bt_battery.lock().ok().is_some_and(|g| g.loading);
+                    let loading = self.bt_battery.lock().is_ok_and(|g| g.loading);
                     let mut blocks: Vec<FlyoutBlock> = devices
                         .iter()
                         .enumerate()
@@ -845,7 +845,7 @@ impl WidgetRuntime {
                         ))
                     }
                     LiveEvent::Update => {
-                        let still_loading = self.bt_battery.lock().ok().is_some_and(|g| g.loading);
+                        let still_loading = self.bt_battery.lock().is_ok_and(|g| g.loading);
                         if !still_loading
                             && feedback.as_deref()
                                 == Some(loc::t("WirelessBatteryRefresh").as_str())

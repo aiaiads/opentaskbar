@@ -47,3 +47,40 @@ fn transform_is_restored_when_a_brush_fails() {
         "transform must be restored on the error path"
     );
 }
+
+#[test]
+fn d2d_bitmap_cache_budget_accepts_only_fitting_entries() {
+    const MIB: usize = 1024 * 1024;
+    // The reduced 8 MiB ceiling (historic icon-cache limit was 16 MiB) bounds the
+    // per-flyout icon cache; covers keep their own larger budget.
+    assert_eq!(D2D_BITMAP_CACHE_LIMIT, 8 * MIB);
+    // A fresh cache always accepts a budget-sized entry.
+    assert!(d2d_bitmap_cache_entry_fits(
+        0,
+        D2D_BITMAP_CACHE_LIMIT,
+        D2D_BITMAP_CACHE_LIMIT
+    ));
+    // An entry larger than the whole budget is drawn but never cached.
+    assert!(!d2d_bitmap_cache_entry_fits(
+        0,
+        9 * MIB,
+        D2D_BITMAP_CACHE_LIMIT
+    ));
+    // An entry that no longer fits forces an LRU eviction instead.
+    assert!(!d2d_bitmap_cache_entry_fits(
+        7 * MIB,
+        2 * MIB,
+        D2D_BITMAP_CACHE_LIMIT
+    ));
+    assert!(d2d_bitmap_cache_entry_fits(
+        7 * MIB,
+        MIB,
+        D2D_BITMAP_CACHE_LIMIT
+    ));
+    // Overflow-safe: a corrupted cached size never reports a fit.
+    assert!(!d2d_bitmap_cache_entry_fits(
+        usize::MAX,
+        1,
+        D2D_BITMAP_CACHE_LIMIT
+    ));
+}
