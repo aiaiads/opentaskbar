@@ -1,0 +1,959 @@
+use crate::settings::*;
+
+pub fn is_retired_widget(id: &str) -> bool {
+    RETIRED_WIDGET_IDS
+        .iter()
+        .any(|retired| id.eq_ignore_ascii_case(retired))
+}
+
+pub fn map_string_array(value: &mut Value, mut convert: impl FnMut(&str) -> Vec<String>) {
+    let Some(items) = value.as_array_mut() else {
+        return;
+    };
+    let mut next = Vec::with_capacity(items.len());
+    for item in items.iter() {
+        match item.as_str() {
+            Some(text) => next.extend(convert(text).into_iter().map(Value::String)),
+            None => next.push(item.clone()),
+        }
+    }
+    *items = next;
+}
+
+pub fn filter_object_keys(value: &mut Value, mut keep: impl FnMut(&str) -> bool) {
+    let Some(map) = value.as_object_mut() else {
+        return;
+    };
+    map.retain(|key, _| keep(key));
+}
+
+pub fn array_mentions(value: Option<&Value>, needle: &str) -> bool {
+    value
+        .and_then(Value::as_array)
+        .map(|items| {
+            items.iter().any(|item| {
+                item.as_str().is_some_and(|s| {
+                    s.eq_ignore_ascii_case(needle)
+                        || s.eq_ignore_ascii_case(&format!("widget:{needle}"))
+                })
+            })
+        })
+        .unwrap_or(false)
+}
+
+pub fn dock_order_mentions_widget(value: Option<&Value>, needle: &str) -> bool {
+    let widget_token = format!("widget:{needle}");
+    value
+        .and_then(Value::as_array)
+        .map(|items| {
+            items.iter().any(|item| {
+                item.as_str()
+                    .is_some_and(|s| s.eq_ignore_ascii_case(&widget_token))
+            })
+        })
+        .unwrap_or(false)
+}
+
+pub fn ai_bits(root: &Map<String, Value>) -> u32 {
+    match root.get("AiUsageProviders") {
+        Some(Value::Number(number)) => {
+            u32::try_from(number.as_u64().unwrap_or(0)).unwrap_or(u32::MAX)
+        }
+        // The reference persists [Flags] values as "Claude, Codex"; matching the whole string
+        // against one widget id silently dropped every provider but one (or none).
+        Some(Value::String(text)) => {
+            parse_flag_names_text(text, &AI_PROVIDER_NAMES, ai_providers::ALL).unwrap_or(0)
+        }
+        _ => 0,
+    }
+}
+
+pub fn ai_replacement(id: &str, enabled: &[String]) -> Vec<String> {
+    if !id.eq_ignore_ascii_case("AiUsage") {
+        return vec![id.to_owned()];
+    }
+    enabled.to_vec()
+}
+
+pub fn is_retired_list_widget(id: &str) -> bool {
+    is_retired_widget(id) || is_retired_ai_provider_widget(id)
+}
+
+pub fn is_retired_dock_item(id: &str) -> bool {
+    is_retired_ai_provider_widget(id)
+        || RETIRED_WIDGET_IDS
+            .iter()
+            .any(|retired| id.eq_ignore_ascii_case(&format!("widget:{retired}")))
+}
+
+pub fn strip_retired_json_arrays(obj: &mut Map<String, Value>) {
+    for key in [
+        "Widgets",
+        "EnabledWidgets",
+        "InstalledWidgets",
+        "WidgetOrder",
+    ] {
+        if let Some(value) = obj.get_mut(key) {
+            map_string_array(value, |id| {
+                if is_retired_list_widget(id) {
+                    Vec::new()
+                } else {
+                    vec![id.to_owned()]
+                }
+            });
+        }
+    }
+    if let Some(value) = obj.get_mut("DockItemOrder") {
+        map_string_array(value, |id| {
+            if is_retired_dock_item(id) {
+                Vec::new()
+            } else {
+                vec![id.to_owned()]
+            }
+        });
+    }
+}
+
+pub fn expand_ai_usage_json_arrays(
+    obj: &mut Map<String, Value>,
+    enabled: &[String],
+    all: &[String],
+) {
+    for key in ["Widgets", "EnabledWidgets"] {
+        if let Some(value) = obj.get_mut(key) {
+            map_string_array(value, |id| ai_replacement(id, enabled));
+        }
+    }
+    for key in ["InstalledWidgets", "WidgetOrder"] {
+        if let Some(value) = obj.get_mut(key) {
+            map_string_array(value, |id| ai_replacement(id, all));
+        }
+    }
+    if let Some(value) = obj.get_mut("DockItemOrder") {
+        map_string_array(value, |id| {
+            if id.eq_ignore_ascii_case("widget:AiUsage") {
+                all.iter().map(|w| format!("widget:{w}")).collect()
+            } else {
+                vec![id.to_owned()]
+            }
+        });
+    }
+}
+
+pub fn migrate_widget_lists(map: &mut Map<String, Value>) {
+    // Remember what the legacy widget meant before removing it (reference mirrors these into buttons).
+    // In `DockItemOrder`, only `widget:<id>` entries are retired widgets; bare `"search"` / `"tray"`
+    // are live pinned shell-button tokens written by `apply_pinned_groups`.
+    let mentioned = |id: &str| {
+        [
+            "Widgets",
+            "EnabledWidgets",
+            "InstalledWidgets",
+            "WidgetOrder",
+        ]
+        .iter()
+        .any(|key| array_mentions(map.get(*key), id))
+            || dock_order_mentions_widget(map.get("DockItemOrder"), id)
+    };
+    let legacy_buttons = [
+        ("Search", "ShowSearchButton"),
+        ("Desktops", "ShowTaskViewButton"),
+        ("Tray", "ShowTrayButton"),
+    ]
+    .map(|(widget, key)| {
+        let seen = mentioned(widget);
+        let enabled = array_mentions(map.get("Widgets"), widget)
+            || array_mentions(map.get("EnabledWidgets"), widget);
+        (key, seen, enabled)
+    });
+
+    strip_retired_json_arrays(map);
+    if let Some(value) = map.get_mut("WidgetDensityOverrides") {
+        filter_object_keys(value, |key| !is_retired_list_widget(key));
+    }
+    if let Some(profiles) = map.get_mut("Profiles").and_then(Value::as_array_mut) {
+        for profile in profiles.iter_mut().filter_map(Value::as_object_mut) {
+            strip_retired_json_arrays(profile);
+        }
+    }
+
+    for (key, seen, enabled) in legacy_buttons {
+        if seen {
+            map.insert(key.to_owned(), Value::Bool(enabled));
+        }
+    }
+}
+
+pub fn migrate_ai_usage(map: &mut Map<String, Value>) {
+    let mentioned = [
+        "Widgets",
+        "EnabledWidgets",
+        "InstalledWidgets",
+        "WidgetOrder",
+        "DockItemOrder",
+    ]
+    .iter()
+    .any(|key| array_mentions(map.get(*key), "AiUsage"))
+        || map
+            .get("WidgetDensityOverrides")
+            .and_then(Value::as_object)
+            .is_some_and(|o| o.contains_key("AiUsage"));
+
+    let bits = ai_bits(map);
+    let enabled: Vec<String> = ai_providers::WIDGETS
+        .iter()
+        .filter(|(bit, _)| bits & *bit != 0)
+        .map(|(_, id)| (*id).to_owned())
+        .collect();
+    let all: Vec<String> = ai_providers::WIDGETS
+        .iter()
+        .map(|(_, id)| (*id).to_owned())
+        .collect();
+
+    expand_ai_usage_json_arrays(map, &enabled, &all);
+    if let Some(densities) = map
+        .get_mut("WidgetDensityOverrides")
+        .and_then(Value::as_object_mut)
+        && let Some(density) = densities.remove("AiUsage")
+    {
+        for (_, id) in ai_providers::WIDGETS {
+            densities.insert(id.to_owned(), density.clone());
+        }
+    }
+    if let Some(profiles) = map.get_mut("Profiles").and_then(Value::as_array_mut) {
+        for profile in profiles.iter_mut().filter_map(Value::as_object_mut) {
+            expand_ai_usage_json_arrays(profile, &enabled, &all);
+        }
+    }
+    if mentioned {
+        map.insert("AiUsageProviders".to_owned(), Value::from(0));
+    }
+}
+
+pub fn migrate_stats_meters(map: &mut Map<String, Value>) {
+    let replaced = match map.get("StatsMeters") {
+        Some(Value::Number(number)) => number
+            .as_u64()
+            .filter(|bits| bits & !stats_meters::ALL != 0)
+            .map(|bits| Value::from(bits & stats_meters::ALL)),
+        Some(Value::String(text)) => {
+            let kept: Vec<&str> = text
+                .split(',')
+                .map(str::trim)
+                .filter(|token| {
+                    !token.eq_ignore_ascii_case("CpuTemperature")
+                        && !token.eq_ignore_ascii_case("Battery")
+                })
+                .collect();
+            let replacement = if kept.is_empty() {
+                "None".to_owned()
+            } else {
+                kept.join(", ")
+            };
+            (replacement != *text).then(|| Value::String(replacement))
+        }
+        _ => None,
+    };
+    if let Some(value) = replaced {
+        map.insert("StatsMeters".to_owned(), value);
+    }
+}
+
+pub fn migrate_pinned_tray_icons(map: &mut Map<String, Value>) {
+    let Some(items) = map.get_mut("PinnedTrayIcons").and_then(Value::as_array_mut) else {
+        return;
+    };
+    let mut result = Vec::with_capacity(items.len());
+    let mut seen = BTreeSet::new();
+    for item in items.iter() {
+        let key = match item {
+            Value::String(text) => Some(text.trim()),
+            Value::Object(object) => object.get("Key").and_then(Value::as_str).map(str::trim),
+            _ => None,
+        };
+        let Some(key) = key else { continue };
+        if key.is_empty() || key.len() > MAX_PINNED_TRAY_KEY_LEN {
+            continue;
+        }
+        if !seen.insert(key.to_ascii_lowercase()) || result.len() >= MAX_PINNED_TRAY_ICONS {
+            continue;
+        }
+        result.push(Value::String(key.to_owned()));
+    }
+    *items = result;
+}
+
+/// Applies `DockSettingsStore` legacy rewrites to raw JSON before deserialization.
+/// Unknown future keys are left untouched.
+pub fn normalize_legacy_json(raw: &str) -> String {
+    let Ok(Value::Object(mut root)) = serde_json::from_str::<Value>(raw) else {
+        return raw.to_owned();
+    };
+
+    // Files saved by this port carry both the Rust key and the reference alias for the same value.
+    dedupe_written_aliases(&mut root);
+
+    // v0.2.x bottom gap: DockBottomGap -> DockBottomGapPixels.
+    if !root.contains_key("DockBottomGapPixels")
+        && let Some(gap) = root
+            .get("DockBottomGap")
+            .and_then(Value::as_i64)
+            .filter(|gap| (0..=200).contains(gap))
+    {
+        root.insert("DockBottomGapPixels".to_owned(), Value::from(gap));
+        root.remove("DockBottomGap");
+    }
+
+    migrate_widget_lists(&mut root);
+    migrate_ai_usage(&mut root);
+    sanitize_ai_provider_flags(&mut root);
+    migrate_stats_meters(&mut root);
+
+    // Retired SurfaceOpacity fed all four surfaces exactly once.
+    if !root.contains_key("DockBackground")
+        && let Some(opacity) = root
+            .get("SurfaceOpacity")
+            .and_then(Value::as_f64)
+            .filter(|value| value.is_finite() && (0.6..=1.0).contains(value))
+    {
+        for key in [
+            "DockOpacity",
+            "MenuOpacity",
+            "WidgetOpacity",
+            "SettingsOpacity",
+        ] {
+            root.insert(key.to_owned(), Value::from(opacity));
+        }
+    }
+
+    // DockIconPaddingX/Y briefly replaced the single horizontal-only padding.
+    if let Some(padding) = root
+        .get("DockIconPaddingX")
+        .and_then(Value::as_i64)
+        .map(|value| value.clamp(0, MAX_ICON_PADDING as i64) as i32)
+    {
+        root.insert("DockIconPadding".to_owned(), Value::from(padding));
+        root.remove("DockIconPaddingX");
+    }
+    root.remove("DockIconPaddingY");
+
+    migrate_pinned_tray_icons(&mut root);
+
+    serde_json::Value::Object(root).to_string()
+}
+
+pub fn replace_ai_usage_in(list: &mut Vec<String>, replacement: &[String]) {
+    if !list.iter().any(|id| id.eq_ignore_ascii_case("AiUsage")) {
+        return;
+    }
+    let mut next = Vec::new();
+    for id in list.iter() {
+        if id.eq_ignore_ascii_case("AiUsage") {
+            next.extend(replacement.iter().cloned());
+        } else {
+            next.push(id.clone());
+        }
+    }
+    *list = next;
+}
+
+pub fn normalize_dedup(list: &mut Vec<String>, canonicalize: fn(&str) -> String) {
+    let mut seen = BTreeSet::new();
+    let mut next = Vec::with_capacity(list.len());
+    for item in list.drain(..) {
+        let canonical = canonicalize(&item);
+        if seen.insert(ordinal_ignore_case_key(&canonical)) {
+            next.push(canonical);
+        }
+    }
+    *list = next;
+}
+
+/// Canonicalizes saved widget IDs and drops case-insensitive duplicates, matching the reference
+/// `Distinct(StringComparer.OrdinalIgnoreCase)` on widget lists.
+pub fn normalize_widget_ids(list: &mut Vec<String>) {
+    normalize_dedup(list, canonical_widget_setting_id);
+}
+
+/// Repairs `enabled ⊆ installed` by deriving installed from enabled, mirroring reference
+/// `DockProfileService.MergeInstalledWidgets`. Rejecting the whole settings file for this one
+/// legacy inconsistency destroyed every other preference; a union preserves them all.
+pub fn repair_widget_lists(enabled: &mut Vec<String>, installed: &mut Vec<String>) {
+    normalize_widget_ids(enabled);
+    normalize_widget_ids(installed);
+    for id in enabled.iter() {
+        if !installed.iter().any(|w| w.eq_ignore_ascii_case(id)) {
+            installed.push(id.clone());
+        }
+    }
+}
+
+/// Same as `normalize_widget_ids` for free-form order lists: `widget:clock` and
+/// `Widget:Clock` both become `widget:Clock`, with no case-insensitive duplicates.
+pub fn normalize_widget_tokens(list: &mut Vec<String>) {
+    normalize_dedup(list, canonicalize_widget_token);
+}
+
+/// Applies canonical keys first so a freshly inserted alias key (e.g. `"stats"` written on top
+/// of a loaded `"SystemStats"` entry) overwrites the stale value deterministically.
+pub fn sorted_canonical_entries<V>(
+    entries: impl IntoIterator<Item = (String, V)>,
+) -> Vec<(String, V)> {
+    let mut previous: Vec<_> = entries.into_iter().collect();
+    previous.sort_by(|a, b| {
+        let a_canon = canonical_widget_setting_id(&a.0) == a.0;
+        let b_canon = canonical_widget_setting_id(&b.0) == b.0;
+        b_canon.cmp(&a_canon).then_with(|| a.0.cmp(&b.0))
+    });
+    previous
+        .into_iter()
+        .map(|(key, value)| (canonical_widget_setting_id(&key), value))
+        .collect()
+}
+
+pub fn canonicalize_density_map(map: &mut BTreeMap<String, WidgetDensityMode>) {
+    for (canonical, value) in sorted_canonical_entries(std::mem::take(map)) {
+        map.insert(canonical, value);
+    }
+}
+
+pub fn canonicalize_placements(map: &mut HashMap<String, String>) {
+    for (canonical, value) in sorted_canonical_entries(std::mem::take(map)) {
+        map.insert(canonical, value);
+    }
+}
+
+/// Island order values are widget IDs (not free-form tokens): normalize them with the same
+/// canonicalizer as every other widget list. Monitor keys are device names and stay untouched.
+pub fn canonicalize_island_orders(map: &mut HashMap<String, Vec<String>>) {
+    let previous = std::mem::take(map);
+    for (monitor, mut ids) in previous {
+        normalize_widget_ids(&mut ids);
+        map.entry(monitor).or_insert(ids);
+    }
+}
+
+pub fn strip_retired_lists(
+    enabled: &mut Vec<String>,
+    installed: &mut Vec<String>,
+    widget_order: &mut Vec<String>,
+    dock_item_order: &mut Vec<String>,
+) {
+    enabled.retain(|id| !is_retired_list_widget(id));
+    installed.retain(|id| !is_retired_list_widget(id));
+    widget_order.retain(|id| !is_retired_list_widget(id));
+    dock_item_order.retain(|id| !is_retired_dock_item(id));
+}
+
+pub fn expand_ai_usage_lists(
+    enabled_list: &mut Vec<String>,
+    installed: &mut Vec<String>,
+    widget_order: &mut Vec<String>,
+    dock_item_order: &mut Vec<String>,
+    enabled: &[String],
+    all_ids: &[String],
+) {
+    replace_ai_usage_in(enabled_list, enabled);
+    replace_ai_usage_in(installed, all_ids);
+    replace_ai_usage_in(widget_order, all_ids);
+    let mut next = Vec::with_capacity(dock_item_order.len());
+    for id in dock_item_order.iter() {
+        if id.eq_ignore_ascii_case("widget:AiUsage") {
+            next.extend(all_ids.iter().map(|w| format!("widget:{w}")));
+        } else {
+            next.push(id.clone());
+        }
+    }
+    *dock_item_order = next;
+}
+
+impl DockSettings {
+    /// Normalizes every widget-keyed collection to the IDs reference validates, so a
+    /// settings.json written by either build uses the same spellings. Called on
+    /// load (repair) and on save (before serialization).
+    pub fn canonicalize_widget_keys(&mut self) {
+        repair_widget_lists(&mut self.enabled_widgets, &mut self.installed_widgets);
+        normalize_widget_ids(&mut self.widget_order);
+        normalize_widget_tokens(&mut self.dock_item_order);
+        canonicalize_density_map(&mut self.widget_density_overrides);
+        canonicalize_placements(&mut self.dynamic_island_placements);
+        canonicalize_island_orders(&mut self.dynamic_island_widget_orders);
+        for profile in &mut self.profiles {
+            repair_widget_lists(&mut profile.enabled_widgets, &mut profile.installed_widgets);
+            normalize_widget_ids(&mut profile.widget_order);
+            normalize_widget_tokens(&mut profile.dock_item_order);
+        }
+        // Strip stale invalid `extra["SurfaceOpacity"]` entries so they cannot poison saves.
+        if let Some(value) = self.extra.get("SurfaceOpacity")
+            && !value
+                .as_f64()
+                .is_some_and(|n| n.is_finite() && (0.1..=1.0).contains(&n))
+        {
+            self.extra.remove("SurfaceOpacity");
+        }
+    }
+
+    /// Re-applies the legacy migrations to already-deserialized settings (no raw JSON needed).
+    pub fn migrate_legacy(&mut self) {
+        let mentioned = |needle: &str| {
+            let widget_token = format!("widget:{needle}");
+            self.enabled_widgets
+                .iter()
+                .chain(self.installed_widgets.iter())
+                .chain(self.widget_order.iter())
+                .any(|id| id.eq_ignore_ascii_case(needle) || id.eq_ignore_ascii_case(&widget_token))
+                || self
+                    .dock_item_order
+                    .iter()
+                    .any(|id| id.eq_ignore_ascii_case(&widget_token))
+        };
+        let enabled_in = |needle: &str| {
+            self.enabled_widgets
+                .iter()
+                .any(|id| id.eq_ignore_ascii_case(needle))
+        };
+        let legacy = [
+            (mentioned("Search"), enabled_in("Search")),
+            (mentioned("Desktops"), enabled_in("Desktops")),
+            (mentioned("Tray"), enabled_in("Tray")),
+        ];
+
+        strip_retired_lists(
+            &mut self.enabled_widgets,
+            &mut self.installed_widgets,
+            &mut self.widget_order,
+            &mut self.dock_item_order,
+        );
+        self.widget_density_overrides
+            .retain(|id, _| !is_retired_list_widget(id));
+        for profile in &mut self.profiles {
+            strip_retired_lists(
+                &mut profile.enabled_widgets,
+                &mut profile.installed_widgets,
+                &mut profile.widget_order,
+                &mut profile.dock_item_order,
+            );
+        }
+        // A retired provider flag must not survive into `validate()`.
+        self.ai_usage_providers &= !ai_providers::RETIRED_BIT;
+        if legacy[0].0 {
+            self.show_search_button = legacy[0].1;
+        }
+        if legacy[1].0 {
+            self.show_task_view_button = legacy[1].1;
+        }
+        if legacy[2].0 {
+            self.show_tray_button = legacy[2].1;
+        }
+
+        // AiUsage -> one widget per provider.
+        let has_ai_usage = self
+            .enabled_widgets
+            .iter()
+            .chain(self.installed_widgets.iter())
+            .chain(self.widget_order.iter())
+            .chain(self.dock_item_order.iter())
+            .any(|id| {
+                id.eq_ignore_ascii_case("AiUsage") || id.eq_ignore_ascii_case("widget:AiUsage")
+            })
+            || self.widget_density_overrides.contains_key("AiUsage");
+        if has_ai_usage {
+            let bits = self.ai_usage_providers;
+            let enabled: Vec<String> = ai_providers::WIDGETS
+                .iter()
+                .filter(|(bit, _)| bits & *bit != 0)
+                .map(|(_, id)| (*id).to_owned())
+                .collect();
+            let all_ids: Vec<String> = ai_providers::WIDGETS
+                .iter()
+                .map(|(_, id)| (*id).to_owned())
+                .collect();
+            expand_ai_usage_lists(
+                &mut self.enabled_widgets,
+                &mut self.installed_widgets,
+                &mut self.widget_order,
+                &mut self.dock_item_order,
+                &enabled,
+                &all_ids,
+            );
+            if let Some(density) = self.widget_density_overrides.remove("AiUsage") {
+                for (_, id) in ai_providers::WIDGETS {
+                    self.widget_density_overrides.insert(id.to_owned(), density);
+                }
+            }
+            for profile in &mut self.profiles {
+                expand_ai_usage_lists(
+                    &mut profile.enabled_widgets,
+                    &mut profile.installed_widgets,
+                    &mut profile.widget_order,
+                    &mut profile.dock_item_order,
+                    &enabled,
+                    &all_ids,
+                );
+            }
+            self.ai_usage_providers = 0;
+        }
+
+        // reference treats an absent InstalledWidgets list as "exactly the enabled widgets" and merges
+        // enabled IDs into it when applying a profile. Older port builds wrote only the enabled
+        // list (and snake_case IDs), leaving files that `Validate()` rejected wholesale. Repair
+        // the invariant here instead of resetting every setting to defaults.
+        self.canonicalize_widget_keys();
+
+        // Tray pins: trim, drop invalid/duplicate keys, cap at the reference limit.
+        let mut seen = BTreeSet::new();
+        self.user_pinned_background_apps.retain(|key| {
+            let trimmed = key.trim();
+            !trimmed.is_empty()
+                && trimmed.len() <= MAX_PINNED_TRAY_KEY_LEN
+                && seen.insert(trimmed.to_ascii_lowercase())
+        });
+        self.user_pinned_background_apps
+            .truncate(MAX_PINNED_TRAY_ICONS);
+    }
+}
+
+// ---- reference DockSettingsStore.IsValid() parity ----
+
+/// Application data directory: `%LOCALAPPDATA%\OpenTaskbar` (shared with reference).
+/// Kept here as a facade because every Rust consumer already calls this name.
+pub fn app_data_dir() -> PathBuf {
+    crate::paths::shared_app_data_dir()
+}
+
+pub fn settings_path() -> PathBuf {
+    crate::paths::settings_path()
+}
+
+/// `FullBackupArchive.CurrentVersion`. Any other manifest version is unsupported.
+pub const BACKUP_MANIFEST_VERSION: u64 = 1;
+
+/// Backs up an unusable settings file without replacing the original, like reference
+/// `DockSettingsStore.BackupInvalidSettingsFile`.
+pub fn backup_invalid_settings(path: &Path) {
+    // Millisecond resolution plus a sequence keeps two rejects in the same second from
+    // overwriting each other's backup.
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64);
+    let sequence = INVALID_BACKUP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    let backup = path.with_file_name(format!("settings.json.invalid-{stamp}-{sequence}"));
+    // Keep the original in place: one malformed field must not destroy the only copy.
+    let _ = fs::copy(path, backup);
+}
+
+/// Mirrors the `FullBackupArchive` manifest gate: `inspect_backup` must reject archives whose
+/// `manifest.json` carries a `Version` other than 1 (reference rejects the v99 probe archive).
+/// `None` means the entry is missing. reference deserializes the manifest case-insensitively.
+pub fn backup_manifest_version_supported(manifest: Option<&[u8]>) -> bool {
+    let Some(raw) = manifest else {
+        return false;
+    };
+    let Ok(value) = serde_json::from_slice::<Value>(raw) else {
+        return false;
+    };
+    value
+        .get("Version")
+        .or_else(|| value.get("version"))
+        .and_then(Value::as_u64)
+        == Some(BACKUP_MANIFEST_VERSION)
+}
+
+pub fn read_to_string_with_retry(path: &Path) -> io::Result<String> {
+    #[cfg(windows)]
+    {
+        const BACKOFF_MS: [u64; 5] = [10, 20, 40, 80, 160];
+        for delay_ms in BACKOFF_MS {
+            match fs::read_to_string(path) {
+                Ok(raw) => return Ok(raw),
+                Err(err)
+                    if err.kind() == io::ErrorKind::PermissionDenied
+                        || matches!(err.raw_os_error(), Some(5 | 32 | 33)) =>
+                {
+                    std::thread::sleep(std::time::Duration::from_millis(delay_ms));
+                }
+                Err(err) => return Err(err),
+            }
+        }
+        fs::read_to_string(path)
+    }
+    #[cfg(not(windows))]
+    {
+        fs::read_to_string(path)
+    }
+}
+
+/// Loads and validates settings from `path`, retrying transient Windows sharing violations.
+/// Unlike [`load_from`], I/O, JSON parse, and validation failures return `Err` instead of
+/// silently falling back to defaults.
+pub fn try_load_from(path: &Path) -> io::Result<DockSettings> {
+    let raw = read_to_string_with_retry(path)?;
+    let clean = raw.trim_start_matches('\u{feff}');
+    let normalized = normalize_legacy_json(clean);
+    let mut settings = serde_json::from_str::<DockSettings>(&normalized).map_err(|error| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("unreadable settings ({error})"),
+        )
+    })?;
+    settings.migrate_legacy();
+    settings.dock_opacity = settings.dock_opacity.clamp(0.0, 1.0);
+    settings.dock_scale = settings.dock_scale.clamp(0.75, 1.5);
+    settings.dynamic_island_opacity = settings.dynamic_island_opacity.clamp(0.1, 1.0);
+    settings.surface_opacity = settings.surface_opacity.clamp(0.1, 1.0);
+    settings.glass_blur_sigma = settings.glass_blur_sigma.clamp(0.0, 36.0);
+    settings.glass_saturation = settings.glass_saturation.clamp(0.8, 1.8);
+    settings.glass_edge_glow = settings.glass_edge_glow.clamp(0.0, 1.0);
+    settings.ui_font_size = settings.ui_font_size.clamp(9.0, 24.0);
+    let errors = settings.validate();
+    if errors.is_empty() {
+        Ok(settings)
+    } else {
+        Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("invalid settings rejected ({errors:?})"),
+        ))
+    }
+}
+
+/// Loads settings from `path`. Corrupt JSON and settings that fail the `IsValid()` rules both
+/// fall back to defaults and leave a timestamped backup of the rejected file behind.
+pub fn load_from(path: &Path) -> DockSettings {
+    match try_load_from(path) {
+        Ok(settings) => settings,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => DockSettings::default(),
+        Err(err) if err.kind() == io::ErrorKind::InvalidData => {
+            let message = err.to_string();
+            if message.starts_with("invalid settings rejected") {
+                crate::log::warn(format!(
+                    "settings: {message}; using defaults from {}",
+                    path.display()
+                ));
+                crate::log::report_error("ErrorDockSettingsInvalid", &[]);
+            } else {
+                crate::log::warn(format!(
+                    "settings: {message}; using defaults from {}",
+                    path.display()
+                ));
+                crate::log::report_error("ErrorDockSettingsRead", &[]);
+            }
+            backup_invalid_settings(path);
+            DockSettings::default()
+        }
+        Err(err) => {
+            crate::log::warn(format!(
+                "settings: failed to read {} ({err}); using defaults",
+                path.display()
+            ));
+            DockSettings::default()
+        }
+    }
+}
+
+/// Writes the six reference-facing alias keys next to their Rust canonical keys so a settings.json
+/// produced by the port loses nothing when the reference build reads it. Profiles use `Widgets` as their
+/// only alias in `DockProfile`.
+pub fn write_settings_aliases(root: &mut Map<String, Value>, settings: &DockSettings) {
+    let layout = if settings.full_width {
+        "FullWidth"
+    } else {
+        "Floating"
+    };
+    for (key, val) in [
+        ("EnabledWidgets", json!(settings.enabled_widgets)),
+        ("Widgets", json!(settings.enabled_widgets)),
+        ("ShowClockWidget", json!(settings.show_clock_widget)),
+        ("ShowClock", json!(settings.show_clock_widget)),
+        (
+            "ShowSystemStatsWidget",
+            json!(settings.show_system_stats_widget),
+        ),
+        ("ShowSystemStats", json!(settings.show_system_stats_widget)),
+        ("FullWidth", json!(settings.full_width)),
+        ("Layout", json!(layout)),
+        ("FocusMode", json!(settings.focus_mode)),
+        ("FocusModeEnabled", json!(settings.focus_mode)),
+        (
+            "UserPinnedBackgroundApps",
+            json!(settings.user_pinned_background_apps),
+        ),
+        (
+            "PinnedTrayIcons",
+            json!(settings.user_pinned_background_apps),
+        ),
+        (
+            "DynamicIslandEnabled",
+            json!(settings.dynamic_island_enable),
+        ),
+    ] {
+        root.insert(key.to_owned(), val);
+    }
+
+    if let Some(Value::Array(profiles)) = root.get_mut("Profiles") {
+        for (entry, profile) in profiles.iter_mut().zip(settings.profiles.iter()) {
+            if let Value::Object(object) = entry {
+                object.insert("EnabledWidgets".to_owned(), json!(profile.enabled_widgets));
+                object.insert("Widgets".to_owned(), json!(profile.enabled_widgets));
+            }
+        }
+    }
+}
+
+pub static TMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+pub static INVALID_BACKUP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+/// Unique temporary file name for one write. The reference build uses the same
+/// `<file>.<guid>.tmp` scheme; a fixed `settings.json.tmp` would let two
+/// processes race on the same file and corrupt the shared settings.json.
+pub fn unique_settings_tmp(path: &Path) -> PathBuf {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos() as u64);
+    let salt = &nanos as *const u64 as usize as u64;
+    let sequence = TMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    let mut bytes = [0u8; 16];
+    bytes[0..8].copy_from_slice(&nanos.to_le_bytes());
+    bytes[8..12].copy_from_slice(&(std::process::id() as u32).to_le_bytes());
+    bytes[12..16].copy_from_slice(&(sequence as u32 ^ salt as u32).to_le_bytes());
+    // RFC 4122 version 4 / variant 10 layout; uniqueness matters more than CSPRNG quality here.
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    let hex: Vec<String> = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+    let guid = format!(
+        "{}-{}-{}-{}-{}",
+        hex[0..4].concat(),
+        hex[4..6].concat(),
+        hex[6..8].concat(),
+        hex[8..10].concat(),
+        hex[10..16].concat()
+    );
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "settings.json".to_owned());
+    path.with_file_name(format!("{name}.{guid}.tmp"))
+}
+
+#[cfg(windows)]
+pub fn is_transient_windows_lock_error(err: &io::Error) -> bool {
+    err.kind() == io::ErrorKind::PermissionDenied
+        || matches!(err.raw_os_error(), Some(5 | 32 | 33 | 1224))
+}
+
+#[cfg(windows)]
+pub fn encode_wide_null(path: &Path) -> Vec<u16> {
+    use std::os::windows::ffi::OsStrExt;
+    path.as_os_str().encode_wide().chain(Some(0)).collect()
+}
+
+#[cfg(windows)]
+pub fn replace_file_with_retry(tmp: &Path, target: &Path) -> io::Result<()> {
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_ATTRIBUTE_READONLY, GetFileAttributesW, INVALID_FILE_ATTRIBUTES,
+        MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW, SetFileAttributesW,
+    };
+
+    const BACKOFF_MS: [u64; 7] = [10, 20, 40, 80, 160, 250, 400];
+    let tmp_wide = encode_wide_null(tmp);
+    let target_wide = encode_wide_null(target);
+
+    let mut last_err = None;
+    for delay_ms in BACKOFF_MS
+        .iter()
+        .copied()
+        .map(Some)
+        .chain(std::iter::once(None))
+    {
+        // SAFETY: `target_wide` is a null-terminated UTF-16 path.
+        unsafe {
+            let attrs = GetFileAttributesW(target_wide.as_ptr());
+            if attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_READONLY) != 0 {
+                let _ = SetFileAttributesW(target_wide.as_ptr(), attrs & !FILE_ATTRIBUTE_READONLY);
+            }
+        }
+
+        // SAFETY: `tmp_wide` and `target_wide` are valid null-terminated UTF-16 paths.
+        let moved = unsafe {
+            MoveFileExW(
+                tmp_wide.as_ptr(),
+                target_wide.as_ptr(),
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+            )
+        };
+        if moved != 0 {
+            return Ok(());
+        }
+
+        let err = io::Error::last_os_error();
+        if let Some(ms) = delay_ms
+            && is_transient_windows_lock_error(&err)
+        {
+            std::thread::sleep(std::time::Duration::from_millis(ms));
+            last_err = Some(err);
+            continue;
+        }
+        last_err = Some(err);
+        break;
+    }
+
+    let _ = fs::remove_file(tmp);
+    let err = last_err.unwrap_or_else(|| io::Error::other("unknown replace error"));
+    Err(io::Error::new(
+        err.kind(),
+        format!("replace {} failed: {err}", target.display()),
+    ))
+}
+
+#[cfg(not(windows))]
+pub fn replace_file_with_retry(tmp: &Path, target: &Path) -> io::Result<()> {
+    fs::rename(tmp, target)
+}
+
+pub fn write_settings_to(path: &Path, settings: &DockSettings) -> io::Result<()> {
+    // Validate the data that will actually be written. Validating the caller's raw spellings
+    // first rejected repairable IDs (`"stats"` vs `"SystemStats"`, lowercase island orders,
+    // case variants of `custom:` IDs) even though canonicalization fixes them one line later.
+    let mut canonical = settings.clone();
+    canonical.canonicalize_widget_keys();
+    let errors = canonical.validate();
+    if !errors.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("invalid settings rejected ({errors:?})"),
+        ));
+    }
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let mut value = serde_json::to_value(&canonical)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    if let Value::Object(root) = &mut value {
+        write_settings_aliases(root, &canonical);
+    }
+    let json = serde_json::to_string_pretty(&value)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+
+    let tmp = unique_settings_tmp(path);
+    let result = (|| -> io::Result<()> {
+        let mut file = OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        file.write_all(json.as_bytes())?;
+        file.sync_all()?;
+        drop(file);
+        replace_file_with_retry(&tmp, path)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    result
+}
+
+/// Atomically writes settings to `path`, including the reference alias spellings of aliased keys.
+/// Failures are logged instead of being silently swallowed by callers using `let _ = save_to(...)`.
+pub fn save_to(path: &Path, settings: &DockSettings) -> std::io::Result<()> {
+    write_settings_to(path, settings).inspect_err(|error| {
+        crate::log::error(format!(
+            "settings: failed to save {}: {error}",
+            path.display()
+        ));
+    })
+}

@@ -78,4 +78,8 @@ pub(crate) fn modal_loop(mut step: impl FnMut(&MSG) -> ModalStep) {
             ModalStep::Break => break,
         }
     }
+    // A context menu / prompt can make Explorer briefly reassert its taskbar
+    // while our modal loop owns the thread. Re-hide once the popup is gone,
+    // matching the dock's periodic `ensure_hidden` on TIMER_POLL.
+    let _ = opentaskbar_shell::taskbar::ensure_hidden();
 }

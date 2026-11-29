@@ -1,0 +1,1127 @@
+use crate::dock::*;
+
+pub struct WidgetVisual {
+    pub(crate) id: &'static str,
+    pub(crate) width_dips: f32,
+    pub(crate) bg: VisualNode,
+    pub(crate) node: VisualNode,
+    pub(crate) last_key: String,
+}
+
+/// One folder stack drawn as its own native folder icon in the trailing group.
+pub struct StackVisual {
+    pub(crate) path: String,
+    pub(crate) label: String,
+    /// Hover/press backdrop (inside the pill clip).
+    pub(crate) bg: VisualNode,
+    /// Folder icon (in the headroom-capable scroll container so magnification
+    /// can lift it above the pill).
+    pub(crate) icon: VisualNode,
+    pub(crate) bound_source: String,
+    pub(crate) bound_has_icon: bool,
+    pub(crate) bound_surface_gen: u64,
+    pub(crate) scale: f32,
+    pub(crate) scale_velocity: f32,
+    pub(crate) press_scale: f32,
+    pub(crate) press_vel: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResizeEdge {
+    Left,
+    Right,
+    /// Side docks resize vertically by dragging their top/bottom edge.
+    Top,
+    Bottom,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct ScrollMetrics {
+    pub(crate) vp_left: f32,
+    pub(crate) vp_right: f32,
+    pub(crate) max_scroll: f32,
+    pub(crate) offset: f32,
+    pub(crate) shell_start_x: f32,
+    pub(crate) apps_start_x: f32,
+    pub(crate) right_anchor_x: f32,
+    pub(crate) can_scroll_left: bool,
+    pub(crate) can_scroll_right: bool,
+}
+
+/// Computes full-pill horizontal scroll viewport & non-overlapping shell/apps/widgets layout.
+/// `vp_left..vp_right` sits flush inside the dock pill (`pill_left + 1 .. pill_left + pill_w - 1`),
+/// with `CONTENT_EDGE_PAD_DIPS` inner padding on both ends. Content width comes from the same
+/// [`content_strip_width`] helper as pill auto-sizing (#185).
+pub fn compute_scroll_metrics(
+    vp_left: f32,
+    vp_right: f32,
+    apps_w: f32,
+    right_w: f32,
+    shell_w: f32,
+    scroll_offset: f32,
+    alignment: DockContentAlignment,
+) -> ScrollMetrics {
+    let vp_w = (vp_right - vp_left).max(1.0);
+    let content_w = content_strip_width(shell_w, apps_w, right_w, 0.0);
+    let max_scroll = (content_w - vp_w).max(0.0);
+    let offset = scroll_offset.clamp(0.0, max_scroll);
+    // The strip is one contiguous run: `[shell][apps][widgets] | [trail]`.
+    // `content_alignment` positions that *whole* run inside a pill wider than
+    // its content (fixed/percent width, or a dragged custom width). Shifting
+    // only the trailing anchor split the slack into a bogus gap between the
+    // last widget and the trail divider plus a second gap right of the Recycle
+    // Bin. A content-fitted pill has no slack, so Start stays at the inner
+    // edge there; a scrolling strip always starts at the edge.
+    let strip_shift = if max_scroll > 0.5 {
+        0.0
+    } else {
+        content_alignment_offset(vp_w, content_w, alignment)
+    };
+    let shell_start_x = vp_left + CONTENT_EDGE_PAD_DIPS - offset + strip_shift;
+    let apps_start_x = shell_start_x + shell_w;
+    let right_anchor_x = if max_scroll > 0.5 {
+        vp_left + content_w - CONTENT_EDGE_PAD_DIPS - offset
+    } else {
+        (vp_left + content_w - CONTENT_EDGE_PAD_DIPS + strip_shift)
+            .min(vp_right - CONTENT_EDGE_PAD_DIPS)
+    };
+    ScrollMetrics {
+        vp_left,
+        vp_right,
+        max_scroll,
+        offset,
+        shell_start_x,
+        apps_start_x,
+        right_anchor_x,
+        can_scroll_left: max_scroll > 0.5 && offset > 1.0,
+        can_scroll_right: max_scroll > 0.5 && offset < max_scroll - 1.0,
+    }
+}
+
+/// Pill width that exactly holds a content strip plus both viewport insets
+/// (P0-4). Shared by window sizing, live pill geometry and the tests.
+pub fn pill_width_for_content(content_strip_w: f32) -> f32 {
+    (content_strip_w + VIEWPORT_INSET_DIPS * 2.0).max(160.0)
+}
+
+/// Scroll viewport inside a pill: flush with its rounded edges, 1 DIP inset.
+pub fn pill_viewport(pill_left: f32, pill_w: f32) -> (f32, f32) {
+    let vp_left = pill_left + VIEWPORT_INSET_DIPS;
+    let vp_right = (pill_left + pill_w - VIEWPORT_INSET_DIPS).max(vp_left + 1.0);
+    (vp_left, vp_right)
+}
+
+pub fn scroll_min_pill_width(settings: &DockSettings) -> f32 {
+    let base = layout::size_profile(settings).cell;
+    (base * 2.5 + 36.0).max(160.0)
+}
+
+/// DIPs to exclude from the content clip on the left/right edge while the
+/// matching scroll chevron is visible (the chevron band is `SCROLL_EDGE_W_DIPS`).
+pub fn scroll_chevron_insets(can_scroll_left: bool, can_scroll_right: bool) -> (f32, f32) {
+    let band = |shown: bool| if shown { SCROLL_EDGE_W_DIPS } else { 0.0 };
+    (band(can_scroll_left), band(can_scroll_right))
+}
+
+/// Zeroes the corner radii on a clip edge that was inset for a scroll chevron.
+pub fn square_inset_clip_corners(clip: &IDCompositionRectangleClip, left: bool, right: bool) {
+    unsafe {
+        if left {
+            let _ = clip.SetTopLeftRadiusX2(0.0);
+            let _ = clip.SetTopLeftRadiusY2(0.0);
+            let _ = clip.SetBottomLeftRadiusX2(0.0);
+            let _ = clip.SetBottomLeftRadiusY2(0.0);
+        }
+        if right {
+            let _ = clip.SetTopRightRadiusX2(0.0);
+            let _ = clip.SetTopRightRadiusY2(0.0);
+            let _ = clip.SetBottomRightRadiusX2(0.0);
+            let _ = clip.SetBottomRightRadiusY2(0.0);
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct ResizeDragState {
+    pub(crate) edge: ResizeEdge,
+    pub(crate) start_screen_x: i32,
+    pub(crate) start_screen_y: i32,
+    pub(crate) start_width_dips: f32,
+}
+
+pub fn resolve_is_dark(theme: AppTheme) -> bool {
+    match theme {
+        AppTheme::Dark => true,
+        AppTheme::Light => false,
+        AppTheme::System => win32::read_system_is_dark(),
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShellButton {
+    Start,
+    Search,
+    TaskView,
+}
+
+impl ShellButton {
+    pub(crate) const ALL: [Self; 3] = [Self::Start, Self::Search, Self::TaskView];
+
+    pub(crate) fn label(self) -> String {
+        match self {
+            Self::Start => loc::t("Start"),
+            Self::Search => loc::t("SearchApps"),
+            Self::TaskView => loc::t("DesktopTaskView"),
+        }
+    }
+
+    pub(crate) fn index(self) -> usize {
+        match self {
+            Self::Start => 0,
+            Self::Search => 1,
+            Self::TaskView => 2,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BounceKind {
+    Launch,
+    Restore,
+}
+
+#[derive(Clone)]
+pub struct DockSlot {
+    pub(crate) key: String,
+    pub(crate) pinned: bool,
+    pub(crate) label: String,
+    pub(crate) launch_path: String,
+    pub(crate) aumid: Option<String>,
+    pub(crate) icon_source: String,
+    pub(crate) icon_candidates: Vec<String>,
+    pub(crate) rep_hwnd: Option<isize>,
+    pub(crate) windows: Vec<PreviewItem>,
+    pub(crate) is_foreground: bool,
+    pub(crate) scale: f32,
+    pub(crate) scale_velocity: f32,
+    pub(crate) slide_x: f32,
+    pub(crate) slide_vel_x: f32,
+    pub(crate) press_scale: f32,
+    pub(crate) press_vel: f32,
+    pub(crate) bounce_started: Option<Instant>,
+    pub(crate) bounce_kind: BounceKind,
+    pub(crate) open_started: Option<Instant>,
+    pub(crate) close_started: Option<Instant>,
+    pub(crate) indicator_presence: f32,
+    pub(crate) indicator_presence_vel: f32,
+    pub(crate) indicator_active: f32,
+    pub(crate) indicator_active_vel: f32,
+    /// 4.5s attention pulse animation triggered by `HSHELL_FLASH`.
+    pub(crate) attention_started: Option<Instant>,
+    /// Static amber attention highlight retained after pulse finishes until focused or closed.
+    pub(crate) attention_active: bool,
+    /// `EVENT_SYSTEM_ALERT` count merged with window-title unread counts.
+    pub(crate) alert_badge: u32,
+    /// Notification badge count painted on the icon (`UNREAD_DOT_BADGE` = compact red dot).
+    pub(crate) badge: u32,
+    /// When `Some(gidx)`, this slot represents `settings.app_groups[gidx]`
+    /// with the 1st member icon in front and the 2nd member icon stacked behind.
+    pub(crate) group_index: Option<usize>,
+    pub(crate) secondary_icon_source: Option<String>,
+    pub(crate) secondary_icon_candidates: Vec<String>,
+    pub(crate) secondary_rep_hwnd: Option<isize>,
+    pub(crate) secondary_label: Option<String>,
+}
+
+impl DockSlot {
+    pub(crate) fn hwnds(&self) -> Vec<usize> {
+        self.windows.iter().map(|w| w.hwnd).collect()
+    }
+
+    pub(crate) fn is_exiting(&self) -> bool {
+        !self.pinned && self.close_started.is_some()
+    }
+
+    pub(crate) fn layout_fraction(&self, now: Instant) -> f32 {
+        if self.is_exiting() {
+            1.0 - close_progress(self.close_started, now)
+        } else if self.open_started.is_some() {
+            cubic_ease_out(open_progress(self.open_started, now))
+        } else {
+            1.0
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct DragState {
+    pub(crate) idx: usize,
+    pub(crate) start_x: f32,
+    pub(crate) current_x: f32,
+    pub(crate) grab_offset_x: f32,
+    pub(crate) active: bool,
+    /// Pinned slot whose center 40% merge zone the pointer is currently inside.
+    pub(crate) merge_candidate: Option<usize>,
+    /// Confirmed merge target after holding inside the center 40% zone for ~220ms.
+    pub(crate) merge_target: Option<usize>,
+}
+
+pub struct SlotVisuals {
+    pub(crate) secondary_icon: Option<VisualNode>,
+    pub(crate) icon: VisualNode,
+    pub(crate) dot: VisualNode,
+    pub(crate) dot_clip: Option<IDCompositionRectangleClip>,
+    pub(crate) badge: Option<VisualNode>,
+    pub(crate) badge_count: u32,
+    pub(crate) bound_source: String,
+    pub(crate) bound_has_icon: bool,
+    pub(crate) bound_surface_gen: u64,
+    pub(crate) bound_secondary_source: String,
+    pub(crate) bound_secondary_has_icon: bool,
+    pub(crate) bound_secondary_surface_gen: u64,
+    pub(crate) bound_dot_state: u8,
+    pub(crate) fading: bool,
+}
+
+pub struct TrayPinVisual {
+    pub(crate) bg: VisualNode,
+    pub(crate) icon: VisualNode,
+    pub(crate) source: String,
+    pub(crate) has_icon: bool,
+    pub(crate) bound_surface_gen: u64,
+    pub(crate) label: String,
+    pub(crate) hover_scale: f32,
+    pub(crate) hover_vel: f32,
+    pub(crate) press_scale: f32,
+    pub(crate) press_vel: f32,
+}
+
+pub struct TooltipCache {
+    pub(crate) text: String,
+    pub(crate) width_dips: f32,
+    pub(crate) height_dips: f32,
+}
+
+#[derive(Clone)]
+pub struct LoadedIconSurface {
+    pub(crate) surface: IDCompositionSurface,
+    pub(crate) generation: u64,
+    /// When > 0, a lower-priority cached fallback candidate is displayed while
+    /// higher-priority candidates `candidates[..upgrade_prefix_len]` still qualify
+    /// for background extraction/upgrade.
+    pub(crate) upgrade_prefix_len: usize,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum IconCacheProbe<T> {
+    PrimaryHit(T),
+    FallbackHit {
+        surface: T,
+        upgrade_prefix_len: usize,
+    },
+    Miss,
+}
+
+pub fn probe_cached_icon_candidates<T>(
+    candidates: &[String],
+    mut lookup: impl FnMut(&str) -> Option<T>,
+) -> IconCacheProbe<T> {
+    for (idx, cand) in candidates.iter().enumerate() {
+        if let Some(surface) = lookup(cand) {
+            return if idx == 0 {
+                IconCacheProbe::PrimaryHit(surface)
+            } else {
+                IconCacheProbe::FallbackHit {
+                    surface,
+                    upgrade_prefix_len: idx,
+                }
+            };
+        }
+    }
+    IconCacheProbe::Miss
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IconRetryState {
+    pub(crate) attempts: u8,
+    pub(crate) next_retry: Instant,
+    pub(crate) signature: Vec<String>,
+}
+
+pub fn icon_retry_backoff(attempts: u8) -> Duration {
+    let idx = usize::from(attempts.saturating_sub(1)).min(ICON_RETRY_BACKOFF_MS.len() - 1);
+    Duration::from_millis(ICON_RETRY_BACKOFF_MS[idx])
+}
+
+impl IconRetryState {
+    pub(crate) fn should_attempt(
+        existing: Option<&Self>,
+        signature: &[String],
+        now: Instant,
+    ) -> bool {
+        let Some(state) = existing else {
+            return true;
+        };
+        if state.signature != signature {
+            return true;
+        }
+        state.attempts <= ICON_RETRY_MAX_ATTEMPTS && now >= state.next_retry
+    }
+
+    pub(crate) fn record_failure(
+        existing: Option<&Self>,
+        signature: Vec<String>,
+        now: Instant,
+    ) -> Self {
+        let prev_attempts = existing
+            .filter(|state| state.signature == signature)
+            .map_or(0, |state| state.attempts);
+        let attempts = prev_attempts.saturating_add(1);
+        Self {
+            attempts,
+            next_retry: now + icon_retry_backoff(attempts),
+            signature,
+        }
+    }
+}
+
+pub struct IconLoadRequest {
+    pub(crate) key: String,
+    pub(crate) candidates: Vec<String>,
+    pub(crate) rep_hwnd: Option<isize>,
+}
+
+pub struct IconLoadResult {
+    pub(crate) key: String,
+    pub(crate) signature: Vec<String>,
+    pub(crate) icon: Option<RawIcon>,
+}
+
+pub type IconBatchQueue = Arc<Mutex<Vec<Vec<IconLoadResult>>>>;
+pub type FolderSnapshotQueue = Arc<Mutex<Vec<FolderSnapshotResult>>>;
+pub type DipRect = (f32, f32, f32, f32);
+
+pub struct DockState {
+    pub(crate) hwnd: usize,
+    pub(crate) monitor: MonitorInfo,
+    pub(crate) all_monitors: Vec<MonitorInfo>,
+    pub(crate) dpi: f32,
+    pub(crate) is_dark: bool,
+    pub(crate) reload_msg: u32,
+    pub(crate) settings: DockSettings,
+    /// Cached WS-1 effective geometry/density for this monitor.
+    pub(crate) effective: EffectiveMetrics,
+    pub(crate) pins: Vec<PinnedApp>,
+    pub(crate) slots: Vec<DockSlot>,
+    /// Window snapshot from the last async `sync_slots` call, reused by auto-hide overlap checks.
+    pub(crate) running_windows: Vec<RunningWindow>,
+    /// Worker replies to `enumerate_windows_async`; the UI thread only drains them.
+    pub(crate) window_snapshot_rx: Option<mpsc::Receiver<Vec<RunningWindow>>>,
+    pub(crate) window_snapshot_in_flight: bool,
+    pub(crate) last_window_snapshot: Option<Instant>,
+    /// Mouse-driven chip rebuilds collapse into one per frame budget.
+    pub(crate) last_widget_refresh: Option<Instant>,
+    /// Secondary docks either mirror the main strip or reserve a light shelf.
+    pub(crate) is_secondary: bool,
+    pub(crate) light_strip: bool,
+    pub(crate) appbar_registered: bool,
+    /// Reason/tag passed to `appbar::register` so shutdown removes the same
+    /// AppBar instance (light shelf vs #178 mirror dock).
+    pub(crate) appbar_reason: &'static str,
+    pub(crate) dcomp: DcompEngine,
+    pub(crate) spatial_glass: Option<design::spatial_glass::SpatialGlassHost>,
+    pub(crate) pill: PillNodes,
+    pub(crate) shell_bgs: [VisualNode; 3],
+    pub(crate) shell_icons: [VisualNode; 3],
+    pub(crate) shell_bg_hover: IDCompositionSurface,
+    pub(crate) shell_bg_press: IDCompositionSurface,
+    pub(crate) divider: VisualNode,
+    pub(crate) scroll_container: VisualNode,
+    pub(crate) scroll_clip: IDCompositionRectangleClip,
+    /// Rounded capsule clip matching the dock pill inner geometry for widgets and pill-bound
+    /// controls so overflowing cards never poke past the pill's rounded corners.
+    pub(crate) pill_scroll_container: VisualNode,
+    pub(crate) pill_scroll_clip: IDCompositionRectangleClip,
+    pub(crate) scroll_prev_node: VisualNode,
+    pub(crate) scroll_next_node: VisualNode,
+    pub(crate) scroll_prev_surf: IDCompositionSurface,
+    pub(crate) scroll_prev_hover_surf: IDCompositionSurface,
+    pub(crate) scroll_next_surf: IDCompositionSurface,
+    pub(crate) scroll_next_hover_surf: IDCompositionSurface,
+    pub(crate) widget_divider: VisualNode,
+    pub(crate) tray_bg: VisualNode,
+    pub(crate) tray_node: VisualNode,
+    pub(crate) tray_pin_visuals: Vec<TrayPinVisual>,
+    pub(crate) bin_bg: VisualNode,
+    pub(crate) bin_node: VisualNode,
+    pub(crate) bin_empty_surf: IDCompositionSurface,
+    pub(crate) bin_full_surf: IDCompositionSurface,
+    pub(crate) bin_surf_px: f32,
+    pub(crate) bin_is_full: bool,
+    pub(crate) widget_visuals: Vec<WidgetVisual>,
+    /// One native folder icon per `settings.stack_folders` entry (none on a light strip).
+    pub(crate) stack_visuals: Vec<StackVisual>,
+    /// Shared in-memory folder snapshot cache (zero synchronous `read_dir` on hover/click).
+    pub(crate) folder_snapshots: FolderSnapshotCache,
+    pub(crate) pending_folder_snapshots: FolderSnapshotQueue,
+    /// `imageres.dll,-3` folder icon used until a stack's own icon resolves.
+    pub(crate) folder_fallback_surf: Option<IDCompositionSurface>,
+    pub(crate) hovered_stack: Option<usize>,
+    pub(crate) pressed_stack: Option<usize>,
+    /// Pointer x while over the folder stacks (in-place magnification only).
+    pub(crate) stack_hover_x: Option<f32>,
+    /// Declared before `widget_runtime` so the islands (which hold a
+    /// `dynamic_island::SharedRuntime` into it) are destroyed first on drop.
+    pub(crate) dynamic_island: Option<dynamic_island::DynamicIslandManager>,
+    /// The single widget runtime shared with every Dynamic Island. Boxed so its
+    /// address stays stable while `DockState` moves.
+    pub(crate) widget_runtime: Box<WidgetRuntime>,
+    /// ShrinkPriority compaction factor per widget while the dock overflows.
+    pub(crate) widget_shrink: HashMap<&'static str, f32>,
+    /// Current ambient-mode dim level (`1.0` = full opacity).
+    pub(crate) ambient_opacity: f32,
+    /// OLED care inputs sampled on the 2 s widget tick.
+    pub(crate) oled_low_battery: bool,
+    pub(crate) oled_night_light: bool,
+    /// Start of the burn-in shift cycle and the last applied shift.
+    pub(crate) burn_in_epoch: Instant,
+    pub(crate) burn_in_applied: (i32, i32),
+    /// Resolved pill corner radius (user override > theme-pack `DockRadius` > profile),
+    /// shared by the pill surfaces, the glass host and the scroll clip.
+    pub(crate) pill_radius_dips: f32,
+    pub(crate) show_desktop_corner: Option<ShowDesktopCorner>,
+    pub(crate) dot_active: IDCompositionSurface,
+    pub(crate) dot_attention: IDCompositionSurface,
+    pub(crate) badge_dot_surf: IDCompositionSurface,
+    pub(crate) icon_surfaces: HashMap<String, LoadedIconSurface>,
+    pub(crate) next_icon_surface_gen: u64,
+    pub(crate) icon_retries: HashMap<String, IconRetryState>,
+    pub(crate) fallback_surfaces: HashMap<String, IDCompositionSurface>,
+    pub(crate) in_flight_icons: HashSet<String>,
+    pub(crate) pending_icons: IconBatchQueue,
+    pub(crate) slot_visuals: Vec<SlotVisuals>,
+    pub(crate) drag_ghost: VisualNode,
+    pub(crate) drag_ghost_source: Option<(String, u64)>,
+    pub(crate) tooltip_node: VisualNode,
+    pub(crate) tooltip_cache: Option<TooltipCache>,
+    pub(crate) preview: Option<Box<PreviewPopup>>,
+    pub(crate) preview_pending_idx: Option<usize>,
+    pub(crate) hover_mouse_x: Option<f32>,
+    pub(crate) hovered_idx: Option<usize>,
+    pub(crate) hovered_shell: Option<ShellButton>,
+    pub(crate) hovered_tray: bool,
+    pub(crate) hovered_tray_pin: Option<usize>,
+    pub(crate) hovered_bin: bool,
+    pub(crate) hovered_widget: Option<&'static str>,
+    pub(crate) hovered_widget_sub: Option<u8>,
+    /// Widget whose 350 ms hover-intent timer is currently armed.
+    pub(crate) hover_intent_armed_for: Option<&'static str>,
+    /// Hover intent fired; the rich flyout is opened on the next message-loop step.
+    pub(crate) hover_flyout_pending: Option<String>,
+    /// A flyout owns the UI thread; hover must not arm/open a second one.
+    pub(crate) hover_flyout_open: bool,
+    /// Widget whose pointer capture must be released on `WM_LBUTTONUP`.
+    pub(crate) hover_capture_id: Option<String>,
+    pub(crate) hovered_scroll: Option<bool>,
+    pub(crate) hovered_resize: Option<ResizeEdge>,
+    pub(crate) pressed_idx: Option<usize>,
+    pub(crate) pressed_shell: Option<ShellButton>,
+    /// Start-menu state sampled on pointer down (cached, no UI-thread EnumWindows).
+    /// The open/close decision is made from this snapshot alone on pointer up.
+    pub(crate) pressed_shell_start_was_open: bool,
+    /// Last real application foreground before Start opened. A Start window that
+    /// is foreground at press time is never stored as a restore target.
+    pub(crate) start_restore_hwnd: usize,
+    /// Foreground application captured before any flyout takes focus; restored
+    /// when the flyout is dismissed (`DockFlyout` focus lifecycle).
+    pub(crate) flyout_focus_return: usize,
+    /// Debounce stamp for the Start toggle (open + immediate close race).
+    pub(crate) start_toggle_last: Option<Instant>,
+    pub(crate) pressed_tray: bool,
+    pub(crate) pressed_tray_pin: Option<String>,
+    pub(crate) pressed_bin: bool,
+    pub(crate) pressed_widget: Option<&'static str>,
+    pub(crate) pressed_scroll: Option<bool>,
+    pub(crate) drag: Option<DragState>,
+    pub(crate) resize_drag: Option<ResizeDragState>,
+    /// Keyboard navigation cursor over dock slots.
+    pub(crate) keyboard_idx: Option<usize>,
+    /// Cached peak magnification scale for the current hover session.
+    pub(crate) session_max_scale: f32,
+    /// Resting scroll metrics frozen when a hover session starts, so the fisheye
+    /// targets (rest centers) cannot drift while the strip magnifies. Cleared on
+    /// mouse leave / layout changes and once the arch has fully decayed.
+    pub(crate) hover_rest_sm: Option<ScrollMetrics>,
+    /// macOS fixed-point shift `p - f(p)` applied to the live strip (expanding docks).
+    pub(crate) fisheye_shift: f32,
+    /// Last pointer used for the fixed-point anchor, kept while the arch decays.
+    pub(crate) fisheye_anchor_x: Option<f32>,
+    /// Pairs `WH_MOUSE_LL`-routed wheel notches with their `WM_MOUSEWHEEL` twins.
+    pub(crate) wheel_dedup: layout::WheelDedup,
+    /// Last foreground window outside OpenTaskbar (Keyboard Layout widget target).
+    pub(crate) keyboard_target_hwnd: usize,
+    /// Fisheye scale/velocity of the three shell glyphs (Start/Search/TaskView).
+    /// They share the app-icon spring and gate but have their own spring state.
+    pub(crate) shell_scales: [f32; 3],
+    pub(crate) shell_velocities: [f32; 3],
+    pub(crate) shell_press_scales: [f32; 3],
+    pub(crate) shell_press_vels: [f32; 3],
+    /// Trailing button (Tray / Recycle Bin) hover and tactile press springs.
+    pub(crate) tray_hover_scale: f32,
+    pub(crate) tray_hover_vel: f32,
+    pub(crate) tray_press_scale: f32,
+    pub(crate) tray_press_vel: f32,
+    pub(crate) bin_hover_scale: f32,
+    pub(crate) bin_hover_vel: f32,
+    pub(crate) bin_press_scale: f32,
+    pub(crate) bin_press_vel: f32,
+    /// Last applied scroll-chevron inset state so `square_inset_clip_corners` marks dirty only on change.
+    pub(crate) last_scroll_clip_inset: (bool, bool),
+    /// Tracks whether the 50 ms `TIMER_WINDOW_CLOSE` timer is currently armed.
+    pub(crate) window_close_timer_armed: bool,
+    /// Display power setting notification handle (`GUID_SESSION_DISPLAY_STATUS`).
+    pub(crate) power_notify: HPOWERNOTIFY,
+    /// True while the Windows session is locked (`WTS_SESSION_LOCK`).
+    pub(crate) session_locked: bool,
+    /// True while the monitor display is powered off (`GUID_SESSION_DISPLAY_STATUS == 0`).
+    pub(crate) display_off: bool,
+    /// True when `RegisterShellHookWindow` succeeded for this dock window.
+    pub(crate) shell_hook_registered: bool,
+    /// 450 ms drag-hover bring-to-front gesture.
+    pub(crate) drag_hover_started: Option<Instant>,
+    /// Smart auto-hide rescans only on a genuine shell/foreground change, never
+    /// from a mouse event or the 200 ms revealed-guard tick. Even then the 1 s
+    /// `last_overlap_scan` throttle applies.
+    pub(crate) overlap_dirty: bool,
+    pub(crate) last_overlap_scan: Option<Instant>,
+    pub(crate) cached_overlap: bool,
+    /// Cached result of the throttled fullscreen scan used to hide a secondary
+    /// dock while a game owns **its own** monitor (#179). A fullscreen window on
+    /// a different display must never hide this dock.
+    pub(crate) last_fullscreen_scan: Option<Instant>,
+    pub(crate) fullscreen_on_own_monitor: bool,
+    /// Cached `flyout_reposition::is_anchored()` answer (>=2 s TTL). The 200 ms
+    /// guard tick reads the cache instead of validating the Start process.
+    pub(crate) cached_anchored: Option<(Instant, bool)>,
+    pub(crate) last_anchor_pending: bool,
+    pub(crate) last_start_menu_open: bool,
+    /// Deduplicates 1000 Hz `WM_MOUSEMOVE` floods at identical coordinates.
+    pub(crate) last_mouse_move: Option<(f32, f32)>,
+    /// `WM_APP_SETTINGS_RELOAD` is posted once; the idle message performs the save + reload.
+    pub(crate) settings_reload_pending: bool,
+    /// Rate-limits animation wake-ups to one per VSync frame (>=8 ms).
+    pub(crate) last_animation_request: Option<Instant>,
+    /// Dynamic Island page/expanded state (headless policy, shared with the dock host).
+    pub(crate) island: IslandState,
+    pub(crate) scroll_offset: f32,
+    pub(crate) scroll_target: f32,
+    pub(crate) scroll_pan: Option<(f32, f32, bool)>,
+    pub(crate) tracking_mouse: bool,
+    /// Auto-hide smooth animation (`0.0` = fully shown, `1.0` = slid off edge).
+    pub(crate) hide_progress: f32,
+    pub(crate) hide_vel: f32,
+    pub(crate) hide_opacity_applied: f32,
+    pub(crate) target_hidden: bool,
+    /// Single Win-key grace deadline shared by the low-level hook, keyboard
+    /// navigation and direct Win32 key paths (#164). Always armed through
+    /// `arm_win_key_reveal` so the setting gate cannot be bypassed.
+    pub(crate) win_key_reveal_until: Option<Instant>,
+    pub(crate) last_frame: Option<Instant>,
+    pub(crate) last_window_rect: Option<(i32, i32, i32, i32)>,
+    pub(crate) anim_signal: Arc<(Mutex<bool>, Condvar)>,
+    pub(crate) tick_pending: Arc<AtomicBool>,
+    pub(crate) shutdown: Arc<AtomicBool>,
+    pub(crate) target_fps: Arc<AtomicU32>,
+}
+
+impl DockState {
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn new(
+        hwnd: usize,
+        monitor: MonitorInfo,
+        reload_msg: u32,
+        settings: DockSettings,
+        pins: Vec<PinnedApp>,
+        initial_slots: Vec<DockSlot>,
+        initial_running: Vec<RunningWindow>,
+        initial_rect: (i32, i32, i32, i32),
+        is_secondary: bool,
+        light_strip: bool,
+    ) -> windows::core::Result<Self> {
+        let dpi = monitor.dpi_scale;
+        // Theme pack, Windows accent and editor overrides must be live before the
+        // first surface is drawn so startup matches a later live reload.
+        crate::design::theme::sync_from_settings(&settings);
+        let is_dark = resolve_is_dark(settings.theme);
+        set_win_key_reveal_gate(&settings);
+        let dcomp = DcompEngine::new(hwnd)?;
+        let profile = layout::size_profile(&settings);
+        let base = profile.cell;
+        let pill_h = pill_height_dips(&settings);
+        // `IconPack.CornerRadius` = 16/19/22 per profile; an explicit user
+        // override in settings still wins.
+        let radius = settings
+            .dock_corner_radius
+            .map(|r| r.clamp(0, 32) as f32)
+            .unwrap_or(profile.radius);
+
+        let pal = design::palette(is_dark);
+        let (pill_rgb, bd_rgb, hover_rgb, press_rgb, div_rgb, dot_act_rgb) = if is_dark {
+            (
+                pal.dock_pill,
+                (0xff, 0xff, 0xff, 0.11),
+                (0xff, 0xff, 0xff, 0.10),
+                (0xff, 0xff, 0xff, 0.16),
+                (0xff, 0xff, 0xff, 0.14),
+                (0xff, 0xff, 0xff, 1.0),
+            )
+        } else {
+            (
+                pal.dock_pill,
+                (0x18, 0x18, 0x1b, 0.11),
+                (0x18, 0x18, 0x1b, 0.07),
+                (0x18, 0x18, 0x1b, 0.13),
+                (0x18, 0x18, 0x1b, 0.14),
+                (0x18, 0x18, 0x1b, 0.95),
+            )
+        };
+
+        let glass_cfg = design::spatial_glass::SpatialGlassConfig::from_settings(
+            &settings,
+            settings.dock_background,
+            settings.dock_opacity,
+            is_dark,
+            false,
+        );
+        let spatial_glass = if glass_cfg.enabled {
+            design::spatial_glass::SpatialGlassHost::attach(hwnd, false, glass_cfg)
+        } else {
+            None
+        };
+        let glass_host_active = spatial_glass
+            .as_ref()
+            .is_some_and(design::spatial_glass::SpatialGlassHost::is_enabled);
+        let has_custom_border = settings.dock_border_color.is_some()
+            || (settings.dock_border_thickness - 1.0).abs() > 0.05;
+
+        let true_black = settings.dock_background == SurfaceBackground::TrueBlack;
+        let bg_alpha = match settings.dock_background {
+            SurfaceBackground::None => 0.0_f32,
+            SurfaceBackground::Solid => 0.98_f32,
+            SurfaceBackground::Glass if glass_host_active => 0.0_f32,
+            SurfaceBackground::Glass => (settings.dock_opacity.clamp(0.1, 1.0) * 0.88) as f32,
+            // OLED care: a fully opaque black capsule with no tint, rim or shadow.
+            SurfaceBackground::TrueBlack => 1.0_f32,
+        };
+        let bd_alpha = if settings.dock_background == SurfaceBackground::None
+            || true_black
+            || (glass_host_active && !has_custom_border)
+        {
+            0.0
+        } else {
+            bd_rgb.3
+        };
+        let user_bd = settings
+            .dock_border_color
+            .as_deref()
+            .and_then(design::parse_hex_rgb)
+            .unwrap_or((bd_rgb.0, bd_rgb.1, bd_rgb.2));
+        let pill_bg = if true_black {
+            (0_u8, 0_u8, 0_u8)
+        } else {
+            (pill_rgb.0, pill_rgb.1, pill_rgb.2)
+        };
+        let pill = dcomp.create_pill_nodes(
+            radius * dpi,
+            pill_h * dpi,
+            (pill_bg.0, pill_bg.1, pill_bg.2, bg_alpha),
+            (user_bd.0, user_bd.1, user_bd.2, bd_alpha),
+            dpi,
+            settings.dock_border_thickness.clamp(0.0, 8.0) as f32,
+            true_black,
+        )?;
+
+        let shell_px = (base * dpi).ceil() as u32;
+        let shell_accent = design::palette(is_dark).accent;
+        let shell_bg_hover = dcomp.create_shell_pill_surface(
+            shell_px,
+            10.0 * dpi,
+            hover_rgb,
+            is_dark,
+            false,
+            shell_accent,
+        )?;
+        let shell_bg_press = dcomp.create_shell_pill_surface(
+            shell_px,
+            10.0 * dpi,
+            press_rgb,
+            is_dark,
+            true,
+            shell_accent,
+        )?;
+        let shell_bgs = [
+            dcomp.create_node()?,
+            dcomp.create_node()?,
+            dcomp.create_node()?,
+        ];
+        let glyph_px = ((base * 0.68).max(22.0) * dpi).ceil() as u32;
+        let shell_icons = [
+            {
+                let n = dcomp.create_node()?;
+                let s = dcomp.create_shell_glyph_surface(ShellGlyph::Start, glyph_px, is_dark)?;
+                n.set_content(Some(&s));
+                n
+            },
+            {
+                let n = dcomp.create_node()?;
+                let s = dcomp.create_shell_glyph_surface(ShellGlyph::Search, glyph_px, is_dark)?;
+                n.set_content(Some(&s));
+                n
+            },
+            {
+                let n = dcomp.create_node()?;
+                let s =
+                    dcomp.create_shell_glyph_surface(ShellGlyph::TaskView, glyph_px, is_dark)?;
+                n.set_content(Some(&s));
+                n
+            },
+        ];
+
+        let div_surf = dcomp.create_rounded_rect_surface(
+            (1.5 * dpi).ceil() as u32,
+            (26.0 * dpi).ceil() as u32,
+            0.75 * dpi,
+            div_rgb,
+        )?;
+        let divider = dcomp.create_node()?;
+        divider.set_content(Some(&div_surf));
+        let scroll_container = dcomp.create_node()?;
+        let scroll_clip = dcomp.create_rect_clip()?;
+        scroll_container.set_clip(&scroll_clip);
+        let pill_scroll_container = dcomp.create_node()?;
+        let pill_scroll_clip = dcomp.create_rect_clip()?;
+        pill_scroll_container.set_clip(&pill_scroll_clip);
+        let se_w_px = (SCROLL_EDGE_W_DIPS * dpi).ceil() as u32;
+        let se_h_px = (pill_h * dpi).ceil() as u32;
+        let scroll_prev_surf = dcomp.create_scroll_edge_surface(
+            true,
+            se_w_px,
+            se_h_px,
+            radius * dpi,
+            pill_rgb,
+            is_dark,
+            false,
+            dpi,
+        )?;
+        let scroll_prev_hover_surf = dcomp.create_scroll_edge_surface(
+            true,
+            se_w_px,
+            se_h_px,
+            radius * dpi,
+            pill_rgb,
+            is_dark,
+            true,
+            dpi,
+        )?;
+        let scroll_next_surf = dcomp.create_scroll_edge_surface(
+            false,
+            se_w_px,
+            se_h_px,
+            radius * dpi,
+            pill_rgb,
+            is_dark,
+            false,
+            dpi,
+        )?;
+        let scroll_next_hover_surf = dcomp.create_scroll_edge_surface(
+            false,
+            se_w_px,
+            se_h_px,
+            radius * dpi,
+            pill_rgb,
+            is_dark,
+            true,
+            dpi,
+        )?;
+        let scroll_prev_node = dcomp.create_node()?;
+        scroll_prev_node.set_content(Some(&scroll_prev_surf));
+        scroll_prev_node.hide();
+        let scroll_next_node = dcomp.create_node()?;
+        scroll_next_node.set_content(Some(&scroll_next_surf));
+        scroll_next_node.hide();
+        let widget_divider = dcomp.create_node()?;
+        widget_divider.set_content(Some(&div_surf));
+
+        let tray_bg = dcomp.create_node()?;
+        tray_bg.hide();
+        let tray_node = dcomp.create_node()?;
+        let tray_surf =
+            dcomp.create_shell_glyph_surface(ShellGlyph::TrayChevron, glyph_px, is_dark)?;
+        tray_node.set_content(Some(&tray_surf));
+
+        let bin_bg = dcomp.create_node()?;
+        bin_bg.hide();
+        let bin_node = dcomp.create_node()?;
+        let (bin_empty_surf, bin_full_surf, bin_surf_px) = match (
+            icon_cache::extract_recycle_bin_icon(false)
+                .and_then(|raw| dcomp.create_app_icon_surface(&raw).ok()),
+            icon_cache::extract_recycle_bin_icon(true)
+                .and_then(|raw| dcomp.create_app_icon_surface(&raw).ok()),
+        ) {
+            // The Recycle Bin is extracted at 128 px for crispness: scale by its
+            // real surface size, not the 64 px app-icon size.
+            (Some(empty), Some(full)) => (empty, full, icon_cache::RECYCLE_BIN_ICON_PX as f32),
+            _ => (
+                dcomp.create_shell_glyph_surface(ShellGlyph::RecycleBinEmpty, glyph_px, is_dark)?,
+                dcomp.create_shell_glyph_surface(ShellGlyph::RecycleBinFull, glyph_px, is_dark)?,
+                glyph_px as f32,
+            ),
+        };
+        let bin_is_full = widgets::is_recycle_bin_non_empty();
+        bin_node.set_content(Some(if bin_is_full {
+            &bin_full_surf
+        } else {
+            &bin_empty_surf
+        }));
+        let folder_fallback_surf = icon_cache::extract_default_folder_icon()
+            .and_then(|raw| dcomp.create_app_icon_surface(&raw).ok());
+
+        let corner_h = pill_h + settings.dock_bottom_gap_pixels.max(0) as f32;
+        let all_monitors = win32::enumerate_monitors();
+        let mut widget_runtime = Box::<WidgetRuntime>::default();
+        widget_runtime.tick(&settings);
+        let dynamic_island = if !is_secondary {
+            // SAFETY: the runtime is boxed (stable address), owned by this `DockState`
+            // next to the manager, which is declared (and therefore dropped) first; both
+            // live on this UI thread.
+            let shared = unsafe { dynamic_island::SharedRuntime::new(&mut widget_runtime) };
+            let mut mgr = dynamic_island::DynamicIslandManager::new(shared);
+            mgr.apply(&settings, &all_monitors, is_dark);
+            sync_island_alert_forwarding(&settings);
+            Some(mgr)
+        } else {
+            None
+        };
+        let show_desktop_corner = ShowDesktopCorner::new_for_edge(
+            effective_edge(&settings),
+            monitor.clone(),
+            corner_h,
+            is_dark,
+            settings.show_desktop_button,
+        );
+
+        let dot_h_px = (3.5 * dpi).ceil() as u32;
+        let dot_active = dcomp.create_rounded_rect_surface(
+            (16.0 * dpi).ceil() as u32,
+            dot_h_px,
+            1.75 * dpi,
+            dot_act_rgb,
+        )?;
+        let dot_attention = dcomp.create_rounded_rect_surface(
+            (16.0 * dpi).ceil() as u32,
+            dot_h_px,
+            1.75 * dpi,
+            (0xff, 0x9f, 0x0a, 1.0),
+        )?;
+        let badge_dot_px = (10.0 * dpi).ceil().max(6.0) as u32;
+        let badge_dot_surf = dcomp.create_rounded_rect_surface(
+            badge_dot_px,
+            badge_dot_px,
+            badge_dot_px as f32 * 0.5,
+            (0xe8, 0x11, 0x23, 1.0),
+        )?;
+
+        let drag_ghost = dcomp.create_node()?;
+        drag_ghost.hide();
+        let tooltip_node = dcomp.create_node()?;
+        tooltip_node.hide();
+
+        let preview = PreviewPopup::new(move || unsafe {
+            let _ = PostMessageW(hwnd as HWND, WM_APP_PREVIEW_LEAVE, 0, 0);
+        });
+
+        let anim_signal = Arc::new((Mutex::new(false), Condvar::new()));
+        let tick_pending = Arc::new(AtomicBool::new(false));
+        let shutdown = Arc::new(AtomicBool::new(false));
+
+        let initial_fps = Self::compute_target_fps(&settings, &monitor.device_name);
+        crate::ui::flyout::set_motion_prefs(
+            effective_animations_enabled(settings.animations_enabled, settings.focus_mode),
+            initial_fps,
+        );
+        let target_fps = Arc::new(AtomicU32::new(initial_fps));
+        let effective = EffectiveMetrics::for_monitor(&settings, monitor.width() as f32 / dpi, dpi);
+        let mut state = Self {
+            hwnd,
+            monitor,
+            all_monitors,
+            dpi,
+            is_dark,
+            reload_msg,
+            settings,
+            effective,
+            pins,
+            slots: initial_slots,
+            running_windows: initial_running,
+            window_snapshot_rx: None,
+            window_snapshot_in_flight: false,
+            last_window_snapshot: None,
+            last_widget_refresh: None,
+            is_secondary,
+            light_strip,
+            appbar_registered: false,
+            appbar_reason: "secondary-light-strip",
+            dcomp,
+            spatial_glass,
+            pill,
+            shell_bgs,
+            shell_icons,
+            shell_bg_hover,
+            shell_bg_press,
+            divider,
+            scroll_container,
+            scroll_clip,
+            pill_scroll_container,
+            pill_scroll_clip,
+            scroll_prev_node,
+            scroll_next_node,
+            scroll_prev_surf,
+            scroll_prev_hover_surf,
+            scroll_next_surf,
+            scroll_next_hover_surf,
+            widget_divider,
+            tray_bg,
+            tray_node,
+            tray_pin_visuals: Vec::new(),
+            bin_bg,
+            bin_node,
+            bin_empty_surf,
+            bin_full_surf,
+            bin_surf_px,
+            bin_is_full,
+            widget_visuals: Vec::new(),
+            stack_visuals: Vec::new(),
+            folder_snapshots: FolderSnapshotCache::default(),
+            pending_folder_snapshots: Arc::new(Mutex::new(Vec::new())),
+            folder_fallback_surf,
+            hovered_stack: None,
+            pressed_stack: None,
+            stack_hover_x: None,
+            dynamic_island,
+            widget_runtime,
+            widget_shrink: HashMap::new(),
+            ambient_opacity: 1.0,
+            oled_low_battery: false,
+            oled_night_light: false,
+            burn_in_epoch: Instant::now(),
+            burn_in_applied: (0, 0),
+            pill_radius_dips: radius,
+            show_desktop_corner,
+            dot_active,
+            dot_attention,
+            badge_dot_surf,
+            icon_surfaces: HashMap::new(),
+            next_icon_surface_gen: 1,
+            icon_retries: HashMap::new(),
+            fallback_surfaces: HashMap::new(),
+            in_flight_icons: HashSet::new(),
+            pending_icons: Arc::new(Mutex::new(Vec::new())),
+            slot_visuals: Vec::new(),
+            drag_ghost,
+            drag_ghost_source: None,
+            tooltip_node,
+            tooltip_cache: None,
+            preview,
+            preview_pending_idx: None,
+            hover_mouse_x: None,
+            hovered_idx: None,
+            hovered_shell: None,
+            hovered_tray: false,
+            hovered_tray_pin: None,
+            hovered_bin: false,
+            hovered_widget: None,
+            hovered_widget_sub: None,
+            hover_intent_armed_for: None,
+            hover_flyout_pending: None,
+            hover_flyout_open: false,
+            hover_capture_id: None,
+            hovered_scroll: None,
+            hovered_resize: None,
+            pressed_idx: None,
+            pressed_shell: None,
+            pressed_shell_start_was_open: false,
+            start_restore_hwnd: 0,
+            flyout_focus_return: 0,
+            start_toggle_last: None,
+            pressed_tray: false,
+            pressed_tray_pin: None,
+            pressed_bin: false,
+            pressed_widget: None,
+            pressed_scroll: None,
+            drag: None,
+            resize_drag: None,
+            keyboard_idx: None,
+            session_max_scale: layout::HOVER_SCALE,
+            hover_rest_sm: None,
+            fisheye_shift: 0.0,
+            fisheye_anchor_x: None,
+            wheel_dedup: layout::WheelDedup::default(),
+            keyboard_target_hwnd: 0,
+            shell_scales: [1.0; 3],
+            shell_velocities: [0.0; 3],
+            shell_press_scales: [1.0; 3],
+            shell_press_vels: [0.0; 3],
+            tray_hover_scale: 1.0,
+            tray_hover_vel: 0.0,
+            tray_press_scale: 1.0,
+            tray_press_vel: 0.0,
+            bin_hover_scale: 1.0,
+            bin_hover_vel: 0.0,
+            bin_press_scale: 1.0,
+            bin_press_vel: 0.0,
+            last_scroll_clip_inset: (false, false),
+            window_close_timer_armed: false,
+            power_notify: 0,
+            session_locked: false,
+            display_off: false,
+            shell_hook_registered: false,
+            drag_hover_started: None,
+            overlap_dirty: true,
+            last_overlap_scan: None,
+            cached_overlap: false,
+            last_fullscreen_scan: None,
+            fullscreen_on_own_monitor: false,
+            cached_anchored: None,
+            last_anchor_pending: false,
+            last_start_menu_open: false,
+            last_mouse_move: None,
+            settings_reload_pending: false,
+            last_animation_request: None,
+            island: IslandState::new(Vec::new()),
+            scroll_offset: 0.0,
+            scroll_target: 0.0,
+            scroll_pan: None,
+            tracking_mouse: false,
+            hide_progress: 0.0,
+            hide_vel: 0.0,
+            hide_opacity_applied: 1.0,
+            target_hidden: false,
+            win_key_reveal_until: None,
+            last_frame: None,
+            last_window_rect: Some(initial_rect),
+            anim_signal,
+            tick_pending,
+            shutdown,
+            target_fps,
+        };
+        // Startup takes the same themed path as a live reload (OLED inputs, theme-pack
+        // pill/indicator/radius tokens); it ends with `rebuild_visual_tree`.
+        state.sample_oled_inputs();
+        state.rebuild_theme_surfaces();
+        state.refresh_widgets();
+        state.request_missing_icons();
+        state.update_visuals();
+        state.spawn_vsync_thread();
+        Ok(state)
+    }
+}

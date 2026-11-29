@@ -235,6 +235,7 @@ mod imp {
         }
         let device = device.ok_or(windows::Win32::Foundation::E_FAIL)?;
         *device_guard = Some(device.clone());
+        drop(device_guard);
         Ok(device)
     }
 
@@ -253,6 +254,7 @@ mod imp {
         let dxgi_device: IDXGIDevice = shared_d3d11_device()?.cast()?;
         let device = unsafe { factory.CreateDevice(&dxgi_device)? };
         *resource_guard = Some((factory.clone(), device.clone()));
+        drop(resource_guard);
         Ok((factory, device))
     }
 
@@ -1668,106 +1670,5 @@ pub use imp::{DCompForeground, SpatialGlassHost, configure_host_backdrop_window}
 pub(crate) use imp::{shared_d2d_resources, shared_d3d11_device};
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn glass_radius_preserves_square_corners_and_fits_surface() {
-        for dpi in [1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0] {
-            let width = (120.0_f32 * dpi).round();
-            let height = (40.0_f32 * dpi).round();
-            assert_eq!(glass_radius_px(0.0, width, height), 0.0);
-            assert_eq!(glass_radius_px(dpi, width, height), dpi.round());
-            assert_eq!(glass_radius_px(500.0, width, height), height * 0.5);
-        }
-    }
-
-    #[test]
-    fn spatial_glass_is_enabled_only_in_glass_mode() {
-        let s = DockSettings::default();
-        assert!(
-            SpatialGlassConfig::from_settings(&s, SurfaceBackground::Glass, 0.9, true, false)
-                .enabled
-        );
-        assert!(
-            !SpatialGlassConfig::from_settings(&s, SurfaceBackground::Solid, 0.9, true, false)
-                .enabled
-        );
-        assert!(
-            !SpatialGlassConfig::from_settings(&s, SurfaceBackground::None, 0.9, true, false)
-                .enabled
-        );
-        assert!(
-            !SpatialGlassConfig::from_settings(&s, SurfaceBackground::TrueBlack, 0.9, true, false)
-                .enabled
-        );
-    }
-
-    #[test]
-    fn oled_glow_reduction_disables_rim_and_pointer_light() {
-        let s = DockSettings {
-            oled_reduce_glow_enabled: true,
-            ..DockSettings::default()
-        };
-        let cfg = SpatialGlassConfig::from_settings(&s, SurfaceBackground::Glass, 0.9, true, false);
-        assert!(cfg.enabled, "glow reduction must not turn glass off");
-        assert_eq!(cfg.edge_glow, 0.0);
-        assert!(!cfg.pointer_light);
-        assert!(cfg.tint_alpha > 0.0, "the glass body tint stays intact");
-    }
-
-    #[test]
-    fn clear_crystal_defaults_and_clamping_match_verified_lab_values() {
-        let s = DockSettings::default();
-        let dark =
-            SpatialGlassConfig::from_settings(&s, SurfaceBackground::Glass, 0.9, true, false);
-        assert!((dark.blur_sigma - 9.0).abs() < 0.01);
-        assert!((dark.saturation - 1.32).abs() < 0.01);
-        assert!((dark.edge_glow - 0.88).abs() < 0.01);
-        assert!((dark.tint_alpha - 0.1215).abs() < 0.01);
-        assert!(dark.pointer_light);
-
-        let light =
-            SpatialGlassConfig::from_settings(&s, SurfaceBackground::Glass, 0.9, false, true);
-        assert!((light.tint_alpha - 0.18).abs() < 0.01);
-        assert!(light.top_flush);
-
-        let extreme = DockSettings {
-            glass_blur_sigma: 999.0,
-            glass_saturation: -5.0,
-            glass_edge_glow: f64::NAN,
-            ..DockSettings::default()
-        };
-        let clamped =
-            SpatialGlassConfig::from_settings(&extreme, SurfaceBackground::Glass, 2.0, true, false);
-        assert_eq!(clamped.blur_sigma, 36.0);
-        assert_eq!(clamped.saturation, 0.8);
-        assert_eq!(clamped.edge_glow, 0.88);
-    }
-
-    #[test]
-    fn with_theme_tint_applies_only_in_glass_mode() {
-        let s = DockSettings::default();
-        let tint = Some((0x1E, 0x1E, 0x2E));
-        let rim = Some((0xCB, 0xA6, 0xF7));
-
-        let glass =
-            SpatialGlassConfig::from_settings(&s, SurfaceBackground::Glass, 0.9, true, false)
-                .with_theme_tint(tint, rim);
-        assert!(glass.enabled);
-        assert_eq!(glass.tint_rgb, tint);
-        assert_eq!(glass.rim_rgb, rim);
-
-        for mode in [
-            SurfaceBackground::TrueBlack,
-            SurfaceBackground::Solid,
-            SurfaceBackground::None,
-        ] {
-            let disabled = SpatialGlassConfig::from_settings(&s, mode, 0.9, true, false)
-                .with_theme_tint(tint, rim);
-            assert!(!disabled.enabled, "{mode:?}");
-            assert_eq!(disabled.tint_rgb, None, "{mode:?}");
-            assert_eq!(disabled.rim_rgb, None, "{mode:?}");
-        }
-    }
-}
+#[path = "../../tests/unit/design/spatial_glass_tests.rs"]
+mod tests;

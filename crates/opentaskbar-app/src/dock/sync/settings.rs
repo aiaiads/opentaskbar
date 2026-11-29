@@ -1,0 +1,156 @@
+use crate::dock::*;
+
+impl DockState {
+    pub(crate) fn reload_settings_live(&mut self) {
+        // A settings change may disable previews or reorder the dock: close any
+        // modal picker instead of leaving a stale snapshot on screen.
+        window_picker::request_close_all();
+        let next = settings::load_from(&settings::settings_path());
+        if monitor_topology_changed(&self.settings, &next)
+            || ((self.settings.show_on_all_monitors || !self.monitor.is_primary)
+                && (self.settings.auto_hide != next.auto_hide))
+        {
+            self.settings = next;
+            if !REBUILD_DOCKS.swap(true, Ordering::SeqCst) {
+                unsafe {
+                    PostQuitMessage(0);
+                }
+            }
+            return;
+        }
+        // Re-resolve WS-1 effective geometry/density for this monitor before any
+        // rebuild; the cached values feed every subsequent hot-path frame.
+        self.effective = EffectiveMetrics::for_monitor(&next, self.mon_w_dips(), self.dpi);
+        self.settings = next;
+        window_picker::set_picker_enabled(self.settings.previews_enabled);
+        set_win_key_reveal_gate(&self.settings);
+        crate::apply_native_flyout_reposition(&self.settings);
+        self.refresh_shell_button_anchors();
+        // The Settings window runs in a separate process: apply its language change here too.
+        loc::set_language(&self.settings.language);
+        design::fonts::apply_settings(&self.settings);
+        let theme_dir = if self.settings.theme_pack.trim().is_empty() {
+            None
+        } else {
+            Some(
+                std::env::var_os("LOCALAPPDATA")
+                    .map(std::path::PathBuf::from)
+                    .unwrap_or_else(std::env::temp_dir)
+                    .join("OpenTaskbar")
+                    .join("Themes")
+                    .join(&self.settings.theme_pack),
+            )
+        };
+        crate::platform::icon_pack::set_active_pack(theme_dir.as_deref());
+        // Live theme engine: theme pack, Windows accent layer, icon pack and editor
+        // token overrides are re-synced before any surface is rebuilt.
+        crate::design::theme::sync_from_settings(&self.settings);
+        // `ui_font_family` / `ui_font_size` / `InterfaceFont` apply immediately.
+        self.dcomp.clear_text_format_cache();
+        self.sample_oled_inputs();
+        if !self.settings.ambient_mode_enabled {
+            self.set_ambient_dim(false);
+        }
+        if !self.is_secondary {
+            register_global_hotkeys(self.hwnd as HWND, &self.settings);
+        }
+        // Reconcile in place: `start_host()` would keep the existing icon set frozen and
+        // filtering pins through the registry snapshot would drop raw-path pins.
+        if self.settings.user_pinned_background_apps.is_empty() {
+            tray_host::stop_host();
+        } else {
+            tray_host::reconcile_host(&self.settings.user_pinned_background_apps);
+        }
+        self.hovered_tray_pin = None;
+        self.pressed_tray_pin = None;
+        self.all_monitors = win32::enumerate_monitors();
+        let updated_fps = Self::compute_target_fps(&self.settings, &self.monitor.device_name);
+        self.target_fps.store(updated_fps, Ordering::Relaxed);
+        crate::ui::flyout::set_motion_prefs(self.animations_effective(), updated_fps);
+        self.is_dark = resolve_is_dark(self.settings.theme);
+        if let Some(ref mut island) = self.dynamic_island {
+            island.apply(&self.settings, &self.all_monitors, self.is_dark);
+        }
+        sync_island_alert_forwarding(&self.settings);
+        self.pins = load_effective_pins(&self.settings);
+        for wv in &mut self.widget_visuals {
+            wv.last_key.clear();
+        }
+        self.tooltip_cache = None;
+        self.rebuild_theme_surfaces();
+        if let Some(ref corner) = self.show_desktop_corner {
+            let corner_h = self
+                .effective
+                .height_dips
+                .unwrap_or_else(|| pill_height_dips(&self.settings))
+                + if self.settings.dock_height_mode == DockHeightMode::Fill {
+                    0.0
+                } else {
+                    self.settings.dock_bottom_gap_pixels.max(0) as f32
+                };
+            corner.update_for_edge(
+                effective_edge(&self.settings),
+                self.monitor.clone(),
+                corner_h,
+                self.is_dark,
+                self.settings.show_desktop_button,
+            );
+        }
+        if !self.is_secondary {
+            let auto_hide = self.settings.auto_hide != AutoHideMode::Disabled;
+            let desired_total_dips = self
+                .effective
+                .height_dips
+                .unwrap_or_else(|| pill_height_dips(&self.settings))
+                + self.effective.bottom_inset_dips()
+                + if self.settings.dock_height_mode == DockHeightMode::Fill {
+                    0.0
+                } else {
+                    VERTICAL_EDGE_GAP
+                };
+            let desired_total_px = (desired_total_dips * self.dpi).ceil() as i32;
+            opentaskbar_shell::taskbar::update_replacement_settings(
+                self.hwnd,
+                auto_hide,
+                if self.monitor.is_primary {
+                    desired_total_px
+                } else {
+                    0
+                },
+            );
+        } else if self.appbar_registered && self.settings.auto_hide != AutoHideMode::Disabled {
+            opentaskbar_shell::appbar::unregister(self.hwnd, self.appbar_reason);
+            self.appbar_registered = false;
+        }
+        // Preserve the user's current scroll position across widget additions/removals so
+        // removing a widget never snaps the taskbar back to the leading edge; clamp safely
+        // to the updated strip bounds after visuals and window size are synced.
+        let preserved_scroll = self.scroll_target.max(0.0);
+        self.hovered_widget = None;
+        self.hovered_widget_sub = None;
+        self.hovered_stack = None;
+        self.hovered_idx = None;
+        self.hovered_scroll = None;
+        self.tooltip_cache = None;
+        self.tooltip_node.hide();
+        self.sync_slots(false);
+        // Bring widget and folder-stack visuals in line with the new settings
+        // *before* sizing the window. Sizing first measured the previous
+        // widget/stack set, and the later `sync_widget_visuals` rebuild never
+        // re-sized, so enabling widgets left the window (and the pill clamped
+        // to it) at the old width with a scrolling strip.
+        let widgets_rebuilt = self.sync_widget_visuals();
+        if !widgets_rebuilt && self.stack_visuals_stale() {
+            self.rebuild_visual_tree();
+        }
+        self.sync_window_bounds();
+        let max_scroll = self.live_scroll_metrics().max_scroll;
+        let clamped_scroll = preserved_scroll.clamp(0.0, max_scroll);
+        self.scroll_offset = clamped_scroll;
+        self.scroll_target = clamped_scroll;
+        // Settings reload is a deliberate full rebuild, not a hot-path wake-up.
+        let _ = self.refresh_widgets();
+        self.evaluate_auto_hide();
+        self.update_visuals();
+    }
+}

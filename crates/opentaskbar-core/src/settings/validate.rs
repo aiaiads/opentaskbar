@@ -1,0 +1,561 @@
+use crate::settings::*;
+
+pub fn is_finite(value: f64) -> bool {
+    value.is_finite()
+}
+
+pub fn clock_date_style_name(style: ClockDateStyle) -> &'static str {
+    match style {
+        ClockDateStyle::DayAndShortDate => "DayAndShortDate",
+        ClockDateStyle::ShortDateOnly => "ShortDateOnly",
+        ClockDateStyle::NumericDate => "NumericDate",
+        ClockDateStyle::Hidden => "Hidden",
+    }
+}
+
+pub fn clock_date_format_name(format: ClockDateFormat) -> &'static str {
+    match format {
+        ClockDateFormat::System => "System",
+        ClockDateFormat::DdMmYyyy => "DdMmYyyy",
+        ClockDateFormat::DdMmYy => "DdMmYy",
+        ClockDateFormat::MmDdYyyy => "MmDdYyyy",
+        ClockDateFormat::YyyyMmDd => "YyyyMmDd",
+        ClockDateFormat::DdMmYyyyDots => "DdMmYyyyDots",
+    }
+}
+
+pub fn island_visibility_name(mode: DynamicIslandVisibilityMode) -> &'static str {
+    match mode {
+        DynamicIslandVisibilityMode::Always => "Always",
+        DynamicIslandVisibilityMode::DesktopOnly => "DesktopOnly",
+    }
+}
+
+pub fn is_safe_theme_id(id: &str) -> bool {
+    let id = id.trim();
+    !id.is_empty()
+        && id.chars().count() <= 120
+        && id
+            .chars()
+            .all(|c| c.is_alphanumeric() || c == '-' || c == '_')
+        && !id.contains("..")
+}
+
+pub fn is_border_valid(thickness: f64, color: Option<&str>) -> bool {
+    is_finite(thickness)
+        && (0.0..=12.0).contains(&thickness)
+        && color.is_none_or(|value| {
+            let trimmed = value.trim();
+            trimmed.is_empty()
+                || (trimmed.starts_with('#')
+                    && matches!(trimmed.len(), 7 | 9)
+                    && trimmed[1..].bytes().all(|byte| byte.is_ascii_hexdigit()))
+        })
+}
+
+/// Key used by `StringComparer.OrdinalIgnoreCase` (invariant simple uppercase, no culture).
+pub fn ordinal_ignore_case_key(value: &str) -> String {
+    culture_ignore_case_key(value, false)
+}
+
+pub fn has_duplicates_ignore_case(values: &[String]) -> bool {
+    let mut seen = BTreeSet::new();
+    values
+        .iter()
+        .any(|value| !seen.insert(ordinal_ignore_case_key(value)))
+}
+
+pub fn has_duplicate_keys_ignore_case<'a>(mut keys: impl Iterator<Item = &'a String>) -> bool {
+    let mut seen = BTreeSet::new();
+    keys.any(|key| !seen.insert(ordinal_ignore_case_key(key)))
+}
+
+/// Key used by `StringComparer.CurrentCultureIgnoreCase`. The full culture table is not
+/// available in `core`, so the persisted UI language selects the one casing rule that changes
+/// equality decisions: Turkish (`i`/`İ` and `I`/`ı` pairs). Everything else uses invariant
+/// uppercase, matching the ordinal comparer reference uses for the remaining settings.
+pub fn culture_ignore_case_key(value: &str, turkish: bool) -> String {
+    let mut key = String::with_capacity(value.len());
+    for c in value.chars() {
+        if turkish {
+            match c {
+                'i' => key.push('\u{0130}'), // Turkish: i -> İ
+                'ı' => key.push('I'),        // Turkish: ı -> I
+                _ => key.extend(c.to_uppercase()),
+            }
+        } else {
+            key.extend(c.to_uppercase());
+        }
+    }
+    key
+}
+
+pub fn contains_blank(values: &[String]) -> bool {
+    values.iter().any(|value| value.trim().is_empty())
+}
+
+impl DockSettings {
+    pub(crate) fn extra_f64(&self, key: &str, default: f64) -> f64 {
+        self.extra
+            .get(key)
+            .and_then(Value::as_f64)
+            .unwrap_or(default)
+    }
+
+    pub(crate) fn extra_str(&self, key: &str) -> Option<&str> {
+        self.extra.get(key).and_then(Value::as_str)
+    }
+
+    pub(crate) fn stats_meter_bits(&self) -> u64 {
+        match self.extra.get("StatsMeters") {
+            Some(Value::Number(number)) => number.as_u64().unwrap_or(0),
+            Some(Value::String(text)) => text.split(',').fold(0u64, |bits, token| {
+                bits | match token.trim() {
+                    "Cpu" => stats_meters::CPU,
+                    "Memory" => stats_meters::MEMORY,
+                    "Gpu" => stats_meters::GPU,
+                    "GpuTemperature" => stats_meters::GPU_TEMPERATURE,
+                    _ => 0,
+                }
+            }),
+            None => self.stats_meters as u64,
+            _ => 0,
+        }
+    }
+
+    /// Returns one stable code per violated reference validation rule; empty means valid.
+    pub fn validate(&self) -> Vec<&'static str> {
+        let mut errors: Vec<&'static str> = Vec::new();
+        let turkish = self.language.trim().to_ascii_lowercase().starts_with("tr");
+
+        // Width / height / spacing & focus ranges (reference sliders).
+        for (value, lo, hi, code) in [
+            (
+                self.dock_width_pixels,
+                100,
+                5000,
+                "DockWidthPixelsOutOfRange",
+            ),
+            (
+                self.dock_width_percent,
+                10,
+                100,
+                "DockWidthPercentOutOfRange",
+            ),
+            (
+                self.dock_height_pixels,
+                24,
+                400,
+                "DockHeightPixelsOutOfRange",
+            ),
+            (
+                self.dock_height_percent,
+                2,
+                25,
+                "DockHeightPercentOutOfRange",
+            ),
+            (
+                self.dock_top_gap_pixels,
+                0,
+                200,
+                "DockTopGapPixelsOutOfRange",
+            ),
+            (
+                self.dock_top_gap_percent,
+                0,
+                100,
+                "DockTopGapPercentOutOfRange",
+            ),
+            (
+                self.dock_bottom_gap_pixels,
+                0,
+                200,
+                "DockBottomGapPixelsOutOfRange",
+            ),
+            (
+                self.dock_bottom_gap_percent,
+                0,
+                100,
+                "DockBottomGapPercentOutOfRange",
+            ),
+            (self.focus_minutes, 1, 90, "FocusMinutesOutOfRange"),
+            (
+                self.focus_break_minutes,
+                1,
+                30,
+                "FocusBreakMinutesOutOfRange",
+            ),
+            (self.focus_sessions, 1, 8, "FocusSessionsOutOfRange"),
+        ] {
+            if !(lo..=hi).contains(&value) {
+                errors.push(code);
+            }
+        }
+
+        // Surface opacity/border rules. The WIP port has typed fields; reference JSON values that were
+        // not claimed by a typed field remain in `extra` and are checked there as well.
+        let surface_opacity = if self.extra.contains_key("SurfaceOpacity") {
+            self.extra_f64("SurfaceOpacity", 0.9)
+        } else {
+            self.surface_opacity
+        };
+        if !is_finite(surface_opacity) || !(0.1..=1.0).contains(&surface_opacity) {
+            errors.push("SurfaceOpacityOutOfRange");
+        }
+        for (code, value) in [
+            ("DockOpacityOutOfRange", self.dock_opacity),
+            ("MenuOpacityOutOfRange", self.menu_opacity),
+            ("WidgetOpacityOutOfRange", self.widget_opacity),
+            ("SettingsOpacityOutOfRange", self.settings_opacity),
+        ] {
+            if !is_finite(value) || !(0.0..=1.0).contains(&value) {
+                errors.push(code);
+            }
+        }
+        for (thickness, color) in [
+            (
+                self.dock_border_thickness,
+                self.dock_border_color.as_deref(),
+            ),
+            (
+                self.menu_border_thickness,
+                self.menu_border_color.as_deref(),
+            ),
+            (
+                self.widget_border_thickness,
+                self.widget_border_color.as_deref(),
+            ),
+            (
+                self.settings_border_thickness,
+                self.settings_border_color.as_deref(),
+            ),
+        ] {
+            if !is_border_valid(thickness, color) {
+                errors.push("BorderStyleInvalid");
+                break;
+            }
+        }
+        if !is_finite(self.dock_scale) || !(0.75..=1.5).contains(&self.dock_scale) {
+            errors.push("DockScaleOutOfRange");
+        }
+
+        // Pin order.
+        if let Some(order) = &self.pin_order
+            && (contains_blank(order) || has_duplicates_ignore_case(order))
+        {
+            errors.push("PinOrderInvalid");
+        }
+
+        // Widget subset invariant: enabled Γèå installed, both from the reference supported catalog.
+        if self
+            .enabled_widgets
+            .iter()
+            .any(|id| !is_supported_widget_id(id))
+            || self
+                .installed_widgets
+                .iter()
+                .any(|id| !is_supported_widget_id(id))
+        {
+            errors.push("UnsupportedWidgetId");
+        }
+        if has_duplicates_ignore_case(&self.enabled_widgets)
+            || has_duplicates_ignore_case(&self.installed_widgets)
+        {
+            errors.push("DuplicateWidgetId");
+        }
+        if self.enabled_widgets.iter().any(|id| {
+            !self
+                .installed_widgets
+                .iter()
+                .any(|installed| installed.eq_ignore_ascii_case(id))
+        }) {
+            errors.push("EnabledWidgetNotInstalled");
+        }
+        if contains_blank(&self.widget_order) || has_duplicates_ignore_case(&self.widget_order) {
+            errors.push("WidgetOrderInvalid");
+        }
+        if contains_blank(&self.stack_folders) {
+            errors.push("StackFoldersInvalid");
+        }
+
+        // Hotkeys: presets/custom strings and the launcher-vs-dock conflict.
+        if !HotkeyBinding::is_valid_custom_string(self.custom_launcher_hotkey.as_deref()) {
+            errors.push("CustomLauncherHotkeyInvalid");
+        }
+        if !HotkeyBinding::is_valid_custom_string(self.custom_dock_hotkey.as_deref()) {
+            errors.push("CustomDockHotkeyInvalid");
+        }
+        let launcher =
+            HotkeyBinding::resolve(self.launcher_hotkey, self.custom_launcher_hotkey.as_deref());
+        let dock = HotkeyBinding::resolve(self.dock_hotkey, self.custom_dock_hotkey.as_deref());
+        if HotkeyBinding::equals_binding(launcher.as_ref(), dock.as_ref()) {
+            errors.push("HotkeysConflict");
+        }
+        for (key, error_code) in [
+            ("IslandToggleHotkey", "IslandToggleHotkeyInvalid"),
+            ("OcrHotkey", "OcrHotkeyInvalid"),
+            ("ScreenshotHotkey", "ScreenshotHotkeyInvalid"),
+            ("ClipboardHotkey", "ClipboardHotkeyInvalid"),
+        ] {
+            if let Some(value) = self.extra_str(key)
+                && !value.trim().is_empty()
+                && !HotkeyBinding::is_valid_custom_string(Some(value))
+            {
+                errors.push(error_code);
+            }
+        }
+
+        // Profiles: unique names (CurrentCultureIgnoreCase), valid widgets/ranges/hotkeys.
+        let mut profile_names = BTreeSet::new();
+        for profile in &self.profiles {
+            if profile.name.trim().is_empty()
+                || !profile_names.insert(culture_ignore_case_key(&profile.name, turkish))
+            {
+                errors.push("ProfileInvalid");
+                break;
+            }
+            if profile
+                .enabled_widgets
+                .iter()
+                .any(|id| !is_supported_widget_id(id))
+                || profile
+                    .installed_widgets
+                    .iter()
+                    .any(|id| !is_supported_widget_id(id))
+            {
+                errors.push("ProfileWidgetUnsupported");
+                break;
+            }
+            if has_duplicates_ignore_case(&profile.enabled_widgets)
+                || has_duplicates_ignore_case(&profile.installed_widgets)
+                || contains_blank(&profile.widget_order)
+                || has_duplicates_ignore_case(&profile.widget_order)
+                || profile.enabled_widgets.iter().any(|id| {
+                    !profile
+                        .installed_widgets
+                        .iter()
+                        .any(|installed| installed.eq_ignore_ascii_case(id))
+                })
+            {
+                errors.push("ProfileWidgetInvalid");
+                break;
+            }
+            if profile
+                .dock_width_pixels
+                .is_some_and(|v| !(100..=5000).contains(&v))
+                || profile
+                    .dock_width_percent
+                    .is_some_and(|v| !(10..=100).contains(&v))
+            {
+                errors.push("ProfileWidthOutOfRange");
+                break;
+            }
+            if !HotkeyBinding::is_valid_custom_string(profile.custom_launcher_hotkey.as_deref())
+                || !HotkeyBinding::is_valid_custom_string(profile.custom_dock_hotkey.as_deref())
+            {
+                errors.push("ProfileHotkeyInvalid");
+                break;
+            }
+            let profile_launcher = HotkeyBinding::resolve(
+                profile.launcher_hotkey.unwrap_or(HotkeyChoice::Disabled),
+                profile.custom_launcher_hotkey.as_deref(),
+            );
+            let profile_dock = HotkeyBinding::resolve(
+                profile.dock_hotkey.unwrap_or(HotkeyChoice::Disabled),
+                profile.custom_dock_hotkey.as_deref(),
+            );
+            if HotkeyBinding::equals_binding(profile_launcher.as_ref(), profile_dock.as_ref()) {
+                errors.push("ProfileHotkeyConflict");
+                break;
+            }
+        }
+
+        // Groups: unique ids (ordinal ignore case), names (culture ignore case) and paths.
+        let mut group_ids = BTreeSet::new();
+        let mut group_names = BTreeSet::new();
+        let mut group_paths = BTreeSet::new();
+        for group in &self.app_groups {
+            if group.id.trim().is_empty()
+                || group.name.trim().is_empty()
+                || !group_ids.insert(ordinal_ignore_case_key(&group.id))
+                || !group_names.insert(culture_ignore_case_key(&group.name, turkish))
+                || group
+                    .executable_paths
+                    .iter()
+                    .any(|path| !group_paths.insert(ordinal_ignore_case_key(path)))
+            {
+                errors.push("AppGroupsInvalid");
+                break;
+            }
+        }
+
+        // Flags, enum-like extras and misc lengths.
+        if self.stats_meter_bits() & !stats_meters::ALL != 0 {
+            errors.push("StatsMetersInvalid");
+        }
+        if self.ai_usage_providers & !ai_providers::ALL != 0 {
+            errors.push("AiUsageProvidersInvalid");
+        }
+        if self
+            .dock_corner_radius
+            .is_some_and(|radius| !(0..=48).contains(&radius))
+        {
+            errors.push("DockCornerRadiusOutOfRange");
+        }
+        if self.weather_city.len() > 80 {
+            errors.push("WeatherCityTooLong");
+        }
+        if !(15..=300).contains(&self.wireless_battery_poll_seconds) {
+            errors.push("WirelessPollOutOfRange");
+        }
+        if ![0, 10, 20, 30].contains(&self.wireless_battery_low_threshold) {
+            errors.push("WirelessThresholdInvalid");
+        }
+        // reference DockSettingsStore.IsValid(): display-care values must stay inside the
+        // exact slider/dropdown ranges, otherwise the whole file falls back to defaults.
+        if !(5..=120).contains(&self.burn_in_shift_minutes) {
+            errors.push("BurnInShiftMinutesOutOfRange");
+        }
+        if ![0, 10, 20, 30, 50].contains(&self.oled_low_battery_threshold) {
+            errors.push("OledLowBatteryThresholdInvalid");
+        }
+        if ![0, 30, 60, 120].contains(&self.animation_fps_cap) {
+            errors.push("AnimationFpsCapInvalid");
+        }
+        if self.ignored_wireless_devices.len() > 128
+            || contains_blank(&self.ignored_wireless_devices)
+            || self
+                .ignored_wireless_devices
+                .iter()
+                .any(|id| id.len() > 256)
+        {
+            errors.push("IgnoredWirelessDevicesInvalid");
+        }
+        if self.wireless_device_aliases.len() > 128
+            || self.wireless_device_aliases.iter().any(|(key, value)| {
+                key.trim().is_empty()
+                    || key.len() > 256
+                    || value.trim().is_empty()
+                    || value.len() > 120
+            })
+        {
+            errors.push("WirelessDeviceAliasesInvalid");
+        }
+        let theme_pack = if self.theme_pack.trim().is_empty() {
+            self.extra_str("ThemePack").unwrap_or("")
+        } else {
+            self.theme_pack.trim()
+        };
+        if !is_safe_theme_id(theme_pack) && !theme_pack.trim().is_empty() {
+            errors.push("ThemePackInvalid");
+        }
+        if !is_finite(surface_opacity) {
+            errors.push("SurfaceOpacityInvalid");
+        }
+        let island_visibility = self
+            .extra_str("DynamicIslandVisibility")
+            .unwrap_or_else(|| island_visibility_name(self.dynamic_island_visibility));
+        if !island_visibility.eq_ignore_ascii_case("Always")
+            && !island_visibility.eq_ignore_ascii_case("DesktopOnly")
+        {
+            errors.push("IslandVisibilityInvalid");
+        }
+        let date_style = self
+            .extra_str("DateStyle")
+            .unwrap_or_else(|| clock_date_style_name(self.date_style));
+        if !["DayAndShortDate", "ShortDateOnly", "NumericDate", "Hidden"]
+            .iter()
+            .any(|valid| date_style.eq_ignore_ascii_case(valid))
+        {
+            errors.push("DateStyleInvalid");
+        }
+        let date_format = self
+            .extra_str("DateFormat")
+            .unwrap_or_else(|| clock_date_format_name(self.date_format));
+        if ![
+            "System",
+            "DdMmYyyy",
+            "DdMmYy",
+            "MmDdYyyy",
+            "YyyyMmDd",
+            "DdMmYyyyDots",
+        ]
+        .iter()
+        .any(|valid| date_format.eq_ignore_ascii_case(valid))
+        {
+            errors.push("DateFormatInvalid");
+        }
+
+        // Dynamic Island order/placement maps: keys/values must be supported widget IDs
+        // (catalog widgets, hidden legacy aliases or `custom:<slug>`), unique under the reference
+        // OrdinalIgnoreCase comparer — `"Clock"` and `"clock"` are the same placement. The caps
+        // are safety limits, not the catalog card count.
+        let typed_placements_invalid = self.dynamic_island_placements.len() > MAX_ISLAND_PLACEMENTS
+            || has_duplicate_keys_ignore_case(self.dynamic_island_placements.keys())
+            || self.dynamic_island_placements.iter().any(|(id, display)| {
+                !is_supported_widget_id(id) || display.trim().is_empty() || display.len() > 32
+            });
+        let extra_placements_invalid = match self.extra.get("DynamicIslandPlacements") {
+            Some(Value::Object(placements)) => {
+                placements.len() > MAX_ISLAND_PLACEMENTS
+                    || has_duplicate_keys_ignore_case(placements.keys())
+                    || placements.iter().any(|(id, display)| {
+                        !is_supported_widget_id(id)
+                            || !display
+                                .as_str()
+                                .is_some_and(|value| !value.trim().is_empty() && value.len() <= 32)
+                    })
+            }
+            _ => false,
+        };
+        if typed_placements_invalid || extra_placements_invalid {
+            errors.push("IslandPlacementInvalid");
+        }
+
+        let typed_orders_invalid = self.dynamic_island_widget_orders.len()
+            > MAX_ISLAND_MONITOR_ORDERS
+            || self.dynamic_island_widget_orders.iter().any(|(key, ids)| {
+                key.trim().is_empty()
+                    || key.len() > 32
+                    || ids.len() > MAX_ISLAND_ORDER_IDS
+                    || ids.iter().any(|id| !is_supported_widget_id(id))
+                    || has_duplicates_ignore_case(ids)
+            });
+        let extra_orders_invalid = match self.extra.get("DynamicIslandWidgetOrders") {
+            Some(Value::Object(orders)) => {
+                orders.len() > MAX_ISLAND_MONITOR_ORDERS
+                    || orders.iter().any(|(key, value)| {
+                        key.trim().is_empty()
+                            || key.len() > 32
+                            || !value.as_array().is_some_and(|ids| {
+                                ids.len() <= MAX_ISLAND_ORDER_IDS
+                                    && ids
+                                        .iter()
+                                        .all(|id| id.as_str().is_some_and(is_supported_widget_id))
+                                    && !has_duplicates_ignore_case(
+                                        &ids.iter()
+                                            .filter_map(Value::as_str)
+                                            .map(str::to_owned)
+                                            .collect::<Vec<_>>(),
+                                    )
+                            })
+                    })
+            }
+            _ => false,
+        };
+        if typed_orders_invalid || extra_orders_invalid {
+            errors.push("IslandOrderInvalid");
+        }
+        if self.user_pinned_background_apps.len() > MAX_PINNED_TRAY_ICONS
+            || contains_blank(&self.user_pinned_background_apps)
+            || self
+                .user_pinned_background_apps
+                .iter()
+                .any(|key| key.len() > MAX_PINNED_TRAY_KEY_LEN)
+        {
+            errors.push("PinnedTrayIconsInvalid");
+        }
+
+        errors
+    }
+}

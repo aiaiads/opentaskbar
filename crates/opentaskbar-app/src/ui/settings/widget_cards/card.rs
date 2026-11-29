@@ -1,0 +1,393 @@
+use crate::ui::settings::*;
+
+impl SettingsView {
+    pub(crate) fn widget_summary(&self, id: &str) -> Option<String> {
+        match id {
+            "clock" => Some(format!(
+                "{} · {}",
+                short_clock_format_label(&loc::t(if self.settings.clock_24_hour {
+                    "ClockFormat24Hour"
+                } else {
+                    "ClockFormat12Hour"
+                })),
+                match self.settings.clock_date_layout {
+                    ClockDateLayout::Beside => loc::t("ClockDateLayoutBeside"),
+                    ClockDateLayout::Below => loc::t("ClockDateLayoutBelow"),
+                }
+            )),
+            "weather" => {
+                let city = self
+                    .settings
+                    .weather_city
+                    .split(", ")
+                    .next()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(weather_fallback_city());
+                let unit = match self.settings.weather_unit {
+                    TemperatureUnit::Celsius => "°C",
+                    TemperatureUnit::Fahrenheit => "°F",
+                };
+                Some(loc::t_fmt("WeatherCityWithUnit", &[city, unit]))
+            }
+            "stats" => {
+                let mut parts = Vec::new();
+                if self.settings.stats_meters & 1 != 0 {
+                    parts.push("CPU".to_owned());
+                }
+                if self.settings.stats_meters & 2 != 0 {
+                    parts.push("RAM".to_owned());
+                }
+                if self.settings.stats_meters & 16 != 0 {
+                    parts.push("GPU".to_owned());
+                }
+                if self.settings.stats_meters & 32 != 0 {
+                    parts.push(match self.settings.weather_unit {
+                        TemperatureUnit::Celsius => loc::t("GpuCelsius"),
+                        TemperatureUnit::Fahrenheit => loc::t("GpuFahrenheit"),
+                    });
+                }
+                Some(if parts.is_empty() {
+                    "—".to_owned()
+                } else {
+                    parts.join(" · ")
+                })
+            }
+            "bluetoothbattery" => Some(if self.settings.wireless_battery_low_threshold == 0 {
+                loc::t("WirelessBatteryAlertOff")
+            } else {
+                format!("≤ {}%", self.settings.wireless_battery_low_threshold)
+            }),
+            id if id.starts_with("aiusage_") => {
+                let probe = widgets::telemetry::ai_auth_probe(id);
+                Some(if probe.env_override {
+                    loc::t("AiUsageEnvActive")
+                } else if probe.has_token {
+                    loc::t("AiUsageAccountConnected")
+                } else {
+                    loc::t("AiUsageAccountSignInRequired")
+                })
+            }
+            _ => None,
+        }
+    }
+
+    pub(crate) fn render_widget_card(
+        &self,
+        w: &'static widgets::WidgetDescriptor,
+        t: &UiTheme,
+        is_dark: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let wid = w.id;
+        let enabled = self.settings.is_widget_enabled(wid);
+        let has_inline = widget_has_card_drawer(wid);
+        let expanded = has_inline && self.expanded_widget == Some(wid);
+        let preview = self.render_widget_preview(wid, t, is_dark);
+        let border_col = if enabled || expanded {
+            t.accent
+        } else {
+            t.border
+        };
+        let card_hover = if expanded { t.surface } else { t.surface_hover };
+        let target_id = format!("widget-{wid}");
+        let highlighted = self.highlight_row.as_deref() == Some(target_id.as_str());
+        let anchor = if highlighted {
+            self.scroll_anchor.clone()
+        } else {
+            None
+        };
+        let stage_bg = if is_dark { 0x0d0d10ff } else { 0xe9ecf1ff };
+        let summary = self.widget_summary(wid);
+
+        let cfg_button = if has_inline {
+            Some(card_button(
+                SharedString::from(format!("wcfg-{wid}")),
+                t,
+                Some(if expanded { "\u{E70E}" } else { "\u{E713}" }),
+                if expanded {
+                    loc::t("Close")
+                } else {
+                    loc::t("Settings")
+                },
+                expanded,
+                cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.open_dropdown = None;
+                    this.expanded_widget = if this.expanded_widget == Some(wid) {
+                        None
+                    } else {
+                        Some(wid)
+                    };
+                    cx.notify();
+                }),
+            ))
+        } else {
+            None
+        };
+
+        let custom_actions = if widgets::custom_widgets::is_custom(wid) {
+            let approved = widgets::custom_widgets::is_approved(wid, &self.settings);
+            let mut row = div().flex().items_center().gap(px(6.0));
+            if !approved {
+                row = row.child(compact_card_button(
+                    SharedString::from(format!("wapprove-{wid}")),
+                    t,
+                    loc::t("WidgetApprove"),
+                    true,
+                    cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        widgets::custom_widgets::approve(&mut this.settings, wid);
+                        this.auto_save(cx);
+                    }),
+                ));
+            }
+            #[allow(clippy::type_complexity)]
+            let actions: [(&str, String, fn(&Path)); 3] = [
+                ("wfolder", loc::t("OpenFolder"), |path| {
+                    let _ = std::process::Command::new("explorer.exe").arg(path).spawn();
+                }),
+                ("wedit", loc::t("Edit"), |path| {
+                    let _ = std::process::Command::new("notepad.exe").arg(path).spawn();
+                }),
+                ("wremove", loc::t("WidgetRemove"), |path| {
+                    let _ = std::fs::remove_dir_all(path);
+                    widgets::custom_widgets::reload();
+                }),
+            ];
+            for (suffix, label, action) in actions {
+                row = row.child(compact_card_button(
+                    SharedString::from(format!("{suffix}-{wid}")),
+                    t,
+                    label,
+                    false,
+                    cx.listener(move |_, _, _, cx| {
+                        cx.stop_propagation();
+                        if let Some(path) =
+                            widgets::custom_widgets::widget_dir(wid).map(|dir| match suffix {
+                                "wedit" => dir.join("widget.json"),
+                                _ => dir,
+                            })
+                        {
+                            action(&path);
+                            cx.notify();
+                        }
+                    }),
+                ));
+            }
+            Some(row)
+        } else {
+            None
+        };
+
+        let icon_button = if widgets::custom_widgets::is_custom(wid) {
+            Some(card_button(
+                SharedString::from(format!("wicon-{wid}")),
+                t,
+                Some("\u{E91B}"),
+                loc::t("ThemeSectionIcons"),
+                false,
+                cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    if let Some(path) = crate::ui::prompt::open_file(
+                        &loc::t("ChooseWidgetIcon"),
+                        &loc::t("WidgetIconFilterName"),
+                        "*.png",
+                    ) {
+                        let mut overrides =
+                            widgets::setting_value(&this.settings, "CustomWidgetIcons")
+                                .and_then(|v| v.as_object().cloned())
+                                .unwrap_or_default();
+                        overrides.insert(wid.to_owned(), serde_json::json!(path.to_string_lossy()));
+                        widgets::set_setting(
+                            &mut this.settings,
+                            "CustomWidgetIcons",
+                            serde_json::Value::Object(overrides),
+                        );
+                        this.auto_save(cx);
+                    }
+                }),
+            ))
+        } else {
+            None
+        };
+
+        let enable_switch = ios_switch(
+            SharedString::from(format!("wsw-{wid}")),
+            t,
+            enabled,
+            cx.listener(move |this, _, _, cx| {
+                let next = !this.settings.is_widget_enabled(wid);
+                if next && this.settings.focus_mode && wid != "clock" && wid != "focus" {
+                    this.settings.focus_mode = false;
+                }
+                this.settings.set_widget_enabled(wid, next);
+                if wid == "media" {
+                    this.settings.show_media = next;
+                } else if wid == "clipboard" {
+                    this.settings.set_clipboard_history_enabled(next);
+                }
+                this.auto_save(cx);
+            }),
+        );
+
+        let preview_box = div()
+            .h(px(80.0))
+            .px(px(12.0))
+            .rounded(px(10.0))
+            .bg(rgba(stage_bg))
+            .border_1()
+            .border_color(rgba(t.border))
+            .flex()
+            .items_center()
+            .justify_center()
+            .overflow_hidden()
+            .when(expanded, |b| b.min_w(px(260.0)).flex_shrink_0())
+            .when(!expanded, |b| b.w_full())
+            .child(preview);
+
+        let mut meta = div()
+            .flex_1()
+            .flex()
+            .flex_col()
+            .gap(px(2.0))
+            .min_w_0()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(7.0))
+                    .min_w_0()
+                    .child(icon_glyph(
+                        widget_glyph(wid),
+                        13.5,
+                        if enabled { t.accent } else { t.text_secondary },
+                    ))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(px(fonts::scaled_size(12.5)))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(rgba(t.text_primary))
+                            .child(widgets::widget_name(w.id)),
+                    ),
+            );
+        if let Some(sub) = summary {
+            meta = meta.child(
+                div()
+                    .w_full()
+                    .min_w_0()
+                    .pl(px(21.0))
+                    .text_size(px(fonts::scaled_size(11.0)))
+                    .text_color(rgba(t.text_secondary))
+                    .child(sub),
+            );
+        }
+        if widgets::custom_widgets::is_custom(wid) {
+            let status = if !widgets::custom_widgets::is_approved(wid, &self.settings) {
+                Some(loc::t("ApprovalRequired"))
+            } else {
+                widgets::custom_widgets::error(wid)
+            };
+            if let Some(status) = status {
+                meta = meta.child(
+                    div()
+                        .w_full()
+                        .min_w_0()
+                        .pl(px(21.0))
+                        .text_size(px(fonts::scaled_size(10.0)))
+                        .text_color(rgba(t.text_secondary))
+                        .child(status),
+                );
+            }
+        }
+
+        // Only flex-grow horizontally when laid out beside the preview in the expanded header;
+        // inside the vertical collapsed `head` column, `.flex_1()` would collapse `flex-basis`
+        // height to 0 and cause cards to overlap subsequent rows.
+        let footer = div()
+            .when(expanded, |f| f.flex_1())
+            .when(!expanded, |f| f.w_full())
+            .min_w_0()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(8.0))
+            .child(meta)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(12.0))
+                    .flex_shrink_0()
+                    .when_some(custom_actions, |row, b| row.child(b))
+                    .when_some(icon_button, |row, b| row.child(b))
+                    .when_some(cfg_button, |row, b| row.child(b))
+                    .child(enable_switch),
+            );
+
+        let head = if expanded {
+            div()
+                .w_full()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap(px(14.0))
+                .child(preview_box)
+                .child(footer)
+        } else {
+            div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap(px(10.0))
+                .child(preview_box)
+                .child(footer)
+        };
+
+        let mut card = div()
+            .when(expanded, |c| c.w_full().flex_shrink_0())
+            .when(!expanded, |c| c.flex_1().min_w_0())
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .p(px(13.0))
+            .rounded(px(13.0))
+            .bg(rgba(t.surface))
+            .border_1()
+            .border_color(rgba(border_col))
+            .hover(move |s| s.bg(rgba(card_hover)))
+            .child(head);
+
+        if expanded {
+            let rows = self.render_widget_inline_settings(wid, t, window, cx);
+            let mut drawer = div()
+                .w_full()
+                .pt(px(8.0))
+                .border_t_1()
+                .border_color(rgba(t.separator))
+                .flex()
+                .flex_col();
+            let count = rows.len();
+            for (idx, row) in rows.into_iter().enumerate() {
+                drawer = drawer.child(row);
+                if idx + 1 < count {
+                    drawer = drawer.child(div().h(px(1.0)).mx(px(8.0)).bg(rgba(t.separator)));
+                }
+            }
+            card = card.child(drawer);
+        }
+
+        let card = if highlighted {
+            card.bg(rgba(t.accent_soft)).border_color(rgba(t.accent))
+        } else {
+            card
+        };
+
+        card.id(SharedString::from(format!("wcard-{wid}")))
+            .anchor_scroll(anchor)
+            .into_any_element()
+    }
+}

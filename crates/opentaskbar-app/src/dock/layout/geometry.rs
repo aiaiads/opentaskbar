@@ -1,0 +1,621 @@
+use crate::dock::layout::*;
+
+// `DockMetrics` constants.
+pub const HEADROOM_DIPS: f32 = 24.0;
+pub const BOTTOM_GAP_DIPS: f32 = 6.0;
+pub const SIDE_INSET_DIPS: f32 = 12.0;
+pub const FULL_WIDTH_SIDE_INSET_DIPS: f32 = 6.0;
+pub const EDGE_TRIGGER_DIPS: f32 = 5.0;
+pub const HIDDEN_OFFSET_MIN_DIPS: f32 = 72.0;
+pub const MIN_CELL_SIZE_DIPS: f32 = 24.0;
+pub const HOVER_SCALE: f32 = 1.5;
+pub const INFLUENCE_RADIUS_DIPS: f32 = 135.0;
+pub const PREVIEW_GAP_DIPS: f32 = 18.0;
+
+// Motion / gesture timings in milliseconds (`DockMetrics`, `WidgetHoverCoordinator`,
+// `WindowThumbnailPreview`, `MainWindow.DragDrop`).
+pub const REVEAL_MS: u64 = 220;
+pub const HIDE_MS: u64 = 220;
+pub const REVEALED_GUARD_MS: u64 = 200;
+pub const WIN_KEY_GRACE_MS: u64 = 600;
+/// `LLKHF_INJECTED` in the low-level keyboard hook flags (`KBDLLHOOKSTRUCT`).
+pub const LLKHF_INJECTED: u32 = 0x10;
+/// `LLKHF_ALTDOWN`: an Alt modifier was held for the low-level key event.
+pub const LLKHF_ALTDOWN: u32 = 0x20;
+/// Win32 class name of the shell's per-monitor XAML/CoreWindow island host.
+pub const CORE_WINDOW_CLASS: &str = "windows.ui.core.corewindow";
+pub const HOVER_INTENT_MS: u64 = 350;
+pub const DRAG_HOVER_MS: u64 = 450;
+pub const PREVIEW_GRACE_MS: u64 = 250;
+pub const PREVIEW_DELAY_MS: u64 = 500;
+pub const PREVIEW_FADE_MS: u64 = 140;
+pub const ISLAND_ANIM_MS: u64 = 180;
+pub const DETAILS_PANEL_WIDTH_DIPS: f32 = 246.0;
+
+// `DockMetrics.For` size profiles: Compact / Medium / Large at 100% scale.
+// (Shelf, Cell, Icon, Radius) = (48/58/66, 38/44/50, 28/34/38, 16/19/22).
+pub const PROFILE_SHELF_DIPS: [f32; 3] = [48.0, 58.0, 66.0];
+pub const PROFILE_CELL_DIPS: [f32; 3] = [38.0, 44.0, 50.0];
+pub const PROFILE_ICON_DIPS: [f32; 3] = [28.0, 34.0, 38.0];
+pub const PROFILE_RADIUS_DIPS: [f32; 3] = [16.0, 19.0, 22.0];
+/// Secondary light-strip shelf reservation per profile (`SecondaryDockWindow`).
+pub const PROFILE_SECONDARY_SHELF_DIPS: [f32; 3] = [52.0, 60.0, 68.0];
+/// Full dock window height (headroom + shelf) per profile.
+pub const PROFILE_HEADROOM_DIPS: [f32; 3] = [76.0, 84.0, 92.0];
+/// `DockMetrics.HoverScale` ceiling — magnification never exceeds 1.5x.
+pub const MAX_FISHEYE_SCALE: f32 = 1.5;
+/// `DockMetrics.AutoHideDelayMs`: delayed hide after the pointer leaves the dock.
+pub const AUTOHIDE_DELAY_MS: u64 = 400;
+/// `DockScrollViewer`: one wheel notch advances two cells.
+pub const SCROLL_STEP_CELLS: f32 = 2.0;
+/// An overflow smaller than half a DIP is just scroll-settling noise.
+pub const OVERFLOW_THRESHOLD_DIPS: f32 = 0.5;
+/// Thumbnail card size (`Design/Tokens/Layout.xaml` PreviewWidth/PreviewHeight).
+pub const PREVIEW_CARD_DIPS: (f32, f32) = (228.0, 154.0);
+/// Enlarged card used for the Large profile / expanded preview strip.
+pub const PREVIEW_CARD_LARGE_DIPS: (f32, f32) = (250.0, 180.0);
+
+// ---- Single horizontal spacing model (#185) ------------------------------------
+//
+// `dock_icon_padding` belongs to the *gap*, never to the cell width. Applying it
+// to both (as the old `cell = cell_h + pad` + `gap = 9 + pad` pairing did) counted
+// it twice and made the shell group grow faster than the icons, which in turn
+// shifted the Start button/flyout when spacing changed.
+/// Baseline app-to-app gap (`DockMetrics` reference: 9 DIP).
+pub const BASE_CELL_GAP_DIPS: f32 = 9.0;
+/// Baseline gap between neighbouring shell buttons (Start/Search/TaskView).
+pub const SHELL_GAP_DIPS: f32 = 4.0;
+/// Baseline gap between widget chips and trailing tray/bin buttons.
+pub const WIDGET_GAP_DIPS: f32 = 6.0;
+/// Inner horizontal padding on each end of the content strip.
+pub const CONTENT_EDGE_PAD_DIPS: f32 = 14.0;
+
+/// Resolved geometry for one dock size profile. All values are DIPs.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SizeProfile {
+    pub shelf: f32,
+    pub cell: f32,
+    pub icon: f32,
+    pub radius: f32,
+    pub secondary_shelf: f32,
+    pub headroom: f32,
+    pub preview_card: (f32, f32),
+}
+
+/// Compact=0, Medium=1, Large=2. Unknown values clamp to Compact.
+pub fn profile_index(size: DockSize) -> usize {
+    match size {
+        DockSize::Compact => 0,
+        DockSize::Medium => 1,
+        DockSize::Large => 2,
+    }
+}
+
+/// The typed `DockSettings::magnification_expands_dock` field is the single
+/// source of truth. A stale `extra["MagnificationExpandsDock"]` is only a
+/// migration input for `normalize_legacy_json` and must never override an
+/// explicit typed value (a persisted PascalCase key is deserialized straight
+/// into the typed field, so no lookup in `extra` is needed here).
+pub fn magnification_expands_dock(settings: &DockSettings) -> bool {
+    settings.magnification_expands_dock
+}
+
+/// Migration-only view of the legacy `extra` key. Returns `None` when the key is
+/// absent; loaders can write the result into the typed field and drop the key.
+pub fn legacy_magnification_expands_dock(settings: &DockSettings) -> Option<bool> {
+    settings
+        .extra
+        .get("MagnificationExpandsDock")
+        .and_then(serde_json::Value::as_bool)
+}
+
+/// `RunningAppProjection.AggregateByExecutablePath`: merge all windows of a
+/// shared host into one executable-keyed slot instead of grouping by AUMID.
+pub fn aggregate_by_executable_path(settings: &DockSettings) -> bool {
+    settings
+        .extra
+        .get("AggregateByExecutablePath")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+}
+
+/// `DockMetrics.For(size, scale, padding)` — scaled profile. The icon padding is
+/// *not* folded into `cell`: it is applied exactly once, through [`gap_for`].
+/// That keeps the cell square and makes every section (shell/apps/widgets) grow
+/// by the same amount when spacing changes.
+pub fn size_profile(settings: &DockSettings) -> SizeProfile {
+    let i = profile_index(settings.size);
+    let scale = if settings.dock_scale.is_finite() {
+        settings.dock_scale.clamp(0.75, 1.5) as f32
+    } else {
+        1.0
+    };
+    let shelf = PROFILE_SHELF_DIPS[i];
+    let cell_h = (PROFILE_CELL_DIPS[i] * scale).round().max(24.0);
+    let radius = (PROFILE_RADIUS_DIPS[i] * scale).round().clamp(10.0, 30.0);
+    let secondary_shelf = (PROFILE_SECONDARY_SHELF_DIPS[i] * scale).round();
+    // `WindowHeight = Headroom + Shelf`. When magnification is allowed to expand
+    // the dock itself, the extra headroom strip is no longer reserved.
+    let headroom = if magnification_expands_dock(settings) {
+        0.0
+    } else {
+        (PROFILE_HEADROOM_DIPS[i] - shelf + shelf * scale)
+            .round()
+            .max(0.0)
+    };
+    SizeProfile {
+        shelf: (shelf * scale).round(),
+        cell: cell_h,
+        icon: (PROFILE_ICON_DIPS[i] * scale).round().max(20.0),
+        radius,
+        secondary_shelf,
+        headroom,
+        preview_card: if i == 2 {
+            PREVIEW_CARD_LARGE_DIPS
+        } else {
+            PREVIEW_CARD_DIPS
+        },
+    }
+}
+
+/// The only place `dock_icon_padding` enters horizontal layout (0..=12 DIP).
+pub fn icon_padding_dips(settings: &DockSettings) -> f32 {
+    settings.dock_icon_padding.clamp(0, 12) as f32
+}
+
+/// Single gap function: a baseline gap plus the user spacing, applied once.
+///
+/// Every section uses this helper (apps `9`, shell `4`, widgets/trail `6`), so a
+/// spacing change grows all strides by exactly `padding` and never by `2*padding`.
+pub fn gap_for(settings: &DockSettings, baseline: f32) -> f32 {
+    baseline + icon_padding_dips(settings)
+}
+
+pub fn slot_gap(settings: &DockSettings) -> f32 {
+    gap_for(settings, BASE_CELL_GAP_DIPS)
+}
+
+pub fn shell_gap(settings: &DockSettings) -> f32 {
+    gap_for(settings, SHELL_GAP_DIPS)
+}
+
+pub fn widget_gap(settings: &DockSettings) -> f32 {
+    gap_for(settings, WIDGET_GAP_DIPS)
+}
+
+/// Width of `count` equal cells separated by `gap` (no trailing gap).
+pub fn section_width(cell: f32, gap: f32, count: usize) -> f32 {
+    if count == 0 {
+        0.0
+    } else {
+        cell * count as f32 + gap * (count.saturating_sub(1) as f32)
+    }
+}
+
+/// Total content width of the four dock sections, including both inner edges.
+/// Shared by pill auto-sizing and the scroll viewport so they cannot drift.
+pub fn content_strip_width(shell_w: f32, apps_w: f32, widgets_w: f32, trail_w: f32) -> f32 {
+    shell_w + apps_w + widgets_w + trail_w + CONTENT_EDGE_PAD_DIPS * 2.0
+}
+
+/// DIP rect of a shell cell centered on `center_x` (anchor/hit-test/draw parity).
+pub fn centered_shell_rect(
+    center_x: f32,
+    base: f32,
+    top: f32,
+    bottom: f32,
+) -> (f32, f32, f32, f32) {
+    (center_x - base * 0.5, top, center_x + base * 0.5, bottom)
+}
+
+/// `content_alignment` decides where the trailing strip sits inside a wide pill.
+/// The leading shell group never uses this offset (see `compute_scroll_metrics`).
+pub fn content_alignment_offset(available: f32, used: f32, alignment: DockContentAlignment) -> f32 {
+    let slack = (available - used).max(0.0);
+    match alignment {
+        DockContentAlignment::Left => 0.0,
+        DockContentAlignment::Center => (slack * 0.5).round(),
+        DockContentAlignment::Right => slack.round(),
+    }
+}
+
+/// The 450 ms bring-to-front gesture is for *external* shell file drags only.
+/// Reordering a dock icon must never activate an unrelated application.
+pub fn drag_hover_allowed(external_file_drag: bool) -> bool {
+    external_file_drag
+}
+
+/// Plain wheel step for an overflowing dock (two cells per notch, C parity).
+pub fn wheel_scroll_step(cell: f32, gap: f32) -> f32 {
+    (cell + gap) * SCROLL_STEP_CELLS
+}
+
+pub fn has_scroll_overflow(max_scroll: f32) -> bool {
+    max_scroll > OVERFLOW_THRESHOLD_DIPS
+}
+
+// `DockFisheyeLayout` constants.
+pub const SLOT_EXPANSION_FACTOR: f32 = 0.95;
+pub const MAX_LIFT_DIPS: f32 = 4.0;
+pub const MIN_NO_OVERLAP_GAP_DIPS: f32 = 4.0;
+pub const SPRING_STIFFNESS: f32 = 280.0;
+pub const SPRING_DAMPING: f32 = 30.0;
+/// Crisp tracking spring while the pointer is over the apps strip.
+pub const HOVER_SPRING_STIFFNESS: f32 = 500.0;
+/// Softer decay once the pointer leaves (critically damped, no overshoot).
+pub const RELEASE_SPRING_STIFFNESS: f32 = SPRING_STIFFNESS;
+/// Sum of the raised-cosine weights across a full magnification arch.
+pub const FULL_ARCH_WEIGHT_SUM: f32 = 2.8;
+
+/// Feature flag living in `DockSettings.extra`. Vertical docking is the default;
+/// a JSON `"enable_vertical_dock": false` forces every edge back to `Bottom`.
+pub fn vertical_dock_enabled(settings: &DockSettings) -> bool {
+    match settings.extra.get("enable_vertical_dock") {
+        Some(serde_json::Value::Bool(v)) => *v,
+        _ => true,
+    }
+}
+
+/// Risk-register flag: the real `Shell_TrayWnd` / `Shell_NotifyIcon` host is opt-in.
+/// WS-B owns the implementation; this helper only reads the flag.
+pub fn live_tray_host_enabled(settings: &DockSettings) -> bool {
+    matches!(
+        settings.extra.get("enable_live_tray_host"),
+        Some(serde_json::Value::Bool(true))
+    )
+}
+
+/// `DockSettings.NotificationBadgesEnabled` (default on). The value is a
+/// typed settings field; an unknown `extra` key must never override it.
+pub fn notification_badges_enabled(settings: &DockSettings) -> bool {
+    settings.notification_badges_enabled
+}
+
+/// Secondary monitors get a light strip rather than a full clone by default.
+pub fn secondary_light_strip_enabled(settings: &DockSettings) -> bool {
+    match settings.extra.get("secondary_light_strip") {
+        Some(serde_json::Value::Bool(v)) => *v,
+        None => settings.show_on_all_monitors,
+        _ => false,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SecondaryLayout {
+    /// Full dock on the primary monitor.
+    PrimaryDock,
+    /// Shelf reservation + clock/QS buttons, no widget strip or app list.
+    LightStrip,
+    /// No window at all (single-monitor mode).
+    Hidden,
+}
+
+pub fn secondary_layout(settings: &DockSettings, is_primary: bool) -> SecondaryLayout {
+    if is_primary {
+        return SecondaryLayout::PrimaryDock;
+    }
+    if !settings.show_on_all_monitors {
+        return SecondaryLayout::Hidden;
+    }
+    if secondary_light_strip_enabled(settings) {
+        SecondaryLayout::LightStrip
+    } else {
+        SecondaryLayout::PrimaryDock
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DockAxis {
+    Horizontal,
+    Vertical,
+}
+
+pub fn axis_for_edge(edge: DockEdge) -> DockAxis {
+    match edge {
+        DockEdge::Bottom => DockAxis::Horizontal,
+        DockEdge::Left | DockEdge::Right => DockAxis::Vertical,
+    }
+}
+
+pub fn is_vertical(edge: DockEdge) -> bool {
+    axis_for_edge(edge) == DockAxis::Vertical
+}
+
+/// Scale origin: bottom-center on the bottom dock, icon-center on side docks.
+pub fn icon_scale_origin(edge: DockEdge) -> (f32, f32) {
+    if is_vertical(edge) {
+        (0.5, 0.5)
+    } else {
+        (0.5, 1.0)
+    }
+}
+
+/// Sign that turns a positive bounce height into motion away from the screen
+/// edge, inward onto the desktop: `-Y` on a bottom dock, `+X` on a left dock and
+/// `-X` on a right dock.
+pub fn bounce_direction(edge: DockEdge) -> f32 {
+    match edge {
+        DockEdge::Bottom => -1.0,
+        DockEdge::Left => 1.0,
+        DockEdge::Right => -1.0,
+    }
+}
+
+/// Signed off-screen offset used by auto-hide (negative hides to the left).
+pub fn hide_offset(edge: DockEdge, cross_size_dips: f32) -> f32 {
+    let magnitude = HIDDEN_OFFSET_MIN_DIPS.max(cross_size_dips + 16.0);
+    if edge == DockEdge::Left {
+        -magnitude
+    } else {
+        magnitude
+    }
+}
+
+/// Picks the effective edge: `enable_vertical_dock = false` degrades to `Bottom`.
+pub fn effective_edge(settings: &DockSettings) -> DockEdge {
+    if vertical_dock_enabled(settings) {
+        settings.edge
+    } else {
+        DockEdge::Bottom
+    }
+}
+
+/// Computes exact signed physical window coordinates for a monitor.
+/// `along_dips` is the strip length (width on Bottom, height on Left/Right);
+/// `cross_dips` is its thickness (height on Bottom, width on Left/Right).
+pub fn window_rect_for_edge(
+    edge: DockEdge,
+    monitor: MonitorInfo,
+    position: DockPosition,
+    along_dips: f32,
+    cross_dips: f32,
+    margin_px: i32,
+    full_width: bool,
+) -> (i32, i32, i32, i32) {
+    let dpi = monitor.dpi_scale.max(0.01);
+    let along_px = ((along_dips * dpi).ceil() as i32).min(if is_vertical(edge) {
+        monitor.height()
+    } else {
+        monitor.width()
+    });
+    let cross_px = ((cross_dips * dpi).ceil() as i32).min(if is_vertical(edge) {
+        monitor.width()
+    } else {
+        monitor.height()
+    });
+
+    if is_vertical(edge) {
+        let w = cross_px;
+        let h = if full_width {
+            (monitor.height() - margin_px * 2).max(1)
+        } else {
+            along_px.max(1)
+        };
+        let x = if edge == DockEdge::Left {
+            monitor.left + margin_px
+        } else {
+            monitor.right - margin_px - w
+        };
+        let y = monitor.top + (monitor.height() - h) / 2;
+        (x, y, w, h)
+    } else {
+        let w = if full_width {
+            (monitor.width() - margin_px * 2).max(1)
+        } else {
+            along_px.max(1)
+        };
+        let h = cross_px;
+        let x = match position {
+            DockPosition::Left => monitor.left + margin_px,
+            DockPosition::Center => monitor.left + (monitor.width() - w) / 2,
+            DockPosition::Right => monitor.right - w - margin_px,
+        };
+        (x, monitor.bottom - h, w, h)
+    }
+}
+
+/// Returns `(start, size)` of the dock's main axis inside a physical rect.
+pub fn axis_extent(edge: DockEdge, rect: (i32, i32, i32, i32)) -> (i32, i32) {
+    let (x, y, w, h) = rect;
+    if is_vertical(edge) { (y, h) } else { (x, w) }
+}
+
+/// Returns `(start, size)` of the dock's cross axis inside a physical rect.
+pub fn cross_extent(edge: DockEdge, rect: (i32, i32, i32, i32)) -> (i32, i32) {
+    let (x, y, w, h) = rect;
+    if is_vertical(edge) { (x, w) } else { (y, h) }
+}
+
+/// Wheel delta resolution along the dock's main axis. `DockScrollViewer` always
+/// applies `offset -= delta / 120 * cell * 2`, independent of the dock edge: a wheel-up
+/// notch moves content toward the start on both bottom and side docks. Only the
+/// horizontal wheel on a bottom dock keeps the +delta convention (Shift+wheel there
+/// stands in for a horizontal swipe).
+pub fn wheel_to_axis_delta(delta: i16, horizontal: bool, edge: DockEdge, step: f32) -> f32 {
+    let dist = f32::from(delta) / 120.0 * step;
+    match edge {
+        DockEdge::Bottom => {
+            if horizontal {
+                dist
+            } else {
+                -dist
+            }
+        }
+        DockEdge::Left | DockEdge::Right => -dist,
+    }
+}
+
+/// Show-desktop corner strip. Bottom: 10x~66 at the right edge. Side docks: a thin
+/// horizontal strip at the bottom of the vertical dock.
+pub fn show_desktop_strip_rect(
+    edge: DockEdge,
+    monitor: MonitorInfo,
+    thick_dips: f32,
+    length_dips: f32,
+    dpi: f32,
+) -> (i32, i32, i32, i32) {
+    let t = (thick_dips.max(1.0) * dpi).round() as i32;
+    let l = (length_dips.max(1.0) * dpi).round() as i32;
+    match edge {
+        DockEdge::Bottom => (monitor.right - t, monitor.bottom - l, t, l),
+        DockEdge::Left => (monitor.left, monitor.bottom - t, l, t),
+        DockEdge::Right => (monitor.right - l, monitor.bottom - t, l, t),
+    }
+}
+
+/// True when a cursor (physical pixels) lies in the auto-hide edge-trigger strip.
+pub fn is_at_edge_trigger(edge: DockEdge, monitor: MonitorInfo, x: i32, y: i32, dpi: f32) -> bool {
+    let in_monitor =
+        x >= monitor.left && x <= monitor.right && y >= monitor.top && y <= monitor.bottom;
+    if !in_monitor {
+        return false;
+    }
+    let band = ((EDGE_TRIGGER_DIPS * dpi).ceil() as i32).max(4) + 2;
+    match edge {
+        DockEdge::Left => x <= monitor.left + band,
+        DockEdge::Right => x >= monitor.right - band,
+        DockEdge::Bottom => y >= monitor.bottom - band,
+    }
+}
+
+/// Height of a side dock derived from content count (`ResizeSideDockToContent`).
+pub fn side_dock_height_dips(
+    item_count: usize,
+    cell_dips: f32,
+    chrome_dips: f32,
+    show_desktop: bool,
+    available_dips: f32,
+) -> f32 {
+    let count = item_count.max(1) as f32;
+    let desktop_inset = if show_desktop { 7.0 } else { 0.0 };
+    let natural = cell_dips * count + chrome_dips + 24.0 + desktop_inset;
+    natural.clamp(
+        MIN_CELL_SIZE_DIPS + chrome_dips,
+        available_dips.max(MIN_CELL_SIZE_DIPS),
+    )
+}
+
+/// Window classes that must never be treated as overlapping application windows.
+pub fn is_shell_overlay_class(class_name: &str) -> bool {
+    matches!(
+        class_name.to_ascii_lowercase().as_str(),
+        "progman"
+            | "workerw"
+            | "shell_traywnd"
+            | "shell_secondarytraywnd"
+            | "xamlexplorerhostislandwindow"
+            | "multitaskingviewframe"
+            | "taskswitcherwnd"
+            // Windows 10/11 Start flyout and its light-dismiss surface. Without these,
+            // smart auto-hide sees Start as an overlapping app window.
+            | CORE_WINDOW_CLASS
+            | "startmenusizingframe"
+            | "shell_lightdismissoverlay"
+    )
+}
+
+/// `is_shell_overlay_class` with host validation for `Windows.UI.Core.CoreWindow`.
+/// Any UWP app can own a CoreWindow, so the class alone must not mark it as a
+/// shell overlay: only the Start / ShellExperienceHost processes qualify.
+/// WS-B's `win32_ex::is_shell_overlay` is the single Win32 call site; this pure
+/// helper documents the policy and keeps it unit testable.
+pub fn is_shell_overlay_class_for_host(class: &str, trusted_start_host: bool) -> bool {
+    if class.trim().eq_ignore_ascii_case(CORE_WINDOW_CLASS) {
+        return trusted_start_host;
+    }
+    is_shell_overlay_class(class)
+}
+
+/// `WM_APP_WINKEY_REVEAL` posts from the low-level hook must ignore injected
+/// key events (synthetic Win taps from RemoteDesktop, automation, IME, ...).
+pub fn is_injected_key_event(flags: u32) -> bool {
+    flags & LLKHF_INJECTED != 0
+}
+
+/// A standalone Win tap is not standalone when Alt (hook flag), Ctrl or Shift
+/// (`GetAsyncKeyState` high bit) was held. `ctrl_down`/`shift_down` are the raw
+/// signed values from `GetAsyncKeyState`.
+pub fn win_key_modifier_pressed(flags: u32, ctrl_down: i16, shift_down: i16) -> bool {
+    flags & LLKHF_ALTDOWN != 0 || ctrl_down < 0 || shift_down < 0
+}
+
+/// Final gate for the low-level hook. The injected/modifier checks run before
+/// the feature gate so `WIN_KEY_ALONE` is cleared on every rejected event.
+pub fn win_key_reveal_allowed(gate: bool, injected: bool, modifier: bool) -> bool {
+    gate && !injected && !modifier
+}
+
+/// Single decision table for the Win-key reveal and its grace window: a Win tap
+/// only reveals an auto-hidden dock when the option is on *and* auto-hide is active.
+pub fn win_key_reveal_enabled(reveal_dock_on_win_key: bool, auto_hide: AutoHideMode) -> bool {
+    reveal_dock_on_win_key && auto_hide != AutoHideMode::Disabled
+}
+
+/// Start flyout policy: when Start is open but the shell reposition thread could
+/// not anchor it above the dock, hide the dock instead of leaving an overlap.
+/// An attempt still in flight (`anchor_pending`) is *not* a failure: the ~800 ms
+/// reposition window must not make the dock flicker while the shell animates.
+pub fn start_menu_hide_fallback(
+    menu_open: bool,
+    anchored: bool,
+    anchor_pending: bool,
+    auto_hide: AutoHideMode,
+) -> bool {
+    menu_open && !anchored && !anchor_pending && auto_hide != AutoHideMode::Disabled
+}
+
+/// Converts a DIP button rect inside the dock window into a physical screen rect.
+/// `window` is `(left, top, right, bottom)` in physical pixels; `button` is a
+/// DIP rect relative to the window's client origin.
+pub fn anchor_from_window_rect(
+    window: (i32, i32, i32, i32),
+    button: (f32, f32, f32, f32),
+    dpi: f32,
+) -> (i32, i32, i32, i32) {
+    let scale = dpi.max(1.0);
+    let (left, top, _, _) = window;
+    let (bl, bt, br, bb) = button;
+    (
+        left + (bl * scale).round() as i32,
+        top + (bt * scale).round() as i32,
+        left + (br * scale).round() as i32,
+        top + (bb * scale).round() as i32,
+    )
+}
+
+/// Fullscreen detection used to suppress the secondary strip / island on a game.
+pub fn is_full_screen_on_monitor(
+    win: (i32, i32, i32, i32),
+    monitor: MonitorInfo,
+    tolerance_px: i32,
+) -> bool {
+    let (x, y, w, h) = win;
+    x <= monitor.left + tolerance_px
+        && y <= monitor.top + tolerance_px
+        && x + w >= monitor.right - tolerance_px
+        && y + h >= monitor.bottom - tolerance_px
+}
+
+/// Whether the secondary monitor needs its own AppBar shelf (`SecondaryDockWindow.NeedsOwnShelf`).
+pub fn needs_own_shelf(existing_shelf_px: i32, dpi: f32, shelf_dips: f32) -> bool {
+    needed_shelf_px(shelf_dips, dpi) > existing_shelf_px
+}
+
+pub fn needed_shelf_px(shelf_dips: f32, dpi: f32) -> i32 {
+    (shelf_dips * dpi.max(0.01)).round() as i32
+}
+
+/// Missing shelf pixels the secondary dock must reserve.
+pub fn missing_shelf_pixels(shelf_dips: f32, existing_shelf_px: i32, dpi: f32) -> i32 {
+    (needed_shelf_px(shelf_dips, dpi) - existing_shelf_px).max(0)
+}
+
+/// `SHAppBarMessage` position flags: `ABE_LEFT=0, ABE_TOP=1, ABE_RIGHT=2, ABE_BOTTOM=3`;
+/// bit `0x0040` (`ABM_NEW` caller refresh) is set only for side shelves.
+pub fn appbar_position_flags(edge: DockEdge) -> u32 {
+    match edge {
+        DockEdge::Left => 0x0040,
+        DockEdge::Right => 0x0042,
+        DockEdge::Bottom => 3,
+    }
+}

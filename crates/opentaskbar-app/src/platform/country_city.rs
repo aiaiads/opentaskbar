@@ -1,43 +1,274 @@
 //! Country/city catalogue and weather helpers (`CountryCityService.cs`, `CountryFlag.cs`,
 //! `WeatherService.cs` parity).
 //!
-//! - `countries()` / `cities(country)` — countriesnow.space API with an offline fallback of
-//!   23 countries and all 81 Turkish provinces.
+//! - `countries()` / `cities(country)` — full ISO 3166-1 offline catalogue (all countries) plus
+//!   the countriesnow.space API, cached on disk, and all 81 Turkish provinces.
 //! - `find_cached_country_for_city()` — reverse lookup over the offline catalogue.
-//! - `fetch_cities()` — live API query with an on-disk cache under `%LOCALAPPDATA%\OpenTaskbar`.
+//! - `fetch_cities()` / `fetch_countries()` — live countriesnow.space queries with on-disk
+//!   caches under `%LOCALAPPDATA%\OpenTaskbar`. Flag images are bundled as embedded assets.
 //! - Weather helpers: language normalisation, `dayCount` clamping (reference keeps 1..7),
 //!   `describe()` icon keys for the forecast rows.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::sync::{LazyLock, Mutex};
 
-/// `(ISO code, display name)` for the 23 reference fallback countries.
+/// `(ISO 3166-1 alpha-2 code, display name)` for every country/territory.
+///
+/// This is the offline fallback for `countries()` and the source of truth for display names
+/// (including the names used by the flag assets and persisted `"City, Country"` values).
+/// Turkey stays first so an empty country hint still resolves to the previous default.
 pub const COUNTRIES: &[(&str, &str)] = &[
     ("TR", "Turkey"),
-    ("US", "United States"),
-    ("GB", "United Kingdom"),
-    ("DE", "Germany"),
-    ("FR", "France"),
-    ("ES", "Spain"),
-    ("IT", "Italy"),
-    ("NL", "Netherlands"),
-    ("PL", "Poland"),
-    ("RU", "Russia"),
-    ("UA", "Ukraine"),
-    ("JP", "Japan"),
-    ("KR", "South Korea"),
-    ("CN", "China"),
-    ("BR", "Brazil"),
-    ("CA", "Canada"),
+    ("AF", "Afghanistan"),
+    ("AX", "Åland Islands"),
+    ("AL", "Albania"),
+    ("DZ", "Algeria"),
+    ("AS", "American Samoa"),
+    ("AD", "Andorra"),
+    ("AO", "Angola"),
+    ("AI", "Anguilla"),
+    ("AQ", "Antarctica"),
+    ("AG", "Antigua and Barbuda"),
+    ("AR", "Argentina"),
+    ("AM", "Armenia"),
+    ("AW", "Aruba"),
     ("AU", "Australia"),
-    ("IN", "India"),
-    ("MX", "Mexico"),
-    ("SE", "Sweden"),
+    ("AT", "Austria"),
+    ("AZ", "Azerbaijan"),
+    ("BS", "Bahamas"),
+    ("BH", "Bahrain"),
+    ("BD", "Bangladesh"),
+    ("BB", "Barbados"),
+    ("BY", "Belarus"),
+    ("BE", "Belgium"),
+    ("BZ", "Belize"),
+    ("BJ", "Benin"),
+    ("BM", "Bermuda"),
+    ("BT", "Bhutan"),
+    ("BO", "Bolivia"),
+    ("BQ", "Bonaire, Sint Eustatius and Saba"),
+    ("BA", "Bosnia and Herzegovina"),
+    ("BW", "Botswana"),
+    ("BV", "Bouvet Island"),
+    ("BR", "Brazil"),
+    ("IO", "British Indian Ocean Territory"),
+    ("BN", "Brunei Darussalam"),
+    ("BG", "Bulgaria"),
+    ("BF", "Burkina Faso"),
+    ("BI", "Burundi"),
+    ("CV", "Cabo Verde"),
+    ("KH", "Cambodia"),
+    ("CM", "Cameroon"),
+    ("CA", "Canada"),
+    ("KY", "Cayman Islands"),
+    ("CF", "Central African Republic"),
+    ("TD", "Chad"),
+    ("CL", "Chile"),
+    ("CN", "China"),
+    ("CX", "Christmas Island"),
+    ("CC", "Cocos (Keeling) Islands"),
+    ("CO", "Colombia"),
+    ("KM", "Comoros"),
+    ("CG", "Congo"),
+    ("CD", "Congo, Democratic Republic of the"),
+    ("CK", "Cook Islands"),
+    ("CR", "Costa Rica"),
+    ("CI", "Côte d'Ivoire"),
+    ("HR", "Croatia"),
+    ("CU", "Cuba"),
+    ("CW", "Curaçao"),
+    ("CY", "Cyprus"),
+    ("CZ", "Czechia"),
+    ("DK", "Denmark"),
+    ("DJ", "Djibouti"),
+    ("DM", "Dominica"),
+    ("DO", "Dominican Republic"),
+    ("EC", "Ecuador"),
+    ("EG", "Egypt"),
+    ("SV", "El Salvador"),
+    ("GQ", "Equatorial Guinea"),
+    ("ER", "Eritrea"),
+    ("EE", "Estonia"),
+    ("SZ", "Eswatini"),
+    ("ET", "Ethiopia"),
+    ("FK", "Falkland Islands (Malvinas)"),
+    ("FO", "Faroe Islands"),
+    ("FJ", "Fiji"),
+    ("FI", "Finland"),
+    ("FR", "France"),
+    ("GF", "French Guiana"),
+    ("PF", "French Polynesia"),
+    ("TF", "French Southern Territories"),
+    ("GA", "Gabon"),
+    ("GM", "Gambia"),
+    ("GE", "Georgia"),
+    ("DE", "Germany"),
+    ("GH", "Ghana"),
+    ("GI", "Gibraltar"),
     ("GR", "Greece"),
-    ("VN", "Vietnam"),
+    ("GL", "Greenland"),
+    ("GD", "Grenada"),
+    ("GP", "Guadeloupe"),
+    ("GU", "Guam"),
+    ("GT", "Guatemala"),
+    ("GG", "Guernsey"),
+    ("GN", "Guinea"),
+    ("GW", "Guinea-Bissau"),
+    ("GY", "Guyana"),
+    ("HT", "Haiti"),
+    ("HM", "Heard Island and McDonald Islands"),
+    ("VA", "Holy See"),
+    ("HN", "Honduras"),
+    ("HK", "Hong Kong"),
+    ("HU", "Hungary"),
+    ("IS", "Iceland"),
+    ("IN", "India"),
+    ("ID", "Indonesia"),
+    ("IR", "Iran"),
+    ("IQ", "Iraq"),
+    ("IE", "Ireland"),
+    ("IM", "Isle of Man"),
+    ("IL", "Israel"),
+    ("IT", "Italy"),
+    ("JM", "Jamaica"),
+    ("JP", "Japan"),
+    ("JE", "Jersey"),
+    ("JO", "Jordan"),
+    ("KZ", "Kazakhstan"),
+    ("KE", "Kenya"),
+    ("KI", "Kiribati"),
+    ("KP", "Korea (Democratic People's Republic of)"),
+    ("KR", "South Korea"),
+    ("KW", "Kuwait"),
+    ("KG", "Kyrgyzstan"),
+    ("LA", "Lao People's Democratic Republic"),
+    ("LV", "Latvia"),
+    ("LB", "Lebanon"),
+    ("LS", "Lesotho"),
+    ("LR", "Liberia"),
+    ("LY", "Libya"),
+    ("LI", "Liechtenstein"),
+    ("LT", "Lithuania"),
+    ("LU", "Luxembourg"),
+    ("MO", "Macao"),
+    ("MG", "Madagascar"),
+    ("MW", "Malawi"),
+    ("MY", "Malaysia"),
+    ("MV", "Maldives"),
+    ("ML", "Mali"),
+    ("MT", "Malta"),
+    ("MH", "Marshall Islands"),
+    ("MQ", "Martinique"),
+    ("MR", "Mauritania"),
+    ("MU", "Mauritius"),
+    ("YT", "Mayotte"),
+    ("MX", "Mexico"),
+    ("FM", "Micronesia"),
+    ("MD", "Moldova"),
+    ("MC", "Monaco"),
+    ("MN", "Mongolia"),
+    ("ME", "Montenegro"),
+    ("MS", "Montserrat"),
+    ("MA", "Morocco"),
+    ("MZ", "Mozambique"),
+    ("MM", "Myanmar"),
+    ("NA", "Namibia"),
+    ("NR", "Nauru"),
+    ("NP", "Nepal"),
+    ("NL", "Netherlands"),
+    ("NC", "New Caledonia"),
+    ("NZ", "New Zealand"),
+    ("NI", "Nicaragua"),
+    ("NE", "Niger"),
+    ("NG", "Nigeria"),
+    ("NU", "Niue"),
+    ("NF", "Norfolk Island"),
+    ("MK", "North Macedonia"),
+    ("MP", "Northern Mariana Islands"),
+    ("NO", "Norway"),
+    ("OM", "Oman"),
+    ("PK", "Pakistan"),
+    ("PW", "Palau"),
+    ("PS", "Palestine"),
+    ("PA", "Panama"),
+    ("PG", "Papua New Guinea"),
+    ("PY", "Paraguay"),
+    ("PE", "Peru"),
+    ("PH", "Philippines"),
+    ("PN", "Pitcairn"),
+    ("PL", "Poland"),
+    ("PT", "Portugal"),
+    ("PR", "Puerto Rico"),
+    ("QA", "Qatar"),
+    ("RE", "Réunion"),
+    ("RO", "Romania"),
+    ("RU", "Russia"),
+    ("RW", "Rwanda"),
+    ("BL", "Saint Barthélemy"),
+    ("SH", "Saint Helena, Ascension and Tristan da Cunha"),
+    ("KN", "Saint Kitts and Nevis"),
+    ("LC", "Saint Lucia"),
+    ("MF", "Saint Martin (French part)"),
+    ("PM", "Saint Pierre and Miquelon"),
+    ("VC", "Saint Vincent and the Grenadines"),
+    ("WS", "Samoa"),
+    ("SM", "San Marino"),
+    ("ST", "Sao Tome and Principe"),
+    ("SA", "Saudi Arabia"),
+    ("SN", "Senegal"),
+    ("RS", "Serbia"),
+    ("SC", "Seychelles"),
+    ("SL", "Sierra Leone"),
+    ("SG", "Singapore"),
+    ("SX", "Sint Maarten (Dutch part)"),
+    ("SK", "Slovakia"),
+    ("SI", "Slovenia"),
+    ("SB", "Solomon Islands"),
+    ("SO", "Somalia"),
+    ("ZA", "South Africa"),
+    ("GS", "South Georgia and the South Sandwich Islands"),
+    ("SS", "South Sudan"),
+    ("ES", "Spain"),
+    ("LK", "Sri Lanka"),
+    ("SD", "Sudan"),
+    ("SR", "Suriname"),
+    ("SJ", "Svalbard and Jan Mayen"),
+    ("SE", "Sweden"),
+    ("CH", "Switzerland"),
+    ("SY", "Syria"),
+    ("TW", "Taiwan"),
+    ("TJ", "Tajikistan"),
+    ("TZ", "Tanzania"),
     ("TH", "Thailand"),
+    ("TL", "Timor-Leste"),
+    ("TG", "Togo"),
+    ("TK", "Tokelau"),
+    ("TO", "Tonga"),
+    ("TT", "Trinidad and Tobago"),
+    ("TN", "Tunisia"),
+    ("TM", "Turkmenistan"),
+    ("TC", "Turks and Caicos Islands"),
+    ("TV", "Tuvalu"),
+    ("UG", "Uganda"),
+    ("UA", "Ukraine"),
+    ("AE", "United Arab Emirates"),
+    ("GB", "United Kingdom"),
+    ("US", "United States"),
+    ("UM", "United States Minor Outlying Islands"),
+    ("UY", "Uruguay"),
+    ("UZ", "Uzbekistan"),
+    ("VU", "Vanuatu"),
+    ("VE", "Venezuela"),
+    ("VN", "Vietnam"),
+    ("VG", "Virgin Islands (British)"),
+    ("VI", "Virgin Islands (U.S.)"),
+    ("WF", "Wallis and Futuna"),
+    ("EH", "Western Sahara"),
+    ("YE", "Yemen"),
+    ("ZM", "Zambia"),
+    ("ZW", "Zimbabwe"),
 ];
 
 /// All 81 Turkish provinces (`CountryCityService.TurkeyFallback`).
@@ -162,7 +393,16 @@ const THAILAND_CITIES: &[&str] = &[
 ];
 
 static CACHE: LazyLock<Mutex<HashMap<String, Vec<String>>>> =
+    LazyLock::new(|| Mutex::new(load_city_cache()));
+
+/// ISO code → exact country name expected by the cities endpoint.
+static API_NAMES: LazyLock<Mutex<HashMap<String, String>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// Full country list from countriesnow.space; loaded from the previous session's disk cache on
+/// first access and replaced by `fetch_countries()` when the API answers.
+static COUNTRY_CACHE: LazyLock<Mutex<Vec<(String, String)>>> =
+    LazyLock::new(|| Mutex::new(load_countries_cache()));
 
 fn cache_dir() -> PathBuf {
     opentaskbar_core::paths::shared_app_data_dir()
@@ -172,8 +412,32 @@ fn cache_file() -> PathBuf {
     cache_dir().join("country-city-cache.json")
 }
 
-/// 23 countries with stable ISO codes and display names.
+fn countries_cache_file() -> PathBuf {
+    cache_dir().join("countries-cache.json")
+}
+
+fn load_city_cache() -> HashMap<String, Vec<String>> {
+    let Ok(raw) = std::fs::read_to_string(cache_file()) else {
+        return HashMap::new();
+    };
+    serde_json::from_str(&raw).unwrap_or_default()
+}
+
+fn load_countries_cache() -> Vec<(String, String)> {
+    let Ok(raw) = std::fs::read_to_string(countries_cache_file()) else {
+        return Vec::new();
+    };
+    parse_countries_payload(&raw)
+}
+
+/// Countries for the picker: the API-backed list when available, otherwise the complete
+/// offline ISO 3166-1 catalogue.
 pub fn countries() -> Vec<(String, String)> {
+    if let Ok(list) = COUNTRY_CACHE.lock()
+        && !list.is_empty()
+    {
+        return list.clone();
+    }
     COUNTRIES
         .iter()
         .map(|(c, n)| ((*c).to_owned(), (*n).to_owned()))
@@ -185,27 +449,33 @@ fn is_turkey(country: &str) -> bool {
     matches!(c.as_str(), "tr" | "tur" | "turkey" | "türkiye" | "turkiye")
 }
 
-/// Resolves a country name or ISO code from the built-in catalogue to its two-letter ISO code.
-pub fn country_code_for(country: &str) -> Option<&'static str> {
-    code_for(country)
-}
-
-fn code_for(country: &str) -> Option<&'static str> {
-    let c = country.trim().to_ascii_lowercase();
+/// Resolves a country name or ISO code (including API spellings) to its two-letter ISO code.
+pub fn country_code_for(country: &str) -> Option<String> {
+    let needle = country.trim().to_lowercase();
+    let matches = |code: &str, name: &str| {
+        code.eq_ignore_ascii_case(&needle)
+            || name.to_lowercase() == needle
+            || (is_turkey(name) && is_turkey(country))
+    };
+    if let Ok(list) = COUNTRY_CACHE.lock()
+        && let Some((code, _)) = list.iter().find(|(code, name)| matches(code, name))
+    {
+        return Some(code.clone());
+    }
     COUNTRIES
         .iter()
-        .find(|(code, name)| {
-            code.eq_ignore_ascii_case(&c)
-                || name.to_ascii_lowercase() == c
-                || is_turkey(name) && is_turkey(country)
-        })
-        .map(|(code, _)| *code)
+        .find(|(code, name)| matches(code, name))
+        .map(|(code, _)| (*code).to_owned())
+}
+
+fn code_for(country: &str) -> Option<String> {
+    country_code_for(country)
 }
 
 /// Cities for a country. Turkey always returns all 81 provinces; other countries use the
 /// countriesnow.space cache (when populated) and a small deterministic fallback.
 pub fn cities(country: &str) -> Vec<String> {
-    let code = code_for(country).unwrap_or_else(|| country.trim());
+    let code = code_for(country).unwrap_or_else(|| country.trim().to_owned());
     if is_turkey(country) || code.eq_ignore_ascii_case("TR") {
         return TURKEY_CITIES.iter().map(|s| (*s).to_owned()).collect();
     }
@@ -278,31 +548,197 @@ pub fn parse_cities_payload(json: &str) -> Vec<String> {
     out
 }
 
-fn winhttp_get(host: &str, path: &str) -> Option<String> {
+/// Pure parser for countriesnow.space `/countries/iso` payloads. Known ISO codes keep the offline
+/// catalogue's display names so flags and persisted `"City, Country"` labels stay stable.
+pub fn parse_countries_payload(json: &str) -> Vec<(String, String)> {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else {
+        return Vec::new();
+    };
+    let items = v
+        .get("data")
+        .and_then(|d| d.as_array())
+        .or_else(|| v.as_array());
+    let Some(items) = items else {
+        return Vec::new();
+    };
+    let mut seen = HashSet::new();
+    let mut out: Vec<(String, String)> = items
+        .iter()
+        .filter_map(|item| {
+            let code = item
+                .get("Iso2")
+                .or_else(|| item.get("iso2"))
+                .or_else(|| item.get("isoCode"))
+                .or_else(|| item.get("code"))
+                .and_then(|c| c.as_str())
+                .unwrap_or_default()
+                .trim()
+                .to_ascii_uppercase();
+            if code.len() != 2 || !code.bytes().all(|b| b.is_ascii_alphabetic()) {
+                return None;
+            }
+            let name = item
+                .get("name")
+                .and_then(|n| n.as_str())
+                .unwrap_or_default()
+                .trim();
+            if name.is_empty() || !seen.insert(code.clone()) {
+                return None;
+            }
+            let display = COUNTRIES
+                .iter()
+                .find(|(c, _)| *c == code)
+                .map(|(_, n)| (*n).to_owned())
+                .unwrap_or_else(|| name.to_owned());
+            Some((code, display))
+        })
+        .collect();
+    out.sort_by_key(|a| a.1.to_lowercase());
+    out
+}
+
+fn winhttp_request(host: &str, path: &str, method: &str, body: &[u8]) -> Option<String> {
     let mut cfg = crate::platform::http::HttpCfg::new("OpenTaskbar/1.0");
     cfg.timeouts = [2_000, 2_000, 3_000, 4_000];
     cfg.max_response_bytes = Some(256 * 1024);
-    let mut body = Vec::new();
-    crate::platform::http::request(&cfg, host, path, "GET", |chunk| {
-        body.extend_from_slice(chunk)
+    if !body.is_empty() {
+        cfg.headers
+            .push(("Content-Type".to_owned(), "application/json".to_owned()));
+        cfg.body = body.to_vec();
+    }
+    let mut bytes = Vec::new();
+    let status = crate::platform::http::request(&cfg, host, path, method, |chunk| {
+        bytes.extend_from_slice(chunk)
     })?;
-    Some(String::from_utf8_lossy(&body).into_owned())
+    // The API answers errors with a JSON body; never feed those to the parsers.
+    if !(200..300).contains(&status) {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+fn winhttp_get(host: &str, path: &str) -> Option<String> {
+    winhttp_request(host, path, "GET", &[])
+}
+
+/// Live countriesnow.space lookup for the full country list. Memory/disk cached; a partial or
+/// malformed response is ignored so it cannot replace the complete offline catalogue.
+pub fn fetch_countries() -> Vec<(String, String)> {
+    let fetched = winhttp_get("countriesnow.space", "/api/v0.1/countries/iso").and_then(|body| {
+        // Keep the API's own spellings for city lookups (`Czechia` → `Czech Republic`).
+        let api_names: HashMap<String, String> = serde_json::from_str::<serde_json::Value>(&body)
+            .ok()
+            .and_then(|v| v.get("data").and_then(|d| d.as_array()).cloned())
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|item| {
+                        let code = item.get("Iso2")?.as_str()?.trim().to_ascii_uppercase();
+                        let name = item.get("name")?.as_str()?.trim().to_owned();
+                        (!name.is_empty()).then_some((code, name))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let list = parse_countries_payload(&body);
+        (list.len() >= COUNTRIES.len() / 2).then_some((list, api_names))
+    });
+    if let Some((api, api_names)) = fetched {
+        if let Ok(mut names) = API_NAMES.lock() {
+            *names = api_names;
+        }
+        // Merge instead of replacing: the offline catalogue has more entries than the API,
+        // and unknown API codes are still offered in the picker.
+        let mut merged: HashMap<String, String> = COUNTRIES
+            .iter()
+            .map(|(code, name)| ((*code).to_owned(), (*name).to_owned()))
+            .collect();
+        for (code, name) in api {
+            merged.entry(code).or_insert(name);
+        }
+        let mut list: Vec<(String, String)> = merged.into_iter().collect();
+        list.sort_by_key(|a| a.1.to_lowercase());
+        if let Ok(mut cache) = COUNTRY_CACHE.lock() {
+            *cache = list.clone();
+        }
+        let path = countries_cache_file();
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let entries: Vec<serde_json::Value> = list
+            .iter()
+            .map(|(code, name)| serde_json::json!({ "Iso2": code, "name": name }))
+            .collect();
+        let _ = std::fs::write(&path, serde_json::to_string(&entries).unwrap_or_default());
+    }
+    countries()
+}
+
+/// The API transliterates Turkish names (`Istanbul`, `Diyarbakir`); restore the canonical
+/// province spelling when the folded names match so saved locations stay readable.
+fn canonical_turkish_city(name: &str) -> Option<&'static str> {
+    fn fold(value: &str) -> String {
+        value
+            .replace('İ', "I")
+            .to_lowercase()
+            .replace('ı', "i")
+            .replace('ş', "s")
+            .replace('ğ', "g")
+            .replace('ü', "u")
+            .replace('ö', "o")
+            .replace('ç', "c")
+            .replace('â', "a")
+            .replace('î', "i")
+            .replace('û', "u")
+    }
+    let needle = fold(name);
+    TURKEY_CITIES
+        .iter()
+        .copied()
+        .find(|province| fold(province) == needle)
 }
 
 /// Live countriesnow.space lookup, cached in memory and on disk.
 pub fn fetch_cities(country: &str) -> Vec<String> {
-    let code = code_for(country).unwrap_or_else(|| country.trim());
+    let code = code_for(country).unwrap_or_else(|| country.trim().to_owned());
     let key = code.to_ascii_uppercase();
     if let Ok(map) = CACHE.lock()
         && let Some(list) = map.get(&key)
     {
         return list.clone();
     }
-    let path = format!("/api/v0.1/countries/cities?q={}", urlencode(country));
-    let list = winhttp_get("countriesnow.space", &path)
-        .map(|body| parse_cities_payload(&body))
-        .filter(|v| !v.is_empty())
-        .unwrap_or_else(|| cities(country));
+    // The canonical endpoint is POST /countries/cities with a JSON body; the GET `?q=` form
+    // answers 404 (and `winhttp_request` rejects non-2xx bodies).
+    let api_name = API_NAMES
+        .lock()
+        .ok()
+        .and_then(|names| names.get(&key).cloned())
+        .unwrap_or_else(|| country.to_owned());
+    let body =
+        serde_json::to_string(&serde_json::json!({ "country": api_name })).unwrap_or_default();
+    let list = winhttp_request(
+        "countriesnow.space",
+        "/api/v0.1/countries/cities",
+        "POST",
+        body.as_bytes(),
+    )
+    .map(|response| parse_cities_payload(&response))
+    .map(|cities| {
+        if key == "TR" {
+            cities
+                .into_iter()
+                .map(|city| {
+                    canonical_turkish_city(&city)
+                        .map(str::to_owned)
+                        .unwrap_or(city)
+                })
+                .collect()
+        } else {
+            cities
+        }
+    })
+    .filter(|v| !v.is_empty())
+    .unwrap_or_else(|| cities(country));
     if let Ok(mut map) = CACHE.lock() {
         map.insert(key.clone(), list.clone());
     }
@@ -323,20 +759,6 @@ pub fn fetch_cities(country: &str) -> Vec<String> {
         let _ = std::fs::write(&path, serde_json::to_string(&root).unwrap_or_default());
     }
     list
-}
-
-fn urlencode(s: &str) -> String {
-    let mut out = String::new();
-    for b in s.bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(b as char)
-            }
-            b' ' => out.push_str("%20"),
-            other => out.push_str(&format!("%{other:02X}")),
-        }
-    }
-    out
 }
 
 /// Outcome of the Windows location-capability check.
@@ -604,109 +1026,5 @@ pub fn forecast_path(lat: f64, lon: f64, language: &str, day_count: i32) -> Stri
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn city_cache_is_in_the_shared_appdata_folder() {
-        assert_eq!(cache_dir(), opentaskbar_core::paths::shared_app_data_dir());
-        assert_eq!(cache_file().file_name().unwrap(), "country-city-cache.json");
-        assert_eq!(cache_file().parent(), Some(cache_dir().as_path()));
-        // There is no "." fallback: LOCALAPPDATA missing still resolves to the
-        // central paths contract instead of littering the working directory.
-        assert_ne!(cache_dir(), PathBuf::from("."));
-    }
-
-    #[test]
-    fn catalogue_has_23_countries_and_81_provinces() {
-        assert_eq!(COUNTRIES.len(), 23);
-        assert_eq!(TURKEY_CITIES.len(), 81);
-        assert_eq!(cities("TR").len(), 81);
-        assert_eq!(cities("turkiye").len(), 81);
-        assert!(cities("DE").len() >= 8);
-        assert!(cities("VN").contains(&"Hanoi".to_owned()));
-        assert!(cities("Thailand").contains(&"Bangkok".to_owned()));
-        assert_eq!(find_cached_country_for_city("Da Nang"), Some("VN"));
-        assert_eq!(find_cached_country_for_city("phuket"), Some("TH"));
-    }
-
-    #[test]
-    fn reverse_city_lookup() {
-        assert_eq!(find_cached_country_for_city("İstanbul"), Some("TR"));
-        assert_eq!(find_cached_country_for_city("  ankara  "), Some("TR"));
-        assert_eq!(find_cached_country_for_city("Atlantis"), None);
-    }
-
-    #[test]
-    fn countriesnow_payload_parser() {
-        let payload = r#"{"data":["Izmir","Ankara","Izmir","","Antalya"]}"#;
-        let parsed = parse_cities_payload(payload);
-        assert_eq!(parsed, vec!["Ankara", "Antalya", "Izmir"]);
-        assert!(parse_cities_payload("not json").is_empty());
-    }
-
-    #[test]
-    fn geolocation_decision_table() {
-        assert_eq!(location_access_from_status(1), LocationAccess::Granted);
-        for denied in [2, 3, 4] {
-            assert_eq!(location_access_from_status(denied), LocationAccess::Denied);
-        }
-        for unknown in [0, -1, 99] {
-            assert_eq!(
-                location_access_from_status(unknown),
-                LocationAccess::Unavailable
-            );
-        }
-        // Only an empty saved city with granted access is overwritten.
-        assert!(should_auto_geolocate("", LocationAccess::Granted));
-        assert!(should_auto_geolocate("  ", LocationAccess::Granted));
-        assert!(!should_auto_geolocate(
-            "Izmir, Turkey",
-            LocationAccess::Granted
-        ));
-        assert!(!should_auto_geolocate("", LocationAccess::Denied));
-        assert!(!should_auto_geolocate("", LocationAccess::Unavailable));
-    }
-
-    #[test]
-    fn geolocation_response_and_catalog_resolution() {
-        let sample = parse_geolocation_response("1|İstanbul|Turkey|41.008|28.978\n")
-            .expect("probe line must parse");
-        assert_eq!(sample.access, 1);
-        assert_eq!(sample.city, "İstanbul");
-        assert!(sample.has_coordinates());
-        assert_eq!(
-            resolve_location(&sample.country, &sample.city),
-            Some(("Turkey".to_owned(), "İstanbul".to_owned()))
-        );
-        // Denied status still parses, but the decision table blocks the auto-fill.
-        let denied = parse_geolocation_response("2|||0|0").unwrap();
-        assert_eq!(
-            location_access_from_status(denied.access),
-            LocationAccess::Denied
-        );
-        assert!(!denied.has_coordinates());
-        assert!(parse_geolocation_response("nonsense").is_none());
-        // Empty country hints are recovered from the offline city catalogue.
-        assert_eq!(
-            resolve_location("", "Ankara"),
-            Some(("Turkey".to_owned(), "Ankara".to_owned()))
-        );
-        assert_eq!(country_display_name("TR"), "Turkey");
-        assert_eq!(country_display_name("Türkiye"), "Turkey");
-        assert_eq!(resolve_location("TR", ""), None);
-    }
-
-    #[test]
-    fn weather_helpers() {
-        assert_eq!(weather_language("tr-TR"), "tr");
-        assert_eq!(weather_language("xx-XX"), "en");
-        assert_eq!(clamp_day_count(0), 1);
-        assert_eq!(clamp_day_count(99), 7);
-        assert_eq!(weather_icon_key(95), "Thunderstorm");
-        assert_eq!(weather_icon_key(3), "Cloudy");
-        let path = forecast_path(41.0, 29.0, "tr", 3);
-        assert!(path.contains("forecast_days=3"));
-        assert!(path.contains("language=tr"));
-    }
-}
+#[path = "../../tests/unit/platform/country_city_tests.rs"]
+mod tests;

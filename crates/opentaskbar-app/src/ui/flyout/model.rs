@@ -1,0 +1,512 @@
+use crate::ui::flyout::*;
+
+pub const WM_MOUSELEAVE: u32 = 0x02A3;
+pub const DWMWCP_ROUND: u32 = 2;
+pub const DWMWA_COLOR_NONE: u32 = 0xFFFF_FFFE;
+pub const MAX_FLYOUT_H_DIPS: f32 = 500.0;
+pub const FLYOUT_PAD_DIPS: f32 = 16.0;
+pub const TIMER_ANIM: usize = 1;
+pub const TIMER_DISMISS: usize = 2;
+/// Live widget tick. Deliberately distinct from animation/dismiss so a data
+/// refresh can never start (or cancel) the close animation.
+pub const TIMER_LIVE: usize = 3;
+/// One second matches the clock's second hand, the stopwatch/countdown display,
+/// stats sampling and the network speed-test progress (no sub-second repaint).
+pub const LIVE_TICK_MS: u32 = 1000;
+pub const DISMISS_POLL_MS: u32 = 45;
+pub const HOVER_LEAVE_GRACE: Duration = Duration::from_millis(240);
+/// A flyout that just closed must not immediately reopen from the same click that
+/// dismissed it. 350 ms covers the release side of a double-click and the reference
+/// `DockFlyout` toggle-close window without swallowing a genuine later click.
+pub const REOPEN_SUPPRESSION_WINDOW: Duration = Duration::from_millis(350);
+pub const OPEN_ANIM_MS: f32 = 180.0;
+pub const CLOSE_ANIM_MS: f32 = 130.0;
+pub const SLIDE_OFFSET_DIPS: f32 = 8.0;
+/// Private message posted by the WH_MOUSE_LL hook for every button click. The
+/// hook itself must never call `WindowFromPoint`/`GetClassNameW`: a hung foreign
+/// window would block the low-level hook and freeze the whole system's input.
+/// Coordinates travel in (wparam, lparam); the UI-thread wndproc performs the
+/// #32768 class check and keeps the flyout alive while that menu is open.
+// WM_APP+2 is the dock's WM_APP_ICONS message; use the private WM_APP+9 slot
+// so a cross-window post can never land in the dock's icon handler.
+pub const WM_APP_MENU_CANDIDATE: u32 = 0x8009;
+/// Async worker -> live flyout wakeup message (`LiveUpdateHandle::notify`).
+pub const WM_APP_LIVE_UPDATE: u32 = 0x800A;
+
+/// Tracks the native `WM_COMMAND`/`#32768` context menu opened from a flyout.
+pub static EXTERNAL_MENU_ACTIVE: AtomicBool = AtomicBool::new(false);
+pub static HOOK_TARGET: AtomicUsize = AtomicUsize::new(0);
+pub static FLYOUT_ANIMATIONS_ENABLED: AtomicBool = AtomicBool::new(true);
+/// Target FPS (`0` = auto / monitor refresh rate).
+pub static FLYOUT_TARGET_FPS: AtomicU32 = AtomicU32::new(0);
+
+/// Synchronizes flyout open/close motion with `DockSettings.animations_enabled` and `animation_fps`.
+pub fn set_motion_prefs(animations_enabled: bool, target_fps: u32) {
+    FLYOUT_ANIMATIONS_ENABLED.store(animations_enabled, Ordering::Relaxed);
+    FLYOUT_TARGET_FPS.store(target_fps, Ordering::Relaxed);
+}
+
+/// Pure timer interval for a given target FPS. `0` means auto: ~60 Hz instead
+/// of the old 125 Hz, halving the SetWindowPos + SetLayeredWindowAttributes
+/// load on the dock UI thread (which also hosts the low-level input hooks).
+#[must_use]
+pub fn anim_interval_for_fps(fps: u32) -> u32 {
+    if fps == 0 {
+        16
+    } else {
+        (1000 / fps.max(15)).max(4)
+    }
+}
+
+pub fn flyout_anim_interval_ms() -> u32 {
+    anim_interval_for_fps(FLYOUT_TARGET_FPS.load(Ordering::Relaxed))
+}
+
+pub fn external_context_menu_active() -> bool {
+    EXTERNAL_MENU_ACTIVE.load(Ordering::Acquire)
+}
+
+/// Physical work area (`rcWork`) of the monitor nearest to `(x, y)`, plus that
+/// monitor's effective DPI scale when it can be read. The work area excludes the
+/// Windows taskbar and other app bars, so popups sized and clamped against it never
+/// hide their bottom controls behind them or past a screen edge.
+pub fn monitor_work_area_at(x: i32, y: i32) -> (RECT, Option<f32>) {
+    // SAFETY: plain monitor queries into stack-owned out-parameters.
+    unsafe {
+        let hmon = MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST);
+        let mut info = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        let work = if !hmon.is_null() && GetMonitorInfoW(hmon, &mut info) != 0 {
+            info.rcWork
+        } else {
+            let (w, h) = win32::primary_screen_px();
+            RECT {
+                right: w,
+                bottom: h,
+                ..Default::default()
+            }
+        };
+        let (mut dpi_x, mut dpi_y) = (0u32, 0u32);
+        let dpi = (!hmon.is_null()
+            && GetDpiForMonitor(hmon, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y) == 0
+            && dpi_x > 0)
+            .then_some(dpi_x as f32 / 96.0);
+        (work, dpi)
+    }
+}
+
+/// Dock edge the flyout is anchored to. `Bottom` docks open upward, `Top` docks
+/// (Dynamic Island) open downward directly below the anchor, side docks sideways.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+
+pub enum FlyoutEdge {
+    #[default]
+    Bottom,
+    Top,
+    Left,
+    Right,
+}
+
+/// Optional `DockFlyout` lifecycle / placement behavior. Existing constructors keep their
+/// defaults so widget call sites are unaffected.
+#[derive(Clone, Copy, Debug)]
+pub struct FlyoutOptions {
+    pub stays_open: bool,
+    /// Set by [`FlyoutOptions::with_edge`]: the explicit dock/island anchor wins over a
+    /// stale journaled position, and the popup only uses the room on its side of it.
+    pub(crate) use_anchor_position: bool,
+    pub retain_for_external_context_menu: bool,
+    pub edge: FlyoutEdge,
+    /// Soft-shadow preference kept for call-site compatibility. The popup never
+    /// uses `CS_DROPSHADOW` (a square shadow behind rounded corners); its shadow
+    /// comes from the DWM rounded-corner frame.
+    pub shadow_rings: u8,
+}
+
+/// Window class of every dock flyout.
+pub const FLYOUT_CLASS_NAME: &str = "OpenTaskBarFlyout";
+/// Class style of every dock flyout: deliberately without `CS_DROPSHADOW`.
+pub const FLYOUT_CLASS_STYLE: u32 = 0;
+
+impl Default for FlyoutOptions {
+    fn default() -> Self {
+        Self {
+            stays_open: false,
+            use_anchor_position: false,
+            retain_for_external_context_menu: false,
+            edge: FlyoutEdge::Bottom,
+            shadow_rings: 4,
+        }
+    }
+}
+
+impl FlyoutOptions {
+    /// Tray / background-app flyout: each `AppRow` may open the target app's own
+    /// native context menu, so arm the #32768 retention hook (WS-6 `dock/tray.rs`).
+    #[must_use]
+    pub fn tray() -> Self {
+        Self {
+            retain_for_external_context_menu: true,
+            ..Self::default()
+        }
+    }
+
+    /// Folder stack / app group flyout: clicking outside or re-clicking the
+    /// dock item dismisses the popup cleanly like any other dock flyout.
+    #[must_use]
+    pub fn stack() -> Self {
+        Self {
+            stays_open: false,
+            ..Self::default()
+        }
+    }
+
+    /// Fluent builder: anchor the popup to the invoking dock `edge`. The explicit
+    /// anchor then takes precedence over any journaled position for this tag.
+    #[must_use]
+    pub const fn with_edge(mut self, edge: FlyoutEdge) -> Self {
+        self.edge = edge;
+        self.use_anchor_position = true;
+        self
+    }
+
+    /// Whether the explicit anchor wins over a journaled position.
+    #[must_use]
+    pub const fn uses_anchor_position(&self) -> bool {
+        self.use_anchor_position
+    }
+}
+
+/// Per-target close timestamps. A global "last closed" slot wrongly suppresses
+/// a different widget opened right after another one closed (e.g. switching from
+/// the clock flyout to the tray flyout), so each tag owns its own one-shot entry.
+pub static LAST_CLOSED: OnceLock<Mutex<HashMap<String, Instant>>> = OnceLock::new();
+
+pub fn last_closed_lock() -> &'static Mutex<HashMap<String, Instant>> {
+    LAST_CLOSED.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Pure timing policy, kept separate from the global map so it can be tested with
+/// synthetic timestamps. The entry is *consumed* by the caller after a hit.
+#[must_use]
+pub fn suppression_window_hit(recorded_at: Option<Instant>, now: Instant) -> bool {
+    recorded_at.is_some_and(|at| now.duration_since(at) < REOPEN_SUPPRESSION_WINDOW)
+}
+
+/// Consumes the one-shot suppression entry for `tag`, if it is still fresh.
+pub fn should_suppress_reopen(tag: &str) -> bool {
+    if tag.is_empty() {
+        return false;
+    }
+    let now = Instant::now();
+    if let Ok(mut guard) = last_closed_lock().lock() {
+        let hit = suppression_window_hit(guard.get(tag).copied(), now);
+        guard.remove(tag);
+        return hit;
+    }
+    false
+}
+
+pub fn record_closed(tag: &str) {
+    if tag.is_empty() {
+        return;
+    }
+    if let Ok(mut guard) = last_closed_lock().lock() {
+        // Bound the map: drop entries that can no longer suppress anything.
+        guard.retain(|_, at| at.elapsed() < REOPEN_SUPPRESSION_WINDOW * 2);
+        guard.insert(tag.to_owned(), Instant::now());
+    }
+}
+
+/// An external native menu (#32768) owns focus while it is on screen. The flyout
+/// must stay open through that blur even when it was not opened with `stays_open`.
+#[must_use]
+pub fn stays_open_for_external_menu(menu_active: bool, base_stays_open: bool) -> bool {
+    menu_active || base_stays_open
+}
+
+/// Pure WM_CLOSE policy: close requests commit the in-place editor and start the
+/// close animation (which owns the modal-loop exit). A repeated close is ignored.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WmCloseAction {
+    Ignore,
+    BeginClose,
+}
+
+#[must_use]
+pub fn wm_close_action(msg: u32, already_closing: bool) -> WmCloseAction {
+    if msg == WM_CLOSE && !already_closing {
+        WmCloseAction::BeginClose
+    } else {
+        WmCloseAction::Ignore
+    }
+}
+
+/// Only widgets with time-varying state accept a periodic tick. Other live
+/// flyouts (audio, quick settings, device lists) deliberately answer
+/// unknown events with `LiveOutcome::Close`; ticking them would dismiss them.
+#[must_use]
+pub fn live_tick_tag(tag: &str) -> bool {
+    matches!(
+        tag,
+        "clock" | "stats" | "focus" | "stopwatch" | "countdown" | "netspeed" | "media"
+    )
+}
+
+/// A live tick must not repaint (or re-layout) a flyout that is already closing,
+/// and a plain non-live flyout has no callback to answer `LiveEvent::Update`.
+#[must_use]
+pub fn live_tick_allowed(closing: bool, has_live_callback: bool) -> bool {
+    !closing && has_live_callback
+}
+
+/// Straight BGRA32 icon payload for `FlyoutBlock::ActionRow` / `AppRow`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FlyoutIcon {
+    pub width: u32,
+    pub height: u32,
+    pub bgra: Vec<u8>,
+}
+
+/// Action returned by `show_flyout_interactive`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FlyoutAction {
+    Primary(u32),
+    Secondary(u32),
+}
+
+/// Interactive event dispatched to live flyouts (`show_flyout_live`).
+///
+/// Not `Copy`: `TextCommit` owns the committed text (C2 contract with WS-C widgets).
+#[derive(Clone, Debug)]
+pub enum LiveEvent {
+    Click(u32),
+    /// Periodic WM_TIMER tick for widgets with time-varying state (WS-7). The
+    /// callback answers with `LiveOutcome::Update(spec)` from `live_spec()`.
+    Update,
+    Slider {
+        id: u32,
+        ratio: f32,
+    },
+    /// Media timeline scrubbing — `ratio` is in `0.0..=1.0`.
+    Seek {
+        id: u32,
+        ratio: f32,
+    },
+    /// Text input committed with Enter (numeric inputs are clamped to their bounds).
+    TextCommit {
+        id: u32,
+        text: String,
+    },
+}
+
+/// Result of handling a `LiveEvent`: either replace the flyout spec in place or close cleanly.
+pub enum LiveOutcome {
+    Update(FlyoutSpec),
+    Close,
+}
+
+/// Pure half of `dispatch_live`: resolves an outcome to the next spec. `None`
+/// means "close the flyout". Keeping it separate lets tests verify the actual
+/// decision (including calendar preservation on a periodic tick) without
+/// creating a Win32 window.
+pub fn resolve_live_outcome(
+    current: &FlyoutSpec,
+    outcome: LiveOutcome,
+    is_tick: bool,
+) -> Option<FlyoutSpec> {
+    match outcome {
+        LiveOutcome::Update(mut spec) => {
+            if is_tick {
+                preserve_calendar_navigation(current, &mut spec);
+            }
+            Some(spec)
+        }
+        LiveOutcome::Close => None,
+    }
+}
+
+/// Square image size in DIPs, clamped once for layout and paint.
+#[must_use]
+pub fn image_size_dips(value: f32) -> f32 {
+    value.clamp(24.0, 160.0)
+}
+
+/// Semantic color mode for `FlyoutBlock::ProgressBar`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BarTone {
+    /// Always calm accent (`WidgetBlue` / `WidgetAccent`).
+    Accent,
+    /// High-is-critical utilization (`<75%` accent, `75-89%` amber, `>=90%` red).
+    Usage,
+    /// Low-is-critical remaining level (`<=15%` red, `<=30%` amber, `>30%` green).
+    Level,
+}
+
+/// Declarative content block rendered inside the shared reference parity `DockFlyout`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum FlyoutBlock {
+    /// Prominent hero metric (Clock 28px, Focus 44px, Weather 24px) with optional right metadata.
+    Hero {
+        value: String,
+        caption: Option<String>,
+        centered: bool,
+        large: bool,
+        right_meta: Option<String>,
+    },
+    /// Integrated horizontal header with tinted Fluent icon well, title/subtitle, and bold right value.
+    HeroHeader {
+        glyph: u16,
+        glyph_color: Rgb,
+        title: String,
+        subtitle: Option<String>,
+        right_value: Option<String>,
+    },
+    /// `ClockWidget.BuildCalendar`: interactive month/year nav + 7-col calendar grid.
+    CalendarGrid {
+        year: i32,
+        month: u32,
+        today: (i32, u32, u32),
+        selected: Option<(i32, u32, u32)>,
+        prev_year_id: u32,
+        prev_month_id: u32,
+        title_id: u32,
+        next_month_id: u32,
+        next_year_id: u32,
+        /// Clickable day cell IDs are `day_id_base + cell_index` (`0..42`).
+        day_id_base: u32,
+    },
+    /// `AudioWidget` Output/Input/App mixer card.
+    /// When `compact` is false, renders a channel header + unified device card with inline mute & slider.
+    /// When `compact` is true, renders a compact per-app card with real app icon (or fallback glyph),
+    /// app name + `%`, and inline mute & slider below.
+    AudioSliderSection {
+        label: String,
+        device_name: String,
+        value_text: String,
+        ratio: f32,
+        muted: bool,
+        mute_id: u32,
+        slider_id: u32,
+        icon: Option<FlyoutIcon>,
+        compact: bool,
+    },
+    /// `WeatherWidget` / `NetSpeedWidget` 2-column metric tiles (`SurfaceSelected`, `r=8`).
+    MetricTiles(Vec<(String, String)>),
+    /// `KeyboardLayoutWidget` selectable row: short-code badge pill + full display name.
+    BadgeRow {
+        id: u32,
+        code: String,
+        title: String,
+        active: bool,
+    },
+    /// `AiUsageWidget.SectionHeader`: title + status dot + right dashboard button.
+    StatusHeader {
+        title: String,
+        status_label: String,
+        status_color: Rgb,
+        action_id: Option<u32>,
+        action_label: Option<String>,
+    },
+    /// 2-column Control Center toggle tile grid (`(id, title, state_label, active)`).
+    ToggleGrid(Vec<(u32, String, String, bool)>),
+    /// 2-column Control Center toggle tiles with crisp Fluent icons (`(id, glyph, title, state_label, active)`).
+    IconToggleGrid(Vec<(u32, u16, String, String, bool)>),
+    /// Compact stat row with leading real process icon or tinted Fluent icon glyph.
+    GlyphStatRow {
+        glyph: u16,
+        glyph_color: Rgb,
+        icon: Option<FlyoutIcon>,
+        label: String,
+        detail: Option<String>,
+        value: String,
+    },
+    /// Interactive action card with leading tinted Fluent icon glyph, title, subtitle, and badge.
+    GlyphActionRow {
+        id: u32,
+        glyph: u16,
+        glyph_color: Rgb,
+        title: String,
+        subtitle: Option<String>,
+        badge: Option<String>,
+    },
+    StatRow {
+        label: String,
+        value: String,
+    },
+    ProgressBar {
+        label: String,
+        value_text: String,
+        ratio: f32,
+        tone: BarTone,
+    },
+    ActionRow {
+        id: u32,
+        title: String,
+        subtitle: Option<String>,
+        badge: Option<String>,
+        icon: Option<FlyoutIcon>,
+        destructive: bool,
+    },
+    AppRow {
+        id: u32,
+        title: String,
+        icon: Option<FlyoutIcon>,
+        pin_id: u32,
+        pinned: bool,
+        close_id: Option<u32>,
+    },
+    /// Horizontal button row: `(id, label, primary_selected_style)`.
+    ButtonBar(Vec<(u32, String, bool)>),
+
+    // ---- C2 contract blocks (widget flyouts consume these verbatim) ----
+    /// Media / timeline scrubber. `ratio` is authoritative for rendering; the
+    /// `position_secs`/`duration_secs` pair supplies the `m:ss / m:ss` caption.
+    SeekSlider {
+        id: u32,
+        label: String,
+        position_secs: u32,
+        duration_secs: u32,
+        ratio: f32,
+    },
+    /// Inline editable text field (e.g. custom countdown minutes). Emits
+    /// `LiveEvent::TextCommit` on Enter; numeric fields accept only numbers.
+    TextInput {
+        id: u32,
+        label: String,
+        value: String,
+        numeric: bool,
+        min: f64,
+        max: f64,
+    },
+    /// Multi-series sparkline/area chart: `(series_name, samples)` with an accent color.
+    Chart {
+        label: String,
+        series: Vec<(String, Vec<f32>)>,
+        accent: Rgb,
+    },
+    /// Cover art / country flag. `glyph` is a Segoe Fluent Icons code point used
+    /// when `path` is absent or cannot be decoded; `size_dips` is the square size.
+    Image {
+        glyph: u16,
+        path: Option<String>,
+        size_dips: f32,
+    },
+    /// Compact toolbar: `(id, accessible label, Segoe Fluent Icons glyph, active)`.
+    IconBar {
+        buttons: Vec<(u32, String, u16, bool)>,
+    },
+
+    Separator,
+    Note(String),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct FlyoutSpec {
+    pub title: String,
+    pub subtitle: Option<String>,
+    pub width_dips: f32,
+    pub blocks: Vec<FlyoutBlock>,
+}

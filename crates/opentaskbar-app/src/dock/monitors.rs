@@ -1,0 +1,177 @@
+use crate::dock::*;
+
+pub fn monitor_matches_target(monitor: &MonitorInfo, target: &str) -> bool {
+    let target_trimmed = target.trim();
+    if target_trimmed.is_empty() {
+        return false;
+    }
+    let label = monitor.display_label();
+    if monitor.device_name.eq_ignore_ascii_case(target_trimmed)
+        || label.eq_ignore_ascii_case(target_trimmed)
+    {
+        return true;
+    }
+    let target_short = strip_display_prefix(target_trimmed);
+    !target_short.is_empty()
+        && (strip_display_prefix(&monitor.device_name).eq_ignore_ascii_case(target_short)
+            || label.eq_ignore_ascii_case(target_short))
+}
+
+/// Resolves which monitors host dock windows and marks which one is the main dock.
+///
+/// The main dock is always placed FIRST in the returned vector so `created.first()`
+/// and the global hotkey owner always correspond to the user's chosen main display.
+pub fn resolve_dock_monitors(
+    all_monitors: &[MonitorInfo],
+    settings: &DockSettings,
+) -> Vec<(MonitorInfo, bool)> {
+    if all_monitors.is_empty() {
+        return Vec::new();
+    }
+    let main_idx = settings
+        .target_display
+        .as_deref()
+        .filter(|target| !target.trim().is_empty())
+        .and_then(|target| {
+            all_monitors
+                .iter()
+                .position(|monitor| monitor_matches_target(monitor, target))
+        })
+        .or_else(|| all_monitors.iter().position(|monitor| monitor.is_primary))
+        .unwrap_or(0);
+
+    if settings.show_on_all_monitors || settings.mirror_main_dock {
+        let mut resolved = Vec::with_capacity(all_monitors.len());
+        resolved.push((all_monitors[main_idx].clone(), true));
+        for (idx, monitor) in all_monitors.iter().enumerate() {
+            if idx != main_idx {
+                resolved.push((monitor.clone(), false));
+            }
+        }
+        resolved
+    } else {
+        vec![(all_monitors[main_idx].clone(), true)]
+    }
+}
+
+pub fn monitor_topology_changed(prev: &DockSettings, next: &DockSettings) -> bool {
+    prev.target_display != next.target_display
+        || prev.show_on_all_monitors != next.show_on_all_monitors
+        || prev.mirror_main_dock != next.mirror_main_dock
+}
+
+/// One dock window's shell-button rect, in physical screen coordinates. The
+/// `FlyoutKind` tag keeps Start/Search/ControlCenter anchors independent: each
+/// native flyout owns its own generation and its own per-monitor selection.
+pub type AnchorEntry = (usize, FlyoutKind, (i32, i32, i32, i32));
+
+/// Physical rects of every dock's shell buttons, keyed by (dock HWND, kind).
+/// `on_opened` (WS-B) runs on the WinEvent thread, so the registry is shared
+/// rather than thread-local; the primary dock is registered first.
+pub static SHELL_BUTTON_ANCHORS: Mutex<Vec<AnchorEntry>> = Mutex::new(Vec::new());
+/// Gate shared with the global low-level keyboard hook, which has no `DockState`.
+pub static WIN_KEY_REVEAL_GATE: AtomicBool = AtomicBool::new(true);
+/// A Start-button toggle is ignored within this window to stop a double click
+/// (or a cloak + pointer-up race) from opening and immediately closing Start.
+pub const START_TOGGLE_DEBOUNCE: Duration = Duration::from_millis(300);
+
+pub fn anchor_is_valid(anchor: (i32, i32, i32, i32)) -> bool {
+    anchor.2 > anchor.0 && anchor.3 > anchor.1
+}
+
+/// Hover must agree with the island's case-insensitive flyout lookup: legacy
+/// ids (`Clock`, `AiUsageClaude`, `CUSTOM:Usd-Try`) are valid settings keys but
+/// the registry's `widget_has_flyout` lookup is case-sensitive.
+pub fn widget_has_flyout_ci(id: &str) -> bool {
+    let canonical = registry::canonical_widget_id(id);
+    widgets::widget_has_flyout(canonical)
+        || registry::widget_descriptor(canonical).is_some_and(|widget| widget.has_flyout)
+        || widgets::widget_has_flyout(&id.to_ascii_lowercase())
+}
+
+pub fn first_valid_anchor(anchors: &[AnchorEntry], kind: FlyoutKind) -> (i32, i32, i32, i32) {
+    anchors
+        .iter()
+        .find_map(|(_, k, rect)| (*k == kind && anchor_is_valid(*rect)).then_some(*rect))
+        .unwrap_or((0, 0, 0, 0))
+}
+
+/// Picks the button rect of the dock on the monitor hosting `hwnd`, for one
+/// specific flyout kind. `monitor_of` returns 0 for an invalid handle, which
+/// falls back to the first valid dock of that kind. Kept pure so multi-monitor
+/// and per-kind selection are unit testable.
+pub fn select_anchor_for(
+    anchors: &[AnchorEntry],
+    kind: FlyoutKind,
+    hwnd: usize,
+    monitor_of: impl Fn(usize) -> usize,
+) -> (i32, i32, i32, i32) {
+    let fallback = first_valid_anchor(anchors, kind);
+    if hwnd == 0 {
+        return fallback;
+    }
+    let target = monitor_of(hwnd);
+    if target == 0 {
+        return fallback;
+    }
+    anchors
+        .iter()
+        .find(|(dock_hwnd, k, rect)| {
+            *k == kind && anchor_is_valid(*rect) && monitor_of(*dock_hwnd) == target
+        })
+        .map(|(_, _, rect)| *rect)
+        .unwrap_or(fallback)
+}
+
+/// Per-monitor variant used by the flyout callbacks: a global single anchor
+/// puts the flyout on the wrong screen when docks exist on several monitors.
+/// `hwnd == 0` (unknown flyout HWND) falls back to the first valid dock.
+pub fn shell_button_anchor_for(hwnd: usize, kind: FlyoutKind) -> (i32, i32, i32, i32) {
+    let Ok(anchors) = SHELL_BUTTON_ANCHORS.lock() else {
+        return (0, 0, 0, 0);
+    };
+    let monitor_of = |handle: usize| -> usize {
+        if handle == 0 {
+            return 0;
+        }
+        // SAFETY: monitor queries tolerate stale handles and return NULL.
+        unsafe { MonitorFromWindow(handle as HWND, MONITOR_DEFAULTTONEAREST) as usize }
+    };
+    select_anchor_for(&anchors, kind, hwnd, monitor_of)
+}
+
+/// Back-compatible per-monitor Start lookup used by `on_opened`.
+pub fn start_button_anchor_for(hwnd: usize) -> (i32, i32, i32, i32) {
+    shell_button_anchor_for(hwnd, FlyoutKind::Start)
+}
+
+pub fn publish_shell_button_anchor(hwnd: usize, kind: FlyoutKind, anchor: (i32, i32, i32, i32)) {
+    if let Ok(mut anchors) = SHELL_BUTTON_ANCHORS.lock() {
+        if let Some(entry) = anchors
+            .iter_mut()
+            .find(|(owner, k, _)| *owner == hwnd && *k == kind)
+        {
+            entry.2 = anchor;
+        } else {
+            anchors.push((hwnd, kind, anchor));
+        }
+    }
+}
+
+/// Wire codes used by `WM_APP_SHELL_FLYOUT`: stable, distinct per kind, and
+/// deliberately small so the message payload stays obvious at every call site.
+pub fn flyout_code(kind: FlyoutKind) -> usize {
+    match kind {
+        FlyoutKind::Start => 0,
+        FlyoutKind::Search => 1,
+        FlyoutKind::ControlCenter => 2,
+    }
+}
+
+pub fn flyout_kind_from_code(code: usize) -> FlyoutKind {
+    match code {
+        1 => FlyoutKind::Search,
+        2 => FlyoutKind::ControlCenter,
+        _ => FlyoutKind::Start,
+    }
+}

@@ -1,0 +1,556 @@
+use crate::ui::settings::*;
+
+impl SettingsView {
+    /// Same treatment as [`Self::target_row`] for blocks that aren't setting rows
+    /// (section descriptions, filter pills, widget placement rows when empty).
+    pub(crate) fn mark_target(
+        &self,
+        id: &'static str,
+        t: &UiTheme,
+        el: gpui::Div,
+    ) -> gpui::Stateful<gpui::Div> {
+        let highlighted = self.highlight_row.as_deref() == Some(id);
+        let anchor = if highlighted {
+            self.scroll_anchor.clone()
+        } else {
+            None
+        };
+        let el = if highlighted {
+            el.bg(rgba(t.accent_soft)).rounded(px(8.0))
+        } else {
+            el
+        };
+        el.id(SharedString::from(id)).anchor_scroll(anchor)
+    }
+
+    pub(crate) fn make_dropdown(
+        &self,
+        id: impl Into<String>,
+        t: &UiTheme,
+        options: Vec<DropdownOption>,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let id = id.into();
+        let is_open = self.open_dropdown.as_deref() == Some(id.as_str());
+        let entity = cx.entity().downgrade();
+        let toggle_id = id.clone();
+        dropdown(id, t, is_open, options, move |_win, app| {
+            let _ = entity.update(app, |this, cx| {
+                if this.open_dropdown.as_deref() == Some(toggle_id.as_str()) {
+                    this.open_dropdown = None;
+                } else {
+                    this.open_dropdown = Some(toggle_id.clone());
+                }
+                cx.notify();
+            });
+        })
+    }
+
+    /// Builds a dropdown for a copyable enum without repeating entity/closure boilerplate,
+    /// passing `&mut Window` when the selection also syncs window-level state (glass/theme).
+    pub(crate) fn enum_dropdown_win<T, F>(
+        &self,
+        id: impl Into<String>,
+        t: &UiTheme,
+        options: Vec<(String, T)>,
+        current: T,
+        on_select: F,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div
+    where
+        T: Copy + Eq + 'static,
+        F: Fn(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
+    {
+        let entity = cx.entity().downgrade();
+        let callback = std::rc::Rc::new(on_select);
+        let opts = options
+            .into_iter()
+            .map(|(label, value)| {
+                let entity = entity.clone();
+                let callback = callback.clone();
+                DropdownOption {
+                    label: SharedString::from(label),
+                    flag_path: None,
+                    glyph: None,
+                    selected: current == value,
+                    on_select: std::rc::Rc::new(move |win, app| {
+                        let callback = callback.clone();
+                        let _ = entity.update(app, move |this, cx| {
+                            this.open_dropdown = None;
+                            callback(this, value, win, cx);
+                        });
+                    }),
+                }
+            })
+            .collect();
+        self.make_dropdown(id, t, opts, cx)
+    }
+
+    /// Builds a dropdown for a copyable enum without repeating the entity/closure boilerplate.
+    pub(crate) fn enum_dropdown<T, F>(
+        &self,
+        id: impl Into<String>,
+        t: &UiTheme,
+        options: Vec<(String, T)>,
+        current: T,
+        on_select: F,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div
+    where
+        T: Copy + Eq + 'static,
+        F: Fn(&mut Self, T, &mut Context<Self>) + 'static,
+    {
+        self.enum_dropdown_win(
+            id,
+            t,
+            options,
+            current,
+            move |this, value, _win, cx| on_select(this, value, cx),
+            cx,
+        )
+    }
+
+    /// Toggle switch bound directly to a `bool` field on `DockSettings` with auto-save.
+    pub(crate) fn bool_switch(
+        &self,
+        id: impl Into<gpui::ElementId>,
+        t: &UiTheme,
+        checked: bool,
+        field: fn(&mut DockSettings) -> &mut bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        ios_switch(
+            id,
+            t,
+            checked,
+            cx.listener(move |this, _, _, cx| {
+                let slot = field(&mut this.settings);
+                *slot = !*slot;
+                this.auto_save(cx);
+            }),
+        )
+    }
+
+    /// Toggle switch bound to a boolean key in the widget `extra` settings map.
+    pub(crate) fn widget_bool_switch(
+        &self,
+        id: &'static str,
+        t: &UiTheme,
+        key: &'static str,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        ios_switch(
+            id,
+            t,
+            widgets::setting_bool(&self.settings, key, false),
+            cx.listener(move |this, _, _, cx| {
+                let next = !widgets::setting_bool(&this.settings, key, false);
+                widgets::set_setting(&mut this.settings, key, serde_json::Value::Bool(next));
+                this.auto_save(cx);
+            }),
+        )
+    }
+
+    /// Stepped slider that forwards each step index directly to a `&mut Self` handler.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn setting_slider<F>(
+        &self,
+        id: &'static str,
+        t: &UiTheme,
+        ratio: f32,
+        steps: usize,
+        label: impl Into<SharedString>,
+        on_step: F,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div
+    where
+        F: Fn(&mut Self, usize, &mut Window, &mut Context<Self>) + 'static,
+    {
+        let entity = cx.entity().downgrade();
+        let on_step = std::rc::Rc::new(on_step);
+        live_slider(id, t, ratio, steps, label, move |i| {
+            let entity = entity.clone();
+            let on_step = on_step.clone();
+            std::rc::Rc::new(move |win, app| {
+                let on_step = on_step.clone();
+                let _ = entity.update(app, move |this, cx| on_step(this, i, win, cx));
+            })
+        })
+    }
+
+    /// Bounded integer stepper with one debounced save per click. Bounds are inclusive and
+    /// the read/write pair keeps each row tied to its own `DockSettings` field.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn number_stepper(
+        &self,
+        id: &'static str,
+        t: &UiTheme,
+        value: i32,
+        min: i32,
+        max: i32,
+        read: impl Fn(&DockSettings) -> i32 + 'static,
+        write: impl Fn(&mut DockSettings, i32) + 'static,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        self.number_stepper_with_suffix(id, t, value, "", min, max, 1, read, write, cx)
+    }
+
+    /// [`Self::number_stepper`] whose readout carries a unit suffix (`px` / `%`) and step increment.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn number_stepper_with_suffix(
+        &self,
+        id: &'static str,
+        t: &UiTheme,
+        value: i32,
+        suffix: &str,
+        min: i32,
+        max: i32,
+        step: i32,
+        read: impl Fn(&DockSettings) -> i32 + 'static,
+        write: impl Fn(&mut DockSettings, i32) + 'static,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let step = step.max(1);
+        let read = std::rc::Rc::new(read);
+        let write = std::rc::Rc::new(write);
+        let minus_read = read.clone();
+        let minus_write = write.clone();
+        let plus_read = read;
+        let plus_write = write;
+        stepper(
+            SharedString::from(format!("{id}-minus")),
+            SharedString::from(format!("{id}-plus")),
+            t,
+            SharedString::from(format!("{value}{suffix}")),
+            cx.listener(move |this, _, _, cx| {
+                let next = (minus_read(&this.settings) - step).clamp(min, max);
+                if next != minus_read(&this.settings) {
+                    minus_write(&mut this.settings, next);
+                    this.auto_save(cx);
+                }
+            }),
+            cx.listener(move |this, _, _, cx| {
+                let next = (plus_read(&this.settings) + step).clamp(min, max);
+                if next != plus_read(&this.settings) {
+                    plus_write(&mut this.settings, next);
+                    this.auto_save(cx);
+                }
+            }),
+        )
+    }
+
+    /// Compact vertical three-dots (`⋮`) icon-only action menu (no prefix/chevron clutter).
+    pub(crate) fn make_icon_action_menu(
+        &self,
+        id: impl Into<String>,
+        t: &UiTheme,
+        options: Vec<DropdownOption>,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let id = id.into();
+        let is_open = self.open_dropdown.as_deref() == Some(id.as_str());
+        let entity = cx.entity().downgrade();
+        let toggle_id = id.clone();
+        icon_action_menu(id, t, is_open, options, move |_win, app| {
+            let _ = entity.update(app, |this, cx| {
+                if this.open_dropdown.as_deref() == Some(toggle_id.as_str()) {
+                    this.open_dropdown = None;
+                } else {
+                    this.open_dropdown = Some(toggle_id.clone());
+                }
+                cx.notify();
+            });
+        })
+    }
+}
+
+impl SettingsView {
+    /// Synchronizes the Settings window's Clear Crystal optical glass host (`topmost = false`)
+    /// underneath GPUI's premultiplied DComp swapchain strictly when `settings_background == Glass`.
+    pub(crate) fn sync_settings_glass(&mut self, window: &Window) {
+        let is_dark = self.resolve_is_dark();
+        let (tint_rgb, rim_rgb) = theme_surface_tint("SettingsBackground", "AccentBrush");
+        let glass_cfg = SpatialGlassConfig::from_settings(
+            &self.settings,
+            self.settings.settings_background,
+            self.settings.settings_opacity,
+            is_dark,
+            false,
+        )
+        .with_theme_tint(tint_rgb, rim_rgb);
+        let hwnd = if self.last_glass_hwnd_state != Some((is_dark, glass_cfg.enabled)) {
+            self.last_glass_hwnd_state = Some((is_dark, glass_cfg.enabled));
+            let hwnd = configure_settings_glass_hwnd(window, is_dark, glass_cfg.enabled);
+            // `configure_host_backdrop_window` just reset the DWM frame margins: re-apply the
+            // rounded chrome on top (idempotent; the NC subclass is installed only once).
+            window_chrome::apply_window_chrome(hwnd);
+            hwnd
+        } else {
+            Self::window_hwnd(window)
+        };
+        if glass_cfg.enabled {
+            if self.spatial_glass.is_none() {
+                self.spatial_glass = SpatialGlassHost::attach(hwnd, false, glass_cfg);
+            }
+            if let Some(ref mut g) = self.spatial_glass {
+                g.apply_config(glass_cfg);
+                let dpi = win32::dpi_scale(hwnd);
+                let vp = window.viewport_size();
+                let w_px = (f32::from(vp.width) * dpi).max(2.0);
+                let h_px = (f32::from(vp.height) * dpi).max(2.0);
+                let radius_px =
+                    (settings_corner_radius(window_chrome::is_windows_11()) * dpi).round();
+                g.sync_rect(0.0, 0.0, w_px, h_px, radius_px, dpi, 0.0, 0.0);
+            }
+        } else {
+            self.spatial_glass = None;
+        }
+    }
+
+    /// Synchronizes `ThemeManager`, Clear Crystal glass tint, and persists the settings change.
+    pub(crate) fn apply_theme_change(
+        &mut self,
+        window: Option<&Window>,
+        immediate: bool,
+        cx: &mut Context<Self>,
+    ) {
+        sync_from_settings(&self.settings);
+        if let Some(win) = window {
+            self.sync_settings_glass(win);
+        }
+        if immediate {
+            self.save_immediately(cx);
+        } else {
+            self.auto_save(cx);
+        }
+    }
+
+    /// Opens the shared Brush Picker modal preloaded with the live color of `token_key`.
+    pub(crate) fn open_token_brush_picker(&mut self, token_key: &str, cx: &mut Context<Self>) {
+        self.token_name = token_key.to_owned();
+        let resolved = ThemeManager::resolve(token_key)
+            .and_then(|val| crate::design::theme::token_rgba(&val))
+            .unwrap_or_else(|| {
+                let accent = crate::design::active_palette(self.is_dark()).accent;
+                TokenRgba::from_rgb(accent.0, accent.1, accent.2)
+            });
+        self.brush_mode = BrushMode::Solid;
+        self.brush_hsv = Hsv::from(resolved);
+        self.brush_alpha = resolved.a;
+        self.brush_hex = resolved.hex();
+        self.open_brush_picker(BrushPickerTarget::ThemeToken, cx);
+    }
+
+    /// Opens the shared Figma-style Color & Gradient Brush Picker modal.
+    pub(crate) fn open_brush_picker(&mut self, target: BrushPickerTarget, cx: &mut Context<Self>) {
+        self.open_dropdown = None;
+        self.brush_picker_target = target;
+        match target {
+            BrushPickerTarget::ThemeToken => {}
+            BrushPickerTarget::BorderSurface(index) => {
+                self.brush_mode = BrushMode::Solid;
+                let existing = match index {
+                    0 => self.settings.dock_border_color.as_deref(),
+                    1 => self.settings.menu_border_color.as_deref(),
+                    2 => self.settings.widget_border_color.as_deref(),
+                    _ => self.settings.settings_border_color.as_deref(),
+                };
+                let parsed = existing
+                    .and_then(crate::design::brush::parse_hex)
+                    .unwrap_or_else(|| {
+                        let rgb = crate::design::active_palette(self.is_dark()).border_rgb;
+                        crate::design::tokens::Rgba::from_rgb(rgb.0, rgb.1, rgb.2)
+                    });
+                self.brush_hsv = Hsv::from(parsed);
+                self.brush_alpha = parsed.a;
+                self.brush_hex = parsed.hex();
+            }
+        }
+        self.brush_picker_open = true;
+        cx.notify();
+    }
+
+    pub(crate) fn apply_brush_picker_selection(&mut self, window: &Window, cx: &mut Context<Self>) {
+        match self.brush_picker_target {
+            BrushPickerTarget::BorderSurface(index) => {
+                let color = self.brush_active_color();
+                let hex = format!(
+                    "#{:02X}{:02X}{:02X}{:02X}",
+                    color.a, color.r, color.g, color.b
+                );
+                let slot = match index {
+                    0 => &mut self.settings.dock_border_color,
+                    1 => &mut self.settings.menu_border_color,
+                    2 => &mut self.settings.widget_border_color,
+                    _ => &mut self.settings.settings_border_color,
+                };
+                *slot = Some(hex);
+                self.brush_picker_open = false;
+                self.apply_theme_change(Some(window), false, cx);
+            }
+            BrushPickerTarget::ThemeToken => {
+                let name = self.token_name.trim().to_owned();
+                if !name.is_empty() {
+                    let brush = build_brush(
+                        self.brush_mode,
+                        self.brush_hsv,
+                        self.brush_alpha,
+                        self.brush_angle,
+                        &self.brush_stops,
+                    );
+                    let mut map = self
+                        .settings
+                        .extra
+                        .get("ThemeTokens")
+                        .and_then(Value::as_object)
+                        .cloned()
+                        .unwrap_or_default();
+                    map.insert(name.clone(), brush_to_json(&brush));
+                    persist_theme_tokens(&mut self.settings, map);
+                    self.token_apply_status = loc::t_fmt("BrushTokenSaved", &[&name]);
+                    self.sync_settings_glass(window);
+                    self.auto_save(cx);
+                }
+                self.brush_picker_open = false;
+                cx.notify();
+            }
+        }
+    }
+
+    pub(crate) fn reset_border_picker_color(
+        &mut self,
+        index: usize,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        let slot = match index {
+            0 => &mut self.settings.dock_border_color,
+            1 => &mut self.settings.menu_border_color,
+            2 => &mut self.settings.widget_border_color,
+            _ => &mut self.settings.settings_border_color,
+        };
+        *slot = None;
+        self.brush_picker_open = false;
+        self.apply_theme_change(Some(window), false, cx);
+    }
+
+    pub(crate) fn picker_state(&self, id: &str) -> &SearchableDropdownState {
+        match id {
+            "weather-city" => &self.city_picker,
+            "ui-font-family" => &self.font_picker,
+            _ => &self.country_picker,
+        }
+    }
+
+    pub(crate) fn picker_state_mut(&mut self, id: &str) -> &mut SearchableDropdownState {
+        match id {
+            "weather-city" => &mut self.city_picker,
+            "ui-font-family" => &mut self.font_picker,
+            _ => &mut self.country_picker,
+        }
+    }
+
+    pub(crate) fn clear_picker_state(&mut self, id: &str) {
+        self.picker_state_mut(id).clear();
+    }
+
+    /// Searchable variant of [`Self::make_dropdown`]: text edits and arrow navigation update the
+    /// shared state; Enter/Escape are resolved by the component against the filtered list.
+    pub(crate) fn make_searchable_dropdown(
+        &self,
+        id: &'static str,
+        t: &UiTheme,
+        focus: &FocusHandle,
+        options: &[DropdownOption],
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let entity = cx.entity().downgrade();
+        let toggle_id = id.to_owned();
+        let toggle_focus = focus.clone();
+        let on_toggle: DropdownSelectHandler = std::rc::Rc::new(move |window, app| {
+            let mut opened = false;
+            let _ = entity.update(app, |this, cx| {
+                opened = this.open_dropdown.as_deref() != Some(toggle_id.as_str());
+                if opened {
+                    this.open_dropdown = Some(toggle_id.clone());
+                } else {
+                    this.open_dropdown = None;
+                    this.clear_picker_state(&toggle_id);
+                }
+                cx.notify();
+            });
+            if opened {
+                toggle_focus.focus(window);
+            }
+        });
+
+        let entity = cx.entity().downgrade();
+        let key_id = id.to_owned();
+        let key_options = options.to_vec();
+        let on_key_down = std::rc::Rc::new(
+            move |event: &KeyDownEvent, _window: &mut gpui::Window, app: &mut gpui::App| {
+                let _ = entity.update(app, |this, cx| {
+                    let key = event.keystroke.key.as_str();
+                    match key {
+                        "up" | "down" => {
+                            let len = this
+                                .picker_state(&key_id)
+                                .filtered_indices(&key_options)
+                                .len();
+                            this.picker_state_mut(&key_id)
+                                .move_active(if key == "up" { -1 } else { 1 }, len);
+                        }
+                        _ => {
+                            let mut buffer = this.picker_state(&key_id).query.clone();
+                            if apply_keystroke(
+                                &mut buffer,
+                                key,
+                                event.keystroke.key_char.as_deref(),
+                                false,
+                            ) {
+                                this.picker_state_mut(&key_id).set_query(buffer);
+                            }
+                        }
+                    }
+                    cx.notify();
+                });
+            },
+        );
+
+        let entity = cx.entity().downgrade();
+        let close_id = id.to_owned();
+        let on_close: DropdownSelectHandler = std::rc::Rc::new(move |_window, app| {
+            let _ = entity.update(app, |this, cx| {
+                this.open_dropdown = None;
+                this.clear_picker_state(&close_id);
+                cx.notify();
+            });
+        });
+
+        let entity = cx.entity().downgrade();
+        let active_id = id.to_owned();
+        let read_active: crate::ui::components::SearchableDropdownActiveHandler =
+            std::rc::Rc::new(move |app| {
+                entity
+                    .update(app, |this, _| this.picker_state(&active_id).active)
+                    .unwrap_or(0)
+            });
+
+        searchable_dropdown(
+            id,
+            t,
+            self.open_dropdown.as_deref() == Some(id),
+            self.picker_state(id),
+            focus,
+            options,
+            loc::t("DropdownSearchPlaceholder"),
+            loc::t("DropdownNoResults"),
+            SearchableDropdownHandlers {
+                on_toggle,
+                on_key_down,
+                on_close,
+                active: read_active,
+            },
+        )
+    }
+}

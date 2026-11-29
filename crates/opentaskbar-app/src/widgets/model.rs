@@ -1,0 +1,284 @@
+use crate::widgets::*;
+
+/// Result of a direct left-click on a dock widget.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DirectClickOutcome {
+    Handled,
+    SettingsChanged,
+    OpenFlyout,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct IslandDetailRow {
+    pub label: String,
+    pub value: String,
+    pub progress: Option<f32>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct IslandDetailAction {
+    pub id: String,
+    pub label: String,
+    pub primary: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct IslandDetailSpec {
+    pub widget_id: String,
+    pub title: String,
+    pub headline: String,
+    pub subtitle: String,
+    pub rows: Vec<IslandDetailRow>,
+    pub actions: Vec<IslandDetailAction>,
+    pub has_full_flyout: bool,
+}
+
+pub struct AudioDetailCache {
+    pub(crate) checked: Instant,
+    pub(crate) out_name: Option<String>,
+    pub(crate) mic: Option<(u32, bool)>,
+}
+
+pub struct KeyboardLayoutsCache {
+    pub(crate) checked: Instant,
+    pub(crate) layouts: Vec<(isize, String, String)>,
+}
+
+pub struct TooltipTextCache {
+    pub(crate) id: &'static str,
+    pub(crate) sub: Option<u8>,
+    /// Settings that change tooltip text (city/unit/device names) must invalidate the cache
+    /// immediately, not after the 500 ms TTL.
+    pub(crate) settings_key: String,
+    pub(crate) text: String,
+    pub(crate) checked: Instant,
+}
+
+pub fn tooltip_settings_key(settings: &DockSettings) -> String {
+    format!(
+        "{}|{:?}|{}|{}",
+        settings.weather_city,
+        weather_unit(settings),
+        setting_str(settings, "WeatherUnit").unwrap_or_default(),
+        setting_str(settings, "AudioOutputDevice").unwrap_or_default()
+    )
+}
+
+/// Cached top-process row: display name, real executable icon, working-set bytes.
+pub type TopProcessRow = (String, Option<crate::ui::flyout::FlyoutIcon>, u64);
+
+pub struct WidgetRuntime {
+    pub(crate) stats: telemetry::SystemStatsSampler,
+    pub(crate) net: telemetry::NetSpeedSampler,
+    pub(crate) cpu_pct: u32,
+    pub(crate) ram_pct: u32,
+    pub(crate) stats_uptime: String,
+    pub(crate) stats_top: Arc<Mutex<Vec<TopProcessRow>>>,
+    pub(crate) last_stats_top: Option<Instant>,
+    /// Coalesces background top-process sampling: the live flyout may not spawn a new thread
+    /// on every 1 Hz refresh tick.
+    pub(crate) stats_top_in_flight: Arc<AtomicBool>,
+    /// GPU utilization percent (`SystemStatsWidget` GPU meter).
+    pub(crate) gpu_pct: u32,
+    /// GPU die temperature in °C (reference GPU temperature meter).
+    pub(crate) gpu_temp_c: Option<u32>,
+    /// Engine name from the 1 Hz GPU probe, cached so flyouts never sample GPU counters.
+    pub(crate) gpu_engine_name: String,
+    /// Consecutive failed GPU probes; reference hides the GPU meters after 5 misses.
+    pub(crate) gpu_misses: u32,
+    /// Consecutive successful GPU probes; reference requires 2 samples before showing meters.
+    pub(crate) gpu_samples: u32,
+    /// Thermal state 0 = normal, 1 = warning (>=70 °C), 2 = critical (>=85 °C).
+    pub(crate) gpu_thermal_state: u8,
+    /// `SystemStatsWidget`: 5 samples to enter a hotter band, 2 to leave it.
+    pub(crate) gpu_thermal_enter: u8,
+    pub(crate) gpu_thermal_exit: u8,
+    /// Number of active stat columns on the Dock chip (1..=4), synced on `tick` for dynamic width.
+    pub(crate) stats_col_count: u8,
+    /// Cached dynamic widths updated on `tick` so `widget_width_dips(id)` reflects live settings.
+    pub(crate) clock_width: f32,
+    pub(crate) weather_width: f32,
+    pub(crate) storage_width: f32,
+    pub(crate) bt_width: f32,
+    /// Rolling 10-sample throughput history (bytes/sec) for the NetSpeed sparkline chip.
+    pub(crate) net_down_history: VecDeque<u64>,
+    pub(crate) net_up_history: VecDeque<u64>,
+    pub(crate) audio_vol: u32,
+    pub(crate) audio_muted: bool,
+    /// Accumulated wheel delta for 120-delta = 5% volume steps.
+    pub(crate) volume_wheel_remainder: i32,
+    pub(crate) stopwatch_running: bool,
+    pub(crate) stopwatch_secs: u64,
+    /// Dedicated fractional accumulator for the stopwatch so centiseconds freeze while paused.
+    pub(crate) stopwatch_debt_secs: f64,
+    pub(crate) stopwatch_laps: Vec<(u64, u32)>,
+    /// Centiseconds elapsed within the current second (mm:ss.cc display).
+    pub(crate) stopwatch_cs: u32,
+    pub(crate) countdown_running: bool,
+    pub(crate) countdown_total_secs: u64,
+    pub(crate) countdown_remaining_secs: u64,
+    /// Shared focus/break session (chip, flyout and island see the same state).
+    pub(crate) focus: SharedFocusSession,
+    /// Legacy mirror kept in sync for callers that read these directly.
+    pub(crate) focus_running: bool,
+    pub(crate) focus_preset_mins: u64,
+    pub(crate) focus_remaining_secs: u64,
+    pub(crate) focus_completed: u32,
+    pub(crate) weather: Arc<Mutex<telemetry::WeatherCache>>,
+    pub(crate) weather_last_city: String,
+    pub(crate) weather_fail_count: u32,
+    pub(crate) weather_retry_at: Option<Instant>,
+    pub(crate) bt_battery: Arc<Mutex<telemetry::BluetoothBatteryCache>>,
+    /// Monotonic refresh generation; every worker result is tagged with the generation it
+    /// started with so a late result never replaces a newer snapshot.
+    pub(crate) wb_generation: Arc<AtomicU64>,
+    /// Single atomic refresh queue holding in-flight state plus any pending `(settings, force)`
+    /// follow-up request so mid-poll setting changes never run against a stale clone.
+    pub(crate) wb_queue: Arc<Mutex<WirelessRefreshQueue>>,
+    /// Active wakeup handle while the `bluetoothbattery` flyout is open, so background
+    /// refresh completion updates the open flyout immediately via `LiveEvent::Update`.
+    pub(crate) wb_live_update: Arc<Mutex<Option<flyout::LiveUpdateHandle>>>,
+    pub(crate) last_wb_poll: Option<Instant>,
+    pub(crate) notified_low_bt: HashSet<String>,
+    pub(crate) ai_usage: Arc<Mutex<telemetry::AiUsageCache>>,
+    /// Full `ai_fetch_full` payloads keyed by provider id. Never rendered as `default()`: the
+    /// flyout reads the last successfully fetched spend / breakdown / reset / plan / limit data.
+    pub(crate) ai_full: Arc<Mutex<HashMap<String, (Instant, telemetry::AiFullDetail)>>>,
+    pub(crate) ai_full_in_flight: Arc<Mutex<HashSet<String>>>,
+    pub(crate) media_session: Arc<Mutex<telemetry::MediaSessionSnapshot>>,
+    /// Seek-anchored media clock; rejects stale SMTC echoes after a confirmed seek.
+    pub(crate) media_timeline: MediaTimeline,
+    /// Monotonic epoch backing every `MediaTimeline` timestamp.
+    pub(crate) timeline_epoch: Instant,
+    /// 1 s TTL cache for disk / keyboard reads made by chip renderers on every VSync.
+    pub(crate) poll_snapshot: WidgetPollSnapshot,
+    /// Multi-stream NetSpeed test controller.
+    pub(crate) speedtest: SpeedTestController,
+    pub(crate) speedtest_started_at: Option<Instant>,
+    /// Shared hover intent coordinator (WS-D calls the pub API from its mouse handlers).
+    pub hover: WidgetHoverCoordinator,
+    pub(crate) night_light_on: bool,
+    /// Real Wi-Fi / Bluetooth radio states (C4 `platform::radio`).
+    pub(crate) wifi_on: bool,
+    pub(crate) bluetooth_on: bool,
+    pub(crate) radio_loading: bool,
+    pub(crate) radio_unavailable: bool,
+    /// Pending target of a radio toggle, reconciled against the real state on the next poll.
+    pub(crate) wifi_target: Option<bool>,
+    pub(crate) bluetooth_target: Option<bool>,
+    pub(crate) radio_denied: bool,
+    pub(crate) radio_failed: bool,
+    pub(crate) battery_anim_start: Instant,
+    pub(crate) battery_charging: bool,
+    pub(crate) keyboard_override: Option<(String, Instant)>,
+    /// Sticky external foreground target: our own dock/flyout can take focus between scroll
+    /// events, but the layout change must still go to the app the user was typing in.
+    pub(crate) keyboard_target_hwnd: Option<usize>,
+    pub(crate) last_tick: Instant,
+    /// Fractional seconds carried between ticks: a 16 ms animation tick must not consume
+    /// the 1 s delta that the 2 s widget timer is about to deliver.
+    pub(crate) tick_debt_secs: f64,
+    /// Sensor polling is capped at 1 Hz; hover/click refreshes only rebuild chip specs.
+    pub(crate) last_poll: Option<Instant>,
+    pub(crate) last_night_light_check: Option<Instant>,
+    pub(crate) tooltip_text: Option<TooltipTextCache>,
+    /// 5 s TTL cache for `ai_provider_detected` so Dynamic Island detail frames never
+    /// repeat PATH scans or DPAPI/filesystem credential probes at VSync frequency.
+    pub(crate) ai_detected_cache: HashMap<&'static str, (Instant, bool)>,
+    /// 1 s TTL cache for `(default_output_device_name, mic_state)` so `island_detail_spec("audio")`
+    /// never initializes COM + `MMDeviceEnumerator` on every frame.
+    pub(crate) audio_detail_cache: Option<AudioDetailCache>,
+    /// 2 s TTL cache for `installed_keyboard_layouts` so `island_detail_spec("keyboard")`
+    /// never repeats `GetLocaleInfoW` queries at VSync frequency.
+    pub(crate) keyboard_layouts_cache: Option<KeyboardLayoutsCache>,
+    /// Lazy N6 Synced Lyrics cache (`None` unless `media_lyrics_enabled` is true).
+    pub(crate) lyrics: Option<Box<lyrics::LyricsCache>>,
+}
+
+impl Default for WidgetRuntime {
+    fn default() -> Self {
+        Self {
+            stats: telemetry::SystemStatsSampler::default(),
+            net: telemetry::NetSpeedSampler::default(),
+            cpu_pct: 0,
+            ram_pct: 0,
+            stats_uptime: telemetry::system_uptime_string(),
+            stats_top: Arc::new(Mutex::new(Vec::new())),
+            last_stats_top: None,
+            stats_top_in_flight: Arc::new(AtomicBool::new(false)),
+            gpu_pct: 0,
+            gpu_temp_c: None,
+            gpu_engine_name: String::new(),
+            gpu_misses: 0,
+            gpu_samples: 0,
+            gpu_thermal_state: 0,
+            gpu_thermal_enter: 0,
+            gpu_thermal_exit: 0,
+            stats_col_count: 2,
+            clock_width: 148.0,
+            weather_width: 196.0,
+            storage_width: 124.0,
+            bt_width: 78.0,
+            net_down_history: VecDeque::new(),
+            net_up_history: VecDeque::new(),
+            audio_vol: 50,
+            audio_muted: false,
+            volume_wheel_remainder: 0,
+            stopwatch_running: false,
+            stopwatch_secs: 0,
+            stopwatch_debt_secs: 0.0,
+            stopwatch_laps: Vec::new(),
+            stopwatch_cs: 0,
+            countdown_running: false,
+            countdown_total_secs: 15 * 60,
+            countdown_remaining_secs: 15 * 60,
+            focus: SharedFocusSession::default(),
+            focus_running: false,
+            focus_preset_mins: 25,
+            focus_remaining_secs: 25 * 60,
+            focus_completed: 0,
+            weather: Arc::new(Mutex::new(telemetry::WeatherCache::default())),
+            weather_last_city: String::new(),
+            weather_fail_count: 0,
+            weather_retry_at: None,
+            bt_battery: Arc::new(Mutex::new(telemetry::BluetoothBatteryCache::default())),
+            wb_generation: Arc::new(AtomicU64::new(0)),
+            wb_queue: Arc::new(Mutex::new(WirelessRefreshQueue::default())),
+            wb_live_update: Arc::new(Mutex::new(None)),
+            last_wb_poll: None,
+            notified_low_bt: HashSet::new(),
+            ai_usage: Arc::new(Mutex::new(telemetry::AiUsageCache::default())),
+            ai_full: Arc::new(Mutex::new(HashMap::new())),
+            ai_full_in_flight: Arc::new(Mutex::new(HashSet::new())),
+            media_session: Arc::new(Mutex::new(telemetry::MediaSessionSnapshot::default())),
+            media_timeline: MediaTimeline::default(),
+            timeline_epoch: Instant::now(),
+            poll_snapshot: WidgetPollSnapshot::default(),
+            speedtest: SpeedTestController::new(),
+            speedtest_started_at: None,
+            hover: WidgetHoverCoordinator::new(),
+            night_light_on: telemetry::read_night_light().unwrap_or(false),
+            wifi_on: false,
+            bluetooth_on: false,
+            radio_loading: true,
+            radio_unavailable: false,
+            wifi_target: None,
+            bluetooth_target: None,
+            radio_denied: false,
+            radio_failed: false,
+            battery_anim_start: Instant::now(),
+            battery_charging: false,
+            keyboard_override: None,
+            keyboard_target_hwnd: None,
+            last_tick: Instant::now(),
+            tick_debt_secs: 0.0,
+            last_poll: None,
+            last_night_light_check: None,
+            tooltip_text: None,
+            ai_detected_cache: HashMap::new(),
+            audio_detail_cache: None,
+            keyboard_layouts_cache: None,
+            lyrics: None,
+        }
+    }
+}

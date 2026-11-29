@@ -279,82 +279,8 @@ pub fn control_min_height(base_height: f32, text_base_size: f32, vertical_inset:
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn native_face_is_non_empty_and_list_has_fallbacks() {
-        assert_eq!(native_ui_face(), INTER_FAMILY);
-        assert!(!system_menu_face().is_empty());
-        let list = ui_family_list();
-        assert!(list.starts_with(INTER_FAMILY), "{list}");
-        assert!(list.contains(','), "{list}");
-        assert!(list.to_ascii_lowercase().contains("arial"), "{list}");
-        assert_eq!(ui_locale().len(), 5);
-    }
-
-    #[test]
-    fn all_four_inter_weights_are_registered() {
-        assert_eq!(INTER_WEIGHTS, [400, 500, 600, 700]);
-        for weight in INTER_WEIGHTS {
-            assert!(inter_font_file(weight).is_some());
-            assert_eq!(inter_family_for_weight(weight), INTER_FAMILY);
-        }
-        assert_eq!(
-            bundled_fonts(),
-            bundled_font_files().map(|(_, bytes)| bytes)
-        );
-        assert!(inter_font_file(800).is_none());
-    }
-
-    #[test]
-    fn font_size_is_clamped_and_scales() {
-        set_font_size(18.0);
-        assert!((font_size() - 18.0).abs() < 0.01);
-        assert!((scaled_size(13.0) - 18.0).abs() < 0.01);
-        set_font_size(13.0);
-    }
-
-    #[test]
-    fn control_min_height_grows_with_font_scale_without_shrinking_below_base() {
-        for size in [9.0_f32, 13.0, 18.0, 24.0] {
-            set_font_size(size);
-            let h = control_min_height(28.0, 11.5, 4.0);
-            assert!(h >= 28.0, "size={size} h={h}");
-            assert!(
-                h >= scaled_size(11.5) + 8.0,
-                "size={size} h={h} scaled={}",
-                scaled_size(11.5)
-            );
-        }
-        set_font_size(13.0);
-    }
-
-    #[test]
-    fn installed_fonts_contains_system_face() {
-        assert!(
-            installed_fonts()
-                .iter()
-                .any(|f| f.eq_ignore_ascii_case(system_menu_face()))
-        );
-    }
-
-    #[test]
-    fn dwrite_ui_family_is_single_installed_family_without_commas() {
-        let family = dwrite_ui_family();
-        assert!(!family.is_empty());
-        assert!(
-            !family.contains(','),
-            "DirectWrite family must be a single name, got {family:?}"
-        );
-        assert!(
-            installed_fonts()
-                .iter()
-                .any(|f| f.eq_ignore_ascii_case(&family)),
-            "resolved DirectWrite family {family:?} must exist in installed fonts"
-        );
-    }
-}
+#[path = "../../tests/unit/design/fonts_tests.rs"]
+mod tests;
 
 // ---- Bundled assets (WS-F) ----
 use std::borrow::Cow;
@@ -460,6 +386,255 @@ pub static EMBEDDED_ASSETS: &[(&str, &[u8])] = embedded_assets![
     ("flags/uk-UA.png", "assets/flags/uk-UA.png"),
     ("flags/vi-VN.png", "assets/flags/vi-VN.png"),
     ("flags/zh-CN.png", "assets/flags/zh-CN.png"),
+    ("flags/TR.png", "assets/flags/TR.png"),
+    ("flags/AF.png", "assets/flags/AF.png"),
+    ("flags/AX.png", "assets/flags/AX.png"),
+    ("flags/AL.png", "assets/flags/AL.png"),
+    ("flags/DZ.png", "assets/flags/DZ.png"),
+    ("flags/AS.png", "assets/flags/AS.png"),
+    ("flags/AD.png", "assets/flags/AD.png"),
+    ("flags/AO.png", "assets/flags/AO.png"),
+    ("flags/AI.png", "assets/flags/AI.png"),
+    ("flags/AQ.png", "assets/flags/AQ.png"),
+    ("flags/AG.png", "assets/flags/AG.png"),
+    ("flags/AR.png", "assets/flags/AR.png"),
+    ("flags/AM.png", "assets/flags/AM.png"),
+    ("flags/AW.png", "assets/flags/AW.png"),
+    ("flags/AU.png", "assets/flags/AU.png"),
+    ("flags/AT.png", "assets/flags/AT.png"),
+    ("flags/AZ.png", "assets/flags/AZ.png"),
+    ("flags/BS.png", "assets/flags/BS.png"),
+    ("flags/BH.png", "assets/flags/BH.png"),
+    ("flags/BD.png", "assets/flags/BD.png"),
+    ("flags/BB.png", "assets/flags/BB.png"),
+    ("flags/BY.png", "assets/flags/BY.png"),
+    ("flags/BE.png", "assets/flags/BE.png"),
+    ("flags/BZ.png", "assets/flags/BZ.png"),
+    ("flags/BJ.png", "assets/flags/BJ.png"),
+    ("flags/BM.png", "assets/flags/BM.png"),
+    ("flags/BT.png", "assets/flags/BT.png"),
+    ("flags/BO.png", "assets/flags/BO.png"),
+    ("flags/BQ.png", "assets/flags/BQ.png"),
+    ("flags/BA.png", "assets/flags/BA.png"),
+    ("flags/BW.png", "assets/flags/BW.png"),
+    ("flags/BV.png", "assets/flags/BV.png"),
+    ("flags/BR.png", "assets/flags/BR.png"),
+    ("flags/IO.png", "assets/flags/IO.png"),
+    ("flags/BN.png", "assets/flags/BN.png"),
+    ("flags/BG.png", "assets/flags/BG.png"),
+    ("flags/BF.png", "assets/flags/BF.png"),
+    ("flags/BI.png", "assets/flags/BI.png"),
+    ("flags/CV.png", "assets/flags/CV.png"),
+    ("flags/KH.png", "assets/flags/KH.png"),
+    ("flags/CM.png", "assets/flags/CM.png"),
+    ("flags/CA.png", "assets/flags/CA.png"),
+    ("flags/KY.png", "assets/flags/KY.png"),
+    ("flags/CF.png", "assets/flags/CF.png"),
+    ("flags/TD.png", "assets/flags/TD.png"),
+    ("flags/CL.png", "assets/flags/CL.png"),
+    ("flags/CN.png", "assets/flags/CN.png"),
+    ("flags/CX.png", "assets/flags/CX.png"),
+    ("flags/CC.png", "assets/flags/CC.png"),
+    ("flags/CO.png", "assets/flags/CO.png"),
+    ("flags/KM.png", "assets/flags/KM.png"),
+    ("flags/CG.png", "assets/flags/CG.png"),
+    ("flags/CD.png", "assets/flags/CD.png"),
+    ("flags/CK.png", "assets/flags/CK.png"),
+    ("flags/CR.png", "assets/flags/CR.png"),
+    ("flags/CI.png", "assets/flags/CI.png"),
+    ("flags/HR.png", "assets/flags/HR.png"),
+    ("flags/CU.png", "assets/flags/CU.png"),
+    ("flags/CW.png", "assets/flags/CW.png"),
+    ("flags/CY.png", "assets/flags/CY.png"),
+    ("flags/CZ.png", "assets/flags/CZ.png"),
+    ("flags/DK.png", "assets/flags/DK.png"),
+    ("flags/DJ.png", "assets/flags/DJ.png"),
+    ("flags/DM.png", "assets/flags/DM.png"),
+    ("flags/DO.png", "assets/flags/DO.png"),
+    ("flags/EC.png", "assets/flags/EC.png"),
+    ("flags/EG.png", "assets/flags/EG.png"),
+    ("flags/SV.png", "assets/flags/SV.png"),
+    ("flags/GQ.png", "assets/flags/GQ.png"),
+    ("flags/ER.png", "assets/flags/ER.png"),
+    ("flags/EE.png", "assets/flags/EE.png"),
+    ("flags/SZ.png", "assets/flags/SZ.png"),
+    ("flags/ET.png", "assets/flags/ET.png"),
+    ("flags/FK.png", "assets/flags/FK.png"),
+    ("flags/FO.png", "assets/flags/FO.png"),
+    ("flags/FJ.png", "assets/flags/FJ.png"),
+    ("flags/FI.png", "assets/flags/FI.png"),
+    ("flags/FR.png", "assets/flags/FR.png"),
+    ("flags/GF.png", "assets/flags/GF.png"),
+    ("flags/PF.png", "assets/flags/PF.png"),
+    ("flags/TF.png", "assets/flags/TF.png"),
+    ("flags/GA.png", "assets/flags/GA.png"),
+    ("flags/GM.png", "assets/flags/GM.png"),
+    ("flags/GE.png", "assets/flags/GE.png"),
+    ("flags/DE.png", "assets/flags/DE.png"),
+    ("flags/GH.png", "assets/flags/GH.png"),
+    ("flags/GI.png", "assets/flags/GI.png"),
+    ("flags/GR.png", "assets/flags/GR.png"),
+    ("flags/GL.png", "assets/flags/GL.png"),
+    ("flags/GD.png", "assets/flags/GD.png"),
+    ("flags/GP.png", "assets/flags/GP.png"),
+    ("flags/GU.png", "assets/flags/GU.png"),
+    ("flags/GT.png", "assets/flags/GT.png"),
+    ("flags/GG.png", "assets/flags/GG.png"),
+    ("flags/GN.png", "assets/flags/GN.png"),
+    ("flags/GW.png", "assets/flags/GW.png"),
+    ("flags/GY.png", "assets/flags/GY.png"),
+    ("flags/HT.png", "assets/flags/HT.png"),
+    ("flags/HM.png", "assets/flags/HM.png"),
+    ("flags/VA.png", "assets/flags/VA.png"),
+    ("flags/HN.png", "assets/flags/HN.png"),
+    ("flags/HK.png", "assets/flags/HK.png"),
+    ("flags/HU.png", "assets/flags/HU.png"),
+    ("flags/IS.png", "assets/flags/IS.png"),
+    ("flags/IN.png", "assets/flags/IN.png"),
+    ("flags/ID.png", "assets/flags/ID.png"),
+    ("flags/IR.png", "assets/flags/IR.png"),
+    ("flags/IQ.png", "assets/flags/IQ.png"),
+    ("flags/IE.png", "assets/flags/IE.png"),
+    ("flags/IM.png", "assets/flags/IM.png"),
+    ("flags/IL.png", "assets/flags/IL.png"),
+    ("flags/IT.png", "assets/flags/IT.png"),
+    ("flags/JM.png", "assets/flags/JM.png"),
+    ("flags/JP.png", "assets/flags/JP.png"),
+    ("flags/JE.png", "assets/flags/JE.png"),
+    ("flags/JO.png", "assets/flags/JO.png"),
+    ("flags/KZ.png", "assets/flags/KZ.png"),
+    ("flags/KE.png", "assets/flags/KE.png"),
+    ("flags/KI.png", "assets/flags/KI.png"),
+    ("flags/KP.png", "assets/flags/KP.png"),
+    ("flags/KR.png", "assets/flags/KR.png"),
+    ("flags/KW.png", "assets/flags/KW.png"),
+    ("flags/KG.png", "assets/flags/KG.png"),
+    ("flags/LA.png", "assets/flags/LA.png"),
+    ("flags/LV.png", "assets/flags/LV.png"),
+    ("flags/LB.png", "assets/flags/LB.png"),
+    ("flags/LS.png", "assets/flags/LS.png"),
+    ("flags/LR.png", "assets/flags/LR.png"),
+    ("flags/LY.png", "assets/flags/LY.png"),
+    ("flags/LI.png", "assets/flags/LI.png"),
+    ("flags/LT.png", "assets/flags/LT.png"),
+    ("flags/LU.png", "assets/flags/LU.png"),
+    ("flags/MO.png", "assets/flags/MO.png"),
+    ("flags/MG.png", "assets/flags/MG.png"),
+    ("flags/MW.png", "assets/flags/MW.png"),
+    ("flags/MY.png", "assets/flags/MY.png"),
+    ("flags/MV.png", "assets/flags/MV.png"),
+    ("flags/ML.png", "assets/flags/ML.png"),
+    ("flags/MT.png", "assets/flags/MT.png"),
+    ("flags/MH.png", "assets/flags/MH.png"),
+    ("flags/MQ.png", "assets/flags/MQ.png"),
+    ("flags/MR.png", "assets/flags/MR.png"),
+    ("flags/MU.png", "assets/flags/MU.png"),
+    ("flags/YT.png", "assets/flags/YT.png"),
+    ("flags/MX.png", "assets/flags/MX.png"),
+    ("flags/FM.png", "assets/flags/FM.png"),
+    ("flags/MD.png", "assets/flags/MD.png"),
+    ("flags/MC.png", "assets/flags/MC.png"),
+    ("flags/MN.png", "assets/flags/MN.png"),
+    ("flags/ME.png", "assets/flags/ME.png"),
+    ("flags/MS.png", "assets/flags/MS.png"),
+    ("flags/MA.png", "assets/flags/MA.png"),
+    ("flags/MZ.png", "assets/flags/MZ.png"),
+    ("flags/MM.png", "assets/flags/MM.png"),
+    ("flags/NA.png", "assets/flags/NA.png"),
+    ("flags/NR.png", "assets/flags/NR.png"),
+    ("flags/NP.png", "assets/flags/NP.png"),
+    ("flags/NL.png", "assets/flags/NL.png"),
+    ("flags/NC.png", "assets/flags/NC.png"),
+    ("flags/NZ.png", "assets/flags/NZ.png"),
+    ("flags/NI.png", "assets/flags/NI.png"),
+    ("flags/NE.png", "assets/flags/NE.png"),
+    ("flags/NG.png", "assets/flags/NG.png"),
+    ("flags/NU.png", "assets/flags/NU.png"),
+    ("flags/NF.png", "assets/flags/NF.png"),
+    ("flags/MK.png", "assets/flags/MK.png"),
+    ("flags/MP.png", "assets/flags/MP.png"),
+    ("flags/NO.png", "assets/flags/NO.png"),
+    ("flags/OM.png", "assets/flags/OM.png"),
+    ("flags/PK.png", "assets/flags/PK.png"),
+    ("flags/PW.png", "assets/flags/PW.png"),
+    ("flags/PS.png", "assets/flags/PS.png"),
+    ("flags/PA.png", "assets/flags/PA.png"),
+    ("flags/PG.png", "assets/flags/PG.png"),
+    ("flags/PY.png", "assets/flags/PY.png"),
+    ("flags/PE.png", "assets/flags/PE.png"),
+    ("flags/PH.png", "assets/flags/PH.png"),
+    ("flags/PN.png", "assets/flags/PN.png"),
+    ("flags/PL.png", "assets/flags/PL.png"),
+    ("flags/PT.png", "assets/flags/PT.png"),
+    ("flags/PR.png", "assets/flags/PR.png"),
+    ("flags/QA.png", "assets/flags/QA.png"),
+    ("flags/RE.png", "assets/flags/RE.png"),
+    ("flags/RO.png", "assets/flags/RO.png"),
+    ("flags/RU.png", "assets/flags/RU.png"),
+    ("flags/RW.png", "assets/flags/RW.png"),
+    ("flags/BL.png", "assets/flags/BL.png"),
+    ("flags/SH.png", "assets/flags/SH.png"),
+    ("flags/KN.png", "assets/flags/KN.png"),
+    ("flags/LC.png", "assets/flags/LC.png"),
+    ("flags/MF.png", "assets/flags/MF.png"),
+    ("flags/PM.png", "assets/flags/PM.png"),
+    ("flags/VC.png", "assets/flags/VC.png"),
+    ("flags/WS.png", "assets/flags/WS.png"),
+    ("flags/SM.png", "assets/flags/SM.png"),
+    ("flags/ST.png", "assets/flags/ST.png"),
+    ("flags/SA.png", "assets/flags/SA.png"),
+    ("flags/SN.png", "assets/flags/SN.png"),
+    ("flags/RS.png", "assets/flags/RS.png"),
+    ("flags/SC.png", "assets/flags/SC.png"),
+    ("flags/SL.png", "assets/flags/SL.png"),
+    ("flags/SG.png", "assets/flags/SG.png"),
+    ("flags/SX.png", "assets/flags/SX.png"),
+    ("flags/SK.png", "assets/flags/SK.png"),
+    ("flags/SI.png", "assets/flags/SI.png"),
+    ("flags/SB.png", "assets/flags/SB.png"),
+    ("flags/SO.png", "assets/flags/SO.png"),
+    ("flags/ZA.png", "assets/flags/ZA.png"),
+    ("flags/GS.png", "assets/flags/GS.png"),
+    ("flags/SS.png", "assets/flags/SS.png"),
+    ("flags/ES.png", "assets/flags/ES.png"),
+    ("flags/LK.png", "assets/flags/LK.png"),
+    ("flags/SD.png", "assets/flags/SD.png"),
+    ("flags/SR.png", "assets/flags/SR.png"),
+    ("flags/SJ.png", "assets/flags/SJ.png"),
+    ("flags/SE.png", "assets/flags/SE.png"),
+    ("flags/CH.png", "assets/flags/CH.png"),
+    ("flags/SY.png", "assets/flags/SY.png"),
+    ("flags/TW.png", "assets/flags/TW.png"),
+    ("flags/TJ.png", "assets/flags/TJ.png"),
+    ("flags/TZ.png", "assets/flags/TZ.png"),
+    ("flags/TH.png", "assets/flags/TH.png"),
+    ("flags/TL.png", "assets/flags/TL.png"),
+    ("flags/TG.png", "assets/flags/TG.png"),
+    ("flags/TK.png", "assets/flags/TK.png"),
+    ("flags/TO.png", "assets/flags/TO.png"),
+    ("flags/TT.png", "assets/flags/TT.png"),
+    ("flags/TN.png", "assets/flags/TN.png"),
+    ("flags/TM.png", "assets/flags/TM.png"),
+    ("flags/TC.png", "assets/flags/TC.png"),
+    ("flags/TV.png", "assets/flags/TV.png"),
+    ("flags/UG.png", "assets/flags/UG.png"),
+    ("flags/UA.png", "assets/flags/UA.png"),
+    ("flags/AE.png", "assets/flags/AE.png"),
+    ("flags/GB.png", "assets/flags/GB.png"),
+    ("flags/US.png", "assets/flags/US.png"),
+    ("flags/UM.png", "assets/flags/UM.png"),
+    ("flags/UY.png", "assets/flags/UY.png"),
+    ("flags/UZ.png", "assets/flags/UZ.png"),
+    ("flags/VU.png", "assets/flags/VU.png"),
+    ("flags/VE.png", "assets/flags/VE.png"),
+    ("flags/VN.png", "assets/flags/VN.png"),
+    ("flags/VG.png", "assets/flags/VG.png"),
+    ("flags/VI.png", "assets/flags/VI.png"),
+    ("flags/WF.png", "assets/flags/WF.png"),
+    ("flags/EH.png", "assets/flags/EH.png"),
+    ("flags/YE.png", "assets/flags/YE.png"),
+    ("flags/ZM.png", "assets/flags/ZM.png"),
+    ("flags/ZW.png", "assets/flags/ZW.png"),
     (
         "themes/catppuccin/theme.json",
         "themes/catppuccin/theme.json"
@@ -554,31 +729,5 @@ impl AssetSource for EmbeddedAssets {
 }
 
 #[cfg(test)]
-mod asset_tests {
-    use super::*;
-
-    #[test]
-    fn all_assets_embedded() {
-        assert_eq!(bundled_fonts().len(), 4);
-        assert!(bundled_fonts().iter().all(|bytes| bytes.len() > 100_000));
-        assert_eq!(FLAG_LOCALES.len(), 14);
-        assert!(
-            FLAG_LOCALES
-                .iter()
-                .all(|locale| flag_bytes(locale).is_some())
-        );
-        assert_eq!(all_paths().len(), 5 + 14 + 14 + 2);
-    }
-
-    #[test]
-    fn asset_source_lists_and_loads_every_path() {
-        let assets = EmbeddedAssets;
-        let paths = all_paths();
-        for path in paths {
-            assert!(assets.load(path).unwrap().is_some(), "missing {path}");
-        }
-        assert_eq!(assets.list("themes").unwrap().len(), 14);
-        assert_eq!(assets.list("flags").unwrap().len(), 16);
-        assert!(assets.load("flags/xx-XX.png").unwrap().is_none());
-    }
-}
+#[path = "../../tests/unit/design/fonts_asset_tests.rs"]
+mod asset_tests;

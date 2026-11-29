@@ -1,0 +1,1810 @@
+use crate::dock::*;
+
+impl DockState {
+    pub(crate) fn update_visuals(&mut self) {
+        let now = Instant::now();
+        let dpi = self.dpi;
+        let profile = layout::size_profile(&self.settings);
+        let base = profile.cell;
+        let icon_size = profile.icon;
+        let gap = slot_gap(&self.settings);
+        let (win_w, win_h) = compute_window_dips_with(
+            &self.settings,
+            self.slots.len(),
+            self.mon_w_dips(),
+            &self.effective,
+        );
+        let (pill_left, pill_top, pill_w, pill_h) = self.live_pill_geometry_at(now);
+
+        // Auto-hide slide translation on root visual (zero child recalculation).
+        let edge = effective_edge(&self.settings);
+        let vertical = layout::is_vertical(edge);
+        let hide_shift_px =
+            (self.hide_progress * hide_offset(edge, pill_h + VERTICAL_EDGE_GAP + 10.0) * dpi)
+                .round();
+        let (hide_x_px, hide_y_px) = if vertical {
+            (hide_shift_px, 0.0)
+        } else {
+            (0.0, hide_shift_px)
+        };
+        // OLED burn-in care: a deterministic 1-2 px cyclic nudge of the whole dock
+        // content (zero when disabled; O(1), no extra frames).
+        let (burn_dx, burn_dy) =
+            burn_in_shift_px(&self.settings, self.burn_in_epoch.elapsed().as_secs() / 60);
+        let hide_x_px = hide_x_px + (burn_dx as f32 * dpi).round();
+        let hide_y_px = hide_y_px + (burn_dy as f32 * dpi).round();
+        self.dcomp.set_root_offset_x(hide_x_px);
+        self.dcomp.set_root_offset_y(hide_y_px);
+        let hide_opacity = (1.0 - self.hide_progress * 0.85).clamp(0.0, 1.0);
+        if (hide_opacity - self.hide_opacity_applied).abs() > f32::EPSILON {
+            let target_alpha = (self.ambient_opacity * hide_opacity).clamp(0.0, 1.0);
+            self.dcomp
+                .animate_root_opacity(target_alpha, target_alpha, 0.0);
+            if let Some(ref mut glass) = self.spatial_glass {
+                glass.set_opacity(target_alpha);
+            }
+            self.hide_opacity_applied = hide_opacity;
+        }
+
+        // 1. 3-piece pill transform + Clear Crystal Spatial Glass host sync (Glass mode only).
+        let cap_w_px = self.pill.cap_w_px;
+        let pill_left_px = (pill_left * dpi).round();
+        let pill_top_px = (pill_top * dpi).round();
+        let pill_w_px = (pill_w * dpi).round().max(cap_w_px * 2.0 + 1.0);
+        let pill_h_px = (pill_h * dpi).round().max(1.0);
+        let center_w_px = (pill_w_px - cap_w_px * 2.0).max(1.0);
+        let glass_animating = self.is_animating() || self.resize_drag.is_some();
+        if let Some(ref mut glass) = self.spatial_glass {
+            glass.sync_rect_quantized(
+                pill_left_px,
+                pill_top_px,
+                pill_w_px,
+                pill_h_px,
+                self.pill_radius_dips * dpi,
+                dpi,
+                hide_x_px,
+                hide_y_px,
+                glass_animating,
+            );
+        }
+        self.pill
+            .left
+            .set_transform(1.0, 1.0, pill_left_px, pill_top_px);
+        self.pill
+            .center
+            .set_transform(center_w_px, 1.0, pill_left_px + cap_w_px, pill_top_px);
+        self.pill
+            .right
+            .set_transform(1.0, 1.0, pill_left_px + pill_w_px - cap_w_px, pill_top_px);
+
+        let (_, icon_base_bottom, dot_top) = app_icon_vertical_metrics(pill_top, pill_h, icon_size);
+        let sm = self.scroll_metrics_for_pill_at(pill_left, pill_w, now);
+
+        // 2. Shell buttons + divider share the horizontally clipped content coordinate space.
+        let shell_top = pill_top + (pill_h - base) * 0.5;
+        let box_sz_px = (base * dpi).ceil();
+        let glyph_dips = (icon_size * 0.95).max(22.0);
+        let glyph_surf_px = (glyph_dips * dpi).ceil();
+        for kind in ShellButton::ALL {
+            let i = kind.index();
+            if !is_shell_button_visible(&self.settings, kind) {
+                self.shell_bgs[i].hide();
+                self.shell_icons[i].hide();
+                continue;
+            }
+            // Single source of truth with hit testing and Start anchoring.
+            let x = self.shell_center_x_in(kind, &sm) - base * 0.5;
+            let box_x_px = (x * dpi).round();
+            let box_y_px = (shell_top * dpi).round();
+            let hovered = self.hovered_shell == Some(kind);
+            let pressed = self.pressed_shell == Some(kind);
+            let hover_t = ((self.shell_scales[i] - 1.0) / 0.07).clamp(0.0, 1.0);
+            if pressed {
+                let bg_s = 0.94_f32;
+                let bg_off = box_sz_px * (1.0 - bg_s) * 0.5;
+                self.shell_bgs[i].set_content(Some(&self.shell_bg_press));
+                self.shell_bgs[i].set_transform(bg_s, bg_s, box_x_px + bg_off, box_y_px + bg_off);
+            } else if hovered || hover_t > 0.04 {
+                let bg_s = if hovered && hover_t <= 0.04 {
+                    1.0
+                } else {
+                    0.86 + 0.14 * hover_t
+                };
+                let bg_off = box_sz_px * (1.0 - bg_s) * 0.5;
+                self.shell_bgs[i].set_content(Some(&self.shell_bg_hover));
+                self.shell_bgs[i].set_transform(bg_s, bg_s, box_x_px + bg_off, box_y_px + bg_off);
+            } else {
+                self.shell_bgs[i].hide();
+            }
+
+            let press_scale = self.shell_press_scales[i];
+            let scale = self.shell_scales[i] * press_scale;
+            let press_dip_px = (1.0 - press_scale) * 10.0 * dpi;
+            let drawn_px = glyph_surf_px * scale;
+            let lift_px = if pressed {
+                0.6 * dpi
+            } else {
+                -1.8 * hover_t * dpi
+            };
+            let gx_px = box_x_px + (box_sz_px - drawn_px) * 0.5;
+            let gy_px = box_y_px + (box_sz_px - drawn_px) * 0.5 + lift_px + press_dip_px;
+            self.shell_icons[i].set_transform(scale, scale, gx_px, gy_px);
+        }
+
+        let div_y = pill_top + (pill_h - 26.0) * 0.5;
+        let lead_count = lead_shell_count(&self.settings);
+        if lead_count == 0 {
+            self.divider.hide();
+        } else {
+            let div_x =
+                sm.shell_start_x + section_width(base, shell_gap(&self.settings), lead_count) + 8.0;
+            self.divider
+                .set_transform(1.0, 1.0, (div_x * dpi).round(), (div_y * dpi).round());
+        }
+
+        // Hardware-clip scrollable content to the dock viewport:
+        // - `pill_scroll_clip` uses the exact inner rounded pill capsule so widgets and pill-bound
+        //   controls never bleed outside the rounded corners when scrolled.
+        // - `scroll_clip` keeps top headroom (`0.0`) so magnified app icons rise freely above the
+        //   pill, while still rounding the bottom corners flush with the pill.
+        self.scroll_offset = sm.offset;
+        self.scroll_target = self.scroll_target.clamp(0.0, sm.max_scroll);
+        let clip_inset_px = (1.0 * dpi).max(1.0);
+        let pill_h_px = (pill_h * dpi).round();
+        // While a `<` / `>` chevron is shown, its edge band is excluded from the
+        // content clip so scrolled widget text ("13°C", "C: %43") can never
+        // render underneath the translucent chevron scrim.
+        let (chevron_left_dips, chevron_right_dips) =
+            scroll_chevron_insets(sm.can_scroll_left, sm.can_scroll_right);
+        let clip_left_px = pill_left_px + clip_inset_px + (chevron_left_dips * dpi).round();
+        let clip_top_px = pill_top_px + clip_inset_px;
+        let clip_right_px =
+            (pill_left_px + pill_w_px - clip_inset_px - (chevron_right_dips * dpi).round())
+                .max(clip_left_px);
+        let clip_bottom_px = (pill_top_px + pill_h_px - clip_inset_px).max(clip_top_px);
+        let clip_radius_px = (self.pill_radius_dips * dpi - clip_inset_px)
+            .clamp(0.0, (clip_bottom_px - clip_top_px) * 0.5);
+        DcompEngine::update_rounded_clip_rect(
+            &self.pill_scroll_clip,
+            clip_left_px,
+            clip_top_px,
+            clip_right_px,
+            clip_bottom_px,
+            clip_radius_px,
+            clip_radius_px,
+        );
+        DcompEngine::update_rounded_clip_rect(
+            &self.scroll_clip,
+            clip_left_px,
+            0.0,
+            clip_right_px,
+            clip_bottom_px,
+            0.0,
+            clip_radius_px,
+        );
+        // An inset edge sits inside the pill's straight section: give it a crisp
+        // vertical cut instead of a second rounded cap next to the chevron.
+        let inset_pair = (chevron_left_dips > 0.0, chevron_right_dips > 0.0);
+        if inset_pair.0 || inset_pair.1 {
+            square_inset_clip_corners(&self.pill_scroll_clip, inset_pair.0, inset_pair.1);
+            square_inset_clip_corners(&self.scroll_clip, inset_pair.0, inset_pair.1);
+        }
+        if inset_pair != self.last_scroll_clip_inset {
+            self.last_scroll_clip_inset = inset_pair;
+            self.dcomp.mark_dirty();
+        }
+
+        // 3. Unified app slots (inside clipped scroll container).
+        let active_drag = self.drag.filter(|d| d.active);
+        let mut cursor_x = sm.apps_start_x;
+        let slot_count = self.slots.len().min(self.slot_visuals.len());
+        let slot_widths = self.slot_widths(now);
+        let dot_surf_w_px = (16.0 * dpi).ceil();
+        let dot_surf_h_px = (3.5 * dpi).ceil();
+        for (idx, &slot_w) in slot_widths.iter().enumerate().take(slot_count) {
+            let dragging_this = active_drag.is_some_and(|d| d.idx == idx);
+            let press_factor = self.slots[idx].press_scale;
+            let press_dip_dips = (1.0 - press_factor) * 14.0;
+            // Icon artwork is smaller than the cell (reference icon 28/34/38 vs cell 38/44/50).
+            let dim = icon_size * self.slots[idx].scale * press_factor;
+            let bounce = slot_bounce_offset_dips(
+                self.slots[idx].bounce_started,
+                self.slots[idx].bounce_kind,
+                now,
+            )
+            .unwrap_or(0.0);
+            let attn_hop = attention_hop_dips(self.slots[idx].attention_started, now);
+            let total_hop = bounce + attn_hop;
+            let lift = self.slot_lift(&self.slots[idx]);
+            let slide_x = self.slots[idx].slide_x;
+            // `ApplicationIconProvider.UseHoverIcon`: only swap when a hover
+            // variant actually exists and the icon is magnified by the pointer.
+            let base_source = slot_icon_key(&self.slots[idx])
+                .map(Cow::into_owned)
+                .unwrap_or_default();
+            let hover_key = icon_cache::hover_variant_key(&base_source, true);
+            let has_hover_variant = self.icon_surfaces.contains_key(&hover_key);
+            let source_key = if use_hover_icon(
+                self.hovered_idx == Some(idx),
+                self.slots[idx].scale > 1.05,
+                has_hover_variant,
+            ) {
+                hover_key
+            } else {
+                base_source
+            };
+            let source_ref = source_key.as_str();
+            let close = close_progress(self.slots[idx].close_started, now);
+            let exiting = self.slots[idx].is_exiting();
+            let open_p = open_progress(self.slots[idx].open_started, now);
+            let opening = self.slots[idx].open_started.is_some() && !exiting;
+            let open_eased = cubic_ease_out(open_p);
+            let open_scale = if opening {
+                0.45 + 0.55 * open_eased
+            } else {
+                1.0
+            };
+            let open_rise = if opening {
+                (1.0 - open_eased) * 8.0
+            } else {
+                0.0
+            };
+            let desired_opacity = if exiting {
+                1.0 - close.powi(2)
+            } else if opening {
+                (open_p * 1.4).clamp(0.0, 1.0)
+            } else {
+                1.0
+            };
+            if exiting || opening || self.slot_visuals[idx].fading {
+                self.slot_visuals[idx].icon.set_opacity(desired_opacity);
+                self.slot_visuals[idx].fading = exiting || opening;
+            }
+
+            let loaded_icon = self.icon_surfaces.get(source_ref);
+            let has_real_icon = loaded_icon.is_some();
+            let surface_gen = loaded_icon.map_or(0, |entry| entry.generation);
+            if self.slot_visuals[idx].bound_source != source_ref
+                || self.slot_visuals[idx].bound_has_icon != has_real_icon
+                || self.slot_visuals[idx].bound_surface_gen != surface_gen
+            {
+                let source = source_ref.to_owned();
+                let label = self.slots[idx].label.clone();
+                let surf = self
+                    .icon_surfaces
+                    .get(&source)
+                    .map(|entry| entry.surface.clone())
+                    .or_else(|| self.fallback_surface_for(&label));
+                self.slot_visuals[idx].icon.set_content(surf.as_ref());
+                self.slot_visuals[idx].bound_source = source;
+                self.slot_visuals[idx].bound_has_icon = has_real_icon;
+                self.slot_visuals[idx].bound_surface_gen = surface_gen;
+            }
+
+            let layout_frac = self.slots[idx].layout_fraction(now);
+            if dragging_this {
+                if let Some(sec) = &self.slot_visuals[idx].secondary_icon {
+                    sec.hide();
+                }
+                self.slot_visuals[idx].icon.hide();
+                self.slot_visuals[idx].dot.hide();
+                if let Some(badge) = &self.slot_visuals[idx].badge {
+                    badge.hide();
+                }
+            } else {
+                let pulse = (close * std::f32::consts::PI).sin().max(0.0);
+                let (width, height, sink) = if exiting {
+                    // Uniform aspect-ratio shrink with gentle downward ease-out fade.
+                    let remaining = (1.0 - close).max(0.0);
+                    (dim * remaining, dim * remaining, dim * 0.22 * close)
+                } else {
+                    let s = dim * open_scale * (1.0 - 0.16 * pulse);
+                    (s, s, dim * 0.08 * pulse)
+                };
+                let slot_center = cursor_x + slot_w * layout_frac * 0.5;
+                // Inward bounce away from the screen edge on every dock edge.
+                let (bounce_dx, bounce_dy) = if vertical {
+                    (bounce_direction(edge) * total_hop, 0.0)
+                } else {
+                    (0.0, bounce_direction(edge) * total_hop)
+                };
+                let has_secondary = self.slots[idx].secondary_icon_source.is_some();
+                let (pri_w, pri_h, pri_dx, pri_dy) = if has_secondary {
+                    (width * 0.96, height * 0.96, -width * 0.06, height * 0.03)
+                } else {
+                    (width, height, 0.0, 0.0)
+                };
+                let ix = slot_center + slide_x + bounce_dx - pri_w * 0.5 + pri_dx;
+                let iy = icon_base_bottom - lift * layout_frac
+                    + bounce_dy
+                    + press_dip_dips
+                    + open_rise
+                    + sink
+                    - pri_h
+                    + pri_dy;
+                let icon_px = icon_cache::ICON_PX as f32;
+
+                if let Some(sec_src) = self.slots[idx].secondary_icon_source.clone() {
+                    let sec_loaded = self.icon_surfaces.get(&sec_src);
+                    let sec_has_real = sec_loaded.is_some();
+                    let sec_gen = sec_loaded.map_or(0, |e| e.generation);
+                    if self.slot_visuals[idx].bound_secondary_source != sec_src
+                        || self.slot_visuals[idx].bound_secondary_has_icon != sec_has_real
+                        || self.slot_visuals[idx].bound_secondary_surface_gen != sec_gen
+                    {
+                        let sec_label = self.slots[idx]
+                            .secondary_label
+                            .clone()
+                            .unwrap_or_else(|| self.slots[idx].label.clone());
+                        let surf = self
+                            .icon_surfaces
+                            .get(&sec_src)
+                            .map(|e| e.surface.clone())
+                            .or_else(|| self.fallback_surface_for(&sec_label));
+                        if let Some(sec_node) = &self.slot_visuals[idx].secondary_icon {
+                            sec_node.set_content(surf.as_ref());
+                        }
+                        self.slot_visuals[idx].bound_secondary_source = sec_src;
+                        self.slot_visuals[idx].bound_secondary_has_icon = sec_has_real;
+                        self.slot_visuals[idx].bound_secondary_surface_gen = sec_gen;
+                    }
+                    if let Some(sec_node) = &self.slot_visuals[idx].secondary_icon {
+                        let sec_w = width * 0.86;
+                        let sec_h = height * 0.86;
+                        let sec_x = slot_center + slide_x + bounce_dx - sec_w * 0.5 + width * 0.13;
+                        let sec_y = iy + pri_h - pri_dy - height * 0.98;
+                        sec_node.set_opacity(0.94 * desired_opacity);
+                        sec_node.set_transform(
+                            sec_w * dpi / icon_px,
+                            sec_h * dpi / icon_px,
+                            sec_x * dpi,
+                            sec_y * dpi,
+                        );
+                    }
+                } else if let Some(sec_node) = &self.slot_visuals[idx].secondary_icon {
+                    sec_node.hide();
+                }
+
+                self.slot_visuals[idx].icon.set_transform(
+                    pri_w * dpi / icon_px,
+                    pri_h * dpi / icon_px,
+                    ix * dpi,
+                    iy * dpi,
+                );
+
+                // Distortion-free active indicator morph (symmetric rounded clip on 16 DIP pill).
+                let presence = self.slots[idx].indicator_presence;
+                let active_t = self.slots[idx].indicator_active;
+                let attention = self.slots[idx].attention_active;
+                if presence <= 0.01 {
+                    self.slot_visuals[idx].dot.hide();
+                } else {
+                    let desired_dot = if attention { 2 } else { 1 };
+                    if self.slot_visuals[idx].bound_dot_state != desired_dot {
+                        match desired_dot {
+                            2 => self.slot_visuals[idx]
+                                .dot
+                                .set_content(Some(&self.dot_attention)),
+                            _ => self.slot_visuals[idx]
+                                .dot
+                                .set_content(Some(&self.dot_active)),
+                        }
+                        self.slot_visuals[idx].bound_dot_state = desired_dot;
+                    }
+                    let vis_w_px = (6.0 + 10.0 * active_t) * dpi;
+                    let clip_l = (dot_surf_w_px - vis_w_px) * 0.5;
+                    let clip_r = clip_l + vis_w_px;
+                    if let Some(ref clip) = self.slot_visuals[idx].dot_clip {
+                        DcompEngine::update_rounded_clip_rect(
+                            clip,
+                            clip_l,
+                            0.0,
+                            clip_r,
+                            dot_surf_h_px,
+                            1.75 * dpi,
+                            1.75 * dpi,
+                        );
+                    }
+                    let dot_scale = 0.5 + 0.5 * presence;
+                    let dot_opacity = if attention {
+                        if let Some(started) = self.slots[idx].attention_started {
+                            let phase = (now.saturating_duration_since(started).as_secs_f32()
+                                * std::f32::consts::TAU
+                                / 1.5)
+                                .cos();
+                            (0.85 + 0.15 * phase) * presence
+                        } else {
+                            presence
+                        }
+                    } else {
+                        (0.55 + 0.45 * active_t) * presence
+                    };
+                    let dx_px = (slot_center + slide_x) * dpi - dot_surf_w_px * 0.5 * dot_scale;
+                    let dy_px = (dot_top + 1.75) * dpi - dot_surf_h_px * 0.5 * dot_scale;
+                    self.slot_visuals[idx].dot.set_rect_and_opacity(
+                        dot_scale,
+                        dot_scale,
+                        dx_px,
+                        dy_px,
+                        dot_opacity,
+                    );
+                }
+
+                let badge_count = if layout::notification_badges_enabled(&self.settings) {
+                    self.slots[idx].badge
+                } else {
+                    0
+                };
+                let badge_surface = if badge_count > 0
+                    && badge_count != UNREAD_DOT_BADGE
+                    && self.slot_visuals[idx].badge_count != badge_count
+                {
+                    self.dcomp
+                        .create_notification_badge_surface(badge_count, self.is_dark, dpi)
+                        .ok()
+                } else {
+                    None
+                };
+                if let Some(badge) = &self.slot_visuals[idx].badge {
+                    if badge_count == 0 {
+                        badge.hide();
+                    } else if badge_count == UNREAD_DOT_BADGE {
+                        if self.slot_visuals[idx].badge_count != badge_count {
+                            badge.set_content(Some(&self.badge_dot_surf));
+                        }
+                        let bx = slot_center + slide_x + bounce_dx + width * 0.5 - 7.0;
+                        let by = iy - 2.0;
+                        badge.set_transform(1.0, 1.0, (bx * dpi).round(), (by * dpi).round());
+                    } else {
+                        if let Some(ref surface) = badge_surface {
+                            badge.set_content(Some(surface));
+                        }
+                        let badge_px = if badge_count > 99 { 22.0 } else { 18.0 };
+                        let bx = slot_center + slide_x + bounce_dx + width * 0.5 - badge_px * 0.6;
+                        let by = iy - 4.0;
+                        badge.set_transform(1.0, 1.0, (bx * dpi).round(), (by * dpi).round());
+                    }
+                }
+                self.slot_visuals[idx].badge_count = badge_count;
+            }
+
+            cursor_x += (slot_w + gap) * layout_frac;
+        }
+
+        let stack_rects = self.stack_rects_in(&sm, pill_top, pill_h);
+        self.update_stack_visuals(&stack_rects, shell_top, icon_base_bottom, icon_size);
+
+        // 4. Widgets inline right after apps and folder shortcuts.
+        let widget_h = design::widget_height_dips(pill_h);
+        let widget_top = pill_top + (pill_h - widget_h) * 0.5;
+        let apps_w = self.app_strip_width_at(now, false);
+        let wg = widget_gap(&self.settings);
+        let mut wx = sm.apps_start_x + if apps_w > 0.0 { apps_w + 8.0 } else { 0.0 };
+        for wv in &self.widget_visuals {
+            // Widget hover/press states are rendered natively on the card surface itself
+            // so corner radii never distort when stretched across wide widget cards.
+            wv.bg.hide();
+            wv.node
+                .set_transform(1.0, 1.0, (wx * dpi).round(), (widget_top * dpi).round());
+            wx += wv.width_dips + wg;
+        }
+
+        // 4a. Trailing shell group pinned to the right edge (`[Divider] [PinnedTray...] [Tray] [Bin]`).
+        let trail_w = self.live_trail_section_width();
+        if trail_w > 0.0 {
+            let mut right_cursor = sm.right_anchor_x;
+
+            if self.settings.show_recycle_bin {
+                let bx_box = right_cursor - base;
+                let box_x_px = (bx_box * dpi).round();
+                let box_y_px = (shell_top * dpi).round();
+                // Spring-driven hover/press: fade-in the pill background and
+                // apply a centered micro-lift scale identical to shell buttons.
+                let hover_t = ((self.bin_hover_scale - 1.0) / 0.07).clamp(0.0, 1.0);
+                if self.pressed_bin {
+                    let bg_s = 0.94_f32;
+                    let bg_off = box_sz_px * (1.0 - bg_s) * 0.5;
+                    self.bin_bg.set_content(Some(&self.shell_bg_press));
+                    self.bin_bg
+                        .set_transform(bg_s, bg_s, box_x_px + bg_off, box_y_px + bg_off);
+                } else if self.hovered_bin || hover_t > 0.04 {
+                    let bg_s = if self.hovered_bin && hover_t <= 0.04 {
+                        1.0
+                    } else {
+                        0.86 + 0.14 * hover_t
+                    };
+                    let bg_off = box_sz_px * (1.0 - bg_s) * 0.5;
+                    self.bin_bg.set_content(Some(&self.shell_bg_hover));
+                    self.bin_bg
+                        .set_transform(bg_s, bg_s, box_x_px + bg_off, box_y_px + bg_off);
+                } else {
+                    self.bin_bg.hide();
+                }
+                let bin_s = self.bin_hover_scale * self.bin_press_scale;
+                let bin_dip_px = (1.0 - self.bin_press_scale) * 10.0 * dpi;
+                let target_px = if self.bin_surf_px >= 63.0 {
+                    // Native Windows 64x64 Recycle Bin icon: match app icon optical size inside button.
+                    base * 0.86 * dpi * bin_s
+                } else {
+                    glyph_surf_px * bin_s
+                };
+                let scale = target_px / self.bin_surf_px;
+                let bx_px = box_x_px + (box_sz_px - target_px) * 0.5;
+                let by_px = box_y_px + (box_sz_px - target_px) * 0.5 + bin_dip_px;
+                self.bin_node.set_transform(scale, scale, bx_px, by_px);
+                right_cursor -= base + wg;
+            } else {
+                self.bin_bg.hide();
+                self.bin_node.hide();
+            }
+
+            if self.settings.show_tray_button {
+                let tx_box = right_cursor - base;
+                let box_x_px = (tx_box * dpi).round();
+                let box_y_px = (shell_top * dpi).round();
+                if self.pressed_tray {
+                    self.tray_bg.set_content(Some(&self.shell_bg_press));
+                    self.tray_bg.set_transform(1.0, 1.0, box_x_px, box_y_px);
+                } else if self.hovered_tray {
+                    self.tray_bg.set_content(Some(&self.shell_bg_hover));
+                    self.tray_bg.set_transform(1.0, 1.0, box_x_px, box_y_px);
+                } else {
+                    self.tray_bg.hide();
+                }
+                let scale = self.tray_hover_scale * self.tray_press_scale;
+                let tray_dip_px = (1.0 - self.tray_press_scale) * 10.0 * dpi;
+                let drawn_px = glyph_surf_px * scale;
+                let tx_px = box_x_px + (box_sz_px - drawn_px) * 0.5;
+                let ty_px = box_y_px + (box_sz_px - drawn_px) * 0.5 + tray_dip_px;
+                self.tray_node.set_transform(scale, scale, tx_px, ty_px);
+                let tray_rect = (
+                    tx_box,
+                    pill_top + 6.0,
+                    right_cursor,
+                    pill_top + pill_h - 6.0,
+                );
+                self.update_tray_pin_visuals(tray_rect, shell_top);
+                right_cursor -= base + wg;
+                if !self.tray_pin_visuals.is_empty() {
+                    right_cursor -= tray_pin_cell(base) * self.tray_pin_visuals.len() as f32;
+                    if !self.stack_visuals.is_empty() {
+                        right_cursor -= wg;
+                    }
+                }
+            } else {
+                self.tray_bg.hide();
+                self.tray_node.hide();
+            }
+
+            let wdiv_x = right_cursor - 5.0;
+            self.widget_divider.set_transform(
+                1.0,
+                1.0,
+                (wdiv_x * dpi).round(),
+                (div_y * dpi).round(),
+            );
+        } else {
+            self.widget_divider.hide();
+            self.tray_bg.hide();
+            self.tray_node.hide();
+            self.bin_bg.hide();
+            self.bin_node.hide();
+        }
+
+        // 4b. Scroll edge scrim + chevron overlays (only visible when dock content overflows).
+        if sm.can_scroll_left {
+            self.scroll_prev_node
+                .set_content(Some(if self.hovered_scroll == Some(false) {
+                    &self.scroll_prev_hover_surf
+                } else {
+                    &self.scroll_prev_surf
+                }));
+            self.scroll_prev_node.set_transform(
+                1.0,
+                1.0,
+                (sm.vp_left * dpi).floor(),
+                (pill_top * dpi).round(),
+            );
+        } else {
+            self.scroll_prev_node.hide();
+        }
+        if sm.can_scroll_right {
+            self.scroll_next_node
+                .set_content(Some(if self.hovered_scroll == Some(true) {
+                    &self.scroll_next_hover_surf
+                } else {
+                    &self.scroll_next_surf
+                }));
+            self.scroll_next_node.set_transform(
+                1.0,
+                1.0,
+                ((sm.vp_right - SCROLL_EDGE_W_DIPS) * dpi).round(),
+                (pill_top * dpi).round(),
+            );
+        } else {
+            self.scroll_next_node.hide();
+        }
+
+        // 5. Floating cursor-tracking drag ghost.
+        if let Some(drag) = active_drag
+            && let Some(slot) = self.slots.get(drag.idx)
+        {
+            let source = slot_icon_key(slot).map(Cow::into_owned).unwrap_or_default();
+            let label = slot.label.clone();
+            let surface_gen = self
+                .icon_surfaces
+                .get(&source)
+                .map_or(0, |entry| entry.generation);
+            if self
+                .drag_ghost_source
+                .as_ref()
+                .is_none_or(|(bound, bound_gen)| bound != &source || *bound_gen != surface_gen)
+            {
+                let surf = self
+                    .icon_surfaces
+                    .get(&source)
+                    .map(|entry| entry.surface.clone())
+                    .or_else(|| self.fallback_surface_for(&label));
+                self.drag_ghost.set_content(surf.as_ref());
+                self.drag_ghost_source = Some((source, surface_gen));
+            }
+            let ghost_dim = base * 1.14;
+            let gx = (drag.current_x - drag.grab_offset_x - ghost_dim * 0.5)
+                .clamp(4.0, (win_w - ghost_dim - 4.0).max(4.0));
+            let gy = win_h - VERTICAL_EDGE_GAP - 20.0 - ghost_dim;
+            let s = (ghost_dim * dpi) / icon_cache::ICON_PX as f32;
+            self.drag_ghost.set_transform(s, s, gx * dpi, gy * dpi);
+        } else {
+            self.drag_ghost.hide();
+        }
+
+        // 6. Auto-height tooltip rendered last (suppressed when live thumbnail preview is shown).
+        // The stack tooltip may refresh its cached item count (`&mut self`), so it
+        // is resolved before any borrowed tooltip text below.
+        let stack_tip = self
+            .hovered_stack
+            .and_then(|index| self.stack_tooltip_text(index));
+        let preview_showing_for = self
+            .preview
+            .as_deref()
+            .filter(|p| p.is_visible())
+            .and_then(|p| p.owner_key());
+        // Borrow text from existing state; allocate only when the surface actually changes.
+        // Cow keeps borrowed label strings allocation-free; only localized strings whose source
+        // is produced by `loc::t` need an owned buffer.
+        let tooltip_info: Option<(Cow<'_, str>, f32, f32)> =
+            if active_drag.is_some() || self.hover_flyout_open {
+                None
+            } else if let Some(is_next) = self.hovered_scroll {
+                let cx = if is_next {
+                    sm.vp_right - SCROLL_EDGE_W_DIPS * 0.5
+                } else {
+                    sm.vp_left + SCROLL_EDGE_W_DIPS * 0.5
+                };
+                Some((Cow::Owned(loc::t("ScrollDockHelp")), cx, pill_top - 8.0))
+            } else if self.hovered_bin {
+                let (_, bin_rc, _) = self.right_widget_rects_dips();
+                let cx = bin_rc.map_or(pill_left + pill_w - 60.0, |(l, _, r, _)| (l + r) * 0.5);
+                Some((Cow::Owned(loc::t("RecycleBin")), cx, pill_top - 8.0))
+            } else if self.hovered_tray {
+                let (tray_rc, _, _) = self.right_widget_rects_dips();
+                let cx = tray_rc.map_or(pill_left + pill_w - 110.0, |(l, _, r, _)| (l + r) * 0.5);
+                Some((Cow::Owned(loc::t("TrayApps")), cx, pill_top - 8.0))
+            } else if let Some(index) = self.hovered_tray_pin
+                && self
+                    .settings
+                    .user_pinned_background_apps
+                    .get(index)
+                    .is_some()
+                && let (Some(tray), _, _) = self.right_widget_rects_dips()
+            {
+                let (left, _, right, _) = tray_pin_rect(
+                    tray,
+                    tray_pin_cell(base),
+                    widget_gap(&self.settings),
+                    self.tray_pin_visuals.len(),
+                    index,
+                );
+                let label = self
+                    .tray_pin_visuals
+                    .get(index)
+                    .map_or("", |pin| pin.label.as_str());
+                // Zero synchronous filesystem I/O in `update_visuals`: read only cached count if any.
+                let cached_count = self
+                    .settings
+                    .user_pinned_background_apps
+                    .get(index)
+                    .and_then(|path| self.folder_snapshots.get(path))
+                    .and_then(|snap| snap.total_count);
+                let tooltip = cached_count.map_or_else(
+                    || Cow::Borrowed(label),
+                    |count| Cow::Owned(format!("{label} ({count})")),
+                );
+                Some((tooltip, (left + right) * 0.5, pill_top - 8.0))
+            } else if let Some(index) = self.hovered_stack
+                && let Some(text) = stack_tip
+            {
+                let rects = self.stack_rects_in(&sm, pill_top, pill_h);
+                let cx = rects
+                    .get(index)
+                    .map_or(pill_left + pill_w - 60.0, |(l, _, r, _)| (l + r) * 0.5);
+                let lift = self
+                    .stack_visuals
+                    .get(index)
+                    .map_or(0.0, |sv| icon_size * (sv.scale - 1.0).max(0.0));
+                Some((Cow::Owned(text), cx, (pill_top - lift).min(pill_top) - 8.0))
+            } else if let Some(wid) = self.hovered_widget {
+                let (_, _, wrects) = self.right_widget_rects_dips();
+                let cx = wrects
+                    .iter()
+                    .find(|(id, _)| *id == wid)
+                    .map_or(pill_left + pill_w - 60.0, |(_, (l, _, r, _))| (l + r) * 0.5);
+                let settings = &self.settings;
+                let label =
+                    self.widget_runtime
+                        .hover_tooltip(wid, self.hovered_widget_sub, settings);
+                Some((Cow::Borrowed(label), cx, pill_top - 8.0))
+            } else if let Some(shell) = self.hovered_shell {
+                Some((
+                    Cow::Owned(shell.label()),
+                    self.live_shell_center_x(shell),
+                    pill_top - 8.0,
+                ))
+            } else if let Some(idx) = self.hovered_idx
+                && let Some(slot) = self.slots.get(idx)
+                && preview_showing_for != Some(slot.key.as_str())
+            {
+                let lift = self.slot_lift(slot);
+                let icon_top = icon_base_bottom - lift - icon_size * slot.scale;
+                let top_edge = icon_top.min(pill_top);
+                let center_x = self.live_slot_center_x(idx);
+                Some((Cow::Borrowed(slot.label.as_str()), center_x, top_edge - 8.0))
+            } else {
+                None
+            };
+
+        if let Some((text, center_x, bottom_y)) = tooltip_info {
+            let needs_redraw = self
+                .tooltip_cache
+                .as_ref()
+                .is_none_or(|c| c.text != text.as_ref());
+            if needs_redraw
+                && let Ok((surf, w_dips, h_dips)) = self.dcomp.create_tooltip_surface(
+                    text.as_ref(),
+                    dpi,
+                    self.is_dark,
+                    self.settings
+                        .menu_border_color
+                        .as_deref()
+                        .and_then(design::parse_hex_rgb)
+                        .unwrap_or(design::palette(self.is_dark).border_rgb),
+                    self.settings.menu_border_thickness.clamp(0.0, 8.0) as f32,
+                )
+            {
+                self.tooltip_node.set_content(Some(&surf));
+                self.tooltip_cache = Some(TooltipCache {
+                    text: text.into_owned(),
+                    width_dips: w_dips,
+                    height_dips: h_dips,
+                });
+            }
+            if let Some(ref tc) = self.tooltip_cache {
+                let tx = (center_x - tc.width_dips * 0.5)
+                    .clamp(6.0, (win_w - tc.width_dips - 6.0).max(6.0))
+                    .round();
+                let ty = (bottom_y - tc.height_dips).max(2.0).round();
+                self.tooltip_node
+                    .set_transform(1.0, 1.0, (tx * dpi).round(), (ty * dpi).round());
+            }
+        } else {
+            self.tooltip_node.hide();
+        }
+
+        self.dcomp.commit_if_dirty();
+    }
+
+    pub(crate) fn cancel_preview_timers(&self) {
+        unsafe {
+            let _ = KillTimer(self.hwnd as HWND, TIMER_PREVIEW_SHOW);
+            let _ = KillTimer(self.hwnd as HWND, TIMER_PREVIEW_HIDE);
+            let _ = KillTimer(self.hwnd as HWND, TIMER_PREVIEW_WATCH);
+        }
+    }
+
+    pub(crate) fn is_cursor_over_dock_or_preview(&self) -> bool {
+        let mut pt = POINT { x: 0, y: 0 };
+        unsafe {
+            if GetCursorPos(&mut pt) == 0 {
+                return false;
+            }
+        }
+        if let Some(rc) = self.preview.as_deref().and_then(|p| p.window_rect())
+            && pt.x >= rc.left
+            && pt.x < rc.right
+            && pt.y >= rc.top
+            && pt.y < rc.bottom
+        {
+            return true;
+        }
+        let mut client = pt;
+        unsafe {
+            ScreenToClient(self.hwnd as HWND, &mut client);
+        }
+        let mx = client.x as f32 / self.dpi;
+        let my = client.y as f32 / self.dpi;
+        let (pill_left, pill_top, pill_w, pill_h) = self.live_pill_geometry();
+        // Generous vertical bridge between magnified icons and preview popup so moving upward never flickers.
+        mx >= pill_left
+            && mx <= pill_left + pill_w
+            && my >= pill_top - 36.0
+            && my <= pill_top + pill_h
+    }
+
+    pub(crate) fn hide_preview_now(&mut self) {
+        self.cancel_preview_timers();
+        self.preview_pending_idx = None;
+        preview::deactivate_live_preview();
+        if let Some(ref mut preview) = self.preview {
+            preview.hide();
+        }
+    }
+
+    pub(crate) fn schedule_preview_hide(&mut self) {
+        self.preview_pending_idx = None;
+        unsafe {
+            let _ = KillTimer(self.hwnd as HWND, TIMER_PREVIEW_SHOW);
+            SetTimer(
+                self.hwnd as HWND,
+                TIMER_PREVIEW_HIDE,
+                layout::PREVIEW_DELAY_MS as u32,
+                None,
+            );
+        }
+    }
+
+    pub(crate) fn sync_preview_hover(&mut self) {
+        if self.drag.is_some() || !self.settings.previews_enabled {
+            self.hide_preview_now();
+            return;
+        }
+        let running_idx = self
+            .hovered_idx
+            .filter(|&i| self.slots.get(i).is_some_and(|s| !s.windows.is_empty()));
+        if let Some(idx) = running_idx {
+            unsafe {
+                let _ = KillTimer(self.hwnd as HWND, TIMER_PREVIEW_HIDE);
+            }
+            let already_showing_this = self.preview.as_deref().is_some_and(|p| {
+                p.is_visible() && p.owner_key() == Some(self.slots[idx].key.as_str())
+            });
+            if already_showing_this {
+                return;
+            }
+            let preview_open = self.preview.as_deref().is_some_and(|p| p.is_visible());
+            self.preview_pending_idx = Some(idx);
+            if preview_open {
+                self.show_preview_for_slot(idx);
+            } else {
+                unsafe {
+                    SetTimer(
+                        self.hwnd as HWND,
+                        TIMER_PREVIEW_SHOW,
+                        layout::PREVIEW_GRACE_MS as u32,
+                        None,
+                    );
+                }
+            }
+        } else if self.preview.as_deref().is_some_and(|p| p.is_visible()) {
+            self.schedule_preview_hide();
+        } else {
+            self.preview_pending_idx = None;
+            unsafe {
+                let _ = KillTimer(self.hwnd as HWND, TIMER_PREVIEW_SHOW);
+            }
+        }
+    }
+
+    pub(crate) fn show_preview_for_slot(&mut self, idx: usize) {
+        if !self.settings.previews_enabled {
+            return;
+        }
+        let Some(slot) = self.slots.get(idx) else {
+            return;
+        };
+        if slot.windows.is_empty() {
+            return;
+        }
+        let key = slot.key.clone();
+        let items = slot.windows.clone();
+        let (win_x, win_y, _, _) = self.last_window_rect.unwrap_or_else(|| {
+            compute_window_rect_with(
+                &self.settings,
+                self.slots.len(),
+                self.monitor.clone(),
+                &self.effective,
+            )
+        });
+        let (_, pill_top, _, _) = self.live_pill_geometry();
+        let profile = layout::size_profile(&self.settings);
+        let effective_max =
+            if fisheye_enabled(&self.settings) && !magnification_expands_dock(&self.settings) {
+                profile_max_scale(&self.settings).min(self.session_max_scale)
+            } else {
+                1.0
+            };
+        // `ComputePreviewClearance`: keep the thumbnail above the tallest
+        // possible magnified icon, including the 1 DIP lift.
+        let clearance = compute_preview_clearance(profile.icon, effective_max);
+        let top_edge = (pill_top - clearance).min(pill_top);
+        // Resting center: with fixed-point anchoring the hovered icon stays at its
+        // rest position, so the preview arrow stays centered while the arch decays.
+        let anchor_x = win_x + (self.rest_slot_center_x(idx) * self.dpi).round() as i32;
+        let anchor_bottom_y = win_y + ((top_edge - 10.0) * self.dpi).round() as i32;
+
+        if let Some(ref mut preview) = self.preview {
+            // reference size-profile card dimensions (228x154 / 250x180 DIP).
+            preview.set_card_size(profile.preview_card.0, profile.preview_card.1);
+            // Clear Crystal optical glass config (strictly active in Glass mode).
+            preview.set_glass_config(
+                crate::design::spatial_glass::SpatialGlassConfig::from_settings(
+                    &self.settings,
+                    self.settings.dock_background,
+                    self.settings.dock_opacity,
+                    self.is_dark,
+                    false,
+                ),
+            );
+            preview.show(&key, &items, anchor_x, anchor_bottom_y, self.is_dark);
+            // DWM Aero Peek is user-controlled: HKCU\...\DWM\EnableAeroPeek = 0
+            // means no live preview even though the thumbnails still render.
+            if preview::aero_peek_enabled()
+                && let Some(first) = items.first()
+            {
+                preview::activate_live_preview(first.hwnd);
+            }
+            unsafe {
+                SetTimer(
+                    self.hwnd as HWND,
+                    TIMER_PREVIEW_WATCH,
+                    layout::PREVIEW_FADE_MS as u32,
+                    None,
+                );
+            }
+        }
+        self.update_visuals();
+    }
+
+    // ---------------------------------------------------------------------
+    // WidgetHoverCoordinator wiring (WS-D message loop ↔ WS-C hover policy).
+    // ---------------------------------------------------------------------
+
+    /// Physical dock rect in pixels, used as the window-picker anchor. Both the
+    /// primary dock and a secondary mirror resolve this from their own HWND.
+    pub(crate) fn dock_screen_rect(&self) -> (i32, i32, i32, i32) {
+        let mut rc = RECT::default();
+        if unsafe { GetWindowRect(self.hwnd as HWND, &mut rc) } != 0
+            && rc.right > rc.left
+            && rc.bottom > rc.top
+        {
+            (rc.left, rc.top, rc.right, rc.bottom)
+        } else {
+            self.last_window_rect.unwrap_or((
+                self.monitor.left,
+                self.monitor.top,
+                self.monitor.right,
+                self.monitor.bottom,
+            ))
+        }
+    }
+
+    pub(crate) fn picker_monitor_index(&self) -> usize {
+        self.all_monitors
+            .iter()
+            .position(|monitor| monitor.handle == self.monitor.handle)
+            .unwrap_or(0)
+    }
+
+    /// Promotes preview items to the full `RunningWindow` shape the picker
+    /// orders by monitor/AUMID, borrowing the freshest async snapshot we have.
+    pub(crate) fn picker_windows(
+        &self,
+        previews: &[PreviewItem],
+        launch_path: &str,
+    ) -> Vec<RunningWindow> {
+        previews
+            .iter()
+            .map(|item| {
+                self.running_windows
+                    .iter()
+                    .find(|window| window.hwnd == item.hwnd && window.pid == item.pid)
+                    .cloned()
+                    .unwrap_or_else(|| RunningWindow {
+                        hwnd: item.hwnd,
+                        pid: item.pid,
+                        title: item.title.clone(),
+                        exe_path: launch_path.to_owned(),
+                        aumid: String::new(),
+                        is_foreground: false,
+                    })
+            })
+            .collect()
+    }
+
+    /// WS-10: a multi-window application click opens the native window picker
+    /// instead of blindly toggling the first window. Reached from the primary
+    /// app-click path and, unchanged, from the secondary dock's mirror slot.
+    pub(crate) fn show_picker_for_windows(
+        &self,
+        previews: &[PreviewItem],
+        launch_path: &str,
+    ) -> bool {
+        if previews.len() < 2
+            || !self.settings.previews_enabled
+            || !window_picker::enabled()
+            || !extra_flag(&self.settings, "WindowPickerEnabled", true)
+        {
+            return false;
+        }
+        let windows = self.picker_windows(previews, launch_path);
+        if windows.len() < 2 {
+            return false;
+        }
+        window_picker::show(
+            self.picker_monitor_index(),
+            windows,
+            self.dock_screen_rect(),
+        )
+    }
+
+    /// Ctrl+right-click on a running app exposes that app's own menu commands
+    /// through the WS-B `native_app_menu_entries` / `invoke_native_app_command`
+    /// wrappers, remapped so their ids cannot collide with our menu.
+    pub(crate) fn show_native_app_menu(&self, target_hwnd: usize) -> bool {
+        let entries = menu::native_app_menu_entries(target_hwnd);
+        if entries.is_empty() {
+            return false;
+        }
+        let (commands, items) = remap_native_app_menu_entries(entries);
+        let chosen = menu::show_popup_menu_with_anchor(
+            self.hwnd,
+            self.is_dark,
+            &items,
+            BorderStyle::from_menu_settings(self.is_dark, &self.settings),
+            self.dock_menu_anchor(),
+        )
+        .unwrap_or(0);
+        if let Some((_, original)) = commands.into_iter().find(|(id, _)| *id == chosen) {
+            menu::invoke_native_app_command(target_hwnd, original);
+        }
+        true
+    }
+
+    pub(crate) fn hide_tooltip_for_flyout(&mut self) {
+        self.tooltip_node.hide();
+        self.tooltip_cache = None;
+        self.dcomp.commit_if_dirty();
+    }
+
+    /// Resolves a crisp `FlyoutIcon` for a group member path from cached raw icons
+    /// (falling back to `icon_cache::resolve_first_valid`).
+    pub(crate) fn resolve_group_member_flyout_icon(&self, member_path: &str) -> Option<FlyoutIcon> {
+        let mut candidates: Vec<String> = Vec::new();
+        if let Some(slot) = self.slots.iter().find(|slot| {
+            group_member_matches_slot(member_path, slot, &self.pins, &self.running_windows)
+        }) {
+            for cand in &slot.icon_candidates {
+                if !cand.trim().is_empty()
+                    && !candidates.iter().any(|c| c.eq_ignore_ascii_case(cand))
+                {
+                    candidates.push(cand.clone());
+                }
+            }
+            if !slot.icon_source.trim().is_empty()
+                && !candidates
+                    .iter()
+                    .any(|c| c.eq_ignore_ascii_case(&slot.icon_source))
+            {
+                candidates.push(slot.icon_source.clone());
+            }
+        }
+        let trimmed = member_path.trim();
+        if !trimmed.is_empty() && !candidates.iter().any(|c| c.eq_ignore_ascii_case(trimmed)) {
+            if let Some(aumid) = apps_folder_aumid_from_spec(trimmed) {
+                for cand in pins::icon_candidates_for_app(Some(aumid), "", Some(trimmed)) {
+                    if !candidates.iter().any(|c| c.eq_ignore_ascii_case(&cand)) {
+                        candidates.push(cand);
+                    }
+                }
+            }
+            if !candidates.iter().any(|c| c.eq_ignore_ascii_case(trimmed)) {
+                candidates.push(trimmed.to_owned());
+            }
+        }
+        for cand in &candidates {
+            if let Some(raw) = icon_cache::read_cached_raw(cand) {
+                return Some(FlyoutIcon {
+                    width: raw.width,
+                    height: raw.height,
+                    bgra: raw.pixels.to_vec(),
+                });
+            }
+        }
+        icon_cache::resolve_first_valid(&candidates, icon_cache::ICON_PX)
+            .map(flyout_icon_from_tuple)
+    }
+
+    /// WS-10: a group flyout row with several live windows opens the picker
+    /// keyed by the dock's own monitor; a single window launches directly.
+    pub(crate) fn open_group_flyout(&mut self, group_index: usize, slot_path: &str) {
+        if self.hover_flyout_open {
+            return;
+        }
+        let Some(group) = self.settings.app_groups.get(group_index).cloned() else {
+            return;
+        };
+        let mut blocks = Vec::new();
+        let mut live_total = 0usize;
+        for (offset, path) in group.executable_paths.iter().enumerate() {
+            let live: Vec<PreviewItem> = self
+                .running_windows
+                .iter()
+                .filter(|window| group_member_matches_window(path, window))
+                .map(|window| PreviewItem {
+                    hwnd: window.hwnd,
+                    pid: window.pid,
+                    title: window.title.clone(),
+                })
+                .collect();
+            live_total += live.len();
+            let icon = self.resolve_group_member_flyout_icon(path);
+            blocks.push(FlyoutBlock::ActionRow {
+                id: GROUP_FLYOUT_ROW_ID_BASE + offset as u32,
+                title: group_member_title(path, &self.slots),
+                subtitle: Some(format!("{} · {}", live.len(), loc::t("WidgetInstalled"))),
+                badge: None,
+                icon,
+                destructive: false,
+            });
+        }
+        blocks.push(FlyoutBlock::Separator);
+        blocks.push(FlyoutBlock::ButtonBar(vec![(
+            1,
+            loc::t("WidgetRemove").to_owned(),
+            false,
+        )]));
+        let title =
+            layout::group_flyout_title(&group.name, live_total, group.executable_paths.len());
+        let spec = FlyoutSpec {
+            title,
+            subtitle: None,
+            width_dips: 316.0,
+            blocks,
+        };
+        let (anchor_x, anchor_y) = self
+            .slots
+            .iter()
+            .position(|s| s.group_index == Some(group_index))
+            .or_else(|| {
+                self.slots
+                    .iter()
+                    .position(|s| s.launch_path.eq_ignore_ascii_case(slot_path))
+            })
+            .map(|idx| {
+                let cx = self.rest_slot_center_x(idx);
+                let cell = layout::size_profile(&self.settings).cell;
+                let (_, pill_top, _, pill_h) = self.live_pill_geometry();
+                self.flyout_anchor_px((
+                    cx - cell * 0.5,
+                    pill_top,
+                    cx + cell * 0.5,
+                    pill_top + pill_h,
+                ))
+            })
+            .unwrap_or_else(|| self.flyout_anchor_center_px());
+        self.hide_tooltip_for_flyout();
+        self.hover_flyout_open = true;
+        let action = {
+            let _modal_guard = dynamic_island::ModalFlyoutGuard::enter();
+            crate::ui::flyout::show_primary_with_options(
+                self.hwnd,
+                self.is_dark,
+                anchor_x,
+                anchor_y,
+                spec,
+                BorderStyle::from_menu_settings(self.is_dark, &self.settings),
+                FlyoutOptions::stack().with_edge(self.dock_flyout_edge()),
+            )
+        };
+        self.hover_flyout_open = false;
+        match action {
+            Some(1) => {
+                let matching_slot = self
+                    .slots
+                    .iter()
+                    .find(|s| s.launch_path.eq_ignore_ascii_case(slot_path))
+                    .cloned();
+                if let Some(member) = self.settings.app_groups.get_mut(group_index) {
+                    member.executable_paths.retain(|path| {
+                        !path.eq_ignore_ascii_case(slot_path)
+                            && matching_slot.as_ref().is_none_or(|slot| {
+                                !group_member_matches_slot(
+                                    path,
+                                    slot,
+                                    &self.pins,
+                                    &self.running_windows,
+                                )
+                            })
+                    });
+                    if member.executable_paths.is_empty() {
+                        self.settings.app_groups.remove(group_index);
+                    }
+                }
+                let _ = settings::save_to(&settings::settings_path(), &self.settings);
+                self.reload_settings_live();
+            }
+            Some(id) if id >= GROUP_FLYOUT_ROW_ID_BASE => {
+                let index = (id - GROUP_FLYOUT_ROW_ID_BASE) as usize;
+                if let Some(path) = group.executable_paths.get(index).cloned() {
+                    let previews: Vec<PreviewItem> = self
+                        .running_windows
+                        .iter()
+                        .filter(|window| group_member_matches_window(&path, window))
+                        .map(|window| PreviewItem {
+                            hwnd: window.hwnd,
+                            pid: window.pid,
+                            title: window.title.clone(),
+                        })
+                        .collect();
+                    if previews.len() >= 2
+                        && self.settings.previews_enabled
+                        && window_picker::enabled()
+                        && extra_flag(&self.settings, "WindowPickerEnabled", true)
+                    {
+                        let windows = self.picker_windows(&previews, &path);
+                        window_picker::show(
+                            self.picker_monitor_index(),
+                            windows,
+                            self.dock_screen_rect(),
+                        );
+                    } else {
+                        pins::launch_app(path, None, false);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Opens a widget flyout anchored on the dock item `rc`, opening away from
+    /// the dock edge. The Keyboard flyout targets the last external foreground
+    /// window, never the dock or one of our popups.
+    pub(crate) fn open_widget_flyout_at(&mut self, id: &str, rc: DipRect) -> bool {
+        if self.hover_flyout_open || dynamic_island::is_modal_flyout_active() {
+            return false;
+        }
+        self.hide_tooltip_for_flyout();
+        self.note_external_foreground();
+        if self.keyboard_target_hwnd != 0 {
+            self.widget_runtime
+                .set_keyboard_target_hwnd(self.keyboard_target_hwnd);
+        }
+        let (ax, ay) = self.flyout_anchor_px(rc);
+        let edge = self.dock_flyout_edge();
+        self.hover_flyout_open = true;
+        let changed = {
+            let _modal_guard = dynamic_island::ModalFlyoutGuard::enter();
+            self.widget_runtime.open_widget_flyout_on_edge(
+                id,
+                self.hwnd,
+                self.is_dark,
+                ax,
+                ay,
+                edge,
+                &mut self.settings,
+            )
+        };
+        self.hover_flyout_open = false;
+        changed
+    }
+
+    /// Remembers the last foreground window that is not OpenTaskbar's own dock,
+    /// island, menu or flyout (the Keyboard Layout widget switches *that* app).
+    pub(crate) fn note_external_foreground(&mut self) {
+        let foreground = unsafe { GetForegroundWindow() } as usize;
+        if foreground == 0 || foreground == self.hwnd {
+            return;
+        }
+        let mut pid = 0u32;
+        unsafe {
+            GetWindowThreadProcessId(foreground as HWND, &mut pid);
+        }
+        if pid == 0 || pid == std::process::id() {
+            return;
+        }
+        self.keyboard_target_hwnd = foreground;
+        if !dynamic_island::is_modal_flyout_active() {
+            self.widget_runtime.set_keyboard_target_hwnd(foreground);
+        }
+    }
+
+    /// Left-click on a folder stack: opens a live-hydrating flyout immediately (< 10 ms)
+    /// without running `read_dir` or shell icon extraction on the dock UI thread.
+    pub(crate) fn open_stack_flyout(&mut self, index: usize) {
+        if self.hover_flyout_open {
+            return;
+        }
+        let Some(visual) = self.stack_visuals.get(index) else {
+            return;
+        };
+        let path = visual.path.clone();
+        let label = visual.label.clone();
+        let canonical = canonical_folder_key(&path);
+        let flyout_tag = format!("stack:{canonical}");
+        // Check reopen suppression BEFORE any directory/snapshot or icon work,
+        // keyed by normalized folder path so identically named folders never collide.
+        if crate::ui::flyout::should_suppress_reopen(&flyout_tag) {
+            return;
+        }
+
+        let now = Instant::now();
+        let cached_snap = self.folder_snapshots.get(&path).cloned();
+        let needs_scan = cached_snap.as_ref().is_none_or(|snap| !snap.is_fresh(now));
+        let scan_gen = if needs_scan {
+            self.folder_snapshots
+                .mark_in_flight(&path)
+                .unwrap_or_else(|| self.folder_snapshots.generation(&path))
+        } else {
+            self.folder_snapshots.generation(&path)
+        };
+        let mut current_entries: Option<Vec<layout::StackEntry>> = match cached_snap.as_ref() {
+            Some(snap) => snap
+                .entries
+                .clone()
+                .or_else(|| (!needs_scan).then(Vec::new)),
+            None => None,
+        };
+        let mut resolved_icons: HashMap<String, FlyoutIcon> = HashMap::new();
+        if let Some(entries) = current_entries.as_deref() {
+            for entry in entries {
+                if let Some(icon) =
+                    icon_cache::lookup_memory_cached(&entry.path, icon_cache::ICON_PX)
+                {
+                    resolved_icons.insert(entry.path.clone(), flyout_icon_from_tuple(icon));
+                }
+            }
+        }
+        let mut row_ids = StackRowIds::new();
+        let initial_spec = build_stack_flyout_spec(
+            &label,
+            &path,
+            current_entries.as_deref(),
+            &resolved_icons,
+            &mut row_ids,
+        );
+
+        let (anchor_x, anchor_y) = self.stack_rects_dips().get(index).copied().map_or_else(
+            || self.flyout_anchor_center_px(),
+            |rc| self.flyout_anchor_px(rc),
+        );
+
+        let (tx, rx) = mpsc::channel::<StackHydrationMsg>();
+        let live_handle = LiveUpdateHandle::new();
+        crate::ui::flyout::set_next_live_update_handle(Some(live_handle.clone()));
+
+        let worker_path = path.clone();
+        let worker_key = canonical;
+        let worker_entries = current_entries.clone();
+        let worker_handle = live_handle.clone();
+        let pending_snaps = self.pending_folder_snapshots.clone();
+        let dock_hwnd = self.hwnd;
+        let _ = std::thread::Builder::new()
+            .name("dock-stack-hydrate".to_owned())
+            .spawn(move || {
+                let entries = if needs_scan {
+                    let scanned =
+                        read_stack_entries_bounded(&worker_path, layout::STACK_FLYOUT_MAX_ITEMS);
+                    let (ordered, snap_result) = match scanned {
+                        Some((ordered, total_count)) => {
+                            let res = FolderSnapshotResult {
+                                key: worker_key,
+                                generation: scan_gen,
+                                entries: Some(ordered.clone()),
+                                total_count,
+                                refreshed_at: Instant::now(),
+                            };
+                            (ordered, res)
+                        }
+                        None => (
+                            Vec::new(),
+                            FolderSnapshotResult {
+                                key: worker_key,
+                                generation: scan_gen,
+                                entries: None,
+                                total_count: 0,
+                                refreshed_at: Instant::now(),
+                            },
+                        ),
+                    };
+                    if let Ok(mut queue) = pending_snaps.lock() {
+                        queue.push(snap_result);
+                    }
+                    unsafe {
+                        let _ = PostMessageW(dock_hwnd as HWND, WM_APP_FOLDER_SNAPSHOT, 0, 0);
+                    }
+                    if !worker_handle.is_closed() {
+                        let _ = tx.send(StackHydrationMsg::Snapshot(ordered.clone()));
+                        worker_handle.notify();
+                    }
+                    ordered
+                } else {
+                    worker_entries.unwrap_or_default()
+                };
+
+                if worker_handle.is_closed() || entries.is_empty() {
+                    return;
+                }
+
+                // Resolve uncached real icons off-thread: visible first 12 rows first,
+                // then the remaining rows, streaming LiveEvent::Update patches as they finish.
+                let uncached: Vec<String> = entries
+                    .iter()
+                    .map(|e| e.path.clone())
+                    .filter(|spec| {
+                        icon_cache::lookup_memory_cached(spec, icon_cache::ICON_PX).is_none()
+                    })
+                    .collect();
+                if uncached.is_empty() {
+                    return;
+                }
+                let split = uncached.len().min(12);
+                let (first_batch, rest_batch) = uncached.split_at(split);
+                for batch in [first_batch, rest_batch] {
+                    if batch.is_empty() || worker_handle.is_closed() {
+                        continue;
+                    }
+                    let icons = icon_cache::resolve_batch_with_fallback(batch, icon_cache::ICON_PX);
+                    if !icons.is_empty() && !worker_handle.is_closed() {
+                        let _ = tx.send(StackHydrationMsg::Icons(icons));
+                        worker_handle.notify();
+                    }
+                }
+            });
+
+        self.hide_tooltip_for_flyout();
+        self.hover_flyout_open = true;
+        let mut pending_launch: Option<PathBuf> = None;
+        let mut open_explorer = false;
+        let mut last_spec = initial_spec.clone();
+        {
+            let _modal_guard = dynamic_island::ModalFlyoutGuard::enter();
+            crate::ui::flyout::show_flyout_live_with_options(
+                &flyout_tag,
+                self.hwnd,
+                self.is_dark,
+                anchor_x,
+                anchor_y,
+                initial_spec,
+                BorderStyle::from_menu_settings(self.is_dark, &self.settings),
+                FlyoutOptions::stack().with_edge(self.dock_flyout_edge()),
+                |event| match event {
+                    LiveEvent::Update => {
+                        let mut changed = false;
+                        while let Ok(msg) = rx.try_recv() {
+                            match msg {
+                                StackHydrationMsg::Snapshot(entries) => {
+                                    current_entries = Some(entries);
+                                    changed = true;
+                                }
+                                StackHydrationMsg::Icons(batch) => {
+                                    for (spec, icon) in batch {
+                                        resolved_icons.insert(spec, flyout_icon_from_tuple(icon));
+                                    }
+                                    changed = true;
+                                }
+                            }
+                        }
+                        if changed {
+                            last_spec = build_stack_flyout_spec(
+                                &label,
+                                &path,
+                                current_entries.as_deref(),
+                                &resolved_icons,
+                                &mut row_ids,
+                            );
+                        }
+                        LiveOutcome::Update(last_spec.clone())
+                    }
+                    LiveEvent::Click(STACK_FLYOUT_OPEN_FOLDER_ID) => {
+                        open_explorer = true;
+                        LiveOutcome::Close
+                    }
+                    LiveEvent::Click(id) => {
+                        if let Some(target_path) = row_ids.path_for(id) {
+                            pending_launch = Some(target_path.to_path_buf());
+                        }
+                        LiveOutcome::Close
+                    }
+                    _ => LiveOutcome::Close,
+                },
+            );
+        }
+        live_handle.detach();
+        self.hover_flyout_open = false;
+        self.drain_folder_snapshots();
+        if open_explorer {
+            open_folder_in_explorer(&path);
+        } else if let Some(target) = pending_launch {
+            pins::launch(target.to_string_lossy().into_owned());
+        }
+        self.reconcile_pointer_after_interaction();
+        self.update_visuals();
+    }
+
+    /// Right-click on a folder stack icon.
+    pub(crate) fn show_stack_context_menu(&mut self, index: usize) {
+        let Some(visual) = self.stack_visuals.get(index) else {
+            return;
+        };
+        let path = visual.path.clone();
+        let label = visual.label.clone();
+        self.hover_flyout_open = true;
+        let action = win32::show_folder_stack_context_menu(
+            self.hwnd,
+            self.is_dark,
+            &label,
+            &self.settings,
+            self.dock_menu_anchor(),
+        );
+        self.hover_flyout_open = false;
+        match action {
+            win32::FolderStackAction::OpenInExplorer => open_folder_in_explorer(&path),
+            win32::FolderStackAction::AddFolder => self.add_custom_folder_stack(),
+            win32::FolderStackAction::ManageInSettings => settings_ui::spawn_settings_window(),
+            win32::FolderStackAction::RemoveFromDock => {
+                let before = self.settings.stack_folders.len();
+                self.settings
+                    .stack_folders
+                    .retain(|folder| !folder.trim().eq_ignore_ascii_case(&path));
+                if self.settings.stack_folders.len() != before {
+                    self.save_and_reload_settings();
+                }
+            }
+            win32::FolderStackAction::None => {}
+        }
+    }
+
+    /// Native folder picker; appends a unique folder to `stack_folders`.
+    pub(crate) fn add_custom_folder_stack(&mut self) {
+        let Some(folder) = crate::ui::prompt::open_folder(&loc::t("AddStack")) else {
+            return;
+        };
+        let folder = folder.to_string_lossy().into_owned();
+        if layout::add_stack_folder(&mut self.settings.stack_folders, &folder) {
+            self.save_and_reload_settings();
+        }
+    }
+
+    pub(crate) fn save_and_reload_settings(&mut self) {
+        if let Err(error) = settings::save_to(&settings::settings_path(), &self.settings) {
+            opentaskbar_core::log::error(format!("Could not save dock settings: {error}"));
+            return;
+        }
+        self.reload_settings_live();
+        if self.reload_msg != 0 {
+            unsafe { PostMessageW(HWND_BROADCAST, self.reload_msg, self.hwnd, 0) };
+        }
+    }
+
+    pub(crate) fn screen_cursor(&self) -> Option<POINT> {
+        let mut pt = POINT { x: 0, y: 0 };
+        (unsafe { GetCursorPos(&mut pt) } != 0).then_some(pt)
+    }
+
+    pub(crate) fn hover_cursor_point(&self, mx: f32, my: f32) -> POINT {
+        self.screen_cursor().unwrap_or_else(|| {
+            let (x, y, _, _) = self.last_window_rect.unwrap_or((0, 0, 0, 0));
+            POINT {
+                x: x + (mx * self.dpi).round() as i32,
+                y: y + (my * self.dpi).round() as i32,
+            }
+        })
+    }
+
+    pub(crate) fn widget_phys_rect(&self, id: &str) -> Option<RECT> {
+        let (_, _, rects) = self.right_widget_rects_dips();
+        let (_, rc) = rects.into_iter().find(|(wid, _)| *wid == id)?;
+        let mut win: RECT = unsafe { std::mem::zeroed() };
+        unsafe {
+            GetWindowRect(self.hwnd as HWND, &mut win);
+        }
+        let d = self.dpi;
+        Some(RECT {
+            left: win.left + (rc.0 * d).round() as i32,
+            top: win.top + (rc.1 * d).round() as i32,
+            right: win.left + (rc.2 * d).round() as i32,
+            bottom: win.top + (rc.3 * d).round() as i32,
+        })
+    }
+
+    pub(crate) fn arm_hover_intent(&mut self, id: &'static str) {
+        if self.hover_intent_armed_for == Some(id) {
+            return;
+        }
+        unsafe {
+            SetTimer(
+                self.hwnd as HWND,
+                TIMER_HOVER_INTENT,
+                HOVER_INTENT_MS as u32,
+                None,
+            );
+        }
+        self.hover_intent_armed_for = Some(id);
+    }
+
+    pub(crate) fn disarm_hover_intent(&mut self) {
+        if self.hover_intent_armed_for.take().is_some() {
+            unsafe {
+                KillTimer(self.hwnd as HWND, TIMER_HOVER_INTENT);
+            }
+        }
+    }
+
+    /// `WM_MOUSEMOVE` → `Enter` / `VerifyCursor` / intent arming.
+    pub(crate) fn sync_widget_hover(&mut self, mx: f32, my: f32) {
+        if self.settings.widget_flyout_trigger
+            != opentaskbar_core::settings::WidgetFlyoutTrigger::Hover
+        {
+            self.disarm_hover_intent();
+            self.hover_flyout_pending = None;
+            return;
+        }
+        let now = Instant::now();
+        let cursor = self.hover_cursor_point(mx, my);
+        self.widget_runtime.hover.set_cursor(cursor.x, cursor.y);
+        if self.hover_flyout_open {
+            return;
+        }
+        let Some(id) = self.hovered_widget else {
+            self.cancel_widget_hover();
+            return;
+        };
+        if !widget_has_flyout_ci(id) {
+            self.cancel_widget_hover();
+            return;
+        }
+        if let Some(rect) = self.widget_phys_rect(id) {
+            self.widget_runtime.hover.set_expanded_rect(rect);
+        }
+        if let Some(previous) = self.widget_runtime.hover.expanded_id().map(str::to_owned)
+            && previous != id
+        {
+            let _ = self.widget_runtime.hover.on_leave(&previous, now);
+        }
+        self.widget_runtime.hover.on_enter(id, now);
+        if self.widget_runtime.hover.expanded_id().is_some()
+            && !self.widget_runtime.hover.is_captured()
+            && !self.widget_runtime.hover.verify_cursor_stored(cursor)
+        {
+            self.disarm_hover_intent();
+        }
+        if self.widget_runtime.hover.phase() == HoverPhase::Pending {
+            self.arm_hover_intent(id);
+        } else {
+            self.disarm_hover_intent();
+        }
+    }
+
+    /// Cancels pending intent and collapses any expanded inline widget (drag/scroll/leave paths).
+    pub(crate) fn cancel_widget_hover(&mut self) {
+        let hovered = self.hovered_widget.or(self.hover_intent_armed_for);
+        let expanded = self.widget_runtime.hover.expanded_id().map(str::to_owned);
+        self.disarm_hover_intent();
+        let now = Instant::now();
+        let mut changed = false;
+        if let Some(id) = hovered {
+            changed |= self.widget_runtime.hover.on_leave(id, now) == HoverChange::Collapse;
+        }
+        if let Some(expanded) = expanded
+            && Some(expanded.as_str()) != hovered
+        {
+            changed |= self.widget_runtime.hover.on_leave(&expanded, now) == HoverChange::Collapse;
+        }
+        if changed {
+            self.refresh_widgets_throttled();
+            self.update_visuals();
+        }
+    }
+
+    /// `WM_TIMER` for the 350 ms hover intent.
+    pub(crate) fn tick_widget_hover(&mut self) {
+        if self.hover_flyout_open
+            || self.settings.widget_flyout_trigger
+                != opentaskbar_core::settings::WidgetFlyoutTrigger::Hover
+        {
+            self.disarm_hover_intent();
+            self.hover_flyout_pending = None;
+            return;
+        }
+        let now = Instant::now();
+        if self.widget_runtime.hover.tick(now) != HoverChange::Expand {
+            if self.widget_runtime.hover.phase() != HoverPhase::Pending {
+                self.disarm_hover_intent();
+            }
+            return;
+        }
+        self.disarm_hover_intent();
+        let Some(id) = self.widget_runtime.hover.expanded_id().map(str::to_owned) else {
+            return;
+        };
+        if !widget_has_flyout_ci(&id) {
+            return;
+        }
+        if let (Some(rect), Some(cursor)) = (self.widget_phys_rect(&id), self.screen_cursor())
+            && !self.widget_runtime.hover.verify_cursor(rect, cursor)
+        {
+            return;
+        }
+        self.hover_flyout_pending = Some(id);
+    }
+
+    /// Opens the rich flyout after hover intent, then suppresses the immediate re-open that would
+    /// otherwise be caused by the pointer landing back on the card when the flyout dismisses.
+    pub(crate) fn open_pending_hover_flyout(&mut self) {
+        if self.hover_flyout_open {
+            return;
+        }
+        let Some(id) = self.hover_flyout_pending.take() else {
+            return;
+        };
+        if self.widget_runtime.hover.is_suppressed(&id, Instant::now()) {
+            self.widget_runtime.hover.clear_suppression();
+            return;
+        }
+        let (_, _, rects) = self.right_widget_rects_dips();
+        let Some((_, rc)) = rects.into_iter().find(|(wid, _)| wid == &id) else {
+            return;
+        };
+        let anchor_rect = self
+            .widget_phys_rect(&id)
+            .map(|r| (r.left, r.top, r.right, r.bottom));
+        crate::ui::flyout::set_next_hover_anchor(anchor_rect);
+        let changed = self.open_widget_flyout_at(&id, rc);
+        crate::ui::flyout::set_next_hover_anchor(None);
+        if changed {
+            // Disk I/O + full DComp rebuild move to the idle
+            // `WM_APP_SETTINGS_RELOAD` message; the mouse/timer path only posts.
+            self.defer_settings_reload();
+        } else {
+            self.refresh_widgets_throttled();
+        }
+        self.finish_widget_hover_flyout(&id);
+    }
+
+    pub(crate) fn finish_widget_hover_flyout(&mut self, id: &str) {
+        let now = Instant::now();
+        self.disarm_hover_intent();
+        if self.widget_runtime.hover.expanded_id() == Some(id) {
+            let _ = self.widget_runtime.hover.on_leave(id, now);
+        }
+        self.widget_runtime.hover.suppress(id, now);
+        self.reconcile_pointer_after_interaction();
+        self.refresh_widgets_throttled();
+        self.update_visuals();
+    }
+
+    /// Releases the slider-style pointer capture held while a widget is pressed.
+    pub(crate) fn finish_widget_pointer_capture(&mut self) {
+        let Some(id) = self.hover_capture_id.take() else {
+            return;
+        };
+        let now = Instant::now();
+        let ended = self.widget_runtime.hover.end_slider_capture(now);
+        let _ = self.widget_runtime.hover.on_leave(&id, now);
+        self.widget_runtime.hover.suppress(&id, now);
+        self.disarm_hover_intent();
+        if ended == HoverChange::Collapse {
+            self.refresh_widgets_throttled();
+        }
+        self.update_visuals();
+    }
+}

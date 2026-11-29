@@ -1,0 +1,228 @@
+use crate::widgets::telemetry::*;
+
+pub struct AudioComGuard {
+    pub(crate) initialized: bool,
+}
+
+impl AudioComGuard {
+    pub(crate) fn new() -> Self {
+        // SAFETY: no out-pointer; if the thread already initialized COM in another apartment
+        // (`RPC_E_CHANGED_MODE`), `is_ok()` is false so `CoUninitialize` is skipped.
+        let initialized = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok() };
+        Self { initialized }
+    }
+}
+
+impl Drop for AudioComGuard {
+    fn drop(&mut self) {
+        if self.initialized {
+            // SAFETY: paired with the successful `CoInitializeEx` in `new()`.
+            unsafe { CoUninitialize() };
+        }
+    }
+}
+
+pub fn endpoint_volume_for(flow: EDataFlow) -> Option<IAudioEndpointVolume> {
+    unsafe {
+        let en: IMMDeviceEnumerator =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
+        let dev = en.GetDefaultAudioEndpoint(flow, eMultimedia).ok()?;
+        dev.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None).ok()
+    }
+}
+
+pub fn default_audio_device_name(capture: bool) -> Option<String> {
+    let _com = AudioComGuard::new();
+    let flow = if capture { eCapture } else { eRender };
+    unsafe {
+        let en: IMMDeviceEnumerator =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
+        let dev = en.GetDefaultAudioEndpoint(flow, eMultimedia).ok()?;
+        let store = dev.OpenPropertyStore(STGM_READ).ok()?;
+        let prop = store.GetValue(&PKEY_DEVICE_FRIENDLY_NAME).ok()?;
+        let name = prop.to_string();
+        (!name.trim().is_empty()).then_some(name.trim().to_owned())
+    }
+}
+
+pub fn get_audio_state() -> (u32, bool) {
+    let _com = AudioComGuard::new();
+    let Some(ep) = endpoint_volume_for(eRender) else {
+        return (0, false);
+    };
+    unsafe {
+        let vol = ep
+            .GetMasterVolumeLevelScalar()
+            .unwrap_or(0.0)
+            .clamp(0.0, 1.0);
+        let muted = ep.GetMute().map(|b| b.as_bool()).unwrap_or(false);
+        ((vol * 100.0).round() as u32, muted)
+    }
+}
+
+pub fn get_mic_state() -> Option<(u32, bool)> {
+    let _com = AudioComGuard::new();
+    let ep = endpoint_volume_for(eCapture)?;
+    unsafe {
+        let vol = ep
+            .GetMasterVolumeLevelScalar()
+            .unwrap_or(0.0)
+            .clamp(0.0, 1.0);
+        let muted = ep.GetMute().map(|b| b.as_bool()).unwrap_or(false);
+        Some(((vol * 100.0).round() as u32, muted))
+    }
+}
+
+pub fn adjust_audio_volume(delta_pct: i32) {
+    let _com = AudioComGuard::new();
+    let Some(ep) = endpoint_volume_for(eRender) else {
+        return;
+    };
+    unsafe {
+        let next = (ep.GetMasterVolumeLevelScalar().unwrap_or(0.5) + delta_pct as f32 / 100.0)
+            .clamp(0.0, 1.0);
+        let _ = ep.SetMasterVolumeLevelScalar(next, std::ptr::null());
+        if delta_pct > 0 {
+            let _ = ep.SetMute(false, std::ptr::null());
+        }
+    }
+}
+
+/// Sets output volume (`0..=100`). When `unmute_if_increasing` is `false` (e.g. scrolling down
+/// while muted), lowers the level without unmuting the endpoint.
+pub fn set_audio_volume_preserving_mute(pct: u32, unmute_if_increasing: bool) {
+    let _com = AudioComGuard::new();
+    let Some(ep) = endpoint_volume_for(eRender) else {
+        return;
+    };
+    let scalar = (pct.min(100) as f32) / 100.0;
+    unsafe {
+        let _ = ep.SetMasterVolumeLevelScalar(scalar, std::ptr::null());
+        if unmute_if_increasing && pct > 0 {
+            let _ = ep.SetMute(false, std::ptr::null());
+        }
+    }
+}
+
+pub fn set_audio_volume(pct: u32) {
+    set_audio_volume_preserving_mute(pct, true);
+}
+
+pub fn toggle_audio_mute() {
+    let _com = AudioComGuard::new();
+    let Some(ep) = endpoint_volume_for(eRender) else {
+        return;
+    };
+    unsafe {
+        let muted = ep.GetMute().map(|b| b.as_bool()).unwrap_or(false);
+        let _ = ep.SetMute(!muted, std::ptr::null());
+    }
+}
+
+pub fn set_mic_volume(pct: u32) {
+    let _com = AudioComGuard::new();
+    let Some(ep) = endpoint_volume_for(eCapture) else {
+        return;
+    };
+    let scalar = (pct.min(100) as f32) / 100.0;
+    unsafe {
+        let _ = ep.SetMasterVolumeLevelScalar(scalar, std::ptr::null());
+        if pct > 0 {
+            let _ = ep.SetMute(false, std::ptr::null());
+        }
+    }
+}
+
+pub fn toggle_mic_mute() {
+    let _com = AudioComGuard::new();
+    let Some(ep) = endpoint_volume_for(eCapture) else {
+        return;
+    };
+    unsafe {
+        let muted = ep.GetMute().map(|b| b.as_bool()).unwrap_or(false);
+        let _ = ep.SetMute(!muted, std::ptr::null());
+    }
+}
+
+pub fn send_media_vk(vk: u16) {
+    let command = match vk {
+        VK_MEDIA_PLAY_PAUSE => MediaCommand::TogglePlayback,
+        VK_MEDIA_PREV_TRACK => MediaCommand::Previous,
+        VK_MEDIA_NEXT_TRACK => MediaCommand::Next,
+        _ => return,
+    };
+
+    let _ = std::thread::Builder::new()
+        .name("media-command".to_owned())
+        .spawn(move || {
+            use windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager;
+
+            // SMTC is the precise path, but players without a registered
+            // session still need the classic global media key.
+            let handled = (|| {
+                let manager = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
+                    .and_then(|operation| operation.join())
+                    .ok()?;
+                let session = manager.GetCurrentSession().ok()?;
+                let operation = match command {
+                    MediaCommand::TogglePlayback => session.TryTogglePlayPauseAsync(),
+                    MediaCommand::Previous => session.TrySkipPreviousAsync(),
+                    MediaCommand::Next => session.TrySkipNextAsync(),
+                };
+                operation.ok()?.join().ok()?;
+                Some(())
+            })();
+            if handled.is_none() {
+                send_media_key_input(vk);
+            }
+        });
+}
+
+/// Fallback for players that do not publish an SMTC session: inject the same
+/// global media key the Windows taskbar uses.
+fn send_media_key_input(vk: u16) {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput,
+    };
+
+    let key = |flags| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: vk,
+                wScan: 0,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    };
+    let inputs = [key(0), key(KEYEVENTF_KEYUP)];
+    unsafe {
+        SendInput(
+            inputs.len() as u32,
+            inputs.as_ptr(),
+            std::mem::size_of::<INPUT>() as i32,
+        );
+    }
+}
+
+/// Seeks the active SMTC session to `secs` from the start of the current track.
+pub fn media_seek(secs: u64) -> bool {
+    use windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager;
+    let manager = match GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
+        .and_then(|op| op.join())
+    {
+        Ok(m) => m,
+        Err(_) => return false,
+    };
+    let session = match manager.GetCurrentSession() {
+        Ok(s) => s,
+        Err(_) => return false,
+    };
+    let ticks = (secs.min(u32::MAX as u64) as i64).saturating_mul(10_000_000);
+    session
+        .TryChangePlaybackPositionAsync(ticks)
+        .and_then(|op| op.join())
+        .unwrap_or(false)
+}

@@ -1,0 +1,1074 @@
+use crate::settings::*;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DockPosition {
+    Left,
+    #[default]
+    Center,
+    Right,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DockEdge {
+    #[default]
+    Bottom,
+    Left,
+    Right,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DockSize {
+    #[default]
+    Compact,
+    Medium,
+    Large,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AppTheme {
+    Dark,
+    Light,
+    #[default]
+    System,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AutoHideMode {
+    #[default]
+    Disabled,
+    Smart,
+    Always,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SurfaceBackground {
+    #[default]
+    Glass,
+    Solid,
+    None,
+    /// Opaque, pure-black fill with no rim, sheen or shadow (OLED display care).
+    TrueBlack,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DockLayout {
+    #[default]
+    Floating,
+    FullWidth,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DockContentAlignment {
+    Left,
+    #[default]
+    Center,
+    Right,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum StartButtonAction {
+    #[default]
+    WindowsStart,
+    Launcher,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum StartButtonPlacement {
+    #[default]
+    Start,
+    End,
+    Hidden,
+    InWidgets,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ClockDateStyle {
+    #[default]
+    DayAndShortDate,
+    ShortDateOnly,
+    NumericDate,
+    Hidden,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ClockDateFormat {
+    #[default]
+    System,
+    DdMmYyyy,
+    DdMmYy,
+    MmDdYyyy,
+    YyyyMmDd,
+    DdMmYyyyDots,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ClockDateLayout {
+    #[default]
+    Beside,
+    Below,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TemperatureUnit {
+    #[default]
+    Celsius,
+    Fahrenheit,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MiddleClickAction {
+    #[default]
+    NewWindow,
+    CloseWindow,
+    Nothing,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FisheyeIntensity {
+    Low,
+    #[default]
+    Normal,
+    Strong,
+}
+
+impl FisheyeIntensity {
+    /// Additional scale factor at the cursor center (`1.0 + peak`).
+    pub fn peak(self) -> f32 {
+        match self {
+            Self::Low => 0.20,
+            Self::Normal => 0.42,
+            Self::Strong => 0.70,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SecondaryAppScope {
+    #[default]
+    CurrentMonitorOnly,
+    AllMonitors,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum WidgetDensityMode {
+    #[default]
+    Auto,
+    Compact,
+    Full,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum WidgetFlyoutTrigger {
+    #[default]
+    Click,
+    Hover,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DynamicIslandVisibilityMode {
+    #[default]
+    Always,
+    DesktopOnly,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum DynamicIslandStyle {
+    #[default]
+    Notch,
+    Floating,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum DynamicIslandLayout {
+    #[default]
+    Paged,
+    Strip,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DynamicIslandIdleMode {
+    #[default]
+    Full,
+    Minimal,
+    Closed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DynamicIslandClosedDisplay {
+    #[default]
+    MinimalLine,
+    Clock,
+    Music,
+    AiUsage,
+    Hidden,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DockWidthMode {
+    #[default]
+    Auto,
+    Pixels,
+    Percent,
+    Fill,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DockHeightMode {
+    #[default]
+    Auto,
+    Pixels,
+    Percent,
+    Fill,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DockGapUnit {
+    #[default]
+    Pixels,
+    Percent,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AiUsageRing {
+    #[default]
+    Highest,
+    Session,
+    Weekly,
+}
+
+/// `DockMetrics`: the single source of truth for dock geometry (all values DIPs).
+pub mod dock_metrics {
+    use super::{DockGapUnit, DockHeightMode, DockSize};
+
+    pub const HEADROOM: f32 = 24.0;
+    pub const BOTTOM_GAP: f32 = 6.0;
+    pub const SIDE_INSET: f32 = 12.0;
+    pub const FULL_WIDTH_SIDE_INSET: f32 = 6.0;
+    pub const MAX_ICON_PADDING: f32 = 12.0;
+    /// `MainWindow.Resizing`: `DockCellSize` (52) plus the horizontal frame chrome (10 + 10).
+    pub const MIN_DOCK_SURFACE_WIDTH: f32 = 72.0;
+    /// Extent used by the extent-free helpers; reference resolves against the target monitor.
+    pub const DEFAULT_MONITOR_EXTENT: f32 = 1920.0;
+    /// `DockMetrics.WidgetDesignHeight`.
+    pub const WIDGET_DESIGN_HEIGHT: f32 = 46.0;
+    pub const WIDGET_MIN_CARD_HEIGHT: f32 = 34.0;
+
+    /// `DockSizeProfile`.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub struct SizeProfile {
+        pub shelf: f32,
+        pub bottom_gap: f32,
+        pub cell: f32,
+        pub vertical_padding: f32,
+        pub icon: f32,
+        pub radius: f32,
+        pub cell_height: f32,
+        pub icon_padding: f32,
+    }
+
+    impl SizeProfile {
+        /// Height used by the layout; icon padding widens cells horizontally only.
+        pub fn effective_cell_height(self) -> f32 {
+            if self.cell_height > 0.0 {
+                self.cell_height
+            } else {
+                self.cell
+            }
+        }
+
+        /// `DockSizeProfile.SurfaceHeight`: cell + 2 * vertical padding + 2 px border.
+        pub fn surface_height(self) -> f32 {
+            self.effective_cell_height() + self.vertical_padding * 2.0 + 2.0
+        }
+
+        /// `DockSizeProfile.WidgetScale`.
+        pub fn widget_scale(self) -> f32 {
+            ((self.effective_cell_height() - 2.0) / WIDGET_DESIGN_HEIGHT).clamp(0.45, 1.35)
+        }
+    }
+
+    /// `DockMetrics.For(size, scale, padding)`. Compact/Medium/Large shelves are 48/58/66
+    /// and their resting icon sizes are 28/34/38 DIPs at 100% scale.
+    pub fn for_size(size: DockSize, scale: f64, padding: i32) -> SizeProfile {
+        let scale = if scale.is_finite() {
+            scale.clamp(0.75, 1.5)
+        } else {
+            1.0
+        };
+        let pad = (padding.max(0) as f32).min(MAX_ICON_PADDING);
+        let base = match size {
+            DockSize::Compact => SizeProfile {
+                shelf: 48.0,
+                bottom_gap: 3.0,
+                cell: 38.0,
+                vertical_padding: 2.0,
+                icon: 28.0,
+                radius: 16.0,
+                cell_height: 0.0,
+                icon_padding: 0.0,
+            },
+            DockSize::Medium => SizeProfile {
+                shelf: 58.0,
+                bottom_gap: 5.0,
+                cell: 44.0,
+                vertical_padding: 3.0,
+                icon: 34.0,
+                radius: 19.0,
+                cell_height: 0.0,
+                icon_padding: 0.0,
+            },
+            DockSize::Large => SizeProfile {
+                shelf: 66.0,
+                bottom_gap: 6.0,
+                cell: 50.0,
+                vertical_padding: 4.0,
+                icon: 38.0,
+                radius: 22.0,
+                cell_height: 0.0,
+                icon_padding: 0.0,
+            },
+        };
+        if (scale - 1.0).abs() < 0.001 {
+            return SizeProfile {
+                cell: base.cell + pad,
+                icon_padding: pad,
+                ..base
+            };
+        }
+        let factor = scale as f32;
+        let cell_height = (base.cell * factor).round();
+        let cell = cell_height + pad;
+        let icon = (base.icon * factor).round();
+        let vertical_padding = (base.vertical_padding * factor).round().max(2.0);
+        let bottom_gap = (base.bottom_gap * factor).round().max(2.0);
+        let surface = cell_height + vertical_padding * 2.0 + 2.0;
+        let shelf = (surface + bottom_gap + 1.0).max(36.0);
+        let radius = (base.radius * factor).round().clamp(10.0, 30.0);
+        SizeProfile {
+            shelf,
+            bottom_gap,
+            cell,
+            vertical_padding,
+            icon,
+            radius,
+            cell_height,
+            icon_padding: pad,
+        }
+    }
+
+    /// `DockMetrics.ResolveGap`.
+    pub fn resolve_gap(unit: DockGapUnit, pixels: i32, percent: i32, extent: f32) -> f32 {
+        let requested = match unit {
+            DockGapUnit::Pixels => pixels as f32,
+            DockGapUnit::Percent => extent.max(0.0) * percent.clamp(0, 100) as f32 / 100.0,
+        };
+        requested.max(0.0)
+    }
+
+    /// `DockMetrics.ResolveHeight`; `Auto`/`Fill` are handled by the caller.
+    pub fn resolve_height(
+        mode: DockHeightMode,
+        pixels: i32,
+        percent: i32,
+        extent: f32,
+        minimum: f32,
+    ) -> f32 {
+        let requested = match mode {
+            DockHeightMode::Percent => extent.max(0.0) * percent.clamp(0, 100) as f32 / 100.0,
+            _ => pixels as f32,
+        };
+        requested.max(minimum)
+    }
+}
+
+/// `SystemMeters` flags. Bit 8 (CpuTemperature) and bit 4 (Battery) are retired but their
+/// numeric values must stay stable in existing settings files.
+pub mod stats_meters {
+    pub const NONE: u64 = 0;
+    pub const CPU: u64 = 1;
+    pub const MEMORY: u64 = 2;
+    pub const GPU: u64 = 16;
+    pub const GPU_TEMPERATURE: u64 = 32;
+    pub const ALL: u64 = CPU | MEMORY | GPU | GPU_TEMPERATURE;
+}
+
+/// `AiProviders` flags; the retired single "AiUsage" widget is split by these bits.
+/// Bit 4 belonged to a provider removed from both builds and stays unused so older numeric
+/// settings values keep their meaning for every other bit.
+pub mod ai_providers {
+    pub const CLAUDE: u32 = 1;
+    pub const CODEX: u32 = 2;
+    pub const OPEN_CODE: u32 = 8;
+    pub const COPILOT: u32 = 16;
+    pub const DEEP_SEEK: u32 = 32;
+    pub const OPEN_ROUTER: u32 = 64;
+    pub const CURSOR: u32 = 128;
+    pub const ALL: u32 = CLAUDE | CODEX | OPEN_CODE | COPILOT | DEEP_SEEK | OPEN_ROUTER | CURSOR;
+    /// Bit retired together with the removed provider; still masked out on load.
+    pub const RETIRED_BIT: u32 = 4;
+
+    /// Widget IDs in the same order as `DockWidgetService.AiUsageWidgets`.
+    pub const WIDGETS: [(u32, &str); 7] = [
+        (CLAUDE, "AiUsageClaude"),
+        (CODEX, "AiUsageCodex"),
+        (OPEN_CODE, "AiUsageOpenCode"),
+        (COPILOT, "AiUsageCopilot"),
+        (DEEP_SEEK, "AiUsageDeepSeek"),
+        (OPEN_ROUTER, "AiUsageOpenRouter"),
+        (CURSOR, "AiUsageCursor"),
+    ];
+}
+
+/// `AiProviders` flag spellings shared by serde and legacy migration.
+pub const AI_PROVIDER_NAMES: [(u32, &str); 7] = [
+    (ai_providers::CLAUDE, "Claude"),
+    (ai_providers::CODEX, "Codex"),
+    (ai_providers::OPEN_CODE, "OpenCode"),
+    (ai_providers::COPILOT, "Copilot"),
+    (ai_providers::DEEP_SEEK, "DeepSeek"),
+    (ai_providers::OPEN_ROUTER, "OpenRouter"),
+    (ai_providers::CURSOR, "Cursor"),
+];
+
+/// Single comparison key for legacy ID spellings: keep ASCII alphanumerics and lowercase them.
+///
+/// Non-ASCII characters (and separators such as `_`, `-` and `:`) are dropped deliberately so a
+/// localized or user-created slug can never alias a catalog widget. This is only used for
+/// comparisons; persisted IDs keep their original slug via `canonical_widget_setting_id`.
+pub fn compact_id(id: &str) -> String {
+    id.chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// A per-provider widget ID that is not one of the seven catalogued providers is retired data,
+/// even when an old file still lists it. Comparing the compact form also covers aliases written
+/// by earlier port builds (`aiusage_*`, `widget:AiUsage*`).
+pub fn is_retired_ai_provider_widget(id: &str) -> bool {
+    let compact = compact_id(id);
+    let compact = compact.strip_prefix("widget").unwrap_or(&compact);
+    let Some(rest) = compact.strip_prefix("aiusage") else {
+        return false;
+    };
+    !rest.is_empty()
+        && !AI_PROVIDER_NAMES
+            .iter()
+            .any(|(_, name)| compact_id(name) == rest)
+}
+
+/// All `DockWidgetService` IDs, including the hidden legacy aliases `Date` and `ShowDesktop`.
+pub const SUPPORTED_WIDGET_IDS: [&str; 24] = [
+    "Clock",
+    "Weather",
+    "DayProgress",
+    "Stopwatch",
+    "Countdown",
+    "SystemStats",
+    "NetSpeed",
+    "Battery",
+    "BluetoothBattery",
+    "Storage",
+    "AiUsageClaude",
+    "AiUsageCodex",
+    "AiUsageOpenCode",
+    "AiUsageCopilot",
+    "AiUsageDeepSeek",
+    "AiUsageOpenRouter",
+    "AiUsageCursor",
+    "Media",
+    "Audio",
+    "QuickSettings",
+    "KeyboardLayout",
+    "Focus",
+    "Date",
+    "ShowDesktop",
+];
+
+/// Catalog cards only (`CatalogDescriptors`): the two hidden legacy IDs (`Date`,
+/// `ShowDesktop`) are deliberately excluded. Kept for reference parity; island limits use the
+/// dedicated caps below because custom widgets are valid IDs too.
+pub const CATALOG_WIDGET_COUNT: usize = SUPPORTED_WIDGET_IDS.len() - 2;
+
+/// Safety caps for persisted Dynamic Island maps. They bound memory/disk usage and are
+/// intentionally larger than the catalog count: `custom:` IDs and the hidden legacy widgets are
+/// valid placements/order entries as well.
+pub const MAX_ISLAND_PLACEMENTS: usize = 64;
+pub const MAX_ISLAND_ORDER_IDS: usize = 64;
+pub const MAX_ISLAND_MONITOR_ORDERS: usize = 32;
+
+pub const RETIRED_WIDGET_IDS: [&str; 10] = [
+    "Memory",
+    "Search",
+    "Desktops",
+    "Tray",
+    "Clipboard",
+    "FileShelf",
+    "Shelf",
+    "Todo",
+    "Tasks",
+    "AiAgents",
+];
+pub const MAX_PINNED_TRAY_ICONS: usize = 64;
+pub const MAX_PINNED_TRAY_KEY_LEN: usize = 512;
+pub const MAX_ICON_PADDING: i32 = 12;
+
+/// Validates and returns the slug of a user-created widget ID. The prefix is ASCII
+/// case-insensitive so older files written as `CUSTOM:...` stay supported; the slug itself is
+/// preserved verbatim (including its case) by the canonicalizer.
+pub fn custom_widget_slug(id: &str) -> Option<&str> {
+    const PREFIX: &str = "custom:";
+    let slug = id
+        .get(..PREFIX.len())
+        .filter(|prefix| prefix.eq_ignore_ascii_case(PREFIX))
+        .map(|_| &id[PREFIX.len()..])?;
+    (!slug.is_empty()
+        && slug.len() <= 128
+        && slug
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+    .then_some(slug)
+}
+
+pub fn is_supported_widget_id(id: &str) -> bool {
+    let id = id.trim();
+    // User-created widgets live in the `custom:<slug>` namespace. The slug is
+    // validated here so a settings file can never smuggle a path or a shell token.
+    if custom_widget_slug(id).is_some() {
+        return true;
+    }
+    // Retired provider IDs are deliberately absent from the catalog, so old files that still
+    // mention one are rejected here instead of being silently accepted by an alias lookup.
+    SUPPORTED_WIDGET_IDS
+        .iter()
+        .any(|known| known.eq_ignore_ascii_case(id))
+}
+
+/// Maps a UI catalog ID or legacy alias to the exact ID persisted by reference
+/// `DockWidgetService` (`Widgets` / `InstalledWidgets` are validated against case-sensitive
+/// PascalCase IDs). The Rust settings page uses snake_case catalog IDs such as `stats`,
+/// `aiusage_claude` and `keyboard`; writing those verbatim made the next `load_from()` reject
+/// the whole file as `UnsupportedWidgetId`, which is the "widgets vanished after adding a few"
+/// failure. Normalizing every ID at the settings boundary keeps both builds reading the same
+/// file and keeps `validate()`'s `enabled ⊆ installed` rule satisfiable.
+///
+/// Custom IDs always get the lowercase `custom:` prefix: two spellings of the same custom
+/// widget would otherwise become two distinct map keys and trip the case-insensitive duplicate
+/// check in `validate()`, resetting the whole file on the next load.
+/// Zero-allocation comparison under the same compact ASCII alphanumeric key as [`compact_id`].
+pub fn eq_compact_ascii(a: &str, b: &str) -> bool {
+    let mut ai = a
+        .bytes()
+        .filter(u8::is_ascii_alphanumeric)
+        .map(|byte| byte.to_ascii_lowercase());
+    let mut bi = b
+        .bytes()
+        .filter(u8::is_ascii_alphanumeric)
+        .map(|byte| byte.to_ascii_lowercase());
+    loop {
+        match (ai.next(), bi.next()) {
+            (Some(ac), Some(bc)) if ac == bc => continue,
+            (None, None) => return true,
+            _ => return false,
+        }
+    }
+}
+
+/// Zero-allocation helper resolving a widget ID to a static canonical ID when it matches
+/// any built-in widget or legacy alias.
+pub fn canonical_builtin_widget_id(id: &str) -> Option<&'static str> {
+    let id = id.trim();
+    if let Some(&canonical) = SUPPORTED_WIDGET_IDS
+        .iter()
+        .find(|known| known.eq_ignore_ascii_case(id))
+    {
+        return Some(canonical);
+    }
+    if let Some(&canonical) = SUPPORTED_WIDGET_IDS
+        .iter()
+        .find(|known| eq_compact_ascii(known, id))
+    {
+        return Some(canonical);
+    }
+    // Historic snake_case spellings that do not compact to a catalog ID.
+    if eq_compact_ascii(id, "stats") {
+        return Some("SystemStats");
+    }
+    if eq_compact_ascii(id, "keyboard") {
+        return Some("KeyboardLayout");
+    }
+    None
+}
+
+pub fn canonical_widget_setting_id(id: &str) -> String {
+    let id = id.trim();
+    if let Some(canonical) = canonical_builtin_widget_id(id) {
+        return canonical.to_owned();
+    }
+    if let Some(slug) = custom_widget_slug(id) {
+        return format!("custom:{slug}");
+    }
+    id.to_owned()
+}
+
+/// Canonicalizes a free-form dock-order item. Only `widget:` tokens carry a widget
+/// ID; shell/app/stack tokens are returned unchanged.
+pub fn canonicalize_widget_token(item: &str) -> String {
+    let trimmed = item.trim();
+    let Some((prefix, id)) = trimmed.split_once(':') else {
+        return trimmed.to_owned();
+    };
+    if !prefix.eq_ignore_ascii_case("widget") {
+        return trimmed.to_owned();
+    }
+    format!("widget:{}", canonical_widget_setting_id(id))
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct DockAppGroup {
+    pub id: String,
+    pub name: String,
+    pub executable_paths: Vec<String>,
+}
+
+/// A `DockProfile` snapshot. All reference properties are typed with defaults, and any future
+/// property is preserved in `extra` for a lossless round-trip.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+pub struct DockProfile {
+    pub name: String,
+    pub position: DockPosition,
+    pub size: DockSize,
+    pub auto_hide: AutoHideMode,
+    /// reference calls this `Widgets`; the port's historic name is `EnabledWidgets`.
+    #[serde(alias = "Widgets", deserialize_with = "deserialize_null_default")]
+    pub enabled_widgets: Vec<String>,
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub hidden_apps: Vec<String>,
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub installed_widgets: Vec<String>,
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub widget_order: Vec<String>,
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub dock_item_order: Vec<String>,
+    pub dock_width_mode: Option<DockWidthMode>,
+    pub dock_width_pixels: Option<i32>,
+    pub dock_width_percent: Option<i32>,
+    pub theme: Option<AppTheme>,
+    pub theme_pack: Option<String>,
+    pub theme_application_icons: Option<bool>,
+    pub launcher_hotkey: Option<HotkeyChoice>,
+    pub dock_hotkey: Option<HotkeyChoice>,
+    pub custom_launcher_hotkey: Option<String>,
+    pub custom_dock_hotkey: Option<String>,
+    /// Unknown keys from newer/older builds preserved on round-trip save.
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+pub struct DockSettings {
+    pub position: DockPosition,
+    pub edge: DockEdge,
+    pub size: DockSize,
+    pub theme: AppTheme,
+    pub auto_hide: AutoHideMode,
+    pub dock_background: SurfaceBackground,
+    pub dock_opacity: f64,
+    pub dock_border_thickness: f64,
+    pub dock_corner_radius: Option<i32>,
+    #[serde(deserialize_with = "null_as_i32")]
+    pub dock_bottom_gap_pixels: i32,
+    pub dock_icon_padding: i32,
+    pub dock_scale: f64,
+    pub animations_enabled: bool,
+    /// Target animation frame rate (`None` = monitor VSync/Hz, `Some(fps)` = `15..=monitor_hz`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub animation_fps: Option<u32>,
+    pub magnification_enabled: bool,
+    /// Whether the magnified icon may push its neighbours aside and grow the dock surface.
+    /// reference feature request #182: older builds only scaled icons in place.
+    #[serde(default = "default_true")]
+    pub magnification_expands_dock: bool,
+    #[serde(default)]
+    pub fisheye_intensity: FisheyeIntensity,
+    #[serde(default)]
+    pub middle_click_action: MiddleClickAction,
+    #[serde(alias = "FocusModeEnabled")]
+    pub focus_mode: bool,
+    pub show_recycle_bin: bool,
+    pub show_tray_button: bool,
+    pub show_on_all_monitors: bool,
+    pub show_desktop_button: bool,
+    /// reference persists `Layout` as the `DockLayout` enum string; the port stores a bool.
+    #[serde(alias = "Layout", deserialize_with = "deserialize_layout_bool")]
+    pub full_width: bool,
+    pub dock_custom_width_dips: Option<f32>,
+    pub reveal_dock_on_win_key: bool,
+    pub current_desktop_only: bool,
+
+    // ---- WIP settings kept from the pre-integration port ----
+    /// BCP 47 UI culture. `AppLanguageConverter` values are normalized on load.
+    #[serde(
+        default = "default_language",
+        deserialize_with = "deserialize_language"
+    )]
+    pub language: String,
+    #[serde(default, deserialize_with = "deserialize_null_default")]
+    pub ui_font_family: String,
+    #[serde(default = "default_font_size")]
+    pub ui_font_size: f32,
+    #[serde(default, deserialize_with = "deserialize_null_default")]
+    pub theme_pack: String,
+    pub clock_24_hour: bool,
+    pub clock_show_seconds: bool,
+    pub date_style: ClockDateStyle,
+    pub date_format: ClockDateFormat,
+    pub clock_date_layout: ClockDateLayout,
+    /// `SystemMeters` bit flags: Cpu=1, Memory=2, Gpu=16, GpuTemperature=32.
+    #[serde(deserialize_with = "deserialize_stats_meters")]
+    pub stats_meters: u32,
+    pub global_widget_density: WidgetDensityMode,
+    #[serde(default)]
+    pub widget_flyout_trigger: WidgetFlyoutTrigger,
+    #[serde(default = "default_true")]
+    pub check_updates: bool,
+    /// When enabled alongside `check_updates`, downloads, verifies, and applies
+    /// updates automatically via the native background updater helper.
+    #[serde(default)]
+    pub auto_update: bool,
+    pub menu_background: SurfaceBackground,
+    pub widget_background: SurfaceBackground,
+    pub settings_background: SurfaceBackground,
+    pub surface_opacity: f64,
+    /// Clear Crystal optical glass blur sigma in DIPs (`0.0..=36.0`, default `9.0`).
+    #[serde(default = "default_glass_blur_sigma")]
+    pub glass_blur_sigma: f64,
+    /// Clear Crystal color vibrancy multiplier (`0.80..=1.80`, default `1.32`).
+    #[serde(default = "default_glass_saturation")]
+    pub glass_saturation: f64,
+    /// Clear Crystal razor 1 px optical edge highlight intensity (`0.0..=1.0`, default `0.88`).
+    #[serde(default = "default_glass_edge_glow")]
+    pub glass_edge_glow: f64,
+    /// Clear Crystal cursor-tracking 3D edge light toggle (default `true`).
+    #[serde(default = "default_true")]
+    pub glass_pointer_light: bool,
+    pub dock_border_color: Option<String>,
+    pub menu_border_thickness: f64,
+    pub menu_border_color: Option<String>,
+    pub widget_border_thickness: f64,
+    pub widget_border_color: Option<String>,
+    pub settings_border_thickness: f64,
+    pub settings_border_color: Option<String>,
+    /// Island widget placements: widget id -> display name (`"*"` = all displays).
+    #[serde(
+        default,
+        deserialize_with = "deserialize_null_default",
+        skip_serializing_if = "HashMap::is_empty"
+    )]
+    pub dynamic_island_placements: HashMap<String, String>,
+    pub dynamic_island_visibility: DynamicIslandVisibilityMode,
+    #[serde(default = "default_true")]
+    pub dynamic_island_hide_in_fullscreen: bool,
+    /// reference writes `DynamicIslandEnabled`; the port's historic spelling is `DynamicIslandEnable`.
+    #[serde(alias = "DynamicIslandEnabled", default = "default_true")]
+    pub dynamic_island_enable: bool,
+    pub dynamic_island_auto_hide: bool,
+    pub dynamic_island_background: SurfaceBackground,
+    /// `DynamicIslandBackgroundColor` (`#RRGGBB`). Kept as text so an invalid value from an
+    /// older build is preserved; `dynamic_island_background_hex()` validates before use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dynamic_island_background_color: Option<String>,
+    #[serde(default = "default_dynamic_island_opacity")]
+    pub dynamic_island_opacity: f64,
+    #[serde(default = "default_true")]
+    pub dynamic_island_use_theme: bool,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_null_default",
+        skip_serializing_if = "HashMap::is_empty"
+    )]
+    pub dynamic_island_widget_orders: HashMap<String, Vec<String>>,
+
+    #[serde(alias = "ShowClock")]
+    pub show_clock_widget: bool,
+    #[serde(alias = "ShowSystemStats")]
+    pub show_system_stats_widget: bool,
+    /// Explicitly enabled widget IDs. reference writes this key as `Widgets`.
+    #[serde(alias = "Widgets", deserialize_with = "deserialize_null_default")]
+    pub enabled_widgets: Vec<String>,
+    pub weather_city: String,
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub stack_folders: Vec<String>,
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub app_groups: Vec<DockAppGroup>,
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub profiles: Vec<DockProfile>,
+    pub active_profile: Option<String>,
+    pub pin_order: Option<Vec<String>>,
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub user_pinned_apps: Vec<String>,
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub user_unpinned_apps: Vec<String>,
+    /// reference persistent tray pins (`PinnedTrayIcons`) map onto this historic port field.
+    #[serde(
+        alias = "PinnedTrayIcons",
+        deserialize_with = "deserialize_null_default",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub user_pinned_background_apps: Vec<String>,
+
+    // ---- 49 reference properties added for full settings parity ----
+    pub previews_enabled: bool,
+    pub notification_badges_enabled: bool,
+    pub menu_opacity: f64,
+    pub widget_opacity: f64,
+    pub settings_opacity: f64,
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub installed_widgets: Vec<String>,
+    pub content_alignment: DockContentAlignment,
+    pub show_media: bool,
+    pub show_focus: bool,
+    pub show_audio: bool,
+    pub show_quick_settings: bool,
+    pub focus_minutes: i32,
+    pub focus_break_minutes: i32,
+    pub focus_sessions: i32,
+    pub start_action: StartButtonAction,
+    pub start_placement: StartButtonPlacement,
+    pub start_widget_index: i32,
+    pub wheel_volume_enabled: bool,
+    pub show_weather: bool,
+    pub target_display: Option<String>,
+    pub secondary_apps: SecondaryAppScope,
+    pub secondary_widgets: bool,
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub widget_order: Vec<String>,
+    pub theme_application_icons: bool,
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub widget_density_overrides: BTreeMap<String, WidgetDensityMode>,
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub dock_item_order: Vec<String>,
+    #[serde(
+        deserialize_with = "deserialize_ai_providers",
+        serialize_with = "serialize_ai_providers"
+    )]
+    pub ai_usage_providers: u32,
+    pub ai_usage_ring: AiUsageRing,
+    #[serde(default = "default_true")]
+    pub show_start_button: bool,
+    pub show_search_button: bool,
+    pub show_task_view_button: bool,
+    pub dock_width_mode: DockWidthMode,
+    pub dock_width_pixels: i32,
+    pub dock_width_percent: i32,
+    pub dock_top_gap_unit: DockGapUnit,
+    pub dock_top_gap_pixels: i32,
+    pub dock_top_gap_percent: i32,
+    pub dock_bottom_gap_unit: DockGapUnit,
+    pub dock_bottom_gap_percent: i32,
+    pub dock_height_mode: DockHeightMode,
+    pub dock_height_pixels: i32,
+    pub dock_height_percent: i32,
+    pub wireless_battery_poll_seconds: i32,
+    pub wireless_battery_low_threshold: i32,
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub ignored_wireless_devices: Vec<String>,
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub wireless_device_aliases: BTreeMap<String, String>,
+    pub wireless_battery_listen_only: bool,
+    pub weather_unit: TemperatureUnit,
+    pub mirror_main_dock: bool,
+
+    // Hotkeys are needed by `validate()` (`IsValid` rejects launcher/dock conflicts).
+    pub launcher_hotkey: HotkeyChoice,
+    pub dock_hotkey: HotkeyChoice,
+    pub custom_launcher_hotkey: Option<String>,
+    pub custom_dock_hotkey: Option<String>,
+
+    // ---- OLED / display care (reference DockSettings tail properties) ----
+    /// Suppresses the spatial glass edge glow and cursor light on OLED panels.
+    #[serde(default)]
+    pub oled_reduce_glow_enabled: bool,
+    /// Periodically nudges static content to reduce burn-in.
+    #[serde(default)]
+    pub burn_in_shift_enabled: bool,
+    /// Interval between burn-in shifts in minutes (`5..=120`, default `30`).
+    /// Field-level `serde(default)` must use this helper: a bare `i32::default()` is `0`.
+    #[serde(default = "default_burn_in_shift_minutes")]
+    pub burn_in_shift_minutes: i32,
+    #[serde(default)]
+    pub oled_auto_trigger_enabled: bool,
+    /// Battery level that automatically enables OLED care; `0` disables the trigger.
+    #[serde(default)]
+    pub oled_low_battery_threshold: i32,
+    #[serde(default)]
+    pub oled_auto_on_night_light: bool,
+    #[serde(default)]
+    pub ambient_mode_enabled: bool,
+    /// Separate animation frame cap (`0` = unlimited, `30`/`60`/`120` FPS).
+    /// `animation_fps` above is the older VSync-relative setting and stays independent.
+    #[serde(default)]
+    pub animation_fps_cap: i32,
+
+    /// Unknown keys from other OpenTaskbar builds preserved on round-trip save.
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+impl Default for DockSettings {
+    fn default() -> Self {
+        Self {
+            position: DockPosition::Center,
+            edge: DockEdge::Bottom,
+            size: DockSize::Compact,
+            theme: AppTheme::System,
+            auto_hide: AutoHideMode::Disabled,
+            dock_background: SurfaceBackground::Glass,
+            dock_opacity: 0.9,
+            dock_border_thickness: 1.0,
+            dock_corner_radius: None,
+            dock_bottom_gap_pixels: 6,
+            dock_icon_padding: 0,
+            dock_scale: 1.0,
+            animations_enabled: true,
+            animation_fps: None,
+            magnification_enabled: true,
+            magnification_expands_dock: true,
+            fisheye_intensity: FisheyeIntensity::Normal,
+            middle_click_action: MiddleClickAction::NewWindow,
+            focus_mode: false,
+            show_recycle_bin: true,
+            show_tray_button: true,
+            show_on_all_monitors: true,
+            show_desktop_button: true,
+            full_width: false,
+            dock_custom_width_dips: None,
+            reveal_dock_on_win_key: true,
+            current_desktop_only: false,
+
+            language: default_language(),
+            ui_font_family: String::new(),
+            ui_font_size: default_font_size(),
+            theme_pack: String::new(),
+            clock_24_hour: true,
+            clock_show_seconds: false,
+            date_style: ClockDateStyle::DayAndShortDate,
+            date_format: ClockDateFormat::System,
+            clock_date_layout: ClockDateLayout::Beside,
+            stats_meters: stats_meters::ALL as u32,
+            global_widget_density: WidgetDensityMode::Auto,
+            widget_flyout_trigger: WidgetFlyoutTrigger::Click,
+            check_updates: true,
+            auto_update: false,
+            menu_background: SurfaceBackground::Glass,
+            widget_background: SurfaceBackground::Glass,
+            settings_background: SurfaceBackground::Glass,
+            surface_opacity: 0.9,
+            glass_blur_sigma: default_glass_blur_sigma(),
+            glass_saturation: default_glass_saturation(),
+            glass_edge_glow: default_glass_edge_glow(),
+            glass_pointer_light: true,
+            dock_border_color: None,
+            menu_border_thickness: 1.0,
+            menu_border_color: None,
+            widget_border_thickness: 1.0,
+            widget_border_color: None,
+            settings_border_thickness: 1.0,
+            settings_border_color: None,
+            dynamic_island_placements: HashMap::new(),
+            dynamic_island_visibility: DynamicIslandVisibilityMode::Always,
+            dynamic_island_hide_in_fullscreen: true,
+            dynamic_island_enable: true,
+            dynamic_island_auto_hide: false,
+            dynamic_island_background: SurfaceBackground::Glass,
+            dynamic_island_background_color: None,
+            dynamic_island_opacity: default_dynamic_island_opacity(),
+            dynamic_island_use_theme: true,
+            dynamic_island_widget_orders: HashMap::new(),
+
+            show_clock_widget: false,
+            show_system_stats_widget: false,
+            enabled_widgets: Vec::new(),
+            weather_city: String::new(),
+            stack_folders: Vec::new(),
+            app_groups: Vec::new(),
+            profiles: Vec::new(),
+            active_profile: None,
+            pin_order: None,
+            user_pinned_apps: Vec::new(),
+            user_unpinned_apps: Vec::new(),
+            user_pinned_background_apps: Vec::new(),
+
+            previews_enabled: true,
+            notification_badges_enabled: true,
+            menu_opacity: 0.9,
+            widget_opacity: 0.9,
+            settings_opacity: 0.9,
+            installed_widgets: Vec::new(),
+            content_alignment: DockContentAlignment::Center,
+            show_media: false,
+            show_focus: false,
+            show_audio: false,
+            show_quick_settings: false,
+            focus_minutes: 25,
+            focus_break_minutes: 5,
+            focus_sessions: 4,
+            start_action: StartButtonAction::WindowsStart,
+            start_placement: StartButtonPlacement::Start,
+            start_widget_index: 0,
+            wheel_volume_enabled: false,
+            show_weather: false,
+            target_display: None,
+            secondary_apps: SecondaryAppScope::AllMonitors,
+            secondary_widgets: true,
+            widget_order: Vec::new(),
+            theme_application_icons: true,
+            widget_density_overrides: BTreeMap::new(),
+            dock_item_order: Vec::new(),
+            ai_usage_providers: 0,
+            ai_usage_ring: AiUsageRing::Highest,
+            show_start_button: true,
+            show_search_button: true,
+            show_task_view_button: true,
+            dock_width_mode: DockWidthMode::Auto,
+            dock_width_pixels: 900,
+            dock_width_percent: 60,
+            dock_top_gap_unit: DockGapUnit::Pixels,
+            dock_top_gap_pixels: 0,
+            dock_top_gap_percent: 0,
+            dock_bottom_gap_unit: DockGapUnit::Pixels,
+            dock_bottom_gap_percent: 0,
+            dock_height_mode: DockHeightMode::Auto,
+            dock_height_pixels: 48,
+            dock_height_percent: 7,
+            wireless_battery_poll_seconds: 30,
+            wireless_battery_low_threshold: 0,
+            ignored_wireless_devices: Vec::new(),
+            wireless_device_aliases: BTreeMap::new(),
+            wireless_battery_listen_only: false,
+            weather_unit: TemperatureUnit::Celsius,
+            mirror_main_dock: true,
+
+            launcher_hotkey: HotkeyChoice::AltSpace,
+            dock_hotkey: HotkeyChoice::CtrlAltD,
+            custom_launcher_hotkey: None,
+            custom_dock_hotkey: None,
+
+            oled_reduce_glow_enabled: false,
+            burn_in_shift_enabled: false,
+            burn_in_shift_minutes: 30,
+            oled_auto_trigger_enabled: false,
+            oled_low_battery_threshold: 0,
+            oled_auto_on_night_light: false,
+            ambient_mode_enabled: false,
+            animation_fps_cap: 0,
+
+            extra: Map::new(),
+        }
+    }
+}
+
+// ---- serde helpers: reference writes `null` for unset values and `Layout` as an enum string ----

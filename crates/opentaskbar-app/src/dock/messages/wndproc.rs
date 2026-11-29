@@ -1,0 +1,1458 @@
+use crate::dock::*;
+
+// HWND holding mouse capture for an active right-button gesture. Kept here
+// (rather than in `DockState`) because `WM_NCHITTEST` runs before the state
+// pointer is resolved and must decide between `HTCLIENT` / `HTTRANSPARENT`
+// without touching it. `HTTRANSPARENT` during a right press would let the
+// message fall through to Explorer's taskbar and reveal it.
+thread_local! {
+    static RBUTTON_CAPTURE_OWNER: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// Buttons currently holding capture. Release only when the last one goes up;
+    /// a chorded right+left release must not drop capture while right is still down.
+    static CAPTURED_BUTTONS: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+}
+pub(crate) const CAP_LEFT: u8 = 1;
+pub(crate) const CAP_RIGHT: u8 = 2;
+pub(crate) const CAP_MIDDLE: u8 = 4;
+const WM_CAPTURECHANGED_LOCAL: u32 = 0x021D;
+
+/// Acquires capture for one mouse button, keeping a per-button mask.
+pub(crate) fn acquire_capture(hwnd: HWND, button: u8) {
+    CAPTURED_BUTTONS.with(|mask| {
+        if mask.get() == 0 {
+            unsafe {
+                SetCapture(hwnd);
+            }
+        }
+        mask.set(mask.get() | button);
+    });
+}
+
+/// Releases one button's claim; capture is actually released only when none remain.
+pub(crate) fn release_capture(button: u8) {
+    CAPTURED_BUTTONS.with(|mask| {
+        let next = mask.get() & !button;
+        mask.set(next);
+        if next == 0 {
+            unsafe {
+                let _ = ReleaseCapture();
+            }
+        }
+    });
+}
+
+fn clear_capture() {
+    CAPTURED_BUTTONS.with(|mask| mask.set(0));
+    RBUTTON_CAPTURE_OWNER.with(|owner| owner.set(0));
+}
+
+/// Pure hit-test policy: while a right-button gesture is captured, the dock
+/// claims the hit even outside the visual pill so the matching `WM_RBUTTONUP`
+/// cannot leak to Explorer.
+#[must_use]
+pub(crate) fn nchit_for_dock(over_dock: bool, right_capture: bool) -> u32 {
+    if over_dock || right_capture {
+        HTCLIENT
+    } else {
+        HTTRANSPARENT as u32
+    }
+}
+
+/// Converts a dock-local DIP point into physical screen pixels using the same
+/// window origin as `dock_menu_anchor`, so monitor/DPI work areas and menu
+/// alignment are computed from one point.
+#[must_use]
+pub(crate) fn screen_point_from_dock(left: i32, top: i32, dpi: f32, mx: f32, my: f32) -> POINT {
+    let dpi = dpi.max(0.5);
+    POINT {
+        x: left + (mx * dpi).round() as i32,
+        y: top + (my * dpi).round() as i32,
+    }
+}
+
+pub unsafe extern "system" fn wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    let Some(_guard) = DockWndProcGuard::try_enter(hwnd as usize) else {
+        // A reentrant call must not consume the VSync pending flag: it is cleared
+        // only in the normal WM_APP_VSYNC handler. Re-post at most once so the
+        // VSync producer cannot stall with `tick_pending` stuck true, and a
+        // re-post loop can never spin forever.
+        if msg == WM_APP_VSYNC {
+            let repost = VSYNC_REPOST_PENDING
+                .with(|pending| layout::vsync_repost_allowed(pending.replace(true)));
+            if repost {
+                unsafe {
+                    let _ = PostMessageW(hwnd, msg, wparam, lparam);
+                }
+            } else {
+                // Record the dropped VSync tick so exiting the modal guard recovers
+                // `tick_pending` with one fresh WM_APP_VSYNC instead of stalling permanently.
+                mark_vsync_dropped(hwnd as usize);
+            }
+        }
+        return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
+    };
+    if msg == WM_CREATE {
+        if lparam != 0 {
+            let cs = unsafe { &*(lparam as *const CREATESTRUCTW) };
+            if !cs.lpCreateParams.is_null() {
+                if SHELLHOOK_MSG.load(Ordering::Relaxed) == 0 {
+                    let shell_msg = unsafe { RegisterWindowMessageW(wide("SHELLHOOK").as_ptr()) };
+                    SHELLHOOK_MSG.store(shell_msg, Ordering::Relaxed);
+                }
+                unsafe {
+                    let _ = RegisterShellHookWindow(hwnd);
+                }
+            }
+        }
+        return 0;
+    }
+    let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut DockState };
+    if ptr.is_null() {
+        return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
+    }
+    let state = unsafe { &mut *ptr };
+
+    if msg != 0 && msg == state.reload_msg {
+        if wparam != state.hwnd {
+            state.reload_settings_live();
+        }
+        return 0;
+    }
+    let hotkey_capture_msg = HOTKEY_CAPTURE_MSG.load(Ordering::Relaxed);
+    if msg != 0 && msg == hotkey_capture_msg {
+        if HOTKEY_OWNER.get() == state.hwnd {
+            if wparam != 0 {
+                HOTKEYS_SUSPENDED.set(true);
+                unregister_global_hotkeys(hwnd);
+                unsafe {
+                    SetTimer(hwnd, TIMER_HOTKEY_CAPTURE, 2000, None);
+                }
+            } else {
+                HOTKEYS_SUSPENDED.set(false);
+                unsafe {
+                    let _ = KillTimer(hwnd, TIMER_HOTKEY_CAPTURE);
+                }
+                register_global_hotkeys(hwnd, &state.settings);
+            }
+        }
+        return 0;
+    }
+    let shellhook_msg = SHELLHOOK_MSG.load(Ordering::Relaxed);
+    if msg != 0 && msg == shellhook_msg {
+        state.handle_shell_hook(wparam, lparam as usize);
+        return 0;
+    }
+
+    match msg {
+        WM_NCHITTEST => {
+            let mut pt = POINT {
+                x: loword_i16(lparam) as i32,
+                y: hiword_i16(lparam) as i32,
+            };
+            unsafe {
+                ScreenToClient(hwnd, &mut pt);
+            }
+            let mx = pt.x as f32 / state.dpi;
+            let my = pt.y as f32 / state.dpi;
+            let right_capture = RBUTTON_CAPTURE_OWNER.with(|owner| owner.get() == hwnd as usize);
+            nchit_for_dock(state.hit_test_dips(mx, my), right_capture) as LRESULT
+        }
+        WM_SETCURSOR => {
+            let cursor_id = if state.hovered_resize.is_some() || state.resize_drag.is_some() {
+                IDC_SIZEWE
+            } else if state.hovered_shell.is_some()
+                || state.hovered_idx.is_some()
+                || state.hovered_tray
+                || state.hovered_tray_pin.is_some()
+                || state.hovered_bin
+                || state.hovered_stack.is_some()
+                || state.hovered_widget.is_some()
+                || state.hovered_scroll.is_some()
+            {
+                IDC_HAND
+            } else {
+                IDC_ARROW
+            };
+            unsafe {
+                SetCursor(LoadCursorW(std::ptr::null_mut(), cursor_id));
+            }
+            1
+        }
+        WM_LBUTTONDBLCLK => {
+            let mx = loword_i16(lparam) / state.dpi;
+            let my = hiword_i16(lparam) / state.dpi;
+            if state.hit_resize_edge(mx, my).is_some() {
+                state.settings.dock_custom_width_dips = None;
+                let _ = opentaskbar_core::settings::save_to(
+                    &opentaskbar_core::settings::settings_path(),
+                    &state.settings,
+                );
+                state.sync_window_bounds();
+                state.update_visuals();
+            }
+            0
+        }
+        WM_MOUSEMOVE => {
+            let mx_px = loword_i16(lparam);
+            let my_px = hiword_i16(lparam);
+            if let Some(ref mut glass) = state.spatial_glass {
+                glass.set_pointer(mx_px, my_px);
+            }
+            let mx = mx_px / state.dpi;
+            let my = my_px / state.dpi;
+            // 1000 Hz mice repeat the same point many times; hit testing and
+            // animation wake-ups must run only for a genuinely new coordinate.
+            if layout::mouse_move_coalesce(&mut state.last_mouse_move, mx, my) {
+                // Ambient mode: pointer activity over the dock restores it immediately.
+                if state.ambient_opacity < 1.0 {
+                    state.set_ambient_dim(false);
+                }
+                // Re-entry cancels the pending 400 ms delayed hide.
+                unsafe { KillTimer(hwnd, TIMER_HIDE_DELAY) };
+                state.handle_mouse_move(mx, my);
+            }
+            // Still drain a pending flyout armed by the hover-intent timer.
+            state.open_pending_hover_flyout();
+            0
+        }
+        WM_MOUSELEAVE => {
+            if let Some(ref mut glass) = state.spatial_glass {
+                glass.clear_pointer();
+            }
+            state.handle_mouse_leave();
+            0
+        }
+        WM_LBUTTONDOWN => {
+            let mx = loword_i16(lparam) / state.dpi;
+            let my = hiword_i16(lparam) / state.dpi;
+            state.handle_lbutton_down(mx, my);
+            // The dock can take focus while WS_EX_NOACTIVATE suppresses the
+            // foreground hook; tell WS-B so Start's cached state is refreshed
+            // (after the down snapshot was taken). Gate on cached state so the
+            // live validation inside the API never runs on an ordinary click.
+            if crate::platform::start_menu_state::is_open() {
+                crate::platform::start_menu_state::on_dock_activated();
+            }
+            0
+        }
+        WM_LBUTTONUP => {
+            let mx = loword_i16(lparam) / state.dpi;
+            let my = hiword_i16(lparam) / state.dpi;
+            state.handle_lbutton_up(mx, my);
+            state.finish_widget_pointer_capture();
+            state.reconcile_pointer_after_interaction();
+            0
+        }
+        WM_MBUTTONDOWN => {
+            let mx = loword_i16(lparam) / state.dpi;
+            state.handle_mbutton_down(mx);
+            0
+        }
+        WM_MBUTTONUP => {
+            state.handle_mbutton_up();
+            0
+        }
+        WM_MOUSEWHEEL | WM_MOUSEHWHEEL => {
+            let horizontal = msg == WM_MOUSEHWHEEL;
+            let delta = ((wparam >> 16) & 0xffff) as i16;
+            // Wheel messages carry *screen* coordinates in lParam.
+            let mut pt = POINT {
+                x: loword_i16(lparam) as i32,
+                y: hiword_i16(lparam) as i32,
+            };
+            unsafe {
+                ScreenToClient(hwnd, &mut pt);
+            }
+            let mx = pt.x as f32 / state.dpi;
+            let my = pt.y as f32 / state.dpi;
+            // The `WH_MOUSE_LL` route usually delivers the same notch first:
+            // one physical notch must fire exactly once.
+            if state.wheel_dedup.accept(
+                layout::WheelSource::Window,
+                delta,
+                horizontal,
+                Instant::now(),
+            ) {
+                state.handle_mouse_wheel(mx, my, delta, horizontal);
+            }
+            0
+        }
+        WM_RBUTTONDOWN => {
+            let mx = loword_i16(lparam) / state.dpi;
+            let my = hiword_i16(lparam) / state.dpi;
+            state.disarm_hover_intent();
+            state.hover_flyout_pending = None;
+            // Hit-test from the press coordinates: a stale hover target after a
+            // reveal/modal close must not suppress the wrong widget.
+            if let Some(wid) = state.widget_at(mx, my) {
+                state.widget_runtime.hover.suppress(wid, Instant::now());
+            }
+            // Capture the matching up message. Without it a right release over
+            // Explorer can raise the Windows taskbar context menu.
+            acquire_capture(hwnd, CAP_RIGHT);
+            RBUTTON_CAPTURE_OWNER.with(|owner| owner.set(hwnd as usize));
+            0
+        }
+        WM_CAPTURECHANGED_LOCAL => {
+            // Capture can be lost without a matching button-up (window teardown,
+            // another app calling SetCapture). Never keep claiming hit-tests.
+            clear_capture();
+            0
+        }
+        WM_RBUTTONUP => {
+            let owned = RBUTTON_CAPTURE_OWNER.with(|owner| {
+                if owner.get() == hwnd as usize {
+                    owner.set(0);
+                    true
+                } else {
+                    false
+                }
+            });
+            if owned {
+                release_capture(CAP_RIGHT);
+            }
+            let mx = loword_i16(lparam) / state.dpi;
+            let my = hiword_i16(lparam) / state.dpi;
+            state.handle_rbutton_up(mx, my);
+            if crate::platform::start_menu_state::is_open() {
+                crate::platform::start_menu_state::on_dock_activated();
+            }
+            state.reconcile_pointer_after_interaction();
+            0
+        }
+        WM_DROPFILES => {
+            state.handle_drop_files(wparam);
+            0
+        }
+        WM_APP_VSYNC => {
+            VSYNC_REPOST_PENDING.with(|pending| pending.set(false));
+            state.tick_pending.store(false, Ordering::Release);
+            if state.is_suspended() {
+                state.set_animating(false);
+                state.last_frame = None;
+                return 0;
+            }
+            let now = Instant::now();
+            if !state.is_animating() && !state.has_pending_motion(now) {
+                return 0;
+            }
+            let moving = state.step_animations(now);
+            let effective = effective_animations_enabled(
+                state.settings.animations_enabled,
+                state.settings.focus_mode,
+            );
+            if !vsync_tick_allowed(effective, moving) {
+                // Park BEFORE submitting the final snapped frame so `sync_rect_quantized`
+                // sees `is_animating() == false` and snaps glass surfaces cleanly once.
+                state.set_animating(false);
+            }
+            state.update_visuals();
+            0
+        }
+        WM_APP_ICONS => {
+            state.drain_loaded_icons();
+            0
+        }
+        WM_APP_PREVIEW_LEAVE => {
+            if state.hovered_idx.is_none() {
+                state.schedule_preview_hide();
+            }
+            state.evaluate_auto_hide();
+            0
+        }
+        WM_APP_WINKEY_REVEAL => {
+            if WIN_KEY_REVEAL_GATE.load(Ordering::Relaxed) {
+                state.arm_win_key_reveal();
+            }
+            state.evaluate_auto_hide();
+            0
+        }
+        WM_APP_EDGE_REVEAL => {
+            // Posted by the WH_MOUSE_LL hook: the hidden dock is HTTRANSPARENT,
+            // so edge motion cannot reach it through ordinary mouse messages.
+            // Each dock judges the point against its own monitor and edge.
+            let (x, y) = layout::unpack_cursor_point(lparam);
+            let at_edge = layout::is_at_edge_trigger(
+                effective_edge(&state.settings),
+                state.monitor.clone(),
+                x,
+                y,
+                state.dpi,
+            );
+            if crate::dock::autohide::edge_reveal_requested(at_edge, state.target_hidden) {
+                // Hittable again the moment reveal starts; the normal evaluation
+                // keeps it revealed while the pointer stays in the trigger band.
+                state.target_hidden = false;
+                state.ensure_animation();
+                state.evaluate_auto_hide();
+            }
+            0
+        }
+        WM_APP_SETTINGS_RELOAD => {
+            // Idle half: save + reload only once per coalesced request.
+            state.flush_deferred_settings_reload();
+            0
+        }
+        WM_APP_WHEEL_ROUTE => {
+            // Coordinate-only wheel route: hit-test on this UI thread against
+            // the dock's own rects (never from the low-level hook).
+            let horizontal = (wparam & 1) != 0;
+            let delta = (wparam >> 1) as u32 as i16;
+            let (x, y) = layout::unpack_cursor_point(lparam);
+            let mut pt = POINT { x, y };
+            unsafe {
+                ScreenToClient(hwnd, &mut pt);
+            }
+            let mx = pt.x as f32 / state.dpi;
+            let my = pt.y as f32 / state.dpi;
+            if state.hit_test_dips(mx, my)
+                && state.wheel_dedup.accept(
+                    layout::WheelSource::Hook,
+                    delta,
+                    horizontal,
+                    Instant::now(),
+                )
+            {
+                state.handle_mouse_wheel(mx, my, delta, horizontal);
+            }
+            0
+        }
+        WM_APP_NOTIFICATION_BADGE => {
+            state.drain_notification_badges();
+            0
+        }
+        WM_APP_FOLDER_SNAPSHOT => {
+            state.drain_folder_snapshots();
+            0
+        }
+        WM_APP_SHELL_FLYOUT => {
+            let kind = flyout_kind_from_code(wparam);
+            // Unknown flyout HWND: pass 0 and let the reposition worker discover
+            // the Search / Control Center window.
+            crate::on_shell_flyout_opened(kind, lparam as usize);
+            0
+        }
+        WM_HOTKEY => {
+            match wparam as i32 {
+                HOTKEY_LAUNCHER_ID => {
+                    state.request_flyout_anchor(FlyoutKind::Search);
+                    opentaskbar_shell::taskbar::open_search();
+                }
+                HOTKEY_DOCK_ID => {
+                    // The dock hotkey starts keyboard navigation (Tab / arrows move
+                    // between slots, Enter launches, Escape returns focus).
+                    state.start_keyboard_navigation();
+                }
+                HOTKEY_ISLAND_TOGGLE => state.toggle_island_from_hotkey(),
+                _ => {}
+            }
+            0
+        }
+        WM_KEYDOWN => {
+            state.handle_key_down(wparam as u16);
+            0
+        }
+        WM_POWERBROADCAST => {
+            if wparam as u32 == PBT_POWERSETTINGCHANGE && lparam != 0 {
+                let setting = unsafe { &*(lparam as *const POWERBROADCAST_SETTING) };
+                if guid_eq(setting.PowerSetting, GUID_SESSION_DISPLAY_STATUS) {
+                    let status = if setting.DataLength >= 4 {
+                        let ptr = std::ptr::addr_of!(setting.Data) as *const u32;
+                        unsafe { ptr.read_unaligned() }
+                    } else if setting.DataLength >= 1 {
+                        u32::from(setting.Data[0])
+                    } else {
+                        1
+                    };
+                    state.update_suspension_state(state.session_locked, status == 0);
+                }
+            }
+            1
+        }
+        WM_WTSSESSION_CHANGE => {
+            let event = wparam as u32;
+            if matches!(event, WTS_SESSION_LOGOFF | WTS_SESSION_LOCK) {
+                // A keyup lost across the secure desktop can leave a synthetic
+                // modifier held down; release before the session is suspended.
+                opentaskbar_shell::taskbar::release_held_keys();
+                state.update_suspension_state(true, state.display_off);
+            }
+            if matches!(
+                event,
+                WTS_SESSION_LOGOFF | WTS_SESSION_LOCK | WTS_SESSION_UNLOCK
+            ) {
+                state.reset_transient_ui();
+            }
+            if event == WTS_SESSION_UNLOCK {
+                // A secure-desktop transition can drop key-ups and unregister
+                // hotkeys. Release *physical* left/right modifiers with real
+                // Win32 key-up injection, then the shell's generic key cleanup,
+                // re-register both hotkeys and resync the cached state.
+                crate::platform::shell_shortcuts_ex::release_stuck_modifiers();
+                opentaskbar_shell::taskbar::release_held_keys();
+                if !state.is_secondary {
+                    register_global_hotkeys(hwnd, &state.settings);
+                }
+                state.resync_foreground_after_session();
+                state.update_suspension_state(false, state.display_off);
+            }
+            0
+        }
+        WM_TIMER if wparam == TIMER_HOTKEY_CAPTURE => {
+            HOTKEYS_SUSPENDED.set(false);
+            unsafe {
+                let _ = KillTimer(hwnd, TIMER_HOTKEY_CAPTURE);
+            }
+            if HOTKEY_OWNER.get() == state.hwnd {
+                register_global_hotkeys(hwnd, &state.settings);
+            }
+            0
+        }
+        WM_TIMER if wparam == TIMER_DRAG_MERGE => {
+            unsafe {
+                let _ = KillTimer(hwnd, TIMER_DRAG_MERGE);
+            }
+            if state.is_suspended() {
+                return 0;
+            }
+            if let Some(mut drag) = state.drag
+                && drag.active
+                && let Some(cand) = drag.merge_candidate
+                && cand != drag.idx
+                && state
+                    .slots
+                    .get(cand)
+                    .is_some_and(|s| s.pinned && !s.is_exiting())
+            {
+                drag.merge_target = Some(cand);
+                state.drag = Some(drag);
+                state.ensure_animation();
+                state.update_visuals();
+            }
+            0
+        }
+        WM_TIMER if wparam == TIMER_REVEALED_GUARD => {
+            if state.is_suspended() {
+                return 0;
+            }
+            // Never mark overlap dirty here: the 200 ms tick must not turn into a
+            // cross-process window scan (nor a Start-process validation).
+            state.evaluate_auto_hide_guard();
+            0
+        }
+        WM_TIMER if wparam == TIMER_HOVER_INTENT => {
+            if state.is_suspended() {
+                return 0;
+            }
+            state.tick_widget_hover();
+            state.open_pending_hover_flyout();
+            0
+        }
+        WM_TIMER if wparam == TIMER_HIDE_DELAY => {
+            // Pointer stayed outside for the full `AutoHideDelayMs` window.
+            unsafe { KillTimer(hwnd, TIMER_HIDE_DELAY) };
+            if state.is_suspended() {
+                return 0;
+            }
+            state.evaluate_auto_hide();
+            0
+        }
+        WM_TIMER if wparam == TIMER_DRAG_HOVER => {
+            unsafe {
+                KillTimer(hwnd, TIMER_DRAG_HOVER);
+            }
+            if state.is_suspended() {
+                state.drag_hover_started = None;
+                return 0;
+            }
+            if let Some(drag) = state.drag
+                && drag.active
+                && let Some(slot) = state.slots.get(drag.idx)
+                && let Some(hwnd_target) = slot.windows.first().map(|w| w.hwnd)
+            {
+                tracker::activate_window(hwnd_target);
+            }
+            state.drag_hover_started = None;
+            0
+        }
+        WM_TIMER if wparam == TIMER_PREVIEW_SHOW => {
+            unsafe {
+                let _ = KillTimer(hwnd, TIMER_PREVIEW_SHOW);
+            }
+            if state.is_suspended() {
+                state.preview_pending_idx = None;
+                return 0;
+            }
+            if let Some(idx) = state.preview_pending_idx.take()
+                && state.hovered_idx == Some(idx)
+            {
+                state.show_preview_for_slot(idx);
+            }
+            0
+        }
+        WM_TIMER if wparam == TIMER_PREVIEW_HIDE => {
+            unsafe {
+                let _ = KillTimer(hwnd, TIMER_PREVIEW_HIDE);
+            }
+            if state.is_suspended() {
+                return 0;
+            }
+            if !state.is_cursor_over_dock_or_preview() {
+                state.hide_preview_now();
+                state.hover_mouse_x = None;
+                state.hovered_idx = None;
+                state.evaluate_auto_hide();
+                state.ensure_animation();
+                state.update_visuals();
+            }
+            0
+        }
+        WM_TIMER if wparam == TIMER_PREVIEW_WATCH => {
+            if state.is_suspended() {
+                unsafe {
+                    let _ = KillTimer(hwnd, TIMER_PREVIEW_WATCH);
+                }
+                return 0;
+            }
+            if state.preview.as_deref().is_some_and(|p| p.is_visible()) {
+                if !state.is_cursor_over_dock_or_preview() {
+                    state.hide_preview_now();
+                    state.hover_mouse_x = None;
+                    state.hovered_idx = None;
+                    state.evaluate_auto_hide();
+                    state.ensure_animation();
+                    state.update_visuals();
+                }
+            } else {
+                unsafe {
+                    let _ = KillTimer(hwnd, TIMER_PREVIEW_WATCH);
+                }
+            }
+            0
+        }
+        WM_TIMER if wparam == TIMER_WIDGETS => {
+            if state.is_suspended() || dynamic_island::is_modal_flyout_active() {
+                return 0;
+            }
+            if state.refresh_widgets() {
+                state.update_visuals();
+            }
+            state.display_care_tick();
+            if effective_animations_enabled(
+                state.settings.animations_enabled,
+                state.settings.focus_mode,
+            ) && state.widget_runtime.needs_animation_tick(&state.settings)
+            {
+                let interval = state.widget_anim_interval_ms();
+                unsafe {
+                    SetTimer(hwnd, TIMER_WIDGET_ANIM, interval, None);
+                }
+            } else {
+                unsafe {
+                    let _ = KillTimer(hwnd, TIMER_WIDGET_ANIM);
+                }
+            }
+            0
+        }
+        WM_TIMER if wparam == TIMER_WIDGET_ANIM => {
+            if state.is_suspended() || dynamic_island::is_modal_flyout_active() {
+                return 0;
+            }
+            if effective_animations_enabled(
+                state.settings.animations_enabled,
+                state.settings.focus_mode,
+            ) && state.widget_runtime.needs_animation_tick(&state.settings)
+            {
+                if state.refresh_widgets() {
+                    state.update_visuals();
+                }
+            } else {
+                unsafe {
+                    let _ = KillTimer(hwnd, TIMER_WIDGET_ANIM);
+                }
+            }
+            0
+        }
+        WM_TIMER if wparam == TIMER_POLL => {
+            if state.is_suspended() {
+                return 0;
+            }
+            if !state.is_secondary {
+                let _ = opentaskbar_shell::taskbar::ensure_hidden();
+            }
+            // Track the user's real target app for the Keyboard Layout widget.
+            state.note_external_foreground();
+            state.reconcile_pointer_after_interaction();
+            let slots_changed = state.sync_slots(true);
+            state.evaluate_auto_hide();
+            if slots_changed {
+                state.update_visuals();
+            }
+            0
+        }
+        WM_TIMER if wparam == TIMER_WINDOW_CLOSE => {
+            if state.is_suspended() {
+                return 0;
+            }
+            if state.drag.is_none()
+                && state
+                    .slots
+                    .iter()
+                    .any(|slot| last_window_closed(slot, tracked_window_is_visible))
+                && state.sync_slots(true)
+            {
+                state.update_visuals();
+            }
+            0
+        }
+        WM_CLOSE => {
+            // Alt+F4 / the Exit menu must end the message loop and hand Explorer's
+            // taskbar back even when a flyout/context menu currently owns the
+            // foreground. Never wait on a modal loop here.
+            REBUILD_DOCKS.store(false, Ordering::SeqCst);
+            opentaskbar_shell::taskbar::end_replacement();
+            unsafe {
+                PostQuitMessage(0);
+            }
+            0
+        }
+        WM_DESTROY => {
+            unsafe {
+                KillTimer(hwnd, TIMER_POLL);
+                KillTimer(hwnd, TIMER_WINDOW_CLOSE);
+                KillTimer(hwnd, TIMER_PREVIEW_SHOW);
+                KillTimer(hwnd, TIMER_PREVIEW_HIDE);
+                KillTimer(hwnd, TIMER_PREVIEW_WATCH);
+                KillTimer(hwnd, TIMER_WIDGETS);
+                KillTimer(hwnd, TIMER_WIDGET_ANIM);
+                KillTimer(hwnd, TIMER_REVEALED_GUARD);
+                KillTimer(hwnd, TIMER_DRAG_HOVER);
+                KillTimer(hwnd, TIMER_HOVER_INTENT);
+                KillTimer(hwnd, TIMER_HIDE_DELAY);
+                KillTimer(hwnd, TIMER_HOTKEY_CAPTURE);
+                KillTimer(hwnd, TIMER_DRAG_MERGE);
+                WTSUnRegisterSessionNotification(hwnd);
+                if state.power_notify != 0 {
+                    let _ = UnregisterPowerSettingNotification(state.power_notify);
+                    state.power_notify = 0;
+                }
+                if state.shell_hook_registered {
+                    let _ = DeregisterShellHookWindow(hwnd);
+                    state.shell_hook_registered = false;
+                }
+            }
+            state.window_close_timer_armed = false;
+            0
+        }
+        _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+    }
+}
+
+impl DockState {
+    /// Physical screen point of a dock-local DIP coordinate.
+    pub(crate) fn click_screen_point(&self, mx: f32, my: f32) -> POINT {
+        let (left, top, _, _) = self.dock_screen_rect();
+        screen_point_from_dock(left, top, self.dpi, mx, my)
+    }
+
+    /// Menu anchor for a right click: the clicked icon's column on a bottom/top
+    /// dock (or its row on a side dock), with the pill's vertical bounds and
+    /// edge so the menu still opens outside the visible dock.
+    pub(crate) fn menu_anchor_for_click(
+        &self,
+        mx: f32,
+        my: f32,
+    ) -> Option<crate::ui::menu::MenuAnchor> {
+        let base = self.dock_menu_anchor()?;
+        let idx = self.app_slot_at(mx, my)?;
+        let pill = self.visible_pill_screen_rect()?;
+        let (pill_left, _, _, _) = self.live_pill_geometry();
+        let center = self.live_slot_center_x(idx);
+        let cx = pill.left + ((center - pill_left) * self.dpi).round() as i32;
+        let half = (layout::size_profile(&self.settings).cell * 0.5 * self.dpi).round() as i32;
+        Some(crate::ui::menu::MenuAnchor {
+            visible_rect: windows::Win32::Foundation::RECT {
+                left: cx - half,
+                top: pill.top,
+                right: cx + half,
+                bottom: pill.bottom,
+            },
+            edge: base.edge,
+        })
+    }
+
+    /// After a modal menu / picker closes, Explorer briefly reasserts its own
+    /// taskbar. Re-hide it from the primary dock just like `TIMER_POLL` does.
+    pub(crate) fn reassert_taskbar_hidden_after_modal(&self) {
+        if !self.is_secondary {
+            let _ = opentaskbar_shell::taskbar::ensure_hidden();
+        }
+    }
+
+    pub(crate) fn handle_rbutton_up(&mut self, mx: f32, my: f32) {
+        let point = self.click_screen_point(mx, my);
+        let anchor = self.menu_anchor_for_click(mx, my);
+        let this = &mut *self;
+        crate::ui::menu::with_explicit_menu_origin(point, anchor, move || {
+            this.handle_rbutton_up_at(mx, my);
+        });
+    }
+
+    fn handle_rbutton_up_at(&mut self, mx: f32, my: f32) {
+        self.hide_preview_now();
+        // Cancel and suppress any armed widget hover-intent so right-clicking a widget or
+        // keeping its context menu open never pops the widget's flyout behind/after the menu.
+        self.disarm_hover_intent();
+        self.hover_flyout_pending = None;
+        if let Some(wid) = self.widget_at(mx, my) {
+            self.widget_runtime.hover.suppress(wid, Instant::now());
+        }
+
+        let sm = self.live_scroll_metrics();
+        let (tray_rc, bin_rc, wrects) = self.right_widget_rects_dips();
+        if let Some(index) = self.hit_stack(mx, my) {
+            self.show_stack_context_menu(index);
+            return;
+        }
+        if let Some(index) = self.hit_tray_pin(tray_rc, mx, my) {
+            let path = self.settings.user_pinned_background_apps[index].clone();
+            self.hover_flyout_open = true;
+            let unpin = tray::show_pinned_app_menu(
+                self.hwnd,
+                self.is_dark,
+                &self.settings,
+                &path,
+                self.dock_menu_anchor(),
+            );
+            self.reassert_taskbar_hidden_after_modal();
+            self.hover_flyout_open = false;
+            if unpin {
+                self.set_background_pin(&path, false);
+            }
+            return;
+        }
+        if Self::hit_rect_in_vp(&sm, bin_rc, mx, my) {
+            self.hover_flyout_open = true;
+            let action = win32::show_recycle_bin_context_menu(
+                self.hwnd,
+                self.is_dark,
+                &self.settings,
+                self.dock_menu_anchor(),
+            );
+            self.reassert_taskbar_hidden_after_modal();
+            self.hover_flyout_open = false;
+            match action {
+                RecycleBinAction::Open => pins::launch("shell:RecycleBinFolder".to_owned()),
+                RecycleBinAction::Empty => {
+                    widgets::empty_recycle_bin();
+                    self.refresh_widgets_throttled();
+                    self.update_visuals();
+                }
+                RecycleBinAction::None => {}
+            }
+            return;
+        }
+        if let Some((wid, _)) = wrects
+            .iter()
+            .find(|(_, rc)| Self::hit_rect_in_vp(&sm, Some(*rc), mx, my))
+        {
+            self.widget_runtime.hover.suppress(wid, Instant::now());
+            let reset_label = loc::t("Reset");
+            let sound_label = loc::t_fmt("RadioSettings", &[&loc::t("LauncherSound")]);
+            let focus_label = loc::t("FocusMode");
+            let secondary_label = match *wid {
+                "stopwatch" | "countdown" | "focus" => Some(reset_label.as_str()),
+                "audio" => Some(sound_label.as_str()),
+                "quicksettings" => Some(focus_label.as_str()),
+                _ => None,
+            };
+            let visible: Vec<&'static str> = self.widget_visuals.iter().map(|wv| wv.id).collect();
+            let position = visible.iter().position(|id| id == wid);
+            let can_move_earlier = position.is_some_and(|pos| pos > 0);
+            let can_move_later = position.is_some_and(|pos| pos + 1 < visible.len());
+            self.hover_flyout_open = true;
+            let action = win32::show_widget_context_menu(
+                self.hwnd,
+                self.is_dark,
+                wid,
+                secondary_label,
+                &self.all_monitors,
+                false,
+                can_move_earlier,
+                can_move_later,
+                &self.settings,
+                self.dock_menu_anchor(),
+            );
+            self.reassert_taskbar_hidden_after_modal();
+            self.hover_flyout_open = false;
+            self.disarm_hover_intent();
+            self.hover_flyout_pending = None;
+            self.widget_runtime.hover.suppress(wid, Instant::now());
+            match action {
+                WidgetContextAction::PlaceAllDisplays => {
+                    // One canonical key per widget: drop legacy spellings first.
+                    self.settings
+                        .dynamic_island_placements
+                        .retain(|k, _| !opentaskbar_core::dynamic_island::same_widget_id(k, wid));
+                    self.settings.dynamic_island_placements.insert(
+                        settings::canonical_widget_setting_id(wid),
+                        opentaskbar_core::settings::DYNAMIC_ISLAND_ALL_DISPLAYS.to_owned(),
+                    );
+                    if let Err(error) = opentaskbar_core::settings::save_to(
+                        &opentaskbar_core::settings::settings_path(),
+                        &self.settings,
+                    ) {
+                        opentaskbar_core::log::error(format!(
+                            "Could not place widget {wid} on Dynamic Island: {error}"
+                        ));
+                    } else {
+                        self.reload_settings_live();
+                        if self.reload_msg != 0 {
+                            unsafe {
+                                windows_sys::Win32::UI::WindowsAndMessaging::SendNotifyMessageW(
+                                    HWND_BROADCAST,
+                                    self.reload_msg,
+                                    0,
+                                    0,
+                                );
+                            }
+                        }
+                    }
+                }
+                WidgetContextAction::PlaceOnDisplay(idx) => {
+                    if let Some(mon) = self.all_monitors.get(idx) {
+                        let device = mon.device_name.clone();
+                        self.settings.dynamic_island_placements.retain(|k, _| {
+                            !opentaskbar_core::dynamic_island::same_widget_id(k, wid)
+                        });
+                        self.settings
+                            .dynamic_island_placements
+                            .insert(settings::canonical_widget_setting_id(wid), device);
+                        if let Err(error) = opentaskbar_core::settings::save_to(
+                            &opentaskbar_core::settings::settings_path(),
+                            &self.settings,
+                        ) {
+                            opentaskbar_core::log::error(format!(
+                                "Could not place widget {wid} on display: {error}"
+                            ));
+                        } else {
+                            self.reload_settings_live();
+                            if self.reload_msg != 0 {
+                                unsafe {
+                                    windows_sys::Win32::UI::WindowsAndMessaging::SendNotifyMessageW(
+                                        HWND_BROADCAST,
+                                        self.reload_msg,
+                                        0,
+                                        0,
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+                WidgetContextAction::MoveToTaskbar => {
+                    self.settings
+                        .dynamic_island_placements
+                        .retain(|k, _| !opentaskbar_core::dynamic_island::same_widget_id(k, wid));
+                    let _ = opentaskbar_core::settings::save_to(
+                        &opentaskbar_core::settings::settings_path(),
+                        &self.settings,
+                    );
+                    self.reload_settings_live();
+                }
+                WidgetContextAction::MoveEarlier | WidgetContextAction::MoveLater => {
+                    let offset = if action == WidgetContextAction::MoveEarlier {
+                        -1
+                    } else {
+                        1
+                    };
+                    if let Some(order) = layout::move_widget_in_order(
+                        &visible,
+                        &self.settings.widget_order,
+                        wid,
+                        offset,
+                    ) {
+                        self.settings.widget_order = order;
+                        self.save_and_reload_settings();
+                    }
+                }
+                WidgetContextAction::Remove => {
+                    self.settings.set_widget_enabled(wid, false);
+                    if let Err(error) = opentaskbar_core::settings::save_to(
+                        &opentaskbar_core::settings::settings_path(),
+                        &self.settings,
+                    ) {
+                        opentaskbar_core::log::error(format!(
+                            "Could not remove widget {wid}: {error}"
+                        ));
+                    } else {
+                        self.reload_settings_live();
+                    }
+                }
+                WidgetContextAction::Secondary => {
+                    if let Some(outcome) = self
+                        .widget_runtime
+                        .handle_secondary_click(wid, &mut self.settings)
+                    {
+                        match outcome {
+                            widgets::DirectClickOutcome::SettingsChanged => {
+                                let _ = opentaskbar_core::settings::save_to(
+                                    &opentaskbar_core::settings::settings_path(),
+                                    &self.settings,
+                                );
+                                self.reload_settings_live();
+                            }
+                            widgets::DirectClickOutcome::Handled
+                            | widgets::DirectClickOutcome::OpenFlyout => {
+                                self.refresh_widgets_throttled();
+                                self.update_visuals();
+                            }
+                        }
+                    }
+                }
+                WidgetContextAction::Dock(act) => self.execute_context_action(act),
+                WidgetContextAction::None => {}
+            }
+            return;
+        }
+
+        if self.hit_shell_button(mx, my) == Some(ShellButton::Start) {
+            let act = win32::show_start_context_menu(
+                self.hwnd,
+                self.is_dark,
+                &self.settings,
+                self.dock_menu_anchor(),
+            );
+            self.reassert_taskbar_hidden_after_modal();
+            self.execute_context_action(act);
+            return;
+        }
+
+        if self.hit_shell_button(mx, my) == Some(ShellButton::TaskView) {
+            let action = win32::show_taskview_context_menu(
+                self.hwnd,
+                self.is_dark,
+                &self.settings,
+                self.dock_menu_anchor(),
+            );
+            self.reassert_taskbar_hidden_after_modal();
+            match action {
+                TaskViewAction::PreviousDesktop => opentaskbar_shell::taskbar::previous_desktop(),
+                TaskViewAction::NextDesktop => opentaskbar_shell::taskbar::next_desktop(),
+                TaskViewAction::NewDesktop => opentaskbar_shell::taskbar::new_desktop(),
+                TaskViewAction::TaskView => opentaskbar_shell::taskbar::open_task_view(),
+                TaskViewAction::None => {}
+            }
+            return;
+        }
+
+        if let Some(idx) = self.app_slot_at(mx, my)
+            && let Some(slot) = self.slots.get(idx).cloned()
+        {
+            let running = !slot.windows.is_empty();
+            let window = slot.windows.first().map(|window| window.hwnd);
+            let terminate_exe = slot
+                .windows
+                .first()
+                .and_then(|first| resolve_terminate_exe(&slot, first, &self.running_windows))
+                .map(str::to_owned);
+            // Ctrl+right-click reaches the target application's own menu via the
+            // WS-B wrappers instead of our dock menu.
+            let native_menu_handled = if win32::is_ctrl_down() {
+                window.is_some_and(|target| self.show_native_app_menu(target))
+            } else {
+                false
+            };
+            if native_menu_handled {
+                self.reassert_taskbar_hidden_after_modal();
+                return;
+            }
+            let action = win32::show_app_context_menu(
+                self.hwnd,
+                self.is_dark,
+                &slot.label,
+                &slot.launch_path,
+                slot.pinned,
+                running,
+                &self.settings,
+                self.dock_menu_anchor(),
+            );
+            self.reassert_taskbar_hidden_after_modal();
+            match action {
+                AppContextAction::Open => {
+                    let identities: Vec<(usize, u32)> =
+                        slot.windows.iter().map(|w| (w.hwnd, w.pid)).collect();
+                    if !tracker::activate_or_toggle_verified(&identities) {
+                        pins::launch_app(slot.launch_path, window, false);
+                    }
+                }
+                AppContextAction::NewWindow => pins::launch_app(slot.launch_path, window, false),
+                AppContextAction::RunAsAdmin => pins::launch_app(slot.launch_path, window, true),
+                AppContextAction::TogglePin => self.toggle_pin_for_slot(idx),
+                AppContextAction::ToggleGroup(gidx) => {
+                    // WS-10: clicking a group this app already belongs to opens
+                    // its flyout; each row can then show the window picker for
+                    // the matching live windows. Clicking a foreign group still
+                    // adds this app, and the flyout's Remove button undoes it.
+                    let group_has_slot = self.settings.app_groups.get(gidx).is_some_and(|group| {
+                        group.executable_paths.len() > 1
+                            && group.executable_paths.iter().any(|path| {
+                                group_member_matches_slot(
+                                    path,
+                                    &slot,
+                                    &self.pins,
+                                    &self.running_windows,
+                                )
+                            })
+                    });
+                    if group_has_slot {
+                        self.open_group_flyout(gidx, &slot.launch_path);
+                        return;
+                    }
+                    if let Some(group) = self.settings.app_groups.get_mut(gidx) {
+                        if let Some(pos) = group.executable_paths.iter().position(|p| {
+                            group_member_matches_slot(p, &slot, &self.pins, &self.running_windows)
+                        }) {
+                            group.executable_paths.remove(pos);
+                            if group.executable_paths.is_empty() {
+                                self.settings.app_groups.remove(gidx);
+                            }
+                        } else {
+                            group.executable_paths.push(slot.launch_path.clone());
+                        }
+                        let _ = settings::save_to(&settings::settings_path(), &self.settings);
+                        self.reload_settings_live();
+                    }
+                }
+                AppContextAction::CreateGroup => {
+                    let title = loc::t("NewGroup");
+                    let label = loc::t("GroupNamePrompt");
+                    if let Some(name) =
+                        crate::ui::prompt::ask_name(self.hwnd, self.is_dark, &title, &label, "")
+                    {
+                        if let Some(existing) = self
+                            .settings
+                            .app_groups
+                            .iter_mut()
+                            .find(|g| g.name.eq_ignore_ascii_case(&name))
+                        {
+                            if !existing.executable_paths.iter().any(|p| {
+                                group_member_matches_slot(
+                                    p,
+                                    &slot,
+                                    &self.pins,
+                                    &self.running_windows,
+                                )
+                            }) {
+                                existing.executable_paths.push(slot.launch_path.clone());
+                            }
+                        } else {
+                            let id = name
+                                .to_lowercase()
+                                .chars()
+                                .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+                                .collect::<String>();
+                            self.settings.app_groups.push(
+                                opentaskbar_core::settings::DockAppGroup {
+                                    id,
+                                    name,
+                                    executable_paths: vec![slot.launch_path.clone()],
+                                },
+                            );
+                        }
+                        let _ = settings::save_to(&settings::settings_path(), &self.settings);
+                        self.reload_settings_live();
+                    }
+                }
+                AppContextAction::Close => {
+                    for w in &slot.windows {
+                        tracker::close_window_verified(w.hwnd, w.pid);
+                    }
+                }
+                AppContextAction::Terminate => {
+                    if let (Some(first), Some(expected_exe)) =
+                        (slot.windows.first(), terminate_exe.as_deref())
+                    {
+                        tracker::terminate_window_process_verified(
+                            first.hwnd,
+                            first.pid,
+                            expected_exe,
+                        );
+                    }
+                }
+                AppContextAction::Dock(act) => self.execute_context_action(act),
+                AppContextAction::None => {}
+            }
+            return;
+        }
+
+        let (_, act) = win32::show_dock_context_menu_with_entries(
+            self.hwnd,
+            self.is_dark,
+            &self.settings,
+            Vec::new(),
+            self.dock_menu_anchor(),
+        );
+        self.reassert_taskbar_hidden_after_modal();
+        self.execute_context_action(act);
+    }
+
+    pub(crate) fn execute_context_action(&mut self, action: ContextAction) {
+        match action {
+            ContextAction::Search => {
+                self.request_flyout_anchor(FlyoutKind::Search);
+                opentaskbar_shell::taskbar::open_search();
+            }
+            ContextAction::ApplyProfile(idx) => {
+                if let Some(prof) = self.settings.profiles.get(idx).cloned() {
+                    self.settings.position = prof.position;
+                    self.settings.size = prof.size;
+                    self.settings.auto_hide = prof.auto_hide;
+                    self.settings.enabled_widgets = prof.enabled_widgets.clone();
+                    // Canonical, case-insensitive match: profiles written by the
+                    // reference app use `Clock` / `SystemStats`, older port builds
+                    // `clock` / `stats`.
+                    let (show_clock, show_stats) = profile_widget_flags(&prof.enabled_widgets);
+                    self.settings.show_clock_widget = show_clock;
+                    self.settings.show_system_stats_widget = show_stats;
+                    self.settings.active_profile = Some(prof.name);
+                    let _ = settings::save_to(&settings::settings_path(), &self.settings);
+                    self.reload_settings_live();
+                }
+            }
+            ContextAction::SaveNewProfile => {
+                let title = loc::t("Profiles");
+                let label = loc::t("ProfileNamePrompt");
+                if let Some(name) =
+                    crate::ui::prompt::ask_name(self.hwnd, self.is_dark, &title, &label, "")
+                {
+                    let snap = opentaskbar_core::settings::DockProfile {
+                        name: name.clone(),
+                        position: self.settings.position,
+                        size: self.settings.size,
+                        auto_hide: self.settings.auto_hide,
+                        enabled_widgets: self.settings.enabled_widgets.clone(),
+                        ..Default::default()
+                    };
+                    self.settings
+                        .profiles
+                        .retain(|p| !p.name.eq_ignore_ascii_case(&name));
+                    self.settings.profiles.push(snap);
+                    self.settings.active_profile = Some(name);
+                    let _ = settings::save_to(&settings::settings_path(), &self.settings);
+                    self.reload_settings_live();
+                }
+            }
+            ContextAction::AddStack(folder) => {
+                if let Some(base) = std::env::var_os("USERPROFILE") {
+                    let path = std::path::PathBuf::from(base).join(folder);
+                    if path.is_dir() {
+                        let p = path.to_string_lossy().into_owned();
+                        if !self
+                            .settings
+                            .stack_folders
+                            .iter()
+                            .any(|x| x.eq_ignore_ascii_case(&p))
+                        {
+                            self.settings.stack_folders.push(p);
+                            let _ = settings::save_to(&settings::settings_path(), &self.settings);
+                            self.reload_settings_live();
+                        }
+                    }
+                }
+            }
+            ContextAction::AddCustomFolderStack => self.add_custom_folder_stack(),
+            ContextAction::RemoveStack(idx) => {
+                if idx < self.settings.stack_folders.len() {
+                    self.settings.stack_folders.remove(idx);
+                    let _ = settings::save_to(&settings::settings_path(), &self.settings);
+                    self.reload_settings_live();
+                }
+            }
+            ContextAction::ToggleFocusMode => {
+                self.settings.focus_mode = !self.settings.focus_mode;
+                let _ = opentaskbar_core::settings::save_to(
+                    &opentaskbar_core::settings::settings_path(),
+                    &self.settings,
+                );
+                self.reload_settings_live();
+            }
+            ContextAction::Settings => settings_ui::spawn_settings_window(),
+            ContextAction::TaskManager => pins::launch("taskmgr.exe".to_owned()),
+            ContextAction::FileExplorer => pins::launch("explorer.exe".to_owned()),
+            ContextAction::Terminal => pins::launch("wt.exe".to_owned()),
+            ContextAction::TerminalAdmin => pins::launch_elevated("wt.exe".to_owned()),
+            ContextAction::RunDialog => opentaskbar_shell::taskbar::open_run_dialog(),
+            ContextAction::Notifications => {
+                self.request_flyout_anchor(FlyoutKind::ControlCenter);
+                opentaskbar_shell::taskbar::open_notifications();
+            }
+            ContextAction::DeviceManager => pins::launch("devmgmt.msc".to_owned()),
+            ContextAction::DiskManagement => pins::launch("diskmgmt.msc".to_owned()),
+            ContextAction::ComputerManagement => pins::launch("compmgmt.msc".to_owned()),
+            ContextAction::EventViewer => pins::launch("eventvwr.msc".to_owned()),
+            ContextAction::NetworkConnections => pins::launch("ncpa.cpl".to_owned()),
+            ContextAction::LockWorkstation => {
+                pins::launch_with_args(
+                    "rundll32.exe".to_owned(),
+                    "user32.dll,LockWorkStation".to_owned(),
+                );
+            }
+            ContextAction::SignOut => {
+                pins::launch_with_args("shutdown.exe".to_owned(), "/l".to_owned());
+            }
+            ContextAction::RestartComputer => {
+                pins::launch_with_args("shutdown.exe".to_owned(), "/r /t 0".to_owned());
+            }
+            ContextAction::ShutDownComputer => {
+                pins::launch_with_args("shutdown.exe".to_owned(), "/s /t 0".to_owned());
+            }
+            ContextAction::SleepComputer => {
+                // bHibernate=0 (sleep/S3), bForce=1, bWakeupEventsDisabled=0.
+                pins::launch_with_args(
+                    "rundll32.exe".to_owned(),
+                    "powrprof.dll,SetSuspendState 0,1,0".to_owned(),
+                );
+            }
+            ContextAction::ShowDesktop => opentaskbar_shell::taskbar::show_desktop(),
+            ContextAction::RestoreTaskbar => opentaskbar_shell::taskbar::restore_from_journal(),
+            ContextAction::Exit => {
+                REBUILD_DOCKS.store(false, Ordering::SeqCst);
+                opentaskbar_shell::taskbar::end_replacement();
+                unsafe { PostQuitMessage(0) };
+            }
+            ContextAction::None => {}
+        }
+    }
+}
+
+impl DockState {
+    /// Opens keyboard navigation from the dock hotkey. The dock itself is
+    /// `WS_EX_NOACTIVATE`, so the focus ring is owned by the dock state rather
+    /// than by Win32 focus; Enter activates the highlighted slot.
+    pub(crate) fn start_keyboard_navigation(&mut self) {
+        if self.slots.is_empty() {
+            return;
+        }
+        let idx = self.keyboard_idx.map_or(0, |i| (i + 1) % self.slots.len());
+        self.keyboard_idx = Some(idx);
+        // Resting center (P1-4): a shifted live center could land between two
+        // rest cells and make keyboard focus skip an icon.
+        self.begin_hover_session();
+        let center = self.rest_slot_center_x(idx);
+        self.hover_mouse_x = Some(center);
+        self.fisheye_anchor_x = Some(center);
+        self.update_hovered_index_from_mouse();
+        self.sync_preview_hover();
+        self.arm_win_key_reveal();
+        self.ensure_animation();
+        self.evaluate_auto_hide();
+        self.update_visuals();
+    }
+
+    pub(crate) fn activate_keyboard_slot(&mut self) {
+        let Some(idx) = self.keyboard_idx else {
+            return;
+        };
+        let animations_on = self.animations_effective();
+        let Some(slot) = self.slots.get_mut(idx) else {
+            return;
+        };
+        let slot_windows = slot.windows.clone();
+        let identities: Vec<(usize, u32)> = slot.windows.iter().map(|w| (w.hwnd, w.pid)).collect();
+        let launch_path = slot.launch_path.clone();
+        let hwnds = slot.hwnds();
+        if animations_on {
+            slot.press_scale = slot.press_scale.min(0.92);
+            slot.press_vel = slot.press_vel.min(-1.8);
+            if hwnds.is_empty() {
+                slot.bounce_started = Some(Instant::now());
+                slot.bounce_kind = BounceKind::Launch;
+            } else if hwnds.len() == 1 && unsafe { IsIconic(hwnds[0] as HWND) != 0 } {
+                slot.bounce_started = Some(Instant::now());
+                slot.bounce_kind = BounceKind::Restore;
+            } else {
+                slot.bounce_started = None;
+            }
+        }
+        self.ensure_animation();
+        self.update_visuals();
+        // Keyboard activation of a secondary dock slot uses the same picker path.
+        let picker_opened = self.show_picker_for_windows(&slot_windows, &launch_path);
+        if !picker_opened && !tracker::activate_or_toggle_verified(&identities) {
+            pins::launch_app(launch_path, hwnds.first().copied(), false);
+        }
+    }
+
+    /// Keyboard navigation over dock items: Tab/arrows move focus, Escape closes any
+    /// transient island/flyout/stack and returns focus to the originating dock item.
+    pub(crate) fn handle_key_down(&mut self, vk: u16) {
+        match vk {
+            VK_LWIN | VK_RWIN => {
+                // `arm_win_key_reveal` applies the same gate as the low-level hook.
+                self.arm_win_key_reveal();
+                if win_key_reveal_enabled(
+                    self.settings.reveal_dock_on_win_key,
+                    self.settings.auto_hide,
+                ) {
+                    self.target_hidden = false;
+                    self.ensure_animation();
+                }
+                self.evaluate_auto_hide();
+            }
+            VK_ESCAPE => {
+                let mut closed_transient =
+                    escape_closes_transient(false, false, self.island.expanded);
+                if closed_transient {
+                    self.island.pre_process_input(IslandInput::Escape);
+                } else if self.island.pre_process_input(IslandInput::Escape)
+                    == InputDisposition::PassThrough
+                {
+                    self.hide_preview_now();
+                    self.keyboard_idx = None;
+                    closed_transient = true;
+                }
+                if closed_transient && self.flyout_focus_return != 0 {
+                    let start_hwnd = crate::platform::start_menu_state::start_window();
+                    restore_app_foreground(self.flyout_focus_return, start_hwnd);
+                    self.flyout_focus_return = 0;
+                }
+                self.evaluate_auto_hide();
+                self.update_visuals();
+            }
+            VK_TAB | VK_LEFT | VK_RIGHT => {
+                let reverse = vk == VK_LEFT || (vk == VK_TAB && win32::is_shift_down());
+                if self.island.expanded
+                    && self.island.pre_process_input(if reverse {
+                        IslandInput::Left
+                    } else {
+                        IslandInput::Right
+                    }) == InputDisposition::Consumed
+                {
+                    return;
+                }
+                let len = self.slots.len();
+                let next = keyboard_next_index(self.keyboard_idx, len, reverse);
+                self.keyboard_idx = next;
+                if let Some(idx) = next {
+                    self.begin_hover_session();
+                    let mx = self.rest_slot_center_x(idx);
+                    self.hover_mouse_x = Some(mx);
+                    self.fisheye_anchor_x = Some(mx);
+                    self.update_hovered_index_from_mouse();
+                    self.sync_preview_hover();
+                    self.ensure_animation();
+                    self.session_max_scale = layout::HOVER_SCALE;
+                }
+                self.update_visuals();
+            }
+            VK_RETURN => self.activate_keyboard_slot(),
+            _ => {}
+        }
+    }
+}

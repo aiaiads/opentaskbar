@@ -1,0 +1,43 @@
+use crate::dock::*;
+
+pub struct DockWndProcGuard(usize);
+
+impl DockWndProcGuard {
+    pub(crate) fn try_enter(hwnd: usize) -> Option<Self> {
+        DOCK_WNDPROC_ACTIVE.with(|active| {
+            let mut active = active.borrow_mut();
+            if active.contains(&hwnd) {
+                None
+            } else {
+                active.push(hwnd);
+                Some(Self(hwnd))
+            }
+        })
+    }
+}
+impl Drop for DockWndProcGuard {
+    fn drop(&mut self) {
+        let hwnd = self.0;
+        DOCK_WNDPROC_ACTIVE.with(|active| {
+            active.borrow_mut().retain(|&h| h != hwnd);
+        });
+        if take_vsync_dropped(hwnd) {
+            VSYNC_REPOST_PENDING.with(|pending| pending.set(false));
+            unsafe {
+                let _ = PostMessageW(hwnd as HWND, WM_APP_VSYNC, 0, 0);
+            }
+        }
+    }
+}
+
+mod helpers;
+mod hooks;
+mod input;
+mod session;
+mod wndproc;
+
+pub use self::helpers::*;
+pub use self::hooks::*;
+pub use self::input::*;
+pub use self::session::*;
+pub use self::wndproc::*;

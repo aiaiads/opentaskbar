@@ -1,0 +1,237 @@
+use crate::dock::*;
+
+pub fn guid_eq(a: windows_sys::core::GUID, b: windows_sys::core::GUID) -> bool {
+    a.data1 == b.data1 && a.data2 == b.data2 && a.data3 == b.data3 && a.data4 == b.data4
+}
+
+pub fn full_width_active(settings: &DockSettings) -> bool {
+    settings.full_width && settings.dock_width_mode == DockWidthMode::Auto
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct EffectiveMetrics {
+    pub(crate) width_dips: Option<f32>,
+    pub(crate) height_dips: Option<f32>,
+    pub(crate) top_gap_dips: Option<i32>,
+    pub(crate) bottom_gap_dips: Option<i32>,
+    pub(crate) widget_densities: HashMap<String, f32>,
+    /// Live resting content width (shell, unmagnified apps, live widget widths,
+    /// trail, and viewport insets). Lets the window grow with dynamic widget widths
+    /// (Clock seconds, Stats columns, ...) that the static descriptors don't know.
+    pub(crate) live_rest_content_dips: Option<f32>,
+}
+
+impl EffectiveMetrics {
+    pub(crate) fn for_monitor(settings: &DockSettings, mon_w_dips: f32, dpi_scale: f32) -> Self {
+        let positive = |v: f32| (v.is_finite() && v > 0.0).then_some(v);
+        let mut widget_densities = HashMap::new();
+        for wd in widgets::active_widgets(settings) {
+            let density = settings::widget_density_for(settings, wd.id);
+            if density.is_finite() && density > 0.0 {
+                widget_densities.insert(wd.id.to_owned(), density);
+            }
+        }
+        // Only override content-fitted dimensions when the user selected an explicit
+        // fixed/fill mode; `Auto` lets `resting_pill_width` / `pill_height_dips` size
+        // the dock naturally so icons and widgets never trigger false scrollbars.
+        let width_dips = if settings.dock_width_mode == DockWidthMode::Auto {
+            None
+        } else {
+            positive(settings::effective_width(settings, mon_w_dips))
+        };
+        let height_dips = match settings.dock_height_mode {
+            DockHeightMode::Pixels | DockHeightMode::Percent => {
+                positive(settings::effective_height(settings))
+            }
+            DockHeightMode::Auto => None,
+            DockHeightMode::Fill if settings.edge == DockEdge::Bottom && dpi_scale > 0.0 => {
+                positive(
+                    opentaskbar_shell::taskbar::native_bottom_taskbar_height_px() as f32
+                        / dpi_scale,
+                )
+            }
+            DockHeightMode::Fill => None,
+        };
+        Self {
+            width_dips,
+            height_dips,
+            top_gap_dips: Some(if settings.dock_height_mode == DockHeightMode::Fill {
+                0
+            } else {
+                settings::effective_top_gap(settings)
+            }),
+            bottom_gap_dips: Some(if settings.dock_height_mode == DockHeightMode::Fill {
+                0
+            } else {
+                settings::effective_bottom_gap(settings)
+            }),
+            widget_densities,
+            live_rest_content_dips: None,
+        }
+    }
+
+    pub(crate) fn bottom_inset_dips(&self) -> f32 {
+        self.bottom_gap_dips
+            .map_or(VERTICAL_EDGE_GAP, |gap| gap.max(0) as f32)
+    }
+
+    pub(crate) fn widget_density(&self, id: &str) -> f32 {
+        self.widget_densities
+            .get(id)
+            .copied()
+            .unwrap_or(1.0)
+            .clamp(0.45, 1.35)
+    }
+}
+
+/// Vertically centers app icons inside the dock pill (matching shell buttons), while reserving
+/// clean room at the bottom for the running/active indicator dot inside the pill clip.
+/// `AnimationFpsCap` (`0` = unlimited, `30`/`60`/`120`): clamps an effective frame rate.
+pub fn apply_fps_cap(fps: u32, settings: &DockSettings) -> u32 {
+    match u32::try_from(settings.animation_fps_cap) {
+        Ok(cap) if cap > 0 => fps.min(cap),
+        _ => fps,
+    }
+}
+
+/// VSync producer target for a `hz` monitor: `0` paces with `DwmFlush` (native refresh),
+/// any other value is a fixed rate below the refresh (`animation_fps` and
+/// `animation_fps_cap` both apply, the lower one wins).
+pub fn target_fps_for_hz(settings: &DockSettings, hz: u32) -> u32 {
+    if !effective_animations_enabled(settings.animations_enabled, settings.focus_mode) {
+        return 0;
+    }
+    let hz = hz.max(15);
+    let requested = match settings.animation_fps {
+        Some(fps) if fps < hz => fps.clamp(15, hz),
+        _ => hz,
+    };
+    let capped = apply_fps_cap(requested, settings).max(15);
+    if capped < hz { capped } else { 0 }
+}
+
+/// Public crate entry point mirroring `DockState::compute_target_fps`.
+pub fn compute_target_fps(settings: &DockSettings, device_name: &str) -> u32 {
+    DockState::compute_target_fps(settings, device_name)
+}
+
+/// OLED display care: the dock switches to `TrueBlack` while the low-battery trigger or
+/// the Night Light trigger is active; otherwise the configured background applies.
+pub fn effective_dock_background(
+    settings: &DockSettings,
+    on_low_battery: bool,
+    night_light_on: bool,
+) -> SurfaceBackground {
+    if (settings.oled_auto_trigger_enabled && on_low_battery)
+        || (settings.oled_auto_on_night_light && night_light_on)
+    {
+        SurfaceBackground::TrueBlack
+    } else {
+        settings.dock_background
+    }
+}
+
+/// Deterministic burn-in shift cycle (logical pixels).
+pub const BURN_IN_SHIFT_CYCLE: [(i32, i32); 8] = [
+    (0, 0),
+    (1, 0),
+    (1, 1),
+    (0, 1),
+    (-1, 1),
+    (-1, 0),
+    (-1, -1),
+    (0, -1),
+];
+
+/// `(dx, dy)` burn-in nudge after `elapsed_minutes`: one cycle step every
+/// `burn_in_shift_minutes`, `(0, 0)` while the feature is off.
+pub fn burn_in_shift_px(settings: &DockSettings, elapsed_minutes: u64) -> (i32, i32) {
+    if !settings.burn_in_shift_enabled {
+        return (0, 0);
+    }
+    let interval = settings.burn_in_shift_minutes.clamp(5, 120) as u64;
+    BURN_IN_SHIFT_CYCLE[((elapsed_minutes / interval) % BURN_IN_SHIFT_CYCLE.len() as u64) as usize]
+}
+
+/// Ambient mode dims the dock after this much user inactivity.
+pub const AMBIENT_IDLE_SECS: u64 = 5 * 60;
+pub const AMBIENT_DIM_OPACITY: f32 = 0.45;
+
+pub fn idle_millis() -> Option<u64> {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+    let mut info = LASTINPUTINFO {
+        cbSize: size_of::<LASTINPUTINFO>() as u32,
+        dwTime: 0,
+    };
+    // SAFETY: `info` is a valid, correctly sized LASTINPUTINFO.
+    if unsafe { GetLastInputInfo(&mut info) } == 0 {
+        return None;
+    }
+    // Both counters are 32-bit tick counts; wrapping subtraction handles the 49.7 day wrap.
+    let now = unsafe { windows_sys::Win32::System::SystemInformation::GetTickCount() };
+    Some(u64::from(now.wrapping_sub(info.dwTime)))
+}
+
+/// ShrinkPriority compaction: when the resting widgets overflow by `overflow_dips`, the
+/// lowest-priority widgets (`widget_shrink_priority`) are compacted first until the
+/// overflow is absorbed. `bias > 0` compacts harder and reaches higher priorities,
+/// `bias < 0` compacts gentler and protects more widgets; `0` uses the 0.84 scale.
+pub fn widget_shrink_factors(
+    widths: &[(&'static str, f32)],
+    overflow_dips: f32,
+    bias: i32,
+) -> HashMap<&'static str, f32> {
+    let mut out = HashMap::new();
+    if !overflow_dips.is_finite() || overflow_dips <= 0.5 || widths.is_empty() {
+        return out;
+    }
+    let bias = bias.clamp(-10, 10);
+    let scale = if bias >= 0 {
+        0.84 - 0.016 * bias as f32
+    } else {
+        0.84 + 0.012 * (-bias) as f32
+    };
+    // Priority ceiling: bias 0 lets every regular widget (<= 100) compact.
+    let ceiling = 100 + bias * 8;
+    let mut order: Vec<(u8, usize)> = widths
+        .iter()
+        .enumerate()
+        .map(|(idx, (id, _))| (settings::widget_shrink_priority(id), idx))
+        .filter(|(priority, _)| i32::from(*priority) <= ceiling)
+        .collect();
+    order.sort_by_key(|(priority, idx)| (*priority, *idx));
+    let mut saved = 0.0_f32;
+    for (_, idx) in order {
+        if saved >= overflow_dips {
+            break;
+        }
+        let (id, width) = widths[idx];
+        if !width.is_finite() || width <= 0.0 {
+            continue;
+        }
+        saved += width * (1.0 - scale);
+        out.insert(id, scale);
+    }
+    out
+}
+
+pub fn app_icon_vertical_metrics(pill_top: f32, pill_h: f32, icon_size: f32) -> (f32, f32, f32) {
+    let top = pill_top + ((pill_h - icon_size) * 0.5 - 1.5).max(4.0);
+    let bottom = top + icon_size;
+    // Running/active indicator sits 2 DIP higher than before so it never hugs
+    // (or gets clipped by) the pill's rounded bottom edge.
+    let dot_top = (bottom + 3.0).min(pill_top + pill_h - 7.5);
+    (top, bottom, dot_top)
+}
+
+/// Returns `(show_clock_widget, show_system_stats_widget)` for a profile's
+/// `enabled_widgets` list, matching canonical, legacy and mixed-case IDs
+/// (`Clock`, `clock`, `SystemStats`, `stats`, ...).
+pub fn profile_widget_flags(enabled_widgets: &[String]) -> (bool, bool) {
+    let matches = |target: &str| {
+        enabled_widgets
+            .iter()
+            .any(|w| settings::canonical_widget_setting_id(w).eq_ignore_ascii_case(target))
+    };
+    (matches("Clock"), matches("SystemStats"))
+}

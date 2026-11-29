@@ -1,0 +1,725 @@
+use crate::ui::settings::*;
+
+pub const SETTINGS_ARG: &str = "--settings";
+pub const RELOAD_MSG_NAME: &str = "OpenTaskBarReloadSettings";
+
+/// The settings window is a fixed-size dialog: both bounds and minimum size use these values,
+/// and `WindowOptions::is_resizable` is false, so no resize handle is rendered.
+pub const WIN_W: f32 = 1040.0;
+pub const WIN_H: f32 = 740.0;
+pub const SIDEBAR_BREAKPOINT: f32 = 680.0;
+pub const SIDEBAR_WIDTH: f32 = 196.0;
+pub const WIDGET_COLUMNS_BREAKPOINT: f32 = 520.0;
+/// Focus timer bounds exposed for the Widgets page steppers and their regression tests.
+pub const FOCUS_MINUTES_MAX: i32 = 90;
+pub const FOCUS_BREAK_MINUTES_MAX: i32 = 30;
+pub const FOCUS_SESSIONS_MAX: i32 = 8;
+
+actions!(settings_navigation, [TabNext, TabPrevious]);
+actions!(settings_panels, [CloseWidgetPanel]);
+
+pub fn preview_meter_fill_width(ratio: f32, width: f32) -> Option<f32> {
+    (ratio.is_finite() && width.is_finite() && width >= 0.0).then(|| ratio.clamp(0.0, 1.0) * width)
+}
+
+pub fn set_border_thickness(settings: &mut DockSettings, surface: usize, value: f64) {
+    let value = value.clamp(0.0, 8.0);
+    match surface {
+        0 => settings.dock_border_thickness = value,
+        1 => settings.menu_border_thickness = value,
+        2 => settings.widget_border_thickness = value,
+        _ => settings.settings_border_thickness = value,
+    }
+}
+
+/// Parses `#RRGGBB` / `RRGGBB` / `#AARRGGBB` / `AARRGGBB` into the `0xRRGGBBAA` `u32`
+/// used by GPUI `rgba()`.
+pub fn parse_hex_color(value: &str) -> Option<u32> {
+    let hex = value.trim().trim_start_matches('#');
+    if !matches!(hex.len(), 6 | 8) {
+        return None;
+    }
+    TokenRgba::from_hex(value).map(TokenRgba::to_gpui)
+}
+
+/// Settings runs in its own `--settings` process so GPUI memory is released when the window
+/// closes. Keep the children so dock shutdown can close them too (`CloseForShutdown` parity).
+pub static SETTINGS_CHILDREN: Mutex<Vec<std::process::Child>> = Mutex::new(Vec::new());
+
+pub fn spawn_settings_window() {
+    // Single-instance Settings: focus the live window instead of starting a second process.
+    // (The `--settings` process also holds a named mutex, so a racing launch still dedups.)
+    if window_chrome::focus_existing_settings_window() {
+        return;
+    }
+    let Ok(exe) = std::env::current_exe() else {
+        opentaskbar_core::log::error("Cannot open Settings: current_exe failed.");
+        return;
+    };
+    match std::process::Command::new(exe).arg(SETTINGS_ARG).spawn() {
+        Ok(child) => {
+            if let Ok(mut children) = SETTINGS_CHILDREN.lock() {
+                // Drop exited children: a reused PID must never receive our WM_CLOSE.
+                children.retain_mut(|existing| matches!(existing.try_wait(), Ok(None)));
+                children.push(child);
+            }
+        }
+        Err(error) => opentaskbar_core::log::error(format!("Cannot open Settings: {error}")),
+    }
+}
+
+/// Posts WM_CLOSE to the Settings windows spawned by this dock. Called after the dock message
+/// loop ends, so quitting from the taskbar cannot leave a stray Settings window/process behind.
+pub fn close_spawned_settings_windows() {
+    let Ok(mut children) = SETTINGS_CHILDREN.lock() else {
+        return;
+    };
+    // Keep the Child handles alive through the enumeration: holding them prevents PID reuse.
+    children.retain_mut(|child| matches!(child.try_wait(), Ok(None)));
+    let pids: Vec<u32> = children.iter().map(|child| child.id()).collect();
+    if pids.is_empty() {
+        return;
+    }
+
+    struct CloseContext {
+        pids: Vec<u32>,
+        closed: Vec<bool>,
+    }
+    unsafe extern "system" fn close_settings_window(hwnd: HWND, lparam: LPARAM) -> i32 {
+        // SAFETY: `lparam` points at a live `CloseContext` for the duration of `EnumWindows`.
+        unsafe {
+            let context = &mut *(lparam as *mut CloseContext);
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(hwnd, &mut pid);
+            if let Some(index) = context.pids.iter().position(|candidate| *candidate == pid)
+                && IsWindowVisible(hwnd) != 0
+                && PostMessageW(hwnd, WM_CLOSE, 0, 0) != 0
+            {
+                context.closed[index] = true;
+            }
+        }
+        1
+    }
+
+    let closed = vec![false; pids.len()];
+    let mut context = CloseContext { pids, closed };
+    // SAFETY: the callback only touches `context`, which outlives the enumeration.
+    unsafe {
+        EnumWindows(
+            Some(close_settings_window),
+            &mut context as *mut CloseContext as LPARAM,
+        );
+    }
+    // A Settings process with no window yet (opened just before Exit) would otherwise survive
+    // and show a window after the dock is gone. No window means nothing to save gracefully.
+    for (child, closed) in children.iter_mut().zip(context.closed) {
+        if !closed {
+            let _ = child.kill();
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum SettingsPage {
+    Dock,
+    Widgets,
+    DynamicIsland,
+    Themes,
+    Preferences,
+    About,
+}
+
+impl SettingsPage {
+    pub(crate) const TOP: [Self; 4] =
+        [Self::Dock, Self::Widgets, Self::DynamicIsland, Self::Themes];
+    pub(crate) const BOTTOM: [Self; 2] = [Self::Preferences, Self::About];
+
+    pub(crate) fn title(self) -> String {
+        match self {
+            Self::Dock => loc::t("Dock"),
+            Self::Widgets => loc::t("Widgets"),
+            Self::DynamicIsland => loc::t("DynamicIslandTitle"),
+            Self::Themes => loc::t("Themes"),
+            Self::Preferences => loc::t("Preferences"),
+            Self::About => loc::t("About"),
+        }
+    }
+
+    pub(crate) fn icon(self) -> crate::design::icons::AppIcon {
+        match self {
+            Self::Dock => crate::design::icons::AppIcon::NavDock,
+            Self::Widgets => crate::design::icons::AppIcon::NavWidgets,
+            Self::DynamicIsland => crate::design::icons::AppIcon::NavDynamicIsland,
+            Self::Themes => crate::design::icons::AppIcon::NavThemes,
+            Self::Preferences => crate::design::icons::AppIcon::Settings,
+            Self::About => crate::design::icons::AppIcon::NavAbout,
+        }
+    }
+
+    pub(crate) fn glyph(self) -> &'static str {
+        crate::design::icons::glyph_for_icon(self.icon())
+    }
+
+    pub(crate) fn description(self) -> String {
+        match self {
+            Self::Dock => loc::t("SettingsPageDockDescription"),
+            Self::Widgets => loc::t("SettingsPageWidgetsDescription"),
+            Self::DynamicIsland => loc::t("DynamicIslandEnableDescription"),
+            Self::Themes => loc::t("SettingsPageThemesDescription"),
+            Self::Preferences => loc::t("SettingsPagePreferencesDescription"),
+            Self::About => loc::t("SettingsPageAboutDescription"),
+        }
+    }
+}
+
+/// Display label for a widget filter/category value stored in `widget_filter`.
+pub fn category_label(category: &str) -> String {
+    match category {
+        "All" => loc::t("WidgetCategoryAll"),
+        "Active" => loc::t("Active"),
+        other => loc::t(widgets::category_i18n_key(other)),
+    }
+}
+
+/// Segoe Fluent Icons: horizontal resize for width, vertical resize for height, and a
+/// spacing bar for gaps, so the Dock layout rows no longer repeat one glyph.
+pub const DOCK_WIDTH_GLYPH: &str = "\u{E745}";
+pub const DOCK_HEIGHT_GLYPH: &str = "\u{E746}";
+pub const DOCK_GAP_GLYPH: &str = "\u{E76F}";
+
+/// Width value stepper only makes sense for explicit pixel/percent sizes.
+pub fn dock_width_has_value(mode: DockWidthMode) -> bool {
+    matches!(mode, DockWidthMode::Pixels | DockWidthMode::Percent)
+}
+
+/// Height value stepper only makes sense for explicit pixel/percent sizes.
+pub fn dock_height_has_value(mode: DockHeightMode) -> bool {
+    matches!(mode, DockHeightMode::Pixels | DockHeightMode::Percent)
+}
+
+/// Unit suffix shown on dock size/gap stepper readouts.
+pub fn unit_suffix(percent: bool) -> &'static str {
+    if percent { "%" } else { " px" }
+}
+
+/// `(min, max, step)` bounds for the dock width stepper, matching `DockSettings::validate`.
+pub fn dock_width_stepper_bounds(mode: DockWidthMode) -> (i32, i32, i32) {
+    match mode {
+        DockWidthMode::Percent => (10, 100, 1),
+        _ => (100, 5000, 10),
+    }
+}
+
+/// `(min, max, step)` bounds for the dock height stepper, matching `DockSettings::validate`.
+pub fn dock_height_stepper_bounds(mode: DockHeightMode) -> (i32, i32, i32) {
+    match mode {
+        DockHeightMode::Percent => (2, 25, 1),
+        _ => (24, 400, 2),
+    }
+}
+
+/// `(min, max, step)` bounds for the dock top gap stepper, matching `DockSettings::validate`.
+pub fn dock_top_gap_stepper_bounds(unit: DockGapUnit) -> (i32, i32, i32) {
+    match unit {
+        DockGapUnit::Percent => (0, 100, 1),
+        DockGapUnit::Pixels => (0, 200, 2),
+    }
+}
+
+/// Glyph table for built-in widgets. Registry metadata does not carry a glyph
+/// field, so the single UI-owned table is the authoritative mapping.
+pub const WIDGET_GLYPHS: &[(&str, &str)] = &[
+    ("clock", "\u{E823}"),
+    ("weather", "\u{E753}"),
+    ("dayprogress", "\u{E706}"),
+    ("stopwatch", "\u{E916}"),
+    ("countdown", "\u{EA8F}"),
+    ("stats", "\u{E9D9}"),
+    ("netspeed", "\u{E8AB}"),
+    ("battery", "\u{E850}"),
+    ("bluetoothbattery", "\u{E702}"),
+    ("storage", "\u{EDA2}"),
+    ("media", "\u{E8D6}"),
+    ("audio", "\u{E995}"),
+    ("quicksettings", "\u{E9E9}"),
+    ("keyboard", "\u{E765}"),
+    ("focus", "\u{E7C8}"),
+];
+pub const AI_USAGE_GLYPH: &str = "\u{E99A}";
+pub const FALLBACK_WIDGET_GLYPH: &str = "\u{F246}";
+
+/// Maps every Settings `target_row` ID to its localized description key so no setting row
+/// renders without a concise explanation.
+pub fn setting_description_key(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "DockAlignment" => "DockAlignmentDescription",
+        "ContentAlignment" => "ContentAlignmentDescription",
+        "DockWidthMode" => "DockWidthModeDescription",
+        "DockWidthValue" => "DockWidthValueDescription",
+        "DockHeightMode" => "DockHeightModeDescription",
+        "DockHeightValue" => "DockHeightValueDescription",
+        "DockTopGap" => "DockTopGapDescription",
+        "DockTopGapValue" => "SettingDescDockTopGapValue",
+        "DockSize" => "DockSizeDescription",
+        "StartPlacement" => "StartPlacementDescription",
+        "StartWidgetIndex" => "SettingDescStartWidgetIndex",
+        "DockScale" => "SettingDescDockScale",
+        "DockBottomGap" => "DockBottomGapDescription",
+        "DockIconPadding" => "SettingDescDockIconPadding",
+        "LayoutFullWidth" => "SettingDescLayoutFullWidth",
+        "AutoHide" => "SettingDescAutoHide",
+        "WheelVolumeEnabled" => "SettingDescWheelVolume",
+        "FocusMode" => "FocusModeDescription",
+        "RevealDockOnWinKey" => "RevealDockOnWinKeyDescription",
+        "CurrentDesktopOnly" => "CurrentDesktopOnlyDescription",
+        "ShowStartButton" => "SettingDescShowStartButton",
+        "ShowSearchButton" => "SettingDescShowSearchButton",
+        "ShowTaskViewButton" => "SettingDescShowTaskViewButton",
+        "TrayApps" => "SettingDescTrayApps",
+        "RecycleBin" => "SettingDescRecycleBin",
+        "WidgetShowDesktop" => "WidgetShowDesktopDescription",
+        "MiddleClickAction" => "SettingDescMiddleClickAction",
+        "Theme" => "SettingDescTheme",
+        "ThemeApplicationIcons" => "SettingDescThemeApplicationIcons",
+        "DockCornerRadius" => "DockCornerRadiusDescription",
+        "GlassBlurLabel" => "SettingDescGlassBlur",
+        "GlassSaturationLabel" => "SettingDescGlassSaturation",
+        "GlassEdgeGlowLabel" => "SettingDescGlassEdgeGlow",
+        "GlassPointerLightLabel" => "SettingDescGlassPointerLight",
+        "SurfaceDock" => "SettingDescSurfaceDock",
+        "SurfaceMenu" => "SettingDescSurfaceMenu",
+        "SurfaceWidget" => "SettingDescSurfaceWidget",
+        "SurfaceSettings" => "SettingDescSurfaceSettings",
+        "SurfaceOpacityLabel:Dock" => "SettingDescSurfaceOpacityDock",
+        "SurfaceOpacityLabel:Menu" => "SettingDescSurfaceOpacityMenu",
+        "SurfaceOpacityLabel:Widget" => "SettingDescSurfaceOpacityWidget",
+        "SurfaceOpacityLabel:Settings" => "SettingDescSurfaceOpacitySettings",
+        "ThemeBrushPicker" => "SettingDescThemeBrushPicker",
+        "Animations" => "AnimationsDescription",
+        "Magnification" => "MagnificationDescription",
+        "FisheyeIntensity" => "SettingDescFisheyeIntensity",
+        "AnimationFps" => "SettingDescAnimationFps",
+        "WidgetDensityOverrideClock"
+        | "WidgetDensityOverrideWeather"
+        | "WidgetDensityOverrideStats" => "SettingDescWidgetDensity",
+        "AiUsageRingLabel" => "SettingDescAiUsageRing",
+        "ClockFormat24Hour" => "SettingDescClockFormat24Hour",
+        "ClockShowSeconds" => "SettingDescClockShowSeconds",
+        "DateStyleDayShort" => "SettingDescDateStyleDayShort",
+        "ClockDateLayout" => "SettingDescClockDateLayout",
+        "ClockDateFormat" => "SettingDescClockDateFormat",
+        "WeatherUnit" => "SettingDescWeatherUnit",
+        "WeatherCompactMode" => "SettingDescWeatherCompactMode",
+        "Cpu" => "SettingDescCpu",
+        "Memory" => "SettingDescMemory",
+        "Gpu" => "SettingDescGpu",
+        "WirelessBatteryLowThreshold" => "SettingDescWirelessBatteryLowThreshold",
+        "WirelessBatteryPollSeconds" => "SettingDescWirelessBatteryPollSeconds",
+        "WirelessBatteryListenOnly" => "SettingDescWirelessBatteryListenOnly",
+        "RestoreIgnoredDevices" => "SettingDescRestoreIgnoredDevices",
+        "WirelessMultiBrandEnabled" => "SettingDescWirelessMultiBrand",
+        "StorageCompactMode" => "SettingDescStorageCompactMode",
+        "ShowMedia" => "SettingDescShowMedia",
+        "MediaWaveformEnabled" => "SettingDescMediaWaveform",
+        "MediaLyricsEnabled" => "SettingDescMediaLyrics",
+        "MediaLyricsPillEnabled" => "SettingDescMediaLyricsPill",
+        "QuickPowerActionsEnabled" => "SettingDescQuickPowerActions",
+        "FocusMinutes" => "SettingDescFocusMinutes",
+        "FocusBreakMinutes" => "SettingDescFocusBreakMinutes",
+        "FocusSessions" => "SettingDescFocusSessions",
+        "CountdownDefaultMinutes" => "SettingDescCountdownDefaultMinutes",
+        "WidgetDensityCompact" => "SettingDescWidgetDensityCompact",
+        "DynamicIslandIdleMode" => "SettingDescDynamicIslandIdleMode",
+        "DynamicIslandClosedDisplay" => "SettingDescDynamicIslandClosedDisplay",
+        "DynamicIslandHoverExpand" => "SettingDescDynamicIslandHoverExpand",
+        "DynamicIslandAutoClose" => "SettingDescDynamicIslandAutoClose",
+        "DynamicIslandFollowMouse" => "SettingDescDynamicIslandFollowMouse",
+        "DynamicIslandScale" => "SettingDescDynamicIslandScale",
+        "PrivacyIndicatorsEnabled" => "SettingDescPrivacyIndicators",
+        "DynamicIslandStyleLabel" => "SettingDescDynamicIslandStyle",
+        "DynamicIslandLayoutLabel" => "SettingDescDynamicIslandLayout",
+        "DynamicIslandShowFocusWidgets" => "SettingDescDynamicIslandShowFocusWidgets",
+        "HudVolumeEnabled" => "SettingDescHudVolume",
+        "HudBrightnessEnabled" => "SettingDescHudBrightness",
+        "HudCapsLockEnabled" => "SettingDescHudCapsLock",
+        "HudKeyboardLangEnabled" => "SettingDescHudKeyboardLang",
+        "HudPowerEnabled" => "SettingDescHudPower",
+        "HudNetworkEnabled" => "SettingDescHudNetwork",
+        "HudBluetoothEnabled" => "SettingDescHudBluetooth",
+        "HudDurationMs" => "SettingDescHudDurationMs",
+        "IslandNotificationsDuration" => "SettingDescIslandNotificationsDuration",
+        "IslandNotificationsRespectFocus" => "SettingDescIslandNotificationsRespectFocus",
+        "LauncherHotkey" => "LauncherHotkeyDescription",
+        "DockHotkey" => "DockHotkeyDescription",
+        "HotkeyIslandToggle" => "SettingDescHotkeyIslandToggle",
+        "CheckUpdatesSetting" => "CheckUpdatesSettingDescription",
+        "Startup" => "StartupDescription",
+        "SettingsBackup" => "SettingDescSettingsBackup",
+        "ResetDefaults" => "SettingDescResetDefaults",
+        "Version" => "SettingDescVersion",
+        "DataFolder" => "SettingDescDataFolder",
+        "OpenLogFile" => "OpenLogFileDescription",
+        "WindowsTaskbar" => "SettingDescWindowsTaskbar",
+        _ => return None,
+    })
+}
+
+pub fn widget_glyph(id: &str) -> &'static str {
+    if id.starts_with("aiusage_") {
+        return AI_USAGE_GLYPH;
+    }
+    WIDGET_GLYPHS
+        .iter()
+        .find(|(key, _)| *key == id)
+        .map_or(FALLBACK_WIDGET_GLYPH, |(_, glyph)| *glyph)
+}
+
+/// Every country's flag is bundled as `flags/<ISO-2>.png`, so the picker needs no network.
+pub fn country_flag_path(country: &str) -> Option<SharedString> {
+    country_city::country_code_for(country).map(|code| SharedString::from(fonts::flag_path(&code)))
+}
+
+/// Every widget card in the Settings UI exposes an inline Settings drawer
+/// (widget-specific options, AI auth, density override, Dynamic Island placement, flyout preview).
+pub fn widget_has_card_drawer(_id: &str) -> bool {
+    true
+}
+
+/// Configures the GPUI Settings HWND (`WS_EX_NOREDIRECTIONBITMAP`) for `HostBackdropBrush`
+/// strictly in Glass mode so `SpatialGlassHost` renders live Clear Crystal glass underneath.
+pub fn configure_settings_glass_hwnd(window: &Window, is_dark: bool, glass_mode: bool) -> usize {
+    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+        return 0;
+    };
+    let RawWindowHandle::Win32(win32_handle) = handle.as_raw() else {
+        return 0;
+    };
+    let hwnd = win32_handle.hwnd.get() as usize;
+    configure_host_backdrop_window(hwnd, is_dark, glass_mode);
+    hwnd
+}
+
+/// Outer corner radius (DIP) of the Settings surface: Windows 11 rounds top-level windows
+/// (`DWMWCP_ROUND` = 8 px); Windows 10 has square window corners, so GPUI must not round either.
+pub fn settings_corner_radius(is_windows_11: bool) -> f32 {
+    if is_windows_11 { 8.0 } else { 0.0 }
+}
+
+/// Exactly one crisp outer border: the Clear Crystal glass host already paints a 1 px optical
+/// rim when Glass is active and its edge glow is not suppressed (OLED glow reduction / 0 glow),
+/// so GPUI only draws its own border when that rim is absent.
+pub fn settings_root_draws_border(glass_rim_active: bool) -> bool {
+    !glass_rim_active
+}
+
+/// Clamps the fixed 1040×740 dialog so it always fits inside the monitor work area (e.g.
+/// 1080p at 150% leaves only ~1280×672 DIP of work area). `work` is in DIP.
+pub fn fit_settings_size(work: Option<gpui::Size<gpui::Pixels>>) -> gpui::Size<gpui::Pixels> {
+    pub(crate) const MARGIN: f32 = 16.0;
+    pub(crate) const FLOOR_W: f32 = 360.0;
+    pub(crate) const FLOOR_H: f32 = 320.0;
+    let Some(work) = work else {
+        return size(px(WIN_W), px(WIN_H));
+    };
+    let work_w = f32::from(work.width);
+    let work_h = f32::from(work.height);
+    if !(work_w.is_finite() && work_h.is_finite()) || work_w <= 0.0 || work_h <= 0.0 {
+        return size(px(WIN_W), px(WIN_H));
+    }
+    let w = WIN_W.min((work_w - MARGIN * 2.0).max(FLOOR_W.min(work_w)));
+    let h = WIN_H.min((work_h - MARGIN * 2.0).max(FLOOR_H.min(work_h)));
+    size(px(w.floor()), px(h.floor()))
+}
+
+pub fn extra_number(settings: &DockSettings, key: &str, fallback: i32) -> i32 {
+    settings
+        .extra
+        .get(key)
+        .and_then(Value::as_i64)
+        .map(|v| v as i32)
+        .unwrap_or(fallback)
+}
+
+pub fn set_extra_number(settings: &mut DockSettings, key: &str, value: i32) {
+    settings.extra.insert(key.to_owned(), json!(value));
+}
+
+/// Resolves a startup toggle against the observed registry state. A failed write is shown even
+/// when `read()` still reports the old value; an unreadable state keeps the requested position so
+/// the switch never lies about a known target. A successful write that `read()` cannot confirm is
+/// reported as a write error.
+pub fn resolve_startup_toggle(
+    requested: bool,
+    write_error: Option<&'static str>,
+    observed: (bool, Option<&'static str>),
+) -> (bool, Option<&'static str>) {
+    let (enabled, read_error) = observed;
+    if let Some(error) = write_error {
+        (enabled, Some(error))
+    } else if let Some(error) = read_error {
+        (requested, Some(error))
+    } else if enabled != requested {
+        (enabled, Some("StartupWriteError"))
+    } else {
+        (enabled, None)
+    }
+}
+
+/// Snapshot the full profile contract (19 fields incl. name, i.e. the 15+ payload fields the
+/// reference profile service persists) so creating/saving a profile never drops layout, widget,
+/// theme or hotkey state. Applying is delegated to the cfg workstream's
+/// `settings::apply_full_profile`, which is the single authoritative mapper.
+pub fn snapshot_profile(
+    settings: &DockSettings,
+    name: String,
+) -> opentaskbar_core::settings::DockProfile {
+    opentaskbar_core::settings::DockProfile {
+        name,
+        position: settings.position,
+        size: settings.size,
+        auto_hide: settings.auto_hide,
+        enabled_widgets: settings.enabled_widgets.clone(),
+        hidden_apps: settings.user_unpinned_apps.clone(),
+        installed_widgets: settings.installed_widgets.clone(),
+        widget_order: settings.widget_order.clone(),
+        dock_item_order: settings.dock_item_order.clone(),
+        dock_width_mode: Some(settings.dock_width_mode),
+        dock_width_pixels: Some(settings.dock_width_pixels),
+        dock_width_percent: Some(settings.dock_width_percent),
+        theme: Some(settings.theme),
+        theme_pack: Some(settings.theme_pack.clone()),
+        theme_application_icons: Some(settings.theme_application_icons),
+        launcher_hotkey: Some(settings.launcher_hotkey),
+        dock_hotkey: Some(settings.dock_hotkey),
+        custom_launcher_hotkey: settings.custom_launcher_hotkey.clone(),
+        custom_dock_hotkey: settings.custom_dock_hotkey.clone(),
+        extra: settings.extra.clone(),
+    }
+}
+
+/// Fallback city shown when no weather city is configured, spelled the way the UI language
+/// writes it ("İstanbul" in Turkish).
+pub fn weather_fallback_city_for(language: &str) -> &'static str {
+    if language.starts_with("tr") {
+        "İstanbul"
+    } else {
+        "Istanbul"
+    }
+}
+
+pub fn weather_fallback_city() -> &'static str {
+    weather_fallback_city_for(loc::language())
+}
+
+/// Short clock-format label for widget summaries, derived from the existing
+/// `ClockFormat24Hour` / `ClockFormat12Hour` strings by dropping their "(14:32)" example.
+pub fn short_clock_format_label(full: &str) -> &str {
+    full.split(" (").next().unwrap_or(full).trim()
+}
+
+/// True when the clock's date line already carries the weekday (e.g. "Cum 27 Kas"),
+/// so a separate weekday line would repeat it.
+pub fn clock_weekday_is_redundant(date: &str, weekday: &str) -> bool {
+    let weekday = weekday.trim();
+    !weekday.is_empty() && date.split_whitespace().any(|word| word == weekday)
+}
+
+/// Resolves the country for a persisted `"City, Country"` string, falling back
+/// to the offline reverse lookup when the suffix is not in the catalogue.
+pub fn weather_country_for(city_label: &str) -> String {
+    if let Some((_, country)) = city_label.rsplit_once(", ") {
+        return country.to_owned();
+    }
+    let name = city_label.split(", ").next().unwrap_or(city_label);
+    let code = country_city::find_cached_country_for_city(name).unwrap_or("TR");
+    country_city::countries()
+        .into_iter()
+        .find(|(iso, _)| iso == code)
+        .map(|(_, display)| display)
+        .unwrap_or_else(|| "Turkey".to_owned())
+}
+
+pub fn notify_docks_reload() {
+    let wide: Vec<u16> = RELOAD_MSG_NAME.encode_utf16().chain(Some(0)).collect();
+    unsafe {
+        let msg = RegisterWindowMessageW(wide.as_ptr());
+        if msg != 0 {
+            SendNotifyMessageW(HWND_BROADCAST, msg, 0, 0);
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ActiveTextField {
+    Search,
+    CustomThemeName,
+    AiSecret(&'static str),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum HotkeySlot {
+    Launcher,
+    Dock,
+    IslandToggle,
+}
+
+impl HotkeySlot {
+    pub(crate) const ALL: [Self; 3] = [Self::Launcher, Self::Dock, Self::IslandToggle];
+
+    pub(crate) fn title_key(self) -> &'static str {
+        match self {
+            Self::Launcher => "LauncherHotkey",
+            Self::Dock => "DockHotkey",
+            Self::IslandToggle => "HotkeyIslandToggle",
+        }
+    }
+
+    pub(crate) fn from_settings_key(key: &str) -> Option<Self> {
+        match key {
+            "LauncherHotkey" => Some(Self::Launcher),
+            "DockHotkey" => Some(Self::Dock),
+            "IslandToggleHotkey" => Some(Self::IslandToggle),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn binding(self, settings: &DockSettings) -> Option<hotkey::HotkeyBinding> {
+        match self {
+            Self::Launcher => settings.launcher_binding(),
+            Self::Dock => settings.dock_binding(),
+            Self::IslandToggle => settings.extra_hotkey_binding("IslandToggleHotkey"),
+        }
+    }
+
+    pub(crate) fn set_value(self, settings: &mut DockSettings, value: String) {
+        let disabled = value.trim().is_empty() || value.eq_ignore_ascii_case("Disabled");
+        match self {
+            Self::Launcher => {
+                settings.custom_launcher_hotkey = Some(if disabled {
+                    "Disabled".to_owned()
+                } else {
+                    value
+                });
+            }
+            Self::Dock => {
+                settings.custom_dock_hotkey = Some(if disabled {
+                    "Disabled".to_owned()
+                } else {
+                    value
+                });
+            }
+            Self::IslandToggle => {
+                settings.set_island_toggle_hotkey(if disabled { String::new() } else { value });
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct HotkeyRecording {
+    pub slot: HotkeySlot,
+    pub modifiers: u8,
+    pub generation: u64,
+}
+
+pub struct SettingsView {
+    pub page: SettingsPage,
+    pub focus: FocusHandle,
+    /// Header search field. UTF-16 offsets keep the GPUI platform input handler and the
+    /// rendered caret in agreement even for non-ASCII (e.g. Turkish) text.
+    pub search_text: String,
+    pub search_selection: Range<usize>,
+    pub search_focus: FocusHandle,
+    /// Custom theme name input inside Theme Studio (routed through `EntityInputHandler`).
+    pub custom_theme_name: String,
+    pub custom_theme_name_selection: Range<usize>,
+    pub custom_theme_name_focus: FocusHandle,
+    /// Collapsible advanced token inspector in Theme Studio.
+    pub advanced_tokens_open: bool,
+    /// Per-provider API key/token input buffers & focus handles (masked in UI, never persisted
+    /// to settings.json — written only to Windows DPAPI and immediately cleared).
+    pub ai_secret_buffers: HashMap<&'static str, String>,
+    pub ai_secret_selections: HashMap<&'static str, Range<usize>>,
+    pub ai_secret_focus: HashMap<&'static str, FocusHandle>,
+    pub ai_test_status: HashMap<&'static str, (bool, String)>,
+    pub ai_testing: HashSet<&'static str>,
+    pub settings: DockSettings,
+    pub widget_runtime: widgets::WidgetRuntime,
+    pub expanded_widget: Option<&'static str>,
+    pub open_dropdown: Option<String>,
+    pub startup_enabled: bool,
+    /// Localized error key from the last startup write/read (empty when both succeeded).
+    pub startup_status: String,
+    pub scroll_handle: ScrollHandle,
+    /// Row targeted by the most recent Settings search result. Rendered with a transient
+    /// highlight and used to select which row receives the scroll anchor.
+    pub highlight_row: Option<String>,
+    /// Fresh anchor created for each search jump; attached to `highlight_row` during render
+    /// and consumed once `ScrollAnchor::scroll_to` has been scheduled.
+    pub scroll_anchor: Option<ScrollAnchor>,
+    pub save_error: Option<String>,
+    /// Cached installed Windows font families for the in-app searchable font dropdown.
+    pub installed_fonts: Vec<String>,
+    pub font_picker: SearchableDropdownState,
+    pub font_picker_focus: FocusHandle,
+    pub recording_hotkey: Option<HotkeyRecording>,
+    pub recording_generation: u64,
+    pub hotkey_error: Option<(HotkeySlot, String)>,
+    pub theme_status: String,
+    /// True trailing-edge debounce: every edit bumps `save_generation` and only the latest
+    /// timer flushes to disk + broadcasts reload.
+    pub save_pending: bool,
+    pub save_generation: u64,
+    pub saved_widget_state: (Vec<String>, Vec<String>, bool, bool, bool),
+    pub update_status: String,
+    pub update_release: Option<update::Release>,
+    // Search (reference SettingsWindow.Search.cs parity)
+    // WidgetPanelHost (Escape / focus return / 300 ms suppress / preview toggle)
+    pub widget_panel: Option<&'static str>,
+    pub panel_opened_at: Option<Instant>,
+    pub flyout_preview: bool,
+    // Settings features
+    pub backup_status: String,
+    pub backup_preview: Option<BackupPreview>,
+    pub weather_country: String,
+    /// City list for the selected country, refreshed from `country_city`.
+    pub weather_cities: Vec<String>,
+    pub weather_city_index: usize,
+    /// Filter buffers for the searchable country/city pickers (keyed by dropdown id).
+    pub country_picker: SearchableDropdownState,
+    pub city_picker: SearchableDropdownState,
+    pub country_picker_focus: FocusHandle,
+    pub city_picker_focus: FocusHandle,
+    /// True while the displayed location came from the automatic geolocation probe.
+    pub weather_auto_applied: bool,
+    pub theme_category: usize,
+    pub token_name: String,
+    pub token_apply_status: String,
+    // Shared Figma-style color & gradient brush picker modal state.
+    pub brush_picker_open: bool,
+    pub brush_picker_target: BrushPickerTarget,
+    pub brush_hex_focus: FocusHandle,
+    pub brush_mode: BrushMode,
+    pub brush_hsv: Hsv,
+    pub brush_alpha: u8,
+    pub brush_angle: f64,
+    pub brush_stops: Vec<crate::design::tokens::Rgba>,
+    pub brush_selected_stop: usize,
+    pub brush_hex: String,
+    /// Clear Crystal optical glass host (`topmost = false`) underneath GPUI's DComp swapchain.
+    pub spatial_glass: Option<SpatialGlassHost>,
+    pub last_glass_hwnd_state: Option<(bool, bool)>,
+    pub ai_status: String,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum BrushMode {
+    Solid,
+    Gradient,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum BrushPickerTarget {
+    ThemeToken,
+    BorderSurface(usize),
+}

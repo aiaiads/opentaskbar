@@ -1,0 +1,75 @@
+#![allow(unused_imports)]
+use crate::ui::flyout::*;
+
+pub struct FlyoutState<'a> {
+    pub(crate) hwnd: HWND,
+    pub(crate) tag: String,
+    pub(crate) dpi: f32,
+    pub(crate) is_dark: bool,
+    pub(crate) spec: FlyoutSpec,
+    pub(crate) anchor_x_px: i32,
+    pub(crate) anchor_y_px: i32,
+    pub(crate) edge: FlyoutEdge,
+    pub(crate) use_anchor_position: bool,
+    pub(crate) screen: RECT,
+    pub(crate) width_px: i32,
+    pub(crate) height_px: i32,
+    pub(crate) x_px: i32,
+    pub(crate) target_y_px: i32,
+    pub(crate) slide_px: i32,
+    pub(crate) anim_start: Instant,
+    pub(crate) opacity: f32,
+    pub(crate) close_from: f32,
+    pub(crate) closing: bool,
+    pub(crate) animating: bool,
+    pub(crate) suppress_blur: bool,
+    /// Dynamic blur guard: `true` while an external native menu is visible.
+    /// Reset to `base_stays_open` when that menu closes.
+    pub(crate) stays_open: bool,
+    /// The caller's `stays_open` preference, restored after external-menu retention.
+    pub(crate) base_stays_open: bool,
+    pub(crate) hook: Option<HHOOK>,
+    pub(crate) shadow_rings: u8,
+    pub(crate) on_secondary: Option<&'a mut dyn FnMut(u32) -> bool>,
+    pub(crate) on_live: Option<&'a mut dyn FnMut(LiveEvent) -> LiveOutcome>,
+    /// Optional handle woken by a background worker to trigger `LiveEvent::Update`.
+    pub(crate) live_update: Option<LiveUpdateHandle>,
+    /// Whether this live flyout's widget expects `LiveEvent::Update` ticks.
+    pub(crate) tick_enabled: bool,
+    pub(crate) border: BorderStyle,
+    /// Clear Crystal optical glass host (`topmost = false`) + DComp foreground (`topmost = true`),
+    /// active strictly when `border.glass_config.enabled` is true.
+    pub(crate) spatial_glass: Option<SpatialGlassHost>,
+    pub(crate) dcomp_fg: Option<DCompForeground>,
+    /// Per-target premultiplied `ID2D1Bitmap` cache for `ActionRow` / `AppRow` icons.
+    pub(crate) buffer: Option<DibBuffer>,
+    pub(crate) icon_bitmaps: D2dIconBitmapCache,
+    pub(crate) content_top_px: i32,
+    pub(crate) viewport_h_px: i32,
+    pub(crate) content_h_px: i32,
+    pub(crate) scroll_y: i32,
+    pub(crate) targets: Vec<HitTarget>,
+    pub(crate) hovered_id: Option<u32>,
+    /// `(id, track rect, is_seek)` — the third field selects `Seek` vs `Slider` events.
+    pub(crate) dragging_slider: Option<(u32, RECT, bool)>,
+    /// In-place C2 `TextInput` editor: `(id, buffer)`.
+    pub(crate) editing: Option<(u32, String)>,
+    pub(crate) keyboard_index: Option<usize>,
+    pub(crate) keyboard_navigation: bool,
+    pub(crate) tracking: bool,
+    pub(crate) hover_anchor: Option<RECT>,
+    pub(crate) hover_left_since: Option<Instant>,
+    pub(crate) prev_buttons_mask: u8,
+    pub(crate) selected: Option<FlyoutAction>,
+    pub(crate) recorded_close: bool,
+    pub(crate) done: AtomicBool,
+}
+
+// Modularized facade: implementation lives in the sibling `mod` files below.
+mod helpers;
+mod methods;
+mod paint;
+
+pub use self::helpers::*;
+pub use self::methods::*;
+pub use self::paint::*;

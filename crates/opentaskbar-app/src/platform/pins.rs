@@ -114,6 +114,18 @@ struct ShortcutMeta {
     has_arguments: bool,
 }
 
+fn shortcut_target_from_buffer(buffer: &[u16]) -> Option<String> {
+    let end = buffer
+        .iter()
+        .position(|&unit| unit == 0)
+        .unwrap_or(buffer.len());
+    let raw = String::from_utf16_lossy(&buffer[..end]);
+    let expanded = expand_env_vars(raw.trim());
+    let is_windowsapps = expanded.to_ascii_lowercase().contains(r"\windowsapps\");
+    (!expanded.is_empty() && (is_windowsapps || PathBuf::from(&expanded).exists()))
+        .then_some(expanded)
+}
+
 fn resolve_shortcut(lnk_path: &str) -> ShortcutMeta {
     // SAFETY: COM STA calls to inspect `.lnk` metadata.
     unsafe {
@@ -128,23 +140,23 @@ fn resolve_shortcut(lnk_path: &str) -> ShortcutMeta {
             return ShortcutMeta::default();
         }
 
-        let mut target_buf = [0u16; 1024];
-        let target_exe = if link
-            .GetPath(&mut target_buf, std::ptr::null_mut(), SLGP_RAWPATH.0 as u32)
-            .is_ok()
-        {
-            let len = target_buf
-                .iter()
-                .position(|&c| c == 0)
-                .unwrap_or(target_buf.len());
-            let raw = String::from_utf16_lossy(&target_buf[..len]);
-            let expanded = expand_env_vars(&raw);
-            let is_windowsapps = expanded.to_lowercase().contains(r"\windowsapps\");
-            (!expanded.is_empty() && (is_windowsapps || PathBuf::from(&expanded).exists()))
-                .then_some(expanded)
-        } else {
-            None
-        };
+        let mut raw_target_buf = [0u16; 1024];
+        let raw_target = link
+            .GetPath(
+                &mut raw_target_buf,
+                std::ptr::null_mut(),
+                SLGP_RAWPATH.0 as u32,
+            )
+            .ok()
+            .and_then(|()| shortcut_target_from_buffer(&raw_target_buf));
+        let target_exe = raw_target.or_else(|| {
+            // SLGP_RAWPATH may return an unresolved target. Retry with Shell Link's
+            // normal path resolution before giving up on executable identity.
+            let mut resolved_target_buf = [0u16; 1024];
+            link.GetPath(&mut resolved_target_buf, std::ptr::null_mut(), 0)
+                .ok()
+                .and_then(|()| shortcut_target_from_buffer(&resolved_target_buf))
+        });
 
         let mut icon_buf = [0u16; 1024];
         let mut icon_idx = 0i32;
@@ -856,258 +868,5 @@ pub fn pin_from_path(raw_path: &str) -> Option<PinnedApp> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn package_name_in_buffer_validates_offsets() {
-        let buffer: Vec<u16> = "ab\0\0cd\0".encode_utf16().collect();
-        let base = buffer.as_ptr().addr();
-        let unit = std::mem::size_of::<u16>();
-        assert_eq!(
-            package_name_in_buffer(&buffer, base, base),
-            Some(&buffer[..3])
-        );
-        assert_eq!(
-            package_name_in_buffer(&buffer, base, base + 4 * unit),
-            Some(&buffer[4..7])
-        );
-        // Empty name, misaligned, before the buffer, past the end, unterminated tail.
-        assert_eq!(package_name_in_buffer(&buffer, base, base + 2 * unit), None);
-        assert_eq!(package_name_in_buffer(&buffer, base, base + 1), None);
-        assert_eq!(package_name_in_buffer(&buffer, base, base - 1), None);
-        assert_eq!(package_name_in_buffer(&buffer, base, 0), None);
-        assert_eq!(package_name_in_buffer(&buffer, base, base + 7 * unit), None);
-        assert_eq!(
-            package_name_in_buffer(&buffer, base, base + 100 * unit),
-            None
-        );
-        let unterminated = [1u16, 2, 3];
-        let b = unterminated.as_ptr().addr();
-        assert_eq!(package_name_in_buffer(&unterminated, b, b), None);
-    }
-
-    #[test]
-    fn legacy_pin_json_defaults_aumid_and_omits_it_when_serializing() {
-        let json =
-            r#"{"name":"App","launch_path":"app.exe","target_exe":null,"icon_source":"app.exe"}"#;
-        let mut pin: PinnedApp = serde_json::from_str(json).unwrap();
-        assert!(pin.aumid.is_none());
-        assert!(serde_json::to_value(&pin).unwrap().get("aumid").is_none());
-        pin.aumid = Some(EXPLORER_AUMID.to_owned());
-        let decoded: PinnedApp =
-            serde_json::from_value(serde_json::to_value(&pin).unwrap()).unwrap();
-        assert_eq!(decoded.aumid.as_deref(), Some(EXPLORER_AUMID));
-    }
-
-    #[test]
-    fn icon_candidates_prefer_appsfolder_and_exclude_frame_host() {
-        assert_eq!(
-            icon_candidates_for_app(
-                Some(EXPLORER_AUMID),
-                r"C:\Windows\explorer.exe",
-                Some("Explorer.lnk"),
-            ),
-            [
-                r"shell:AppsFolder\Microsoft.Windows.Explorer",
-                "Explorer.lnk",
-                r"C:\Windows\explorer.exe",
-            ]
-        );
-        assert_eq!(
-            icon_candidates_for_app(
-                Some("Example.App_0123456789abc!App"),
-                r"C:\Windows\System32\ApplicationFrameHost.exe",
-                None,
-            ),
-            [r"shell:AppsFolder\Example.App_0123456789abc!App"]
-        );
-        assert_eq!(
-            icon_candidates_for_app(
-                Some("Microsoft.VisualStudioCode"),
-                r"C:\Apps\Code\Code.exe",
-                Some(r"C:\Links\Code.lnk"),
-            ),
-            [r"C:\Links\Code.lnk", r"C:\Apps\Code\Code.exe"]
-        );
-    }
-
-    #[test]
-    fn icon_candidates_prefer_sibling_branded_ico() {
-        let dir = std::env::temp_dir().join(format!(
-            "ot-pins-sibling-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        fs::create_dir_all(&dir).unwrap();
-        let exe = dir.join("LibreWolf.exe");
-        let ico = dir.join("LibreWolf.ico");
-        fs::write(&exe, b"exe").unwrap();
-        fs::write(&ico, b"ico").unwrap();
-        let exe_str = exe.to_string_lossy().into_owned();
-        let ico_str = ico.to_string_lossy().into_owned();
-
-        let candidates = icon_candidates_for_app(None, &exe_str, None);
-        assert_eq!(
-            candidates.first().map(String::as_str),
-            Some(ico_str.as_str())
-        );
-        assert_eq!(
-            candidates.last().map(String::as_str),
-            Some(exe_str.as_str())
-        );
-
-        // Packaged apps keep AppsFolder artwork as the highest-priority source.
-        let packaged = icon_candidates_for_app(Some(EXPLORER_AUMID), &exe_str, None);
-        assert_eq!(
-            packaged.first().map(String::as_str),
-            Some(r"shell:AppsFolder\Microsoft.Windows.Explorer")
-        );
-
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn appsfolder_pins_bypass_filesystem_exists_checks() {
-        let explorer = pin_from_path(r"shell:appsfolder\Microsoft.Windows.Explorer").unwrap();
-        assert_eq!(explorer.aumid.as_deref(), Some(EXPLORER_AUMID));
-        assert_eq!(
-            explorer.launch_path,
-            r"shell:AppsFolder\Microsoft.Windows.Explorer"
-        );
-
-        let settings = pin_from_path(
-            r"shell:AppsFolder\windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel",
-        )
-        .unwrap();
-        assert_eq!(settings.name, "Settings");
-        assert_eq!(
-            settings.aumid.as_deref(),
-            Some(
-                "windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel"
-            )
-        );
-        assert_eq!(
-            settings.icon_source,
-            r"shell:AppsFolder\windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel"
-        );
-    }
-
-    #[test]
-    fn explorer_store_shortcut_preserves_non_default_application_id() {
-        let args = r#"/separate,"SHELL:AppsFolder\Example.Product_0123456789abc!Client""#;
-        assert_eq!(
-            explorer_arguments_aumid(args),
-            Some("Example.Product_0123456789abc!Client")
-        );
-        assert_eq!(
-            explorer_arguments_aumid(r"shell:AppsFolder\Chrome.Profile"),
-            None
-        );
-    }
-
-    #[test]
-    fn package_manifest_selects_the_application_for_the_executable() {
-        let xml = r#"<Package xmlns="urn:test">
-            <Applications>
-                <Application Id="Main" Executable="Main.exe"/>
-                <Application Executable="tools/Second.exe" Id="Second"/>
-            </Applications>
-        </Package>"#;
-        assert_eq!(
-            manifest_app_id(xml, r"tools\SECOND.EXE").as_deref(),
-            Some("Second")
-        );
-        assert_eq!(manifest_app_id(xml, "Unknown.exe"), None);
-        assert_eq!(manifest_app_id("<invalid>", "Unknown.exe"), None);
-    }
-
-    #[test]
-    fn manifest_application_resolves_display_name_and_executable() {
-        let xml = r#"<Package xmlns="urn:test">
-            <Properties><DisplayName>Example App</DisplayName></Properties>
-            <Applications>
-                <Application Id="Client" Executable="Client.exe">
-                    <VisualElements DisplayName="Example Client"/>
-                </Application>
-            </Applications>
-        </Package>"#;
-        assert_eq!(
-            manifest_application(xml, "client"),
-            Some((
-                Some("Example Client".to_owned()),
-                Some("Client.exe".to_owned())
-            ))
-        );
-        assert_eq!(manifest_application(xml, "Missing"), None);
-    }
-
-    #[test]
-    fn packaged_pin_import_degrades_gracefully_without_taskband() {
-        assert!(resolve_packaged_app("not-an-aumid").is_none());
-        // No Explorer Taskband on CI: must return an empty list, never panic.
-        let _ = import_packaged_pins();
-    }
-
-    #[test]
-    fn pin_identity_deduplicates_matching_launch_paths_and_aumids() {
-        let aumid = "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App";
-        let apps_folder = format!("{APPS_FOLDER_PREFIX}{aumid}");
-        let taskband_pin = PinnedApp {
-            name: "Terminal".into(),
-            launch_path: apps_folder.clone(),
-            target_exe: Some(
-                r"C:\Program Files\WindowsApps\Microsoft.WindowsTerminal_1.0_x64__8wekyb3d8bbwe\WindowsTerminal.exe"
-                    .into(),
-            ),
-            aumid: Some(aumid.into()),
-            icon_source: apps_folder.clone(),
-        };
-        let legacy_shortcut_pin = PinnedApp {
-            name: "Windows Terminal".into(),
-            launch_path: r"C:\Users\Test\Terminal.lnk".into(),
-            target_exe: Some(
-                r"C:\Program Files\WindowsApps\Microsoft.WindowsTerminal_1.0_x64__8wekyb3d8bbwe\WindowsTerminal.exe"
-                    .into(),
-            ),
-            aumid: Some(aumid.to_ascii_lowercase()),
-            icon_source: apps_folder.clone(),
-        };
-        let apps_folder_no_aumid_field = PinnedApp {
-            name: "Terminal".into(),
-            launch_path: apps_folder.to_ascii_lowercase(),
-            target_exe: None,
-            aumid: None,
-            icon_source: apps_folder,
-        };
-        let other_pin = PinnedApp {
-            name: "Notepad".into(),
-            launch_path: r"C:\Windows\System32\notepad.exe".into(),
-            target_exe: Some(r"C:\Windows\System32\notepad.exe".into()),
-            aumid: None,
-            icon_source: r"C:\Windows\System32\notepad.exe".into(),
-        };
-
-        assert!(pins_share_identity(&taskband_pin, &legacy_shortcut_pin));
-        assert!(pins_share_identity(
-            &taskband_pin,
-            &apps_folder_no_aumid_field
-        ));
-        assert!(pins_share_identity(
-            &legacy_shortcut_pin,
-            &apps_folder_no_aumid_field
-        ));
-        assert!(!pins_share_identity(&taskband_pin, &other_pin));
-        assert!(spec_matches_pin(
-            r"C:\Program Files\WindowsApps\Microsoft.WindowsTerminal_1.0_x64__8wekyb3d8bbwe\WindowsTerminal.exe",
-            &taskband_pin
-        ));
-        assert!(spec_matches_pin(
-            r"SHELL:AppsFolder\microsoft.windowsterminal_8wekyb3d8bbwe!app",
-            &legacy_shortcut_pin
-        ));
-    }
-}
+#[path = "../../tests/unit/platform/pins_tests.rs"]
+mod tests;

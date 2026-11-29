@@ -110,13 +110,13 @@ pub fn native_bottom_taskbar_height_px() -> i32 {
     (data.rc.bottom - data.rc.top).max(0)
 }
 
-/// Reserves ONLY the extra height needed beyond Explorer's existing hidden bottom strip,
-/// so the total work-area strip never doubles.
-pub fn register_bottom_appbar(dock_hwnd: usize, desired_total_px: i32, prev_state: u32) {
-    if dock_hwnd == 0 || desired_total_px <= 0 {
-        return;
-    }
-    if REGISTERED_APPBAR.load(Ordering::SeqCst) == dock_hwnd {
+/// Commits the extra bottom strip beyond Explorer's own reservation. Reasserting
+/// QUERYPOS/SETPOS on every call (also when the same HWND is already registered)
+/// heals a stale work-area strip left behind by a previous Explorer instance or
+/// a settings change; skipping it once the state "looks right" is what let an
+/// auto-hidden dock keep reserving the bottom edge.
+fn commit_bottom_appbar(dock_hwnd: usize, desired_total_px: i32, prev_state: u32) {
+    if dock_hwnd == 0 {
         return;
     }
     let prev_was_autohide = (prev_state & ABS_AUTOHIDE) != 0;
@@ -127,17 +127,21 @@ pub fn register_bottom_appbar(dock_hwnd: usize, desired_total_px: i32, prev_stat
     };
     let extra_px = (desired_total_px - native_h).max(0);
     if extra_px == 0 {
+        unregister_appbar();
         return;
     }
 
     // No ABN_* WndProc is registered by the Rust dock (reconcile is driven by
     // WinEvent hooks), so advertise no callback message instead of a dead one.
-    let mut abd = appbar::create_data(dock_hwnd);
-    if appbar::send(appbar::ABM_NEW, &mut abd, "Register") == 0 {
-        return;
+    if REGISTERED_APPBAR.load(Ordering::SeqCst) != dock_hwnd {
+        let mut abd = appbar::create_data(dock_hwnd);
+        if appbar::send(appbar::ABM_NEW, &mut abd, "Register") == 0 {
+            return;
+        }
+        REGISTERED_APPBAR.store(dock_hwnd, Ordering::SeqCst);
     }
-    REGISTERED_APPBAR.store(dock_hwnd, Ordering::SeqCst);
 
+    let mut abd = appbar::create_data(dock_hwnd);
     // SAFETY: querying primary screen dimensions.
     let (scr_w, scr_h) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
     abd.uEdge = ABE_BOTTOM;
@@ -150,6 +154,15 @@ pub fn register_bottom_appbar(dock_hwnd: usize, desired_total_px: i32, prev_stat
     appbar::send(appbar::ABM_QUERYPOS, &mut abd, "Register/QUERYPOS");
     abd.rc.top = (abd.rc.bottom - extra_px).max(0);
     appbar::send(appbar::ABM_SETPOS, &mut abd, "Register/SETPOS");
+}
+
+/// Reserves ONLY the extra height needed beyond Explorer's existing hidden bottom strip,
+/// so the total work-area strip never doubles.
+pub fn register_bottom_appbar(dock_hwnd: usize, desired_total_px: i32, prev_state: u32) {
+    if dock_hwnd == 0 || desired_total_px <= 0 {
+        return;
+    }
+    commit_bottom_appbar(dock_hwnd, desired_total_px, prev_state);
 }
 
 fn unregister_appbar() {
@@ -495,55 +508,40 @@ pub fn next_desktop() {
     send_chord(&[VK_CONTROL, VK_LWIN, VK_RIGHT]);
 }
 
+/// Propagates a live auto-hide/height settings change into the shell replacement
+/// session and heals Explorer's current state in one call. Never rebuilds the
+/// dock or re-arms hooks: a later `TaskbarCreated` / degraded reconcile reads
+/// the updated config instead of stale startup values.
+pub fn update_replacement_settings(dock_hwnd: usize, auto_hide: bool, desired_total_px: i32) {
+    session::update_replacement_config(dock_hwnd, auto_hide, desired_total_px);
+    update_appbar_height(dock_hwnd, auto_hide, desired_total_px);
+}
+
 /// Updates the registered AppBar height in-place without restoring/flashing Explorer's taskbar
-/// (fixes Issue #86 when changing dock size/scale in Settings).
+/// (fixes Issue #86 when changing dock size/scale in Settings). State and work-area reservation
+/// are always re-asserted, so a stale strip heals even when Explorer already reports the
+/// requested state.
 pub fn update_appbar_height(dock_hwnd: usize, auto_hide: bool, desired_total_px: i32) {
     let prev = active_state();
     if auto_hide {
-        unregister_appbar();
         // Temporarily enable Explorer's ABS_AUTOHIDE while our dock is in
         // auto-hide mode so Windows releases the ~48px bottom work-area strip
         // instead of leaving maximized windows stopped above empty wallpaper.
         // The recovery journal still holds `prev` for teardown/watchdog restore.
-        let target_state = prev | ABS_AUTOHIDE;
-        if get_taskbar_state() != target_state {
-            set_taskbar_state(target_state);
-            ensure_hidden();
-        }
-        return;
-    }
-    if get_taskbar_state() != prev {
-        set_taskbar_state(prev);
+        // Zero the old rectangle first: a stale ABM_SETPOS can reserve the strip
+        // independently of ABS_AUTOHIDE and survive an Explorer restart.
+        clear_appbar_registration();
+        let desired = session::reconcile_desired_state(prev, true);
+        let _ = appbar::set_and_verify_state(desired, "UpdateHeight/Autohide");
         ensure_hidden();
-    }
-    let prev_was_autohide = (prev & ABS_AUTOHIDE) != 0;
-    let native_h = if prev_was_autohide {
-        0
-    } else {
-        native_bottom_taskbar_height_px()
-    };
-    let extra_px = (desired_total_px - native_h).max(0);
-    if extra_px == 0 {
-        unregister_appbar();
         return;
     }
-    if REGISTERED_APPBAR.load(Ordering::SeqCst) != dock_hwnd {
-        register_bottom_appbar(dock_hwnd, desired_total_px, prev);
-        return;
-    }
-    let mut abd = appbar::create_data(dock_hwnd);
-    // SAFETY: querying primary screen dimensions.
-    let (scr_w, scr_h) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
-    abd.uEdge = ABE_BOTTOM;
-    abd.rc = RECT {
-        left: 0,
-        top: (scr_h - extra_px).max(0),
-        right: scr_w,
-        bottom: scr_h,
-    };
-    appbar::send(appbar::ABM_QUERYPOS, &mut abd, "UpdateHeight/QUERYPOS");
-    abd.rc.top = (abd.rc.bottom - extra_px).max(0);
-    appbar::send(appbar::ABM_SETPOS, &mut abd, "UpdateHeight/SETPOS");
+    let desired = session::reconcile_desired_state(prev, false);
+    let _ = appbar::set_and_verify_state(desired, "UpdateHeight/State");
+    ensure_hidden();
+    // Always re-commit the rectangle (including when the same HWND is already
+    // registered) so a changed dock height cannot leave the old strip behind.
+    commit_bottom_appbar(dock_hwnd, desired_total_px, prev);
 }
 
 pub fn new_desktop() {
@@ -580,100 +578,5 @@ pub fn open_tray_overflow() {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn empty_chord_is_rejected_without_injecting_keys() {
-        assert!(!send_chord(&[]));
-    }
-
-    #[test]
-    fn win_key_is_marked_extended() {
-        assert!(is_extended_key(VK_LWIN));
-        assert!(is_extended_key(VK_RWIN));
-        assert!(!is_extended_key(b'S' as u16));
-        assert!(!is_extended_key(VK_TAB));
-    }
-
-    #[test]
-    fn key_input_sets_extended_and_keyup_flags() {
-        let down = key_input(VK_LWIN, false, true);
-        let up = key_input(VK_LWIN, true, true);
-        let plain = key_input(b'S' as u16, false, false);
-        // SAFETY: these INPUT unions were just built by `key_input` with the
-        // keyboard variant active, so reading `ki` is well defined.
-        unsafe {
-            assert_eq!(down.Anonymous.ki.dwFlags, KEYEVENTF_EXTENDEDKEY);
-            assert_eq!(
-                up.Anonymous.ki.dwFlags,
-                KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP
-            );
-            assert_eq!(down.Anonymous.ki.wVk, VK_LWIN);
-            assert_eq!(plain.Anonymous.ki.dwFlags, 0);
-        }
-    }
-
-    #[test]
-    fn restore_broadcast_is_tagged_and_own_broadcast_is_not() {
-        assert_eq!(broadcast_wparam("restore"), 2);
-        assert_eq!(broadcast_wparam("RESTORE"), 2);
-        assert_eq!(broadcast_wparam("self"), 1);
-        assert_eq!(broadcast_wparam(""), 1);
-        assert_eq!(SELF_BROADCAST_WPARAM, 1);
-        assert_eq!(RESTORE_BROADCAST_WPARAM, 2);
-    }
-
-    #[test]
-    fn hide_observation_distinguishes_missing_hidden_and_visible_trays() {
-        use session::HideObservation;
-        assert_eq!(
-            classify_hide_observation(false, false, false),
-            HideObservation::MissingTaskbar
-        );
-        assert_eq!(
-            classify_hide_observation(true, false, false),
-            HideObservation::AlreadyHidden
-        );
-        assert_eq!(
-            classify_hide_observation(true, true, true),
-            HideObservation::HidVisible
-        );
-        assert_eq!(
-            classify_hide_observation(true, true, false),
-            HideObservation::StillVisible
-        );
-    }
-
-    #[test]
-    fn ensure_hidden_is_noop_after_session_teardown() {
-        session::end_replacement_session();
-        assert!(!session::replacement_active());
-        assert!(!ensure_hidden());
-    }
-
-    #[test]
-    fn end_replacement_order_tears_down_session_before_restore() {
-        let src = include_str!("taskbar.rs");
-        let fn_start = src
-            .find("pub fn end_replacement()")
-            .expect("end_replacement function");
-        let fn_end = (fn_start + 1200).min(src.len());
-        let body = &src[fn_start..fn_end];
-        let teardown = body
-            .find("session::end_replacement_session()")
-            .expect("session teardown call");
-        let guard = body
-            .find("END_REPLACEMENT_DONE.swap(true")
-            .expect("idempotent guard");
-        let restore = body
-            .find("restore_from_journal()")
-            .expect("restore_from_journal call");
-        let clean = body
-            .find("watchdog::notify_clean_exit()")
-            .expect("notify_clean_exit call");
-        assert!(teardown < guard);
-        assert!(guard < restore);
-        assert!(restore < clean);
-    }
-}
+#[path = "../tests/unit/taskbar_tests.rs"]
+mod tests;

@@ -1,0 +1,361 @@
+use crate::dock::dynamic_island::*;
+
+impl DynamicIslandWindow {
+    pub(crate) fn move_widget_order(&mut self, wid: &str, offset: i32) {
+        let moved = policy::move_widget(&self.page_ids, wid, offset);
+        if moved == self.page_ids {
+            return;
+        }
+        self.settings
+            .dynamic_island_widget_orders
+            .insert(self.monitor.device_name.clone(), moved);
+        self.save_and_broadcast();
+    }
+
+    /// Island-local keys: `Ctrl+1..9` jump to a page, `Ctrl+Left/Right` cycle pages,
+    /// `Ctrl+P` toggles the pin, `Esc` dismisses an overlay / collapses / unpins / closes,
+    /// `Tab`/`Shift+Tab` traverses actions/slots, `Enter`/`Space` activates or expands,
+    /// `Home`/`End` jumps to first/last page, and plain `Left/Right` pages.
+    pub(crate) fn handle_key(&mut self, vk: u16) {
+        if vk == VK_ESCAPE {
+            self.handle_escape();
+            return;
+        }
+        // SAFETY: plain key state queries.
+        let ctrl = unsafe { GetKeyState(i32::from(VK_CONTROL)) } < 0;
+        let shift = unsafe { GetKeyState(i32::from(VK_SHIFT)) } < 0;
+        if ctrl {
+            if self.current_presentation() == Presentation::Overlay {
+                return;
+            }
+            if let Some(page) = ctrl_digit_page(vk) {
+                if page < self.groups.len() && page != self.current_page {
+                    self.set_current_page(page, true);
+                }
+            } else if vk == VK_LEFT || vk == VK_RIGHT {
+                let delta = if vk == VK_LEFT { -1 } else { 1 };
+                let target = cycle_page_index(self.current_page, self.groups.len(), delta);
+                if target != self.current_page {
+                    self.set_current_page(target, true);
+                }
+            } else if vk == u16::from(b'P') {
+                self.toggle_pin();
+            }
+            return;
+        }
+        match self.current_presentation() {
+            Presentation::Minimal => {
+                if vk == VK_RETURN || vk == VK_SPACE {
+                    self.set_revealed(true);
+                }
+            }
+            Presentation::Overlay => {
+                if vk == VK_TAB {
+                    let count = self.overlay_button_count();
+                    self.hovered_action = island_key_cycle_index(self.hovered_action, count, shift);
+                    self.render_all();
+                } else if vk == VK_RETURN || vk == VK_SPACE {
+                    if let Some(btn) = self.hovered_overlay_button() {
+                        self.dispatch_overlay_button(btn);
+                    } else {
+                        self.activate_overlay_body();
+                    }
+                }
+            }
+            Presentation::Full => {
+                if vk == VK_LEFT {
+                    self.move_page(-1);
+                } else if vk == VK_RIGHT {
+                    self.move_page(1);
+                } else if vk == VK_HOME && !self.groups.is_empty() && self.current_page != 0 {
+                    self.set_current_page(0, true);
+                } else if vk == VK_END && self.groups.len() > 1 {
+                    let last = self.groups.len() - 1;
+                    if self.current_page != last {
+                        self.set_current_page(last, true);
+                    }
+                } else if vk == VK_TAB {
+                    let detail_btn_count = self
+                        .detail_layout
+                        .as_ref()
+                        .map_or(0, |layout| layout.buttons.len());
+                    if self.island.expanded && detail_btn_count > 0 {
+                        self.hovered_action =
+                            island_key_cycle_index(self.hovered_action, detail_btn_count, shift);
+                        self.render_all();
+                    } else if let Some(group) = self.groups.get(self.current_page)
+                        && group.len() > 1
+                    {
+                        if let Some(next_slot) =
+                            island_key_cycle_index(Some(self.focus_slot), group.len(), shift)
+                        {
+                            self.focus_slot = next_slot;
+                            self.detail_key.clear();
+                            self.render_all();
+                        }
+                    } else if self.groups.len() > 1 {
+                        self.move_page(if shift { -1 } else { 1 });
+                    }
+                } else if vk == VK_RETURN || vk == VK_SPACE {
+                    let detail_btn_count = self
+                        .detail_layout
+                        .as_ref()
+                        .map_or(0, |layout| layout.buttons.len());
+                    if self.island.expanded
+                        && let Some(action) = self.hovered_action
+                        && action < detail_btn_count
+                    {
+                        self.dispatch_detail_button(action);
+                    } else if has_expandable_content(self.page_ids.first().map(String::as_str)) {
+                        let expanded = self.island.expanded;
+                        self.set_expanded(!expanded);
+                    }
+                }
+            }
+        }
+    }
+
+    pub(crate) fn overlay_button_count(&self) -> usize {
+        let Some(overlay) = self.active_overlay.as_deref() else {
+            return 0;
+        };
+        island_overlay_layout(overlay.kind(), overlay.has_progress(), self.width_dips)
+            .buttons
+            .len()
+    }
+
+    pub(crate) fn hovered_overlay_button(&self) -> Option<IslandOverlayButton> {
+        let idx = self.hovered_action?;
+        let overlay = self.active_overlay.as_deref()?;
+        island_overlay_layout(overlay.kind(), overlay.has_progress(), self.width_dips)
+            .buttons
+            .get(idx)
+            .map(|(btn, _)| *btn)
+    }
+
+    pub(crate) fn handle_escape(&mut self) {
+        if self.active_overlay.is_some() {
+            self.finish_overlay();
+            return;
+        }
+        // Escape collapses the in-place details panel (shared state machine).
+        if self.island.pre_process_input(IslandInput::Escape) == InputDisposition::Consumed {
+            self.hovered_action = None;
+            self.pressed_action = None;
+            self.apply_glass_config();
+            self.relayout();
+            self.position_window();
+            self.render_all();
+            self.update_fast_tick();
+            return;
+        }
+        if self.pinned {
+            self.toggle_pin();
+        } else if self.revealed {
+            self.set_revealed(false);
+        }
+    }
+
+    pub(crate) fn destroy(self) {
+        crate::dock::unregister_island_wheel_hwnd(self.hwnd);
+        unsafe {
+            KillTimer(self.hwnd as HWND, TIMER_TRANSITION);
+            KillTimer(self.hwnd as HWND, TIMER_VISIBILITY);
+            KillTimer(self.hwnd as HWND, TIMER_WIDGETS);
+            KillTimer(self.hwnd as HWND, TIMER_ANIM);
+            KillTimer(self.hwnd as HWND, TIMER_HIDE_ANIM);
+            KillTimer(self.hwnd as HWND, TIMER_OVERLAY);
+            KillTimer(self.hwnd as HWND, TIMER_HOVER_EXPAND);
+            KillTimer(self.hwnd as HWND, TIMER_AUTO_CLOSE);
+            KillTimer(self.hwnd as HWND, TIMER_WAVEFORM);
+            KillTimer(self.hwnd as HWND, TIMER_GULP);
+            set_window_long_ptr(self.hwnd as HWND, GWLP_USERDATA, 0);
+            DestroyWindow(self.hwnd as HWND);
+        }
+    }
+}
+
+pub fn register_island_class() {
+    let class_name = wide("OpenTaskBarDynamicIsland");
+    let hinstance = unsafe { GetModuleHandleW(std::ptr::null()) };
+    let wc = WNDCLASSEXW {
+        cbSize: size_of::<WNDCLASSEXW>() as u32,
+        lpfnWndProc: Some(island_wnd_proc),
+        hInstance: hinstance,
+        hCursor: unsafe { LoadCursorW(std::ptr::null_mut(), IDC_ARROW) },
+        lpszClassName: class_name.as_ptr(),
+        ..unsafe { std::mem::zeroed() }
+    };
+    unsafe {
+        RegisterClassExW(&wc);
+    }
+}
+
+pub unsafe extern "system" fn island_wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    let Some(_wnd_guard) = IslandWndProcGuard::try_enter() else {
+        return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
+    };
+    let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *mut DynamicIslandWindow;
+    if ptr.is_null() {
+        return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
+    }
+    let state = unsafe { &mut *ptr };
+    match msg {
+        WM_MOUSEACTIVATE => MA_NOACTIVATE as isize,
+        WM_NCHITTEST => {
+            if state.settings.dynamic_island_style() == DynamicIslandStyle::Floating {
+                let x = loword_i16(lparam) as i32;
+                let y = hiword_i16(lparam) as i32;
+                let visible = state.visible_island_rect();
+                if x < visible.left || x >= visible.right || y < visible.top || y >= visible.bottom
+                {
+                    return HTTRANSPARENT as LRESULT;
+                }
+            }
+            HTCLIENT as LRESULT
+        }
+        WM_SETCURSOR => {
+            if state.hovered_btn.is_some()
+                || state.hovered_action.is_some()
+                || state.hovered_chip.is_some()
+                || state.hovered_overlay_btn.is_some()
+            {
+                unsafe {
+                    SetCursor(LoadCursorW(std::ptr::null_mut(), IDC_HAND));
+                }
+                return 1;
+            }
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+        }
+        WM_CAPTURECHANGED => {
+            state.handle_capture_changed();
+            0
+        }
+        WM_MOUSEMOVE => {
+            if is_modal_flyout_active() {
+                return 0;
+            }
+            state.handle_mouse_move(loword_i16(lparam), hiword_i16(lparam));
+            0
+        }
+        WM_MOUSELEAVE => {
+            if is_modal_flyout_active() {
+                return 0;
+            }
+            state.handle_mouse_leave();
+            0
+        }
+        WM_LBUTTONDOWN => {
+            if is_modal_flyout_active() {
+                return 0;
+            }
+            state.handle_lbutton_down(loword_i16(lparam), hiword_i16(lparam));
+            0
+        }
+        WM_LBUTTONUP => {
+            if is_modal_flyout_active() {
+                return 0;
+            }
+            state.handle_lbutton_up(loword_i16(lparam), hiword_i16(lparam));
+            0
+        }
+        WM_RBUTTONUP => {
+            if is_modal_flyout_active() {
+                return 0;
+            }
+            state.handle_rbutton_up();
+            0
+        }
+        WM_MOUSEWHEEL | WM_MOUSEHWHEEL => {
+            if is_modal_flyout_active() {
+                return 0;
+            }
+            let horizontal = msg == WM_MOUSEHWHEEL;
+            let delta = ((wparam >> 16) & 0xffff) as i16;
+            let shift = (wparam & MK_SHIFT) != 0;
+            if state
+                .wheel_dedup
+                .accept(WheelSource::Window, delta, horizontal, Instant::now())
+            {
+                state.handle_wheel(delta, horizontal, shift);
+            }
+            0
+        }
+        WM_APP_ISLAND_WHEEL_ROUTE => {
+            if is_modal_flyout_active() {
+                return 0;
+            }
+            // Same payload as the dock route: bit 0 = horizontal, the rest = delta.
+            let horizontal = (wparam & 1) != 0;
+            let delta = (wparam >> 1) as u32 as i16;
+            let (x, y) = crate::dock::layout::unpack_cursor_point(lparam);
+            let visible = state.visible_island_rect();
+            let inside =
+                x >= visible.left && x < visible.right && y >= visible.top && y < visible.bottom;
+            if inside
+                && state.is_visible
+                && state
+                    .wheel_dedup
+                    .accept(WheelSource::Hook, delta, horizontal, Instant::now())
+            {
+                let shift = unsafe { GetKeyState(i32::from(VK_SHIFT)) } < 0;
+                state.handle_wheel(delta, horizontal, shift);
+            }
+            0
+        }
+        WM_KEYDOWN => {
+            if is_modal_flyout_active() {
+                return 0;
+            }
+            state.handle_key(wparam as u16);
+            0
+        }
+        WM_TIMER => {
+            if is_modal_flyout_active() || state.flyout_open {
+                state.pause_modal_timers();
+                return 0;
+            }
+            if state.modal_paused {
+                state.resume_modal_timers();
+                return 0;
+            }
+            match wparam {
+                TIMER_VISIBILITY => state.refresh_visibility(),
+                TIMER_WIDGETS => state.fast_tick(),
+                TIMER_HIDE_ANIM => state.step_hide_animation(),
+                TIMER_ANIM => state.step_slide_animation(),
+                TIMER_OVERLAY => state.on_overlay_timer(),
+                TIMER_HOVER_EXPAND => state.on_hover_expand_timer(),
+                TIMER_AUTO_CLOSE => state.on_auto_close_timer(),
+                TIMER_WAVEFORM => state.step_waveform(),
+                TIMER_TRANSITION => state.step_transition(),
+                TIMER_GULP => state.step_gulp(),
+                _ => {}
+            }
+            0
+        }
+        WM_DROPFILES => {
+            if is_modal_flyout_active() {
+                // Still release the HDROP; the drop is ignored while a flyout is modal.
+                let _ = win32::extract_dropped_files(wparam);
+                return 0;
+            }
+            state.handle_drop_files(wparam);
+            0
+        }
+        WM_DESTROY => 0,
+        _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+    }
+}
+
+// ---- WS-D expanded-details policy / state machine ------------------------------
+// `DynamicIslandPolicy`, `TimedWidgetTile.DetailsRequested`, `GetDetails()`.
+// Kept alongside the native Win32 island host above so both renderers share one API.
+// Island visibility uses `opentaskbar_core::settings::DynamicIslandVisibilityMode`
+// directly; the old local `IslandVisibility` enum duplicated it and was only
+// used by a private copy of `should_show`.

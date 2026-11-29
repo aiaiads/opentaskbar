@@ -87,8 +87,7 @@ pub fn change_count() -> u64 {
 
 fn notify(change: PinChange) {
     CHANGE_COUNT.fetch_add(1, Ordering::Relaxed);
-    let listeners = LISTENERS.lock();
-    let Ok(listeners) = listeners else {
+    let Ok(listeners) = LISTENERS.lock() else {
         return;
     };
     for listener in listeners.iter() {
@@ -98,6 +97,7 @@ fn notify(change: PinChange) {
             log::warn("Taskbar pin listener failed.");
         }
     }
+    drop(listeners);
 }
 
 /// Reads and parses `HKCU\...\Taskband\Favorites`.
@@ -374,51 +374,16 @@ pub fn stop_watch() {
             windows_sys::Win32::System::Threading::SetEvent(stop as HANDLE);
         }
     }
-    if let Some(thread) = WATCH_THREAD
+    let thread = WATCH_THREAD
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .take()
-    {
+        .take();
+    if let Some(thread) = thread {
         let _ = thread.join();
     }
     // The stop event is closed by the watcher itself when its wait wakes.
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn taskband_blob_yields_packaged_aumids_at_both_alignments() {
-        let aumid = "Example.Product_0123456789abc!Client";
-        let mut blob = vec![0u8; 3];
-        for unit in aumid.encode_utf16() {
-            blob.extend_from_slice(&unit.to_le_bytes());
-        }
-        assert!(extract_aumids(&blob).contains(&aumid.to_owned()));
-
-        // Five leading zero bytes force the UTF-16 string to the odd byte offset.
-        let mut odd = vec![0u8; 5];
-        for unit in aumid.encode_utf16() {
-            odd.extend_from_slice(&unit.to_le_bytes());
-        }
-        assert!(extract_aumids(&odd).contains(&aumid.to_owned()));
-    }
-
-    #[test]
-    fn subscribe_registers_production_listener() {
-        let before = LISTENERS.lock().unwrap_or_else(|e| e.into_inner()).len();
-        subscribe(|_| {});
-        let after = LISTENERS.lock().unwrap_or_else(|e| e.into_inner()).len();
-        assert_eq!(after, before + 1);
-    }
-
-    #[test]
-    fn explorer_aumid_is_captured_with_word_boundaries() {
-        let mut blob = Vec::new();
-        for unit in " Microsoft.Windows.Explorer Shell".encode_utf16() {
-            blob.extend_from_slice(&unit.to_le_bytes());
-        }
-        assert!(extract_aumids(&blob).contains(&"Microsoft.Windows.Explorer".to_owned()));
-    }
-}
+#[path = "../../tests/unit/platform/taskbar_pin_monitor_tests.rs"]
+mod tests;
