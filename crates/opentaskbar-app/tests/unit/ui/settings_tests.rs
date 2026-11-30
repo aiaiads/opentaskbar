@@ -594,7 +594,7 @@ fn dock_hide_toggle_target_rows_match_search_row_ids() {
             .filter(|entry| entry.row_id == row_id)
             .collect();
         assert_eq!(hits.len(), 1, "expected one search entry for {row_id}");
-        assert!(matches!(hits[0].page, SettingsPage::Preferences));
+        assert!(matches!(hits[0].page, SettingsPage::Shortcuts));
         assert_eq!(hits[0].title, loc::t(row_id));
         assert_eq!(hits[0].section, loc::t("SectionHotkeys"));
     }

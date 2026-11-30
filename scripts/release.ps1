@@ -225,7 +225,7 @@ function Resolve-WixTool($Context) {
 
     if ($Context.InstallWix -and -not $tool) {
         Write-Host "Installing WiX .NET tool $($Context.WixVersion)..." -ForegroundColor Cyan
-        & dotnet tool install --global wix --version $Context.WixVersion
+        & dotnet tool install --global wix --version $Context.WixVersion | Out-Host
         if ($LASTEXITCODE -ne 0) { throw "Could not install the WiX .NET tool $($Context.WixVersion)." }
         $tool = Join-Path $env:USERPROFILE '.dotnet\tools\wix.exe'
     }
@@ -242,7 +242,7 @@ function Resolve-WixTool($Context) {
         $localDir = Join-Path $Context.Root "artifacts\tools\wix-$($Context.WixVersion)"
         if (-not (Test-Path -LiteralPath $localDir -PathType Container)) {
             Write-Host "Installing pinned WiX $($Context.WixVersion) into $localDir..." -ForegroundColor Cyan
-            & dotnet tool install --tool-path $localDir wix --version $Context.WixVersion
+            & dotnet tool install --tool-path $localDir wix --version $Context.WixVersion | Out-Host
             if ($LASTEXITCODE -ne 0) { throw "Could not install the pinned WiX tool into $localDir." }
         }
         $tool = Join-Path $localDir 'wix.exe'
@@ -254,7 +254,7 @@ function Resolve-WixTool($Context) {
         if (-not $Context.InstallWix) {
             throw "WiX UI extension $($Context.WixVersion) is missing (pass -InstallTool)."
         }
-        & $tool extension add -g "WixToolset.UI.wixext/$($Context.WixVersion)"
+        & $tool extension add -g "WixToolset.UI.wixext/$($Context.WixVersion)" | Out-Host
         if ($LASTEXITCODE -ne 0) { throw "Could not add the WiX UI extension." }
     }
     return $tool
