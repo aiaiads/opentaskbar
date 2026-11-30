@@ -134,7 +134,6 @@ panic = "warn"
 undocumented_unsafe_blocks = "warn"
 
 # Pedantic lints that are too noisy for the existing Win32/GPUI code base.
-assert_is_empty = "allow"
 cast_possible_truncation = "allow"
 cast_sign_loss = "allow"
 cast_precision_loss = "allow"
