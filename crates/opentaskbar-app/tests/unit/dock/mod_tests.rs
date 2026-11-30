@@ -365,8 +365,8 @@ fn background_pin_moves_only_the_explicitly_selected_legacy_pin() {
     assert_eq!(settings.pin_order.as_deref(), Some(&[other][..]));
 
     update_background_pin(&mut settings, &path.to_lowercase(), false);
-    assert!(settings.user_pinned_background_apps.is_empty());
-    assert!(settings.user_unpinned_apps.is_empty());
+    assert_eq!(settings.user_pinned_background_apps, [] as [std::string::String; 0]);
+    assert_eq!(settings.user_unpinned_apps, [] as [std::string::String; 0]);
 }
 
 #[test]
@@ -2484,7 +2484,7 @@ fn empty_exe_and_aumid_windows_isolate_by_hwnd_and_keep_hwnd_icon_key() {
 
     let slots = build_slots_for(&[], &[taskmgr, regedit], &[], &DockSettings::default());
     assert_eq!(slots.len(), 2);
-    assert!(slots[0].icon_source.is_empty());
+    assert_eq!(slots[0].icon_source, "");
     assert_eq!(slot_icon_key(&slots[0]).as_deref(), Some("hwnd:901"));
     assert_eq!(slot_icon_key(&slots[1]).as_deref(), Some("hwnd:902"));
 }
@@ -2796,7 +2796,7 @@ fn resolve_dock_monitors_handles_primary_default_and_all_monitors() {
         resolve_dock_monitors(&monitors, &mirror_only),
         vec![(m1, true), (m2, false)]
     );
-    assert!(resolve_dock_monitors(&[], &all).is_empty());
+    assert_eq!(resolve_dock_monitors(&[], &all), [] as [(platform::win32::MonitorInfo, bool); 0]);
 }
 
 #[test]
