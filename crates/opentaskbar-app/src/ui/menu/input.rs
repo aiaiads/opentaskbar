@@ -21,6 +21,10 @@ pub fn menu_key_action(msg: u32, wparam: WPARAM) -> MenuKeyAction {
         VK_ESCAPE => MenuKeyAction::Escape,
         VK_UP => MenuKeyAction::Up,
         VK_DOWN => MenuKeyAction::Down,
+        VK_PRIOR => MenuKeyAction::PageUp,
+        VK_NEXT => MenuKeyAction::PageDown,
+        VK_HOME => MenuKeyAction::Home,
+        VK_END => MenuKeyAction::End,
         VK_LEFT => MenuKeyAction::Left,
         VK_RIGHT => MenuKeyAction::Right,
         VK_RETURN | VK_SPACE => MenuKeyAction::Confirm,
@@ -37,10 +41,12 @@ pub fn menu_row_emphasis(
     (pointer_hover == Some(index) || keyboard, keyboard)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn create_pane_window(
     info: SessionInfo,
     entries: Vec<MenuEntry>,
     width_dips: f32,
+    viewport_h: i32,
     x: i32,
     y: i32,
     is_submenu: bool,
@@ -58,7 +64,10 @@ pub fn create_pane_window(
     // DWrite is mandatory: without text formats every row would render blank.
     // Bail before creating any HWND (and before the modal loop) on failure.
     let formats = formats.or_else(create_menu_formats)?;
-    let (menu_w, menu_h, row_rects) = measure_entries(&entries, width_dips, dpi);
+    let (menu_w, content_h, row_rects) = measure_entries(&entries, width_dips, dpi);
+    // The window is only as tall as the capped viewport; row_rects and
+    // `content_h` still describe the full unscrolled menu.
+    let viewport_h = viewport_h.max(1).min(content_h.max(1));
     let use_spatial_glass = border.glass_config.enabled;
     let base_ex_style =
         WS_EX_TOOLWINDOW | WS_EX_TOPMOST | if is_submenu { WS_EX_NOACTIVATE } else { 0 };
@@ -72,7 +81,7 @@ pub fn create_pane_window(
                 x,
                 y,
                 menu_w,
-                menu_h,
+                viewport_h,
                 std::ptr::null_mut(),
                 std::ptr::null_mut(),
                 hinstance,
@@ -105,7 +114,7 @@ pub fn create_pane_window(
                 0.0,
                 0.0,
                 menu_w as f32,
-                menu_h as f32,
+                viewport_h as f32,
                 (8.0 * dpi).round(),
                 dpi,
                 0.0,
@@ -134,7 +143,7 @@ pub fn create_pane_window(
             let acrylic = set_dwm_u32(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_TRANSIENTWINDOW);
             (
                 acrylic,
-                create_menu_d2d(hwnd, menu_w as u32, menu_h as u32, dpi, fmts),
+                create_menu_d2d(hwnd, menu_w as u32, viewport_h as u32, dpi, fmts),
                 None,
                 None,
                 None,
@@ -146,7 +155,7 @@ pub fn create_pane_window(
         set_dwm_u32(hwnd, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE);
         (
             false,
-            create_menu_d2d(hwnd, menu_w as u32, menu_h as u32, dpi, Some(formats)),
+            create_menu_d2d(hwnd, menu_w as u32, viewport_h as u32, dpi, Some(formats)),
             None,
             None,
             None,
@@ -172,9 +181,12 @@ pub fn create_pane_window(
             left: x,
             top: y,
             right: x + menu_w,
-            bottom: y + menu_h,
+            bottom: y + viewport_h,
         },
         entries,
+        content_h,
+        viewport_h,
+        scroll_y: 0,
         row_rects,
         hovered: None,
         keyboard_index: None,
@@ -193,7 +205,7 @@ pub fn create_pane_window(
     unsafe {
         set_window_long_ptr(hwnd, GWLP_USERDATA, ptr);
         let flags = SWP_SHOWWINDOW | if is_submenu { SWP_NOACTIVATE } else { 0 };
-        SetWindowPos(hwnd, HWND_TOPMOST, x, y, menu_w, menu_h, flags);
+        SetWindowPos(hwnd, HWND_TOPMOST, x, y, menu_w, viewport_h, flags);
         if !is_submenu {
             ShowWindow(hwnd, SW_SHOW);
             SetForegroundWindow(hwnd);
@@ -250,13 +262,19 @@ pub fn show_popup_menu_at_point(
         menu_max_width_dips(),
         Some(&formats),
     );
-    let (menu_w, menu_h, _) = measure_entries(entries, menu_width_dips, dpi);
+    let (menu_w, content_h, _) = measure_entries(entries, menu_width_dips, dpi);
     let work = ScreenRect {
         left: work_area.left,
         top: work_area.top,
         right: work_area.right,
         bottom: work_area.bottom,
     };
+    // Cap the viewport before placement: a menu taller than the monitor must
+    // still be placed inside the work area, with its lower rows reachable by
+    // scrolling instead of leaving the screen.
+    let margin = (8.0 * dpi).round() as i32;
+    let menu_h =
+        capped_viewport_height_px(content_h, work.bottom.saturating_sub(work.top), margin, dpi);
     let (x, y) = compute_popup_origin(point, menu_w, menu_h, work, dpi, anchor);
 
     let mut session = Box::new(MenuSession {
@@ -278,6 +296,7 @@ pub fn show_popup_menu_at_point(
         session_info,
         entries.to_vec(),
         menu_width_dips,
+        menu_h,
         x,
         y,
         false,
@@ -398,10 +417,8 @@ unsafe extern "system" fn menu_wnd_proc(
                 }
             }
             let next = unsafe {
-                (*pane_ptr)
-                    .row_rects
-                    .iter()
-                    .position(|r| r.as_ref().is_some_and(|rc| pt_in_rect(rc, x, y)))
+                let pane = &*pane_ptr;
+                hit_row_index(&pane.row_rects, pane.scroll_y, pane.viewport_h, x, y)
             };
             if next != unsafe { (*pane_ptr).hovered } {
                 unsafe {
@@ -478,10 +495,8 @@ unsafe extern "system" fn menu_wnd_proc(
             let x = (lparam as u32 & 0xffff) as i16 as i32;
             let y = ((lparam as u32 >> 16) & 0xffff) as i16 as i32;
             let idx = unsafe {
-                (*pane_ptr)
-                    .row_rects
-                    .iter()
-                    .position(|r| r.as_ref().is_some_and(|rc| pt_in_rect(rc, x, y)))
+                let pane = &*pane_ptr;
+                hit_row_index(&pane.row_rects, pane.scroll_y, pane.viewport_h, x, y)
             };
             if let Some(idx) = idx {
                 enum ClickAction {
@@ -520,6 +535,38 @@ unsafe extern "system" fn menu_wnd_proc(
             }
             0
         }
+        WM_MOUSEWHEEL => {
+            // Wheel scrolling over a capped menu reveals the rows below the
+            // viewport (including the final Exit command).
+            let (_, _, row_h_px, _) = snapped_metrics_px(unsafe { (*pane_ptr).dpi });
+            let max_scroll = unsafe { (*pane_ptr).content_h - (*pane_ptr).viewport_h }.max(0);
+            if max_scroll > 0 {
+                let delta = ((wparam >> 16) & 0xffff) as i16;
+                let step = wheel_scroll_delta_px(delta, row_h_px);
+                let next = unsafe {
+                    clamp_scroll_y(
+                        (*pane_ptr).scroll_y.saturating_add(step),
+                        (*pane_ptr).content_h,
+                        (*pane_ptr).viewport_h,
+                    )
+                };
+                if next != unsafe { (*pane_ptr).scroll_y } {
+                    unsafe {
+                        (*pane_ptr).scroll_y = next;
+                        (*pane_ptr).hovered = None;
+                    }
+                    if !session_ptr.is_null() {
+                        unsafe {
+                            (*session_ptr).close_submenu();
+                        }
+                    }
+                    unsafe {
+                        InvalidateRect(hwnd, std::ptr::null(), 0);
+                    }
+                }
+            }
+            0
+        }
         WM_KEYDOWN => {
             let action = menu_key_action(msg, wparam);
             if action == MenuKeyAction::Other {
@@ -551,9 +598,37 @@ unsafe extern "system" fn menu_wnd_proc(
                         invalidate = true;
                     }
                 }
-                MenuKeyAction::Up | MenuKeyAction::Down => {
-                    let delta = if action == MenuKeyAction::Up { -1 } else { 1 };
-                    let next = keyboard_step(&entries, cursor, delta);
+                MenuKeyAction::Up
+                | MenuKeyAction::Down
+                | MenuKeyAction::PageUp
+                | MenuKeyAction::PageDown
+                | MenuKeyAction::Home
+                | MenuKeyAction::End => {
+                    let (_, _, row_h_px, _) = snapped_metrics_px(unsafe { (*pane_ptr).dpi });
+                    let page_rows =
+                        ((unsafe { (*pane_ptr).viewport_h }).max(1) / row_h_px.max(1)).max(1);
+                    let next = menu_keyboard_target(&entries, cursor, action, page_rows as usize);
+                    let pad_y = (PAD_Y_DIPS * (unsafe { (*pane_ptr).dpi }).max(0.5)).round() as i32;
+                    if let Some(next) = next
+                        && let Some(rc) =
+                            unsafe { (&*pane_ptr).row_rects.get(next).copied().flatten() }
+                    {
+                        let scrolled = scroll_y_for_row(
+                            &rc,
+                            unsafe { (*pane_ptr).scroll_y },
+                            unsafe { (*pane_ptr).viewport_h },
+                            pad_y,
+                        );
+                        let scrolled =
+                            clamp_scroll_y(scrolled, unsafe { (*pane_ptr).content_h }, unsafe {
+                                (*pane_ptr).viewport_h
+                            });
+                        if scrolled != unsafe { (*pane_ptr).scroll_y } {
+                            unsafe {
+                                (*pane_ptr).scroll_y = scrolled;
+                            }
+                        }
+                    }
                     unsafe {
                         (*pane_ptr).keyboard_index = next;
                     }

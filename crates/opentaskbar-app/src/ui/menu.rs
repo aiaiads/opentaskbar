@@ -30,10 +30,11 @@ use windows::Win32::Graphics::Direct2D::Common::{
     D2D_RECT_F, D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_PIXEL_FORMAT,
 };
 use windows::Win32::Graphics::Direct2D::{
-    D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_FACTORY_TYPE_SINGLE_THREADED,
+    D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+    D2D1_BITMAP_PROPERTIES, D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_FACTORY_TYPE_SINGLE_THREADED,
     D2D1_HWND_RENDER_TARGET_PROPERTIES, D2D1_PRESENT_OPTIONS_NONE, D2D1_RENDER_TARGET_PROPERTIES,
     D2D1_ROUNDED_RECT, D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, D2D1CreateFactory, ID2D1Factory,
-    ID2D1HwndRenderTarget, ID2D1RenderTarget,
+    ID2D1HwndRenderTarget, ID2D1RenderTarget, ID2D1SolidColorBrush,
 };
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL,
@@ -53,8 +54,8 @@ use windows_sys::Win32::Graphics::Dwm::{
 use windows_sys::Win32::Graphics::Gdi::{BeginPaint, EndPaint, InvalidateRect, PAINTSTRUCT};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_RETURN, VK_RIGHT,
-    VK_SPACE, VK_UP,
+    TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_DOWN, VK_END, VK_ESCAPE, VK_HOME, VK_LEFT,
+    VK_NEXT, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_SPACE, VK_UP,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetClientRect, GetCursorPos,
@@ -62,7 +63,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     HWND_TOPMOST, IDC_ARROW, IDC_HAND, LoadCursorW, MF_BYPOSITION, SW_SHOW, SWP_NOACTIVATE,
     SWP_SHOWWINDOW, SendMessageW, SetCursor, SetForegroundWindow, SetWindowPos, ShowWindow,
     WM_ACTIVATE, WM_CLOSE, WM_COMMAND, WM_ERASEBKGND, WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONUP,
-    WM_MOUSEMOVE, WM_PAINT, WM_SETCURSOR, WM_SYSCOMMAND, WS_EX_NOACTIVATE,
+    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_SETCURSOR, WM_SYSCOMMAND, WS_EX_NOACTIVATE,
     WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
@@ -95,12 +96,48 @@ const ROW_H_DIPS: f32 = 32.0;
 const SEP_H_DIPS: f32 = 9.0;
 const PAD_X_DIPS: f32 = 5.0;
 const PAD_Y_DIPS: f32 = 5.0;
+/// Maximum popup-menu viewport height in DIPs. Taller menus keep their full
+/// content but scroll inside a window that always fits on the monitor.
+const MENU_MAX_H_DIPS: f32 = 600.0;
 /// Time the pointer is allowed to travel from a parent row into the submenu
 /// before the submenu is considered abandoned.
 const SUBMENU_HOVER_GRACE_MS: u64 = 200;
 
+/// Optional icon image for a menu row, supplied by the caller when the row
+/// should show an app's own button image instead of a Fluent glyph. Pixels are
+/// top-down straight (unpremultiplied) BGRA32, as produced by the icon cache.
+#[derive(Clone, Debug)]
+pub struct MenuBitmap {
+    pub width: u32,
+    pub height: u32,
+    pub bgra: std::sync::Arc<[u8]>,
+}
+
+impl MenuBitmap {
+    #[must_use]
+    pub fn new(width: u32, height: u32, bgra: impl Into<std::sync::Arc<[u8]>>) -> Self {
+        Self {
+            width,
+            height,
+            bgra: bgra.into(),
+        }
+    }
+
+    #[must_use]
+    pub fn is_usable(&self) -> bool {
+        self.width > 0
+            && self.height > 0
+            && (self.width as usize)
+                .checked_mul(self.height as usize)
+                .is_some_and(|px| px.checked_mul(4).is_some_and(|len| self.bgra.len() >= len))
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MenuIcon {
+    /// No glyph at all: the icon column is left blank and the label keeps its
+    /// usual alignment. Used for app-provided entries with no own image.
+    None,
     Search,
     Settings,
     Activity,
@@ -127,6 +164,8 @@ pub enum MenuEntry {
     Item {
         id: u32,
         icon: MenuIcon,
+        /// Optional app-supplied image drawn in the icon column in place of a glyph.
+        image: Option<MenuBitmap>,
         label: String,
         shortcut: Option<String>,
         destructive: bool,
@@ -141,9 +180,21 @@ pub enum MenuEntry {
 
 impl MenuEntry {
     pub fn item(id: u32, icon: MenuIcon, label: impl Into<String>) -> Self {
+        Self::item_with_image(id, icon, None, label)
+    }
+
+    /// Item with an app-supplied icon image. The image takes precedence over
+    /// `icon`; when absent, `MenuIcon::None` leaves the column blank.
+    pub fn item_with_image(
+        id: u32,
+        icon: MenuIcon,
+        image: Option<MenuBitmap>,
+        label: impl Into<String>,
+    ) -> Self {
         Self::Item {
             id,
             icon,
+            image,
             label: label.into(),
             shortcut: None,
             destructive: false,
@@ -159,6 +210,7 @@ impl MenuEntry {
         Self::Item {
             id,
             icon,
+            image: None,
             label: label.into(),
             shortcut: Some(shortcut.into()),
             destructive: false,
@@ -169,6 +221,7 @@ impl MenuEntry {
         Self::Item {
             id,
             icon,
+            image: None,
             label: label.into(),
             shortcut: None,
             destructive: true,
@@ -326,6 +379,12 @@ pub(crate) struct MenuPane {
     acrylic: bool,
     screen_rect: RECT,
     entries: Vec<MenuEntry>,
+    /// Full, unscrolled content height in physical pixels (all rows).
+    content_h: i32,
+    /// Viewport height in physical pixels; the HWND is never taller than this.
+    viewport_h: i32,
+    /// Scroll offset in physical pixels into `content_h`.
+    scroll_y: i32,
     row_rects: Vec<Option<RECT>>,
     hovered: Option<usize>,
     /// Keyboard cursor over selectable rows; independent of hover so mouse and
@@ -369,6 +428,10 @@ pub(crate) enum MenuKeyAction {
     Escape,
     Up,
     Down,
+    PageUp,
+    PageDown,
+    Home,
+    End,
     Left,
     Right,
     Confirm,
@@ -456,10 +519,18 @@ impl MenuSession {
             sub_formats.as_ref(),
         );
         let dpi = self.dpi.max(0.5);
-        let (sub_w, sub_h, _) = measure_entries(&items, sub_width_dips, dpi);
+        let (sub_w, sub_content_h, _) = measure_entries(&items, sub_width_dips, dpi);
         let (work_area, _) =
             crate::ui::flyout::monitor_work_area_at(root.screen_rect.left, root.screen_rect.top);
         let margin = (8.0 * dpi).round() as i32;
+        // Submenus use the same capped viewport as root menus; a deeply nested
+        // menu never grows past the monitor it is shown on.
+        let sub_h = capped_viewport_height_px(
+            sub_content_h,
+            work_area.bottom.saturating_sub(work_area.top),
+            margin,
+            dpi,
+        );
         let pad_y = (PAD_Y_DIPS * dpi).round() as i32;
         let ideal_y = root.screen_rect.top + row_rect.top - pad_y;
         let placement = place_popup(PlacementRequest {
@@ -488,6 +559,7 @@ impl MenuSession {
             info,
             items,
             sub_width_dips,
+            sub_h,
             placement.rect.left,
             placement.rect.top,
             true,
@@ -531,13 +603,15 @@ impl MenuSession {
     }
 }
 
-/// Copies the screen-space rect of a parent pane's row (if any).
+/// Copies the screen-space rect of a parent pane's row (if any), shifted by the
+/// current scroll offset so submenus align with the row the user actually sees.
 fn row_rects_row(pane: &MenuPane, idx: usize) -> Option<RECT> {
-    pane.row_rects
-        .get(idx)
-        .copied()
-        .flatten()
-        .map(|row| screen_row_rect(&pane.screen_rect, &row))
+    pane.row_rects.get(idx).copied().flatten().map(|row| {
+        let mut shifted = row;
+        shifted.top -= pane.scroll_y;
+        shifted.bottom -= pane.scroll_y;
+        screen_row_rect(&pane.screen_rect, &shifted)
+    })
 }
 
 impl MenuPane {
@@ -566,6 +640,8 @@ impl MenuPane {
         let hovered = self.hovered;
         let keyboard_index = self.keyboard_index;
         let open_submenu_idx = self.open_submenu_idx;
+        let scroll_y = self.scroll_y;
+        let viewport_h = self.viewport_h;
         let entries = &self.entries;
         let row_rects = &self.row_rects;
         if let Some(ref mut fg) = self.dcomp_fg {
@@ -586,6 +662,8 @@ impl MenuPane {
                     hovered,
                     keyboard_index,
                     open_submenu_idx,
+                    scroll_y,
+                    viewport_h,
                 )
             });
         }
@@ -631,6 +709,8 @@ impl MenuPane {
             self.hovered,
             self.keyboard_index,
             self.open_submenu_idx,
+            self.scroll_y,
+            self.viewport_h,
         );
         unsafe {
             let end_res = rt.EndDraw(None, None);

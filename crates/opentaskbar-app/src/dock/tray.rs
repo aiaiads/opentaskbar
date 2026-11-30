@@ -98,6 +98,7 @@ fn remap_entries_inner(
             MenuEntry::Item {
                 id,
                 icon,
+                image,
                 label,
                 shortcut,
                 destructive,
@@ -106,6 +107,7 @@ fn remap_entries_inner(
                 items.push(MenuEntry::Item {
                     id: remapped,
                     icon,
+                    image,
                     label,
                     shortcut,
                     destructive,

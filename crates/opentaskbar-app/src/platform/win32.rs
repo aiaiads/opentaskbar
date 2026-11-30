@@ -1237,6 +1237,7 @@ pub fn show_app_context_menu(
     running: bool,
     settings: &DockSettings,
     anchor: Option<crate::ui::menu::MenuAnchor>,
+    app_image: Option<menu::MenuBitmap>,
 ) -> AppContextAction {
     let mut group_items: Vec<MenuEntry> = settings
         .app_groups
@@ -1251,14 +1252,14 @@ pub fn show_app_context_menu(
             if member {
                 MenuEntry::with_shortcut(
                     APP_MENU_GROUP_TOGGLE_BASE + i as u32,
-                    MenuIcon::Layers,
+                    MenuIcon::None,
                     g.name.clone(),
                     loc::t("WidgetInstalled"),
                 )
             } else {
                 MenuEntry::item(
                     APP_MENU_GROUP_TOGGLE_BASE + i as u32,
-                    MenuIcon::Layers,
+                    MenuIcon::None,
                     g.name.clone(),
                 )
             }
@@ -1269,46 +1270,53 @@ pub fn show_app_context_menu(
     }
     group_items.push(MenuEntry::item(
         APP_MENU_GROUP_CREATE,
-        MenuIcon::Plus,
+        MenuIcon::None,
         loc::t("NewGroup"),
     ));
 
-    let mut entries = vec![
-        MenuEntry::item(APP_MENU_OPEN, MenuIcon::Play, app_name),
+    // The app-labelled row is the only app-specific entry that shows an image:
+    // the clicked app's own button icon when one was loaded, otherwise nothing.
+    let mut entries = vec![MenuEntry::item_with_image(
+        APP_MENU_OPEN,
+        MenuIcon::None,
+        app_image,
+        app_name,
+    )];
+    entries.extend([
         MenuEntry::with_shortcut(
             APP_MENU_NEW_WINDOW,
-            MenuIcon::Plus,
+            MenuIcon::None,
             loc::t("NewInstance"),
             "Shift+Click",
         ),
         MenuEntry::with_shortcut(
             APP_MENU_ADMIN,
-            MenuIcon::Shield,
+            MenuIcon::None,
             loc::t("RunAsAdmin"),
             "Ctrl+Shift",
         ),
         MenuEntry::Separator,
         MenuEntry::item(
             APP_MENU_TOGGLE_PIN,
-            MenuIcon::Pin,
+            MenuIcon::None,
             if pinned {
                 loc::t("Unpin")
             } else {
                 loc::t("PinApplication")
             },
         ),
-        MenuEntry::submenu(MenuIcon::Layers, loc::t("AppGroups"), group_items),
-    ];
+        MenuEntry::submenu(MenuIcon::None, loc::t("AppGroups"), group_items),
+    ]);
     if running {
         entries.push(MenuEntry::Separator);
         entries.push(MenuEntry::item(
             APP_MENU_CLOSE,
-            MenuIcon::Close,
+            MenuIcon::None,
             loc::t("CloseWindow"),
         ));
         entries.push(MenuEntry::destructive(
             APP_MENU_TERMINATE,
-            MenuIcon::Power,
+            MenuIcon::None,
             loc::t("Terminate"),
         ));
     }
@@ -1337,7 +1345,7 @@ pub fn show_app_context_menu(
                         .borrow_mut()
                         .insert(id, (list.session_id, entry.command_id));
                 });
-                jump_items.push(MenuEntry::item(id, MenuIcon::Folder, entry.title.clone()));
+                jump_items.push(MenuEntry::item(id, MenuIcon::None, entry.title.clone()));
             }
         }
         if !jump_items.is_empty() {
@@ -1368,11 +1376,7 @@ pub fn show_app_context_menu(
                                 }
                                 APP_NATIVE_MENU_COMMANDS
                                     .with(|commands| commands.borrow_mut().insert(new_id, id));
-                                native_items.push(MenuEntry::item(
-                                    new_id,
-                                    MenuIcon::Terminal,
-                                    label,
-                                ));
+                                native_items.push(MenuEntry::item(new_id, MenuIcon::None, label));
                             }
                         }
                         let _ = label;
@@ -1386,7 +1390,7 @@ pub fn show_app_context_menu(
                 }
                 APP_NATIVE_MENU_COMMANDS
                     .with(|commands| commands.borrow_mut().insert(id, command_id));
-                native_items.push(MenuEntry::item(id, MenuIcon::Terminal, label));
+                native_items.push(MenuEntry::item(id, MenuIcon::None, label));
             }
             if !native_items.is_empty() {
                 // App's own menu items live directly in this context menu, never

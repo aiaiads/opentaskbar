@@ -1,12 +1,14 @@
 use super::{
-    BorderStyle, MENU_LABEL_SHORTCUT_GAP_DIPS, MENU_MAX_W_DIPS, MENU_W_DIPS, MenuAnchor,
-    MenuCloseAction, MenuEdge, MenuEntry, MenuIcon, MenuKeyAction, MenuWndProcGuard,
-    NATIVE_SYS_COMMAND_FLAG, PAD_X_DIPS, SUBMENU_HOVER_GRACE_MS, compute_menu_width_dips,
-    compute_menu_width_dips_with, compute_popup_origin, create_menu_formats, encode_native_command,
-    estimate_text_width_dips, has_renderer, keyboard_step, measure_entries,
-    measure_text_width_dwrite, menu_close_action, menu_key_action, menu_max_width_dips,
-    menu_monitor_point, pt_in_rect, screen_row_rect, selectable_indices, should_close_submenu,
-    show_popup_menu_at_point, take_explicit_menu_origin, to_app_icon, with_explicit_menu_origin,
+    BorderStyle, MENU_LABEL_SHORTCUT_GAP_DIPS, MENU_MAX_H_DIPS, MENU_MAX_W_DIPS, MENU_W_DIPS,
+    MenuAnchor, MenuCloseAction, MenuEdge, MenuEntry, MenuIcon, MenuKeyAction, MenuWndProcGuard,
+    NATIVE_SYS_COMMAND_FLAG, PAD_X_DIPS, SUBMENU_HOVER_GRACE_MS, capped_viewport_height_px,
+    clamp_scroll_y, compute_menu_width_dips, compute_menu_width_dips_with, compute_popup_origin,
+    create_menu_formats, encode_native_command, estimate_text_width_dips, has_renderer,
+    hit_row_index, keyboard_step, measure_entries, measure_text_width_dwrite, menu_close_action,
+    menu_key_action, menu_keyboard_target, menu_max_width_dips, menu_monitor_point, pt_in_rect,
+    screen_row_rect, scroll_y_for_row, selectable_indices, should_close_submenu,
+    show_popup_menu_at_point, take_explicit_menu_origin, to_app_icon, visible_row_bounds_dips,
+    wheel_scroll_delta_px, with_explicit_menu_origin,
 };
 use crate::design::icons::AppIcon;
 use crate::platform::win32::MonitorInfo;
@@ -15,7 +17,8 @@ use windows::Win32::Foundation::RECT as WinRect;
 
 use windows_sys::Win32::Foundation::{POINT, RECT};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    VK_DOWN, VK_END, VK_ESCAPE, VK_LEFT, VK_RETURN, VK_RIGHT, VK_SPACE, VK_UP,
+    VK_DOWN, VK_END, VK_ESCAPE, VK_HOME, VK_LEFT, VK_NEXT, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_SPACE,
+    VK_UP,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{WM_CLOSE, WM_KEYDOWN, WM_PAINT};
 
@@ -70,6 +73,62 @@ fn measure_entries_marks_separators_and_hit_testing_is_half_open() {
     assert!(pt_in_rect(&rc, rc.left, rc.top));
     assert!(!pt_in_rect(&rc, rc.right, rc.top));
     assert!(!pt_in_rect(&rc, rc.left, rc.bottom));
+}
+
+#[test]
+fn no_icon_entries_hit_test_and_keep_label_alignment() {
+    // A no-icon row occupies exactly the same geometry as a glyph row, so its
+    // label starts at the same left inset and hit-testing behaves identically.
+    let glyph = MenuEntry::item(1, MenuIcon::Search, "Glyph");
+    let no_icon = MenuEntry::item(2, MenuIcon::None, "None");
+    let (w, _h, rects) = measure_entries(&[glyph, no_icon], 256.0, 1.0);
+    assert_eq!(w, 256);
+    assert_eq!(rects.len(), 2);
+    let (Some(first), Some(second)) = (rects[0], rects[1]) else {
+        panic!("both rows must be selectable");
+    };
+    assert_eq!(first.right - first.left, second.right - second.left);
+    assert_eq!(first.bottom - first.top, second.bottom - second.top);
+    assert_eq!(second.top, first.bottom);
+    let rc = second;
+    assert!(pt_in_rect(&rc, rc.left + 36, rc.top + 4));
+    assert_eq!(to_app_icon(MenuIcon::None), None);
+    assert_eq!(
+        selectable_indices(&[MenuEntry::item(1, MenuIcon::None, "x")]),
+        vec![0]
+    );
+}
+
+#[test]
+fn app_entry_carries_its_own_image_when_supplied() {
+    let bgra: std::sync::Arc<[u8]> = std::sync::Arc::from(vec![255u8; 4 * 32 * 32]);
+    let image = super::MenuBitmap::new(32, 32, bgra.clone());
+    assert!(image.is_usable());
+    let entry = MenuEntry::item_with_image(7, MenuIcon::None, Some(image.clone()), "My App");
+    let MenuEntry::Item {
+        icon,
+        image: got,
+        label,
+        ..
+    } = entry
+    else {
+        panic!("app row must be an item");
+    };
+    assert_eq!(icon, MenuIcon::None);
+    assert_eq!(label, "My App");
+    let got = got.expect("app image must be threaded through");
+    assert_eq!((got.width, got.height), (32, 32));
+    assert_eq!(got.bgra.len(), bgra.len());
+
+    // A malformed image is treated as absent rather than drawn as garbage.
+    let bad_bytes: std::sync::Arc<[u8]> = std::sync::Arc::from(vec![0u8; 4]);
+    let bad = super::MenuBitmap::new(32, 32, bad_bytes);
+    assert!(!bad.is_usable());
+    let entry = MenuEntry::item_with_image(8, MenuIcon::None, Some(bad), "Bad App");
+    let MenuEntry::Item { image, .. } = entry else {
+        panic!("app row must be an item");
+    };
+    assert!(image.is_some_and(|img| !img.is_usable()));
 }
 
 #[test]
@@ -333,7 +392,19 @@ fn keyboard_action_accepts_arrows_enter_space_and_escape() {
     );
     assert_eq!(
         menu_key_action(WM_KEYDOWN, VK_END as usize),
-        MenuKeyAction::Other
+        MenuKeyAction::End
+    );
+    assert_eq!(
+        menu_key_action(WM_KEYDOWN, VK_HOME as usize),
+        MenuKeyAction::Home
+    );
+    assert_eq!(
+        menu_key_action(WM_KEYDOWN, VK_PRIOR as usize),
+        MenuKeyAction::PageUp
+    );
+    assert_eq!(
+        menu_key_action(WM_KEYDOWN, VK_NEXT as usize),
+        MenuKeyAction::PageDown
     );
     assert_eq!(
         menu_key_action(WM_PAINT, VK_DOWN as usize),
@@ -366,8 +437,10 @@ fn screen_row_rect_translates_pane_local_rows() {
 
 #[test]
 fn new_menu_icons_map_to_expected_app_icons() {
-    assert_eq!(to_app_icon(MenuIcon::Bell), AppIcon::Bell);
-    assert_eq!(to_app_icon(MenuIcon::Focus), AppIcon::Moon);
+    assert_eq!(to_app_icon(MenuIcon::Bell), Some(AppIcon::Bell));
+    assert_eq!(to_app_icon(MenuIcon::Focus), Some(AppIcon::Moon));
+    // No-icon rows have no glyph to map.
+    assert_eq!(to_app_icon(MenuIcon::None), None);
 }
 
 #[test]
@@ -807,4 +880,202 @@ fn turkish_menu_strings_fit_with_zero_truncation() {
             }
         }
     }
+}
+
+#[test]
+fn viewport_height_is_capped_by_dip_limit_and_monitor_work_area() {
+    // Tall menu on a normal monitor: the DIP cap wins.
+    assert_eq!(
+        capped_viewport_height_px(1_200, 1_040, 8, 1.0),
+        MENU_MAX_H_DIPS as i32
+    );
+    // Short menu: full content height is kept (no needless empty space).
+    assert_eq!(capped_viewport_height_px(320, 1_040, 8, 1.0), 320);
+    // Monitor shorter than the cap: the work area wins.
+    assert_eq!(capped_viewport_height_px(1_200, 400, 8, 1.0), 384);
+    // The cap scales with DPI so its on-screen size stays constant.
+    assert_eq!(capped_viewport_height_px(2_000, 2_160, 16, 2.0), 1_200);
+    // Degenerate geometry never yields a zero-height HWND.
+    assert_eq!(capped_viewport_height_px(0, 0, 0, 1.0), 1);
+}
+
+#[test]
+fn wheel_scroll_is_row_aligned_and_clamped_to_content() {
+    assert_eq!(wheel_scroll_delta_px(120, 40), -40);
+    assert_eq!(wheel_scroll_delta_px(-120, 40), 40);
+    assert_eq!(wheel_scroll_delta_px(240, 40), -80);
+    assert_eq!(wheel_scroll_delta_px(1, 40), 0);
+
+    assert_eq!(clamp_scroll_y(-5, 1_000, 600), 0);
+    assert_eq!(clamp_scroll_y(500, 1_000, 600), 400);
+    assert_eq!(clamp_scroll_y(900, 1_000, 600), 400);
+    assert_eq!(clamp_scroll_y(120, 300, 600), 0);
+}
+
+#[test]
+fn scrolling_and_end_key_reach_the_last_row_of_a_tall_menu() {
+    let entries: Vec<MenuEntry> = (0..24)
+        .map(|i| MenuEntry::item(i, MenuIcon::None, format!("Item {i}")))
+        .collect();
+    let (w, content_h, rects) = measure_entries(&entries, 256.0, 1.0);
+    assert_eq!(w, 256);
+    let viewport_h = capped_viewport_height_px(content_h, 768, 8, 1.0);
+    assert!(
+        viewport_h < content_h,
+        "the test menu must actually overflow"
+    );
+    let pad_y = 5;
+
+    // End selects the last selectable row and scrolls it fully into view.
+    let last = menu_keyboard_target(&entries, Some(0), MenuKeyAction::End, 8).expect("last row");
+    assert_eq!(last, entries.len() - 1);
+    let scroll_y = clamp_scroll_y(
+        scroll_y_for_row(&rects[last].expect("last row rect"), 0, viewport_h, pad_y),
+        content_h,
+        viewport_h,
+    );
+    assert_eq!(scroll_y, content_h - viewport_h);
+    let visible = rects[last]
+        .and_then(|rc| {
+            visible_row_bounds_dips(
+                rc.top as f32,
+                rc.bottom as f32,
+                scroll_y as f32,
+                viewport_h as f32,
+            )
+        })
+        .expect("last row must be visible");
+    assert!(visible.1 <= viewport_h as f32 && visible.0 >= 0.0);
+
+    // A wheel notch moves one snapped row; repeated notches stop at the bottom.
+    let row_h = 32;
+    let mut scroll = 0;
+    for _ in 0..100 {
+        scroll = clamp_scroll_y(
+            scroll + wheel_scroll_delta_px(-120, row_h),
+            content_h,
+            viewport_h,
+        );
+    }
+    assert_eq!(scroll, content_h - viewport_h);
+}
+
+#[test]
+fn hit_testing_and_painting_share_the_scroll_offset() {
+    let entries: Vec<MenuEntry> = (0..20)
+        .map(|i| MenuEntry::item(i, MenuIcon::None, format!("Item {i}")))
+        .collect();
+    let (_, content_h, rects) = measure_entries(&entries, 256.0, 1.0);
+    let viewport_h = capped_viewport_height_px(content_h, 400, 8, 1.0);
+    let scroll_y = clamp_scroll_y(320, content_h, viewport_h);
+    assert_eq!(scroll_y, content_h - viewport_h);
+
+    // The pointer is converted into content space before hit-testing.
+    let expected = ((10 + scroll_y - 5) / 32) as usize;
+    assert_eq!(
+        hit_row_index(&rects, scroll_y, viewport_h, 20, 10),
+        Some(expected)
+    );
+    assert_eq!(hit_row_index(&rects, scroll_y, viewport_h, 20, -1), None);
+    assert_eq!(
+        hit_row_index(&rects, scroll_y, viewport_h, 20, viewport_h),
+        None
+    );
+
+    // A row above the viewport is not painted, a visible one is, and their
+    // shifted bounds are identical to the hit-test coordinate space.
+    assert_eq!(
+        visible_row_bounds_dips(5.0, 37.0, 320.0, viewport_h as f32),
+        None
+    );
+    let (top, bottom) = visible_row_bounds_dips(
+        rects[10].unwrap().top as f32,
+        rects[10].unwrap().bottom as f32,
+        scroll_y as f32,
+        viewport_h as f32,
+    )
+    .expect("row 10 is visible");
+    assert_eq!(
+        (top, bottom),
+        (
+            (rects[10].unwrap().top - scroll_y) as f32,
+            (rects[10].unwrap().bottom - scroll_y) as f32
+        )
+    );
+}
+
+#[test]
+fn keyboard_page_home_end_navigation_never_parks_on_a_separator() {
+    let mut entries: Vec<MenuEntry> = Vec::new();
+    for i in 0..12 {
+        if i == 4 || i == 9 {
+            entries.push(MenuEntry::Separator);
+        }
+        entries.push(MenuEntry::item(i, MenuIcon::None, format!("Item {i}")));
+    }
+    let selectable = selectable_indices(&entries);
+    assert_eq!(selectable.first().copied(), Some(0));
+    assert_eq!(selectable.last().copied(), Some(13));
+
+    assert_eq!(
+        menu_keyboard_target(&entries, None, MenuKeyAction::Home, 4),
+        Some(0)
+    );
+    assert_eq!(
+        menu_keyboard_target(&entries, None, MenuKeyAction::End, 4),
+        Some(13)
+    );
+    assert_eq!(
+        menu_keyboard_target(&entries, Some(0), MenuKeyAction::PageDown, 4),
+        Some(5)
+    );
+    assert_eq!(
+        menu_keyboard_target(&entries, Some(13), MenuKeyAction::PageUp, 4),
+        Some(8)
+    );
+    // Page keys clamp at the ends instead of wrapping over to the other side.
+    assert_eq!(
+        menu_keyboard_target(&entries, Some(12), MenuKeyAction::PageDown, 4),
+        Some(13)
+    );
+    assert_eq!(
+        menu_keyboard_target(&entries, Some(1), MenuKeyAction::PageUp, 4),
+        Some(0)
+    );
+    // Up/Down still wrap and still skip separators.
+    assert_eq!(
+        menu_keyboard_target(&entries, Some(0), MenuKeyAction::Up, 4),
+        Some(13)
+    );
+    assert_eq!(
+        menu_keyboard_target(&entries, Some(13), MenuKeyAction::Down, 4),
+        Some(0)
+    );
+}
+
+#[test]
+fn tall_menus_cap_the_viewport_before_placement_and_handle_wheel() {
+    let input = include_str!("../../../src/ui/menu/input.rs");
+    let menu = include_str!("../../../src/ui/menu.rs");
+    let paint = include_str!("../../../src/ui/menu/paint.rs");
+    assert!(
+        input.contains("capped_viewport_height_px(") && input.contains("content_h,"),
+        "root menus must cap their viewport before computing placement"
+    );
+    assert!(
+        menu.contains("capped_viewport_height_px(") && menu.contains("sub_content_h,"),
+        "submenus must apply the same cap"
+    );
+    assert!(
+        input.contains("WM_MOUSEWHEEL") && input.contains("wheel_scroll_delta_px"),
+        "wheel scrolling must be handled on menu panes"
+    );
+    assert!(
+        paint.contains("visible_row_bounds_dips") && paint.contains("PushAxisAlignedClip"),
+        "painting must skip/clip rows outside the capped viewport"
+    );
+    assert!(
+        menu.contains("const MENU_MAX_H_DIPS"),
+        "a single cap constant must exist"
+    );
 }

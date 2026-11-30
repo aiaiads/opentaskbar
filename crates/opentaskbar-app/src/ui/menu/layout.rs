@@ -134,3 +134,62 @@ pub fn measure_entries(
     let menu_h = y_cursor + pad_y;
     (menu_w, menu_h, row_rects)
 }
+
+/// Caps the *viewport* height (in physical pixels) of a menu whose full content
+/// is `content_h` pixels tall. The cap honours both `MENU_MAX_H_DIPS` and the
+/// monitor work area (minus one margin on each side), so the window is never
+/// taller than the screen. Full content and all row rects are preserved; the
+/// unseen rows are reached by scrolling.
+#[must_use]
+pub fn capped_viewport_height_px(content_h: i32, work_h: i32, margin: i32, dpi: f32) -> i32 {
+    let dpi = dpi.max(0.5);
+    let dip_cap = (MENU_MAX_H_DIPS * dpi).round() as i32;
+    let work_cap = work_h.saturating_sub(margin.saturating_mul(2));
+    let cap = dip_cap.min(work_cap).max(1);
+    content_h.max(1).min(cap)
+}
+
+/// Clamps a scroll offset so the viewport `[scroll_y, scroll_y + viewport_h)`
+/// stays inside the full content.
+#[must_use]
+pub fn clamp_scroll_y(scroll_y: i32, content_h: i32, viewport_h: i32) -> i32 {
+    scroll_y.clamp(0, (content_h - viewport_h.max(1)).max(0))
+}
+
+/// Converts a `WM_MOUSEWHEEL` delta into a pixel scroll step. One notch moves
+/// one snapped row; fractional/notched deltas accumulate via integer division
+/// exactly as in the flyout scroll path.
+#[must_use]
+pub fn wheel_scroll_delta_px(delta: i16, row_h_px: i32) -> i32 {
+    -(i32::from(delta) * row_h_px.max(1)) / 120
+}
+
+/// Returns a new scroll offset that keeps `row` fully inside the viewport.
+/// `pad_y` preserves the menu's top/bottom padding when a row is scrolled to an
+/// edge. The result is always clamped to the content bounds.
+#[must_use]
+pub fn scroll_y_for_row(row: &RECT, scroll_y: i32, viewport_h: i32, pad_y: i32) -> i32 {
+    let viewport_h = viewport_h.max(1);
+    let top_limit = row.top.saturating_sub(pad_y);
+    let bottom_limit = row.bottom.saturating_sub(viewport_h).saturating_add(pad_y);
+    scroll_y.max(top_limit).min(bottom_limit).max(0)
+}
+
+/// Hit-tests client coordinates against unshifted row rects, applying `scroll_y`
+/// first. Rows outside the viewport are not hit.
+#[must_use]
+pub fn hit_row_index(
+    row_rects: &[Option<RECT>],
+    scroll_y: i32,
+    viewport_h: i32,
+    x: i32,
+    y: i32,
+) -> Option<usize> {
+    if y < 0 || y >= viewport_h {
+        return None;
+    }
+    row_rects.iter().position(|rect| {
+        rect.as_ref()
+            .is_some_and(|rc| pt_in_rect(rc, x, y.saturating_add(scroll_y)))
+    })
+}

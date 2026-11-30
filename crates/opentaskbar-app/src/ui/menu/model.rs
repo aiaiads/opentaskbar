@@ -3,8 +3,9 @@
 use crate::ui::menu::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::GetSubMenu;
 
-pub fn to_app_icon(icon: MenuIcon) -> AppIcon {
-    match icon {
+pub fn to_app_icon(icon: MenuIcon) -> Option<AppIcon> {
+    Some(match icon {
+        MenuIcon::None => return None,
         MenuIcon::Search => AppIcon::Search,
         MenuIcon::Settings => AppIcon::Settings,
         MenuIcon::Activity => AppIcon::Activity,
@@ -24,7 +25,7 @@ pub fn to_app_icon(icon: MenuIcon) -> AppIcon {
         MenuIcon::Layers => AppIcon::Layers,
         MenuIcon::Bell => AppIcon::Bell,
         MenuIcon::Focus => AppIcon::Moon,
-    }
+    })
 }
 
 pub fn take_explicit_menu_origin() -> Option<MenuOrigin> {
@@ -125,9 +126,10 @@ fn build_native_entries_inner(
         *budget -= 1;
         match node {
             NativeMenuNode::Command { id, label, system } => {
+                // App-provided entries have no icon of their own by default.
                 out.push(MenuEntry::item(
                     encode_native_command(id, system),
-                    MenuIcon::Terminal,
+                    MenuIcon::None,
                     label,
                 ));
             }
@@ -140,7 +142,7 @@ fn build_native_entries_inner(
                 } else {
                     let items = build_native_entries_inner(children, depth + 1, budget);
                     if !items.is_empty() {
-                        out.push(MenuEntry::submenu(MenuIcon::Terminal, label, items));
+                        out.push(MenuEntry::submenu(MenuIcon::None, label, items));
                     }
                 }
             }
@@ -329,6 +331,69 @@ pub fn keyboard_step(entries: &[MenuEntry], current: Option<usize>, delta: isize
         });
     };
     Some(rows[step_index(position, len, delta, StepMode::Wrap)])
+}
+
+/// Keyboard target for page/Home/End navigation. Up/Down keep the wrapping
+/// single-step behaviour; PageUp/PageDown move by `page_rows` (clamped to the
+/// ends, never wrapping past them); Home/End jump to the first/last selectable
+/// row so the final item (e.g. Exit) is always reachable.
+#[must_use]
+pub fn menu_keyboard_target(
+    entries: &[MenuEntry],
+    current: Option<usize>,
+    action: MenuKeyAction,
+    page_rows: usize,
+) -> Option<usize> {
+    if !matches!(
+        action,
+        MenuKeyAction::Up
+            | MenuKeyAction::Down
+            | MenuKeyAction::PageUp
+            | MenuKeyAction::PageDown
+            | MenuKeyAction::Home
+            | MenuKeyAction::End
+    ) {
+        return current;
+    }
+    let rows = selectable_indices(entries);
+    if rows.is_empty() {
+        return None;
+    }
+    let len = rows.len();
+    let page = page_rows.max(1);
+    match action {
+        MenuKeyAction::Home => Some(rows[0]),
+        MenuKeyAction::End => Some(rows[len - 1]),
+        MenuKeyAction::Up | MenuKeyAction::Down => {
+            keyboard_step(entries, current, delta_for(action))
+        }
+        MenuKeyAction::PageUp | MenuKeyAction::PageDown => {
+            let delta = delta_for(action) * page as isize;
+            let Some(current) = current else {
+                return Some(if action == MenuKeyAction::PageUp {
+                    rows[len - 1]
+                } else {
+                    rows[0]
+                });
+            };
+            // A stale cursor on a separator resumes at the nearest row, then
+            // the page delta is applied from that position.
+            let position = rows
+                .iter()
+                .position(|&row| row == current)
+                .unwrap_or_else(|| rows.partition_point(|&row| row <= current));
+            let next = (position as isize + delta).clamp(0, len as isize - 1) as usize;
+            Some(rows[next])
+        }
+        _ => current,
+    }
+}
+
+fn delta_for(action: MenuKeyAction) -> isize {
+    match action {
+        MenuKeyAction::Up | MenuKeyAction::PageUp => -1,
+        _ => 1,
+    }
 }
 
 /// `WM_CLOSE` must never reach `DefWindowProcW` while the modal loop still owns

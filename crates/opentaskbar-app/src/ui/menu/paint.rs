@@ -164,6 +164,21 @@ pub fn menu_max_width_dips() -> f32 {
     fonts::scaled_size(MENU_MAX_W_DIPS).max(MENU_W_DIPS)
 }
 
+/// Shifts a row's DIP vertical bounds by the scroll offset and reports whether
+/// it intersects the viewport. Used by painting to skip rows outside the
+/// capped window while keeping hit-testing in lockstep.
+#[must_use]
+pub fn visible_row_bounds_dips(
+    top: f32,
+    bottom: f32,
+    scroll_dips: f32,
+    viewport_h_dips: f32,
+) -> Option<(f32, f32)> {
+    let top = top - scroll_dips;
+    let bottom = bottom - scroll_dips;
+    (bottom > 0.0 && top < viewport_h_dips).then_some((top, bottom))
+}
+
 pub fn compute_menu_width_dips_with(
     entries: &[MenuEntry],
     min_w: f32,
@@ -235,6 +250,106 @@ pub fn compute_menu_width_dips_with_formats(
     }
 }
 
+/// Uploads a straight-BGRA32 app icon into a D2D bitmap and draws it in the
+/// row's icon column. The bitmap is render-target-bound, so it is created per
+/// paint (the payload is small, ~16 KiB, and only app-labelled rows carry one).
+fn draw_menu_item_image(
+    rt: &ID2D1RenderTarget,
+    image: &MenuBitmap,
+    left: f32,
+    top: f32,
+    bottom: f32,
+) {
+    if !image.is_usable() {
+        return;
+    }
+    let width = image.width;
+    let height = image.height;
+    let props = D2D1_BITMAP_PROPERTIES {
+        pixelFormat: D2D1_PIXEL_FORMAT {
+            format: DXGI_FORMAT_B8G8R8A8_UNORM,
+            alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+        },
+        dpiX: 96.0,
+        dpiY: 96.0,
+    };
+    // Premultiply the straight-alpha pixels (D2D premultiplied target).
+    let mut premul = Vec::with_capacity(width as usize * height as usize * 4);
+    for px in image
+        .bgra
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .take(width as usize * height as usize)
+    {
+        let a = u16::from(px[3]);
+        premul.push(((u16::from(px[0]) * a + 127) / 255) as u8);
+        premul.push(((u16::from(px[1]) * a + 127) / 255) as u8);
+        premul.push(((u16::from(px[2]) * a + 127) / 255) as u8);
+        premul.push(px[3]);
+    }
+    let Ok(bitmap) = (unsafe {
+        rt.CreateBitmap(
+            D2D_SIZE_U { width, height },
+            Some(premul.as_ptr().cast()),
+            width * 4,
+            &props,
+        )
+    }) else {
+        return;
+    };
+    let side = (bottom - top).clamp(12.0, 24.0);
+    let icon_left = left + 6.0;
+    let dst = D2D_RECT_F {
+        left: icon_left,
+        top: top + ((bottom - top) - side) * 0.5,
+        right: icon_left + side,
+        bottom: bottom - ((bottom - top) - side) * 0.5,
+    };
+    unsafe {
+        rt.DrawBitmap(
+            &bitmap,
+            Some(&dst),
+            1.0,
+            D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+            None,
+        );
+    }
+}
+
+/// Draws the Fluent glyph for a row, unless the row intentionally has no icon.
+fn draw_menu_icon_glyph(
+    rt: &ID2D1RenderTarget,
+    fmts: &MenuTextFormats,
+    icon: MenuIcon,
+    left: f32,
+    top: f32,
+    bottom: f32,
+    brush: &ID2D1SolidColorBrush,
+) {
+    let Some(app_icon) = to_app_icon(icon) else {
+        return;
+    };
+    let glyph_w: Vec<u16> = icons::fluent_glyph(app_icon).encode_utf16().collect();
+    // SAFETY: `rt`, `fmts.icon_fmt` and `brush` are live D2D objects borrowed
+    // from the active render pass; all rects are finite DIP coordinates.
+    unsafe {
+        rt.DrawText(
+            &glyph_w,
+            &fmts.icon_fmt,
+            &D2D_RECT_F {
+                left: left + 6.0,
+                top,
+                right: left + 30.0,
+                bottom,
+            },
+            brush,
+            D2D1_DRAW_TEXT_OPTIONS_CLIP,
+            DWRITE_MEASURING_MODE_NATURAL,
+        );
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn draw_menu_entries_rt(
     rt: &ID2D1RenderTarget,
@@ -251,6 +366,8 @@ pub fn draw_menu_entries_rt(
     pointer_hover: Option<usize>,
     keyboard_focus: Option<usize>,
     open_submenu_idx: Option<usize>,
+    scroll_y: i32,
+    viewport_h: i32,
 ) -> windows::core::Result<()> {
     // Live (theme-pack / editor aware) palette; identical to the base palette for the
     // stock theme.
@@ -301,11 +418,23 @@ pub fn draw_menu_entries_rt(
     let (pad_x_px, pad_y_px, row_h_px, sep_h_px) = snapped_metrics_px(dpi);
     let pad_x_dips = (pad_x_px as f32) * inv_dpi;
     let row_h_dips = (row_h_px as f32) * inv_dpi;
+    let scroll_dips = (scroll_y.max(0) as f32) * inv_dpi;
+    let viewport_h_dips = (viewport_h.max(1) as f32) * inv_dpi;
 
     unsafe {
         if !transparent_glass_bg {
             rt.Clear(Some(&clear_col));
         }
+
+        // Rows are laid out in full content space but drawn in the capped
+        // viewport. Clip so a partially scrolled row never bleeds past the rim.
+        let clip = D2D_RECT_F {
+            left: 0.0,
+            top: 0.0,
+            right: width_dips,
+            bottom: height_dips.min(viewport_h_dips),
+        };
+        rt.PushAxisAlignedClip(&clip, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
 
         let hover_br = rt.CreateSolidColorBrush(&hover_col, None)?;
         let danger_hover_br = rt.CreateSolidColorBrush(&danger_hover_col, None)?;
@@ -323,12 +452,13 @@ pub fn draw_menu_entries_rt(
             match entry {
                 MenuEntry::Item {
                     icon,
+                    image,
                     label,
                     shortcut,
                     destructive,
                     ..
                 } => {
-                    let (left, top, right, bottom) =
+                    let (left, top_content, right, bottom_content) =
                         if let Some(rc) = row_rects.get(idx).copied().flatten() {
                             y_px = rc.bottom;
                             let l = (rc.left as f32) * inv_dpi;
@@ -345,6 +475,14 @@ pub fn draw_menu_entries_rt(
                             let r = (width_dips - pad_x_dips).max(pad_x_dips);
                             (pad_x_dips, t, r, t + row_h_dips)
                         };
+                    let Some((top, bottom)) = visible_row_bounds_dips(
+                        top_content,
+                        bottom_content,
+                        scroll_dips,
+                        viewport_h_dips,
+                    ) else {
+                        continue;
+                    };
                     let (hovered, keyboard_focused) =
                         menu_row_emphasis(idx, pointer_hover, keyboard_focus);
                     if hovered {
@@ -375,30 +513,20 @@ pub fn draw_menu_entries_rt(
                     }
 
                     let active_danger = *destructive && hovered;
-                    let glyph_w: Vec<u16> = icons::fluent_glyph(to_app_icon(*icon))
-                        .encode_utf16()
-                        .collect();
-                    rt.DrawText(
-                        &glyph_w,
-                        &fmts.icon_fmt,
-                        &D2D_RECT_F {
-                            left: left + 6.0,
-                            top,
-                            right: left + 30.0,
-                            bottom,
-                        },
-                        if active_danger {
-                            &danger_br
-                        } else if *destructive {
-                            &danger_idle_br
-                        } else if hovered {
-                            &text_br
-                        } else {
-                            &icon_br
-                        },
-                        D2D1_DRAW_TEXT_OPTIONS_CLIP,
-                        DWRITE_MEASURING_MODE_NATURAL,
-                    );
+                    let glyph_brush = if active_danger {
+                        &danger_br
+                    } else if *destructive {
+                        &danger_idle_br
+                    } else if hovered {
+                        &text_br
+                    } else {
+                        &icon_br
+                    };
+                    if let Some(image) = image.as_ref().filter(|img| img.is_usable()) {
+                        draw_menu_item_image(rt, image, left, top, bottom);
+                    } else {
+                        draw_menu_icon_glyph(rt, fmts, *icon, left, top, bottom, glyph_brush);
+                    }
 
                     let label_w: Vec<u16> = label.encode_utf16().collect();
                     let text_rect = D2D_RECT_F {
@@ -450,7 +578,7 @@ pub fn draw_menu_entries_rt(
                     }
                 }
                 MenuEntry::Submenu { icon, label, .. } => {
-                    let (left, top, right, bottom) =
+                    let (left, top_content, right, bottom_content) =
                         if let Some(rc) = row_rects.get(idx).copied().flatten() {
                             y_px = rc.bottom;
                             let l = (rc.left as f32) * inv_dpi;
@@ -467,6 +595,14 @@ pub fn draw_menu_entries_rt(
                             let r = (width_dips - pad_x_dips).max(pad_x_dips);
                             (pad_x_dips, t, r, t + row_h_dips)
                         };
+                    let Some((top, bottom)) = visible_row_bounds_dips(
+                        top_content,
+                        bottom_content,
+                        scroll_dips,
+                        viewport_h_dips,
+                    ) else {
+                        continue;
+                    };
                     let (highlighted, keyboard_focused) =
                         menu_row_emphasis(idx, pointer_hover, keyboard_focus);
                     let active = highlighted || open_submenu_idx == Some(idx);
@@ -487,21 +623,14 @@ pub fn draw_menu_entries_rt(
                         }
                     }
 
-                    let glyph_w: Vec<u16> = icons::fluent_glyph(to_app_icon(*icon))
-                        .encode_utf16()
-                        .collect();
-                    rt.DrawText(
-                        &glyph_w,
-                        &fmts.icon_fmt,
-                        &D2D_RECT_F {
-                            left: left + 6.0,
-                            top,
-                            right: left + 30.0,
-                            bottom,
-                        },
+                    draw_menu_icon_glyph(
+                        rt,
+                        fmts,
+                        *icon,
+                        left,
+                        top,
+                        bottom,
                         if active { &text_br } else { &icon_br },
-                        D2D1_DRAW_TEXT_OPTIONS_CLIP,
-                        DWRITE_MEASURING_MODE_NATURAL,
                     );
 
                     let label_w: Vec<u16> = label.encode_utf16().collect();
@@ -540,7 +669,11 @@ pub fn draw_menu_entries_rt(
                     );
                 }
                 MenuEntry::Separator => {
-                    let sy = ((y_px as f32 + sep_h_px as f32 * 0.5).floor() + 0.5) * inv_dpi;
+                    let sy = ((y_px as f32 + sep_h_px as f32 * 0.5).floor() + 0.5) * inv_dpi
+                        - scroll_dips;
+                    if sy < 0.0 || sy >= viewport_h_dips {
+                        continue;
+                    }
                     rt.DrawLine(
                         Vector2 {
                             X: pad_x_dips + 8.0,
@@ -558,6 +691,8 @@ pub fn draw_menu_entries_rt(
                 }
             }
         }
+
+        rt.PopAxisAlignedClip();
 
         // Draw a crisp rounded outline matching Win11 `DWMWCP_ROUND` (8 DIP radius):
         // - Always in non-Glass mode (Solid/TrueBlack/fallback) when `width_dips > 0`.

@@ -1704,6 +1704,7 @@ pub fn remap_native_app_menu_entries(entries: Vec<MenuEntry>) -> (Vec<(u32, u32)
             MenuEntry::Item {
                 id,
                 icon,
+                image,
                 label,
                 shortcut,
                 destructive,
@@ -1712,6 +1713,7 @@ pub fn remap_native_app_menu_entries(entries: Vec<MenuEntry>) -> (Vec<(u32, u32)
                 items.push(MenuEntry::Item {
                     id: remapped,
                     icon,
+                    image,
                     label,
                     shortcut,
                     destructive,
