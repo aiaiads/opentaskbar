@@ -9,6 +9,72 @@
 )]
 use crate::ui::settings::*;
 
+#[derive(Clone, Copy, PartialEq)]
+struct ScrollbarGeometry {
+    track_h: f32,
+    thumb_h: f32,
+    max_offset: f32,
+}
+
+impl ScrollbarGeometry {
+    const INSET: f32 = 8.0;
+
+    fn new(viewport_h: f32, max_offset: f32) -> Option<Self> {
+        if max_offset <= 2.0 || viewport_h <= 40.0 {
+            return None;
+        }
+        let track_h = viewport_h - 2.0 * Self::INSET;
+        let thumb_h = (viewport_h / (viewport_h + max_offset) * track_h)
+            .clamp(28.0_f32.min(track_h), track_h);
+        (track_h > thumb_h).then_some(Self {
+            track_h,
+            thumb_h,
+            max_offset,
+        })
+    }
+
+    fn from_handle(handle: &ScrollHandle) -> Option<Self> {
+        Self::new(
+            handle.bounds().size.height.into(),
+            handle.max_offset().height.into(),
+        )
+    }
+
+    fn thumb_top(self, offset: f32) -> f32 {
+        Self::INSET + (offset / self.max_offset).clamp(0.0, 1.0) * (self.track_h - self.thumb_h)
+    }
+
+    fn drag_offset(self, start_offset: f32, delta_y: f32) -> f32 {
+        let travel = self.track_h - self.thumb_h;
+        if travel <= 0.0 {
+            return start_offset.clamp(0.0, self.max_offset);
+        }
+        (start_offset + delta_y / travel * self.max_offset).clamp(0.0, self.max_offset)
+    }
+
+    fn click_offset(self, viewport_y: f32) -> f32 {
+        self.drag_offset(0.0, viewport_y - Self::INSET - self.thumb_h / 2.0)
+    }
+}
+
+impl SettingsView {
+    fn set_scrollbar_offset(&self, offset: f32) {
+        self.scroll_handle
+            .set_offset(gpui::point(px(0.0), px(-offset)));
+    }
+
+    fn end_scrollbar_drag(
+        &mut self,
+        _: &gpui::MouseUpEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.scrollbar_drag.take().is_some() {
+            cx.notify();
+        }
+    }
+}
+
 /// Backing buffer for Settings text inputs (header search, custom theme name, and masked
 /// AI provider DPAPI secret fields). GPUI uses this to route typing, paste and IME input
 /// to whichever `TextInput` currently holds focus.
@@ -204,28 +270,68 @@ impl Render for SettingsView {
             });
         }
 
-        let max_off: f32 = self.scroll_handle.max_offset().height.into();
+        let scrollbar_geometry = ScrollbarGeometry::from_handle(&self.scroll_handle);
         let cur_off: f32 = (-self.scroll_handle.offset().y).into();
-        let viewport_h: f32 = self.scroll_handle.bounds().size.height.into();
-        let scrollbar_el = if max_off > 2.0 && viewport_h > 40.0 {
-            let total_h = viewport_h + max_off;
-            let track_h = (viewport_h - 16.0).max(40.0);
-            let thumb_h = ((viewport_h / total_h) * track_h).clamp(28.0, track_h);
-            let ratio = (cur_off / max_off).clamp(0.0, 1.0);
-            let thumb_top = 8.0 + ratio * (track_h - thumb_h);
-            Some(
-                div()
-                    .absolute()
-                    .top(px(thumb_top))
-                    .right(px(5.0))
-                    .w(px(5.0))
-                    .h(px(thumb_h))
-                    .rounded(px(3.0))
-                    .bg(rgba(t.scrollbar_thumb)),
-            )
-        } else {
-            None
-        };
+        let scrollbar_el = scrollbar_geometry.map(|geometry| {
+            let active_alpha = ((t.scrollbar_thumb & 0xff) + 0x40).min(0xff);
+            let active_fill = rgba(t.scrollbar_thumb & 0xffff_ff00 | active_alpha);
+            let active = self.scrollbar_drag.is_some();
+
+            div()
+                .id("settings-scrollbar")
+                .group("settings-scrollbar")
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .right_0()
+                .w(px(14.0))
+                .cursor_pointer()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, ev: &gpui::MouseDownEvent, _, cx| {
+                        if let Some(geometry) = ScrollbarGeometry::from_handle(&this.scroll_handle)
+                        {
+                            let mouse_y = f32::from(ev.position.y);
+                            let viewport_y =
+                                f32::from(ev.position.y - this.scroll_handle.bounds().origin.y);
+                            let offset = geometry.click_offset(viewport_y);
+                            this.set_scrollbar_offset(offset);
+                            this.scrollbar_drag = Some((mouse_y, offset));
+                            cx.stop_propagation();
+                            cx.notify();
+                        }
+                    }),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .top(px(geometry.thumb_top(cur_off)))
+                        .w_full()
+                        .h(px(geometry.thumb_h))
+                        .flex()
+                        .justify_center()
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, ev: &gpui::MouseDownEvent, _, cx| {
+                                let offset = f32::from(-this.scroll_handle.offset().y);
+                                this.scrollbar_drag = Some((f32::from(ev.position.y), offset));
+                                cx.stop_propagation();
+                                cx.notify();
+                            }),
+                        )
+                        .child(
+                            div()
+                                .h_full()
+                                .w(px(6.0))
+                                .rounded(px(4.0))
+                                .bg(rgba(t.scrollbar_thumb))
+                                .group_hover("settings-scrollbar", move |style| {
+                                    style.bg(active_fill)
+                                })
+                                .when(active, |thumb| thumb.w(px(8.0)).bg(active_fill)),
+                        ),
+                )
+        });
 
         let sidebar = div()
             .flex_shrink_0()
@@ -269,8 +375,18 @@ impl Render for SettingsView {
         let mut page_content = div().w_full().flex().flex_col().gap(px(20.0));
         page_content = page_content.children(content_blocks);
 
+        let scroll_handle = self.scroll_handle.clone();
+        let settings_view = cx.entity().downgrade();
         let mut scroll_wrap = div().flex_1().min_h_0().w_full().relative().child(
             div()
+                .on_children_prepainted(move |_, window, _| {
+                    if ScrollbarGeometry::from_handle(&scroll_handle) != scrollbar_geometry {
+                        let settings_view = settings_view.clone();
+                        window.on_next_frame(move |_, cx| {
+                            let _ = settings_view.update(cx, |_, cx| cx.notify());
+                        });
+                    }
+                })
                 .id("settings-scroll")
                 .w_full()
                 .h_full()
@@ -585,7 +701,20 @@ impl Render for SettingsView {
                 this.close_widget_panel(window);
                 cx.notify();
             }))
-            .on_mouse_move(cx.listener(|this, ev: &gpui::MouseMoveEvent, window, _| {
+            .on_mouse_up(MouseButton::Left, cx.listener(Self::end_scrollbar_drag))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::end_scrollbar_drag))
+            .on_mouse_move(cx.listener(|this, ev: &gpui::MouseMoveEvent, window, cx| {
+                if let Some((start_y, start_offset)) = this.scrollbar_drag {
+                    if !ev.dragging() {
+                        this.scrollbar_drag = None;
+                    } else if let Some(geometry) =
+                        ScrollbarGeometry::from_handle(&this.scroll_handle)
+                    {
+                        let delta_y = f32::from(ev.position.y) - start_y;
+                        this.set_scrollbar_offset(geometry.drag_offset(start_offset, delta_y));
+                    }
+                    cx.notify();
+                }
                 if let Some(ref mut glass) = this.spatial_glass
                     && glass.is_enabled()
                 {
@@ -642,5 +771,41 @@ impl Render for SettingsView {
             .when(brush_overlay.is_some(), |root| {
                 root.child(brush_overlay.unwrap())
             })
+    }
+}
+
+#[cfg(test)]
+mod scrollbar_tests {
+    use super::ScrollbarGeometry;
+
+    const GEOMETRY: ScrollbarGeometry = ScrollbarGeometry {
+        track_h: 100.0,
+        thumb_h: 40.0,
+        max_offset: 300.0,
+    };
+
+    #[test]
+    fn thumb_drag_maps_travel_to_scroll_offset_and_clamps() {
+        assert_eq!(GEOMETRY.drag_offset(100.0, 10.0), 150.0);
+        assert_eq!(GEOMETRY.drag_offset(100.0, -100.0), 0.0);
+        assert_eq!(GEOMETRY.drag_offset(100.0, 100.0), 300.0);
+    }
+
+    #[test]
+    fn track_click_centers_thumb_at_pointer() {
+        assert_eq!(GEOMETRY.click_offset(58.0), 150.0);
+        assert_eq!(GEOMETRY.click_offset(0.0), 0.0);
+        assert_eq!(GEOMETRY.click_offset(108.0), 300.0);
+    }
+
+    #[test]
+    fn track_without_thumb_travel_does_not_scroll() {
+        let geometry = ScrollbarGeometry {
+            track_h: 40.0,
+            ..GEOMETRY
+        };
+        assert_eq!(geometry.drag_offset(100.0, 10.0), 100.0);
+        assert_eq!(geometry.click_offset(58.0), 0.0);
+        assert!(ScrollbarGeometry::new(43.0, 300.0).is_none());
     }
 }
