@@ -249,7 +249,74 @@ impl Render for SettingsView {
         };
         let top_nav: Vec<AnyElement> = SettingsPage::TOP
             .into_iter()
-            .map(|p| make_nav(p, cx))
+            .map(|p| {
+                if p != SettingsPage::Widgets {
+                    return make_nav(p, cx);
+                }
+                let mut tree = div().flex().flex_col().w_full().min_w_0()
+                    .when(narrow, |item| item.w(px(240.0)));
+                tree = tree.child(sidebar_nav_item(
+                    "nav-widgets-tree", &t, p.glyph(), p.title(), None,
+                    self.page == p,
+                    cx.listener(move |this, _, window, cx| {
+                        this.cancel_hotkey_recording(Self::window_hwnd(window) as isize, cx);
+                        this.open_dropdown = None;
+                        this.clear_search();
+                        if this.page == SettingsPage::Widgets {
+                            this.widget_tree_open = !this.widget_tree_open;
+                        } else {
+                            this.page = SettingsPage::Widgets;
+                            this.widget_tree_open = true;
+                            this.highlight_row = None;
+                            this.scroll_anchor = None;
+                            this.scroll_handle.set_offset(gpui::point(px(0.0), px(0.0)));
+                        }
+                        cx.notify();
+                    }),
+                ).child(icon_glyph(if self.widget_tree_open { "\u{E70D}" } else { "\u{E76C}" }, 12.0, t.text_secondary)));
+                if self.widget_tree_open {
+                    let categories: Vec<&'static str> = ["All", "Active"].into_iter()
+                        .chain(widgets::WIDGET_CATEGORIES.iter().copied()).collect();
+                    for (index, category) in categories.iter().copied().enumerate() {
+                        let selected = self.page == p && self.widget_category == category;
+                        let last = index + 1 == categories.len();
+                        let glyph = match category {
+                            "All" => "\u{E80A}",
+                            "Active" => "\u{E73E}",
+                            "Time & Weather" => "\u{E823}",
+                            "System & Hardware" => "\u{E9D9}",
+                            "AI Quotas" => "\u{E99A}",
+                            "Media & Controls" => "\u{E995}",
+                            "Productivity" => "\u{E7C8}",
+                            _ => "\u{F246}",
+                        };
+                        let branch = div().relative().w(px(18.0)).h_full().flex_shrink_0()
+                            .child(div().absolute().left(px(0.0)).top(px(0.0))
+                                .w(px(1.0)).when(last, |line| line.h(px(16.0)))
+                                .when(!last, |line| line.h_full()).bg(rgba(t.separator)))
+                            .child(div().absolute().left(px(0.0)).top(px(16.0))
+                                .w_full().h(px(1.0)).bg(rgba(if selected { t.accent } else { t.separator })));
+                        tree = tree.child(div().flex().items_center().pl(px(16.0)).h(px(32.0))
+                            .child(branch)
+                            .child(div().flex_1().min_w_0().child(sidebar_nav_item(
+                                SharedString::from(format!("nav-widget-category-{index}")),
+                                &t, glyph, category_label(category), None, selected,
+                                cx.listener(move |this, _, window, cx| {
+                                    this.cancel_hotkey_recording(Self::window_hwnd(window) as isize, cx);
+                                    this.clear_search();
+                                    this.open_dropdown = None;
+                                    this.page = SettingsPage::Widgets;
+                                    this.widget_category = category;
+                                    this.highlight_row = None;
+                                    this.scroll_anchor = None;
+                                    this.scroll_handle.set_offset(gpui::point(px(0.0), px(0.0)));
+                                    cx.notify();
+                                }),
+                            ).min_h(px(32.0)).border_color(rgba(if selected { t.accent_soft } else { 0 })))));
+                    }
+                }
+                tree.into_any_element()
+            })
             .collect();
         let bottom_nav: Vec<AnyElement> = SettingsPage::BOTTOM
             .into_iter()
@@ -426,7 +493,11 @@ impl Render for SettingsView {
         }
 
         let header_title = if search_query.is_empty() {
-            self.page.title()
+            if self.page == SettingsPage::Widgets && self.widget_category != "All" {
+                category_label(self.widget_category)
+            } else {
+                self.page.title()
+            }
         } else {
             loc::t("SettingsSearchResults")
         };

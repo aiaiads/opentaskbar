@@ -698,6 +698,8 @@ pub struct HotkeyRecording {
 
 pub struct SettingsView {
     pub page: SettingsPage,
+    pub(crate) widget_tree_open: bool,
+    pub(crate) widget_category: &'static str,
     pub focus: FocusHandle,
     /// Header search field. UTF-16 offsets keep the GPUI platform input handler and the
     /// rendered caret in agreement even for non-ASCII (e.g. Turkish) text.
