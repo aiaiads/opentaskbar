@@ -580,8 +580,7 @@ fn catalog_and_ai_flyout_use_the_seven_remaining_providers() {
             .count(),
         7
     );
-    // The aggregate (`aiusage_all`) is a virtual widget, so the Settings
-    // catalog exposes only the seven individual providers in this category.
+    // The Settings catalog exposes only the seven individual providers in this category.
     assert_eq!(
         catalog()
             .iter()
@@ -642,7 +641,6 @@ fn direct_clicks_open_flyout_for_all_flyout_widgets() {
         "keyboard",
         "aiusage_claude",
         "aiusage_cursor",
-        "aiusage_all",
     ] {
         assert_eq!(
             runtime.handle_direct_click(id, 20.0, 140.0, &mut settings),

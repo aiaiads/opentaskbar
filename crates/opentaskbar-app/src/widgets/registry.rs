@@ -170,36 +170,10 @@ const fn shell_wd(
     }
 }
 
-const fn virtual_wd(
-    id: &'static str,
-    name: &'static str,
-    name_key: &'static str,
-    category: &'static str,
-    width_dips: f32,
-) -> WidgetDescriptor {
-    WidgetDescriptor {
-        id,
-        name,
-        name_key,
-        category,
-        width_dips,
-        catalog: false,
-        dock_descriptor: false,
-        virtual_widget: true,
-        live_preview: false,
-        has_flyout: false,
-        has_settings: true,
-        hardware: HardwareNeed::None,
-        shrink_priority: ShrinkPriority::Never,
-    }
-}
-
 /// `(alias, canonical_id)` pairs accepted by `DockWidgetService.ResolveId`.
 pub const WIDGET_ALIASES: &[(&str, &str)] = &[
     ("date", "clock"),
     ("show_desktop", "showdesktop"),
-    ("ai", "aiusage_all"),
-    ("aiusage", "aiusage_all"),
     ("sysstats", "stats"),
     ("systemstats", "stats"),
     ("net", "netspeed"),
@@ -216,7 +190,7 @@ pub const WIDGET_ALIASES: &[(&str, &str)] = &[
 ];
 
 /// Every built-in widget descriptor in one table: 23 catalog cards, two
-/// dock-only helpers, one shell action and one virtual aggregate.
+/// dock-only helpers and one shell action.
 pub const BUILTINS: &[WidgetDescriptor] = &[
     // Time & Weather
     catalog_wd(
@@ -487,14 +461,6 @@ pub const BUILTINS: &[WidgetDescriptor] = &[
         "WidgetShowDesktop",
         "Media & Controls",
         58.0,
-    ),
-    // Virtual aggregate for the seven AI providers.
-    virtual_wd(
-        "aiusage_all",
-        "AI Usage",
-        "WidgetAiUsage",
-        "AI Quotas",
-        184.0,
     ),
 ];
 

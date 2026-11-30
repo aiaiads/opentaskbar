@@ -1383,12 +1383,10 @@ pub fn show_app_context_menu(
                 native_items.push(MenuEntry::item(id, MenuIcon::Terminal, label));
             }
             if !native_items.is_empty() {
+                // App's own menu items live directly in this context menu, never
+                // behind another submenu.
                 entries.push(MenuEntry::Separator);
-                entries.push(MenuEntry::submenu(
-                    MenuIcon::Terminal,
-                    app_name,
-                    native_items,
-                ));
+                entries.extend(native_items);
             }
         }
     }

@@ -2283,7 +2283,15 @@ fn deterministic_pin_matching_chrome_and_pwa_never_swap() {
                 chrome_win_no_aumid.clone(),
             ],
             &[],
-            &DockSettings::default(),
+            &{
+                let mut settings = DockSettings::default();
+                // Explicitly keep AUMID-first behavior for this pin-identity
+                // test; normal docks aggregate same-exe windows by default.
+                settings
+                    .extra
+                    .insert("AggregateByExecutablePath".into(), serde_json::json!(false));
+                settings
+            },
         );
         assert_eq!(slots.len(), 2, "no orphan duplicate Chrome icon");
         let chrome_slot = slots
@@ -2998,4 +3006,21 @@ fn working_set_trim_is_throttled_to_one_per_interval() {
         "a request after the full interval is due again"
     );
     assert_eq!(WORKING_SET_TRIM_INTERVAL, Duration::from_secs(45));
+}
+
+#[test]
+fn same_app_windows_group_under_one_slot_by_default() {
+    use opentaskbar_core::settings::DockSettings;
+
+    // Default docks aggregate one app's windows into a single icon; the window
+    // picker handles switching between those windows.
+    assert!(super::layout::aggregate_by_executable_path(
+        &DockSettings::default()
+    ));
+
+    let mut settings = DockSettings::default();
+    settings
+        .extra
+        .insert("AggregateByExecutablePath".into(), serde_json::json!(false));
+    assert!(!super::layout::aggregate_by_executable_path(&settings));
 }

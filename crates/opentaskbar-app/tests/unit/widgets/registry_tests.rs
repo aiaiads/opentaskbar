@@ -20,7 +20,7 @@ fn builtin_table_is_the_only_metadata_source() {
         assert!(w.width_dips >= 48.0);
         assert!(!loc::t(w.name_key).is_empty());
     }
-    assert!(seen.contains("showdesktop") && seen.contains("aiusage_all"));
+    assert!(seen.contains("showdesktop"));
 }
 
 #[test]
@@ -36,7 +36,6 @@ fn aliases_and_canonical_ids_resolve() {
 #[test]
 fn shell_helpers_keep_old_visibility_rules() {
     assert!(widget_has_flyout("clock"));
-    assert!(!widget_has_flyout("aiusage_all"));
     assert!(widget_has_flyout("stacks"));
     assert!(!widget_has_flyout("battery"));
     assert!(!widget_has_flyout("showdesktop"));

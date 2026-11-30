@@ -1346,53 +1346,6 @@ impl WidgetRuntime {
                     vec![act("next_layout", loc::t("WidgetKeyboardLayout"), true)],
                 )
             }
-            "aiusage_all" => {
-                let guard_map = self
-                    .ai_usage
-                    .lock()
-                    .ok()
-                    .map(|g| g.providers.clone())
-                    .unwrap_or_default();
-                let mut active = 0usize;
-                let mut rows = Vec::new();
-                for ai in telemetry::AI_PROVIDERS {
-                    let snap = guard_map.get(ai.id).cloned().unwrap_or_default();
-                    if snap.has_cred || snap.balance_text.is_some() || !snap.windows.is_empty() {
-                        active += 1;
-                    }
-                    let ring = resolved_ai_usage_ring(settings, ai.id);
-                    let ordered = order_ai_windows(&snap.windows, ring);
-                    if let Some(w) = ordered.first() {
-                        rows.push(row(
-                            format!("{} ({})", ai.short, w.label),
-                            format_percent((w.used * 100.0).round() as u32),
-                            Some(w.used),
-                        ));
-                    } else if let Some(bal) = snap.balance_text {
-                        rows.push(row(ai.short, bal, snap.credit_ratio));
-                    }
-                }
-                if rows.is_empty() {
-                    rows.push(row(
-                        loc::t("WidgetCategoryAi"),
-                        loc::t_fmt(
-                            "AiUsageReadyCount",
-                            &[
-                                &active.to_string(),
-                                &telemetry::AI_PROVIDERS.len().to_string(),
-                            ],
-                        ),
-                        None,
-                    ));
-                }
-                rows.truncate(4);
-                make_spec(
-                    loc::t_fmt("AiUsageActiveCount", &[&active.to_string()]),
-                    loc::t("AiUsageLiveUsageNote"),
-                    rows,
-                    vec![act("refresh", loc::t("AiUsageRefreshAll"), true)],
-                )
-            }
             "stacks" => {
                 let mut rows: Vec<IslandDetailRow> = settings
                     .stack_folders
@@ -1667,13 +1620,6 @@ impl WidgetRuntime {
             }
             ("keyboard", "next_layout") => {
                 self.cycle_keyboard_layout(true);
-                true
-            }
-            ("aiusage_all", "refresh") => {
-                for ai in telemetry::AI_PROVIDERS {
-                    telemetry::refresh_ai_provider(&self.ai_usage, ai.id, true);
-                    self.refresh_ai_full(ai.id);
-                }
                 true
             }
             _ => false,

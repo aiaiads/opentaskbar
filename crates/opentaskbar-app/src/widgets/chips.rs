@@ -664,66 +664,6 @@ impl WidgetRuntime {
             "keyboard" => WidgetChipSpec::Keyboard {
                 code: self.current_keyboard_code(),
             },
-            "aiusage_all" => {
-                let mut active_count = 0usize;
-                let mut peak_label: Option<(f32, String)> = None;
-                let mut first_bal: Option<String> = None;
-                if let Ok(guard) = self.ai_usage.lock() {
-                    for ai in telemetry::AI_PROVIDERS {
-                        if let Some(snap) = guard.providers.get(ai.id) {
-                            if snap.has_cred
-                                || snap.balance_text.is_some()
-                                || !snap.windows.is_empty()
-                            {
-                                active_count += 1;
-                            }
-                            if let Some(w) = order_ai_windows(
-                                &snap.windows,
-                                resolved_ai_usage_ring(settings, ai.id),
-                            )
-                            .first()
-                            {
-                                let replace =
-                                    peak_label.as_ref().is_none_or(|(prev, _)| w.used > *prev);
-                                if replace {
-                                    peak_label = Some((
-                                        w.used,
-                                        format!(
-                                            "{} {}",
-                                            ai.name,
-                                            format_percent((w.used * 100.0).round() as u32)
-                                        ),
-                                    ));
-                                }
-                            } else if first_bal.is_none()
-                                && let Some(bal) = &snap.balance_text
-                            {
-                                first_bal = Some(format!("{} {bal}", ai.name));
-                            }
-                        }
-                    }
-                }
-                let bottom = peak_label.map(|(_, s)| s).or(first_bal).unwrap_or_else(|| {
-                    loc::t_fmt(
-                        "AiUsageReadyCount",
-                        &[
-                            &active_count.to_string(),
-                            &telemetry::AI_PROVIDERS.len().to_string(),
-                        ],
-                    )
-                });
-                WidgetChipSpec::Simple {
-                    // AppIcon::Layers
-                    icon: widget_icons::resolve_widget_icon(
-                        id,
-                        settings,
-                        WidgetIcon::Glyph(0xE81E),
-                    ),
-                    icon_color: pal.accent,
-                    top: loc::t_fmt("AiUsageActiveCount", &[&active_count.to_string()]),
-                    bottom,
-                }
-            }
             "stacks" => WidgetChipSpec::Simple {
                 // AppIcon::Folder
                 icon: widget_icons::resolve_widget_icon(id, settings, WidgetIcon::Glyph(0xE8B7)),
@@ -1089,7 +1029,7 @@ impl WidgetRuntime {
             }
             "bluetoothbattery" => DirectClickOutcome::OpenFlyout,
             "clock" | "audio" | "weather" | "dayprogress" | "stats" | "netspeed" | "storage"
-            | "keyboard" | "aiusage_all" | "stacks" | "groups" | "clipboard" | "shelf" | "todo" => {
+            | "keyboard" | "stacks" | "groups" | "clipboard" | "shelf" | "todo" => {
                 DirectClickOutcome::OpenFlyout
             }
             _ => DirectClickOutcome::Handled,
@@ -1154,13 +1094,6 @@ impl WidgetRuntime {
                 telemetry::refresh_weather(&self.weather, &settings.weather_city, true);
                 self.weather_retry_at =
                     Some(Instant::now() + std::time::Duration::from_secs(30 * 60));
-                true
-            }
-            "aiusage_all" => {
-                for ai in telemetry::AI_PROVIDERS {
-                    telemetry::refresh_ai_provider(&self.ai_usage, ai.id, true);
-                    self.refresh_ai_full(ai.id);
-                }
                 true
             }
             _ => false,

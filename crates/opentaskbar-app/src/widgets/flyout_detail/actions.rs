@@ -86,71 +86,9 @@ impl WidgetRuntime {
             return false;
         }
 
-        if id == "aiusage_all" {
-            let mut blocks = Vec::new();
-            let guard_map = self
-                .ai_usage
-                .lock()
-                .ok()
-                .map(|g| g.providers.clone())
-                .unwrap_or_default();
-            for ai in telemetry::AI_PROVIDERS {
-                let snap = guard_map.get(ai.id).cloned().unwrap_or_default();
-                if let Some(w) = snap.windows.first() {
-                    blocks.push(FlyoutBlock::ProgressBar {
-                        label: format!("{} ({})", ai.name, w.label),
-                        value_text: format!(
-                            "{} · {}",
-                            format_percent((w.used * 100.0).round() as u32),
-                            w.reset_text
-                        ),
-                        ratio: w.used,
-                        tone: BarTone::Usage,
-                    });
-                } else if let Some(bal) = snap.balance_text {
-                    blocks.push(FlyoutBlock::StatRow {
-                        label: ai.name.to_owned(),
-                        value: bal,
-                    });
-                } else {
-                    blocks.push(FlyoutBlock::StatRow {
-                        label: ai.name.to_owned(),
-                        value: loc::t(if snap.has_cred {
-                            "AiUsageConfigured"
-                        } else {
-                            "AiUsageStatusSignIn"
-                        }),
-                    });
-                }
-            }
-            blocks.push(FlyoutBlock::Separator);
-            blocks.push(FlyoutBlock::ButtonBar(vec![
-                (1, loc::t("AiUsageRefreshAll"), true),
-                (2, loc::t("AiUsageFullRefreshAll"), false),
-            ]));
-            let spec = FlyoutSpec {
-                title: loc::t("WidgetCategoryAi"),
-                subtitle: Some(loc::t("AiUsageLiveUsageNote")),
-                width_dips: 316.0,
-                blocks,
-            };
-            match show_primary(spec) {
-                Some(1) => {
-                    for ai in telemetry::AI_PROVIDERS {
-                        telemetry::refresh_ai_provider(&self.ai_usage, ai.id, true);
-                    }
-                }
-                Some(2) => {
-                    for ai in telemetry::AI_PROVIDERS {
-                        self.refresh_ai_full(ai.id);
-                    }
-                }
-                _ => {}
-            }
-        }
         // Full `AiUsageWidget.BuildFlyout` — spend / breakdown / reset / plan chip /
         // severity dot / refresh. Full detail is read from the shared AI fetch cache.
-        else if let Some(ai) = telemetry::ai_provider_meta(id) {
+        if let Some(ai) = telemetry::ai_provider_meta(id) {
             let snap = self
                 .ai_usage
                 .lock()

@@ -342,7 +342,6 @@ fn island_flyout_dispatch_matches_the_registry_for_all_builtins() {
         "KeyboardLayout",
         "aiusage_claude",
         "AiUsageClaude",
-        "aiusage_all",
         "media",
         "Media",
     ] {

@@ -113,12 +113,15 @@ pub fn legacy_magnification_expands_dock(settings: &DockSettings) -> Option<bool
 
 /// `RunningAppProjection.AggregateByExecutablePath`: merge all windows of a
 /// shared host into one executable-keyed slot instead of grouping by AUMID.
+/// On by default: windows of one app must appear as one dock icon with a
+/// multi-window picker, not as separate icons. UWP frame-host windows stay
+/// separated by AUMID in `running_group_key`.
 pub fn aggregate_by_executable_path(settings: &DockSettings) -> bool {
     settings
         .extra
         .get("AggregateByExecutablePath")
         .and_then(|v| v.as_bool())
-        .unwrap_or(false)
+        .unwrap_or(true)
 }
 
 /// `DockMetrics.For(size, scale, padding)` — scaled profile. The icon padding is

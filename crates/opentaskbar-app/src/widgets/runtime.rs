@@ -408,11 +408,10 @@ impl WidgetRuntime {
             }
         }
         // The seven provider chips share one grouped bit, so the per-provider lookups only run
-        // when the aggregate toggle is off.
-        if settings.is_widget_enabled("aiusage_all")
-            || telemetry::AI_PROVIDERS
-                .iter()
-                .any(|ai| settings.is_widget_enabled(ai.id))
+        // when at least one provider is enabled.
+        if telemetry::AI_PROVIDERS
+            .iter()
+            .any(|ai| settings.is_widget_enabled(ai.id))
         {
             mask |= REL_AI_USAGE;
         }
@@ -879,9 +878,8 @@ impl WidgetRuntime {
         } else {
             self.battery_charging = false;
         }
-        let all_ai = settings.is_widget_enabled("aiusage_all");
         for ai in telemetry::AI_PROVIDERS {
-            if all_ai || settings.is_widget_enabled(ai.id) {
+            if settings.is_widget_enabled(ai.id) {
                 telemetry::refresh_ai_provider(&self.ai_usage, ai.id, false);
                 if self.ai_full_detail(ai.id).is_none() {
                     self.refresh_ai_full(ai.id);
