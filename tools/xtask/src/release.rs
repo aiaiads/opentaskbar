@@ -10,12 +10,18 @@ Commands:
   all        Build and package both architectures
   build      Build a portable Windows executable
   doctor     Check build tools
+  tag        Print the current workspace release tag
+  clean      Remove generated release outputs (requires --yes)
   package    Create release archives, checksums and metadata
   verify     Verify release checksums
   manifests  Generate and verify winget and Scoop manifests
+  validate-manifests  Validate generated YAML with winget
   msi        Build unsigned MSI and language transforms
   msix       Build unsigned Microsoft Store MSIX
   help       Show help
+
+Version options:
+  --tag <TAG>            Defaults to Git HEAD (dev) or workspace stable tag
 
 Build options:
   --arch <x64|x86>       Target architecture (default: x64)
@@ -89,7 +95,7 @@ fn validate(path: &Path, expected: u16) -> Result<(), String> {
     Ok(())
 }
 
-fn build(options: &Options) -> Result<(), String> {
+fn build(options: &Options, tag: &str) -> Result<(), String> {
     let (target, machine) = if options.arch == "x64" {
         ("x86_64-pc-windows-msvc", 0x8664)
     } else {
@@ -98,22 +104,36 @@ fn build(options: &Options) -> Result<(), String> {
     if !options.skip_target_install {
         println!("rustup target add {target}");
     }
-    println!("cargo build --locked --release --target {target}");
+    println!("cargo build --locked -p opentaskbar-app --release --target {target}");
     if options.dry_run {
         return Ok(());
     }
     if !cfg!(windows) {
         return Err("portable release builds require Windows".to_owned());
     }
+    crate::version::run(Some(tag)).map_err(|errors| errors.join("\n"))?;
     let root = crate::repo_root();
+    let commit = provenance::commit(&root)?;
     if !options.skip_target_install {
         execute(&root, Path::new("rustup"), &["target", "add", target])?;
     }
-    execute(
-        &root,
-        Path::new("cargo"),
-        &["build", "--locked", "--release", "--target", target],
-    )?;
+    let status = Command::new("cargo")
+        .args([
+            "build",
+            "--locked",
+            "-p",
+            "opentaskbar-app",
+            "--release",
+            "--target",
+            target,
+        ])
+        .env("OPENTASKBAR_RELEASE_TAG", tag)
+        .current_dir(&root)
+        .status()
+        .map_err(|error| error.to_string())?;
+    if !status.success() {
+        return Err(format!("Cargo build failed: {status}"));
+    }
     let source = root
         .join("artifacts/cargo")
         .join(target)
@@ -144,17 +164,42 @@ fn build(options: &Options) -> Result<(), String> {
         let _ = std::fs::remove_file(&staging);
     }
     result?;
+    if provenance::commit(&root)? != commit {
+        return Err("source changed during portable build".to_owned());
+    }
+    provenance::record(&root, &destination, &commit, tag, None)?;
     println!("Portable executable: {}", destination.display());
     Ok(())
 }
 
 mod archive;
+mod cli;
 mod descriptors;
+mod doctor;
 mod installer;
 mod pipeline;
+mod provenance;
 mod store;
+mod workspace;
 
 pub(crate) fn run(args: &[String]) -> Result<(), String> {
+    let resolved = cli::normalize(args)?;
+    let args = resolved.as_slice();
+    let read_only = args
+        .iter()
+        .any(|arg| matches!(arg.as_str(), "--help" | "-h" | "--dry-run"))
+        || matches!(
+            args.first().map(String::as_str),
+            None | Some("help" | "doctor" | "verify" | "tag")
+        );
+    if read_only {
+        return dispatch(args);
+    }
+    let _lock = workspace::Lock::acquire(&crate::repo_root())?;
+    dispatch(args)
+}
+
+fn dispatch(args: &[String]) -> Result<(), String> {
     match args.first().map(String::as_str) {
         None | Some("help" | "--help" | "-h") => {
             print!("{HELP}");
@@ -165,21 +210,36 @@ pub(crate) fn run(args: &[String]) -> Result<(), String> {
             Ok(())
         }
         Some("all") => pipeline::run(&args[1..]),
-        Some("build") => build(&parse(&args[1..])?),
+        Some("clean") => workspace::clean(&args[1..]),
+        Some("build") => {
+            let tag = crate::option(&args[1..], "tag").ok_or("missing build tag")?;
+            let mut options = args[1..].to_vec();
+            let index = options
+                .iter()
+                .position(|arg| arg == "--tag")
+                .ok_or("missing build tag")?;
+            drop(options.drain(index..index + 2));
+            build(&parse(&options)?, &tag)
+        }
         Some("package") => archive::package(&args[1..]),
         Some("verify") => archive::verify_command(&args[1..]),
         Some("msi") => installer::run(&args[1..]),
         Some("msix") => store::run(&args[1..]),
         Some("manifests") => descriptors::run(&args[1..]),
-        Some("doctor") if args.len() == 1 => {
-            let root = crate::repo_root();
-            execute(&root, Path::new("cargo"), &["--version"])?;
-            execute(&root, Path::new("rustup"), &["--version"])?;
-            println!("Windows build host: {}", cfg!(windows));
-            println!(
-                "UPX available: {}",
-                root.join("tools/upx/upx.exe").is_file()
-            );
+        Some("validate-manifests") => descriptors::validate_command(&args[1..]),
+        Some("doctor") if args[1..].iter().any(|arg| arg == "--help" || arg == "-h") => {
+            println!("Usage: cargo xtask release doctor");
+            Ok(())
+        }
+        Some("doctor") => doctor::run(),
+        Some("tag") if args[1..].iter().any(|arg| arg == "--help" || arg == "-h") => {
+            println!("Usage: cargo xtask release tag");
+            Ok(())
+        }
+        Some("tag") => {
+            let tag = cli::workspace_tag()?;
+            crate::version::run(Some(&tag)).map_err(|errors| errors.join("\n"))?;
+            println!("{tag}");
             Ok(())
         }
         Some(command) => Err(format!("unknown release command: {command}; use --help")),

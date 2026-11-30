@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-fn sdk_tool() -> Result<PathBuf, String> {
+pub(super) fn sdk_tool() -> Result<PathBuf, String> {
     let base = std::env::var_os("ProgramFiles(x86)").ok_or("ProgramFiles(x86) is unavailable")?;
     let bin = PathBuf::from(base).join("Windows Kits/10/bin");
     let mut candidates = Vec::new();
@@ -44,21 +44,25 @@ fn copy_tree(source: &Path, destination: &Path) -> std::io::Result<()> {
 }
 
 fn attribute(xml: &str, name: &str, value: &str) -> Result<String, String> {
-    let identity = xml.find("<Identity").ok_or("missing MSIX Identity")?;
-    let end = xml[identity..].find('>').ok_or("invalid Identity")? + identity;
-    let marker = format!("{name}=\"");
-    let start = xml[identity..end]
-        .find(&marker)
+    let doc = roxmltree::Document::parse(xml).map_err(|error| error.to_string())?;
+    let identity = doc
+        .root_element()
+        .children()
+        .find(|node| node.has_tag_name("Identity"))
+        .ok_or("missing MSIX Identity")?;
+    let range = identity
+        .attribute_node(name)
         .ok_or_else(|| format!("missing Identity {name}"))?
-        + identity
-        + marker.len();
-    let finish = xml[start..end].find('"').ok_or("invalid attribute")? + start;
-    Ok(format!("{}{value}{}", &xml[..start], &xml[finish..]))
+        .range_value();
+    let mut updated = xml.to_owned();
+    updated.replace_range(range, value);
+    roxmltree::Document::parse(&updated).map_err(|error| error.to_string())?;
+    Ok(updated)
 }
 
 pub(super) fn run(args: &[String]) -> Result<(), String> {
     if args.iter().any(|arg| arg == "--help" || arg == "-h") {
-        println!("Usage: cargo xtask release msix --tag TAG [--arch x64|x86] [--dry-run]");
+        println!("Usage: cargo xtask release msix [--tag TAG] [--arch x64|x86] [--dry-run]");
         return Ok(());
     }
     let mut build_args = Vec::new();
@@ -86,15 +90,20 @@ pub(super) fn run(args: &[String]) -> Result<(), String> {
     if !cfg!(windows) {
         return Err("MSIX packaging requires Windows".to_owned());
     }
+    crate::version::run(Some(tag)).map_err(|errors| errors.join("\n"))?;
     let root = crate::repo_root();
+    let commit = super::provenance::commit(&root)?;
     let tool = sdk_tool()?;
     let payload = root.join(format!("artifacts/release/OpenTaskbar-{arch}.exe"));
     super::validate(&payload, if arch == "x64" { 0x8664 } else { 0x014c })?;
+    super::provenance::check(&root, &payload, &commit, tag, None)?;
     let output = root.join("artifacts/msix-rust");
     fs::create_dir_all(&output).map_err(|error| error.to_string())?;
     let staging = output.join(format!("staging-{arch}-{}", std::process::id()));
     fs::create_dir(&staging).map_err(|error| error.to_string())?;
-    let result = (|| {
+    let destination = output.join(format!("OpenTaskbar_{version}_{arch}.msix"));
+    let temporary = output.join(format!(".msix-{arch}-{}.tmp.msix", std::process::id()));
+    let result: Result<(), String> = (|| {
         fs::copy(&payload, staging.join("OpenTaskBar.exe")).map_err(|e| e.to_string())?;
         fs::copy(root.join("README.md"), staging.join("README.md")).map_err(|e| e.to_string())?;
         copy_tree(&root.join("packaging/msix/Assets"), &staging.join("Assets"))
@@ -107,7 +116,6 @@ pub(super) fn run(args: &[String]) -> Result<(), String> {
             arch,
         )?;
         fs::write(staging.join("AppxManifest.xml"), xml).map_err(|e| e.to_string())?;
-        let destination = output.join(format!("OpenTaskbar_{version}_{arch}.msix"));
         super::execute(
             &root,
             &tool,
@@ -116,12 +124,21 @@ pub(super) fn run(args: &[String]) -> Result<(), String> {
                 "/d",
                 staging.to_str().ok_or("invalid staging path")?,
                 "/p",
-                destination.to_str().ok_or("invalid output path")?,
+                temporary.to_str().ok_or("invalid output path")?,
                 "/o",
             ],
-        )
+        )?;
+        if super::provenance::commit(&root)? != commit {
+            return Err("source changed during MSIX build".to_owned());
+        }
+        super::provenance::check(&root, &payload, &commit, tag, None)?;
+        fs::rename(&temporary, &destination).map_err(|error| error.to_string())?;
+        super::provenance::record(&root, &destination, &commit, tag, Some(&payload))
     })();
     let cleanup = fs::remove_dir_all(&staging);
+    if result.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
     result?;
     cleanup.map_err(|error| error.to_string())
 }

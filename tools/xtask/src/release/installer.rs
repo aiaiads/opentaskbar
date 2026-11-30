@@ -21,7 +21,7 @@ fn wix_output(root: &Path, tool: &Path, args: &[&str]) -> Result<String, String>
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-fn resolve_wix(root: &Path, install: bool) -> Result<PathBuf, String> {
+pub(super) fn resolve_wix(root: &Path, install: bool) -> Result<PathBuf, String> {
     let directory = root.join(format!("artifacts/tools/wix-{WIX_VERSION}"));
     let local = directory.join("wix.exe");
     let global = std::env::var_os("USERPROFILE")
@@ -82,7 +82,7 @@ fn license_rtf(text: &str) -> String {
     format!("{{\\rtf1\\ansi\\deff0{{\\fonttbl{{\\f0 Calibri;}}}}\\f0\\fs20 {escaped}}}")
 }
 
-fn cultures(root: &Path) -> Result<Vec<String>, String> {
+pub(super) fn cultures(root: &Path) -> Result<Vec<String>, String> {
     let mut names = Vec::new();
     for entry in fs::read_dir(root.join("crates/opentaskbar-core/locales"))
         .map_err(|error| error.to_string())?
@@ -106,7 +106,7 @@ fn cultures(root: &Path) -> Result<Vec<String>, String> {
 pub(super) fn run(args: &[String]) -> Result<(), String> {
     if args.iter().any(|arg| arg == "--help" || arg == "-h") {
         println!(
-            "Usage: cargo xtask release msi --tag TAG [--arch x64|x86] [--install-tool] [--dry-run]"
+            "Usage: cargo xtask release msi [--tag TAG] [--arch x64|x86] [--install-tool] [--dry-run]"
         );
         return Ok(());
     }
@@ -137,10 +137,13 @@ pub(super) fn run(args: &[String]) -> Result<(), String> {
     if !cfg!(windows) {
         return Err("MSI packaging requires Windows".to_owned());
     }
+    crate::version::run(Some(tag)).map_err(|errors| errors.join("\n"))?;
     let root = crate::repo_root();
+    let commit = super::provenance::commit(&root)?;
     let cultures = cultures(&root)?;
     let payload = root.join(format!("artifacts/release/OpenTaskbar-{arch}.exe"));
     super::validate(&payload, if arch == "x64" { 0x8664 } else { 0x014c })?;
+    super::provenance::check(&root, &payload, &commit, tag, None)?;
     let wix = resolve_wix(&root, install)?;
     let output = root.join("artifacts/msi-rust");
     fs::create_dir_all(&output).map_err(|error| error.to_string())?;
@@ -222,9 +225,15 @@ pub(super) fn run(args: &[String]) -> Result<(), String> {
                 return Err(format!("missing WiX output: {}", path.display()));
             }
         }
+        if super::provenance::commit(&root)? != commit {
+            return Err("source changed during MSI build".to_owned());
+        }
+        super::provenance::check(&root, &payload, &commit, tag, None)?;
         for path in outputs {
             let name = path.file_name().ok_or("invalid MSI artifact filename")?;
-            fs::rename(&path, output.join(name)).map_err(|error| error.to_string())?;
+            let destination = output.join(name);
+            fs::rename(&path, &destination).map_err(|error| error.to_string())?;
+            super::provenance::record(&root, &destination, &commit, tag, Some(&payload))?;
         }
         Ok(())
     })();

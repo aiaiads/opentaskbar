@@ -29,7 +29,7 @@ fn hash(mut reader: impl Read) -> Result<String, String> {
     Ok(hex)
 }
 
-fn file_hash(path: &Path) -> Result<String, String> {
+pub(super) fn file_hash(path: &Path) -> Result<String, String> {
     hash(File::open(path).map_err(|error| format!("{}: {error}", path.display()))?)
 }
 
@@ -96,23 +96,40 @@ fn write(path: &Path, text: &str) -> Result<(), String> {
 
 pub(super) fn package(args: &[String]) -> Result<(), String> {
     if args.iter().any(|arg| arg == "--help" || arg == "-h") {
-        println!("Usage: cargo xtask release package --tag TAG [--commit SHA] [--dry-run]");
+        println!(
+            "Usage: cargo xtask release package [--tag TAG] [--commit SHA] [--complete] [--prerelease] [--dry-run]"
+        );
         return Ok(());
     }
     let tag = crate::option(args, "tag").ok_or("--tag is required")?;
     let (version, channel) = crate::version::parse_tag(&tag).ok_or("invalid release tag")?;
-    let commit = crate::option(args, "commit").unwrap_or_default();
+    let requested_commit = crate::option(args, "commit");
     if crate::flag(args, "dry-run") {
         println!("Package x64 and x86 executables and available MSI transforms for {tag}");
         return Ok(());
     }
     crate::locale::run().map_err(|errors| errors.join("\n"))?;
+    crate::version::run(Some(&tag)).map_err(|errors| errors.join("\n"))?;
     let root = crate::repo_root();
-    let output = root.join("artifacts/release");
+    let commit = super::provenance::commit(&root)?;
+    if requested_commit
+        .as_ref()
+        .is_some_and(|value| value != &commit)
+    {
+        return Err("--commit does not match the source checkout".to_owned());
+    }
+    let live = root.join("artifacts/release");
+    let stage = super::workspace::Stage::new(&root.join("artifacts"), "release-stage")?;
+    let output = stage.path();
     for (arch, machine) in [("x64", 0x8664), ("x86", 0x014c)] {
-        super::validate(&output.join(format!("OpenTaskbar-{arch}.exe")), machine)?;
+        let name = format!("OpenTaskbar-{arch}.exe");
+        let payload = live.join(&name);
+        super::validate(&payload, machine)?;
+        super::provenance::check(&root, &payload, &commit, &tag, None)?;
+        fs::copy(&payload, output.join(name)).map_err(|error| error.to_string())?;
     }
     let mut assets = Vec::new();
+    let cultures = super::installer::cultures(&root)?;
     for arch in ["x64", "x86"] {
         let source = output.join(format!("OpenTaskbar-{arch}.exe"));
         let base = format!("OpenTaskbar-{tag}-win-{arch}");
@@ -143,15 +160,16 @@ pub(super) fn package(args: &[String]) -> Result<(), String> {
                 };
                 let kind = if name == format!("{base}.msi") {
                     "rust-installer"
-                } else if name.starts_with(&format!("{base}-"))
-                    && path
-                        .extension()
-                        .is_some_and(|ext| ext.eq_ignore_ascii_case("mst"))
+                } else if cultures
+                    .iter()
+                    .filter(|culture| culture.as_str() != "en-US")
+                    .any(|culture| name == format!("{base}-{culture}.mst"))
                 {
                     "rust-installer-transform"
                 } else {
                     continue;
                 };
+                super::provenance::check(&root, &path, &commit, &tag, Some(&source))?;
                 let destination = output.join(name);
                 fs::copy(&path, &destination).map_err(|e| e.to_string())?;
                 assets.push(asset(&destination, arch, kind)?);
@@ -163,6 +181,8 @@ pub(super) fn package(args: &[String]) -> Result<(), String> {
         let name = format!("OpenTaskbar_{version}.0_{arch}.msix");
         let source = root.join("artifacts/msix-rust").join(&name);
         if source.is_file() {
+            let payload = output.join(format!("OpenTaskbar-{arch}.exe"));
+            super::provenance::check(&root, &source, &commit, &tag, Some(&payload))?;
             let destination = output.join(name);
             fs::copy(&source, &destination).map_err(|error| error.to_string())?;
             assets.push(asset(&destination, arch, "rust-msix")?);
@@ -205,7 +225,8 @@ pub(super) fn package(args: &[String]) -> Result<(), String> {
     write(&output.join("checksums.txt"), &lines)?;
     let has_msi = assets.iter().any(|asset| asset["kind"] == "rust-installer");
     let mut manifest = json!({
-        "schemaVersion": 3, "tag": tag, "version": version, "channel": channel,
+        "schemaVersion": 3, "tag": tag, "version": version,
+        "channel": if crate::version::is_commit_suffix(channel) { "dev" } else { channel },
         "prerelease": channel != "stable" || crate::flag(args, "prerelease"), "commit": commit,
         "checksumsFile": "checksums.txt", "assets": assets,
         "rustPort": {
@@ -237,12 +258,20 @@ pub(super) fn package(args: &[String]) -> Result<(), String> {
         &output.join("release-manifest.json"),
         &serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())?,
     )?;
-    let changelog = fs::read_to_string(root.join("CHANGELOG.md")).unwrap_or_default();
+    let changelog =
+        fs::read_to_string(root.join("CHANGELOG.md")).map_err(|error| error.to_string())?;
     write(
         &output.join("release-notes.md"),
         &notes(&changelog, &tag, version),
     )?;
-    verify(&output)
+    verify(output)?;
+    if crate::flag(args, "complete") {
+        super::descriptors::generate(output, &tag)?;
+    }
+    if super::provenance::commit(&root)? != commit {
+        return Err("source changed during packaging".to_owned());
+    }
+    stage.promote(&live)
 }
 
 pub(super) fn verify(output: &Path) -> Result<(), String> {
@@ -299,13 +328,95 @@ pub(super) fn verify(output: &Path) -> Result<(), String> {
 
 pub(super) fn verify_command(args: &[String]) -> Result<(), String> {
     if args.iter().any(|arg| arg == "--help" || arg == "-h") {
-        println!("Usage: cargo xtask release verify");
+        println!("Usage: cargo xtask release verify [--tag TAG] [--commit SHA] [--complete]");
         return Ok(());
     }
-    if !args.is_empty() {
-        return Err("verify accepts no options".to_owned());
+    let output = crate::repo_root().join("artifacts/release");
+    verify(&output)?;
+    let manifest: Value = serde_json::from_slice(
+        &fs::read(output.join("release-manifest.json")).map_err(|error| error.to_string())?,
+    )
+    .map_err(|error| error.to_string())?;
+    for (option, field) in [("tag", "tag"), ("commit", "commit")] {
+        if let Some(value) = crate::option(args, option)
+            && manifest[field].as_str() != Some(value.as_str())
+        {
+            return Err(format!("release manifest {field} mismatch"));
+        }
     }
-    verify(&crate::repo_root().join("artifacts/release"))
+    if crate::flag(args, "complete") {
+        let tag = manifest["tag"].as_str().ok_or("missing manifest tag")?;
+        let (version, _) = crate::version::parse_tag(tag).ok_or("invalid manifest tag")?;
+        let mut expected = std::collections::BTreeSet::new();
+        let cultures = super::installer::cultures(&crate::repo_root())?;
+        for arch in ["x64", "x86"] {
+            let base = format!("OpenTaskbar-{tag}-win-{arch}");
+            for ext in ["exe", "zip", "msi"] {
+                expected.insert(format!("{base}.{ext}"));
+            }
+            for culture in cultures
+                .iter()
+                .filter(|culture| culture.as_str() != "en-US")
+            {
+                expected.insert(format!("{base}-{culture}.mst"));
+            }
+            expected.insert(format!("OpenTaskbar_{version}.0_{arch}.msix"));
+        }
+        let entries = manifest["assets"]
+            .as_array()
+            .ok_or("missing manifest assets")?;
+        let actual = entries
+            .iter()
+            .map(|entry| {
+                entry["name"]
+                    .as_str()
+                    .map(str::to_owned)
+                    .ok_or("missing asset name")
+            })
+            .collect::<Result<std::collections::BTreeSet<_>, _>>()?;
+        if actual != expected {
+            return Err("release asset inventory is incomplete or unexpected".to_owned());
+        }
+        super::descriptors::verify_expected(&output, tag)?;
+        crate::manifests::run(Some(tag.to_owned()), None).map_err(|errors| errors.join("\n"))?;
+        let changelog = fs::read_to_string(crate::repo_root().join("CHANGELOG.md"))
+            .map_err(|error| error.to_string())?;
+        let actual_notes = fs::read_to_string(output.join("release-notes.md"))
+            .map_err(|error| error.to_string())?;
+        if actual_notes != notes(&changelog, tag, version) {
+            return Err("release notes differ from the source changelog".to_owned());
+        }
+        for suffix in [
+            "winget-version.yaml",
+            "winget-installer.yaml",
+            "winget-default.yaml",
+            "scoop.json",
+        ] {
+            expected.insert(format!("OpenTaskbar-{tag}-{suffix}"));
+        }
+        for name in ["checksums.txt", "release-manifest.json", "release-notes.md"] {
+            expected.insert(name.to_owned());
+        }
+        for entry in fs::read_dir(&output).map_err(|error| error.to_string())? {
+            let entry = entry.map_err(|error| error.to_string())?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if matches!(name.as_str(), "OpenTaskbar-x64.exe" | "OpenTaskbar-x86.exe") {
+                continue;
+            }
+            if !entry
+                .file_type()
+                .map_err(|error| error.to_string())?
+                .is_file()
+                || !expected.remove(&name)
+            {
+                return Err(format!("unexpected release output: {name}"));
+            }
+        }
+        if !expected.is_empty() {
+            return Err(format!("missing release outputs: {expected:?}"));
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -325,5 +436,43 @@ mod tests {
         assert!(
             notes("## 1.0.0\n\n## Unreleased\nFix\n", "v1.0.0-stable", "1.0.0").contains("Fix")
         );
+    }
+
+    #[test]
+    fn deterministic_zip_and_entry_integrity() {
+        let stage = super::super::workspace::Stage::new(&std::env::temp_dir(), "zip-test")
+            .expect("temporary test directory");
+        let path = stage.path();
+        let input = path.join("input.txt");
+        fs::write(&input, "release payload").expect("fixture");
+        let first = path.join("first.zip");
+        let second = path.join("second.zip");
+        archive(&first, &[("payload.txt", &input)]).expect("first archive");
+        archive(&second, &[("payload.txt", &input)]).expect("second archive");
+        assert_eq!(file_hash(&first), file_hash(&second));
+    }
+
+    #[test]
+    fn rejects_tampered_and_duplicate_checksum_inventory() {
+        let stage = super::super::workspace::Stage::new(&std::env::temp_dir(), "inventory-test")
+            .expect("temporary test directory");
+        let path = stage.path();
+        let file = path.join("payload.exe");
+        fs::write(&file, b"payload").expect("fixture");
+        let entry = asset(&file, "x64", "rust-executable").expect("asset");
+        let digest = file_hash(&file).expect("hash");
+        let row = format!("{digest} *payload.exe\n");
+        write(&path.join("checksums.txt"), &row).expect("checksum");
+        write(
+            &path.join("release-manifest.json"),
+            &json!({"assets": [entry]}).to_string(),
+        )
+        .expect("manifest");
+        assert!(verify(path).is_ok());
+        write(&path.join("checksums.txt"), &row.repeat(2)).expect("duplicate");
+        assert!(verify(path).is_err());
+        write(&path.join("checksums.txt"), &row).expect("restore checksum");
+        fs::write(&file, b"modified").expect("tamper fixture");
+        assert!(verify(path).is_err());
     }
 }
