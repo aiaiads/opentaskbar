@@ -9,6 +9,7 @@
 use crate::dock::dynamic_island::*;
 
 impl DynamicIslandWindow {
+    #[allow(clippy::too_many_arguments)] // explicit construction inputs keep the Win32 setup readable
     pub(crate) fn create(
         monitor: MonitorInfo,
         widget_ids: Vec<String>,
@@ -17,6 +18,7 @@ impl DynamicIslandWindow {
         is_dark: bool,
         reload_msg: u32,
         runtime: SharedRuntime,
+        position_key: &str,
     ) -> Option<Box<Self>> {
         let class_name = wide("OpenTaskBarDynamicIsland");
         let hinstance = unsafe { GetModuleHandleW(std::ptr::null()) };
@@ -24,8 +26,12 @@ impl DynamicIslandWindow {
             WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP;
         let init_w = (MIN_COMPACT_WIDTH_DIPS * monitor.dpi_scale).ceil() as i32;
         let init_h = (COMPACT_HEIGHT_DIPS * monitor.dpi_scale).ceil() as i32;
-        let init_x = monitor.left + (monitor.width() - init_w) / 2;
-        let init_y = monitor.top;
+        // Spawn already at the persisted spot so a restarted island never flashes
+        // at the monitor top before the first `position_window()`.
+        let init_offset = settings
+            .dynamic_island_custom_position(position_key)
+            .map(|(_, dx, dy)| IslandPositionOffset::new(dx, dy));
+        let (init_x, init_y) = island_window_origin(&monitor, init_w, init_h, init_offset);
 
         let hwnd = unsafe {
             CreateWindowExW(
@@ -141,6 +147,11 @@ impl DynamicIslandWindow {
             is_dragging: false,
             drag_start_x: 0.0,
             drag_start_page: 0,
+            move_drag_active: false,
+            move_start_cursor: (0, 0),
+            move_start_origin: (0, 0),
+            move_target_device: None,
+            position_key: position_key.to_owned(),
             hovered_btn: None,
             pressed_btn: None,
             hovered_chip: None,
@@ -671,8 +682,13 @@ impl DynamicIslandWindow {
 
     pub(crate) fn position_window(&mut self) {
         let (win_w, win_h) = self.window_size_px();
-        let x = self.monitor.left + (self.monitor.width() - win_w) / 2;
-        let y = self.monitor.top;
+        // One source of truth for placement: default top-center, or the saved
+        // drag offset clamped inside the (possibly negative-origin) monitor.
+        let saved = self
+            .settings
+            .dynamic_island_custom_position(&self.position_key)
+            .map(|(_, dx, dy)| IslandPositionOffset::new(dx, dy));
+        let (x, y) = island_window_origin(&self.monitor, win_w, win_h, saved);
         let bounds = (x, y, win_w, win_h);
         if self.window_bounds != Some(bounds)
             && unsafe {

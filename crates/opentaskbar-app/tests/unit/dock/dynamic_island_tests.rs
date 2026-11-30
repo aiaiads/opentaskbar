@@ -259,6 +259,157 @@ fn island_flyout_anchor_is_below_the_island_and_centered() {
     assert_eq!(y, 75 + 12); // 8 DIP * 1.5
 }
 
+fn island_test_monitor() -> MonitorInfo {
+    MonitorInfo {
+        handle: 1,
+        device_name: r"\\.\DISPLAY1".to_owned(),
+        left: 0,
+        top: 0,
+        right: 1920,
+        bottom: 1080,
+        dpi_scale: 1.0,
+        is_primary: true,
+    }
+}
+
+#[test]
+fn island_window_origin_defaults_to_top_center() {
+    let monitor = island_test_monitor();
+    assert_eq!(
+        island_window_origin(&monitor, 200, 50, None),
+        (860, 0),
+        "top-center on a 1920x1080 monitor"
+    );
+}
+
+#[test]
+fn island_window_origin_uses_saved_offset_in_dips() {
+    let mut monitor = island_test_monitor();
+    monitor.dpi_scale = 1.5;
+    let offset = IslandPositionOffset::new(100.0, 40.0);
+    assert_eq!(
+        island_window_origin(&monitor, 200, 50, Some(offset)),
+        (150, 60),
+        "offset is scaled by monitor DPI and relative to the monitor origin"
+    );
+}
+
+#[test]
+fn island_window_origin_clamps_inside_monitor() {
+    let monitor = island_test_monitor();
+    let far = IslandPositionOffset::new(50_000.0, -50_000.0);
+    let (x, y) = island_window_origin(&monitor, 200, 50, Some(far));
+    assert_eq!(x, 1720, "must not leave the right edge");
+    assert_eq!(y, 0, "must not leave the top edge");
+
+    let negative = IslandPositionOffset::new(-50_000.0, 50_000.0);
+    let (x, y) = island_window_origin(&monitor, 200, 50, Some(negative));
+    assert_eq!(x, 0, "must not leave the left edge");
+    assert_eq!(y, 1030, "must not leave the bottom edge");
+}
+
+#[test]
+fn island_window_origin_handles_negative_virtual_desktop_origin() {
+    let mut monitor = island_test_monitor();
+    monitor.left = -1920;
+    monitor.right = 0;
+    monitor.dpi_scale = 2.0;
+    assert_eq!(
+        island_window_origin(&monitor, 200, 50, None),
+        (-1060, 0),
+        "top-center left of the primary monitor"
+    );
+    let offset = IslandPositionOffset::new(20.0, 30.0);
+    assert_eq!(
+        island_window_origin(&monitor, 200, 50, Some(offset)),
+        (-1880, 60),
+        "saved offset is relative to the negative monitor origin"
+    );
+    let far = IslandPositionOffset::new(100_000.0, 100_000.0);
+    let (x, y) = island_window_origin(&monitor, 200, 50, Some(far));
+    assert_eq!(x, -200);
+    assert_eq!(y, 1030);
+}
+
+#[test]
+fn island_window_origin_ignores_non_finite_offsets() {
+    let monitor = island_test_monitor();
+    for offset in [
+        IslandPositionOffset::new(f32::NAN, 10.0),
+        IslandPositionOffset::new(10.0, f32::INFINITY),
+    ] {
+        assert_eq!(
+            island_window_origin(&monitor, 200, 50, Some(offset)),
+            (860, 0)
+        );
+    }
+}
+
+#[test]
+fn island_move_threshold_and_offset_helpers_are_pure() {
+    assert!(!island_move_threshold_reached(8, 3, 9));
+    assert!(island_move_threshold_reached(9, 0, 9));
+    assert!(island_move_threshold_reached(-2, 12, 9));
+    assert!(island_move_threshold_reached(-10, -10, 9));
+    // threshold never drops below one pixel
+    assert!(island_move_threshold_reached(1, 0, 0));
+
+    let mut monitor = island_test_monitor();
+    monitor.left = -1920;
+    monitor.top = -100;
+    monitor.dpi_scale = 1.25;
+    assert_eq!(
+        island_move_offset_dips((-1820, 25), &monitor),
+        (80.0, 100.0)
+    );
+}
+
+#[test]
+fn island_monitor_at_point_uses_signed_rects_and_enumeration_order() {
+    let mut left = island_test_monitor();
+    left.handle = 2;
+    left.device_name = r"\\.\DISPLAY2".to_owned();
+    left.left = -1920;
+    left.right = 0;
+    left.is_primary = false;
+    let right = island_test_monitor();
+    let monitors = [left, right];
+    assert_eq!(
+        island_monitor_at_point(&monitors, -10, 40).map(|m| m.handle),
+        Some(2)
+    );
+    assert_eq!(
+        island_monitor_at_point(&monitors, 10, 40).map(|m| m.handle),
+        Some(1)
+    );
+    assert_eq!(island_monitor_at_point(&monitors, 5000, 40), None);
+}
+
+#[test]
+fn position_window_is_the_single_placement_source() {
+    let src = concat!(
+        include_str!("../../../src/dock/dynamic_island/geometry.rs"),
+        include_str!("../../../src/dock/dynamic_island/render.rs"),
+        include_str!("../../../src/dock/dynamic_island/input/pointer.rs"),
+    );
+    let code = src.split("#[cfg(test)]").next().unwrap_or(src);
+    let body = code
+        .split("pub(crate) fn position_window(&mut self)")
+        .nth(1)
+        .expect("position_window must exist")
+        .split("\n    }")
+        .next()
+        .unwrap_or("");
+    assert!(
+        body.contains("island_window_origin("),
+        "position_window must delegate placement to island_window_origin"
+    );
+    assert!(
+        body.contains("dynamic_island_custom_position("),
+        "position_window must honour the saved drag offset"
+    );
+}
+
 #[test]
 fn island_flyouts_and_menus_open_below_the_island() {
     let src = concat!(

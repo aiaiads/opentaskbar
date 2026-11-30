@@ -252,3 +252,72 @@ fn canonical_widget_matching_covers_new_catalog_aliases() {
     let moved = move_widget(&available, "KeyboardLayout", -1);
     assert_eq!(moved, vec!["KeyboardLayout", "SystemStats"]);
 }
+
+#[test]
+fn dragged_island_position_round_trips_per_manager_key() {
+    let mut settings = crate::settings::DockSettings::default();
+    assert!(
+        settings
+            .dynamic_island_custom_position("display1")
+            .is_none()
+    );
+
+    settings.set_dynamic_island_custom_position("\\\\.\\DISPLAY1", "\\\\.\\DISPLAY2", 120.5, -40.0);
+    settings.set_dynamic_island_custom_position("*follow-mouse", "\\\\.\\DISPLAY3", 10.0, 20.0);
+
+    // Keys are matched case-insensitively, like every other reference map.
+    assert_eq!(
+        settings.dynamic_island_custom_position("display1"),
+        Some((r"\\.\DISPLAY2".to_owned(), 120.5, -40.0))
+    );
+    assert_eq!(
+        settings.dynamic_island_custom_position("FOLLOW-MOUSE"),
+        Some((r"\\.\DISPLAY3".to_owned(), 10.0, 20.0))
+    );
+    assert!(settings.validate().is_empty(), "{:?}", settings.validate());
+
+    // Serialization round trip through the `extra` map (no typed field).
+    let json = serde_json::to_string(&settings).unwrap();
+    let loaded: crate::settings::DockSettings = serde_json::from_str(&json).unwrap();
+    assert_eq!(
+        loaded.dynamic_island_custom_position("display1"),
+        Some((r"\\.\DISPLAY2".to_owned(), 120.5, -40.0))
+    );
+
+    let mut loaded = loaded;
+    loaded.clear_dynamic_island_custom_position("Display1");
+    assert!(loaded.dynamic_island_custom_position("display1").is_none());
+    assert!(
+        loaded
+            .dynamic_island_custom_position("*follow-mouse")
+            .is_some()
+    );
+}
+
+#[test]
+fn invalid_dragged_island_positions_are_rejected_by_validation() {
+    let mut settings = crate::settings::DockSettings::default();
+    settings.extra.insert(
+        "DynamicIslandCustomPositions".to_owned(),
+        serde_json::json!({
+            "display1": { "device": "", "dx": 10.0, "dy": 10.0 }
+        }),
+    );
+    assert!(settings.validate().contains(&"IslandCustomPositionInvalid"));
+
+    let mut settings = crate::settings::DockSettings::default();
+    settings.extra.insert(
+        "DynamicIslandCustomPositions".to_owned(),
+        serde_json::json!({
+            "display1": { "device": "DISPLAY2", "dx": -10.0, "dy": f64::NAN }
+        }),
+    );
+    assert!(settings.validate().contains(&"IslandCustomPositionInvalid"));
+
+    let mut settings = crate::settings::DockSettings::default();
+    settings.extra.insert(
+        "DynamicIslandCustomPositions".to_owned(),
+        serde_json::json!("not an object"),
+    );
+    assert!(settings.validate().contains(&"IslandCustomPositionInvalid"));
+}

@@ -127,10 +127,20 @@ impl DynamicIslandManager {
             }
         }
 
-        for (key, (mon, widget_ids)) in desired {
+        // A dragged island keeps its landing spot across restarts: the saved
+        // device wins over the default monitor resolution for that manager key.
+        for (key, (mut mon, widget_ids)) in desired {
+            if let Some((device, _, _)) = settings.dynamic_island_custom_position(&key)
+                && let Some(saved) = monitors
+                    .iter()
+                    .find(|m| super::super::monitors::monitor_matches_target(m, &device))
+            {
+                mon = saved.clone();
+            }
             if let Some(win) = self.windows.get_mut(&key) {
+                win.position_key.clone_from(&key);
                 win.apply(mon, widget_ids, settings, monitors, is_dark);
-            } else if let Some(win) = DynamicIslandWindow::create(
+            } else if let Some(mut win) = DynamicIslandWindow::create(
                 mon,
                 widget_ids,
                 settings,
@@ -138,7 +148,9 @@ impl DynamicIslandManager {
                 is_dark,
                 self.reload_msg,
                 self.runtime,
+                &key,
             ) {
+                win.position_key.clone_from(&key);
                 self.windows.insert(key, win);
             }
         }
@@ -333,6 +345,18 @@ pub struct DynamicIslandWindow {
     pub(crate) is_dragging: bool,
     pub(crate) drag_start_x: f32,
     pub(crate) drag_start_page: usize,
+    /// Island move gesture (distinct from the horizontal page drag). True once
+    /// the press travelled past the move threshold on a non-interactive part.
+    pub(crate) move_drag_active: bool,
+    /// Screen-space cursor position when the press began.
+    pub(crate) move_start_cursor: (i32, i32),
+    /// HWND origin when the press began; the drag delta is applied to it.
+    pub(crate) move_start_origin: (i32, i32),
+    /// Monitor selected as the drop target while the move is in progress.
+    pub(crate) move_target_device: Option<String>,
+    /// Manager key (`FOLLOW_MOUSE_KEY` or a lowercased device name) used to
+    /// persist this island's custom landing spot.
+    pub(crate) position_key: String,
     pub(crate) hovered_btn: Option<IslandButton>,
     pub(crate) pressed_btn: Option<IslandButton>,
     pub(crate) hovered_chip: Option<usize>,

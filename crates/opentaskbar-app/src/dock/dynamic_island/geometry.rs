@@ -127,6 +127,8 @@ pub const MAX_QUEUED_OVERLAYS: usize = 4;
 pub const WM_DROPFILES: u32 = 0x0233;
 /// Manager key of the single follow-mouse island (never a device name).
 pub const FOLLOW_MOUSE_KEY: &str = "*follow-mouse";
+/// Minimum pointer travel (in DIPs) before a press becomes an island move instead of a click.
+pub const ISLAND_MOVE_THRESHOLD_DIPS: f32 = 9.0;
 
 /// The island's default order is the registry's catalog order, not a second
 /// hand-maintained list: adding a catalog widget makes it appear automatically.
@@ -272,16 +274,88 @@ impl SharedRuntime {
     }
 }
 
-/// Screen anchor for a top-edge island flyout. Flyouts open with
-/// `FlyoutEdge::Top` (downward from the anchor), so the anchor sits a small gap
-/// below the island's visible bottom edge, horizontally centered on the island.
+/// Saved island position: offset of the capsule's top-left from its monitor's
+/// top-left, in DIPs. DIPs keep the drop position stable when the monitor DPI
+/// changes; the monitor itself is stored alongside this in settings.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct IslandPositionOffset {
+    pub dx_dips: f32,
+    pub dy_dips: f32,
+}
+
+impl IslandPositionOffset {
+    pub fn new(dx_dips: f32, dy_dips: f32) -> Self {
+        Self { dx_dips, dy_dips }
+    }
+
+    pub fn is_finite(self) -> bool {
+        self.dx_dips.is_finite() && self.dy_dips.is_finite()
+    }
+}
+
+/// Single source of truth for the island's window origin. `win_w`/`win_h` are
+/// physical pixels; the saved offset (when present) is relative to the monitor
+/// in DIPs. Without a saved position the island stays top-centered, as before.
+/// Negative virtual-desktop monitor origins are handled by clamping against
+/// the monitor's signed edges rather than against zero.
+pub fn island_window_origin(
+    monitor: &MonitorInfo,
+    win_w: i32,
+    win_h: i32,
+    saved_offset: Option<IslandPositionOffset>,
+) -> (i32, i32) {
+    let dpi = monitor.dpi_scale.max(0.5);
+    let (x, y) = match saved_offset.filter(|o| o.is_finite()) {
+        Some(offset) => (
+            monitor.left + (offset.dx_dips * dpi).round() as i32,
+            monitor.top + (offset.dy_dips * dpi).round() as i32,
+        ),
+        None => (monitor.left + (monitor.width() - win_w) / 2, monitor.top),
+    };
+    // Keep the whole window inside the monitor (its work area is a subset of
+    // this rect). `max` guards tiny monitors where the window is larger than
+    // the display: the origin still lands on the monitor's top-left.
+    (
+        x.clamp(monitor.left, (monitor.right - win_w).max(monitor.left)),
+        y.clamp(monitor.top, (monitor.bottom - win_h).max(monitor.top)),
+    )
+}
+
+/// Whether a pointer travel passed the move threshold on either axis.
+pub fn island_move_threshold_reached(dx: i32, dy: i32, threshold_px: i32) -> bool {
+    dx.abs() >= threshold_px.max(1) || dy.abs() >= threshold_px.max(1)
+}
+
+/// Offset (DIPs) of a window origin from a monitor's top-left, used when the
+/// island is dropped on a possibly different monitor.
+pub fn island_move_offset_dips(origin: (i32, i32), monitor: &MonitorInfo) -> (f32, f32) {
+    let dpi = monitor.dpi_scale.max(0.5);
+    (
+        (origin.0 - monitor.left) as f32 / dpi,
+        (origin.1 - monitor.top) as f32 / dpi,
+    )
+}
+
+/// Pure monitor hit test used while dragging: first monitor whose signed rect
+/// contains the point, in enumeration order.
+pub fn island_monitor_at_point(monitors: &[MonitorInfo], x: i32, y: i32) -> Option<&MonitorInfo> {
+    monitors
+        .iter()
+        .find(|m| x >= m.left && x < m.right && y >= m.top && y < m.bottom)
+}
+
+/// Screen anchor for an island flyout. Flyouts open with `FlyoutEdge::Top`
+/// (downward from the anchor), so the anchor sits a small gap below the
+/// island's *visible* bottom edge, horizontally centered on the island.
+/// The rect comes from `visible_island_rect()`, so a dragged island keeps its
+/// flyout attached instead of falling back to the monitor's top-center.
 pub fn island_flyout_anchor(
-    monitor_left: i32,
-    monitor_width: i32,
+    island_left: i32,
+    island_width: i32,
     island_bottom_y: i32,
     dpi: f32,
 ) -> (i32, i32) {
-    let x = monitor_left + monitor_width / 2;
+    let x = island_left + island_width / 2;
     let y = island_bottom_y + (FLYOUT_GAP_DIPS * dpi.max(0.5)).round() as i32;
     (x, y)
 }

@@ -400,7 +400,12 @@ impl DynamicIslandWindow {
         self.refresh_visibility();
     }
     pub(crate) fn refresh_visibility(&mut self) {
-        if self.settings.dynamic_island_follow_mouse() {
+        if self.settings.dynamic_island_follow_mouse()
+            && self
+                .settings
+                .dynamic_island_custom_position(&self.position_key)
+                .is_none()
+        {
             self.follow_cursor_monitor();
         }
         // Owner island: HUD / notification / privacy / to-do polls (may start an
@@ -458,15 +463,14 @@ impl DynamicIslandWindow {
                 let mut pt = POINT { x: 0, y: 0 };
                 if unsafe { GetCursorPos(&mut pt) } != 0 {
                     let dpi = self.dpi();
-                    let (_, oy) = self.origin_dips();
-                    let w_px = (self.capsule_width() * dpi).ceil() as i32;
-                    let h_px = ((self.height_dips() + oy) * dpi).ceil() as i32;
-                    let left = self.monitor.left + (self.monitor.width() - w_px) / 2;
+                    // Use the real HWND rect (resting, ignoring the hide slide)
+                    // so a dragged island still reacts to top-edge hover.
+                    let rect = self.resting_island_rect();
                     let pad_x = (24.0 * dpi).round() as i32;
-                    let in_x = pt.x >= left - pad_x && pt.x <= left + w_px + pad_x;
-                    let top_trigger = self.monitor.top + (6.0 * dpi).round().max(4.0) as i32;
-                    let keep_bottom = self.monitor.top + h_px + (8.0 * dpi).round() as i32;
-                    in_x && pt.y >= self.monitor.top
+                    let in_x = pt.x >= rect.left - pad_x && pt.x <= rect.right + pad_x;
+                    let top_trigger = rect.top + (6.0 * dpi).round().max(4.0) as i32;
+                    let keep_bottom = rect.bottom + (8.0 * dpi).round() as i32;
+                    in_x && pt.y >= rect.top
                         && if self.is_visible {
                             pt.y <= keep_bottom
                         } else {

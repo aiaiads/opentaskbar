@@ -366,6 +366,83 @@ impl DockSettings {
         self.set_extra_bool("DynamicIslandFollowMouse", enabled);
     }
 
+    /// A dragged island's saved landing spot: `(device, dx_dips, dy_dips)`.
+    /// Keyed by the manager key (device name or `FOLLOW_MOUSE_KEY`) so several
+    /// islands keep independent spots. Stored under `extra` so no typed field /
+    /// contract snapshot changes.
+    fn island_position_key(key: &str) -> String {
+        key.trim()
+            .trim_start_matches(r"\\.\")
+            .trim_start_matches('*')
+            .to_ascii_lowercase()
+    }
+
+    pub fn dynamic_island_custom_position(&self, key: &str) -> Option<(String, f32, f32)> {
+        let positions = self.extra.get("DynamicIslandCustomPositions")?;
+        let key = Self::island_position_key(key);
+        let item = positions.get(key)?;
+        if !item.is_object() {
+            return None;
+        }
+        let device = item.get("device")?.as_str()?.trim().to_owned();
+        if device.is_empty() || device.len() > 64 {
+            return None;
+        }
+        let as_f32 = |field: &str| -> Option<f32> {
+            let value = item.get(field)?.as_f64()?;
+            value.is_finite().then_some(value as f32)
+        };
+        let dx_dips = as_f32("dx")?;
+        let dy_dips = as_f32("dy")?;
+        Some((device, dx_dips, dy_dips))
+    }
+
+    pub fn set_dynamic_island_custom_position(
+        &mut self,
+        key: &str,
+        device: &str,
+        dx: f32,
+        dy: f32,
+    ) {
+        let key = Self::island_position_key(key);
+        if key.is_empty() || device.trim().is_empty() || !dx.is_finite() || !dy.is_finite() {
+            return;
+        }
+        let mut positions = self
+            .extra
+            .get("DynamicIslandCustomPositions")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        if positions.len() >= 16 && !positions.contains_key(&key) {
+            return;
+        }
+        let mut item = Map::new();
+        item.insert("device".to_owned(), Value::String(device.trim().to_owned()));
+        item.insert("dx".to_owned(), Value::from(f64::from(dx)));
+        item.insert("dy".to_owned(), Value::from(f64::from(dy)));
+        positions.insert(key, Value::Object(item));
+        self.extra.insert(
+            "DynamicIslandCustomPositions".to_owned(),
+            Value::Object(positions),
+        );
+    }
+
+    pub fn clear_dynamic_island_custom_position(&mut self, key: &str) {
+        let key = Self::island_position_key(key);
+        let Some(positions) = self
+            .extra
+            .get_mut("DynamicIslandCustomPositions")
+            .and_then(Value::as_object_mut)
+        else {
+            return;
+        };
+        positions.remove(&key);
+        if positions.is_empty() {
+            self.extra.remove("DynamicIslandCustomPositions");
+        }
+    }
+
     pub fn dynamic_island_scale(&self) -> f32 {
         self.extra
             .get("DynamicIslandScale")

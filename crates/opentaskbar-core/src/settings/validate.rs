@@ -512,6 +512,36 @@ impl DockSettings {
             errors.push("IslandPlacementInvalid");
         }
 
+        // Dragged island landing spots: bounded count, short keys, a device name
+        // and finite offsets. Rejecting corrupt entries keeps a moved island from
+        // being placed at an absurd coordinate after an edited settings.json.
+        let extra_positions_invalid =
+            match self.extra.get("DynamicIslandCustomPositions") {
+                Some(Value::Object(positions)) => {
+                    positions.len() > 16
+                        || positions.iter().any(|(key, value)| {
+                            key.trim().is_empty()
+                                || key.len() > 64
+                                || !value.as_object().is_some_and(|item| {
+                                    item.get("device").and_then(Value::as_str).is_some_and(
+                                        |device| !device.trim().is_empty() && device.len() <= 64,
+                                    ) && item
+                                        .get("dx")
+                                        .and_then(Value::as_f64)
+                                        .is_some_and(|dx| dx.is_finite() && dx.abs() <= 100_000.0)
+                                        && item.get("dy").and_then(Value::as_f64).is_some_and(
+                                            |dy| dy.is_finite() && dy.abs() <= 100_000.0,
+                                        )
+                                })
+                        })
+                }
+                Some(_) => true,
+                None => false,
+            };
+        if extra_positions_invalid {
+            errors.push("IslandCustomPositionInvalid");
+        }
+
         let typed_orders_invalid = self.dynamic_island_widget_orders.len()
             > MAX_ISLAND_MONITOR_ORDERS
             || self.dynamic_island_widget_orders.iter().any(|(key, ids)| {

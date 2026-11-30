@@ -543,6 +543,15 @@ impl DynamicIslandWindow {
         if self.pointer_down || self.is_dragging || self.flyout_open || self.pointer_inside {
             return;
         }
+        // A custom drop position wins: follow-mouse must not drag it back to
+        // the cursor's monitor on the next visibility tick.
+        if self
+            .settings
+            .dynamic_island_custom_position(&self.position_key)
+            .is_some()
+        {
+            return;
+        }
         let handle = cursor_monitor_handle();
         if handle == 0 || handle == self.monitor.handle {
             return;
@@ -578,16 +587,19 @@ impl DynamicIslandWindow {
             return false;
         }
         let dpi = self.dpi();
+        // Anchor on the island's real (possibly dragged) resting rect, not on
+        // the monitor's top-center.
+        let rect = self.resting_island_rect();
         let half = ((self.width_dips.max(MIN_COMPACT_WIDTH_DIPS) * 0.5 + 24.0) * dpi) as i32;
-        let cx = self.monitor.left + self.monitor.width() / 2;
+        let cx = (rect.left + rect.right) / 2;
         if (pt.x - cx).abs() > half {
             return false;
         }
-        if pt.y <= self.monitor.top + (EDGE_REVEAL_DIPS * dpi).round().max(3.0) as i32 {
+        if pt.y <= rect.top + (EDGE_REVEAL_DIPS * dpi).round().max(3.0) as i32 {
             return true;
         }
         // N2: dragging files toward the island opens it so it can take the drop.
-        let drag_zone = self.monitor.top + (COMPACT_HEIGHT_DIPS * dpi).round() as i32;
+        let drag_zone = rect.top + (COMPACT_HEIGHT_DIPS * dpi).round() as i32;
         // SAFETY: plain key state query.
         let lbutton = unsafe { GetAsyncKeyState(i32::from(VK_LBUTTON)) } < 0;
         pt.y <= drag_zone && lbutton && crate::dock::external_file_drag_active()
