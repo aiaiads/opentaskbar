@@ -30,6 +30,88 @@ fn glass_radius_px(radius: f32, width: f32, height: f32) -> f32 {
     radius.round().max(0.0).min(width * 0.5).min(height * 0.5)
 }
 
+#[cfg(any(windows, test))]
+fn glass_body_weights(config: SpatialGlassConfig, transparency_enabled: bool) -> (f32, f32) {
+    let raw = config.tint_alpha.clamp(0.0, 0.85);
+    let opacity = (raw / clear_crystal_tint_alpha(1.0, config.is_dark)).min(1.0);
+    let light_lift = if config.is_dark { 0.0 } else { 0.08 };
+    let airy = opacity.min(0.24) + light_lift;
+    let rich = match (config.is_dark, config.tint_rgb.is_some()) {
+        (true, false) => (0.32 + raw * 0.90).clamp(0.28, 0.72),
+        (false, false) => (0.42 + raw * 0.75).clamp(0.40, 0.78),
+        (true, true) => (0.48 + raw * 0.85).clamp(0.42, 0.82),
+        (false, true) => (0.52 + raw * 0.72).clamp(0.48, 0.84),
+    };
+    // Fade into the established contrast curve between the clear presets and DockLike.
+    let t = ((opacity - 0.24) / (0.65 - 0.24)).clamp(0.0, 1.0);
+    let blend = t * t * (3.0 - 2.0 * t);
+    let tint = if transparency_enabled {
+        airy + (rich - airy) * blend
+    } else if config.is_dark && config.tint_rgb.is_none() {
+        // DWM can supply solid black when Windows transparency is off. Keep
+        // enough of the neutral tint for the smoked-glass color to be visible.
+        rich.max(0.72)
+    } else {
+        rich
+    };
+    (1.0 - tint, tint)
+}
+
+#[cfg(test)]
+#[test]
+fn clear_presets_use_airy_tint_and_rich_surfaces_retain_contrast() {
+    for dark in [true, false] {
+        for tint in [None, Some((65, 93, 124))] {
+            let weights_at = |opacity| {
+                let config =
+                    SpatialGlassConfig::default_glass(dark, opacity).with_theme_tint(tint, None);
+                let (blur, body) = glass_body_weights(config, true);
+                assert_eq!(blur + body, 1.0);
+                body
+            };
+            for opacity in [0.14, 0.20, 0.22, 0.24] {
+                let expected = opacity as f32 + if dark { 0.0 } else { 0.08 };
+                assert!((weights_at(opacity) - expected).abs() < 0.000_01);
+            }
+            let mut previous = weights_at(0.24);
+            for percent in 25..=65 {
+                let body = weights_at(f64::from(percent) / 100.0);
+                assert!(body > previous);
+                previous = body;
+            }
+            for opacity in [0.65, 0.76, 0.90] {
+                let raw = clear_crystal_tint_alpha(opacity, dark);
+                let expected = match (dark, tint.is_some()) {
+                    (true, false) => 0.32 + raw * 0.90,
+                    (false, false) => 0.42 + raw * 0.75,
+                    (true, true) => 0.48 + raw * 0.85,
+                    (false, true) => 0.52 + raw * 0.72,
+                };
+                assert!((weights_at(opacity) - expected).abs() < 0.000_01);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn dark_glass_keeps_its_smoked_tint_with_system_transparency_off() {
+    let config = SpatialGlassConfig::default_glass(true, 0.14);
+    let (blur, tint) = glass_body_weights(config, false);
+    assert_eq!(blur + tint, 1.0);
+    assert_eq!(tint, 0.72);
+    assert!(
+        !SpatialGlassConfig::from_settings(
+            &DockSettings::default(),
+            SurfaceBackground::TrueBlack,
+            0.14,
+            true,
+            false,
+        )
+        .enabled
+    );
+}
+
 /// Explicit `_px` unit suffixes prevent DIP/physical-pixel mixups at geometry boundaries.
 #[allow(clippy::struct_field_names)]
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -229,7 +311,7 @@ mod imp {
     use windows::core::{GUID, HSTRING, Interface, PCWSTR, Result as WinResult, implement};
     use windows_numerics::{Vector2, Vector3};
 
-    use super::{GlassRect, GlassRimStyle, SpatialGlassConfig};
+    use super::{GlassRect, GlassRimStyle, SpatialGlassConfig, glass_body_weights};
 
     // One DispatcherQueueController per UI thread (Windows rejects creating a second one on
     // the same thread, so multi-monitor docks + Dynamic Islands reuse the thread-local instance).
@@ -1024,7 +1106,7 @@ mod imp {
             let tint_rgb = if let Some((r, g, b)) = p.tint_rgb {
                 ui_color(255, r, g, b)
             } else if p.is_dark {
-                ui_color(255, 8, 11, 16)
+                ui_color(255, 18, 22, 30)
             } else {
                 ui_color(255, 246, 248, 252)
             };
@@ -1055,28 +1137,16 @@ mod imp {
             })
             .cast()?;
 
-            // Unified polarized Clear Crystal curve shared by Taskbar, Dynamic Island, Menus,
-            // Flyouts, and Settings: keeps `c2 + c3 == 1.0` (zero unblurred alpha bleed) while
-            // attenuating blindingly bright wallpapers enough for crisp white/dark text contrast
-            // without turning any surface into an opaque slab. When a theme pack tint is active,
-            // lift the blend curve so signature theme hues read clearly while preserving blur.
-            let raw_a = p.tint_alpha.clamp(0.0, 0.85);
-            let a = if p.tint_rgb.is_some() {
-                if p.is_dark {
-                    (0.48 + raw_a * 0.85).clamp(0.42, 0.82)
-                } else {
-                    (0.52 + raw_a * 0.72).clamp(0.48, 0.84)
-                }
-            } else if p.is_dark {
-                (0.32 + raw_a * 0.90).clamp(0.28, 0.72)
-            } else {
-                (0.42 + raw_a * 0.75).clamp(0.40, 0.78)
-            };
+            // Complementary weights keep the glass opaque to unblurred backdrop pixels.
+            let (c2, c3) = glass_body_weights(
+                p,
+                crate::design::windows_palette::system_transparency_enabled(),
+            );
             let tinted_glass: IGraphicsEffect = IGraphicsEffect::from(ArithmeticCompositeEffect {
                 name: RefCell::new(HSTRING::from("GlassBody")),
                 c1: 0.0,
-                c2: 1.0 - a,
-                c3: a,
+                c2,
+                c3,
                 c4: 0.0,
                 source1: sat,
                 source2: tint_param,

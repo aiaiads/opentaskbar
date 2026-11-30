@@ -58,6 +58,8 @@ pub enum ChipChrome {
     Card,
     /// Translucent chip for a shared glass shell.
     Glass,
+    /// Self-backed frosted pill for a dock without a shared shell.
+    FrostedPill,
     /// Frameless Dynamic Island chip: no card at rest, a subtle 12 DIP rounded
     /// hover/press pill only while hovered or pressed.
     Bare,
@@ -69,7 +71,9 @@ impl ChipChrome {
     pub(crate) fn for_dock(settings: &opentaskbar_core::settings::DockSettings) -> Self {
         use opentaskbar_core::settings::{DockShellStyle, GlassRimStyle, SurfaceBackground};
 
-        if settings.dock_shell_style == DockShellStyle::SplitIslands
+        if settings.dock_shell_style == DockShellStyle::Bare {
+            Self::FrostedPill
+        } else if settings.dock_shell_style == DockShellStyle::SplitIslands
             || matches!(
                 settings.glass_rim_style,
                 GlassRimStyle::GradientRim | GlassRimStyle::SoftHalo
@@ -338,6 +342,22 @@ pub enum WidgetChipSpec {
 pub type AiQuotaRow = (String, Option<f32>, Rgb, String);
 
 impl WidgetChipSpec {
+    pub(crate) fn write_dock_surface_key(
+        &self,
+        out: &mut String,
+        (width, height): (f32, f32),
+        is_dark: bool,
+        (border_rgb, border_width): (Option<Rgb>, f32),
+        interaction: WidgetInteraction,
+        chrome: ChipChrome,
+    ) {
+        self.write_cache_key(out);
+        let _ = write!(
+            out,
+            "|{width:.1}|{height:.1}|{is_dark}|{border_rgb:?}|{border_width}|{interaction:?}|{chrome:?}",
+        );
+    }
+
     /// Writes the spec and any side-channel chip visual hints into a reusable buffer so per-widget
     /// refresh invalidates cached surfaces without extra allocations.
     pub fn write_cache_key(&self, out: &mut String) {

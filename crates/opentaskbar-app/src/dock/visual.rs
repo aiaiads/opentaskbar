@@ -683,30 +683,34 @@ impl DockState {
     /// not fit the available pill width compact lowest-priority first (`ShrinkPriority`
     /// bias), before the dock falls back to scroll chevrons. Returns `true` on change.
     pub(crate) fn update_widget_shrink(&mut self) -> bool {
-        let next =
-            if self.widget_visuals.is_empty() || layout::themed_full_width_active(&self.settings) {
-                HashMap::new()
-            } else {
-                let full: Vec<(&'static str, f32)> = self
-                    .widget_visuals
-                    .iter()
-                    .map(|wv| (wv.id, self.widget_full_width_for(wv.id)))
-                    .collect();
-                let full_sum: f32 = full.iter().map(|(_, w)| *w).sum();
-                let current_sum: f32 = self.widget_visuals.iter().map(|wv| wv.width_dips).sum();
-                let natural = self.rest_content_width_at(Instant::now()) - current_sum + full_sum;
-                let mon_w = self.mon_w_dips();
-                let available = self
-                    .effective
-                    .width_dips
-                    .map_or(mon_w - 16.0, |w| w.min(mon_w - 16.0))
-                    .max(200.0);
-                widget_shrink_factors(
-                    &full,
-                    natural - available,
-                    self.settings.shrink_priority_bias(),
-                )
-            };
+        let next = if self.widget_visuals.is_empty()
+            || layout::themed_full_width_active(&self.settings)
+            || layout::split_island_capsule(&self.settings)
+        {
+            // The capsule widget island keeps its natural widths. If the
+            // padded strip exceeds the viewport, scroll the strip instead.
+            HashMap::new()
+        } else {
+            let full: Vec<(&'static str, f32)> = self
+                .widget_visuals
+                .iter()
+                .map(|wv| (wv.id, self.widget_full_width_for(wv.id)))
+                .collect();
+            let full_sum: f32 = full.iter().map(|(_, w)| *w).sum();
+            let current_sum: f32 = self.widget_visuals.iter().map(|wv| wv.width_dips).sum();
+            let natural = self.rest_content_width_at(Instant::now()) - current_sum + full_sum;
+            let mon_w = self.mon_w_dips();
+            let available = self
+                .effective
+                .width_dips
+                .map_or(mon_w - 16.0, |w| w.min(mon_w - 16.0))
+                .max(200.0);
+            widget_shrink_factors(
+                &full,
+                natural - available,
+                self.settings.shrink_priority_bias(),
+            )
+        };
         if next == self.widget_shrink {
             return false;
         }
@@ -811,17 +815,19 @@ impl DockState {
             let spec = self
                 .widget_runtime
                 .chip_spec(wv.id, &self.settings, self.is_dark);
-            spec.write_cache_key(&mut key_scratch);
             let border_rgb = self
                 .settings
                 .widget_border_color
                 .as_deref()
                 .and_then(design::parse_hex_rgb);
             let border_width = self.settings.widget_border_thickness.clamp(0.0, 8.0) as f32;
-            let _ = write!(
-                key_scratch,
-                "|{:.1}|{widget_h:.1}|{}|{:?}|{}|{:?}|{chrome:?}",
-                wv.width_dips, self.is_dark, border_rgb, border_width, interaction,
+            spec.write_dock_surface_key(
+                &mut key_scratch,
+                (wv.width_dips, widget_h),
+                self.is_dark,
+                (border_rgb, border_width),
+                interaction,
+                chrome,
             );
             let key = key_scratch.as_str();
             if key != wv.last_key

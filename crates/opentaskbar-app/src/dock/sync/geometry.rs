@@ -214,6 +214,21 @@ impl DockState {
             self.last_window_rect = Some(rect);
             win32::reposition_dock_window(self.hwnd, rect.0, rect.1, rect.2, rect.3);
         }
+        if layout::split_island_capsule(&self.settings) {
+            let max = self.compute_rest_scroll_metrics(Instant::now()).max_scroll;
+            if self.split_capsule_scroll_limit != Some(max) {
+                let target = layout::split_capsule_scroll_target(
+                    self.split_capsule_scroll_limit,
+                    max,
+                    self.scroll_target,
+                );
+                self.split_capsule_scroll_limit = Some(max);
+                self.scroll_offset = target;
+                self.scroll_target = target;
+            }
+        } else {
+            self.split_capsule_scroll_limit = None;
+        }
         self.refresh_shell_button_anchors();
     }
 
@@ -270,9 +285,11 @@ impl DockState {
     }
 
     pub(crate) fn widget_start_x(&self, sm: &ScrollMetrics, apps_w: f32) -> f32 {
-        let separation = layout::split_island_clearance(self.island_separation(apps_w))
-            .unwrap_or(if apps_w > 0.0 { 8.0 } else { 0.0 });
-        sm.apps_start_x + apps_w + separation
+        layout::widget_strip_start(
+            sm.apps_start_x + apps_w,
+            apps_w > 0.0,
+            self.island_separation(apps_w),
+        )
     }
 
     pub(crate) fn shell_island_spans(
@@ -762,6 +779,34 @@ impl DockState {
         self.shell_center_x_in(kind, &sm)
     }
 
+    pub(crate) fn widget_rects_in<I>(
+        &self,
+        sm: &ScrollMetrics,
+        (apps_w, pill_top, pill_h): (f32, f32, f32),
+        widths: I,
+    ) -> impl Iterator<Item = DipRect> + use<I>
+    where
+        I: Iterator<Item = f32>,
+    {
+        let gap = widget_gap(&self.settings);
+        let start_in_widgets = layout::start_strip_group(&self.settings)
+            == layout::StartStripGroup::InWidgets
+            && is_shell_button_visible(&self.settings, ShellButton::Start);
+        let inserted_start = start_in_widgets.then(|| {
+            (
+                layout::resolved_start_widget_index(&self.settings, self.widget_visuals.len()),
+                layout::size_profile(&self.settings).cell + gap,
+            )
+        });
+        layout::widget_chip_rects(
+            (self.widget_start_x(sm, apps_w), pill_top, pill_h),
+            gap,
+            inserted_start,
+            self.dpi,
+            widths,
+        )
+    }
+
     pub(crate) fn right_widget_rects_dips(
         &self,
     ) -> (
@@ -769,29 +814,23 @@ impl DockState {
         Option<DipRect>,
         Vec<(&'static str, DipRect)>,
     ) {
-        let (_, pill_top, _, pill_h) = self.live_pill_geometry();
-        let sm = self.live_scroll_metrics();
+        let now = Instant::now();
+        let (pill_left, pill_top, pill_w, pill_h) = self.live_pill_geometry_at(now);
+        let sm = self.scroll_metrics_for_pill_at(pill_left, pill_w, now);
         // Widgets live in the same main strip right after the apps (matching `RebuildDockOrder`),
         // while Background Apps (`tray`) and Recycle Bin (`bin`) stay pinned to the trailing edge.
-        let apps_w = self.app_strip_width_at(Instant::now(), false);
-        let mut wx = self.widget_start_x(&sm, apps_w);
-        let start_in_widgets = layout::start_strip_group(&self.settings)
-            == layout::StartStripGroup::InWidgets
-            && is_shell_button_visible(&self.settings, ShellButton::Start);
-        let start_index =
-            layout::resolved_start_widget_index(&self.settings, self.widget_visuals.len());
+        let apps_w = self.app_strip_width_at(now, false);
+        let widgets = self.widget_visuals.iter();
+        let widget_rects = widgets
+            .clone()
+            .map(|wv| wv.id)
+            .zip(self.widget_rects_in(
+                &sm,
+                (apps_w, pill_top, pill_h),
+                widgets.map(|wv| wv.width_dips),
+            ))
+            .collect();
         let gap = widget_gap(&self.settings);
-        let mut widget_rects = Vec::with_capacity(self.widget_visuals.len());
-        for (index, wv) in self.widget_visuals.iter().enumerate() {
-            if start_in_widgets && index == start_index {
-                wx += layout::size_profile(&self.settings).cell + gap;
-            }
-            let l = wx;
-            let r = wx + wv.width_dips;
-            widget_rects.push((wv.id, (l, pill_top + 6.0, r, pill_top + pill_h - 6.0)));
-            wx = r + gap;
-        }
-        let _ = wx;
         let mut right_cursor = sm.right_anchor_x;
         let bin = if self.settings.show_recycle_bin {
             let bw = layout::size_profile(&self.settings).cell;

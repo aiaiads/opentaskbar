@@ -684,6 +684,7 @@ pub struct DockState {
     pub(crate) island: IslandState,
     pub(crate) scroll_offset: f32,
     pub(crate) scroll_target: f32,
+    pub(crate) split_capsule_scroll_limit: Option<f32>,
     pub(crate) scroll_pan: Option<(f32, f32, bool)>,
     pub(crate) tracking_mouse: bool,
     /// Auto-hide smooth animation (`0.0` = fully shown, `1.0` = slid off edge).
@@ -1183,6 +1184,7 @@ impl DockState {
             island: IslandState::new(Vec::new()),
             scroll_offset: 0.0,
             scroll_target: 0.0,
+            split_capsule_scroll_limit: None,
             scroll_pan: None,
             tracking_mouse: false,
             hide_progress: 0.0,

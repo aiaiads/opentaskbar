@@ -586,6 +586,58 @@ pub fn split_island_clearance(separation: Option<(f32, f32)>) -> Option<f32> {
     separation.map(|(pad, gap)| 2.0 * pad + gap)
 }
 
+pub(crate) fn split_island_capsule(settings: &DockSettings) -> bool {
+    use opentaskbar_core::settings::{DockCornerStyle, DockShellStyle};
+
+    settings.dock_shell_style == DockShellStyle::SplitIslands
+        && settings.dock_corner_style == DockCornerStyle::Capsule
+}
+
+pub(crate) fn widget_strip_start(
+    apps_end: f32,
+    has_apps: bool,
+    separation: Option<(f32, f32)>,
+) -> f32 {
+    apps_end + split_island_clearance(separation).unwrap_or(if has_apps { 8.0 } else { 0.0 })
+}
+
+/// Use the chip surface's pixel origin and allocation for drawing, hits and anchors.
+pub(crate) fn widget_chip_rects(
+    (start_x, pill_top, pill_h): (f32, f32, f32),
+    gap: f32,
+    inserted_start: Option<(usize, f32)>,
+    dpi: f32,
+    widths: impl Iterator<Item = f32>,
+) -> impl Iterator<Item = crate::dock::DipRect> {
+    let height = crate::design::widget_height_dips(pill_h);
+    let top_px = ((pill_top + (pill_h - height) * 0.5) * dpi).round();
+    let bottom = (top_px + (height * dpi).ceil()) / dpi;
+    widths.enumerate().scan(start_x, move |x, (index, width)| {
+        if let Some((start_index, reserve)) = inserted_start
+            && index == start_index
+        {
+            *x += reserve;
+        }
+        let left_px = (*x * dpi).round();
+        *x += width + gap;
+        Some((
+            left_px / dpi,
+            top_px / dpi,
+            (left_px + (width * dpi).ceil()) / dpi,
+            bottom,
+        ))
+    })
+}
+
+/// A new or trailing-aligned capsule viewport keeps its widget island in view.
+pub(crate) fn split_capsule_scroll_target(previous_max: Option<f32>, max: f32, target: f32) -> f32 {
+    if previous_max.is_none_or(|previous| target >= previous - 0.5) {
+        max
+    } else {
+        target.clamp(0.0, max)
+    }
+}
+
 pub fn split_island_spans(
     (left, right): (f32, f32),
     (apps_start, apps_end, tray_end): (f32, f32, f32),
@@ -687,6 +739,112 @@ mod split_island_tests {
             assert_eq!(content_edge_pad(&settings), CONTENT_EDGE_PAD_DIPS + 6.0);
             assert_eq!(layout_for(&settings) - original, ends * 6.0);
         }
+    }
+
+    #[test]
+    fn liquid_glass_capsule_fits_full_widgets_in_its_trailing_viewport() {
+        use crate::dock::{
+            DockState, compute_scroll_metrics_with_edge_pad, pill_viewport, pill_width_for_content,
+            scroll_chevron_insets,
+        };
+        use opentaskbar_core::settings::ClockDateStyle;
+
+        let mut settings = DockSettings {
+            clock_24_hour: true,
+            clock_show_seconds: false,
+            date_style: ClockDateStyle::DayAndShortDate,
+            ..DockSettings::default()
+        };
+        let preset = crate::design::shell_style::find_shell_preset("liquid_glass_2").unwrap();
+        crate::design::shell_style::apply_shell_preset(&mut settings, preset);
+        assert!(split_island_capsule(&settings));
+
+        let pad = content_edge_pad(&settings);
+        let separation = island_separation(&settings, true, true);
+        let clearance = split_island_clearance(separation).unwrap();
+        let (shell_w, apps_w, tray_w) = (144.0, 262.0, 98.0);
+        let gap = widget_gap(&settings);
+        let widths = [
+            crate::widgets::clock_width_dips(&settings),
+            196.0,
+            102.0,
+            138.0,
+        ];
+        let widgets_w = widths.iter().map(|width| width + gap).sum::<f32>();
+        let right_w = clearance + widgets_w + tray_w;
+        let natural = pill_width_for_content(content_strip_width_with_edge_pad(
+            shell_w, apps_w, right_w, 0.0, pad,
+        ));
+        let pill_w = 1108.0;
+        let vp = pill_viewport(8.0, pill_w);
+        let metrics = |offset| {
+            compute_scroll_metrics_with_edge_pad(
+                vp,
+                apps_w,
+                right_w,
+                shell_w,
+                offset,
+                DockContentAlignment::Center,
+                pad,
+            )
+        };
+        let max = metrics(0.0).max_scroll;
+        assert!(max > 0.5);
+        assert_eq!(max, natural - pill_w);
+        let sm = metrics(split_capsule_scroll_target(None, max, 0.0));
+        assert!(!sm.can_scroll_right);
+        assert!(sm.can_scroll_left);
+        assert_eq!(split_capsule_scroll_target(Some(max), max + 8.0, 0.0), 0.0);
+        let apps_end = sm.apps_start_x + apps_w;
+        let (_, right_island) = split_island_spans(
+            (8.0, 8.0 + pill_w),
+            (sm.shell_start_x, apps_end, sm.right_anchor_x),
+            separation,
+        );
+        let (island_left, island_right) = right_island.unwrap();
+        let widget_start = widget_strip_start(apps_end, true, separation);
+        assert_eq!(widget_start - island_left, pad);
+        assert_eq!(island_right - sm.right_anchor_x, pad);
+        let (clip_left, clip_right) =
+            scroll_chevron_insets(sm.can_scroll_left, sm.can_scroll_right);
+
+        let dpi = 1.25;
+        let rects = widget_chip_rects(
+            (widget_start, 32.0, 48.0),
+            gap,
+            None,
+            dpi,
+            widths.into_iter(),
+        );
+        let mut x = widget_start;
+        for ((left, top, right, bottom), width) in rects.zip(widths) {
+            // Hit/anchor edges map back to exactly the pixels allocated by the renderer.
+            let surface_left = (x * dpi).round();
+            let surface_width = (width * dpi).ceil();
+            assert_eq!((left * dpi).round(), surface_left);
+            assert_eq!((right * dpi).round(), surface_left + surface_width);
+            assert_eq!((top * dpi).round(), 46.0);
+            assert_eq!((bottom * dpi).round(), 94.0);
+            assert!(left > island_left && right <= sm.right_anchor_x - tray_w);
+            assert!(left > sm.vp_left + clip_left && right < sm.vp_right - clip_right);
+            let rect = Some((left, top, right, bottom));
+            let mid_y = (top + bottom) * 0.5;
+            assert!(DockState::hit_rect_in_vp(&sm, rect, left, mid_y));
+            assert!(DockState::hit_rect_in_vp(
+                &sm,
+                rect,
+                right - 1.0 / dpi,
+                mid_y
+            ));
+            assert!(!DockState::hit_rect_in_vp(
+                &sm,
+                rect,
+                left - 1.0 / dpi,
+                mid_y
+            ));
+            x += width + gap;
+        }
+        assert_eq!(x, sm.right_anchor_x - tray_w);
     }
 
     #[test]

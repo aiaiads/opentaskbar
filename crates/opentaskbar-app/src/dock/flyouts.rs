@@ -675,13 +675,7 @@ impl DockState {
 
         // 4. Widgets inline right after apps and folder shortcuts.
         let widget_h = design::widget_height_dips(pill_h);
-        let widget_top = pill_top + (pill_h - widget_h) * 0.5;
         let wg = widget_gap(&self.settings);
-        let start_in_widgets = layout::start_strip_group(&self.settings)
-            == layout::StartStripGroup::InWidgets
-            && is_shell_button_visible(&self.settings, ShellButton::Start);
-        let start_index =
-            layout::resolved_start_widget_index(&self.settings, self.widget_visuals.len());
         let active_widget_drag = self.widget_drag.filter(|d| d.active);
         let mut widget_order: Vec<usize> = (0..self.widget_visuals.len()).collect();
         if let Some(wdrag) = active_widget_drag
@@ -694,13 +688,18 @@ impl DockState {
                 widget_order.insert(to, moved);
             }
         }
-        let mut wx = self.widget_start_x(&sm, apps_w);
+        let rects: Vec<_> = self
+            .widget_rects_in(
+                &sm,
+                (apps_w, pill_top, pill_h),
+                widget_order
+                    .iter()
+                    .map(|&idx| self.widget_visuals[idx].width_dips),
+            )
+            .collect();
         let glass_chips = dcomp::ChipChrome::for_dock(&self.settings) == dcomp::ChipChrome::Glass;
         let animate_widget_hover = self.animations_effective();
-        for (slot_idx, &orig_idx) in widget_order.iter().enumerate() {
-            if start_in_widgets && slot_idx == start_index {
-                wx += base + wg;
-            }
+        for (orig_idx, (wx, widget_top, right, bottom)) in widget_order.into_iter().zip(rects) {
             let wv = &mut self.widget_visuals[orig_idx];
             if let Some(wdrag) = active_widget_drag
                 && orig_idx == wdrag.from_index
@@ -729,8 +728,8 @@ impl DockState {
                         GlassRect {
                             x_px: (wx * dpi).round(),
                             y_px: (widget_top * dpi).round(),
-                            w_px: (wv.width_dips * dpi).ceil(),
-                            h_px: (widget_h * dpi).ceil(),
+                            w_px: ((right - wx) * dpi).round(),
+                            h_px: ((bottom - widget_top) * dpi).round(),
                             radius_px: dcomp::GLASS_CHIP_RADIUS_DIPS.min(widget_h * 0.5) * dpi,
                         },
                         hovered,
@@ -747,7 +746,6 @@ impl DockState {
                 wv.node
                     .set_transform(1.0, 1.0, (wx * dpi).round(), (widget_top * dpi).round());
             }
-            wx += wv.width_dips + wg;
         }
 
         // 4a. Trailing shell group pinned to the right edge (`[Divider] [PinnedTray...] [Tray] [Bin]`).
@@ -2178,12 +2176,13 @@ impl DockState {
             let spec = self
                 .widget_runtime
                 .chip_spec(wv.id, &self.settings, self.is_dark);
-            key_scratch.clear();
-            spec.write_cache_key(&mut key_scratch);
-            let _ = write!(
-                key_scratch,
-                "|{:.1}|{widget_h:.1}|{}|{:?}|{}|{:?}|{chrome:?}",
-                wv.width_dips, self.is_dark, border_rgb, border_width, interaction,
+            spec.write_dock_surface_key(
+                &mut key_scratch,
+                (wv.width_dips, widget_h),
+                self.is_dark,
+                (border_rgb, border_width),
+                interaction,
+                chrome,
             );
             if key_scratch != wv.last_key
                 && let Ok(surf) = self.dcomp.create_widget_chip_surface(
