@@ -1386,7 +1386,10 @@ fn extra_backed_feature_settings_defaults_clamping_and_round_trip() {
     assert!(s.island_notifications_enabled());
     assert_eq!(s.island_notifications_duration_ms(), 4500);
     assert!(s.island_notifications_respect_focus());
-    assert_eq!(s.island_notifications_muted_apps(), [] as [std::string::String; 0]);
+    assert_eq!(
+        s.island_notifications_muted_apps(),
+        [] as [std::string::String; 0]
+    );
 
     assert!(s.shelf_enabled());
     assert_eq!(s.shelf_max_items(), 16);
@@ -1417,7 +1420,10 @@ fn extra_backed_feature_settings_defaults_clamping_and_round_trip() {
     assert_eq!(s.clipboard_hotkey(), "");
 
     assert!(s.wireless_multi_brand_enabled());
-    assert_eq!(s.wireless_disabled_vendors(), [] as [std::string::String; 0]);
+    assert_eq!(
+        s.wireless_disabled_vendors(),
+        [] as [std::string::String; 0]
+    );
 
     // Verify clamping bounds.
     s.set_dynamic_island_hover_delay_ms(10);
@@ -1596,7 +1602,10 @@ fn extra_backed_feature_settings_defaults_clamping_and_round_trip() {
         reloaded.wireless_disabled_vendors(),
         vec!["Logitech", "Razer"]
     );
-    assert_eq!(reloaded.detect_hotkey_conflicts(), [] as [(std::string::String, std::string::String); 0]);
+    assert_eq!(
+        reloaded.detect_hotkey_conflicts(),
+        [] as [(std::string::String, std::string::String); 0]
+    );
 
     let _ = fs::remove_dir_all(&dir);
 }
@@ -1604,7 +1613,10 @@ fn extra_backed_feature_settings_defaults_clamping_and_round_trip() {
 #[test]
 fn detect_hotkey_conflicts_catches_collisions_across_all_six_slots() {
     let mut settings = DockSettings::default();
-    assert_eq!(settings.detect_hotkey_conflicts(), [] as [(std::string::String, std::string::String); 0]);
+    assert_eq!(
+        settings.detect_hotkey_conflicts(),
+        [] as [(std::string::String, std::string::String); 0]
+    );
 
     // Collide IslandToggleHotkey with LauncherHotkey (Alt+Space).
     settings.set_island_toggle_hotkey("alt + space".to_owned());
@@ -1633,7 +1645,10 @@ fn detect_hotkey_conflicts_catches_collisions_across_all_six_slots() {
     settings.set_ocr_hotkey(String::new());
     settings.set_screenshot_hotkey("Esc".to_owned());
     settings.set_clipboard_hotkey("Backspace".to_owned());
-    assert_eq!(settings.detect_hotkey_conflicts(), [] as [(std::string::String, std::string::String); 0]);
+    assert_eq!(
+        settings.detect_hotkey_conflicts(),
+        [] as [(std::string::String, std::string::String); 0]
+    );
     assert!(
         settings
             .extra_hotkey_binding("IslandToggleHotkey")
