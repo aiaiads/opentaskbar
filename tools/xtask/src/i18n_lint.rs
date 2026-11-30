@@ -386,10 +386,23 @@ fn check_language_mix(
             // Keep the exception tied to the exact text so edits are checked again.
             if matches!(
                 (locale.as_str(), key.as_str(), value.as_str()),
-                ("es-ES", "settings.SettingDescAiUsageCursorAccount", "Conecta o desconecta tu cuenta de Cursor para ver el uso.")
-                    | ("it-IT", "other.ContentAlignmentDescription", "Posiziona app e widget all'interno di una barra del dock a larghezza intera.")
-                    | ("it-IT", "themes.ThemePresetOs26LiquidGlassDesc", "Una pillola capsula flottante con bolle icone satinate e alone morbido.")
-                    | ("it-IT", "themes.ThemePresetLayerMicaUiDesc", "Una barra mica a tutta larghezza a strati con grana fine e vetro vivido.")
+                (
+                    "es-ES",
+                    "settings.SettingDescAiUsageCursorAccount",
+                    "Conecta o desconecta tu cuenta de Cursor para ver el uso."
+                ) | (
+                    "it-IT",
+                    "other.ContentAlignmentDescription",
+                    "Posiziona app e widget all'interno di una barra del dock a larghezza intera."
+                ) | (
+                    "it-IT",
+                    "themes.ThemePresetOs26LiquidGlassDesc",
+                    "Una pillola capsula flottante con bolle icone satinate e alone morbido."
+                ) | (
+                    "it-IT",
+                    "themes.ThemePresetLayerMicaUiDesc",
+                    "Una barra mica a tutta larghezza a strati con grana fine e vetro vivido."
+                )
             ) {
                 continue;
             }
