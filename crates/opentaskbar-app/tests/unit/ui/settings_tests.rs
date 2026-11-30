@@ -495,8 +495,14 @@ fn settings_window_uses_the_fixed_dialog_size_and_disables_resize() {
     assert!(options.titlebar.is_some());
     // The retired folder-stack row must not be reachable from the search catalogue.
     let catalog = settings_search::SearchCatalog::from_settings(&DockSettings::default());
-    assert!(catalog.search("StackFolders").is_empty());
-    assert!(catalog.search("Add Folder Stack").is_empty());
+    assert_eq!(
+        catalog.search("StackFolders"),
+        [] as [&settings_search::SearchEntry; 0]
+    );
+    assert_eq!(
+        catalog.search("Add Folder Stack"),
+        [] as [&settings_search::SearchEntry; 0]
+    );
     // Both dock hide switches stay discoverable through the WS-A parity catalogue too.
     for field in ["ShowSearchButton", "ShowTaskViewButton"] {
         assert!(
@@ -548,6 +554,7 @@ fn dock_hide_toggle_target_rows_match_search_row_ids() {
         include_str!("../../../src/ui/settings/pages/themes/accent.rs"),
         include_str!("../../../src/ui/settings/pages/themes/brush_picker.rs"),
         include_str!("../../../src/ui/settings/pages/themes/cards.rs"),
+        include_str!("../../../src/ui/settings/pages/themes/gallery.rs"),
         include_str!("../../../src/ui/settings/pages/themes/page.rs"),
         include_str!("../../../src/ui/settings/pages/themes/presets.rs"),
         include_str!("../../../src/ui/settings/pages/themes/studio.rs"),
@@ -642,7 +649,10 @@ fn retired_ai_provider_ui_is_gone() {
                 .all(|alias| !alias.to_ascii_lowercase().contains(needle))
     }));
     let catalog = settings_search::SearchCatalog::from_settings(&DockSettings::default());
-    assert!(catalog.search(needle).is_empty());
+    assert_eq!(
+        catalog.search(needle),
+        [] as [&settings_search::SearchEntry; 0]
+    );
     assert!(ai_cli_sign_in_command(&format!("aiusage_{needle}")).is_none());
 }
 
@@ -706,7 +716,7 @@ fn profile_snapshot_covers_full_field_contract() {
     assert_eq!(profile.theme_pack.as_deref(), Some("catppuccin"));
     assert!(profile.launcher_hotkey.is_some() && profile.dock_hotkey.is_some());
     assert!(profile.theme_application_icons.is_some());
-    assert!(profile.dock_item_order.is_empty());
+    assert_eq!(profile.dock_item_order, [] as [std::string::String; 0]);
 
     let mut target = DockSettings::default();
     opentaskbar_core::settings::apply_full_profile(&mut target, &profile);

@@ -24,6 +24,7 @@ impl DcompEngine {
         interaction: WidgetInteraction,
         border_rgb: Option<Rgb>,
         border_width_dips: f32,
+        chrome: ChipChrome,
     ) -> Result<IDCompositionSurface> {
         self.create_widget_chip_surface_with_chrome(
             spec,
@@ -34,7 +35,7 @@ impl DcompEngine {
             interaction,
             border_rgb,
             border_width_dips,
-            ChipChrome::Card,
+            chrome,
         )
     }
 

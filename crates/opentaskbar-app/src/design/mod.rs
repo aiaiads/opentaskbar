@@ -11,6 +11,7 @@ pub mod d2d;
 pub mod fonts;
 pub mod icons;
 pub mod radius;
+pub mod shell_style;
 pub mod spatial_glass;
 pub mod theme;
 pub mod tokens;

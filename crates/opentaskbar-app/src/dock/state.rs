@@ -5,6 +5,7 @@
 // Legacy lint debt in this module; new code must satisfy the workspace lints.
 #![allow(clippy::map_unwrap_or, clippy::struct_excessive_bools)]
 use crate::dock::*;
+use opentaskbar_core::settings::{DockShellStyle, GlassRimStyle};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -14,6 +15,15 @@ pub struct WidgetVisual {
     pub(crate) bg: VisualNode,
     pub(crate) node: VisualNode,
     pub(crate) last_key: String,
+    pub(crate) glass_hover: Option<GlassChipHover>,
+}
+
+pub(crate) struct GlassChipHover {
+    pub(crate) size_px: (u32, u32),
+    pub(crate) radius_px: f32,
+    pub(crate) from: f32,
+    pub(crate) target: f32,
+    pub(crate) started: Instant,
 }
 
 /// One folder stack drawn as its own native folder icon in the trailing group.
@@ -69,8 +79,29 @@ pub fn compute_scroll_metrics(
     scroll_offset: f32,
     alignment: DockContentAlignment,
 ) -> ScrollMetrics {
+    compute_scroll_metrics_with_edge_pad(
+        (vp_left, vp_right),
+        apps_w,
+        right_w,
+        shell_w,
+        scroll_offset,
+        alignment,
+        CONTENT_EDGE_PAD_DIPS,
+    )
+}
+
+pub(crate) fn compute_scroll_metrics_with_edge_pad(
+    (vp_left, vp_right): (f32, f32),
+    apps_w: f32,
+    right_w: f32,
+    shell_w: f32,
+    scroll_offset: f32,
+    alignment: DockContentAlignment,
+    edge_pad: f32,
+) -> ScrollMetrics {
     let vp_w = (vp_right - vp_left).max(1.0);
-    let content_w = content_strip_width(shell_w, apps_w, right_w, 0.0);
+    let content_w =
+        layout::content_strip_width_with_edge_pad(shell_w, apps_w, right_w, 0.0, edge_pad);
     let max_scroll = (content_w - vp_w).max(0.0);
     let offset = scroll_offset.clamp(0.0, max_scroll);
     // The strip is one contiguous run: `[shell][apps][widgets] | [trail]`.
@@ -85,13 +116,12 @@ pub fn compute_scroll_metrics(
     } else {
         content_alignment_offset(vp_w, content_w, alignment)
     };
-    let shell_start_x = vp_left + CONTENT_EDGE_PAD_DIPS - offset + strip_shift;
+    let shell_start_x = vp_left + edge_pad - offset + strip_shift;
     let apps_start_x = shell_start_x + shell_w;
     let right_anchor_x = if max_scroll > 0.5 {
-        vp_left + content_w - CONTENT_EDGE_PAD_DIPS - offset
+        vp_left + content_w - edge_pad - offset
     } else {
-        (vp_left + content_w - CONTENT_EDGE_PAD_DIPS + strip_shift)
-            .min(vp_right - CONTENT_EDGE_PAD_DIPS)
+        (vp_left + content_w - edge_pad + strip_shift).min(vp_right - edge_pad)
     };
     ScrollMetrics {
         vp_left,
@@ -296,6 +326,8 @@ pub struct StackDragState {
 }
 
 pub struct SlotVisuals {
+    pub bg: Option<VisualNode>,
+    pub(crate) active_tile: Option<VisualNode>,
     pub(crate) secondary_icon: Option<VisualNode>,
     pub(crate) icon: VisualNode,
     pub(crate) dot: VisualNode,
@@ -460,6 +492,9 @@ pub struct DockState {
     pub(crate) dcomp: DcompEngine,
     pub(crate) spatial_glass: Option<design::spatial_glass::SpatialGlassHost>,
     pub(crate) pill: PillNodes,
+    pub pill_tray: Option<PillNodes>,
+    pub(crate) icon_bubble: Option<IDCompositionSurface>,
+    pub(crate) active_tile: Option<IDCompositionSurface>,
     pub(crate) shell_bgs: [VisualNode; 3],
     pub(crate) shell_icons: [VisualNode; 3],
     pub(crate) shell_bg_hover: IDCompositionSurface,
@@ -649,6 +684,7 @@ pub struct DockState {
     pub(crate) island: IslandState,
     pub(crate) scroll_offset: f32,
     pub(crate) scroll_target: f32,
+    pub(crate) split_capsule_scroll_limit: Option<f32>,
     pub(crate) scroll_pan: Option<(f32, f32, bool)>,
     pub(crate) tracking_mouse: bool,
     /// Auto-hide smooth animation (`0.0` = fully shown, `1.0` = slid off edge).
@@ -695,10 +731,7 @@ impl DockState {
         let pill_h = pill_height_dips(&settings);
         // `IconPack.CornerRadius` = 16/19/22 per profile; an explicit user
         // override in settings still wins.
-        let radius = settings
-            .dock_corner_radius
-            .map(|r| r.clamp(0, 32) as f32)
-            .unwrap_or(profile.radius);
+        let radius = design::shell_style::resolve_dock_corner_radius(&settings, pill_h);
 
         let pal = design::palette(is_dark);
         let (pill_rgb, bd_rgb, hover_rgb, press_rgb, div_rgb, dot_act_rgb) = if is_dark {
@@ -728,11 +761,12 @@ impl DockState {
             is_dark,
             false,
         );
-        let spatial_glass = if glass_cfg.enabled {
-            design::spatial_glass::SpatialGlassHost::attach(hwnd, false, glass_cfg)
-        } else {
-            None
-        };
+        let spatial_glass =
+            if glass_cfg.enabled && settings.dock_shell_style != DockShellStyle::Bare {
+                design::spatial_glass::SpatialGlassHost::attach(hwnd, false, glass_cfg)
+            } else {
+                None
+            };
         let glass_host_active = spatial_glass
             .as_ref()
             .is_some_and(design::spatial_glass::SpatialGlassHost::is_enabled);
@@ -773,7 +807,7 @@ impl DockState {
             (user_bd.0, user_bd.1, user_bd.2, bd_alpha),
             dpi,
             settings.dock_border_thickness.clamp(0.0, 8.0) as f32,
-            true_black,
+            true_black || settings.glass_rim_style == GlassRimStyle::None,
         )?;
 
         let shell_px = (base * dpi).ceil() as u32;
@@ -799,7 +833,7 @@ impl DockState {
             dcomp.create_node()?,
             dcomp.create_node()?,
         ];
-        let glyph_px = ((base * 0.68).max(22.0) * dpi).ceil() as u32;
+        let glyph_px = (shell_glyph_size_dips(base) * dpi).ceil() as u32;
         let shell_icons = [
             {
                 let n = dcomp.create_node()?;
@@ -844,6 +878,8 @@ impl DockState {
             se_h_px,
             radius * dpi,
             pill_rgb,
+            settings.dock_shell_style != DockShellStyle::Bare
+                && settings.dock_background != SurfaceBackground::None,
             is_dark,
             false,
             dpi,
@@ -854,6 +890,8 @@ impl DockState {
             se_h_px,
             radius * dpi,
             pill_rgb,
+            settings.dock_shell_style != DockShellStyle::Bare
+                && settings.dock_background != SurfaceBackground::None,
             is_dark,
             true,
             dpi,
@@ -864,6 +902,8 @@ impl DockState {
             se_h_px,
             radius * dpi,
             pill_rgb,
+            settings.dock_shell_style != DockShellStyle::Bare
+                && settings.dock_background != SurfaceBackground::None,
             is_dark,
             false,
             dpi,
@@ -874,6 +914,8 @@ impl DockState {
             se_h_px,
             radius * dpi,
             pill_rgb,
+            settings.dock_shell_style != DockShellStyle::Bare
+                && settings.dock_background != SurfaceBackground::None,
             is_dark,
             true,
             dpi,
@@ -1010,6 +1052,9 @@ impl DockState {
             dcomp,
             spatial_glass,
             pill,
+            pill_tray: None,
+            icon_bubble: None,
+            active_tile: None,
             shell_bgs,
             shell_icons,
             shell_bg_hover,
@@ -1139,6 +1184,7 @@ impl DockState {
             island: IslandState::new(Vec::new()),
             scroll_offset: 0.0,
             scroll_target: 0.0,
+            split_capsule_scroll_limit: None,
             scroll_pan: None,
             tracking_mouse: false,
             hide_progress: 0.0,
@@ -1158,9 +1204,32 @@ impl DockState {
         state.sample_oled_inputs();
         state.rebuild_theme_surfaces();
         state.refresh_widgets();
+        state.sync_window_bounds();
         state.request_missing_icons();
         state.update_visuals();
         state.spawn_vsync_thread();
         Ok(state)
+    }
+}
+
+pub(crate) const BUBBLE_GLYPH_SCALE: f32 = 0.82;
+
+pub(crate) fn shell_glyph_size_dips(cell: f32) -> f32 {
+    (cell * 0.68).max(22.0)
+}
+
+pub(crate) fn icon_container_size_dips(settings: &DockSettings) -> f32 {
+    let profile = layout::size_profile(settings);
+    (profile.icon + 8.0).min(profile.cell)
+}
+
+pub(crate) fn indicator_dimensions(
+    style: opentaskbar_core::settings::ActiveIndicatorStyle,
+) -> (f32, f32, f32, f32) {
+    use opentaskbar_core::settings::ActiveIndicatorStyle;
+    match style {
+        ActiveIndicatorStyle::Dot => (6.0, 16.0, 3.5, 1.75),
+        ActiveIndicatorStyle::Bar => (12.0, 24.0, 3.8, 1.1),
+        ActiveIndicatorStyle::Tile => (5.0, 10.0, 2.5, 1.25),
     }
 }

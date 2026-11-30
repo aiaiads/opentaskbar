@@ -791,7 +791,7 @@ impl DockState {
         use crate::platform::start_menu_state;
         if self.settings.start_action == StartButtonAction::Launcher {
             self.request_flyout_anchor(FlyoutKind::Search);
-            opentaskbar_shell::taskbar::open_search();
+            opentaskbar_shell::taskbar::open_search_with_owner(self.hwnd);
             self.pressed_shell_start_was_open = false;
             return;
         }
@@ -886,7 +886,7 @@ impl DockState {
                     ShellButton::Start => self.toggle_start_menu(),
                     ShellButton::Search => {
                         self.request_flyout_anchor(FlyoutKind::Search);
-                        opentaskbar_shell::taskbar::open_search();
+                        opentaskbar_shell::taskbar::open_search_with_owner(self.hwnd);
                     }
                     ShellButton::TaskView => opentaskbar_shell::taskbar::open_task_view(),
                 }

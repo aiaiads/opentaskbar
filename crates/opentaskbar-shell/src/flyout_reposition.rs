@@ -34,6 +34,7 @@ mod model;
 mod state;
 mod workers;
 
+pub(crate) use discovery::find_search_windows;
 pub use discovery::{exe_is_start_host, find_start_window, is_start_title, is_valid_hwnd};
 pub use geometry::{
     canvas_local_x, compute_control_center_target, compute_flyout_target, compute_search_target,

@@ -233,6 +233,7 @@ impl SettingsView {
             startup_enabled,
             startup_status: startup_error.map(loc::t).unwrap_or_default(),
             scroll_handle,
+            scrollbar_drag: None,
             highlight_row: deep_link_widget.map(|id| format!("widget-{id}")),
             scroll_anchor,
             save_error: None,
@@ -881,9 +882,12 @@ mod tests {
 
         write_settings_change(path, &saved, &DockSettings::default(), SaveMode::Replace)?;
         let reset = settings::try_load_from(path)?;
-        assert!(reset.user_pinned_apps.is_empty());
-        assert!(reset.user_unpinned_apps.is_empty());
-        assert!(reset.user_pinned_background_apps.is_empty());
+        assert_eq!(reset.user_pinned_apps, [] as [std::string::String; 0]);
+        assert_eq!(reset.user_unpinned_apps, [] as [std::string::String; 0]);
+        assert_eq!(
+            reset.user_pinned_background_apps,
+            [] as [std::string::String; 0]
+        );
         assert!(reset.pin_order.is_none());
         Ok(())
     }

@@ -209,28 +209,116 @@ impl DockState {
         let live = self.rest_content_width_at(Instant::now());
         self.effective.live_rest_content_dips = Some(live);
         self.hover_rest_sm = None;
-        let rect = compute_window_rect_with(
+        let rect = self.window_rect_for_layout();
+        if self.last_window_rect != Some(rect) {
+            self.last_window_rect = Some(rect);
+            win32::reposition_dock_window(self.hwnd, rect.0, rect.1, rect.2, rect.3);
+        }
+        if layout::split_island_capsule(&self.settings) {
+            let max = self.compute_rest_scroll_metrics(Instant::now()).max_scroll;
+            if self.split_capsule_scroll_limit != Some(max) {
+                let target = layout::split_capsule_scroll_target(
+                    self.split_capsule_scroll_limit,
+                    max,
+                    self.scroll_target,
+                );
+                self.split_capsule_scroll_limit = Some(max);
+                self.scroll_offset = target;
+                self.scroll_target = target;
+            }
+        } else {
+            self.split_capsule_scroll_limit = None;
+        }
+        self.refresh_shell_button_anchors();
+    }
+
+    pub(crate) fn window_rect_for_layout(&self) -> (i32, i32, i32, i32) {
+        let (x, y, w, h) = compute_window_rect_with(
             &self.settings,
             self.slots.len(),
             self.monitor.clone(),
             &self.effective,
         );
-        if self.last_window_rect != Some(rect) {
-            self.last_window_rect = Some(rect);
-            win32::reposition_dock_window(self.hwnd, rect.0, rect.1, rect.2, rect.3);
+        if !layout::themed_full_width_active(&self.settings) {
+            return (x, y, w, h);
         }
-        self.refresh_shell_button_anchors();
+        if layout::is_vertical(effective_edge(&self.settings)) {
+            let margin = (12.0 * self.dpi).round() as i32;
+            let full_height = (self.monitor.height() - 2 * margin).max(1);
+            (
+                x,
+                self.monitor.top + (self.monitor.height() - full_height) / 2,
+                w,
+                full_height,
+            )
+        } else {
+            (self.monitor.left, y, self.monitor.width(), h)
+        }
+    }
+
+    pub(crate) fn window_dips_for_layout(&self) -> (f32, f32) {
+        let mon_w = self.mon_w_dips();
+        let (w, h) =
+            compute_window_dips_with(&self.settings, self.slots.len(), mon_w, &self.effective);
+        if layout::themed_full_width_active(&self.settings) {
+            (mon_w, h)
+        } else {
+            (w, h)
+        }
     }
 
     pub(crate) fn mon_w_dips(&self) -> f32 {
         self.monitor.width() as f32 / self.dpi
     }
 
+    pub(crate) fn island_separation(&self, apps_w: f32) -> Option<(f32, f32)> {
+        let trailing_start = layout::start_strip_group(&self.settings)
+            != layout::StartStripGroup::Head
+            && is_shell_button_visible(&self.settings, ShellButton::Start);
+        layout::island_separation(
+            &self.settings,
+            apps_w > 0.0 || shell_lead_width(&self.settings) > 0.0,
+            !self.widget_visuals.is_empty()
+                || self.live_trail_section_width() > 0.0
+                || trailing_start,
+        )
+    }
+
+    pub(crate) fn widget_start_x(&self, sm: &ScrollMetrics, apps_w: f32) -> f32 {
+        layout::widget_strip_start(
+            sm.apps_start_x + apps_w,
+            apps_w > 0.0,
+            self.island_separation(apps_w),
+        )
+    }
+
+    pub(crate) fn shell_island_spans(
+        &self,
+        sm: &ScrollMetrics,
+        pill_left: f32,
+        pill_w: f32,
+        apps_w: f32,
+    ) -> ((f32, f32), Option<(f32, f32)>) {
+        layout::split_island_spans(
+            (pill_left, pill_left + pill_w),
+            (
+                sm.shell_start_x,
+                sm.apps_start_x + apps_w,
+                sm.right_anchor_x,
+            ),
+            self.island_separation(apps_w),
+        )
+    }
+
     pub(crate) fn live_widgets_strip_width(&self, has_apps: bool) -> f32 {
         if self.widget_visuals.is_empty() {
             return 0.0;
         }
-        let gap_before = if has_apps { 8.0 } else { 0.0 };
+        let gap_before = if has_apps && self.island_separation(1.0).is_none() {
+            8.0
+        } else {
+            0.0
+        };
         let gap = widget_gap(&self.settings);
         let cards_w: f32 = self
             .widget_visuals
@@ -255,14 +343,16 @@ impl DockState {
         }
     }
 
-    pub(crate) fn live_widgets_section_width(&self) -> f32 {
+    fn live_widgets_section_width(&self, apps_w: f32) -> f32 {
         let group = layout::start_strip_group(&self.settings);
         let start_w = if is_shell_button_visible(&self.settings, ShellButton::Start) {
             layout::size_profile(&self.settings).cell + widget_gap(&self.settings)
         } else {
             0.0
         };
-        self.live_widgets_strip_width(!self.slots.is_empty() || !self.stack_visuals.is_empty())
+        let reserve = layout::split_island_clearance(self.island_separation(apps_w)).unwrap_or(0.0);
+        reserve
+            + self.live_widgets_strip_width(apps_w > 0.0)
             + self.live_trail_section_width()
             + match group {
                 layout::StartStripGroup::Head => 0.0,
@@ -287,20 +377,24 @@ impl DockState {
     /// exact width the pill needs so `compute_scroll_metrics` reports no
     /// overflow at rest (P0-4: the old pill was 2 DIP short of its viewport).
     pub(crate) fn rest_content_width_at(&self, now: Instant) -> f32 {
-        pill_width_for_content(content_strip_width(
+        self.pill_width_for_app_strip(self.app_strip_width_at(now, true))
+    }
+
+    fn pill_width_for_app_strip(&self, apps_w: f32) -> f32 {
+        pill_width_for_content(layout::content_strip_width_with_edge_pad(
             shell_lead_width(&self.settings),
-            self.app_strip_width_at(now, true),
-            self.live_widgets_section_width(),
+            apps_w,
+            self.live_widgets_section_width(apps_w),
             0.0,
+            layout::content_edge_pad(&self.settings),
         ))
     }
 
     pub(crate) fn pill_geometry_impl(&self, now: Instant, resting: bool) -> (f32, f32, f32, f32) {
         let mon_w = self.mon_w_dips();
-        let (win_w, win_h) =
-            compute_window_dips_with(&self.settings, self.slots.len(), mon_w, &self.effective);
+        let (win_w, win_h) = self.window_dips_for_layout();
         let max_w = (mon_w - 16.0).max(200.0);
-        let pill_w = if full_width_active(&self.settings) {
+        let pill_w = if layout::themed_full_width_active(&self.settings) {
             max_w
         } else if let Some(fixed_w) = self.effective.width_dips {
             fixed_w.min(win_w).min(max_w)
@@ -313,12 +407,7 @@ impl DockState {
             } else {
                 self.app_strip_width_at(now, false)
             };
-            let live_content = pill_width_for_content(content_strip_width(
-                shell_lead_width(&self.settings),
-                icons_w,
-                self.live_widgets_section_width(),
-                0.0,
-            ));
+            let live_content = self.pill_width_for_app_strip(icons_w);
             let floor_w = scroll_min_pill_width(&self.settings).min(live_content);
             let target = self
                 .settings
@@ -404,11 +493,10 @@ impl DockState {
             return 0.0;
         }
         let mon_w = self.mon_w_dips();
-        let (win_w, _) =
-            compute_window_dips_with(&self.settings, self.slots.len(), mon_w, &self.effective);
+        let (win_w, _) = self.window_dips_for_layout();
         let max_w = (mon_w - 16.0).max(200.0);
         let rest_content = self.rest_content_width_at(now);
-        let content_driven = !full_width_active(&self.settings)
+        let content_driven = !layout::themed_full_width_active(&self.settings)
             && self.effective.width_dips.is_none()
             && self.settings.dock_custom_width_dips.is_none();
         let max_extent = if content_driven {
@@ -492,29 +580,15 @@ impl DockState {
         resting: bool,
     ) -> ScrollMetrics {
         // Flush with the outer rounded edges of the dock pill (matching `MainWindow.xaml`).
-        let (vp_left, vp_right) = pill_viewport(pill_left, pill_w);
         let apps_w = self.app_strip_width_at(now, resting);
-        let mut widgets_w = self.live_widgets_strip_width(apps_w > 0.0);
-        let mut trail_w = self.live_trail_section_width();
-        let group = layout::start_strip_group(&self.settings);
-        let start_w = if is_shell_button_visible(&self.settings, ShellButton::Start) {
-            layout::size_profile(&self.settings).cell + widget_gap(&self.settings)
-        } else {
-            0.0
-        };
-        match group {
-            layout::StartStripGroup::InWidgets => widgets_w += start_w,
-            layout::StartStripGroup::AfterApps => trail_w += start_w,
-            layout::StartStripGroup::Head => {}
-        }
-        compute_scroll_metrics(
-            vp_left,
-            vp_right,
-            apps_w + widgets_w,
-            trail_w,
+        compute_scroll_metrics_with_edge_pad(
+            pill_viewport(pill_left, pill_w),
+            apps_w,
+            self.live_widgets_section_width(apps_w),
             shell_lead_width(&self.settings),
             self.scroll_offset,
             self.settings.content_alignment,
+            layout::content_edge_pad(&self.settings),
         )
     }
 
@@ -607,7 +681,7 @@ impl DockState {
     }
 
     pub(crate) fn hit_resize_edge(&self, mx: f32, my: f32) -> Option<ResizeEdge> {
-        if full_width_active(&self.settings) {
+        if layout::themed_full_width_active(&self.settings) {
             return None;
         }
         let (pill_left, pill_top, pill_w, pill_h) = self.live_pill_geometry();
@@ -678,7 +752,7 @@ impl DockState {
                     sm.right_anchor_x - self.live_trail_section_width() - base * 0.5 - 2.0
                 }
                 layout::StartStripGroup::InWidgets => {
-                    let mut wx = sm.apps_start_x + if apps_w > 0.0 { apps_w + 8.0 } else { 0.0 };
+                    let mut wx = self.widget_start_x(sm, apps_w);
                     let index = layout::resolved_start_widget_index(
                         &self.settings,
                         self.widget_visuals.len(),
@@ -705,6 +779,34 @@ impl DockState {
         self.shell_center_x_in(kind, &sm)
     }
 
+    pub(crate) fn widget_rects_in<I>(
+        &self,
+        sm: &ScrollMetrics,
+        (apps_w, pill_top, pill_h): (f32, f32, f32),
+        widths: I,
+    ) -> impl Iterator<Item = DipRect> + use<I>
+    where
+        I: Iterator<Item = f32>,
+    {
+        let gap = widget_gap(&self.settings);
+        let start_in_widgets = layout::start_strip_group(&self.settings)
+            == layout::StartStripGroup::InWidgets
+            && is_shell_button_visible(&self.settings, ShellButton::Start);
+        let inserted_start = start_in_widgets.then(|| {
+            (
+                layout::resolved_start_widget_index(&self.settings, self.widget_visuals.len()),
+                layout::size_profile(&self.settings).cell + gap,
+            )
+        });
+        layout::widget_chip_rects(
+            (self.widget_start_x(sm, apps_w), pill_top, pill_h),
+            gap,
+            inserted_start,
+            self.dpi,
+            widths,
+        )
+    }
+
     pub(crate) fn right_widget_rects_dips(
         &self,
     ) -> (
@@ -712,29 +814,23 @@ impl DockState {
         Option<DipRect>,
         Vec<(&'static str, DipRect)>,
     ) {
-        let (_, pill_top, _, pill_h) = self.live_pill_geometry();
-        let sm = self.live_scroll_metrics();
+        let now = Instant::now();
+        let (pill_left, pill_top, pill_w, pill_h) = self.live_pill_geometry_at(now);
+        let sm = self.scroll_metrics_for_pill_at(pill_left, pill_w, now);
         // Widgets live in the same main strip right after the apps (matching `RebuildDockOrder`),
         // while Background Apps (`tray`) and Recycle Bin (`bin`) stay pinned to the trailing edge.
-        let apps_w = self.app_strip_width_at(Instant::now(), false);
-        let mut wx = sm.apps_start_x + if apps_w > 0.0 { apps_w + 8.0 } else { 0.0 };
-        let start_in_widgets = layout::start_strip_group(&self.settings)
-            == layout::StartStripGroup::InWidgets
-            && is_shell_button_visible(&self.settings, ShellButton::Start);
-        let start_index =
-            layout::resolved_start_widget_index(&self.settings, self.widget_visuals.len());
+        let apps_w = self.app_strip_width_at(now, false);
+        let widgets = self.widget_visuals.iter();
+        let widget_rects = widgets
+            .clone()
+            .map(|wv| wv.id)
+            .zip(self.widget_rects_in(
+                &sm,
+                (apps_w, pill_top, pill_h),
+                widgets.map(|wv| wv.width_dips),
+            ))
+            .collect();
         let gap = widget_gap(&self.settings);
-        let mut widget_rects = Vec::with_capacity(self.widget_visuals.len());
-        for (index, wv) in self.widget_visuals.iter().enumerate() {
-            if start_in_widgets && index == start_index {
-                wx += layout::size_profile(&self.settings).cell + gap;
-            }
-            let l = wx;
-            let r = wx + wv.width_dips;
-            widget_rects.push((wv.id, (l, pill_top + 6.0, r, pill_top + pill_h - 6.0)));
-            wx = r + gap;
-        }
-        let _ = wx;
         let mut right_cursor = sm.right_anchor_x;
         let bin = if self.settings.show_recycle_bin {
             let bw = layout::size_profile(&self.settings).cell;
@@ -1121,19 +1217,24 @@ impl DockState {
         if self.drag.is_some() {
             return true;
         }
-        let (pill_left, pill_top, pill_w, pill_h) = self.live_pill_geometry();
+        let now = Instant::now();
+        let (pill_left, pill_top, pill_w, pill_h) = self.live_pill_geometry_at(now);
+        let sm = self.scroll_metrics_for_pill_at(pill_left, pill_w, now);
+        let apps_w = self.app_strip_width_at(now, false);
+        let (apps, tray) = self.shell_island_spans(&sm, pill_left, pill_w, apps_w);
+        if tray.is_some_and(|tray| mx > apps.1 && mx < tray.0) {
+            return false;
+        }
         if mx >= pill_left && mx <= pill_left + pill_w && my >= pill_top && my <= pill_top + pill_h
         {
             return true;
         }
-        let sm = self.scroll_metrics_for_pill(pill_left, pill_w);
         if mx < sm.vp_left || mx > sm.vp_right {
             return false;
         }
         // Fitts's law: the strip between the pill and the screen edge (bottom
         // inset) still belongs to the app icons above it, so slamming the
         // pointer to the edge keeps the app under it hoverable and clickable.
-        let apps_w = self.app_strip_width_at(Instant::now(), false);
         if !layout::is_vertical(effective_edge(&self.settings))
             && apps_w > 0.0
             && my > pill_top + pill_h
@@ -1144,15 +1245,20 @@ impl DockState {
         }
         let icon_size = layout::size_profile(&self.settings).icon;
         let (_, icon_base_bottom, _) = app_icon_vertical_metrics(pill_top, pill_h, icon_size);
+        let artwork_size = if self.icon_bubble.is_some() {
+            icon_container_size_dips(&self.settings)
+        } else {
+            icon_size
+        };
         let centers = self.slot_centers(&sm, false);
         for (idx, slot) in self.slots.iter().enumerate() {
             if slot.is_exiting() {
                 continue;
             }
-            let dim = icon_size * slot.scale;
+            let dim = artwork_size * slot.scale;
             let cx = centers[idx];
             let lift = self.slot_lift(slot);
-            let top = icon_base_bottom - lift - dim;
+            let top = icon_base_bottom - lift - (icon_size * slot.scale + dim) * 0.5;
             if mx >= cx - dim * 0.5 && mx <= cx + dim * 0.5 && my >= top && my <= icon_base_bottom {
                 return true;
             }
@@ -1249,9 +1355,7 @@ impl DockState {
             return;
         };
         let rest_centers = self.slot_centers(rest_sm, true);
-        let mon_w = self.mon_w_dips();
-        let (win_w, _) =
-            compute_window_dips_with(&self.settings, self.slots.len(), mon_w, &self.effective);
+        let (win_w, _) = self.window_dips_for_layout();
         let (pill_left, _, pill_w, _) = self.live_pill_geometry();
         let live_sm = self.scroll_metrics_for_pill(pill_left, pill_w);
         // The shift actually applied this frame (after the in-window clamp).

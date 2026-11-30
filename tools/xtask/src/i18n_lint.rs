@@ -547,7 +547,7 @@ mod tests {
         let root = repo_root();
         let mut errors = Vec::new();
         let locales = locales_from_source(&root, &mut errors);
-        assert!(errors.is_empty());
+        assert_eq!(errors, [] as [std::string::String; 0]);
         assert!(locales.contains(&"tr-TR".to_owned()));
         assert_eq!(locales.len(), 14);
     }

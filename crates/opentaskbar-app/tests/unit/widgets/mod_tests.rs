@@ -342,7 +342,7 @@ fn stats_top_processes_back_off_while_the_flyout_is_closed() {
 fn bluetooth_summary_pairs_reuse_the_cache_until_the_revision_moves() {
     let runtime = WidgetRuntime::default();
     let first = runtime.wireless_battery_summary_pairs();
-    assert!(first.is_empty());
+    assert_eq!(first, [] as [(std::string::String, u8); 0]);
     // Same (empty) revision: the cached Vec is reused verbatim.
     assert_eq!(runtime.wireless_battery_summary_pairs(), first);
 }
@@ -550,9 +550,9 @@ fn live_spec_rebuilds_clock_and_stats_from_current_state() {
             .any(|b| matches!(b, FlyoutBlock::Chart { .. }))
     );
     let stopwatch = runtime.live_spec("stopwatch", &settings, true);
-    assert!(!stopwatch.blocks.is_empty());
+    assert_ne!(stopwatch.blocks, [] as [FlyoutBlock; 0]);
     let countdown = runtime.live_spec("countdown", &settings, true);
-    assert!(!countdown.blocks.is_empty());
+    assert_ne!(countdown.blocks, [] as [FlyoutBlock; 0]);
 }
 
 #[test]
@@ -706,7 +706,7 @@ fn middle_click_records_lap_when_running_and_resets_when_stopped() {
     assert!(runtime.handle_middle_click("stopwatch", &settings));
     assert_eq!(runtime.stopwatch_secs, 0);
     assert_eq!(runtime.stopwatch_cs, 0);
-    assert!(runtime.stopwatch_laps.is_empty());
+    assert_eq!(runtime.stopwatch_laps, [] as [(u64, u32); 0]);
     assert!(!runtime.handle_middle_click("unknown_widget", &settings));
 }
 
@@ -1100,7 +1100,7 @@ fn island_detail_spec_covers_all_22_builtin_widgets_with_localized_titles() {
     assert_eq!(runtime.stopwatch_laps.len(), 1);
     assert!(runtime.handle_island_detail_action("stopwatch", "reset", &settings));
     assert!(!runtime.stopwatch_running);
-    assert!(runtime.stopwatch_laps.is_empty());
+    assert_eq!(runtime.stopwatch_laps, [] as [(u64, u32); 0]);
 
     let prev_cd = runtime.countdown_remaining_secs;
     assert!(runtime.handle_island_detail_action("countdown", "add_1m", &settings));
@@ -1223,7 +1223,7 @@ fn app_groups_flyout_renders_group_headers_member_rows_and_icons() {
 fn app_groups_flyout_handles_empty_groups_cleanly() {
     let (spec, actions) = build_app_groups_flyout_spec(&[], &[], false, |_| None);
     assert_eq!(spec.width_dips, 316.0);
-    assert!(actions.is_empty());
+    assert_eq!(actions, [] as [GroupFlyoutAction; 0]);
     assert_eq!(spec.blocks.len(), 1);
     assert!(matches!(&spec.blocks[0], FlyoutBlock::Note(_)));
 }
