@@ -276,7 +276,7 @@ fn mrt_asset_selection_prefers_unplated_targetsize_then_scale() {
 }
 
 #[test]
-fn oticon07_invalidates_oticon06_and_rejects_zero_alpha_payloads() {
+fn oticon08_invalidates_legacy_magics_and_rejects_zero_alpha_payloads() {
     let valid = RawIcon {
         width: 2,
         height: 2,
@@ -285,14 +285,16 @@ fn oticon07_invalidates_oticon06_and_rejects_zero_alpha_payloads() {
         ]),
     };
     let encoded = encode_cache_bytes(&valid, 42).expect("encode valid");
-    assert_eq!(&encoded[..8], b"OTICON07");
+    assert_eq!(&encoded[..8], b"OTICON08");
     let decoded = decode_cache_bytes(encoded.clone(), 42, Some(2)).expect("decode valid");
     assert_eq!((decoded.width, decoded.height), (2, 2));
 
-    // Legacy OTICON06 magic must be rejected so cached plated UWP tiles re-extract unplated.
-    let mut legacy = encoded.clone();
-    legacy[..8].copy_from_slice(b"OTICON06");
-    assert!(decode_cache_bytes(legacy, 42, Some(2)).is_none());
+    // Legacy OTICON07 / OTICON06 magics must be rejected so cached Win10 plated tiles re-extract.
+    for old_magic in [b"OTICON07", b"OTICON06"] {
+        let mut legacy = encoded.clone();
+        legacy[..8].copy_from_slice(old_magic);
+        assert!(decode_cache_bytes(legacy, 42, Some(2)).is_none());
+    }
 
     // Zero-alpha payload must be rejected on both encode and decode.
     let blank = RawIcon {

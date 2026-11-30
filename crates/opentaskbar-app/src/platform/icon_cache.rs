@@ -40,7 +40,7 @@ use std::sync::{Arc, LazyLock, Mutex, OnceLock, RwLock, mpsc};
 use std::time::{Duration, UNIX_EPOCH};
 
 use super::com::ComApartment;
-use super::pins::{apps_folder_id, package_install_roots};
+use super::pins::{apps_folder_id, package_install_roots, registered_package_entries};
 use super::win32_helpers::{CREATE_NO_WINDOW, wide};
 
 use windows::Win32::Foundation::SIZE;
@@ -77,7 +77,7 @@ pub const ICON_PX: u32 = 64;
 /// surface by this value instead of [`ICON_PX`].
 pub const RECYCLE_BIN_ICON_PX: u32 = 128;
 
-const CACHE_MAGIC: &[u8; 8] = b"OTICON07";
+const CACHE_MAGIC: &[u8; 8] = b"OTICON08";
 const CACHE_HEADER_LEN: usize = 24;
 const MAX_DIM: u32 = 256;
 const MEMORY_CACHE_CAPACITY: usize = 256;
@@ -1180,7 +1180,13 @@ fn manifest_logo_candidates(xml: &str, app_id: &str) -> Vec<String> {
             .children()
             .find(|n| n.tag_name().name() == "VisualElements")
     {
-        for attr in ["Square44x44Logo", "Square150x150Logo", "Logo"] {
+        for attr in [
+            "Square44x44Logo",
+            "Square150x150Logo",
+            "Square30x30Logo",
+            "SmallLogo",
+            "Logo",
+        ] {
             if let Some(val) = visual
                 .attribute(attr)
                 .map(str::trim)
@@ -1224,7 +1230,9 @@ fn score_mrt_qualifiers(qualifier_text: &str, target_size: u32) -> MrtRank {
         .filter(|t| !t.is_empty())
         .collect();
 
-    let is_contrast = tokens.iter().any(|t| t.starts_with("contrast-"));
+    let is_contrast = tokens
+        .iter()
+        .any(|t| t.starts_with("contrast-") && *t != "contrast-standard");
     let is_unplated = tokens.contains(&"altform-unplated");
     let is_light_unplated = tokens.contains(&"altform-lightunplated");
     let targetsize = tokens
@@ -1286,12 +1294,155 @@ fn score_mrt_qualifiers(qualifier_text: &str, target_size: u32) -> MrtRank {
     }
 }
 
-/// Ranks MRT-qualified PNG file paths matching `base_stem` (e.g. `Square44x44Logo`), best first.
-fn rank_mrt_asset_candidates(
+#[link(name = "shlwapi")]
+unsafe extern "system" {
+    fn SHLoadIndirectString(
+        source: *const u16,
+        output: *mut u16,
+        capacity: u32,
+        reserved: *mut core::ffi::c_void,
+    ) -> i32;
+}
+
+fn load_indirect_string(spec: &str) -> Option<String> {
+    use std::os::windows::ffi::OsStringExt;
+
+    let wide_spec = wide(spec);
+    let mut out = vec![0u16; 1024];
+    // SAFETY: `wide_spec` is NUL-terminated UTF-16 and `out` is a writable buffer of `out.len()` u16s.
+    let hr = unsafe {
+        SHLoadIndirectString(
+            wide_spec.as_ptr(),
+            out.as_mut_ptr(),
+            out.len() as u32,
+            std::ptr::null_mut(),
+        )
+    };
+    if hr < 0 {
+        return None;
+    }
+    let end = out.iter().position(|&c| c == 0).unwrap_or(out.len());
+    let resolved = std::ffi::OsString::from_wide(&out[..end])
+        .to_string_lossy()
+        .trim()
+        .to_owned();
+    (!resolved.is_empty()).then_some(resolved)
+}
+
+fn resolve_indirect_logo_path(package_full_name: &str, relative_logo: &str) -> Option<PathBuf> {
+    let trimmed = relative_logo.trim();
+    if package_full_name.is_empty() || trimmed.is_empty() {
+        return None;
+    }
+    let mut specs = Vec::new();
+    if trimmed.to_ascii_lowercase().starts_with("ms-resource:") {
+        specs.push(format!("@{{{package_full_name}?{trimmed}}}"));
+    } else {
+        let pkg_name = package_full_name
+            .split('_')
+            .next()
+            .unwrap_or(package_full_name);
+        let rel_slash = trimmed.replace('\\', "/");
+        let rel_clean = rel_slash.trim_start_matches('/');
+        specs.push(format!(
+            "@{{{package_full_name}?ms-resource://{pkg_name}/Files/{rel_clean}}}"
+        ));
+        specs.push(format!(
+            "@{{{package_full_name}?ms-resource:Files/{rel_clean}}}"
+        ));
+    }
+    for spec in specs {
+        if let Some(resolved) = load_indirect_string(&spec) {
+            let path = PathBuf::from(resolved);
+            if path.is_file() {
+                return Some(path);
+            }
+        }
+    }
+    None
+}
+
+fn manifest_executable_path(xml: &str, app_id: &str, package_root: &Path) -> Option<PathBuf> {
+    let doc = roxmltree::Document::parse(xml).ok()?;
+    let apps: Vec<_> = doc
+        .descendants()
+        .filter(|n| n.tag_name().name() == "Application")
+        .collect();
+    let app_node = apps
+        .iter()
+        .copied()
+        .find(|n| {
+            n.attribute("Id")
+                .is_some_and(|id| id.eq_ignore_ascii_case(app_id))
+        })
+        .or_else(|| (apps.len() == 1).then(|| apps[0]))?;
+    let exe = app_node
+        .attribute("Executable")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())?;
+    let normalized = exe.replace('/', "\\");
+    let candidate = package_root.join(normalized);
+    let is_exe = candidate
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("exe"));
+    (is_exe && candidate.is_file()).then_some(candidate)
+}
+
+/// Detects Windows 10 plated Start-menu tiles: a fully opaque, solid single-color
+/// square border surrounding a small centered glyph.
+fn is_plated_square_tile(icon: &RawIcon) -> bool {
+    let w = icon.width as usize;
+    let h = icon.height as usize;
+    if w < 16 || h < 16 || icon.pixels.len() < w * h * 4 {
+        return false;
+    }
+    let pixel = |x: usize, y: usize| -> [u8; 4] {
+        let idx = (y * w + x) * 4;
+        [
+            icon.pixels[idx],
+            icon.pixels[idx + 1],
+            icon.pixels[idx + 2],
+            icon.pixels[idx + 3],
+        ]
+    };
+    let corner = pixel(0, 0);
+    if corner[3] < 250 {
+        return false;
+    }
+    let matches_corner = |p: [u8; 4]| -> bool {
+        p[3] >= 250
+            && p[0].abs_diff(corner[0]) <= 10
+            && p[1].abs_diff(corner[1]) <= 10
+            && p[2].abs_diff(corner[2]) <= 10
+    };
+
+    let mut total = 0usize;
+    let mut matching = 0usize;
+    for x in 0..w {
+        for y in [0, h - 1] {
+            total += 1;
+            if matches_corner(pixel(x, y)) {
+                matching += 1;
+            }
+        }
+    }
+    for y in 1..h - 1 {
+        for x in [0, w - 1] {
+            total += 1;
+            if matches_corner(pixel(x, y)) {
+                matching += 1;
+            }
+        }
+    }
+    total > 0 && matching * 100 >= total * 95
+}
+
+fn rank_mrt_asset_candidates_scored(
     base_stem: &str,
     candidates: &[PathBuf],
     target_size: u32,
-) -> Vec<PathBuf> {
+) -> Vec<(MrtRank, PathBuf)> {
     let base_lower = base_stem.to_ascii_lowercase();
     let prefix = format!("{base_lower}.");
     let mut ranked: Vec<(MrtRank, PathBuf)> = Vec::new();
@@ -1308,14 +1459,24 @@ fn rank_mrt_asset_candidates(
             continue;
         };
         let stem_lower = stem.to_ascii_lowercase();
-        let parent_qualifier = path
-            .parent()
-            .and_then(Path::file_name)
-            .and_then(|n| n.to_str())
-            .unwrap_or_default();
+        // Combine up to two ancestor directory names so nested qualifier folders
+        // (e.g. `Assets\contrast-standard\targetsize-48_altform-unplated\Logo.png`) are scored.
+        let mut parent_parts = Vec::new();
+        let mut cur = path.parent();
+        for _ in 0..2 {
+            let Some(dir) = cur else {
+                break;
+            };
+            if let Some(name) = dir.file_name().and_then(|n| n.to_str()) {
+                parent_parts.push(name);
+            }
+            cur = dir.parent();
+        }
+        parent_parts.reverse();
+        let parent_qualifier = parent_parts.join("_");
 
         let qualifier = if stem_lower == base_lower {
-            parent_qualifier.to_owned()
+            parent_qualifier
         } else if let Some(rest) = stem_lower.strip_prefix(&prefix) {
             if parent_qualifier.is_empty() {
                 rest.to_owned()
@@ -1331,10 +1492,47 @@ fn rank_mrt_asset_candidates(
     }
 
     ranked.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-    ranked.into_iter().map(|(_, p)| p).collect()
+    ranked
 }
 
-fn collect_mrt_candidates(package_root: &Path, relative_logo: &str, size: u32) -> Vec<PathBuf> {
+/// Ranks MRT-qualified PNG file paths matching `base_stem` (e.g. `Square44x44Logo`), best first.
+fn rank_mrt_asset_candidates(
+    base_stem: &str,
+    candidates: &[PathBuf],
+    target_size: u32,
+) -> Vec<PathBuf> {
+    rank_mrt_asset_candidates_scored(base_stem, candidates, target_size)
+        .into_iter()
+        .map(|(_, p)| p)
+        .collect()
+}
+
+fn collect_png_files_bounded(dir: &Path, depth: u8, out: &mut Vec<PathBuf>) {
+    const MAX_FILES: usize = 512;
+    if out.len() >= MAX_FILES {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if out.len() >= MAX_FILES {
+            break;
+        }
+        let path = entry.path();
+        if path.is_file() {
+            out.push(path);
+        } else if depth > 0 && path.is_dir() {
+            collect_png_files_bounded(&path, depth - 1, out);
+        }
+    }
+}
+
+fn collect_mrt_candidates_scored(
+    package_root: &Path,
+    relative_logo: &str,
+    size: u32,
+) -> Vec<(MrtRank, PathBuf)> {
     let normalized = relative_logo.replace('/', "\\");
     let rel_path = Path::new(&normalized);
     let Some(base_stem) = rel_path.file_stem().and_then(|s| s.to_str()) else {
@@ -1346,48 +1544,71 @@ fn collect_mrt_candidates(package_root: &Path, relative_logo: &str, size: u32) -
         .unwrap_or_else(|| package_root.to_path_buf());
 
     let mut files = Vec::new();
-    if let Ok(entries) = fs::read_dir(&parent_dir) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_file() {
-                files.push(path);
-            } else if path.is_dir() {
-                // Handle qualifier subdirectories like `Assets\scale-200\Square44x44Logo.png`.
-                let dir_name = entry.file_name().to_string_lossy().to_ascii_lowercase();
-                if (dir_name.contains("scale-")
-                    || dir_name.contains("targetsize-")
-                    || dir_name.contains("altform-"))
-                    && let Ok(sub_entries) = fs::read_dir(&path)
-                {
-                    for sub in sub_entries.flatten() {
-                        let sub_path = sub.path();
-                        if sub_path.is_file() {
-                            files.push(sub_path);
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    rank_mrt_asset_candidates(base_stem, &files, size)
+    collect_png_files_bounded(&parent_dir, 2, &mut files);
+    rank_mrt_asset_candidates_scored(base_stem, &files, size)
 }
 
 fn extract_manifest_mrt_icon(aumid: &str, size: u32) -> Option<RawIcon> {
     let (family, app_id) = aumid.split_once('!')?;
-    for root in package_install_roots(family) {
+    let mut roots: Vec<(Option<String>, PathBuf)> = registered_package_entries(family)
+        .into_iter()
+        .map(|(full_name, root)| (Some(full_name), root))
+        .collect();
+    for fallback_root in package_install_roots(family) {
+        if !roots.iter().any(|(_, existing)| existing == &fallback_root) {
+            roots.push((None, fallback_root));
+        }
+    }
+
+    let mut best_plated: Option<RawIcon> = None;
+    let mut exe_candidates: Vec<PathBuf> = Vec::new();
+
+    for (full_name, root) in &roots {
         let Ok(xml) = fs::read_to_string(root.join("AppxManifest.xml")) else {
             continue;
         };
+        if let Some(exe) = manifest_executable_path(&xml, app_id, root) {
+            exe_candidates.push(exe);
+        }
         for relative_logo in manifest_logo_candidates(&xml, app_id) {
-            for candidate in collect_mrt_candidates(&root, &relative_logo, size) {
-                if let Some(icon) = decode_image_file(&candidate, size) {
+            let mut scored = collect_mrt_candidates_scored(root, &relative_logo, size);
+            if scored.is_empty()
+                && let Some(pkg_full) = full_name.as_deref()
+                && let Some(indirect_path) = resolve_indirect_logo_path(pkg_full, &relative_logo)
+            {
+                let stem = indirect_path
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or_default();
+                let rank = score_mrt_qualifiers(stem, size);
+                scored.push((rank, indirect_path));
+            }
+            for (rank, candidate) in scored {
+                let Some(icon) = decode_image_file(&candidate, size) else {
+                    continue;
+                };
+                if rank.tier >= 3 || !is_plated_square_tile(&icon) {
                     return Some(icon);
+                }
+                if best_plated.is_none() {
+                    best_plated = Some(icon);
                 }
             }
         }
     }
-    None
+
+    // If the manifest only exposed plated square tiles (or indirect resources failed),
+    // prefer the package executable's own Win32 icon when it is not a solid square tile.
+    for exe in exe_candidates {
+        if let Some(exe_str) = exe.to_str()
+            && let Some(icon) = extract_private_icon(exe_str, size)
+            && !is_plated_square_tile(&icon)
+        {
+            return Some(icon);
+        }
+    }
+
+    best_plated
 }
 
 fn extract_best_sized(spec: &str, size: u32) -> Option<RawIcon> {
@@ -2021,5 +2242,89 @@ mod bounded_cache_tests {
                 .get("missing.exe")
                 .is_some_and(|entry| entry.is_none())
         );
+    }
+
+    #[test]
+    fn detects_solid_opaque_plated_square_tile() {
+        let size = 32usize;
+        // Solid blue background (BGRA: 215, 120, 0, 255) with a white center glyph.
+        let mut pixels = vec![0u8; size * size * 4];
+        for y in 0..size {
+            for x in 0..size {
+                let idx = (y * size + x) * 4;
+                if (10..22).contains(&x) && (10..22).contains(&y) {
+                    pixels[idx..idx + 4].copy_from_slice(&[255, 255, 255, 255]);
+                } else {
+                    pixels[idx..idx + 4].copy_from_slice(&[215, 120, 0, 255]);
+                }
+            }
+        }
+        let plated = RawIcon {
+            width: size as u32,
+            height: size as u32,
+            pixels: Arc::from(pixels.clone()),
+        };
+        assert!(is_plated_square_tile(&plated));
+
+        // Making the outer border transparent makes it an unplated icon.
+        for x in 0..size {
+            pixels[x * 4 + 3] = 0;
+        }
+        let unplated = RawIcon {
+            width: size as u32,
+            height: size as u32,
+            pixels: Arc::from(pixels),
+        };
+        assert!(!is_plated_square_tile(&unplated));
+    }
+
+    #[test]
+    fn nested_mrt_unplated_directory_outranks_plated_scale_asset() {
+        let tmp = std::env::temp_dir().join(format!(
+            "ot_mrt_nested_{}",
+            std::time::SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        let plated = tmp.join("Assets").join("Square44x44Logo.scale-200.png");
+        let nested_unplated = tmp
+            .join("Assets")
+            .join("contrast-standard")
+            .join("targetsize-48_altform-unplated")
+            .join("Square44x44Logo.png");
+        let _ = fs::create_dir_all(nested_unplated.parent().unwrap());
+        let _ = fs::write(&plated, b"");
+        let _ = fs::write(&nested_unplated, b"");
+
+        let ranked = collect_mrt_candidates_scored(&tmp, r"Assets\Square44x44Logo.png", 64);
+        let _ = fs::remove_dir_all(&tmp);
+
+        assert!(
+            ranked
+                .first()
+                .is_some_and(|(rank, path)| rank.tier >= 3 && path == &nested_unplated),
+            "expected nested unplated PNG to rank first, got {ranked:?}"
+        );
+    }
+
+    #[test]
+    fn manifest_executable_path_resolves_packaged_exe() {
+        let tmp = std::env::temp_dir().join(format!(
+            "ot_manifest_exe_{}",
+            std::time::SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        let exe_path = tmp.join("app").join("ChatGPT.exe");
+        let _ = fs::create_dir_all(exe_path.parent().unwrap());
+        let _ = fs::write(&exe_path, b"");
+
+        let xml = r#"<Package><Applications><Application Id="App" Executable="app\ChatGPT.exe" /></Applications></Package>"#;
+        let resolved = manifest_executable_path(xml, "App", &tmp);
+        let _ = fs::remove_dir_all(&tmp);
+
+        assert_eq!(resolved, Some(exe_path));
     }
 }
