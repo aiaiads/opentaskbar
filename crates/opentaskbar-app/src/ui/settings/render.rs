@@ -9,6 +9,48 @@
 )]
 use crate::ui::settings::*;
 
+/// Font-independent vector caption glyphs so Windows 10 / LTSC installs without
+/// `Segoe Fluent Icons` or `Segoe MDL2 Assets` never render tofu (`▯`) boxes.
+fn caption_minimize_icon(color: u32) -> impl IntoElement {
+    div().w(px(10.0)).h(px(1.0)).bg(rgba(color))
+}
+
+fn caption_maximize_icon(color: u32) -> impl IntoElement {
+    div()
+        .w(px(9.0))
+        .h(px(9.0))
+        .border_1()
+        .border_color(rgba(color))
+}
+
+fn caption_close_icon(color: u32) -> impl IntoElement {
+    gpui::canvas(
+        |_, _, _| (),
+        move |bounds, (), window, _| {
+            let left = bounds.origin.x;
+            let top = bounds.origin.y;
+            let right = left + bounds.size.width;
+            let bottom = top + bounds.size.height;
+
+            let mut slash = gpui::PathBuilder::stroke(px(1.2));
+            slash.move_to(gpui::point(left, top));
+            slash.line_to(gpui::point(right, bottom));
+            if let Ok(path) = slash.build() {
+                window.paint_path(path, rgba(color));
+            }
+
+            let mut backslash = gpui::PathBuilder::stroke(px(1.2));
+            backslash.move_to(gpui::point(right, top));
+            backslash.line_to(gpui::point(left, bottom));
+            if let Ok(path) = backslash.build() {
+                window.paint_path(path, rgba(color));
+            }
+        },
+    )
+    .w(px(9.0))
+    .h(px(9.0))
+}
+
 /// Backing buffer for Settings text inputs (header search, custom theme name, and masked
 /// AI provider DPAPI secret fields). GPUI uses this to route typing, paste and IME input
 /// to whichever `TextInput` currently holds focus.
@@ -533,7 +575,7 @@ impl Render for SettingsView {
                             .cursor_pointer()
                             .hover(move |s| s.bg(rgba(hover_cap)))
                             .on_click(|_, window, _| window.minimize_window())
-                            .child(icon_glyph("\u{E921}", 10.0, t.text_primary)),
+                            .child(caption_minimize_icon(t.text_primary)),
                     )
                     .child(
                         div()
@@ -546,7 +588,7 @@ impl Render for SettingsView {
                             .cursor_pointer()
                             .hover(move |s| s.bg(rgba(hover_cap)))
                             .on_click(|_, window, _| window.zoom_window())
-                            .child(icon_glyph("\u{E922}", 10.0, t.text_primary)),
+                            .child(caption_maximize_icon(t.text_primary)),
                     )
                     .child(
                         div()
@@ -567,7 +609,7 @@ impl Render for SettingsView {
                                 this.flush_pending_save(cx);
                                 window.remove_window();
                             }))
-                            .child(icon_glyph("\u{E8BB}", 10.0, t.text_primary)),
+                            .child(caption_close_icon(t.text_primary)),
                     ),
             );
 
