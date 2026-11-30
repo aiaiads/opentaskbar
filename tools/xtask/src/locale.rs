@@ -14,9 +14,13 @@ const LANGS: [&str; 14] = [
     "ru-RU", "tr-TR", "uk-UA", "zh-CN",
 ];
 const EXPECTED_REFERENCE_KEYS: usize = 1046;
-const EXPECTED_RUST_KEYS: usize = 1796;
+const EXPECTED_RUST_KEYS: usize = 1800;
 
 const REQUIRED: &[&str] = &[
+    "TrayUseCustomMenu",
+    "SettingDescTrayUseCustomMenu",
+    "DynamicIslandReplaceVolumeOsd",
+    "SettingDescDynamicIslandReplaceVolumeOsd",
     // Window picker and magnification labels.
     "WindowPickerTitle",
     "WindowPickerPrevious",
@@ -106,6 +110,10 @@ const REQUIRED: &[&str] = &[
 /// High-visibility labels that are already translated everywhere and must
 /// never regress to the en-US text.
 const HIGH_VISIBILITY: &[&str] = &[
+    "TrayUseCustomMenu",
+    "SettingDescTrayUseCustomMenu",
+    "DynamicIslandReplaceVolumeOsd",
+    "SettingDescDynamicIslandReplaceVolumeOsd",
     "Settings",
     "WindowPickerTitle",
     "WindowPickerPrevious",

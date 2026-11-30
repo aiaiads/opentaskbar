@@ -646,25 +646,13 @@ fn direct_clicks_open_flyout_for_all_flyout_widgets() {
             "{id} should open its flyout on direct click"
         );
     }
-    // Assert the launch target without opening Windows Settings during a test run.
-    let launched = std::cell::RefCell::new(Vec::new());
-    assert_eq!(
-        runtime.handle_direct_click_with_launcher(
-            "bluetoothbattery",
-            20.0,
-            140.0,
-            &mut settings,
-            |target| launched.borrow_mut().push(target.to_owned()),
-        ),
-        DirectClickOutcome::Handled,
-        "bluetoothbattery should open ms-settings:bluetooth on direct click"
-    );
-    assert_eq!(*launched.borrow(), ["ms-settings:bluetooth"]);
-    // Media body is inert; QuickSettings 4th zone opens Control Center flyout.
-    assert_eq!(
-        runtime.handle_direct_click("media", 20.0, 244.0, &mut settings),
-        DirectClickOutcome::Handled
-    );
+    for id in ["bluetoothbattery", "media"] {
+        assert_eq!(
+            runtime.handle_direct_click(id, 20.0, 244.0, &mut settings),
+            DirectClickOutcome::OpenFlyout,
+            "{id} should open its flyout on body click"
+        );
+    }
     assert_eq!(
         runtime.handle_direct_click("quicksettings", 120.0, 138.0, &mut settings),
         DirectClickOutcome::OpenFlyout
@@ -967,7 +955,7 @@ fn battery_wave_obeys_focus_and_animation_settings() {
 
 #[test]
 fn per_widget_density_drives_weather_and_storage_compact_widths() {
-    let runtime = WidgetRuntime {
+    let mut runtime = WidgetRuntime {
         poll_snapshot: WidgetPollSnapshot::with_samples(
             vec![
                 telemetry::DriveSpace {
@@ -986,6 +974,8 @@ fn per_widget_density_drives_weather_and_storage_compact_widths() {
         ),
         ..Default::default()
     };
+    // The fixture models two fixed drives even on hosts without a D: drive.
+    runtime.poll_snapshot.fixed_ready_drives = runtime.poll_snapshot.drives.clone();
     let mut settings = DockSettings::default();
     assert_eq!(
         runtime.widget_width_dips_with_settings("weather", &settings),
@@ -1006,7 +996,22 @@ fn per_widget_density_drives_weather_and_storage_compact_widths() {
     let WidgetChipSpec::Storage { drives } = runtime.chip_spec("storage", &settings, true) else {
         panic!("expected Storage chip");
     };
+    assert_eq!(
+        drives,
+        [
+            ("C:".to_owned(), String::new()),
+            ("D:".to_owned(), String::new())
+        ]
+    );
+
+    settings
+        .extra
+        .insert("StorageCompactMode".to_owned(), serde_json::json!(true));
+    let WidgetChipSpec::Storage { drives } = runtime.chip_spec("storage", &settings, true) else {
+        panic!("expected Storage chip");
+    };
     assert_eq!(drives.len(), 1);
+    assert_eq!(drives[0].0, "C:");
 }
 
 #[test]

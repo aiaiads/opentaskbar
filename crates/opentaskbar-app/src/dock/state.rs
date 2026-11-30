@@ -274,6 +274,27 @@ pub struct DragState {
     pub(crate) merge_target: Option<usize>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WidgetDragState {
+    pub(crate) widget_id: &'static str,
+    pub(crate) origin_x: f32,
+    pub(crate) current_x: f32,
+    pub(crate) grab_offset_x: f32,
+    pub(crate) active: bool,
+    pub(crate) from_index: usize,
+    pub(crate) to_index: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StackDragState {
+    pub(crate) origin_x: f32,
+    pub(crate) current_x: f32,
+    pub(crate) grab_offset_x: f32,
+    pub(crate) active: bool,
+    pub(crate) from_index: usize,
+    pub(crate) to_index: usize,
+}
+
 pub struct SlotVisuals {
     pub(crate) secondary_icon: Option<VisualNode>,
     pub(crate) icon: VisualNode,
@@ -551,6 +572,8 @@ pub struct DockState {
     pub(crate) pressed_widget: Option<&'static str>,
     pub(crate) pressed_scroll: Option<bool>,
     pub(crate) drag: Option<DragState>,
+    pub(crate) widget_drag: Option<WidgetDragState>,
+    pub(crate) stack_drag: Option<StackDragState>,
     pub(crate) resize_drag: Option<ResizeDragState>,
     /// Keyboard navigation cursor over dock slots.
     pub(crate) keyboard_idx: Option<usize>,
@@ -665,6 +688,7 @@ impl DockState {
         crate::design::theme::sync_from_settings(&settings);
         let is_dark = resolve_is_dark(settings.theme);
         set_win_key_reveal_gate(&settings);
+        sync_replace_volume_osd(&settings);
         let dcomp = DcompEngine::new(hwnd)?;
         let profile = layout::size_profile(&settings);
         let base = profile.cell;
@@ -1071,6 +1095,8 @@ impl DockState {
             pressed_widget: None,
             pressed_scroll: None,
             drag: None,
+            widget_drag: None,
+            stack_drag: None,
             resize_drag: None,
             keyboard_idx: None,
             session_max_scale: layout::HOVER_SCALE,

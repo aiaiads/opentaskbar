@@ -12,6 +12,7 @@ impl WidgetRuntime {
         }
         match id {
             "clock" => {
+                self.tick_timers(settings);
                 let info = telemetry::local_clock_info();
                 Self::build_calendar_spec(
                     info.year,
@@ -25,9 +26,18 @@ impl WidgetRuntime {
                 // Keep the cached top-process list: live ticks used to reset it every second.
                 self.build_stats_spec(settings, is_dark)
             }
-            "focus" => focus_break::build_focus_flyout(&self.focus.snapshot(), is_dark),
-            "stopwatch" => self.build_stopwatch_spec(),
-            "countdown" => self.build_countdown_spec(),
+            "focus" => {
+                self.tick_timers(settings);
+                focus_break::build_focus_flyout(&self.focus.snapshot(), is_dark)
+            }
+            "stopwatch" => {
+                self.tick_timers(settings);
+                self.build_stopwatch_spec()
+            }
+            "countdown" => {
+                self.tick_timers(settings);
+                self.build_countdown_spec()
+            }
             "netspeed" => {
                 self.poll_speedtest(Instant::now());
                 let mut spec = speedtest::build_speedtest_flyout(

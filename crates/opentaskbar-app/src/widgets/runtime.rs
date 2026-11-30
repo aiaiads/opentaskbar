@@ -291,7 +291,7 @@ impl WidgetRuntime {
             }
         }
         // Shared focus/break session: crossing a phase boundary plays the Asterisk chime.
-        if settings.is_widget_enabled("focus") {
+        if settings.is_widget_enabled("focus") || self.focus.snapshot().running {
             let event = self
                 .focus
                 .with_mut(|s| advance_focus(s, whole_secs))
@@ -304,6 +304,47 @@ impl WidgetRuntime {
             }
             self.sync_focus_mirrors();
         }
+    }
+
+    /// Lightweight timer-only advance (stopwatch, countdown, focus) with zero disk/COM/network
+    /// I/O. Invoked at the start of `tick()` and live flyout `LiveEvent::Update` handlers so
+    /// open Stopwatch/Countdown/Focus flyouts advance smoothly in real time.
+    pub fn tick_timers(&mut self, settings: &DockSettings) {
+        self.sync_countdown_default(settings);
+        let now = Instant::now();
+        let elapsed = now.duration_since(self.last_tick).as_secs_f64();
+        self.last_tick = now;
+        self.advance_timers(settings, elapsed);
+    }
+
+    /// Dispatches a media transport command (`VK_MEDIA_PLAY_PAUSE`, `VK_MEDIA_PREV_TRACK`,
+    /// `VK_MEDIA_NEXT_TRACK`) with optimistic instant Play/Pause icon feedback (0 ms) and fast
+    /// coalesced follow-up SMTC refreshes (~200 ms and ~600 ms) so track changes appear rapidly.
+    pub(crate) fn dispatch_media_command(&mut self, vk: u16) {
+        telemetry::send_media_vk(vk);
+        if vk == VK_MEDIA_PLAY_PAUSE {
+            let now_instant = Instant::now();
+            let now_secs = self.now_secs();
+            let mut flipped_playing: Option<bool> = None;
+            if let Ok(mut guard) = self.media_session.lock()
+                && !guard.title.is_empty()
+            {
+                let next_playing = !guard.playing;
+                guard.playing = next_playing;
+                guard.optimistic_playing = Some((next_playing, now_instant));
+                guard.empty_poll_streak = 0;
+                let sample = media_ext::timeline_from_snapshot(&guard, self.timeline_epoch);
+                let rate = if next_playing { 1.0 } else { 0.0 };
+                self.media_timeline.update(sample, rate, now_secs, now_secs);
+                flipped_playing = Some(next_playing);
+            }
+            if let Some(next_playing) = flipped_playing
+                && let Ok(mut hint) = CHIP_MEDIA_HINT.lock()
+            {
+                hint.playing = next_playing;
+            }
+        }
+        telemetry::schedule_fast_media_refresh(&self.media_session);
     }
 
     pub(crate) fn sync_focus_mirrors(&mut self) {
@@ -586,11 +627,8 @@ impl WidgetRuntime {
     }
 
     pub fn tick(&mut self, settings: &DockSettings) {
-        self.sync_countdown_default(settings);
-        let now = Instant::now();
-        let elapsed = now.duration_since(self.last_tick).as_secs_f64();
-        self.last_tick = now;
-        self.advance_timers(settings, elapsed);
+        self.tick_timers(settings);
+        let now = self.last_tick;
         self.sync_lazy_subsystems(settings);
 
         let need_media = settings.is_widget_enabled("media");
@@ -615,11 +653,15 @@ impl WidgetRuntime {
             || opentaskbar_core::settings::resolve_widget_density(settings, "weather")
                 == WidgetDensityMode::Compact;
         self.weather_width = weather_width_dips(weather_compact);
-        let storage_compact = setting_bool(settings, "StorageCompactMode", false)
-            || opentaskbar_core::settings::resolve_widget_density(settings, "storage")
+        let storage_primary_only = setting_bool(settings, "StorageCompactMode", false);
+        let storage_density_compact =
+            opentaskbar_core::settings::resolve_widget_density(settings, "storage")
                 == WidgetDensityMode::Compact;
-        self.storage_width =
-            storage_width_dips(self.poll_snapshot.fixed_drives().len(), storage_compact);
+        self.storage_width = storage_width_dips_for(
+            self.poll_snapshot.fixed_drives().len(),
+            storage_primary_only,
+            storage_density_compact,
+        );
         if settings.is_widget_enabled("focus") {
             self.focus.with_mut(|s| s.sync_from_settings(settings));
             self.sync_focus_mirrors();
@@ -646,8 +688,11 @@ impl WidgetRuntime {
         // Single cached read of the expensive chip inputs. Every renderer below (including the
         // 144 Hz animation path) reads this snapshot instead of touching the disk / locale APIs.
         self.poll_snapshot.refresh_for(need_drives, need_keyboard);
-        self.storage_width =
-            storage_width_dips(self.poll_snapshot.fixed_drives().len(), storage_compact);
+        self.storage_width = storage_width_dips_for(
+            self.poll_snapshot.fixed_drives().len(),
+            storage_primary_only,
+            storage_density_compact,
+        );
 
         // User widgets are polled on the same 1 Hz gate; each sidecar applies its
         // own `pollSeconds` throttle and does its I/O on a worker thread.
@@ -925,10 +970,15 @@ impl WidgetRuntime {
             }
             "stats" => stats_width_dips(self.stats_col_count),
             "storage" => {
-                let compact = setting_bool(settings, "StorageCompactMode", false)
-                    || opentaskbar_core::settings::resolve_widget_density(settings, "storage")
+                let primary_only = setting_bool(settings, "StorageCompactMode", false);
+                let density_compact =
+                    opentaskbar_core::settings::resolve_widget_density(settings, "storage")
                         == WidgetDensityMode::Compact;
-                storage_width_dips(self.poll_snapshot.fixed_drives().len(), compact)
+                storage_width_dips_for(
+                    self.poll_snapshot.fixed_drives().len(),
+                    primary_only,
+                    density_compact,
+                )
             }
             "bluetoothbattery" => {
                 let ignored = setting_string_list(settings, "IgnoredWirelessDevices");

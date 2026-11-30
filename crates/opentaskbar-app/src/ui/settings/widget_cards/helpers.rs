@@ -62,7 +62,153 @@ pub fn progress_ring(
     .flex_shrink_0()
 }
 
-/// Crisp tinted monogram badge for AI Usage preview cards.
+/// `Brand.xaml` provider ids, in the order the lazy logo cache is indexed by.
+const BRAND_LOGO_IDS: [&str; 7] = [
+    "aiusage_claude",
+    "aiusage_codex",
+    "aiusage_opencode",
+    "aiusage_copilot",
+    "aiusage_deepseek",
+    "aiusage_openrouter",
+    "aiusage_cursor",
+];
+
+/// One parsed provider silhouette in its own (screen-independent) path units.
+struct BrandLogo {
+    winding: bool,
+    ops: Vec<crate::design::brand_paths::PathOp>,
+    min_x: f32,
+    min_y: f32,
+    width: f32,
+    height: f32,
+}
+
+static BRAND_LOGO_CACHE: [std::sync::OnceLock<Option<std::sync::Arc<BrandLogo>>>; 7] =
+    [const { std::sync::OnceLock::new() }; 7];
+
+/// Parses `Design/Icons/Brand.xaml` geometry once per provider. `None` when the released
+/// catalog has no vector for the id, so the badge falls back to its monogram.
+fn brand_logo(provider_id: &str) -> Option<std::sync::Arc<BrandLogo>> {
+    let (index, id) = BRAND_LOGO_IDS
+        .into_iter()
+        .enumerate()
+        .find(|(_, id)| id.eq_ignore_ascii_case(provider_id))?;
+    BRAND_LOGO_CACHE[index]
+        .get_or_init(|| {
+            let data = crate::design::brand_paths::brand_path_data(id)?;
+            let (winding, ops, _) = crate::design::brand_paths::parse_stream_geometry(data);
+            let (mut min_x, mut min_y) = (f32::MAX, f32::MAX);
+            let (mut max_x, mut max_y) = (f32::MIN, f32::MIN);
+            let mut grow = |x: f32, y: f32| {
+                min_x = min_x.min(x);
+                min_y = min_y.min(y);
+                max_x = max_x.max(x);
+                max_y = max_y.max(y);
+            };
+            use crate::design::brand_paths::PathOp;
+            for op in &ops {
+                match *op {
+                    PathOp::MoveTo(x, y) | PathOp::LineTo(x, y) => grow(x, y),
+                    PathOp::CubicTo(x1, y1, x2, y2, x, y) => {
+                        grow(x1, y1);
+                        grow(x2, y2);
+                        grow(x, y);
+                    }
+                    PathOp::QuadTo(x1, y1, x, y) => {
+                        grow(x1, y1);
+                        grow(x, y);
+                    }
+                    PathOp::ArcTo { x, y, .. } => grow(x, y),
+                    PathOp::Close => {}
+                }
+            }
+            if !(min_x.is_finite() && min_y.is_finite() && max_x.is_finite() && max_y.is_finite()) {
+                return None;
+            }
+            let width = (max_x - min_x).max(0.01);
+            let height = (max_y - min_y).max(0.01);
+            Some(std::sync::Arc::new(BrandLogo {
+                winding,
+                ops,
+                min_x,
+                min_y,
+                width,
+                height,
+            }))
+        })
+        .clone()
+}
+
+/// Paints one provider silhouette, uniformly scaled and centred inside `size_px` at `tint`.
+fn brand_logo_canvas(
+    logo: std::sync::Arc<BrandLogo>,
+    tint: (u8, u8, u8),
+    size_px: f32,
+) -> impl IntoElement {
+    let color = crate::design::gpui_rgba(tint, 0xff);
+    gpui::canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            let ox = f32::from(bounds.origin.x);
+            let oy = f32::from(bounds.origin.y);
+            let box_w = f32::from(bounds.size.width);
+            let box_h = f32::from(bounds.size.height);
+            if box_w <= 0.0 || box_h <= 0.0 {
+                return;
+            }
+            let scale = (box_w / logo.width).min(box_h / logo.height);
+            let tx = ox + (box_w - logo.width * scale) * 0.5 - logo.min_x * scale;
+            let ty = oy + (box_h - logo.height * scale) * 0.5 - logo.min_y * scale;
+            let map = |x: f32, y: f32| gpui::point(px(tx + x * scale), px(ty + y * scale));
+
+            use crate::design::brand_paths::PathOp;
+            let mut pb = gpui::PathBuilder::fill().with_style(gpui::PathStyle::Fill(
+                gpui::FillOptions::default().with_fill_rule(if logo.winding {
+                    gpui::FillRule::NonZero
+                } else {
+                    gpui::FillRule::EvenOdd
+                }),
+            ));
+            for op in &logo.ops {
+                match *op {
+                    PathOp::MoveTo(x, y) => pb.move_to(map(x, y)),
+                    PathOp::LineTo(x, y) => pb.line_to(map(x, y)),
+                    PathOp::CubicTo(x1, y1, x2, y2, x, y) => {
+                        pb.cubic_bezier_to(map(x, y), map(x1, y1), map(x2, y2));
+                    }
+                    PathOp::QuadTo(x1, y1, x, y) => pb.curve_to(map(x, y), map(x1, y1)),
+                    PathOp::ArcTo {
+                        rx,
+                        ry,
+                        rot,
+                        large,
+                        sweep,
+                        x,
+                        y,
+                    } => pb.arc_to(
+                        gpui::point(px(rx * scale), px(ry * scale)),
+                        px(rot),
+                        large,
+                        sweep,
+                        map(x, y),
+                    ),
+                    PathOp::Close => pb.close(),
+                }
+            }
+            if let Ok(path) = pb.build() {
+                window.paint_path(path, rgba(color));
+            }
+        },
+    )
+    .size(px(size_px))
+    .flex_shrink_0()
+}
+
+/// Crisp tinted brand badge for AI Usage preview cards and card headers.
+///
+/// Draws the real `Brand.xaml` vector silhouette through GPUI's own path builder, so the marks
+/// stay sharp at any DPI instead of falling back to a monogram or a generic robot glyph. Only
+/// providers without a bundled vector keep the monogram.
 pub fn ai_brand_badge(provider_id: &str, brand_color: (u8, u8, u8), is_dark: bool) -> gpui::Div {
     let monogram = match provider_id {
         "aiusage_claude" => "C",
@@ -79,7 +225,7 @@ pub fn ai_brand_badge(provider_id: &str, brand_color: (u8, u8, u8), is_dark: boo
     } else {
         brand_color
     };
-    div()
+    let badge = div()
         .size(px(20.0))
         .rounded(px(6.0))
         .bg(rgba(crate::design::gpui_rgba(tint, 0x26)))
@@ -88,14 +234,17 @@ pub fn ai_brand_badge(provider_id: &str, brand_color: (u8, u8, u8), is_dark: boo
         .flex()
         .items_center()
         .justify_center()
-        .flex_shrink_0()
-        .child(
+        .flex_shrink_0();
+    match brand_logo(provider_id) {
+        Some(logo) => badge.child(brand_logo_canvas(logo, tint, 13.0)),
+        None => badge.child(
             div()
                 .text_size(px(fonts::scaled_size(9.5)))
                 .font_weight(gpui::FontWeight::BOLD)
                 .text_color(rgba(crate::design::gpui_rgba(tint, 0xff)))
                 .child(monogram),
-        )
+        ),
+    }
 }
 
 /// Reads a widget density override using its canonical PascalCase key (`"Clock"`, `"Weather"`,

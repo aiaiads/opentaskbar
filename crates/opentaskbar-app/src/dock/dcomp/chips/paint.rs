@@ -640,19 +640,34 @@ impl DcompEngine {
                         if let Some((mm_ss, cs)) = text.split_once('.') {
                             let main_w = measure_text_w(mm_ss, &fmt_13_b_l);
                             let main_l = 30.0;
-                            draw_text(
-                                mm_ss,
-                                &fmt_13_b_l,
-                                rect(main_l, 0.0, (main_l + main_w + 2.0).min(btn_l - 16.0), height_dips),
-                                &p_brush,
-                            );
-                            let cs_l = main_l + main_w;
-                            if cs_l + 14.0 <= btn_l - 2.0 {
+                            // Reserve the centiseconds margin only when the
+                            // `.cs` suffix actually fits before the button;
+                            // otherwise `mm:ss` takes the whole remaining room
+                            // so a compact chip still shows its seconds
+                            // (e.g. `00:13`) instead of clipping to `00:...`.
+                            let show_cs = main_l + main_w + 16.0 <= btn_l - 2.0;
+                            if show_cs {
+                                draw_text(
+                                    mm_ss,
+                                    &fmt_13_b_l,
+                                    rect(main_l, 0.0, (main_l + main_w + 2.0).min(btn_l - 16.0), height_dips),
+                                    &p_brush,
+                                );
+                                let cs_l = main_l + main_w;
                                 draw_text(
                                     &format!(".{cs}"),
                                     &fmt_10_l,
                                     rect(cs_l, 2.0, btn_l - 2.0, height_dips),
                                     &s_brush,
+                                );
+                            } else {
+                                let time_fmt =
+                                    if main_l + main_w > btn_l - 4.0 { &fmt_11_b_l } else { &fmt_13_b_l };
+                                draw_text(
+                                    mm_ss,
+                                    time_fmt,
+                                    rect(main_l, 0.0, btn_l - 4.0, height_dips),
+                                    &p_brush,
                                 );
                             }
                         } else {

@@ -483,19 +483,108 @@ impl DockState {
 
         let stack_rects = self.stack_rects_in(&sm, pill_top, pill_h);
         self.update_stack_visuals(&stack_rects, shell_top, icon_base_bottom, icon_size);
+        if let Some(sdrag) = self.stack_drag.filter(|d| d.active)
+            && !stack_rects.is_empty()
+            && self.stack_visuals.len() >= stack_rects.len()
+        {
+            let count = stack_rects.len();
+            let from = sdrag.from_index.min(count - 1);
+            let to = sdrag.to_index.min(count - 1);
+            let mut order: Vec<usize> = (0..count).collect();
+            if from != to {
+                let moved = order.remove(from);
+                order.insert(to, moved);
+            }
+            let icon_px = icon_cache::ICON_PX as f32;
+            for (slot_idx, &orig_idx) in order.iter().enumerate() {
+                let (left, _, right, _) = stack_rects[slot_idx];
+                let visual = &self.stack_visuals[orig_idx];
+                if orig_idx == from {
+                    visual.bg.set_content(Some(&self.shell_bg_hover));
+                    visual.bg.set_transform(
+                        1.0,
+                        1.0,
+                        (left * dpi).round(),
+                        (shell_top * dpi).round(),
+                    );
+                    let dim = icon_size * 1.12;
+                    let drag_cx = (sdrag.current_x - sdrag.grab_offset_x).clamp(
+                        sm.vp_left + dim * 0.5,
+                        (sm.vp_right - dim * 0.5).max(sm.vp_left),
+                    );
+                    visual.icon.set_transform(
+                        dim * dpi / icon_px,
+                        dim * dpi / icon_px,
+                        (drag_cx - dim * 0.5) * dpi,
+                        (icon_base_bottom - dim - 4.0) * dpi,
+                    );
+                } else {
+                    visual.bg.hide();
+                    let dim = icon_size * visual.scale.max(1.0) * visual.press_scale;
+                    let center = (left + right) * 0.5;
+                    visual.icon.set_transform(
+                        dim * dpi / icon_px,
+                        dim * dpi / icon_px,
+                        (center - dim * 0.5) * dpi,
+                        (icon_base_bottom - dim) * dpi,
+                    );
+                }
+            }
+        }
 
         // 4. Widgets inline right after apps and folder shortcuts.
         let widget_h = design::widget_height_dips(pill_h);
         let widget_top = pill_top + (pill_h - widget_h) * 0.5;
         let apps_w = self.app_strip_width_at(now, false);
         let wg = widget_gap(&self.settings);
+        let start_in_widgets = layout::start_strip_group(&self.settings)
+            == layout::StartStripGroup::InWidgets
+            && is_shell_button_visible(&self.settings, ShellButton::Start);
+        let start_index =
+            layout::resolved_start_widget_index(&self.settings, self.widget_visuals.len());
+        let active_widget_drag = self.widget_drag.filter(|d| d.active);
+        let mut widget_order: Vec<usize> = (0..self.widget_visuals.len()).collect();
+        if let Some(wdrag) = active_widget_drag
+            && !widget_order.is_empty()
+        {
+            let from = wdrag.from_index.min(widget_order.len() - 1);
+            let to = wdrag.to_index.min(widget_order.len() - 1);
+            if from != to {
+                let moved = widget_order.remove(from);
+                widget_order.insert(to, moved);
+            }
+        }
         let mut wx = sm.apps_start_x + if apps_w > 0.0 { apps_w + 8.0 } else { 0.0 };
-        for wv in &self.widget_visuals {
-            // Widget hover/press states are rendered natively on the card surface itself
-            // so corner radii never distort when stretched across wide widget cards.
-            wv.bg.hide();
-            wv.node
-                .set_transform(1.0, 1.0, (wx * dpi).round(), (widget_top * dpi).round());
+        for (slot_idx, &orig_idx) in widget_order.iter().enumerate() {
+            if start_in_widgets && slot_idx == start_index {
+                wx += base + wg;
+            }
+            let wv = &self.widget_visuals[orig_idx];
+            if let Some(wdrag) = active_widget_drag
+                && orig_idx == wdrag.from_index
+            {
+                let bg_sx = (wv.width_dips / base.max(1.0)).max(0.2);
+                let bg_sy = (widget_h / base.max(1.0)).max(0.2);
+                wv.bg.set_content(Some(&self.shell_bg_hover));
+                wv.bg
+                    .set_transform(bg_sx, bg_sy, (wx * dpi).round(), (widget_top * dpi).round());
+                let drag_x = (wdrag.current_x - wdrag.grab_offset_x - wv.width_dips * 0.5)
+                    .clamp(sm.vp_left, (sm.vp_right - wv.width_dips).max(sm.vp_left));
+                wv.node.set_opacity(0.92);
+                wv.node.set_transform(
+                    1.0,
+                    1.0,
+                    (drag_x * dpi).round(),
+                    ((widget_top - 3.0) * dpi).round(),
+                );
+            } else {
+                // Widget hover/press states are rendered natively on the card surface itself
+                // so corner radii never distort when stretched across wide widget cards.
+                wv.bg.hide();
+                wv.node.set_opacity(1.0);
+                wv.node
+                    .set_transform(1.0, 1.0, (wx * dpi).round(), (widget_top * dpi).round());
+            }
             wx += wv.width_dips + wg;
         }
 
@@ -688,96 +777,99 @@ impl DockState {
         // Borrow text from existing state; allocate only when the surface actually changes.
         // Cow keeps borrowed label strings allocation-free; only localized strings whose source
         // is produced by `loc::t` need an owned buffer.
-        let tooltip_info: Option<(Cow<'_, str>, f32, f32)> =
-            if active_drag.is_some() || self.hover_flyout_open {
-                None
-            } else if let Some(is_next) = self.hovered_scroll {
-                let cx = if is_next {
-                    sm.vp_right - SCROLL_EDGE_W_DIPS * 0.5
-                } else {
-                    sm.vp_left + SCROLL_EDGE_W_DIPS * 0.5
-                };
-                Some((Cow::Owned(loc::t("ScrollDockHelp")), cx, pill_top - 8.0))
-            } else if self.hovered_bin {
-                let (_, bin_rc, _) = self.right_widget_rects_dips();
-                let cx = bin_rc.map_or(pill_left + pill_w - 60.0, |(l, _, r, _)| (l + r) * 0.5);
-                Some((Cow::Owned(loc::t("RecycleBin")), cx, pill_top - 8.0))
-            } else if self.hovered_tray {
-                let (tray_rc, _, _) = self.right_widget_rects_dips();
-                let cx = tray_rc.map_or(pill_left + pill_w - 110.0, |(l, _, r, _)| (l + r) * 0.5);
-                Some((Cow::Owned(loc::t("TrayApps")), cx, pill_top - 8.0))
-            } else if let Some(index) = self.hovered_tray_pin
-                && self
-                    .settings
-                    .user_pinned_background_apps
-                    .get(index)
-                    .is_some()
-                && let (Some(tray), _, _) = self.right_widget_rects_dips()
-            {
-                let (left, _, right, _) = tray_pin_rect(
-                    tray,
-                    tray_pin_cell(base),
-                    widget_gap(&self.settings),
-                    self.tray_pin_visuals.len(),
-                    index,
-                );
-                let label = self
-                    .tray_pin_visuals
-                    .get(index)
-                    .map_or("", |pin| pin.label.as_str());
-                // Zero synchronous filesystem I/O in `update_visuals`: read only cached count if any.
-                let cached_count = self
-                    .settings
-                    .user_pinned_background_apps
-                    .get(index)
-                    .and_then(|path| self.folder_snapshots.get(path))
-                    .and_then(|snap| snap.total_count);
-                let tooltip = cached_count.map_or_else(
-                    || Cow::Borrowed(label),
-                    |count| Cow::Owned(format!("{label} ({count})")),
-                );
-                Some((tooltip, (left + right) * 0.5, pill_top - 8.0))
-            } else if let Some(index) = self.hovered_stack
-                && let Some(text) = stack_tip
-            {
-                let rects = self.stack_rects_in(&sm, pill_top, pill_h);
-                let cx = rects
-                    .get(index)
-                    .map_or(pill_left + pill_w - 60.0, |(l, _, r, _)| (l + r) * 0.5);
-                let lift = self
-                    .stack_visuals
-                    .get(index)
-                    .map_or(0.0, |sv| icon_size * (sv.scale - 1.0).max(0.0));
-                Some((Cow::Owned(text), cx, (pill_top - lift).min(pill_top) - 8.0))
-            } else if let Some(wid) = self.hovered_widget {
-                let (_, _, wrects) = self.right_widget_rects_dips();
-                let cx = wrects
-                    .iter()
-                    .find(|(id, _)| *id == wid)
-                    .map_or(pill_left + pill_w - 60.0, |(_, (l, _, r, _))| (l + r) * 0.5);
-                let settings = &self.settings;
-                let label =
-                    self.widget_runtime
-                        .hover_tooltip(wid, self.hovered_widget_sub, settings);
-                Some((Cow::Borrowed(label), cx, pill_top - 8.0))
-            } else if let Some(shell) = self.hovered_shell {
-                Some((
-                    Cow::Owned(shell.label()),
-                    self.live_shell_center_x(shell),
-                    pill_top - 8.0,
-                ))
-            } else if let Some(idx) = self.hovered_idx
-                && let Some(slot) = self.slots.get(idx)
-                && preview_showing_for.as_deref() != Some(slot.key.as_str())
-            {
-                let lift = self.slot_lift(slot);
-                let icon_top = icon_base_bottom - lift - icon_size * slot.scale;
-                let top_edge = icon_top.min(pill_top);
-                let center_x = self.live_slot_center_x(idx);
-                Some((Cow::Borrowed(slot.label.as_str()), center_x, top_edge - 8.0))
+        let tooltip_info: Option<(Cow<'_, str>, f32, f32)> = if active_drag.is_some()
+            || self.widget_drag.is_some_and(|d| d.active)
+            || self.stack_drag.is_some_and(|d| d.active)
+            || self.hover_flyout_open
+        {
+            None
+        } else if let Some(is_next) = self.hovered_scroll {
+            let cx = if is_next {
+                sm.vp_right - SCROLL_EDGE_W_DIPS * 0.5
             } else {
-                None
+                sm.vp_left + SCROLL_EDGE_W_DIPS * 0.5
             };
+            Some((Cow::Owned(loc::t("ScrollDockHelp")), cx, pill_top - 8.0))
+        } else if self.hovered_bin {
+            let (_, bin_rc, _) = self.right_widget_rects_dips();
+            let cx = bin_rc.map_or(pill_left + pill_w - 60.0, |(l, _, r, _)| (l + r) * 0.5);
+            Some((Cow::Owned(loc::t("RecycleBin")), cx, pill_top - 8.0))
+        } else if self.hovered_tray {
+            let (tray_rc, _, _) = self.right_widget_rects_dips();
+            let cx = tray_rc.map_or(pill_left + pill_w - 110.0, |(l, _, r, _)| (l + r) * 0.5);
+            Some((Cow::Owned(loc::t("TrayApps")), cx, pill_top - 8.0))
+        } else if let Some(index) = self.hovered_tray_pin
+            && self
+                .settings
+                .user_pinned_background_apps
+                .get(index)
+                .is_some()
+            && let (Some(tray), _, _) = self.right_widget_rects_dips()
+        {
+            let (left, _, right, _) = tray_pin_rect(
+                tray,
+                tray_pin_cell(base),
+                widget_gap(&self.settings),
+                self.tray_pin_visuals.len(),
+                index,
+            );
+            let label = self
+                .tray_pin_visuals
+                .get(index)
+                .map_or("", |pin| pin.label.as_str());
+            // Zero synchronous filesystem I/O in `update_visuals`: read only cached count if any.
+            let cached_count = self
+                .settings
+                .user_pinned_background_apps
+                .get(index)
+                .and_then(|path| self.folder_snapshots.get(path))
+                .and_then(|snap| snap.total_count);
+            let tooltip = cached_count.map_or_else(
+                || Cow::Borrowed(label),
+                |count| Cow::Owned(format!("{label} ({count})")),
+            );
+            Some((tooltip, (left + right) * 0.5, pill_top - 8.0))
+        } else if let Some(index) = self.hovered_stack
+            && let Some(text) = stack_tip
+        {
+            let rects = self.stack_rects_in(&sm, pill_top, pill_h);
+            let cx = rects
+                .get(index)
+                .map_or(pill_left + pill_w - 60.0, |(l, _, r, _)| (l + r) * 0.5);
+            let lift = self
+                .stack_visuals
+                .get(index)
+                .map_or(0.0, |sv| icon_size * (sv.scale - 1.0).max(0.0));
+            Some((Cow::Owned(text), cx, (pill_top - lift).min(pill_top) - 8.0))
+        } else if let Some(wid) = self.hovered_widget {
+            let (_, _, wrects) = self.right_widget_rects_dips();
+            let cx = wrects
+                .iter()
+                .find(|(id, _)| *id == wid)
+                .map_or(pill_left + pill_w - 60.0, |(_, (l, _, r, _))| (l + r) * 0.5);
+            let settings = &self.settings;
+            let label = self
+                .widget_runtime
+                .hover_tooltip(wid, self.hovered_widget_sub, settings);
+            Some((Cow::Borrowed(label), cx, pill_top - 8.0))
+        } else if let Some(shell) = self.hovered_shell {
+            Some((
+                Cow::Owned(shell.label()),
+                self.live_shell_center_x(shell),
+                pill_top - 8.0,
+            ))
+        } else if let Some(idx) = self.hovered_idx
+            && let Some(slot) = self.slots.get(idx)
+            && preview_showing_for.as_deref() != Some(slot.key.as_str())
+        {
+            let lift = self.slot_lift(slot);
+            let icon_top = icon_base_bottom - lift - icon_size * slot.scale;
+            let top_edge = icon_top.min(pill_top);
+            let center_x = self.live_slot_center_x(idx);
+            Some((Cow::Borrowed(slot.label.as_str()), center_x, top_edge - 8.0))
+        } else {
+            None
+        };
 
         if let Some((text, center_x, bottom_y)) = tooltip_info {
             let needs_redraw = self
@@ -1847,5 +1939,84 @@ impl DockState {
             self.refresh_widgets_throttled();
         }
         self.update_visuals();
+    }
+
+    /// Advances and repaints running Stopwatch/Countdown/Focus dock chips even while a
+    /// modal flyout is open, so the dock timer never appears frozen behind its flyout.
+    pub(crate) fn tick_and_repaint_running_timer_chips(&mut self) -> bool {
+        let has_running_timer = self.widget_visuals.iter().any(|wv| {
+            matches!(
+                (
+                    wv.id,
+                    self.widget_runtime.stopwatch_running,
+                    self.widget_runtime.countdown_running,
+                    self.widget_runtime.focus_running,
+                ),
+                ("stopwatch", true, _, _) | ("countdown", _, true, _) | ("focus", _, _, true)
+            )
+        });
+        if !has_running_timer {
+            return false;
+        }
+        let now = Instant::now();
+        let elapsed = now
+            .duration_since(self.widget_runtime.last_tick)
+            .as_secs_f64();
+        if elapsed > 0.0 {
+            self.widget_runtime.last_tick = now;
+            self.widget_runtime.advance_timers(&self.settings, elapsed);
+        }
+        let widget_h = design::widget_height_dips(
+            self.effective
+                .height_dips
+                .unwrap_or_else(|| pill_height_dips(&self.settings)),
+        );
+        let border_rgb = self
+            .settings
+            .widget_border_color
+            .as_deref()
+            .and_then(design::parse_hex_rgb);
+        let border_width = self.settings.widget_border_thickness.clamp(0.0, 8.0) as f32;
+        let mut key_scratch = String::with_capacity(256);
+        let mut changed = false;
+        for wv in &mut self.widget_visuals {
+            if !matches!(wv.id, "stopwatch" | "countdown" | "focus") {
+                continue;
+            }
+            let interaction = if self.pressed_widget == Some(wv.id) {
+                WidgetInteraction::Pressed(self.hovered_widget_sub)
+            } else if self.hovered_widget == Some(wv.id) {
+                WidgetInteraction::Hovered(self.hovered_widget_sub)
+            } else {
+                WidgetInteraction::Idle
+            };
+            let spec = self
+                .widget_runtime
+                .chip_spec(wv.id, &self.settings, self.is_dark);
+            key_scratch.clear();
+            spec.write_cache_key(&mut key_scratch);
+            let _ = write!(
+                key_scratch,
+                "|{:.1}|{widget_h:.1}|{}|{:?}|{}|{:?}",
+                wv.width_dips, self.is_dark, border_rgb, border_width, interaction,
+            );
+            if key_scratch != wv.last_key
+                && let Ok(surf) = self.dcomp.create_widget_chip_surface(
+                    &spec,
+                    wv.width_dips,
+                    widget_h,
+                    self.dpi,
+                    self.is_dark,
+                    interaction,
+                    border_rgb,
+                    border_width,
+                )
+            {
+                wv.node.set_content(Some(&surf));
+                wv.last_key.clone_from(&key_scratch);
+                changed = true;
+            }
+        }
+        changed
     }
 }

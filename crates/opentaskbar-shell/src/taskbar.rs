@@ -4,12 +4,15 @@
 #![allow(clippy::let_underscore_must_use, clippy::let_underscore_untyped)] // best-effort filesystem/registration cleanup
 #![allow(clippy::undocumented_unsafe_blocks)] // legacy Win32 wrappers; new unsafe blocks must carry SAFETY comments
 
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
+use opentaskbar_core::log;
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, SendInput,
-    VK_CONTROL, VK_LEFT, VK_LWIN, VK_RIGHT, VK_RWIN, VK_TAB,
+    INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP,
+    MAPVK_VK_TO_VSC, MapVirtualKeyW, SendInput, VK_CONTROL, VK_LEFT, VK_LWIN, VK_RIGHT, VK_RWIN,
+    VK_SPACE, VK_TAB,
 };
 use windows_sys::Win32::UI::Shell::{ABE_BOTTOM, ABS_AUTOHIDE};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -406,6 +409,9 @@ pub fn end_replacement() {
 
 // ---- Native Windows shell triggers ----
 
+// Serialize injection so one worker cannot release another worker's Win key.
+static CHORD_INJECTION: Mutex<()> = Mutex::new(());
+
 /// The Windows key must carry `KEYEVENTF_EXTENDEDKEY`; without it injected
 /// keydowns are swallowed by Explorer's shell keyboard handling.
 fn is_extended_key(vk: u16) -> bool {
@@ -417,12 +423,14 @@ fn key_input(vk: u16, up: bool, extended: bool) -> INPUT {
     if extended {
         flags |= KEYEVENTF_EXTENDEDKEY;
     }
+    // SAFETY: maps a virtual-key value without accessing caller memory.
+    let scan = unsafe { MapVirtualKeyW(u32::from(vk), MAPVK_VK_TO_VSC) } as u16;
     INPUT {
         r#type: INPUT_KEYBOARD,
         Anonymous: INPUT_0 {
             ki: KEYBDINPUT {
                 wVk: vk,
-                wScan: 0,
+                wScan: scan,
                 dwFlags: flags,
                 time: 0,
                 dwExtraInfo: 0,
@@ -446,6 +454,13 @@ fn send_key(vk: u16, up: bool) -> bool {
 /// tracker and injects key-ups for the still-held keys, so a stuck modifier
 /// can never survive a failed chord.
 pub(crate) fn send_chord(keys: &[u16]) -> bool {
+    let _injection = CHORD_INJECTION
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    inject_chord(keys)
+}
+
+fn inject_chord(keys: &[u16]) -> bool {
     if keys.is_empty() {
         return false;
     }
@@ -476,6 +491,30 @@ pub(crate) fn send_chord(keys: &[u16]) -> bool {
     ok
 }
 
+fn spawn_shortcut(action: impl FnOnce() + Send + 'static) -> bool {
+    // The dock thread owns the low-level hooks and must keep pumping messages
+    // while SendInput and the inter-key delays run.
+    match std::thread::Builder::new()
+        .name("opentaskbar-shell-shortcut".into())
+        .stack_size(256 * 1024)
+        .spawn(action)
+    {
+        Ok(_) => true,
+        Err(err) => {
+            log::warn(format!("Could not start shell shortcut worker: {err}"));
+            false
+        }
+    }
+}
+
+fn schedule_chord<const N: usize>(keys: [u16; N]) -> bool {
+    spawn_shortcut(move || {
+        if !send_chord(&keys) {
+            log::warn(format!("Could not inject shell shortcut {keys:?}."));
+        }
+    })
+}
+
 /// Releases every key still tracked as held by an injected chord and clears
 /// the tracker. Wire this to the session-unlock handler (alongside
 /// `session::install_shell_hooks`) so a lock that swallowed key-ups cannot
@@ -491,11 +530,12 @@ pub fn release_held_keys() {
 /// `open_start_via_syscommand` verifies the result with `find_start_window()`
 /// and runs the injected `VK_LWIN` chord fallback itself when the post does
 /// not open Start, so the fallback is used for every real open attempt.
+/// Without an owner, the return value indicates whether injection was scheduled.
 pub fn open_start_menu_with_owner(owner_hwnd: usize) -> bool {
     if owner_hwnd != 0 {
         return crate::flyout_reposition::open_start_via_syscommand(owner_hwnd);
     }
-    send_chord(&[VK_LWIN])
+    schedule_chord([VK_LWIN])
 }
 
 /// Backwards-compatible wrapper for callers that do not have an owner HWND.
@@ -504,27 +544,27 @@ pub fn open_start_menu() {
 }
 
 pub fn open_search() {
-    send_chord(&[VK_LWIN, u16::from(b'S')]);
+    schedule_chord([VK_LWIN, u16::from(b'S')]);
 }
 
 pub fn open_task_view() {
-    send_chord(&[VK_LWIN, VK_TAB]);
+    schedule_chord([VK_LWIN, VK_TAB]);
 }
 
 pub fn show_desktop() {
-    send_chord(&[VK_LWIN, u16::from(b'D')]);
+    schedule_chord([VK_LWIN, u16::from(b'D')]);
 }
 
 pub fn open_run_dialog() {
-    send_chord(&[VK_LWIN, u16::from(b'R')]);
+    schedule_chord([VK_LWIN, u16::from(b'R')]);
 }
 
 pub fn previous_desktop() {
-    send_chord(&[VK_CONTROL, VK_LWIN, VK_LEFT]);
+    schedule_chord([VK_CONTROL, VK_LWIN, VK_LEFT]);
 }
 
 pub fn next_desktop() {
-    send_chord(&[VK_CONTROL, VK_LWIN, VK_RIGHT]);
+    schedule_chord([VK_CONTROL, VK_LWIN, VK_RIGHT]);
 }
 
 /// Propagates a live auto-hide/height settings change into the shell replacement
@@ -532,14 +572,11 @@ pub fn next_desktop() {
 /// dock or re-arms hooks: a later `TaskbarCreated` / degraded reconcile reads
 /// the updated config instead of stale startup values.
 pub fn update_replacement_settings(dock_hwnd: usize, auto_hide: bool, desired_total_px: i32) {
-    session::update_replacement_config(dock_hwnd, auto_hide, desired_total_px);
     update_appbar_height(dock_hwnd, auto_hide, desired_total_px);
 }
 
-/// Updates the registered AppBar height in-place without restoring/flashing Explorer's taskbar
-/// (fixes Issue #86 when changing dock size/scale in Settings). State and work-area reservation
-/// are always re-asserted, so a stale strip heals even when Explorer already reports the
-/// requested state.
+/// Applies a changed replacement configuration without restoring Explorer's taskbar.
+/// Reasserts both the state and work-area reservation when the config changes.
 pub fn update_appbar_height(dock_hwnd: usize, auto_hide: bool, desired_total_px: i32) {
     if session::update_replacement_config(dock_hwnd, auto_hide, desired_total_px) {
         apply_appbar_height(
@@ -579,11 +616,16 @@ pub(crate) fn apply_appbar_height(
 }
 
 pub fn new_desktop() {
-    send_chord(&[VK_CONTROL, VK_LWIN, u16::from(b'D')]);
+    schedule_chord([VK_CONTROL, VK_LWIN, u16::from(b'D')]);
+}
+
+/// Opens Windows 11 Quick Settings (Control Center).
+pub fn open_control_center() {
+    schedule_chord([VK_LWIN, u16::from(b'A')]);
 }
 
 pub fn open_notifications() {
-    send_chord(&[VK_LWIN, u16::from(b'N')]);
+    schedule_chord([VK_LWIN, u16::from(b'N')]);
 }
 
 /// Opens Windows' hidden background-apps tray overflow popup.
@@ -601,14 +643,15 @@ pub fn open_tray_overflow() {
         }
     }
     // Trigger Explorer's native notification-area chevron via Win+B then Space.
-    send_chord(&[VK_LWIN, u16::from(b'B')]);
-    std::thread::Builder::new()
-        .name("opentaskbar-tray".into())
-        .spawn(|| {
+    spawn_shortcut(|| {
+        let _injection = CHORD_INJECTION
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if inject_chord(&[VK_LWIN, u16::from(b'B')]) {
             std::thread::sleep(std::time::Duration::from_millis(60));
-            send_chord(&[0x20]); // VK_SPACE
-        })
-        .ok();
+            inject_chord(&[VK_SPACE]);
+        }
+    });
 }
 
 #[cfg(test)]

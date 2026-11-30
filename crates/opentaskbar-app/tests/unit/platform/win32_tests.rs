@@ -1,9 +1,11 @@
 use super::{
-    ContextAction, MENU_EXIT, MENU_FOCUS_MODE, MENU_NOTIFICATION_CENTER, MENU_RESTORE, MENU_SEARCH,
-    MENU_SETTINGS, MENU_SHOW_DESKTOP, MENU_STACK_ADD_CUSTOM, MENU_TASKMGR, MenuEntry, MenuIcon,
-    MonitorInfo, STACK_MENU_ADD, STACK_MENU_MANAGE, STACK_MENU_OPEN, STACK_MENU_REMOVE,
-    build_dock_menu_entries, dock_menu_entries, folder_stack_menu_entries, map_context_action,
-    monitor_from_raw, order_monitors,
+    ContextAction, MENU_CONTROL_CENTER, MENU_EXIT, MENU_FOCUS_MODE, MENU_NOTIFICATION_CENTER,
+    MENU_RESTORE, MENU_SEARCH, MENU_SETTINGS, MENU_SHOW_DESKTOP, MENU_STACK_ADD_CUSTOM,
+    MENU_TASKMGR, MENU_WIDGET_REMOVE, MENU_WIDGET_SETTINGS, MenuEntry, MenuIcon, MonitorInfo,
+    STACK_MENU_ADD, STACK_MENU_MANAGE, STACK_MENU_OPEN, STACK_MENU_REMOVE, WS_CAPTION,
+    WS_THICKFRAME, WidgetContextAction, build_dock_menu_entries, dock_menu_entries,
+    folder_stack_menu_entries, is_borderless_fullscreen_candidate, map_context_action,
+    map_widget_context_action, monitor_from_raw, order_monitors, widget_menu_entries,
 };
 use opentaskbar_core::i18n as loc;
 use opentaskbar_core::settings::DockSettings;
@@ -209,6 +211,15 @@ fn dock_menu_assigns_distinct_icons_to_notifications_taskmgr_focus_and_profiles(
         .collect();
     assert_eq!(activity_ids, vec![MENU_TASKMGR]);
 
+    assert_eq!(
+        map_context_action(MENU_CONTROL_CENTER),
+        ContextAction::ControlCenter
+    );
+    assert_eq!(
+        map_context_action(MENU_NOTIFICATION_CENTER),
+        ContextAction::Notifications
+    );
+
     // Sanity-check key items across groups exist in order.
     let ordered_ids: Vec<u32> = entries
         .iter()
@@ -221,6 +232,7 @@ fn dock_menu_assigns_distinct_icons_to_notifications_taskmgr_focus_and_profiles(
         ordered_ids,
         vec![
             MENU_SEARCH,
+            MENU_CONTROL_CENTER,
             MENU_NOTIFICATION_CENTER,
             MENU_FOCUS_MODE,
             MENU_SETTINGS,
@@ -296,4 +308,93 @@ fn folder_stack_context_menu_and_dock_submenu_expose_add_and_destructive_remove(
         stack_menu.get(stack_menu.len() - 2),
         Some(MenuEntry::Separator)
     ));
+}
+
+#[test]
+fn borderless_fullscreen_filter_excludes_normal_maximized_and_cloaked_windows() {
+    let mon = MonitorInfo {
+        handle: 1,
+        device_name: r"\\.\DISPLAY1".to_owned(),
+        left: 0,
+        top: 0,
+        right: 1920,
+        bottom: 1080,
+        dpi_scale: 1.0,
+        is_primary: true,
+    };
+    let full_rect = (0, 0, 1920, 1080);
+
+    // Normal maximized captioned/resizable window covers rcMonitor when auto-hide
+    // removes the AppBar work-area reservation, so it must NOT count as fullscreen.
+    assert!(!is_borderless_fullscreen_candidate(
+        WS_CAPTION | WS_THICKFRAME,
+        true,
+        false,
+        full_rect,
+        &mon,
+    ));
+    // Maximized frameless window that still keeps WS_THICKFRAME is not fullscreen.
+    assert!(!is_borderless_fullscreen_candidate(
+        WS_THICKFRAME,
+        true,
+        false,
+        full_rect,
+        &mon,
+    ));
+    // Cloaked UWP app on another virtual desktop is never fullscreen.
+    assert!(!is_borderless_fullscreen_candidate(
+        0, false, true, full_rect, &mon,
+    ));
+    // Genuine borderless/exclusive fullscreen (game, video, F11) qualifies.
+    assert!(is_borderless_fullscreen_candidate(
+        0, false, false, full_rect, &mon,
+    ));
+    // Non-covering borderless window does not qualify.
+    assert!(!is_borderless_fullscreen_candidate(
+        0,
+        false,
+        false,
+        (0, 0, 1280, 720),
+        &mon,
+    ));
+}
+
+#[test]
+fn widget_context_menu_exposes_open_settings_above_remove() {
+    let settings = DockSettings::default();
+    let entries = widget_menu_entries("clock", None, &[], false, false, false, &settings);
+
+    let settings_idx = entries
+        .iter()
+        .position(|e| {
+            matches!(
+                e,
+                MenuEntry::Item {
+                    id,
+                    icon: MenuIcon::Settings,
+                    ..
+                } if *id == MENU_WIDGET_SETTINGS
+            )
+        })
+        .expect("widget settings menu item");
+    let remove_idx = entries
+        .iter()
+        .position(|e| {
+            matches!(
+                e,
+                MenuEntry::Item {
+                    id,
+                    destructive: true,
+                    ..
+                } if *id == MENU_WIDGET_REMOVE
+            )
+        })
+        .expect("remove widget menu item");
+
+    assert_eq!(settings_idx, 0, "widget settings should appear at the top");
+    assert!(settings_idx < remove_idx);
+    assert_eq!(
+        map_widget_context_action(MENU_WIDGET_SETTINGS),
+        WidgetContextAction::OpenSettings
+    );
 }

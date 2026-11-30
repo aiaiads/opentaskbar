@@ -1,5 +1,7 @@
 {
   "settings": {
+    "SettingDescDynamicIslandReplaceVolumeOsd": "Beim Drücken der Lautstärketasten die Lautstärkeanzeige von Dynamic Island verwenden.",
+    "SettingDescTrayUseCustomMenu": "Wenn diese Option deaktiviert ist, öffnet ein Rechtsklick auf eine Hintergrund-App deren eigenes Infobereichsmenü.",
     "Settings": "Einstellungen",
     "SettingsTitle": "OpenTaskbar-Einstellungen",
     "ClockSettingsHeading": "Datums- und Zeiteinstellungen",
@@ -713,6 +715,7 @@
     "AutoUpdateSettingDescription": "Lädt neue Versionen im Hintergrund herunter, prüft sie und startet die App aktualisiert neu."
   },
   "widgets": {
+    "DynamicIslandReplaceVolumeOsd": "Windows-Lautstärkeanzeige ersetzen",
     "Widgets": "Widgets",
     "WidgetsDescription": "Wählen Sie die Widgets aus, die im Dock angezeigt werden sollen.",
     "WidgetSettings": "Widget-Einstellungen",
@@ -1421,6 +1424,7 @@
     "StatsGpuShort": "GPU"
   },
   "dock": {
+    "TrayUseCustomMenu": "Infobereichsmenü von OpenTaskBar verwenden",
     "ResizeDockFromLeft": "Dock von links anpassen",
     "ResizeDockFromRight": "Dock von rechts anpassen",
     "ScrollDockHelp": "Umschalt/Strg + Mausrad oder mittlere Maustaste zum Scrollen.",

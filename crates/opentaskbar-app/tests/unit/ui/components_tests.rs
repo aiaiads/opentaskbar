@@ -244,7 +244,8 @@ fn settings_theme_distinguishes_glass_solid_none_and_true_black() {
     let black = UiTheme::for_settings_background(false, SurfaceBackground::TrueBlack);
     assert_eq!(glass.canvas_bg, 0x0000_0000);
     assert_ne!(solid.canvas_bg & 0xff, 0);
-    assert_eq!(none.canvas_bg, 0x0000_0000);
+    assert_eq!(none.canvas_bg & 0xff, 0xff);
+    assert_eq!(none.sidebar_bg & 0xff, 0xff);
     assert_eq!(black.canvas_bg, 0x0000_00ff);
     assert_eq!(black.sidebar_bg, 0x0000_00ff);
     assert_eq!(black.text_primary, 0xf4f4_f5ff);

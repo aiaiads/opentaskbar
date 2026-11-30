@@ -313,6 +313,20 @@ pub fn block_height_px(block: &FlyoutBlock, dpi: f32) -> i32 {
     block_height_px_for_width(block, dpi, (320.0 * dpi).round() as i32)
 }
 
+/// Vertical advance (physical px) of an `AudioSliderSection` card, shared by
+/// `layout_flyout`, `paint` and `block_height_px_for_width` so scrolled/culled
+/// cards stay pixel-exact with their `HitTarget` rects: a 58 DIP compact card
+/// with a 5 DIP gap, otherwise a 21 DIP channel header + 64 DIP card + 6 DIP gap.
+#[must_use]
+pub fn audio_slider_section_height_px(compact: bool, dpi: f32) -> i32 {
+    let s = |v: f32| (v * dpi).round() as i32;
+    if compact {
+        s(58.0) + s(5.0)
+    } else {
+        s(21.0) + s(64.0) + s(6.0)
+    }
+}
+
 #[must_use]
 pub fn block_height_px_for_width(block: &FlyoutBlock, dpi: f32, content_w: i32) -> i32 {
     let s = |v: f32| (v * dpi).round() as i32;
@@ -323,7 +337,9 @@ pub fn block_height_px_for_width(block: &FlyoutBlock, dpi: f32, content_w: i32) 
         }
         FlyoutBlock::HeroHeader { .. } => s(52.0),
         FlyoutBlock::CalendarGrid { .. } => s(30.0) + s(8.0) + s(20.0) + 6 * s(32.0) + s(6.0),
-        FlyoutBlock::AudioSliderSection { .. } => s(22.0) + s(32.0) + s(8.0) + s(24.0),
+        FlyoutBlock::AudioSliderSection { compact, .. } => {
+            audio_slider_section_height_px(*compact, dpi)
+        }
         FlyoutBlock::MetricTiles(tiles) => {
             let rows = tiles.len().div_ceil(2) as i32;
             rows * s(48.0) + (rows - 1).max(0) * s(8.0) + s(6.0)
@@ -477,7 +493,6 @@ pub fn layout_flyout(spec: &FlyoutSpec, width_px: i32, dpi: f32) -> (i32, i32, V
                 ..
             } => {
                 if *compact {
-                    let card_h = s(58.0);
                     let mute_sz = s(24.0);
                     let row_top = y + s(29.0);
                     let mute_l = pad + s(8.0);
@@ -492,10 +507,9 @@ pub fn layout_flyout(spec: &FlyoutSpec, width_px: i32, dpi: f32) -> (i32, i32, V
                         rect_i32(slider_l, row_top, slider_r, row_top + mute_sz),
                         false,
                     ));
-                    y += card_h + s(5.0);
+                    y += audio_slider_section_height_px(true, dpi);
                 } else {
                     let card_top = y + s(21.0);
-                    let card_h = s(64.0);
                     let mute_sz = s(26.0);
                     let row_top = card_top + s(32.0);
                     let mute_l = pad + s(8.0);
@@ -510,7 +524,7 @@ pub fn layout_flyout(spec: &FlyoutSpec, width_px: i32, dpi: f32) -> (i32, i32, V
                         rect_i32(slider_l, row_top, slider_r, row_top + mute_sz),
                         false,
                     ));
-                    y = card_top + card_h + s(6.0);
+                    y += audio_slider_section_height_px(false, dpi);
                 }
             }
             FlyoutBlock::MetricTiles(tiles) => {
@@ -672,4 +686,253 @@ pub fn layout_flyout(spec: &FlyoutSpec, width_px: i32, dpi: f32) -> (i32, i32, V
         y -= s(6.0);
     }
     (content_top_px, (y - content_top_px).max(s(24.0)), targets)
+}
+
+#[cfg(test)]
+mod height_parity_tests {
+    use super::*;
+
+    fn audio_block(id_base: u32, compact: bool) -> FlyoutBlock {
+        FlyoutBlock::AudioSliderSection {
+            label: "Speakers".to_owned(),
+            device_name: "Output".to_owned(),
+            value_text: "50%".to_owned(),
+            ratio: 0.5,
+            muted: false,
+            mute_id: id_base,
+            slider_id: id_base + 1,
+            icon: None,
+            compact,
+        }
+    }
+
+    #[test]
+    fn audio_slider_height_matches_layout_for_compact_and_full() {
+        for dpi in [1.0_f32, 1.25, 1.5, 2.0] {
+            let s = |v: f32| (v * dpi).round() as i32;
+            for compact in [true, false] {
+                let expected = if compact {
+                    s(58.0) + s(5.0)
+                } else {
+                    s(21.0) + s(64.0) + s(6.0)
+                };
+                assert_eq!(audio_slider_section_height_px(compact, dpi), expected);
+                let block = audio_block(10, compact);
+                let width_px = (314.0 * dpi).round() as i32;
+                let pad = s(FLYOUT_PAD_DIPS);
+                let content_w = (width_px - pad - pad).max(s(120.0));
+                assert_eq!(
+                    block_height_px_for_width(&block, dpi, content_w),
+                    expected,
+                    "compact={compact} dpi={dpi}"
+                );
+                let spec = FlyoutSpec {
+                    title: String::new(),
+                    subtitle: None,
+                    width_dips: 314.0,
+                    blocks: vec![block],
+                };
+                let (_, content_h, _) = layout_flyout(&spec, width_px, dpi);
+                assert_eq!(content_h, expected, "compact={compact} dpi={dpi}");
+            }
+        }
+    }
+
+    #[test]
+    fn layout_content_height_equals_block_height_sum_for_every_block_kind() {
+        let dpi = 1.5_f32;
+        let s = |v: f32| (v * dpi).round() as i32;
+        let width_px = (314.0 * dpi).round() as i32;
+        let pad = s(FLYOUT_PAD_DIPS);
+        let content_w = (width_px - pad - pad).max(s(120.0));
+        let blocks = vec![
+            FlyoutBlock::Hero {
+                value: "00:13.45".to_owned(),
+                caption: Some("caption".to_owned()),
+                centered: true,
+                large: true,
+                right_meta: Some("meta".to_owned()),
+            },
+            FlyoutBlock::HeroHeader {
+                glyph: 0xE7F5,
+                glyph_color: (10, 10, 10),
+                title: "header".to_owned(),
+                subtitle: Some("sub".to_owned()),
+                right_value: Some("42".to_owned()),
+            },
+            FlyoutBlock::MetricTiles(vec![
+                ("a".to_owned(), "1".to_owned()),
+                ("b".to_owned(), "2".to_owned()),
+                ("c".to_owned(), "3".to_owned()),
+            ]),
+            FlyoutBlock::BadgeRow {
+                id: 1,
+                code: "EN".to_owned(),
+                title: "English".to_owned(),
+                active: true,
+            },
+            FlyoutBlock::StatusHeader {
+                title: "status".to_owned(),
+                status_label: "ok".to_owned(),
+                status_color: (1, 2, 3),
+                action_id: Some(2),
+                action_label: Some("go".to_owned()),
+            },
+            FlyoutBlock::ToggleGrid(vec![
+                (3, "t1".to_owned(), "on".to_owned(), true),
+                (4, "t2".to_owned(), "off".to_owned(), false),
+                (5, "t3".to_owned(), "off".to_owned(), false),
+            ]),
+            FlyoutBlock::IconToggleGrid(vec![
+                (6, 0xE713, "i1".to_owned(), "on".to_owned(), true),
+                (7, 0xE714, "i2".to_owned(), "off".to_owned(), false),
+            ]),
+            FlyoutBlock::GlyphStatRow {
+                glyph: 0xE706,
+                glyph_color: (5, 5, 5),
+                icon: None,
+                label: "label".to_owned(),
+                detail: Some("detail".to_owned()),
+                value: "value".to_owned(),
+            },
+            FlyoutBlock::GlyphActionRow {
+                id: 8,
+                glyph: 0xE8B7,
+                glyph_color: (6, 6, 6),
+                title: "title".to_owned(),
+                subtitle: Some("sub".to_owned()),
+                badge: Some("badge".to_owned()),
+            },
+            FlyoutBlock::StatRow {
+                label: "label".to_owned(),
+                value: "value".to_owned(),
+            },
+            FlyoutBlock::ProgressBar {
+                label: "progress".to_owned(),
+                value_text: "10%".to_owned(),
+                ratio: 0.1,
+                tone: BarTone::Accent,
+            },
+            FlyoutBlock::ActionRow {
+                id: 9,
+                title: "action".to_owned(),
+                subtitle: None,
+                badge: None,
+                icon: None,
+                destructive: false,
+            },
+            FlyoutBlock::AppRow {
+                id: 10,
+                title: "app".to_owned(),
+                icon: None,
+                pin_id: 11,
+                pinned: false,
+                stop_id: Some(12),
+                close_id: Some(13),
+            },
+            // A non-trailing ButtonBar keeps its inter-block gap.
+            FlyoutBlock::ButtonBar(vec![(14, "ok".to_owned(), true)]),
+            FlyoutBlock::SeekSlider {
+                id: 15,
+                label: "seek".to_owned(),
+                position_secs: 10,
+                duration_secs: 60,
+                ratio: 0.2,
+            },
+            FlyoutBlock::TextInput {
+                id: 16,
+                label: "input".to_owned(),
+                value: "42".to_owned(),
+                numeric: true,
+                min: 0.0,
+                max: 10.0,
+            },
+            FlyoutBlock::Chart {
+                label: "chart".to_owned(),
+                series: vec![("series".to_owned(), vec![1.0, 2.0])],
+                accent: (7, 7, 7),
+            },
+            FlyoutBlock::Image {
+                glyph: 0xE9AA,
+                path: None,
+                size_dips: 48.0,
+            },
+            FlyoutBlock::IconBar {
+                buttons: vec![
+                    (17, "b1".to_owned(), 0xE71D, true),
+                    (18, "b2".to_owned(), 0xE71E, false),
+                    (19, "b3".to_owned(), 0xE71F, false),
+                    (20, "b4".to_owned(), 0xE720, false),
+                    (21, "b5".to_owned(), 0xE721, false),
+                ],
+            },
+            FlyoutBlock::Separator,
+            FlyoutBlock::Note("note".to_owned()),
+            audio_block(30, true),
+            audio_block(32, false),
+        ];
+        let spec = FlyoutSpec {
+            title: "Title".to_owned(),
+            subtitle: None,
+            width_dips: 314.0,
+            blocks,
+        };
+        let (_, content_h, _) = layout_flyout(&spec, width_px, dpi);
+        let summed: i32 = spec
+            .blocks
+            .iter()
+            .map(|block| block_height_px_for_width(block, dpi, content_w))
+            .sum();
+        assert_eq!(summed, content_h);
+    }
+
+    #[test]
+    fn audio_rows_keep_hit_targets_aligned_with_cumulative_heights() {
+        let dpi = 1.25_f32;
+        let s = |v: f32| (v * dpi).round() as i32;
+        let width_px = (314.0 * dpi).round() as i32;
+        let pad = s(FLYOUT_PAD_DIPS);
+        let content_w = (width_px - pad - pad).max(s(120.0));
+        let header = FlyoutBlock::StatusHeader {
+            title: "Mixer".to_owned(),
+            status_label: "ok".to_owned(),
+            status_color: (1, 2, 3),
+            action_id: None,
+            action_label: None,
+        };
+        let blocks = vec![
+            header,
+            audio_block(40, true),
+            audio_block(42, true),
+            audio_block(44, false),
+            audio_block(46, true),
+            FlyoutBlock::BadgeRow {
+                id: 99,
+                code: "X".to_owned(),
+                title: "last row".to_owned(),
+                active: false,
+            },
+        ];
+        let spec = FlyoutSpec {
+            title: String::new(),
+            subtitle: None,
+            width_dips: 314.0,
+            blocks: blocks.clone(),
+        };
+        let (content_top, content_h, targets) = layout_flyout(&spec, width_px, dpi);
+        let heights: Vec<i32> = blocks
+            .iter()
+            .map(|block| block_height_px_for_width(block, dpi, content_w))
+            .collect();
+        let summed: i32 = heights.iter().sum();
+        assert_eq!(summed, content_h);
+        // The trailing BadgeRow hit target must start exactly after the four
+        // audio cards: this rect is what `hit_at` matches once the flyout is
+        // scrolled to the bottom, so paint and hit-testing stay in lockstep.
+        let expected_top = content_top + heights.iter().take(5).sum::<i32>();
+        match targets.iter().find(|target| target.id == 99) {
+            Some(badge) => assert_eq!(badge.rect.top, expected_top),
+            None => panic!("badge hit target missing"),
+        }
+    }
 }

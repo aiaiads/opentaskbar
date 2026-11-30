@@ -1,5 +1,7 @@
 {
   "settings": {
+    "SettingDescDynamicIslandReplaceVolumeOsd": "Gebruik de volume-indicator van Dynamic Island wanneer u op de volumetoetsen drukt.",
+    "SettingDescTrayUseCustomMenu": "Als dit is uitgeschakeld, opent u met een rechtermuisklik op een achtergrondapp het eigen systeemvakmenu van die app.",
     "Settings": "Instellingen",
     "SettingsTitle": "OpenTaskbar-instellingen",
     "ClockSettingsHeading": "Datum- en tijdinstellingen",
@@ -713,6 +715,7 @@
     "AutoUpdateSettingDescription": "Downloadt, controleert en installeert nieuwe versies automatisch op de achtergrond."
   },
   "widgets": {
+    "DynamicIslandReplaceVolumeOsd": "De volume-indicator van Windows vervangen",
     "Widgets": "Widgets",
     "WidgetsDescription": "Kies en orden de widgets die in het dock worden weergegeven.",
     "WidgetSettings": "Widget-instellingen",
@@ -1421,6 +1424,7 @@
     "StatsGpuShort": "GPU"
   },
   "dock": {
+    "TrayUseCustomMenu": "Het systeemvakmenu van OpenTaskBar gebruiken",
     "ResizeDockFromLeft": "Dockgrootte aanpassen vanaf links",
     "ResizeDockFromRight": "Dockgrootte aanpassen vanaf rechts",
     "ScrollDockHelp": "Gebruik Shift/Ctrl + muiswiel of sleep met de middelste muisknop om door het dock te scrollen.",

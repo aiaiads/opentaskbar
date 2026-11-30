@@ -26,6 +26,151 @@ impl BluetoothDeviceKind {
             Self::Generic => "\u{E702}",
         }
     }
+
+    /// UTF-16 code point matching [`Self::fluent_glyph`] for `FlyoutBlock::GlyphActionRow`.
+    pub const fn fluent_glyph_u16(self) -> u16 {
+        match self {
+            Self::Headphones => 0xE7F6,
+            Self::Mouse => 0xE962,
+            Self::Keyboard => 0xE765,
+            Self::Speaker => 0xE7F5,
+            Self::Watch => 0xE916,
+            Self::Phone => 0xE8EA,
+            Self::Gamepad => 0xE7FC,
+            Self::Generic => 0xE702,
+        }
+    }
+}
+
+/// Parses one kind-override value (`"mouse"`, `"headset"`, `"headphones"`, etc.).
+/// `"auto"` or unknown values return `None` (meaning use automatic classification).
+pub fn parse_bluetooth_kind_token(raw: &str) -> Option<BluetoothDeviceKind> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "mouse" | "fare" => Some(BluetoothDeviceKind::Mouse),
+        "headset" | "headphones" | "headphone" | "audio" | "kulaklık" | "kulaklik" => {
+            Some(BluetoothDeviceKind::Headphones)
+        }
+        "keyboard" | "klavye" => Some(BluetoothDeviceKind::Keyboard),
+        "gamepad" | "controller" => Some(BluetoothDeviceKind::Gamepad),
+        "speaker" => Some(BluetoothDeviceKind::Speaker),
+        "watch" => Some(BluetoothDeviceKind::Watch),
+        "phone" => Some(BluetoothDeviceKind::Phone),
+        _ => None,
+    }
+}
+
+/// Serializes a manual kind override into the canonical token stored in
+/// `settings.extra["WirelessBatteryKindOverrides"]`.
+pub const fn bluetooth_kind_override_token(kind: BluetoothDeviceKind) -> &'static str {
+    match kind {
+        BluetoothDeviceKind::Mouse => "mouse",
+        BluetoothDeviceKind::Headphones => "headset",
+        BluetoothDeviceKind::Keyboard => "keyboard",
+        BluetoothDeviceKind::Gamepad => "gamepad",
+        BluetoothDeviceKind::Speaker => "speaker",
+        BluetoothDeviceKind::Watch => "watch",
+        BluetoothDeviceKind::Phone => "phone",
+        BluetoothDeviceKind::Generic => "auto",
+    }
+}
+
+/// Cycles a device's kind override: `Auto (None) -> Mouse -> Headset -> Auto (None)`.
+pub const fn next_bluetooth_kind_override(
+    current: Option<BluetoothDeviceKind>,
+) -> Option<BluetoothDeviceKind> {
+    match current {
+        None => Some(BluetoothDeviceKind::Mouse),
+        Some(BluetoothDeviceKind::Mouse) => Some(BluetoothDeviceKind::Headphones),
+        Some(_) => None,
+    }
+}
+
+/// Concise UI badge label for a device's kind override (`Auto` / `Mouse` / `Headset`).
+pub fn bluetooth_kind_override_label(current: Option<BluetoothDeviceKind>) -> String {
+    let is_tr = loc::language().to_ascii_lowercase().starts_with("tr");
+    match current {
+        None => if is_tr { "Otomatik" } else { "Auto" }.to_owned(),
+        Some(BluetoothDeviceKind::Mouse) => if is_tr { "Fare" } else { "Mouse" }.to_owned(),
+        Some(BluetoothDeviceKind::Headphones) => {
+            if is_tr { "Kulaklık" } else { "Headset" }.to_owned()
+        }
+        Some(BluetoothDeviceKind::Keyboard) => if is_tr { "Klavye" } else { "Keyboard" }.to_owned(),
+        Some(BluetoothDeviceKind::Gamepad) => "Gamepad".to_owned(),
+        Some(BluetoothDeviceKind::Speaker) => if is_tr { "Hoparlör" } else { "Speaker" }.to_owned(),
+        Some(BluetoothDeviceKind::Watch) => if is_tr { "Saat" } else { "Watch" }.to_owned(),
+        Some(BluetoothDeviceKind::Phone) => if is_tr { "Telefon" } else { "Phone" }.to_owned(),
+        Some(BluetoothDeviceKind::Generic) => if is_tr { "Otomatik" } else { "Auto" }.to_owned(),
+    }
+}
+
+/// Parses `settings.extra["WirelessBatteryKindOverrides"]` in either JSON object form
+/// (`{ "<id_or_name>": "mouse" | "headset" }`) or semicolon-separated string form
+/// (`"name=mouse;name2=headset"`). Keys are normalized to lowercase for matching.
+pub fn parse_bluetooth_kind_overrides(
+    value: Option<&serde_json::Value>,
+) -> HashMap<String, BluetoothDeviceKind> {
+    let mut out = HashMap::new();
+    let Some(value) = value else {
+        return out;
+    };
+    if let Some(map) = value.as_object() {
+        for (k, v) in map {
+            let key = k.trim();
+            if key.is_empty() {
+                continue;
+            }
+            if let Some(token) = v.as_str()
+                && let Some(kind) = parse_bluetooth_kind_token(token)
+            {
+                out.insert(key.to_ascii_lowercase(), kind);
+            }
+        }
+    } else if let Some(raw) = value.as_str() {
+        for entry in raw.split([';', ',', '\n']) {
+            let Some((k, v)) = entry.split_once('=') else {
+                continue;
+            };
+            let key = k.trim();
+            if key.is_empty() {
+                continue;
+            }
+            if let Some(kind) = parse_bluetooth_kind_token(v) {
+                out.insert(key.to_ascii_lowercase(), kind);
+            }
+        }
+    }
+    out
+}
+
+/// Looks up an explicit user kind override for `device` (by stable `id`, canonical BT MAC id,
+/// or fallback `name`).
+pub fn lookup_bluetooth_kind_override(
+    device: &BluetoothBatteryDevice,
+    overrides: &HashMap<String, BluetoothDeviceKind>,
+) -> Option<BluetoothDeviceKind> {
+    if overrides.is_empty() {
+        return None;
+    }
+    let id_key = device.id.trim().to_ascii_lowercase();
+    if let Some(&kind) = overrides.get(&id_key) {
+        return Some(kind);
+    }
+    if let Some(canon) = canonical_bt_id(&device.id)
+        && let Some(&kind) = overrides.get(&canon.to_ascii_lowercase())
+    {
+        return Some(kind);
+    }
+    let name_key = device.name.trim().to_ascii_lowercase();
+    overrides.get(&name_key).copied()
+}
+
+/// Resolves the effective [`BluetoothDeviceKind`] for `device`, honoring any manual override
+/// in `WirelessBatteryKindOverrides` before falling back to automatic classification.
+pub fn resolve_bluetooth_device_kind(
+    device: &BluetoothBatteryDevice,
+    overrides: &HashMap<String, BluetoothDeviceKind>,
+) -> BluetoothDeviceKind {
+    lookup_bluetooth_kind_override(device, overrides).unwrap_or(device.kind)
 }
 
 pub fn clean_bluetooth_name(raw: &str) -> String {
@@ -404,3 +549,77 @@ pub fn refresh_bluetooth_battery(cache: &Arc<Mutex<BluetoothBatteryCache>>, forc
 }
 
 // --- Storage ---
+
+#[cfg(test)]
+mod kind_override_tests {
+    use super::*;
+
+    #[test]
+    fn parses_json_object_and_semicolon_string_overrides() {
+        let json_val = serde_json::json!({
+            "bt:AABBCCDDEEFF": "mouse",
+            "My Audio": "headset",
+            "Ignored": "auto"
+        });
+        let parsed = parse_bluetooth_kind_overrides(Some(&json_val));
+        assert_eq!(
+            parsed.get("bt:aabbccddeeff"),
+            Some(&BluetoothDeviceKind::Mouse)
+        );
+        assert_eq!(
+            parsed.get("my audio"),
+            Some(&BluetoothDeviceKind::Headphones)
+        );
+        assert!(!parsed.contains_key("ignored"));
+
+        let str_val = serde_json::json!("ROG Harpe=mouse;Arctis Nova=headset;BadEntry");
+        let parsed_str = parse_bluetooth_kind_overrides(Some(&str_val));
+        assert_eq!(
+            parsed_str.get("rog harpe"),
+            Some(&BluetoothDeviceKind::Mouse)
+        );
+        assert_eq!(
+            parsed_str.get("arctis nova"),
+            Some(&BluetoothDeviceKind::Headphones)
+        );
+        assert_eq!(parsed_str.len(), 2);
+    }
+
+    #[test]
+    fn kind_override_resolution_and_cycle_order() {
+        let dev = BluetoothBatteryDevice::new(
+            "bt:AABBCCDDEEFF".to_owned(),
+            "Mystery Device".to_owned(),
+            64,
+            BluetoothDeviceKind::Generic,
+        );
+        let overrides = parse_bluetooth_kind_overrides(Some(&serde_json::json!({
+            "bt:aabbccddeeff": "headset"
+        })));
+        assert_eq!(
+            resolve_bluetooth_device_kind(&dev, &overrides),
+            BluetoothDeviceKind::Headphones
+        );
+
+        let name_overrides =
+            parse_bluetooth_kind_overrides(Some(&serde_json::json!("Mystery Device=mouse")));
+        assert_eq!(
+            resolve_bluetooth_device_kind(&dev, &name_overrides),
+            BluetoothDeviceKind::Mouse
+        );
+
+        // Cycle: Auto -> Mouse -> Headset -> Auto.
+        assert_eq!(
+            next_bluetooth_kind_override(None),
+            Some(BluetoothDeviceKind::Mouse)
+        );
+        assert_eq!(
+            next_bluetooth_kind_override(Some(BluetoothDeviceKind::Mouse)),
+            Some(BluetoothDeviceKind::Headphones)
+        );
+        assert_eq!(
+            next_bluetooth_kind_override(Some(BluetoothDeviceKind::Headphones)),
+            None
+        );
+    }
+}

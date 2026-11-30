@@ -167,6 +167,17 @@ impl FlyoutState<'_> {
             }
         }
         self.scroll_y = self.scroll_y.clamp(0, self.max_scroll());
+        if self.tick_enabled {
+            // A running stopwatch switches the live cadence to 100 ms so its
+            // centiseconds stay live; pausing it restores the 1 s cadence.
+            let interval = live_tick_ms_for_spec(&self.spec);
+            if interval != self.live_tick_ms {
+                self.live_tick_ms = interval;
+                unsafe {
+                    SetTimer(self.hwnd, TIMER_LIVE, interval, None);
+                }
+            }
+        }
         unsafe {
             InvalidateRect(self.hwnd, std::ptr::null(), 0);
         }

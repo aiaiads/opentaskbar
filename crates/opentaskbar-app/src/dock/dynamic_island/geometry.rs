@@ -310,6 +310,21 @@ pub fn is_widget_placed_on_connected_display(
     policy::is_assigned_to_any_display(&settings.dynamic_island_placements, widget_id, &names)
 }
 
+/// Returns whether Island placement allows the widget to remain visible on the dock.
+pub fn is_widget_visible_on_dock(
+    settings: &DockSettings,
+    widget_id: &str,
+    monitors: &[MonitorInfo],
+) -> bool {
+    settings
+        .dynamic_island_placements
+        .iter()
+        .any(|(id, target)| {
+            policy::same_widget_id(id, widget_id) && policy::placement_includes_dock(target)
+        })
+        || !is_widget_placed_on_connected_display(settings, widget_id, monitors)
+}
+
 /// Which transient overlay the island shows. HUDs preempt mirrored notifications.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IslandOverlayKind {

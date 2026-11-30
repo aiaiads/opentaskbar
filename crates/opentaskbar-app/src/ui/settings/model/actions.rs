@@ -26,36 +26,54 @@ impl SettingsView {
         paths::theme_root()
     }
 
+    /// Imports a theme pack. The file picker is a blocking Win32 modal, so it runs on the
+    /// background executor and only the result is applied here (see [`run_modal_then`]).
     pub(crate) fn import_theme(&mut self, cx: &mut Context<Self>) {
         let title = loc::t("ThemePackChooseFile");
         let filter_name = loc::t("ThemePack");
-        let Some(archive) = prompt::open_file(&title, &filter_name, "*.ottheme;*.zip") else {
-            return;
-        };
-        if !archive.is_file() {
-            self.theme_status = loc::t("ThemePackMissing");
-            cx.notify();
-            return;
-        }
-        self.theme_status = match theme_packs::import_theme(&Self::themes_root(), &archive) {
-            Ok(id) => loc::t_fmt("ThemePackImported", &[&id]),
-            Err(error) => error,
-        };
-        cx.notify();
+        run_modal_then(
+            cx,
+            move || prompt::open_file(&title, &filter_name, "*.ottheme;*.zip"),
+            |this, picked, cx| {
+                let Some(archive) = picked else {
+                    return;
+                };
+                if !archive.is_file() {
+                    this.theme_status = loc::t("ThemePackMissing");
+                    cx.notify();
+                    return;
+                }
+                this.theme_status = match theme_packs::import_theme(&Self::themes_root(), &archive)
+                {
+                    Ok(id) => loc::t_fmt("ThemePackImported", &[&id]),
+                    Err(error) => error,
+                };
+                cx.notify();
+            },
+        );
     }
 
+    /// Exports a theme pack. Same background-modal rule as [`Self::import_theme`].
     pub(crate) fn export_theme(&mut self, id: &str, cx: &mut Context<Self>) {
         let title = loc::t("ThemePackSaveFile");
         let filter_name = loc::t("ThemePack");
         let default_name = format!("{id}.ottheme");
-        let Some(path) = prompt::save_file(&title, &default_name, &filter_name, "*.ottheme") else {
-            return;
-        };
-        self.theme_status = match theme_packs::export_theme(&Self::themes_root(), id, &path) {
-            Ok(()) => loc::t("ThemePackExported"),
-            Err(error) => error,
-        };
-        cx.notify();
+        let pack_id = id.to_owned();
+        run_modal_then(
+            cx,
+            move || prompt::save_file(&title, &default_name, &filter_name, "*.ottheme"),
+            move |this, picked, cx| {
+                let Some(path) = picked else {
+                    return;
+                };
+                this.theme_status =
+                    match theme_packs::export_theme(&Self::themes_root(), &pack_id, &path) {
+                        Ok(()) => loc::t("ThemePackExported"),
+                        Err(error) => error,
+                    };
+                cx.notify();
+            },
+        );
     }
 
     pub(crate) fn delete_theme(
@@ -339,6 +357,7 @@ impl SettingsView {
 
     /// Edits the `DynamicIslandBackgroundColor` hex string. Reads go through the typed field
     /// with the legacy `extra` fallback so an older settings.json stays visible in this editor.
+    /// The themed prompt owns a modal Win32 message loop, so it runs off the GPUI thread.
     pub(crate) fn edit_island_background_color(&mut self, cx: &mut Context<Self>) {
         let current = self
             .settings
@@ -348,22 +367,29 @@ impl SettingsView {
         let title = loc::t("DynamicIslandBackground");
         let hint = loc::t("DynamicIslandBackgroundDescription");
         let is_dark = self.is_dark();
-        let Some(text) = prompt::ask_name(0, is_dark, &title, &hint, &current) else {
-            return;
-        };
-        let text = text.trim().to_owned();
-        if text.is_empty() {
-            self.settings.dynamic_island_background_color = None;
-            self.auto_save(cx);
-            return;
-        }
-        let Some(parsed) = TokenRgba::from_hex(&text).filter(|_| parse_hex_color(&text).is_some())
-        else {
-            return;
-        };
-        let normalized = format!("#{:02X}{:02X}{:02X}", parsed.r, parsed.g, parsed.b);
-        self.settings.dynamic_island_background_color = Some(normalized);
-        self.auto_save(cx);
+        run_modal_then(
+            cx,
+            move || prompt::ask_name(0, is_dark, &title, &hint, &current),
+            |this, entered, cx| {
+                let Some(text) = entered else {
+                    return;
+                };
+                let text = text.trim().to_owned();
+                if text.is_empty() {
+                    this.settings.dynamic_island_background_color = None;
+                    this.auto_save(cx);
+                    return;
+                }
+                let Some(parsed) =
+                    TokenRgba::from_hex(&text).filter(|_| parse_hex_color(&text).is_some())
+                else {
+                    return;
+                };
+                let normalized = format!("#{:02X}{:02X}{:02X}", parsed.r, parsed.g, parsed.b);
+                this.settings.dynamic_island_background_color = Some(normalized);
+                this.auto_save(cx);
+            },
+        );
     }
 
     #[allow(clippy::too_many_arguments)] // merged WS-E settings row helper signature

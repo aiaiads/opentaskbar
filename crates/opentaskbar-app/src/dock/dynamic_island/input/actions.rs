@@ -6,6 +6,39 @@
 #![allow(clippy::single_match_else)]
 use crate::dock::dynamic_island::*;
 
+/// Builds a smooth Volume HUD event immediately for wheel and hardware-key adjustments
+/// without waiting for the 250-400 ms background service poll tick.
+pub(crate) fn make_volume_hud_event(pct: u8, muted: bool, settings: &DockSettings) -> HudEvent {
+    let pct = pct.min(100);
+    let (icon, title, progress) = if muted || pct == 0 {
+        (
+            "\u{E74F}",
+            crate::dock::localized_or("AudioMuted", "Muted"),
+            Some(0.0),
+        )
+    } else {
+        let icon = match pct {
+            0..=33 => "\u{E993}",
+            34..=66 => "\u{E994}",
+            _ => "\u{E995}",
+        };
+        (
+            icon,
+            crate::dock::localized_or("Volume", "Volume"),
+            Some(f32::from(pct) / 100.0),
+        )
+    };
+    HudEvent {
+        kind: crate::platform::hud_monitor::HudKind::Volume,
+        icon,
+        title,
+        subtitle: format!("{pct}%"),
+        progress,
+        accent_rgb: None,
+        duration_ms: settings.hud_duration_ms(),
+    }
+}
+
 impl DynamicIslandWindow {
     /// Attaches the visuals of `presentation`: page viewport + detail card for Full, the
     /// overlay node for Overlay, chrome only for Minimal. The overlay surface is released as
@@ -157,8 +190,13 @@ impl DynamicIslandWindow {
     }
 
     pub(crate) fn start_overlay(&mut self, overlay: IslandOverlay) {
+        if self.active_overlay.as_deref() == Some(&overlay) {
+            return;
+        }
+        let prev_kind = self.active_overlay.as_ref().map(|o| o.kind());
+        let incoming_kind = overlay.kind();
         let layout = island_overlay_layout(
-            overlay.kind(),
+            incoming_kind,
             overlay.has_progress(),
             self.overlay_max_width(),
         );
@@ -186,7 +224,9 @@ impl DynamicIslandWindow {
             self.render_all();
         }
         self.refresh_visibility();
-        self.start_entrance();
+        if prev_kind != Some(incoming_kind) {
+            self.start_entrance();
+        }
     }
 
     /// Ends the active overlay; the next queued one (if any) takes its place, otherwise the

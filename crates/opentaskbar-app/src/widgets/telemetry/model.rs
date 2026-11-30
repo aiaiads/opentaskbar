@@ -823,6 +823,81 @@ pub fn cycle_keyboard_layout(forward: bool, target_hwnd: Option<usize>) -> Optio
 
 // --- Day Progress ---
 
+/// Full breakdown rendered inside the Day Progress flyout.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DayProgressDetail {
+    pub day_ratio: f32,
+    pub week_ratio: f32,
+    pub month_ratio: f32,
+    pub year_ratio: f32,
+    pub elapsed_hours: u32,
+    pub elapsed_mins: u32,
+    pub remaining_hours: u32,
+    pub remaining_mins: u32,
+    pub week_day_index: u32,
+    pub day_of_month: u32,
+    pub days_in_month: u32,
+    pub day_of_year: u32,
+    pub days_in_year: u32,
+}
+
+/// Pure Day / Week / Month / Year progress computation for exact calendar dates.
+pub fn day_progress_detail_for(
+    year: i32,
+    month: u32,
+    day: u32,
+    day_of_week: u32,
+    hour: u32,
+    minute: u32,
+    first_dow: u32,
+) -> DayProgressDetail {
+    let clamped_month = month.clamp(1, 12);
+    let dim = days_in_month(year, clamped_month).max(1);
+    let clamped_day = day.clamp(1, dim);
+    let elapsed_total_mins = hour.min(23) * 60 + minute.min(59);
+    let remaining_total_mins = 1440u32.saturating_sub(elapsed_total_mins);
+    let day_ratio = (elapsed_total_mins as f32 / 1440.0).clamp(0.0, 1.0);
+    let dow_offset = (day_of_week % 7 + 7 - first_dow % 7) % 7;
+    let week_ratio = ((dow_offset as f32 + day_ratio) / 7.0).clamp(0.0, 1.0);
+    let month_ratio = (((clamped_day - 1) as f32 + day_ratio) / dim as f32).clamp(0.0, 1.0);
+    let is_leap = (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0);
+    let diy = if is_leap { 366 } else { 365 };
+    let prior_days: u32 = (1..clamped_month).map(|m| days_in_month(year, m)).sum();
+    let day_idx = prior_days.saturating_add(clamped_day.saturating_sub(1));
+    let year_ratio = ((day_idx as f32 + day_ratio) / diy as f32).clamp(0.0, 1.0);
+    DayProgressDetail {
+        day_ratio,
+        week_ratio,
+        month_ratio,
+        year_ratio,
+        elapsed_hours: elapsed_total_mins / 60,
+        elapsed_mins: elapsed_total_mins % 60,
+        remaining_hours: remaining_total_mins / 60,
+        remaining_mins: remaining_total_mins % 60,
+        week_day_index: dow_offset + 1,
+        day_of_month: clamped_day,
+        days_in_month: dim,
+        day_of_year: day_idx + 1,
+        days_in_year: diy,
+    }
+}
+
+pub fn day_progress_detail() -> DayProgressDetail {
+    let mut st: SYSTEMTIME = unsafe { std::mem::zeroed() };
+    unsafe {
+        GetLocalTime(&mut st);
+    }
+    day_progress_detail_for(
+        i32::from(st.wYear),
+        u32::from(st.wMonth),
+        u32::from(st.wDay),
+        u32::from(st.wDayOfWeek),
+        u32::from(st.wHour),
+        u32::from(st.wMinute),
+        first_day_of_week(),
+    )
+}
+
 /// Pure helper computing `(day, week, year, remaining_hours)` for exact calendar dates
 /// including leap years and culture `first_day_of_week`.
 pub fn day_progress_for(
@@ -834,37 +909,21 @@ pub fn day_progress_for(
     minute: u32,
     first_dow: u32,
 ) -> (f32, f32, f32, u32) {
-    let mins = hour.min(23) * 60 + minute.min(59);
-    let day_frac = (mins as f32 / 1440.0).clamp(0.0, 1.0);
-    let dow_offset = (day_of_week % 7 + 7 - first_dow % 7) % 7;
-    let week = ((dow_offset as f32 + day_frac) / 7.0).clamp(0.0, 1.0);
-    let is_leap = (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0);
-    let days_in_year = if is_leap { 366.0_f32 } else { 365.0_f32 };
-    let prior_days: u32 = (1..month.clamp(1, 12))
-        .map(|m| days_in_month(year, m))
-        .sum();
-    let day_idx = prior_days.saturating_add(day.saturating_sub(1));
-    let year_frac = ((day_idx as f32 + day_frac) / days_in_year).clamp(0.0, 1.0);
+    let detail = day_progress_detail_for(year, month, day, day_of_week, hour, minute, first_dow);
     (
-        day_frac,
-        week,
-        year_frac,
-        (1440u32.saturating_sub(mins)) / 60,
+        detail.day_ratio,
+        detail.week_ratio,
+        detail.year_ratio,
+        detail.remaining_hours,
     )
 }
 
 pub fn day_progress_metrics() -> (f32, f32, f32, u32) {
-    let mut st: SYSTEMTIME = unsafe { std::mem::zeroed() };
-    unsafe {
-        GetLocalTime(&mut st);
-    }
-    day_progress_for(
-        i32::from(st.wYear),
-        u32::from(st.wMonth),
-        u32::from(st.wDay),
-        u32::from(st.wDayOfWeek),
-        u32::from(st.wHour),
-        u32::from(st.wMinute),
-        first_day_of_week(),
+    let detail = day_progress_detail();
+    (
+        detail.day_ratio,
+        detail.week_ratio,
+        detail.year_ratio,
+        detail.remaining_hours,
     )
 }

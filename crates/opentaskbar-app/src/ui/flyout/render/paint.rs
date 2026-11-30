@@ -714,7 +714,7 @@ impl FlyoutState<'_> {
                                 thumb_core,
                                 thumb_halo,
                             );
-                            y += card_h + s(5.0);
+                            y += audio_slider_section_height_px(true, dpi);
                         } else {
                             // Section header: channel name left + bold tabular percentage right.
                             d2d.draw_text(
@@ -830,7 +830,7 @@ impl FlyoutState<'_> {
                                 thumb_halo,
                             );
 
-                            y = card_top + card_h + s(6.0);
+                            y += audio_slider_section_height_px(false, dpi);
                         }
                     }
                     FlyoutBlock::MetricTiles(tiles) => {

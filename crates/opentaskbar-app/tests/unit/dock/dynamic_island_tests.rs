@@ -326,6 +326,8 @@ fn island_flyout_dispatch_matches_the_registry_for_all_builtins() {
         "clock",
         "weather",
         "audio",
+        "media",
+        "bluetoothbattery",
         // Legacy PascalCase spellings resolve to the same widget.
         "SystemStats",
         "QuickSettings",
@@ -337,7 +339,6 @@ fn island_flyout_dispatch_matches_the_registry_for_all_builtins() {
     for id in [
         "keyboard",
         "KeyboardLayout",
-        "media",
         "aiusage_claude",
         "AiUsageClaude",
         "aiusage_all",
@@ -381,6 +382,56 @@ fn focus_mode_keeps_only_opted_in_focus_widgets_on_the_island() {
         "weather",
         &[]
     ));
+}
+
+#[test]
+fn shared_placement_keeps_the_widget_on_the_dock_and_requested_islands() {
+    let mut settings = DockSettings {
+        dynamic_island_enable: true,
+        ..DockSettings::default()
+    };
+    settings.set_widget_enabled("clock", true);
+    let monitors = ["DISPLAY1", "DISPLAY2"].map(|name| MonitorInfo {
+        handle: 0,
+        device_name: name.to_owned(),
+        left: 0,
+        top: 0,
+        right: 1920,
+        bottom: 1080,
+        dpi_scale: 1.0,
+        is_primary: name == "DISPLAY1",
+    });
+    for (target, on_dock, on_second_island) in [
+        ("both", true, true),
+        ("both:DISPLAY1", true, false),
+        ("BoTh:display1", true, false),
+        ("DISPLAY1", false, false),
+    ] {
+        settings
+            .dynamic_island_placements
+            .insert("Clock".to_owned(), target.to_owned());
+        assert_eq!(
+            is_widget_visible_on_dock(&settings, "clock", &monitors),
+            on_dock
+        );
+        assert_eq!(
+            policy::widgets_for_display(
+                &["clock"],
+                &settings.dynamic_island_placements,
+                "DISPLAY1"
+            ),
+            ["clock"]
+        );
+        assert_eq!(
+            !policy::widgets_for_display(
+                &["clock"],
+                &settings.dynamic_island_placements,
+                "DISPLAY2"
+            )
+            .is_empty(),
+            on_second_island
+        );
+    }
 }
 
 #[test]

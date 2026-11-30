@@ -125,11 +125,9 @@ impl SettingsView {
             };
             return chip(
                 hrow(7.0)
-                    .child(icon_glyph(
-                        widget_glyph(id),
-                        13.0,
-                        crate::design::gpui_rgba(pal.accent, 0xff),
-                    ))
+                    // Keep the provider's real brand mark even while its quota is unknown: the
+                    // preview must still identify which provider card it belongs to.
+                    .child(ai_brand_badge(id, widgets::ai_provider_color(id), is_dark))
                     .child(txt(10.0, sub, status)),
             );
         }

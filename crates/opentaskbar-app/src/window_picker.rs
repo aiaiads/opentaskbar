@@ -196,12 +196,16 @@ pub fn center_in_area(work_area: (i32, i32, i32, i32), width: i32, height: i32) 
 
 /// Keys handled by `HandleKeys` (`Enter`/`Space` are left to UI buttons,
 /// this port maps them explicitly to `Confirm` for the single focused window).
+/// `Next`/`Prev` are the `Tab`/`Shift+Tab` (and `Ctrl+Tab`/`Ctrl+Shift+Tab`)
+/// cycling keys; they wrap across every card and page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PickerKey {
     Left,
     Right,
     Up,
     Down,
+    Next,
+    Prev,
     PageUp,
     PageDown,
     Home,
@@ -212,10 +216,13 @@ pub enum PickerKey {
 
 /// Navigation decision returned by [`navigate`]. The popup applies `Move` inside
 /// the current page and `SetPage` by rebuilding page 0 of the target page.
+/// `SetPageEnd` rebuilds the target page with its last card selected (backward
+/// `Tab` wrap from a page's first card).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PickerAction {
     Move(usize),
     SetPage(usize),
+    SetPageEnd(usize),
     Confirm,
     Close,
     Ignore,
@@ -250,6 +257,29 @@ pub fn navigate(
         PickerKey::Down => PickerAction::Move(clamp(selected as isize + columns as isize)),
         PickerKey::Home => PickerAction::Move(0),
         PickerKey::End => PickerAction::Move(last),
+        // Tab cycling: forward wraps from a page's last card to the next page
+        // (and from the last page back to page 0); backward wraps from a page's
+        // first card to the *last* card of the previous (or last) page.
+        PickerKey::Next => {
+            if selected < last {
+                PickerAction::Move(selected + 1)
+            } else if pages > 1 {
+                PickerAction::SetPage((page + 1) % pages)
+            } else {
+                PickerAction::Move(0)
+            }
+        }
+        PickerKey::Prev => {
+            if selected > 0 {
+                PickerAction::Move(selected - 1)
+            } else if page > 0 {
+                PickerAction::SetPageEnd(page - 1)
+            } else if pages > 1 {
+                PickerAction::SetPageEnd(pages - 1)
+            } else {
+                PickerAction::Move(last)
+            }
+        }
         PickerKey::PageUp if page > 0 => PickerAction::SetPage(page - 1),
         PickerKey::PageDown if pages > 0 && page + 1 < pages => PickerAction::SetPage(page + 1),
         PickerKey::PageUp | PickerKey::PageDown => PickerAction::Ignore,
@@ -277,6 +307,95 @@ pub fn label(key: &str, fallback: &str) -> String {
 /// were no windows or the native popup could not be created.
 pub fn show(monitor: usize, windows: Vec<RunningWindow>, anchor: (i32, i32, i32, i32)) -> bool {
     crate::dock::window_picker::show(monitor, windows, anchor)
+}
+
+#[cfg(test)]
+mod tab_cycling_tests {
+    use super::*;
+
+    #[test]
+    fn next_cycles_forward_inside_a_page() {
+        assert_eq!(
+            navigate(PickerKey::Next, 0, 9, 3, 0, 1),
+            PickerAction::Move(1)
+        );
+        assert_eq!(
+            navigate(PickerKey::Next, 7, 9, 3, 0, 1),
+            PickerAction::Move(8)
+        );
+    }
+
+    #[test]
+    fn next_wraps_to_first_card_on_a_single_page() {
+        assert_eq!(
+            navigate(PickerKey::Next, 8, 9, 3, 0, 1),
+            PickerAction::Move(0)
+        );
+        assert_eq!(
+            navigate(PickerKey::Next, 0, 1, 3, 0, 1),
+            PickerAction::Move(0)
+        );
+    }
+
+    #[test]
+    fn next_wraps_forward_across_pages() {
+        // Last card of page 0 -> first card of page 1.
+        assert_eq!(
+            navigate(PickerKey::Next, 8, 9, 3, 0, 3),
+            PickerAction::SetPage(1)
+        );
+        // Last card of the final page wraps back to page 0.
+        assert_eq!(
+            navigate(PickerKey::Next, 4, 5, 3, 2, 3),
+            PickerAction::SetPage(0)
+        );
+    }
+
+    #[test]
+    fn prev_cycles_backward_inside_a_page() {
+        assert_eq!(
+            navigate(PickerKey::Prev, 8, 9, 3, 0, 1),
+            PickerAction::Move(7)
+        );
+        assert_eq!(
+            navigate(PickerKey::Prev, 1, 9, 3, 0, 1),
+            PickerAction::Move(0)
+        );
+    }
+
+    #[test]
+    fn prev_wraps_to_last_card_on_a_single_page() {
+        assert_eq!(
+            navigate(PickerKey::Prev, 0, 9, 3, 0, 1),
+            PickerAction::Move(8)
+        );
+    }
+
+    #[test]
+    fn prev_wraps_backward_across_pages_landing_on_last_card() {
+        // First card of page 1 -> last card of page 0.
+        assert_eq!(
+            navigate(PickerKey::Prev, 0, 9, 3, 1, 3),
+            PickerAction::SetPageEnd(0)
+        );
+        // First card of page 0 wraps to the last card of the final page.
+        assert_eq!(
+            navigate(PickerKey::Prev, 0, 9, 3, 0, 3),
+            PickerAction::SetPageEnd(2)
+        );
+    }
+
+    #[test]
+    fn tab_cycling_is_ignored_without_cards() {
+        assert_eq!(
+            navigate(PickerKey::Next, 0, 0, 3, 0, 0),
+            PickerAction::Ignore
+        );
+        assert_eq!(
+            navigate(PickerKey::Prev, 0, 0, 3, 0, 0),
+            PickerAction::Ignore
+        );
+    }
 }
 
 #[cfg(test)]

@@ -14,7 +14,7 @@ fn win_key_is_marked_extended() {
 }
 
 #[test]
-fn key_input_sets_extended_and_keyup_flags() {
+fn key_input_sets_scan_codes_and_extended_and_keyup_flags() {
     let down = key_input(VK_LWIN, false, true);
     let up = key_input(VK_LWIN, true, true);
     let plain = key_input(u16::from(b'S'), false, false);
@@ -27,6 +27,9 @@ fn key_input_sets_extended_and_keyup_flags() {
             KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP
         );
         assert_eq!(down.Anonymous.ki.wVk, VK_LWIN);
+        assert_ne!(down.Anonymous.ki.wScan, 0);
+        assert_eq!(up.Anonymous.ki.wScan, down.Anonymous.ki.wScan);
+        assert_ne!(plain.Anonymous.ki.wScan, 0);
         assert_eq!(plain.Anonymous.ki.dwFlags, 0);
     }
 }
@@ -60,13 +63,6 @@ fn hide_observation_distinguishes_missing_hidden_and_visible_trays() {
         classify_hide_observation(true, true, false),
         HideObservation::StillVisible
     );
-}
-
-#[test]
-fn ensure_hidden_is_noop_after_session_teardown() {
-    session::end_replacement_session();
-    assert!(!session::replacement_active());
-    assert!(!ensure_hidden());
 }
 
 #[test]

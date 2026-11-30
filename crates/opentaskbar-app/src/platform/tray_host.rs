@@ -59,6 +59,8 @@ pub struct TrayIconInfo {
     pub guid: Option<String>,
     /// Aynı exe'den gelen birden fazla ikonu ayıran UID.
     pub uid: Option<u32>,
+    /// Windows görev çubuğu bildirim alanında terfi ettirilmiş (`IsPromoted == 1`).
+    pub is_promoted: bool,
 }
 
 use crate::platform::win32_helpers::wide;
@@ -183,6 +185,10 @@ fn read_uid(key: HKEY) -> Option<u32> {
         }
     }
     None
+}
+
+fn read_is_promoted(key: HKEY) -> bool {
+    read_reg_u32(key, "IsPromoted") == Some(1)
 }
 
 /// `%USERPROFILE%` gibi değişkenleri açar; çözülemeyenler korunur.
@@ -341,7 +347,7 @@ pub(crate) fn is_helper_executable(path: &str) -> bool {
     HELPERS.iter().any(|name| file.eq_ignore_ascii_case(name))
 }
 
-/// Ham registry alanlarından (ExecutablePath, InitialTooltip, UID, GUID)
+/// Ham registry alanlarından (ExecutablePath, InitialTooltip, UID, GUID, IsPromoted)
 /// doğrulanmış bir ikon kaydı üretir. Saf yardımcı; okuma/kapatma Win32
 /// çağrıları `enumerate_tray_icons()` içinde kalır.
 pub(super) fn registry_icon_record(
@@ -349,6 +355,7 @@ pub(super) fn registry_icon_record(
     tooltip: Option<&str>,
     guid: Option<&str>,
     uid: Option<u32>,
+    is_promoted: bool,
     folders: &HashMap<String, String>,
 ) -> Option<TrayIconInfo> {
     let raw_path = raw_path?.trim();
@@ -370,6 +377,7 @@ pub(super) fn registry_icon_record(
         executable_path,
         guid,
         uid,
+        is_promoted,
     })
 }
 
@@ -589,6 +597,7 @@ pub fn enumerate_tray_icons() -> Vec<TrayIconInfo> {
         let raw_path = read_reg_string(child, "ExecutablePath");
         let tooltip = read_reg_string(child, "InitialTooltip");
         let uid = read_uid(child);
+        let is_promoted = read_is_promoted(child);
         // SAFETY: `child` bu döngü yinelemesinde bir kez açıldı.
         unsafe { RegCloseKey(child) };
 
@@ -597,6 +606,7 @@ pub fn enumerate_tray_icons() -> Vec<TrayIconInfo> {
             tooltip.as_deref(),
             Some(&subkey),
             uid,
+            is_promoted,
             &folders,
         ) else {
             continue;

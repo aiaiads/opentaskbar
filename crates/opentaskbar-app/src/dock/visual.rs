@@ -620,12 +620,12 @@ impl DockState {
                 .filter(|wd| {
                     // A secondary light strip reserves shelf space but carries no
                     // widget cards; `secondary_widgets = false` suppresses them on
-                    // any secondary dock, while island placement keeps its priority.
+                    // any secondary dock. Island-only placement can also suppress them.
                     // `active_widgets` already applies the Settings toggles (Media
                     // included), so there is no second `show_media` gate here.
                     !self.light_strip
                         && (!self.is_secondary || self.settings.secondary_widgets)
-                        && !dynamic_island::is_widget_placed_on_connected_display(
+                        && dynamic_island::is_widget_visible_on_dock(
                             &self.settings,
                             wd.id,
                             &self.all_monitors,

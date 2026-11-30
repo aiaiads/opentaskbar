@@ -198,6 +198,11 @@ pub fn show_flyout_impl<'a>(
     let hover_anchor = NEXT_HOVER_ANCHOR.with(|slot| slot.borrow_mut().take());
     let has_live_callback = on_live.is_some();
     let tick_enabled = has_live_callback && live_tick_tag(tag);
+    let live_tick_ms = if tick_enabled {
+        live_tick_ms_for_spec(&spec)
+    } else {
+        LIVE_TICK_MS
+    };
     let mut state = Box::new(FlyoutState {
         hwnd,
         tag: tag.to_owned(),
@@ -228,6 +233,7 @@ pub fn show_flyout_impl<'a>(
         on_live,
         live_update,
         tick_enabled,
+        live_tick_ms,
         border,
         spatial_glass,
         dcomp_fg,
@@ -283,7 +289,7 @@ pub fn show_flyout_impl<'a>(
         }
         state.sync_dismiss_timer();
         if tick_enabled {
-            SetTimer(hwnd, TIMER_LIVE, LIVE_TICK_MS, None);
+            SetTimer(hwnd, TIMER_LIVE, state.live_tick_ms, None);
         }
     }
     if let Some(ref handle) = state.live_update {

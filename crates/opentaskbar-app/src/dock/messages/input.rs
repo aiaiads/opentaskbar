@@ -18,6 +18,86 @@ fn app_slot_from_point(hit_app_area: bool, slot_at_x: Option<usize>) -> Option<u
     if hit_app_area { slot_at_x } else { None }
 }
 
+/// Target insertion slot (`0..spans.len()`) when dragging a variable-width widget or
+/// fixed-width folder stack across horizontal `(left, width)` spans with hysteresis.
+#[must_use]
+pub(crate) fn drag_reorder_target(
+    spans: &[(f32, f32)],
+    pointer_x: f32,
+    current_to: usize,
+    hysteresis: f32,
+) -> usize {
+    if spans.len() <= 1 {
+        return 0;
+    }
+    let mut idx = current_to.min(spans.len() - 1);
+    while idx + 1 < spans.len() {
+        let boundary = (spans[idx].0 + spans[idx].1 + spans[idx + 1].0) * 0.5;
+        if pointer_x > boundary + hysteresis {
+            idx += 1;
+        } else {
+            break;
+        }
+    }
+    while idx > 0 {
+        let boundary = (spans[idx - 1].0 + spans[idx - 1].1 + spans[idx].0) * 0.5;
+        if pointer_x < boundary - hysteresis {
+            idx -= 1;
+        } else {
+            break;
+        }
+    }
+    idx
+}
+
+/// Reorders visible dock widgets by moving `from_index` to `to_index`, ensuring every
+/// visible widget is recorded in canonical form and preserving non-visible entries after them.
+#[must_use]
+pub(crate) fn reorder_widgets_in_order(
+    visible: &[&str],
+    existing_order: &[String],
+    from_index: usize,
+    to_index: usize,
+) -> Option<Vec<String>> {
+    if from_index >= visible.len() || to_index >= visible.len() || from_index == to_index {
+        return None;
+    }
+    let mut moved: Vec<&str> = visible.to_vec();
+    let item = moved.remove(from_index);
+    moved.insert(to_index, item);
+    let mut out: Vec<String> = moved
+        .iter()
+        .map(|id| settings::canonical_widget_setting_id(id))
+        .collect();
+    for entry in existing_order {
+        if !out.iter().any(|id| layout::widget_order_matches(id, entry)) {
+            out.push(entry.clone());
+        }
+    }
+    Some(out)
+}
+
+/// Reorders non-empty `stack_folders` by moving `from_index` to `to_index`.
+#[must_use]
+pub(crate) fn reorder_stack_folders(
+    folders: &[String],
+    from_index: usize,
+    to_index: usize,
+) -> Option<Vec<String>> {
+    let mut active: Vec<String> = folders
+        .iter()
+        .map(|p| p.trim())
+        .filter(|p| !p.is_empty())
+        .map(str::to_owned)
+        .collect();
+    if from_index >= active.len() || to_index >= active.len() || from_index == to_index {
+        return None;
+    }
+    let item = active.remove(from_index);
+    active.insert(to_index, item);
+    Some(active)
+}
+
 impl DockState {
     pub(crate) fn handle_mouse_move(&mut self, mx: f32, my: f32) {
         if !self.tracking_mouse {
@@ -101,6 +181,62 @@ impl DockState {
             self.cancel_widget_hover();
             self.update_visuals();
             self.ensure_animation();
+            return;
+        }
+
+        if let Some(mut wdrag) = self.widget_drag {
+            self.hide_preview_now();
+            wdrag.current_x = mx;
+            if !wdrag.active && (mx - wdrag.origin_x).abs() >= DRAG_THRESHOLD_PX {
+                wdrag.active = true;
+                self.hovered_widget = None;
+                self.hovered_widget_sub = None;
+                self.pressed_widget = None;
+                self.cancel_widget_hover();
+                self.hover_capture_id = None;
+                let _ = self.widget_runtime.hover.end_slider_capture(Instant::now());
+            }
+            if wdrag.active {
+                let (_, _, wrects) = self.right_widget_rects_dips();
+                let spans: Vec<(f32, f32)> = wrects
+                    .iter()
+                    .map(|(_, (l, _, r, _))| (*l, (r - l).max(1.0)))
+                    .collect();
+                let pointer_center = mx - wdrag.grab_offset_x;
+                wdrag.to_index =
+                    drag_reorder_target(&spans, pointer_center, wdrag.to_index, DRAG_THRESHOLD_PX);
+                self.widget_drag = Some(wdrag);
+                self.update_visuals();
+            } else {
+                self.widget_drag = Some(wdrag);
+            }
+            return;
+        }
+
+        if let Some(mut sdrag) = self.stack_drag {
+            self.hide_preview_now();
+            sdrag.current_x = mx;
+            if !sdrag.active && (mx - sdrag.origin_x).abs() >= DRAG_THRESHOLD_PX {
+                sdrag.active = true;
+                self.hovered_stack = None;
+                self.pressed_stack = None;
+                self.stack_hover_x = None;
+                self.cancel_widget_hover();
+            }
+            if sdrag.active {
+                let rects = self.stack_rects_dips();
+                let spans: Vec<(f32, f32)> = rects
+                    .iter()
+                    .map(|&(l, _, r, _)| (l, (r - l).max(1.0)))
+                    .collect();
+                let pointer_center = mx - sdrag.grab_offset_x;
+                sdrag.to_index =
+                    drag_reorder_target(&spans, pointer_center, sdrag.to_index, DRAG_THRESHOLD_PX);
+                self.stack_drag = Some(sdrag);
+                self.update_visuals();
+            } else {
+                self.stack_drag = Some(sdrag);
+            }
             return;
         }
 
@@ -408,7 +544,12 @@ impl DockState {
     pub(crate) fn reconcile_pointer_after_interaction(&mut self) {
         // Do NOT clear `tick_pending` here: it belongs to the VSync producer and
         // clearing it on the interaction path floods the queue with new ticks.
-        if self.drag.is_some() || self.resize_drag.is_some() || self.scroll_pan.is_some() {
+        if self.drag.is_some()
+            || self.widget_drag.is_some()
+            || self.stack_drag.is_some()
+            || self.resize_drag.is_some()
+            || self.scroll_pan.is_some()
+        {
             return;
         }
         // A menu/popup/window covering the dock means the pointer is no longer
@@ -436,7 +577,12 @@ impl DockState {
         self.last_mouse_move = None;
         // A slider capture keeps the panel open; `on_leave` is a no-op while captured.
         self.cancel_widget_hover();
-        if self.drag.is_some() || self.resize_drag.is_some() || self.scroll_pan.is_some() {
+        if self.drag.is_some()
+            || self.widget_drag.is_some()
+            || self.stack_drag.is_some()
+            || self.resize_drag.is_some()
+            || self.scroll_pan.is_some()
+        {
             return;
         }
         self.hover_mouse_x = None;
@@ -550,6 +696,18 @@ impl DockState {
         let (tray_rc, bin_rc, wrects) = self.right_widget_rects_dips();
         if let Some(index) = self.hit_stack(mx, my) {
             self.pressed_stack = Some(index);
+            if self.stack_visuals.len() > 1
+                && let Some(&(l, _, r, _)) = self.stack_rects_dips().get(index)
+            {
+                self.stack_drag = Some(StackDragState {
+                    origin_x: mx,
+                    current_x: mx,
+                    grab_offset_x: mx - (l + r) * 0.5,
+                    active: false,
+                    from_index: index,
+                    to_index: index,
+                });
+            }
             self.ensure_animation();
             self.update_visuals();
             return;
@@ -576,11 +734,25 @@ impl DockState {
             self.update_visuals();
             return;
         }
-        if let Some((wid, _)) = wrects
+        if let Some((wid, rc)) = wrects
             .iter()
             .find(|(_, rc)| Self::hit_rect_in_vp(&sm, Some(*rc), mx, my))
+            .copied()
         {
-            self.pressed_widget = Some(*wid);
+            self.pressed_widget = Some(wid);
+            if self.widget_visuals.len() > 1
+                && let Some(from_index) = self.widget_visuals.iter().position(|wv| wv.id == wid)
+            {
+                self.widget_drag = Some(WidgetDragState {
+                    widget_id: wid,
+                    origin_x: mx,
+                    current_x: mx,
+                    grab_offset_x: mx - (rc.0 + rc.2) * 0.5,
+                    active: false,
+                    from_index,
+                    to_index: from_index,
+                });
+            }
             // Explicit click wins over the post-flyout suppression window.
             self.widget_runtime.hover.clear_suppression();
             // Hold the coordinator in `Captured` for the duration of the press so a
@@ -589,7 +761,7 @@ impl DockState {
             self.widget_runtime
                 .hover
                 .begin_slider_capture(wid, slider_id);
-            self.hover_capture_id = Some((*wid).to_owned());
+            self.hover_capture_id = Some(wid.to_owned());
             self.refresh_widgets_throttled();
             self.update_visuals();
             return;
@@ -669,6 +841,8 @@ impl DockState {
         // outside the dock.
         let had_dock_press = self.resize_drag.is_some()
             || self.drag.is_some()
+            || self.widget_drag.is_some()
+            || self.stack_drag.is_some()
             || self.pressed_scroll.is_some()
             || self.pressed_shell.is_some()
             || self.pressed_stack.is_some()
@@ -721,7 +895,24 @@ impl DockState {
         }
         let sm = self.live_scroll_metrics();
         let (tray_rc, bin_rc, wrects) = self.right_widget_rects_dips();
-        if let Some(index) = self.pressed_stack.take() {
+        let sdrag = self.stack_drag.take();
+        let pressed_stack = self.pressed_stack.take();
+        if let Some(sdrag) = sdrag
+            && sdrag.active
+        {
+            if let Some(reordered) = reorder_stack_folders(
+                &self.settings.stack_folders,
+                sdrag.from_index,
+                sdrag.to_index,
+            ) {
+                self.settings.stack_folders = reordered;
+                self.save_and_reload_settings();
+            } else {
+                self.update_visuals();
+            }
+            return;
+        }
+        if let Some(index) = pressed_stack {
             if self.animations_effective()
                 && let Some(sv) = self.stack_visuals.get_mut(index)
             {
@@ -806,7 +997,30 @@ impl DockState {
             }
             return;
         }
-        if let Some(wid) = self.pressed_widget.take() {
+        let wdrag = self.widget_drag.take();
+        let pressed_widget = self.pressed_widget.take();
+        if let Some(wdrag) = wdrag
+            && wdrag.active
+        {
+            if let Some(wv) = self.widget_visuals.get(wdrag.from_index) {
+                wv.node.set_opacity(1.0);
+                wv.bg.hide();
+            }
+            let visible: Vec<&'static str> = self.widget_visuals.iter().map(|wv| wv.id).collect();
+            if let Some(reordered) = reorder_widgets_in_order(
+                &visible,
+                &self.settings.widget_order,
+                wdrag.from_index,
+                wdrag.to_index,
+            ) {
+                self.settings.widget_order = reordered;
+                self.save_and_reload_settings();
+            } else {
+                self.update_visuals();
+            }
+            return;
+        }
+        if let Some(wid) = pressed_widget {
             self.update_visuals();
             // The click that merely dismisses a flyout must not re-open it.
             if self.widget_runtime.hover.is_suppressed(wid, Instant::now()) {
@@ -1018,10 +1232,38 @@ impl DockState {
             .map(|(id, _)| id)
     }
 
+    /// Cancels an active or armed widget/folder-stack drag (`WM_CAPTURECHANGED` / `Esc`),
+    /// restoring the dragged visual opacity and landing highlight without modifying order.
+    pub(crate) fn cancel_widget_or_stack_drag(&mut self) -> bool {
+        let mut cancelled = false;
+        if let Some(wdrag) = self.widget_drag.take() {
+            if let Some(wv) = self.widget_visuals.get(wdrag.from_index) {
+                wv.node.set_opacity(1.0);
+                wv.bg.hide();
+            }
+            self.pressed_widget = None;
+            cancelled = true;
+        }
+        if self.stack_drag.take().is_some() {
+            self.pressed_stack = None;
+            cancelled = true;
+        }
+        cancelled
+    }
+
     /// Applies one volume wheel step and repaints `%`, speaker glyph and tooltip
-    /// on the same frame (unthrottled).
+    /// on the same frame (unthrottled). Also pushes an instant Dynamic Island HUD
+    /// update when the volume HUD is enabled.
     pub(crate) fn apply_volume_wheel(&mut self, delta: i16) {
         self.widget_runtime.adjust_volume_wheel(i32::from(delta));
+        if self.settings.dynamic_island_enable
+            && self.settings.hud_volume_enabled()
+            && let Some((pct, muted)) = self.widget_runtime.audio_volume_snapshot()
+            && let Some(island) = self.dynamic_island.as_mut()
+        {
+            let event = dynamic_island::make_volume_hud_event(pct, muted, &self.settings);
+            island.push_hud_event(event);
+        }
         let _ = self.refresh_widgets();
         self.tooltip_cache = None;
         self.update_visuals();
@@ -1172,3 +1414,50 @@ impl Drop for DockState {
 #[cfg(test)]
 #[path = "../../../tests/unit/dock/input_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod drag_reorder_tests {
+    use super::{drag_reorder_target, reorder_stack_folders, reorder_widgets_in_order};
+
+    #[test]
+    fn drag_reorder_target_respects_hysteresis_on_variable_width_widgets() {
+        // Clock (0..148), Audio (154..222), Weather (228..328).
+        // Boundaries: 151.0 (0<->1) and 225.0 (1<->2).
+        let spans = [(0.0, 148.0), (154.0, 68.0), (228.0, 100.0)];
+        assert_eq!(drag_reorder_target(&spans, 155.0, 0, 6.0), 0);
+        assert_eq!(drag_reorder_target(&spans, 158.0, 0, 6.0), 1);
+        assert_eq!(drag_reorder_target(&spans, 232.0, 1, 6.0), 2);
+        // Moving back across the boundary requires crossing `boundary - hysteresis`.
+        assert_eq!(drag_reorder_target(&spans, 222.0, 2, 6.0), 2);
+        assert_eq!(drag_reorder_target(&spans, 218.0, 2, 6.0), 1);
+        assert_eq!(drag_reorder_target(&spans, 144.0, 1, 6.0), 0);
+    }
+
+    #[test]
+    fn reorder_widgets_populates_missing_visible_and_preserves_hidden() {
+        let visible = ["clock", "stats", "audio"];
+        let existing = vec!["Weather".to_owned(), "Clock".to_owned()];
+        let next = reorder_widgets_in_order(&visible, &existing, 0, 2)
+            .expect("moving index 0 -> 2 produces an updated order");
+        assert_eq!(next, vec!["SystemStats", "Audio", "Clock", "Weather"]);
+        assert_eq!(reorder_widgets_in_order(&visible, &existing, 1, 1), None);
+    }
+
+    #[test]
+    fn reorder_stack_folders_moves_entry_and_ignores_noop() {
+        let folders = vec![
+            r"C:\Downloads".to_owned(),
+            r"C:\Desktop".to_owned(),
+            r"C:\Docs".to_owned(),
+        ];
+        assert_eq!(
+            reorder_stack_folders(&folders, 2, 0),
+            Some(vec![
+                r"C:\Docs".to_owned(),
+                r"C:\Downloads".to_owned(),
+                r"C:\Desktop".to_owned(),
+            ])
+        );
+        assert_eq!(reorder_stack_folders(&folders, 1, 1), None);
+    }
+}

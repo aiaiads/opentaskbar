@@ -508,11 +508,251 @@ impl WidgetRuntime {
         }
     }
 
+    /// Compact Day Progress flyout: current date, elapsed/remaining breakdown, and
+    /// Day / Week / Month / Year progress bars.
+    pub(crate) fn build_day_progress_spec() -> FlyoutSpec {
+        let info = telemetry::local_clock_info();
+        let detail = telemetry::day_progress_detail();
+        let is_tr = loc::language().to_ascii_lowercase().starts_with("tr");
+        let fmt_hm = |h: u32, m: u32| {
+            if is_tr {
+                format!("{h}s {m:02}dk")
+            } else {
+                format!("{h}h {m:02}m")
+            }
+        };
+        let elapsed_label = if is_tr { "Geçen" } else { "Elapsed" };
+        let remaining_label = if is_tr { "Kalan" } else { "Remaining" };
+        let month_name = telemetry::month_name(info.month);
+        let year_label = info.year.to_string();
+        FlyoutSpec {
+            title: loc::t("WidgetDayProgress"),
+            subtitle: Some(info.full_date.clone()),
+            width_dips: 292.0,
+            blocks: vec![
+                FlyoutBlock::Hero {
+                    value: day_progress_percent_text(detail.day_ratio),
+                    caption: Some(info.full_date),
+                    centered: false,
+                    large: false,
+                    right_meta: Some(loc::t_fmt(
+                        "DayProgressRemaining",
+                        &[&detail.remaining_hours.to_string()],
+                    )),
+                },
+                FlyoutBlock::MetricTiles(vec![
+                    (
+                        elapsed_label.to_owned(),
+                        fmt_hm(detail.elapsed_hours, detail.elapsed_mins),
+                    ),
+                    (
+                        remaining_label.to_owned(),
+                        fmt_hm(detail.remaining_hours, detail.remaining_mins),
+                    ),
+                    (
+                        month_name.clone(),
+                        format!("{}/{}", detail.day_of_month, detail.days_in_month),
+                    ),
+                    (
+                        year_label,
+                        format!("{}/{}", detail.day_of_year, detail.days_in_year),
+                    ),
+                ]),
+                FlyoutBlock::Separator,
+                FlyoutBlock::ProgressBar {
+                    label: loc::t("DayProgressDay"),
+                    value_text: day_progress_percent_text(detail.day_ratio),
+                    ratio: detail.day_ratio,
+                    tone: BarTone::Accent,
+                },
+                FlyoutBlock::ProgressBar {
+                    label: loc::t("DayProgressWeek"),
+                    value_text: format!(
+                        "{} · {}/7",
+                        day_progress_percent_text(detail.week_ratio),
+                        detail.week_day_index
+                    ),
+                    ratio: detail.week_ratio,
+                    tone: BarTone::Accent,
+                },
+                FlyoutBlock::ProgressBar {
+                    label: month_name,
+                    value_text: format!(
+                        "{} · {}/{}",
+                        day_progress_percent_text(detail.month_ratio),
+                        detail.day_of_month,
+                        detail.days_in_month
+                    ),
+                    ratio: detail.month_ratio,
+                    tone: BarTone::Accent,
+                },
+                FlyoutBlock::ProgressBar {
+                    label: loc::t("DayProgressYear"),
+                    value_text: format!(
+                        "{} · {}/{}",
+                        day_progress_percent_text(detail.year_ratio),
+                        detail.day_of_year,
+                        detail.days_in_year
+                    ),
+                    ratio: detail.year_ratio,
+                    tone: BarTone::Accent,
+                },
+            ],
+        }
+    }
+
+    /// Compact Bluetooth Battery flyout: per-device battery bar + icon-kind cycle button
+    /// (Auto / Mouse / Headset) persisted in `WirelessBatteryKindOverrides`, plus device
+    /// management controls and Windows Bluetooth Settings footer.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn build_bluetooth_battery_spec(
+        &self,
+        cfg: &DockSettings,
+        devices: &[BluetoothBatteryDevice],
+        selected: Option<&str>,
+        rename_value: String,
+        feedback: Option<&str>,
+        is_dark: bool,
+    ) -> FlyoutSpec {
+        let pal = design::palette(is_dark);
+        let low = setting_i64(cfg, "WirelessBatteryLowThreshold", 20) as u32;
+        let interval = wireless_poll_secs(cfg);
+        let listen_only = setting_bool(cfg, "WirelessBatteryListenOnly", false);
+        let loading = self.bt_battery.lock().is_ok_and(|g| g.loading);
+        let kind_overrides = telemetry::parse_bluetooth_kind_overrides(
+            setting_value(cfg, "WirelessBatteryKindOverrides").as_ref(),
+        );
+        let alias_for = |d: &BluetoothBatteryDevice| -> String {
+            setting_value(cfg, "WirelessDeviceAliases")
+                .and_then(|v| {
+                    let map = v.as_object()?.clone();
+                    map.iter()
+                        .find(|(key, _)| key.eq_ignore_ascii_case(&d.id))
+                        .or_else(|| map.iter().find(|(key, _)| key.as_str() == d.name))
+                        .and_then(|(_, alias)| alias.as_str().map(str::to_owned))
+                })
+                .unwrap_or_else(|| d.name.clone())
+        };
+
+        let mut blocks: Vec<FlyoutBlock> = Vec::new();
+        for (i, d) in devices.iter().enumerate() {
+            let shown = alias_for(d);
+            let stale = !d.is_live()
+                || d.sampled_at
+                    .is_none_or(|t| t.elapsed().as_secs() > interval * 2);
+            let charging = d.charging && !stale;
+            let pct_str = format_percent(d.percent);
+            let manual_kind = telemetry::lookup_bluetooth_kind_override(d, &kind_overrides);
+            let effective_kind = manual_kind.unwrap_or(d.kind);
+            let kind_badge = telemetry::bluetooth_kind_override_label(manual_kind);
+
+            let mut detail = if stale {
+                loc::t_fmt("WirelessBatteryStale", &[&pct_str])
+            } else if charging {
+                format!("{} · {}", d.source_label, loc::t("WirelessBatteryCharging"))
+            } else {
+                d.source_label.clone()
+            };
+            if let Some(spare) = d.secondary_level {
+                let spare_text = loc::t_fmt("WirelessBatterySpareDock", &[&spare.to_string()]);
+                detail = format!("{detail} · {spare_text}");
+            }
+
+            let is_selected = selected.map_or(i == 0, |id| id == d.id);
+            let glyph_color = if is_selected {
+                pal.accent
+            } else {
+                pal.text_secondary
+            };
+
+            blocks.push(FlyoutBlock::ProgressBar {
+                label: format!("{shown}{}", if charging { " ⚡" } else { "" }),
+                value_text: if stale {
+                    loc::t_fmt("WirelessBatteryStale", &[&pct_str])
+                } else {
+                    format!("{pct_str}{}", if charging { " ⚡" } else { "" })
+                },
+                ratio: (d.percent.min(100) as f32) / 100.0,
+                tone: BarTone::Level,
+            });
+            blocks.push(FlyoutBlock::GlyphActionRow {
+                id: 200 + i as u32,
+                glyph: effective_kind.fluent_glyph_u16(),
+                glyph_color,
+                title: shown,
+                subtitle: Some(detail),
+                badge: Some(kind_badge),
+            });
+        }
+        if blocks.is_empty() {
+            blocks.push(FlyoutBlock::Note(loc::t("WirelessBatteryNoDevices")));
+        }
+        if let Some(note) = feedback {
+            blocks.push(FlyoutBlock::Note(note.to_owned()));
+        } else if loading {
+            blocks.push(FlyoutBlock::Note(loc::t("WirelessBatteryRefresh")));
+        }
+        blocks.push(FlyoutBlock::Separator);
+        // C2 TextInput — device rename (1-64 chars).
+        blocks.push(FlyoutBlock::TextInput {
+            id: 50,
+            label: loc::t("WirelessBatteryRename"),
+            value: rename_value,
+            numeric: false,
+            min: 0.0,
+            max: 0.0,
+        });
+        blocks.push(FlyoutBlock::ToggleGrid(vec![(
+            7,
+            loc::t("WirelessBatteryListenOnlyLabel"),
+            loc::t(if listen_only {
+                "WirelessBatteryListenOnlyOn"
+            } else {
+                "WirelessBatteryListenOnlyOff"
+            }),
+            listen_only,
+        )]));
+        blocks.push(FlyoutBlock::ButtonBar(vec![
+            (1, loc::t("WirelessBatteryRefresh"), false),
+            (2, loc::t("WirelessBatteryHideDevice"), false),
+            (3, loc::t("WirelessBatteryRestoreIgnored"), false),
+        ]));
+        blocks.push(FlyoutBlock::ButtonBar(vec![
+            (
+                4,
+                format!("{} ({interval}s)", loc::t("WirelessBatteryIntervalButton")),
+                false,
+            ),
+            (
+                5,
+                format!(
+                    "{} ({})",
+                    loc::t("WirelessBatteryThresholdButton"),
+                    format_percent(low)
+                ),
+                false,
+            ),
+        ]));
+        blocks.push(FlyoutBlock::ButtonBar(vec![
+            (6, loc::t("WirelessBatteryCopyDiagnostics"), false),
+            (8, loc::t("QuickBluetoothSettings"), true),
+        ]));
+        FlyoutSpec {
+            title: loc::t("BluetoothBattery"),
+            subtitle: Some(loc::t_fmt(
+                "WirelessBatterySubtitle",
+                &[&interval.to_string(), &low.to_string()],
+            )),
+            width_dips: 312.0,
+            blocks,
+        }
+    }
+
     /// WS-1: `open_widget_flyout`'s return value means "persist settings and reload
     /// them live". Only a real `LiveEvent::Click` / `TextCommit` that actually
     /// changed a setting may return `true`; opening a flyout on hover must never
     /// do so (on the dock UI thread that chain blocks the WH_MOUSE_LL hook owner).
     pub(crate) fn flyout_settings_changed(id: &str, live_change: bool) -> bool {
-        live_change && matches!(id, "quicksettings" | "bluetoothbattery")
+        live_change && matches!(id, "quicksettings" | "bluetoothbattery" | "media")
     }
 }

@@ -1,5 +1,7 @@
 {
   "settings": {
+    "SettingDescDynamicIslandReplaceVolumeOsd": "Use the Dynamic Island volume overlay when you press the volume keys.",
+    "SettingDescTrayUseCustomMenu": "When off, right-clicking a background app opens its own tray menu.",
     "Settings": "Settings",
     "SettingsTitle": "OpenTaskbar settings",
     "ClockSettingsHeading": "Date and time settings",
@@ -713,6 +715,7 @@
     "AutoUpdateSettingDescription": "Download, verify, and apply updates automatically in the background."
   },
   "widgets": {
+    "DynamicIslandReplaceVolumeOsd": "Replace Windows volume overlay",
     "Widgets": "Widgets",
     "WidgetsDescription": "Install the widgets you want on the dock.",
     "WidgetSettings": "Widget settings",
@@ -1421,6 +1424,7 @@
     "StatsGpuShort": "GPU"
   },
   "dock": {
+    "TrayUseCustomMenu": "Use OpenTaskBar tray menu",
     "ResizeDockFromLeft": "Resize dock from left edge",
     "ResizeDockFromRight": "Resize dock from right edge",
     "ScrollDockHelp": "Hold Shift or Ctrl while using the mouse wheel, or drag with the middle button.",

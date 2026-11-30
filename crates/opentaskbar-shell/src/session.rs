@@ -487,17 +487,20 @@ pub(crate) fn update_replacement_config(
     if !replacement_active() {
         return false;
     }
-    // A zero HWND means "keep the bound dock" (settings reload before the
-    // replacement session exists); a non-zero HWND must match the session's
-    // dock so a stale caller cannot retarget an active recovery session.
+    // A zero HWND keeps the bound dock. An explicit HWND must match the
+    // session's dock so a stale caller cannot retarget recovery.
     if dock_hwnd != 0 && state.config.dock_hwnd != dock_hwnd {
         return false;
     }
-    state.config.auto_hide = auto_hide;
-    state.config.desired_total_px = desired_total_px;
-    if dock_hwnd != 0 {
-        state.config.dock_hwnd = dock_hwnd;
+    let config = ReplacementConfig {
+        dock_hwnd: state.config.dock_hwnd,
+        auto_hide,
+        desired_total_px,
+    };
+    if state.config == config {
+        return false;
     }
+    state.config = config;
     true
 }
 

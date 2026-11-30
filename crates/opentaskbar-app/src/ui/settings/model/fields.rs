@@ -143,12 +143,25 @@ impl SettingsView {
         key: &'static str,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        self.extra_bool_switch(id, t, key, false, cx)
+    }
+
+    /// Toggle switch bound to a boolean `extra` key with an explicit default, so a setting whose
+    /// documented default is ON reads as ON before the user has ever flipped it.
+    pub(crate) fn extra_bool_switch(
+        &self,
+        id: &'static str,
+        t: &UiTheme,
+        key: &'static str,
+        default: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         ios_switch(
             id,
             t,
-            widgets::setting_bool(&self.settings, key, false),
+            widgets::setting_bool(&self.settings, key, default),
             cx.listener(move |this, _, _, cx| {
-                let next = !widgets::setting_bool(&this.settings, key, false);
+                let next = !widgets::setting_bool(&this.settings, key, default);
                 widgets::set_setting(&mut this.settings, key, serde_json::Value::Bool(next));
                 this.auto_save(cx);
             }),

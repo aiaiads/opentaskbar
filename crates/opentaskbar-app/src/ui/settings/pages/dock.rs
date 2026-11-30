@@ -316,7 +316,11 @@ impl SettingsView {
                 loc::t("StartButtonPlacement"),
                 start_placement_dd,
             ),
-            self.target_row(
+        ]);
+        // The widget-order slot only exists for an in-widgets start button: hiding the row
+        // everywhere else removes a control that had no visible effect.
+        if self.settings.start_placement == StartButtonPlacement::InWidgets {
+            layout_rows.push(self.target_row(
                 "StartWidgetIndex",
                 t,
                 Some("\u{E9A6}"),
@@ -331,7 +335,9 @@ impl SettingsView {
                     |s, v| s.start_widget_index = v,
                     cx,
                 ),
-            ),
+            ));
+        }
+        layout_rows.extend([
             self.target_row(
                 "DockScale",
                 t,
@@ -741,6 +747,25 @@ impl SettingsView {
                             t,
                             self.settings.show_tray_button,
                             |s| &mut s.show_tray_button,
+                            cx,
+                        ),
+                    ),
+                    // Right-click source for the tray apps button: OpenTaskBar's own menu (ON)
+                    // or each background app's native tray context menu (OFF).
+                    self.target_row_desc(
+                        "TrayUseCustomMenu",
+                        t,
+                        Some("\u{E700}"),
+                        t_or("TrayUseCustomMenu", "Use OpenTaskBar tray menu"),
+                        t_or(
+                            "SettingDescTrayUseCustomMenu",
+                            "Off: right-clicking a background app opens that app's own tray menu, like the Windows taskbar.",
+                        ),
+                        self.extra_bool_switch(
+                            "sw-tray-custom-menu",
+                            t,
+                            "TrayUseCustomMenu",
+                            false,
                             cx,
                         ),
                     ),

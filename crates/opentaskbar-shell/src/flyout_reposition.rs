@@ -17,7 +17,7 @@
 //!   [`open_start_via_syscommand`] posts `SC_TASKLIST` **without blocking**.
 //!
 //! Generation ownership is strict: `mark_opened()` is fired only by the
-//! UNCLOAKED hook, *after* the new anchor worker has been scheduled, so a
+//! UNCLOAKED hook, *before* the new anchor worker is scheduled, so a
 //! verification step can never cancel that worker. Verification of a shell
 //! open (and its `VK_LWIN` fallback) runs on a worker thread and never touches
 //! the generation counter. A delayed close carries a token/HWND guard so it
@@ -53,8 +53,6 @@ pub use workers::{reposition_flyout, reposition_start};
 use crate::flyout_writer;
 #[cfg(test)]
 use discovery::{cache_entry_fresh, cached_process_exe_with, is_window_live, pid_exe_cache};
-#[cfg(test)]
-use geometry::compute_target_with_alignment;
 #[cfg(test)]
 use model::{
     CONTROL_CENTER_ATTEMPTS, CONTROL_CENTER_DELAY_MS, CONTROL_CENTER_REASSERT_MS,

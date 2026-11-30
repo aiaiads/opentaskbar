@@ -322,3 +322,34 @@ fn was_open_at_press_public_api_stays_available_for_ws8() {
     assert!(was_open_at_press_with(true, now));
     assert!(!was_open_at_press_with(false, now));
 }
+
+#[test]
+fn opened_notifications_are_debounced_per_hwnd_within_100ms() {
+    let base = Instant::now();
+    let mut last = None;
+
+    assert!(should_notify_opened(&mut last, 0x1001, base));
+    // Rapid Win-key spam bursts on the same HWND within 100 ms are coalesced.
+    assert!(!should_notify_opened(
+        &mut last,
+        0x1001,
+        base + Duration::from_millis(20)
+    ));
+    assert!(!should_notify_opened(
+        &mut last,
+        0x1001,
+        base + Duration::from_millis(99)
+    ));
+    // At 100 ms the next open passes through.
+    assert!(should_notify_opened(
+        &mut last,
+        0x1001,
+        base + OPENED_DEBOUNCE
+    ));
+    // A distinct Start HWND is never suppressed by another HWND's burst.
+    assert!(should_notify_opened(
+        &mut last,
+        0x2002,
+        base + OPENED_DEBOUNCE + Duration::from_millis(10)
+    ));
+}

@@ -200,8 +200,15 @@ impl SettingsView {
             String::new()
         };
         let initial_theme_name_len = initial_theme_name.encode_utf16().count();
+        // `--settings-widget <id>` opens Settings straight on the Widgets page with that card
+        // (and only that card) expanded, instead of dropping the user on the Dock page.
+        let deep_link_widget = settings_widget_deep_link(std::env::args().skip(1));
         let mut view = Self {
-            page: SettingsPage::Dock,
+            page: if deep_link_widget.is_some() {
+                SettingsPage::Widgets
+            } else {
+                SettingsPage::Dock
+            },
             focus,
             search_text: String::new(),
             search_selection: 0..0,
@@ -218,7 +225,7 @@ impl SettingsView {
             saved_settings: settings.clone(),
             settings,
             widget_runtime,
-            expanded_widget: None,
+            expanded_widget: deep_link_widget,
             open_dropdown: None,
             startup_enabled,
             startup_status: startup_error.map(loc::t).unwrap_or_default(),

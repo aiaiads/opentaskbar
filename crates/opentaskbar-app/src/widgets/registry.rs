@@ -247,7 +247,7 @@ pub const BUILTINS: &[WidgetDescriptor] = &[
         "WidgetDayProgress",
         "Time & Weather",
         102.0,
-        false,
+        true,
         false,
         HardwareNeed::None,
         ShrinkPriority::First,
@@ -314,7 +314,7 @@ pub const BUILTINS: &[WidgetDescriptor] = &[
         "WidgetBluetoothBattery",
         "System & Hardware",
         78.0,
-        false,
+        true,
         true,
         HardwareNeed::Bluetooth,
         ShrinkPriority::Normal,
@@ -415,7 +415,7 @@ pub const BUILTINS: &[WidgetDescriptor] = &[
         "WidgetMedia",
         "Media & Controls",
         244.0,
-        false,
+        true,
         false,
         HardwareNeed::Audio,
         ShrinkPriority::Normal,
@@ -671,18 +671,31 @@ pub fn weather_width_dips(compact: bool) -> f32 {
     if compact { 152.0 } else { 196.0 }
 }
 
-/// Dynamic Storage chip width from fixed drives only + compact mode.
+/// Dynamic Storage chip width from fixed drives only + compact mode (`primary_only`).
 pub fn storage_width_dips(fixed_drive_count: usize, compact: bool) -> f32 {
+    storage_width_dips_for(fixed_drive_count, compact, false)
+}
+
+/// Dynamic Storage chip width distinguishing `StorageCompactMode` (`primary_only`: show only
+/// primary drive `C:`) from `WidgetDensity::Compact` (`density_compact`: keep all drives up to 3
+/// in a narrower `C: 48%  D: 53%` layout without the verbose `240 / 465 GB` subtitle).
+pub fn storage_width_dips_for(
+    fixed_drive_count: usize,
+    primary_only: bool,
+    density_compact: bool,
+) -> f32 {
     if fixed_drive_count == 0 {
         return 76.0;
     }
-    let shown = if compact {
+    let shown = if primary_only {
         1
     } else {
         fixed_drive_count.clamp(1, 3)
     };
-    if compact {
-        104.0
+    if primary_only {
+        if density_compact { 84.0 } else { 104.0 }
+    } else if density_compact {
+        (shown as f32 * 68.0 + 16.0).max(84.0)
     } else {
         (shown as f32 * 108.0 + 16.0).max(118.0)
     }

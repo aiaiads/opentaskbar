@@ -33,6 +33,7 @@ fn matches_pin_supports_guid_path_and_legacy_uid() {
         executable_path: r"C:\Apps\Tray.exe".to_owned(),
         guid: Some(GUID.to_lowercase()),
         uid: Some(7),
+        is_promoted: false,
     };
     assert!(matches_pin(
         &info,
@@ -58,6 +59,7 @@ fn path_only_icon_does_not_match_guid_key() {
         executable_path: r"C:\Apps\Tray.exe".to_owned(),
         guid: None,
         uid: None,
+        is_promoted: false,
     };
     assert!(matches_pin(&info, r"path:c:\apps\tray.exe"));
     assert!(!matches_pin(
@@ -137,6 +139,7 @@ fn new_raw_path_pin_resolves_to_its_hosted_icon() {
         executable_path: r"C:\Apps\Tray.exe".to_owned(),
         guid: Some(GUID.to_lowercase()),
         uid: Some(9),
+        is_promoted: true,
     };
     // Raw paths are what DockSettings stores for new pins.
     assert!(matches_pin(&info, r"C:\Apps\Tray.EXE"));
@@ -159,11 +162,24 @@ fn registry_icon_record_keeps_system32_apps_but_drops_helpers() {
         Some("Windows Security"),
         Some(GUID),
         Some(3),
+        true,
         &folders,
     )
     .expect("System32 tray icons are legitimate");
     assert_eq!(record.name, "Windows Security");
     assert_eq!(record.key, format!("guid:{}", GUID.to_lowercase()));
+    assert!(record.is_promoted);
+
+    let unpromoted = registry_icon_record(
+        Some(r"C:\Apps\Discord.exe"),
+        Some("Discord"),
+        None,
+        None,
+        false,
+        &folders,
+    )
+    .expect("normal tray app");
+    assert!(!unpromoted.is_promoted);
 
     for helper in [
         r"C:\Windows\explorer.exe",
@@ -171,15 +187,16 @@ fn registry_icon_record_keeps_system32_apps_but_drops_helpers() {
         r"C:\Apps\OpenTaskBar.exe",
         r"C:\Windows\SystemApps\Microsoft.Windows.Cortana_cw5n1h2txyewy\SearchHost.exe",
     ] {
-        assert!(registry_icon_record(Some(helper), None, None, None, &folders).is_none());
+        assert!(registry_icon_record(Some(helper), None, None, None, false, &folders).is_none());
     }
-    assert!(registry_icon_record(None, None, None, None, &folders).is_none());
+    assert!(registry_icon_record(None, None, None, None, false, &folders).is_none());
     assert!(
         registry_icon_record(
             Some(r"{11111111-2222-3333-4444-555555555555}\app.exe"),
             None,
             None,
             None,
+            false,
             &folders
         )
         .is_none()
@@ -194,6 +211,7 @@ fn legacy_uid_mismatch_does_not_match_icon() {
         executable_path: r"C:\Apps\Tray.exe".to_owned(),
         guid: None,
         uid: Some(7),
+        is_promoted: false,
     };
     assert!(matches_pin(&info, r"path:c:\apps\tray.exe|*"));
     assert!(!matches_pin(&info, r"path:c:\apps\tray.exe|8"));

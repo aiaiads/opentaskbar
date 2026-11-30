@@ -48,10 +48,11 @@ impl SettingsView {
         };
 
         let mut status_controls = div()
+            .w_full()
+            .min_w_0()
             .flex()
             .flex_wrap()
             .items_center()
-            .justify_end()
             .gap(px(6.0))
             .child(badge(
                 t,
@@ -98,7 +99,9 @@ impl SettingsView {
             ));
         }
         rows.push(
-            setting_row_desc(
+            // Badge + Test/Refresh + Open usage page are three wide items; stacking keeps them
+            // below the row title instead of squeezing the label out of the second column.
+            setting_row_stack(
                 t,
                 Some("\u{E99A}"),
                 loc::t("AiUsageAccountLabel"),
@@ -303,11 +306,15 @@ impl SettingsView {
 
             let focus_for_click = focus_handle.clone();
             let focus_for_keys = focus_handle.clone();
+            // Flexible instead of a rigid 210 px box: the field shares the action bar with Save
+            // and Clear and must be able to give width back when the card is narrow.
             let secret_inner = div()
                 .id(SharedString::from(format!("ai-secret-input-{wid}")))
                 .track_focus(&focus_handle)
                 .tab_index(0)
-                .w(px(210.0))
+                .flex_1()
+                .min_w(px(150.0))
+                .max_w(px(260.0))
                 .h(px(28.0))
                 .px(px(9.0))
                 .flex()
@@ -347,16 +354,17 @@ impl SettingsView {
             };
 
             rows.push(
-                setting_row_desc(
+                setting_row_stack(
                     t,
                     Some("\u{E8D7}"),
                     loc::t("AiUsageApiKeyLabel"),
                     key_desc,
                     div()
+                        .w_full()
+                        .min_w_0()
                         .flex()
                         .flex_wrap()
                         .items_center()
-                        .justify_end()
                         .gap(px(6.0))
                         .child(secret_input)
                         .child(button_with_state(

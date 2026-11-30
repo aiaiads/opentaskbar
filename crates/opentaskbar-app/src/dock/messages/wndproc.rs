@@ -220,6 +220,8 @@ pub unsafe extern "system" fn wnd_proc(
                 || state.hovered_stack.is_some()
                 || state.hovered_widget.is_some()
                 || state.hovered_scroll.is_some()
+                || state.widget_drag.is_some()
+                || state.stack_drag.is_some()
             {
                 IDC_HAND
             } else {
@@ -349,6 +351,9 @@ pub unsafe extern "system" fn wnd_proc(
             // Capture can be lost without a matching button-up (window teardown,
             // another app calling SetCapture). Never keep claiming hit-tests.
             clear_capture();
+            if state.cancel_widget_or_stack_drag() {
+                state.update_visuals();
+            }
             0
         }
         WM_RBUTTONUP => {
@@ -432,12 +437,19 @@ pub unsafe extern "system" fn wnd_proc(
                 state.dpi,
             );
             if crate::dock::autohide::edge_reveal_requested(at_edge, state.target_hidden) {
-                // Hittable again the moment reveal starts; the normal evaluation
-                // keeps it revealed while the pointer stays in the trigger band.
-                state.target_hidden = false;
-                state.ensure_animation();
+                // Hittable again the moment reveal starts; `set_target_hidden` keeps
+                // `HIDDEN_DOCK_COUNT` synchronized before `evaluate_auto_hide` runs.
+                state.set_target_hidden(false);
                 state.evaluate_auto_hide();
             }
+            0
+        }
+        WM_APP_WIN_SLOT => {
+            state.activate_slot_by_hotkey(wparam, lparam != 0);
+            0
+        }
+        WM_APP_VOLUME_KEY => {
+            state.handle_volume_key(wparam);
             0
         }
         WM_APP_SETTINGS_RELOAD => {
@@ -688,7 +700,16 @@ pub unsafe extern "system" fn wnd_proc(
             0
         }
         WM_TIMER if wparam == TIMER_WIDGETS => {
-            if state.is_suspended() || dynamic_island::is_modal_flyout_active() {
+            if state.is_suspended() {
+                return 0;
+            }
+            if dynamic_island::is_modal_flyout_active() {
+                if state.tick_and_repaint_running_timer_chips() {
+                    state.update_visuals();
+                }
+                return 0;
+            }
+            if state.widget_drag.is_some_and(|d| d.active) {
                 return 0;
             }
             if state.refresh_widgets() {
@@ -712,7 +733,16 @@ pub unsafe extern "system" fn wnd_proc(
             0
         }
         WM_TIMER if wparam == TIMER_WIDGET_ANIM => {
-            if state.is_suspended() || dynamic_island::is_modal_flyout_active() {
+            if state.is_suspended() {
+                return 0;
+            }
+            if dynamic_island::is_modal_flyout_active() {
+                if state.tick_and_repaint_running_timer_chips() {
+                    state.update_visuals();
+                }
+                return 0;
+            }
+            if state.widget_drag.is_some_and(|d| d.active) {
                 return 0;
             }
             if effective_animations_enabled(
@@ -1092,6 +1122,7 @@ impl DockState {
                         }
                     }
                 }
+                WidgetContextAction::OpenSettings => spawn_settings_for_widget(wid),
                 WidgetContextAction::Dock(act) => self.execute_context_action(act),
                 WidgetContextAction::None => {}
             }
@@ -1360,9 +1391,10 @@ impl DockState {
             ContextAction::Terminal => pins::launch("wt.exe".to_owned()),
             ContextAction::TerminalAdmin => pins::launch_elevated("wt.exe".to_owned()),
             ContextAction::RunDialog => opentaskbar_shell::taskbar::open_run_dialog(),
-            ContextAction::Notifications => {
+            ContextAction::Notifications => opentaskbar_shell::taskbar::open_notifications(),
+            ContextAction::ControlCenter => {
                 self.request_flyout_anchor(FlyoutKind::ControlCenter);
-                opentaskbar_shell::taskbar::open_notifications();
+                opentaskbar_shell::taskbar::open_control_center();
             }
             ContextAction::DeviceManager => pins::launch("devmgmt.msc".to_owned()),
             ContextAction::DiskManagement => pins::launch("diskmgmt.msc".to_owned()),
@@ -1392,7 +1424,12 @@ impl DockState {
                 );
             }
             ContextAction::ShowDesktop => opentaskbar_shell::taskbar::show_desktop(),
-            ContextAction::RestoreTaskbar => opentaskbar_shell::taskbar::restore_from_journal(),
+            ContextAction::RestoreTaskbar => {
+                REBUILD_DOCKS.store(false, Ordering::SeqCst);
+                opentaskbar_shell::taskbar::end_replacement();
+                opentaskbar_shell::taskbar::restore_from_journal();
+                unsafe { PostQuitMessage(0) };
+            }
             ContextAction::Exit => {
                 REBUILD_DOCKS.store(false, Ordering::SeqCst);
                 opentaskbar_shell::taskbar::end_replacement();
@@ -1461,6 +1498,73 @@ impl DockState {
         }
     }
 
+    /// Activates, cycles, or launches the dock slot at `idx` (`Win+1..9`, with `Shift`
+    /// launching a new instance, matching Windows's native taskbar shortcuts).
+    pub(crate) fn activate_slot_by_hotkey(&mut self, idx: usize, shift: bool) {
+        let animations_on = self.animations_effective();
+        let Some(slot) = self.slots.get_mut(idx) else {
+            return;
+        };
+        let group_index = slot.group_index;
+        let is_foreground = slot.is_foreground;
+        let hwnds = slot.hwnds();
+        let identities: Vec<(usize, u32)> = slot.windows.iter().map(|w| (w.hwnd, w.pid)).collect();
+        let launch_path = slot.launch_path.clone();
+        if animations_on {
+            slot.press_scale = slot.press_scale.min(0.92);
+            slot.press_vel = slot.press_vel.min(-1.8);
+            if hwnds.is_empty() || shift {
+                slot.bounce_started = Some(Instant::now());
+                slot.bounce_kind = BounceKind::Launch;
+            } else if hwnds.len() == 1 && unsafe { IsIconic(hwnds[0] as HWND) != 0 } {
+                slot.bounce_started = Some(Instant::now());
+                slot.bounce_kind = BounceKind::Restore;
+            } else {
+                slot.bounce_started = None;
+            }
+        }
+        self.ensure_animation();
+        self.update_visuals();
+
+        if let Some(gidx) = group_index {
+            self.open_group_flyout(gidx, &launch_path);
+            return;
+        }
+        if shift || hwnds.is_empty() {
+            pins::launch_app(launch_path, hwnds.first().copied(), false);
+        } else if hwnds.len() > 1 && is_foreground {
+            tracker::cycle_windows(&hwnds, false);
+        } else if !tracker::activate_or_toggle_verified(&identities) {
+            pins::launch_app(launch_path, hwnds.first().copied(), false);
+        }
+    }
+
+    /// Handles intercepted hardware volume keys (`VK_VOLUME_UP/DOWN/MUTE`) via Core Audio
+    /// and immediately triggers the Dynamic Island Volume HUD animation.
+    pub(crate) fn handle_volume_key(&mut self, action: usize) {
+        match action {
+            VOLUME_KEY_UP => widgets::adjust_audio_volume(2),
+            VOLUME_KEY_DOWN => widgets::adjust_audio_volume(-2),
+            VOLUME_KEY_MUTE => widgets::toggle_audio_mute(),
+            _ => return,
+        }
+        let (vol, muted) = widgets::get_audio_state();
+        self.widget_runtime.audio_vol = vol;
+        self.widget_runtime.audio_muted = muted;
+        self.widget_runtime.tooltip_text = None;
+        if self.settings.dynamic_island_enable
+            && self.settings.hud_volume_enabled()
+            && let Some(island) = self.dynamic_island.as_mut()
+        {
+            let event =
+                dynamic_island::make_volume_hud_event(vol.min(100) as u8, muted, &self.settings);
+            island.push_hud_event(event);
+        }
+        let _ = self.refresh_widgets();
+        self.tooltip_cache = None;
+        self.update_visuals();
+    }
+
     /// Keyboard navigation over dock items: Tab/arrows move focus, Escape closes any
     /// transient island/flyout/stack and returns focus to the originating dock item.
     pub(crate) fn handle_key_down(&mut self, vk: u16) {
@@ -1472,12 +1576,16 @@ impl DockState {
                     self.settings.reveal_dock_on_win_key,
                     self.settings.auto_hide,
                 ) {
-                    self.target_hidden = false;
-                    self.ensure_animation();
+                    self.set_target_hidden(false);
                 }
                 self.evaluate_auto_hide();
             }
             VK_ESCAPE => {
+                if self.cancel_widget_or_stack_drag() {
+                    release_capture(CAP_LEFT);
+                    self.update_visuals();
+                    return;
+                }
                 let mut closed_transient =
                     escape_closes_transient(false, false, self.island.expanded);
                 if closed_transient {
