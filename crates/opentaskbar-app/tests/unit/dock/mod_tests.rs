@@ -381,6 +381,7 @@ fn compact_pins_fit_before_the_background_button_and_overflow_on_narrow_monitors
     let count = visible_tray_pin_count(&settings, 3, 570.0);
     assert!(count > 0 && count < settings.user_pinned_background_apps.len());
     assert_eq!(visible_tray_pin_count(&settings, 3, 1920.0), 12);
+    assert!(visible_tray_pin_count(&settings, 80, 900.0) > 0);
     let tray = (500.0, 20.0, 500.0 + base, 70.0);
     let gap = widget_gap(&settings);
     let last = tray_pin_rect(tray, cell, gap, count, count - 1);

@@ -509,7 +509,7 @@ pub unsafe extern "system" fn wnd_proc(
             match wparam as i32 {
                 HOTKEY_LAUNCHER_ID => {
                     state.request_flyout_anchor(FlyoutKind::Search);
-                    opentaskbar_shell::taskbar::open_search();
+                    opentaskbar_shell::taskbar::open_search_with_owner(state.hwnd);
                 }
                 HOTKEY_DOCK_ID => {
                     // The dock hotkey starts keyboard navigation (Tab / arrows move
@@ -1353,7 +1353,7 @@ impl DockState {
         match action {
             ContextAction::Search => {
                 self.request_flyout_anchor(FlyoutKind::Search);
-                opentaskbar_shell::taskbar::open_search();
+                opentaskbar_shell::taskbar::open_search_with_owner(self.hwnd);
             }
             ContextAction::ApplyProfile(idx) => {
                 if let Some(profile) = self.settings.profiles.get(idx) {
