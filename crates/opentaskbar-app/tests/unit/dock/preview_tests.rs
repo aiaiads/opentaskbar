@@ -76,7 +76,25 @@ fn visible_card_count_caps_and_reports_overflow_on_narrow_and_large_sets() {
 
 #[test]
 fn peek_timing_matches_reference() {
-    assert_eq!(super::super::layout::PREVIEW_GRACE_MS, 250);
+    assert_eq!(super::super::layout::PREVIEW_GRACE_MS, 100);
     assert_eq!(super::super::layout::PREVIEW_DELAY_MS, 500);
     assert_eq!(super::super::layout::PREVIEW_FADE_MS, 140);
+}
+
+/// Regression: the first-hover preview grace must stay a small debounce, far
+/// below the old 250 ms that made thumbnails feel late, but never zero so
+/// fast pointer sweeps across the dock do not flicker a preview per icon.
+#[test]
+fn preview_grace_is_short_but_nonzero() {
+    const OLD_GRACE_MS: u64 = 250;
+    let grace = super::super::layout::PREVIEW_GRACE_MS;
+    assert!(grace > 0, "grace must debounce fast sweeps");
+    assert!(
+        grace <= 120,
+        "grace must stay in the responsive 80-120 ms range, got {grace}"
+    );
+    assert!(
+        grace <= OLD_GRACE_MS / 2,
+        "grace must be meaningfully below the old {OLD_GRACE_MS} ms, got {grace}"
+    );
 }

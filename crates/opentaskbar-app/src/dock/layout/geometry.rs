@@ -28,7 +28,14 @@ pub const LLKHF_ALTDOWN: u32 = 0x20;
 pub const CORE_WINDOW_CLASS: &str = "windows.ui.core.corewindow";
 pub const HOVER_INTENT_MS: u64 = 350;
 pub const DRAG_HOVER_MS: u64 = 450;
-pub const PREVIEW_GRACE_MS: u64 = 250;
+/// First-hover debounce before the thumbnail preview is shown.
+///
+/// 100 ms keeps a short grace so a fast sweep across the dock does not flicker
+/// previews on every icon, but is well below the old 250 ms (which made the
+/// preview feel late given that DWM thumbnails are only registered after the
+/// popup is shown). Preview-to-preview switching is already instant, so only
+/// the first show pays this cost.
+pub const PREVIEW_GRACE_MS: u64 = 100;
 pub const PREVIEW_DELAY_MS: u64 = 500;
 pub const PREVIEW_FADE_MS: u64 = 140;
 pub const ISLAND_ANIM_MS: u64 = 180;
