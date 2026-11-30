@@ -139,10 +139,14 @@ static STATE: Mutex<Inner> = Mutex::new(Inner {
     start_window: 0,
     closed_window: 0,
 });
+/// Dock and live Start-button rect captured at press time. Kept separate from
+/// `Inner` because the open/close state tests construct `Inner` directly.
+static PRESSED_ORIGIN: Mutex<(usize, (i32, i32, i32, i32))> = Mutex::new((0, (0, 0, 0, 0)));
 static CLOAK_HOOK: AtomicIsize = AtomicIsize::new(0);
 static FOREGROUND_HOOK: AtomicIsize = AtomicIsize::new(0);
 static INSTALL: Mutex<()> = Mutex::new(());
-static ON_OPENED: Mutex<Option<fn(usize)>> = Mutex::new(None);
+type OpenedCallback = fn(usize, usize);
+static ON_OPENED: Mutex<Option<OpenedCallback>> = Mutex::new(None);
 
 /// Host identity is stable per PID, so the expensive process query is cached
 /// for a short window. `is_open_now()` walks host windows from a WinEvent hook,
@@ -564,17 +568,19 @@ fn remember_start_window(hwnd: HWND) {
 }
 
 /// Registers the callback fired on UNCLOAKED (used to reposition the flyout).
-pub fn on_opened(cb: fn(usize)) {
+/// The second argument is the dock HWND that owned the clicked Start button, so
+/// the anchor can be selected from the right dock on multi-monitor setups.
+pub fn on_opened(cb: fn(usize, usize)) {
     if let Ok(mut callback) = ON_OPENED.lock() {
         *callback = Some(cb);
     }
 }
 
-fn notify_opened(hwnd: usize) {
+fn notify_opened(hwnd: usize, dock_hwnd: usize) {
     let callback = ON_OPENED.lock().ok().and_then(|slot| *slot);
     if let Some(callback) = callback {
         // Never let a managed callback panic across the WinEvent boundary.
-        let _ = catch_unwind(|| callback(hwnd));
+        let _ = catch_unwind(|| callback(hwnd, dock_hwnd));
     }
 }
 
@@ -595,7 +601,8 @@ unsafe extern "system" fn on_cloak_event(
             // Win10 animates from a tiny rect: accept the event on PID/class
             // identity alone instead of discarding it via a rect>100 filter.
             remember_start_window(hwnd);
-            notify_opened(hwnd as usize);
+            let dock_hwnd = PRESSED_ORIGIN.lock().map(|origin| origin.0).unwrap_or(0);
+            notify_opened(hwnd as usize, dock_hwnd);
             mark_open();
             return;
         }
@@ -752,8 +759,43 @@ pub fn on_dock_activated() {
 /// Snapshots the Start button press time so a click can attribute a cloak that
 /// happens just before or just after the press to the same gesture.
 pub fn note_press(now: Instant) {
+    note_press_with_owner(now, 0, (0, 0, 0, 0));
+}
+
+/// Same as `note_press`, but also records the dock and the *live* Start button
+/// screen rect at press time. `on_opened` uses the owner to pick the clicked
+/// dock; the rect keeps the flyout on the magnified button cell the user hit.
+pub fn note_press_with_owner(now: Instant, dock_hwnd: usize, button_anchor: (i32, i32, i32, i32)) {
     if let Ok(mut state) = STATE.lock() {
         state.pressed_at = Some(now);
+    }
+    if let Ok(mut origin) = PRESSED_ORIGIN.lock() {
+        *origin = (dock_hwnd, button_anchor);
+    }
+}
+
+/// `(dock hwnd, clicked Start button screen rect)` captured at the last press.
+/// Anchors are only meaningful while a Start press is in flight; callers must
+/// validate the rect before using it.
+pub fn pressed_start_anchor() -> (usize, (i32, i32, i32, i32)) {
+    PRESSED_ORIGIN
+        .lock()
+        .map(|origin| *origin)
+        .unwrap_or((0, (0, 0, 0, 0)))
+}
+
+/// Pure anchor choice for `on_opened`: a valid clicked-button rect always wins
+/// over a resting registry rect. An invalid click rect (hidden button, stale
+/// geometry) falls back to the registry entry for the owning dock.
+#[must_use]
+pub fn choose_start_anchor(
+    clicked: (i32, i32, i32, i32),
+    dock_anchor: (i32, i32, i32, i32),
+) -> (i32, i32, i32, i32) {
+    if clicked.2 > clicked.0 && clicked.3 > clicked.1 {
+        clicked
+    } else {
+        dock_anchor
     }
 }
 
@@ -789,6 +831,11 @@ fn reset_inner(state: &mut Inner) {
 pub fn reset() {
     if let Ok(mut state) = STATE.lock() {
         reset_inner(&mut state);
+    }
+    // A Win-key open has no dock press; do not reuse a stale clicked-dock
+    // anchor from an earlier gesture.
+    if let Ok(mut origin) = PRESSED_ORIGIN.lock() {
+        *origin = (0, (0, 0, 0, 0));
     }
 }
 

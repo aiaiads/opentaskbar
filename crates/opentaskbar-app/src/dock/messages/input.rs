@@ -489,7 +489,11 @@ impl DockState {
         if shell == ShellButton::Start {
             use crate::platform::start_menu_state;
             let now = Instant::now();
-            start_menu_state::note_press(now);
+            // Capture the *live* Start button rect (magnified cell under the
+            // pointer), not the resting whole-window rect. `on_opened` resolves
+            // this anchor through the dock that was clicked.
+            let anchor = self.live_shell_button_screen_anchor(ShellButton::Start);
+            start_menu_state::note_press_with_owner(now, self.hwnd, anchor);
             let was_open = start_menu_state::is_open() || start_menu_state::was_open_at_press(now);
             self.pressed_shell_start_was_open = was_open;
             if !was_open {
@@ -643,6 +647,13 @@ impl DockState {
             start_menu_state::reset();
             restore_app_foreground(self.start_restore_hwnd, hwnd);
         } else {
+            // `handle_lbutton_up` refreshes resting anchors before reaching
+            // here; republish the rect captured at press so the flyout targets
+            // the clicked (possibly magnified) button, not a whole-window rect.
+            let (owner, clicked) = start_menu_state::pressed_start_anchor();
+            if owner == self.hwnd && clicked.2 > clicked.0 && clicked.3 > clicked.1 {
+                publish_shell_button_anchor(self.hwnd, FlyoutKind::Start, clicked);
+            }
             // `open_start_via_syscommand` already verifies the open and falls
             // back to VK_LWIN internally — a second chord here would toggle it
             // straight back closed.

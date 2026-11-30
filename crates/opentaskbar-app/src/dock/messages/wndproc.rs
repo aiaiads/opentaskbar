@@ -829,8 +829,22 @@ impl DockState {
         my: f32,
     ) -> Option<crate::ui::menu::MenuAnchor> {
         let base = self.dock_menu_anchor()?;
-        let idx = self.app_slot_at(mx, my)?;
         let pill = self.visible_pill_screen_rect()?;
+        // Shell buttons have no app slot; anchor the menu to the clicked cell
+        // instead of falling back to GetCursorPos with a whole-pill rect.
+        if let Some(shell) = self.hit_shell_button(mx, my) {
+            let anchor = self.live_shell_button_screen_anchor(shell);
+            return Some(crate::ui::menu::MenuAnchor {
+                visible_rect: windows::Win32::Foundation::RECT {
+                    left: anchor.0,
+                    top: anchor.1,
+                    right: anchor.2,
+                    bottom: anchor.3,
+                },
+                edge: base.edge,
+            });
+        }
+        let idx = self.app_slot_at(mx, my)?;
         let (pill_left, _, _, _) = self.live_pill_geometry();
         let center = self.live_slot_center_x(idx);
         let cx = pill.left + ((center - pill_left) * self.dpi).round() as i32;
@@ -1085,6 +1099,9 @@ impl DockState {
         }
 
         if self.hit_shell_button(mx, my) == Some(ShellButton::Start) {
+            // `handle_rbutton_up` wraps this in `with_explicit_menu_origin`
+            // with the click point and the *clicked button cell* anchor from
+            // `menu_anchor_for_click`, so the menu opens on the Start button.
             let act = win32::show_start_context_menu(
                 self.hwnd,
                 self.is_dark,

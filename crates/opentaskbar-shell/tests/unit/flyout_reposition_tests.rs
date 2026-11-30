@@ -28,17 +28,31 @@ fn target(anchor: Anchor, w: i32, h: i32, work: Anchor, edge: DockEdge, dpi: u32
 }
 
 #[test]
-fn centered_taskbar_centers_start_over_the_monitor() {
+fn centered_taskbar_still_follows_the_clicked_start_button() {
+    // Anchor near the middle of the work area so the popup is not clamped by
+    // the work-area margin; that would hide any anchor-driven horizontal move.
     let anchor = Anchor {
-        left: 100,
+        left: 900,
         top: 1000,
-        right: 160,
+        right: 960,
         bottom: 1040,
     };
-    assert_eq!(
-        target(anchor, 640, 724, work(), DockEdge::Bottom, 96),
-        (8, 264)
-    );
+    // A centered Win11 taskbar must not replace the button anchor with the
+    // whole work area — otherwise the flyout drifts away from the click.
+    let moved = Anchor {
+        left: anchor.left + 24,
+        right: anchor.right + 24,
+        ..anchor
+    };
+    let base = target(anchor, 640, 724, work(), DockEdge::Bottom, 96);
+    let shifted = target(moved, 640, 724, work(), DockEdge::Bottom, 96);
+    assert_eq!(shifted.0 - base.0, 24);
+    assert_eq!(shifted.1, base.1);
+    // Same guarantee on the monitor-sized canvas path.
+    let canvas_base = target(anchor, 1920, 1080, work(), DockEdge::Bottom, 96);
+    let canvas_shifted = target(moved, 1920, 1080, work(), DockEdge::Bottom, 96);
+    assert_eq!(canvas_shifted.0 - canvas_base.0, 24);
+    assert_eq!(canvas_shifted.1, canvas_base.1);
 }
 
 #[test]
@@ -115,16 +129,21 @@ fn dpi_scales_margin_and_gap() {
 #[test]
 fn full_screen_canvas_compensates_local_flyout_offset() {
     let anchor = Anchor {
-        left: 100,
+        left: 900,
         top: 1000,
-        right: 160,
+        right: 960,
         bottom: 1040,
     };
     assert!(is_full_screen_canvas(1920, work().width()));
+    let host_origin = target(anchor, 1920, 1080, work(), DockEdge::Bottom, 96);
+    // The visible panel's x is the host origin plus its local offset inside
+    // the canvas; it must center on the clicked button cell, not the monitor.
+    let visible_x = host_origin.0 + canvas_local_x(1920, 642, 12, false);
     assert_eq!(
-        target(anchor, 1920, 1080, work(), DockEdge::Bottom, 96),
-        (0, -80)
+        visible_x,
+        i32::midpoint(anchor.left, anchor.right) - 642 / 2
     );
+    assert_eq!(host_origin.1, -80);
 }
 
 #[test]
@@ -193,17 +212,23 @@ fn taskbar_alignment_shifts_canvas_local_x() {
     assert_eq!(canvas_local_x(1920, 642, 12, false), 639);
     assert_eq!(canvas_local_x(1920, 642, 12, true), 12);
     let anchor = Anchor {
-        left: 100,
+        left: 900,
         top: 1000,
-        right: 160,
+        right: 960,
         bottom: 1040,
     };
-    let centered =
-        compute_target_with_alignment(anchor, 1920, 1080, work(), DockEdge::Bottom, 96, false);
+    // Left alignment starts the visible panel at the button cell; centered
+    // alignment centers the panel on it. Both use the clicked button anchor.
     let left =
         compute_target_with_alignment(anchor, 1920, 1080, work(), DockEdge::Bottom, 96, true);
-    assert_eq!(centered.0, 0);
-    assert_eq!(left.0, 88);
+    assert_eq!(left.0, anchor.left - 12);
+    let centered =
+        compute_target_with_alignment(anchor, 1920, 1080, work(), DockEdge::Bottom, 96, false);
+    let visible_x = centered.0 + canvas_local_x(1920, 642, 12, false);
+    assert_eq!(
+        visible_x,
+        i32::midpoint(anchor.left, anchor.right) - 642 / 2
+    );
     assert_eq!(left.1, centered.1);
 }
 

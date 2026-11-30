@@ -1,8 +1,8 @@
 use super::{
     DropdownOption, Duration, Instant, SearchDebounce, SearchableDropdownState, SharedString,
     StepMode, clamp_scroll_top, compute_popover_placement, filter_dropdown_options,
-    fold_search_text, no_results_message, options_fingerprint, scroll_top_for_active, step_index,
-    visible_row_range,
+    fold_search_text, no_results_message, options_fingerprint, scroll_top_for_active,
+    scroll_top_from_wheel, step_index, visible_row_range,
 };
 
 #[test]
@@ -136,6 +136,50 @@ fn scroll_top_uses_one_bound_for_keyboard_and_wheel() {
     assert_eq!(clamp_scroll_top(120, 100, 8), 92);
     assert_eq!(clamp_scroll_top(3, 5, 8), 0);
     assert_eq!(clamp_scroll_top(0, 0, 8), 0);
+}
+
+#[test]
+fn wheel_delta_moves_rows_and_clamps_at_both_ends() {
+    // The virtualized list uses a 30 px row and a 6-row viewport.
+    let (len, viewport) = (100, 6);
+    assert_eq!(scroll_top_from_wheel(0, 0.0, len, viewport), 0);
+    assert_eq!(
+        scroll_top_from_wheel(0, -30.0, len, viewport),
+        0,
+        "top clamps"
+    );
+    assert_eq!(
+        scroll_top_from_wheel(0, 30.0, len, viewport),
+        1,
+        "one row down"
+    );
+    assert_eq!(scroll_top_from_wheel(0, -30.0, len, viewport), 0);
+    assert_eq!(
+        scroll_top_from_wheel(2, -15.0, len, viewport),
+        1,
+        "half row rounds"
+    );
+    assert_eq!(scroll_top_from_wheel(2, 15.0, len, viewport), 3);
+    assert_eq!(
+        scroll_top_from_wheel(3, 90.0, len, viewport),
+        6,
+        "three rows"
+    );
+    assert_eq!(
+        scroll_top_from_wheel(94, 90.0, len, viewport),
+        94,
+        "bottom clamps at len - viewport"
+    );
+    // Short list never scrolls past its last row.
+    assert_eq!(scroll_top_from_wheel(0, 300.0, 3, 6), 0);
+    assert_eq!(scroll_top_from_wheel(0, 300.0, 0, 6), 0);
+    // Monotonic: larger positive deltas never move the offset upward.
+    let mut prev = 0;
+    for rows in 0..20 {
+        let top = scroll_top_from_wheel(0, rows as f32 * 30.0, len, viewport);
+        assert!(top >= prev);
+        prev = top;
+    }
 }
 
 #[test]

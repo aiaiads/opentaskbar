@@ -839,6 +839,58 @@ impl DockState {
         ))
     }
 
+    /// DIP rect of the shell button under the *live* (possibly magnified)
+    /// layout. Unlike `shell_button_anchor_dips` this follows the same geometry
+    /// that hit-testing uses at press time, so a flyout lands on the cell the
+    /// user actually clicked. The press scale shrinks the cell symmetrically
+    /// around its center; we fold it in so the anchor matches the pressed cell.
+    pub(crate) fn live_shell_button_anchor_dips(&self, kind: ShellButton) -> Option<DipRect> {
+        if !is_shell_button_visible(&self.settings, kind) {
+            return None;
+        }
+        let base = layout::size_profile(&self.settings).cell;
+        let now = Instant::now();
+        let (pill_left, pill_top, pill_w, pill_h) = self.live_pill_geometry_at(now);
+        let sm = self.live_scroll_metrics();
+        let center_x = self
+            .shell_center_x_with(kind, &sm, self.app_strip_width_at(now, false))
+            .clamp(
+                pill_left + 1.0,
+                (pill_left + pill_w - 1.0).max(pill_left + 1.0),
+            );
+        let pressed = self.pressed_shell == Some(kind);
+        let scale = if pressed {
+            self.shell_press_scales[kind.index()]
+        } else {
+            1.0
+        };
+        let half = base * 0.5 * scale;
+        Some((
+            center_x - half,
+            pill_top + 4.0,
+            center_x + half,
+            pill_top + pill_h - 4.0,
+        ))
+    }
+
+    /// Physical screen rect of the shell button under the live layout, for the
+    /// dock that owns this state. Used to capture the clicked button at press
+    /// time (P-start-anchor) so `on_opened` never falls back to the resting
+    /// whole-window rect.
+    pub(crate) fn live_shell_button_screen_anchor(
+        &self,
+        kind: ShellButton,
+    ) -> (i32, i32, i32, i32) {
+        let mut win_rc: RECT = unsafe { std::mem::zeroed() };
+        unsafe {
+            GetWindowRect(self.hwnd as HWND, &mut win_rc);
+        }
+        let window = (win_rc.left, win_rc.top, win_rc.right, win_rc.bottom);
+        self.live_shell_button_anchor_dips(kind)
+            .map(|button| anchor_from_window_rect(window, button, self.dpi))
+            .unwrap_or((0, 0, 0, 0))
+    }
+
     /// Publishes the screen rects of the dock's Start, Search and tray/notification
     /// buttons. Start feeds the `on_opened` hook; Search and Control Center are
     /// resolved from the same registry when their flyouts open. All three use the

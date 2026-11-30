@@ -106,6 +106,54 @@ fn shell_anchors_are_selected_per_kind_not_across_kinds() {
 }
 
 #[test]
+fn clicked_start_button_anchor_wins_over_the_resting_rect() {
+    use crate::platform::start_menu_state::choose_start_anchor;
+    let clicked = (120, 900, 180, 940);
+    let resting = (100, 900, 160, 940);
+    // A valid press-time rect keeps the flyout on the clicked (magnified) cell.
+    assert_eq!(choose_start_anchor(clicked, resting), clicked);
+    // An invalid click rect (hidden button / stale geometry) uses the registry.
+    assert_eq!(choose_start_anchor((0, 0, 0, 0), resting), resting);
+    assert_eq!(choose_start_anchor((5, 5, 5, 40), resting), resting);
+    assert_eq!(choose_start_anchor((5, 5, 40, 5), resting), resting);
+}
+
+#[test]
+fn clicked_dock_anchor_wins_over_monitor_guess() {
+    // The Start window can live on a monitor hosting several docks. The dock
+    // whose button was clicked must supply the anchor, with the flyout HWND's
+    // monitor used only as a fallback.
+    let anchors = [
+        (11, FlyoutKind::Start, (100, 900, 160, 940)),
+        (22, FlyoutKind::Start, (-1860, 900, -1800, 940)),
+    ];
+    let monitors = |hwnd: usize| match hwnd {
+        11 => 1,
+        22 => 2,
+        900 => 2, // Start window on monitor 2
+        _ => 0,
+    };
+    assert_eq!(
+        select_anchor_for_owner(&anchors, FlyoutKind::Start, 11, 900, monitors),
+        (100, 900, 160, 940)
+    );
+    assert_eq!(
+        select_anchor_for_owner(&anchors, FlyoutKind::Start, 22, 900, monitors),
+        (-1860, 900, -1800, 940)
+    );
+    // Unknown owner falls back to the flyout monitor's dock.
+    assert_eq!(
+        select_anchor_for_owner(&anchors, FlyoutKind::Start, 0, 900, monitors),
+        (-1860, 900, -1800, 940)
+    );
+    // A stale owner without a valid rect also falls back to the monitor.
+    assert_eq!(
+        select_anchor_for_owner(&anchors, FlyoutKind::Start, 33, 900, monitors),
+        (-1860, 900, -1800, 940)
+    );
+}
+
+#[test]
 fn flyout_message_codes_are_distinct_and_round_trip() {
     let mut codes = std::collections::HashSet::new();
     for kind in [
@@ -190,6 +238,10 @@ fn every_shell_flyout_open_path_posts_the_anchor_request() {
     }
     assert!(main_src.contains("dock::shell_button_anchor_for(hwnd, kind)"));
     assert!(main_src.contains("reposition_flyout(kind, anchor, hwnd)"));
+    // Start's opened hook must resolve from the dock that was clicked, not
+    // solely from the Start window's monitor.
+    assert!(main_src.contains("on_opened(|hwnd, dock_hwnd|"));
+    assert!(main_src.contains("dock::start_button_anchor_for_dock(hwnd, dock_hwnd)"));
 }
 
 #[test]

@@ -463,12 +463,18 @@ pub enum FlyoutBlock {
         icon: Option<FlyoutIcon>,
         destructive: bool,
     },
+    /// Compact background-app row. Action ids are allocated contiguously by the
+    /// caller: `id` (open), `pin_id`, `stop_id` (force-terminate), `close_id`
+    /// (graceful close). `stop_id`/`close_id` are `None` when the row has no live
+    /// process. See [`crate::ui::flyout::layout::app_row_targets`] for the matching
+    /// four-pill geometry.
     AppRow {
         id: u32,
         title: String,
         icon: Option<FlyoutIcon>,
         pin_id: u32,
         pinned: bool,
+        stop_id: Option<u32>,
         close_id: Option<u32>,
     },
     /// Horizontal button row: `(id, label, primary_selected_style)`.
