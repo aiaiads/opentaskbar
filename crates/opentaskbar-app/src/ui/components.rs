@@ -142,8 +142,13 @@ impl UiTheme {
     }
 
     /// Settings window theme: opaque in Solid mode, pure black in TrueBlack (OLED) mode,
-    /// transparent canvas in None mode, and in Glass mode lets the unified Clear Crystal
+    /// flat opaque in None mode, and in Glass mode lets the unified Clear Crystal
     /// `SpatialGlassHost` shine cleanly across the whole window.
+    ///
+    /// The Settings window is a real desktop window, not a desktop-attached surface: every
+    /// non-Glass mode must paint an opaque canvas, otherwise GPUI's premultiplied swapchain
+    /// composites alpha 0 through DWM and the dialog becomes see-through over whatever is
+    /// behind it.
     pub fn for_settings(is_dark: bool, glass_mode: bool) -> Self {
         let bg = if glass_mode {
             opentaskbar_core::settings::SurfaceBackground::Glass
@@ -178,16 +183,12 @@ impl UiTheme {
                 t.switch_off = 0x2a2a_32ff;
                 t
             }
+            // `None` means "no blur / no glass", not "no surface": the dialog keeps a fully
+            // opaque flat canvas so text stays crisp and readable over the apps behind it.
             SurfaceBackground::None => {
                 let mut t = Self::new(is_dark);
-                t.canvas_bg = 0x0000_0000;
-                t.sidebar_bg = if design::theme::has_active_theme_customization() {
-                    gpui_rgba(design::active_palette(is_dark).sidebar, 0x40)
-                } else if is_dark {
-                    0x0000_0028
-                } else {
-                    0xffff_ff28
-                };
+                t.canvas_bg = gpui_rgba(design::active_palette(is_dark).canvas, 0xff);
+                t.sidebar_bg = gpui_rgba(design::active_palette(is_dark).sidebar, 0xff);
                 t
             }
             SurfaceBackground::Glass => {

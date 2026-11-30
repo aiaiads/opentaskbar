@@ -380,9 +380,9 @@ fn uia_control_timeline(element: &Element, is_youtube_music: bool) -> Option<(f6
 }
 
 /// Reads the real progress bar of the LibreWolf window whose app id matches `source_app_id`.
-/// Returns `None` when no unambiguous player is found (two matching players are ambiguous).
+/// Returns `None` when `source_app_id` is not LibreWolf or no unambiguous player is found.
 pub fn librewolf_timeline(source_app_id: &str, title: &str) -> Option<(f64, f64)> {
-    if title.trim().is_empty() {
+    if title.trim().is_empty() || !source_app_id.to_ascii_lowercase().contains("librewolf") {
         return None;
     }
     let _com = ComInit::new();
@@ -933,12 +933,61 @@ fn selected_app_id_lock() -> &'static Mutex<Option<String>> {
     SELECTED_SMTC_APP_ID.get_or_init(|| Mutex::new(None))
 }
 
-/// Returns the SMTC `SourceAppUserModelId` last chosen by [`cycle_media_session`], if any.
+/// Returns the SMTC `SourceAppUserModelId` last chosen by [`cycle_media_session`] or
+/// [`select_media_source_id`], if any.
 pub fn selected_media_source_id() -> Option<String> {
     selected_app_id_lock()
         .lock()
         .ok()
         .and_then(|guard| guard.clone())
+}
+
+/// Explicitly selects an SMTC `SourceAppUserModelId` (or `None` to follow Windows' default).
+pub fn select_media_source_id(source_id: Option<String>) {
+    if let Ok(mut guard) = selected_app_id_lock().lock() {
+        *guard = source_id.filter(|s| !s.trim().is_empty());
+    }
+}
+
+/// Turns a raw SMTC `SourceAppUserModelId` (e.g. `Spotify.exe`, `chrome.exe`,
+/// `AppleInc.AppleMusicWin_...!...`) into a concise, human-readable player name.
+pub fn friendly_source_app_name(source_app_id: &str) -> String {
+    let trimmed = source_app_id.trim();
+    if trimmed.is_empty() {
+        return loc::t("DynamicIslandShortMedia");
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    for (needle, label) in [
+        ("spotify", "Spotify"),
+        ("librewolf", "LibreWolf"),
+        ("firefox", "Firefox"),
+        ("msedge", "Edge"),
+        ("chrome", "Chrome"),
+        ("brave", "Brave"),
+        ("opera", "Opera"),
+        ("vivaldi", "Vivaldi"),
+        ("applemusic", "Apple Music"),
+        ("itunes", "iTunes"),
+        ("vlc", "VLC"),
+        ("foobar", "foobar2000"),
+        ("musicbee", "MusicBee"),
+        ("tidal", "TIDAL"),
+        ("ytmdesktop", "YouTube Music"),
+        ("discord", "Discord"),
+    ] {
+        if lower.contains(needle) {
+            return label.to_owned();
+        }
+    }
+    let before_bang = trimmed.split('!').next().unwrap_or(trimmed);
+    let before_pkg = before_bang.split('_').next().unwrap_or(before_bang);
+    let stem = executable_stem(before_pkg);
+    let leaf = stem.rsplit('.').next().unwrap_or(stem).trim();
+    if leaf.is_empty() {
+        trimmed.to_owned()
+    } else {
+        super::prettify_app_stem(leaf)
+    }
 }
 
 /// Pure envelope mapper turning a normalized `[0.0, 1.0]` peak level and elapsed phase seconds

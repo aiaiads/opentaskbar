@@ -1,12 +1,55 @@
 // Best-effort filesystem/registration cleanup; failures are intentionally ignored.
 #![allow(clippy::let_underscore_must_use, clippy::let_underscore_untyped)]
-// Legacy paths assume invariants established by the caller; migration tracked separately.
-#![allow(clippy::expect_used)]
 // Legacy lint debt in this module; new code must satisfy the workspace lints.
 #![allow(clippy::assigning_clones, clippy::map_unwrap_or)]
 use crate::ui::settings::*;
 
+pub(crate) fn weather_picker_selection(settings: &DockSettings) -> (String, Vec<String>, usize) {
+    let city_label = settings.weather_city.trim();
+    let city_label = if city_label.is_empty() {
+        weather_fallback_city()
+    } else {
+        city_label
+    };
+    let country = country_city::country_display_name(&weather_country_for(city_label));
+    let city = city_label
+        .rsplit_once(", ")
+        .map_or(city_label, |(city, _)| city);
+    let mut cities = city_list(&country);
+    let index = select_weather_city(&mut cities, city);
+    (country, cities, index)
+}
+
+fn select_weather_city(cities: &mut Vec<String>, city: &str) -> usize {
+    if let Some(index) = cities.iter().position(|c| c.eq_ignore_ascii_case(city)) {
+        index
+    } else {
+        let index = cities.len();
+        cities.push(city.to_owned());
+        index
+    }
+}
+
 impl SettingsView {
+    pub(crate) fn sync_weather_picker(&mut self, cx: &mut Context<Self>) {
+        (
+            self.weather_country,
+            self.weather_cities,
+            self.weather_city_index,
+        ) = weather_picker_selection(&self.settings);
+        self.weather_reload_generation = self.weather_reload_generation.wrapping_add(1);
+        self.weather_auto_applied = false;
+        if matches!(
+            self.open_dropdown.as_deref(),
+            Some("weather-country" | "weather-city")
+        ) {
+            self.open_dropdown = None;
+        }
+        self.country_picker.clear();
+        self.city_picker.clear();
+        self.refresh_weather_cities(cx);
+    }
+
     /// Persists `"City, Country"` as soon as a picker selection changes.
     pub(crate) fn apply_weather_location(&mut self, cx: &mut Context<Self>) {
         let Some(city) = self.weather_cities.get(self.weather_city_index).cloned() else {
@@ -19,6 +62,7 @@ impl SettingsView {
     /// Fills an empty saved location from Windows geolocation. The probe runs off the UI thread;
     /// if the user types a city before it finishes, the result is discarded.
     pub(crate) fn auto_detect_location(&mut self, cx: &mut Context<Self>) {
+        let generation = self.weather_reload_generation;
         cx.spawn(async move |this, cx| {
             let detected = cx
                 .background_executor()
@@ -29,18 +73,14 @@ impl SettingsView {
                 .map(|(country, city)| format!("{city}, {country}"))
                 .unwrap_or_else(|| "denied or unavailable".to_owned());
             let _ = this.update(cx, |view, cx| {
+                if view.weather_reload_generation != generation {
+                    return;
+                }
                 if let Some(value) =
                     location_auto_fill_value(&view.settings.weather_city, &detected)
                 {
-                    let (country, city) = detected.expect("auto-fill requires a fix");
-                    view.weather_country = country_city::country_display_name(&country);
-                    view.weather_cities = city_list(&view.weather_country);
-                    view.weather_city_index = view
-                        .weather_cities
-                        .iter()
-                        .position(|candidate| candidate.eq_ignore_ascii_case(&city))
-                        .unwrap_or(0);
                     view.settings.weather_city = value.clone();
+                    view.sync_weather_picker(cx);
                     view.weather_auto_applied = true;
                     view.auto_save(cx);
                     opentaskbar_core::log::info(format!(
@@ -80,22 +120,23 @@ impl SettingsView {
     /// The offline catalogue is shown immediately; the live list replaces it on arrival.
     pub(crate) fn refresh_weather_cities(&mut self, cx: &mut Context<Self>) {
         let country = self.weather_country.clone();
+        let generation = self.weather_reload_generation;
         cx.spawn(async move |this, cx| {
+            let requested_country = country.clone();
             let fetched = cx
                 .background_executor()
-                .spawn(async move { country_city::fetch_cities(&country) })
+                .spawn(async move { country_city::fetch_cities(&requested_country) })
                 .await;
             let _ = this.update(cx, |view, cx| {
-                if !fetched.is_empty() {
+                if !fetched.is_empty()
+                    && view.weather_country.eq_ignore_ascii_case(&country)
+                    && view.weather_reload_generation == generation
+                {
                     let selected = view.weather_cities.get(view.weather_city_index).cloned();
                     view.weather_cities = fetched;
-                    view.weather_city_index = selected
-                        .and_then(|name| {
-                            view.weather_cities
-                                .iter()
-                                .position(|c| c.eq_ignore_ascii_case(&name))
-                        })
-                        .unwrap_or(0);
+                    view.weather_city_index = selected.as_deref().map_or(0, |name| {
+                        select_weather_city(&mut view.weather_cities, name)
+                    });
                     cx.notify();
                 }
             });
@@ -263,5 +304,30 @@ impl SettingsView {
             )
             .into_any_element(),
         ]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn picker_selection_follows_imported_city_and_reset() {
+        let mut settings = DockSettings {
+            weather_city: "Hanoi, Vietnam".to_owned(),
+            ..DockSettings::default()
+        };
+        let (country, cities, index) = weather_picker_selection(&settings);
+        assert_eq!(country, "Vietnam");
+        assert!(cities[index].eq_ignore_ascii_case("Hanoi"));
+
+        settings.weather_city = "Small Town, Canada".to_owned();
+        let (country, cities, index) = weather_picker_selection(&settings);
+        assert_eq!(country, "Canada");
+        assert_eq!(cities[index], "Small Town");
+
+        let (country, cities, index) = weather_picker_selection(&DockSettings::default());
+        assert!(country_city::country_code_for(&country).is_some_and(|code| code == "TR"));
+        assert!(matches!(cities[index].as_str(), "Istanbul" | "İstanbul"));
     }
 }

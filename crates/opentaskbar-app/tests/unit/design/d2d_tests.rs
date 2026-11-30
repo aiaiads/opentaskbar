@@ -47,3 +47,73 @@ fn transform_is_restored_when_a_brush_fails() {
         "transform must be restored on the error path"
     );
 }
+
+#[test]
+fn d2d_bitmap_cache_budget_accepts_only_fitting_entries() {
+    const MIB: usize = 1024 * 1024;
+    // The reduced 8 MiB ceiling (historic icon-cache limit was 16 MiB) bounds the
+    // per-flyout icon cache; covers keep their own larger budget.
+    assert_eq!(D2D_BITMAP_CACHE_LIMIT, 8 * MIB);
+    // A fresh cache always accepts a budget-sized entry.
+    assert!(d2d_bitmap_cache_entry_fits(
+        0,
+        D2D_BITMAP_CACHE_LIMIT,
+        D2D_BITMAP_CACHE_LIMIT
+    ));
+    // An entry larger than the whole budget is drawn but never cached.
+    assert!(!d2d_bitmap_cache_entry_fits(
+        0,
+        9 * MIB,
+        D2D_BITMAP_CACHE_LIMIT
+    ));
+    // An entry that no longer fits forces an LRU eviction instead.
+    assert!(!d2d_bitmap_cache_entry_fits(
+        7 * MIB,
+        2 * MIB,
+        D2D_BITMAP_CACHE_LIMIT
+    ));
+    assert!(d2d_bitmap_cache_entry_fits(
+        7 * MIB,
+        MIB,
+        D2D_BITMAP_CACHE_LIMIT
+    ));
+    // Overflow-safe: a corrupted cached size never reports a fit.
+    assert!(!d2d_bitmap_cache_entry_fits(
+        usize::MAX,
+        1,
+        D2D_BITMAP_CACHE_LIMIT
+    ));
+}
+
+#[cfg(windows)]
+#[test]
+fn release_thread_resources_clears_dc_d2d_before_com_uninitialize() {
+    use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
+
+    std::thread::spawn(|| {
+        // SAFETY: dedicated STA thread tests real DcD2d/WARP teardown before CoUninitialize.
+        let com_ok = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
+        assert!(com_ok, "fresh STA thread must initialize COM");
+        assert!(!dc_renderer::has_thread_resources_for_test());
+        assert!(
+            dc_renderer::ensure_thread_resources_for_test(),
+            "DcD2d must initialize on STA thread"
+        );
+        assert!(dc_renderer::has_thread_resources_for_test());
+
+        release_thread_resources();
+        assert!(
+            !dc_renderer::has_thread_resources_for_test(),
+            "release_thread_resources must drop DC_D2D before CoUninitialize/LdrShutdownProcess"
+        );
+        // Repeated release is an idempotent no-op.
+        release_thread_resources();
+
+        // SAFETY: paired with the successful CoInitializeEx above.
+        unsafe {
+            CoUninitialize();
+        }
+    })
+    .join()
+    .expect("DcD2d thread teardown must complete cleanly");
+}

@@ -33,7 +33,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use windows::Win32::Graphics::DirectWrite::{DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_FONT_WEIGHT_NORMAL};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
@@ -47,17 +47,17 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    SetFocus, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_DOWN, VK_END, VK_ESCAPE, VK_HOME,
-    VK_LEFT, VK_NEXT, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_SPACE, VK_UP,
+    GetKeyState, SetFocus, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_DOWN, VK_END, VK_ESCAPE,
+    VK_HOME, VK_LEFT, VK_NEXT, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     ASFW_ANY, AllowSetForegroundWindow, CreateWindowExW, DefWindowProcW, DestroyWindow,
     DispatchMessageW, GWLP_USERDATA, GetMessageW, GetWindowLongPtrW, HWND_TOPMOST, IDC_ARROW,
-    IDC_HAND, IsWindow, LoadCursorW, MSG, PostMessageW, PostQuitMessage, SW_HIDE, SW_SHOW,
-    SWP_NOACTIVATE, SetCursor, SetForegroundWindow, SetWindowPos, ShowWindow, TranslateMessage,
-    WA_INACTIVE, WM_ACTIVATE, WM_APP, WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND,
-    WM_KEYDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_SETCURSOR, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_POPUP,
+    IDC_HAND, IsWindow, KillTimer, LWA_ALPHA, LoadCursorW, MSG, PostMessageW, PostQuitMessage,
+    SW_HIDE, SW_SHOW, SWP_NOACTIVATE, SetCursor, SetForegroundWindow, SetLayeredWindowAttributes,
+    SetTimer, SetWindowPos, ShowWindow, TranslateMessage, WA_INACTIVE, WM_ACTIVATE, WM_APP,
+    WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
+    WM_PAINT, WM_SETCURSOR, WM_TIMER, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
 /// Modal picker close signal. Broadcast by the settings process and posted to
@@ -99,6 +99,77 @@ const PAGER_BUTTON_DIPS: f32 = 34.0;
 const INNER_PAD_DIPS: f32 = 6.0;
 const CORNER_DIPS: f32 = 10.0;
 
+/// `WM_TIMER` id driving the entrance fade and hover/selection highlights.
+const PICKER_ANIM_TIMER: usize = 1;
+/// Layered-alpha entrance fade duration (ease-out cubic).
+const OPEN_ANIM_MS: f32 = 140.0;
+/// Hover/selection highlight transition duration (ease-out cubic).
+const HIGHLIGHT_ANIM_MS: f32 = 120.0;
+
+/// Smooth `0 -> 1` ease-out cubic curve.
+#[must_use]
+fn ease_out_cubic(t: f32) -> f32 {
+    1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3)
+}
+
+/// Linear blend between two palette colors.
+#[must_use]
+fn lerp_rgb(from: (u8, u8, u8), to: (u8, u8, u8), t: f32) -> (u8, u8, u8) {
+    let t = t.clamp(0.0, 1.0);
+    let channel = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * t).round() as u8;
+    (
+        channel(from.0, to.0),
+        channel(from.1, to.1),
+        channel(from.2, to.2),
+    )
+}
+
+/// One card's eased highlight alpha (`0..=1`) for hover or selection.
+#[derive(Clone, Copy, Default)]
+struct HighlightAnim {
+    /// Alpha used by paint.
+    value: f32,
+    /// Alpha the current transition started from.
+    from: f32,
+    /// Target alpha for the current transition.
+    target: f32,
+    /// Monotonic transition start; `None` once settled.
+    start: Option<Instant>,
+}
+
+impl HighlightAnim {
+    /// Points the transition at `target`. `snap` jumps straight to it (initial
+    /// build); returns `true` while a transition is in flight.
+    fn retarget(&mut self, target: f32, snap: bool, now: Instant) -> bool {
+        self.target = target;
+        if snap || self.value == target {
+            self.value = target;
+            self.from = target;
+            self.start = None;
+        } else {
+            self.from = self.value;
+            self.start = Some(now);
+        }
+        self.start.is_some()
+    }
+
+    /// Advances the eased alpha; returns `true` while still in flight.
+    fn step(&mut self, now: Instant) -> bool {
+        let Some(start) = self.start else {
+            return false;
+        };
+        let t = ((now - start).as_millis() as f32 / HIGHLIGHT_ANIM_MS).clamp(0.0, 1.0);
+        self.value = self.from + (self.target - self.from) * ease_out_cubic(t);
+        if t >= 1.0 {
+            self.value = self.target;
+            self.start = None;
+            false
+        } else {
+            true
+        }
+    }
+}
+
 #[derive(Clone)]
 struct Card {
     item: PreviewItem,
@@ -136,6 +207,15 @@ struct PickerState {
     cards: Vec<Card>,
     hovered: Option<usize>,
     tracking_mouse: bool,
+    /// Per-card eased hover highlight alpha, aligned with `cards`.
+    hover_anim: Vec<HighlightAnim>,
+    /// Per-card eased selection highlight alpha, aligned with `cards`.
+    select_anim: Vec<HighlightAnim>,
+    /// `true` while `PICKER_ANIM_TIMER` is armed; the timer is killed as soon
+    /// as every transition settles so an idle picker repaints at 0 FPS.
+    animating: bool,
+    /// Entrance fade-in start; `None` once the layered alpha reached 255.
+    open_anim: Option<Instant>,
     paging: bool,
     prev_rect: RECT,
     next_rect: RECT,
@@ -339,6 +419,80 @@ fn build_page(state: &mut PickerState) {
     if state.selected >= state.cards.len() {
         state.selected = state.cards.len().saturating_sub(1);
     }
+    refresh_highlights(state, false);
+}
+
+/// Recomputes every card's hover/selection highlight target from the current
+/// state and arms the animation timer while any transition is in flight.
+/// `snap = true` jumps straight to the targets without easing; the same
+/// happens whenever dock animations are disabled in the settings.
+fn refresh_highlights(state: &mut PickerState, snap: bool) {
+    let snap = snap || !crate::ui::flyout::FLYOUT_ANIMATIONS_ENABLED.load(Ordering::Relaxed);
+    let now = Instant::now();
+    let len = state.cards.len();
+    state.hover_anim.resize(len, HighlightAnim::default());
+    state.select_anim.resize(len, HighlightAnim::default());
+    let mut animating = false;
+    for (idx, anim) in state.hover_anim.iter_mut().enumerate() {
+        let target = f32::from(state.hovered == Some(idx));
+        animating |= anim.retarget(target, snap, now);
+    }
+    for (idx, anim) in state.select_anim.iter_mut().enumerate() {
+        let target = f32::from(idx == state.selected);
+        animating |= anim.retarget(target, snap, now);
+    }
+    if animating {
+        arm_anim_timer(state);
+    }
+}
+
+/// Arms `PICKER_ANIM_TIMER` once; the periodic timer keeps stepping until
+/// `step_animation` settles every transition and kills it (0 FPS idle).
+fn arm_anim_timer(state: &mut PickerState) {
+    if !state.animating {
+        state.animating = true;
+        // SAFETY: a plain per-HWND timer; a zero return just means no ticks.
+        let _ = unsafe {
+            SetTimer(
+                state.hwnd,
+                PICKER_ANIM_TIMER,
+                crate::ui::flyout::flyout_anim_interval_ms(),
+                None,
+            )
+        };
+    }
+}
+
+/// One `PICKER_ANIM_TIMER` tick: eases the layered entrance alpha `0 -> 255`
+/// and every in-flight highlight, then stops the timer once all settled.
+fn step_animation(state: &mut PickerState) {
+    let now = Instant::now();
+    let mut animating = false;
+    if let Some(start) = state.open_anim {
+        let t = ((now - start).as_millis() as f32 / OPEN_ANIM_MS).clamp(0.0, 1.0);
+        let alpha = (ease_out_cubic(t) * 255.0).round() as u8;
+        // SAFETY: uniform layered alpha on our own popup.
+        let _ = unsafe { SetLayeredWindowAttributes(state.hwnd, 0, alpha, LWA_ALPHA) };
+        if t >= 1.0 {
+            state.open_anim = None;
+        } else {
+            animating = true;
+        }
+    }
+    for anim in state
+        .hover_anim
+        .iter_mut()
+        .chain(state.select_anim.iter_mut())
+    {
+        animating |= anim.step(now);
+    }
+    if !animating {
+        state.animating = false;
+        // SAFETY: timer teardown on our own popup.
+        unsafe { KillTimer(state.hwnd, PICKER_ANIM_TIMER) };
+    }
+    // SAFETY: schedule a repaint of our own popup.
+    unsafe { InvalidateRect(state.hwnd, std::ptr::null(), 0) };
 }
 
 fn page_label(page: usize, pages: usize) -> String {
@@ -390,19 +544,23 @@ fn paint(state: &PickerState) {
         for (idx, card) in state.cards.iter().enumerate() {
             let is_selected = idx == state.selected;
             let is_hovered = state.hovered == Some(idx);
+            // Eased highlight alphas keep hover/selection transitions smooth;
+            // they fall back to the instantaneous state when no anim exists.
+            let hover_t = state
+                .hover_anim
+                .get(idx)
+                .map_or(f32::from(is_hovered), |anim| anim.value);
+            let select_t = state
+                .select_anim
+                .get(idx)
+                .map_or(f32::from(is_selected), |anim| anim.value);
             let fill = d2d_rgba(
-                if is_selected || is_hovered {
-                    pal.hover
-                } else {
-                    pal.elevated
-                },
+                lerp_rgb(pal.elevated, pal.hover, hover_t.max(select_t)),
                 1.0,
             );
-            let stroke = if is_selected {
-                d2d_rgba(pal.selected_stroke, 1.0)
-            } else {
-                d2d_rgba(pal.border_rgb, if state.is_dark { 0.65 } else { 0.9 })
-            };
+            let stroke_rgb = lerp_rgb(pal.border_rgb, pal.selected_stroke, select_t);
+            let stroke_base = if state.is_dark { 0.65 } else { 0.9 };
+            let stroke = d2d_rgba(stroke_rgb, stroke_base + (1.0 - stroke_base) * select_t);
             d2d.fill_rrect_bordered(
                 card.rect.left as f32,
                 card.rect.top as f32,
@@ -532,6 +690,11 @@ fn close(state: &mut PickerState) {
     }
     state.closed = true;
     release_thumbs(state);
+    // Stop the animation timer: a closing picker must not keep repainting.
+    state.animating = false;
+    state.open_anim = None;
+    // SAFETY: timer teardown on our own popup.
+    unsafe { KillTimer(state.hwnd, PICKER_ANIM_TIMER) };
     // Keep the HWND alive until the modal loop has stopped the refresh worker.
     unsafe { ShowWindow(state.hwnd, SW_HIDE) };
 }
@@ -560,6 +723,12 @@ fn apply_action(state: &mut PickerState, action: PickerAction) {
         PickerAction::SetPage(page) => {
             state.page = page.min(state.pages.saturating_sub(1));
             state.selected = 0;
+            build_page(state);
+        }
+        PickerAction::SetPageEnd(page) => {
+            state.page = page.min(state.pages.saturating_sub(1));
+            // `build_page` clamps this onto the target page's last card.
+            state.selected = usize::MAX;
             build_page(state);
         }
         PickerAction::Confirm => select_window(state),
@@ -683,12 +852,26 @@ unsafe extern "system" fn picker_wnd_proc(
             paint(state);
             0
         }
+        WM_TIMER if wparam == PICKER_ANIM_TIMER => {
+            step_animation(state);
+            0
+        }
         WM_KEYDOWN => {
             let key = match wparam as u16 {
                 VK_LEFT => Some(PickerKey::Left),
                 VK_RIGHT => Some(PickerKey::Right),
                 VK_UP => Some(PickerKey::Up),
                 VK_DOWN => Some(PickerKey::Down),
+                // Tab cycling: plain/Ctrl Tab go forward, Shift/Ctrl+Shift Tab
+                // go backward, wrapping across every card and page.
+                VK_TAB => {
+                    let backwards = unsafe { GetKeyState(VK_SHIFT as i32) } < 0;
+                    Some(if backwards {
+                        PickerKey::Prev
+                    } else {
+                        PickerKey::Next
+                    })
+                }
                 VK_PRIOR => Some(PickerKey::PageUp),
                 VK_NEXT => Some(PickerKey::PageDown),
                 VK_HOME => Some(PickerKey::Home),
@@ -708,6 +891,7 @@ unsafe extern "system" fn picker_wnd_proc(
                 );
                 apply_action(state, action);
                 if !state.closed {
+                    refresh_highlights(state, false);
                     unsafe { InvalidateRect(hwnd, std::ptr::null(), 0) };
                 }
             }
@@ -751,6 +935,7 @@ unsafe extern "system" fn picker_wnd_proc(
         WM_MOUSELEAVE_MSG => {
             state.hovered = None;
             state.tracking_mouse = false;
+            refresh_highlights(state, false);
             unsafe { InvalidateRect(hwnd, std::ptr::null(), 0) };
             0
         }
@@ -772,6 +957,7 @@ unsafe extern "system" fn picker_wnd_proc(
             let next = state.cards.iter().position(|c| pt_in_rect(&c.rect, x, y));
             if next != state.hovered {
                 state.hovered = next;
+                refresh_highlights(state, false);
                 unsafe { InvalidateRect(hwnd, std::ptr::null(), 0) };
             }
             0
@@ -879,9 +1065,11 @@ pub fn show(monitor: usize, windows: Vec<RunningWindow>, anchor: (i32, i32, i32,
     let hinstance = unsafe { GetModuleHandleW(std::ptr::null()) };
     register_popup_class("OpenTaskBarWindowPicker", picker_wnd_proc, hinstance, 0);
     let class_name = wide("OpenTaskBarWindowPicker");
+    // `WS_EX_LAYERED` hosts the smooth entrance fade (`alpha 0 -> 255`); the
+    // style stays for the picker's lifetime, parked at full opacity when idle.
     let hwnd = unsafe {
         CreateWindowExW(
-            WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
+            WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_LAYERED,
             class_name.as_ptr(),
             wide("").as_ptr(),
             WS_POPUP,
@@ -897,6 +1085,17 @@ pub fn show(monitor: usize, windows: Vec<RunningWindow>, anchor: (i32, i32, i32,
     };
     if hwnd.is_null() {
         return false;
+    }
+    let animations_enabled = crate::ui::flyout::FLYOUT_ANIMATIONS_ENABLED.load(Ordering::Relaxed);
+    // SAFETY: uniform layered alpha on our own popup: invisible until the
+    // fade-in starts (or fully opaque when animations are disabled).
+    unsafe {
+        let _ = SetLayeredWindowAttributes(
+            hwnd,
+            0,
+            if animations_enabled { 0 } else { 255 },
+            LWA_ALPHA,
+        );
     }
     // Session lock/unlock is delivered while the nested modal loop owns the
     // dispatcher, so the picker subscribes directly instead of waiting for the
@@ -991,6 +1190,10 @@ pub fn show(monitor: usize, windows: Vec<RunningWindow>, anchor: (i32, i32, i32,
         cards: Vec::new(),
         hovered: None,
         tracking_mouse: false,
+        hover_anim: Vec::new(),
+        select_anim: Vec::new(),
+        animating: false,
+        open_anim: animations_enabled.then(Instant::now),
         paging,
         prev_rect: RECT {
             left: 0,
@@ -1016,6 +1219,23 @@ pub fn show(monitor: usize, windows: Vec<RunningWindow>, anchor: (i32, i32, i32,
         AllowSetForegroundWindow(ASFW_ANY);
         SetForegroundWindow(hwnd);
         SetFocus(hwnd);
+        if animations_enabled {
+            // SAFETY: plain per-HWND timer driving the entrance fade and the
+            // highlight easing. If it cannot be armed, park the popup at full
+            // opacity instead of leaving it invisible.
+            let armed = SetTimer(
+                hwnd,
+                PICKER_ANIM_TIMER,
+                crate::ui::flyout::flyout_anim_interval_ms(),
+                None,
+            ) != 0;
+            if armed {
+                state.borrow_mut().animating = true;
+            } else {
+                let _ = SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
+                state.borrow_mut().open_anim = None;
+            }
+        }
     }
     {
         // Register DWM thumbnails only after the destination window is visible,

@@ -173,7 +173,7 @@ pub fn send_media_vk(vk: u16) {
                 let manager = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
                     .and_then(|operation| operation.join())
                     .ok()?;
-                let session = manager.GetCurrentSession().ok()?;
+                let session = select_smtc_session(&manager)?;
                 let operation = match command {
                     MediaCommand::TogglePlayback => session.TryTogglePlayPauseAsync(),
                     MediaCommand::Previous => session.TrySkipPreviousAsync(),
@@ -226,9 +226,8 @@ pub fn media_seek(secs: u64) -> bool {
         Ok(m) => m,
         Err(_) => return false,
     };
-    let session = match manager.GetCurrentSession() {
-        Ok(s) => s,
-        Err(_) => return false,
+    let Some(session) = select_smtc_session(&manager) else {
+        return false;
     };
     let ticks = (secs.min(u32::MAX as u64) as i64).saturating_mul(10_000_000);
     session

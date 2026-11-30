@@ -536,6 +536,10 @@ mod network_probe {
     static GENERATION: AtomicU32 = AtomicU32::new(0);
     static IN_FLIGHT: AtomicBool = AtomicBool::new(false);
 
+    /// The worker only calls `GetIfTable2` and stores the result: a 256 KiB stack is plenty and
+    /// saves the three quarters of a MiB that Windows reserves per default-stack thread.
+    const WORKER_STACK_BYTES: usize = 256 * 1024;
+
     /// Clears the in-flight flag on every exit path, including a panic in the probe.
     struct InFlightGuard;
 
@@ -559,6 +563,7 @@ mod network_probe {
                 let (tx, rx) = sync_channel::<()>(1);
                 std::thread::Builder::new()
                     .name("hud-network".to_owned())
+                    .stack_size(WORKER_STACK_BYTES)
                     .spawn(move || {
                         while rx.recv().is_ok() {
                             let guard = InFlightGuard;

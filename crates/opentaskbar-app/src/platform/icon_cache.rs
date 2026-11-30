@@ -84,7 +84,13 @@ const MEMORY_CACHE_CAPACITY: usize = 256;
 /// Upper bound on BGRA payload bytes held by the memory cache (high-DPI churn guard).
 /// 12 MiB still holds 150+ dock icons at 64px (16 KiB each) while halving peak idle RAM.
 const MEMORY_CACHE_MAX_BYTES: usize = 12 * 1024 * 1024;
-const GENERIC_ICON_CACHE_CAPACITY: usize = 256;
+/// Extension-keyed generic icons are [`ICON_PX`]-square (16 KiB each), so 96 entries also stop
+/// at 1.5 MiB instead of the previous 4 MiB (256 x 16 KiB) ceiling.
+const GENERIC_ICON_CACHE_CAPACITY: usize = 96;
+const GENERIC_ICON_CACHE_MAX_BYTES: usize = 1536 * 1024;
+/// Flyout row icons are 32x32 (4 KiB each); `Option` slots also memoise a failed extraction.
+const PROCESS_ICON_CACHE_CAPACITY: usize = 96;
+const PROCESS_ICON_CACHE_MAX_BYTES: usize = 384 * 1024;
 const WORKER_REQUEST_DEADLINE: Duration = Duration::from_millis(1500);
 const HWND_ICON_TIMEOUT_MS: u32 = 150;
 
@@ -176,9 +182,92 @@ impl MemoryIconCache {
     }
 }
 
+/// BGRA payload size of one cache entry, so the secondary icon caches can enforce a byte
+/// budget instead of only counting entries.
+trait IconEntryBytes {
+    fn icon_bytes(&self) -> usize;
+}
+
+impl IconEntryBytes for RawIcon {
+    fn icon_bytes(&self) -> usize {
+        self.pixels.len()
+    }
+}
+
+impl IconEntryBytes for Option<RawIcon> {
+    fn icon_bytes(&self) -> usize {
+        self.as_ref().map_or(0, |icon| icon.pixels.len())
+    }
+}
+
+/// Entry- and byte-bounded icon map used by the two secondary caches.
+///
+/// The previous shape was a bare `HashMap` with an entry cap and no byte budget, so 256 cached
+/// 64px extension icons pinned 4 MiB for the whole process lifetime. Eviction stays wholesale
+/// (what the old code did when the map filled up) so a pathological icon set can never exceed
+/// `max_bytes`, and [`Self::release`] hands the map and its payloads back to the allocator.
+struct BoundedIconCache<V: IconEntryBytes> {
+    entries: HashMap<String, V>,
+    /// Sum of `icon_bytes()` over `entries`.
+    bytes: usize,
+    max_entries: usize,
+    max_bytes: usize,
+}
+
+impl<V: IconEntryBytes> BoundedIconCache<V> {
+    fn new(max_entries: usize, max_bytes: usize) -> Self {
+        Self {
+            entries: HashMap::with_capacity(max_entries.min(32)),
+            bytes: 0,
+            max_entries,
+            max_bytes,
+        }
+    }
+
+    fn get(&self, key: &str) -> Option<&V> {
+        self.entries.get(key)
+    }
+
+    /// Byte total of the retained payloads (test/diagnostic hook).
+    #[cfg(test)]
+    fn retained_bytes(&self) -> usize {
+        self.bytes
+    }
+
+    /// Inserts `value`, dropping every retained entry when either cap would break. A payload
+    /// larger than the whole budget is not cached at all.
+    fn insert(&mut self, key: String, value: V) {
+        let size = value.icon_bytes();
+        if size > self.max_bytes || self.max_entries == 0 {
+            return;
+        }
+        if self.entries.len() >= self.max_entries
+            || self.bytes.saturating_add(size) > self.max_bytes
+        {
+            self.entries.clear();
+            self.bytes = 0;
+        }
+        self.bytes = self.bytes.saturating_add(size);
+        self.entries.insert(key, value);
+    }
+
+    /// Drops every entry and returns the map plus its BGRA buffers to the allocator.
+    fn release(&mut self) {
+        self.entries = HashMap::new();
+        self.bytes = 0;
+    }
+}
+
 static MEMORY_CACHE: OnceLock<RwLock<MemoryIconCache>> = OnceLock::new();
 static MEMORY_CACHE_TICK: AtomicU64 = AtomicU64::new(1);
-static GENERIC_ICON_CACHE: OnceLock<RwLock<HashMap<String, RawIcon>>> = OnceLock::new();
+static GENERIC_ICON_CACHE: OnceLock<RwLock<BoundedIconCache<RawIcon>>> = OnceLock::new();
+static PROCESS_ICON_CACHE: LazyLock<Mutex<BoundedIconCache<Option<RawIcon>>>> =
+    LazyLock::new(|| {
+        Mutex::new(BoundedIconCache::new(
+            PROCESS_ICON_CACHE_CAPACITY,
+            PROCESS_ICON_CACHE_MAX_BYTES,
+        ))
+    });
 
 fn memory_cache() -> &'static RwLock<MemoryIconCache> {
     MEMORY_CACHE.get_or_init(|| {
@@ -189,8 +278,13 @@ fn memory_cache() -> &'static RwLock<MemoryIconCache> {
     })
 }
 
-fn generic_icon_cache() -> &'static RwLock<HashMap<String, RawIcon>> {
-    GENERIC_ICON_CACHE.get_or_init(|| RwLock::new(HashMap::with_capacity(32)))
+fn generic_icon_cache() -> &'static RwLock<BoundedIconCache<RawIcon>> {
+    GENERIC_ICON_CACHE.get_or_init(|| {
+        RwLock::new(BoundedIconCache::new(
+            GENERIC_ICON_CACHE_CAPACITY,
+            GENERIC_ICON_CACHE_MAX_BYTES,
+        ))
+    })
 }
 
 fn current_pack_rev() -> u64 {
@@ -917,15 +1011,13 @@ pub fn extract_default_folder_icon() -> Option<RawIcon> {
 }
 
 /// Extracts and caches a 32x32 straight-BGRA executable icon for flyout rows
-/// (System Stats top processes and Audio per-app mixer). Bounded to 128 entries.
+/// (System Stats top processes and Audio per-app mixer). Bounded to 96 entries / 384 KiB.
 pub fn extract_process_icon_cached(exe_path: &str) -> Option<RawIcon> {
     let trimmed = exe_path.trim();
     if trimmed.is_empty() {
         return None;
     }
     let key = trimmed.to_ascii_lowercase();
-    static PROCESS_ICON_CACHE: LazyLock<Mutex<HashMap<String, Option<RawIcon>>>> =
-        LazyLock::new(|| Mutex::new(HashMap::new()));
     if let Ok(cache) = PROCESS_ICON_CACHE.lock()
         && let Some(cached) = cache.get(&key)
     {
@@ -933,12 +1025,19 @@ pub fn extract_process_icon_cached(exe_path: &str) -> Option<RawIcon> {
     }
     let icon = extract_private_icon(trimmed, 32);
     if let Ok(mut cache) = PROCESS_ICON_CACHE.lock() {
-        if cache.len() >= 128 {
-            cache.clear();
-        }
         cache.insert(key, icon.clone());
     }
     icon
+}
+
+/// Drops the flyout row icon cache and its BGRA payloads.
+///
+/// Called when no widget that renders per-process rows (System Stats top processes, Audio
+/// per-app mixer) is enabled, so the rows' artwork is not pinned while nobody can see it.
+pub fn release_process_icon_cache() {
+    if let Ok(mut cache) = PROCESS_ICON_CACHE.lock() {
+        cache.release();
+    }
 }
 
 /// Converts a cached process executable icon directly into a `FlyoutIcon`.
@@ -1444,9 +1543,6 @@ pub fn instant_generic_icon_for_path(path: &Path, is_dir: bool) -> Option<(u32, 
         let mut guard = generic_icon_cache()
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if guard.len() >= GENERIC_ICON_CACHE_CAPACITY && !guard.contains_key(&key) {
-            guard.clear();
-        }
         guard.insert(key, extracted.clone());
     }
     Some(raw_to_tuple(extracted))
@@ -1862,3 +1958,68 @@ mod icon_provider_tests;
 #[cfg(test)]
 #[path = "../../tests/unit/platform/icon_cache_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod bounded_cache_tests {
+    use super::*;
+
+    fn icon(bytes: usize) -> RawIcon {
+        RawIcon {
+            width: 1,
+            height: 1,
+            pixels: Arc::from(vec![0u8; bytes]),
+        }
+    }
+
+    #[test]
+    fn entry_cap_clears_the_map_and_resets_the_byte_total() {
+        let mut cache = BoundedIconCache::new(4, 1024);
+        for step in 0..6 {
+            cache.insert(format!("k{step}"), icon(16));
+        }
+        // The fifth insert crossed the entry cap and started a fresh map.
+        assert_eq!(cache.entries.len(), 2);
+        assert_eq!(cache.retained_bytes(), 32);
+    }
+
+    #[test]
+    fn byte_cap_clears_before_the_budget_breaks() {
+        let mut cache = BoundedIconCache::new(64, 64);
+        cache.insert("first".to_owned(), icon(40));
+        cache.insert("second".to_owned(), icon(40));
+        assert_eq!(cache.entries.len(), 1);
+        assert_eq!(cache.retained_bytes(), 40);
+        assert!(cache.get("second").is_some());
+    }
+
+    #[test]
+    fn payload_larger_than_the_whole_budget_is_not_cached() {
+        let mut cache = BoundedIconCache::new(8, 64);
+        cache.insert("big".to_owned(), icon(128));
+        assert!(cache.get("big").is_none());
+        assert_eq!(cache.retained_bytes(), 0);
+    }
+
+    #[test]
+    fn release_drops_entries_and_bytes() {
+        let mut cache = BoundedIconCache::new(8, 1024);
+        cache.insert("a".to_owned(), icon(16));
+        cache.insert("b".to_owned(), icon(16));
+        cache.release();
+        assert!(cache.entries.is_empty());
+        assert_eq!(cache.retained_bytes(), 0);
+    }
+
+    #[test]
+    fn negative_process_icon_entries_count_zero_bytes() {
+        let mut cache: BoundedIconCache<Option<RawIcon>> = BoundedIconCache::new(8, 1024);
+        cache.insert("missing.exe".to_owned(), None);
+        cache.insert("present.exe".to_owned(), Some(icon(32)));
+        assert_eq!(cache.retained_bytes(), 32);
+        assert!(
+            cache
+                .get("missing.exe")
+                .is_some_and(|entry| entry.is_none())
+        );
+    }
+}

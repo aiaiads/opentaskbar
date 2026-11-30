@@ -9,6 +9,12 @@
 )]
 use crate::widgets::*;
 
+pub(crate) const STOPWATCH_MIN_WIDTH_DIPS: f32 = 110.0;
+pub(crate) const STOPWATCH_TEXT_LEFT_DIPS: f32 = 28.0;
+pub(crate) const STOPWATCH_TEXT_GAP_DIPS: f32 = 2.0;
+pub(crate) const TIMED_CHIP_BUTTON_MAX_DIPS: f32 = 25.0;
+pub(crate) const TIMED_CHIP_BUTTON_INSET_DIPS: f32 = 7.0;
+
 /// Visual rendering hints shared between `WidgetRuntime::chip_spec` and `dock/dcomp.rs`
 /// so enhanced chip visuals (Media art/progress/playing, Focus ring/phase, Countdown bar,
 /// Storage drive bars, Clock Below layout, OpenRouter credit bar) stay in sync with cache keys
@@ -98,6 +104,43 @@ pub fn chip_storage_ratio(letter: &str) -> Option<f32> {
         .lock()
         .ok()
         .and_then(|g| g.get(letter).copied())
+}
+
+/// Formats fixed drives for `WidgetChipSpec::Storage`, separating `StorageCompactMode`
+/// (`primary_only`: show only primary drive `C:`) from `WidgetDensityMode::Compact`
+/// (`density_compact`: keep all drives up to 3 in a compact `C: 48%  D: 53%` layout without
+/// verbose `240 / 465 GB` subtitles).
+pub(crate) fn build_storage_chip_drives(
+    fixed_drives: &[telemetry::DriveSpace],
+    primary_only: bool,
+    density_compact: bool,
+) -> (Vec<(String, String)>, HashMap<String, f32>) {
+    let mut ratios = HashMap::new();
+    let max_drives = if primary_only { 1 } else { 3 };
+    let drives = fixed_drives
+        .iter()
+        .take(max_drives)
+        .map(|d| {
+            let key = format!("{}:", d.letter);
+            let used = (d.total_gb - d.free_gb).max(0.0);
+            let used_ratio = (used / d.total_gb.max(1.0)).clamp(0.0, 1.0) as f32;
+            ratios.insert(key.clone(), used_ratio);
+            let subtitle = if density_compact {
+                // Dock painter draws `C:` + `48%` + usage bar; omitting the capacity pair keeps
+                // multiple drives compact (`C: 48%  D: 53%`) instead of dropping `D:`.
+                String::new()
+            } else {
+                let pair = d.format_capacity_pair();
+                if primary_only {
+                    pair.split(" / ").next().unwrap_or(&pair).to_owned()
+                } else {
+                    pair
+                }
+            };
+            (key, subtitle)
+        })
+        .collect();
+    (drives, ratios)
 }
 
 impl WidgetRuntime {
@@ -510,6 +553,9 @@ impl WidgetRuntime {
             }
             "bluetoothbattery" => {
                 let ignored = setting_string_list(settings, "IgnoredWirelessDevices");
+                let kind_overrides = telemetry::parse_bluetooth_kind_overrides(
+                    setting_value(settings, "WirelessBatteryKindOverrides").as_ref(),
+                );
                 let low_threshold = setting_i64(
                     settings,
                     "WirelessBatteryLowThreshold",
@@ -529,8 +575,10 @@ impl WidgetRuntime {
                                 // A retained last-known level never shows the live low-battery
                                 // or charging accent.
                                 let live = d.is_live();
+                                let kind =
+                                    telemetry::resolve_bluetooth_device_kind(d, &kind_overrides);
                                 (
-                                    d.kind,
+                                    kind,
                                     d.percent,
                                     live && low_threshold > 0 && d.percent <= low_threshold,
                                     live && d.charging,
@@ -542,31 +590,15 @@ impl WidgetRuntime {
                 WidgetChipSpec::Bluetooth { devices }
             }
             "storage" => {
-                let compact = setting_bool(settings, "StorageCompactMode", false)
-                    || opentaskbar_core::settings::resolve_widget_density(settings, "storage")
+                let primary_only = setting_bool(settings, "StorageCompactMode", false);
+                let density_compact =
+                    opentaskbar_core::settings::resolve_widget_density(settings, "storage")
                         == WidgetDensityMode::Compact;
-                let mut ratios = HashMap::new();
-                let drives: Vec<(String, String)> = self
-                    .poll_snapshot
-                    .fixed_drives()
-                    .iter()
-                    .take(if compact { 1 } else { 3 })
-                    .map(|d| {
-                        let key = format!("{}:", d.letter);
-                        let used = (d.total_gb - d.free_gb).max(0.0);
-                        let used_ratio = (used / d.total_gb.max(1.0)).clamp(0.0, 1.0) as f32;
-                        ratios.insert(key.clone(), used_ratio);
-                        let pair = d.format_capacity_pair();
-                        (
-                            key,
-                            if compact {
-                                pair.split(" / ").next().unwrap_or(&pair).to_owned()
-                            } else {
-                                pair
-                            },
-                        )
-                    })
-                    .collect();
+                let (drives, ratios) = build_storage_chip_drives(
+                    self.poll_snapshot.fixed_drives(),
+                    primary_only,
+                    density_compact,
+                );
                 set_chip_storage_ratios(ratios);
                 WidgetChipSpec::Storage { drives }
             }
@@ -966,7 +998,7 @@ impl WidgetRuntime {
         id: &str,
         rel_x_dips: f32,
         width_dips: f32,
-        _settings: &mut DockSettings,
+        settings: &mut DockSettings,
         launch: impl Fn(&str),
     ) -> DirectClickOutcome {
         if custom_widgets::is_custom(id) {
@@ -981,19 +1013,25 @@ impl WidgetRuntime {
                 if !has_media {
                     let play_l = (width_dips - 38.0).max(0.0);
                     if rel_x_dips >= play_l {
-                        telemetry::send_media_vk(VK_MEDIA_PLAY_PAUSE);
+                        self.dispatch_media_command(VK_MEDIA_PLAY_PAUSE);
+                        DirectClickOutcome::Handled
+                    } else {
+                        DirectClickOutcome::OpenFlyout
                     }
-                    DirectClickOutcome::Handled
                 } else {
                     let controls_l = (width_dips - 88.0).max(0.0);
                     if rel_x_dips >= controls_l && rel_x_dips < controls_l + 26.0 {
-                        telemetry::send_media_vk(VK_MEDIA_PREV_TRACK);
+                        self.dispatch_media_command(VK_MEDIA_PREV_TRACK);
+                        DirectClickOutcome::Handled
                     } else if rel_x_dips >= controls_l + 27.0 && rel_x_dips < controls_l + 55.0 {
-                        telemetry::send_media_vk(VK_MEDIA_PLAY_PAUSE);
+                        self.dispatch_media_command(VK_MEDIA_PLAY_PAUSE);
+                        DirectClickOutcome::Handled
                     } else if rel_x_dips >= controls_l + 56.0 && rel_x_dips < controls_l + 82.0 {
-                        telemetry::send_media_vk(VK_MEDIA_NEXT_TRACK);
+                        self.dispatch_media_command(VK_MEDIA_NEXT_TRACK);
+                        DirectClickOutcome::Handled
+                    } else {
+                        DirectClickOutcome::OpenFlyout
                     }
-                    DirectClickOutcome::Handled
                 }
             }
             "quicksettings" => {
@@ -1007,7 +1045,9 @@ impl WidgetRuntime {
                     DirectClickOutcome::Handled
                 } else if rel_x_dips < fourth * 3.0 {
                     if telemetry::toggle_night_light() {
-                        self.night_light_on = !self.night_light_on;
+                        self.night_light_on =
+                            telemetry::read_night_light().unwrap_or(!self.night_light_on);
+                        self.last_night_light_check = Some(Instant::now());
                     } else {
                         launch("ms-settings:nightlight");
                     }
@@ -1018,6 +1058,7 @@ impl WidgetRuntime {
             }
             "stopwatch" => {
                 if rel_x_dips >= width_dips - 36.0 {
+                    self.tick_timers(settings);
                     self.stopwatch_running = !self.stopwatch_running;
                     DirectClickOutcome::Handled
                 } else {
@@ -1026,6 +1067,7 @@ impl WidgetRuntime {
             }
             "countdown" => {
                 if rel_x_dips >= width_dips - 36.0 {
+                    self.tick_timers(settings);
                     if self.countdown_remaining_secs == 0 {
                         self.countdown_remaining_secs = self.countdown_total_secs;
                     }
@@ -1037,6 +1079,7 @@ impl WidgetRuntime {
             }
             "focus" => {
                 if rel_x_dips >= width_dips - 36.0 {
+                    self.tick_timers(settings);
                     self.focus.with_mut(|s| s.toggle());
                     self.sync_focus_mirrors();
                     DirectClickOutcome::Handled
@@ -1049,12 +1092,7 @@ impl WidgetRuntime {
                 launch("ms-settings:batterysaver");
                 DirectClickOutcome::Handled
             }
-            "bluetoothbattery" => {
-                // Direct click opens Bluetooth settings (parity with the in-flyout button);
-                // the hover flyout still appears on mouse-over as usual.
-                launch("ms-settings:bluetooth");
-                DirectClickOutcome::Handled
-            }
+            "bluetoothbattery" => DirectClickOutcome::OpenFlyout,
             "clock" | "audio" | "weather" | "dayprogress" | "stats" | "netspeed" | "storage"
             | "keyboard" | "aiusage_all" | "stacks" | "groups" | "clipboard" | "shelf" | "todo" => {
                 DirectClickOutcome::OpenFlyout
@@ -1080,7 +1118,7 @@ impl WidgetRuntime {
                 true
             }
             "media" => {
-                telemetry::send_media_vk(VK_MEDIA_PLAY_PAUSE);
+                self.dispatch_media_command(VK_MEDIA_PLAY_PAUSE);
                 true
             }
             "stopwatch" => {
@@ -1171,5 +1209,101 @@ impl WidgetRuntime {
             }
             _ => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod chip_behavior_tests {
+    use super::*;
+
+    fn sample_drives() -> Vec<telemetry::DriveSpace> {
+        vec![
+            telemetry::DriveSpace {
+                letter: 'C',
+                free_gb: 240.0,
+                total_gb: 465.0,
+            },
+            telemetry::DriveSpace {
+                letter: 'D',
+                free_gb: 470.0,
+                total_gb: 1000.0,
+            },
+        ]
+    }
+
+    #[test]
+    fn storage_compact_density_keeps_all_drives_compact_while_primary_only_drops_d() {
+        let drives = sample_drives();
+
+        // Compact density (`WidgetDensity::Compact`): keeps C: and D:, drops verbose capacity pair.
+        let (compact_rows, compact_ratios) = build_storage_chip_drives(&drives, false, true);
+        assert_eq!(compact_rows.len(), 2);
+        assert_eq!(compact_rows[0], ("C:".to_owned(), String::new()));
+        assert_eq!(compact_rows[1], ("D:".to_owned(), String::new()));
+        assert!(compact_ratios.contains_key("C:") && compact_ratios.contains_key("D:"));
+        assert!(storage_width_dips_for(2, false, true) < storage_width_dips_for(2, false, false));
+
+        // Primary-drive-only (`StorageCompactMode`): shows only C:.
+        let (primary_rows, _) = build_storage_chip_drives(&drives, true, false);
+        assert_eq!(primary_rows.len(), 1);
+        assert_eq!(primary_rows[0].0, "C:");
+        assert!(!primary_rows[0].1.is_empty());
+
+        // Normal density: shows both C: and D: with full `free / total` capacity pair.
+        let (full_rows, _) = build_storage_chip_drives(&drives, false, false);
+        assert_eq!(full_rows.len(), 2);
+        assert!(full_rows[0].1.contains(" / "));
+        assert!(full_rows[1].1.contains(" / "));
+    }
+
+    #[test]
+    fn media_bt_and_dayprogress_body_clicks_open_flyouts() {
+        let mut runtime = WidgetRuntime::default();
+        let mut settings = DockSettings::default();
+        assert!(widget_has_flyout("media"));
+        assert!(widget_has_flyout("bluetoothbattery"));
+        assert!(widget_has_flyout("dayprogress"));
+
+        // Media body opens flyout; transport controls execute directly.
+        assert_eq!(
+            runtime.handle_direct_click("media", 20.0, 244.0, &mut settings),
+            DirectClickOutcome::OpenFlyout
+        );
+        // Bluetooth Battery and Day Progress open their flyouts.
+        assert_eq!(
+            runtime.handle_direct_click("bluetoothbattery", 20.0, 140.0, &mut settings),
+            DirectClickOutcome::OpenFlyout
+        );
+        assert_eq!(
+            runtime.handle_direct_click("dayprogress", 20.0, 102.0, &mut settings),
+            DirectClickOutcome::OpenFlyout
+        );
+    }
+
+    #[test]
+    fn bluetooth_chip_applies_kind_overrides_immediately() {
+        let runtime = WidgetRuntime::default();
+        {
+            let mut cache = runtime.bt_battery.lock().unwrap();
+            cache.devices.push(BluetoothBatteryDevice::new(
+                "hid:046D:C547:1".to_owned(),
+                "Custom Wireless".to_owned(),
+                82,
+                BluetoothDeviceKind::Generic,
+            ));
+        }
+        let mut settings = DockSettings::default();
+        settings.extra.insert(
+            "WirelessBatteryKindOverrides".to_owned(),
+            serde_json::json!({ "hid:046d:c547:1": "mouse" }),
+        );
+        let WidgetChipSpec::Bluetooth { devices } =
+            runtime.chip_spec("bluetoothbattery", &settings, true)
+        else {
+            panic!("expected Bluetooth chip");
+        };
+        assert_eq!(devices.len(), 1);
+        assert_eq!(devices[0].0, BluetoothDeviceKind::Mouse);
+        assert_eq!(devices[0].1, 82);
     }
 }

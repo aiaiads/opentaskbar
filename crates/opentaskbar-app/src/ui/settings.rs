@@ -18,8 +18,8 @@ use gpui::{
     Animation, AnimationExt, AnyElement, App, Application, Bounds, Context, EntityInputHandler,
     FocusHandle, InteractiveElement, KeyBinding, KeyDownEvent, MouseButton, ScrollAnchor,
     ScrollHandle, SharedString, TitlebarOptions, UTF16Selection, Window,
-    WindowBackgroundAppearance, WindowBounds, WindowControlArea, WindowOptions, actions, div, img,
-    prelude::*, pulsating_between, px, rgba, size,
+    WindowBackgroundAppearance, WindowBounds, WindowOptions, actions, div, img, prelude::*,
+    pulsating_between, px, rgba, size,
 };
 use opentaskbar_core::dynamic_island;
 use opentaskbar_core::hotkey;
@@ -60,7 +60,7 @@ use crate::ui::components::{
     SearchableDropdownState, UiTheme, badge, button, button_with_state, card_button,
     compact_card_button, dim_when, dropdown, icon_action_menu, icon_glyph, icon_glyph_owned,
     ios_switch, live_slider, searchable_dropdown, section_card, setting_row_desc,
-    setting_row_with_id, setting_row_with_id_desc, sidebar_nav_item, stepper,
+    setting_row_stack, setting_row_with_id, setting_row_with_id_desc, sidebar_nav_item, stepper,
 };
 use crate::ui::hotkey_capture::{self, CaptureEvent};
 use crate::ui::prompt;
@@ -144,12 +144,37 @@ pub fn run_settings_window() {
             };
             let _ = cx.open_window(
                 settings_window_options(Some(WindowBounds::Windowed(bounds))),
-                |window, cx| cx.new(|cx| SettingsView::new(loaded.clone(), window, cx)),
+                |window, cx| {
+                    let view = cx.new(|cx| SettingsView::new(loaded.clone(), window, cx));
+                    let weak_view = view.downgrade();
+                    // Native close requests bypass the Settings caption button.
+                    window.on_window_should_close(cx, move |_, cx| {
+                        let _ = weak_view.update(cx, SettingsView::flush_pending_save);
+                        true
+                    });
+                    view
+                },
             );
             cx.activate(true);
         });
+    crate::design::d2d::release_thread_resources();
+    crate::design::spatial_glass::release_thread_resources();
+    crate::design::spatial_glass::release_shared_resources();
 }
 
 #[cfg(test)]
 #[path = "../../tests/unit/ui/settings_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod close_tests {
+    #[test]
+    fn native_close_flushes_pending_settings() {
+        // Check the close wiring without creating a native Settings window.
+        let source = include_str!("settings.rs");
+        let (_, handler) = source.split_once("window.on_window_should_close(").unwrap();
+        let (handler, _) = handler.split_once("});").unwrap();
+        assert!(handler.contains("weak_view.update(cx, SettingsView::flush_pending_save)"));
+        assert!(handler.trim_end().ends_with("true"));
+    }
+}

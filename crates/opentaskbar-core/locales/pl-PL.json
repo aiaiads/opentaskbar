@@ -1,5 +1,7 @@
 {
   "settings": {
+    "SettingDescDynamicIslandReplaceVolumeOsd": "Po naciśnięciu klawiszy głośności używaj wskaźnika głośności Dynamic Island.",
+    "SettingDescTrayUseCustomMenu": "Po wyłączeniu tej opcji kliknięcie prawym przyciskiem myszy aplikacji działającej w tle otwiera jej własne menu w zasobniku.",
     "Settings": "Ustawienia",
     "SettingsTitle": "Ustawienia OpenTaskbar",
     "ClockSettingsHeading": "Ustawienia daty i godziny",
@@ -713,6 +715,7 @@
     "AutoUpdateSettingDescription": "Pobiera, weryfikuje i instaluje nowe wersje automatycznie w tle."
   },
   "widgets": {
+    "DynamicIslandReplaceVolumeOsd": "Zastąp wskaźnik głośności systemu Windows",
     "Widgets": "Widżety",
     "WidgetsDescription": "Wybierz i rozmieść widżety wyświetlane w doku.",
     "WidgetSettings": "Ustawienia widżetów",
@@ -1421,6 +1424,7 @@
     "StatsGpuShort": "GPU"
   },
   "dock": {
+    "TrayUseCustomMenu": "Używaj menu zasobnika OpenTaskBar",
     "ResizeDockFromLeft": "Zmień rozmiar doku od lewej",
     "ResizeDockFromRight": "Zmień rozmiar doku od prawej",
     "ScrollDockHelp": "Użyj Shift/Ctrl + kółko myszy lub przeciągnij środkowym przyciskiem, aby przewinąć dok.",

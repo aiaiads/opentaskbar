@@ -333,43 +333,87 @@ unsafe extern "system" {
     fn Process32NextW(snapshot: HWND, entry: *mut ProcessEntry32W) -> i32;
 }
 
-/// Finds a live process id whose executable file name matches the icon's path.
-/// The registry snapshot has no pid, so this is the bridge to `find_app_window`.
-fn pid_for_exe(exe_path: &str) -> u32 {
-    let wanted = file_lower(exe_path);
-    if wanted.is_empty() {
-        return 0;
-    }
-    // SAFETY: TH32CS_SNAPPROCESS takes no process id and returns a snapshot handle.
-    let snapshot = unsafe { CreateToolhelp32Snapshot(0x0000_0002, 0) };
-    if snapshot == (-1isize) as HWND || snapshot.is_null() {
-        return 0;
-    }
-    let mut entry: ProcessEntry32W = unsafe { std::mem::zeroed() };
-    entry.size = size_of::<ProcessEntry32W>() as u32;
-    let mut found = 0;
-    // SAFETY: `entry` is initialized with its required size; snapshot outlives the loop.
-    unsafe {
-        if Process32FirstW(snapshot, &mut entry) != 0 {
-            loop {
-                let end = entry
-                    .exe_file
-                    .iter()
-                    .position(|&unit| unit == 0)
-                    .unwrap_or(entry.exe_file.len());
-                let name = String::from_utf16_lossy(&entry.exe_file[..end]).to_lowercase();
-                if file_lower(&name) == wanted {
-                    found = entry.process_id;
-                    break;
+/// Process snapshot built once per enumeration (`CreateToolhelp32Snapshot`),
+/// replacing per-icon snapshot churn in `enumerate_background_apps`.
+struct RunningProcessMap {
+    /// Lowercased executable filename (`"discord.exe"`) -> live PIDs.
+    by_file: HashMap<String, Vec<u32>>,
+    /// Lazily resolved `pid -> Option<full_image_path_lower>` cache so `OpenProcess`
+    /// only runs for processes matching a tray candidate filename.
+    full_paths: HashMap<u32, Option<String>>,
+}
+
+impl RunningProcessMap {
+    fn capture() -> Self {
+        let mut by_file: HashMap<String, Vec<u32>> = HashMap::new();
+        // SAFETY: TH32CS_SNAPPROCESS takes no process id and returns a snapshot handle.
+        let snapshot = unsafe { CreateToolhelp32Snapshot(0x0000_0002, 0) };
+        if snapshot != (-1isize) as HWND && !snapshot.is_null() {
+            let mut entry: ProcessEntry32W = unsafe { std::mem::zeroed() };
+            entry.size = size_of::<ProcessEntry32W>() as u32;
+            // SAFETY: `entry` is initialized with its required size; snapshot outlives the loop.
+            unsafe {
+                if Process32FirstW(snapshot, &mut entry) != 0 {
+                    loop {
+                        let end = entry
+                            .exe_file
+                            .iter()
+                            .position(|&unit| unit == 0)
+                            .unwrap_or(entry.exe_file.len());
+                        let name = file_lower(&String::from_utf16_lossy(&entry.exe_file[..end]));
+                        if !name.is_empty() && entry.process_id != 0 {
+                            by_file.entry(name).or_default().push(entry.process_id);
+                        }
+                        if Process32NextW(snapshot, &mut entry) == 0 {
+                            break;
+                        }
+                    }
                 }
-                if Process32NextW(snapshot, &mut entry) == 0 {
-                    break;
-                }
+                CloseHandle(snapshot);
             }
         }
-        CloseHandle(snapshot);
+        Self {
+            by_file,
+            full_paths: HashMap::new(),
+        }
     }
-    found
+
+    fn full_path_lower(&mut self, pid: u32) -> Option<&str> {
+        self.full_paths
+            .entry(pid)
+            .or_insert_with(|| process_image_path(pid).map(|p| exe_lower(&p)))
+            .as_deref()
+    }
+
+    /// Resolves a live PID for `exe_path`. Returns `(pid, exact_path_match)`.
+    /// When all live PIDs for that filename report a *different* full executable path
+    /// (for example a stale uninstalled `Discord\app-1.0.9100\Discord.exe` registry row
+    /// while `app-1.0.9200\Discord.exe` is running), returns `(0, false)` so the stale
+    /// ghost row is filtered out instead of stealing the live process's PID.
+    fn resolve_live_pid(&mut self, exe_path: &str) -> (u32, bool) {
+        let wanted_file = file_lower(exe_path);
+        if wanted_file.is_empty() {
+            return (0, false);
+        }
+        let Some(pids) = self.by_file.get(&wanted_file).cloned() else {
+            return (0, false);
+        };
+        let wanted_full = exe_lower(exe_path);
+        let mut fallback_unknown_path_pid = 0u32;
+        for pid in pids {
+            match self.full_path_lower(pid) {
+                Some(live_full) if live_full == wanted_full => return (pid, true),
+                Some(_) => {}
+                None if fallback_unknown_path_pid == 0 => fallback_unknown_path_pid = pid,
+                None => {}
+            }
+        }
+        if fallback_unknown_path_pid != 0 && Path::new(exe_path).exists() {
+            (fallback_unknown_path_pid, false)
+        } else {
+            (0, false)
+        }
+    }
 }
 
 /// Pure: fill an actionable `hwnd` for rows that still lack one, using only
@@ -389,19 +433,22 @@ fn apply_hwnd_fallback(apps: &mut [BackgroundApp], windows: &[RunningWindow], pr
     }
 }
 
-/// Tray-only apps usually have no visible window matched by exe path. Look up
-/// their process by executable name, then ask the tracker for that process's
-/// application window before falling back to any window owned by the pid.
-fn attach_hwnd_fallbacks(apps: &mut [BackgroundApp], windows: &[RunningWindow]) {
+/// Attaches live PIDs from a single process snapshot and resolves actionable HWNDs
+/// without creating per-item Toolhelp32 snapshots.
+fn attach_hwnd_fallbacks_with_snapshot(
+    apps: &mut [BackgroundApp],
+    windows: &[RunningWindow],
+    processes: &mut RunningProcessMap,
+) {
     let mut preferred = Vec::with_capacity(apps.len());
     for app in apps.iter_mut() {
+        if app.pid == 0 {
+            let (pid, _) = processes.resolve_live_pid(&app.exe_path);
+            app.pid = pid;
+        }
         if app.hwnd != 0 {
             preferred.push(0);
             continue;
-        }
-        if app.pid == 0 {
-            // Keep the resolved pid so Terminate / Close Window also work.
-            app.pid = pid_for_exe(&app.exe_path);
         }
         preferred.push(if app.pid == 0 {
             0
@@ -410,6 +457,115 @@ fn attach_hwnd_fallbacks(apps: &mut [BackgroundApp], windows: &[RunningWindow]) 
         });
     }
     apply_hwnd_fallback(apps, windows, &preferred);
+}
+
+/// Pure: removes stale non-running rows (`pid == 0`) and deduplicates identical
+/// executables / `(exe_filename, app_name)` pairs, keeping the best live entry
+/// (preferring an entry with a live `hwnd` and an existing executable path).
+fn filter_and_deduplicate_live_apps(
+    apps: Vec<BackgroundApp>,
+    path_exists: impl Fn(&str) -> bool,
+) -> Vec<BackgroundApp> {
+    let mut out: Vec<BackgroundApp> = Vec::with_capacity(apps.len());
+    let mut by_exe: HashMap<String, usize> = HashMap::new();
+    let mut by_file_name: HashMap<(String, String), usize> = HashMap::new();
+
+    let score = |app: &BackgroundApp| -> (u8, u8, u8) {
+        (
+            u8::from(path_exists(&app.exe_path)),
+            u8::from(app.hwnd != 0),
+            u8::from(app.key.is_some()),
+        )
+    };
+
+    for app in apps {
+        if app.pid == 0 {
+            continue;
+        }
+        let exe_key = exe_lower(&app.exe_path);
+        let file_name_key = (file_lower(&app.exe_path), app.name.trim().to_lowercase());
+        let existing_idx = by_exe
+            .get(&exe_key)
+            .copied()
+            .or_else(|| by_file_name.get(&file_name_key).copied());
+        if let Some(idx) = existing_idx {
+            if score(&app) > score(&out[idx]) {
+                out[idx] = app;
+            }
+        } else {
+            let idx = out.len();
+            by_exe.insert(exe_key, idx);
+            by_file_name.insert(file_name_key, idx);
+            out.push(app);
+        }
+    }
+    out.sort_by_key(|app| app.name.to_lowercase());
+    out
+}
+
+/// Returns `true` when the user opted into OpenTaskBar's custom tray context menu
+/// (`extra["TrayUseCustomMenu"] == true`); defaults to `false` (native tray menu first).
+#[must_use]
+pub(crate) fn tray_use_custom_menu(settings: &DockSettings) -> bool {
+    settings
+        .extra
+        .get("TrayUseCustomMenu")
+        .and_then(|v| {
+            v.as_bool()
+                .or_else(|| v.as_str().map(|s| s.eq_ignore_ascii_case("true")))
+        })
+        .unwrap_or(false)
+}
+
+/// Pure selection of Windows-promoted tray executables not already in `existing_pins`.
+#[must_use]
+fn collect_promoted_pins(existing_pins: &[String], candidates: &[(String, bool)]) -> Vec<String> {
+    let mut added: Vec<String> = Vec::new();
+    for (path, is_promoted) in candidates {
+        let trimmed = path.trim();
+        if !*is_promoted || trimmed.is_empty() {
+            continue;
+        }
+        let already_pinned = existing_pins
+            .iter()
+            .chain(added.iter())
+            .any(|pin| tray_host::pin_key_matches_path(pin, trimmed));
+        if !already_pinned {
+            added.push(trimmed.to_owned());
+        }
+    }
+    added
+}
+
+/// One-time import of Windows taskbar promoted tray icons (`IsPromoted == 1`) into
+/// `settings.user_pinned_background_apps`. Persists `extra["TrayPromotedImported"] = true`
+/// so subsequent user unpins are always respected.
+pub(crate) fn import_promoted_tray_icons(settings: &mut DockSettings) -> bool {
+    let already_imported = settings
+        .extra
+        .get("TrayPromotedImported")
+        .and_then(|v| {
+            v.as_bool()
+                .or_else(|| v.as_str().map(|s| s.eq_ignore_ascii_case("true")))
+        })
+        .unwrap_or(false);
+    if already_imported {
+        return false;
+    }
+    let mut processes = RunningProcessMap::capture();
+    let icons = tray_host::enumerate_tray_icons();
+    let live_candidates: Vec<(String, bool)> = icons
+        .into_iter()
+        .filter(|icon| icon.is_promoted && processes.resolve_live_pid(&icon.executable_path).0 != 0)
+        .map(|icon| (icon.executable_path, icon.is_promoted))
+        .collect();
+    let new_pins = collect_promoted_pins(&settings.user_pinned_background_apps, &live_candidates);
+    settings.user_pinned_background_apps.extend(new_pins);
+    settings.extra.insert(
+        "TrayPromotedImported".to_owned(),
+        serde_json::Value::Bool(true),
+    );
+    true
 }
 
 /// Pure merge of the registry tray-icon snapshot with live top-level windows.
@@ -492,8 +648,10 @@ pub(crate) fn merge_background_apps(
     apps
 }
 
-/// Enumerates background apps from the real `NotifyIconSettings` snapshot,
-/// merged with running windows for actionable handles/process ids.
+/// Enumerates live background apps from the `NotifyIconSettings` snapshot,
+/// merged with running windows and a single `CreateToolhelp32Snapshot` process map.
+/// Historical non-running ghost entries (`pid == 0`) are filtered out and duplicate
+/// entries (same exe path or exe filename + display name) are collapsed.
 pub fn enumerate_background_apps() -> Vec<BackgroundApp> {
     let windows: Vec<RunningWindow> = tracker::enumerate_windows();
     // Only eligible windows may become app rows, but the unfiltered snapshot is
@@ -503,9 +661,10 @@ pub fn enumerate_background_apps() -> Vec<BackgroundApp> {
         .filter(|win| !is_utility_window(win.hwnd as HWND))
         .cloned()
         .collect();
+    let mut processes = RunningProcessMap::capture();
     let mut apps = merge_background_apps(tray_host::enumerate_tray_icons(), app_windows);
-    attach_hwnd_fallbacks(&mut apps, &windows);
-    apps
+    attach_hwnd_fallbacks_with_snapshot(&mut apps, &windows, &mut processes);
+    filter_and_deduplicate_live_apps(apps, |path| Path::new(path).exists())
 }
 
 fn activate_or_relaunch(app: &BackgroundApp) {
@@ -593,14 +752,35 @@ pub(super) fn show_pinned_app_menu(
     anchor: Option<menu::MenuAnchor>,
 ) -> bool {
     let path = tray_host::resolve_pin_path(pin_key).unwrap_or_else(|| pin_key.trim().to_owned());
-    let entries = vec![
-        MenuEntry::item(
-            1,
-            MenuIcon::Play,
-            format!("{} · {}", loc::t("Open"), friendly_name(&path)),
-        ),
-        MenuEntry::item(2, MenuIcon::Pin, loc::t("UnpinTrayIcon")),
-    ];
+    let use_custom = tray_use_custom_menu(settings);
+    let live_hwnd = if use_custom {
+        0
+    } else {
+        enumerate_background_apps()
+            .into_iter()
+            .find(|app| tray_host::pin_key_matches_path(pin_key, &app.exe_path))
+            .map_or(0, |app| app.hwnd)
+    };
+    let (native_commands, native_items) = if !use_custom && live_hwnd != 0 {
+        remap_native_menu_entries(menu::native_app_menu_entries(live_hwnd))
+    } else {
+        (Vec::new(), Vec::new())
+    };
+    let entries = if !use_custom && !native_items.is_empty() {
+        let mut items = native_items;
+        items.push(MenuEntry::Separator);
+        items.push(MenuEntry::item(2, MenuIcon::Pin, loc::t("UnpinTrayIcon")));
+        items
+    } else {
+        vec![
+            MenuEntry::item(
+                1,
+                MenuIcon::Play,
+                format!("{} · {}", loc::t("Open"), friendly_name(&path)),
+            ),
+            MenuEntry::item(2, MenuIcon::Pin, loc::t("UnpinTrayIcon")),
+        ]
+    };
     // The pinned icon lives on the dock pill: anchor the menu to the visible
     // pill so it opens beside the dock instead of at the raw cursor position.
     match menu::show_popup_menu_with_anchor(
@@ -612,7 +792,12 @@ pub(super) fn show_pinned_app_menu(
     ) {
         Some(1) => open_pinned_app(owner_hwnd, &path),
         Some(2) => return true,
-        _ => {}
+        Some(id) => {
+            if let Some((_, command)) = native_commands.iter().find(|(item, _)| *item == id) {
+                menu::invoke_native_app_command(live_hwnd, *command);
+            }
+        }
+        None => {}
     }
     false
 }
@@ -804,6 +989,38 @@ pub(super) fn open_background_apps_flyout(
         let Some((_, Some(app), _)) = rows.get(index) else {
             return false;
         };
+        let use_custom = tray_use_custom_menu(settings);
+        let (native_commands, native_items) =
+            remap_native_menu_entries(menu::native_app_menu_entries(app.hwnd));
+
+        // A row inside the flyout is not on the dock pill: `None` keeps this
+        // menu cursor-anchored next to the row that was right-clicked. Capture
+        // the click point synchronously (the cursor has not moved yet while
+        // this WM_RBUTTONUP handler runs) so the menu cannot drift to a later
+        // cursor position after the modal loop starts.
+        let mut click_point = POINT { x: 0, y: 0 };
+        // SAFETY: `click_point` is a valid out parameter for the system cursor API.
+        unsafe { GetCursorPos(&mut click_point) };
+
+        // Default (`!use_custom`): show the target app's native context menu first,
+        // falling back to OpenTaskBar's custom menu only when native entries are unavailable.
+        if !use_custom && !native_items.is_empty() {
+            let chosen = menu::with_explicit_menu_origin(click_point, None, || {
+                menu::show_popup_menu_with_anchor(
+                    owner_hwnd,
+                    is_dark,
+                    &native_items,
+                    BorderStyle::from_menu_settings(is_dark, settings),
+                    None,
+                )
+            })
+            .unwrap_or(0);
+            if let Some((_, command)) = native_commands.iter().find(|(item, _)| *item == chosen) {
+                menu::invoke_native_app_command(app.hwnd, *command);
+            }
+            return false;
+        }
+
         let mut entries = vec![
             MenuEntry::item(
                 1,
@@ -815,9 +1032,7 @@ pub(super) fn open_background_apps_flyout(
             MenuEntry::destructive(3, MenuIcon::Power, loc::t("Terminate")),
         ];
         // Expose the target's own `GetMenu` / `GetSystemMenu` commands (reference
-        // `ApplicationWindowMenu`) as a submenu of this row's context menu.
-        let (native_commands, native_items) =
-            remap_native_menu_entries(menu::native_app_menu_entries(app.hwnd));
+        // `ApplicationWindowMenu`) as a submenu of this row's custom context menu.
         if !native_items.is_empty() {
             entries.push(MenuEntry::Separator);
             entries.push(MenuEntry::submenu(
@@ -826,14 +1041,6 @@ pub(super) fn open_background_apps_flyout(
                 native_items,
             ));
         }
-        // A row inside the flyout is not on the dock pill: `None` keeps this
-        // menu cursor-anchored next to the row that was right-clicked. Capture
-        // the click point synchronously (the cursor has not moved yet while
-        // this WM_RBUTTONUP handler runs) so the menu cannot drift to a later
-        // cursor position after the modal loop starts.
-        let mut click_point = POINT { x: 0, y: 0 };
-        // SAFETY: `click_point` is a valid out parameter for the system cursor API.
-        unsafe { GetCursorPos(&mut click_point) };
         let chosen = menu::with_explicit_menu_origin(click_point, None, || {
             menu::show_popup_menu_with_anchor(
                 owner_hwnd,
@@ -928,3 +1135,75 @@ pub(super) fn open_background_apps_flyout(
 #[cfg(test)]
 #[path = "../../tests/unit/dock/tray_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod tray_fix_tests {
+    use super::{
+        BackgroundApp, collect_promoted_pins, filter_and_deduplicate_live_apps,
+        tray_use_custom_menu,
+    };
+    use opentaskbar_core::settings::DockSettings;
+
+    #[test]
+    fn filter_and_deduplicate_drops_ghosts_and_prefers_valid_discord_entry() {
+        let apps = vec![
+            BackgroundApp {
+                name: "GhostApp".into(),
+                exe_path: r"C:\Apps\Ghost.exe".into(),
+                hwnd: 0,
+                pid: 0,
+                key: Some("guid:1".into()),
+            },
+            BackgroundApp {
+                name: "Discord".into(),
+                exe_path: r"C:\Users\Me\Discord\app-1.0.9100\Discord.exe".into(),
+                hwnd: 0,
+                pid: 4242,
+                key: Some("guid:2".into()),
+            },
+            BackgroundApp {
+                name: "Discord".into(),
+                exe_path: r"C:\Users\Me\Discord\app-1.0.9200\Discord.exe".into(),
+                hwnd: 777,
+                pid: 4242,
+                key: Some("guid:3".into()),
+            },
+        ];
+        let live = filter_and_deduplicate_live_apps(apps, |path| path.contains("app-1.0.9200"));
+        assert_eq!(live.len(), 1);
+        assert_eq!(live[0].name, "Discord");
+        assert!(live[0].exe_path.contains("app-1.0.9200"));
+        assert_eq!(live[0].hwnd, 777);
+    }
+
+    #[test]
+    fn tray_use_custom_menu_defaults_false_and_parses_bool_or_string() {
+        let mut settings = DockSettings::default();
+        assert!(!tray_use_custom_menu(&settings));
+        settings
+            .extra
+            .insert("TrayUseCustomMenu".into(), serde_json::json!(true));
+        assert!(tray_use_custom_menu(&settings));
+        settings
+            .extra
+            .insert("TrayUseCustomMenu".into(), serde_json::json!("false"));
+        assert!(!tray_use_custom_menu(&settings));
+        settings
+            .extra
+            .insert("TrayUseCustomMenu".into(), serde_json::json!("true"));
+        assert!(tray_use_custom_menu(&settings));
+    }
+
+    #[test]
+    fn collect_promoted_pins_adds_only_new_promoted_entries() {
+        let existing = vec![r"C:\Apps\Steam.exe".to_owned()];
+        let candidates = vec![
+            (r"C:\Apps\Steam.exe".to_owned(), true),
+            (r"C:\Apps\Discord.exe".to_owned(), true),
+            (r"C:\Apps\Hidden.exe".to_owned(), false),
+            (r"C:\Apps\discord.exe".to_owned(), true),
+        ];
+        let added = collect_promoted_pins(&existing, &candidates);
+        assert_eq!(added, vec![r"C:\Apps\Discord.exe"]);
+    }
+}

@@ -124,6 +124,7 @@ pub struct WidgetRuntime {
     /// Centiseconds elapsed within the current second (mm:ss.cc display).
     pub(crate) stopwatch_cs: u32,
     pub(crate) countdown_running: bool,
+    pub(super) countdown_default_secs: u64,
     pub(crate) countdown_total_secs: u64,
     pub(crate) countdown_remaining_secs: u64,
     /// Shared focus/break session (chip, flyout and island see the same state).
@@ -206,10 +207,25 @@ pub struct WidgetRuntime {
     pub(crate) keyboard_layouts_cache: Option<KeyboardLayoutsCache>,
     /// Lazy N6 Synced Lyrics cache (`None` unless `media_lyrics_enabled` is true).
     pub(crate) lyrics: Option<Box<lyrics::LyricsCache>>,
+    /// Enable-bitmask of the release-managed widgets seen by the last release pass (`None`
+    /// before the first pass). A settings reload that turns a widget off changes this mask and
+    /// releases that widget's retained buffers.
+    pub(crate) release_mask: Option<u64>,
+    /// Fingerprint of the raw widget toggles checked by the last release pass. Hashing is
+    /// allocation-free, so `tick` re-checks it every frame and only rescans the enabled set when
+    /// a settings reload actually changed something.
+    pub(crate) release_fingerprint: Option<u64>,
 }
 
 impl Default for WidgetRuntime {
     fn default() -> Self {
+        Self::with_settings(&DockSettings::default())
+    }
+}
+
+impl WidgetRuntime {
+    pub(crate) fn with_settings(settings: &DockSettings) -> Self {
+        let countdown_default_secs = u64::from(settings.countdown_default_minutes()) * 60;
         Self {
             stats: telemetry::SystemStatsSampler::default(),
             net: telemetry::NetSpeedSampler::default(),
@@ -244,8 +260,9 @@ impl Default for WidgetRuntime {
             stopwatch_laps: Vec::new(),
             stopwatch_cs: 0,
             countdown_running: false,
-            countdown_total_secs: 15 * 60,
-            countdown_remaining_secs: 15 * 60,
+            countdown_default_secs,
+            countdown_total_secs: countdown_default_secs,
+            countdown_remaining_secs: countdown_default_secs,
             focus: SharedFocusSession::default(),
             focus_running: false,
             focus_preset_mins: 25,
@@ -294,6 +311,64 @@ impl Default for WidgetRuntime {
             audio_detail_cache: None,
             keyboard_layouts_cache: None,
             lyrics: None,
+            release_mask: None,
+            release_fingerprint: None,
         }
+    }
+
+    pub(crate) fn sync_countdown_default(&mut self, settings: &DockSettings) {
+        let default_secs = u64::from(settings.countdown_default_minutes()) * 60;
+        if self.countdown_default_secs == default_secs {
+            return;
+        }
+        self.countdown_default_secs = default_secs;
+        if !self.countdown_running {
+            self.countdown_total_secs = default_secs;
+            self.countdown_remaining_secs = default_secs;
+        }
+    }
+}
+
+#[cfg(test)]
+mod countdown_tests {
+    use super::*;
+
+    #[test]
+    fn countdown_uses_saved_default_and_only_refreshes_idle_timer() {
+        let mut settings = DockSettings::default();
+        settings.set_countdown_default_minutes(25);
+        let mut runtime = WidgetRuntime::with_settings(&settings);
+        assert_eq!(runtime.countdown_total_secs, 25 * 60);
+        assert_eq!(runtime.countdown_remaining_secs, 25 * 60);
+
+        settings.set_countdown_default_minutes(40);
+        runtime.sync_countdown_default(&settings);
+        assert_eq!(runtime.countdown_total_secs, 40 * 60);
+        assert_eq!(runtime.countdown_remaining_secs, 40 * 60);
+
+        runtime.countdown_running = true;
+        runtime.countdown_remaining_secs -= 1;
+        settings.set_countdown_default_minutes(50);
+        runtime.sync_countdown_default(&settings);
+        assert!(runtime.countdown_running);
+        assert_eq!(runtime.countdown_total_secs, 40 * 60);
+        assert_eq!(runtime.countdown_remaining_secs, 40 * 60 - 1);
+
+        runtime.countdown_running = false;
+        runtime.sync_countdown_default(&settings);
+        assert_eq!(runtime.countdown_remaining_secs, 40 * 60 - 1);
+
+        settings
+            .extra
+            .insert("CountdownDefaultMinutes".to_owned(), serde_json::json!(999));
+        runtime.sync_countdown_default(&settings);
+        assert_eq!(runtime.countdown_total_secs, 180 * 60);
+        settings.extra.insert(
+            "CountdownDefaultMinutes".to_owned(),
+            serde_json::json!("invalid"),
+        );
+        runtime.sync_countdown_default(&settings);
+        assert_eq!(runtime.countdown_total_secs, 15 * 60);
+        assert_eq!(runtime.countdown_remaining_secs, 15 * 60);
     }
 }

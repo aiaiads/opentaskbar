@@ -150,10 +150,14 @@ struct AsyncInfoVtbl {
     close: unsafe extern "system" fn(*mut c_void) -> i32,
 }
 
-/// `Windows.Foundation.IAsyncOperation<T>`: IAsyncInfo base + three own methods.
+/// `Windows.Foundation.IAsyncOperation<T>`: derives directly from `IInspectable`
+/// (`WinRtVtbl`, 6 slots), NOT from `IAsyncInfo` — in WinRT required interfaces
+/// are queried separately via `QueryInterface` and are never flattened into the
+/// primary vtable. Putting `AsyncInfoVtbl` here shifted `get_results` from slot 8
+/// to slot 13, jumping into garbage memory (`0xC0000005`).
 #[repr(C)]
 struct AsyncOpPtrVtbl {
-    base: AsyncInfoVtbl,
+    base: WinRtVtbl,
     _put_completed: unsafe extern "system" fn(*mut c_void, *mut c_void) -> i32,
     _get_completed: unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> i32,
     get_results: unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> i32,
@@ -161,7 +165,7 @@ struct AsyncOpPtrVtbl {
 
 #[repr(C)]
 struct AsyncOpEnumVtbl {
-    base: AsyncInfoVtbl,
+    base: WinRtVtbl,
     _put_completed: unsafe extern "system" fn(*mut c_void, *mut c_void) -> i32,
     _get_completed: unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> i32,
     get_results: unsafe extern "system" fn(*mut c_void, *mut i32) -> i32,
@@ -172,8 +176,8 @@ struct VectorViewVtbl {
     base: WinRtVtbl,
     get_at: unsafe extern "system" fn(*mut c_void, u32, *mut *mut c_void) -> i32,
     get_size: unsafe extern "system" fn(*mut c_void, *mut u32) -> i32,
-    _index_of: unsafe extern "system" fn(*mut c_void, *mut c_void, *mut u32) -> i32,
-    _get_many: unsafe extern "system" fn(*mut c_void, u32, *mut *mut c_void, *mut u32) -> i32,
+    _index_of: unsafe extern "system" fn(*mut c_void, *mut c_void, *mut u32, *mut bool) -> i32,
+    _get_many: unsafe extern "system" fn(*mut c_void, u32, u32, *mut *mut c_void, *mut u32) -> i32,
 }
 
 /// -1 = unknown, 0 = off/disabled, 1 = on.
@@ -283,7 +287,35 @@ fn activate_statics() -> Option<*mut c_void> {
     let hr = unsafe {
         (api.get_activation_factory)(raw, &IID_RADIO_STATICS as *const GUID, &mut factory)
     };
-    (hr == 0).then_some(factory)
+    (hr == 0 && !factory.is_null()).then_some(factory)
+}
+
+/// RAII guard for a WinRT MTA apartment (`RoInitialize(RO_INIT_MULTITHREADED)`).
+/// Balances `RoUninitialize()` on drop — including across unwinds — only when
+/// `RoInitialize` succeeded (`S_OK` / `S_FALSE`, i.e. `hr >= 0`).
+struct RoApartmentGuard {
+    uninitialize: Option<RoUninitializeFn>,
+}
+
+impl RoApartmentGuard {
+    fn init_mta() -> Self {
+        let uninitialize = combase().and_then(|api| {
+            // SAFETY: this thread initializes its own WinRT MTA apartment; `Drop`
+            // balances `RoUninitialize` only when `RoInitialize` succeeds (`hr >= 0`).
+            let hr = unsafe { (api.initialize)(RO_INIT_MULTITHREADED) };
+            (hr >= 0).then_some(api.uninitialize)
+        });
+        Self { uninitialize }
+    }
+}
+
+impl Drop for RoApartmentGuard {
+    fn drop(&mut self) {
+        if let Some(uninitialize) = self.uninitialize.take() {
+            // SAFETY: balances the successful `RoInitialize` in `init_mta`.
+            unsafe { uninitialize() };
+        }
+    }
 }
 
 fn wait_async_completed(operation: *mut c_void) -> bool {
@@ -356,18 +388,8 @@ fn on_worker<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Op
     let handle = std::thread::Builder::new()
         .name("opentaskbar-radio".into())
         .spawn(move || {
-            let api = combase();
-            // SAFETY: this thread owns its WinRT apartment and uninitializes it
-            // before exiting.
-            if let Some(api) = api {
-                unsafe { (api.initialize)(RO_INIT_MULTITHREADED) };
-            }
-            let result = work();
-            // SAFETY: balances RoInitialize above.
-            if let Some(api) = api {
-                unsafe { (api.uninitialize)() };
-            }
-            result
+            let _apartment = RoApartmentGuard::init_mta();
+            work()
         })
         .ok()?;
     handle.join().ok()
@@ -640,7 +662,12 @@ pub fn set(kind: &str, on: bool) -> bool {
     let spawned = std::thread::Builder::new()
         .name("opentaskbar-radio-set".into())
         .spawn(move || {
-            if set_in_apartment(kind_value, target) {
+            let _apartment = RoApartmentGuard::init_mta();
+            let succeeded = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                set_in_apartment(kind_value, target)
+            }))
+            .unwrap_or(false);
+            if succeeded {
                 if should_refresh_after_set() {
                     refresh_async();
                 }
@@ -673,11 +700,7 @@ pub fn install_state_monitor() {
     let spawned = std::thread::Builder::new()
         .name("opentaskbar-radio-watch".into())
         .spawn(|| {
-            let api = combase();
-            // SAFETY: this thread owns its WinRT apartment for its whole lifetime.
-            if let Some(api) = api {
-                unsafe { (api.initialize)(RO_INIT_MULTITHREADED) };
-            }
+            let _apartment = RoApartmentGuard::init_mta();
             loop {
                 refresh_cache_in_apartment();
                 if let Ok(mut last) = LAST_REFRESH.lock() {
@@ -686,10 +709,6 @@ pub fn install_state_monitor() {
                 if monitor_wait_interval() {
                     break;
                 }
-            }
-            // SAFETY: balances the RoInitialize above before the thread exits.
-            if let Some(api) = api {
-                unsafe { (api.uninitialize)() };
             }
             MONITOR_STARTED.store(false, Ordering::SeqCst);
         });
@@ -728,6 +747,54 @@ pub fn set_monitor_enabled(enabled: bool) {
 /// Last successful refresh timestamp (telemetry/diagnostics).
 pub fn last_refresh() -> Option<std::time::Instant> {
     *LAST_REFRESH.lock().ok()?
+}
+
+#[cfg(test)]
+mod abi_tests {
+    use super::*;
+    use std::mem::{offset_of, size_of};
+
+    #[test]
+    fn async_operation_vtables_match_winrt_abi_slots() {
+        let ptr_size = size_of::<usize>();
+        assert_eq!(size_of::<WinRtVtbl>(), 6 * ptr_size);
+        assert_eq!(offset_of!(WinRtVtbl, release), 2 * ptr_size);
+
+        // IAsyncInfo derives from IInspectable (6 base slots + 5 methods).
+        assert_eq!(offset_of!(AsyncInfoVtbl, get_status), 7 * ptr_size);
+        assert_eq!(offset_of!(AsyncInfoVtbl, get_error_code), 8 * ptr_size);
+        assert_eq!(offset_of!(AsyncInfoVtbl, close), 10 * ptr_size);
+        assert_eq!(size_of::<AsyncInfoVtbl>(), 11 * ptr_size);
+
+        // IAsyncOperation<T> derives from IInspectable (NOT IAsyncInfo):
+        // put_Completed = slot 6, get_Completed = slot 7, GetResults = slot 8.
+        assert_eq!(offset_of!(AsyncOpPtrVtbl, _put_completed), 6 * ptr_size);
+        assert_eq!(offset_of!(AsyncOpPtrVtbl, _get_completed), 7 * ptr_size);
+        assert_eq!(offset_of!(AsyncOpPtrVtbl, get_results), 8 * ptr_size);
+        assert_eq!(size_of::<AsyncOpPtrVtbl>(), 9 * ptr_size);
+
+        assert_eq!(offset_of!(AsyncOpEnumVtbl, _put_completed), 6 * ptr_size);
+        assert_eq!(offset_of!(AsyncOpEnumVtbl, _get_completed), 7 * ptr_size);
+        assert_eq!(offset_of!(AsyncOpEnumVtbl, get_results), 8 * ptr_size);
+        assert_eq!(size_of::<AsyncOpEnumVtbl>(), 9 * ptr_size);
+
+        // IRadioStatics, IRadio, and IVectorView<T> derive from IInspectable.
+        assert_eq!(offset_of!(RadioStaticsVtbl, get_radios_async), 6 * ptr_size);
+        assert_eq!(
+            offset_of!(RadioStaticsVtbl, request_access_async),
+            9 * ptr_size
+        );
+        assert_eq!(size_of::<RadioStaticsVtbl>(), 10 * ptr_size);
+
+        assert_eq!(offset_of!(RadioVtbl, set_state_async), 6 * ptr_size);
+        assert_eq!(offset_of!(RadioVtbl, state), 9 * ptr_size);
+        assert_eq!(offset_of!(RadioVtbl, kind), 11 * ptr_size);
+        assert_eq!(size_of::<RadioVtbl>(), 12 * ptr_size);
+
+        assert_eq!(offset_of!(VectorViewVtbl, get_at), 6 * ptr_size);
+        assert_eq!(offset_of!(VectorViewVtbl, get_size), 7 * ptr_size);
+        assert_eq!(size_of::<VectorViewVtbl>(), 10 * ptr_size);
+    }
 }
 
 #[cfg(test)]

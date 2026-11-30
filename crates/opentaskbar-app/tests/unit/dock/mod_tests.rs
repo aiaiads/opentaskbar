@@ -749,12 +749,46 @@ fn wm_close_path_restores_taskbar_and_quits() {
         include_str!("../../../src/dock/mod.rs"),
     );
     let close = src
-        .find("WM_CLOSE => {")
+        .find("if msg == WM_CLOSE {")
         .expect("dock must handle WM_CLOSE");
-    let arm = &src[close..close + 420];
+    let guard = src[close..]
+        .find("DockWndProcGuard::try_enter")
+        .expect("dock must handle shutdown before checking for reentrancy");
+    let arm = &src[close..close + guard];
+    assert!(arm.contains("dismiss_active_flyout()"));
     assert!(arm.contains("taskbar::end_replacement()"));
     assert!(arm.contains("PostQuitMessage(0)"));
     assert!(src.contains("ContextAction::Exit =>"));
+}
+
+#[test]
+fn dock_run_releases_thread_com_and_d2d_caches_before_co_uninitialize() {
+    // Regression guard for 0xC000000D in ntdll!TpReleaseTimer during LdrShutdownProcess:
+    // dock::run must tear down every UI-thread COM/WinRT/D2D/WARP thread-local before
+    // CoUninitialize() and before main() invokes std::process::exit().
+    let run_src = include_str!("../../../src/dock/run.rs");
+    let drop_start = run_src
+        .find("impl Drop for DockUiComGuard")
+        .expect("dock::run must manage COM lifetime via DockUiComGuard");
+    let drop_body = &run_src[drop_start..];
+    let co_uninit = drop_body
+        .find("CoUninitialize()")
+        .expect("DockUiComGuard::drop must call CoUninitialize()");
+    for required in [
+        "design::d2d::release_thread_resources()",
+        "widgets::media_ext::release_audio_meter_cache()",
+        "tracker::release_thread_resources()",
+        "design::spatial_glass::release_thread_resources()",
+        "design::spatial_glass::release_shared_resources()",
+    ] {
+        let pos = drop_body
+            .find(required)
+            .unwrap_or_else(|| panic!("DockUiComGuard::drop must call {required}"));
+        assert!(
+            pos < co_uninit,
+            "{required} must run before CoUninitialize()"
+        );
+    }
 }
 
 #[test]
@@ -1657,7 +1691,8 @@ fn audio_wheel_is_never_gated_and_menus_use_the_dock_anchor() {
     assert!(!code.contains(&["show_dock_context", "_menu(self.hwnd"].concat()));
     assert!(code.contains("open_widget_flyout_on_edge("));
     assert!(code.contains("handle_middle_click(wid, &self.settings)"));
-    assert!(!code.contains("settings.show_media"));
+    // Dock behavior uses widget enablement. Profile application also maintains the legacy flag.
+    assert!(!code.contains("self.settings.show_media"));
 }
 
 /// QA `01_dock_rest`: a pill wider than its content must not open a gap
@@ -2937,4 +2972,26 @@ fn window_close_timer_backs_off_to_250ms_when_idle_and_runs_50ms_during_transiti
         desired_window_close_timer_ms(false, true, false, Some(now), now),
         Some(WINDOW_CLOSE_IDLE_MS)
     );
+}
+
+#[test]
+fn working_set_trim_is_throttled_to_one_per_interval() {
+    let now = Instant::now();
+    assert!(
+        working_set_trim_due(None, now),
+        "the first trim request is always due"
+    );
+    assert!(
+        !working_set_trim_due(Some(now), now),
+        "a request right after a trim is skipped"
+    );
+    assert!(
+        !working_set_trim_due(Some(now - WORKING_SET_TRIM_INTERVAL / 2), now),
+        "a request inside the interval is skipped"
+    );
+    assert!(
+        working_set_trim_due(Some(now - WORKING_SET_TRIM_INTERVAL), now),
+        "a request after the full interval is due again"
+    );
+    assert_eq!(WORKING_SET_TRIM_INTERVAL, Duration::from_secs(45));
 }

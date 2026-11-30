@@ -6,6 +6,136 @@
 #![allow(clippy::cast_lossless)]
 use crate::dock::*;
 
+type HotkeySignature = (
+    usize,
+    Option<opentaskbar_core::hotkey::HotkeyBinding>,
+    Option<opentaskbar_core::hotkey::HotkeyBinding>,
+    Vec<(i32, Option<opentaskbar_core::hotkey::HotkeyBinding>)>,
+);
+
+thread_local! {
+    /// Cached hotkey bindings last applied on the primary dock HWND so unrelated
+    /// settings edits never churn `UnregisterHotKey`/`RegisterHotKey`.
+    static LAST_HOTKEY_SIGNATURE: std::cell::RefCell<Option<HotkeySignature>> =
+        const { std::cell::RefCell::new(None) };
+    /// `(hotkey_id, binding_display)` pairs whose 1409 registration failure was already
+    /// logged; prevents flooding the log on repeated reloads or session unlocks.
+    static WARNED_HOTKEY_FAILURES: std::cell::RefCell<HashSet<(i32, String)>> =
+        std::cell::RefCell::new(HashSet::new());
+    /// True after `win_key_hook` consumes a `Win+1..9` chord so releasing `Win`
+    /// never triggers a standalone Win-key dock reveal or Start menu popup.
+    static WIN_COMBO_CONSUMED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Debounce stamp for `WM_APP_WINKEY_REVEAL` (~120 ms) so Win-key spam doesn't stutter.
+    static LAST_WIN_REVEAL_POST: std::cell::Cell<Option<Instant>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// Posted by `win_key_hook` for `Win+1..9` (`wParam = slot index 0..8`, `lParam = shift_down`).
+pub(crate) const WM_APP_WIN_SLOT: u32 = WM_APP + 0x23;
+/// Posted by `win_key_hook` when Dynamic Island intercepts hardware volume keys.
+pub(crate) const WM_APP_VOLUME_KEY: u32 = WM_APP + 0x24;
+pub(crate) const VOLUME_KEY_MUTE: usize = 0;
+pub(crate) const VOLUME_KEY_UP: usize = 1;
+pub(crate) const VOLUME_KEY_DOWN: usize = 2;
+
+const VK_VOLUME_MUTE_CODE: u32 = 0xAD;
+const VK_VOLUME_DOWN_CODE: u32 = 0xAE;
+const VK_VOLUME_UP_CODE: u32 = 0xAF;
+const LLKHF_ALTDOWN_FLAG: u32 = 0x20;
+const KEYEVENTF_KEYUP_FLAG: u32 = 0x0002;
+/// Unassigned virtual-key code injected as a harmless mask key when swallowing a
+/// `Win+1..9` chord so Windows does not pop open the Start menu on `Win` release.
+const VK_WIN_COMBO_MASK: u8 = 0xE8;
+const WIN_KEY_REVEAL_DEBOUNCE_MS: u64 = 120;
+
+/// True while `win_key_hook` should intercept hardware volume keys and route them to
+/// the Dynamic Island Volume HUD instead of Windows's default volume OSD.
+pub(crate) static REPLACE_VOLUME_OSD: AtomicBool = AtomicBool::new(false);
+
+#[link(name = "user32")]
+unsafe extern "system" {
+    fn keybd_event(b_vk: u8, b_scan: u8, dw_flags: u32, dw_extra_info: usize);
+}
+
+#[must_use]
+pub(crate) fn replace_volume_osd_enabled(settings: &DockSettings) -> bool {
+    let replace = settings
+        .extra
+        .get("DynamicIslandReplaceVolumeOsd")
+        .and_then(|v| {
+            v.as_bool()
+                .or_else(|| v.as_str().map(|s| s.eq_ignore_ascii_case("true")))
+        })
+        .unwrap_or(true);
+    settings.dynamic_island_enable && settings.hud_volume_enabled() && replace
+}
+
+pub(crate) fn sync_replace_volume_osd(settings: &DockSettings) {
+    REPLACE_VOLUME_OSD.store(replace_volume_osd_enabled(settings), Ordering::Relaxed);
+}
+
+#[must_use]
+pub(crate) fn win_key_reveal_debounce_allowed(last: Option<Instant>, now: Instant) -> bool {
+    last.is_none_or(|prev| {
+        now.saturating_duration_since(prev) >= Duration::from_millis(WIN_KEY_REVEAL_DEBOUNCE_MS)
+    })
+}
+
+/// Spawns the on-demand GPUI Settings window focused on `widget_id`'s settings card
+/// (`["--settings", "--settings-widget", canonical_id]`).
+pub(crate) fn spawn_settings_for_widget(widget_id: &str) {
+    let trimmed = widget_id.trim();
+    let target = if trimmed.len() > 7
+        && trimmed
+            .get(..7)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("custom:"))
+    {
+        trimmed
+    } else {
+        registry::canonical_widget_id(trimmed)
+    };
+    let Ok(exe) = std::env::current_exe() else {
+        opentaskbar_core::log::error("Cannot open widget settings: current_exe failed.");
+        return;
+    };
+    match std::process::Command::new(exe)
+        .args([settings_ui::SETTINGS_ARG, "--settings-widget", target])
+        .spawn()
+    {
+        Ok(child) => {
+            if let Ok(mut children) = settings_ui::SETTINGS_CHILDREN.lock() {
+                children.retain_mut(|existing| matches!(existing.try_wait(), Ok(None)));
+                children.push(child);
+            }
+        }
+        Err(error) => {
+            opentaskbar_core::log::error(format!("Cannot open widget settings: {error}"));
+        }
+    }
+}
+
+pub(crate) fn hotkey_signature(hwnd: usize, settings: &DockSettings) -> HotkeySignature {
+    let launcher = settings.launcher_binding();
+    let dock = settings.dock_binding();
+    let extras = EXTRA_HOTKEYS
+        .iter()
+        .map(|&(id, key)| (id, settings.extra_hotkey_binding(key)))
+        .collect();
+    (hwnd, launcher, dock, extras)
+}
+
+fn log_hotkey_failure_once(id: i32, kind: &str, display: &str, error: u32) {
+    let first_time =
+        WARNED_HOTKEY_FAILURES.with(|set| set.borrow_mut().insert((id, display.to_owned())));
+    if first_time {
+        opentaskbar_core::log::warn(format!("RegisterHotKey {kind} ({display}) failed: {error}"));
+    }
+}
+
+fn clear_hotkey_failure_warning(id: i32) {
+    WARNED_HOTKEY_FAILURES.with(|set| set.borrow_mut().retain(|(k, _)| *k != id));
+}
+
 /// Releases every global hotkey id this process may have registered on `hwnd`.
 pub fn unregister_global_hotkeys(hwnd: HWND) {
     for id in ALL_HOTKEY_IDS {
@@ -14,11 +144,34 @@ pub fn unregister_global_hotkeys(hwnd: HWND) {
             UnregisterHotKey(hwnd, id);
         }
     }
+    LAST_HOTKEY_SIGNATURE.with(|slot| {
+        if slot
+            .borrow()
+            .as_ref()
+            .is_some_and(|sig| sig.0 == hwnd as usize)
+        {
+            *slot.borrow_mut() = None;
+        }
+    });
+}
+
+/// Re-registers global hotkeys only when the target HWND or any configured hotkey
+/// binding actually changed since the last registration.
+pub fn register_global_hotkeys_if_changed(hwnd: HWND, settings: &DockSettings) {
+    if HOTKEYS_SUSPENDED.get() {
+        return;
+    }
+    let next = hotkey_signature(hwnd as usize, settings);
+    let unchanged = LAST_HOTKEY_SIGNATURE.with(|slot| slot.borrow().as_ref() == Some(&next));
+    if unchanged {
+        return;
+    }
+    register_global_hotkeys(hwnd, settings);
 }
 
 /// Re-registers the launcher/dock hotkeys plus the optional island toggle, Smart OCR,
 /// quick screenshot and clipboard hotkeys for the primary dock window. Bindings that
-/// fail (another app owns the combination) stay pending and retry on the next reload.
+/// fail (another app owns the combination) log a warning at most once per binding.
 pub fn register_global_hotkeys(hwnd: HWND, settings: &DockSettings) {
     let previous = HOTKEY_OWNER.replace(hwnd as usize);
     if previous != 0 && previous != hwnd as usize {
@@ -28,38 +181,49 @@ pub fn register_global_hotkeys(hwnd: HWND, settings: &DockSettings) {
     if HOTKEYS_SUSPENDED.get() {
         return;
     }
+    let sig = hotkey_signature(hwnd as usize, settings);
+    LAST_HOTKEY_SIGNATURE.with(|slot| *slot.borrow_mut() = Some(sig));
     unsafe {
         let launcher = settings.launcher_binding();
         let dock = settings.dock_binding();
         let no_repeat = opentaskbar_core::hotkey::MOD_NOREPEAT;
-        if let Some(binding) = &launcher
-            && RegisterHotKey(
+        if let Some(binding) = &launcher {
+            if RegisterHotKey(
                 hwnd,
                 HOTKEY_LAUNCHER_ID,
                 binding.modifiers | no_repeat,
                 binding.virtual_key,
             ) == 0
-        {
-            opentaskbar_core::log::warn(format!(
-                "RegisterHotKey launcher ({}) failed: {}",
-                binding.display,
-                windows_sys::Win32::Foundation::GetLastError()
-            ));
+            {
+                log_hotkey_failure_once(
+                    HOTKEY_LAUNCHER_ID,
+                    "launcher",
+                    &binding.display,
+                    windows_sys::Win32::Foundation::GetLastError(),
+                );
+            } else {
+                clear_hotkey_failure_warning(HOTKEY_LAUNCHER_ID);
+            }
         }
         if let Some(binding) = &dock
             && launcher.as_ref() != Some(binding)
-            && RegisterHotKey(
+        {
+            if RegisterHotKey(
                 hwnd,
                 HOTKEY_DOCK_ID,
                 binding.modifiers | no_repeat,
                 binding.virtual_key,
             ) == 0
-        {
-            opentaskbar_core::log::warn(format!(
-                "RegisterHotKey dock ({}) failed: {}",
-                binding.display,
-                windows_sys::Win32::Foundation::GetLastError()
-            ));
+            {
+                log_hotkey_failure_once(
+                    HOTKEY_DOCK_ID,
+                    "dock",
+                    &binding.display,
+                    windows_sys::Win32::Foundation::GetLastError(),
+                );
+            } else {
+                clear_hotkey_failure_warning(HOTKEY_DOCK_ID);
+            }
         }
 
         let mut taken: Vec<opentaskbar_core::hotkey::HotkeyBinding> =
@@ -76,12 +240,14 @@ pub fn register_global_hotkeys(hwnd: HWND, settings: &DockSettings) {
                 continue;
             }
             if RegisterHotKey(hwnd, id, binding.modifiers | no_repeat, binding.virtual_key) == 0 {
-                opentaskbar_core::log::warn(format!(
-                    "RegisterHotKey {key} ({}) failed: {}",
-                    binding.display,
-                    windows_sys::Win32::Foundation::GetLastError()
-                ));
+                log_hotkey_failure_once(
+                    id,
+                    key,
+                    &binding.display,
+                    windows_sys::Win32::Foundation::GetLastError(),
+                );
             } else {
+                clear_hotkey_failure_warning(id);
                 taken.push(binding);
             }
         }
@@ -164,8 +330,8 @@ pub struct KbdLlHookStruct {
     pub(crate) extra_info: usize,
 }
 
-/// Detects a standalone Windows-key tap (Win up with no intervening key) and asks
-/// every dock window to reveal itself. Mirrors `WinKeyRevealMonitor` (#164).
+/// Detects standalone Windows-key taps (debounced), `Win+1..9` dock slot shortcuts,
+/// and hardware volume keys (when Dynamic Island replaces Windows's volume OSD).
 pub unsafe extern "system" fn win_key_hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     let msg = wparam as u32;
     if code >= 0
@@ -173,36 +339,108 @@ pub unsafe extern "system" fn win_key_hook(code: i32, wparam: WPARAM, lparam: LP
         && matches!(msg, WM_KEYDOWN | WM_KEYUP | WM_SYSKEYDOWN | WM_SYSKEYUP)
     {
         let info = unsafe { &*(lparam as *const KbdLlHookStruct) };
+        let injected = is_injected_key_event(info.flags);
+        let is_key_down = matches!(msg, WM_KEYDOWN | WM_SYSKEYDOWN);
+
+        // Hardware volume keys -> Dynamic Island Volume HUD (suppresses Windows OSD).
+        if is_key_down && !injected && REPLACE_VOLUME_OSD.load(Ordering::Relaxed) {
+            let volume_action = match info.vk_code {
+                VK_VOLUME_MUTE_CODE => Some(VOLUME_KEY_MUTE),
+                VK_VOLUME_UP_CODE => Some(VOLUME_KEY_UP),
+                VK_VOLUME_DOWN_CODE => Some(VOLUME_KEY_DOWN),
+                _ => None,
+            };
+            if let Some(action) = volume_action {
+                let primary = DOCK_HWNDS.with(|list| list.borrow().first().copied().unwrap_or(0));
+                if primary != 0 {
+                    // SAFETY: `primary` is our live primary dock HWND on this UI thread.
+                    unsafe {
+                        let _ = PostMessageW(primary as HWND, WM_APP_VOLUME_KEY, action, 0);
+                    }
+                    return 1;
+                }
+            }
+        }
+
         // Read the previous tap state, then clear it unconditionally BEFORE the
         // injected/modifier/gate checks: a rejected key must never leave a
         // stale "Win alone" flag behind (including while the gate is off).
         let was_alone = WIN_KEY_ALONE.with(std::cell::Cell::get);
         WIN_KEY_ALONE.with(|flag| flag.set(false));
+
         // SAFETY: GetAsyncKeyState takes a virtual-key code and is safe to call
         // from a low-level hook; the high bit marks a held modifier.
         let ctrl_down = unsafe { GetAsyncKeyState(VK_CONTROL as i32) };
         let shift_down = unsafe { GetAsyncKeyState(VK_SHIFT as i32) };
+        let win_down =
+            unsafe { GetAsyncKeyState(VK_LWIN as i32) < 0 || GetAsyncKeyState(VK_RWIN as i32) < 0 };
+        let alt_down = (info.flags & LLKHF_ALTDOWN_FLAG) != 0;
+
+        // `Win+1..9` (and `Win+Shift+1..9` for new instance): intercept and dispatch
+        // to the primary dock's corresponding slot.
+        if is_key_down
+            && !injected
+            && win_down
+            && ctrl_down >= 0
+            && !alt_down
+            && (0x31..=0x39).contains(&info.vk_code)
+        {
+            WIN_COMBO_CONSUMED.with(|flag| flag.set(true));
+            let slot_idx = (info.vk_code - 0x31) as usize;
+            let shift_held = isize::from(shift_down < 0);
+            let primary = DOCK_HWNDS.with(|list| list.borrow().first().copied().unwrap_or(0));
+            if primary != 0 {
+                // Inject a harmless unassigned key so releasing `Win` after we swallow
+                // the digit does not cause Windows to open the Start menu.
+                // SAFETY: `VK_WIN_COMBO_MASK` is an unassigned VK; injected events are
+                // ignored by this hook.
+                unsafe {
+                    keybd_event(VK_WIN_COMBO_MASK, 0, 0, 0);
+                    keybd_event(VK_WIN_COMBO_MASK, 0, KEYEVENTF_KEYUP_FLAG, 0);
+                    let _ = PostMessageW(primary as HWND, WM_APP_WIN_SLOT, slot_idx, shift_held);
+                }
+                return 1;
+            }
+        }
+
+        let is_win = info.vk_code == VK_LWIN as u32 || info.vk_code == VK_RWIN as u32;
+        if !is_key_down && is_win && WIN_COMBO_CONSUMED.with(|flag| flag.replace(false)) {
+            return unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) };
+        }
+
         let modifier = win_key_modifier_pressed(info.flags, ctrl_down, shift_down);
-        let injected = is_injected_key_event(info.flags);
         let gate = WIN_KEY_REVEAL_GATE.load(Ordering::Relaxed);
         if !win_key_reveal_allowed(gate, injected, modifier) {
             return unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) };
         }
         // Alt is covered by LLKHF_ALTDOWN in `info.flags`.
-        let is_win = info.vk_code == VK_LWIN as u32 || info.vk_code == VK_RWIN as u32;
         match msg {
             WM_KEYDOWN | WM_SYSKEYDOWN => {
+                if is_win {
+                    WIN_COMBO_CONSUMED.with(|flag| flag.set(false));
+                }
                 WIN_KEY_ALONE.with(|flag| flag.set(is_win));
             }
             _ => {
                 if is_win && was_alone {
-                    DOCK_HWNDS.with(|list| {
-                        for hwnd in list.borrow().iter() {
-                            unsafe {
-                                let _ = PostMessageW(*hwnd as HWND, WM_APP_WINKEY_REVEAL, 0, 0);
-                            }
+                    let now = Instant::now();
+                    let allowed = LAST_WIN_REVEAL_POST.with(|slot| {
+                        if win_key_reveal_debounce_allowed(slot.get(), now) {
+                            slot.set(Some(now));
+                            true
+                        } else {
+                            false
                         }
                     });
+                    if allowed {
+                        DOCK_HWNDS.with(|list| {
+                            for hwnd in list.borrow().iter() {
+                                unsafe {
+                                    let _ = PostMessageW(*hwnd as HWND, WM_APP_WINKEY_REVEAL, 0, 0);
+                                }
+                            }
+                        });
+                    }
                 }
             }
         }
@@ -438,10 +676,46 @@ pub fn delete_files_to_recycle_bin(owner_hwnd: usize, paths: &[String]) -> bool 
     unsafe { SHFileOperationW(&mut op) == 0 && op.f_any_operations_aborted == 0 }
 }
 
-pub fn run(mut settings: DockSettings) {
-    unsafe {
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+/// RAII guard for the dock UI thread's COM STA apartment and thread-local
+/// COM/WinRT/D2D/WARP caches.
+///
+/// Releasing these caches *before* `CoUninitialize()` and *before* `main()` calls
+/// `std::process::exit()` guarantees no `ID2D1DCRenderTarget` (WARP/D3D11),
+/// `DispatcherQueueController`, `IVirtualDesktopManager`, or `IAudioMeterInformation`
+/// is dropped inside `LdrShutdownProcess`'s TLS teardown (where `d3d10warp.dll`
+/// faults in `ntdll!TpReleaseTimer` with `0xC000000D` / `STATUS_INVALID_PARAMETER`).
+struct DockUiComGuard {
+    com_initialized: bool,
+}
+
+impl DockUiComGuard {
+    fn init() -> Self {
+        // SAFETY: initializes COM STA on the dock UI thread; `Drop` balances
+        // `CoUninitialize` only when this call succeeded (not `RPC_E_CHANGED_MODE`).
+        let com_initialized = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
+        Self { com_initialized }
     }
+}
+
+impl Drop for DockUiComGuard {
+    fn drop(&mut self) {
+        crate::design::d2d::release_thread_resources();
+        crate::widgets::media_ext::release_audio_meter_cache();
+        opentaskbar_shell::tracker::release_thread_resources();
+        crate::design::spatial_glass::release_thread_resources();
+        crate::design::spatial_glass::release_shared_resources();
+        if self.com_initialized {
+            // SAFETY: balances the successful `CoInitializeEx` in `init`, after
+            // all UI-thread COM/WinRT/D2D objects have been released.
+            unsafe {
+                CoUninitialize();
+            }
+        }
+    }
+}
+
+pub fn run(mut settings: DockSettings) {
+    let _com_guard = DockUiComGuard::init();
 
     let class_name = wide("OpenTaskBarDock");
     let hinstance = unsafe { GetModuleHandleW(std::ptr::null()) };
@@ -468,13 +742,17 @@ pub fn run(mut settings: DockSettings) {
     SHELLHOOK_MSG.store(shellhook_msg, Ordering::Relaxed);
 
     REBUILD_DOCKS.store(false, Ordering::SeqCst);
-    super::autohide::reset_hidden_dock_count();
     let ex_style = WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP;
 
     loop {
         let startup_t0 = Instant::now();
+        super::autohide::reset_hidden_dock_count();
         window_picker::set_picker_enabled(settings.previews_enabled);
         set_win_key_reveal_gate(&settings);
+        sync_replace_volume_osd(&settings);
+        if tray::import_promoted_tray_icons(&mut settings) {
+            let _ = settings::save_to(&settings::settings_path(), &settings);
+        }
         // Host pinned tray icons from the first frame; live pin changes are reconciled in
         // `reload_settings_live()`. Without this, icons only appeared after a settings edit.
         if !settings.user_pinned_background_apps.is_empty() {
@@ -760,10 +1038,7 @@ pub fn run(mut settings: DockSettings) {
             unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_wheel_hook), hinstance, 0) };
         let edge_hook: HHOOK =
             unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(edge_reveal_hook), hinstance, 0) };
-        sync_keyboard_hook(win_key_reveal_enabled(
-            settings.reveal_dock_on_win_key,
-            settings.auto_hide,
-        ));
+        sync_keyboard_hook(true);
         let alert_hook = install_notification_alert_hook();
 
         let mut msg: MSG = unsafe { std::mem::zeroed() };
@@ -843,8 +1118,67 @@ pub fn run(mut settings: DockSettings) {
         loc::set_language(&settings.language);
         design::fonts::apply_settings(&settings);
     }
+}
 
-    unsafe {
-        CoUninitialize();
+#[cfg(test)]
+mod run_fix_tests {
+    use super::{hotkey_signature, replace_volume_osd_enabled, win_key_reveal_debounce_allowed};
+    use opentaskbar_core::hotkey::HotkeyChoice;
+    use opentaskbar_core::settings::DockSettings;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn hotkey_signature_tracks_changes_only_when_bindings_or_hwnd_change() {
+        let mut settings = DockSettings::default();
+        let sig1 = hotkey_signature(100, &settings);
+        let sig2 = hotkey_signature(100, &settings);
+        assert_eq!(sig1, sig2);
+
+        settings.launcher_hotkey = HotkeyChoice::CtrlSpace;
+        let sig3 = hotkey_signature(100, &settings);
+        assert_ne!(sig1, sig3);
+        assert_ne!(
+            hotkey_signature(100, &settings),
+            hotkey_signature(200, &settings)
+        );
+    }
+
+    #[test]
+    fn win_key_reveal_debounce_blocks_rapid_spam_and_allows_after_window() {
+        let t0 = Instant::now();
+        assert!(win_key_reveal_debounce_allowed(None, t0));
+        assert!(!win_key_reveal_debounce_allowed(
+            Some(t0),
+            t0 + Duration::from_millis(60)
+        ));
+        assert!(win_key_reveal_debounce_allowed(
+            Some(t0),
+            t0 + Duration::from_millis(120)
+        ));
+    }
+
+    #[test]
+    fn replace_volume_osd_defaults_true_when_island_volume_hud_is_enabled() {
+        let mut settings = DockSettings {
+            dynamic_island_enable: true,
+            ..DockSettings::default()
+        };
+        settings
+            .extra
+            .insert("HudVolumeEnabled".to_owned(), serde_json::json!(true));
+        assert!(replace_volume_osd_enabled(&settings));
+
+        settings.extra.insert(
+            "DynamicIslandReplaceVolumeOsd".to_owned(),
+            serde_json::json!(false),
+        );
+        assert!(!replace_volume_osd_enabled(&settings));
+
+        settings.extra.insert(
+            "DynamicIslandReplaceVolumeOsd".to_owned(),
+            serde_json::json!("true"),
+        );
+        settings.dynamic_island_enable = false;
+        assert!(!replace_volume_osd_enabled(&settings));
     }
 }

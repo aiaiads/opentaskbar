@@ -6,18 +6,122 @@
 #![allow(clippy::fn_params_excessive_bools)]
 use crate::dock::*;
 
+use std::cell::RefCell;
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Number of docks currently target-hidden. The low-level reveal hook uses this to skip
 /// posting a UI message on every mouse move while every dock is already visible.
 static HIDDEN_DOCK_COUNT: AtomicUsize = AtomicUsize::new(0);
 
+thread_local! {
+    /// Per-HWND hidden set on the dock UI thread so repeated/direct `target_hidden`
+    /// mutations (e.g. from `wndproc.rs`) can never desync or leak `HIDDEN_DOCK_COUNT`.
+    static HIDDEN_DOCK_HWNDS: RefCell<HashSet<usize>> = RefCell::new(HashSet::new());
+}
+
 pub(crate) fn hidden_dock_count() -> usize {
     HIDDEN_DOCK_COUNT.load(Ordering::Relaxed)
 }
 
 pub(crate) fn reset_hidden_dock_count() {
+    HIDDEN_DOCK_HWNDS.with(|set| set.borrow_mut().clear());
     HIDDEN_DOCK_COUNT.store(0, Ordering::Relaxed);
+}
+
+fn sync_hidden_dock_count(hwnd: usize, hidden: bool) {
+    if hwnd == 0 {
+        if hidden {
+            HIDDEN_DOCK_COUNT.fetch_add(1, Ordering::Relaxed);
+        } else {
+            HIDDEN_DOCK_COUNT
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+                    Some(n.saturating_sub(1))
+                })
+                .ok();
+        }
+        return;
+    }
+    let count = HIDDEN_DOCK_HWNDS.with(|set| {
+        let mut set = set.borrow_mut();
+        if hidden {
+            set.insert(hwnd);
+        } else {
+            set.remove(&hwnd);
+        }
+        set.len()
+    });
+    HIDDEN_DOCK_COUNT.store(count, Ordering::Relaxed);
+}
+
+/// Pure auto-hide decision combining fullscreen suppression, Start-menu fallback,
+/// Win-key reveal, edge hover, and Smart overlap.
+///
+/// - `win_key_hold` always reveals the dock, overriding both fullscreen and
+///   `start_menu_fallback` so pressing Win when "Show dock on Windows key" is ON
+///   reliably brings the dock back.
+/// - While auto-hide is enabled (`Always` / `Smart`), hovering the reveal edge or
+///   actively interacting with the dock (`pointer_busy` / `interaction_locked`)
+///   also overrides fullscreen so a user can always summon the dock.
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn resolve_auto_hide_should_hide(
+    auto_hide: AutoHideMode,
+    fullscreen_on_own_monitor: bool,
+    start_menu_fallback: bool,
+    pointer_busy: bool,
+    at_edge: bool,
+    overlap: bool,
+    start_menu_open: bool,
+    interaction_locked: bool,
+    win_key_hold: bool,
+) -> bool {
+    if win_key_hold {
+        return false;
+    }
+    if fullscreen_on_own_monitor {
+        if auto_hide != AutoHideMode::Disabled && (at_edge || pointer_busy || interaction_locked) {
+            return false;
+        }
+        return true;
+    }
+    if start_menu_fallback {
+        return true;
+    }
+    revealed_guard_should_hide(
+        auto_hide,
+        pointer_busy,
+        at_edge,
+        overlap,
+        start_menu_open,
+        interaction_locked,
+        win_key_hold,
+    )
+}
+
+/// Checks whether a maximized window (`IsZoomed`) belongs to the dock's monitor.
+/// Prevents a maximized window on Monitor 1 from falsely triggering Smart overlap
+/// on Monitor 2. When `monitor_handle == 0` (synthetic single-monitor fallback),
+/// all windows are treated as belonging to that monitor.
+#[must_use]
+pub(crate) const fn zoomed_window_matches_monitor(
+    window_monitor: usize,
+    dock_monitor: usize,
+) -> bool {
+    dock_monitor == 0 || window_monitor == dock_monitor
+}
+
+/// Edge reveal band check for both primary and secondary monitors (including
+/// negative coordinates on monitors left of or above the primary display).
+#[must_use]
+pub(crate) fn cursor_at_monitor_edge(
+    edge: DockEdge,
+    monitor: MonitorInfo,
+    x: i32,
+    y: i32,
+    dpi: f32,
+) -> bool {
+    layout::is_at_edge_trigger(edge, monitor, x, y, dpi.max(0.5))
 }
 
 /// Pure hit-test policy. A dock that is hiding / hidden must be completely
@@ -129,7 +233,7 @@ impl DockState {
         let edge = effective_edge(&self.settings);
         let mut pt = POINT { x: 0, y: 0 };
         let at_edge = unsafe { GetCursorPos(&mut pt) != 0 }
-            && layout::is_at_edge_trigger(edge, self.monitor.clone(), pt.x, pt.y, self.dpi);
+            && cursor_at_monitor_edge(edge, self.monitor.clone(), pt.x, pt.y, self.dpi);
         let overlap = if self.settings.auto_hide == AutoHideMode::Smart {
             if allow_cross_process {
                 // `dirty` comes only from a real shell/foreground change; even then
@@ -171,36 +275,29 @@ impl DockState {
         // If the shell's reposition attempt finished without anchoring Start,
         // hiding the dock is the only way to guarantee no overlap remains.
         // While the attempt is pending the dock must stay put (no ~800 ms flicker).
-        let should_hide = self.fullscreen_on_own_monitor
-            || start_menu_hide_fallback(
-                start_menu_open,
-                anchored,
-                anchor_pending,
-                self.settings.auto_hide,
-            )
-            || revealed_guard_should_hide(
-                self.settings.auto_hide,
-                pointer_busy,
-                at_edge,
-                overlap,
-                start_menu_open,
-                self.drag.is_some() || self.resize_drag.is_some() || self.scroll_pan.is_some(),
-                win_key_hold,
-            );
+        let interaction_locked =
+            self.drag.is_some() || self.resize_drag.is_some() || self.scroll_pan.is_some();
+        let start_fallback = start_menu_hide_fallback(
+            start_menu_open,
+            anchored,
+            anchor_pending,
+            self.settings.auto_hide,
+        );
+        let should_hide = resolve_auto_hide_should_hide(
+            self.settings.auto_hide,
+            self.fullscreen_on_own_monitor,
+            start_fallback,
+            pointer_busy,
+            at_edge,
+            overlap,
+            start_menu_open,
+            interaction_locked,
+            win_key_hold,
+        );
 
-        if self.target_hidden != should_hide {
-            if should_hide {
-                HIDDEN_DOCK_COUNT.fetch_add(1, Ordering::Relaxed);
-            } else {
-                HIDDEN_DOCK_COUNT
-                    .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
-                        Some(n.saturating_sub(1))
-                    })
-                    .ok();
-            }
-            self.target_hidden = should_hide;
-            self.ensure_animation();
-        }
+        // Keep `HIDDEN_DOCK_COUNT` synchronized even if a caller toggled
+        // `target_hidden` directly before re-evaluating auto-hide.
+        self.set_target_hidden(should_hide);
         // 200 ms revealed guard: catches missed WM_MOUSELEAVE and foreground shifts.
         unsafe {
             if self.settings.auto_hide != AutoHideMode::Disabled && !self.target_hidden {
@@ -214,6 +311,21 @@ impl DockState {
                 KillTimer(self.hwnd as HWND, TIMER_REVEALED_GUARD);
             }
         }
+    }
+
+    /// Updates `self.target_hidden` while keeping `HIDDEN_DOCK_COUNT` synchronized.
+    /// Returns `true` when the hidden state transitioned.
+    pub(crate) fn set_target_hidden(&mut self, hidden: bool) -> bool {
+        let changed = self.target_hidden != hidden;
+        if self.hwnd != 0 || changed {
+            sync_hidden_dock_count(self.hwnd, hidden);
+        }
+        if !changed {
+            return false;
+        }
+        self.target_hidden = hidden;
+        self.ensure_animation();
+        true
     }
 
     /// Checks whether any visible non-minimized, non-cloaked application window overlaps
@@ -288,11 +400,14 @@ impl DockState {
                 if hr != 0 && GetWindowRect(hwnd, &mut rc) == 0 {
                     continue;
                 }
+                let window_monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) as usize;
+                let on_this_monitor =
+                    zoomed_window_matches_monitor(window_monitor, self.monitor.handle);
                 if is_full_screen_on_monitor(
                     (rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top),
                     self.monitor.clone(),
                     2,
-                ) || IsZoomed(hwnd) != 0
+                ) || (on_this_monitor && IsZoomed(hwnd) != 0)
                 {
                     return true;
                 }
@@ -302,5 +417,141 @@ impl DockState {
             }
         }
         false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn monitor(handle: usize, left: i32, top: i32, right: i32, bottom: i32) -> MonitorInfo {
+        MonitorInfo {
+            handle,
+            device_name: "DISPLAY".to_owned(),
+            left,
+            top,
+            right,
+            bottom,
+            dpi_scale: 1.0,
+            is_primary: left == 0 && top == 0,
+        }
+    }
+
+    #[test]
+    fn win_key_hold_overrides_start_fallback_and_fullscreen() {
+        assert!(!resolve_auto_hide_should_hide(
+            AutoHideMode::Always,
+            false,
+            true,
+            false,
+            false,
+            true,
+            true,
+            false,
+            true,
+        ));
+        assert!(!resolve_auto_hide_should_hide(
+            AutoHideMode::Smart,
+            true,
+            false,
+            false,
+            false,
+            true,
+            false,
+            false,
+            true,
+        ));
+    }
+
+    #[test]
+    fn edge_hover_reveals_dock_when_auto_hide_is_active() {
+        assert!(!resolve_auto_hide_should_hide(
+            AutoHideMode::Always,
+            true,
+            false,
+            false,
+            true,
+            true,
+            false,
+            false,
+            false,
+        ));
+        // When auto-hide is disabled, true fullscreen still suppresses the dock.
+        assert!(resolve_auto_hide_should_hide(
+            AutoHideMode::Disabled,
+            true,
+            false,
+            false,
+            true,
+            false,
+            false,
+            false,
+            false,
+        ));
+    }
+
+    #[test]
+    fn zoomed_window_check_is_scoped_to_own_monitor() {
+        assert!(zoomed_window_matches_monitor(10, 10));
+        assert!(!zoomed_window_matches_monitor(10, 20));
+        assert!(zoomed_window_matches_monitor(10, 0));
+    }
+
+    #[test]
+    fn edge_trigger_handles_primary_and_negative_secondary_monitors() {
+        let primary = monitor(1, 0, 0, 1920, 1080);
+        let left_secondary = monitor(2, -1920, 0, 0, 1080);
+        let top_secondary = monitor(3, 0, -1080, 1920, 0);
+
+        assert!(cursor_at_monitor_edge(
+            DockEdge::Bottom,
+            primary.clone(),
+            960,
+            1079,
+            1.0
+        ));
+        assert!(!cursor_at_monitor_edge(
+            DockEdge::Bottom,
+            primary,
+            960,
+            900,
+            1.0
+        ));
+        assert!(cursor_at_monitor_edge(
+            DockEdge::Bottom,
+            left_secondary.clone(),
+            -960,
+            1077,
+            1.0
+        ));
+        assert!(cursor_at_monitor_edge(
+            DockEdge::Left,
+            left_secondary,
+            -1918,
+            540,
+            1.0
+        ));
+        assert!(cursor_at_monitor_edge(
+            DockEdge::Bottom,
+            top_secondary,
+            960,
+            -2,
+            1.0
+        ));
+    }
+
+    #[test]
+    fn hidden_dock_count_stays_in_sync_without_leaking() {
+        reset_hidden_dock_count();
+        sync_hidden_dock_count(0x101, true);
+        sync_hidden_dock_count(0x101, true);
+        assert_eq!(hidden_dock_count(), 1);
+        sync_hidden_dock_count(0x202, true);
+        assert_eq!(hidden_dock_count(), 2);
+        sync_hidden_dock_count(0x101, false);
+        sync_hidden_dock_count(0x101, false);
+        assert_eq!(hidden_dock_count(), 1);
+        sync_hidden_dock_count(0x202, false);
+        assert_eq!(hidden_dock_count(), 0);
     }
 }

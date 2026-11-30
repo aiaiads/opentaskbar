@@ -67,29 +67,38 @@ impl Drop for TestDir {
     }
 }
 
-#[test]
-fn failed_poll_hides_stale_data_and_recovers_on_success() {
-    if !std::env::args().any(|arg| arg == "--exact") {
+/// Runs tests that need the global registry and sidecar map in a private test process.
+fn initialize_isolated_sidecar_state(test: &str) -> bool {
+    const TEST_PROCESS: &str = "OPENTASKBAR_ISOLATED_SIDECAR_TEST";
+    let name = format!("{}::{test}", module_path!().split_once("::").unwrap().1);
+    if std::env::var(TEST_PROCESS).as_deref() != Ok(name.as_str()) {
         let executable = std::env::current_exe().expect("test executable path");
         let output = std::process::Command::new(executable)
-                .args([
-                    "--exact",
-                    "widgets::custom_widgets::tests::failed_poll_hides_stale_data_and_recovers_on_success",
-                ])
-                .output()
-                .expect("run isolated widget health test");
+            .args(["--exact", &name])
+            .env(TEST_PROCESS, &name)
+            .output()
+            .expect("run isolated sidecar test");
         assert!(
             output.status.success()
                 && String::from_utf8_lossy(&output.stdout).contains("1 passed; 0 failed"),
-            "isolated widget health test failed: {}",
+            "isolated sidecar test {name} failed:\n{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
         );
-        return;
+        return false;
     }
     *REGISTRY.write().expect("test registry lock") = CustomRegistry {
         loaded: true,
         ..Default::default()
     };
+    true
+}
+
+#[test]
+fn failed_poll_hides_stale_data_and_recovers_on_success() {
+    if !initialize_isolated_sidecar_state("failed_poll_hides_stale_data_and_recovers_on_success") {
+        return;
+    }
     let id = format!("custom:{}", unique_test_tag("health"));
     let handle = sidecar(&id);
     let generation = handle.generation.load(Ordering::Relaxed);
@@ -132,6 +141,11 @@ fn failed_poll_hides_stale_data_and_recovers_on_success() {
 
 #[test]
 fn poll_timeout_marks_unavailable_without_accepting_late_reply() {
+    if !initialize_isolated_sidecar_state(
+        "poll_timeout_marks_unavailable_without_accepting_late_reply",
+    ) {
+        return;
+    }
     let id = format!("custom:{}", unique_test_tag("timeout"));
     let handle = sidecar(&id);
     let initial = serde_json::json!({"chip": {"label": "Metric", "value": "42"}});
@@ -364,13 +378,10 @@ fn sidecar_secret_handshake() {
         manifest_hash: "test".to_owned(),
     };
     let id = spec.id.clone();
-    let state = sidecar(&id);
+    let state = Sidecar::new();
     let reply = request(&id, &spec, &state, &serde_json::json!({"cmd":"poll"}), 1).unwrap();
     // The scoped name resolves; the AI-provider namespace gets an empty secretResult.
     assert_eq!(chip_from_value(&reply).unwrap().value, "secret-value|");
-    if let Ok(mut guard) = state.state.lock() {
-        terminate(&mut guard);
-    }
     let _ = crate::widgets::telemetry::clear_dpapi_secret(&secret_name);
 }
 
@@ -486,14 +497,11 @@ fn sidecar_process_round_trip() {
         manifest_hash: "test".to_owned(),
     };
     let id = spec.id.clone();
-    let state = sidecar(&id);
+    let state = Sidecar::new();
     let reply = request(&id, &spec, &state, &serde_json::json!({"cmd": "poll"}), 1).unwrap();
     let chip = chip_from_value(&reply).unwrap();
     assert_eq!(chip.value, "42");
     assert_eq!(chip.ratio, Some(0.5));
     let flyout = flyout_from_value(&reply).unwrap();
     assert_eq!(flyout.title, "TEMP");
-    if let Ok(mut guard) = state.state.lock() {
-        terminate(&mut guard);
-    }
 }

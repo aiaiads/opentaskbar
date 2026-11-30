@@ -2,7 +2,138 @@
 #![allow(clippy::let_underscore_must_use, clippy::let_underscore_untyped)]
 // Legacy lint debt in this module; new code must satisfy the workspace lints.
 #![allow(clippy::map_unwrap_or)]
+use crate::ui::settings::pages::weather::weather_picker_selection;
 use crate::ui::settings::*;
+
+enum SaveMode {
+    Merge,
+    Replace,
+}
+
+fn settings_for_save(
+    path: &Path,
+    baseline: &DockSettings,
+    edited: &DockSettings,
+    mode: SaveMode,
+) -> std::io::Result<DockSettings> {
+    if matches!(mode, SaveMode::Replace) {
+        return Ok(edited.clone());
+    }
+    match settings::try_load_from(path) {
+        Ok(latest) => merge_settings(baseline, edited, latest)
+            .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err)),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(edited.clone()),
+        Err(err) => Err(err),
+    }
+}
+
+fn write_settings_change(
+    path: &Path,
+    baseline: &DockSettings,
+    edited: &DockSettings,
+    mode: SaveMode,
+) -> std::io::Result<DockSettings> {
+    let mut next = settings_for_save(path, baseline, edited, mode)?;
+    next.canonicalize_widget_keys();
+    settings::save_to(path, &next)?;
+    Ok(next)
+}
+
+fn merge_settings(
+    baseline: &DockSettings,
+    edited: &DockSettings,
+    latest: DockSettings,
+) -> serde_json::Result<DockSettings> {
+    if baseline == edited {
+        return Ok(latest);
+    }
+    if *baseline == latest {
+        return Ok(edited.clone());
+    }
+
+    // Apply only edits made in this window to the current disk state. Merge maps by key
+    // so, for example, changes to different widget placements can coexist.
+    fn apply_edits(baseline: &Value, edited: Value, latest: &mut Value) {
+        if baseline == &edited {
+            return;
+        }
+        match (baseline, edited, latest) {
+            (Value::Object(baseline), Value::Object(edited), Value::Object(latest)) => {
+                for key in baseline.keys().filter(|key| !edited.contains_key(*key)) {
+                    if let (Some(Value::Object(old)), Some(Value::Object(current))) =
+                        (baseline.get(key), latest.get_mut(key))
+                    {
+                        current.retain(|entry, _| !old.contains_key(entry));
+                        if current.is_empty() {
+                            latest.remove(key);
+                        }
+                    } else {
+                        latest.remove(key);
+                    }
+                }
+                for (key, value) in edited {
+                    match baseline.get(&key) {
+                        Some(old) if old == &value => {}
+                        Some(old) => {
+                            apply_edits(old, value, latest.entry(key).or_insert(Value::Null));
+                        }
+                        None if value.is_object() => {
+                            apply_edits(
+                                &Value::Object(Map::new()),
+                                value,
+                                latest.entry(key).or_insert(Value::Null),
+                            );
+                        }
+                        None => {
+                            latest.insert(key, value);
+                        }
+                    }
+                }
+            }
+            (_, edited, latest) => *latest = edited,
+        }
+    }
+
+    let enabled_widgets = merge_widget_membership(
+        &baseline.enabled_widgets,
+        &edited.enabled_widgets,
+        &latest.enabled_widgets,
+    );
+    let installed_widgets = merge_widget_membership(
+        &baseline.installed_widgets,
+        &edited.installed_widgets,
+        &latest.installed_widgets,
+    );
+    let mut merged = serde_json::to_value(latest)?;
+    apply_edits(
+        &serde_json::to_value(baseline)?,
+        serde_json::to_value(edited)?,
+        &mut merged,
+    );
+    let mut merged: DockSettings = serde_json::from_value(merged)?;
+    merged.enabled_widgets = enabled_widgets;
+    merged.installed_widgets = installed_widgets;
+    Ok(merged)
+}
+
+fn merge_widget_membership(
+    baseline: &[String],
+    edited: &[String],
+    latest: &[String],
+) -> Vec<String> {
+    let baseline = settings::canonical_widget_list(baseline);
+    let edited = settings::canonical_widget_list(edited);
+    let mut merged = settings::canonical_widget_list(latest);
+    let contains =
+        |ids: &[String], id: &str| ids.iter().any(|known| known.eq_ignore_ascii_case(id));
+    merged.retain(|id| !contains(&baseline, id) || contains(&edited, id));
+    for id in edited {
+        if !contains(&baseline, &id) && !contains(&merged, &id) {
+            merged.push(id);
+        }
+    }
+    merged
+}
 
 impl SettingsView {
     pub(crate) fn new(settings: DockSettings, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -10,7 +141,7 @@ impl SettingsView {
         sync_from_settings(&settings);
         let focus = cx.focus_handle();
         focus.focus(window);
-        let mut widget_runtime = widgets::WidgetRuntime::default();
+        let mut widget_runtime = widgets::WidgetRuntime::with_settings(&settings);
         widget_runtime.tick(&settings);
         let is_dark = match settings.theme {
             AppTheme::Dark => true,
@@ -49,19 +180,9 @@ impl SettingsView {
             g.sync_rect(0.0, 0.0, w_px, h_px, radius_px, dpi, 0.0, 0.0);
         }
         let installed_fonts = fonts::installed_fonts().to_vec();
-        let saved_city = settings.weather_city.clone();
-        let weather_city = if saved_city.trim().is_empty() {
-            weather_fallback_city().to_owned()
-        } else {
-            saved_city.clone()
-        };
-        let weather_country = weather_country_for(&weather_city);
-        let weather_cities = city_list(&weather_country);
-        let city_name = weather_city.split(", ").next().unwrap_or(&weather_city);
-        let weather_city_index = weather_cities
-            .iter()
-            .position(|c| c.eq_ignore_ascii_case(city_name))
-            .unwrap_or(0);
+        let (weather_country, weather_cities, weather_city_index) =
+            weather_picker_selection(&settings);
+        let detect_weather_location = settings.weather_city.trim().is_empty();
         let accent = crate::design::active_palette(is_dark).accent;
         let brush_color = crate::design::tokens::Rgba::from_rgb(accent.0, accent.1, accent.2);
         let (startup_enabled, startup_error) = startup_registration::read();
@@ -79,15 +200,18 @@ impl SettingsView {
             String::new()
         };
         let initial_theme_name_len = initial_theme_name.encode_utf16().count();
-        let saved_widget_state = (
-            settings.enabled_widgets.clone(),
-            settings.installed_widgets.clone(),
-            settings.show_clock_widget,
-            settings.show_system_stats_widget,
-            settings.show_media,
-        );
+        // `--settings-widget <id>` opens Settings straight on the Widgets page with that card
+        // (and only that card) expanded, instead of dropping the user on the Dock page.
+        let deep_link_widget = settings_widget_deep_link(std::env::args().skip(1));
+        let scroll_handle = ScrollHandle::new();
+        let scroll_anchor =
+            deep_link_widget.map(|_| ScrollAnchor::for_handle(scroll_handle.clone()));
         let mut view = Self {
-            page: SettingsPage::Dock,
+            page: if deep_link_widget.is_some() {
+                SettingsPage::Widgets
+            } else {
+                SettingsPage::Dock
+            },
             focus,
             search_text: String::new(),
             search_selection: 0..0,
@@ -101,15 +225,16 @@ impl SettingsView {
             ai_secret_focus,
             ai_test_status: HashMap::new(),
             ai_testing: HashSet::new(),
+            saved_settings: settings.clone(),
             settings,
             widget_runtime,
-            expanded_widget: None,
+            expanded_widget: deep_link_widget,
             open_dropdown: None,
             startup_enabled,
             startup_status: startup_error.map(loc::t).unwrap_or_default(),
-            scroll_handle: ScrollHandle::new(),
-            highlight_row: None,
-            scroll_anchor: None,
+            scroll_handle,
+            highlight_row: deep_link_widget.map(|id| format!("widget-{id}")),
+            scroll_anchor,
             save_error: None,
             installed_fonts,
             font_picker: SearchableDropdownState::new(),
@@ -120,7 +245,6 @@ impl SettingsView {
             theme_status: String::new(),
             save_pending: false,
             save_generation: 0,
-            saved_widget_state,
             update_status: String::new(),
             update_release: None,
             widget_panel: None,
@@ -136,6 +260,7 @@ impl SettingsView {
             country_picker_focus: cx.focus_handle(),
             city_picker_focus: cx.focus_handle(),
             weather_auto_applied: false,
+            weather_reload_generation: 0,
             theme_category: 0,
             token_name: "AccentBrush".to_owned(),
             token_apply_status: loc::t("TokenApplyHint"),
@@ -162,10 +287,45 @@ impl SettingsView {
         // bundled, so the picker needs no network for images.
         view.refresh_weather_countries(cx);
         view.refresh_weather_cities(cx);
-        if saved_city.trim().is_empty() {
+        if detect_weather_location {
             view.auto_detect_location(cx);
         }
+        // A dock context menu can switch profiles while this separate process is inactive.
+        cx.observe_window_activation(window, Self::reload_on_activation)
+            .detach();
         view
+    }
+
+    fn reload_on_activation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !window.is_window_active() {
+            return;
+        }
+        let Ok(latest) = settings::try_load_from(&settings::settings_path()) else {
+            return;
+        };
+        if latest == self.saved_settings {
+            return;
+        }
+        if let Ok(merged) = merge_settings(&self.saved_settings, &self.settings, latest.clone()) {
+            let weather_changed = self.settings.weather_city != merged.weather_city
+                || self.settings.active_profile != merged.active_profile
+                || self.settings.language != merged.language;
+            self.saved_settings = latest;
+            self.settings = merged;
+            self.apply_reloaded_settings();
+            if weather_changed {
+                self.sync_weather_picker(cx);
+            }
+            cx.notify();
+        }
+    }
+
+    fn apply_reloaded_settings(&mut self) {
+        self.sync_text_buffers_from_settings();
+        fonts::apply_settings(&self.settings);
+        loc::set_language(&self.settings.language);
+        sync_from_settings(&self.settings);
+        self.widget_runtime.tick(&self.settings);
     }
 
     pub(crate) fn focused_text_field(&self, window: &Window) -> ActiveTextField {
@@ -397,22 +557,6 @@ impl SettingsView {
     }
 
     pub(crate) fn auto_save(&mut self, cx: &mut Context<Self>) {
-        let current_widget_state = (
-            self.settings.enabled_widgets.clone(),
-            self.settings.installed_widgets.clone(),
-            self.settings.show_clock_widget,
-            self.settings.show_system_stats_widget,
-            self.settings.show_media,
-        );
-        if current_widget_state == self.saved_widget_state
-            && let Ok(saved) = settings::try_load_from(&settings::settings_path())
-        {
-            self.settings.enabled_widgets = saved.enabled_widgets;
-            self.settings.installed_widgets = saved.installed_widgets;
-            self.settings.show_clock_widget = saved.show_clock_widget;
-            self.settings.show_system_stats_widget = saved.show_system_stats_widget;
-            self.settings.show_media = saved.show_media;
-        }
         self.widget_runtime.tick(&self.settings);
         self.save_pending = true;
         self.save_generation = self.save_generation.wrapping_add(1);
@@ -425,9 +569,7 @@ impl SettingsView {
                 .await;
             let _ = this.update(cx, |view, cx| {
                 if view.save_pending && view.save_generation == generation {
-                    view.save_pending = false;
-                    view.sync_dock_pins();
-                    view.save_settings(cx);
+                    view.flush_pending_save(cx);
                 }
             });
         })
@@ -435,11 +577,91 @@ impl SettingsView {
     }
 
     pub(crate) fn save_immediately(&mut self, cx: &mut Context<Self>) {
-        self.widget_runtime.tick(&self.settings);
-        self.save_pending = false;
-        self.save_generation = self.save_generation.wrapping_add(1);
-        self.sync_dock_pins();
         self.save_settings(cx);
+    }
+
+    /// Flushes a debounced write before the window goes away.
+    pub(crate) fn flush_pending_save(&mut self, cx: &mut Context<Self>) {
+        if self.save_pending {
+            self.save_settings(cx);
+        }
+    }
+
+    pub(crate) fn settings_for_export(&self) -> DockSettings {
+        settings_for_save(
+            &settings::settings_path(),
+            &self.saved_settings,
+            &self.settings,
+            SaveMode::Merge,
+        )
+        .unwrap_or_else(|_| self.settings.clone())
+    }
+
+    pub(crate) fn save_settings(&mut self, cx: &mut Context<Self>) {
+        self.save_pending = false;
+        let result = write_settings_change(
+            &settings::settings_path(),
+            &self.saved_settings,
+            &self.settings,
+            SaveMode::Merge,
+        );
+        let saved = match result {
+            Ok(saved) => saved,
+            Err(err) => {
+                self.report_save_error(err, cx);
+                return;
+            }
+        };
+        self.finish_save(saved, false, cx);
+    }
+
+    pub(crate) fn replace_settings(
+        &mut self,
+        replacement: DockSettings,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        match write_settings_change(
+            &settings::settings_path(),
+            &self.saved_settings,
+            &replacement,
+            SaveMode::Replace,
+        ) {
+            Ok(saved) => {
+                self.save_pending = false;
+                self.finish_save(saved, true, cx);
+                true
+            }
+            Err(err) => {
+                self.report_save_error(err, cx);
+                false
+            }
+        }
+    }
+
+    pub(crate) fn report_save_error(&mut self, err: std::io::Error, cx: &mut Context<Self>) {
+        opentaskbar_core::log::error(format!("Settings save failed: {err}"));
+        self.save_error = Some(err.to_string());
+        cx.notify();
+    }
+
+    fn finish_save(&mut self, saved: DockSettings, replaced: bool, cx: &mut Context<Self>) {
+        let weather_changed = self.settings.weather_city != saved.weather_city
+            || self.settings.active_profile != saved.active_profile
+            || self.settings.language != saved.language;
+        let settings_changed = self.settings != saved;
+        self.saved_settings = saved.clone();
+        self.settings = saved;
+        if replaced || settings_changed {
+            self.apply_reloaded_settings();
+        } else {
+            self.widget_runtime.tick(&self.settings);
+        }
+        if replaced || weather_changed {
+            self.sync_weather_picker(cx);
+        }
+        self.save_error = None;
+        notify_docks_reload();
+        cx.notify();
     }
 
     // ---- WidgetPanelHost -----------------------------------------------------
@@ -559,5 +781,110 @@ impl SettingsView {
                 )
                 .into_any_element(),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use settings::DockAppGroup;
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    struct TestSettingsPath(PathBuf);
+
+    impl TestSettingsPath {
+        fn new() -> Self {
+            static NEXT: AtomicU64 = AtomicU64::new(0);
+            Self(std::env::temp_dir().join(format!(
+                "opentaskbar-settings-save-{}-{}.json",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed),
+            )))
+        }
+    }
+
+    impl Drop for TestSettingsPath {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+
+    #[test]
+    fn debounced_save_preserves_dock_changes_written_after_edit() -> std::io::Result<()> {
+        let temp = TestSettingsPath::new();
+        let path = &temp.0;
+        settings::save_to(path, &DockSettings::default())?;
+        let baseline = settings::try_load_from(path)?;
+        let mut edited = baseline.clone();
+        edited.theme = AppTheme::Dark;
+        edited.set_widget_enabled("Weather", true);
+        edited
+            .dynamic_island_placements
+            .insert("Weather".to_owned(), "*".to_owned());
+
+        let mut dock = baseline.clone();
+        dock.user_pinned_apps.push("new-app.exe".to_owned());
+        dock.app_groups.push(DockAppGroup {
+            id: "tools".to_owned(),
+            name: "Tools".to_owned(),
+            executable_paths: vec!["editor.exe".to_owned(), "terminal.exe".to_owned()],
+        });
+        dock.set_widget_enabled("Clock", true);
+        dock.focus_sessions = 6;
+        dock.dynamic_island_placements
+            .insert("Clock".to_owned(), "*".to_owned());
+        settings::save_to(path, &dock)?;
+
+        write_settings_change(path, &baseline, &edited, SaveMode::Merge)?;
+        let saved = settings::try_load_from(path)?;
+        assert_eq!(saved.theme, AppTheme::Dark);
+        assert_eq!(saved.user_pinned_apps, dock.user_pinned_apps);
+        assert_eq!(saved.app_groups, dock.app_groups);
+        assert!(saved.is_widget_enabled("Clock"));
+        assert!(saved.is_widget_enabled("Weather"));
+        assert_eq!(saved.focus_sessions, 6);
+        assert_eq!(saved.dynamic_island_placements.len(), 2);
+        assert!(saved.dynamic_island_placements.contains_key("Clock"));
+        assert!(saved.dynamic_island_placements.contains_key("Weather"));
+        Ok(())
+    }
+
+    #[test]
+    fn restore_replaces_all_pin_fields_and_reset_clears_them() -> std::io::Result<()> {
+        let temp = TestSettingsPath::new();
+        let path = &temp.0;
+        let previous = DockSettings {
+            user_pinned_apps: vec!["old.exe".to_owned()],
+            user_unpinned_apps: vec!["hidden-old.exe".to_owned()],
+            user_pinned_background_apps: vec!["old-tray.exe".to_owned()],
+            pin_order: Some(vec!["old.exe".to_owned()]),
+            ..DockSettings::default()
+        };
+        settings::save_to(path, &previous)?;
+        let restored = DockSettings {
+            user_pinned_apps: vec!["restored.exe".to_owned()],
+            user_unpinned_apps: vec!["hidden-restored.exe".to_owned()],
+            user_pinned_background_apps: vec!["restored-tray.exe".to_owned()],
+            pin_order: Some(vec!["restored.exe".to_owned()]),
+            ..DockSettings::default()
+        };
+        write_settings_change(path, &previous, &restored, SaveMode::Replace)?;
+        let saved = settings::try_load_from(path)?;
+        assert_eq!(saved.user_pinned_apps, restored.user_pinned_apps);
+        assert_eq!(saved.user_unpinned_apps, restored.user_unpinned_apps);
+        assert_eq!(
+            saved.user_pinned_background_apps,
+            restored.user_pinned_background_apps
+        );
+        assert_eq!(saved.pin_order, restored.pin_order);
+
+        write_settings_change(path, &saved, &DockSettings::default(), SaveMode::Replace)?;
+        let reset = settings::try_load_from(path)?;
+        assert!(reset.user_pinned_apps.is_empty());
+        assert!(reset.user_unpinned_apps.is_empty());
+        assert!(reset.user_pinned_background_apps.is_empty());
+        assert!(reset.pin_order.is_none());
+        Ok(())
     }
 }

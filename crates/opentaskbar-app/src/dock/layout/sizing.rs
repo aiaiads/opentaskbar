@@ -29,7 +29,7 @@ pub fn compute_falloff(distance: f32, radius: f32) -> f32 {
     if d <= 0.0 {
         return 1.0;
     }
-    0.5 * (1.0 + (std::f32::consts::PI * d / radius).cos())
+    f32::midpoint(1.0, (std::f32::consts::PI * d / radius).cos())
 }
 
 /// Peak scale that keeps neighbours strictly non-overlapping in a constrained dock.

@@ -108,6 +108,9 @@ impl DynamicIslandWindow {
                 }
                 self.is_visible = false;
                 self.update_fast_tick();
+                // Fully hidden: drop the cached page/chrome/detail surfaces until
+                // the next reveal re-renders them (`show_window`).
+                self.release_hidden_surfaces();
             }
         } else {
             self.hide_progress = (self.hide_progress + diff * k).clamp(0.0, 1.0);
@@ -537,6 +540,7 @@ impl DynamicIslandWindow {
                 }
                 self.is_visible = false;
                 self.update_fast_tick();
+                self.release_hidden_surfaces();
                 changed = true;
             }
             if changed {
@@ -564,6 +568,13 @@ impl DynamicIslandWindow {
     }
 
     pub(crate) fn show_window(&mut self) {
+        self.is_visible = true;
+        // Render before revealing: the reveal frame lands with fully drawn content
+        // even right after `release_hidden_surfaces` dropped the cached surfaces.
+        if self.relayout() {
+            self.position_window();
+        }
+        self.render_all();
         unsafe {
             ShowWindow(self.hwnd as HWND, SW_SHOWNOACTIVATE);
             SetWindowPos(
@@ -578,12 +589,6 @@ impl DynamicIslandWindow {
                     | windows_sys::Win32::UI::WindowsAndMessaging::SWP_NOSIZE,
             );
         }
-        self.is_visible = true;
-        // Rendering was skipped while hidden: catch up once, then keep ticking.
-        if self.relayout() {
-            self.position_window();
-        }
-        self.render_all();
         self.update_fast_tick();
     }
 }

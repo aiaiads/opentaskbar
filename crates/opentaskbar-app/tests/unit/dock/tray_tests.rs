@@ -46,6 +46,7 @@ fn icon(path: &str, name: &str, guid: Option<&str>) -> TrayIconInfo {
         executable_path: path.to_owned(),
         guid: guid.map(str::to_owned),
         uid: None,
+        is_promoted: false,
     }
 }
 

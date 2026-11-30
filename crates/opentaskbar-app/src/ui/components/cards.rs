@@ -197,7 +197,97 @@ pub fn setting_row_inner(
         );
     }
 
-    row.child(left).child(div().flex_shrink_0().child(control))
+    row.child(left).child(
+        div()
+            .flex_shrink_0()
+            .min_w_0()
+            .max_w_full()
+            .flex()
+            .items_center()
+            .justify_end()
+            .child(control),
+    )
+}
+
+/// Setting row whose control sits in its own full-width sub-row **below** the title and
+/// description instead of beside them.
+///
+/// Action bars (two or more buttons, a masked secret field plus Save/Clear) are wider than the
+/// row's second column, and squeezing them into it pushed them over the row title and onto the
+/// next row. Stacking gives the control the whole card width, so `.flex_wrap()` inside it
+/// breaks onto new lines instead of spilling over its neighbours.
+pub fn setting_row_stack(
+    theme: &UiTheme,
+    icon: Option<&'static str>,
+    title: impl Into<SharedString>,
+    description: impl Into<SharedString>,
+    control: impl IntoElement,
+) -> Div {
+    setting_row_stack_inner(theme, icon, title, Some(description.into()), control)
+}
+
+pub fn setting_row_stack_inner(
+    theme: &UiTheme,
+    icon: Option<&'static str>,
+    title: impl Into<SharedString>,
+    description: Option<SharedString>,
+    control: impl IntoElement,
+) -> Div {
+    let mut header = div().w_full().min_w_0().flex().items_center().gap(px(10.0));
+
+    if let Some(g) = icon {
+        header = header.child(
+            div()
+                .size(px(28.0))
+                .rounded(px(8.0))
+                .bg(rgba(theme.accent_soft))
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icon_glyph(g, 13.0, theme.accent)),
+        );
+    }
+
+    let mut labels = div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .gap(px(2.0))
+        .overflow_hidden()
+        .child(
+            div()
+                .w_full()
+                .min_w_0()
+                .text_size(px(fonts::scaled_size(13.0)))
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(rgba(theme.text_primary))
+                .overflow_hidden()
+                .child(title.into()),
+        );
+    if let Some(desc) = description {
+        labels = labels.child(
+            div()
+                .w_full()
+                .min_w_0()
+                .text_size(px(fonts::scaled_size(11.0)))
+                .text_color(rgba(theme.text_secondary))
+                .child(desc),
+        );
+    }
+    header = header.child(labels);
+
+    div()
+        .w_full()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .gap(px(8.0))
+        .px(px(ROW_INSET))
+        .py(px(13.0))
+        .child(header)
+        .child(div().w_full().min_w_0().child(control))
 }
 
 /// Compact badge pill.

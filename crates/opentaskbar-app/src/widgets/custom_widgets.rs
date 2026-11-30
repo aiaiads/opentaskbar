@@ -78,6 +78,9 @@ const MAX_PENDING_REQUESTS: usize = 16;
 const MAX_BLOCKS: usize = 64;
 const MAX_SAMPLES: usize = 512;
 const MAX_DETAILS: usize = 64;
+/// The watchdog only sleeps on a channel and fires timeouts, so a 256 KiB stack beats the 1 MiB
+/// Windows reserves for a default-stack thread.
+const WATCHDOG_STACK_BYTES: usize = 256 * 1024;
 
 // Win32 Job Object. `windows-sys` 0.61 does not expose these APIs, so declare
 // the small kernel32 surface we need directly.
@@ -577,6 +580,36 @@ pub fn reload() -> usize {
     count
 }
 
+/// Stops every sidecar whose widget is no longer enabled, installed or approved.
+///
+/// `poll_widget` is gated on the widget toggle, so without this a disabled custom widget kept
+/// its child process, pipes and snapshot resident until the app restarted. Dropping the sidecar
+/// also kills the child (see `Drop for Sidecar`), releasing its RSS.
+pub fn release_disabled(settings: &DockSettings) {
+    // Common case: no custom widget ever ran, so there is nothing to inspect.
+    let has_sidecars = !lock_recover(&*SIDECARS).is_empty();
+    if !has_sidecars {
+        return;
+    }
+    // Snapshot the installed specs first: `reload()` holds the registry write lock while it
+    // locks the sidecar map, so the sidecar lock must never be taken before the registry read.
+    let installed: Vec<String> = REGISTRY
+        .read()
+        .map(|registry| registry.specs.keys().cloned().collect())
+        .unwrap_or_default();
+    let mut sidecars = lock_recover(&*SIDECARS);
+    sidecars.retain(|id, sidecar| {
+        let keep = installed.iter().any(|known| known == id)
+            && is_approved(id, settings)
+            && settings.is_widget_enabled(id);
+        if !keep {
+            // Kills the child, clears the snapshot and invalidates queued replies.
+            sidecar.invalidate();
+        }
+        keep
+    });
+}
+
 fn hex_hash(bytes: &[u8]) -> String {
     let digest = Sha256::digest(bytes);
     let mut out = String::with_capacity(digest.len() * 2);
@@ -1006,6 +1039,7 @@ fn spawn_watchdog(sidecar: &Arc<Sidecar>, token: u64, generation: u64, kind: Req
         let (tx, rx) = mpsc::sync_channel::<WatchdogEntry>(MAX_PENDING_REQUESTS);
         std::thread::Builder::new()
             .name("otb-widget-watchdog".to_owned())
+            .stack_size(WATCHDOG_STACK_BYTES)
             .spawn(move || watchdog_worker(rx))
             .is_ok()
             .then_some(tx)
@@ -1029,6 +1063,7 @@ fn spawn_watchdog(sidecar: &Arc<Sidecar>, token: u64, generation: u64, kind: Req
     let handle = Arc::clone(sidecar);
     let _ = std::thread::Builder::new()
         .name(format!("otb-widget-watchdog-{token}"))
+        .stack_size(WATCHDOG_STACK_BYTES)
         .spawn(move || {
             std::thread::sleep(IO_TIMEOUT);
             expire_request(&handle, token, generation, kind);

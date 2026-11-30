@@ -1,5 +1,7 @@
 {
   "settings": {
+    "SettingDescDynamicIslandReplaceVolumeOsd": "Показувати індикатор гучності Dynamic Island після натискання клавіш гучності.",
+    "SettingDescTrayUseCustomMenu": "Якщо вимкнено, клацання правою кнопкою миші на фоновій програмі відкриває її власне меню в області сповіщень.",
     "Settings": "Налаштування",
     "SettingsTitle": "Налаштування OpenTaskbar",
     "ClockSettingsHeading": "Налаштування дати й часу",
@@ -713,6 +715,7 @@
     "AutoUpdateSettingDescription": "Завантажує, перевіряє та автоматично застосовує нові версії у фоновому режимі."
   },
   "widgets": {
+    "DynamicIslandReplaceVolumeOsd": "Замінити індикатор гучності Windows",
     "Widgets": "Віджети",
     "WidgetsDescription": "Виберіть та впорядкуйте віджети для відображення на док-панелі.",
     "WidgetSettings": "Налаштування віджетів",
@@ -1421,6 +1424,7 @@
     "StatsGpuShort": "GPU"
   },
   "dock": {
+    "TrayUseCustomMenu": "Використовувати меню області сповіщень OpenTaskBar",
     "ResizeDockFromLeft": "Змінити розмір док-панелі зліва",
     "ResizeDockFromRight": "Змінити розмір док-панелі справа",
     "ScrollDockHelp": "Використовуйте Shift/Ctrl + коліщатко миші або перетягуйте середньою кнопкою для прокручування док-панелі.",

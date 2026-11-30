@@ -1,5 +1,7 @@
 {
   "settings": {
+    "SettingDescDynamicIslandReplaceVolumeOsd": "Usa el indicador de volumen de Dynamic Island al pulsar las teclas de volumen.",
+    "SettingDescTrayUseCustomMenu": "Si se desactiva, al hacer clic con el botón derecho en una aplicación en segundo plano se abre su propio menú de bandeja.",
     "Settings": "Configuración",
     "SettingsTitle": "Configuración de OpenTaskbar",
     "ClockSettingsHeading": "Configuración de fecha y hora",
@@ -713,6 +715,7 @@
     "AutoUpdateSettingDescription": "Descarga, verifica y aplica nuevas versiones automáticamente en segundo plano."
   },
   "widgets": {
+    "DynamicIslandReplaceVolumeOsd": "Reemplazar el indicador de volumen de Windows",
     "Widgets": "Widgets",
     "WidgetsDescription": "Instale y organice los widgets que desee ver en el dock.",
     "WidgetSettings": "Configuración de widgets",
@@ -1421,6 +1424,7 @@
     "StatsGpuShort": "GPU"
   },
   "dock": {
+    "TrayUseCustomMenu": "Usar el menú de bandeja de OpenTaskBar",
     "ResizeDockFromLeft": "Redimensionar dock desde la izquierda",
     "ResizeDockFromRight": "Redimensionar dock desde la derecha",
     "ScrollDockHelp": "Mayús/Ctrl + rueda o botón central del ratón para desplazarse por el dock.",

@@ -436,6 +436,29 @@ impl SettingsView {
                         ),
                     )
                     .into_any_element(),
+                    // Windows draws its own square volume OSD; with this ON the island's smooth
+                    // HUD owns the hardware volume keys instead, so both never appear at once.
+                    dim_when(
+                        di_disabled || !self.settings.hud_volume_enabled(),
+                        self.target_row_desc(
+                            "DynamicIslandReplaceVolumeOsd",
+                            t,
+                            Some("\u{E74F}"),
+                            t_or("DynamicIslandReplaceVolumeOsd", "Replace Windows volume OSD"),
+                            t_or(
+                                "SettingDescDynamicIslandReplaceVolumeOsd",
+                                "Intercept the volume keys so the Dynamic Island HUD replaces Windows' native volume overlay.",
+                            ),
+                            self.extra_bool_switch(
+                                "sw-island-replace-volume-osd",
+                                t,
+                                "DynamicIslandReplaceVolumeOsd",
+                                true,
+                                cx,
+                            ),
+                        ),
+                    )
+                    .into_any_element(),
                     dim_when(
                         di_disabled,
                         self.target_row(
@@ -703,15 +726,7 @@ impl SettingsView {
                 .iter()
                 .position(|id| dynamic_island::same_widget_id(id, wid));
 
-            let mut choices: Vec<(Option<String>, String)> = Vec::new();
-            choices.push((None, loc::t("DynamicIslandDock")));
-            choices.push((
-                Some(settings::DYNAMIC_ISLAND_ALL_DISPLAYS.to_owned()),
-                loc::t("DynamicIslandAllDisplays"),
-            ));
-            for mon in &monitors {
-                choices.push((Some(mon.device_name.clone()), mon.display_label()));
-            }
+            let choices = widget_placement_choices(&monitors);
 
             let dd_opts: Vec<DropdownOption> = choices
                 .into_iter()

@@ -319,7 +319,7 @@ impl Render for SettingsView {
                     .flex_col()
                     .gap(px(3.0))
                     .on_mouse_down(MouseButton::Left, |_, window, _| {
-                        win32::start_native_window_drag(window);
+                        crate::platform::win32::start_native_window_drag(window);
                     })
                     .child(
                         div()
@@ -504,9 +504,8 @@ impl Render for SettingsView {
                     .flex()
                     .items_center()
                     .gap(px(8.0))
-                    .window_control_area(WindowControlArea::Drag)
                     .on_mouse_down(MouseButton::Left, |_, window, _| {
-                        win32::start_native_window_drag(window);
+                        crate::platform::win32::start_native_window_drag(window);
                     })
                     .child(icon_glyph("\u{E713}", 13.0, t.text_secondary))
                     .child(

@@ -10,6 +10,8 @@
     clippy::redundant_closure_for_method_calls,
     clippy::semicolon_if_nothing_returned
 )]
+use std::collections::{HashMap, HashSet, VecDeque};
+
 use crate::widgets::*;
 
 /// `StopwatchWidget` centisecond display: `mm:ss.cc`.
@@ -213,6 +215,18 @@ pub fn gpu_metrics_visible(samples: u32, misses: u32) -> bool {
     misses < 5 && samples >= 2
 }
 
+/// Bits of [`WidgetRuntime::release_mask`]: one per widget whose retained buffers are dropped
+/// as soon as the user turns that widget off in Settings.
+const REL_WEATHER: u64 = 1;
+const REL_BLUETOOTH_BATTERY: u64 = 1 << 1;
+const REL_STATS: u64 = 1 << 2;
+const REL_NETSPEED: u64 = 1 << 3;
+const REL_STORAGE: u64 = 1 << 4;
+const REL_MEDIA: u64 = 1 << 5;
+const REL_AUDIO: u64 = 1 << 6;
+const REL_KEYBOARD: u64 = 1 << 7;
+const REL_AI_USAGE: u64 = 1 << 8;
+
 impl WidgetRuntime {
     /// Monotonic seconds on the media timeline clock.
     pub(crate) fn now_secs(&self) -> f64 {
@@ -277,7 +291,7 @@ impl WidgetRuntime {
             }
         }
         // Shared focus/break session: crossing a phase boundary plays the Asterisk chime.
-        if settings.is_widget_enabled("focus") {
+        if settings.is_widget_enabled("focus") || self.focus.snapshot().running {
             let event = self
                 .focus
                 .with_mut(|s| advance_focus(s, whole_secs))
@@ -290,6 +304,47 @@ impl WidgetRuntime {
             }
             self.sync_focus_mirrors();
         }
+    }
+
+    /// Lightweight timer-only advance (stopwatch, countdown, focus) with zero disk/COM/network
+    /// I/O. Invoked at the start of `tick()` and live flyout `LiveEvent::Update` handlers so
+    /// open Stopwatch/Countdown/Focus flyouts advance smoothly in real time.
+    pub fn tick_timers(&mut self, settings: &DockSettings) {
+        self.sync_countdown_default(settings);
+        let now = Instant::now();
+        let elapsed = now.duration_since(self.last_tick).as_secs_f64();
+        self.last_tick = now;
+        self.advance_timers(settings, elapsed);
+    }
+
+    /// Dispatches a media transport command (`VK_MEDIA_PLAY_PAUSE`, `VK_MEDIA_PREV_TRACK`,
+    /// `VK_MEDIA_NEXT_TRACK`) with optimistic instant Play/Pause icon feedback (0 ms) and fast
+    /// coalesced follow-up SMTC refreshes (~200 ms and ~600 ms) so track changes appear rapidly.
+    pub(crate) fn dispatch_media_command(&mut self, vk: u16) {
+        telemetry::send_media_vk(vk);
+        if vk == VK_MEDIA_PLAY_PAUSE {
+            let now_instant = Instant::now();
+            let now_secs = self.now_secs();
+            let mut flipped_playing: Option<bool> = None;
+            if let Ok(mut guard) = self.media_session.lock()
+                && !guard.title.is_empty()
+            {
+                let next_playing = !guard.playing;
+                guard.playing = next_playing;
+                guard.optimistic_playing = Some((next_playing, now_instant));
+                guard.empty_poll_streak = 0;
+                let sample = media_ext::timeline_from_snapshot(&guard, self.timeline_epoch);
+                let rate = if next_playing { 1.0 } else { 0.0 };
+                self.media_timeline.update(sample, rate, now_secs, now_secs);
+                flipped_playing = Some(next_playing);
+            }
+            if let Some(next_playing) = flipped_playing
+                && let Ok(mut hint) = CHIP_MEDIA_HINT.lock()
+            {
+                hint.playing = next_playing;
+            }
+        }
+        telemetry::schedule_fast_media_refresh(&self.media_session);
     }
 
     pub(crate) fn sync_focus_mirrors(&mut self) {
@@ -314,6 +369,173 @@ impl WidgetRuntime {
                 .get_or_insert_with(|| Box::new(lyrics::LyricsCache::new()));
         } else if let Some(mut cache) = self.lyrics.take() {
             cache.clear();
+        }
+    }
+
+    /// Allocation-free fingerprint of the raw widget toggles. `is_widget_enabled` canonicalises
+    /// and allocates per lookup, so `tick` compares this hash every frame and rescans the
+    /// enabled set only when a settings reload changed something.
+    fn widget_toggles_fingerprint(settings: &DockSettings) -> u64 {
+        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+        for id in &settings.enabled_widgets {
+            for byte in id.as_bytes() {
+                hash ^= u64::from(*byte);
+                hash = hash.wrapping_mul(0x0100_0000_01b3);
+            }
+            hash ^= 0xff;
+            hash = hash.wrapping_mul(0x0100_0000_01b3);
+        }
+        hash ^ (u64::from(settings.show_clock_widget)
+            | (u64::from(settings.show_system_stats_widget) << 1)
+            | (u64::from(settings.focus_mode) << 2))
+    }
+
+    /// Enable-bitmask of every widget whose retained state is release-managed.
+    fn release_mask_for(settings: &DockSettings) -> u64 {
+        let mut mask = 0;
+        for (bit, id) in [
+            (REL_WEATHER, "weather"),
+            (REL_BLUETOOTH_BATTERY, "bluetoothbattery"),
+            (REL_STATS, "stats"),
+            (REL_NETSPEED, "netspeed"),
+            (REL_STORAGE, "storage"),
+            (REL_MEDIA, "media"),
+            (REL_AUDIO, "audio"),
+            (REL_KEYBOARD, "keyboard"),
+        ] {
+            if settings.is_widget_enabled(id) {
+                mask |= bit;
+            }
+        }
+        // The seven provider chips share one grouped bit, so the per-provider lookups only run
+        // when the aggregate toggle is off.
+        if settings.is_widget_enabled("aiusage_all")
+            || telemetry::AI_PROVIDERS
+                .iter()
+                .any(|ai| settings.is_widget_enabled(ai.id))
+        {
+            mask |= REL_AI_USAGE;
+        }
+        mask
+    }
+
+    /// Releases the retained buffers of every widget the user just turned off: weather readings,
+    /// Bluetooth rows, Stats top-process rows plus their flyout icons, AI usage payloads, chip
+    /// caches and custom-widget sidecar processes.
+    ///
+    /// [`Self::tick`] calls this whenever the widget toggles fingerprint changes, so a settings
+    /// reload releases on the very tick that applies it (not on the next restart), while an
+    /// unchanged configuration costs one integer compare per frame and no allocation.
+    pub(crate) fn release_disabled_widget_state(&mut self, settings: &DockSettings) {
+        if settings.focus_mode {
+            // Focus Mode deactivates every widget without the user turning any of them off.
+            // Releasing here would throw away data that is about to be shown again, so forget
+            // the previous mask and re-evaluate once Focus Mode ends.
+            self.release_mask = None;
+            return;
+        }
+        let mask = Self::release_mask_for(settings);
+        let Some(previous) = self.release_mask.replace(mask) else {
+            // First pass: no widget has polled yet, so there is nothing to release.
+            return;
+        };
+        // Custom widgets have no fixed id list, so their toggles are checked on every pass;
+        // `release_disabled` returns immediately while no sidecar has ever run.
+        custom_widgets::release_disabled(settings);
+        let released = previous & !mask;
+        if released == 0 {
+            return;
+        }
+        if released & REL_WEATHER != 0 {
+            *self
+                .weather
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()) =
+                telemetry::WeatherCache::default();
+            self.weather_last_city = String::new();
+            self.weather_fail_count = 0;
+            self.weather_retry_at = None;
+            self.weather_width = weather_width_dips(false);
+        }
+        if released & REL_BLUETOOTH_BATTERY != 0 {
+            *self
+                .bt_battery
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()) =
+                telemetry::BluetoothBatteryCache::default();
+            if let Ok(mut cached) = self.bt_summary_pairs.lock() {
+                *cached = None;
+            }
+            self.notified_low_bt = HashSet::new();
+            self.last_wb_poll = None;
+            self.bt_width = bluetooth_width_dips(0);
+            // The platform-level rows and tombstones (device ids/names) belong to the same
+            // widget; drop them so a disabled chip retains nothing.
+            let mut rows = wireless_battery::lock_cache();
+            rows.clear();
+            rows.shrink_to_fit();
+            drop(rows);
+            let mut tombstones = wireless_battery::lock_tombstones();
+            tombstones.clear();
+            tombstones.shrink_to_fit();
+        }
+        if released & REL_STATS != 0 {
+            if let Ok(mut top) = self.stats_top.lock() {
+                *top = Vec::new();
+            }
+            self.last_stats_top = None;
+            // Sparkline histories plus their CPU baseline; a fresh sampler reads 0 % for one
+            // sample after re-enabling instead of a stale delta.
+            self.stats = telemetry::SystemStatsSampler::default();
+            icon_cache::release_process_icon_cache();
+            self.cpu_pct = 0;
+            self.ram_pct = 0;
+            self.stats_uptime = String::new();
+            self.gpu_pct = 0;
+            self.gpu_temp_c = None;
+            self.gpu_engine_name = String::new();
+            self.gpu_misses = 0;
+            self.gpu_samples = 0;
+            self.gpu_thermal_state = 0;
+            self.gpu_thermal_enter = 0;
+            self.gpu_thermal_exit = 0;
+        }
+        if released & REL_NETSPEED != 0 {
+            self.net_down_history = VecDeque::new();
+            self.net_up_history = VecDeque::new();
+            // Disabling NetSpeed must stop a running six-stream test instead of downloading a
+            // measurement window for a chip nobody can see.
+            self.speedtest.cancel();
+            self.speedtest_started_at = None;
+        }
+        if released & REL_STORAGE != 0 {
+            set_chip_storage_ratios(HashMap::new());
+            self.storage_width = storage_width_dips(0, false);
+        }
+        if released & REL_MEDIA != 0 {
+            // Media artwork and the track path live in the shared chip hint.
+            set_chip_media_hint(MediaChipHint::default());
+        }
+        if released & REL_AUDIO != 0 {
+            self.audio_detail_cache = None;
+        }
+        if released & REL_KEYBOARD != 0 {
+            self.keyboard_layouts_cache = None;
+        }
+        if released & REL_AI_USAGE != 0 {
+            if let Ok(mut cache) = self.ai_usage.lock() {
+                cache.providers = HashMap::new();
+            }
+            if let Ok(mut full) = self.ai_full.lock() {
+                full.clear();
+                full.shrink_to_fit();
+            }
+            if let Ok(mut in_flight) = self.ai_full_in_flight.lock() {
+                in_flight.clear();
+                in_flight.shrink_to_fit();
+            }
+            self.ai_detected_cache.clear();
+            self.ai_detected_cache.shrink_to_fit();
         }
     }
 
@@ -401,15 +623,12 @@ impl WidgetRuntime {
     pub fn is_media_playing(&self) -> bool {
         self.media_session
             .lock()
-            .ok()
-            .is_some_and(|snap| snap.playing && !snap.title.is_empty())
+            .is_ok_and(|snap| snap.playing && !snap.title.is_empty())
     }
 
     pub fn tick(&mut self, settings: &DockSettings) {
-        let now = Instant::now();
-        let elapsed = now.duration_since(self.last_tick).as_secs_f64();
-        self.last_tick = now;
-        self.advance_timers(settings, elapsed);
+        self.tick_timers(settings);
+        let now = self.last_tick;
         self.sync_lazy_subsystems(settings);
 
         let need_media = settings.is_widget_enabled("media");
@@ -434,14 +653,27 @@ impl WidgetRuntime {
             || opentaskbar_core::settings::resolve_widget_density(settings, "weather")
                 == WidgetDensityMode::Compact;
         self.weather_width = weather_width_dips(weather_compact);
-        let storage_compact = setting_bool(settings, "StorageCompactMode", false)
-            || opentaskbar_core::settings::resolve_widget_density(settings, "storage")
+        let storage_primary_only = setting_bool(settings, "StorageCompactMode", false);
+        let storage_density_compact =
+            opentaskbar_core::settings::resolve_widget_density(settings, "storage")
                 == WidgetDensityMode::Compact;
-        self.storage_width =
-            storage_width_dips(self.poll_snapshot.fixed_drives().len(), storage_compact);
+        self.storage_width = storage_width_dips_for(
+            self.poll_snapshot.fixed_drives().len(),
+            storage_primary_only,
+            storage_density_compact,
+        );
         if settings.is_widget_enabled("focus") {
             self.focus.with_mut(|s| s.sync_from_settings(settings));
             self.sync_focus_mirrors();
+        }
+
+        // Apply a settings reload that turned widgets off: drop their caches, artwork `Arc`s and
+        // large allocations on this tick instead of keeping them resident until the next
+        // restart. The fingerprint compare is allocation-free, so animation frames pay nothing.
+        let fingerprint = Self::widget_toggles_fingerprint(settings);
+        if self.release_fingerprint != Some(fingerprint) {
+            self.release_fingerprint = Some(fingerprint);
+            self.release_disabled_widget_state(settings);
         }
 
         // `refresh_widgets` also runs on hover/click; those calls must not re-sample COM,
@@ -456,8 +688,11 @@ impl WidgetRuntime {
         // Single cached read of the expensive chip inputs. Every renderer below (including the
         // 144 Hz animation path) reads this snapshot instead of touching the disk / locale APIs.
         self.poll_snapshot.refresh_for(need_drives, need_keyboard);
-        self.storage_width =
-            storage_width_dips(self.poll_snapshot.fixed_drives().len(), storage_compact);
+        self.storage_width = storage_width_dips_for(
+            self.poll_snapshot.fixed_drives().len(),
+            storage_primary_only,
+            storage_density_compact,
+        );
 
         // User widgets are polled on the same 1 Hz gate; each sidecar applies its
         // own `pollSeconds` throttle and does its I/O on a worker thread.
@@ -552,11 +787,7 @@ impl WidgetRuntime {
             }
             let can_fetch = self.weather_retry_at.is_none_or(|at| now >= at);
             if can_fetch {
-                let had_data = self
-                    .weather
-                    .lock()
-                    .ok()
-                    .is_some_and(|g| !g.temp_c.is_empty());
+                let had_data = self.weather.lock().is_ok_and(|g| !g.temp_c.is_empty());
                 telemetry::refresh_weather(&self.weather, &settings.weather_city, false);
                 self.weather_retry_at = if had_data {
                     Some(now + std::time::Duration::from_secs(30 * 60))
@@ -739,10 +970,15 @@ impl WidgetRuntime {
             }
             "stats" => stats_width_dips(self.stats_col_count),
             "storage" => {
-                let compact = setting_bool(settings, "StorageCompactMode", false)
-                    || opentaskbar_core::settings::resolve_widget_density(settings, "storage")
+                let primary_only = setting_bool(settings, "StorageCompactMode", false);
+                let density_compact =
+                    opentaskbar_core::settings::resolve_widget_density(settings, "storage")
                         == WidgetDensityMode::Compact;
-                storage_width_dips(self.poll_snapshot.fixed_drives().len(), compact)
+                storage_width_dips_for(
+                    self.poll_snapshot.fixed_drives().len(),
+                    primary_only,
+                    density_compact,
+                )
             }
             "bluetoothbattery" => {
                 let ignored = setting_string_list(settings, "IgnoredWirelessDevices");
@@ -765,7 +1001,12 @@ impl WidgetRuntime {
         settings: &DockSettings,
         density: f32,
     ) -> f32 {
-        self.widget_width_dips_with_settings(id, settings) * density
+        let width = self.widget_width_dips_with_settings(id, settings) * density;
+        if canonical_widget_id(id) == "stopwatch" {
+            width.max(STOPWATCH_MIN_WIDTH_DIPS)
+        } else {
+            width
+        }
     }
 
     /// `AudioWidget` wheel handler: 120 delta = ±5% with fractional remainder carried across
@@ -1037,5 +1278,122 @@ impl WidgetRuntime {
         if self.speedtest.poll(now, self.speedtest_started_at) {
             self.speedtest_started_at = None;
         }
+    }
+}
+
+#[cfg(test)]
+mod release_tests {
+    use super::*;
+
+    /// Runtime with the three cache-bearing widgets enabled and their caches seeded the way a
+    /// real poll would leave them.
+    fn seeded_runtime() -> (WidgetRuntime, DockSettings) {
+        let mut runtime = WidgetRuntime::default();
+        let mut settings = DockSettings::default();
+        for id in ["weather", "bluetoothbattery", "stats", "netspeed"] {
+            settings.set_widget_enabled(id, true);
+        }
+        if let Ok(mut cache) = runtime.weather.lock() {
+            cache.city = "Istanbul".to_owned();
+            cache.temp_c = "21".to_owned();
+            cache.forecast_days = vec![("Mon".to_owned(), "Sunny".to_owned(), "20/12".to_owned())];
+        }
+        runtime.weather_last_city = "Istanbul".to_owned();
+        runtime.weather_retry_at = Some(Instant::now());
+        runtime.notified_low_bt.insert("bt:aa".to_owned());
+        if let Ok(mut cached) = runtime.bt_summary_pairs.lock() {
+            *cached = Some((7, vec![("Mouse".to_owned(), 55)]));
+        }
+        if let Ok(mut top) = runtime.stats_top.lock() {
+            top.push(("OpenTaskBar".to_owned(), None, 1024));
+        }
+        runtime.cpu_pct = 42;
+        runtime.net_down_history.push_back(1234);
+        // First pass only records the enable mask; releasing starts with the next change.
+        runtime.release_disabled_widget_state(&settings);
+        (runtime, settings)
+    }
+
+    #[test]
+    fn disabling_weather_releases_the_cached_reading() {
+        let (mut runtime, mut settings) = seeded_runtime();
+        settings.set_widget_enabled("weather", false);
+        runtime.release_disabled_widget_state(&settings);
+        let cache = runtime.weather.lock().unwrap();
+        assert!(cache.city.is_empty());
+        assert!(cache.temp_c.is_empty());
+        assert!(cache.forecast_days.is_empty());
+        drop(cache);
+        assert!(runtime.weather_last_city.is_empty());
+        assert!(runtime.weather_retry_at.is_none());
+    }
+
+    #[test]
+    fn disabling_bluetooth_battery_releases_rows_and_summary_cache() {
+        let (mut runtime, mut settings) = seeded_runtime();
+        settings.set_widget_enabled("bluetoothbattery", false);
+        runtime.release_disabled_widget_state(&settings);
+        assert!(runtime.bt_summary_pairs.lock().unwrap().is_none());
+        assert!(runtime.notified_low_bt.is_empty());
+        assert!(runtime.bt_battery.lock().unwrap().devices.is_empty());
+    }
+
+    #[test]
+    fn disabling_stats_releases_top_process_rows_and_meters() {
+        let (mut runtime, mut settings) = seeded_runtime();
+        settings.set_widget_enabled("stats", false);
+        runtime.release_disabled_widget_state(&settings);
+        assert!(runtime.stats_top.lock().unwrap().is_empty());
+        assert_eq!(runtime.cpu_pct, 0);
+        assert!(runtime.stats.cpu_history.as_vec().is_empty());
+    }
+
+    #[test]
+    fn disabling_netspeed_releases_the_sparkline_history() {
+        let (mut runtime, mut settings) = seeded_runtime();
+        settings.set_widget_enabled("netspeed", false);
+        runtime.release_disabled_widget_state(&settings);
+        assert!(runtime.net_down_history.is_empty());
+        assert!(runtime.net_up_history.is_empty());
+    }
+
+    #[test]
+    fn disabling_one_widget_keeps_the_others() {
+        let (mut runtime, mut settings) = seeded_runtime();
+        settings.set_widget_enabled("weather", false);
+        runtime.release_disabled_widget_state(&settings);
+        assert_eq!(runtime.cpu_pct, 42);
+        assert_eq!(runtime.stats_top.lock().unwrap().len(), 1);
+        assert!(!runtime.net_down_history.is_empty());
+    }
+
+    #[test]
+    fn focus_mode_keeps_widget_data_for_the_return() {
+        let (mut runtime, mut settings) = seeded_runtime();
+        settings.focus_mode = true;
+        runtime.release_disabled_widget_state(&settings);
+        assert_eq!(runtime.weather.lock().unwrap().city, "Istanbul");
+        assert_eq!(runtime.cpu_pct, 42);
+        // Leaving Focus Mode must not release either: nothing was turned off.
+        settings.focus_mode = false;
+        runtime.release_disabled_widget_state(&settings);
+        assert_eq!(runtime.weather.lock().unwrap().city, "Istanbul");
+    }
+
+    #[test]
+    fn toggle_fingerprint_tracks_reloads_without_allocating() {
+        let mut settings = DockSettings::default();
+        let before = WidgetRuntime::widget_toggles_fingerprint(&settings);
+        settings.set_widget_enabled("weather", true);
+        let after_enable = WidgetRuntime::widget_toggles_fingerprint(&settings);
+        assert_ne!(before, after_enable);
+        settings.set_widget_enabled("weather", false);
+        let after_disable = WidgetRuntime::widget_toggles_fingerprint(&settings);
+        assert_ne!(after_enable, after_disable);
+        settings.focus_mode = true;
+        assert_ne!(
+            after_disable,
+            WidgetRuntime::widget_toggles_fingerprint(&settings)
+        );
     }
 }

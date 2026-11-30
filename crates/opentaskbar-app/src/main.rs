@@ -160,7 +160,10 @@ fn main() {
             return;
         }
         enable_dpi_awareness();
-        if args.iter().any(|a| a == ui::settings::SETTINGS_ARG) {
+        if args
+            .iter()
+            .any(|a| a == ui::settings::SETTINGS_ARG || a == "--settings-widget")
+        {
             opentaskbar_core::log::init(opentaskbar_core::paths::rust_log_path());
             std::panic::set_hook(Box::new(|info| {
                 opentaskbar_core::log::error(format!("SETTINGS PANIC: {info}"));

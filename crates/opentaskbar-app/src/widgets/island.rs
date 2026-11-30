@@ -1614,18 +1614,15 @@ impl WidgetRuntime {
                 true
             }
             ("media", "prev") => {
-                telemetry::send_media_vk(VK_MEDIA_PREV_TRACK);
-                telemetry::refresh_media_session(&self.media_session, true);
+                self.dispatch_media_command(VK_MEDIA_PREV_TRACK);
                 true
             }
             ("media", "play_pause") => {
-                telemetry::send_media_vk(VK_MEDIA_PLAY_PAUSE);
-                telemetry::refresh_media_session(&self.media_session, true);
+                self.dispatch_media_command(VK_MEDIA_PLAY_PAUSE);
                 true
             }
             ("media", "next") => {
-                telemetry::send_media_vk(VK_MEDIA_NEXT_TRACK);
-                telemetry::refresh_media_session(&self.media_session, true);
+                self.dispatch_media_command(VK_MEDIA_NEXT_TRACK);
                 true
             }
             ("audio", "mute") => {
@@ -1660,7 +1657,9 @@ impl WidgetRuntime {
             }
             ("quicksettings", "nightlight") => {
                 if telemetry::toggle_night_light() {
-                    self.night_light_on = !self.night_light_on;
+                    self.night_light_on =
+                        telemetry::read_night_light().unwrap_or(!self.night_light_on);
+                    self.last_night_light_check = Some(Instant::now());
                 } else {
                     pins::launch("ms-settings:nightlight".to_owned());
                 }

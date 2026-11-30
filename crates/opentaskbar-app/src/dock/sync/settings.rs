@@ -28,12 +28,11 @@ impl DockState {
         // rebuild; the cached values feed every subsequent hot-path frame.
         self.effective = EffectiveMetrics::for_monitor(&next, self.mon_w_dips(), self.dpi);
         self.settings = next;
+        self.widget_runtime.sync_countdown_default(&self.settings);
         window_picker::set_picker_enabled(self.settings.previews_enabled);
         set_win_key_reveal_gate(&self.settings);
-        sync_keyboard_hook(win_key_reveal_enabled(
-            self.settings.reveal_dock_on_win_key,
-            self.settings.auto_hide,
-        ));
+        sync_replace_volume_osd(&self.settings);
+        sync_keyboard_hook(true);
         crate::apply_native_flyout_reposition(&self.settings);
         self.refresh_shell_button_anchors();
         // The Settings window runs in a separate process: apply its language change here too.
@@ -62,7 +61,7 @@ impl DockState {
             self.set_ambient_dim(false);
         }
         if !self.is_secondary {
-            register_global_hotkeys(self.hwnd as HWND, &self.settings);
+            register_global_hotkeys_if_changed(self.hwnd as HWND, &self.settings);
         }
         // Reconcile in place: `start_host()` would keep the existing icon set frozen and
         // filtering pins through the registry snapshot would drop raw-path pins.
@@ -165,5 +164,8 @@ impl DockState {
         let _ = self.refresh_widgets();
         self.evaluate_auto_hide();
         self.update_visuals();
+        // The rebuild settled: reclaim the transient D2D/DComp/GDI working-set pages
+        // it touched (throttled to once per WORKING_SET_TRIM_INTERVAL).
+        maybe_trim_working_set();
     }
 }

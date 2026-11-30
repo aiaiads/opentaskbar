@@ -249,6 +249,11 @@ impl DynamicIslandWindow {
         }
         // Theme, font, colour or style may have changed: every cached surface is stale.
         self.invalidate_surfaces();
+        // `ui_font_family` / `ui_font_size` resolve when a text format is created, and
+        // the format cache is keyed by (size, weight, alignment) only. Drop the
+        // engine's cached `IDWriteTextFormat`s so island text re-renders with the
+        // new face instead of staying frozen at window creation.
+        self.dcomp.clear_text_format_cache();
 
         let display_order = settings
             .dynamic_island_widget_orders
@@ -316,6 +321,34 @@ impl DynamicIslandWindow {
         self.detail_key.clear();
         for key in &mut self.page_keys {
             key.clear();
+        }
+    }
+
+    /// Frees the pixel memory of every cached island surface once the window is
+    /// fully hidden. `show_window()` re-renders from scratch on reveal, so a
+    /// resting-hidden island (Closed idle mode, auto-hide, fullscreen or Focus
+    /// Mode suppression) pins no DComp surfaces while nobody can see it.
+    pub(crate) fn release_hidden_surfaces(&mut self) {
+        if self.is_visible {
+            return;
+        }
+        let mut dirty = false;
+        for (node, key) in self.page_nodes.iter().zip(self.page_keys.iter_mut()) {
+            if !key.is_empty() && node.try_set_content(None).is_ok() {
+                key.clear();
+                dirty = true;
+            }
+        }
+        if !self.chrome_key.is_empty() && self.chrome_node.try_set_content(None).is_ok() {
+            self.chrome_key.clear();
+            dirty = true;
+        }
+        if !self.detail_key.is_empty() && self.details_node.try_set_content(None).is_ok() {
+            self.detail_key.clear();
+            dirty = true;
+        }
+        if dirty {
+            self.dcomp.commit_if_dirty();
         }
     }
 

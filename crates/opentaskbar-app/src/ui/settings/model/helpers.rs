@@ -456,6 +456,64 @@ pub fn set_extra_number(settings: &mut DockSettings, key: &str, value: i32) {
     settings.extra.insert(key.to_owned(), json!(value));
 }
 
+/// Looks up a localized label and uses the supplied fallback if the key is missing.
+pub fn t_or(key: &str, fallback: &str) -> String {
+    let value = loc::t(key);
+    if value == key {
+        fallback.to_owned()
+    } else {
+        value
+    }
+}
+
+/// `--settings-widget <id>`: opens Settings straight on the Widgets page with that card expanded.
+///
+/// Returns the catalog id, so the caller stores a `&'static str` and an unknown value is a
+/// silent no-op instead of an empty drawer.
+pub fn settings_widget_deep_link<I: IntoIterator<Item = String>>(args: I) -> Option<&'static str> {
+    let mut wanted = None;
+    let mut iter = args.into_iter();
+    while let Some(arg) = iter.next() {
+        if let Some(value) = arg.strip_prefix("--settings-widget=") {
+            wanted = Some(value.to_owned());
+            break;
+        }
+        if arg == "--settings-widget" {
+            wanted = iter.next();
+            break;
+        }
+    }
+    let wanted = wanted?;
+    let wanted = widgets::canonical_widget_id(wanted.trim());
+    if wanted.is_empty() {
+        return None;
+    }
+    widgets::catalog_widgets()
+        .find(|w| w.id.eq_ignore_ascii_case(wanted))
+        .map(|w| w.id)
+}
+
+/// Runs a blocking Win32 modal (file picker, name prompt) off the GPUI thread and applies its
+/// result afterwards.
+///
+/// These modals pump messages themselves. Invoked from a `on_click`/`on_mouse_down` listener they
+/// run while `AppCell` is already mutably borrowed, so any `cx.spawn` task that wakes during the
+/// modal pump panics in `gpui::AsyncApp::update_entity` (`RefCell already borrowed`). Handing the
+/// blocking call to the background executor and only touching the entity once it returns keeps the
+/// modal loop and the `App` borrow strictly sequential.
+pub(crate) fn run_modal_then<T, R, F>(cx: &mut Context<SettingsView>, run: R, then: F)
+where
+    T: Send + 'static,
+    R: FnOnce() -> T + Send + 'static,
+    F: FnOnce(&mut SettingsView, T, &mut Context<SettingsView>) + 'static,
+{
+    cx.spawn(async move |this, cx| {
+        let value = cx.background_executor().spawn(async move { run() }).await;
+        let _ = this.update(cx, move |view, cx| then(view, value, cx));
+    })
+    .detach();
+}
+
 /// Resolves a startup toggle against the observed registry state. A failed write is shown even
 /// when `read()` still reports the old value; an unreadable state keeps the requested position so
 /// the switch never lies about a known target. A successful write that `read()` cannot confirm is
@@ -682,7 +740,7 @@ pub struct SettingsView {
     /// timer flushes to disk + broadcasts reload.
     pub save_pending: bool,
     pub save_generation: u64,
-    pub saved_widget_state: (Vec<String>, Vec<String>, bool, bool, bool),
+    pub saved_settings: DockSettings,
     pub update_status: String,
     pub update_release: Option<update::Release>,
     // Search (reference SettingsWindow.Search.cs parity)
@@ -704,6 +762,7 @@ pub struct SettingsView {
     pub city_picker_focus: FocusHandle,
     /// True while the displayed location came from the automatic geolocation probe.
     pub weather_auto_applied: bool,
+    pub weather_reload_generation: u64,
     pub theme_category: usize,
     pub token_name: String,
     pub token_apply_status: String,
@@ -734,4 +793,106 @@ pub enum BrushMode {
 pub enum BrushPickerTarget {
     ThemeToken,
     BorderSurface(usize),
+}
+
+pub(crate) fn widget_placement_choices(
+    monitors: &[win32::MonitorInfo],
+) -> Vec<(Option<String>, String)> {
+    let dock = loc::t("DynamicIslandDock");
+    let island = loc::t("DynamicIslandTitle");
+    let all_displays = loc::t("DynamicIslandAllDisplays");
+    let both = format!("{dock} + {island}");
+    let mut choices = vec![
+        (None, dock),
+        (
+            Some(settings::DYNAMIC_ISLAND_ALL_DISPLAYS.to_owned()),
+            format!("{island} — {all_displays}"),
+        ),
+    ];
+    for mon in monitors {
+        choices.push((
+            Some(mon.device_name.clone()),
+            format!("{island} — {}", mon.display_label()),
+        ));
+    }
+    choices.push((Some("both".to_owned()), format!("{both} — {all_displays}")));
+    for mon in monitors {
+        choices.push((
+            Some(format!("both:{}", mon.device_name)),
+            format!("{both} — {}", mon.display_label()),
+        ));
+    }
+    choices
+}
+
+#[cfg(test)]
+mod deep_link_tests {
+    use super::*;
+
+    #[test]
+    fn accepts_split_and_inline_forms() {
+        assert_eq!(
+            settings_widget_deep_link([
+                "--settings-widget".to_owned(),
+                "aiusage_claude".to_owned()
+            ]),
+            Some("aiusage_claude")
+        );
+        assert_eq!(
+            settings_widget_deep_link(["--settings-widget=aiusage_claude".to_owned()]),
+            Some("aiusage_claude")
+        );
+        assert_eq!(
+            settings_widget_deep_link([
+                "--settings".to_owned(),
+                "--settings-widget".to_owned(),
+                "aiusage_copilot".to_owned()
+            ]),
+            Some("aiusage_copilot")
+        );
+    }
+
+    #[test]
+    fn resolves_registered_widget_aliases() {
+        for (alias, canonical) in [
+            ("claude", "aiusage_claude"),
+            (" CODEx ", "aiusage_codex"),
+            ("cursor", "aiusage_cursor"),
+            ("copilot", "aiusage_copilot"),
+            ("opencode", "aiusage_opencode"),
+        ] {
+            assert_eq!(
+                settings_widget_deep_link([format!("--settings-widget={alias}")]),
+                Some(canonical)
+            );
+        }
+    }
+
+    #[test]
+    fn ignores_missing_blank_and_unknown_ids() {
+        assert_eq!(settings_widget_deep_link(Vec::new()), None);
+        assert_eq!(
+            settings_widget_deep_link(["--settings-widget".to_owned()]),
+            None
+        );
+        assert_eq!(
+            settings_widget_deep_link(["--settings-widget".to_owned(), "   ".to_owned()]),
+            None
+        );
+        assert_eq!(
+            settings_widget_deep_link(["--settings-widget".to_owned(), "not-a-widget".to_owned()]),
+            None
+        );
+    }
+
+    #[test]
+    fn localized_fallback_only_applies_to_missing_keys() {
+        // A key every catalogue carries resolves to real text, never to the fallback.
+        let known = t_or("DynamicIslandDock", "fallback-should-not-appear");
+        assert_ne!(known, "fallback-should-not-appear");
+        assert_eq!(
+            t_or("MissingSettingsLabelForTest", "Use OpenTaskBar tray menu"),
+            "Use OpenTaskBar tray menu"
+        );
+    }
 }

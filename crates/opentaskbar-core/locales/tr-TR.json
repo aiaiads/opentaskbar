@@ -1,5 +1,7 @@
 {
   "settings": {
+    "SettingDescDynamicIslandReplaceVolumeOsd": "Ses tuşlarına bastığınızda Dynamic Island’ın ses düzeyi göstergesini kullan.",
+    "SettingDescTrayUseCustomMenu": "Kapalıyken, arka planda çalışan bir uygulamaya sağ tıkladığınızda uygulamanın kendi bildirim alanı menüsü açılır.",
     "Settings": "Ayarlar",
     "SettingsTitle": "OpenTaskbar ayarları",
     "ClockSettingsHeading": "Tarih ve saat ayarları",
@@ -713,6 +715,7 @@
     "AutoUpdateSettingDescription": "Yeni sürümleri arka planda indirir, doğrular ve uygulamayı güncelleyerek yeniden başlatır."
   },
   "widgets": {
+    "DynamicIslandReplaceVolumeOsd": "Windows ses düzeyi göstergesini değiştir",
     "Widgets": "Widget’ler",
     "WidgetsDescription": "İstediğiniz widget’ı kurup dock’ta gösterin.",
     "WidgetSettings": "Widget ayarları",
@@ -1421,6 +1424,7 @@
     "StatsGpuShort": "GPU"
   },
   "dock": {
+    "TrayUseCustomMenu": "OpenTaskBar bildirim alanı menüsünü kullan",
     "ResizeDockFromLeft": "Dock’u sol kenarından yeniden boyutlandır",
     "ResizeDockFromRight": "Dock’u sağ kenarından yeniden boyutlandır",
     "ScrollDockHelp": "Shift veya Ctrl ile fare tekerleğini çevirin ya da orta tuşla sürükleyin.",

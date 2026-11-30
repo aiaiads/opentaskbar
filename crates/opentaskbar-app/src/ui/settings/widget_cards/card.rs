@@ -191,25 +191,37 @@ impl SettingsView {
                 Some("\u{E91B}"),
                 loc::t("ThemeSectionIcons"),
                 false,
-                cx.listener(move |this, _, _, cx| {
+                cx.listener(move |_this, _, _, cx| {
                     cx.stop_propagation();
-                    if let Some(path) = crate::ui::prompt::open_file(
-                        &loc::t("ChooseWidgetIcon"),
-                        &loc::t("WidgetIconFilterName"),
-                        "*.png",
-                    ) {
-                        let mut overrides =
-                            widgets::setting_value(&this.settings, "CustomWidgetIcons")
-                                .and_then(|v| v.as_object().cloned())
-                                .unwrap_or_default();
-                        overrides.insert(wid.to_owned(), serde_json::json!(path.to_string_lossy()));
-                        widgets::set_setting(
-                            &mut this.settings,
-                            "CustomWidgetIcons",
-                            serde_json::Value::Object(overrides),
-                        );
-                        this.auto_save(cx);
-                    }
+                    // The icon picker is a blocking Win32 modal: defer it so its message pump
+                    // never runs under the `AppCell` borrow this click listener holds.
+                    run_modal_then(
+                        cx,
+                        move || {
+                            crate::ui::prompt::open_file(
+                                &loc::t("ChooseWidgetIcon"),
+                                &loc::t("WidgetIconFilterName"),
+                                "*.png",
+                            )
+                        },
+                        move |this, picked, cx| {
+                            let Some(path) = picked else {
+                                return;
+                            };
+                            let mut overrides =
+                                widgets::setting_value(&this.settings, "CustomWidgetIcons")
+                                    .and_then(|v| v.as_object().cloned())
+                                    .unwrap_or_default();
+                            overrides
+                                .insert(wid.to_owned(), serde_json::json!(path.to_string_lossy()));
+                            widgets::set_setting(
+                                &mut this.settings,
+                                "CustomWidgetIcons",
+                                serde_json::Value::Object(overrides),
+                            );
+                            this.auto_save(cx);
+                        },
+                    );
                 }),
             ))
         } else {
@@ -262,11 +274,19 @@ impl SettingsView {
                     .items_center()
                     .gap(px(7.0))
                     .min_w_0()
-                    .child(icon_glyph(
-                        widget_glyph(wid),
-                        13.5,
-                        if enabled { t.accent } else { t.text_secondary },
-                    ))
+                    // AI Usage cards carry the provider's real brand mark instead of the shared
+                    // robot glyph, so the header matches the preview chip and the dock.
+                    .child(if wid.starts_with("aiusage_") {
+                        ai_brand_badge(wid, widgets::ai_provider_color(wid), is_dark)
+                            .into_any_element()
+                    } else {
+                        icon_glyph(
+                            widget_glyph(wid),
+                            13.5,
+                            if enabled { t.accent } else { t.text_secondary },
+                        )
+                        .into_any_element()
+                    })
                     .child(
                         div()
                             .flex_1()

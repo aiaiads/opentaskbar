@@ -62,16 +62,7 @@ impl SettingsView {
             .iter()
             .find(|(k, _)| dynamic_island::same_widget_id(k, wid))
             .map(|(_, v)| v.clone());
-        let mut choices: Vec<(Option<String>, String)> = vec![
-            (None, loc::t("DynamicIslandDock")),
-            (
-                Some(settings::DYNAMIC_ISLAND_ALL_DISPLAYS.to_owned()),
-                loc::t("DynamicIslandAllDisplays"),
-            ),
-        ];
-        for mon in &monitors {
-            choices.push((Some(mon.device_name.clone()), mon.display_label()));
-        }
+        let choices = widget_placement_choices(&monitors);
         let place_opts: Vec<DropdownOption> = choices
             .into_iter()
             .map(|(target, label)| {

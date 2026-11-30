@@ -540,9 +540,8 @@ impl SettingsView {
                                 loc::t("ExportSettings"),
                                 ButtonVariant::Secondary,
                                 cx.listener(|this, _, _, cx| {
-                                    this.sync_dock_pins();
                                     let dst = settings::app_data_dir().join("settings.backup.json");
-                                    let _ = settings::save_to(&dst, &this.settings);
+                                    let _ = settings::save_to(&dst, &this.settings_for_export());
                                     cx.notify();
                                 }),
                             ))
@@ -551,16 +550,14 @@ impl SettingsView {
                                 t,
                                 loc::t("ImportSettings"),
                                 ButtonVariant::Secondary,
-                                cx.listener(|this, _, window, cx| {
+                                cx.listener(|this, _, _, cx| {
                                     let src = settings::app_data_dir().join("settings.backup.json");
-                                    if src.exists() {
-                                        this.settings = settings::load_from(&src);
-                                        this.sync_text_buffers_from_settings();
-                                        fonts::apply_settings(&this.settings);
-                                        loc::set_language(&this.settings.language);
-                                        sync_from_settings(&this.settings);
-                                        this.sync_settings_glass(window);
-                                        this.save_immediately(cx);
+                                    match settings::try_load_from(&src) {
+                                        Ok(imported) => {
+                                            this.replace_settings(imported, cx);
+                                        }
+                                        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+                                        Err(err) => this.report_save_error(err, cx),
                                     }
                                 }),
                             )),
@@ -576,18 +573,13 @@ impl SettingsView {
                             t,
                             loc::t("Reset"),
                             ButtonVariant::Destructive,
-                            cx.listener(|this, _, window, cx| {
-                                this.settings = DockSettings::default();
-                                this.custom_theme_name.clear();
-                                this.custom_theme_name_selection = 0..0;
-                                this.sync_text_buffers_from_settings();
-                                this.theme_status.clear();
-                                this.token_apply_status.clear();
-                                fonts::apply_settings(&this.settings);
-                                loc::set_language(&this.settings.language);
-                                sync_from_settings(&this.settings);
-                                this.sync_settings_glass(window);
-                                this.save_immediately(cx);
+                            cx.listener(|this, _, _, cx| {
+                                if this.replace_settings(DockSettings::default(), cx) {
+                                    this.custom_theme_name.clear();
+                                    this.custom_theme_name_selection = 0..0;
+                                    this.theme_status.clear();
+                                    this.token_apply_status.clear();
+                                }
                             }),
                         ),
                     )

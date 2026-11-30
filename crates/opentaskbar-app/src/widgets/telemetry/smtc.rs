@@ -9,6 +9,16 @@ pub const PKEY_DEVICE_FRIENDLY_NAME: PROPERTYKEY = PROPERTYKEY {
     pid: 14,
 };
 
+/// Summary of one active or paused SMTC media session (used by the multi-session switcher).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SmtcSessionSummary {
+    pub source_app_id: String,
+    pub app_name: String,
+    pub title: String,
+    pub artist: String,
+    pub playing: bool,
+}
+
 /// Live Windows SMTC (System Media Transport Controls) session snapshot.
 #[derive(Clone, Debug, Default)]
 pub struct MediaSessionSnapshot {
@@ -31,6 +41,8 @@ pub struct MediaSessionSnapshot {
     /// Monotonic revision bumped whenever `cover_pixels` is replaced or cleared, so consumers can
     /// cheaply detect "same artwork" without comparing pixels.
     pub artwork_revision: u64,
+    /// Active/paused SMTC sessions reported by Windows for multi-session switching in the flyout.
+    pub active_sessions: Vec<SmtcSessionSummary>,
     pub fetched_at: Option<Instant>,
     pub in_flight: bool,
     /// Consecutive polls that found no SMTC session. Drives the exponential poll backoff
@@ -38,13 +50,25 @@ pub struct MediaSessionSnapshot {
     pub(crate) empty_poll_streak: u32,
     pub(crate) artwork: ArtworkState,
     pub(crate) refresh_generation: u64,
+    /// Brief optimistic Play/Pause override so a pre-command SMTC poll cannot flicker the
+    /// transport icon back before the player publishes its updated state.
+    pub(crate) optimistic_playing: Option<(bool, Instant)>,
 }
 
 pub type SmtcCoverPixels = Arc<(u32, u32, Vec<u8>)>;
 pub type SmtcSession = windows::Media::Control::GlobalSystemMediaTransportControlsSession;
 
 pub const ARTWORK_RECHECK_INTERVAL: Duration = Duration::from_secs(30);
-pub const ARTWORK_MISSING_RETRY: Duration = Duration::from_secs(3);
+pub const ARTWORK_MISSING_RETRY: Duration = Duration::from_millis(500);
+const OPTIMISTIC_PLAYING_HOLD: Duration = Duration::from_millis(1200);
+
+static FAST_MEDIA_REFRESH_GEN: AtomicU64 = AtomicU64::new(0);
+
+/// Strict gate for the LibreWolf UIA timeline fallback so `EnumProcesses` + UIA never runs
+/// for Spotify, Chrome, Edge, Firefox, or any other media app.
+pub(crate) fn is_librewolf_source(source_app_id: &str) -> bool {
+    source_app_id.to_ascii_lowercase().contains("librewolf")
+}
 
 #[derive(Clone, Debug, Default)]
 pub struct ArtworkState {
@@ -95,9 +119,10 @@ impl MediaSessionSnapshot {
         // An empty title means this poll found no SMTC session: grow the empty-session
         // backoff. Any live session resets it so playback is picked up at the fast cadence.
         let had_session = !next.title.is_empty();
-        let same_timeline = self.title == next.title
+        let same_track = self.title == next.title
             && self.artist == next.artist
-            && self.source_app_id == next.source_app_id
+            && self.source_app_id == next.source_app_id;
+        let same_timeline = same_track
             && self.position_secs == next.position_secs
             && self.duration_secs == next.duration_secs
             && self.timeline_updated_100ns == next.timeline_updated_100ns;
@@ -105,9 +130,23 @@ impl MediaSessionSnapshot {
         self.title = next.title;
         self.artist = next.artist;
         self.source_app_id = next.source_app_id;
-        self.playing = next.playing;
+        if let Some((expected, at)) = self.optimistic_playing {
+            if !same_track
+                || !had_session
+                || next.playing == expected
+                || at.elapsed() >= OPTIMISTIC_PLAYING_HOLD
+            {
+                self.optimistic_playing = None;
+                self.playing = next.playing;
+            } else {
+                self.playing = expected;
+            }
+        } else {
+            self.playing = next.playing;
+        }
         self.position_secs = next.position_secs;
         self.duration_secs = next.duration_secs;
+        self.active_sessions = next.active_sessions;
         if !same_timeline {
             self.timeline_updated_100ns = next.timeline_updated_100ns;
             self.timeline_updated_at = next.timeline_updated_at.or_else(|| {
@@ -153,17 +192,141 @@ impl Drop for MediaInFlightGuard {
     }
 }
 
-/// Minimum seconds between background SMTC polls. Grown exponentially while consecutive
-/// polls find no session so an idle desktop stops paying the WinRT session-manager cost
-/// (thread spawn + `GlobalSystemMediaTransportControlsSessionManager::RequestAsync`) every
-/// 3 s. Any live session — or a forced refresh (media controls / `refresh_media_session`
-/// with `force = true`) — resets the streak and with it the interval.
+/// Minimum seconds between background SMTC polls when idle (no active session). Grown
+/// exponentially while consecutive polls find no session so an idle desktop stops paying the
+/// WinRT session-manager cost. Any live session — or a forced refresh — resets the streak.
 pub(crate) fn smtc_poll_interval_secs(empty_poll_streak: u32) -> u64 {
     match empty_poll_streak {
         0 => 3,
         1 => 10,
         _ => 30,
     }
+}
+
+/// Effective SMTC poll cadence: 1 s while a live session is active so track changes and
+/// external play/pause toggles surface quickly; exponential backoff (`3 s -> 10 s -> 30 s`)
+/// when idle so idle CPU stays near 0%.
+pub(crate) fn effective_smtc_poll_interval(has_session: bool, empty_poll_streak: u32) -> Duration {
+    if has_session && empty_poll_streak == 0 {
+        Duration::from_secs(1)
+    } else {
+        Duration::from_secs(smtc_poll_interval_secs(empty_poll_streak))
+    }
+}
+
+/// Resolves the user-selected SMTC session (when chosen via the multi-session switcher)
+/// or falls back to Windows' current SMTC session.
+pub fn select_smtc_session(
+    manager: &windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager,
+) -> Option<SmtcSession> {
+    if let Some(selected_id) = crate::widgets::media_ext::selected_media_source_id()
+        && let Ok(sessions) = manager.GetSessions()
+        && let Ok(count) = sessions.Size()
+    {
+        for i in 0..count {
+            if let Ok(session) = sessions.GetAt(i)
+                && let Ok(id) = session.SourceAppUserModelId()
+                && id.to_string().eq_ignore_ascii_case(&selected_id)
+            {
+                return Some(session);
+            }
+        }
+    }
+    manager.GetCurrentSession().ok()
+}
+
+/// Collects lightweight metadata for all active/paused SMTC sessions so the Media flyout
+/// can list and switch between multiple players (e.g. Spotify + YouTube in browser).
+fn enumerate_smtc_sessions(
+    manager: &windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager,
+) -> Vec<SmtcSessionSummary> {
+    use windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackStatus;
+    let Ok(sessions) = manager.GetSessions() else {
+        return Vec::new();
+    };
+    let Ok(count) = sessions.Size() else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for i in 0..count {
+        let Ok(session) = sessions.GetAt(i) else {
+            continue;
+        };
+        let status = session
+            .GetPlaybackInfo()
+            .ok()
+            .and_then(|info| info.PlaybackStatus().ok());
+        let playing =
+            status == Some(GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing);
+        let active_or_paused = playing
+            || status == Some(GlobalSystemMediaTransportControlsSessionPlaybackStatus::Paused);
+        if !active_or_paused {
+            continue;
+        }
+        let source_app_id = session
+            .SourceAppUserModelId()
+            .map(|s| s.to_string())
+            .unwrap_or_default();
+        if source_app_id.is_empty() {
+            continue;
+        }
+        let (title, artist) = session
+            .TryGetMediaPropertiesAsync()
+            .ok()
+            .and_then(|op| op.join().ok())
+            .map(|props| {
+                (
+                    props.Title().map(|s| s.to_string()).unwrap_or_default(),
+                    props.Artist().map(|s| s.to_string()).unwrap_or_default(),
+                )
+            })
+            .unwrap_or_default();
+        if title.is_empty() && artist.is_empty() {
+            continue;
+        }
+        if out
+            .iter()
+            .any(|s: &SmtcSessionSummary| s.source_app_id.eq_ignore_ascii_case(&source_app_id))
+        {
+            continue;
+        }
+        let app_name = crate::widgets::media_ext::friendly_source_app_name(&source_app_id);
+        out.push(SmtcSessionSummary {
+            source_app_id,
+            app_name,
+            title,
+            artist,
+            playing,
+        });
+    }
+    out
+}
+
+/// Clears the poll throttle and schedules fast coalesced follow-up SMTC refreshes (~200 ms and
+/// ~600 ms) after a transport command (Play/Pause/Next/Prev) so new track metadata and cover
+/// art appear immediately instead of waiting for the next background tick.
+pub fn schedule_fast_media_refresh(cache: &Arc<Mutex<MediaSessionSnapshot>>) {
+    {
+        let mut snapshot = cache.lock().unwrap_or_else(|e| e.into_inner());
+        snapshot.fetched_at = None;
+        snapshot.empty_poll_streak = 0;
+    }
+    let generation = FAST_MEDIA_REFRESH_GEN.fetch_add(1, Ordering::AcqRel) + 1;
+    let worker_cache = Arc::clone(cache);
+    let _ = std::thread::Builder::new()
+        .name("media-smtc-fast".to_owned())
+        .spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            if FAST_MEDIA_REFRESH_GEN.load(Ordering::Acquire) != generation {
+                return;
+            }
+            refresh_media_session(&worker_cache, true);
+            std::thread::sleep(Duration::from_millis(400));
+            if FAST_MEDIA_REFRESH_GEN.load(Ordering::Acquire) != generation {
+                return;
+            }
+            refresh_media_session(&worker_cache, true);
+        });
 }
 
 /// Queries the active Windows SMTC media session on a background thread (non-blocking).
@@ -174,10 +337,12 @@ pub(crate) fn smtc_poll_interval_secs(empty_poll_streak: u32) -> u64 {
 pub fn refresh_media_session(cache: &Arc<Mutex<MediaSessionSnapshot>>, force: bool) {
     let (guard, previous) = {
         let mut snapshot = cache.lock().unwrap_or_else(|e| e.into_inner());
+        let has_session = !snapshot.title.is_empty();
         if snapshot.in_flight
             || (!force
                 && snapshot.fetched_at.is_some_and(|t| {
-                    t.elapsed().as_secs() < smtc_poll_interval_secs(snapshot.empty_poll_streak)
+                    t.elapsed()
+                        < effective_smtc_poll_interval(has_session, snapshot.empty_poll_streak)
                 }))
         {
             return;
@@ -185,8 +350,7 @@ pub fn refresh_media_session(cache: &Arc<Mutex<MediaSessionSnapshot>>, force: bo
         let previous = snapshot.clone();
         if force {
             // A user-visible action (media key, controls, explicit refresh) must observe
-            // playback immediately; also reset the empty-session backoff so the following
-            // background polls are due after the fast 3 s interval again.
+            // playback immediately; also reset the empty-session backoff.
             snapshot.empty_poll_streak = 0;
         }
         snapshot.in_flight = true;
@@ -204,14 +368,18 @@ pub fn refresh_media_session(cache: &Arc<Mutex<MediaSessionSnapshot>>, force: bo
                 .and_then(|op| op.join())
             {
                 Ok(manager) => {
-                    let session = manager.GetCurrentSession().ok();
+                    let active_sessions = enumerate_smtc_sessions(&manager);
+                    let session = select_smtc_session(&manager);
                     let mut next = session
                         .as_ref()
                         .and_then(|session| query_smtc_session(session, &previous))
                         .unwrap_or_default();
-                    // LibreWolf can publish a frozen SMTC timeline. Keep the UIA fallback and
-                    // the final WinRT identity check off the snapshot mutex.
+                    next.active_sessions = active_sessions;
+                    // LibreWolf can publish a frozen SMTC timeline. Strictly gate the UIA
+                    // scan on LibreWolf so `EnumProcesses` + UIA never runs for Spotify,
+                    // Chrome, Edge, Firefox, or any other player.
                     if !next.title.is_empty()
+                        && is_librewolf_source(&next.source_app_id)
                         && let Some((pos, dur)) = crate::widgets::media_ext::librewolf_timeline(
                             &next.source_app_id,
                             &next.title,
@@ -222,7 +390,7 @@ pub fn refresh_media_session(cache: &Arc<Mutex<MediaSessionSnapshot>>, force: bo
                         next.timeline_updated_100ns = None;
                         next.timeline_updated_at = None;
                     }
-                    if manager.GetCurrentSession().ok() != session {
+                    if select_smtc_session(&manager) != session {
                         return;
                     }
                     next
@@ -361,4 +529,73 @@ pub fn query_smtc_session(
         cover_pixels,
         ..MediaSessionSnapshot::default()
     })
+}
+
+#[cfg(test)]
+mod smtc_policy_tests {
+    use super::*;
+
+    #[test]
+    fn librewolf_gate_strictly_matches_only_librewolf() {
+        assert!(is_librewolf_source("LibreWolf.exe"));
+        assert!(is_librewolf_source("org.librewolf.browser"));
+        assert!(!is_librewolf_source("Spotify.exe"));
+        assert!(!is_librewolf_source("chrome.exe"));
+        assert!(!is_librewolf_source("msedge.exe"));
+        assert!(!is_librewolf_source("firefox.exe"));
+        assert!(!is_librewolf_source(""));
+    }
+
+    #[test]
+    fn active_session_polls_every_1s_while_idle_backs_off() {
+        assert_eq!(
+            effective_smtc_poll_interval(true, 0),
+            Duration::from_secs(1)
+        );
+        assert_eq!(
+            effective_smtc_poll_interval(false, 0),
+            Duration::from_secs(3)
+        );
+        assert_eq!(
+            effective_smtc_poll_interval(false, 1),
+            Duration::from_secs(10)
+        );
+        assert_eq!(
+            effective_smtc_poll_interval(false, 2),
+            Duration::from_secs(30)
+        );
+    }
+
+    #[test]
+    fn optimistic_playing_holds_against_stale_smtc_echo() {
+        let mut snap = MediaSessionSnapshot {
+            title: "Song".into(),
+            artist: "Artist".into(),
+            source_app_id: "Spotify.exe".into(),
+            playing: false,
+            optimistic_playing: Some((false, Instant::now())),
+            ..Default::default()
+        };
+        // Stale pre-command poll still says playing == true: hold optimistic false.
+        snap.publish(MediaSessionSnapshot {
+            title: "Song".into(),
+            artist: "Artist".into(),
+            source_app_id: "Spotify.exe".into(),
+            playing: true,
+            ..Default::default()
+        });
+        assert!(!snap.playing);
+        assert!(snap.optimistic_playing.is_some());
+
+        // Real confirmation clears the hold.
+        snap.publish(MediaSessionSnapshot {
+            title: "Song".into(),
+            artist: "Artist".into(),
+            source_app_id: "Spotify.exe".into(),
+            playing: false,
+            ..Default::default()
+        });
+        assert!(!snap.playing);
+        assert!(snap.optimistic_playing.is_none());
+    }
 }

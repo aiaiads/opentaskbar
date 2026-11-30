@@ -5,6 +5,7 @@
 // Best-effort filesystem/registration cleanup; failures are intentionally ignored.
 #![allow(clippy::let_underscore_untyped)]
 use crate::ui::flyout::*;
+use windows_sys::Win32::UI::WindowsAndMessaging::PostQuitMessage;
 
 #[allow(clippy::too_many_arguments)]
 pub fn show_flyout_impl<'a>(
@@ -198,6 +199,11 @@ pub fn show_flyout_impl<'a>(
     let hover_anchor = NEXT_HOVER_ANCHOR.with(|slot| slot.borrow_mut().take());
     let has_live_callback = on_live.is_some();
     let tick_enabled = has_live_callback && live_tick_tag(tag);
+    let live_tick_ms = if tick_enabled {
+        live_tick_ms_for_spec(&spec)
+    } else {
+        LIVE_TICK_MS
+    };
     let mut state = Box::new(FlyoutState {
         hwnd,
         tag: tag.to_owned(),
@@ -228,6 +234,7 @@ pub fn show_flyout_impl<'a>(
         on_live,
         live_update,
         tick_enabled,
+        live_tick_ms,
         border,
         spatial_glass,
         dcomp_fg,
@@ -255,6 +262,7 @@ pub fn show_flyout_impl<'a>(
         state.apply_alpha(0.0);
     }
     let ptr = (&mut *state) as *mut FlyoutState<'_> as isize;
+    let previous_flyout = ACTIVE_FLYOUT_HWND.replace(hwnd);
     unsafe {
         set_window_long_ptr(hwnd, GWLP_USERDATA, ptr);
         SetWindowPos(
@@ -283,7 +291,7 @@ pub fn show_flyout_impl<'a>(
         }
         state.sync_dismiss_timer();
         if tick_enabled {
-            SetTimer(hwnd, TIMER_LIVE, LIVE_TICK_MS, None);
+            SetTimer(hwnd, TIMER_LIVE, state.live_tick_ms, None);
         }
     }
     if let Some(ref handle) = state.live_update {
@@ -303,10 +311,14 @@ pub fn show_flyout_impl<'a>(
         state.hook = if hook.is_null() { None } else { Some(hook) };
     }
 
+    let mut quit_code = None;
     let mut msg: MSG = unsafe { std::mem::zeroed() };
-    while !state.done.load(Ordering::Acquire) {
+    while ACTIVE_FLYOUT_HWND.get() == hwnd && !state.done.load(Ordering::Acquire) {
         let ret = unsafe { GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) };
         if ret <= 0 {
+            if ret == 0 {
+                quit_code = Some(msg.wParam as i32);
+            }
             break;
         }
         unsafe {
@@ -360,6 +372,11 @@ pub fn show_flyout_impl<'a>(
     }
     if selected.is_none() && !state.recorded_close {
         record_closed(tag);
+    }
+    ACTIVE_FLYOUT_HWND.set(previous_flyout);
+    if let Some(code) = quit_code {
+        // A nested message loop must hand WM_QUIT back to its caller after cleanup.
+        unsafe { PostQuitMessage(code) };
     }
     selected
 }

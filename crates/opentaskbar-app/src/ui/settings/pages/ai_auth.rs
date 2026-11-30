@@ -7,13 +7,18 @@ impl SettingsView {
         // The badge reflects the encrypted token file, not a stale settings slot.
         let signed_in = cursor_auth::has_session();
         let rows = vec![
-            setting_row_desc(
+            // Status badge + sign-in + refresh: three wide items, so the action bar gets its own
+            // full-width sub-row below the label and wraps instead of overlapping it.
+            setting_row_stack(
                 t,
                 Some("\u{E99A}"),
                 loc::t("AiUsageCursorAccountLabel"),
                 loc::t("SettingDescAiUsageCursorAccount"),
                 div()
+                    .w_full()
+                    .min_w_0()
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .gap(px(6.0))
                     .child(badge(t, self.ai_status.clone(), signed_in))

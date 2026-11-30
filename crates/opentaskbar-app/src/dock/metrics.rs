@@ -211,10 +211,38 @@ pub fn widget_shrink_factors(
         if !width.is_finite() || width <= 0.0 {
             continue;
         }
-        saved += width * (1.0 - scale);
-        out.insert(id, scale);
+        let widget_scale = if id == "stopwatch" {
+            scale.max(crate::widgets::STOPWATCH_MIN_WIDTH_DIPS / width)
+        } else {
+            scale
+        };
+        if widget_scale < 1.0 {
+            saved += width * (1.0 - widget_scale);
+            out.insert(id, widget_scale);
+        }
     }
     out
+}
+
+#[cfg(test)]
+#[test]
+fn compact_stopwatch_has_room_for_minutes_and_seconds() {
+    use crate::widgets::{
+        STOPWATCH_MIN_WIDTH_DIPS, STOPWATCH_TEXT_GAP_DIPS, STOPWATCH_TEXT_LEFT_DIPS,
+        TIMED_CHIP_BUTTON_INSET_DIPS, TIMED_CHIP_BUTTON_MAX_DIPS,
+    };
+
+    let full_width = 132.0;
+    let scales = widget_shrink_factors(&[("stopwatch", full_width)], 100.0, 10);
+    let compact_width = full_width * scales["stopwatch"];
+    assert!((compact_width - STOPWATCH_MIN_WIDTH_DIPS).abs() < 0.01);
+    let available = compact_width
+        - TIMED_CHIP_BUTTON_MAX_DIPS
+        - TIMED_CHIP_BUTTON_INSET_DIPS
+        - STOPWATCH_TEXT_LEFT_DIPS
+        - STOPWATCH_TEXT_GAP_DIPS;
+    // Allow 9 DIP per character, above the 11 DIP semibold UI font's tabular advances.
+    assert!(available >= 5.0 * 9.0);
 }
 
 pub fn app_icon_vertical_metrics(pill_top: f32, pill_h: f32, icon_size: f32) -> (f32, f32, f32) {

@@ -183,6 +183,12 @@ impl DynamicIslandWindow {
         match registry::canonical_widget_id(&wid) {
             "audio" | "media" => {
                 self.runtime.get().adjust_volume_wheel(i32::from(delta));
+                if self.settings.hud_volume_enabled()
+                    && let Some((pct, muted)) = self.runtime.get().audio_volume_snapshot()
+                {
+                    let event = make_volume_hud_event(pct, muted, &self.settings);
+                    self.push_overlay(IslandOverlay::Hud(event));
+                }
                 self.render_all();
             }
             "keyboard" => {
@@ -665,6 +671,9 @@ impl DynamicIslandWindow {
                     }
                     None => {}
                 }
+            }
+            WidgetContextAction::OpenSettings => {
+                crate::dock::spawn_settings_for_widget(&wid);
             }
             WidgetContextAction::Dock(_) | WidgetContextAction::None => {}
         }

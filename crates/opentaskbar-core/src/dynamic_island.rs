@@ -102,16 +102,29 @@ fn canonical_widget_key(id: &str) -> String {
     crate::settings::canonical_widget_setting_id(id).to_ascii_lowercase()
 }
 
-/// Returns whether `widget_id` is assigned to `device_name` (or `*` for all displays).
+/// Returns whether a Dynamic Island placement also keeps the widget on the dock.
+pub fn placement_includes_dock(target: &str) -> bool {
+    target
+        .get(..4)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("both"))
+}
+
+/// Returns whether the widget is assigned to the given display, including shared placements.
 pub fn is_assigned_to_display<S: BuildHasher>(
     placements: &HashMap<String, String, S>,
     widget_id: &str,
     device_name: &str,
 ) -> bool {
     placements.iter().any(|(k, target)| {
+        let island_target = match target.split_once(':') {
+            Some((prefix, display)) if prefix.eq_ignore_ascii_case("both") => display,
+            _ => target,
+        };
         same_widget_id(k, widget_id)
-            && (target.eq_ignore_ascii_case(DYNAMIC_ISLAND_ALL_DISPLAYS)
-                || target.eq_ignore_ascii_case(device_name))
+            && (target.eq_ignore_ascii_case("both")
+                || island_target.eq_ignore_ascii_case(DYNAMIC_ISLAND_ALL_DISPLAYS)
+                || island_target.eq_ignore_ascii_case("all")
+                || island_target.eq_ignore_ascii_case(device_name))
     })
 }
 

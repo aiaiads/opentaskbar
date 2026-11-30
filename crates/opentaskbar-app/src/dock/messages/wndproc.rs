@@ -22,6 +22,47 @@ pub(crate) const CAP_RIGHT: u8 = 2;
 pub(crate) const CAP_MIDDLE: u8 = 4;
 const WM_CAPTURECHANGED_LOCAL: u32 = 0x021D;
 
+fn apply_dock_profile(settings: &mut DockSettings, profile: &settings::DockProfile) {
+    settings.apply_full_profile(profile);
+    // Older dock snapshots could contain only geometry and enabled widgets.
+    settings.position = profile.position;
+    settings.size = profile.size;
+    settings.auto_hide = profile.auto_hide;
+    if profile.enabled_widgets.is_empty() {
+        settings.enabled_widgets.clear();
+    }
+    // The schema defaults missing lists to empty. Full snapshots always include
+    // these optional settings, so their empty lists represent explicit clears.
+    let full_snapshot = profile.dock_width_mode.is_some()
+        && profile.dock_width_pixels.is_some()
+        && profile.dock_width_percent.is_some()
+        && profile.theme.is_some()
+        && profile.theme_pack.is_some()
+        && profile.theme_application_icons.is_some()
+        && profile.launcher_hotkey.is_some()
+        && profile.dock_hotkey.is_some();
+    if full_snapshot {
+        if profile.installed_widgets.is_empty() {
+            settings.installed_widgets.clear();
+        }
+        if profile.widget_order.is_empty() {
+            settings.widget_order.clear();
+        }
+        if profile.dock_item_order.is_empty() {
+            settings.dock_item_order.clear();
+        }
+    }
+    if full_snapshot || !profile.hidden_apps.is_empty() {
+        settings.user_unpinned_apps.clone_from(&profile.hidden_apps);
+    }
+    settings.extra.extend(profile.extra.clone());
+    settings.canonicalize_widget_keys();
+    let (show_clock, show_stats) = profile_widget_flags(&settings.enabled_widgets);
+    settings.show_clock_widget = show_clock;
+    settings.show_system_stats_widget = show_stats;
+    settings.show_media = settings.enabled_widgets.iter().any(|id| id == "Media");
+}
+
 /// Acquires capture for one mouse button, keeping a per-button mask.
 pub(crate) fn acquire_capture(hwnd: HWND, button: u8) {
     CAPTURED_BUTTONS.with(|mask| {
@@ -82,6 +123,15 @@ pub unsafe extern "system" fn wnd_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
+    // A flyout pumps messages while the dock handler that opened it owns the state.
+    // Handle shutdown before the reentrancy guard without accessing that state.
+    if msg == WM_CLOSE {
+        crate::ui::flyout::dismiss_active_flyout();
+        REBUILD_DOCKS.store(false, Ordering::SeqCst);
+        opentaskbar_shell::taskbar::end_replacement();
+        unsafe { PostQuitMessage(0) };
+        return 0;
+    }
     let Some(_guard) = DockWndProcGuard::try_enter(hwnd as usize) else {
         // A reentrant call must not consume the VSync pending flag: it is cleared
         // only in the normal WM_APP_VSYNC handler. Re-post at most once so the
@@ -179,6 +229,8 @@ pub unsafe extern "system" fn wnd_proc(
                 || state.hovered_stack.is_some()
                 || state.hovered_widget.is_some()
                 || state.hovered_scroll.is_some()
+                || state.widget_drag.is_some()
+                || state.stack_drag.is_some()
             {
                 IDC_HAND
             } else {
@@ -308,6 +360,9 @@ pub unsafe extern "system" fn wnd_proc(
             // Capture can be lost without a matching button-up (window teardown,
             // another app calling SetCapture). Never keep claiming hit-tests.
             clear_capture();
+            if state.cancel_widget_or_stack_drag() {
+                state.update_visuals();
+            }
             0
         }
         WM_RBUTTONUP => {
@@ -391,12 +446,19 @@ pub unsafe extern "system" fn wnd_proc(
                 state.dpi,
             );
             if crate::dock::autohide::edge_reveal_requested(at_edge, state.target_hidden) {
-                // Hittable again the moment reveal starts; the normal evaluation
-                // keeps it revealed while the pointer stays in the trigger band.
-                state.target_hidden = false;
-                state.ensure_animation();
+                // Hittable again the moment reveal starts; `set_target_hidden` keeps
+                // `HIDDEN_DOCK_COUNT` synchronized before `evaluate_auto_hide` runs.
+                state.set_target_hidden(false);
                 state.evaluate_auto_hide();
             }
+            0
+        }
+        WM_APP_WIN_SLOT => {
+            state.activate_slot_by_hotkey(wparam, lparam != 0);
+            0
+        }
+        WM_APP_VOLUME_KEY => {
+            state.handle_volume_key(wparam);
             0
         }
         WM_APP_SETTINGS_RELOAD => {
@@ -647,7 +709,16 @@ pub unsafe extern "system" fn wnd_proc(
             0
         }
         WM_TIMER if wparam == TIMER_WIDGETS => {
-            if state.is_suspended() || dynamic_island::is_modal_flyout_active() {
+            if state.is_suspended() {
+                return 0;
+            }
+            if dynamic_island::is_modal_flyout_active() {
+                if state.tick_and_repaint_running_timer_chips() {
+                    state.update_visuals();
+                }
+                return 0;
+            }
+            if state.widget_drag.is_some_and(|d| d.active) {
                 return 0;
             }
             if state.refresh_widgets() {
@@ -671,7 +742,16 @@ pub unsafe extern "system" fn wnd_proc(
             0
         }
         WM_TIMER if wparam == TIMER_WIDGET_ANIM => {
-            if state.is_suspended() || dynamic_island::is_modal_flyout_active() {
+            if state.is_suspended() {
+                return 0;
+            }
+            if dynamic_island::is_modal_flyout_active() {
+                if state.tick_and_repaint_running_timer_chips() {
+                    state.update_visuals();
+                }
+                return 0;
+            }
+            if state.widget_drag.is_some_and(|d| d.active) {
                 return 0;
             }
             if effective_animations_enabled(
@@ -725,18 +805,8 @@ pub unsafe extern "system" fn wnd_proc(
             }
             0
         }
-        WM_CLOSE => {
-            // Alt+F4 / the Exit menu must end the message loop and hand Explorer's
-            // taskbar back even when a flyout/context menu currently owns the
-            // foreground. Never wait on a modal loop here.
-            REBUILD_DOCKS.store(false, Ordering::SeqCst);
-            opentaskbar_shell::taskbar::end_replacement();
-            unsafe {
-                PostQuitMessage(0);
-            }
-            0
-        }
         WM_DESTROY => {
+            crate::ui::flyout::dismiss_active_flyout();
             if !state.is_secondary {
                 sync_keyboard_hook(false);
             }
@@ -825,6 +895,9 @@ impl DockState {
         if !self.is_secondary {
             let _ = opentaskbar_shell::taskbar::ensure_hidden();
         }
+        // The context menu just closed: give back its transient GDI/D2D
+        // working-set pages (throttled by `maybe_trim_working_set`).
+        maybe_trim_working_set();
     }
 
     pub(crate) fn handle_rbutton_up(&mut self, mx: f32, my: f32) {
@@ -1048,6 +1121,7 @@ impl DockState {
                         }
                     }
                 }
+                WidgetContextAction::OpenSettings => spawn_settings_for_widget(wid),
                 WidgetContextAction::Dock(act) => self.execute_context_action(act),
                 WidgetContextAction::None => {}
             }
@@ -1245,20 +1319,19 @@ impl DockState {
                 opentaskbar_shell::taskbar::open_search();
             }
             ContextAction::ApplyProfile(idx) => {
-                if let Some(prof) = self.settings.profiles.get(idx).cloned() {
-                    self.settings.position = prof.position;
-                    self.settings.size = prof.size;
-                    self.settings.auto_hide = prof.auto_hide;
-                    self.settings.enabled_widgets = prof.enabled_widgets.clone();
-                    // Canonical, case-insensitive match: profiles written by the
-                    // reference app use `Clock` / `SystemStats`, older port builds
-                    // `clock` / `stats`.
-                    let (show_clock, show_stats) = profile_widget_flags(&prof.enabled_widgets);
-                    self.settings.show_clock_widget = show_clock;
-                    self.settings.show_system_stats_widget = show_stats;
-                    self.settings.active_profile = Some(prof.name);
-                    let _ = settings::save_to(&settings::settings_path(), &self.settings);
-                    self.reload_settings_live();
+                if let Some(profile) = self.settings.profiles.get(idx) {
+                    let mut next = self.settings.clone();
+                    apply_dock_profile(&mut next, profile);
+                    if settings::save_to(&settings::settings_path(), &next).is_ok() {
+                        // Reload against the previous settings so monitor geometry changes
+                        // can request a dock rebuild. Notify the other docks asynchronously.
+                        self.reload_settings_live();
+                        if self.reload_msg != 0 {
+                            unsafe {
+                                let _ = PostMessageW(HWND_BROADCAST, self.reload_msg, self.hwnd, 0);
+                            }
+                        }
+                    }
                 }
             }
             ContextAction::SaveNewProfile => {
@@ -1267,14 +1340,7 @@ impl DockState {
                 if let Some(name) =
                     crate::ui::prompt::ask_name(self.hwnd, self.is_dark, &title, &label, "")
                 {
-                    let snap = opentaskbar_core::settings::DockProfile {
-                        name: name.clone(),
-                        position: self.settings.position,
-                        size: self.settings.size,
-                        auto_hide: self.settings.auto_hide,
-                        enabled_widgets: self.settings.enabled_widgets.clone(),
-                        ..Default::default()
-                    };
+                    let snap = crate::ui::settings::snapshot_profile(&self.settings, name.clone());
                     self.settings
                         .profiles
                         .retain(|p| !p.name.eq_ignore_ascii_case(&name));
@@ -1324,9 +1390,10 @@ impl DockState {
             ContextAction::Terminal => pins::launch("wt.exe".to_owned()),
             ContextAction::TerminalAdmin => pins::launch_elevated("wt.exe".to_owned()),
             ContextAction::RunDialog => opentaskbar_shell::taskbar::open_run_dialog(),
-            ContextAction::Notifications => {
+            ContextAction::Notifications => opentaskbar_shell::taskbar::open_notifications(),
+            ContextAction::ControlCenter => {
                 self.request_flyout_anchor(FlyoutKind::ControlCenter);
-                opentaskbar_shell::taskbar::open_notifications();
+                opentaskbar_shell::taskbar::open_control_center();
             }
             ContextAction::DeviceManager => pins::launch("devmgmt.msc".to_owned()),
             ContextAction::DiskManagement => pins::launch("diskmgmt.msc".to_owned()),
@@ -1356,8 +1423,15 @@ impl DockState {
                 );
             }
             ContextAction::ShowDesktop => opentaskbar_shell::taskbar::show_desktop(),
-            ContextAction::RestoreTaskbar => opentaskbar_shell::taskbar::restore_from_journal(),
+            ContextAction::RestoreTaskbar => {
+                crate::ui::flyout::dismiss_active_flyout();
+                REBUILD_DOCKS.store(false, Ordering::SeqCst);
+                opentaskbar_shell::taskbar::end_replacement();
+                opentaskbar_shell::taskbar::restore_from_journal();
+                unsafe { PostQuitMessage(0) };
+            }
             ContextAction::Exit => {
+                crate::ui::flyout::dismiss_active_flyout();
                 REBUILD_DOCKS.store(false, Ordering::SeqCst);
                 opentaskbar_shell::taskbar::end_replacement();
                 unsafe { PostQuitMessage(0) };
@@ -1425,6 +1499,73 @@ impl DockState {
         }
     }
 
+    /// Activates, cycles, or launches the dock slot at `idx` (`Win+1..9`, with `Shift`
+    /// launching a new instance, matching Windows's native taskbar shortcuts).
+    pub(crate) fn activate_slot_by_hotkey(&mut self, idx: usize, shift: bool) {
+        let animations_on = self.animations_effective();
+        let Some(slot) = self.slots.get_mut(idx) else {
+            return;
+        };
+        let group_index = slot.group_index;
+        let is_foreground = slot.is_foreground;
+        let hwnds = slot.hwnds();
+        let identities: Vec<(usize, u32)> = slot.windows.iter().map(|w| (w.hwnd, w.pid)).collect();
+        let launch_path = slot.launch_path.clone();
+        if animations_on {
+            slot.press_scale = slot.press_scale.min(0.92);
+            slot.press_vel = slot.press_vel.min(-1.8);
+            if hwnds.is_empty() || shift {
+                slot.bounce_started = Some(Instant::now());
+                slot.bounce_kind = BounceKind::Launch;
+            } else if hwnds.len() == 1 && unsafe { IsIconic(hwnds[0] as HWND) != 0 } {
+                slot.bounce_started = Some(Instant::now());
+                slot.bounce_kind = BounceKind::Restore;
+            } else {
+                slot.bounce_started = None;
+            }
+        }
+        self.ensure_animation();
+        self.update_visuals();
+
+        if let Some(gidx) = group_index {
+            self.open_group_flyout(gidx, &launch_path);
+            return;
+        }
+        if shift || hwnds.is_empty() {
+            pins::launch_app(launch_path, hwnds.first().copied(), false);
+        } else if hwnds.len() > 1 && is_foreground {
+            tracker::cycle_windows(&hwnds, false);
+        } else if !tracker::activate_or_toggle_verified(&identities) {
+            pins::launch_app(launch_path, hwnds.first().copied(), false);
+        }
+    }
+
+    /// Handles intercepted hardware volume keys (`VK_VOLUME_UP/DOWN/MUTE`) via Core Audio
+    /// and immediately triggers the Dynamic Island Volume HUD animation.
+    pub(crate) fn handle_volume_key(&mut self, action: usize) {
+        match action {
+            VOLUME_KEY_UP => widgets::adjust_audio_volume(2),
+            VOLUME_KEY_DOWN => widgets::adjust_audio_volume(-2),
+            VOLUME_KEY_MUTE => widgets::toggle_audio_mute(),
+            _ => return,
+        }
+        let (vol, muted) = widgets::get_audio_state();
+        self.widget_runtime.audio_vol = vol;
+        self.widget_runtime.audio_muted = muted;
+        self.widget_runtime.tooltip_text = None;
+        if self.settings.dynamic_island_enable
+            && self.settings.hud_volume_enabled()
+            && let Some(island) = self.dynamic_island.as_mut()
+        {
+            let event =
+                dynamic_island::make_volume_hud_event(vol.min(100) as u8, muted, &self.settings);
+            island.push_hud_event(event);
+        }
+        let _ = self.refresh_widgets();
+        self.tooltip_cache = None;
+        self.update_visuals();
+    }
+
     /// Keyboard navigation over dock items: Tab/arrows move focus, Escape closes any
     /// transient island/flyout/stack and returns focus to the originating dock item.
     pub(crate) fn handle_key_down(&mut self, vk: u16) {
@@ -1436,12 +1577,16 @@ impl DockState {
                     self.settings.reveal_dock_on_win_key,
                     self.settings.auto_hide,
                 ) {
-                    self.target_hidden = false;
-                    self.ensure_animation();
+                    self.set_target_hidden(false);
                 }
                 self.evaluate_auto_hide();
             }
             VK_ESCAPE => {
+                if self.cancel_widget_or_stack_drag() {
+                    release_capture(CAP_LEFT);
+                    self.update_visuals();
+                    return;
+                }
                 let mut closed_transient =
                     escape_closes_transient(false, false, self.island.expanded);
                 if closed_transient {
@@ -1490,5 +1635,96 @@ impl DockState {
             VK_RETURN => self.activate_keyboard_slot(),
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod profile_tests {
+    use super::*;
+    use opentaskbar_core::hotkey::HotkeyChoice;
+    use settings::{DockPosition, DockProfile, DockSize};
+
+    #[test]
+    fn dock_profile_applies_full_snapshot() {
+        let source = DockSettings {
+            position: DockPosition::Left,
+            size: DockSize::Compact,
+            auto_hide: AutoHideMode::Smart,
+            enabled_widgets: vec!["Clock".to_owned(), "Media".to_owned()],
+            installed_widgets: vec!["Clock".to_owned(), "Media".to_owned(), "Weather".to_owned()],
+            widget_order: vec!["Media".to_owned(), "Clock".to_owned()],
+            dock_item_order: vec!["start".to_owned(), "widget:Clock".to_owned()],
+            user_unpinned_apps: vec!["hidden.exe".to_owned()],
+            dock_width_mode: DockWidthMode::Percent,
+            dock_width_pixels: 1200,
+            dock_width_percent: 70,
+            theme: AppTheme::Dark,
+            theme_pack: "nord".to_owned(),
+            theme_application_icons: false,
+            launcher_hotkey: HotkeyChoice::CtrlSpace,
+            dock_hotkey: HotkeyChoice::WinAltD,
+            custom_launcher_hotkey: Some("Ctrl+Alt+W".to_owned()),
+            custom_dock_hotkey: Some("Ctrl+Alt+D".to_owned()),
+            extra: serde_json::Map::from_iter([(
+                "CustomAppearance".to_owned(),
+                serde_json::json!("nord"),
+            )]),
+            ..DockSettings::default()
+        };
+        let profile = crate::ui::settings::snapshot_profile(&source, "Work".to_owned());
+        let mut target = DockSettings {
+            theme: AppTheme::Light,
+            theme_application_icons: true,
+            show_system_stats_widget: true,
+            user_pinned_apps: vec!["pinned.exe".to_owned()],
+            ..DockSettings::default()
+        };
+
+        apply_dock_profile(&mut target, &profile);
+
+        assert_eq!(target.active_profile.as_deref(), Some("Work"));
+        assert_eq!(target.position, source.position);
+        assert_eq!(target.size, source.size);
+        assert_eq!(target.auto_hide, source.auto_hide);
+        assert_eq!(target.enabled_widgets, source.enabled_widgets);
+        assert_eq!(target.installed_widgets, source.installed_widgets);
+        assert_eq!(target.widget_order, source.widget_order);
+        assert_eq!(target.dock_item_order, source.dock_item_order);
+        assert_eq!(target.user_unpinned_apps, source.user_unpinned_apps);
+        assert_eq!(target.user_pinned_apps, ["pinned.exe"]);
+        assert_eq!(target.dock_width_mode, source.dock_width_mode);
+        assert_eq!(target.dock_width_pixels, source.dock_width_pixels);
+        assert_eq!(target.dock_width_percent, source.dock_width_percent);
+        assert_eq!(target.theme, source.theme);
+        assert_eq!(target.theme_pack, source.theme_pack);
+        assert_eq!(
+            target.theme_application_icons,
+            source.theme_application_icons
+        );
+        assert_eq!(target.launcher_hotkey, source.launcher_hotkey);
+        assert_eq!(target.dock_hotkey, source.dock_hotkey);
+        assert_eq!(target.custom_launcher_hotkey, source.custom_launcher_hotkey);
+        assert_eq!(target.custom_dock_hotkey, source.custom_dock_hotkey);
+        assert_eq!(target.extra, source.extra);
+        assert!(target.show_clock_widget && target.show_media);
+        assert!(!target.show_system_stats_widget);
+
+        let legacy = DockProfile {
+            name: "Legacy".to_owned(),
+            ..DockProfile::default()
+        };
+        apply_dock_profile(&mut target, &legacy);
+        assert!(target.enabled_widgets.is_empty());
+        assert_eq!(target.installed_widgets, source.installed_widgets);
+        assert_eq!(target.theme_pack, "nord");
+
+        let empty =
+            crate::ui::settings::snapshot_profile(&DockSettings::default(), "Empty".to_owned());
+        apply_dock_profile(&mut target, &empty);
+        assert!(target.enabled_widgets.is_empty() && target.installed_widgets.is_empty());
+        assert!(target.widget_order.is_empty() && target.dock_item_order.is_empty());
+        assert!(target.user_unpinned_apps.is_empty());
+        assert!(!target.show_clock_widget && !target.show_media);
+        assert!(target.theme_pack.is_empty());
     }
 }

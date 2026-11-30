@@ -27,9 +27,10 @@ use std::collections::HashMap;
 use opentaskbar_core::i18n as loc;
 use opentaskbar_core::settings::DockSettings;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{
-    DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DwmSetWindowAttribute,
+    DWMWA_BORDER_COLOR, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DWMWA_WINDOW_CORNER_PREFERENCE,
+    DwmGetWindowAttribute, DwmSetWindowAttribute,
 };
 use windows_sys::Win32::Graphics::Gdi::{
     DEVMODEW, ENUM_CURRENT_SETTINGS, EnumDisplayMonitors, EnumDisplaySettingsW, GetMonitorInfoW,
@@ -44,12 +45,13 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows_sys::Win32::UI::Shell::{DragFinish, DragQueryFileW, HDROP};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GA_ROOTOWNER, GW_OWNER, GWL_EXSTYLE, GetAncestor, GetClassNameW,
-    GetForegroundWindow, GetSystemMetrics, GetWindow, GetWindowLongPtrW, GetWindowRect,
-    GetWindowThreadProcessId, HTCAPTION, HWND_TOPMOST, IsIconic, IsWindowVisible, SM_CXSCREEN,
-    SM_CYSCREEN, SPI_GETCLIENTAREAANIMATION, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetWindowPos, SystemParametersInfoW, WM_NCLBUTTONDOWN,
-    WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    EnumWindows, GA_ROOTOWNER, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetAncestor, GetClassNameW,
+    GetCursorPos, GetForegroundWindow, GetSystemMetrics, GetWindow, GetWindowLongPtrW,
+    GetWindowRect, GetWindowThreadProcessId, HTCAPTION, HWND_TOPMOST, IsIconic, IsWindowVisible,
+    IsZoomed, PostMessageW, SC_MOVE, SM_CXSCREEN, SM_CYSCREEN, SPI_GETCLIENTAREAANIMATION,
+    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos,
+    SystemParametersInfoW, WM_SYSCOMMAND, WS_CAPTION, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_THICKFRAME,
 };
 use windows_sys::core::BOOL;
 
@@ -93,6 +95,7 @@ const MENU_RESTART_PC: u32 = 1016;
 const MENU_SHUTDOWN_PC: u32 = 1017;
 const MENU_SLEEP_PC: u32 = 1018;
 const MENU_NOTIFICATION_CENTER: u32 = 1019;
+const MENU_CONTROL_CENTER: u32 = 1020;
 
 const MENU_PROFILE_APPLY_BASE: u32 = 6000;
 const MENU_PROFILE_APPLY_MAX: u32 = 6199;
@@ -149,9 +152,20 @@ pub enum FolderStackAction {
     None,
 }
 
+const MENU_WIDGET_SETTINGS: u32 = 5000;
+const MENU_WIDGET_SECONDARY: u32 = 5001;
+const MENU_WIDGET_REMOVE: u32 = 5002;
+const MENU_ISLAND_ALL: u32 = 5100;
+const MENU_ISLAND_TASKBAR: u32 = 5101;
+const MENU_ISLAND_MOVE_EARLIER: u32 = 5102;
+const MENU_ISLAND_MOVE_LATER: u32 = 5103;
+const MENU_ISLAND_DISPLAY_BASE: u32 = 5200;
+const MENU_ISLAND_DISPLAY_MAX: u32 = 5299;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WidgetContextAction {
     None,
+    OpenSettings,
     Secondary,
     Remove,
     PlaceAllDisplays,
@@ -162,10 +176,22 @@ pub enum WidgetContextAction {
     Dock(ContextAction),
 }
 
+fn widget_settings_menu_label(widget_id: &str) -> String {
+    if let Some(desc) = crate::widgets::registry::widget_descriptor(widget_id) {
+        let localized = loc::t(desc.name_key);
+        let widget_label = if localized.is_empty() || localized == desc.name_key {
+            desc.name
+        } else {
+            localized.as_str()
+        };
+        format!("{widget_label} — {}", loc::t("Settings"))
+    } else {
+        format!("{} — {}", loc::t("Widgets"), loc::t("Settings"))
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
-pub fn show_widget_context_menu(
-    hwnd: usize,
-    is_dark: bool,
+fn widget_menu_entries(
     widget_id: &str,
     secondary_label: Option<&str>,
     monitors: &[MonitorInfo],
@@ -173,17 +199,7 @@ pub fn show_widget_context_menu(
     can_move_earlier: bool,
     can_move_later: bool,
     settings: &DockSettings,
-    anchor: Option<crate::ui::menu::MenuAnchor>,
-) -> WidgetContextAction {
-    const MENU_WIDGET_SECONDARY: u32 = 5001;
-    const MENU_WIDGET_REMOVE: u32 = 5002;
-    const MENU_ISLAND_ALL: u32 = 5100;
-    const MENU_ISLAND_TASKBAR: u32 = 5101;
-    const MENU_ISLAND_MOVE_EARLIER: u32 = 5102;
-    const MENU_ISLAND_MOVE_LATER: u32 = 5103;
-    const MENU_ISLAND_DISPLAY_BASE: u32 = 5200;
-    const MENU_ISLAND_DISPLAY_MAX: u32 = 5299;
-
+) -> Vec<MenuEntry> {
     let current_target = settings
         .dynamic_island_placements
         .iter()
@@ -231,7 +247,11 @@ pub fn show_widget_context_menu(
         ));
     }
 
-    let mut entries = Vec::new();
+    let mut entries = vec![MenuEntry::item(
+        MENU_WIDGET_SETTINGS,
+        MenuIcon::Settings,
+        widget_settings_menu_label(widget_id),
+    )];
     if !placement_items.is_empty() {
         entries.push(MenuEntry::submenu(
             MenuIcon::Monitor,
@@ -271,16 +291,12 @@ pub fn show_widget_context_menu(
         entries.push(MenuEntry::Separator);
         entries.extend(dock_menu_entries(settings));
     }
+    entries
+}
 
-    match menu::show_popup_menu_with_anchor(
-        hwnd,
-        is_dark,
-        &entries,
-        BorderStyle::from_menu_settings(is_dark, settings),
-        anchor,
-    )
-    .unwrap_or(0)
-    {
+fn map_widget_context_action(id: u32) -> WidgetContextAction {
+    match id {
+        MENU_WIDGET_SETTINGS => WidgetContextAction::OpenSettings,
         MENU_WIDGET_SECONDARY => WidgetContextAction::Secondary,
         MENU_WIDGET_REMOVE => WidgetContextAction::Remove,
         MENU_ISLAND_ALL => WidgetContextAction::PlaceAllDisplays,
@@ -295,6 +311,39 @@ pub fn show_widget_context_menu(
             act => WidgetContextAction::Dock(act),
         },
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn show_widget_context_menu(
+    hwnd: usize,
+    is_dark: bool,
+    widget_id: &str,
+    secondary_label: Option<&str>,
+    monitors: &[MonitorInfo],
+    in_island: bool,
+    can_move_earlier: bool,
+    can_move_later: bool,
+    settings: &DockSettings,
+    anchor: Option<crate::ui::menu::MenuAnchor>,
+) -> WidgetContextAction {
+    let entries = widget_menu_entries(
+        widget_id,
+        secondary_label,
+        monitors,
+        in_island,
+        can_move_earlier,
+        can_move_later,
+        settings,
+    );
+    let chosen = menu::show_popup_menu_with_anchor(
+        hwnd,
+        is_dark,
+        &entries,
+        BorderStyle::from_menu_settings(is_dark, settings),
+        anchor,
+    )
+    .unwrap_or(0);
+    map_widget_context_action(chosen)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -314,6 +363,7 @@ pub enum ContextAction {
     TerminalAdmin,
     RunDialog,
     Notifications,
+    ControlCenter,
     DeviceManager,
     DiskManagement,
     ComputerManagement,
@@ -537,6 +587,30 @@ pub fn is_window_on_monitor(hwnd_val: usize, monitor_handle: usize) -> bool {
     }
 }
 
+/// Pure fullscreen eligibility check: skips cloaked windows (other virtual desktops /
+/// hidden UWP shells) and excludes normal captioned or maximized resizable windows
+/// (`WS_CAPTION`, or `IsZoomed` with `WS_THICKFRAME`/`WS_CAPTION`) that naturally match
+/// `rcMonitor` whenever auto-hide removes the AppBar work-area reservation. Only
+/// genuinely borderless/exclusive fullscreen windows qualify.
+pub(crate) fn is_borderless_fullscreen_candidate(
+    style: u32,
+    is_zoomed: bool,
+    cloaked: bool,
+    rect: (i32, i32, i32, i32),
+    monitor: &MonitorInfo,
+) -> bool {
+    if cloaked {
+        return false;
+    }
+    let has_caption = (style & WS_CAPTION) == WS_CAPTION;
+    let has_thickframe = (style & WS_THICKFRAME) != 0;
+    if has_caption || (is_zoomed && has_thickframe) {
+        return false;
+    }
+    let (left, top, right, bottom) = rect;
+    left <= monitor.left && top <= monitor.top && right >= monitor.right && bottom >= monitor.bottom
+}
+
 pub fn is_any_fullscreen_on_monitor(monitor: &MonitorInfo) -> bool {
     if monitor.handle == 0 {
         return false;
@@ -560,6 +634,17 @@ pub fn is_any_fullscreen_on_monitor(monitor: &MonitorInfo) -> bool {
             if pid == scan.own_pid {
                 return 1;
             }
+            let mut cloaked_val: u32 = 0;
+            let cloaked = DwmGetWindowAttribute(
+                hwnd,
+                DWMWA_CLOAKED as u32,
+                (&mut cloaked_val as *mut u32).cast(),
+                size_of::<u32>() as u32,
+            ) == 0
+                && cloaked_val != 0;
+            if cloaked {
+                return 1;
+            }
             let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
             let app_window = (ex & WS_EX_APPWINDOW) != 0;
             let no_activate = (ex & WS_EX_NOACTIVATE) != 0;
@@ -572,15 +657,25 @@ pub fn is_any_fullscreen_on_monitor(monitor: &MonitorInfo) -> bool {
             if !has_taskbar_btn {
                 return 1;
             }
+            let style = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32;
+            let is_zoomed = IsZoomed(hwnd) != 0;
             let mut rc: RECT = std::mem::zeroed();
-            if GetWindowRect(hwnd, &mut rc) == 0 {
+            let hr = DwmGetWindowAttribute(
+                hwnd,
+                DWMWA_EXTENDED_FRAME_BOUNDS as u32,
+                (&mut rc as *mut RECT).cast(),
+                size_of::<RECT>() as u32,
+            );
+            if hr != 0 && GetWindowRect(hwnd, &mut rc) == 0 {
                 return 1;
             }
-            let covers = rc.left <= scan.monitor.left
-                && rc.top <= scan.monitor.top
-                && rc.right >= scan.monitor.right
-                && rc.bottom >= scan.monitor.bottom;
-            if !covers {
+            if !is_borderless_fullscreen_candidate(
+                style,
+                is_zoomed,
+                cloaked,
+                (rc.left, rc.top, rc.right, rc.bottom),
+                &scan.monitor,
+            ) {
                 return 1;
             }
             let hmon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
@@ -681,10 +776,17 @@ pub fn start_native_window_drag(window: &gpui::Window) {
         return;
     };
     let hwnd = win32.hwnd.get() as HWND;
-    // SAFETY: releases capture and delegates drag loop directly to Windows' native non-client move.
+    // SAFETY: the window handle belongs to this GPUI window and point is writable.
+    // Queue the move so the native modal loop starts after GPUI releases its app borrow.
     unsafe {
+        let mut point = POINT { x: 0, y: 0 };
+        if GetCursorPos(&mut point) == 0 {
+            return;
+        }
+        let coords = ((point.x as u32 & 0xffff) | ((point.y as u32 & 0xffff) << 16)) as LPARAM;
         let _ = ReleaseCapture();
-        SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION as WPARAM, 0);
+        // A synthetic non-client mouse-down would be sent back through GPUI's input callback.
+        let _ = PostMessageW(hwnd, WM_SYSCOMMAND, (SC_MOVE | HTCAPTION) as WPARAM, coords);
     }
 }
 
@@ -816,6 +918,7 @@ fn map_context_action(id: u32) -> ContextAction {
         MENU_TERMINAL_ADMIN => ContextAction::TerminalAdmin,
         MENU_RUN => ContextAction::RunDialog,
         MENU_NOTIFICATION_CENTER => ContextAction::Notifications,
+        MENU_CONTROL_CENTER => ContextAction::ControlCenter,
         MENU_DEV_MGMT => ContextAction::DeviceManager,
         MENU_DISK_MGMT => ContextAction::DiskManagement,
         MENU_COMP_MGMT => ContextAction::ComputerManagement,
@@ -915,6 +1018,12 @@ fn build_dock_menu_entries(settings: &DockSettings, extra: Vec<MenuEntry>) -> Ve
     let mut entries = vec![
         MenuEntry::item(MENU_SEARCH, MenuIcon::Search, loc::t("SearchApps")),
         MenuEntry::with_shortcut(
+            MENU_CONTROL_CENTER,
+            MenuIcon::Settings,
+            loc::t("QuickSettingsPanel"),
+            "Win+A",
+        ),
+        MenuEntry::with_shortcut(
             MENU_NOTIFICATION_CENTER,
             MenuIcon::Bell,
             loc::t("NotificationCenter"),
@@ -996,6 +1105,12 @@ pub fn show_start_context_menu(
             "Win+E",
         ),
         MenuEntry::with_shortcut(MENU_RUN, MenuIcon::Play, loc::t("OpenRunDialog"), "Win+R"),
+        MenuEntry::with_shortcut(
+            MENU_CONTROL_CENTER,
+            MenuIcon::Settings,
+            loc::t("QuickSettingsPanel"),
+            "Win+A",
+        ),
         MenuEntry::with_shortcut(
             MENU_NOTIFICATION_CENTER,
             MenuIcon::Bell,

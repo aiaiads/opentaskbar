@@ -1,5 +1,7 @@
 {
   "settings": {
+    "SettingDescDynamicIslandReplaceVolumeOsd": "Показывать индикатор громкости Dynamic Island при нажатии клавиш громкости.",
+    "SettingDescTrayUseCustomMenu": "Если параметр выключен, щелчок правой кнопкой мыши по фоновому приложению открывает его собственное меню в области уведомлений.",
     "Settings": "Параметры",
     "SettingsTitle": "Параметры OpenTaskbar",
     "ClockSettingsHeading": "Параметры даты и времени",
@@ -713,6 +715,7 @@
     "AutoUpdateSettingDescription": "Загружает, проверяет и автоматически устанавливает новые версии в фоновом режиме."
   },
   "widgets": {
+    "DynamicIslandReplaceVolumeOsd": "Заменить индикатор громкости Windows",
     "Widgets": "Виджеты",
     "WidgetsDescription": "Выберите виджеты для отображения на панели dock.",
     "WidgetSettings": "Параметры виджетов",
@@ -1421,6 +1424,7 @@
     "StatsGpuShort": "GPU"
   },
   "dock": {
+    "TrayUseCustomMenu": "Использовать меню области уведомлений OpenTaskBar",
     "ResizeDockFromLeft": "Изменить размер панели слева",
     "ResizeDockFromRight": "Изменить размер панели справа",
     "ScrollDockHelp": "Shift/Ctrl + колесико мыши или средняя кнопка для прокрутки панели.",

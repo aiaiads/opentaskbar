@@ -147,6 +147,10 @@ static FOREGROUND_HOOK: AtomicIsize = AtomicIsize::new(0);
 static INSTALL: Mutex<()> = Mutex::new(());
 type OpenedCallback = fn(usize, usize);
 static ON_OPENED: Mutex<Option<OpenedCallback>> = Mutex::new(None);
+/// Debounce window for `EVENT_OBJECT_UNCLOAKED` bursts on the same Start HWND
+/// (e.g. rapid Windows-key spamming).
+const OPENED_DEBOUNCE: Duration = Duration::from_millis(100);
+static LAST_OPENED_NOTIFY: Mutex<Option<(usize, Instant)>> = Mutex::new(None);
 
 /// Host identity is stable per PID, so the expensive process query is cached
 /// for a short window. `is_open_now()` walks host windows from a WinEvent hook,
@@ -576,7 +580,29 @@ pub fn on_opened(cb: fn(usize, usize)) {
     }
 }
 
+/// Coalesces rapid `EVENT_OBJECT_UNCLOAKED` bursts for the same Start HWND within
+/// `OPENED_DEBOUNCE` (100 ms) so spamming the Windows key does not trigger repeated
+/// flyout-reposition work. Different HWNDs or timestamps at/past 100 ms pass through.
+#[must_use]
+fn should_notify_opened(last: &mut Option<(usize, Instant)>, hwnd: usize, now: Instant) -> bool {
+    if let Some((prev_hwnd, prev_at)) = *last
+        && prev_hwnd == hwnd
+        && now.saturating_duration_since(prev_at) < OPENED_DEBOUNCE
+    {
+        return false;
+    }
+    *last = Some((hwnd, now));
+    true
+}
+
 fn notify_opened(hwnd: usize, dock_hwnd: usize) {
+    let allowed = LAST_OPENED_NOTIFY
+        .lock()
+        .map(|mut last| should_notify_opened(&mut last, hwnd, Instant::now()))
+        .unwrap_or(true);
+    if !allowed {
+        return;
+    }
     let callback = ON_OPENED.lock().ok().and_then(|slot| *slot);
     if let Some(callback) = callback {
         // Never let a managed callback panic across the WinEvent boundary.
@@ -836,6 +862,9 @@ pub fn reset() {
     // anchor from an earlier gesture.
     if let Ok(mut origin) = PRESSED_ORIGIN.lock() {
         *origin = (0, (0, 0, 0, 0));
+    }
+    if let Ok(mut last) = LAST_OPENED_NOTIFY.lock() {
+        *last = None;
     }
 }
 

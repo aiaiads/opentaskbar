@@ -34,6 +34,10 @@ impl DockState {
         let target_fps = self.target_fps.clone();
         std::thread::Builder::new()
             .name("dock-vsync".to_owned())
+            // The parked worker only sleeps, parks on the condvar and posts ticks:
+            // a compact 256 KiB stack keeps its reserved address space (and peak
+            // commit) a fraction of the 2 MiB default.
+            .stack_size(256 * 1024)
             .spawn(move || {
                 let (lock, cvar) = &*signal;
                 loop {
@@ -616,12 +620,12 @@ impl DockState {
                 .filter(|wd| {
                     // A secondary light strip reserves shelf space but carries no
                     // widget cards; `secondary_widgets = false` suppresses them on
-                    // any secondary dock, while island placement keeps its priority.
+                    // any secondary dock. Island-only placement can also suppress them.
                     // `active_widgets` already applies the Settings toggles (Media
                     // included), so there is no second `show_media` gate here.
                     !self.light_strip
                         && (!self.is_secondary || self.settings.secondary_widgets)
-                        && !dynamic_island::is_widget_placed_on_connected_display(
+                        && dynamic_island::is_widget_visible_on_dock(
                             &self.settings,
                             wd.id,
                             &self.all_monitors,

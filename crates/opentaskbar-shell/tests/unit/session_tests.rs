@@ -172,6 +172,7 @@ fn end_replacement_session_disarms_all_hide_and_reconcile_paths() {
     end_replacement_session();
     assert!(!replacement_active());
     assert_eq!(runtime().config, ReplacementConfig::default());
+    assert!(!crate::taskbar::ensure_hidden());
 
     // Every hide/reconcile entry point must be a no-op once torn down.
     assert!(!reconcile_once(0x1234, false, 64, "LateHook"));
@@ -228,10 +229,16 @@ fn reconcile_state_is_computed_once_from_the_desired_state() {
 }
 
 #[test]
-fn live_settings_update_propagates_to_the_reconcile_config() {
+fn live_settings_update_reports_only_changes_from_the_active_dock() {
     let _serial = serial();
     configure_replacement(0x1234, false, 64);
-    update_replacement_config(0x1234, true, 96);
+
+    assert!(!update_replacement_config(0x1234, false, 64));
+    assert!(!update_replacement_config(0, false, 64));
+    assert!(!update_replacement_config(0xABCD, true, 96));
+    assert!(update_replacement_config(0x1234, true, 64));
+    assert!(update_replacement_config(0x1234, true, 96));
+    assert!(!update_replacement_config(0x1234, true, 96));
     assert_eq!(
         runtime().config,
         ReplacementConfig {
@@ -242,11 +249,12 @@ fn live_settings_update_propagates_to_the_reconcile_config() {
     );
     // A future reload may pass 0 for a main dock on a non-primary monitor;
     // the HWND must stay bound so reconcile still knows which dock it serves.
-    update_replacement_config(0, true, 0);
+    assert!(update_replacement_config(0, true, 0));
+    assert!(!update_replacement_config(0, true, 0));
     assert_eq!(runtime().config.dock_hwnd, 0x1234);
     assert_eq!(runtime().config.desired_total_px, 0);
     // No active session: updates are ignored, not armed.
     end_replacement_session();
-    update_replacement_config(0x1234, false, 72);
+    assert!(!update_replacement_config(0x1234, false, 72));
     assert_eq!(runtime().config, ReplacementConfig::default());
 }

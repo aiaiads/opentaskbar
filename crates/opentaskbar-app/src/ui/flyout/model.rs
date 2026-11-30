@@ -15,6 +15,10 @@ pub const TIMER_LIVE: usize = 3;
 /// One second matches the clock's second hand, the stopwatch/countdown display,
 /// stats sampling and the network speed-test progress (no sub-second repaint).
 pub const LIVE_TICK_MS: u32 = 1000;
+/// Sub-second live tick used only while a running centisecond display (an
+/// active stopwatch `mm:ss.cc` hero) is on screen, so the hundredths column
+/// stays live without speeding up every other live flyout.
+pub const LIVE_FAST_TICK_MS: u32 = 100;
 pub const DISMISS_POLL_MS: u32 = 45;
 pub const HOVER_LEAVE_GRACE: Duration = Duration::from_millis(240);
 /// A flyout that just closed must not immediately reopen from the same click that
@@ -275,6 +279,47 @@ pub fn live_tick_allowed(closing: bool, has_live_callback: bool) -> bool {
     !closing && has_live_callback
 }
 
+/// `true` when the text looks like a live centisecond readout (`mm:ss.cc`).
+#[must_use]
+pub fn is_centisecond_text(text: &str) -> bool {
+    text.contains(':') && text.contains('.')
+}
+
+/// `true` when `spec` shows a centisecond display (e.g. a stopwatch
+/// `mm:ss.cc` hero or lap row).
+#[must_use]
+fn spec_shows_centiseconds(spec: &FlyoutSpec) -> bool {
+    spec.blocks.iter().any(|block| match block {
+        FlyoutBlock::Hero { value, .. } => is_centisecond_text(value),
+        FlyoutBlock::StatRow { value, .. } => is_centisecond_text(value),
+        _ => false,
+    })
+}
+
+/// `true` when the spec's primary action button currently reads "Pause",
+/// i.e. the centisecond timer behind it is running.
+#[must_use]
+fn spec_timer_is_running(spec: &FlyoutSpec) -> bool {
+    let pause_label = loc::t("TimedWidgetPause");
+    spec.blocks.iter().any(|block| {
+        matches!(block, FlyoutBlock::ButtonBar(buttons)
+            if buttons.iter().any(|(_, label, _)| *label == pause_label))
+    })
+}
+
+/// Live tick interval for a live flyout showing `spec`: a running centisecond
+/// display (active stopwatch) repaints at [`LIVE_FAST_TICK_MS`] so the
+/// hundredths stay live; every other live flyout keeps the 1 s cadence.
+/// Pure spec-driven policy, so the `FlyoutSpec` contract stays unchanged.
+#[must_use]
+pub fn live_tick_ms_for_spec(spec: &FlyoutSpec) -> u32 {
+    if spec_shows_centiseconds(spec) && spec_timer_is_running(spec) {
+        LIVE_FAST_TICK_MS
+    } else {
+        LIVE_TICK_MS
+    }
+}
+
 /// Straight BGRA32 icon payload for `FlyoutBlock::ActionRow` / `AppRow`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FlyoutIcon {
@@ -528,4 +573,78 @@ pub struct FlyoutSpec {
     pub subtitle: Option<String>,
     pub width_dips: f32,
     pub blocks: Vec<FlyoutBlock>,
+}
+
+#[cfg(test)]
+mod live_tick_tests {
+    use super::*;
+
+    fn stopwatch_spec(running: bool) -> FlyoutSpec {
+        let action = if running {
+            loc::t("TimedWidgetPause")
+        } else {
+            loc::t("TimedWidgetStart")
+        };
+        FlyoutSpec {
+            title: "Stopwatch".to_owned(),
+            subtitle: None,
+            width_dips: 300.0,
+            blocks: vec![
+                FlyoutBlock::Hero {
+                    value: "00:13.45".to_owned(),
+                    caption: Some("StopwatchQuickAction".to_owned()),
+                    centered: true,
+                    large: true,
+                    right_meta: None,
+                },
+                FlyoutBlock::ButtonBar(vec![(1, action, true), (2, "Reset".to_owned(), false)]),
+            ],
+        }
+    }
+
+    #[test]
+    fn running_stopwatch_ticks_fast_paused_ticks_slow() {
+        assert_eq!(
+            live_tick_ms_for_spec(&stopwatch_spec(true)),
+            LIVE_FAST_TICK_MS
+        );
+        assert_eq!(live_tick_ms_for_spec(&stopwatch_spec(false)), LIVE_TICK_MS);
+    }
+
+    #[test]
+    fn clock_and_countdown_keep_the_one_second_cadence() {
+        let clock = FlyoutSpec {
+            title: "Clock".to_owned(),
+            subtitle: None,
+            width_dips: 300.0,
+            blocks: vec![FlyoutBlock::Hero {
+                value: "12:34".to_owned(),
+                caption: None,
+                centered: true,
+                large: true,
+                right_meta: None,
+            }],
+        };
+        assert_eq!(live_tick_ms_for_spec(&clock), LIVE_TICK_MS);
+        // A countdown hero shows `mm:ss` (no centiseconds), so it stays slow.
+        let countdown = FlyoutSpec {
+            title: "Countdown".to_owned(),
+            subtitle: None,
+            width_dips: 300.0,
+            blocks: vec![
+                FlyoutBlock::Hero {
+                    value: "00:59".to_owned(),
+                    caption: None,
+                    centered: true,
+                    large: true,
+                    right_meta: None,
+                },
+                FlyoutBlock::ButtonBar(vec![
+                    (1, loc::t("TimedWidgetPause"), true),
+                    (2, "Reset".to_owned(), false),
+                ]),
+            ],
+        };
+        assert_eq!(live_tick_ms_for_spec(&countdown), LIVE_TICK_MS);
+    }
 }

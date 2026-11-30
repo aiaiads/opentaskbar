@@ -48,6 +48,9 @@ const NON_PACKAGED: &str = "NonPackaged";
 /// Hard cap on subkeys visited per capability level (the store only grows with installs).
 const MAX_SUBKEYS: u32 = 512;
 const MAX_APP_NAME_CHARS: usize = 48;
+/// The scanner only walks registry keys with fixed-size buffers, so its parked thread is safe
+/// with a 256 KiB stack instead of the 1 MiB Windows reserves per thread by default.
+const SCANNER_STACK_BYTES: usize = 256 * 1024;
 
 #[link(name = "user32")]
 unsafe extern "system" {
@@ -141,6 +144,7 @@ fn enqueue(job: Job) {
         let (tx, rx) = sync_channel::<Job>(1);
         std::thread::Builder::new()
             .name("privacy-scan".to_owned())
+            .stack_size(SCANNER_STACK_BYTES)
             .spawn(move || {
                 while let Ok(job) = rx.recv() {
                     job.run(scan_consent_store);

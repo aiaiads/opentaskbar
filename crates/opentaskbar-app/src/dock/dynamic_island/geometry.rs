@@ -197,7 +197,18 @@ impl ModalFlyoutGuard {
 
 impl Drop for ModalFlyoutGuard {
     fn drop(&mut self) {
-        MODAL_FLYOUT_DEPTH.with(|depth| depth.set(depth.get().saturating_sub(1)));
+        MODAL_FLYOUT_DEPTH.with(|depth| {
+            let next = depth.get().saturating_sub(1);
+            depth.set(next);
+            // The outermost guard released: every modal flyout on this UI thread
+            // just closed. Drop the flyout's transient cover bitmaps and give back
+            // its D2D/DComp/GDI working-set pages (throttled, so nested or bursty
+            // closes cannot trim-thrash).
+            if next == 0 {
+                crate::design::d2d::release_transient_covers();
+                crate::dock::maybe_trim_working_set();
+            }
+        });
     }
 }
 
@@ -297,6 +308,21 @@ pub fn is_widget_placed_on_connected_display(
     }
     let names: Vec<&str> = monitors.iter().map(|m| m.device_name.as_str()).collect();
     policy::is_assigned_to_any_display(&settings.dynamic_island_placements, widget_id, &names)
+}
+
+/// Returns whether Island placement allows the widget to remain visible on the dock.
+pub fn is_widget_visible_on_dock(
+    settings: &DockSettings,
+    widget_id: &str,
+    monitors: &[MonitorInfo],
+) -> bool {
+    settings
+        .dynamic_island_placements
+        .iter()
+        .any(|(id, target)| {
+            policy::same_widget_id(id, widget_id) && policy::placement_includes_dock(target)
+        })
+        || !is_widget_placed_on_connected_display(settings, widget_id, monitors)
 }
 
 /// Which transient overlay the island shows. HUDs preempt mirrored notifications.
