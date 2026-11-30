@@ -832,6 +832,8 @@
     "WidgetSystemStatsDescription": "Battery, processor, memory and graphics card usage, plus temperatures.",
     "WidgetFocus": "Focus timer",
     "WidgetFocusDescription": "Pomodoro timer tracking focus and break sessions.",
+    "WidgetScreenshot": "Screenshot",
+    "WidgetScreenshotDescription": "Capture screen and copy to clipboard",
     "WidgetAudio": "Sound device and volume",
     "WidgetAudioDescription": "Default audio output device, volume slider, and mute toggle.",
     "WidgetQuickSettings": "Quick settings",

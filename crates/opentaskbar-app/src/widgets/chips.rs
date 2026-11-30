@@ -1022,6 +1022,7 @@ impl WidgetRuntime {
                     DirectClickOutcome::OpenFlyout
                 }
             }
+            "screenshot" => on_click_screenshot(),
             "battery" => {
                 // Exact reference BatteryWidget.OpenPowerSettingsAction (no flyout).
                 launch("ms-settings:batterysaver");

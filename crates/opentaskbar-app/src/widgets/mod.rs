@@ -27,6 +27,7 @@ pub mod speedtest;
 pub mod telemetry;
 pub mod uia_raw;
 pub mod widget_icons;
+pub mod widget_screenshot;
 pub mod widget_snapshot;
 
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -104,6 +105,7 @@ pub use self::format::*;
 pub use self::island::*;
 pub use self::model::*;
 pub use self::runtime::*;
+pub use self::widget_screenshot::on_click_screenshot;
 
 #[cfg(test)]
 #[path = "../../tests/unit/widgets/mod_tests.rs"]
