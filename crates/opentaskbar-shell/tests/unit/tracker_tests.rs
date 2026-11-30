@@ -69,7 +69,7 @@ fn running_window_carries_the_packaged_aumid() {
         aumid: String::new(),
         ..window
     };
-    assert!(classic.aumid.is_empty());
+    assert_eq!(classic.aumid, "");
 }
 
 #[test]
@@ -77,7 +77,7 @@ fn process_info_rejects_an_invalid_pid_and_aumid_rejects_a_null_handle() {
     assert!(process_info(u32::MAX).is_none());
     assert!(process_image_path(u32::MAX).is_none());
     // A null process handle is never a packaged app.
-    assert!(process_aumid(std::ptr::null_mut()).is_empty());
+    assert_eq!(process_aumid(std::ptr::null_mut()), "");
 }
 
 #[test]
