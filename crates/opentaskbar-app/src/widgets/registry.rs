@@ -622,6 +622,12 @@ pub fn widget_name(id: &str) -> String {
 /// Single source of truth for widgets that open a popup flyout. Used by the
 /// dock hover coordinator and direct-click dispatch.
 pub fn widget_has_flyout(id: &str) -> bool {
+    // The Media chip is intentionally flyout-free: clicks on its body are handled
+    // directly (transport controls / play-pause), never open a popup. The descriptor
+    // keeps `has_flyout` for catalog/UI metadata, so exclude it explicitly here.
+    if id.eq_ignore_ascii_case("media") {
+        return false;
+    }
     // Custom widgets always expose a flyout (see `custom_widgets::descriptor_for`), even
     // before the first folder scan has produced a descriptor.
     super::custom_widgets::is_custom(id) || descriptor_for(id).is_some_and(|w| w.has_flyout)

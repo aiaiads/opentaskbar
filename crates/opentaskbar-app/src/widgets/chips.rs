@@ -1014,25 +1014,20 @@ impl WidgetRuntime {
                     let play_l = (width_dips - 38.0).max(0.0);
                     if rel_x_dips >= play_l {
                         self.dispatch_media_command(VK_MEDIA_PLAY_PAUSE);
-                        DirectClickOutcome::Handled
-                    } else {
-                        DirectClickOutcome::OpenFlyout
                     }
                 } else {
                     let controls_l = (width_dips - 88.0).max(0.0);
                     if rel_x_dips >= controls_l && rel_x_dips < controls_l + 26.0 {
                         self.dispatch_media_command(VK_MEDIA_PREV_TRACK);
-                        DirectClickOutcome::Handled
                     } else if rel_x_dips >= controls_l + 27.0 && rel_x_dips < controls_l + 55.0 {
                         self.dispatch_media_command(VK_MEDIA_PLAY_PAUSE);
-                        DirectClickOutcome::Handled
                     } else if rel_x_dips >= controls_l + 56.0 && rel_x_dips < controls_l + 82.0 {
                         self.dispatch_media_command(VK_MEDIA_NEXT_TRACK);
-                        DirectClickOutcome::Handled
-                    } else {
-                        DirectClickOutcome::OpenFlyout
                     }
                 }
+                // Media has no flyout; transport buttons run above, every other part of
+                // the chip is handled in place.
+                DirectClickOutcome::Handled
             }
             "quicksettings" => {
                 // 4 interactive zones: Wi-Fi, Bluetooth, Night Light, and Control Center chevron.
@@ -1257,17 +1252,18 @@ mod chip_behavior_tests {
     }
 
     #[test]
-    fn media_bt_and_dayprogress_body_clicks_open_flyouts() {
+    fn media_body_is_handled_while_bt_and_dayprogress_open_flyouts() {
         let mut runtime = WidgetRuntime::default();
         let mut settings = DockSettings::default();
-        assert!(widget_has_flyout("media"));
+        // Media is deliberately flyout-free; the other two still have flyouts.
+        assert!(!widget_has_flyout("media"));
         assert!(widget_has_flyout("bluetoothbattery"));
         assert!(widget_has_flyout("dayprogress"));
 
-        // Media body opens flyout; transport controls execute directly.
+        // Media body clicks are handled in place (no flyout); transport controls execute directly.
         assert_eq!(
             runtime.handle_direct_click("media", 20.0, 244.0, &mut settings),
-            DirectClickOutcome::OpenFlyout
+            DirectClickOutcome::Handled
         );
         // Bluetooth Battery and Day Progress open their flyouts.
         assert_eq!(

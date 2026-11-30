@@ -30,14 +30,18 @@ fn flyout_gate_covers_every_flyout_widget() {
     // Derived from the descriptor table so a newly added flyout widget is covered
     // automatically; AI providers and custom widgets have their own dispatch branches.
     for w in registry::BUILTINS {
+        // Media keeps its catalog descriptor flag but is explicitly excluded from the
+        // flyout gate (body clicks are handled directly).
+        let expected = w.has_flyout && w.id != "media";
         assert_eq!(
             widget_has_flyout(w.id),
-            w.has_flyout,
+            expected,
             "descriptor/gate mismatch for {}",
             w.id
         );
-        assert_eq!(widget_has_flyout(&w.id.to_uppercase()), w.has_flyout);
+        assert_eq!(widget_has_flyout(&w.id.to_uppercase()), expected);
     }
+    assert!(!widget_has_flyout("media"));
     for ai in telemetry::AI_PROVIDERS {
         assert!(
             !widget_has_flyout(ai.id),
@@ -646,17 +650,49 @@ fn direct_clicks_open_flyout_for_all_flyout_widgets() {
             "{id} should open its flyout on direct click"
         );
     }
-    for id in ["bluetoothbattery", "media"] {
-        assert_eq!(
-            runtime.handle_direct_click(id, 20.0, 244.0, &mut settings),
-            DirectClickOutcome::OpenFlyout,
-            "{id} should open its flyout on body click"
-        );
-    }
+    assert_eq!(
+        runtime.handle_direct_click("bluetoothbattery", 20.0, 244.0, &mut settings),
+        DirectClickOutcome::OpenFlyout,
+        "bluetoothbattery should open its flyout on body click"
+    );
+    // Media is flyout-free: a body click is handled in place.
+    assert!(!widget_has_flyout("media"));
+    assert_eq!(
+        runtime.handle_direct_click("media", 20.0, 244.0, &mut settings),
+        DirectClickOutcome::Handled,
+        "media body click must not open a flyout"
+    );
     assert_eq!(
         runtime.handle_direct_click("quicksettings", 120.0, 138.0, &mut settings),
         DirectClickOutcome::OpenFlyout
     );
+}
+
+#[test]
+fn media_flyout_open_paths_are_all_gated_off() {
+    // Pure regression: both public open paths bail out at `widget_has_flyout`, so
+    // no Media flyout can be created regardless of id casing or edge anchor.
+    let mut runtime = WidgetRuntime::default();
+    let mut settings = DockSettings::default();
+    for id in ["media", "Media", "MEDIA"] {
+        assert!(!widget_has_flyout(id), "{id} must not expose a flyout");
+        assert!(
+            !runtime.open_widget_flyout(id, 0, false, 0, 0, &mut settings),
+            "open_widget_flyout must reject {id}"
+        );
+        assert!(
+            !runtime.open_widget_flyout_on_edge(
+                id,
+                0,
+                false,
+                0,
+                0,
+                crate::ui::flyout::FlyoutEdge::Bottom,
+                &mut settings,
+            ),
+            "open_widget_flyout_on_edge must reject {id}"
+        );
+    }
 }
 
 #[test]

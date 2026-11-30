@@ -118,9 +118,14 @@ const APP_MENU_GROUP_TOGGLE_BASE: u32 = 2200;
 const APP_MENU_GROUP_TOGGLE_MAX: u32 = 2299;
 const JUMPLIST_ID_BASE: u32 = 2300;
 const JUMPLIST_ID_MAX: u32 = 2399;
+/// The clicked app's own `GetMenu` / `GetSystemMenu` commands are remapped into
+/// this range so they cannot collide with dock/jumplist ids.
+const APP_NATIVE_MENU_ID_BASE: u32 = 2400;
+const APP_NATIVE_MENU_ID_MAX: u32 = 2599;
 
 thread_local! {
     static JUMPLIST_COMMANDS: RefCell<HashMap<u32, (i64, i32)>> = RefCell::new(HashMap::new());
+    static APP_NATIVE_MENU_COMMANDS: RefCell<HashMap<u32, u32>> = RefCell::new(HashMap::new());
 }
 
 const TV_MENU_PREV: u32 = 3001;
@@ -390,6 +395,8 @@ pub enum AppContextAction {
     CreateGroup,
     Close,
     Terminate,
+    /// Invoke a command from the clicked application's own menu on its window.
+    NativeAppCommand(usize, u32),
     Dock(ContextAction),
 }
 
@@ -1215,6 +1222,7 @@ pub fn show_dock_context_menu_with_entries(
 #[allow(clippy::too_many_arguments)]
 pub fn show_app_context_menu(
     hwnd: usize,
+    app_window: Option<usize>,
     is_dark: bool,
     app_name: &str,
     app_launch_path: &str,
@@ -1298,7 +1306,11 @@ pub fn show_app_context_menu(
         ));
     }
     JUMPLIST_COMMANDS.with(|commands| commands.borrow_mut().clear());
-    if let Some(list) = crate::platform::jumplist::read_jump_list(hwnd, Some(app_launch_path)) {
+    // Resolve jump-list identity from the clicked app's window, not the dock HWND.
+    let identity_hwnd = app_window.unwrap_or(hwnd);
+    if let Some(list) =
+        crate::platform::jumplist::read_jump_list(identity_hwnd, Some(app_launch_path))
+    {
         let mut jump_items: Vec<MenuEntry> = Vec::new();
         'groups: for group in &list.groups {
             if !group.title.is_empty() && !jump_items.is_empty() {
@@ -1327,6 +1339,57 @@ pub fn show_app_context_menu(
                 loc::t("PinnedDestinations"),
                 jump_items,
             ));
+        }
+    }
+    // Merge the clicked application's own menu commands into the normal
+    // right-click menu (the app's "File/Edit/..." and system menu items).
+    APP_NATIVE_MENU_COMMANDS.with(|commands| commands.borrow_mut().clear());
+    if let Some(target) = app_window {
+        let native = menu::native_app_menu_entries(target);
+        if !native.is_empty() {
+            let mut native_items = Vec::new();
+            for entry in native {
+                let (command_id, label) = match entry {
+                    menu::MenuEntry::Item { id, label, .. } => (id, label),
+                    menu::MenuEntry::Submenu { label, items, .. } => {
+                        // Keep submenus intact by flattening their commands into
+                        // this section; ids are already encoded for the target.
+                        for child in items {
+                            if let menu::MenuEntry::Item { id, label, .. } = child {
+                                let new_id = APP_NATIVE_MENU_ID_BASE + native_items.len() as u32;
+                                if new_id > APP_NATIVE_MENU_ID_MAX {
+                                    break;
+                                }
+                                APP_NATIVE_MENU_COMMANDS
+                                    .with(|commands| commands.borrow_mut().insert(new_id, id));
+                                native_items.push(MenuEntry::item(
+                                    new_id,
+                                    MenuIcon::Terminal,
+                                    label,
+                                ));
+                            }
+                        }
+                        let _ = label;
+                        continue;
+                    }
+                    menu::MenuEntry::Separator => continue,
+                };
+                let id = APP_NATIVE_MENU_ID_BASE + native_items.len() as u32;
+                if id > APP_NATIVE_MENU_ID_MAX {
+                    break;
+                }
+                APP_NATIVE_MENU_COMMANDS
+                    .with(|commands| commands.borrow_mut().insert(id, command_id));
+                native_items.push(MenuEntry::item(id, MenuIcon::Terminal, label));
+            }
+            if !native_items.is_empty() {
+                entries.push(MenuEntry::Separator);
+                entries.push(MenuEntry::submenu(
+                    MenuIcon::Terminal,
+                    app_name,
+                    native_items,
+                ));
+            }
         }
     }
     entries.push(MenuEntry::Separator);
@@ -1359,6 +1422,16 @@ pub fn show_app_context_menu(
                 crate::platform::jumplist::release_session(session);
             }
             AppContextAction::None
+        }
+        id if (APP_NATIVE_MENU_ID_BASE..=APP_NATIVE_MENU_ID_MAX).contains(&id) => {
+            if let (Some(target), Some(command)) = (
+                app_window,
+                APP_NATIVE_MENU_COMMANDS.with(|commands| commands.borrow_mut().remove(&id)),
+            ) {
+                AppContextAction::NativeAppCommand(target, command)
+            } else {
+                AppContextAction::None
+            }
         }
         id => match map_context_action(id) {
             ContextAction::None => AppContextAction::None,

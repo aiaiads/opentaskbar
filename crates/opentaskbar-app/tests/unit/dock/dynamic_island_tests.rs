@@ -313,9 +313,11 @@ fn island_flyout_dispatch_matches_the_registry_for_all_builtins() {
         "every built-in catalog widget"
     );
     for widget in catalog {
+        // Media intentionally has no flyout; the registry descriptor keeps its
+        // catalog metadata, but `widget_has_flyout` gates it off globally.
         assert_eq!(
             has_real_widget_flyout(widget.id),
-            widget.has_flyout,
+            widget.has_flyout && !widget.id.eq_ignore_ascii_case("media"),
             "{} island flyout gate must follow the registry",
             widget.id
         );
@@ -326,7 +328,6 @@ fn island_flyout_dispatch_matches_the_registry_for_all_builtins() {
         "clock",
         "weather",
         "audio",
-        "media",
         "bluetoothbattery",
         // Legacy PascalCase spellings resolve to the same widget.
         "SystemStats",
@@ -342,6 +343,8 @@ fn island_flyout_dispatch_matches_the_registry_for_all_builtins() {
         "aiusage_claude",
         "AiUsageClaude",
         "aiusage_all",
+        "media",
+        "Media",
     ] {
         assert!(
             !has_real_widget_flyout(id),

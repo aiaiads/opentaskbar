@@ -1171,19 +1171,11 @@ impl DockState {
                 .first()
                 .and_then(|first| resolve_terminate_exe(&slot, first, &self.running_windows))
                 .map(str::to_owned);
-            // Ctrl+right-click reaches the target application's own menu via the
-            // WS-B wrappers instead of our dock menu.
-            let native_menu_handled = if win32::is_ctrl_down() {
-                window.is_some_and(|target| self.show_native_app_menu(target))
-            } else {
-                false
-            };
-            if native_menu_handled {
-                self.reassert_taskbar_hidden_after_modal();
-                return;
-            }
+            // The app's own menu commands are merged into the normal right-click
+            // menu by show_app_context_menu; no Ctrl modifier is required.
             let action = win32::show_app_context_menu(
                 self.hwnd,
+                window,
                 self.is_dark,
                 &slot.label,
                 &slot.launch_path,
@@ -1294,6 +1286,9 @@ impl DockState {
                             expected_exe,
                         );
                     }
+                }
+                AppContextAction::NativeAppCommand(target, command) => {
+                    crate::ui::menu::invoke_native_app_command(target, command);
                 }
                 AppContextAction::Dock(act) => self.execute_context_action(act),
                 AppContextAction::None => {}

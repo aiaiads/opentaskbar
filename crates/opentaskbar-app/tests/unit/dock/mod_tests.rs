@@ -1192,11 +1192,15 @@ fn native_app_menu_wrappers_are_wired_into_the_context_menu() {
         include_str!("../../../src/dock/dynamic_island/render.rs"),
         include_str!("../../../src/dock/dynamic_island/strip.rs"),
         include_str!("../../../src/dock/mod.rs"),
+        // The app's own menu commands are merged into the normal right-click
+        // menu by `platform::win32::show_app_context_menu`.
+        include_str!("../../../src/platform/win32.rs"),
+        include_str!("../../../src/ui/menu/model.rs"),
     );
     for needle in [
-        "menu::native_app_menu_entries(target_hwnd)",
-        "menu::invoke_native_app_command(target_hwnd, original)",
-        "self.show_native_app_menu(target)",
+        "menu::native_app_menu_entries(target)",
+        "AppContextAction::NativeAppCommand(target, command)",
+        "crate::ui::menu::invoke_native_app_command(target, command)",
         "remap_native_app_menu_entries(",
     ] {
         assert!(src.contains(needle), "native menu must contain {needle:?}");

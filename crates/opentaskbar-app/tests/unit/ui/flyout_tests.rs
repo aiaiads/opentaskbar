@@ -108,6 +108,45 @@ fn keyboard_actions_respect_target_type_and_live_slider_values() {
 }
 
 #[test]
+fn audio_slider_section_emits_draggable_slider_targets() {
+    // Regression: the per-application volume sliders must remain hit-testable in
+    // both the compact and full Audio flyout layouts. Removing these targets makes
+    // the sliders unpaintable/unadjustable while the data model still supplies ratios.
+    let block = |compact: bool, slider_id: u32| FlyoutBlock::AudioSliderSection {
+        label: "Volume".to_owned(),
+        device_name: "Speakers".to_owned(),
+        value_text: "50%".to_owned(),
+        ratio: 0.5,
+        muted: false,
+        mute_id: slider_id - 1,
+        slider_id,
+        icon: None,
+        compact,
+    };
+    for (compact, slider_id) in [(true, 101u32), (false, 103u32)] {
+        let spec = FlyoutSpec {
+            title: String::new(),
+            subtitle: None,
+            width_dips: 320.0,
+            blocks: vec![block(compact, slider_id)],
+        };
+        let (_, _, targets) = layout_flyout(&spec, 320, 1.0);
+        assert!(
+            targets.iter().any(|t| {
+                t.id == slider_id && t.is_slider && !t.is_seek && t.rect.right > t.rect.left
+            }),
+            "compact={compact}: missing non-seek slider hit target {slider_id}"
+        );
+        assert!(
+            targets
+                .iter()
+                .any(|t| t.id == slider_id - 1 && !t.is_slider),
+            "compact={compact}: missing mute hit target"
+        );
+    }
+}
+
+#[test]
 fn draw_gdi_text_ignores_empty_strings_without_crashing() {
     unsafe {
         let hdc = CreateCompatibleDC(std::ptr::null_mut());
