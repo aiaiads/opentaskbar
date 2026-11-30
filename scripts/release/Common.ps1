@@ -127,7 +127,7 @@ function Resolve-WixTool($Context) {
 
     # Build hosts may carry a newer WiX on PATH; keep the pinned v5 reproducible.
     $installed = ((& $tool --version) -join '').Trim()
-    if ($installed -notmatch ('^' + [regex]::Escape($Context.WixVersion) + '(?:\+.*)? {
+    if ($installed -notmatch ('^' + [regex]::Escape($Context.WixVersion) + '(?:\+.*)?$')) {
         if (-not $Context.InstallWix) {
             throw "WiX v5 is required (found $installed at $tool)."
         }
@@ -142,7 +142,10 @@ function Resolve-WixTool($Context) {
     if (-not (Test-Path -LiteralPath $tool -PathType Leaf)) { throw "WiX tool is missing: $tool" }
 
     $installed = ((& $tool --version) -join '').Trim()
-    if ($LASTEXITCODE -ne 0 -or $installed -notmatch ('^' + [regex]::Escape($Context.WixVersion) + '(?:\+.*)?
+    if ($LASTEXITCODE -ne 0 -or $installed -notmatch ('^' + [regex]::Escape($Context.WixVersion) + '(?:\+.*)?$')) {
+        throw "Expected WiX $($Context.WixVersion), found $installed."
+    }
+    $extensions = ((& $tool extension list -g 2>$null) -join "`n")
     if ($extensions -notmatch ('WixToolset\.UI\.wixext\s+' + [regex]::Escape($Context.WixVersion))) {
         if (-not $Context.InstallWix) {
             throw "WiX UI extension $($Context.WixVersion) is missing (pass -InstallTool)."
