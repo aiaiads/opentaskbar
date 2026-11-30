@@ -450,6 +450,9 @@ impl Drop for ComPtr {
 }
 
 fn release(ptr: *mut c_void) {
+    if ptr.is_null() {
+        return;
+    }
     let release_fn: unsafe extern "system" fn(*mut c_void) -> u32 = unsafe { com_method(ptr, 2) };
     // SAFETY: `ptr` is a live COM object; Release is slot 2 on all interfaces.
     let _ = unsafe { release_fn(ptr) };
@@ -459,8 +462,13 @@ fn release(ptr: *mut c_void) {
 /// ABI tables; the function type must match the slot exactly.
 unsafe fn com_method<F: Copy>(ptr: *mut c_void, slot: usize) -> F {
     unsafe {
-        let vtable = *(ptr as *const *const *const c_void);
-        std::ptr::read(vtable.add(slot).cast::<F>())
+        assert!(!ptr.is_null(), "COM interface pointer is null");
+        let vtable = ptr.cast::<*const *const c_void>().read();
+        assert!(!vtable.is_null(), "COM vtable is null");
+        assert_eq!(size_of::<F>(), size_of::<*const c_void>());
+        let method = vtable.add(slot).read();
+        assert!(!method.is_null(), "COM method pointer is null");
+        std::mem::transmute_copy::<*const c_void, F>(&method)
     }
 }
 
