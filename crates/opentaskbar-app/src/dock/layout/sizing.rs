@@ -553,3 +553,67 @@ pub fn is_axis_in_non_magnified_rest_span(
 pub fn use_hover_icon(hovered: bool, magnified: bool, has_hover_variant: bool) -> bool {
     hovered && magnified && has_hover_variant
 }
+
+/// Space between the last app cell and the first widget or tray cell.
+pub fn island_separation(
+    settings: &DockSettings,
+    has_apps: bool,
+    has_tray: bool,
+) -> Option<(f32, f32)> {
+    (has_apps
+        && has_tray
+        && settings.dock_shell_style == opentaskbar_core::settings::DockShellStyle::SplitIslands)
+        .then_some((
+            CONTENT_EDGE_PAD_DIPS,
+            settings.island_gap_dips.clamp(0, 200) as f32,
+        ))
+}
+
+pub fn split_island_spans(
+    (left, right): (f32, f32),
+    (apps_start, apps_end, tray_end): (f32, f32, f32),
+    separation: Option<(f32, f32)>,
+) -> ((f32, f32), Option<(f32, f32)>) {
+    let Some((pad, gap)) = separation else {
+        return ((left, right), None);
+    };
+    let apps = ((apps_start - pad).max(left), (apps_end + pad).min(right));
+    let tray = (
+        (apps_end + pad + gap).max(left),
+        (tray_end + pad).min(right),
+    );
+    match (apps.0 < apps.1, tray.0 < tray.1) {
+        (true, true) => (apps, Some(tray)),
+        (true, false) => (apps, None),
+        (false, true) => (tray, None),
+        (false, false) => ((left, right), None),
+    }
+}
+
+#[cfg(test)]
+mod split_island_tests {
+    use super::*;
+
+    #[test]
+    fn two_islands_leave_the_configured_gap() {
+        let (apps, tray) =
+            split_island_spans((9.0, 400.0), (18.0, 250.0, 390.0), Some((8.0, 22.0)));
+        let tray = tray.unwrap();
+        assert_eq!(apps, (10.0, 258.0));
+        assert_eq!(tray, (280.0, 398.0));
+        assert_eq!(tray.0 - apps.1, 22.0);
+    }
+
+    #[test]
+    fn empty_tray_leaves_a_single_island() {
+        let settings = DockSettings {
+            dock_shell_style: opentaskbar_core::settings::DockShellStyle::SplitIslands,
+            ..DockSettings::default()
+        };
+        let separation = island_separation(&settings, true, false);
+        assert_eq!(
+            split_island_spans((9.0, 400.0), (18.0, 250.0, 250.0), separation),
+            ((9.0, 400.0), None)
+        );
+    }
+}

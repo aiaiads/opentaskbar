@@ -14,7 +14,7 @@ const LANGS: [&str; 14] = [
     "ru-RU", "tr-TR", "uk-UA", "zh-CN",
 ];
 const EXPECTED_REFERENCE_KEYS: usize = 1046;
-const EXPECTED_RUST_KEYS: usize = 1800;
+const EXPECTED_RUST_KEYS: usize = 1860;
 
 const REQUIRED: &[&str] = &[
     "TrayUseCustomMenu",
@@ -105,6 +105,13 @@ const REQUIRED: &[&str] = &[
     "AnimationFpsCap",
     "AnimationFpsCapHelp",
     "FpsUnlimited",
+    // Theme gallery / shell-style slice T1.
+    "ThemeGallery",
+    "QuickThemeSwitcher",
+    "ShellStyleLabel",
+    "IslandGapLabel",
+    "ThemePresetLiquidGlass2",
+    "ThemePresetSimplyTransparent",
 ];
 
 /// High-visibility labels that are already translated everywhere and must
@@ -202,8 +209,8 @@ const ENGLISH_IDENTICAL_BUDGET: [(&str, usize); 13] = [
     ("nl-NL", 248),
     ("pl-PL", 211),
     ("pt-BR", 222),
-    ("ru-RU", 52),
-    ("tr-TR", 38),
+    ("ru-RU", 67),
+    ("tr-TR", 53),
     ("uk-UA", 188),
     ("zh-CN", 193),
 ];

@@ -7,6 +7,10 @@
 )]
 use crate::widgets::*;
 
+/// Flyout click ID of the first "Quick Theme" tile; tiles run `BASE..BASE + 6`, one per
+/// `crate::design::shell_style::featured_shell_presets()` entry (2×3 grid).
+const QUICK_THEME_TILE_BASE: u32 = 300;
+
 impl WidgetRuntime {
     pub fn open_widget_flyout(
         &mut self,
@@ -1237,6 +1241,22 @@ impl WidgetRuntime {
                         AppTheme::Light => loc::t("Light"),
                     };
                     let on_off = |on: bool| loc::t(if on { "QuickOn" } else { "QuickOff" });
+                    // One-click theme switcher: the six featured shell presets as compact tiles,
+                    // with the preset currently driving the dock highlighted.
+                    let theme_tiles: Vec<(u32, String, String, bool)> =
+                        crate::design::shell_style::featured_shell_presets()
+                            .enumerate()
+                            .map(|(index, preset)| {
+                                let active =
+                                    settings.active_shell_preset.as_deref() == Some(preset.id);
+                                (
+                                    QUICK_THEME_TILE_BASE + index as u32,
+                                    loc::t(preset.label_key),
+                                    loc::t(if active { "ThemeActive" } else { "ThemeApply" }),
+                                    active,
+                                )
+                            })
+                            .collect();
                     let mut spec = FlyoutSpec {
                         title: loc::t("WidgetQuickSettings"),
                         subtitle: runtime.radio_loading.then(|| loc::t("QuickLoading")),
@@ -1296,6 +1316,13 @@ impl WidgetRuntime {
                                 icon: None,
                                 compact: false,
                             },
+                            FlyoutBlock::Separator,
+                            FlyoutBlock::StatRow {
+                                label: loc::t("QuickThemeSwitcher"),
+                                value: String::new(),
+                            },
+                            FlyoutBlock::ToggleGrid(theme_tiles),
+                            FlyoutBlock::Note(loc::t("QuickThemeSwitcherHint")),
                             FlyoutBlock::Separator,
                             // 8 crisp Control Center shortcuts (2 neat rows of 4): only live stateful radios highlight ON.
                             FlyoutBlock::IconBar {
@@ -1383,6 +1410,19 @@ impl WidgetRuntime {
                     LiveEvent::Click(id @ 100..=116) => {
                         pins::launch(shortcut_uri(id).to_owned());
                         LiveOutcome::Close
+                    }
+                    // "Quick Theme" tiles: apply the preset in one click and rebuild the panel.
+                    LiveEvent::Click(id)
+                        if (QUICK_THEME_TILE_BASE..QUICK_THEME_TILE_BASE + 6).contains(&id) =>
+                    {
+                        let index = (id - QUICK_THEME_TILE_BASE) as usize;
+                        if let Some(preset) =
+                            crate::design::shell_style::featured_shell_presets().nth(index)
+                        {
+                            crate::design::shell_style::apply_shell_preset(settings, preset);
+                            settings_changed = true;
+                        }
+                        LiveOutcome::Update(build_qs_spec(self, settings))
                     }
                     LiveEvent::Click(8) => {
                         crate::ui::settings::spawn_settings_window();

@@ -244,7 +244,7 @@ impl DcompEngine {
     }
 
     /// Creates a directional edge-fade scrim + crisp Fluent chevron button for overflowing dock scroll.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
     pub fn create_scroll_edge_surface(
         &self,
         is_left: bool,
@@ -252,39 +252,42 @@ impl DcompEngine {
         height_px: u32,
         radius_px: f32,
         pill_rgb: Rgb,
+        show_scrim: bool,
         is_dark: bool,
         hovered: bool,
         dpi: f32,
     ) -> Result<IDCompositionSurface> {
         let pal = design::active_palette(is_dark);
         self.draw_surface(width_px, height_px, |dc, w, h| unsafe {
-            let (start_x, end_x) = if is_left { (0.0, w) } else { (w, 0.0) };
-            let grad = linear_grad_brush(
-                dc,
-                (start_x, 0.0),
-                (end_x, 0.0),
-                &[
-                    (0.0, color_rgba(pill_rgb.0, pill_rgb.1, pill_rgb.2, 0.94)),
-                    (0.55, color_rgba(pill_rgb.0, pill_rgb.1, pill_rgb.2, 0.72)),
-                    (1.0, color_rgba(pill_rgb.0, pill_rgb.1, pill_rgb.2, 0.0)),
-                ],
-            )?;
+            if show_scrim {
+                let (start_x, end_x) = if is_left { (0.0, w) } else { (w, 0.0) };
+                let grad = linear_grad_brush(
+                    dc,
+                    (start_x, 0.0),
+                    (end_x, 0.0),
+                    &[
+                        (0.0, color_rgba(pill_rgb.0, pill_rgb.1, pill_rgb.2, 0.94)),
+                        (0.55, color_rgba(pill_rgb.0, pill_rgb.1, pill_rgb.2, 0.72)),
+                        (1.0, color_rgba(pill_rgb.0, pill_rgb.1, pill_rgb.2, 0.0)),
+                    ],
+                )?;
 
-            let pad_v = (1.0 * dpi).max(1.0);
-            let r = (radius_px - dpi).clamp(2.0, (h - pad_v * 2.0) * 0.5);
-            // Clip a wider rounded rect to keep both left (`19,0,0,19`) and right (`0,19,19,0`)
-            // scroll overlays flush with the outer rounded corners of the dock pill (exact reference parity).
-            dc.PushAxisAlignedClip(
-                &rect(0.0, pad_v, w, h - pad_v),
-                windows::Win32::Graphics::Direct2D::D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
-            );
-            let (rl, rr_x) = if is_left {
-                (0.0, w + r * 2.0)
-            } else {
-                (-(r * 2.0), w)
-            };
-            dc.FillRoundedRectangle(&rrect(rl, pad_v, rr_x, h - pad_v, r), &grad);
-            dc.PopAxisAlignedClip();
+                let pad_v = (1.0 * dpi).max(1.0);
+                let r = (radius_px - dpi).clamp(0.0, ((h - pad_v * 2.0) * 0.5).max(0.0));
+                // Clip a wider rounded rect to keep both left (`19,0,0,19`) and right (`0,19,19,0`)
+                // scroll overlays flush with the outer rounded corners of the dock pill (exact reference parity).
+                dc.PushAxisAlignedClip(
+                    &rect(0.0, pad_v, w, h - pad_v),
+                    windows::Win32::Graphics::Direct2D::D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                );
+                let (rl, rr_x) = if is_left {
+                    (0.0, w + r * 2.0)
+                } else {
+                    (-(r * 2.0), w)
+                };
+                dc.FillRoundedRectangle(&rrect(rl, pad_v, rr_x, h - pad_v, r), &grad);
+                dc.PopAxisAlignedClip();
+            }
 
             // Crisp hover highlight pill behind the chevron
             let pill_sz = (22.0 * dpi).min(h - 8.0 * dpi).max(14.0);

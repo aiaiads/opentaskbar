@@ -8,7 +8,9 @@
     clippy::map_unwrap_or,
     clippy::redundant_closure_for_method_calls
 )]
+use crate::design::spatial_glass::GlassRect;
 use crate::dock::*;
+use opentaskbar_core::settings::DockShellStyle;
 
 impl DockState {
     pub(crate) fn update_visuals(&mut self) {
@@ -18,12 +20,7 @@ impl DockState {
         let base = profile.cell;
         let icon_size = profile.icon;
         let gap = slot_gap(&self.settings);
-        let (win_w, win_h) = compute_window_dips_with(
-            &self.settings,
-            self.slots.len(),
-            self.mon_w_dips(),
-            &self.effective,
-        );
+        let (win_w, win_h) = self.window_dips_for_layout();
         let (pill_left, pill_top, pill_w, pill_h) = self.live_pill_geometry_at(now);
 
         // Auto-hide slide translation on root visual (zero child recalculation).
@@ -56,39 +53,50 @@ impl DockState {
             self.hide_opacity_applied = hide_opacity;
         }
 
-        // 1. 3-piece pill transform + Clear Crystal Spatial Glass host sync (Glass mode only).
-        let cap_w_px = self.pill.cap_w_px;
+        let sm = self.scroll_metrics_for_pill_at(pill_left, pill_w, now);
+        let apps_w = self.app_strip_width_at(now, false);
+        let (apps_span, tray_span) = self.shell_island_spans(&sm, pill_left, pill_w, apps_w);
         let pill_left_px = (pill_left * dpi).round();
         let pill_top_px = (pill_top * dpi).round();
-        let pill_w_px = (pill_w * dpi).round().max(cap_w_px * 2.0 + 1.0);
+        let pill_w_px = (pill_w * dpi).round();
         let pill_h_px = (pill_h * dpi).round().max(1.0);
-        let center_w_px = (pill_w_px - cap_w_px * 2.0).max(1.0);
+        let to_pixels = |(left, right): (f32, f32)| {
+            let x_px = (left * dpi).round();
+            GlassRect {
+                x_px,
+                y_px: pill_top_px,
+                w_px: ((right * dpi).round() - x_px).max(1.0),
+                h_px: pill_h_px,
+                radius_px: self.pill_radius_dips * dpi,
+            }
+        };
+        let apps_rect = to_pixels(apps_span);
+        let tray_rect = tray_span.map(to_pixels);
         let glass_animating = self.is_animating() || self.resize_drag.is_some();
-        if let Some(ref mut glass) = self.spatial_glass {
-            glass.sync_rect_quantized(
-                pill_left_px,
-                pill_top_px,
-                pill_w_px,
-                pill_h_px,
-                self.pill_radius_dips * dpi,
+        if let Some(glass) = &mut self.spatial_glass {
+            glass.sync_rects(
+                apps_rect,
+                tray_rect,
                 dpi,
-                hide_x_px,
-                hide_y_px,
+                (hide_x_px, hide_y_px),
                 glass_animating,
             );
         }
-        self.pill
-            .left
-            .set_transform(1.0, 1.0, pill_left_px, pill_top_px);
-        self.pill
-            .center
-            .set_transform(center_w_px, 1.0, pill_left_px + cap_w_px, pill_top_px);
-        self.pill
-            .right
-            .set_transform(1.0, 1.0, pill_left_px + pill_w_px - cap_w_px, pill_top_px);
+        if self.settings.dock_shell_style == DockShellStyle::Bare {
+            self.pill.hide();
+        } else {
+            self.pill
+                .position(apps_rect.x_px, apps_rect.y_px, apps_rect.w_px);
+        }
+        if let Some(pill) = &self.pill_tray {
+            if let Some(rect) = tray_rect {
+                pill.position(rect.x_px, rect.y_px, rect.w_px);
+            } else {
+                pill.hide();
+            }
+        }
 
         let (_, icon_base_bottom, dot_top) = app_icon_vertical_metrics(pill_top, pill_h, icon_size);
-        let sm = self.scroll_metrics_for_pill_at(pill_left, pill_w, now);
 
         // 2. Shell buttons + divider share the horizontally clipped content coordinate space.
         let shell_top = pill_top + (pill_h - base) * 0.5;
@@ -209,8 +217,11 @@ impl DockState {
         let mut cursor_x = sm.apps_start_x;
         let slot_count = self.slots.len().min(self.slot_visuals.len());
         let slot_widths = self.slot_widths(now);
-        let dot_surf_w_px = (16.0 * dpi).ceil();
-        let dot_surf_h_px = (3.5 * dpi).ceil();
+        let (indicator_min, indicator_max, indicator_height, indicator_radius) =
+            indicator_dimensions(self.settings.active_indicator_style);
+        let dot_surf_w_px = (indicator_max * dpi).ceil();
+        let dot_surf_h_px = (indicator_height * dpi).ceil();
+        let bubble_px = (icon_container_size_dips(&self.settings) * dpi).ceil();
         for (idx, &slot_w) in slot_widths.iter().enumerate().take(slot_count) {
             let dragging_this = active_drag.is_some_and(|d| d.idx == idx);
             let press_factor = self.slots[idx].press_scale;
@@ -297,6 +308,15 @@ impl DockState {
                     sec.hide();
                 }
                 self.slot_visuals[idx].icon.hide();
+                for node in [
+                    &self.slot_visuals[idx].bg,
+                    &self.slot_visuals[idx].active_tile,
+                ]
+                .into_iter()
+                .flatten()
+                {
+                    node.hide();
+                }
                 self.slot_visuals[idx].dot.hide();
                 if let Some(badge) = &self.slot_visuals[idx].badge {
                     badge.hide();
@@ -386,6 +406,30 @@ impl DockState {
                 let presence = self.slots[idx].indicator_presence;
                 let active_t = self.slots[idx].indicator_active;
                 let attention = self.slots[idx].attention_active;
+                if self.slot_visuals[idx].bg.is_some()
+                    || self.slot_visuals[idx].active_tile.is_some()
+                {
+                    let bubble_scale = (pri_w / icon_size).max(0.01);
+                    let drawn = bubble_px * bubble_scale;
+                    let x = (ix + pri_w * 0.5) * dpi - drawn * 0.5;
+                    let y = (iy + pri_h * 0.5) * dpi - drawn * 0.5;
+                    if let Some(bg) = &self.slot_visuals[idx].bg {
+                        bg.set_rect_and_opacity(bubble_scale, bubble_scale, x, y, desired_opacity);
+                    }
+                    if let Some(tile) = &self.slot_visuals[idx].active_tile {
+                        if active_t > 0.01 {
+                            tile.set_rect_and_opacity(
+                                bubble_scale,
+                                bubble_scale,
+                                x,
+                                y,
+                                active_t * desired_opacity,
+                            );
+                        } else {
+                            tile.hide();
+                        }
+                    }
+                }
                 if presence <= 0.01 {
                     self.slot_visuals[idx].dot.hide();
                 } else {
@@ -401,7 +445,8 @@ impl DockState {
                         }
                         self.slot_visuals[idx].bound_dot_state = desired_dot;
                     }
-                    let vis_w_px = (6.0 + 10.0 * active_t) * dpi;
+                    let vis_w_px =
+                        (indicator_min + (indicator_max - indicator_min) * active_t) * dpi;
                     let clip_l = (dot_surf_w_px - vis_w_px) * 0.5;
                     let clip_r = clip_l + vis_w_px;
                     if let Some(ref clip) = self.slot_visuals[idx].dot_clip {
@@ -411,8 +456,8 @@ impl DockState {
                             0.0,
                             clip_r,
                             dot_surf_h_px,
-                            1.75 * dpi,
-                            1.75 * dpi,
+                            indicator_radius * dpi,
+                            indicator_radius * dpi,
                         );
                     }
                     let dot_scale = 0.5 + 0.5 * presence;
@@ -430,7 +475,8 @@ impl DockState {
                         (0.55 + 0.45 * active_t) * presence
                     };
                     let dx_px = (slot_center + slide_x) * dpi - dot_surf_w_px * 0.5 * dot_scale;
-                    let dy_px = (dot_top + 1.75) * dpi - dot_surf_h_px * 0.5 * dot_scale;
+                    let dy_px =
+                        (dot_top + indicator_height * 0.5) * dpi - dot_surf_h_px * 0.5 * dot_scale;
                     self.slot_visuals[idx].dot.set_rect_and_opacity(
                         dot_scale,
                         dot_scale,
@@ -535,7 +581,6 @@ impl DockState {
         // 4. Widgets inline right after apps and folder shortcuts.
         let widget_h = design::widget_height_dips(pill_h);
         let widget_top = pill_top + (pill_h - widget_h) * 0.5;
-        let apps_w = self.app_strip_width_at(now, false);
         let wg = widget_gap(&self.settings);
         let start_in_widgets = layout::start_strip_group(&self.settings)
             == layout::StartStripGroup::InWidgets
@@ -554,7 +599,7 @@ impl DockState {
                 widget_order.insert(to, moved);
             }
         }
-        let mut wx = sm.apps_start_x + if apps_w > 0.0 { apps_w + 8.0 } else { 0.0 };
+        let mut wx = self.widget_start_x(&sm, apps_w);
         for (slot_idx, &orig_idx) in widget_order.iter().enumerate() {
             if start_in_widgets && slot_idx == start_index {
                 wx += base + wg;
@@ -675,13 +720,17 @@ impl DockState {
                 self.tray_node.hide();
             }
 
-            let wdiv_x = right_cursor - 5.0;
-            self.widget_divider.set_transform(
-                1.0,
-                1.0,
-                (wdiv_x * dpi).round(),
-                (div_y * dpi).round(),
-            );
+            if tray_span.is_some_and(|(left, _)| right_cursor - 5.0 < left) {
+                self.widget_divider.hide();
+            } else {
+                let wdiv_x = right_cursor - 5.0;
+                self.widget_divider.set_transform(
+                    1.0,
+                    1.0,
+                    (wdiv_x * dpi).round(),
+                    (div_y * dpi).round(),
+                );
+            }
         } else {
             self.widget_divider.hide();
             self.tray_bg.hide();
@@ -1045,14 +1094,9 @@ impl DockState {
         }
         let key = slot.key.clone();
         let items = slot.windows.clone();
-        let (win_x, win_y, _, _) = self.last_window_rect.unwrap_or_else(|| {
-            compute_window_rect_with(
-                &self.settings,
-                self.slots.len(),
-                self.monitor.clone(),
-                &self.effective,
-            )
-        });
+        let (win_x, win_y, _, _) = self
+            .last_window_rect
+            .unwrap_or_else(|| self.window_rect_for_layout());
         let (_, pill_top, _, _) = self.live_pill_geometry();
         let profile = layout::size_profile(&self.settings);
         let effective_max =

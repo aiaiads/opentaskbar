@@ -5,6 +5,7 @@
 // Legacy lint debt in this module; new code must satisfy the workspace lints.
 #![allow(clippy::map_unwrap_or, clippy::struct_excessive_bools)]
 use crate::dock::*;
+use opentaskbar_core::settings::{DockShellStyle, GlassRimStyle};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -296,6 +297,8 @@ pub struct StackDragState {
 }
 
 pub struct SlotVisuals {
+    pub bg: Option<VisualNode>,
+    pub(crate) active_tile: Option<VisualNode>,
     pub(crate) secondary_icon: Option<VisualNode>,
     pub(crate) icon: VisualNode,
     pub(crate) dot: VisualNode,
@@ -460,6 +463,9 @@ pub struct DockState {
     pub(crate) dcomp: DcompEngine,
     pub(crate) spatial_glass: Option<design::spatial_glass::SpatialGlassHost>,
     pub(crate) pill: PillNodes,
+    pub pill_tray: Option<PillNodes>,
+    pub(crate) icon_bubble: Option<IDCompositionSurface>,
+    pub(crate) active_tile: Option<IDCompositionSurface>,
     pub(crate) shell_bgs: [VisualNode; 3],
     pub(crate) shell_icons: [VisualNode; 3],
     pub(crate) shell_bg_hover: IDCompositionSurface,
@@ -695,10 +701,7 @@ impl DockState {
         let pill_h = pill_height_dips(&settings);
         // `IconPack.CornerRadius` = 16/19/22 per profile; an explicit user
         // override in settings still wins.
-        let radius = settings
-            .dock_corner_radius
-            .map(|r| r.clamp(0, 32) as f32)
-            .unwrap_or(profile.radius);
+        let radius = design::shell_style::resolve_dock_corner_radius(&settings, pill_h);
 
         let pal = design::palette(is_dark);
         let (pill_rgb, bd_rgb, hover_rgb, press_rgb, div_rgb, dot_act_rgb) = if is_dark {
@@ -728,11 +731,12 @@ impl DockState {
             is_dark,
             false,
         );
-        let spatial_glass = if glass_cfg.enabled {
-            design::spatial_glass::SpatialGlassHost::attach(hwnd, false, glass_cfg)
-        } else {
-            None
-        };
+        let spatial_glass =
+            if glass_cfg.enabled && settings.dock_shell_style != DockShellStyle::Bare {
+                design::spatial_glass::SpatialGlassHost::attach(hwnd, false, glass_cfg)
+            } else {
+                None
+            };
         let glass_host_active = spatial_glass
             .as_ref()
             .is_some_and(design::spatial_glass::SpatialGlassHost::is_enabled);
@@ -773,7 +777,7 @@ impl DockState {
             (user_bd.0, user_bd.1, user_bd.2, bd_alpha),
             dpi,
             settings.dock_border_thickness.clamp(0.0, 8.0) as f32,
-            true_black,
+            true_black || settings.glass_rim_style == GlassRimStyle::None,
         )?;
 
         let shell_px = (base * dpi).ceil() as u32;
@@ -844,6 +848,8 @@ impl DockState {
             se_h_px,
             radius * dpi,
             pill_rgb,
+            settings.dock_shell_style != DockShellStyle::Bare
+                && settings.dock_background != SurfaceBackground::None,
             is_dark,
             false,
             dpi,
@@ -854,6 +860,8 @@ impl DockState {
             se_h_px,
             radius * dpi,
             pill_rgb,
+            settings.dock_shell_style != DockShellStyle::Bare
+                && settings.dock_background != SurfaceBackground::None,
             is_dark,
             true,
             dpi,
@@ -864,6 +872,8 @@ impl DockState {
             se_h_px,
             radius * dpi,
             pill_rgb,
+            settings.dock_shell_style != DockShellStyle::Bare
+                && settings.dock_background != SurfaceBackground::None,
             is_dark,
             false,
             dpi,
@@ -874,6 +884,8 @@ impl DockState {
             se_h_px,
             radius * dpi,
             pill_rgb,
+            settings.dock_shell_style != DockShellStyle::Bare
+                && settings.dock_background != SurfaceBackground::None,
             is_dark,
             true,
             dpi,
@@ -1010,6 +1022,9 @@ impl DockState {
             dcomp,
             spatial_glass,
             pill,
+            pill_tray: None,
+            icon_bubble: None,
+            active_tile: None,
             shell_bgs,
             shell_icons,
             shell_bg_hover,
@@ -1158,9 +1173,26 @@ impl DockState {
         state.sample_oled_inputs();
         state.rebuild_theme_surfaces();
         state.refresh_widgets();
+        state.sync_window_bounds();
         state.request_missing_icons();
         state.update_visuals();
         state.spawn_vsync_thread();
         Ok(state)
+    }
+}
+
+pub(crate) fn icon_container_size_dips(settings: &DockSettings) -> f32 {
+    let profile = layout::size_profile(settings);
+    (profile.icon + 8.0).min(profile.cell)
+}
+
+pub(crate) fn indicator_dimensions(
+    style: opentaskbar_core::settings::ActiveIndicatorStyle,
+) -> (f32, f32, f32, f32) {
+    use opentaskbar_core::settings::ActiveIndicatorStyle;
+    match style {
+        ActiveIndicatorStyle::Dot => (6.0, 16.0, 3.5, 1.75),
+        ActiveIndicatorStyle::Bar => (12.0, 24.0, 3.8, 1.1),
+        ActiveIndicatorStyle::Tile => (5.0, 10.0, 2.5, 1.25),
     }
 }

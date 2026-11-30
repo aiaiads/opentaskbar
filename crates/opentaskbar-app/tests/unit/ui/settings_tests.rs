@@ -548,6 +548,7 @@ fn dock_hide_toggle_target_rows_match_search_row_ids() {
         include_str!("../../../src/ui/settings/pages/themes/accent.rs"),
         include_str!("../../../src/ui/settings/pages/themes/brush_picker.rs"),
         include_str!("../../../src/ui/settings/pages/themes/cards.rs"),
+        include_str!("../../../src/ui/settings/pages/themes/gallery.rs"),
         include_str!("../../../src/ui/settings/pages/themes/page.rs"),
         include_str!("../../../src/ui/settings/pages/themes/presets.rs"),
         include_str!("../../../src/ui/settings/pages/themes/studio.rs"),

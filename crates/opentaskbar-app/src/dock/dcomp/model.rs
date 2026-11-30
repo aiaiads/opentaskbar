@@ -710,6 +710,23 @@ pub struct PillNodes {
     pub cap_w_px: f32,
 }
 
+impl PillNodes {
+    pub(crate) fn position(&self, x: f32, y: f32, width: f32) {
+        let cap = self.cap_w_px.min((width - 1.0).max(0.0) * 0.5);
+        let scale = cap / self.cap_w_px;
+        self.left.set_transform(scale, 1.0, x, y);
+        self.center
+            .set_transform((width - 2.0 * cap).max(1.0), 1.0, x + cap, y);
+        self.right.set_transform(scale, 1.0, x + width - cap, y);
+    }
+
+    pub(crate) fn hide(&self) {
+        self.left.hide();
+        self.center.hide();
+        self.right.hide();
+    }
+}
+
 pub struct DcompEngine {
     pub(crate) dirty: Rc<Cell<bool>>,
     pub(crate) root_alpha: Cell<Option<f32>>,

@@ -5,6 +5,9 @@
 // Legacy lint debt in this module; new code must satisfy the workspace lints.
 #![allow(clippy::map_unwrap_or, clippy::redundant_closure_for_method_calls)]
 use crate::dock::*;
+use opentaskbar_core::settings::{
+    ActiveIndicatorStyle, DockCornerStyle, DockShellStyle, GlassRimStyle, IconContainerStyle,
+};
 
 impl DockState {
     pub(crate) fn compute_target_fps(settings: &DockSettings, device_name: &str) -> u32 {
@@ -435,6 +438,11 @@ impl DockState {
         self.dcomp.add_child(&self.dcomp.root, &self.pill.left);
         self.dcomp.add_child(&self.dcomp.root, &self.pill.center);
         self.dcomp.add_child(&self.dcomp.root, &self.pill.right);
+        if let Some(pill) = &self.pill_tray {
+            for node in [&pill.left, &pill.center, &pill.right] {
+                self.dcomp.add_child(&self.dcomp.root, node);
+            }
+        }
         self.pill_scroll_container.remove_all_children();
         self.dcomp
             .add_child(&self.dcomp.root, &self.pill_scroll_container);
@@ -464,6 +472,8 @@ impl DockState {
                 dot.hide();
                 badge.hide();
                 self.slot_visuals.push(SlotVisuals {
+                    bg: None,
+                    active_tile: None,
                     secondary_icon: Some(secondary_icon),
                     icon,
                     dot,
@@ -485,7 +495,23 @@ impl DockState {
         }
         self.slot_visuals.truncate(self.slots.len());
 
-        for sv in &self.slot_visuals {
+        for sv in &mut self.slot_visuals {
+            for (node, surface) in [
+                (&mut sv.bg, &self.icon_bubble),
+                (&mut sv.active_tile, &self.active_tile),
+            ] {
+                if let Some(surface) = surface {
+                    if node.is_none() {
+                        *node = self.dcomp.create_node().ok();
+                    }
+                    if let Some(node) = node {
+                        node.set_content(Some(surface));
+                        self.scroll_container.add_child(node);
+                    }
+                } else {
+                    *node = None;
+                }
+            }
             // Secondary group-member icon sits behind the primary icon in z-order.
             if let Some(sec) = &sv.secondary_icon {
                 self.scroll_container.add_child(sec);
@@ -657,29 +683,30 @@ impl DockState {
     /// not fit the available pill width compact lowest-priority first (`ShrinkPriority`
     /// bias), before the dock falls back to scroll chevrons. Returns `true` on change.
     pub(crate) fn update_widget_shrink(&mut self) -> bool {
-        let next = if self.widget_visuals.is_empty() || full_width_active(&self.settings) {
-            HashMap::new()
-        } else {
-            let full: Vec<(&'static str, f32)> = self
-                .widget_visuals
-                .iter()
-                .map(|wv| (wv.id, self.widget_full_width_for(wv.id)))
-                .collect();
-            let full_sum: f32 = full.iter().map(|(_, w)| *w).sum();
-            let current_sum: f32 = self.widget_visuals.iter().map(|wv| wv.width_dips).sum();
-            let natural = self.rest_content_width_at(Instant::now()) - current_sum + full_sum;
-            let mon_w = self.mon_w_dips();
-            let available = self
-                .effective
-                .width_dips
-                .map_or(mon_w - 16.0, |w| w.min(mon_w - 16.0))
-                .max(200.0);
-            widget_shrink_factors(
-                &full,
-                natural - available,
-                self.settings.shrink_priority_bias(),
-            )
-        };
+        let next =
+            if self.widget_visuals.is_empty() || layout::themed_full_width_active(&self.settings) {
+                HashMap::new()
+            } else {
+                let full: Vec<(&'static str, f32)> = self
+                    .widget_visuals
+                    .iter()
+                    .map(|wv| (wv.id, self.widget_full_width_for(wv.id)))
+                    .collect();
+                let full_sum: f32 = full.iter().map(|(_, w)| *w).sum();
+                let current_sum: f32 = self.widget_visuals.iter().map(|wv| wv.width_dips).sum();
+                let natural = self.rest_content_width_at(Instant::now()) - current_sum + full_sum;
+                let mon_w = self.mon_w_dips();
+                let available = self
+                    .effective
+                    .width_dips
+                    .map_or(mon_w - 16.0, |w| w.min(mon_w - 16.0))
+                    .max(200.0);
+                widget_shrink_factors(
+                    &full,
+                    natural - available,
+                    self.settings.shrink_priority_bias(),
+                )
+            };
         if next == self.widget_shrink {
             return false;
         }
@@ -929,8 +956,12 @@ impl DockState {
                 .map(|color| (color.r, color.g, color.b))
                 .unwrap_or(legacy)
         };
-        let radius = if self.settings.dock_corner_radius.is_some() {
-            self.settings.corner_radius_dips()
+        let resolved_radius =
+            design::shell_style::resolve_dock_corner_radius(&self.settings, pill_h);
+        let radius = if self.settings.dock_corner_style != DockCornerStyle::Theme
+            || self.settings.dock_corner_radius.is_some()
+        {
+            resolved_radius
         } else {
             // Theme pack / editor `DockRadius` wins over the size profile.
             dcomp::custom_token_radius(&["DockRadius"])
@@ -942,11 +973,15 @@ impl DockState {
                         .filter(|value| (*value - 20.0).abs() > 0.5) // stock reference radius
                 })
                 .map(|value| value.clamp(0.0, 32.0))
-                .unwrap_or_else(|| self.settings.corner_radius_dips())
+                .unwrap_or(resolved_radius)
         };
         self.pill_radius_dips = radius;
         // OLED care can force `TrueBlack` (low battery / Night Light triggers).
-        let dock_background = self.effective_background();
+        let dock_background = if self.settings.dock_shell_style == DockShellStyle::Bare {
+            SurfaceBackground::None
+        } else {
+            self.effective_background()
+        };
         // Running / active indicator dots follow `IndicatorBrush` and
         // `IndicatorForegroundBrush` (or the accent) of an active theme pack.
         let indicator_rgb = |keys: &[&str]| {
@@ -976,7 +1011,12 @@ impl DockState {
                 (0x18, 0x18, 0x1b, 0.95),
             )
         };
-        let dot_act_rgb = dot_act_theme.or(dot_run_theme).unwrap_or(dot_act_rgb);
+        let accent = themed_rgb("AccentBrush", design::palette(is_dark).accent);
+        let dot_act_rgb = if self.settings.active_indicator_style == ActiveIndicatorStyle::Dot {
+            dot_act_theme.or(dot_run_theme).unwrap_or(dot_act_rgb)
+        } else {
+            rgba(accent, 1.0)
+        };
 
         let mut glass_cfg = design::spatial_glass::SpatialGlassConfig::from_settings(
             &self.settings,
@@ -996,6 +1036,9 @@ impl DockState {
             } else {
                 self.spatial_glass =
                     design::spatial_glass::SpatialGlassHost::attach(self.hwnd, false, glass_cfg);
+                if let Some(glass) = &mut self.spatial_glass {
+                    glass.set_opacity(self.ambient_opacity * self.hide_opacity_applied);
+                }
             }
         } else {
             self.spatial_glass = None;
@@ -1042,17 +1085,60 @@ impl DockState {
         } else {
             (pill_rgb.0, pill_rgb.1, pill_rgb.2)
         };
-        if let Ok(pill) = self.dcomp.create_pill_nodes(
-            radius * dpi,
-            pill_h * dpi,
-            (pill_bg.0, pill_bg.1, pill_bg.2, bg_alpha),
-            (user_bd.0, user_bd.1, user_bd.2, bd_alpha),
-            dpi,
-            self.settings.dock_border_thickness.clamp(0.0, 8.0) as f32,
-            true_black,
-        ) {
+        let create_pill = || {
+            self.dcomp.create_pill_nodes(
+                radius * dpi,
+                pill_h * dpi,
+                (pill_bg.0, pill_bg.1, pill_bg.2, bg_alpha),
+                (user_bd.0, user_bd.1, user_bd.2, bd_alpha),
+                dpi,
+                self.settings.dock_border_thickness.clamp(0.0, 8.0) as f32,
+                true_black || self.settings.glass_rim_style == GlassRimStyle::None,
+            )
+        };
+        if let Ok(pill) = create_pill() {
             self.pill = pill;
         }
+        self.pill_tray = if self.settings.dock_shell_style == DockShellStyle::SplitIslands {
+            create_pill().ok()
+        } else {
+            None
+        };
+        let bubble_px = (icon_container_size_dips(&self.settings) * dpi).ceil() as u32;
+        let bubble_radius = match self.settings.dock_corner_style {
+            DockCornerStyle::Capsule
+                if self.settings.active_shell_preset.as_deref() == Some("os26_liquid_glass") =>
+            {
+                15.0 * dpi
+            }
+            DockCornerStyle::Capsule => bubble_px as f32 * 0.5,
+            DockCornerStyle::Squircle => 15.0 * dpi,
+            DockCornerStyle::Subtle => 7.0 * dpi,
+            DockCornerStyle::Theme => 10.0 * dpi,
+        };
+        self.icon_bubble = match self.settings.icon_container_style {
+            IconContainerStyle::None => None,
+            style => self
+                .dcomp
+                .create_icon_bubble_surface(
+                    bubble_px,
+                    bubble_radius,
+                    pill_rgb,
+                    self.settings.icon_container_opacity as f32,
+                    style == IconContainerStyle::FrostedBubble,
+                )
+                .ok(),
+        };
+        self.active_tile = (self.settings.active_indicator_style == ActiveIndicatorStyle::Tile)
+            .then(|| {
+                self.dcomp.create_rounded_rect_surface(
+                    bubble_px,
+                    bubble_px,
+                    bubble_radius,
+                    rgba(accent, 0.25),
+                )
+            })
+            .and_then(Result::ok);
         let shell_px = (base * dpi).ceil() as u32;
         let shell_accent = design::palette(is_dark).accent;
         if let Ok(s) = self.dcomp.create_shell_pill_surface(
@@ -1104,6 +1190,7 @@ impl DockState {
             se_h_px,
             radius * dpi,
             pill_rgb,
+            dock_background != SurfaceBackground::None,
             is_dark,
             false,
             dpi,
@@ -1116,6 +1203,7 @@ impl DockState {
             se_h_px,
             radius * dpi,
             pill_rgb,
+            dock_background != SurfaceBackground::None,
             is_dark,
             true,
             dpi,
@@ -1128,6 +1216,7 @@ impl DockState {
             se_h_px,
             radius * dpi,
             pill_rgb,
+            dock_background != SurfaceBackground::None,
             is_dark,
             false,
             dpi,
@@ -1140,6 +1229,7 @@ impl DockState {
             se_h_px,
             radius * dpi,
             pill_rgb,
+            dock_background != SurfaceBackground::None,
             is_dark,
             true,
             dpi,
@@ -1182,19 +1272,21 @@ impl DockState {
         } else {
             &self.bin_empty_surf
         }));
-        let dot_h_px = (3.5 * dpi).ceil() as u32;
+        let (_, dot_max, dot_height, dot_radius) =
+            indicator_dimensions(self.settings.active_indicator_style);
+        let dot_h_px = (dot_height * dpi).ceil() as u32;
         if let Ok(s) = self.dcomp.create_rounded_rect_surface(
-            (16.0 * dpi).ceil() as u32,
+            (dot_max * dpi).ceil() as u32,
             dot_h_px,
-            1.75 * dpi,
+            dot_radius * dpi,
             dot_act_rgb,
         ) {
             self.dot_active = s;
         }
         if let Ok(s) = self.dcomp.create_rounded_rect_surface(
-            (16.0 * dpi).ceil() as u32,
+            (dot_max * dpi).ceil() as u32,
             dot_h_px,
-            1.75 * dpi,
+            dot_radius * dpi,
             (0xff, 0x9f, 0x0a, 1.0),
         ) {
             self.dot_attention = s;
