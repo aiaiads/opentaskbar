@@ -20,13 +20,15 @@ function Invoke-PortableStep($Context, [string]$TargetRuntime) {
         throw "Expected Rust binary not found: $built"
     }
     $finalExe = Join-Path $Context.OutputDir "OpenTaskbar-$arch.exe"
-    Copy-Item -LiteralPath $built -Destination $finalExe -Force
+    $temporaryExe = "$finalExe.$([guid]::NewGuid().ToString('N')).tmp.exe"
+    try {
+    Copy-Item -LiteralPath $built -Destination $temporaryExe -Force
 
     # Compress with UPX --best (lossless, ~70% size reduction).
     $upx = Join-Path $Context.Root 'tools\upx\upx.exe'
     if (Test-Path -LiteralPath $upx -PathType Leaf) {
         Write-Host "Compressing $finalExe with UPX --best..." -ForegroundColor Cyan
-        & $upx --best $finalExe | Out-Host
+        & $upx --best $temporaryExe | Out-Host
         if ($LASTEXITCODE -ne 0) { throw "UPX compression failed for $finalExe." }
         Write-Host "UPX compression complete: $finalExe" -ForegroundColor Green
     } else {
@@ -38,7 +40,11 @@ function Invoke-PortableStep($Context, [string]$TargetRuntime) {
         Remove-Item -LiteralPath $legacyWatchdog -Force
     }
     Write-Host "Portable EXE ready: $finalExe (watchdog embedded)." -ForegroundColor Green
-    Assert-PayloadArchitecture -Path $finalExe -Runtime $TargetRuntime
+    Assert-PayloadArchitecture -Path $temporaryExe -Runtime $TargetRuntime
+    Move-Item -LiteralPath $temporaryExe -Destination $finalExe -Force
+    } finally {
+        Remove-Item -LiteralPath $temporaryExe -Force -ErrorAction SilentlyContinue
+    }
     [void]$Context.BuiltRuntimes.Add($TargetRuntime)
     return $finalExe
 }
@@ -86,7 +92,7 @@ function Invoke-MsiStep($Context, [string]$TargetRuntime) {
     if ($LASTEXITCODE -ne 0) { throw "wix build failed with exit code $LASTEXITCODE." }
     if (-not (Test-Path -LiteralPath $msiPath -PathType Leaf)) { throw "WiX did not produce $msiPath" }
 
-    $transformTemp = Join-Path $Context.MsiDir "transform-build-$arch"
+    $transformTemp = Join-Path $Context.MsiDir "transform-build-$arch-$([guid]::NewGuid().ToString('N'))"
     if (Test-Path -LiteralPath $transformTemp) { Remove-Item -LiteralPath $transformTemp -Recurse -Force }
     New-Item -ItemType Directory -Path $transformTemp -Force | Out-Null
     try {
@@ -131,9 +137,10 @@ function Invoke-MsixStep($Context, [string]$TargetRuntime) {
         Select-Object -Last 1 -ExpandProperty FullName
     if (-not $makeAppx) { throw "makeappx.exe not found. Install the Windows 10/11 SDK." }
 
-    $stagingDir = Join-Path $Context.MsixDir "staging-$arch"
+    $stagingDir = Join-Path $Context.MsixDir "staging-$arch-$([guid]::NewGuid().ToString('N'))"
     if (Test-Path -LiteralPath $stagingDir) { Remove-Item -LiteralPath $stagingDir -Recurse -Force }
     New-Item -ItemType Directory -Path $stagingDir -Force | Out-Null
+    try {
     Copy-Item -LiteralPath $exe -Destination (Join-Path $stagingDir 'OpenTaskBar.exe') -Force
     Copy-Item -LiteralPath $assetsDir -Destination (Join-Path $stagingDir 'Assets') -Recurse -Force
     Copy-Item -LiteralPath (Join-Path $Context.Root 'README.md') -Destination (Join-Path $stagingDir 'README.md') -Force
@@ -168,6 +175,9 @@ function Invoke-MsixStep($Context, [string]$TargetRuntime) {
     }
     Write-Host "MSIX ready: $msixPath" -ForegroundColor Green
     return $msixPath
+    } finally {
+        Remove-Item -LiteralPath $stagingDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
 }
 
 function Invoke-PackageStep($Context) {
@@ -179,6 +189,10 @@ function Invoke-PackageStep($Context) {
         if (-not (Test-Path -LiteralPath $input -PathType Leaf)) { throw "Missing packaging input: $input" }
     }
     $crateVersion = Get-CargoVersion -ManifestPath (Join-Path $Context.Root 'Cargo.toml')
+    $localeCount = Assert-ReleaseLocaleParity -Root $Context.Root
+    foreach ($arch in @('x64', 'x86')) {
+        Assert-PayloadArchitecture -Path (Join-Path $Context.OutputDir "OpenTaskbar-$arch.exe") -Runtime "win-$arch"
+    }
 
     # Remove only artifacts owned by this step so repeated runs are reproducible.
     Get-ChildItem -LiteralPath $Context.OutputDir -File -Filter "OpenTaskbar-$($Context.Tag)-*" | Remove-Item -Force
@@ -271,7 +285,7 @@ function Invoke-PackageStep($Context) {
         prerelease = [bool]$Context.Prerelease; commit = $Context.Commit
         checksumsFile = 'checksums.txt'; assets = @($assets)
         rustPort = [ordered]@{
-            manifest = 'Cargo.toml'; crateVersion = $crateVersion; locales = 14; keyParity = $true
+            manifest = 'Cargo.toml'; crateVersion = $crateVersion; locales = $localeCount; keyParity = $true
             watchdog = [ordered]@{
                 embedded = $true; architectureValidatedBy = 'crates/opentaskbar-shell/build.rs'
                 runtimeExtraction = 'shared app-data directory for crash recovery'

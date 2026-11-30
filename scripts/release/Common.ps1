@@ -158,4 +158,24 @@ function Get-YamlValues([string[]]$Lines, [string]$Prefix) {
         ForEach-Object { $_.Substring($Prefix.Length).Trim() })
 }
 
+function Assert-ReleaseLocaleParity([string]$Root) {
+    $catalogs = @(Get-ChildItem -LiteralPath (Join-Path $Root 'crates/opentaskbar-core/locales') -Filter '*.json' -File)
+    $reference = $catalogs | Where-Object BaseName -eq 'en-US'
+    if (-not $reference) { throw 'Missing en-US locale.' }
+    function Get-CatalogKeys($Catalog) {
+        $data = Get-Content -Raw -LiteralPath $Catalog.FullName | ConvertFrom-Json -AsHashtable
+        foreach ($category in $data.Keys) {
+            foreach ($key in $data[$category].Keys) { "$category.$key" }
+        }
+    }
+    $expected = @(Get-CatalogKeys $reference | Sort-Object -CaseSensitive)
+    foreach ($catalog in $catalogs) {
+        $actual = @(Get-CatalogKeys $catalog | Sort-Object -CaseSensitive)
+        if (Compare-Object $expected $actual -CaseSensitive) {
+            throw "Locale key parity failed: $($catalog.Name)"
+        }
+    }
+    return $catalogs.Count
+}
+
 #endregion
