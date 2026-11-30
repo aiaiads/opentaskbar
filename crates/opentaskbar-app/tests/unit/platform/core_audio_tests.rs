@@ -1,5 +1,8 @@
 use super::*;
 
+// Both endpoint-event tests push to and drain the same process-wide queue.
+static ENDPOINT_EVENT_TEST_LOCK: Mutex<()> = Mutex::new(());
+
 #[test]
 fn matcher_scores_aumid_and_executable() {
     assert_eq!(match_score("chrome", None, "chrome", None), 1);
@@ -11,6 +14,7 @@ fn matcher_scores_aumid_and_executable() {
 
 #[test]
 fn device_events_are_consumed_and_bump_generation() {
+    let _guard = ENDPOINT_EVENT_TEST_LOCK.lock().unwrap();
     let before = device_generation();
     push_event(AudioEventKind::DeviceAdded, &PCWSTR::null());
     assert!(device_generation() > before);
@@ -116,9 +120,8 @@ fn app_session_setters_reject_invalid_ids_without_com() {
 
 #[test]
 fn endpoint_events_are_queued_for_widgets() {
-    let before = take_events().len();
+    let _guard = ENDPOINT_EVENT_TEST_LOCK.lock().unwrap();
     push_event(AudioEventKind::DeviceAdded, &PCWSTR::null());
     assert!(!take_events().is_empty());
     assert!(take_events().is_empty());
-    let _ = before;
 }
