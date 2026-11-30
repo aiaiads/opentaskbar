@@ -121,5 +121,5 @@ fn locale_key_counts_stay_at_the_contract_value() {
 fn unsupported_cultures_fall_back_without_panicking() {
     assert_eq!(i18n::tr("xx-YY", "Settings"), "Settings");
     assert_eq!(i18n::key_count("xx-YY"), 0);
-    assert!(i18n::keys("xx-YY").is_empty());
+    assert_eq!(i18n::keys("xx-YY"), [] as [std::string::String; 0]);
 }
