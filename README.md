@@ -2,7 +2,10 @@
 
 <div align="center">
 
-**A dock for Windows, like the one on macOS.**
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="resources/assets/brand/readme-cover-transparent-dark.svg" />
+  <img src="resources/assets/brand/readme-cover-transparent-light.svg" alt="OpenTaskbar — A dock for Windows, like the one on macOS." width="100%" />
+</picture>
 
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011-0078D6?style=flat-square&logo=windows)](https://github.com/alztrk/opentaskbar)
 [![Runtime](https://img.shields.io/badge/Rust-1.95%2B-orange?style=flat-square&logo=rust)](https://github.com/alztrk/opentaskbar)
