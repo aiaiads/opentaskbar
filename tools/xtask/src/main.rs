@@ -2,8 +2,8 @@
 //!
 //! Cross-cutting repository checks live here so they share one source of truth
 //! with the Rust workspace: locale parity, release version, portable EXE,
-//! package-manager manifests and the MSI installer contract. Publishing and
-//! packaging orchestration stays in PowerShell.
+//! package-manager manifests and the MSI installer contract. The release
+//! command handles native packaging; CI controls publication.
 // Gate tooling deliberately fails fast on malformed manifests/input files and ignores
 // best-effort cleanup Results; library crates keep the stricter panic-free policy.
 #![allow(
@@ -12,6 +12,9 @@
     clippy::let_underscore_must_use,
     clippy::let_underscore_untyped
 )]
+// The existing workspace ZIP and JSON dependencies transitively require two syn
+// majors. cargo-deny still reports multiple versions and checks advisories.
+#![allow(clippy::multiple_crate_versions)]
 
 mod guards;
 mod i18n_lint;
@@ -21,6 +24,7 @@ mod manifests;
 mod msi;
 mod policy;
 mod portable;
+mod release;
 mod version;
 
 use std::path::{Path, PathBuf};
@@ -66,6 +70,7 @@ fn flag(args: &[String], name: &str) -> bool {
 }
 
 fn usage() {
+    eprintln!("Usage: cargo xtask release --help");
     eprintln!(
         "Usage: cargo xtask gate <locale|i18n|version|portable|manifests|msi|policy> [options]"
     );
@@ -114,6 +119,15 @@ fn run_gate(args: &[String]) -> Result<String, Vec<String>> {
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("release") {
+        return match release::run(&args[1..]) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("release: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     if args.first().map(String::as_str) != Some("gate") {
         usage();
         return ExitCode::FAILURE;
