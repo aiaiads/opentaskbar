@@ -1496,7 +1496,7 @@ impl DcompEngine {
                         rect(pad_l + 20.0, 0.0, width_dips - 6.0, height_dips - 3.0),
                         if silent { &s_brush } else { &p_brush },
                     );
-                    draw_chip_ratio(*volume as f32 / 100.0, if *muted { pal.text_secondary } else { pal.accent })?;
+                    // The audio chip shows the speaker glyph and percentage only; no meter bar.
                 }
                 WidgetChipSpec::QuickSettings { pills } => {
                     draw_card(border_rgb)?;

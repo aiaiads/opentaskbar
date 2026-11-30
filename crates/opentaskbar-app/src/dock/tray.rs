@@ -1031,15 +1031,11 @@ pub(super) fn open_background_apps_flyout(
             MenuEntry::Separator,
             MenuEntry::destructive(3, MenuIcon::Power, loc::t("Terminate")),
         ];
-        // Expose the target's own `GetMenu` / `GetSystemMenu` commands (reference
-        // `ApplicationWindowMenu`) as a submenu of this row's custom context menu.
+        // The target's own `GetMenu` / `GetSystemMenu` commands are shown inline
+        // (not behind a "System menu" submenu) when the custom menu is in use.
         if !native_items.is_empty() {
             entries.push(MenuEntry::Separator);
-            entries.push(MenuEntry::submenu(
-                MenuIcon::Terminal,
-                loc::t("SystemMenu"),
-                native_items,
-            ));
+            entries.extend(native_items);
         }
         let chosen = menu::with_explicit_menu_origin(click_point, None, || {
             menu::show_popup_menu_with_anchor(

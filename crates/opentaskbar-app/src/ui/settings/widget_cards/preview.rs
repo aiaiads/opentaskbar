@@ -587,22 +587,13 @@ impl SettingsView {
                     "\u{E995}"
                 };
                 let display_pct = if muted { 0 } else { volume };
-                let ratio = if silent {
-                    0.0
-                } else {
-                    (volume as f32 / 100.0).clamp(0.0, 1.0)
-                };
                 let col = if silent { sub } else { fg };
-                chip(
-                    vcol(3.0)
-                        .child(hrow(6.0).child(icon_glyph(glyph, 13.0, col)).child(txt_w(
-                            12.0,
-                            gpui::FontWeight::SEMIBOLD,
-                            col,
-                            loc::t_fmt("OpacityPercent", &[&display_pct.to_string()]),
-                        )))
-                        .child(mini_bar(ratio, pal.widget_blue, 52.0)),
-                )
+                chip(hrow(6.0).child(icon_glyph(glyph, 13.0, col)).child(txt_w(
+                    12.0,
+                    gpui::FontWeight::SEMIBOLD,
+                    col,
+                    loc::t_fmt("OpacityPercent", &[&display_pct.to_string()]),
+                )))
             }
             WidgetChipSpec::QuickSettings { pills } => chip(hrow(4.0).children(
                 pills.into_iter().enumerate().map(|(i, (glyph, active))| {
