@@ -1176,7 +1176,7 @@ mod chip_behavior_tests {
         let (primary_rows, _) = build_storage_chip_drives(&drives, true, false);
         assert_eq!(primary_rows.len(), 1);
         assert_eq!(primary_rows[0].0, "C:");
-        assert!(!primary_rows[0].1.is_empty());
+        assert_ne!(primary_rows[0].1, "");
 
         // Normal density: shows both C: and D: with full `free / total` capacity pair.
         let (full_rows, _) = build_storage_chip_drives(&drives, false, false);

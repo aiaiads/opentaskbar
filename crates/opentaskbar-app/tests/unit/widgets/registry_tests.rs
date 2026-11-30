@@ -18,7 +18,7 @@ fn builtin_table_is_the_only_metadata_source() {
     for w in BUILTINS {
         assert!(seen.insert(w.id), "duplicate widget id {}", w.id);
         assert!(w.width_dips >= 48.0);
-        assert!(!loc::t(w.name_key).is_empty());
+        assert_ne!(loc::t(w.name_key), "");
     }
     assert!(seen.contains("showdesktop"));
 }

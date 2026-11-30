@@ -46,7 +46,7 @@ fn filter_is_case_insensitive_and_matches_every_token() {
     assert_eq!(filter_dropdown_options(&opts, "ANKARA"), vec![0]);
     assert_eq!(filter_dropdown_options(&opts, "  an  "), vec![0, 1, 3]);
     assert_eq!(filter_dropdown_options(&opts, "an ar"), vec![0]);
-    assert!(filter_dropdown_options(&opts, "istanbul").is_empty());
+    assert_eq!(filter_dropdown_options(&opts, "istanbul"), [] as [usize; 0]);
 }
 
 #[test]
@@ -57,9 +57,9 @@ fn turkish_dotless_and_dotted_i_are_distinct() {
     assert_eq!(fold_search_text("ı"), "ı");
     assert_eq!(filter_dropdown_options(&opts, "İstanbul"), vec![0]);
     assert_eq!(filter_dropdown_options(&opts, "i̇stanbul"), vec![0]);
-    assert!(filter_dropdown_options(&opts, "ıstanbul").is_empty());
+    assert_eq!(filter_dropdown_options(&opts, "ıstanbul"), [] as [usize; 0]);
     assert_eq!(filter_dropdown_options(&opts, "istanbul"), vec![1]);
-    assert!(filter_dropdown_options(&opts, "ısparta").is_empty());
+    assert_eq!(filter_dropdown_options(&opts, "ısparta"), [] as [usize; 0]);
 }
 
 #[test]
