@@ -165,7 +165,9 @@ pub fn run_settings_window() {
                     cx.activate(true);
                 }
                 Err(error) => {
-                    opentaskbar_core::log::error(format!("Settings: window creation failed: {error}"));
+                    opentaskbar_core::log::error(format!(
+                        "Settings: window creation failed: {error}"
+                    ));
                     cx.quit();
                 }
             }

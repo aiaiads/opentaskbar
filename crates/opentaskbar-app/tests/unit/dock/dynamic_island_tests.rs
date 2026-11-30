@@ -628,7 +628,10 @@ fn strip_layout_packs_widgets_side_by_side_within_budget() {
     for page in &odd {
         assert!(group_content_width(&[f32::NAN, f32::INFINITY, -4.0], page, 0.0).is_finite());
     }
-    assert_eq!(pack_strip_pages(&[], 400.0, STRIP_GAP_DIPS), [] as [std::vec::Vec<usize>; 0]);
+    assert_eq!(
+        pack_strip_pages(&[], 400.0, STRIP_GAP_DIPS),
+        [] as [std::vec::Vec<usize>; 0]
+    );
     assert_eq!(paged_groups(3), vec![vec![0], vec![1], vec![2]]);
 }
 

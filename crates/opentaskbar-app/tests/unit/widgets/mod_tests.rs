@@ -651,7 +651,10 @@ fn direct_clicks_open_flyout_for_all_flyout_widgets() {
     assert!(!widget_has_flyout("bluetoothbattery"));
     assert_eq!(
         runtime.handle_direct_click_with_launcher(
-            "bluetoothbattery", 20.0, 244.0, &mut settings,
+            "bluetoothbattery",
+            20.0,
+            244.0,
+            &mut settings,
             |uri| assert_eq!(uri, "ms-settings:bluetooth"),
         ),
         DirectClickOutcome::Handled

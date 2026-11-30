@@ -365,7 +365,10 @@ fn background_pin_moves_only_the_explicitly_selected_legacy_pin() {
     assert_eq!(settings.pin_order.as_deref(), Some(&[other][..]));
 
     update_background_pin(&mut settings, &path.to_lowercase(), false);
-    assert_eq!(settings.user_pinned_background_apps, [] as [std::string::String; 0]);
+    assert_eq!(
+        settings.user_pinned_background_apps,
+        [] as [std::string::String; 0]
+    );
     assert_eq!(settings.user_unpinned_apps, [] as [std::string::String; 0]);
 }
 
@@ -2796,7 +2799,10 @@ fn resolve_dock_monitors_handles_primary_default_and_all_monitors() {
         resolve_dock_monitors(&monitors, &mirror_only),
         vec![(m1, true), (m2, false)]
     );
-    assert_eq!(resolve_dock_monitors(&[], &all), [] as [(crate::platform::win32::MonitorInfo, bool); 0]);
+    assert_eq!(
+        resolve_dock_monitors(&[], &all),
+        [] as [(crate::platform::win32::MonitorInfo, bool); 0]
+    );
 }
 
 #[test]

@@ -48,7 +48,10 @@ fn countriesnow_payload_parser() {
     let payload = r#"{"data":["Izmir","Ankara","Izmir","","Antalya"]}"#;
     let parsed = parse_cities_payload(payload);
     assert_eq!(parsed, vec!["Ankara", "Antalya", "Izmir"]);
-    assert_eq!(parse_cities_payload("not json"), [] as [std::string::String; 0]);
+    assert_eq!(
+        parse_cities_payload("not json"),
+        [] as [std::string::String; 0]
+    );
 }
 
 #[test]

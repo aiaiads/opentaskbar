@@ -1260,6 +1260,9 @@ mod tray_fix_tests {
             || vec![tray_icon(PATH, "", true)],
             |_| true
         ));
-        assert_eq!(settings.user_pinned_background_apps, [] as [std::string::String; 0]);
+        assert_eq!(
+            settings.user_pinned_background_apps,
+            [] as [std::string::String; 0]
+        );
     }
 }

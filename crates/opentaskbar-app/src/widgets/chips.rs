@@ -1206,7 +1206,10 @@ mod chip_behavior_tests {
         let launched = std::cell::RefCell::new(Vec::new());
         assert_eq!(
             runtime.handle_direct_click_with_launcher(
-                "bluetoothbattery", 20.0, 140.0, &mut settings,
+                "bluetoothbattery",
+                20.0,
+                140.0,
+                &mut settings,
                 |uri| launched.borrow_mut().push(uri.to_owned()),
             ),
             DirectClickOutcome::Handled
