@@ -1,12 +1,6 @@
 name: Release
 
 on:
-  # Tag pushes and explicit dispatch only. A `release/v*` branch push used to
-  # create/overwrite the same GitHub Release as the tag, allowing two jobs to
-  # race and silently mutate already-published assets.
-  push:
-    tags:
-      - 'v*'
   workflow_dispatch:
     inputs:
       tag_name:
@@ -20,13 +14,25 @@ on:
         default: false
 
 concurrency:
-  # Serialize by release tag, not by ref: a dispatch for an existing tag must
-  # not run in parallel with that tag's push-triggered publish.
-  group: release-${{ github.ref_type == 'tag' && github.ref_name || inputs.tag_name }}
+  group: release-${{ inputs.tag_name }}
   cancel-in-progress: false
 
 jobs:
+  authorize:
+    name: Authorize repository owner
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require repository owner
+        env:
+          ACTOR: ${{ github.actor }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          test "$ACTOR" = "$OWNER" && test "$TRIGGERING_ACTOR" = "$OWNER"
+          test "$GITHUB_REF" = refs/heads/master
+
   build:
+    needs: authorize
     name: Build, verify and package
     runs-on: windows-latest
     permissions:

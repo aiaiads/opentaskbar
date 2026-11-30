@@ -1,8 +1,7 @@
 name: Continuous Integration
 
 # Rust-only gate and the required "Build & Test (Windows x64)" check. It runs
-# on every push and PR; rust-ci.yml carries only the extended checks (watchdog
-# PE, 32-bit build, locale key parity) so no step is executed twice.
+# on master pushes and PRs; packaging is explicitly dispatched separately.
 on:
   push:
     branches: [master]
@@ -54,8 +53,8 @@ jobs:
       - name: i18n gate
         run: cargo xtask gate i18n
 
-      - name: Release build
-        run: cargo build --workspace --release
+      - name: Debug build
+        run: cargo build --workspace
 
   static-analysis:
     name: MSRV, TOML and dependency hygiene
