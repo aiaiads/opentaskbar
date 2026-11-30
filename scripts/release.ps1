@@ -70,10 +70,11 @@ function New-ReleaseContext {
             New-Item -ItemType Directory -Path $directory -Force | Out-Null
         }
     }
+    $cargoVersion = Get-CargoVersion -ManifestPath (Join-Path $root 'Cargo.toml')
     $releaseTag = if ($Tag) { $Tag }
-                  elseif ($env:GITHUB_REF_NAME) { $env:GITHUB_REF_NAME }
+                  elseif ($env:GITHUB_REF_NAME -and $env:GITHUB_REF_NAME -match '^v\d+\.\d+\.\d+-(dev(?:\.\d+)?|stable)$') { $env:GITHUB_REF_NAME }
                   elseif ($env:RELEASE_TAG) { $env:RELEASE_TAG }
-                  else { 'v' + (Get-CargoVersion -ManifestPath (Join-Path $root 'Cargo.toml')) }
+                  else { "v${cargoVersion}-dev" }
     $tagParts = Get-TagParts -Value $releaseTag
     return [pscustomobject]@{
         Root              = $root
@@ -287,6 +288,18 @@ function Invoke-PortableStep($Context, [string]$TargetRuntime) {
     }
     $finalExe = Join-Path $Context.OutputDir "OpenTaskbar-$arch.exe"
     Copy-Item -LiteralPath $built -Destination $finalExe -Force
+
+    # Compress with UPX --best (lossless, ~70% size reduction).
+    $upx = Join-Path $Context.Root 'tools\upx\upx.exe'
+    if (Test-Path -LiteralPath $upx -PathType Leaf) {
+        Write-Host "Compressing $finalExe with UPX --best..." -ForegroundColor Cyan
+        & $upx --best $finalExe
+        if ($LASTEXITCODE -ne 0) { throw "UPX compression failed for $finalExe." }
+        Write-Host "UPX compression complete: $finalExe" -ForegroundColor Green
+    } else {
+        Write-Warning "UPX not found at $upx; skipping compression."
+    }
+
     $legacyWatchdog = Join-Path $Context.OutputDir "OpenTaskbarWatchdog-$arch.exe"
     if (Test-Path -LiteralPath $legacyWatchdog -PathType Leaf) {
         Remove-Item -LiteralPath $legacyWatchdog -Force
