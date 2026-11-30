@@ -738,6 +738,7 @@ impl DockState {
                     bg,
                     node,
                     last_key: String::new(),
+                    glass_hover: None,
                 });
             }
         }
@@ -788,6 +789,7 @@ impl DockState {
                 .unwrap_or_else(|| pill_height_dips(&self.settings)),
         );
         let mut key_scratch = String::with_capacity(256);
+        let chrome = dcomp::ChipChrome::for_dock(&self.settings);
         let live_widths: Vec<f32> = self
             .widget_visuals
             .iter()
@@ -818,7 +820,7 @@ impl DockState {
             let border_width = self.settings.widget_border_thickness.clamp(0.0, 8.0) as f32;
             let _ = write!(
                 key_scratch,
-                "|{:.1}|{widget_h:.1}|{}|{:?}|{}|{:?}",
+                "|{:.1}|{widget_h:.1}|{}|{:?}|{}|{:?}|{chrome:?}",
                 wv.width_dips, self.is_dark, border_rgb, border_width, interaction,
             );
             let key = key_scratch.as_str();
@@ -832,6 +834,7 @@ impl DockState {
                     interaction,
                     border_rgb,
                     border_width,
+                    chrome,
                 )
             {
                 wv.node.set_content(Some(&surf));
@@ -1028,7 +1031,16 @@ impl DockState {
         if dock_background != SurfaceBackground::TrueBlack {
             let (tint, rim) =
                 design::theme::theme_surface_tint("DockMaterial", "DockBorderMaterial");
-            glass_cfg = glass_cfg.with_theme_tint(tint, rim);
+            let frosty = self.settings.active_shell_preset.as_deref() == Some("frosty_glass");
+            let icy_tint = if is_dark {
+                (65, 93, 124)
+            } else {
+                (222, 240, 255)
+            };
+            glass_cfg = glass_cfg.with_theme_tint(
+                tint.or(frosty.then_some(icy_tint)),
+                rim.or(frosty.then_some((230, 246, 255))),
+            );
         }
         if glass_cfg.enabled {
             if let Some(ref mut glass) = self.spatial_glass {
@@ -1047,8 +1059,13 @@ impl DockState {
             .spatial_glass
             .as_ref()
             .is_some_and(design::spatial_glass::SpatialGlassHost::is_enabled);
-        let has_custom_border = self.settings.dock_border_color.is_some()
-            || (self.settings.dock_border_thickness - 1.0).abs() > 0.05;
+        let custom_border_rgb = self
+            .settings
+            .dock_border_color
+            .as_deref()
+            .and_then(design::parse_hex_rgb);
+        let has_custom_border =
+            custom_border_rgb.is_some() || (self.settings.dock_border_thickness - 1.0).abs() > 0.05;
 
         let true_black = dock_background == SurfaceBackground::TrueBlack;
         // Use the same opacity→mode decision as the theme/material layer so the
@@ -1071,15 +1088,12 @@ impl DockState {
             || (glass_host_active && !has_custom_border)
         {
             0.0
+        } else if custom_border_rgb.is_some() {
+            0.65
         } else {
             bd_rgb.3
         };
-        let user_bd = self
-            .settings
-            .dock_border_color
-            .as_deref()
-            .and_then(design::parse_hex_rgb)
-            .unwrap_or((bd_rgb.0, bd_rgb.1, bd_rgb.2));
+        let user_bd = custom_border_rgb.unwrap_or((bd_rgb.0, bd_rgb.1, bd_rgb.2));
         let pill_bg = if true_black {
             (0_u8, 0_u8, 0_u8)
         } else {
@@ -1161,7 +1175,7 @@ impl DockState {
         ) {
             self.shell_bg_press = s;
         }
-        let glyph_px = ((base * 0.68).max(22.0) * dpi).ceil() as u32;
+        let glyph_px = (shell_glyph_size_dips(base) * dpi).ceil() as u32;
         for (idx, glyph) in [ShellGlyph::Start, ShellGlyph::Search, ShellGlyph::TaskView]
             .into_iter()
             .enumerate()

@@ -51,15 +51,40 @@ impl IslandOverlayButton {
     }
 }
 
-/// Widget chip chrome. Dock cards keep the frosted card; the Dynamic Island draws
-/// frameless chips that sit directly inside the island capsule.
+/// Widget chip chrome for standard cards, glass dock shells, and the Dynamic Island.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChipChrome {
     /// Standard dock widget card (`draw_chip_card`).
     Card,
+    /// Translucent chip for a shared glass shell.
+    Glass,
     /// Frameless Dynamic Island chip: no card at rest, a subtle 12 DIP rounded
     /// hover/press pill only while hovered or pressed.
     Bare,
+}
+
+pub(crate) const GLASS_CHIP_RADIUS_DIPS: f32 = 12.0;
+
+impl ChipChrome {
+    pub(crate) fn for_dock(settings: &opentaskbar_core::settings::DockSettings) -> Self {
+        use opentaskbar_core::settings::{DockShellStyle, GlassRimStyle, SurfaceBackground};
+
+        if settings.dock_shell_style == DockShellStyle::SplitIslands
+            || matches!(
+                settings.glass_rim_style,
+                GlassRimStyle::GradientRim | GlassRimStyle::SoftHalo
+            )
+            || settings
+                .active_shell_preset
+                .as_deref()
+                .and_then(design::shell_style::find_shell_preset)
+                .is_some_and(|preset| preset.surface == SurfaceBackground::Glass)
+        {
+            Self::Glass
+        } else {
+            Self::Card
+        }
+    }
 }
 
 /// Theme-pack widget card overrides resolved once per chip render. `None` fields keep

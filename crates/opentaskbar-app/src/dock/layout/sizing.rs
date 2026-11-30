@@ -554,6 +554,18 @@ pub fn use_hover_icon(hovered: bool, magnified: bool, has_hover_variant: bool) -
     hovered && magnified && has_hover_variant
 }
 
+/// Horizontal inset from either end of a dock shell to its contents.
+pub fn content_edge_pad(settings: &DockSettings) -> f32 {
+    use opentaskbar_core::settings::DockCornerStyle;
+
+    CONTENT_EDGE_PAD_DIPS
+        + if settings.dock_corner_style == DockCornerStyle::Capsule {
+            6.0
+        } else {
+            0.0
+        }
+}
+
 /// Space between the last app cell and the first widget or tray cell.
 pub fn island_separation(
     settings: &DockSettings,
@@ -564,9 +576,14 @@ pub fn island_separation(
         && has_tray
         && settings.dock_shell_style == opentaskbar_core::settings::DockShellStyle::SplitIslands)
         .then_some((
-            CONTENT_EDGE_PAD_DIPS,
+            content_edge_pad(settings),
             settings.island_gap_dips.clamp(0, 200) as f32,
         ))
+}
+
+/// Width between the contents of adjacent islands, including their facing caps.
+pub fn split_island_clearance(separation: Option<(f32, f32)>) -> Option<f32> {
+    separation.map(|(pad, gap)| 2.0 * pad + gap)
 }
 
 pub fn split_island_spans(
@@ -590,6 +607,10 @@ pub fn split_island_spans(
     }
 }
 
+pub fn dock_separators_visible(shell: opentaskbar_core::settings::DockShellStyle) -> bool {
+    shell != opentaskbar_core::settings::DockShellStyle::Bare
+}
+
 #[cfg(test)]
 mod split_island_tests {
     use super::*;
@@ -602,6 +623,84 @@ mod split_island_tests {
         assert_eq!(apps, (10.0, 258.0));
         assert_eq!(tray, (280.0, 398.0));
         assert_eq!(tray.0 - apps.1, 22.0);
+    }
+
+    #[test]
+    fn capsule_padding_is_reserved_on_both_ends_of_each_island() {
+        use crate::dock::{
+            compute_scroll_metrics_with_edge_pad, pill_viewport, pill_width_for_content,
+        };
+        use opentaskbar_core::settings::{DockCornerStyle, DockShellStyle};
+
+        let shell_w = 42.0;
+        let apps_w = 180.0;
+        let trailing_w = 150.0;
+        let gap = 22.0;
+        for shell in [DockShellStyle::FloatingPill, DockShellStyle::SplitIslands] {
+            let mut settings = DockSettings {
+                dock_shell_style: shell,
+                island_gap_dips: 22,
+                ..DockSettings::default()
+            };
+            let layout_for = |settings: &DockSettings| {
+                let pad = content_edge_pad(settings);
+                let separation = island_separation(settings, true, true);
+                let clearance = split_island_clearance(separation).unwrap_or(0.0);
+                let right_w = clearance + trailing_w;
+                let width = pill_width_for_content(content_strip_width_with_edge_pad(
+                    shell_w, apps_w, right_w, 0.0, pad,
+                ));
+                let vp = pill_viewport(0.0, width);
+                let sm = compute_scroll_metrics_with_edge_pad(
+                    vp,
+                    apps_w,
+                    right_w,
+                    shell_w,
+                    0.0,
+                    DockContentAlignment::Center,
+                    pad,
+                );
+                let apps_end = sm.apps_start_x + apps_w;
+                let (left, right) = split_island_spans(
+                    (0.0, width),
+                    (sm.shell_start_x, apps_end, sm.right_anchor_x),
+                    separation,
+                );
+                assert_eq!(sm.max_scroll, 0.0);
+                assert_eq!(sm.shell_start_x, vp.0 + pad);
+                assert_eq!(sm.right_anchor_x, vp.1 - pad);
+                if let Some(right) = right {
+                    assert_eq!(left.1 - apps_end, pad);
+                    assert_eq!(right.0 - left.1, gap);
+                    assert_eq!(apps_end + clearance - right.0, pad);
+                    assert_eq!(right.1 - sm.right_anchor_x, pad);
+                }
+                width
+            };
+            let original = layout_for(&settings);
+            settings.dock_corner_style = DockCornerStyle::Capsule;
+            let ends = if shell == DockShellStyle::SplitIslands {
+                4.0
+            } else {
+                2.0
+            };
+            assert_eq!(content_edge_pad(&settings), CONTENT_EDGE_PAD_DIPS + 6.0);
+            assert_eq!(layout_for(&settings) - original, ends * 6.0);
+        }
+    }
+
+    #[test]
+    fn bare_shell_hides_dock_separators() {
+        use opentaskbar_core::settings::DockShellStyle;
+
+        assert!(!dock_separators_visible(DockShellStyle::Bare));
+        for shell in [
+            DockShellStyle::FloatingPill,
+            DockShellStyle::SplitIslands,
+            DockShellStyle::FullWidthBar,
+        ] {
+            assert!(dock_separators_visible(shell));
+        }
     }
 
     #[test]

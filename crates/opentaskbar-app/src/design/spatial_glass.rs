@@ -1821,15 +1821,15 @@ mod imp {
                         let gradient_stops = [
                             D2D1_GRADIENT_STOP {
                                 position: 0.0,
-                                color: rgba_f(255, 255, 255, 184.0 / 255.0),
+                                color: rgba_f(255, 255, 255, 216.0 / 255.0),
                             },
                             D2D1_GRADIENT_STOP {
-                                position: 0.5,
-                                color: rgba_f(255, 255, 255, 56.0 / 255.0),
+                                position: 0.32,
+                                color: rgba_f(255, 255, 255, 80.0 / 255.0),
                             },
                             D2D1_GRADIENT_STOP {
                                 position: 1.0,
-                                color: rgba_f(64, 64, 64, 112.0 / 255.0),
+                                color: rgba_f(255, 255, 255, 36.0 / 255.0),
                             },
                         ];
                         if pad > 0.0 {
@@ -1843,8 +1843,12 @@ mod imp {
                                 dc.DrawRoundedRectangle(&body_rr, &glow, pad * width, None);
                             }
                         }
+                        let gradient_rim = style == GlassRimStyle::GradientRim;
+                        let stroke_dips = if gradient_rim { 1.25 } else { 1.0 };
+                        let stroke_w = (stroke_dips * dpi).max(1.0);
+                        let inset = stroke_w * 0.5;
                         let rim_coll = dc.CreateGradientStopCollection(
-                            if style == GlassRimStyle::GradientRim {
+                            if gradient_rim {
                                 &gradient_stops[..]
                             } else {
                                 &rim_stops[..]
@@ -1857,21 +1861,22 @@ mod imp {
                         )?;
                         let rim_brush = dc.CreateLinearGradientBrush(
                             &D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
-                                startPoint: Vector2 { X: ox, Y: oy },
-                                endPoint: Vector2 {
-                                    X: if style == GlassRimStyle::GradientRim {
-                                        ox
+                                startPoint: Vector2 {
+                                    X: ox,
+                                    Y: if gradient_rim {
+                                        oy + top_shift + inset
                                     } else {
-                                        ox + w * 0.45
+                                        oy
                                     },
-                                    Y: oy + h,
+                                },
+                                endPoint: Vector2 {
+                                    X: if gradient_rim { ox } else { ox + w * 0.45 },
+                                    Y: oy + h - if gradient_rim { inset } else { 0.0 },
                                 },
                             },
                             None,
                             &rim_coll,
                         )?;
-                        let stroke_w = (1.0 * dpi).max(1.0);
-                        let inset = stroke_w * 0.5;
                         let rim_rr = D2D1_ROUNDED_RECT {
                             rect: D2D_RECT_F {
                                 left: ox + inset,
@@ -1882,13 +1887,6 @@ mod imp {
                             radiusX: (r - inset).max(0.0),
                             radiusY: (r - inset).max(0.0),
                         };
-                        if style == GlassRimStyle::GradientRim {
-                            let glow = dc.CreateSolidColorBrush(
-                                &rgba_f(220, 237, 255, 0.08 * edge_scale),
-                                None,
-                            )?;
-                            dc.DrawRoundedRectangle(&rim_rr, &glow, 3.0 * dpi, None);
-                        }
                         if r == 0.0 {
                             dc.DrawRectangle(&rim_rr.rect, &rim_brush, stroke_w, None);
                         } else {

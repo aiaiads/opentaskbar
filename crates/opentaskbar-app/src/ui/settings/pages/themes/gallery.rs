@@ -54,6 +54,40 @@ fn preset_color(hex: Option<&str>) -> Option<u32> {
         .map(crate::design::tokens::Rgba::to_gpui)
 }
 
+/// Curated atmospheric mini-wallpaper gradient `(top, bottom)` per preset family.
+///
+/// Vivid, instantly recognizable backdrops make the glass translucency, the blur feel
+/// and the split-island gaps pop in the tiny previews: bright emerald/sky daylight for
+/// the flagship clear capsules, deep arctic sapphire-violet, warm sunset rose-plum,
+/// crisp ocean-cyan, and dark midnight aurora. Unknown presets keep the accent-tinted
+/// derivation.
+fn preset_wallpaper(preset: &ShellPreset, accent: u32, canvas: u32) -> (u32, u32) {
+    match preset.id {
+        // Liquid Glass 2 — bright emerald/sky daylight so the clear capsules glow.
+        "liquid_glass_2" => (0x35AF_EFFF, 0x2FB8_82FF),
+        // OS26 Liquid Glass / Frosty Glass — deep arctic sapphire fading to violet.
+        "os26_liquid_glass" | "frosty_glass" => (0x2050_C8FF, 0x6A3C_BFFF),
+        // Rosé Pine / Matter — warm sunset rose fading to plum.
+        "rose_pine" | "matter" => (0xE57F_8AFF, 0x7A3A_63FF),
+        // One UI 8.5 / Surface / Fluent Glass — crisp ocean-cyan.
+        "one_ui_85" | "surface" | "fluent_glass" => (0x22C4_E8FF, 0x0B67_8CFF),
+        // Bubbles / Pills / Simply Transparent — dark midnight aurora.
+        "bubbles" | "pills" | "simply_transparent" => (0x0B11_2BFF, 0x0E55_3DFF),
+        // DockLike — golden-hour amber fading into dusk violet.
+        "dock_like" => (0xE7A3_4CFF, 0x6E3A_6EFF),
+        // LayerMica UI — layered slate morning haze.
+        "layer_mica_ui" => (0x4C63_87FF, 0x1C26_3DFF),
+        // Taskbar XII — deep indigo night.
+        "taskbar_xii" => (0x2B37_9EFF, 0x171C_40FF),
+        // Borderless — soft misty dawn grey-blue.
+        "borderless" => (0x93AC_BEFF, 0x5470_7FFF),
+        _ => (
+            with_alpha(mix(accent, canvas, 0.55), 0xff),
+            with_alpha(mix(accent, canvas, 0.88), 0xff),
+        ),
+    }
+}
+
 impl SettingsView {
     /// The whole gallery section: heading + hint and the responsive card grid.
     pub(crate) fn render_theme_gallery(
@@ -164,7 +198,8 @@ impl SettingsView {
             .into_any_element()
     }
 
-    /// ~190×52 live preview: a five-band wallpaper gradient behind the preset's real dock shape.
+    /// ~190×52 live preview: a curated five-band atmospheric wallpaper gradient behind
+    /// the preset's real dock shape.
     fn shell_preset_preview(t: &UiTheme, is_dark: bool, preset: &ShellPreset) -> AnyElement {
         let accent = preset_color(preset.accent_override).unwrap_or(t.accent);
         let canvas = if is_dark {
@@ -172,8 +207,7 @@ impl SettingsView {
         } else {
             t.surface_muted
         };
-        let wallpaper_top = with_alpha(mix(accent, canvas, 0.55), 0xff);
-        let wallpaper_bottom = with_alpha(mix(accent, canvas, 0.88), 0xff);
+        let (wallpaper_top, wallpaper_bottom) = preset_wallpaper(preset, accent, canvas);
         let band = |index: usize| {
             div().w_full().bg(rgba(mix(
                 wallpaper_top,
@@ -270,10 +304,13 @@ impl SettingsView {
             .items_center()
             .justify_center();
         match preset.shell {
-            DockShellStyle::SplitIslands => row
-                .gap(px(gap))
-                .child(capsule(0..3, false))
-                .child(capsule(3..6, false)),
+            DockShellStyle::SplitIslands => {
+                row.gap(px(gap))
+                    .child(capsule(0..3, false))
+                    .child(Self::preview_widget_island(
+                        fill, rim_width, rim_color, radius,
+                    ))
+            }
             DockShellStyle::FloatingPill => row.child(capsule(0..6, false)),
             DockShellStyle::FullWidthBar => row.px(px(2.0)).child(capsule(0..6, true)),
             DockShellStyle::Bare => row.gap(px(5.0)).children((0..6).map(|index| {
@@ -286,6 +323,44 @@ impl SettingsView {
             })),
         }
         .into_any_element()
+    }
+
+    /// The right split island reads as "widgets & clock": two subtle system-tray status
+    /// dots plus a crisp miniature white clock pill (`12:30`-style), so users instantly
+    /// see "left = apps, right = widgets & clock" instead of a second app capsule.
+    fn preview_widget_island(fill: u32, rim_width: f32, rim_color: u32, radius: f32) -> AnyElement {
+        div()
+            .h(px(22.0))
+            .px(px(5.0))
+            .rounded(px(radius))
+            .bg(rgba(fill))
+            .border(px(rim_width))
+            .border_color(rgba(rim_color))
+            .flex()
+            .items_center()
+            .gap(px(4.0))
+            .child(
+                div()
+                    .size(px(3.0))
+                    .rounded(px(1.5))
+                    .bg(rgba(0xFFFF_FF8C_u32)),
+            )
+            .child(
+                div()
+                    .size(px(3.0))
+                    .rounded(px(1.5))
+                    .bg(rgba(0xFFFF_FF59_u32)),
+            )
+            .child(
+                div()
+                    .w(px(16.0))
+                    .h(px(7.0))
+                    .rounded(px(3.5))
+                    .bg(rgba(0xFFFF_FFD9_u32))
+                    .border_1()
+                    .border_color(rgba(0x0000_0014_u32)),
+            )
+            .into_any_element()
     }
 
     /// One mini icon plus the active indicator: dot, accent bar, or a highlight tile.
@@ -302,8 +377,8 @@ impl SettingsView {
             IconContainerStyle::FrostedBubble => {
                 let alpha = (preset.icon_container_opacity.clamp(0.0, 1.0) * 255.0) as u8;
                 div()
-                    .p(px(2.0))
-                    .rounded(px(7.0))
+                    .p(px(3.0))
+                    .rounded(px(8.0))
                     .bg(rgba(with_alpha(0x00ff_ffff, alpha / 2)))
                     .border_1()
                     .border_color(rgba(with_alpha(0x00ff_ffff, alpha)))
@@ -313,8 +388,8 @@ impl SettingsView {
             IconContainerStyle::SolidBubble => {
                 let alpha = (preset.icon_container_opacity.clamp(0.0, 1.0) * 255.0) as u8;
                 div()
-                    .p(px(2.0))
-                    .rounded(px(5.0))
+                    .p(px(3.0))
+                    .rounded(px(6.0))
                     .bg(rgba(with_alpha(accent, alpha)))
                     .child(glyph)
                     .into_any_element()
@@ -324,7 +399,9 @@ impl SettingsView {
             div()
                 .p(px(1.5))
                 .rounded(px(4.5))
-                .bg(rgba(with_alpha(accent, 0x4d)))
+                .bg(rgba(with_alpha(accent, 0x59)))
+                .border_1()
+                .border_color(rgba(with_alpha(accent, 0x99)))
                 .child(glyph)
                 .into_any_element()
         } else {
@@ -339,16 +416,36 @@ impl SettingsView {
             .child(glyph);
         if active {
             column = match preset.indicator {
-                ActiveIndicatorStyle::Dot => {
-                    column.child(div().size(px(3.0)).rounded(px(1.5)).bg(rgba(accent)))
-                }
-                ActiveIndicatorStyle::Bar => column.child(
+                // Crisp glowing dot: a translucent accent halo rings the solid core.
+                ActiveIndicatorStyle::Dot => column.child(
                     div()
-                        .w(px(9.0))
-                        .h(px(2.0))
-                        .rounded(px(1.0))
-                        .bg(rgba(accent)),
+                        .relative()
+                        .size(px(7.0))
+                        .child(
+                            div()
+                                .absolute()
+                                .inset_0()
+                                .rounded(px(3.5))
+                                .bg(rgba(with_alpha(accent, 0x55))),
+                        )
+                        .child(
+                            div()
+                                .absolute()
+                                .inset_0()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(div().size(px(3.0)).rounded(px(1.5)).bg(rgba(accent))),
+                        ),
                 ),
+                // Wide bright accent bar underneath the active icon.
+                ActiveIndicatorStyle::Bar => {
+                    column.child(div().w(px(11.0)).h(px(2.5)).rounded(px(1.25)).bg(rgba(mix(
+                        accent,
+                        0xFFFF_FFFF,
+                        0.35,
+                    ))))
+                }
                 ActiveIndicatorStyle::Tile => column,
             };
         }

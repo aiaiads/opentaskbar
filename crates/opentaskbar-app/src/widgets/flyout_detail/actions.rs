@@ -7,8 +7,8 @@
 )]
 use crate::widgets::*;
 
-/// Flyout click ID of the first "Quick Theme" tile; tiles run `BASE..BASE + 6`, one per
-/// `crate::design::shell_style::featured_shell_presets()` entry (2×3 grid).
+/// Flyout click ID of the first "Quick Theme" pill; pills run `BASE..BASE + 6`, one per
+/// `crate::design::shell_style::featured_shell_presets()` entry (3 compact 2-wide rows).
 const QUICK_THEME_TILE_BASE: u32 = 300;
 
 impl WidgetRuntime {
@@ -1241,9 +1241,12 @@ impl WidgetRuntime {
                         AppTheme::Light => loc::t("Light"),
                     };
                     let on_off = |on: bool| loc::t(if on { "QuickOn" } else { "QuickOff" });
-                    // One-click theme switcher: the six featured shell presets as compact tiles,
-                    // with the preset currently driving the dock highlighted.
-                    let theme_tiles: Vec<(u32, String, String, bool)> =
+                    // One-click theme switcher: the six featured presets as three compact
+                    // 2-wide `ButtonBar` rows (34 DIP each) instead of three tall 52 DIP
+                    // toggle tiles, so all six favorites stay above the fold without
+                    // scrolling. The active preset renders in the primary accent style;
+                    // click IDs stay `300..=305` and applying is unchanged.
+                    let theme_rows: Vec<FlyoutBlock> =
                         crate::design::shell_style::featured_shell_presets()
                             .enumerate()
                             .map(|(index, preset)| {
@@ -1252,96 +1255,98 @@ impl WidgetRuntime {
                                 (
                                     QUICK_THEME_TILE_BASE + index as u32,
                                     loc::t(preset.label_key),
-                                    loc::t(if active { "ThemeActive" } else { "ThemeApply" }),
                                     active,
                                 )
                             })
+                            .collect::<Vec<_>>()
+                            .chunks(2)
+                            .map(|row| FlyoutBlock::ButtonBar(row.to_vec()))
                             .collect();
+                    let mut blocks = vec![
+                        FlyoutBlock::ToggleGrid(vec![
+                            (
+                                5,
+                                loc::t("WiFi"),
+                                radio_state(runtime.wifi_on),
+                                runtime.wifi_on,
+                            ),
+                            (
+                                6,
+                                loc::t("Bluetooth"),
+                                radio_state(runtime.bluetooth_on),
+                                runtime.bluetooth_on,
+                            ),
+                            (
+                                1,
+                                loc::t("FocusMode"),
+                                on_off(settings.focus_mode),
+                                settings.focus_mode,
+                            ),
+                            (
+                                2,
+                                loc::t("AutoHide"),
+                                hide_label,
+                                settings.auto_hide != AutoHideMode::Disabled,
+                            ),
+                            (
+                                3,
+                                loc::t("Theme"),
+                                theme_label,
+                                settings.theme != AppTheme::System,
+                            ),
+                            (
+                                7,
+                                loc::t("NightLight"),
+                                on_off(runtime.night_light_on),
+                                runtime.night_light_on,
+                            ),
+                        ]),
+                        FlyoutBlock::Separator,
+                        FlyoutBlock::AudioSliderSection {
+                            label: loc::t("Volume"),
+                            device_name: out_name,
+                            value_text: if muted {
+                                loc::t("AudioMuted")
+                            } else {
+                                format_percent(vol)
+                            },
+                            ratio: vol as f32 / 100.0,
+                            muted,
+                            mute_id: 4,
+                            slider_id: 10,
+                            icon: None,
+                            compact: false,
+                        },
+                        FlyoutBlock::Separator,
+                        FlyoutBlock::StatRow {
+                            label: loc::t("QuickThemeSwitcher"),
+                            value: String::new(),
+                        },
+                    ];
+                    blocks.extend(theme_rows);
+                    blocks.push(FlyoutBlock::Separator);
+                    // 8 crisp Control Center shortcuts (2 neat rows of 4): only live stateful radios highlight ON.
+                    blocks.push(FlyoutBlock::IconBar {
+                        buttons: vec![
+                            (100, loc::t("WiFi"), 0xE701, runtime.wifi_on),
+                            (101, loc::t("Bluetooth"), 0xE702, runtime.bluetooth_on),
+                            (102, loc::t("NightLight"), 0xE708, runtime.night_light_on),
+                            (103, loc::t("QuickAirplaneMode"), 0xF71D, false),
+                            (105, loc::t("QuickBrightness"), 0xE7F3, false),
+                            (107, loc::t("Battery"), 0xE7EF, false),
+                            (113, loc::t("QuickProject"), 0xEC15, false),
+                            (110, loc::t("Focus"), 0xE7ED, false),
+                        ],
+                    });
+                    blocks.push(FlyoutBlock::ButtonBar(vec![
+                        (8, loc::t("Settings"), true),
+                        (9, loc::t("WidgetShowDesktop"), false),
+                    ]));
                     let mut spec = FlyoutSpec {
                         title: loc::t("WidgetQuickSettings"),
                         subtitle: runtime.radio_loading.then(|| loc::t("QuickLoading")),
                         width_dips: 312.0,
-                        blocks: vec![
-                            FlyoutBlock::ToggleGrid(vec![
-                                (
-                                    5,
-                                    loc::t("WiFi"),
-                                    radio_state(runtime.wifi_on),
-                                    runtime.wifi_on,
-                                ),
-                                (
-                                    6,
-                                    loc::t("Bluetooth"),
-                                    radio_state(runtime.bluetooth_on),
-                                    runtime.bluetooth_on,
-                                ),
-                                (
-                                    1,
-                                    loc::t("FocusMode"),
-                                    on_off(settings.focus_mode),
-                                    settings.focus_mode,
-                                ),
-                                (
-                                    2,
-                                    loc::t("AutoHide"),
-                                    hide_label,
-                                    settings.auto_hide != AutoHideMode::Disabled,
-                                ),
-                                (
-                                    3,
-                                    loc::t("Theme"),
-                                    theme_label,
-                                    settings.theme != AppTheme::System,
-                                ),
-                                (
-                                    7,
-                                    loc::t("NightLight"),
-                                    on_off(runtime.night_light_on),
-                                    runtime.night_light_on,
-                                ),
-                            ]),
-                            FlyoutBlock::Separator,
-                            FlyoutBlock::AudioSliderSection {
-                                label: loc::t("Volume"),
-                                device_name: out_name,
-                                value_text: if muted {
-                                    loc::t("AudioMuted")
-                                } else {
-                                    format_percent(vol)
-                                },
-                                ratio: vol as f32 / 100.0,
-                                muted,
-                                mute_id: 4,
-                                slider_id: 10,
-                                icon: None,
-                                compact: false,
-                            },
-                            FlyoutBlock::Separator,
-                            FlyoutBlock::StatRow {
-                                label: loc::t("QuickThemeSwitcher"),
-                                value: String::new(),
-                            },
-                            FlyoutBlock::ToggleGrid(theme_tiles),
-                            FlyoutBlock::Note(loc::t("QuickThemeSwitcherHint")),
-                            FlyoutBlock::Separator,
-                            // 8 crisp Control Center shortcuts (2 neat rows of 4): only live stateful radios highlight ON.
-                            FlyoutBlock::IconBar {
-                                buttons: vec![
-                                    (100, loc::t("WiFi"), 0xE701, runtime.wifi_on),
-                                    (101, loc::t("Bluetooth"), 0xE702, runtime.bluetooth_on),
-                                    (102, loc::t("NightLight"), 0xE708, runtime.night_light_on),
-                                    (103, loc::t("QuickAirplaneMode"), 0xF71D, false),
-                                    (105, loc::t("QuickBrightness"), 0xE7F3, false),
-                                    (107, loc::t("Battery"), 0xE7EF, false),
-                                    (113, loc::t("QuickProject"), 0xEC15, false),
-                                    (110, loc::t("Focus"), 0xE7ED, false),
-                                ],
-                            },
-                            FlyoutBlock::ButtonBar(vec![
-                                (8, loc::t("Settings"), true),
-                                (9, loc::t("WidgetShowDesktop"), false),
-                            ]),
-                        ],
+                        blocks,
                     };
                     if settings.quick_power_actions_enabled() {
                         spec.blocks.push(FlyoutBlock::Separator);

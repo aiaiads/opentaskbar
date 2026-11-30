@@ -76,7 +76,7 @@ fn applying_a_preset_writes_its_look_and_keeps_user_content() {
     assert_eq!(settings.active_indicator_style, ActiveIndicatorStyle::Dot);
     assert_eq!(settings.glass_rim_style, GlassRimStyle::GradientRim);
     assert_eq!(settings.dock_background, SurfaceBackground::Glass);
-    assert_eq!(settings.glass_blur_sigma, 4.0);
+    assert_eq!(settings.glass_blur_sigma, 6.0);
     assert_eq!(settings.glass_saturation, 1.25);
     assert_eq!(settings.dock_opacity, 0.14);
     assert_eq!(settings.glass_edge_glow, 0.95);

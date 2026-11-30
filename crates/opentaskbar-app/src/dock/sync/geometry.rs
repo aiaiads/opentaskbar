@@ -263,16 +263,15 @@ impl DockState {
         layout::island_separation(
             &self.settings,
             apps_w > 0.0 || shell_lead_width(&self.settings) > 0.0,
-            !self.widget_visuals.is_empty() || self.settings.show_tray_button || trailing_start,
+            !self.widget_visuals.is_empty()
+                || self.live_trail_section_width() > 0.0
+                || trailing_start,
         )
     }
 
     pub(crate) fn widget_start_x(&self, sm: &ScrollMetrics, apps_w: f32) -> f32 {
-        let separation = self
-            .island_separation(apps_w)
-            .map_or(if apps_w > 0.0 { 8.0 } else { 0.0 }, |(pad, gap)| {
-                2.0 * pad + gap
-            });
+        let separation = layout::split_island_clearance(self.island_separation(apps_w))
+            .unwrap_or(if apps_w > 0.0 { 8.0 } else { 0.0 });
         sm.apps_start_x + apps_w + separation
     }
 
@@ -327,19 +326,16 @@ impl DockState {
         }
     }
 
-    pub(crate) fn live_widgets_section_width(&self) -> f32 {
+    fn live_widgets_section_width(&self, apps_w: f32) -> f32 {
         let group = layout::start_strip_group(&self.settings);
         let start_w = if is_shell_button_visible(&self.settings, ShellButton::Start) {
             layout::size_profile(&self.settings).cell + widget_gap(&self.settings)
         } else {
             0.0
         };
-        let has_apps = !self.slots.is_empty() || !self.stack_visuals.is_empty();
-        let reserve = self
-            .island_separation(if has_apps { 1.0 } else { 0.0 })
-            .map_or(0.0, |(pad, gap)| 2.0 * pad + gap);
+        let reserve = layout::split_island_clearance(self.island_separation(apps_w)).unwrap_or(0.0);
         reserve
-            + self.live_widgets_strip_width(has_apps)
+            + self.live_widgets_strip_width(apps_w > 0.0)
             + self.live_trail_section_width()
             + match group {
                 layout::StartStripGroup::Head => 0.0,
@@ -364,11 +360,16 @@ impl DockState {
     /// exact width the pill needs so `compute_scroll_metrics` reports no
     /// overflow at rest (P0-4: the old pill was 2 DIP short of its viewport).
     pub(crate) fn rest_content_width_at(&self, now: Instant) -> f32 {
-        pill_width_for_content(content_strip_width(
+        self.pill_width_for_app_strip(self.app_strip_width_at(now, true))
+    }
+
+    fn pill_width_for_app_strip(&self, apps_w: f32) -> f32 {
+        pill_width_for_content(layout::content_strip_width_with_edge_pad(
             shell_lead_width(&self.settings),
-            self.app_strip_width_at(now, true),
-            self.live_widgets_section_width(),
+            apps_w,
+            self.live_widgets_section_width(apps_w),
             0.0,
+            layout::content_edge_pad(&self.settings),
         ))
     }
 
@@ -389,12 +390,7 @@ impl DockState {
             } else {
                 self.app_strip_width_at(now, false)
             };
-            let live_content = pill_width_for_content(content_strip_width(
-                shell_lead_width(&self.settings),
-                icons_w,
-                self.live_widgets_section_width(),
-                0.0,
-            ));
+            let live_content = self.pill_width_for_app_strip(icons_w);
             let floor_w = scroll_min_pill_width(&self.settings).min(live_content);
             let target = self
                 .settings
@@ -567,32 +563,15 @@ impl DockState {
         resting: bool,
     ) -> ScrollMetrics {
         // Flush with the outer rounded edges of the dock pill (matching `MainWindow.xaml`).
-        let (vp_left, vp_right) = pill_viewport(pill_left, pill_w);
         let apps_w = self.app_strip_width_at(now, resting);
-        let mut widgets_w = self.live_widgets_strip_width(apps_w > 0.0)
-            + self
-                .island_separation(apps_w)
-                .map_or(0.0, |(pad, gap)| 2.0 * pad + gap);
-        let mut trail_w = self.live_trail_section_width();
-        let group = layout::start_strip_group(&self.settings);
-        let start_w = if is_shell_button_visible(&self.settings, ShellButton::Start) {
-            layout::size_profile(&self.settings).cell + widget_gap(&self.settings)
-        } else {
-            0.0
-        };
-        match group {
-            layout::StartStripGroup::InWidgets => widgets_w += start_w,
-            layout::StartStripGroup::AfterApps => trail_w += start_w,
-            layout::StartStripGroup::Head => {}
-        }
-        compute_scroll_metrics(
-            vp_left,
-            vp_right,
-            apps_w + widgets_w,
-            trail_w,
+        compute_scroll_metrics_with_edge_pad(
+            pill_viewport(pill_left, pill_w),
+            apps_w,
+            self.live_widgets_section_width(apps_w),
             shell_lead_width(&self.settings),
             self.scroll_offset,
             self.settings.content_alignment,
+            layout::content_edge_pad(&self.settings),
         )
     }
 
@@ -1199,9 +1178,10 @@ impl DockState {
         if self.drag.is_some() {
             return true;
         }
-        let (pill_left, pill_top, pill_w, pill_h) = self.live_pill_geometry();
-        let sm = self.scroll_metrics_for_pill(pill_left, pill_w);
-        let apps_w = self.app_strip_width_at(Instant::now(), false);
+        let now = Instant::now();
+        let (pill_left, pill_top, pill_w, pill_h) = self.live_pill_geometry_at(now);
+        let sm = self.scroll_metrics_for_pill_at(pill_left, pill_w, now);
+        let apps_w = self.app_strip_width_at(now, false);
         let (apps, tray) = self.shell_island_spans(&sm, pill_left, pill_w, apps_w);
         if tray.is_some_and(|tray| mx > apps.1 && mx < tray.0) {
             return false;
@@ -1226,15 +1206,20 @@ impl DockState {
         }
         let icon_size = layout::size_profile(&self.settings).icon;
         let (_, icon_base_bottom, _) = app_icon_vertical_metrics(pill_top, pill_h, icon_size);
+        let artwork_size = if self.icon_bubble.is_some() {
+            icon_container_size_dips(&self.settings)
+        } else {
+            icon_size
+        };
         let centers = self.slot_centers(&sm, false);
         for (idx, slot) in self.slots.iter().enumerate() {
             if slot.is_exiting() {
                 continue;
             }
-            let dim = icon_size * slot.scale;
+            let dim = artwork_size * slot.scale;
             let cx = centers[idx];
             let lift = self.slot_lift(slot);
-            let top = icon_base_bottom - lift - dim;
+            let top = icon_base_bottom - lift - (icon_size * slot.scale + dim) * 0.5;
             if mx >= cx - dim * 0.5 && mx <= cx + dim * 0.5 && my >= top && my <= icon_base_bottom {
                 return true;
             }

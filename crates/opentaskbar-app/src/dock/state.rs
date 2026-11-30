@@ -15,6 +15,15 @@ pub struct WidgetVisual {
     pub(crate) bg: VisualNode,
     pub(crate) node: VisualNode,
     pub(crate) last_key: String,
+    pub(crate) glass_hover: Option<GlassChipHover>,
+}
+
+pub(crate) struct GlassChipHover {
+    pub(crate) size_px: (u32, u32),
+    pub(crate) radius_px: f32,
+    pub(crate) from: f32,
+    pub(crate) target: f32,
+    pub(crate) started: Instant,
 }
 
 /// One folder stack drawn as its own native folder icon in the trailing group.
@@ -70,8 +79,29 @@ pub fn compute_scroll_metrics(
     scroll_offset: f32,
     alignment: DockContentAlignment,
 ) -> ScrollMetrics {
+    compute_scroll_metrics_with_edge_pad(
+        (vp_left, vp_right),
+        apps_w,
+        right_w,
+        shell_w,
+        scroll_offset,
+        alignment,
+        CONTENT_EDGE_PAD_DIPS,
+    )
+}
+
+pub(crate) fn compute_scroll_metrics_with_edge_pad(
+    (vp_left, vp_right): (f32, f32),
+    apps_w: f32,
+    right_w: f32,
+    shell_w: f32,
+    scroll_offset: f32,
+    alignment: DockContentAlignment,
+    edge_pad: f32,
+) -> ScrollMetrics {
     let vp_w = (vp_right - vp_left).max(1.0);
-    let content_w = content_strip_width(shell_w, apps_w, right_w, 0.0);
+    let content_w =
+        layout::content_strip_width_with_edge_pad(shell_w, apps_w, right_w, 0.0, edge_pad);
     let max_scroll = (content_w - vp_w).max(0.0);
     let offset = scroll_offset.clamp(0.0, max_scroll);
     // The strip is one contiguous run: `[shell][apps][widgets] | [trail]`.
@@ -86,13 +116,12 @@ pub fn compute_scroll_metrics(
     } else {
         content_alignment_offset(vp_w, content_w, alignment)
     };
-    let shell_start_x = vp_left + CONTENT_EDGE_PAD_DIPS - offset + strip_shift;
+    let shell_start_x = vp_left + edge_pad - offset + strip_shift;
     let apps_start_x = shell_start_x + shell_w;
     let right_anchor_x = if max_scroll > 0.5 {
-        vp_left + content_w - CONTENT_EDGE_PAD_DIPS - offset
+        vp_left + content_w - edge_pad - offset
     } else {
-        (vp_left + content_w - CONTENT_EDGE_PAD_DIPS + strip_shift)
-            .min(vp_right - CONTENT_EDGE_PAD_DIPS)
+        (vp_left + content_w - edge_pad + strip_shift).min(vp_right - edge_pad)
     };
     ScrollMetrics {
         vp_left,
@@ -803,7 +832,7 @@ impl DockState {
             dcomp.create_node()?,
             dcomp.create_node()?,
         ];
-        let glyph_px = ((base * 0.68).max(22.0) * dpi).ceil() as u32;
+        let glyph_px = (shell_glyph_size_dips(base) * dpi).ceil() as u32;
         let shell_icons = [
             {
                 let n = dcomp.create_node()?;
@@ -1179,6 +1208,12 @@ impl DockState {
         state.spawn_vsync_thread();
         Ok(state)
     }
+}
+
+pub(crate) const BUBBLE_GLYPH_SCALE: f32 = 0.82;
+
+pub(crate) fn shell_glyph_size_dips(cell: f32) -> f32 {
+    (cell * 0.68).max(22.0)
 }
 
 pub(crate) fn icon_container_size_dips(settings: &DockSettings) -> f32 {

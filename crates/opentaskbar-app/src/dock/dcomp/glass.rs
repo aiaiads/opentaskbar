@@ -49,8 +49,7 @@ impl DcompEngine {
     /// Creates a 3-piece horizontal pill (left cap, 1px stretchable center, right cap) so
     /// widening/narrowing the dock pill during fisheye never redraws any GPU texture.
     /// Includes a subtle vertical depth gradient and a top-edge specular inner highlight.
-    /// `flat` paints `SurfaceBackground::TrueBlack`: opaque black with no gradient sheen,
-    /// no rim highlight and no border. Existing glass/solid callers pass `false`.
+    /// A flat fill omits the gradient and specular highlight. The explicit border is independent.
     #[allow(clippy::too_many_arguments)]
     pub fn create_pill_nodes(
         &self,
@@ -67,7 +66,7 @@ impl DcompEngine {
         let cap_w = (r.ceil() as u32).max(2);
         let bw = dpi.max(1.0);
         let stroke_w = (border_width_dips * dpi).max(0.0);
-        let half_bw = bw * 0.5;
+        let half_bw = if border.3 > 0.0 { bw.max(stroke_w) } else { bw } * 0.5;
         let is_dark = (u16::from(bg.0) + u16::from(bg.1) + u16::from(bg.2)) < 384;
         let top_bg = if flat {
             color_rgba(bg.0, bg.1, bg.2, bg.3)

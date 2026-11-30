@@ -44,6 +44,27 @@ pub unsafe fn draw_chip_card(
         return Ok(());
     }
 
+    if style.chrome == ChipChrome::Glass {
+        let alpha = if matches!(interaction, WidgetInteraction::Pressed(_)) {
+            0.10
+        } else {
+            0.06
+        };
+        let (r, g, b) = border_rgb.unwrap_or((255, 255, 255));
+        let radius = GLASS_CHIP_RADIUS_DIPS.min(height_dips * 0.5);
+        // SAFETY: the caller supplies the live D2D context for the chip surface.
+        unsafe {
+            let fill = dc.CreateSolidColorBrush(&color_rgba(255, 255, 255, alpha), None)?;
+            dc.FillRoundedRectangle(&rounded(radius, 0.0), &fill);
+            let rim_width = border_width_dips.min(1.0);
+            if rim_width > 0.0 {
+                let rim = dc.CreateSolidColorBrush(&color_rgba(r, g, b, 0.11), None)?;
+                dc.DrawRoundedRectangle(&rounded(radius, rim_width * 0.5), &rim, rim_width, None);
+            }
+        }
+        return Ok(());
+    }
+
     if style.surface.background == opentaskbar_core::settings::SurfaceBackground::None
         && matches!(interaction, WidgetInteraction::Idle)
         && border_rgb.is_none()

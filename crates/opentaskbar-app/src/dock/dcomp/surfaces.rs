@@ -409,7 +409,41 @@ impl DcompEngine {
         {
             return;
         }
-        // SAFETY: the root visual and the device are live COM objects owned by the UI thread.
+        if self.try_animate_opacity(&visual, from, to, duration_secs) {
+            self.root_alpha.set(None);
+            return;
+        }
+        // SAFETY: the root visual is a live COM object owned by the UI thread.
+        if unsafe { visual.SetOpacity2(to) }.is_ok() {
+            self.root_alpha.set(Some(to));
+            self.dirty.set(true);
+        }
+    }
+
+    pub(crate) fn animate_node_opacity(
+        &self,
+        node: &VisualNode,
+        from: f32,
+        to: f32,
+        duration_secs: f32,
+    ) {
+        if let Some(visual) = &node.opacity
+            && self.try_animate_opacity(visual, from, to, duration_secs)
+        {
+            node.state.alpha.set(None);
+            return;
+        }
+        node.set_opacity(to);
+    }
+
+    fn try_animate_opacity(
+        &self,
+        visual: &IDCompositionVisual3,
+        from: f32,
+        to: f32,
+        duration_secs: f32,
+    ) -> bool {
+        // SAFETY: the visual and device are live COM objects owned by the UI thread.
         unsafe {
             if duration_secs > 0.001
                 && (to - from).abs() > 0.001
@@ -420,15 +454,11 @@ impl DcompEngine {
                 && animation.End(f64::from(duration_secs), to).is_ok()
                 && visual.SetOpacity(&animation).is_ok()
             {
-                self.root_alpha.set(None);
                 self.dirty.set(true);
-                return;
-            }
-            if visual.SetOpacity2(to).is_ok() {
-                self.root_alpha.set(Some(to));
-                self.dirty.set(true);
+                return true;
             }
         }
+        false
     }
 
     /// Returns a cached chip text format; only the first request per (size, weight, alignment)
