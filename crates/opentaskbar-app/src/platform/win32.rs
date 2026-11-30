@@ -1038,12 +1038,19 @@ fn build_dock_menu_entries(settings: &DockSettings, extra: Vec<MenuEntry>) -> Ve
         ),
     ];
     entries.extend(extra);
+    // Profiles and folder stacks appear inline; no extra submenu level.
+    if !profile_items.is_empty() {
+        entries.push(MenuEntry::item(0, MenuIcon::Layers, loc::t("Profiles")));
+        entries.extend(profile_items);
+    }
+    if !stack_items.is_empty() {
+        entries.push(MenuEntry::item(0, MenuIcon::Folder, loc::t("FolderStacks")));
+        entries.extend(stack_items);
+    }
 
     // Group 2: Dock & Workspace
     entries.extend([
         MenuEntry::Separator,
-        MenuEntry::submenu(MenuIcon::Layers, loc::t("Profiles"), profile_items),
-        MenuEntry::submenu(MenuIcon::Folder, loc::t("FolderStacks"), stack_items),
         MenuEntry::item(
             MENU_FOCUS_MODE,
             MenuIcon::Focus,
@@ -1334,11 +1341,10 @@ pub fn show_app_context_menu(
             }
         }
         if !jump_items.is_empty() {
-            entries.push(MenuEntry::submenu(
-                MenuIcon::Layers,
-                loc::t("PinnedDestinations"),
-                jump_items,
-            ));
+            // Jump-list destinations appear directly in this menu, never in a
+            // nested "Pinned destinations" submenu.
+            entries.push(MenuEntry::Separator);
+            entries.extend(jump_items);
         }
     }
     // Merge the clicked application's own menu commands into the normal
