@@ -137,6 +137,7 @@ pub enum SettingsPage {
     Widgets,
     DynamicIsland,
     Themes,
+    Shortcuts,
     Preferences,
     About,
 }
@@ -144,7 +145,7 @@ pub enum SettingsPage {
 impl SettingsPage {
     pub(crate) const TOP: [Self; 4] =
         [Self::Dock, Self::Widgets, Self::DynamicIsland, Self::Themes];
-    pub(crate) const BOTTOM: [Self; 2] = [Self::Preferences, Self::About];
+    pub(crate) const BOTTOM: [Self; 3] = [Self::Shortcuts, Self::Preferences, Self::About];
 
     pub(crate) fn title(self) -> String {
         match self {
@@ -152,6 +153,7 @@ impl SettingsPage {
             Self::Widgets => loc::t("Widgets"),
             Self::DynamicIsland => loc::t("DynamicIslandTitle"),
             Self::Themes => loc::t("Themes"),
+            Self::Shortcuts => loc::t("Shortcuts"),
             Self::Preferences => loc::t("Preferences"),
             Self::About => loc::t("About"),
         }
@@ -163,6 +165,7 @@ impl SettingsPage {
             Self::Widgets => crate::design::icons::AppIcon::NavWidgets,
             Self::DynamicIsland => crate::design::icons::AppIcon::NavDynamicIsland,
             Self::Themes => crate::design::icons::AppIcon::NavThemes,
+            Self::Shortcuts => crate::design::icons::AppIcon::Terminal,
             Self::Preferences => crate::design::icons::AppIcon::Settings,
             Self::About => crate::design::icons::AppIcon::NavAbout,
         }
@@ -178,6 +181,7 @@ impl SettingsPage {
             Self::Widgets => loc::t("SettingsPageWidgetsDescription"),
             Self::DynamicIsland => loc::t("DynamicIslandEnableDescription"),
             Self::Themes => loc::t("SettingsPageThemesDescription"),
+            Self::Shortcuts => loc::t("SettingsPageShortcuts"),
             Self::Preferences => loc::t("SettingsPagePreferencesDescription"),
             Self::About => loc::t("SettingsPageAboutDescription"),
         }
