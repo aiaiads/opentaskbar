@@ -832,6 +832,8 @@
     "WidgetSystemStatsDescription": "CPU-, Arbeitsspeicher- und GPU-Auslastung überwachen.",
     "WidgetFocus": "Fokus-Sitzung",
     "WidgetFocusDescription": "Konzentrationsphasen mit Countdown und Pausen verwalten.",
+    "WidgetScreenshot": "Screenshot",
+    "WidgetScreenshotDescription": "Bildschirm erfassen und in die Zwischenablage kopieren",
     "WidgetAudio": "Lautstärke",
     "WidgetAudioDescription": "Standard-Audioausgabegerät, Lautstärkeregler und Stummschaltung.",
     "WidgetQuickSettings": "Schnelleinstellungen",

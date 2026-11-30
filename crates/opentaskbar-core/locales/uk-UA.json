@@ -832,6 +832,8 @@
     "WidgetSystemStatsDescription": "Навантаження ЦП, пам'яті та рівень заряду в реальному часі.",
     "WidgetFocus": "Фокусування",
     "WidgetFocusDescription": "Таймер продуктивності помодоро з перервами.",
+    "WidgetScreenshot": "Знімок екрана",
+    "WidgetScreenshotDescription": "Зробити знімок екрана та скопіювати в буфер обміну",
     "WidgetAudio": "Аудіо",
     "WidgetAudioDescription": "Пристрій виведення звуку за замовчуванням, повзунок гучності та перемикач вимкнення звуку.",
     "WidgetQuickSettings": "Швидкі налаштування",

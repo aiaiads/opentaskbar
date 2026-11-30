@@ -832,6 +832,8 @@
     "WidgetSystemStatsDescription": "Monitorear el uso de CPU, memoria RAM y GPU.",
     "WidgetFocus": "Sesión de concentración",
     "WidgetFocusDescription": "Organice periodos de trabajo con temporizador y descansos.",
+    "WidgetScreenshot": "Captura de pantalla",
+    "WidgetScreenshotDescription": "Capturar la pantalla y copiar al portapapeles",
     "WidgetAudio": "Volumen de audio",
     "WidgetAudioDescription": "Dispositivo de salida de audio predeterminado, control deslizante de volumen y opción de silenciar.",
     "WidgetQuickSettings": "Ajustes rápidos",
