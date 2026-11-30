@@ -62,7 +62,7 @@ fn enumerate_monitors_seam_orders_primary_first_without_a_display() {
     let ordered = order_monitors(vec![secondary.clone(), primary.clone()]);
     assert_eq!(ordered[0], primary);
     assert_eq!(ordered[1], secondary);
-    assert_eq!(order_monitors(Vec::new()), [] as [platform::win32::MonitorInfo; 0]);
+    assert_eq!(order_monitors(Vec::new()), [] as [crate::platform::win32::MonitorInfo; 0]);
 }
 
 #[test]

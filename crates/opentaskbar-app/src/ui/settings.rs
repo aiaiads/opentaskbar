@@ -60,7 +60,7 @@ use crate::ui::components::{
     SearchableDropdownState, UiTheme, badge, button, button_with_state, card_button,
     compact_card_button, dim_when, dropdown, icon_action_menu, icon_glyph, icon_glyph_owned,
     ios_switch, live_slider, searchable_dropdown, section_card, setting_row_desc,
-    setting_row_stack, setting_row_with_id, setting_row_with_id_desc, stepper,
+    setting_row_stack, setting_row_with_id, setting_row_with_id_desc, sidebar_nav_item, stepper,
 };
 use crate::ui::hotkey_capture::{self, CaptureEvent};
 use crate::ui::prompt;

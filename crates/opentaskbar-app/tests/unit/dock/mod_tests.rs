@@ -2796,7 +2796,7 @@ fn resolve_dock_monitors_handles_primary_default_and_all_monitors() {
         resolve_dock_monitors(&monitors, &mirror_only),
         vec![(m1, true), (m2, false)]
     );
-    assert_eq!(resolve_dock_monitors(&[], &all), [] as [(platform::win32::MonitorInfo, bool); 0]);
+    assert_eq!(resolve_dock_monitors(&[], &all), [] as [(crate::platform::win32::MonitorInfo, bool); 0]);
 }
 
 #[test]
