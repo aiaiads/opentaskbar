@@ -288,7 +288,7 @@ pub const BUILTINS: &[WidgetDescriptor] = &[
         "WidgetBluetoothBattery",
         "System & Hardware",
         78.0,
-        true,
+        false,
         true,
         HardwareNeed::Bluetooth,
         ShrinkPriority::Normal,
