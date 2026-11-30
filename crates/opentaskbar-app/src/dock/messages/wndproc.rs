@@ -123,6 +123,15 @@ pub unsafe extern "system" fn wnd_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
+    // A flyout pumps messages while the dock handler that opened it owns the state.
+    // Handle shutdown before the reentrancy guard without accessing that state.
+    if msg == WM_CLOSE {
+        crate::ui::flyout::dismiss_active_flyout();
+        REBUILD_DOCKS.store(false, Ordering::SeqCst);
+        opentaskbar_shell::taskbar::end_replacement();
+        unsafe { PostQuitMessage(0) };
+        return 0;
+    }
     let Some(_guard) = DockWndProcGuard::try_enter(hwnd as usize) else {
         // A reentrant call must not consume the VSync pending flag: it is cleared
         // only in the normal WM_APP_VSYNC handler. Re-post at most once so the
@@ -796,18 +805,8 @@ pub unsafe extern "system" fn wnd_proc(
             }
             0
         }
-        WM_CLOSE => {
-            // Alt+F4 / the Exit menu must end the message loop and hand Explorer's
-            // taskbar back even when a flyout/context menu currently owns the
-            // foreground. Never wait on a modal loop here.
-            REBUILD_DOCKS.store(false, Ordering::SeqCst);
-            opentaskbar_shell::taskbar::end_replacement();
-            unsafe {
-                PostQuitMessage(0);
-            }
-            0
-        }
         WM_DESTROY => {
+            crate::ui::flyout::dismiss_active_flyout();
             if !state.is_secondary {
                 sync_keyboard_hook(false);
             }
@@ -1425,12 +1424,14 @@ impl DockState {
             }
             ContextAction::ShowDesktop => opentaskbar_shell::taskbar::show_desktop(),
             ContextAction::RestoreTaskbar => {
+                crate::ui::flyout::dismiss_active_flyout();
                 REBUILD_DOCKS.store(false, Ordering::SeqCst);
                 opentaskbar_shell::taskbar::end_replacement();
                 opentaskbar_shell::taskbar::restore_from_journal();
                 unsafe { PostQuitMessage(0) };
             }
             ContextAction::Exit => {
+                crate::ui::flyout::dismiss_active_flyout();
                 REBUILD_DOCKS.store(false, Ordering::SeqCst);
                 opentaskbar_shell::taskbar::end_replacement();
                 unsafe { PostQuitMessage(0) };

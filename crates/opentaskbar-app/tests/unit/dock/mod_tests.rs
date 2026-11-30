@@ -749,9 +749,13 @@ fn wm_close_path_restores_taskbar_and_quits() {
         include_str!("../../../src/dock/mod.rs"),
     );
     let close = src
-        .find("WM_CLOSE => {")
+        .find("if msg == WM_CLOSE {")
         .expect("dock must handle WM_CLOSE");
-    let arm = &src[close..close + 420];
+    let guard = src[close..]
+        .find("DockWndProcGuard::try_enter")
+        .expect("dock must handle shutdown before checking for reentrancy");
+    let arm = &src[close..close + guard];
+    assert!(arm.contains("dismiss_active_flyout()"));
     assert!(arm.contains("taskbar::end_replacement()"));
     assert!(arm.contains("PostQuitMessage(0)"));
     assert!(src.contains("ContextAction::Exit =>"));

@@ -1241,7 +1241,11 @@ impl DockState {
                 wv.node.set_opacity(1.0);
                 wv.bg.hide();
             }
+            cancelled = true;
+        }
+        if self.pressed_widget.is_some() || self.hover_capture_id.is_some() {
             self.pressed_widget = None;
+            self.finish_widget_pointer_capture();
             cancelled = true;
         }
         if self.stack_drag.take().is_some() {

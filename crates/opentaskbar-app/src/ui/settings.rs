@@ -18,8 +18,8 @@ use gpui::{
     Animation, AnimationExt, AnyElement, App, Application, Bounds, Context, EntityInputHandler,
     FocusHandle, InteractiveElement, KeyBinding, KeyDownEvent, MouseButton, ScrollAnchor,
     ScrollHandle, SharedString, TitlebarOptions, UTF16Selection, Window,
-    WindowBackgroundAppearance, WindowBounds, WindowControlArea, WindowOptions, actions, div, img,
-    prelude::*, pulsating_between, px, rgba, size,
+    WindowBackgroundAppearance, WindowBounds, WindowOptions, actions, div, img, prelude::*,
+    pulsating_between, px, rgba, size,
 };
 use opentaskbar_core::dynamic_island;
 use opentaskbar_core::hotkey;

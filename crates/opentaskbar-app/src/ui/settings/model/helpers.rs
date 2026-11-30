@@ -484,7 +484,7 @@ pub fn settings_widget_deep_link<I: IntoIterator<Item = String>>(args: I) -> Opt
         }
     }
     let wanted = wanted?;
-    let wanted = wanted.trim();
+    let wanted = widgets::canonical_widget_id(wanted.trim());
     if wanted.is_empty() {
         return None;
     }
@@ -850,6 +850,22 @@ mod deep_link_tests {
             ]),
             Some("aiusage_copilot")
         );
+    }
+
+    #[test]
+    fn resolves_registered_widget_aliases() {
+        for (alias, canonical) in [
+            ("claude", "aiusage_claude"),
+            (" CODEx ", "aiusage_codex"),
+            ("cursor", "aiusage_cursor"),
+            ("copilot", "aiusage_copilot"),
+            ("opencode", "aiusage_opencode"),
+        ] {
+            assert_eq!(
+                settings_widget_deep_link([format!("--settings-widget={alias}")]),
+                Some(canonical)
+            );
+        }
     }
 
     #[test]

@@ -9,6 +9,12 @@
 )]
 use crate::widgets::*;
 
+pub(crate) const STOPWATCH_MIN_WIDTH_DIPS: f32 = 110.0;
+pub(crate) const STOPWATCH_TEXT_LEFT_DIPS: f32 = 28.0;
+pub(crate) const STOPWATCH_TEXT_GAP_DIPS: f32 = 2.0;
+pub(crate) const TIMED_CHIP_BUTTON_MAX_DIPS: f32 = 25.0;
+pub(crate) const TIMED_CHIP_BUTTON_INSET_DIPS: f32 = 7.0;
+
 /// Visual rendering hints shared between `WidgetRuntime::chip_spec` and `dock/dcomp.rs`
 /// so enhanced chip visuals (Media art/progress/playing, Focus ring/phase, Countdown bar,
 /// Storage drive bars, Clock Below layout, OpenRouter credit bar) stay in sync with cache keys

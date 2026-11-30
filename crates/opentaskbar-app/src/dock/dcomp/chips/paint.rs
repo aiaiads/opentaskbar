@@ -5,6 +5,10 @@
 // Legacy lint debt in this module; new code must satisfy the workspace lints.
 #![allow(clippy::map_unwrap_or)]
 use crate::dock::dcomp::*;
+use crate::widgets::{
+    STOPWATCH_TEXT_GAP_DIPS, STOPWATCH_TEXT_LEFT_DIPS, TIMED_CHIP_BUTTON_INSET_DIPS,
+    TIMED_CHIP_BUTTON_MAX_DIPS,
+};
 
 impl DcompEngine {
     /// Renders one of the 1-to-1 reference dock widget modules at automatic `height_dips`
@@ -578,8 +582,8 @@ impl DcompEngine {
                     draw_card(border_rgb)?;
                     let is_stopwatch = !*is_focus && text.contains('.');
                     let is_countdown = !*is_focus && !is_stopwatch;
-                    let btn_sz = 25.0_f32.min(height_dips - 8.0).max(20.0);
-                    let btn_l = width_dips - btn_sz - 7.0;
+                    let btn_sz = TIMED_CHIP_BUTTON_MAX_DIPS.min(height_dips - 8.0).max(20.0);
+                    let btn_l = width_dips - btn_sz - TIMED_CHIP_BUTTON_INSET_DIPS;
                     let btn_t = cy - btn_sz * 0.5;
                     let (btn_tint, btn_active_fg) = if *is_focus {
                         let (is_break, ratio) = crate::widgets::chip_focus_hint();
@@ -637,41 +641,39 @@ impl DcompEngine {
                                 &dot_b,
                             );
                         }
-                        if let Some((mm_ss, cs)) = text.split_once('.') {
-                            let main_w = measure_text_w(mm_ss, &fmt_13_b_l);
-                            let main_l = 30.0;
-                            // Reserve the centiseconds margin only when the
-                            // `.cs` suffix actually fits before the button;
-                            // otherwise `mm:ss` takes the whole remaining room
-                            // so a compact chip still shows its seconds
-                            // (e.g. `00:13`) instead of clipping to `00:...`.
-                            let show_cs = main_l + main_w + 16.0 <= btn_l - 2.0;
-                            if show_cs {
-                                draw_text(
-                                    mm_ss,
-                                    &fmt_13_b_l,
-                                    rect(main_l, 0.0, (main_l + main_w + 2.0).min(btn_l - 16.0), height_dips),
-                                    &p_brush,
-                                );
-                                let cs_l = main_l + main_w;
-                                draw_text(
-                                    &format!(".{cs}"),
-                                    &fmt_10_l,
-                                    rect(cs_l, 2.0, btn_l - 2.0, height_dips),
-                                    &s_brush,
-                                );
-                            } else {
-                                let time_fmt =
-                                    if main_l + main_w > btn_l - 4.0 { &fmt_11_b_l } else { &fmt_13_b_l };
-                                draw_text(
-                                    mm_ss,
-                                    time_fmt,
-                                    rect(main_l, 0.0, btn_l - 4.0, height_dips),
-                                    &p_brush,
-                                );
-                            }
+                        let (mm_ss, cs) = text.split_once('.').unwrap_or((text, ""));
+                        let left = STOPWATCH_TEXT_LEFT_DIPS;
+                        let right = btn_l - STOPWATCH_TEXT_GAP_DIPS;
+                        let available = right - left;
+                        let main_w = measure_text_w(mm_ss, &fmt_13_b_l);
+                        let suffix = format!(".{cs}");
+                        if !cs.is_empty() && main_w + 2.0 + measure_text_w(&suffix, &fmt_10_l) <= available {
+                            draw_text(
+                                mm_ss,
+                                &fmt_13_b_l,
+                                rect(left, 0.0, left + main_w + 2.0, height_dips),
+                                &p_brush,
+                            );
+                            draw_text(
+                                &suffix,
+                                &fmt_10_l,
+                                rect(left + main_w, 2.0, right, height_dips),
+                                &s_brush,
+                            );
                         } else {
-                            draw_text(text, &fmt_13_b_l, rect(30.0, 0.0, btn_l - 4.0, height_dips), &p_brush);
+                            let time_fmt = if main_w + 1.0 <= available {
+                                fmt_13_b_l.clone()
+                            } else {
+                                let compact_w = measure_text_w(mm_ss, &fmt_11_b_l);
+                                if compact_w + 1.0 <= available {
+                                    fmt_11_b_l.clone()
+                                } else {
+                                    // Large accessibility fonts still need to fit the seconds.
+                                    let max_size = fmt_11_b_l.GetFontSize() * (available - 2.0) / compact_w;
+                                    self.cached_text_format((max_size * 2.0).floor() * 0.5, true, 1)?
+                                }
+                            };
+                            draw_text(mm_ss, &time_fmt, rect(left, 0.0, right, height_dips), &p_brush);
                         }
                         (em, em)
                     } else {

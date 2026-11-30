@@ -1001,7 +1001,12 @@ impl WidgetRuntime {
         settings: &DockSettings,
         density: f32,
     ) -> f32 {
-        self.widget_width_dips_with_settings(id, settings) * density
+        let width = self.widget_width_dips_with_settings(id, settings) * density;
+        if canonical_widget_id(id) == "stopwatch" {
+            width.max(STOPWATCH_MIN_WIDTH_DIPS)
+        } else {
+            width
+        }
     }
 
     /// `AudioWidget` wheel handler: 120 delta = ±5% with fractional remainder carried across

@@ -318,12 +318,9 @@ impl Render for SettingsView {
                     .flex()
                     .flex_col()
                     .gap(px(3.0))
-                    // Window dragging goes through GPUI's non-client path: `WM_NCHITTEST`
-                    // answers `HTCAPTION` and Windows runs the move loop from its own message
-                    // dispatch. Calling `WM_NCLBUTTONDOWN` from a mouse listener instead nests a
-                    // modal pump inside `App::update`, and the first task that wakes there panics
-                    // in `AsyncApp::update_entity` with `RefCell already borrowed`.
-                    .window_control_area(WindowControlArea::Drag)
+                    .on_mouse_down(MouseButton::Left, |_, window, _| {
+                        crate::platform::win32::start_native_window_drag(window);
+                    })
                     .child(
                         div()
                             .text_size(px(fonts::scaled_size(22.0)))
@@ -507,10 +504,9 @@ impl Render for SettingsView {
                     .flex()
                     .items_center()
                     .gap(px(8.0))
-                    // `WindowControlArea::Drag` already turns this strip into the caption; a
-                    // second `start_native_window_drag` listener only re-entered the modal move
-                    // loop from inside `on_mouse_down`, which is what crashed the window.
-                    .window_control_area(WindowControlArea::Drag)
+                    .on_mouse_down(MouseButton::Left, |_, window, _| {
+                        crate::platform::win32::start_native_window_drag(window);
+                    })
                     .child(icon_glyph("\u{E713}", 13.0, t.text_secondary))
                     .child(
                         div()

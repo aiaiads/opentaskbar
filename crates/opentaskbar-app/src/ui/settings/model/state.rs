@@ -203,6 +203,9 @@ impl SettingsView {
         // `--settings-widget <id>` opens Settings straight on the Widgets page with that card
         // (and only that card) expanded, instead of dropping the user on the Dock page.
         let deep_link_widget = settings_widget_deep_link(std::env::args().skip(1));
+        let scroll_handle = ScrollHandle::new();
+        let scroll_anchor =
+            deep_link_widget.map(|_| ScrollAnchor::for_handle(scroll_handle.clone()));
         let mut view = Self {
             page: if deep_link_widget.is_some() {
                 SettingsPage::Widgets
@@ -229,9 +232,9 @@ impl SettingsView {
             open_dropdown: None,
             startup_enabled,
             startup_status: startup_error.map(loc::t).unwrap_or_default(),
-            scroll_handle: ScrollHandle::new(),
-            highlight_row: None,
-            scroll_anchor: None,
+            scroll_handle,
+            highlight_row: deep_link_widget.map(|id| format!("widget-{id}")),
+            scroll_anchor,
             save_error: None,
             installed_fonts,
             font_picker: SearchableDropdownState::new(),

@@ -11,6 +11,12 @@ pub const NL_PAYLOAD_PREFIX: [u8; 3] = [0x2A, 0x2B, 0x0E];
 pub const NL_BOND_HEADER: [u8; 4] = [0x43, 0x42, 1, 0];
 pub const NL_EMPTY_ENVELOPE: [u8; 13] = [0x43, 0x42, 1, 0, 0x0A, 2, 1, 0, 0x2A, 0x2A, 0, 0, 0];
 pub const NL_STORE_HEADER_SIZE: usize = 16;
+const FILETIME_EPOCH_OFFSET_SECS: u64 = 11_644_473_600;
+const FILETIME_TICKS_PER_SECOND: u64 = 10_000_000;
+const WRITE_TIMESTAMP_INCREMENT_SECS: u64 = 2;
+const MAX_MODIFIED_SECS: u64 = u64::MAX / FILETIME_TICKS_PER_SECOND
+    - FILETIME_EPOCH_OFFSET_SECS
+    - WRITE_TIMESTAMP_INCREMENT_SECS;
 
 #[derive(Clone, Copy, Debug)]
 pub struct NightLightState {
@@ -57,7 +63,7 @@ pub(crate) fn decode_night_light_state_with_tail(
     }
     envelope = envelope.strip_prefix(&NL_ENVELOPE_PREFIX)?;
     let (modified, rest) = read_varint(envelope)?;
-    if modified > i64::MAX as u64 - 2 {
+    if modified > MAX_MODIFIED_SECS {
         return None;
     }
     let payload_section = rest.strip_prefix(&NL_PAYLOAD_PREFIX)?;
@@ -117,6 +123,9 @@ pub(crate) fn decode_night_light_state_with_tail(
 pub fn read_varint(data: &[u8]) -> Option<(u64, &[u8])> {
     let mut value = 0u64;
     for (i, &byte) in data.iter().take(10).enumerate() {
+        if i == 9 && byte > 1 {
+            return None;
+        }
         value |= u64::from(byte & 0x7f) << (i * 7);
         if byte & 0x80 == 0 {
             return Some((value, &data[i + 1..]));
@@ -280,23 +289,20 @@ pub fn write_varint(out: &mut Vec<u8>, mut val: u64) {
 
 pub fn encode_night_light_toggle(orig: &[u8], on: bool) -> Option<Vec<u8>> {
     let now_secs = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
-    let decoded = decode_night_light_state_with_tail(orig);
+    let decoded = if orig.is_empty() {
+        None
+    } else {
+        Some(decode_night_light_state_with_tail(orig)?)
+    };
     let state = decoded.map(|(s, _, _)| s);
     let schema_ver = decoded.map_or(2, |(_, ver, _)| ver);
     let trailing_bond = decoded.map_or(&[][..], |(_, _, tail)| tail);
-    let header_size = state.map_or_else(
-        || {
-            if orig.len() >= NL_STORE_HEADER_SIZE && orig.starts_with(&[2, 0, 0, 0]) {
-                NL_STORE_HEADER_SIZE
-            } else {
-                0
-            }
-        },
-        |s| s.header_size,
-    );
+    let header_size = state.map_or(0, |s| s.header_size);
     // Monotonic: CloudStore ignores a timestamp that is not newer than the last write.
-    let modified = now_secs.max(state.map_or(0, |s| s.modified.saturating_add(2)));
-    let filetime = (modified + 11_644_473_600) * 10_000_000;
+    let modified = now_secs.max(state.map_or(0, |s| s.modified + WRITE_TIMESTAMP_INCREMENT_SECS));
+    let filetime = modified
+        .checked_add(FILETIME_EPOCH_OFFSET_SECS)?
+        .checked_mul(FILETIME_TICKS_PER_SECOND)?;
     let mut payload = Vec::with_capacity(32 + trailing_bond.len());
     payload.extend_from_slice(&NL_BOND_HEADER);
     if on {
@@ -358,6 +364,20 @@ mod bond_tests {
         blob.extend_from_slice(&payload);
         blob.extend_from_slice(&[0, 0, 0]);
         blob
+    }
+
+    #[test]
+    fn rejects_modified_timestamp_that_overflows_on_toggle() {
+        let mut blob = build_win11_blob(false, 1_900_000_000, None, &[]);
+        let offset = NL_STORE_HEADER_SIZE + NL_ENVELOPE_PREFIX.len();
+        let mut oversized = Vec::new();
+        write_varint(&mut oversized, MAX_MODIFIED_SECS + 1);
+        let (_, remaining) = read_varint(&blob[offset..]).expect("original timestamp");
+        let end = blob.len() - remaining.len();
+        blob.splice(offset..end, oversized);
+
+        assert!(decode_night_light_state(&blob).is_none());
+        assert!(encode_night_light_toggle(&blob, true).is_none());
     }
 
     #[test]

@@ -18,7 +18,7 @@ use crate::design::d2d::{
 use crate::platform::win32_helpers::{pt_in_rect, set_dwm_u32, set_window_long_ptr};
 use opentaskbar_core::i18n as loc;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -86,6 +86,16 @@ thread_local! {
     static NEXT_HOVER_ANCHOR: RefCell<Option<RECT>> = const { RefCell::new(None) };
     /// Optional async wakeup handle consumed once by the next live `show_flyout_impl`.
     static NEXT_LIVE_UPDATE_HANDLE: RefCell<Option<LiveUpdateHandle>> = const { RefCell::new(None) };
+    static ACTIVE_FLYOUT_HWND: Cell<HWND> = const { Cell::new(std::ptr::null_mut()) };
+}
+
+/// Ends the current modal flyout on the dock's UI thread.
+pub(crate) fn dismiss_active_flyout() {
+    let hwnd = ACTIVE_FLYOUT_HWND.replace(std::ptr::null_mut());
+    if !hwnd.is_null() {
+        // SAFETY: the modal flyout owns this HWND until its loop unwinds.
+        unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) };
+    }
 }
 
 mod input;
