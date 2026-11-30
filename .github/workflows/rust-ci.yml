@@ -6,6 +6,7 @@ name: Rust Port CI
 # too doubled CI time and required-check noise for every code change.
 on:
   push:
+    branches: [master]
     paths:
       - "crates/**"
       - "Cargo.toml"
@@ -41,6 +42,10 @@ on:
       - ".github/workflows/**"
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
@@ -48,6 +53,7 @@ jobs:
   watchdog-arch:
     name: i686 portable build with embedded watchdog
     runs-on: windows-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -65,9 +71,6 @@ jobs:
 
       # Cargo runs crates/opentaskbar-shell/build.rs, which builds the watchdog
       # for this target, validates its PE machine, and embeds it in the app EXE.
-      - name: Build Rust workspace for i686
-        run: cargo build --workspace --target i686-pc-windows-msvc
-
       - name: Verify x86 portable EXE (embedded watchdog included)
         working-directory: .
         shell: pwsh
@@ -78,6 +81,7 @@ jobs:
   msi-installer:
     name: MSI installer (custom folder, x64 + x86)
     runs-on: windows-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -112,6 +116,7 @@ jobs:
   locale-parity:
     name: Locale key parity (14 languages)
     runs-on: windows-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Set up Rust toolchain
@@ -119,6 +124,9 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal
           rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: locale-parity
       - name: Verify frozen reference and Rust catalog key parity
         shell: pwsh
         working-directory: .
