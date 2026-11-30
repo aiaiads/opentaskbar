@@ -1843,5 +1843,8 @@ fn order_stack_entries_precomputed_keys_cap_40_deterministically() {
             b
         );
     }
-    assert!(order_stack_entries(top_a, 0).is_empty());
+    assert_eq!(
+        order_stack_entries(top_a, 0),
+        [] as [crate::dock::layout::helpers::StackEntry; 0]
+    );
 }

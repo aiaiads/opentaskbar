@@ -832,6 +832,8 @@
     "WidgetSystemStatsDescription": "CPU, RAM 및 GPU 리소스 사용량을 모니터링합니다.",
     "WidgetFocus": "집중 세션",
     "WidgetFocusDescription": "뽀모도로 타이머와 휴식 알림으로 생산성을 높이세요.",
+    "WidgetScreenshot": "스크린샷",
+    "WidgetScreenshotDescription": "화면을 캡처하여 클립보드에 복사",
     "WidgetAudio": "오디오 볼륨",
     "WidgetAudioDescription": "기본 오디오 출력 장치, 볼륨 슬라이더 및 음소거 전환을 제공합니다.",
     "WidgetQuickSettings": "빠른 설정",

@@ -832,6 +832,8 @@
     "WidgetSystemStatsDescription": "Pil, işlemci, bellek ve ekran kartı kullanımı ile sıcaklıklar.",
     "WidgetFocus": "Odak zamanlayıcısı",
     "WidgetFocusDescription": "Odak ve mola seanslarını takip eden Pomodoro zamanlayıcısı.",
+    "WidgetScreenshot": "Ekran görüntüsü",
+    "WidgetScreenshotDescription": "Ekranı yakala ve panoya kopyala",
     "WidgetAudio": "Ses cihazı ve düzeyi",
     "WidgetAudioDescription": "Varsayılan ses çıkış cihazı, ses düzeyi kaydırıcısı ve sessize alma.",
     "WidgetQuickSettings": "Hızlı ayarlar",

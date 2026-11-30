@@ -4,9 +4,14 @@ name: CodeQL
 # workspace and the native C watchdog used by the Rust shell.
 on:
   push:
+    branches: [master]
   pull_request:
   schedule:
     - cron: '27 4 * * 1'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -15,6 +20,7 @@ jobs:
   analyze-rust:
     name: Analyze (Rust)
     runs-on: windows-latest
+    timeout-minutes: 60
     permissions:
       actions: read
       contents: read
@@ -45,6 +51,7 @@ jobs:
   analyze-watchdog:
     name: Analyze (C/C++)
     runs-on: windows-latest
+    timeout-minutes: 60
     permissions:
       actions: read
       contents: read

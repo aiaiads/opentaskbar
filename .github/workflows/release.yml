@@ -1,12 +1,6 @@
 name: Release
 
 on:
-  # Tag pushes and explicit dispatch only. A `release/v*` branch push used to
-  # create/overwrite the same GitHub Release as the tag, allowing two jobs to
-  # race and silently mutate already-published assets.
-  push:
-    tags:
-      - 'v*'
   workflow_dispatch:
     inputs:
       tag_name:
@@ -20,13 +14,25 @@ on:
         default: false
 
 concurrency:
-  # Serialize by release tag, not by ref: a dispatch for an existing tag must
-  # not run in parallel with that tag's push-triggered publish.
-  group: release-${{ github.ref_type == 'tag' && github.ref_name || inputs.tag_name }}
+  group: release-${{ inputs.tag_name }}
   cancel-in-progress: false
 
 jobs:
+  authorize:
+    name: Authorize repository owner
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require repository owner
+        env:
+          ACTOR: ${{ github.actor }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          test "$ACTOR" = "$OWNER" && test "$TRIGGERING_ACTOR" = "$OWNER"
+          test "$GITHUB_REF" = refs/heads/master
+
   build:
+    needs: authorize
     name: Build, verify and package
     runs-on: windows-latest
     permissions:
@@ -44,12 +50,15 @@ jobs:
       # before any build: tag <-> Cargo workspace version <-> Rust MSIX.
       - name: Determine release tag
         id: release_info
+        env:
+          INPUT_TAG: ${{ inputs.tag_name }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
         shell: pwsh
         run: |
           $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') {
             $env:GITHUB_REF_NAME
           } else {
-            "${{ inputs.tag_name }}"
+            $env:INPUT_TAG
           }
           if ($tag -notmatch '^v(?<base>\d+\.\d+\.\d+)-(?<channel>dev(?:\.\d+)?|stable)$') {
             throw "Release tag must look like v0.3.5-dev, v0.3.5-dev.2 or v0.3.5-stable."
@@ -60,7 +69,7 @@ jobs:
           # serves both legacy (v0.2.6-v0.3.4) and current stable installs.
           # `-dev` / `-dev.N` always publishes as a prerelease.
           $isPre = $channel -ne 'stable'
-          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -and "${{ inputs.prerelease }}" -eq 'true') {
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -and $env:INPUT_PRERELEASE -eq 'true') {
             $isPre = $true
           }
           "tag_name=$tag" >> $env:GITHUB_OUTPUT
@@ -218,6 +227,34 @@ jobs:
           if (-not (Get-ChildItem -LiteralPath artifacts/release -Filter 'OpenTaskbar-*.zip' -File)) {
             throw 'No Rust release ZIPs were downloaded.'
           }
+
+      - name: Include MSIX packages in verified release inventory
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          $root = 'artifacts/release'
+          $manifestPath = Join-Path $root 'release-manifest.json'
+          $manifest = Get-Content -Raw -LiteralPath $manifestPath | ConvertFrom-Json -AsHashtable
+          foreach ($arch in @('x64', 'x86')) {
+            $name = "OpenTaskbar_$($env:RELEASE_VERSION).0_${arch}.msix"
+            $path = Join-Path $root $name
+            $manifest.assets += @{
+              name = $name; architecture = $arch; kind = 'rust-msix'
+              size = (Get-Item -LiteralPath $path).Length
+              sha256 = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+              port = 'rust'
+            }
+          }
+          foreach ($asset in $manifest.assets) {
+            $path = Join-Path $root $asset.name
+            if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() -ne $asset.sha256) {
+              throw "Release asset hash mismatch: $($asset.name)"
+            }
+          }
+          $manifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $manifestPath -Encoding utf8NoBOM
+          $manifest.assets | Sort-Object name | ForEach-Object { "$($_.sha256) *$($_.name)" } |
+            Set-Content -LiteralPath (Join-Path $root 'checksums.txt') -Encoding utf8NoBOM
 
       # Sigstore-backed SLSA provenance. The checksums file already uses the
       # `<sha256> *<name>` format expected by actions/attest's subject-checksums input.

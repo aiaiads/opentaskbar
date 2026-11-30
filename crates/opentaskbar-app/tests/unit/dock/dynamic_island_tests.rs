@@ -479,7 +479,6 @@ fn island_flyout_dispatch_matches_the_registry_for_all_builtins() {
         "clock",
         "weather",
         "audio",
-        "bluetoothbattery",
         // Legacy PascalCase spellings resolve to the same widget.
         "SystemStats",
         "QuickSettings",
@@ -495,6 +494,8 @@ fn island_flyout_dispatch_matches_the_registry_for_all_builtins() {
         "AiUsageClaude",
         "media",
         "Media",
+        "bluetoothbattery",
+        "btbattery",
     ] {
         assert!(
             !has_real_widget_flyout(id),
@@ -627,7 +628,10 @@ fn strip_layout_packs_widgets_side_by_side_within_budget() {
     for page in &odd {
         assert!(group_content_width(&[f32::NAN, f32::INFINITY, -4.0], page, 0.0).is_finite());
     }
-    assert!(pack_strip_pages(&[], 400.0, STRIP_GAP_DIPS).is_empty());
+    assert_eq!(
+        pack_strip_pages(&[], 400.0, STRIP_GAP_DIPS),
+        [] as [std::vec::Vec<usize>; 0]
+    );
     assert_eq!(paged_groups(3), vec![vec![0], vec![1], vec![2]]);
 }
 
@@ -644,7 +648,7 @@ fn single_widget_header_is_centered_without_a_dead_gutter() {
     let width = island_width_for_content(content, false, true);
     let layout = island_header_layout(width, COMPACT_HEIGHT_DIPS, 1, 0, true);
     assert!(layout.prev.is_none() && layout.next.is_none());
-    assert!(layout.dots.is_empty());
+    assert_eq!(layout.dots, [] as [(usize, (f32, f32, f32, f32)); 0]);
     assert!((layout.content_width() - content).abs() < 0.01);
     let left_pad = layout.content_left;
     let right_pad = width - layout.content_right;
@@ -695,7 +699,7 @@ fn hidden_controls_expand_content_without_resizing_capsule() {
             && hidden.expand.is_none()
             && hidden.pin.is_none()
     );
-    assert!(hidden.dots.is_empty());
+    assert_eq!(hidden.dots, [] as [(usize, (f32, f32, f32, f32)); 0]);
     assert!(hidden.content_width() > shown.content_width() + 50.0);
     assert!((hidden.content_left - HEADER_PAD_X_DIPS).abs() < 0.01);
     assert!((width - hidden.content_right - HEADER_PAD_X_DIPS).abs() < 0.01);

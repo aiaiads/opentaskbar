@@ -207,6 +207,8 @@ impl SettingsView {
         let scroll_anchor =
             deep_link_widget.map(|_| ScrollAnchor::for_handle(scroll_handle.clone()));
         let mut view = Self {
+            widget_tree_open: true,
+            widget_category: "All",
             page: if deep_link_widget.is_some() {
                 SettingsPage::Widgets
             } else {

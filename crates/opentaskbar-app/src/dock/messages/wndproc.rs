@@ -1751,7 +1751,7 @@ mod profile_tests {
             ..DockProfile::default()
         };
         apply_dock_profile(&mut target, &legacy);
-        assert!(target.enabled_widgets.is_empty());
+        assert_eq!(target.enabled_widgets, [] as [std::string::String; 0]);
         assert_eq!(target.installed_widgets, source.installed_widgets);
         assert_eq!(target.theme_pack, "nord");
 
@@ -1760,8 +1760,8 @@ mod profile_tests {
         apply_dock_profile(&mut target, &empty);
         assert!(target.enabled_widgets.is_empty() && target.installed_widgets.is_empty());
         assert!(target.widget_order.is_empty() && target.dock_item_order.is_empty());
-        assert!(target.user_unpinned_apps.is_empty());
+        assert_eq!(target.user_unpinned_apps, [] as [std::string::String; 0]);
         assert!(!target.show_clock_widget && !target.show_media);
-        assert!(target.theme_pack.is_empty());
+        assert_eq!(target.theme_pack, "");
     }
 }

@@ -832,6 +832,8 @@
     "WidgetSystemStatsDescription": "实时监视 CPU、内存及 GPU 占用情况。",
     "WidgetFocus": "专注时段",
     "WidgetFocusDescription": "通过番茄钟与休息提醒管理高效工作时间。",
+    "WidgetScreenshot": "屏幕截图",
+    "WidgetScreenshotDescription": "捕获屏幕并复制到剪贴板",
     "WidgetAudio": "音量控制",
     "WidgetAudioDescription": "默认音频输出设备、音量滑块和静音开关。",
     "WidgetQuickSettings": "快捷设置",

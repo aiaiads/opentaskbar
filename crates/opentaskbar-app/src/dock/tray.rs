@@ -952,10 +952,10 @@ pub(super) fn open_background_apps_flyout(
     } else {
         for (i, (path, app, _)) in rows.iter().enumerate() {
             let id = APP_ROW_ID_BASE + i as u32 * APP_ROW_ID_STRIDE;
-            let (open_id, pin_id, stop_id, close_id) = app_row_ids(id);
+            let (open_id, pin_id, stop_id, _) = app_row_ids(id);
             let has_process = app
                 .as_ref()
-                .is_some_and(|app| app.pid != 0 && app.hwnd != 0);
+                .is_some_and(|app| app.pid != 0 && app.pid != std::process::id());
             blocks.push(FlyoutBlock::AppRow {
                 id: open_id,
                 title: app
@@ -964,9 +964,9 @@ pub(super) fn open_background_apps_flyout(
                 icon: icon_map.get(path).cloned(),
                 pin_id,
                 pinned: pinned_spec_for(i, path).is_some(),
-                // Both force-stop and graceful close need a live process.
+                // A background process need not own a window to be terminated.
                 stop_id: has_process.then_some(stop_id),
-                close_id: has_process.then_some(close_id),
+                close_id: None,
             });
         }
     }
@@ -1057,7 +1057,6 @@ pub(super) fn open_background_apps_flyout(
                 MenuIcon::Play,
                 format!("{} · {}", loc::t("Open"), app.name),
             ),
-            MenuEntry::item(2, MenuIcon::Close, loc::t("CloseWindow")),
             MenuEntry::Separator,
             MenuEntry::destructive(3, MenuIcon::Power, loc::t("Terminate")),
         ];
@@ -1080,10 +1079,6 @@ pub(super) fn open_background_apps_flyout(
         match chosen {
             1 => {
                 open_from_menu = Some(app.clone());
-                true
-            }
-            2 => {
-                close_background_app(owner_hwnd, app);
                 true
             }
             3 => {
@@ -1142,11 +1137,6 @@ pub(super) fn open_background_apps_flyout(
                         // with a live process. Reuse the same error path as close.
                         if let Some(app) = app {
                             stop_background_app(owner_hwnd, app);
-                        }
-                    }
-                    APP_ROW_CLOSE_OFFSET => {
-                        if let Some(app) = app {
-                            close_background_app(owner_hwnd, app);
                         }
                     }
                     _ => {}
@@ -1270,6 +1260,9 @@ mod tray_fix_tests {
             || vec![tray_icon(PATH, "", true)],
             |_| true
         ));
-        assert!(settings.user_pinned_background_apps.is_empty());
+        assert_eq!(
+            settings.user_pinned_background_apps,
+            [] as [std::string::String; 0]
+        );
     }
 }

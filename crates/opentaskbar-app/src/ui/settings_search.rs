@@ -624,7 +624,7 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
     );
     // Preferences
     add(
-        SettingsPage::Preferences,
+        SettingsPage::Shortcuts,
         "SectionHotkeys",
         &[
             ("LauncherHotkey", "", "hotkey shortcut launcher search open"),
@@ -915,7 +915,7 @@ settings_rows! {
         ("SearchLabelWindowPicker", "WindowPickerEnabled", &["WindowPickerTitle", "WindowPickerPrevious", "WindowPickerNext"]),
         ("Startup", "Startup", &["startup", "run", "registry"]),
     ],
-    ("Preferences", "SearchSectionHotkeys") => [
+    ("Shortcuts", "SearchSectionHotkeys") => [
         ("SearchLabelLauncherHotkey", "LauncherHotkey", &["capture", "shortcut", "key"]),
         ("SearchLabelDockHotkey", "DockHotkey", &["capture", "shortcut", "key"]),
         ("SearchLabelToggleIslandHotkey", "IslandToggleHotkey", &["capture", "shortcut", "island", "toggle"]),

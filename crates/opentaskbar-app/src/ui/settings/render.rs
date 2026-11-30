@@ -189,9 +189,742 @@ impl EntityInputHandler for SettingsView {
     }
 }
 
-impl gpui::Render for SettingsView {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        div().w_full().h_full()
+impl Render for SettingsView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let is_dark = self.resolve_is_dark();
+        self.sync_settings_glass(window);
+        let mut t = UiTheme::for_settings_background(is_dark, self.settings.settings_background);
+        t.border_width = self.settings.settings_border_thickness.clamp(0.0, 8.0) as f32;
+        if let Some(value) = &self.settings.settings_border_color
+            && let Some(color) = parse_hex_color(value)
+        {
+            t.border = color;
+        }
+        // Outer chrome: 8 DIP rounded surface on Windows 11 (matching DWMWCP_ROUND and the
+        // SpatialGlassHost clip), square on Windows 10. Exactly one crisp border: the glass
+        // host's optical rim when it is active, otherwise a GPUI border on the root.
+        let corner_radius = settings_corner_radius(window_chrome::is_windows_11());
+        let glass_rim_active = self.spatial_glass.is_some() && {
+            let cfg = SpatialGlassConfig::from_settings(
+                &self.settings,
+                self.settings.settings_background,
+                self.settings.settings_opacity,
+                is_dark,
+                false,
+            );
+            cfg.enabled && cfg.edge_glow > 0.0
+        };
+        let root_border_width = if settings_root_draws_border(glass_rim_active) {
+            Some(t.border_width.max(1.0))
+        } else {
+            None
+        };
+        let root_border_color = t.border;
+        let width = window.viewport_size().width;
+        let narrow = width < px(SIDEBAR_BREAKPOINT);
+        let inset = px(if narrow { 20.0 } else { 32.0 });
+        let content_width = width - inset * 2.0 - px(if narrow { 0.0 } else { SIDEBAR_WIDTH });
+        let make_nav = |p: SettingsPage, cx: &mut Context<Self>| -> AnyElement {
+            sidebar_nav_item(
+                SharedString::from(format!("nav-{}", p.title())),
+                &t,
+                p.glyph(),
+                p.title(),
+                None,
+                self.page == p,
+                cx.listener(move |this, _, window, cx| {
+                    this.open_dropdown = None;
+                    this.cancel_hotkey_recording(Self::window_hwnd(window) as isize, cx);
+                    if this.page != p {
+                        this.page = p;
+                        this.highlight_row = None;
+                        this.scroll_anchor = None;
+                        this.scroll_handle.set_offset(gpui::point(px(0.0), px(0.0)));
+                        cx.notify();
+                    }
+                }),
+            )
+            .when(narrow, |item| item.w(px(156.0)))
+            .into_any_element()
+        };
+        let top_nav: Vec<AnyElement> = SettingsPage::TOP
+            .into_iter()
+            .map(|p| {
+                if p != SettingsPage::Widgets {
+                    return make_nav(p, cx);
+                }
+                let mut tree = div()
+                    .flex()
+                    .flex_col()
+                    .w_full()
+                    .min_w_0()
+                    .when(narrow, |item| item.w(px(240.0)));
+                tree = tree.child(
+                    sidebar_nav_item(
+                        "nav-widgets-tree",
+                        &t,
+                        p.glyph(),
+                        p.title(),
+                        None,
+                        self.page == p,
+                        cx.listener(move |this, _, window, cx| {
+                            this.cancel_hotkey_recording(Self::window_hwnd(window) as isize, cx);
+                            this.open_dropdown = None;
+                            this.clear_search();
+                            if this.page == SettingsPage::Widgets {
+                                this.widget_tree_open = !this.widget_tree_open;
+                            } else {
+                                this.page = SettingsPage::Widgets;
+                                this.widget_tree_open = true;
+                                this.highlight_row = None;
+                                this.scroll_anchor = None;
+                                this.scroll_handle.set_offset(gpui::point(px(0.0), px(0.0)));
+                            }
+                            cx.notify();
+                        }),
+                    )
+                    .child(icon_glyph(
+                        if self.widget_tree_open {
+                            "\u{E70D}"
+                        } else {
+                            "\u{E76C}"
+                        },
+                        12.0,
+                        t.text_secondary,
+                    )),
+                );
+                if self.widget_tree_open {
+                    let categories: Vec<&'static str> = ["All", "Active"]
+                        .into_iter()
+                        .chain(widgets::WIDGET_CATEGORIES.iter().copied())
+                        .collect();
+                    for (index, category) in categories.iter().copied().enumerate() {
+                        let selected = self.page == p && self.widget_category == category;
+                        let last = index + 1 == categories.len();
+                        let glyph = match category {
+                            "All" => "\u{E80A}",
+                            "Active" => "\u{E73E}",
+                            "Time & Weather" => "\u{E823}",
+                            "System & Hardware" => "\u{E9D9}",
+                            "AI Quotas" => "\u{E99A}",
+                            "Media & Controls" => "\u{E995}",
+                            "Productivity" => "\u{E7C8}",
+                            _ => "\u{F246}",
+                        };
+                        let branch = div()
+                            .relative()
+                            .w(px(18.0))
+                            .h_full()
+                            .flex_shrink_0()
+                            .child(
+                                div()
+                                    .absolute()
+                                    .left(px(0.0))
+                                    .top(px(0.0))
+                                    .w(px(1.0))
+                                    .when(last, |line| line.h(px(16.0)))
+                                    .when(!last, |line| line.h_full())
+                                    .bg(rgba(t.separator)),
+                            )
+                            .child(
+                                div()
+                                    .absolute()
+                                    .left(px(0.0))
+                                    .top(px(16.0))
+                                    .w_full()
+                                    .h(px(1.0))
+                                    .bg(rgba(if selected { t.accent } else { t.separator })),
+                            );
+                        tree = tree.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .pl(px(16.0))
+                                .h(px(32.0))
+                                .child(branch)
+                                .child(
+                                    div().flex_1().min_w_0().child(
+                                        sidebar_nav_item(
+                                            SharedString::from(format!(
+                                                "nav-widget-category-{index}"
+                                            )),
+                                            &t,
+                                            glyph,
+                                            category_label(category),
+                                            None,
+                                            selected,
+                                            cx.listener(move |this, _, window, cx| {
+                                                this.cancel_hotkey_recording(
+                                                    Self::window_hwnd(window) as isize,
+                                                    cx,
+                                                );
+                                                this.clear_search();
+                                                this.open_dropdown = None;
+                                                this.page = SettingsPage::Widgets;
+                                                this.widget_category = category;
+                                                this.highlight_row = None;
+                                                this.scroll_anchor = None;
+                                                this.scroll_handle
+                                                    .set_offset(gpui::point(px(0.0), px(0.0)));
+                                                cx.notify();
+                                            }),
+                                        )
+                                        .min_h(px(32.0))
+                                        .border_color(
+                                            rgba(if selected { t.accent_soft } else { 0 }),
+                                        ),
+                                    ),
+                                ),
+                        );
+                    }
+                }
+                tree.into_any_element()
+            })
+            .collect();
+        let bottom_nav: Vec<AnyElement> = SettingsPage::BOTTOM
+            .into_iter()
+            .map(|p| make_nav(p, cx))
+            .collect();
+
+        let search_query = self.search_text.trim().to_owned();
+        let content_blocks = if !search_query.is_empty() {
+            self.render_search_results(&search_query, &t, cx)
+        } else {
+            match self.page {
+                SettingsPage::Dock => self.render_dock(&t, cx),
+                SettingsPage::Widgets => {
+                    let columns = if content_width < px(WIDGET_COLUMNS_BREAKPOINT) {
+                        1
+                    } else {
+                        2
+                    };
+                    self.render_widgets(&t, is_dark, columns, window, cx)
+                }
+                SettingsPage::DynamicIsland => self.render_dynamic_island(&t, cx),
+                SettingsPage::Themes => self.render_themes(&t, is_dark, window, cx),
+                SettingsPage::Shortcuts => self.render_shortcuts(&t, cx),
+                SettingsPage::Preferences => self.render_preferences(&t, cx),
+                SettingsPage::About => self.render_about(&t),
+            }
+        };
+
+        // The target row (if any) now carries a clone of this anchor. Schedule its deferred
+        // scroll and consume the anchor so subsequent renders don't keep jumping back.
+        // `open_search_result` forces the frame in which the callback runs.
+        if let Some(anchor) = self.scroll_anchor.take() {
+            let entity = cx.entity().downgrade();
+            anchor.scroll_to(window, cx);
+            window.on_next_frame(move |_, cx| {
+                // Repaint with the offset the anchor just applied.
+                let _ = entity.update(cx, |_, cx| cx.notify());
+            });
+        }
+
+        let scrollbar_geometry = ScrollbarGeometry::from_handle(&self.scroll_handle);
+        let cur_off: f32 = (-self.scroll_handle.offset().y).into();
+        let scrollbar_el = scrollbar_geometry.map(|geometry| {
+            let active_alpha = ((t.scrollbar_thumb & 0xff) + 0x40).min(0xff);
+            let active_fill = rgba(t.scrollbar_thumb & 0xffff_ff00 | active_alpha);
+            let active = self.scrollbar_drag.is_some();
+
+            div()
+                .id("settings-scrollbar")
+                .group("settings-scrollbar")
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .right_0()
+                .w(px(14.0))
+                .cursor_pointer()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, ev: &gpui::MouseDownEvent, _, cx| {
+                        if let Some(geometry) = ScrollbarGeometry::from_handle(&this.scroll_handle)
+                        {
+                            let mouse_y = f32::from(ev.position.y);
+                            let viewport_y =
+                                f32::from(ev.position.y - this.scroll_handle.bounds().origin.y);
+                            let offset = geometry.click_offset(viewport_y);
+                            this.set_scrollbar_offset(offset);
+                            this.scrollbar_drag = Some((mouse_y, offset));
+                            cx.stop_propagation();
+                            cx.notify();
+                        }
+                    }),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .top(px(geometry.thumb_top(cur_off)))
+                        .w_full()
+                        .h(px(geometry.thumb_h))
+                        .flex()
+                        .justify_center()
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, ev: &gpui::MouseDownEvent, _, cx| {
+                                let offset = f32::from(-this.scroll_handle.offset().y);
+                                this.scrollbar_drag = Some((f32::from(ev.position.y), offset));
+                                cx.stop_propagation();
+                                cx.notify();
+                            }),
+                        )
+                        .child(
+                            div()
+                                .h_full()
+                                .w(px(6.0))
+                                .rounded(px(4.0))
+                                .bg(rgba(t.scrollbar_thumb))
+                                .group_hover("settings-scrollbar", move |style| {
+                                    style.bg(active_fill)
+                                })
+                                .when(active, |thumb| thumb.w(px(8.0)).bg(active_fill)),
+                        ),
+                )
+        });
+
+        let sidebar = div()
+            .flex_shrink_0()
+            .flex()
+            .flex_col()
+            .justify_between()
+            .gap(px(12.0))
+            .p(px(14.0))
+            .bg(rgba(t.sidebar_bg))
+            .border_color(rgba(t.border))
+            .when(narrow, |panel| panel.w_full().border_b_1())
+            .when(!narrow, |panel| {
+                panel
+                    .w(px(SIDEBAR_WIDTH))
+                    .h_full()
+                    .border_r_1()
+                    .rounded_bl(px(corner_radius))
+            })
+            .child(
+                div()
+                    .w_full()
+                    .flex()
+                    .gap(px(4.0))
+                    .when(narrow, |nav| nav.flex_wrap())
+                    .when(!narrow, |nav| nav.flex_col())
+                    .children(top_nav),
+            )
+            .child(
+                div()
+                    .w_full()
+                    .pt(px(10.0))
+                    .border_t_1()
+                    .border_color(rgba(t.separator))
+                    .flex()
+                    .gap(px(4.0))
+                    .when(narrow, |nav| nav.flex_wrap())
+                    .when(!narrow, |nav| nav.flex_col())
+                    .children(bottom_nav),
+            );
+
+        let mut page_content = div().w_full().flex().flex_col().gap(px(20.0));
+        page_content = page_content.children(content_blocks);
+
+        let scroll_handle = self.scroll_handle.clone();
+        let settings_view = cx.entity().downgrade();
+        let mut scroll_wrap = div().flex_1().min_h_0().w_full().relative().child(
+            div()
+                .on_children_prepainted(move |_, window, _| {
+                    if ScrollbarGeometry::from_handle(&scroll_handle) != scrollbar_geometry {
+                        let settings_view = settings_view.clone();
+                        window.on_next_frame(move |_, cx| {
+                            let _ = settings_view.update(cx, |_, cx| cx.notify());
+                        });
+                    }
+                })
+                .id("settings-scroll")
+                .w_full()
+                .h_full()
+                .overflow_y_scroll()
+                .track_scroll(&self.scroll_handle)
+                .on_scroll_wheel(cx.listener(|_, _, _, cx| {
+                    cx.notify();
+                }))
+                .px(inset)
+                .pt(px(20.0))
+                .pb(px(40.0))
+                .child(page_content),
+        );
+
+        if let Some(sb) = scrollbar_el {
+            scroll_wrap = scroll_wrap.child(sb);
+        }
+
+        let header_title = if search_query.is_empty() {
+            if self.page == SettingsPage::Widgets && self.widget_category != "All" {
+                category_label(self.widget_category)
+            } else {
+                self.page.title()
+            }
+        } else {
+            loc::t("SettingsSearchResults")
+        };
+        let header_subtitle = if search_query.is_empty() {
+            self.page.description()
+        } else {
+            search_query.clone()
+        };
+
+        let main = div()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .id("settings-page-header-drag")
+                    .w_full()
+                    .flex_shrink_0()
+                    .px(inset)
+                    .py(px(if narrow { 12.0 } else { 18.0 }))
+                    .border_b_1()
+                    .border_color(rgba(t.border))
+                    .flex()
+                    .flex_col()
+                    .gap(px(3.0))
+                    .on_mouse_down(MouseButton::Left, |_, window, _| {
+                        crate::platform::win32::start_native_window_drag(window);
+                    })
+                    .child(
+                        div()
+                            .text_size(px(fonts::scaled_size(22.0)))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .child(header_title),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(fonts::scaled_size(12.0)))
+                            .text_color(rgba(t.text_secondary))
+                            .child(header_subtitle),
+                    ),
+            )
+            .when_some(self.save_error.clone(), |panel, reason| {
+                panel.child(
+                    div()
+                        .px(inset)
+                        .py(px(8.0))
+                        .bg(rgba(t.destructive_soft))
+                        .text_color(rgba(t.destructive))
+                        .text_size(px(fonts::scaled_size(13.0)))
+                        .child(loc::t_fmt(
+                            "SettingsSaveErrorWithReason",
+                            &[&loc::t("SettingsSaveError"), &reason],
+                        )),
+                )
+            })
+            .child(scroll_wrap);
+
+        // Header search: icon on the left, a native text input in the middle and a clear
+        // button on the right. The input is outside the draggable titlebar region.
+        let search_focused = self.search_focus.is_focused(window);
+        let caret_byte = Self::byte_index_for_utf16(&self.search_text, self.search_selection.start);
+        let (text_before, text_after) = self.search_text.split_at(caret_byte);
+        let search_value = if self.search_text.is_empty() {
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_size(px(fonts::scaled_size(12.0)))
+                .text_color(rgba(t.text_secondary))
+                .child(loc::t("SettingsSearchPlaceholder"))
+        } else {
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .overflow_hidden()
+                .child(
+                    div()
+                        .text_size(px(fonts::scaled_size(12.0)))
+                        .text_color(rgba(t.text_primary))
+                        .child(text_before.to_owned()),
+                )
+                .when(search_focused, |line| {
+                    line.child(
+                        div()
+                            .flex_shrink_0()
+                            .w(px(1.0))
+                            .h(px(13.0))
+                            .bg(rgba(t.accent)),
+                    )
+                })
+                .child(
+                    div()
+                        .text_size(px(fonts::scaled_size(12.0)))
+                        .text_color(rgba(t.text_primary))
+                        .child(text_after.to_owned()),
+                )
+        };
+
+        let clear_hover = t.surface_hover;
+        let mut search_inner = div()
+            .id("settings-search-field")
+            .track_focus(&self.search_focus)
+            .tab_index(0)
+            .w(px(230.0))
+            .max_w(px(280.0))
+            .h(px(26.0))
+            .flex()
+            .items_center()
+            .gap(px(7.0))
+            .px(px(9.0))
+            .rounded(px(7.0))
+            .bg(rgba(t.surface))
+            .border_1()
+            .border_color(rgba(if search_focused { t.accent } else { t.border }))
+            .cursor_text()
+            .focus({
+                let accent = t.accent;
+                move |style| style.border_color(rgba(accent))
+            })
+            .on_click(cx.listener(|this: &mut Self, _, window, cx| {
+                this.search_focus.focus(window);
+                cx.notify();
+            }))
+            .on_key_down(
+                cx.listener(|this: &mut Self, event: &KeyDownEvent, window, cx| {
+                    if !this.search_focus.is_focused(window) {
+                        return;
+                    }
+                    if this.handle_text_field_key_down(ActiveTextField::Search, event, cx) {
+                        cx.stop_propagation();
+                        return;
+                    }
+                    match event.keystroke.key.as_str() {
+                        "escape" => {
+                            this.clear_search();
+                            this.highlight_row = None;
+                            this.scroll_anchor = None;
+                            this.focus.focus(window);
+                            cx.notify();
+                            cx.stop_propagation();
+                        }
+                        "enter" => {
+                            if let Some(entry) = settings_search::search(
+                                &settings_search::catalog(),
+                                this.search_text.trim(),
+                            )
+                            .first()
+                            .cloned()
+                            {
+                                this.open_search_result((*entry).clone(), cx);
+                            }
+                            cx.stop_propagation();
+                        }
+                        _ => {}
+                    }
+                }),
+            )
+            .child(icon_glyph("\u{E721}", 13.0, t.text_secondary))
+            .child(search_value);
+
+        if !self.search_text.is_empty() {
+            search_inner = search_inner.child(
+                div()
+                    .id("settings-search-clear")
+                    .flex_shrink_0()
+                    .w(px(17.0))
+                    .h(px(17.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(4.0))
+                    .cursor_pointer()
+                    .hover(move |style| style.bg(rgba(clear_hover)))
+                    .on_click(cx.listener(|this: &mut Self, _, window, cx| {
+                        this.clear_search();
+                        this.highlight_row = None;
+                        this.scroll_anchor = None;
+                        this.search_focus.focus(window);
+                        cx.notify();
+                    }))
+                    .child(icon_glyph("\u{E711}", 10.0, t.text_secondary)),
+            );
+        }
+
+        let search_field =
+            TextInput::new(search_inner, self.search_focus.clone(), cx.entity()).into_any_element();
+
+        let hover_cap = t.surface_hover;
+        let close_hover = t.destructive;
+        let titlebar = div()
+            .w_full()
+            .h(px(36.0))
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .justify_between()
+            // GPUI content masks are rectangular: round the corner-touching fills themselves.
+            .rounded_t(px(corner_radius))
+            .bg(rgba(t.sidebar_bg))
+            .border_b_1()
+            .border_color(rgba(t.border))
+            .child(
+                div()
+                    .id("settings-titlebar-drag")
+                    .flex_1()
+                    .h_full()
+                    .px(px(14.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .on_mouse_down(MouseButton::Left, |_, window, _| {
+                        crate::platform::win32::start_native_window_drag(window);
+                    })
+                    .child(icon_glyph("\u{E713}", 13.0, t.text_secondary))
+                    .child(
+                        div()
+                            .text_size(px(fonts::scaled_size(12.0)))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(rgba(t.text_primary))
+                            .child(loc::t("SettingsTitle")),
+                    ),
+            )
+            .child(div().flex_shrink_0().mx(px(12.0)).child(search_field))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .h_full()
+                    .child(
+                        div()
+                            .id("cap-min")
+                            .w(px(44.0))
+                            .h_full()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(rgba(hover_cap)))
+                            .on_click(|_, window, _| window.minimize_window())
+                            .child(caption_minimize_icon(t.text_primary)),
+                    )
+                    .child(
+                        div()
+                            .id("cap-max")
+                            .w(px(44.0))
+                            .h_full()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(rgba(hover_cap)))
+                            .on_click(|_, window, _| window.zoom_window())
+                            .child(caption_maximize_icon(t.text_primary)),
+                    )
+                    .child(
+                        div()
+                            .id("cap-close")
+                            .w(px(46.0))
+                            .h_full()
+                            .rounded_tr(px(corner_radius))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(rgba(close_hover)))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.cancel_hotkey_recording(
+                                    Self::window_hwnd(window) as isize,
+                                    cx,
+                                );
+                                this.flush_pending_save(cx);
+                                window.remove_window();
+                            }))
+                            .child(caption_close_icon(t.text_primary)),
+                    ),
+            );
+
+        let panel_overlay = self.render_widget_panel_overlay(&t, cx);
+        let brush_overlay = self.render_brush_picker_overlay(&t, cx);
+        div()
+            .id("settings")
+            .track_focus(&self.focus)
+            .tab_group()
+            .on_action(|_: &TabNext, window, _| window.focus_next())
+            .on_action(|_: &TabPrevious, window, _| window.focus_prev())
+            .on_action(cx.listener(|this, _: &CloseWidgetPanel, window, cx| {
+                this.open_dropdown = None;
+                this.brush_picker_open = false;
+                this.close_widget_panel(window);
+                cx.notify();
+            }))
+            .on_mouse_up(MouseButton::Left, cx.listener(Self::end_scrollbar_drag))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::end_scrollbar_drag))
+            .on_mouse_move(cx.listener(|this, ev: &gpui::MouseMoveEvent, window, cx| {
+                if let Some((start_y, start_offset)) = this.scrollbar_drag {
+                    if !ev.dragging() {
+                        this.scrollbar_drag = None;
+                    } else if let Some(geometry) =
+                        ScrollbarGeometry::from_handle(&this.scroll_handle)
+                    {
+                        let delta_y = f32::from(ev.position.y) - start_y;
+                        this.set_scrollbar_offset(geometry.drag_offset(start_offset, delta_y));
+                    }
+                    cx.notify();
+                }
+                if let Some(ref mut glass) = this.spatial_glass
+                    && glass.is_enabled()
+                {
+                    let dpi = win32::dpi_scale(Self::window_hwnd(window));
+                    let x_px = f32::from(ev.position.x) * dpi;
+                    let y_px = f32::from(ev.position.y) * dpi;
+                    glass.set_pointer(x_px, y_px);
+                }
+            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    if this.open_dropdown.is_some() {
+                        this.open_dropdown = None;
+                        cx.notify();
+                    }
+                }),
+            )
+            .relative()
+            .w_full()
+            .h_full()
+            .flex()
+            .flex_col()
+            .rounded(px(corner_radius))
+            .overflow_hidden()
+            .when_some(root_border_width, |root, width| {
+                root.border(px(width)).border_color(rgba(root_border_color))
+            })
+            .bg(rgba(t.canvas_bg))
+            .font_family(SharedString::from(
+                if self.settings.ui_font_family.trim().is_empty() {
+                    fonts::native_ui_face().to_owned()
+                } else {
+                    self.settings.ui_font_family.clone()
+                },
+            ))
+            .text_size(px(fonts::scaled_size(14.0)))
+            .text_color(rgba(t.text_primary))
+            .child(titlebar)
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .flex()
+                    .when(narrow, |root| root.flex_col())
+                    .overflow_hidden()
+                    .child(sidebar)
+                    .child(main),
+            )
+            .when(panel_overlay.is_some(), |root| {
+                root.child(panel_overlay.unwrap())
+            })
+            .when(brush_overlay.is_some(), |root| {
+                root.child(brush_overlay.unwrap())
+            })
     }
 }
 
@@ -210,5 +943,41 @@ impl SettingsView {
         if self.scrollbar_drag.take().is_some() {
             cx.notify();
         }
+    }
+}
+
+#[cfg(test)]
+mod scrollbar_tests {
+    use super::ScrollbarGeometry;
+
+    const GEOMETRY: ScrollbarGeometry = ScrollbarGeometry {
+        track_h: 100.0,
+        thumb_h: 40.0,
+        max_offset: 300.0,
+    };
+
+    #[test]
+    fn thumb_drag_maps_travel_to_scroll_offset_and_clamps() {
+        assert_eq!(GEOMETRY.drag_offset(100.0, 10.0), 150.0);
+        assert_eq!(GEOMETRY.drag_offset(100.0, -100.0), 0.0);
+        assert_eq!(GEOMETRY.drag_offset(100.0, 100.0), 300.0);
+    }
+
+    #[test]
+    fn track_click_centers_thumb_at_pointer() {
+        assert_eq!(GEOMETRY.click_offset(58.0), 150.0);
+        assert_eq!(GEOMETRY.click_offset(0.0), 0.0);
+        assert_eq!(GEOMETRY.click_offset(108.0), 300.0);
+    }
+
+    #[test]
+    fn track_without_thumb_travel_does_not_scroll() {
+        let geometry = ScrollbarGeometry {
+            track_h: 40.0,
+            ..GEOMETRY
+        };
+        assert_eq!(geometry.drag_offset(100.0, 10.0), 100.0);
+        assert_eq!(geometry.click_offset(58.0), 0.0);
+        assert!(ScrollbarGeometry::new(43.0, 300.0).is_none());
     }
 }

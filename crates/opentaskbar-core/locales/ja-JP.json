@@ -832,6 +832,8 @@
     "WidgetSystemStatsDescription": "バッテリー、プロセッサー、メモリ、グラフィック カードの使用率と温度。",
     "WidgetFocus": "集中タイマー",
     "WidgetFocusDescription": "集中セッションと休憩セッションを記録するポモドーロ タイマー。",
+    "WidgetScreenshot": "スクリーンショット",
+    "WidgetScreenshotDescription": "画面をキャプチャしてクリップボードにコピー",
     "WidgetAudio": "サウンド デバイスと音量",
     "WidgetAudioDescription": "既定のオーディオ出力デバイス、音量スライダー、ミュート切り替え。",
     "WidgetQuickSettings": "クイック設定",

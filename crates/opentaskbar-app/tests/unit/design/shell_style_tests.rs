@@ -186,7 +186,7 @@ fn layer_mica_ui_uses_the_widened_vibrancy_headroom() {
     assert_eq!(settings.dock_shell_style, DockShellStyle::FullWidthBar);
     assert_eq!(settings.glass_saturation, 1.55);
     assert_eq!(settings.glass_noise, 0.12);
-    assert!(settings.validate().is_empty());
+    assert_eq!(settings.validate(), [] as [&str; 0]);
 }
 
 #[test]

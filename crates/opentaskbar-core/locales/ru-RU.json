@@ -832,6 +832,8 @@
     "WidgetSystemStatsDescription": "Мониторинг загрузки процессора, оперативной памяти и ГП.",
     "WidgetFocus": "Сеанс фокусировки",
     "WidgetFocusDescription": "Управление интервалами работы и перерывами по таймеру.",
+    "WidgetScreenshot": "Снимок экрана",
+    "WidgetScreenshotDescription": "Сделать снимок экрана и скопировать в буфер обмена",
     "WidgetAudio": "Громкость",
     "WidgetAudioDescription": "Устройство вывода звука по умолчанию, ползунок громкости и переключатель отключения звука.",
     "WidgetQuickSettings": "Быстрые параметры",

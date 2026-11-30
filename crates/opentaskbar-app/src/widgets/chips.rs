@@ -1028,7 +1028,10 @@ impl WidgetRuntime {
                 launch("ms-settings:batterysaver");
                 DirectClickOutcome::Handled
             }
-            "bluetoothbattery" => DirectClickOutcome::OpenFlyout,
+            "bluetoothbattery" => {
+                launch("ms-settings:bluetooth");
+                DirectClickOutcome::Handled
+            }
             "clock" | "audio" | "weather" | "dayprogress" | "stats" | "netspeed" | "storage"
             | "keyboard" | "stacks" | "groups" | "clipboard" | "shelf" | "todo" => {
                 DirectClickOutcome::OpenFlyout
@@ -1186,12 +1189,12 @@ mod chip_behavior_tests {
     }
 
     #[test]
-    fn media_body_is_handled_while_bt_and_dayprogress_open_flyouts() {
+    fn media_and_bluetooth_are_flyout_free_while_dayprogress_opens_flyout() {
         let mut runtime = WidgetRuntime::default();
         let mut settings = DockSettings::default();
-        // Media is deliberately flyout-free; the other two still have flyouts.
+        // Media and Bluetooth are deliberately flyout-free.
         assert!(!widget_has_flyout("media"));
-        assert!(widget_has_flyout("bluetoothbattery"));
+        assert!(!widget_has_flyout("bluetoothbattery"));
         assert!(widget_has_flyout("dayprogress"));
 
         // Media body clicks are handled in place (no flyout); transport controls execute directly.
@@ -1199,11 +1202,19 @@ mod chip_behavior_tests {
             runtime.handle_direct_click("media", 20.0, 244.0, &mut settings),
             DirectClickOutcome::Handled
         );
-        // Bluetooth Battery and Day Progress open their flyouts.
+        // Capture the URI without opening Windows Settings during tests.
+        let launched = std::cell::RefCell::new(Vec::new());
         assert_eq!(
-            runtime.handle_direct_click("bluetoothbattery", 20.0, 140.0, &mut settings),
-            DirectClickOutcome::OpenFlyout
+            runtime.handle_direct_click_with_launcher(
+                "bluetoothbattery",
+                20.0,
+                140.0,
+                &mut settings,
+                |uri| launched.borrow_mut().push(uri.to_owned()),
+            ),
+            DirectClickOutcome::Handled
         );
+        assert_eq!(*launched.borrow(), vec!["ms-settings:bluetooth".to_owned()]);
         assert_eq!(
             runtime.handle_direct_click("dayprogress", 20.0, 102.0, &mut settings),
             DirectClickOutcome::OpenFlyout
