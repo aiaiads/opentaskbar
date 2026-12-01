@@ -2,6 +2,7 @@
 #![allow(clippy::borrow_as_ptr)] // windows-rs out-params intentionally take `&mut`/`&` receivers
 #![allow(clippy::undocumented_unsafe_blocks)] // legacy Win32 wrappers; new unsafe blocks must carry SAFETY comments
 
+use std::collections::VecDeque;
 use std::sync::Mutex;
 use std::sync::atomic::Ordering;
 use std::thread;
@@ -15,7 +16,8 @@ use windows::Win32::System::Com::{
     CoUninitialize,
 };
 use windows::Win32::UI::Accessibility::{
-    CUIAutomation, IUIAutomation, TreeScope_Descendants, UIA_PaneControlTypeId,
+    CUIAutomation, IUIAutomation, UIA_CustomControlTypeId, UIA_GroupControlTypeId,
+    UIA_PaneControlTypeId, UIA_WindowControlTypeId,
 };
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
@@ -310,50 +312,73 @@ impl Drop for AutomationApartment {
     }
 }
 
+const START_PANEL_MAX_WALK_DEPTH: u8 = 4;
+const START_PANEL_MAX_WALK_NODES: usize = 128;
+const PANEL_HOST_OVERHANG: i32 = 64;
+
 fn visible_start_panel_rect(automation: &IUIAutomation, hwnd: usize, host: RECT) -> Option<RECT> {
     // SAFETY: hwnd is checked by the caller and all returned COM interfaces are scoped locally.
     let root = unsafe { automation.ElementFromHandle(WinHwnd(hwnd as *mut _)) }.ok()?;
-    let condition = unsafe { automation.CreateTrueCondition() }.ok()?;
-    let descendants = unsafe { root.FindAll(TreeScope_Descendants, &condition) }.ok()?;
-    let count = unsafe { descendants.Length() }.ok()?.clamp(0, 512);
+    let walker = unsafe { automation.ControlViewWalker() }.ok()?;
     let host_area = rect_area(host);
     let mut best: Option<(RECT, i64)> = None;
+    let mut queue = VecDeque::new();
+    queue.push_back((root, 0u8));
+    let mut visited = 0usize;
 
-    for index in 0..count {
-        // SAFETY: index is bounded by the valid array length above.
-        let Ok(element) = (unsafe { descendants.GetElement(index) }) else {
-            continue;
-        };
-        // SAFETY: CurrentControlType and CurrentBoundingRectangle are UIA read-only properties.
-        let Ok(control_type) = (unsafe { element.CurrentControlType() }) else {
-            continue;
-        };
-        if control_type != UIA_PaneControlTypeId {
-            continue;
+    // Bounded shallow BFS avoids enumerating hundreds of app-grid leaf tiles on
+    // Windows 11's single-page Start menu while still reaching the panel host.
+    while let Some((node, depth)) = queue.pop_front() {
+        if visited >= START_PANEL_MAX_WALK_NODES {
+            break;
         }
-        if !unsafe { element.CurrentIsOffscreen() }.is_ok_and(|value| value.0 == 0) {
-            continue;
+        visited += 1;
+
+        if depth > 0 {
+            // SAFETY: UIA property reads on a valid element from this apartment.
+            let control_type = unsafe { node.CurrentControlType() }.ok();
+            let is_container = control_type.is_some_and(|ct| {
+                ct == UIA_PaneControlTypeId
+                    || ct == UIA_CustomControlTypeId
+                    || ct == UIA_GroupControlTypeId
+                    || ct == UIA_WindowControlTypeId
+            });
+            let on_screen = unsafe { node.CurrentIsOffscreen() }.is_ok_and(|value| value.0 == 0);
+            if is_container
+                && on_screen
+                && let Ok(uia_rect) = unsafe { node.CurrentBoundingRectangle() }
+            {
+                let rect = RECT {
+                    left: uia_rect.left,
+                    top: uia_rect.top,
+                    right: uia_rect.right,
+                    bottom: uia_rect.bottom,
+                };
+                let width = rect.right.saturating_sub(rect.left);
+                let height = rect.bottom.saturating_sub(rect.top);
+                if width > 0 && height > 0 {
+                    let area = i64::from(width) * i64::from(height);
+                    if area < host_area
+                        && area >= host_area / 16
+                        && best.is_none_or(|(_, best_area)| area > best_area)
+                    {
+                        best = Some((rect, area));
+                    }
+                }
+            }
         }
-        let Ok(uia_rect) = (unsafe { element.CurrentBoundingRectangle() }) else {
-            continue;
-        };
-        let rect = RECT {
-            left: uia_rect.left,
-            top: uia_rect.top,
-            right: uia_rect.right,
-            bottom: uia_rect.bottom,
-        };
-        let width = rect.right.saturating_sub(rect.left);
-        let height = rect.bottom.saturating_sub(rect.top);
-        if width <= 0 || height <= 0 {
-            continue;
-        }
-        let area = i64::from(width) * i64::from(height);
-        if area >= host_area || area < host_area / 16 {
-            continue;
-        }
-        if best.is_none_or(|(_, best_area)| area > best_area) {
-            best = Some((rect, area));
+
+        if depth < START_PANEL_MAX_WALK_DEPTH
+            && let Ok(mut child) = unsafe { walker.GetFirstChildElement(&node) }
+        {
+            while visited + queue.len() < START_PANEL_MAX_WALK_NODES {
+                let next = unsafe { walker.GetNextSiblingElement(&child) }.ok();
+                queue.push_back((child, depth + 1));
+                let Some(sibling) = next else {
+                    break;
+                };
+                child = sibling;
+            }
         }
     }
     best.map(|(rect, _)| rect)
@@ -419,12 +444,29 @@ struct StartPlacement {
     original: Position,
 }
 
+fn panel_within_host_bounds(host: RECT, panel: RECT) -> bool {
+    let overlaps = panel.right > host.left
+        && panel.left < host.right
+        && panel.bottom > host.top
+        && panel.top < host.bottom;
+    overlaps
+        && panel.left >= host.left.saturating_sub(PANEL_HOST_OVERHANG)
+        && panel.top >= host.top.saturating_sub(PANEL_HOST_OVERHANG)
+        && panel.right <= host.right.saturating_add(PANEL_HOST_OVERHANG)
+        && panel.bottom <= host.bottom.saturating_add(PANEL_HOST_OVERHANG)
+}
+
+fn target_within_work_bounds(work: Anchor, target: Position) -> bool {
+    target.0.abs_diff(work.left) <= work.width().unsigned_abs()
+        && target.1.abs_diff(work.top) <= work.height().unsigned_abs()
+}
+
 fn start_target(
     automation: Option<&IUIAutomation>,
     hwnd: usize,
     host: RECT,
     placement: StartPlacement,
-) -> Option<Position> {
+) -> Result<Position, &'static str> {
     let width = host.right - host.left;
     let height = host.bottom - host.top;
     let dpi = dpi_for(hwnd);
@@ -432,21 +474,21 @@ fn start_target(
         anchor, edge, work, ..
     } = placement;
     if !is_full_screen_canvas(width, work.width()) {
-        return Some(compute_target(anchor, width, height, work, edge, dpi));
+        return Ok(compute_target(anchor, width, height, work, edge, dpi));
     }
 
-    let panel = visible_start_panel_rect(automation?, hwnd, host)?;
+    let uia = automation.ok_or("no-automation")?;
+    let panel = visible_start_panel_rect(uia, hwnd, host).ok_or("no-panel")?;
     // UIA and GetWindowRect are separate cross-process reads. Reject a sample
-    // if the HWND moved during measurement or the panel is outside its canvas.
-    let after = window_rect(hwnd)?;
+    // if the HWND moved during measurement or the panel is detached from its canvas.
+    let after = window_rect(hwnd).ok_or("no-rect-after")?;
     if (host.left, host.top, host.right, host.bottom)
         != (after.left, after.top, after.right, after.bottom)
-        || panel.left < host.left
-        || panel.top < host.top
-        || panel.right > host.right
-        || panel.bottom > host.bottom
     {
-        return None;
+        return Err("host-moved");
+    }
+    if !panel_within_host_bounds(host, panel) {
+        return Err("panel-outside-host");
     }
     let (x, y) = visible_start_panel_target(
         anchor,
@@ -456,10 +498,14 @@ fn start_target(
         edge,
         dpi,
     );
-    Some((
+    let target = (
         host.left.saturating_add(x.saturating_sub(panel.left)),
         host.top.saturating_add(y.saturating_sub(panel.top)),
-    ))
+    );
+    if !target_within_work_bounds(work, target) {
+        return Err("target-out-of-bounds");
+    }
+    Ok(target)
 }
 
 /// Complete the attempt only after observing a stable, aligned panel. A
@@ -470,6 +516,7 @@ fn finish_start_placement(
     writer_token: u64,
     aligned: bool,
     moves: u8,
+    detail: &'static str,
 ) -> bool {
     let _queue = reposition_queue(FlyoutKind::Start);
     if cancelled(FlyoutKind::Start, token, writer_token) {
@@ -496,6 +543,7 @@ fn finish_start_placement(
             ("hwnd", format!("{hwnd:#x}")),
             ("moves", moves.to_string()),
             ("pos", pos),
+            ("detail", detail.to_owned()),
         ],
     );
     true
@@ -517,6 +565,7 @@ fn monitor_while_open(hwnd: usize, token: u64, writer_token: u64, placement: Sta
     });
     let deadline = Instant::now() + START_PLACEMENT_TIMEOUT;
     let mut budget = CorrectionBudget::default();
+    let mut last_detail = "ok";
     let mut positioning = true;
     let mut first_tick = true;
     let mut misses = 0u8;
@@ -545,16 +594,25 @@ fn monitor_while_open(hwnd: usize, token: u64, writer_token: u64, placement: Sta
                 work = work_area(anchor);
                 let correction = if now >= deadline {
                     Correction::Exhausted
-                } else if let Some(host) = window_rect(hwnd)
-                    && let Some(target) = start_target(
+                } else if let Some(host) = window_rect(hwnd) {
+                    match start_target(
                         automation.as_ref(),
                         hwnd,
                         host,
                         StartPlacement { work, ..placement },
-                    )
-                {
-                    budget.observe((host.left, host.top), target)
+                    ) {
+                        Ok(target) => {
+                            last_detail = "unstable";
+                            budget.observe((host.left, host.top), target)
+                        }
+                        Err(reason) => {
+                            last_detail = reason;
+                            budget.previous = None;
+                            Correction::Wait
+                        }
+                    }
                 } else {
+                    last_detail = "no-host-rect";
                     budget.previous = None;
                     Correction::Wait
                 };
@@ -587,14 +645,21 @@ fn monitor_while_open(hwnd: usize, token: u64, writer_token: u64, placement: Sta
                     }
                     Correction::Aligned | Correction::Exhausted => {
                         let aligned = correction == Correction::Aligned;
+                        let detail = if aligned { "aligned" } else { last_detail };
                         if !aligned
                             && budget.moves > 0
                             && !apply_position(hwnd, original.0, original.1)
                         {
                             log::info("StartAnchor rollback SetWindowPos failed.");
                         }
-                        if !finish_start_placement(hwnd, token, writer_token, aligned, budget.moves)
-                        {
+                        if !finish_start_placement(
+                            hwnd,
+                            token,
+                            writer_token,
+                            aligned,
+                            budget.moves,
+                            detail,
+                        ) {
                             return;
                         }
                         positioning = false;
@@ -803,5 +868,42 @@ mod correction_tests {
         }
         assert_eq!(budget.observe((0, 0), (500, 0)), Correction::Wait);
         assert_eq!(budget.observe((0, 0), (500, 0)), Correction::Exhausted);
+    }
+
+    #[test]
+    fn panel_bounds_allow_minor_shadow_overhang_but_reject_detached_rects() {
+        let host = RECT {
+            left: 0,
+            top: 0,
+            right: 2560,
+            bottom: 1363,
+        };
+        let slight_overhang = RECT {
+            left: 860,
+            top: 100,
+            right: 1700,
+            bottom: 1375,
+        };
+        assert!(panel_within_host_bounds(host, slight_overhang));
+
+        let detached = RECT {
+            left: 3000,
+            top: 100,
+            right: 3800,
+            bottom: 1100,
+        };
+        assert!(!panel_within_host_bounds(host, detached));
+    }
+
+    #[test]
+    fn target_bounds_reject_runaway_canvas_displacement() {
+        let work = Anchor {
+            left: 0,
+            top: 0,
+            right: 2560,
+            bottom: 1363,
+        };
+        assert!(target_within_work_bounds(work, (-632, -10)));
+        assert!(!target_within_work_bounds(work, (-3404, 4)));
     }
 }
