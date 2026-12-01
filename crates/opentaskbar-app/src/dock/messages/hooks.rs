@@ -15,7 +15,9 @@ impl DockState {
     /// `HSHELL_WINDOWACTIVATED` / `HSHELL_RUDEAPPACTIVATED`) for instant close detection,
     /// app attention blink, and auto-clear on focus.
     pub(crate) fn handle_shell_hook(&mut self, event: usize, target_hwnd: usize) {
-        if target_hwnd == 0 {
+        if target_hwnd == 0
+            && !matches!(event, HSHELL_WINDOWACTIVATED_CODE | HSHELL_RUDEAPPACTIVATED_CODE)
+        {
             return;
         }
         match event {
@@ -65,7 +67,7 @@ impl DockState {
                 if self.is_suspended() {
                     return;
                 }
-                let mut changed = self.sync_slots(false);
+                let mut changed = self.sync_slots(true);
                 let Some(idx) = self.find_slot_index_for_hwnd(target_hwnd) else {
                     if changed {
                         self.ensure_animation();
