@@ -4,11 +4,69 @@
 use std::sync::Mutex;
 use std::sync::atomic::Ordering;
 
-use super::discovery::is_valid_hwnd;
+use super::discovery::{apply_position, is_valid_hwnd, is_window_live, window_pid};
 use super::model::{
     ANCHOR_ATTEMPT, ANCHOR_VALID, ANCHORED, ANCHORED_HWND, ENABLED_OVERRIDE, FlyoutKind, GENERATION,
 };
 use crate::flyout_writer;
+use windows_sys::Win32::Foundation::{HWND, TRUE};
+use windows_sys::Win32::UI::WindowsAndMessaging::IsWindow;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct MovedCanvas {
+    hwnd: usize,
+    pid: u32,
+    original: (i32, i32),
+}
+
+static MOVED_CANVAS: Mutex<Option<MovedCanvas>> = Mutex::new(None);
+
+/// Records a moved full-screen Start canvas so it can be restored to its
+/// resting work-area origin once Start is actually cloaked/hidden.
+pub(crate) fn remember_moved_canvas(hwnd: usize, pid: u32, original: (i32, i32)) {
+    if hwnd == 0 || pid == 0 {
+        return;
+    }
+    if let Ok(mut slot) = MOVED_CANVAS.lock() {
+        *slot = Some(MovedCanvas {
+            hwnd,
+            pid,
+            original,
+        });
+    }
+}
+
+/// Restores the last moved full-screen Start canvas back to its resting
+/// `(work.left, work.top)` origin once it is hidden/cloaked. Leaving it at a
+/// shifted `host.left` causes Windows 11's next open to report an inflated
+/// `panel.left - host.left` offset and push the menu off-screen.
+pub(crate) fn restore_moved_canvas_if_hidden() {
+    let candidate = MOVED_CANVAS.lock().ok().and_then(|slot| *slot);
+    let Some(canvas) = candidate else {
+        return;
+    };
+    // SAFETY: checking window existence and PID before a position-only restore.
+    let exists = unsafe { IsWindow(canvas.hwnd as HWND) == TRUE };
+    if !exists || window_pid(canvas.hwnd) != canvas.pid {
+        if let Ok(mut slot) = MOVED_CANVAS.lock()
+            && *slot == Some(canvas)
+        {
+            *slot = None;
+        }
+        return;
+    }
+    if is_window_live(canvas.hwnd) {
+        // Still visible (e.g. close just started); wait until the actual cloak
+        // or verified close completes so we never flash the visible menu.
+        return;
+    }
+    let _: bool = apply_position(canvas.hwnd, canvas.original.0, canvas.original.1);
+    if let Ok(mut slot) = MOVED_CANVAS.lock()
+        && *slot == Some(canvas)
+    {
+        *slot = None;
+    }
+}
 
 #[must_use]
 pub(crate) fn token_is_current(token: u64, current: u64) -> bool {
@@ -128,6 +186,7 @@ pub(crate) fn invalidate_anchor() -> u64 {
 pub fn mark_closed() {
     let _ = invalidate_anchor();
     clear_close_session();
+    restore_moved_canvas_if_hidden();
 }
 /// The **only** place that claims a verified open. Called from the UNCLOAKED
 /// hook (after the new anchor has been scheduled), never from an open trigger

@@ -21,7 +21,8 @@ use super::discovery::{find_search_window, find_start_window, is_window_live, wi
 use super::model::{ANCHORED_HWND, EscDelivery, FlyoutKind};
 use super::state::{
     CloseSessionGuard, begin_close, bump_generation, cancelled, clear_close_session_if_current,
-    close_session_is_current, invalidate_anchor, mark_closed_for_session, with_close_session,
+    close_session_is_current, invalidate_anchor, mark_closed_for_session,
+    restore_moved_canvas_if_hidden, with_close_session,
 };
 use crate::flyout_writer;
 
@@ -117,6 +118,7 @@ pub(super) fn complete_start_close(session: (u64, usize), on_verified: impl FnOn
     if !mark_closed_for_session(session) {
         return false;
     }
+    restore_moved_canvas_if_hidden();
     on_verified();
     true
 }

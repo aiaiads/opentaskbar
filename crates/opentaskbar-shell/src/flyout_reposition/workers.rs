@@ -19,9 +19,9 @@ use windows::Win32::UI::Accessibility::{
     CUIAutomation, IUIAutomation, UIA_CustomControlTypeId, UIA_GroupControlTypeId,
     UIA_PaneControlTypeId, UIA_WindowControlTypeId,
 };
-use windows_sys::Win32::Foundation::{HWND, RECT, TRUE};
+use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
-use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowThreadProcessId, IsWindow};
+use windows_sys::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
 
 use super::discovery::{
     apply_position, find_control_center_window, find_search_windows, find_start_window,
@@ -40,7 +40,7 @@ use super::model::{
 };
 use super::state::{
     bump_generation, cancelled, clear_anchor_state, generation_for, is_enabled, mark_closed,
-    set_anchored, token_is_current,
+    remember_moved_canvas, restore_moved_canvas_if_hidden, set_anchored, token_is_current,
 };
 use crate::flyout_writer;
 
@@ -530,20 +530,57 @@ fn fallback_canvas_panel(work: Anchor, dpi: u32) -> LockedCanvasPanel {
     }
 }
 
-/// Restores a moved full-screen Start canvas back to its resting work-area
-/// origin once the flyout is cloaked/hidden so the next open starts from a
-/// clean `(work.left, work.top)` instead of accumulating horizontal drift.
-fn restore_cloaked_canvas_origin(hwnd: usize, expected_pid: u32, original: Position) {
-    if hwnd == 0 || expected_pid == 0 {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct CachedCanvasPanel {
+    hwnd: usize,
+    pid: u32,
+    work: Anchor,
+    dpi: u32,
+    panel: LockedCanvasPanel,
+}
+
+static CLEAN_CANVAS_PANEL: Mutex<Option<CachedCanvasPanel>> = Mutex::new(None);
+
+fn remember_clean_canvas_panel(
+    hwnd: usize,
+    pid: u32,
+    work: Anchor,
+    dpi: u32,
+    panel: LockedCanvasPanel,
+) {
+    if hwnd == 0 || pid == 0 {
         return;
     }
-    // SAFETY: verifying window liveness and PID before a position-only restore.
-    let still_same_hidden_owner = unsafe { IsWindow(hwnd as HWND) == TRUE }
-        && !is_window_live(hwnd)
-        && window_pid(hwnd) == expected_pid;
-    if still_same_hidden_owner {
-        let _: bool = apply_position(hwnd, original.0, original.1);
+    if let Ok(mut slot) = CLEAN_CANVAS_PANEL.lock() {
+        *slot = Some(CachedCanvasPanel {
+            hwnd,
+            pid,
+            work,
+            dpi,
+            panel,
+        });
     }
+}
+
+fn cached_clean_canvas_panel(
+    hwnd: usize,
+    pid: u32,
+    work: Anchor,
+    dpi: u32,
+) -> Option<LockedCanvasPanel> {
+    CLEAN_CANVAS_PANEL
+        .lock()
+        .ok()
+        .and_then(|slot| *slot)
+        .filter(|entry| {
+            entry.hwnd == hwnd && entry.pid == pid && entry.work == work && entry.dpi == dpi
+        })
+        .map(|entry| entry.panel)
+}
+
+#[must_use]
+fn host_at_resting_origin(host: RECT, work: Anchor) -> bool {
+    host.left == work.left && host.top == work.top
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -644,6 +681,19 @@ fn start_target(
         return Ok((target, Some(panel)));
     }
 
+    // If the canvas reopened while still shifted away from `(work.left, work.top)`,
+    // Windows 11's UIA panel rect can report an inflated `panel.left - host.left`.
+    // Reuse the clean panel geometry previously measured at the resting origin.
+    if !host_at_resting_origin(host, work)
+        && let Some(clean) = cached_clean_canvas_panel(hwnd, placement.pid, work, dpi)
+    {
+        let target = clean.target_host_origin(placement, dpi);
+        if !panel_target_within_work_bounds(work, target, clean) {
+            return Err("target-out-of-bounds");
+        }
+        return Ok((target, Some(clean)));
+    }
+
     let uia = automation.ok_or("no-automation")?;
     let panel = visible_start_panel_rect(uia, hwnd, host).ok_or("no-panel")?;
     // UIA and GetWindowRect are separate cross-process reads. Reject a sample
@@ -658,6 +708,9 @@ fn start_target(
         return Err("panel-outside-host");
     }
     let measured = LockedCanvasPanel::from_host_and_panel(host, panel);
+    if host_at_resting_origin(host, work) {
+        remember_clean_canvas_panel(hwnd, placement.pid, work, dpi, measured);
+    }
     let target = measured.target_host_origin(placement, dpi);
     if !panel_target_within_work_bounds(work, target, measured) {
         return Err("target-out-of-bounds");
@@ -747,7 +800,7 @@ fn monitor_while_open(hwnd: usize, token: u64, writer_token: u64, placement: Sta
         }
         if cancelled(FlyoutKind::Start, token, writer_token) {
             if canvas_moved {
-                restore_cloaked_canvas_origin(hwnd, pid, original);
+                restore_moved_canvas_if_hidden();
             }
             return;
         }
@@ -824,6 +877,7 @@ fn monitor_while_open(hwnd: usize, token: u64, writer_token: u64, placement: Sta
                         };
                         if moved && canvas {
                             canvas_moved = true;
+                            remember_moved_canvas(hwnd, pid, original);
                         }
                         log::result(
                             "StartAnchor",
@@ -926,7 +980,7 @@ fn monitor_while_open(hwnd: usize, token: u64, writer_token: u64, placement: Sta
             misses += 1;
             if misses >= 2 {
                 if canvas_moved {
-                    restore_cloaked_canvas_origin(hwnd, pid, original);
+                    restore_moved_canvas_if_hidden();
                 }
                 {
                     let _queue = reposition_queue(FlyoutKind::Start);
@@ -1263,5 +1317,107 @@ mod correction_tests {
         assert!(panel_target_within_work_bounds(work, target, panel));
         // Centered panel shifts left toward the Start button at x=602..653.
         assert!(target.0 < 0);
+    }
+
+    #[test]
+    fn start_panel_never_clips_offscreen_for_far_left_center_or_far_right_button() {
+        let work = Anchor {
+            left: 0,
+            top: 0,
+            right: 2560,
+            bottom: 1363,
+        };
+        let dpi = 96;
+        let margin = 8;
+        // Test both centered Windows 11 Start (`local_x = 851`) and left-aligned Start (`local_x = 12`).
+        for local_x in [851, 12] {
+            let panel = LockedCanvasPanel {
+                local_x,
+                local_y: 477,
+                width: 858,
+                height: 890,
+            };
+            // Far left (full-width dock), near left, center, near right, far right.
+            for button_left in [0, 8, 603, 1255, 2200, 2502, 2510] {
+                let placement = StartPlacement {
+                    anchor: Anchor {
+                        left: button_left,
+                        top: 1371,
+                        right: button_left + 50,
+                        bottom: 1430,
+                    },
+                    edge: DockEdge::Bottom,
+                    work,
+                    original: (work.left, work.top),
+                    pid: 1,
+                    canvas: true,
+                };
+                let target = panel.target_host_origin(placement, dpi);
+                let visible_left = target.0 + panel.local_x;
+                let visible_right = visible_left + panel.width;
+                let visible_top = target.1 + panel.local_y;
+                let visible_bottom = visible_top + panel.height;
+                assert!(
+                    visible_left >= work.left + margin,
+                    "left clipped for button_left={button_left}, local_x={local_x}: {visible_left}"
+                );
+                assert!(
+                    visible_right <= work.right - margin,
+                    "right clipped for button_left={button_left}, local_x={local_x}: {visible_right}"
+                );
+                assert!(visible_top >= work.top + margin);
+                assert!(visible_bottom <= work.bottom - margin);
+                assert!(panel_target_within_work_bounds(work, target, panel));
+            }
+        }
+    }
+
+    #[test]
+    fn pre_shifted_host_reuses_clean_cached_panel_without_left_drift() {
+        let work = Anchor {
+            left: 0,
+            top: 0,
+            right: 2560,
+            bottom: 1363,
+        };
+        let hwnd = 0x00b5_05de;
+        let pid = 4242;
+        let dpi = 96;
+        let clean = LockedCanvasPanel {
+            local_x: 851,
+            local_y: 477,
+            width: 858,
+            height: 890,
+        };
+        remember_clean_canvas_panel(hwnd, pid, work, dpi, clean);
+
+        // Simulate second open where host is still shifted to x=-651.
+        let shifted_host = RECT {
+            left: -651,
+            top: -8,
+            right: 1909,
+            bottom: 1355,
+        };
+        assert!(!host_at_resting_origin(shifted_host, work));
+        let placement = StartPlacement {
+            anchor: Anchor {
+                left: 603,
+                top: 1371,
+                right: 654,
+                bottom: 1430,
+            },
+            edge: DockEdge::Bottom,
+            work,
+            original: (0, 0),
+            pid,
+            canvas: true,
+        };
+        // Even without UIA, start_target reuses the clean cached panel and produces
+        // the exact same target (-651) instead of drifting to -1046.
+        let (target, measured) = start_target(None, None, hwnd, shifted_host, placement)
+            .expect("cached clean panel must resolve target on pre-shifted host");
+        assert_eq!(measured, Some(clean));
+        assert_eq!(target.0, -651);
+        assert!(target.0 + clean.local_x >= work.left + 8);
     }
 }
