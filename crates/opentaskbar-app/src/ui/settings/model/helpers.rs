@@ -844,6 +844,7 @@ pub enum BrushPickerTarget {
     ThemeToken,
     BorderSurface(usize),
     ShellButton(crate::dock::ShellButton),
+    DynamicIslandBackground,
 }
 
 /// Locale key naming the colour setting of a Start, Search or Task View icon.

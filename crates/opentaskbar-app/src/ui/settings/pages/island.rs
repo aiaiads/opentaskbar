@@ -8,7 +8,6 @@ impl SettingsView {
         t: &UiTheme,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        let di_opacity_pct = (self.settings.dynamic_island_opacity * 100.0).round() as i32;
         let di_scale = self.settings.dynamic_island_scale();
         let di_scale_pct = (di_scale * 100.0).round() as i32;
         let idle_mode = self.settings.dynamic_island_idle_mode();
@@ -364,50 +363,6 @@ impl SettingsView {
                                 t,
                                 self.settings.dynamic_island_auto_hide,
                                 |s| &mut s.dynamic_island_auto_hide,
-                                cx,
-                            ),
-                        ),
-                    )
-                    .into_any_element(),
-                    dim_when(
-                        di_disabled,
-                        setting_row_desc(
-                            t,
-                            Some("\u{E790}"),
-                            loc::t("DynamicIslandUseTheme"),
-                            loc::t("SettingDescDynamicIslandUseTheme"),
-                            self.bool_switch(
-                                "di-use-theme",
-                                t,
-                                self.settings.dynamic_island_use_theme,
-                                |s| &mut s.dynamic_island_use_theme,
-                                cx,
-                            ),
-                        ),
-                    )
-                    .into_any_element(),
-                    dim_when(
-                        di_disabled,
-                        self.target_row_desc(
-                            "DynamicIslandOpacity",
-                            t,
-                            Some("\u{E7B3}"),
-                            // No `DynamicIslandOpacity` locale key exists; reuse the generic Opacity label.
-                            loc::t("SurfaceOpacityLabel"),
-                            loc::t("DynamicIslandOpacityDescription"),
-                            self.setting_slider(
-                                "di-opacity",
-                                t,
-                                ((self.settings.dynamic_island_opacity as f32) - 0.1) / 0.9,
-                                19,
-                                loc::t_fmt("OpacityPercent", &[&di_opacity_pct.to_string()]),
-                                |this, i, _, cx| {
-                                    let next = (0.10 + (i as f64) * 0.05).clamp(0.10, 1.0);
-                                    if (this.settings.dynamic_island_opacity - next).abs() > 0.001 {
-                                        this.settings.dynamic_island_opacity = next;
-                                        this.auto_save(cx);
-                                    }
-                                },
                                 cx,
                             ),
                         ),

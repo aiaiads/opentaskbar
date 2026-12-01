@@ -401,6 +401,20 @@ impl SettingsView {
                 self.brush_alpha = parsed.a;
                 self.brush_hex = parsed.hex();
             }
+            BrushPickerTarget::DynamicIslandBackground => {
+                self.brush_mode = BrushMode::Solid;
+                let parsed = self
+                    .settings
+                    .dynamic_island_background_hex()
+                    .and_then(crate::design::brush::parse_hex)
+                    .unwrap_or_else(|| {
+                        let rgb = crate::design::active_palette(self.is_dark()).dock_pill;
+                        crate::design::tokens::Rgba::from_rgb(rgb.0, rgb.1, rgb.2)
+                    });
+                self.brush_hsv = Hsv::from(parsed);
+                self.brush_alpha = parsed.a;
+                self.brush_hex = parsed.hex();
+            }
         }
         self.brush_picker_open = true;
         cx.notify();
@@ -436,6 +450,14 @@ impl SettingsView {
                     _ => &mut self.settings.settings_border_color,
                 };
                 *slot = Some(hex);
+                self.brush_picker_open = false;
+                self.apply_theme_change(Some(window), false, cx);
+            }
+            BrushPickerTarget::DynamicIslandBackground => {
+                let color = self.brush_active_color();
+                let hex = format!("#{:02X}{:02X}{:02X}", color.r, color.g, color.b);
+                self.settings.dynamic_island_background_color = Some(hex);
+                self.settings.dynamic_island_use_theme = false;
                 self.brush_picker_open = false;
                 self.apply_theme_change(Some(window), false, cx);
             }

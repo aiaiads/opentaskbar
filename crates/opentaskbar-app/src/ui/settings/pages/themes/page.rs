@@ -609,6 +609,15 @@ impl SettingsView {
                 self.settings.settings_background,
                 |settings, value| settings.settings_background = value,
             ),
+            self.surface_row(
+                t,
+                cx,
+                "surf-island",
+                "DynamicIslandSurface",
+                loc::t("DynamicIslandTitle"),
+                self.settings.dynamic_island_background,
+                |settings, value| settings.dynamic_island_background = value,
+            ),
             self.mark_target(
                 "DockOpacity",
                 t,
@@ -675,6 +684,122 @@ impl SettingsView {
                 self.settings.settings_background,
                 self.settings.settings_opacity,
             ),
+            self.target_row_desc(
+                "DynamicIslandOpacity",
+                t,
+                Some("\u{E8A1}"),
+                format!(
+                    "{} · {}",
+                    loc::t("DynamicIslandTitle"),
+                    loc::t("SurfaceOpacityLabel")
+                ),
+                loc::t("DynamicIslandOpacityDescription"),
+                self.setting_slider(
+                    "di-opacity",
+                    t,
+                    ((self.settings.dynamic_island_opacity as f32) - 0.1) / 0.9,
+                    19,
+                    {
+                        let pct = (self.settings.dynamic_island_opacity * 100.0).round() as i32;
+                        loc::t_fmt("OpacityPercent", &[&pct.to_string()])
+                    },
+                    |this, i, _, cx| {
+                        let next = (0.10 + (i as f64) * 0.05).clamp(0.10, 1.0);
+                        if (this.settings.dynamic_island_opacity - next).abs() > 0.001 {
+                            this.settings.dynamic_island_opacity = next;
+                            this.auto_save(cx);
+                        }
+                    },
+                    cx,
+                ),
+            ),
+            self.target_row_desc(
+                "DynamicIslandUseTheme",
+                t,
+                Some("\u{E790}"),
+                format!(
+                    "{} · {}",
+                    loc::t("DynamicIslandTitle"),
+                    loc::t("DynamicIslandUseTheme")
+                ),
+                loc::t("SettingDescDynamicIslandUseTheme"),
+                self.bool_switch(
+                    "di-use-theme",
+                    t,
+                    self.settings.dynamic_island_use_theme,
+                    |s| &mut s.dynamic_island_use_theme,
+                    cx,
+                ),
+            ),
+            {
+                let island_color = self
+                    .settings
+                    .dynamic_island_background_hex()
+                    .map(str::to_owned);
+                let has_island_color = island_color.is_some();
+                let swatch_rgba = island_color
+                    .as_deref()
+                    .and_then(parse_hex_color)
+                    .unwrap_or(t.border);
+                let color_hover = t.surface_hover;
+                let color_btn = div()
+                    .id("di-bg-color")
+                    .h(px(30.0))
+                    .px(px(9.0))
+                    .rounded(px(8.0))
+                    .bg(rgba(t.surface_muted))
+                    .border_1()
+                    .border_color(rgba(t.border))
+                    .flex()
+                    .items_center()
+                    .gap(px(7.0))
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(rgba(color_hover)))
+                    .active(|s| s.opacity(0.86))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.open_brush_picker(BrushPickerTarget::DynamicIslandBackground, cx);
+                    }))
+                    .child(
+                        div()
+                            .w(px(16.0))
+                            .h(px(16.0))
+                            .rounded(px(4.0))
+                            .border_1()
+                            .border_color(rgba(t.border))
+                            .bg(rgba(swatch_rgba)),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(fonts::scaled_size(11.5)))
+                            .text_color(rgba(t.text_primary))
+                            .child(island_color.unwrap_or_else(|| loc::t("Automatic"))),
+                    );
+                self.target_row_desc(
+                    "DynamicIslandBackground",
+                    t,
+                    Some("\u{E790}"),
+                    loc::t("DynamicIslandBackground"),
+                    loc::t("DynamicIslandBackgroundDescription"),
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.0))
+                        .child(color_btn)
+                        .when(has_island_color, |row| {
+                            row.child(compact_card_button(
+                                "di-bg-color-clear",
+                                t,
+                                "×",
+                                false,
+                                cx.listener(|this, _, win, cx| {
+                                    this.settings.dynamic_island_background_color = None;
+                                    this.settings.dynamic_island_use_theme = true;
+                                    this.apply_theme_change(Some(win), false, cx);
+                                }),
+                            ))
+                        }),
+                )
+            },
         ];
 
         let border_surfaces = [

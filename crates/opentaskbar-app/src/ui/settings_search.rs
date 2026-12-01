@@ -271,11 +271,6 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
                 "dynamic island auto hide top edge hover",
             ),
             (
-                "SurfaceOpacityLabel",
-                "DynamicIslandOpacity",
-                "dynamic island transparency opacity",
-            ),
-            (
                 "DynamicIslandIdleMode",
                 "",
                 "dynamic island idle resting mode full minimal closed hidden",
@@ -656,9 +651,29 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
             ("SurfaceWidget", "", "widget acrylic material surface"),
             ("SurfaceSettings", "", "settings acrylic material surface"),
             (
+                "DynamicIslandTitle",
+                "DynamicIslandSurface",
+                "dynamic island glass solid black surface material",
+            ),
+            (
                 "SurfaceOpacityLabel",
                 "SurfaceOpacityLabel:Surfaces",
                 "surface transparent opacity",
+            ),
+            (
+                "SurfaceOpacityLabel",
+                "DynamicIslandOpacity",
+                "dynamic island transparency opacity",
+            ),
+            (
+                "DynamicIslandUseTheme",
+                "",
+                "dynamic island theme colour match dock",
+            ),
+            (
+                "DynamicIslandBackground",
+                "",
+                "dynamic island background colour custom hex",
             ),
         ],
     );
