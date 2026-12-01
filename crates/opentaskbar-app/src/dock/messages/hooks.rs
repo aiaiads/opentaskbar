@@ -60,10 +60,19 @@ impl DockState {
                 }
             }
             HSHELL_WINDOWACTIVATED_CODE | HSHELL_RUDEAPPACTIVATED_CODE => {
+                // Activation must update both the old and new active slots, even
+                // when the new foreground window is not represented in the dock.
+                if self.is_suspended() {
+                    return;
+                }
+                let mut changed = self.sync_slots(false);
                 let Some(idx) = self.find_slot_index_for_hwnd(target_hwnd) else {
+                    if changed {
+                        self.ensure_animation();
+                        self.update_visuals();
+                    }
                     return;
                 };
-                let mut changed = false;
                 let (launch_path, real_exe, candidates) = {
                     let slot = &self.slots[idx];
                     (
