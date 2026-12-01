@@ -1668,7 +1668,7 @@ impl DcompEngine {
                     let info_l = 7.0 + art_sz + 8.0;
                     let bh = 26.0_f32.min(height_dips - 8.0).max(20.0);
                     let by = cy - bh * 0.5;
-                    let accent_rgb = hint.ambient_accent.unwrap_or(pal.accent);
+                    let accent_rgb = pal.widget_accent;
                     if !hint.has_media {
                         let play_w = 26.0_f32;
                         let play_x = (width_dips - play_w - 7.0).max(info_l + 24.0);

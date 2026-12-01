@@ -50,6 +50,7 @@ impl DynamicIslandWindow {
         if self.slide_anim.is_some()
             || self.is_dragging
             || self.current_presentation() != Presentation::Full
+            || self.media_detail_expanded()
         {
             return None;
         }
@@ -72,6 +73,39 @@ impl DynamicIslandWindow {
             .buttons
             .iter()
             .position(|rect| rect_contains(*rect, mx, my))
+    }
+
+    /// Click target for the expanded Media card's timeline bar, returning the
+    /// normalized seek ratio in `[0.0, 1.0]`.
+    pub(crate) fn hit_media_progress_ratio(&self, mx: f32, my: f32) -> Option<f32> {
+        if !self.media_detail_expanded() {
+            return None;
+        }
+        let bar = self.detail_layout.as_ref()?.media.as_ref()?.progress_bar;
+        let width = bar.2 - bar.0;
+        if width <= 1.0 {
+            return None;
+        }
+        let hit = (bar.0 - 4.0, bar.1 - 8.0, bar.2 + 4.0, bar.3 + 8.0);
+        rect_contains(hit, mx, my).then(|| ((mx - bar.0) / width).clamp(0.0, 1.0))
+    }
+
+    /// Seeks the active SMTC session off the UI thread so WinRT never blocks input.
+    pub(crate) fn seek_media_to_ratio(&mut self, ratio: f32) {
+        let snap = self.runtime.get().media_snapshot();
+        let dur = snap.effective_duration_secs_f64();
+        if snap.title.is_empty() || !dur.is_finite() || dur <= 0.0 {
+            return;
+        }
+        let target_secs = (f64::from(ratio.clamp(0.0, 1.0)) * dur).clamp(0.0, dur);
+        let spawned = std::thread::Builder::new()
+            .name("opentaskbar-media-seek".to_owned())
+            .spawn(move || {
+                let _ = widgets::telemetry::media_seek_secs(target_secs);
+            });
+        if let Err(err) = spawned {
+            opentaskbar_core::log::warn(format!("Media seek spawn failed: {err}"));
+        }
     }
 
     pub(crate) fn open_flyout_for(&mut self, wid: &str) {
@@ -402,6 +436,11 @@ impl DynamicIslandWindow {
             self.pressed_action = Some(action);
             self.drag_start_x = 0.0;
             self.render_all();
+            return;
+        }
+        if let Some(ratio) = self.hit_media_progress_ratio(mx, my) {
+            self.drag_start_x = 0.0;
+            self.seek_media_to_ratio(ratio);
             return;
         }
         self.drag_start_x = mx_px;

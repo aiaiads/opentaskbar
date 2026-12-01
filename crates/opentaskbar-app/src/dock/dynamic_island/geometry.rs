@@ -853,8 +853,8 @@ pub fn island_media_detail_layout(
     // Bottom timeline row: `[elapsed] [==== progress ====] [duration]`
     let timeline_h = 20.0;
     let timeline_t = (inner_b - timeline_h).max(inner_t + 20.0);
-    let time_w = 40.0;
-    let bar_gap = 8.0;
+    let time_w = 34.0;
+    let bar_gap = 6.0;
     let position_label = (inner_l, timeline_t, inner_l + time_w, inner_b);
     let duration_label = (
         (inner_r - time_w).max(inner_l + time_w),

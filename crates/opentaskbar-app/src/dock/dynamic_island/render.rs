@@ -727,6 +727,17 @@ impl DynamicIslandWindow {
         }
     }
 
+    /// True while the expanded detail card is showing the dedicated Media layout,
+    /// which already includes artwork, controls, and timeline so the header chip
+    /// would only duplicate it.
+    pub(crate) fn media_detail_expanded(&self) -> bool {
+        self.island.expanded
+            && self.current_presentation() == Presentation::Full
+            && self
+                .current_widget_id()
+                .is_some_and(|id| registry::canonical_widget_id(id) == "media")
+    }
+
     pub(crate) fn render_all(&mut self) {
         if !self.is_visible {
             // Hidden islands do zero rendering work; the keys stay stale until shown.
@@ -743,7 +754,12 @@ impl DynamicIslandWindow {
         self.render_chrome();
         match presentation {
             Presentation::Full => {
-                self.render_pages(true);
+                if self.media_detail_expanded() {
+                    self.viewport_node.hide();
+                } else {
+                    self.viewport_node.set_transform(1.0, 1.0, 0.0, 0.0);
+                    self.render_pages(true);
+                }
                 self.render_details();
             }
             Presentation::Minimal => {}

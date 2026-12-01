@@ -820,11 +820,8 @@ impl DcompEngine {
                 draw_btn(IslandButton::Pin, rect, glyph)?;
             }
             if show_nav && let Some(rect) = r.layout.expand {
-                let glyph = if r.expanded {
-                    icons::named_glyph("ChevronUp").unwrap_or("\u{E70E}")
-                } else {
-                    icons::named_glyph("ChevronDown").unwrap_or("\u{E70D}")
-                };
+                // Segoe Fluent / MDL2: U+E70E = ChevronUp (collapse), U+E70D = ChevronDown (expand).
+                let glyph = if r.expanded { "\u{E70E}" } else { "\u{E70D}" };
                 draw_btn(IslandButton::Expand, rect, glyph)?;
             }
 
@@ -1338,22 +1335,23 @@ impl DcompEngine {
                         } else if hovered {
                             1.0
                         } else {
-                            0.92
+                            0.90
                         };
                         (a, (0xff_u8, 0xff_u8, 0xff_u8), 0.98, 16.0)
                     } else {
                         let a = match (pressed, hovered, r.is_dark) {
-                            (true, _, true) => 0.22,
-                            (true, _, false) => 0.16,
-                            (false, true, true) => 0.14,
-                            (false, true, false) => 0.10,
-                            (false, false, _) => 0.0,
+                            (true, _, true) => 0.24,
+                            (true, _, false) => 0.17,
+                            (false, true, true) => 0.16,
+                            (false, true, false) => 0.11,
+                            (false, false, true) => 0.08,
+                            (false, false, false) => 0.06,
                         };
                         (
                             a,
                             pal.text_primary,
-                            if hovered || pressed { 1.0 } else { 0.88 },
-                            15.0,
+                            if hovered || pressed { 1.0 } else { 0.90 },
+                            15.5,
                         )
                     };
                     if fill_alpha > 0.0 {
@@ -1365,11 +1363,21 @@ impl DcompEngine {
                         let fill_brush = dc.CreateSolidColorBrush(&fill_color, None)?;
                         dc.FillRoundedRectangle(&rounded(rc, btn_radius), &fill_brush);
                     }
+                    // Optically center the play triangle inside its circular button.
+                    let glyph_rc = if is_play && !media.playing {
+                        D2D_RECT_F {
+                            left: rc.left + 1.5,
+                            right: rc.right + 1.5,
+                            ..rc
+                        }
+                    } else {
+                        rc
+                    };
                     draw_fluent_str_d2d(
                         self,
                         dc,
                         glyph,
-                        rc,
+                        glyph_rc,
                         glyph_size,
                         glyph_color,
                         glyph_alpha,
