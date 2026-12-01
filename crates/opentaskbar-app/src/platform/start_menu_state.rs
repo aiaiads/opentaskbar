@@ -145,7 +145,7 @@ static PRESSED_ORIGIN: Mutex<(usize, (i32, i32, i32, i32))> = Mutex::new((0, (0,
 static CLOAK_HOOK: AtomicIsize = AtomicIsize::new(0);
 static FOREGROUND_HOOK: AtomicIsize = AtomicIsize::new(0);
 static INSTALL: Mutex<()> = Mutex::new(());
-type OpenedCallback = fn(usize, usize);
+type OpenedCallback = fn(usize, usize) -> bool;
 static ON_OPENED: Mutex<Option<OpenedCallback>> = Mutex::new(None);
 /// One notification per HWND in an open session. Foreground and uncloak can
 /// arrive in either order, including more than 100 ms apart.
@@ -573,7 +573,7 @@ fn remember_start_window(hwnd: HWND) {
 /// Registers the callback fired on UNCLOAKED (used to reposition the flyout).
 /// The second argument is the dock HWND that owned the clicked Start button, so
 /// the anchor can be selected from the right dock on multi-monitor setups.
-pub fn on_opened(cb: fn(usize, usize)) {
+pub fn on_opened(cb: fn(usize, usize) -> bool) {
     if let Ok(mut callback) = ON_OPENED.lock() {
         *callback = Some(cb);
     }
@@ -595,7 +595,7 @@ fn clear_open_notification() {
     }
 }
 
-fn clear_pressed_origin() {
+pub(crate) fn clear_pressed_origin() {
     if let Ok(mut origin) = PRESSED_ORIGIN.lock() {
         *origin = (0, (0, 0, 0, 0));
     }
@@ -611,12 +611,19 @@ fn notify_opened(hwnd: usize) {
     }
     let (dock_hwnd, _) = pressed_start_anchor();
     let callback = ON_OPENED.lock().ok().and_then(|slot| *slot);
-    if let Some(callback) = callback {
-        // The callback reads the press-time rect synchronously. Consume that
-        // origin afterwards so the next Windows-key open cannot inherit it.
-        let _ = catch_unwind(|| callback(hwnd, dock_hwnd));
+    let scheduled = callback.is_some_and(|cb| {
+        // Never unwind across the WinEvent boundary.
+        catch_unwind(|| cb(hwnd, dock_hwnd)).unwrap_or(false)
+    });
+    if scheduled {
+        // The callback reads the press-time rect synchronously. Consume it
+        // afterwards so the next keyboard open cannot inherit it.
+        clear_pressed_origin();
+    } else {
+        // If the dock has not published its anchor yet, let the other open
+        // signal retry instead of permanently deduplicating a failed request.
+        clear_open_notification();
     }
-    clear_pressed_origin();
 }
 
 unsafe extern "system" fn on_cloak_event(
