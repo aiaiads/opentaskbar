@@ -5,19 +5,8 @@
 use crate::ui::settings::*;
 
 impl SettingsView {
-    pub(crate) fn render_ai_provider_drawer(
-        &self,
-        wid: &'static str,
-        t: &UiTheme,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
-        let mut rows: Vec<AnyElement> = Vec::new();
-        let meta = widgets::telemetry::ai_provider_meta(wid);
-        let probe = widgets::telemetry::ai_auth_probe(wid);
-        let is_testing = self.ai_testing.contains(wid);
-
-        let status_label = if probe.env_override {
+    fn ai_provider_status_label(probe: &widgets::telemetry::AiAuthProbe) -> String {
+        if probe.env_override {
             if probe.env_var_hint.is_empty() {
                 loc::t("AiUsageEnvActive")
             } else {
@@ -45,7 +34,24 @@ impl SettingsView {
             }
         } else {
             loc::t("AiUsageAccountSignInRequired")
-        };
+        }
+    }
+
+    /// Account, sign-in (Cursor PKCE / CLI), DPAPI API key, and connection-test rows
+    /// rendered on the dedicated `SettingsPage::AiAccounts` page.
+    pub(crate) fn render_ai_provider_account_rows(
+        &self,
+        wid: &'static str,
+        t: &UiTheme,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let mut rows: Vec<AnyElement> = Vec::new();
+        let meta = widgets::telemetry::ai_provider_meta(wid);
+        let probe = widgets::telemetry::ai_auth_probe(wid);
+        let is_testing = self.ai_testing.contains(wid);
+
+        let status_label = Self::ai_provider_status_label(&probe);
 
         let mut status_controls = div()
             .w_full()
@@ -430,6 +436,61 @@ impl SettingsView {
                 .into_any_element(),
             );
         }
+
+        rows
+    }
+
+    /// Widget drawer for AI usage cards: keeps account/API key management on the
+    /// dedicated `SettingsPage::AiAccounts` page and shows only a status shortcut
+    /// plus the per-widget ring display preference.
+    pub(crate) fn render_ai_provider_drawer(
+        &self,
+        wid: &'static str,
+        t: &UiTheme,
+        _window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let mut rows: Vec<AnyElement> = Vec::new();
+        let probe = widgets::telemetry::ai_auth_probe(wid);
+        let status_label = Self::ai_provider_status_label(&probe);
+
+        rows.push(
+            setting_row_stack(
+                t,
+                Some("\u{E99A}"),
+                loc::t("AiUsageAccountLabel"),
+                loc::t("SettingDescAiUsageAccount"),
+                div()
+                    .w_full()
+                    .min_w_0()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(6.0))
+                    .child(badge(
+                        t,
+                        status_label,
+                        probe.has_token || probe.env_override,
+                    ))
+                    .child(button(
+                        SharedString::from(format!("ai-open-accounts-{wid}")),
+                        t,
+                        loc::t("AiAccountsHeading"),
+                        ButtonVariant::Secondary,
+                        cx.listener(|this, _, _, cx| {
+                            this.page = SettingsPage::AiAccounts;
+                            this.open_dropdown = None;
+                            this.highlight_row = None;
+                            this.scroll_anchor = None;
+                            this.search_text.clear();
+                            this.search_selection = 0..0;
+                            this.scroll_handle.set_offset(gpui::point(px(0.0), px(0.0)));
+                            cx.notify();
+                        }),
+                    )),
+            )
+            .into_any_element(),
+        );
 
         let current_ring = widgets::resolved_ai_usage_ring(&self.settings, wid);
         let ring_dropdown = self.enum_dropdown(
