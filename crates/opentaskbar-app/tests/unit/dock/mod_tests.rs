@@ -3038,12 +3038,14 @@ fn hidden_dock_is_transparent_even_at_the_bottom_edge() {
 }
 
 #[test]
-fn edge_band_mouse_move_requests_reveal_only_while_hidden() {
+fn edge_band_mouse_move_requests_reveal_only_while_hidden_outside_fullscreen() {
     use crate::dock::autohide::edge_reveal_requested;
-    assert!(edge_reveal_requested(true, true));
-    assert!(!edge_reveal_requested(true, false));
-    assert!(!edge_reveal_requested(false, true));
-    assert!(!edge_reveal_requested(false, false));
+    for fullscreen in [false, true] {
+        assert_eq!(edge_reveal_requested(true, true, fullscreen), !fullscreen);
+        assert!(!edge_reveal_requested(true, false, fullscreen));
+        assert!(!edge_reveal_requested(false, true, fullscreen));
+        assert!(!edge_reveal_requested(false, false, fullscreen));
+    }
 }
 
 #[test]

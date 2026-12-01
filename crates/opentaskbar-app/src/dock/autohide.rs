@@ -10,13 +10,13 @@ use std::cell::RefCell;
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-/// Number of docks currently target-hidden. The low-level reveal hook uses this to skip
-/// posting a UI message on every mouse move while every dock is already visible.
+/// Number of hidden docks eligible for edge reveal. Fullscreen-suppressed docks
+/// are excluded so mouse motion in a video/game does not wake the dock UI.
 static HIDDEN_DOCK_COUNT: AtomicUsize = AtomicUsize::new(0);
 
 thread_local! {
-    /// Per-HWND hidden set on the dock UI thread so repeated/direct `target_hidden`
-    /// mutations (e.g. from `wndproc.rs`) can never desync or leak `HIDDEN_DOCK_COUNT`.
+    /// Per-HWND edge-reveal set on the dock UI thread. Repeated evaluations and
+    /// fullscreen transitions must not desync or leak `HIDDEN_DOCK_COUNT`.
     static HIDDEN_DOCK_HWNDS: RefCell<HashSet<usize>> = RefCell::new(HashSet::new());
 }
 
@@ -60,9 +60,8 @@ fn sync_hidden_dock_count(hwnd: usize, hidden: bool) {
 /// - `win_key_hold` always reveals the dock, overriding both fullscreen and
 ///   `start_menu_fallback` so pressing Win when "Show dock on Windows key" is ON
 ///   reliably brings the dock back.
-/// - While auto-hide is enabled (`Always` / `Smart`), hovering the reveal edge or
-///   actively interacting with the dock (`pointer_busy` / `interaction_locked`)
-///   also overrides fullscreen so a user can always summon the dock.
+/// - Fullscreen owns the monitor's pointer input. Only the explicit Win-key
+///   reveal can override it; passive edge/hover/drag state must not.
 #[must_use]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn resolve_auto_hide_should_hide(
@@ -80,9 +79,6 @@ pub(crate) fn resolve_auto_hide_should_hide(
         return false;
     }
     if fullscreen_on_own_monitor {
-        if auto_hide != AutoHideMode::Disabled && (at_edge || pointer_busy || interaction_locked) {
-            return false;
-        }
         return true;
     }
     if start_menu_fallback {
@@ -144,8 +140,12 @@ pub(crate) const fn dock_input_transparent(
 /// the monitor's trigger band asks a hidden dock to come back. A dock that is
 /// already revealed needs no work, so the UI-thread handler can skip it.
 #[must_use]
-pub(crate) const fn edge_reveal_requested(at_edge: bool, target_hidden: bool) -> bool {
-    at_edge && target_hidden
+pub(crate) const fn edge_reveal_requested(
+    at_edge: bool,
+    target_hidden: bool,
+    fullscreen_on_own_monitor: bool,
+) -> bool {
+    at_edge && target_hidden && !fullscreen_on_own_monitor
 }
 
 impl DockState {
@@ -303,6 +303,7 @@ impl DockState {
         // Keep `HIDDEN_DOCK_COUNT` synchronized even if a caller toggled
         // `target_hidden` directly before re-evaluating auto-hide.
         self.set_target_hidden(should_hide);
+        self.sync_fullscreen_window_visibility();
         // 200 ms revealed guard: catches missed WM_MOUSELEAVE and foreground shifts.
         unsafe {
             if self.settings.auto_hide != AutoHideMode::Disabled && !self.target_hidden {
@@ -318,12 +319,53 @@ impl DockState {
         }
     }
 
+    /// DirectComposition opacity/translation and HTTRANSPARENT do not remove
+    /// a topmost HWND from cross-process hit testing. Hide the native window
+    /// for fullscreen suppression, independently of normal auto-hide motion.
+    fn sync_fullscreen_window_visibility(&mut self) {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{SW_HIDE, SW_SHOWNOACTIVATE, ShowWindow};
+
+        let hwnd = self.hwnd as HWND;
+        let suppress = self.fullscreen_on_own_monitor && self.target_hidden;
+        if let Some(corner) = &self.show_desktop_corner {
+            corner.set_visible(self.settings.show_desktop_button && !self.fullscreen_on_own_monitor);
+        }
+        // SAFETY: hwnd is the dock's live HWND on the owning UI thread.
+        let visible = unsafe { IsWindowVisible(hwnd) != 0 };
+        if visible != suppress {
+            return;
+        }
+
+        if suppress {
+            cancel_capture_for_dock(hwnd);
+            self.cancel_widget_or_stack_drag();
+            self.resize_drag = None;
+            self.scroll_pan = None;
+            self.pressed_idx = None;
+            self.pressed_shell = None;
+            self.pressed_stack = None;
+            self.pressed_scroll = None;
+            self.pressed_tray = false;
+            self.pressed_tray_pin = None;
+            self.pressed_bin = false;
+            self.hide_preview_now();
+            self.disarm_hover_intent();
+            self.hover_flyout_pending = None;
+            self.tracking_mouse = false;
+            self.last_mouse_move = None;
+        }
+        // SAFETY: hwnd remains live; showing without activation preserves app focus.
+        unsafe {
+            ShowWindow(hwnd, if suppress { SW_HIDE } else { SW_SHOWNOACTIVATE });
+        }
+    }
+
     /// Updates `self.target_hidden` while keeping `HIDDEN_DOCK_COUNT` synchronized.
     /// Returns `true` when the hidden state transitioned.
     pub(crate) fn set_target_hidden(&mut self, hidden: bool) -> bool {
         let changed = self.target_hidden != hidden;
         if self.hwnd != 0 || changed {
-            sync_hidden_dock_count(self.hwnd, hidden);
+            sync_hidden_dock_count(self.hwnd, hidden && !self.fullscreen_on_own_monitor);
         }
         if !changed {
             return false;
@@ -469,30 +511,36 @@ mod tests {
     }
 
     #[test]
-    fn edge_hover_reveals_dock_when_auto_hide_is_active() {
-        assert!(!resolve_auto_hide_should_hide(
-            AutoHideMode::Always,
-            true,
-            false,
-            false,
-            true,
-            true,
-            false,
-            false,
-            false,
-        ));
-        // When auto-hide is disabled, true fullscreen still suppresses the dock.
-        assert!(resolve_auto_hide_should_hide(
-            AutoHideMode::Disabled,
-            true,
-            false,
-            false,
-            true,
-            false,
-            false,
-            false,
-            false,
-        ));
+    fn fullscreen_owns_pointer_input_in_every_auto_hide_mode() {
+        for mode in [AutoHideMode::Disabled, AutoHideMode::Always, AutoHideMode::Smart] {
+            for (pointer_busy, at_edge, interaction_locked) in [
+                (false, false, false),
+                (false, true, false),
+                (true, false, false),
+                (true, true, true),
+            ] {
+                assert!(resolve_auto_hide_should_hide(
+                    mode,
+                    true,
+                    false,
+                    pointer_busy,
+                    at_edge,
+                    true,
+                    false,
+                    interaction_locked,
+                    false,
+                ));
+            }
+        }
+    }
+
+    #[test]
+    fn edge_reveals_again_after_fullscreen_exits() {
+        for mode in [AutoHideMode::Always, AutoHideMode::Smart] {
+            assert!(!resolve_auto_hide_should_hide(
+                mode, false, false, false, true, true, false, false, false,
+            ));
+        }
     }
 
     #[test]

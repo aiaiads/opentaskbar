@@ -23,10 +23,10 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW, HWND_TOPMOST,
-    IDC_HAND, LoadCursorW, RegisterClassExW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SetCursor,
-    SetWindowPos, ShowWindow, ULW_ALPHA, UpdateLayeredWindow, WM_LBUTTONUP, WM_MOUSEMOVE,
-    WM_SETCURSOR, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_POPUP,
+    IDC_HAND, IsWindowVisible, LoadCursorW, RegisterClassExW, SW_HIDE, SW_SHOWNOACTIVATE,
+    SWP_NOACTIVATE, SetCursor, SetWindowPos, ShowWindow, ULW_ALPHA, UpdateLayeredWindow,
+    WM_LBUTTONUP, WM_MOUSEMOVE, WM_SETCURSOR, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
 use opentaskbar_core::settings::DockEdge;
@@ -245,6 +245,22 @@ impl ShowDesktopCorner {
                 (*self.state).render();
             }
             SetWindowPos(self.hwnd, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE);
+        }
+        self.set_visible(visible);
+    }
+
+    /// The alpha=1 corner is still clickable even when its pixels are invisible.
+    pub(crate) fn set_visible(&self, visible: bool) {
+        // SAFETY: this corner owns the live HWND and its state on the UI thread.
+        unsafe {
+            if (IsWindowVisible(self.hwnd) != 0) == visible {
+                return;
+            }
+            if !visible && !self.state.is_null() {
+                (*self.state).hovered = false;
+                (*self.state).tracking = false;
+                (*self.state).render();
+            }
             ShowWindow(self.hwnd, if visible { SW_SHOWNOACTIVATE } else { SW_HIDE });
         }
     }
