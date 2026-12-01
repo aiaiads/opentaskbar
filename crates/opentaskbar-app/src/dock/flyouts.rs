@@ -315,12 +315,26 @@ impl DockState {
         // 3. Unified main strip (apps, folder stacks, widgets) computed once per frame.
         let strip = self.strip_layout_in(&sm, pill_top, pill_h, now, false);
         let active_drag = self.drag.filter(|d| d.active);
+        let content = self.content_cells(&sm, pill_top, pill_h, now, false);
         let slot_count = self.slots.len().min(self.slot_visuals.len());
+        let mut app_centers = vec![sm.apps_start_x; slot_count];
+        let mut stack_rects = vec![(0.0, 0.0, 0.0, 0.0); self.stack_visuals.len()];
+        let mut widget_rects = Vec::with_capacity(self.widget_visuals.len());
+        for cell in &content {
+            match cell.item {
+                layout::ContentItem::App(index) if index < slot_count => {
+                    app_centers[index] = cell.center()
+                }
+                layout::ContentItem::Stack(index) => stack_rects[index] = cell.rect,
+                layout::ContentItem::Widget(index) => widget_rects.push((index, cell.rect)),
+                _ => {}
+            }
+        }
         let (indicator_min, indicator_max, indicator_height, indicator_radius) =
             indicator_dimensions(self.settings.active_indicator_style);
         let dot_surf_w_px = (indicator_max * dpi).ceil();
         let dot_surf_h_px = (indicator_height * dpi).ceil();
-        for idx in 0..slot_count {
+        for (idx, &slot_center) in app_centers.iter().enumerate() {
             let dragging_this = active_drag.is_some_and(|d| d.idx == idx);
             let press_factor = self.slots[idx].press_scale;
             let press_dip_dips = (1.0 - press_factor) * 14.0;
@@ -420,7 +434,6 @@ impl DockState {
             } else {
                 let (width, height, sink) =
                     (dim * pose.scale_x, dim * pose.scale_y, dim * pose.sink);
-                let slot_center = strip.slot_centers[idx];
                 // Effects scale with the dock; positive lift moves away from the
                 // screen edge on every dock edge, shift runs along the dock.
                 let lift_away = bounce_direction(edge) * pose.lift * small;
@@ -617,17 +630,14 @@ impl DockState {
             }
         }
 
-        self.update_stack_visuals(&strip.stack_rects, shell_top, icon_base_bottom, icon_size);
+        self.update_stack_visuals(&stack_rects, shell_top, icon_base_bottom, icon_size);
         if let Some(sdrag) = self.stack_drag.filter(|d| d.active)
             && let Some(visual) = self.stack_visuals.get(sdrag.from_index)
         {
-            // Match app drag visuals: hide both the slot backdrop and in-strip icon while
-            // the top-level `self.drag_ghost` carries the dragged folder above siblings.
             visual.bg.hide();
             visual.icon.hide();
         }
 
-        // 4. Widgets positioned from the same unified strip snapshot.
         let widget_h = base;
         let wg = widget_gap(&self.settings);
         let active_widget_drag = self.widget_drag.filter(|d| d.active);
@@ -651,10 +661,10 @@ impl DockState {
             },
         );
         let media_chip_radius_px = dcomp::preview_chip_radius(widget_h) * dpi;
-        for (orig_idx, (wx, widget_top, right, bottom)) in
-            strip.widget_rects.into_iter().enumerate()
-        {
+        for (orig_idx, (wx, widget_top, right, bottom)) in widget_rects {
             let wv = &mut self.widget_visuals[orig_idx];
+            let wx = wx + wv.slide_x;
+            let right = right + wv.slide_x;
             if let Some(clip) = &wv.full_clip {
                 dcomp::DcompEngine::update_clip_rect(
                     clip,

@@ -30,6 +30,9 @@ impl DockState {
         self.island.reset_transient();
         self.keyboard_idx = None;
         self.drag = None;
+        self.stack_drag = None;
+        self.widget_drag = None;
+        self.cancel_content_order_drag();
         self.resize_drag = None;
         self.scroll_pan = None;
         self.drag_hover_started = None;
@@ -47,7 +50,6 @@ impl DockState {
         self.pressed_stack = None;
         self.stack_hover_x = None;
         self.hover_rest_sm = None;
-        self.fisheye_anchor_x = None;
         self.hovered_widget = None;
         self.hovered_widget_sub = None;
         self.disarm_hover_intent();

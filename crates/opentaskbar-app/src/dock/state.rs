@@ -11,6 +11,8 @@ use std::rc::Rc;
 
 pub struct WidgetVisual {
     pub(crate) id: &'static str,
+    pub(crate) slide_x: f32,
+    pub(crate) slide_vel_x: f32,
     pub(crate) width_dips: f32,
     pub(crate) bg: VisualNode,
     pub(crate) media_ambient: Option<Box<MediaAmbientVisuals>>,
@@ -252,9 +254,11 @@ pub(crate) struct GlassChipHover {
     pub(crate) started: Instant,
 }
 
-/// One folder stack drawn as its own native folder icon in the trailing group.
+/// One folder stack drawn as its own native folder icon.
 pub struct StackVisual {
     pub(crate) path: String,
+    pub(crate) slide_x: f32,
+    pub(crate) slide_vel_x: f32,
     pub(crate) label: String,
     /// Hover/press backdrop (inside the pill clip).
     pub(crate) bg: VisualNode,
@@ -533,15 +537,27 @@ pub struct DragState {
     pub(crate) merge_target: Option<usize>,
 }
 
+/// One order transaction for all movable content. Pointer targets are measured
+/// once, before magnification or landing animations can change their geometry.
+pub(crate) struct ContentOrderDrag {
+    pub(crate) source: layout::ContentItem,
+    pub(crate) pointer_x: f32,
+    pub(crate) scroll_offset: f32,
+    pub(crate) cells: Vec<layout::ContentCell>,
+    pub(crate) visible: Vec<String>,
+    pub(crate) spans: Vec<(f32, f32)>,
+    pub(crate) from: usize,
+    pub(crate) target: usize,
+    pub(crate) preview: Option<Vec<String>>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WidgetDragState {
-    pub(crate) widget_id: &'static str,
     pub(crate) origin_x: f32,
     pub(crate) current_x: f32,
     pub(crate) grab_offset_x: f32,
     pub(crate) active: bool,
     pub(crate) from_index: usize,
-    pub(crate) to_index: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -551,7 +567,6 @@ pub struct StackDragState {
     pub(crate) grab_offset_x: f32,
     pub(crate) active: bool,
     pub(crate) from_index: usize,
-    pub(crate) to_index: usize,
 }
 
 pub struct SlotVisuals {
@@ -851,6 +866,7 @@ pub struct DockState {
     pub(crate) drag: Option<DragState>,
     pub(crate) widget_drag: Option<WidgetDragState>,
     pub(crate) stack_drag: Option<StackDragState>,
+    pub(crate) content_order_drag: Option<ContentOrderDrag>,
     pub(crate) resize_drag: Option<ResizeDragState>,
     /// Keyboard navigation cursor over dock slots.
     pub(crate) keyboard_idx: Option<usize>,
@@ -860,10 +876,6 @@ pub struct DockState {
     /// targets (rest centers) cannot drift while the strip magnifies. Cleared on
     /// mouse leave / layout changes and once the arch has fully decayed.
     pub(crate) hover_rest_sm: Option<ScrollMetrics>,
-    /// macOS fixed-point shift `p - f(p)` applied to the live strip (expanding docks).
-    pub(crate) fisheye_shift: f32,
-    /// Last pointer used for the fixed-point anchor, kept while the arch decays.
-    pub(crate) fisheye_anchor_x: Option<f32>,
     /// Pairs `WH_MOUSE_LL`-routed wheel notches with their `WM_MOUSEWHEEL` twins.
     pub(crate) wheel_dedup: layout::WheelDedup,
     /// Last foreground window outside OpenTaskbar (Keyboard Layout widget target).
@@ -1384,12 +1396,11 @@ impl DockState {
             drag: None,
             widget_drag: None,
             stack_drag: None,
+            content_order_drag: None,
             resize_drag: None,
             keyboard_idx: None,
             session_max_scale: layout::MAX_FISHEYE_SCALE,
             hover_rest_sm: None,
-            fisheye_shift: 0.0,
-            fisheye_anchor_x: None,
             wheel_dedup: layout::WheelDedup::default(),
             keyboard_target_hwnd: 0,
             shell_scales: [1.0; 3],

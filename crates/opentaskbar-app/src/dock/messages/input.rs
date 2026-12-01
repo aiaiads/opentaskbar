@@ -50,33 +50,6 @@ pub(crate) fn drag_reorder_target(
     idx
 }
 
-/// Reorders visible dock widgets by moving `from_index` to `to_index`, ensuring every
-/// visible widget is recorded in canonical form and preserving non-visible entries after them.
-#[must_use]
-pub(crate) fn reorder_widgets_in_order(
-    visible: &[&str],
-    existing_order: &[String],
-    from_index: usize,
-    to_index: usize,
-) -> Option<Vec<String>> {
-    if from_index >= visible.len() || to_index >= visible.len() || from_index == to_index {
-        return None;
-    }
-    let mut moved: Vec<&str> = visible.to_vec();
-    let item = moved.remove(from_index);
-    moved.insert(to_index, item);
-    let mut out: Vec<String> = moved
-        .iter()
-        .map(|id| settings::canonical_widget_setting_id(id))
-        .collect();
-    for entry in existing_order {
-        if !out.iter().any(|id| layout::widget_order_matches(id, entry)) {
-            out.push(entry.clone());
-        }
-    }
-    Some(out)
-}
-
 impl DockState {
     pub(crate) fn handle_mouse_move(&mut self, mx: f32, my: f32) {
         if !self.tracking_mouse {
@@ -170,21 +143,19 @@ impl DockState {
                 wdrag.active = true;
                 self.hovered_widget = None;
                 self.hovered_widget_sub = None;
+                self.hover_mouse_x = None;
+                self.hovered_idx = None;
+                self.hovered_shell = None;
+                self.hovered_stack = None;
+                self.stack_hover_x = None;
                 self.pressed_widget = None;
                 self.cancel_widget_hover();
                 self.hover_capture_id = None;
                 let _ = self.widget_runtime.hover.end_slider_capture(Instant::now());
             }
             if wdrag.active {
-                let (_, _, wrects) = self.right_widget_rects_dips();
-                let spans: Vec<(f32, f32)> = wrects
-                    .iter()
-                    .map(|(_, (l, _, r, _))| (*l, (r - l).max(1.0)))
-                    .collect();
-                let pointer_center = mx - wdrag.grab_offset_x;
-                wdrag.to_index =
-                    drag_reorder_target(&spans, pointer_center, wdrag.to_index, DRAG_THRESHOLD_PX);
                 self.widget_drag = Some(wdrag);
+                self.update_content_order_drag(mx);
                 self.update_visuals();
             } else {
                 self.widget_drag = Some(wdrag);
@@ -201,17 +172,13 @@ impl DockState {
                 self.pressed_stack = None;
                 self.stack_hover_x = None;
                 self.hover_mouse_x = None;
-                self.fisheye_anchor_x = None;
                 self.hovered_idx = None;
                 self.cancel_widget_hover();
                 self.ensure_animation();
             }
             if sdrag.active {
-                let spans = self.rest_strip_spans_dips();
-                let pointer_center = mx - sdrag.grab_offset_x;
-                sdrag.to_index =
-                    drag_reorder_target(&spans, pointer_center, sdrag.to_index, DRAG_THRESHOLD_PX);
                 self.stack_drag = Some(sdrag);
+                self.update_content_order_drag(mx);
                 self.update_visuals();
             } else {
                 self.stack_drag = Some(sdrag);
@@ -290,7 +257,6 @@ impl DockState {
             self.stack_hover_x = None;
             if magnifies {
                 self.begin_hover_session();
-                self.fisheye_anchor_x = Some(mx);
             }
             // Shell hover feeds the same fisheye pointer as app icons: the shell
             // glyphs then magnify around the pointer instead of staying at 1.0.
@@ -323,7 +289,6 @@ impl DockState {
                 self.hovered_shell = None;
                 self.begin_hover_session();
                 self.hover_mouse_x = Some(mx);
-                self.fisheye_anchor_x = Some(mx);
                 self.hovered_idx = None;
                 self.sync_preview_hover();
             }
@@ -433,7 +398,6 @@ impl DockState {
             // Freeze the resting layout for this hover session (P0-3/P1-5).
             self.begin_hover_session();
             self.hover_mouse_x = Some(mx);
-            self.fisheye_anchor_x = Some(mx);
             self.update_hovered_index_from_mouse();
             if self.hovered_idx != prev_idx {
                 self.sync_preview_hover();
@@ -447,7 +411,6 @@ impl DockState {
             self.hovered_shell = None;
             self.hover_mouse_x = None;
             self.hovered_idx = None;
-            self.fisheye_anchor_x = None;
             self.hover_rest_sm = None;
             self.sync_preview_hover();
             self.ensure_animation();
@@ -715,8 +678,8 @@ impl DockState {
                     grab_offset_x: mx - (l + r) * 0.5,
                     active: false,
                     from_index: index,
-                    to_index: from_strip_idx,
                 });
+                self.begin_content_order_drag(layout::ContentItem::Stack(index), mx);
             }
             self.ensure_animation();
             self.update_visuals();
@@ -750,18 +713,15 @@ impl DockState {
             .copied()
         {
             self.pressed_widget = Some(wid);
-            if self.widget_visuals.len() > 1
-                && let Some(from_index) = self.widget_visuals.iter().position(|wv| wv.id == wid)
-            {
+            if let Some(from_index) = self.widget_visuals.iter().position(|wv| wv.id == wid) {
                 self.widget_drag = Some(WidgetDragState {
-                    widget_id: wid,
                     origin_x: mx,
                     current_x: mx,
                     grab_offset_x: mx - (rc.0 + rc.2) * 0.5,
                     active: false,
                     from_index,
-                    to_index: from_index,
                 });
+                self.begin_content_order_drag(layout::ContentItem::Widget(from_index), mx);
             }
             // Explicit click wins over the post-flyout suppression window.
             self.widget_runtime.hover.clear_suppression();
@@ -789,6 +749,7 @@ impl DockState {
                 merge_candidate: None,
                 merge_target: None,
             });
+            self.begin_content_order_drag(layout::ContentItem::App(idx), mx);
             self.ensure_animation();
             self.update_visuals();
         }
@@ -942,39 +903,12 @@ impl DockState {
         if let Some(sdrag) = sdrag
             && sdrag.active
         {
-            let items = self.resolved_strip_items();
-            let app_tokens: Vec<String> = self
-                .slots
-                .iter()
-                .map(crate::dock::sync::slot_order_token)
-                .collect();
-            let stack_paths: Vec<String> = self
-                .stack_visuals
-                .iter()
-                .map(|sv| sv.path.clone())
-                .collect();
-            let widget_tokens: Vec<String> = self
-                .widget_visuals
-                .iter()
-                .map(|wv| crate::dock::sync::widget_order_token(wv.id))
-                .collect();
-            if let Some((new_dock_order, new_stacks)) =
-                crate::dock::sync::reorder_unified_dock_item_order(
-                    &items,
-                    &app_tokens,
-                    &stack_paths,
-                    &widget_tokens,
-                    crate::dock::sync::StripItem::Stack(sdrag.from_index),
-                    sdrag.to_index,
-                )
-            {
-                self.settings.dock_item_order = new_dock_order;
-                self.settings.stack_folders = new_stacks;
-                self.save_and_reload_settings();
-            } else {
-                self.update_visuals();
-            }
+            self.finish_content_order_drag(sdrag.current_x - sdrag.grab_offset_x);
+            self.update_visuals();
             return;
+        }
+        if pressed_stack.is_some() {
+            self.cancel_content_order_drag();
         }
         if let Some(index) = pressed_stack {
             if self.animations_effective()
@@ -1073,31 +1007,12 @@ impl DockState {
                 wv.set_chip_opacity(1.0);
                 wv.bg.hide();
             }
-            let visible: Vec<&'static str> = self.widget_visuals.iter().map(|wv| wv.id).collect();
-            if let Some(reordered) = reorder_widgets_in_order(
-                &visible,
-                &self.settings.widget_order,
-                wdrag.from_index,
-                wdrag.to_index,
-            ) {
-                let new_widget_tokens: Vec<String> = reordered
-                    .iter()
-                    .map(|id| crate::dock::sync::widget_order_token(id))
-                    .collect();
-                crate::dock::sync::sync_unified_order_category(
-                    &mut self.settings.dock_item_order,
-                    &new_widget_tokens,
-                    |tok| {
-                        tok.get(..7)
-                            .is_some_and(|p| p.eq_ignore_ascii_case("widget:"))
-                    },
-                );
-                self.settings.widget_order = reordered;
-                self.save_and_reload_settings();
-            } else {
-                self.update_visuals();
-            }
+            self.finish_content_order_drag(wdrag.current_x - wdrag.grab_offset_x);
+            self.update_visuals();
             return;
+        }
+        if pressed_widget.is_some() {
+            self.cancel_content_order_drag();
         }
         if let Some(wid) = pressed_widget {
             self.update_visuals();
@@ -1344,6 +1259,18 @@ impl DockState {
             self.pressed_stack = None;
             cancelled = true;
         }
+        if self.drag.take().is_some() {
+            self.pressed_idx = None;
+            self.drag_hover_started = None;
+            unsafe {
+                let _ = KillTimer(self.hwnd as HWND, TIMER_DRAG_HOVER);
+                let _ = KillTimer(self.hwnd as HWND, TIMER_DRAG_MERGE);
+            }
+            cancelled = true;
+        }
+        if cancelled {
+            self.cancel_content_order_drag();
+        }
         cancelled
     }
 
@@ -1510,11 +1437,7 @@ mod tests;
 
 #[cfg(test)]
 mod drag_reorder_tests {
-    use super::{drag_reorder_target, reorder_widgets_in_order};
-    use crate::dock::sync::{
-        StripItem, reorder_unified_dock_item_order, resolve_strip_order, stack_order_token,
-        sync_unified_order_category,
-    };
+    use super::drag_reorder_target;
 
     #[test]
     fn drag_reorder_target_respects_hysteresis_on_variable_width_widgets() {
@@ -1531,131 +1454,22 @@ mod drag_reorder_tests {
     }
 
     #[test]
-    fn reorder_widgets_populates_missing_visible_and_preserves_hidden() {
-        let visible = ["clock", "stats", "audio"];
-        let existing = vec!["Weather".to_owned(), "Clock".to_owned()];
-        let next = reorder_widgets_in_order(&visible, &existing, 0, 2)
-            .expect("moving index 0 -> 2 produces an updated order");
-        assert_eq!(next, vec!["SystemStats", "Audio", "Clock", "Weather"]);
-        assert_eq!(reorder_widgets_in_order(&visible, &existing, 1, 1), None);
-    }
-
-    #[test]
-    fn unified_strip_order_preserves_legacy_layout_when_no_stack_tokens_saved() {
-        let apps = vec!["app_a.exe".to_owned(), "app_b.exe".to_owned()];
-        let stacks = vec![stack_order_token(r"C:\Docs")];
-        let widgets = vec!["widget:Clock".to_owned(), "widget:Weather".to_owned()];
-
-        let resolved = resolve_strip_order(&[], &apps, &stacks, &widgets);
+    fn mixed_reorder_keeps_hidden_entries_and_persists_both_directions() {
+        let visible = vec![
+            "app:a".to_owned(),
+            "stack:folder".to_owned(),
+            "widget:Clock".to_owned(),
+        ];
+        let saved = vec!["widget:Weather".to_owned(), "app:a".to_owned()];
+        let moved = crate::dock::layout::move_visible_item(&saved, &visible, "stack:folder", 3);
         assert_eq!(
-            resolved,
-            vec![
-                StripItem::App(0),
-                StripItem::App(1),
-                StripItem::Stack(0),
-                StripItem::Widget(0),
-                StripItem::Widget(1),
-            ]
+            moved,
+            ["widget:Weather", "app:a", "widget:Clock", "stack:folder"]
         );
-    }
-
-    #[test]
-    fn unified_strip_order_places_folders_between_apps_and_widgets_and_round_trips() {
-        let apps = vec!["app_a.exe".to_owned(), "app_b.exe".to_owned()];
-        let stack_paths = vec![r"C:\Downloads".to_owned(), r"C:\Docs".to_owned()];
-        let stack_tokens: Vec<String> = stack_paths.iter().map(|p| stack_order_token(p)).collect();
-        let widgets = vec!["widget:Clock".to_owned(), "widget:Weather".to_owned()];
-
-        let initial = resolve_strip_order(&[], &apps, &stack_tokens, &widgets);
-        // Move folder 0 (`C:\Downloads`) between App 0 and App 1 (index 1).
-        let (order_after_app_insert, folders_after_1) = reorder_unified_dock_item_order(
-            &initial,
-            &apps,
-            &stack_paths,
-            &widgets,
-            StripItem::Stack(0),
-            1,
-        )
-        .expect("moving folder between apps must update order");
+        let moved = crate::dock::layout::move_visible_item(&moved, &visible, "stack:folder", 0);
         assert_eq!(
-            order_after_app_insert,
-            vec![
-                "app_a.exe",
-                r"stack:C:\Downloads",
-                "app_b.exe",
-                r"stack:C:\Docs",
-                "widget:Clock",
-                "widget:Weather",
-            ]
-        );
-        assert_eq!(folders_after_1, vec![r"C:\Downloads", r"C:\Docs"]);
-
-        // Re-resolve from saved `dock_item_order` (simulates restart).
-        let restored = resolve_strip_order(&order_after_app_insert, &apps, &stack_tokens, &widgets);
-        assert_eq!(
-            restored,
-            vec![
-                StripItem::App(0),
-                StripItem::Stack(0),
-                StripItem::App(1),
-                StripItem::Stack(1),
-                StripItem::Widget(0),
-                StripItem::Widget(1),
-            ]
-        );
-
-        // Now move folder 1 (`C:\Docs`) between Clock and Weather (index 4).
-        let (order_between_widgets, _) = reorder_unified_dock_item_order(
-            &restored,
-            &apps,
-            &stack_paths,
-            &widgets,
-            StripItem::Stack(1),
-            4,
-        )
-        .expect("moving folder between widgets must update order");
-        assert_eq!(
-            order_between_widgets,
-            vec![
-                "app_a.exe",
-                r"stack:C:\Downloads",
-                "app_b.exe",
-                "widget:Clock",
-                r"stack:C:\Docs",
-                "widget:Weather",
-            ]
-        );
-
-        // No-op move returns None.
-        assert_eq!(
-            reorder_unified_dock_item_order(
-                &restored,
-                &apps,
-                &stack_paths,
-                &widgets,
-                StripItem::Stack(0),
-                1,
-            ),
-            None
-        );
-
-        // Reordering widgets keeps folder positions intact.
-        let mut synced = order_between_widgets;
-        sync_unified_order_category(
-            &mut synced,
-            &["widget:Weather".to_owned(), "widget:Clock".to_owned()],
-            |tok| tok.starts_with("widget:"),
-        );
-        assert_eq!(
-            synced,
-            vec![
-                "app_a.exe",
-                r"stack:C:\Downloads",
-                "app_b.exe",
-                "widget:Weather",
-                r"stack:C:\Docs",
-                "widget:Clock",
-            ]
+            moved,
+            ["widget:Weather", "stack:folder", "app:a", "widget:Clock"]
         );
     }
 
