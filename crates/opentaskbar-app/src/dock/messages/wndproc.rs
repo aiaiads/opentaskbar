@@ -1546,7 +1546,10 @@ impl DockState {
     }
 
     pub(crate) fn start_keyboard_navigation(&mut self) {
-        let Some(idx) = self.next_visual_app_index(false) else {
+        let Some(idx) = self
+            .next_visual_app_index(false)
+            .or_else(|| self.visual_app_indices().first().copied())
+        else {
             return;
         };
         self.keyboard_idx = Some(idx);
