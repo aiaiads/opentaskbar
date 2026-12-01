@@ -456,10 +456,13 @@ pub unsafe extern "system" fn wnd_proc(
                 y,
                 state.dpi,
             );
-            if crate::dock::autohide::edge_reveal_requested(at_edge, state.target_hidden) {
-                // Hittable again the moment reveal starts; `set_target_hidden` keeps
-                // `HIDDEN_DOCK_COUNT` synchronized before `evaluate_auto_hide` runs.
-                state.set_target_hidden(false);
+            if crate::dock::autohide::edge_reveal_requested(
+                at_edge,
+                state.target_hidden,
+                state.fullscreen_on_own_monitor,
+            ) {
+                // The policy must decide before changing hit testing; queued edge
+                // messages must never expose a fullscreen-suppressed HWND.
                 state.evaluate_auto_hide();
             }
             0
@@ -641,7 +644,7 @@ pub unsafe extern "system" fn wnd_proc(
             0
         }
         WM_TIMER if wparam == TIMER_HOVER_INTENT => {
-            if state.is_suspended() {
+            if state.is_suspended() || (state.fullscreen_on_own_monitor && state.target_hidden) {
                 return 0;
             }
             state.tick_widget_hover();

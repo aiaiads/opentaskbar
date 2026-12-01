@@ -284,7 +284,7 @@ impl DockState {
                 self.monitor.clone(),
                 corner_h,
                 self.is_dark,
-                self.settings.show_desktop_button,
+                self.settings.show_desktop_button && !self.fullscreen_on_own_monitor,
             );
         }
         let desired_total_px = self.effective.reserved_strip_px(&self.settings, self.dpi);
