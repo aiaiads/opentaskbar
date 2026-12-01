@@ -139,6 +139,56 @@ fn brand_logo(provider_id: &str) -> Option<std::sync::Arc<BrandLogo>> {
         .clone()
 }
 
+fn parse_brand_logo(data: &str) -> Option<std::sync::Arc<BrandLogo>> {
+    let (winding, ops, _) = crate::design::brand_paths::parse_stream_geometry(data);
+    if ops.is_empty() {
+        return None;
+    }
+    let (mut min_x, mut min_y) = (f32::MAX, f32::MAX);
+    let (mut max_x, mut max_y) = (f32::MIN, f32::MIN);
+    let mut grow = |x: f32, y: f32| {
+        min_x = min_x.min(x);
+        min_y = min_y.min(y);
+        max_x = max_x.max(x);
+        max_y = max_y.max(y);
+    };
+    use crate::design::brand_paths::PathOp;
+    for op in &ops {
+        match *op {
+            PathOp::MoveTo(x, y) | PathOp::LineTo(x, y) => grow(x, y),
+            PathOp::CubicTo(x1, y1, x2, y2, x, y) => {
+                grow(x1, y1);
+                grow(x2, y2);
+                grow(x, y);
+            }
+            PathOp::QuadTo(x1, y1, x, y) => {
+                grow(x1, y1);
+                grow(x, y);
+            }
+            PathOp::ArcTo { x, y, .. } => grow(x, y),
+            PathOp::Close => {}
+        }
+    }
+    if !(min_x.is_finite() && min_y.is_finite() && max_x.is_finite() && max_y.is_finite()) {
+        return None;
+    }
+    let width = (max_x - min_x).max(0.01);
+    let height = (max_y - min_y).max(0.01);
+    Some(std::sync::Arc::new(BrandLogo {
+        winding,
+        ops,
+        min_x,
+        min_y,
+        width,
+        height,
+    }))
+}
+
+/// Paints arbitrary `StreamGeometry` path data in GPUI at `size_px` using `tint`.
+pub fn path_data_canvas(data: &str, tint: (u8, u8, u8), size_px: f32) -> Option<impl IntoElement> {
+    parse_brand_logo(data).map(|logo| brand_logo_canvas(logo, tint, size_px))
+}
+
 /// Paints one provider silhouette, uniformly scaled and centred inside `size_px` at `tint`.
 fn brand_logo_canvas(
     logo: std::sync::Arc<BrandLogo>,

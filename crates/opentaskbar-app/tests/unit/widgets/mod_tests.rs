@@ -1106,15 +1106,21 @@ fn per_widget_density_drives_weather_and_storage_compact_widths() {
 }
 
 #[test]
-fn screenshot_widget_uses_scan_icon_instead_of_scr_text() {
+fn screenshot_widget_uses_four_corner_capture_icon_instead_of_scr_text() {
     let runtime = WidgetRuntime::default();
     let settings = DockSettings::default();
     let spec = runtime.chip_spec("screenshot", &settings, true);
     match spec {
-        WidgetChipSpec::Icon { icon, .. } => {
-            assert_eq!(icon, crate::dock::dcomp::WidgetIcon::Glyph(0xE8FE));
+        WidgetChipSpec::Icon {
+            icon: crate::dock::dcomp::WidgetIcon::PathData(path),
+            ..
+        } => {
+            assert_eq!(path, crate::design::brand_paths::SCREENSHOT_CAPTURE_PATH);
+            let (_, ops, consumed) = crate::design::brand_paths::parse_stream_geometry(&path);
+            assert_eq!(consumed, path.len());
+            assert!(!ops.is_empty());
         }
-        other => panic!("expected Screenshot Icon chip with Scan glyph, got {other:?}"),
+        other => panic!("expected Screenshot Icon chip with capture PathData, got {other:?}"),
     }
 }
 

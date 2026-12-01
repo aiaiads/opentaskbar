@@ -772,6 +772,24 @@ impl DockState {
             .filter(|s| s.pinned)
             .map(|s| s.launch_path.clone())
             .collect();
+        let app_tokens: Vec<String> = self
+            .slots
+            .iter()
+            .map(super::geometry::slot_order_token)
+            .collect();
+        super::geometry::sync_unified_order_category(
+            &mut self.settings.dock_item_order,
+            &app_tokens,
+            |tok| {
+                !tok.get(..7)
+                    .is_some_and(|p| p.eq_ignore_ascii_case("widget:"))
+                    && !tok
+                        .get(..super::geometry::STACK_TOKEN_PREFIX.len())
+                        .is_some_and(|p| {
+                            p.eq_ignore_ascii_case(super::geometry::STACK_TOKEN_PREFIX)
+                        })
+            },
+        );
         self.settings.pin_order = Some(order);
         let _ = opentaskbar_core::settings::save_to(
             &opentaskbar_core::settings::settings_path(),

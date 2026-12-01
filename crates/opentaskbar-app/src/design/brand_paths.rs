@@ -17,6 +17,13 @@ use windows_numerics::{Matrix3x2, Vector2};
 
 use super::Rgb;
 
+/// Minimal four-corner screen capture viewfinder icon (24x24 viewBox, filled 2px corner brackets).
+pub const SCREENSHOT_CAPTURE_PATH: &str = "F1 \
+M3 8.5V5.5C3 4.12 4.12 3 5.5 3H8.5V5H5.5C5.22 5 5 5.22 5 5.5V8.5H3Z \
+M15.5 3H18.5C19.88 3 21 4.12 21 5.5V8.5H19V5.5C19 5.22 18.78 5 18.5 5H15.5V3Z \
+M21 15.5V18.5C21 19.88 19.88 21 18.5 21H15.5V19H18.5C18.78 19 19 18.78 19 18.5V15.5H21Z \
+M8.5 21H5.5C4.12 21 3 19.88 3 18.5V15.5H5V18.5C5 18.78 5.22 19 5.5 19H8.5V21Z";
+
 /// Exact `StreamGeometry` path data from `Design/Icons/Brand.xaml`.
 pub fn brand_path_data(provider_id: &str) -> Option<&'static str> {
     match provider_id {

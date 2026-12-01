@@ -761,8 +761,13 @@ impl WidgetRuntime {
                 code: self.current_keyboard_code(),
             },
             "screenshot" => WidgetChipSpec::Icon {
-                // AppIcon::Scan (U+E8FE in Segoe Fluent Icons / Segoe MDL2 Assets)
-                icon: widget_icons::resolve_widget_icon(id, settings, WidgetIcon::Glyph(0xE8FE)),
+                icon: widget_icons::resolve_widget_icon(
+                    id,
+                    settings,
+                    WidgetIcon::PathData(
+                        crate::design::brand_paths::SCREENSHOT_CAPTURE_PATH.to_owned(),
+                    ),
+                ),
                 icon_color: pal.text_primary,
             },
             "stacks" => WidgetChipSpec::Simple {

@@ -1975,6 +1975,8 @@ impl DcompEngine {
                 }
                 WidgetChipSpec::Icon { icon, icon_color } => {
                     draw_card(border_rgb)?;
+                    // `draw_chip_icon` maps `size_dips` to `size_dips * 1.2` DIPs dest box;
+                    // ~13.3 DIPs produces the same ~16x16 optical icon size as other widgets.
                     draw_chip_icon(
                         self,
                         &self.d2d_factory,
@@ -1982,7 +1984,7 @@ impl DcompEngine {
                         icon,
                         width_dips * 0.5,
                         cy,
-                        (height_dips * 0.42).clamp(14.0, 18.0),
+                        (height_dips * 0.34).clamp(12.5, 14.5),
                         *icon_color,
                     )?;
                 }

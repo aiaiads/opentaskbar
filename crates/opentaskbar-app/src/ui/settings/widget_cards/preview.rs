@@ -1089,9 +1089,11 @@ impl SettingsView {
                             .flex_shrink_0()
                             .into_any_element()
                     }
-                    WidgetIcon::PathData(_) => {
-                        icon_glyph(widget_glyph(id), 14.0, tint).into_any_element()
-                    }
+                    WidgetIcon::PathData(data) => path_data_canvas(&data, icon_color, 14.0)
+                        .map_or_else(
+                            || icon_glyph(widget_glyph(id), 14.0, tint).into_any_element(),
+                            IntoElement::into_any_element,
+                        ),
                 };
                 chip(
                     div()

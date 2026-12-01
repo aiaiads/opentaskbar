@@ -77,27 +77,6 @@ pub(crate) fn reorder_widgets_in_order(
     Some(out)
 }
 
-/// Reorders non-empty `stack_folders` by moving `from_index` to `to_index`.
-#[must_use]
-pub(crate) fn reorder_stack_folders(
-    folders: &[String],
-    from_index: usize,
-    to_index: usize,
-) -> Option<Vec<String>> {
-    let mut active: Vec<String> = folders
-        .iter()
-        .map(|p| p.trim())
-        .filter(|p| !p.is_empty())
-        .map(str::to_owned)
-        .collect();
-    if from_index >= active.len() || to_index >= active.len() || from_index == to_index {
-        return None;
-    }
-    let item = active.remove(from_index);
-    active.insert(to_index, item);
-    Some(active)
-}
-
 impl DockState {
     pub(crate) fn handle_mouse_move(&mut self, mx: f32, my: f32) {
         if !self.tracking_mouse {
@@ -228,7 +207,7 @@ impl DockState {
                 self.ensure_animation();
             }
             if sdrag.active {
-                let spans = self.rest_stack_spans_dips();
+                let spans = self.rest_strip_spans_dips();
                 let pointer_center = mx - sdrag.grab_offset_x;
                 sdrag.to_index =
                     drag_reorder_target(&spans, pointer_center, sdrag.to_index, DRAG_THRESHOLD_PX);
@@ -725,13 +704,18 @@ impl DockState {
         if let Some(index) = self.hit_stack(mx, my) {
             self.pressed_stack = Some(index);
             if let Some(&(l, _, r, _)) = self.stack_rects_dips().get(index) {
+                let from_strip_idx = self
+                    .resolved_strip_items()
+                    .iter()
+                    .position(|&it| it == crate::dock::sync::StripItem::Stack(index))
+                    .unwrap_or(index);
                 self.stack_drag = Some(StackDragState {
                     origin_x: mx,
                     current_x: mx,
                     grab_offset_x: mx - (l + r) * 0.5,
                     active: false,
                     from_index: index,
-                    to_index: index,
+                    to_index: from_strip_idx,
                 });
             }
             self.ensure_animation();
@@ -958,12 +942,34 @@ impl DockState {
         if let Some(sdrag) = sdrag
             && sdrag.active
         {
-            if let Some(reordered) = reorder_stack_folders(
-                &self.settings.stack_folders,
-                sdrag.from_index,
-                sdrag.to_index,
-            ) {
-                self.settings.stack_folders = reordered;
+            let items = self.resolved_strip_items();
+            let app_tokens: Vec<String> = self
+                .slots
+                .iter()
+                .map(crate::dock::sync::slot_order_token)
+                .collect();
+            let stack_paths: Vec<String> = self
+                .stack_visuals
+                .iter()
+                .map(|sv| sv.path.clone())
+                .collect();
+            let widget_tokens: Vec<String> = self
+                .widget_visuals
+                .iter()
+                .map(|wv| crate::dock::sync::widget_order_token(wv.id))
+                .collect();
+            if let Some((new_dock_order, new_stacks)) =
+                crate::dock::sync::reorder_unified_dock_item_order(
+                    &items,
+                    &app_tokens,
+                    &stack_paths,
+                    &widget_tokens,
+                    crate::dock::sync::StripItem::Stack(sdrag.from_index),
+                    sdrag.to_index,
+                )
+            {
+                self.settings.dock_item_order = new_dock_order;
+                self.settings.stack_folders = new_stacks;
                 self.save_and_reload_settings();
             } else {
                 self.update_visuals();
@@ -1074,6 +1080,18 @@ impl DockState {
                 wdrag.from_index,
                 wdrag.to_index,
             ) {
+                let new_widget_tokens: Vec<String> = reordered
+                    .iter()
+                    .map(|id| crate::dock::sync::widget_order_token(id))
+                    .collect();
+                crate::dock::sync::sync_unified_order_category(
+                    &mut self.settings.dock_item_order,
+                    &new_widget_tokens,
+                    |tok| {
+                        tok.get(..7)
+                            .is_some_and(|p| p.eq_ignore_ascii_case("widget:"))
+                    },
+                );
                 self.settings.widget_order = reordered;
                 self.save_and_reload_settings();
             } else {
@@ -1492,7 +1510,11 @@ mod tests;
 
 #[cfg(test)]
 mod drag_reorder_tests {
-    use super::{drag_reorder_target, reorder_stack_folders, reorder_widgets_in_order};
+    use super::{drag_reorder_target, reorder_widgets_in_order};
+    use crate::dock::sync::{
+        StripItem, reorder_unified_dock_item_order, resolve_strip_order, stack_order_token,
+        sync_unified_order_category,
+    };
 
     #[test]
     fn drag_reorder_target_respects_hysteresis_on_variable_width_widgets() {
@@ -1519,21 +1541,122 @@ mod drag_reorder_tests {
     }
 
     #[test]
-    fn reorder_stack_folders_moves_entry_and_ignores_noop() {
-        let folders = vec![
-            r"C:\Downloads".to_owned(),
-            r"C:\Desktop".to_owned(),
-            r"C:\Docs".to_owned(),
-        ];
+    fn unified_strip_order_preserves_legacy_layout_when_no_stack_tokens_saved() {
+        let apps = vec!["app_a.exe".to_owned(), "app_b.exe".to_owned()];
+        let stacks = vec![stack_order_token(r"C:\Docs")];
+        let widgets = vec!["widget:Clock".to_owned(), "widget:Weather".to_owned()];
+
+        let resolved = resolve_strip_order(&[], &apps, &stacks, &widgets);
         assert_eq!(
-            reorder_stack_folders(&folders, 2, 0),
-            Some(vec![
-                r"C:\Docs".to_owned(),
-                r"C:\Downloads".to_owned(),
-                r"C:\Desktop".to_owned(),
-            ])
+            resolved,
+            vec![
+                StripItem::App(0),
+                StripItem::App(1),
+                StripItem::Stack(0),
+                StripItem::Widget(0),
+                StripItem::Widget(1),
+            ]
         );
-        assert_eq!(reorder_stack_folders(&folders, 1, 1), None);
+    }
+
+    #[test]
+    fn unified_strip_order_places_folders_between_apps_and_widgets_and_round_trips() {
+        let apps = vec!["app_a.exe".to_owned(), "app_b.exe".to_owned()];
+        let stack_paths = vec![r"C:\Downloads".to_owned(), r"C:\Docs".to_owned()];
+        let stack_tokens: Vec<String> = stack_paths.iter().map(|p| stack_order_token(p)).collect();
+        let widgets = vec!["widget:Clock".to_owned(), "widget:Weather".to_owned()];
+
+        let initial = resolve_strip_order(&[], &apps, &stack_tokens, &widgets);
+        // Move folder 0 (`C:\Downloads`) between App 0 and App 1 (index 1).
+        let (order_after_app_insert, folders_after_1) = reorder_unified_dock_item_order(
+            &initial,
+            &apps,
+            &stack_paths,
+            &widgets,
+            StripItem::Stack(0),
+            1,
+        )
+        .expect("moving folder between apps must update order");
+        assert_eq!(
+            order_after_app_insert,
+            vec![
+                "app_a.exe",
+                r"stack:C:\Downloads",
+                "app_b.exe",
+                r"stack:C:\Docs",
+                "widget:Clock",
+                "widget:Weather",
+            ]
+        );
+        assert_eq!(folders_after_1, vec![r"C:\Downloads", r"C:\Docs"]);
+
+        // Re-resolve from saved `dock_item_order` (simulates restart).
+        let restored = resolve_strip_order(&order_after_app_insert, &apps, &stack_tokens, &widgets);
+        assert_eq!(
+            restored,
+            vec![
+                StripItem::App(0),
+                StripItem::Stack(0),
+                StripItem::App(1),
+                StripItem::Stack(1),
+                StripItem::Widget(0),
+                StripItem::Widget(1),
+            ]
+        );
+
+        // Now move folder 1 (`C:\Docs`) between Clock and Weather (index 4).
+        let (order_between_widgets, _) = reorder_unified_dock_item_order(
+            &restored,
+            &apps,
+            &stack_paths,
+            &widgets,
+            StripItem::Stack(1),
+            4,
+        )
+        .expect("moving folder between widgets must update order");
+        assert_eq!(
+            order_between_widgets,
+            vec![
+                "app_a.exe",
+                r"stack:C:\Downloads",
+                "app_b.exe",
+                "widget:Clock",
+                r"stack:C:\Docs",
+                "widget:Weather",
+            ]
+        );
+
+        // No-op move returns None.
+        assert_eq!(
+            reorder_unified_dock_item_order(
+                &restored,
+                &apps,
+                &stack_paths,
+                &widgets,
+                StripItem::Stack(0),
+                1,
+            ),
+            None
+        );
+
+        // Reordering widgets keeps folder positions intact.
+        let mut synced = order_between_widgets;
+        sync_unified_order_category(
+            &mut synced,
+            &["widget:Weather".to_owned(), "widget:Clock".to_owned()],
+            |tok| tok.starts_with("widget:"),
+        );
+        assert_eq!(
+            synced,
+            vec![
+                "app_a.exe",
+                r"stack:C:\Downloads",
+                "app_b.exe",
+                "widget:Weather",
+                r"stack:C:\Docs",
+                "widget:Clock",
+            ]
+        );
     }
 
     #[test]
