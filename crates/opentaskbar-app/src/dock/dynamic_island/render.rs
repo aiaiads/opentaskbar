@@ -8,6 +8,7 @@
 #![allow(clippy::single_match_else)]
 use crate::dock::dcomp::IslandMediaDetail;
 use crate::dock::dynamic_island::*;
+use opentaskbar_core::settings::SurfaceBackground;
 
 impl DynamicIslandWindow {
     #[allow(clippy::too_many_arguments)] // explicit construction inputs keep the Win32 setup readable
@@ -83,6 +84,10 @@ impl DynamicIslandWindow {
             let _ = viewport_node.visual.SetClip(&viewport_clip);
         }
         entrance_node.add_child(&chrome_node);
+        let media_ambient = crate::dock::state::MediaAmbientVisuals::new(&dcomp).map(Box::new);
+        if let Some(ref ambient) = media_ambient {
+            entrance_node.add_child(&ambient.clip_node);
+        }
         let bar_clip = dcomp.create_rect_clip().ok()?;
         DcompEngine::update_clip_rect(&bar_clip, 0.0, 0.0, 8.0, 16.0);
         for node in &wave_nodes {
@@ -132,6 +137,7 @@ impl DynamicIslandWindow {
             overlay_deadline: None,
             paused_overlay_ms: None,
             chrome_node,
+            media_ambient,
             viewport_node,
             viewport_clip,
             page_nodes: Vec::new(),
@@ -351,6 +357,12 @@ impl DynamicIslandWindow {
         }
         if !self.detail_key.is_empty() && self.details_node.try_set_content(None).is_ok() {
             self.detail_key.clear();
+            dirty = true;
+        }
+        if let Some(ambient) = self.media_ambient.as_deref_mut()
+            && ambient.bound_mode.is_active()
+        {
+            ambient.hide_and_pause();
             dirty = true;
         }
         if dirty {
@@ -738,6 +750,57 @@ impl DynamicIslandWindow {
                 .is_some_and(|id| registry::canonical_widget_id(id) == "media")
     }
 
+    /// Synchronizes the GPU-driven cover-art ambient backdrop behind the expanded
+    /// Media card, scaling opacity to stay legible on both Glass and Solid surfaces.
+    pub(crate) fn sync_media_ambient(&mut self) {
+        use crate::widgets::media_ambient::{
+            AmbientModeInput, AmbientRenderMode, resolve_ambient_mode,
+        };
+        if !self.is_visible || !self.media_detail_expanded() {
+            if let Some(ambient) = self.media_ambient.as_deref_mut() {
+                ambient.hide_and_pause();
+            }
+            return;
+        }
+        let palette = self.runtime.get().media_ambient_palette();
+        let playing = self.runtime.get().is_media_playing();
+        let os_animations = crate::platform::win32::client_area_animations_enabled();
+        let base_mode = resolve_ambient_mode(
+            &self.settings,
+            AmbientModeInput {
+                has_palette: palette.is_some(),
+                playing,
+                os_animations,
+                visible: true,
+            },
+        );
+        let surface_scale = match self.settings.dynamic_island_background {
+            SurfaceBackground::Glass => 0.48,
+            SurfaceBackground::Solid | SurfaceBackground::TrueBlack => 0.62,
+            SurfaceBackground::None => 0.45,
+        };
+        let mode = match base_mode {
+            AmbientRenderMode::Animated {
+                opacity,
+                cycle_secs,
+            } => AmbientRenderMode::Animated {
+                opacity: (opacity * surface_scale).clamp(0.14, 0.62),
+                cycle_secs,
+            },
+            AmbientRenderMode::Static { opacity } => AmbientRenderMode::Static {
+                opacity: (opacity * surface_scale).clamp(0.14, 0.62),
+            },
+            AmbientRenderMode::Disabled => AmbientRenderMode::Disabled,
+        };
+        let dpi = self.dpi();
+        let w_px = (self.capsule_width() * dpi).ceil().max(1.0);
+        let h_px = (self.height_dips() * dpi).ceil().max(1.0);
+        let radius_px = self.corner_radius_dips() * dpi;
+        if let Some(ambient) = self.media_ambient.as_deref_mut() {
+            ambient.sync_and_position(&self.dcomp, palette, mode, 0.0, 0.0, w_px, h_px, radius_px);
+        }
+    }
+
     pub(crate) fn render_all(&mut self) {
         if !self.is_visible {
             // Hidden islands do zero rendering work; the keys stay stale until shown.
@@ -752,6 +815,7 @@ impl DynamicIslandWindow {
             self.slide_offset_px = -(self.current_page as f32) * self.viewport_width_px();
         }
         self.render_chrome();
+        self.sync_media_ambient();
         match presentation {
             Presentation::Full => {
                 if self.media_detail_expanded() {

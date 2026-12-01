@@ -51,6 +51,9 @@ impl DynamicIslandWindow {
         self.presentation = presentation;
         if previous == Presentation::Full {
             self.viewport_node.hide();
+            if let Some(ambient) = self.media_ambient.as_deref_mut() {
+                ambient.hide_and_pause();
+            }
             self.details_node.set_content(None);
             self.details_node.set_opacity(0.0);
             for (node, key) in self.page_nodes.iter().zip(&mut self.page_keys) {
@@ -65,7 +68,12 @@ impl DynamicIslandWindow {
             self.release_overlay_surface();
         }
         if presentation == Presentation::Full {
-            self.viewport_node.set_transform(1.0, 1.0, 0.0, 0.0);
+            if self.media_detail_expanded() {
+                self.viewport_node.set_opacity(0.0);
+                self.viewport_node.hide();
+            } else {
+                self.viewport_node.set_transform(1.0, 1.0, 0.0, 0.0);
+            }
             self.detail_key.clear();
             for key in &mut self.page_keys {
                 key.clear();
@@ -870,8 +878,19 @@ impl DynamicIslandWindow {
         self.chrome_node.set_opacity(alpha);
         match self.presentation {
             Presentation::Full => {
-                self.viewport_node.set_transform(sx, sy, tx, ty);
-                self.viewport_node.set_opacity(alpha);
+                if self.media_detail_expanded() {
+                    self.viewport_node.set_opacity(0.0);
+                    self.viewport_node.hide();
+                } else {
+                    self.viewport_node.set_transform(sx, sy, tx, ty);
+                    self.viewport_node.set_opacity(alpha);
+                }
+                if let Some(ambient) = self.media_ambient.as_deref()
+                    && ambient.bound_mode.is_active()
+                {
+                    ambient.clip_node.set_transform(sx, sy, tx, ty);
+                    ambient.clip_node.set_opacity(alpha);
+                }
                 let (dx, dy) = self.details_resting_origin_px();
                 match details_morph(self.details_visible, sx, sy, alpha, tx, ty, dx, dy) {
                     DetailsMorph::Transform {

@@ -436,6 +436,8 @@ pub struct DynamicIslandWindow {
     pub(crate) overlay_deadline: Option<Instant>,
     pub(crate) paused_overlay_ms: Option<u32>,
     pub(crate) chrome_node: VisualNode,
+    /// GPU-composited cover-art mesh gradient behind the expanded Media card.
+    pub(crate) media_ambient: Option<Box<crate::dock::state::MediaAmbientVisuals>>,
     pub(crate) viewport_node: VisualNode,
     pub(crate) viewport_clip: IDCompositionRectangleClip,
     /// One visual per widget (`page_ids`), positioned by its page group.

@@ -1214,17 +1214,20 @@ impl WidgetRuntime {
             "media" => {
                 let snap = self.media_snapshot();
                 let has_media = !snap.title.is_empty();
+                let subtitle = if !has_media {
+                    loc::t("MediaStartPlaybackHint")
+                } else if !snap.artist.is_empty() {
+                    snap.artist
+                } else {
+                    media_ext::match_aumid_app_name(&snap.source_app_id).unwrap_or_default()
+                };
                 make_spec(
                     if has_media {
                         snap.title
                     } else {
                         loc::t("MediaNothingPlaying")
                     },
-                    if has_media && !snap.artist.is_empty() {
-                        snap.artist
-                    } else {
-                        loc::t("MediaStartPlaybackHint")
-                    },
+                    subtitle,
                     Vec::new(),
                     vec![
                         act("prev", loc::t("MediaPrevious"), false),

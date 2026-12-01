@@ -1155,26 +1155,7 @@ impl DcompEngine {
                 radiusX: radius,
                 radiusY: radius,
             };
-            let panel_fill = if r.glass_host_active {
-                color_rgba(ink.0, ink.1, ink.2, if r.is_dark { 0.07 } else { 0.05 })
-            } else if r.is_dark {
-                color_rgba(0x1b, 0x21, 0x2d, 0.97)
-            } else {
-                color_rgba(0xf2, 0xf4, 0xfa, 0.97)
-            };
-            let panel_brush = dc.CreateSolidColorBrush(&panel_fill, None)?;
-            dc.FillRoundedRectangle(
-                &rounded(
-                    D2D_RECT_F {
-                        left: 0.0,
-                        top: 0.0,
-                        right: panel_w,
-                        bottom: panel_h,
-                    },
-                    island_geo::CHIP_RADIUS_DIPS,
-                ),
-                &panel_brush,
-            );
+            let _ = (panel_w, panel_h);
 
             let p_brush = dc.CreateSolidColorBrush(
                 &color_rgba(

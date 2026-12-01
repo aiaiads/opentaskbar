@@ -841,14 +841,16 @@ pub fn island_media_detail_layout(
         FIXED_WIDTH_DIPS
     };
     let px = island_geo::DETAILS_PADDING_X_DIPS;
-    let top = header_h + island_geo::DETAILS_PADDING_TOP_DIPS;
+    // The header chip is hidden while the Media card is expanded, so start
+    // directly beneath the compact top control row (pin + collapse chevron).
+    let top = (header_h - 16.0).max(28.0);
     let bottom = (total_h - bottom_inset.max(0.0)).max(top + 40.0);
     let panel = (px, top, (width - px).max(px + 40.0), bottom);
 
-    let inner_l = panel.0 + 14.0;
-    let inner_r = (panel.2 - 14.0).max(inner_l + 40.0);
-    let inner_t = panel.1 + 14.0;
-    let inner_b = (panel.3 - 12.0).max(inner_t + 40.0);
+    let inner_l = panel.0 + 10.0;
+    let inner_r = (panel.2 - 10.0).max(inner_l + 40.0);
+    let inner_t = panel.1 + 6.0;
+    let inner_b = (panel.3 - 8.0).max(inner_t + 40.0);
 
     // Bottom timeline row: `[elapsed] [==== progress ====] [duration]`
     let timeline_h = 20.0;
@@ -870,7 +872,7 @@ pub fn island_media_detail_layout(
     // Upper body above the timeline bar: artwork on the left, track + transport buttons on the right.
     let upper_b = (timeline_t - 12.0).max(inner_t + 32.0);
     let upper_h = (upper_b - inner_t).max(32.0);
-    let art_sz = upper_h.clamp(48.0, 96.0);
+    let art_sz = upper_h.clamp(48.0, 108.0);
     let art_t = inner_t + (upper_h - art_sz) * 0.5;
     let artwork = (inner_l, art_t, inner_l + art_sz, art_t + art_sz);
 
