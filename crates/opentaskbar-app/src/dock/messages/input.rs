@@ -667,11 +667,6 @@ impl DockState {
         if let Some(index) = self.hit_stack(mx, my) {
             self.pressed_stack = Some(index);
             if let Some(&(l, _, r, _)) = self.stack_rects_dips().get(index) {
-                let from_strip_idx = self
-                    .resolved_strip_items()
-                    .iter()
-                    .position(|&it| it == crate::dock::sync::StripItem::Stack(index))
-                    .unwrap_or(index);
                 self.stack_drag = Some(StackDragState {
                     origin_x: mx,
                     current_x: mx,

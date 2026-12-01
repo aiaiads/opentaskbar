@@ -313,7 +313,6 @@ impl DockState {
         }
 
         // 3. Unified main strip (apps, folder stacks, widgets) computed once per frame.
-        let strip = self.strip_layout_in(&sm, pill_top, pill_h, now, false);
         let active_drag = self.drag.filter(|d| d.active);
         let content = self.content_cells(&sm, pill_top, pill_h, now, false);
         let slot_count = self.slots.len().min(self.slot_visuals.len());
