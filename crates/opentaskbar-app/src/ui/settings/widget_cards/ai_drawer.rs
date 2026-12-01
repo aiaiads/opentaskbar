@@ -2,6 +2,7 @@
 #![allow(clippy::let_underscore_must_use, clippy::let_underscore_untyped)]
 // Legacy lint debt in this module; new code must satisfy the workspace lints.
 #![allow(clippy::map_unwrap_or)]
+use crate::ui::components::setting_row;
 use crate::ui::settings::*;
 
 impl SettingsView {
@@ -54,44 +55,41 @@ impl SettingsView {
         let status_label = Self::ai_provider_status_label(&probe);
 
         let mut status_controls = div()
-            .w_full()
-            .min_w_0()
             .flex()
             .flex_wrap()
             .items_center()
-            .gap(px(6.0))
-            .child(badge(
-                t,
-                status_label,
-                probe.has_token || probe.env_override,
-            ))
-            .child(button_with_state(
-                SharedString::from(format!("ai-test-{wid}")),
-                t,
-                loc::t("AiUsageTestConnection"),
-                ButtonVariant::Secondary,
-                !is_testing,
-                cx.listener(move |this, _, _, cx| {
-                    if this.ai_testing.contains(wid) {
-                        return;
-                    }
-                    this.ai_testing.insert(wid);
-                    this.ai_test_status.remove(wid);
-                    cx.notify();
-                    cx.spawn(async move |this, cx| {
-                        let result = cx
-                            .background_executor()
-                            .spawn(async move { widgets::telemetry::test_ai_connection(wid) })
-                            .await;
-                        let _ = this.update(cx, |view, cx| {
-                            view.ai_testing.remove(wid);
-                            view.ai_test_status.insert(wid, result);
-                            cx.notify();
-                        });
-                    })
-                    .detach();
-                }),
-            ));
+            .justify_end()
+            .gap(px(6.0));
+        if probe.has_token || probe.env_override {
+            status_controls = status_controls.child(badge(t, status_label, true));
+        }
+        status_controls = status_controls.child(button_with_state(
+            SharedString::from(format!("ai-test-{wid}")),
+            t,
+            loc::t("AiUsageTestConnection"),
+            ButtonVariant::Secondary,
+            !is_testing,
+            cx.listener(move |this, _, _, cx| {
+                if this.ai_testing.contains(wid) {
+                    return;
+                }
+                this.ai_testing.insert(wid);
+                this.ai_test_status.remove(wid);
+                cx.notify();
+                cx.spawn(async move |this, cx| {
+                    let result = cx
+                        .background_executor()
+                        .spawn(async move { widgets::telemetry::test_ai_connection(wid) })
+                        .await;
+                    let _ = this.update(cx, |view, cx| {
+                        view.ai_testing.remove(wid);
+                        view.ai_test_status.insert(wid, result);
+                        cx.notify();
+                    });
+                })
+                .detach();
+            }),
+        ));
         if let Some(meta) = meta {
             let dashboard_url = meta.dashboard_url.to_owned();
             status_controls = status_controls.child(button(
@@ -107,13 +105,10 @@ impl SettingsView {
         let is_first_provider = widgets::telemetry::AI_PROVIDERS
             .first()
             .is_some_and(|first| first.id == wid);
-        // Badge + Test/Refresh + Open usage page are three wide items; stacking keeps them
-        // below the row title instead of squeezing the label out of the second column.
-        let account_row = setting_row_stack(
+        let account_row = setting_row(
             t,
             Some("\u{E99A}"),
             loc::t("AiUsageAccountLabel"),
-            loc::t("SettingDescAiUsageAccount"),
             status_controls,
         );
         rows.push(if is_first_provider {
@@ -150,58 +145,70 @@ impl SettingsView {
 
         if wid == "aiusage_cursor" {
             let signed_in = cursor_auth::has_session();
-            let cursor_row = setting_row_desc(
+            let cursor_button = button(
+                "btn-drawer-cursor-auth",
                 t,
-                Some("\u{E77B}"),
-                loc::t("AiUsageCursorAccountLabel"),
-                self.ai_status.clone(),
-                button(
-                    "btn-drawer-cursor-auth",
-                    t,
-                    if signed_in {
-                        loc::t("AiUsageCursorSignOut")
-                    } else {
-                        loc::t("AiUsageCursorSignIn")
-                    },
-                    if signed_in {
-                        ButtonVariant::Secondary
-                    } else {
-                        ButtonVariant::Primary
-                    },
-                    cx.listener(move |this, _, _, cx| {
-                        if cursor_auth::has_session() {
-                            let _ = cursor_auth::sign_out();
-                            this.settings.extra.remove("CursorAuthToken");
-                            this.ai_status = loc::t("AiCursorNotSignedIn");
-                            this.ai_test_status.remove(wid);
-                            this.save_immediately(cx);
-                            return;
-                        }
-                        let start = cursor_auth::sign_in_start();
-                        pins::launch(start.login_url);
-                        this.ai_status = loc::t("AiUsageCursorWaiting");
-                        cx.notify();
-                        cx.spawn(async move |this, cx| {
-                            let ok = cx
-                                .background_executor()
-                                .spawn(async { cursor_auth::sign_in_finish() })
-                                .await;
-                            let _ = this.update(cx, |view, cx| {
-                                if ok && cursor_auth::has_session() {
-                                    view.settings.extra.remove("CursorAuthToken");
-                                    view.ai_status = loc::t("AiCursorSignedIn");
-                                    view.ai_test_status.remove(wid);
-                                    view.save_immediately(cx);
-                                } else {
-                                    view.ai_status = loc::t("AiUsageCursorSignInTimedOut");
-                                    cx.notify();
-                                }
-                            });
-                        })
-                        .detach();
-                    }),
-                ),
+                if signed_in {
+                    loc::t("AiUsageCursorSignOut")
+                } else {
+                    loc::t("AiUsageCursorSignIn")
+                },
+                if signed_in {
+                    ButtonVariant::Secondary
+                } else {
+                    ButtonVariant::Primary
+                },
+                cx.listener(move |this, _, _, cx| {
+                    if cursor_auth::has_session() {
+                        let _ = cursor_auth::sign_out();
+                        this.settings.extra.remove("CursorAuthToken");
+                        this.ai_status = loc::t("AiCursorNotSignedIn");
+                        this.ai_test_status.remove(wid);
+                        this.save_immediately(cx);
+                        return;
+                    }
+                    let start = cursor_auth::sign_in_start();
+                    pins::launch(start.login_url);
+                    this.ai_status = loc::t("AiUsageCursorWaiting");
+                    cx.notify();
+                    cx.spawn(async move |this, cx| {
+                        let ok = cx
+                            .background_executor()
+                            .spawn(async { cursor_auth::sign_in_finish() })
+                            .await;
+                        let _ = this.update(cx, |view, cx| {
+                            if ok && cursor_auth::has_session() {
+                                view.settings.extra.remove("CursorAuthToken");
+                                view.ai_status = loc::t("AiCursorSignedIn");
+                                view.ai_test_status.remove(wid);
+                                view.save_immediately(cx);
+                            } else {
+                                view.ai_status = loc::t("AiUsageCursorSignInTimedOut");
+                                cx.notify();
+                            }
+                        });
+                    })
+                    .detach();
+                }),
             );
+            let show_transient_status = self.ai_status == loc::t("AiUsageCursorWaiting")
+                || self.ai_status == loc::t("AiUsageCursorSignInTimedOut");
+            let cursor_row = if show_transient_status {
+                setting_row_desc(
+                    t,
+                    Some("\u{E77B}"),
+                    loc::t("AiUsageCursorAccountLabel"),
+                    self.ai_status.clone(),
+                    cursor_button,
+                )
+            } else {
+                setting_row(
+                    t,
+                    Some("\u{E77B}"),
+                    loc::t("AiUsageCursorAccountLabel"),
+                    cursor_button,
+                )
+            };
             rows.push(
                 self.mark_target("SettingDescAiUsageCursorAccount", t, cursor_row)
                     .into_any_element(),
@@ -210,9 +217,6 @@ impl SettingsView {
             wid,
             "aiusage_claude" | "aiusage_codex" | "aiusage_copilot" | "aiusage_opencode"
         ) {
-            let hint = meta
-                .map(|m| loc::t_fmt("AiUsageSignInHint", &[m.signin_hint]))
-                .unwrap_or_default();
             let cli_control: AnyElement = if probe.cli_installed {
                 button(
                     SharedString::from(format!("ai-cli-signin-{wid}")),
@@ -239,7 +243,9 @@ impl SettingsView {
             } else {
                 div()
                     .flex()
+                    .flex_wrap()
                     .items_center()
+                    .justify_end()
                     .gap(px(6.0))
                     .child(badge(t, loc::t("AiUsageCliMissing"), false))
                     .when_some(meta, |row, m| {
@@ -257,11 +263,10 @@ impl SettingsView {
                     .into_any_element()
             };
             rows.push(
-                setting_row_desc(
+                setting_row(
                     t,
                     Some("\u{E756}"),
                     loc::t("AiUsageCliSignInLabel"),
-                    hint,
                     cli_control,
                 )
                 .into_any_element(),
@@ -305,29 +310,31 @@ impl SettingsView {
                         )
                     })
             } else {
+                let placeholder = if has_dpapi {
+                    loc::t("AiUsageApiKeySaved")
+                } else if !probe.env_var_hint.is_empty() {
+                    probe.env_var_hint.to_owned()
+                } else {
+                    loc::t("AiUsageApiKeyLabel")
+                };
                 div()
                     .flex_1()
                     .min_w_0()
+                    .overflow_hidden()
                     .text_size(px(fonts::scaled_size(11.5)))
                     .text_color(rgba(t.text_secondary))
-                    .child(if has_dpapi {
-                        loc::t("AiUsageApiKeySaved")
-                    } else {
-                        loc::t("AiUsageApiKeyPlaceholder")
-                    })
+                    .child(placeholder)
             };
 
             let focus_for_click = focus_handle.clone();
             let focus_for_keys = focus_handle.clone();
-            // Flexible instead of a rigid 210 px box: the field shares the action bar with Save
-            // and Clear and must be able to give width back when the card is narrow.
             let secret_inner = div()
                 .id(SharedString::from(format!("ai-secret-input-{wid}")))
                 .track_focus(&focus_handle)
                 .tab_index(0)
-                .flex_1()
-                .min_w(px(150.0))
-                .max_w(px(260.0))
+                .w(px(190.0))
+                .min_w(px(140.0))
+                .max_w(px(220.0))
                 .h(px(28.0))
                 .px(px(9.0))
                 .flex()
@@ -352,93 +359,92 @@ impl SettingsView {
                 .child(input_display);
 
             let secret_input = TextInput::new(secret_inner, focus_handle, cx.entity());
-            let key_desc = if probe.env_override && !probe.env_var_hint.is_empty() {
-                loc::t_fmt(
-                    "AiUsageEnvActiveWithVariable",
-                    &[&loc::t("AiUsageEnvActive"), probe.env_var_hint],
-                )
-            } else if !probe.env_var_hint.is_empty() {
-                loc::t_fmt(
-                    "AiUsageApiKeyPlaceholderWithVariable",
-                    &[&loc::t("AiUsageApiKeyPlaceholder"), probe.env_var_hint],
-                )
-            } else {
-                loc::t("AiUsageApiKeyPlaceholder")
-            };
-
-            let api_key_row = setting_row_stack(
-                t,
-                Some("\u{E8D7}"),
-                loc::t("AiUsageApiKeyLabel"),
-                key_desc,
-                div()
-                    .w_full()
-                    .min_w_0()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(px(6.0))
-                    .child(secret_input)
-                    .child(button_with_state(
-                        SharedString::from(format!("ai-key-save-{wid}")),
-                        t,
-                        loc::t("AiUsageApiKeySave"),
-                        ButtonVariant::Primary,
-                        has_input && !is_testing,
-                        cx.listener(move |this, _, _, cx| {
-                            let trimmed = this
-                                .ai_secret_buffers
-                                .get(wid)
-                                .map(|s| s.trim().to_owned())
-                                .unwrap_or_default();
-                            if trimmed.is_empty() {
-                                return;
-                            }
-                            if widgets::telemetry::save_dpapi_secret(secret_key, &trimmed) {
-                                this.ai_secret_buffers.remove(wid);
-                                this.ai_secret_selections.remove(wid);
-                                this.ai_testing.insert(wid);
-                                this.ai_test_status.remove(wid);
-                                notify_docks_reload();
-                                cx.notify();
-                                cx.spawn(async move |this, cx| {
-                                    let result = cx
-                                        .background_executor()
-                                        .spawn(async move {
-                                            widgets::telemetry::test_ai_connection(wid)
-                                        })
-                                        .await;
-                                    let _ = this.update(cx, |view, cx| {
-                                        view.ai_testing.remove(wid);
-                                        view.ai_test_status.insert(wid, result);
-                                        notify_docks_reload();
-                                        cx.notify();
-                                    });
-                                })
-                                .detach();
-                            } else {
-                                this.ai_test_status
-                                    .insert(wid, (false, loc::t("ErrorAiUsageApiKey")));
-                                cx.notify();
-                            }
-                        }),
-                    ))
-                    .child(button_with_state(
-                        SharedString::from(format!("ai-key-clear-{wid}")),
-                        t,
-                        loc::t("AiUsageApiKeyClear"),
-                        ButtonVariant::Secondary,
-                        has_dpapi || !raw_buf.is_empty(),
-                        cx.listener(move |this, _, _, cx| {
-                            widgets::telemetry::clear_dpapi_secret(secret_key);
+            let key_controls = div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .justify_end()
+                .gap(px(6.0))
+                .child(secret_input)
+                .child(button_with_state(
+                    SharedString::from(format!("ai-key-save-{wid}")),
+                    t,
+                    loc::t("AiUsageApiKeySave"),
+                    ButtonVariant::Primary,
+                    has_input && !is_testing,
+                    cx.listener(move |this, _, _, cx| {
+                        let trimmed = this
+                            .ai_secret_buffers
+                            .get(wid)
+                            .map(|s| s.trim().to_owned())
+                            .unwrap_or_default();
+                        if trimmed.is_empty() {
+                            return;
+                        }
+                        if widgets::telemetry::save_dpapi_secret(secret_key, &trimmed) {
                             this.ai_secret_buffers.remove(wid);
                             this.ai_secret_selections.remove(wid);
+                            this.ai_testing.insert(wid);
                             this.ai_test_status.remove(wid);
                             notify_docks_reload();
                             cx.notify();
-                        }),
-                    )),
-            );
+                            cx.spawn(async move |this, cx| {
+                                let result = cx
+                                    .background_executor()
+                                    .spawn(
+                                        async move { widgets::telemetry::test_ai_connection(wid) },
+                                    )
+                                    .await;
+                                let _ = this.update(cx, |view, cx| {
+                                    view.ai_testing.remove(wid);
+                                    view.ai_test_status.insert(wid, result);
+                                    notify_docks_reload();
+                                    cx.notify();
+                                });
+                            })
+                            .detach();
+                        } else {
+                            this.ai_test_status
+                                .insert(wid, (false, loc::t("ErrorAiUsageApiKey")));
+                            cx.notify();
+                        }
+                    }),
+                ))
+                .child(button_with_state(
+                    SharedString::from(format!("ai-key-clear-{wid}")),
+                    t,
+                    loc::t("AiUsageApiKeyClear"),
+                    ButtonVariant::Secondary,
+                    has_dpapi || !raw_buf.is_empty(),
+                    cx.listener(move |this, _, _, cx| {
+                        widgets::telemetry::clear_dpapi_secret(secret_key);
+                        this.ai_secret_buffers.remove(wid);
+                        this.ai_secret_selections.remove(wid);
+                        this.ai_test_status.remove(wid);
+                        notify_docks_reload();
+                        cx.notify();
+                    }),
+                ));
+
+            let api_key_row = if probe.env_override && !probe.env_var_hint.is_empty() {
+                setting_row_desc(
+                    t,
+                    Some("\u{E8D7}"),
+                    loc::t("AiUsageApiKeyLabel"),
+                    loc::t_fmt(
+                        "AiUsageEnvActiveWithVariable",
+                        &[&loc::t("AiUsageEnvActive"), probe.env_var_hint],
+                    ),
+                    key_controls,
+                )
+            } else {
+                setting_row(
+                    t,
+                    Some("\u{E8D7}"),
+                    loc::t("AiUsageApiKeyLabel"),
+                    key_controls,
+                )
+            };
             rows.push(if is_first_provider {
                 self.mark_target("AiUsageApiKeyPlaceholder", t, api_key_row)
                     .into_any_element()
@@ -464,40 +470,37 @@ impl SettingsView {
         let probe = widgets::telemetry::ai_auth_probe(wid);
         let status_label = Self::ai_provider_status_label(&probe);
 
+        let mut drawer_controls = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_end()
+            .gap(px(6.0));
+        if probe.has_token || probe.env_override {
+            drawer_controls = drawer_controls.child(badge(t, status_label, true));
+        }
+        drawer_controls = drawer_controls.child(button(
+            SharedString::from(format!("ai-open-accounts-{wid}")),
+            t,
+            loc::t("AiAccountsHeading"),
+            ButtonVariant::Secondary,
+            cx.listener(|this, _, _, cx| {
+                this.page = SettingsPage::AiAccounts;
+                this.open_dropdown = None;
+                this.highlight_row = None;
+                this.scroll_anchor = None;
+                this.search_text.clear();
+                this.search_selection = 0..0;
+                this.scroll_handle.set_offset(gpui::point(px(0.0), px(0.0)));
+                cx.notify();
+            }),
+        ));
         rows.push(
-            setting_row_stack(
+            setting_row(
                 t,
                 Some("\u{E99A}"),
                 loc::t("AiUsageAccountLabel"),
-                loc::t("SettingDescAiUsageAccount"),
-                div()
-                    .w_full()
-                    .min_w_0()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(px(6.0))
-                    .child(badge(
-                        t,
-                        status_label,
-                        probe.has_token || probe.env_override,
-                    ))
-                    .child(button(
-                        SharedString::from(format!("ai-open-accounts-{wid}")),
-                        t,
-                        loc::t("AiAccountsHeading"),
-                        ButtonVariant::Secondary,
-                        cx.listener(|this, _, _, cx| {
-                            this.page = SettingsPage::AiAccounts;
-                            this.open_dropdown = None;
-                            this.highlight_row = None;
-                            this.scroll_anchor = None;
-                            this.search_text.clear();
-                            this.search_selection = 0..0;
-                            this.scroll_handle.set_offset(gpui::point(px(0.0), px(0.0)));
-                            cx.notify();
-                        }),
-                    )),
+                drawer_controls,
             )
             .into_any_element(),
         );
