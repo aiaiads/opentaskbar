@@ -14,6 +14,27 @@ fn refresh_foreground_flags(windows: &mut [RunningWindow], foreground: usize) {
 }
 
 impl DockState {
+    fn request_window_snapshot(&mut self) {
+        let (tx, rx) = mpsc::channel();
+        self.window_snapshot_rx = Some(rx);
+        self.window_snapshot_in_flight = true;
+        self.window_snapshot_dirty = false;
+        tracker::enumerate_windows_async_and_notify(tx, self.hwnd, WM_APP_WINDOW_SNAPSHOT);
+    }
+
+    pub(crate) fn request_window_snapshot_for_creation(&mut self) {
+        if self.is_suspended() || self.drag.is_some() || self.light_strip {
+            return;
+        }
+        if self.window_snapshot_in_flight {
+            // Coalesce creation bursts, but do not lose a window created after
+            // the worker started enumerating.
+            self.window_snapshot_dirty = true;
+        } else {
+            self.request_window_snapshot();
+        }
+    }
+
     pub(crate) fn sync_slots(&mut self, animate_closes: bool) -> bool {
         if self.drag.is_some() {
             return false;
@@ -43,12 +64,11 @@ impl DockState {
             pruned_closed = self.running_windows.len() != before;
         }
         if !self.window_snapshot_in_flight
-            && (pruned_closed || layout::window_snapshot_due(self.last_window_snapshot, false, now))
+            && (self.window_snapshot_dirty
+                || pruned_closed
+                || layout::window_snapshot_due(self.last_window_snapshot, false, now))
         {
-            let (tx, rx) = mpsc::channel();
-            self.window_snapshot_rx = Some(rx);
-            self.window_snapshot_in_flight = true;
-            opentaskbar_shell::tracker::enumerate_windows_async(tx);
+            self.request_window_snapshot();
         }
         if self.light_strip {
             // A shelf strip reserves space and hosts shell buttons only.

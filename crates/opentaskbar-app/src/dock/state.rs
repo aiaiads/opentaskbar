@@ -479,6 +479,8 @@ pub struct DockState {
     /// Worker replies to `enumerate_windows_async`; the UI thread only drains them.
     pub(crate) window_snapshot_rx: Option<mpsc::Receiver<Vec<RunningWindow>>>,
     pub(crate) window_snapshot_in_flight: bool,
+    /// A creation event arrived while an enumeration was already in flight.
+    pub(crate) window_snapshot_dirty: bool,
     pub(crate) last_window_snapshot: Option<Instant>,
     /// Mouse-driven chip rebuilds collapse into one per frame budget.
     pub(crate) last_widget_refresh: Option<Instant>,
@@ -1043,6 +1045,7 @@ impl DockState {
             running_windows: initial_running,
             window_snapshot_rx: None,
             window_snapshot_in_flight: false,
+            window_snapshot_dirty: false,
             last_window_snapshot: None,
             last_widget_refresh: None,
             is_secondary,

@@ -21,6 +21,9 @@ impl DockState {
             return;
         }
         match event {
+            HSHELL_WINDOWCREATED_CODE => {
+                self.request_window_snapshot_for_creation();
+            }
             HSHELL_WINDOWDESTROYED_CODE => {
                 if self.is_suspended() || self.drag.is_some() {
                     return;
@@ -68,6 +71,15 @@ impl DockState {
                     return;
                 }
                 let mut changed = self.sync_slots(true);
+                // A queued activation can be stale by the time it is handled.
+                // SAFETY: GetForegroundWindow only reads the live foreground HWND.
+                if target_hwnd != unsafe { GetForegroundWindow() } as usize {
+                    if changed {
+                        self.ensure_animation();
+                        self.update_visuals();
+                    }
+                    return;
+                }
                 let Some(idx) = self.find_slot_index_for_hwnd(target_hwnd) else {
                     if changed {
                         self.ensure_animation();
