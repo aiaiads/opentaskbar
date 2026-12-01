@@ -1511,10 +1511,7 @@ impl DockState {
             let icon_bottom = bottom - self.slot_lift(slot);
             let top = icon_bottom - (icon_size * slot.scale + dim) * 0.5;
             let center = centers[idx] + slot.slide_x;
-            mx >= center - dim * 0.5
-                && mx <= center + dim * 0.5
-                && my >= top
-                && my <= icon_bottom
+            mx >= center - dim * 0.5 && mx <= center + dim * 0.5 && my >= top && my <= icon_bottom
         })
     }
 

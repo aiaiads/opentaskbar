@@ -688,18 +688,17 @@ impl DockState {
             self.persist_pin_order();
         }
         self.hover_rest_sm = None;
+        // The ghost already owns the displayed position. Replace, rather
+        // than accumulate, any residual offset from a previous gesture.
         if self.animations_effective()
             && let Some(cell) = self
                 .live_content_cells()
                 .into_iter()
                 .find(|cell| cell.item == drag.source)
+            && let Some((offset, velocity)) = self.content_slide_mut(drag.source)
         {
-            // The ghost already owns the displayed position. Replace, rather
-            // than accumulate, any residual offset from a previous gesture.
-            if let Some((offset, velocity)) = self.content_slide_mut(drag.source) {
-                *offset = (center - cell.center()).clamp(-600.0, 600.0);
-                *velocity = 0.0;
-            }
+            *offset = (center - cell.center()).clamp(-600.0, 600.0);
+            *velocity = 0.0;
         }
         self.ensure_animation();
     }

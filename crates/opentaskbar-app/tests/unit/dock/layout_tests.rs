@@ -1735,8 +1735,14 @@ fn custom_mixed_order_survives_new_items_and_legacy_app_tokens() {
 
 #[test]
 fn order_tokens_match_pin_and_running_identities_without_merging_distinct_aumids() {
-    assert!(content_token_matches("C:\\Apps\\a.exe", "exe:c:\\apps\\a.exe"));
-    assert!(content_token_matches("shell:AppsFolder\\App!Main", "aumid:app!main"));
+    assert!(content_token_matches(
+        "C:\\Apps\\a.exe",
+        "exe:c:\\apps\\a.exe"
+    ));
+    assert!(content_token_matches(
+        "shell:AppsFolder\\App!Main",
+        "aumid:app!main"
+    ));
     assert!(!content_token_matches("aumid:app!main", "aumid:app!other"));
     assert!(!content_token_matches("stack:a.exe", "exe:a.exe"));
 }
@@ -1748,7 +1754,13 @@ fn mixed_move_canonicalizes_legacy_aliases_and_keeps_hidden_tokens() {
     let next = move_content_token(&saved, &visible, "widget:Clock", 3);
     assert_eq!(
         next,
-        ["exe:a.exe", "widget:Weather", "b.exe", "widget:Clock", "stack:docs"]
+        [
+            "exe:a.exe",
+            "widget:Weather",
+            "b.exe",
+            "widget:Clock",
+            "stack:docs"
+        ]
     );
     let next = move_content_token(
         &next,
@@ -1758,7 +1770,13 @@ fn mixed_move_canonicalizes_legacy_aliases_and_keeps_hidden_tokens() {
     );
     assert_eq!(
         next,
-        ["widget:Clock", "widget:Weather", "exe:a.exe", "b.exe", "stack:docs"]
+        [
+            "widget:Clock",
+            "widget:Weather",
+            "exe:a.exe",
+            "b.exe",
+            "stack:docs"
+        ]
     );
 }
 
