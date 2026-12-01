@@ -139,6 +139,24 @@ impl MediaAmbientVisuals {
         h_px: f32,
         radius_px: f32,
     ) {
+        self.sync_and_position_with_radii(
+            dcomp, palette, mode, x_px, y_px, w_px, h_px, radius_px, radius_px,
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn sync_and_position_with_radii(
+        &mut self,
+        dcomp: &DcompEngine,
+        palette: Option<crate::widgets::media_ambient::AmbientPalette>,
+        mode: crate::widgets::media_ambient::AmbientRenderMode,
+        x_px: f32,
+        y_px: f32,
+        w_px: f32,
+        h_px: f32,
+        top_radius_px: f32,
+        bottom_radius_px: f32,
+    ) {
         use crate::widgets::media_ambient::{
             AMBIENT_BLOB_EDGE_PX, AMBIENT_CROSSFADE_SECS, AmbientRenderMode,
         };
@@ -155,8 +173,8 @@ impl MediaAmbientVisuals {
             0.0,
             w_px.max(1.0),
             h_px.max(1.0),
-            radius_px,
-            radius_px,
+            top_radius_px,
+            bottom_radius_px,
         );
         self.clip_node.set_transform(1.0, 1.0, x_px, y_px);
 

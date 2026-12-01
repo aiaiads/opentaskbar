@@ -464,7 +464,17 @@ impl DynamicIslandWindow {
 
     pub(crate) fn height_dips(&self) -> f32 {
         match self.current_presentation() {
-            Presentation::Full => policy::island_height_dips(self.island.expanded),
+            Presentation::Full => {
+                if self.island.expanded
+                    && self
+                        .current_widget_id()
+                        .is_some_and(|id| registry::canonical_widget_id(id) == "media")
+                {
+                    MEDIA_EXPANDED_HEIGHT_DIPS
+                } else {
+                    policy::island_height_dips(self.island.expanded)
+                }
+            }
             Presentation::Minimal => MINIMAL_HEIGHT_DIPS,
             Presentation::Overlay => self
                 .overlay_layout
@@ -626,9 +636,14 @@ impl DynamicIslandWindow {
     }
 
     pub(crate) fn header_layout(&self) -> IslandHeaderLayout {
+        let header_h = if self.media_detail_expanded() {
+            MEDIA_EXPANDED_HEADER_DIPS
+        } else {
+            COMPACT_HEIGHT_DIPS
+        };
         let mut header = island_header_layout_for_height(
             self.width_dips,
-            COMPACT_HEIGHT_DIPS,
+            header_h,
             self.height_dips(),
             self.groups.len(),
             self.current_page,
@@ -796,8 +811,19 @@ impl DynamicIslandWindow {
         let w_px = (self.capsule_width() * dpi).ceil().max(1.0);
         let h_px = (self.height_dips() * dpi).ceil().max(1.0);
         let radius_px = self.corner_radius_dips() * dpi;
+        let top_radius_px = if self.top_flush() { 0.0 } else { radius_px };
         if let Some(ambient) = self.media_ambient.as_deref_mut() {
-            ambient.sync_and_position(&self.dcomp, palette, mode, 0.0, 0.0, w_px, h_px, radius_px);
+            ambient.sync_and_position_with_radii(
+                &self.dcomp,
+                palette,
+                mode,
+                0.0,
+                0.0,
+                w_px,
+                h_px,
+                top_radius_px,
+                radius_px,
+            );
         }
     }
 
@@ -1162,8 +1188,8 @@ impl DynamicIslandWindow {
             let layout = if is_media {
                 island_media_detail_layout(
                     self.width_dips,
-                    COMPACT_HEIGHT_DIPS,
-                    EXPANDED_HEIGHT_DIPS,
+                    MEDIA_EXPANDED_HEADER_DIPS,
+                    MEDIA_EXPANDED_HEIGHT_DIPS,
                     bottom_inset,
                 )
             } else {

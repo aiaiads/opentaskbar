@@ -22,6 +22,10 @@ pub const MIN_COMPACT_WIDTH_DIPS: f32 = 150.0;
 /// Fixed capsule width shared by compact (minimized) and expanded states so only
 /// the height morphs between views.
 pub const FIXED_WIDTH_DIPS: f32 = 440.0;
+/// Tighter expanded height for the unified Media card (header chip is hidden).
+pub const MEDIA_EXPANDED_HEIGHT_DIPS: f32 = 208.0;
+/// Compact top control bar height (pin + collapse chevron) while the Media card is expanded.
+pub const MEDIA_EXPANDED_HEADER_DIPS: f32 = 34.0;
 /// Bottom inset for the expanded detail card when page dots sit at the capsule bottom.
 pub const DETAILS_BOTTOM_WITH_DOTS_DIPS: f32 = 20.0;
 /// Horizontal space between two packed Strip widgets (the hairline sits in its middle).
@@ -843,13 +847,13 @@ pub fn island_media_detail_layout(
     let px = island_geo::DETAILS_PADDING_X_DIPS;
     // The header chip is hidden while the Media card is expanded, so start
     // directly beneath the compact top control row (pin + collapse chevron).
-    let top = (header_h - 16.0).max(28.0);
+    let top = (header_h - 4.0).max(24.0);
     let bottom = (total_h - bottom_inset.max(0.0)).max(top + 40.0);
     let panel = (px, top, (width - px).max(px + 40.0), bottom);
 
     let inner_l = panel.0 + 10.0;
     let inner_r = (panel.2 - 10.0).max(inner_l + 40.0);
-    let inner_t = panel.1 + 6.0;
+    let inner_t = panel.1 + 4.0;
     let inner_b = (panel.3 - 8.0).max(inner_t + 40.0);
 
     // Bottom timeline row: `[elapsed] [==== progress ====] [duration]`
