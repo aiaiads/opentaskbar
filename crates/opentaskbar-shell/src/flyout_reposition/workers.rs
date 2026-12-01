@@ -444,6 +444,40 @@ struct StartPlacement {
     original: Position,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct LockedCanvasPanel {
+    local_x: i32,
+    local_y: i32,
+    width: i32,
+    height: i32,
+}
+
+impl LockedCanvasPanel {
+    fn from_host_and_panel(host: RECT, panel: RECT) -> Self {
+        Self {
+            local_x: panel.left.saturating_sub(host.left),
+            local_y: panel.top.saturating_sub(host.top),
+            width: panel.right.saturating_sub(panel.left),
+            height: panel.bottom.saturating_sub(panel.top),
+        }
+    }
+
+    fn target_host_origin(self, placement: StartPlacement, dpi: u32) -> Position {
+        let (x, y) = visible_start_panel_target(
+            placement.anchor,
+            self.width,
+            self.height,
+            placement.work,
+            placement.edge,
+            dpi,
+        );
+        (
+            x.saturating_sub(self.local_x),
+            y.saturating_sub(self.local_y),
+        )
+    }
+}
+
 fn panel_within_host_bounds(host: RECT, panel: RECT) -> bool {
     let overlaps = panel.right > host.left
         && panel.left < host.right
@@ -463,10 +497,11 @@ fn target_within_work_bounds(work: Anchor, target: Position) -> bool {
 
 fn start_target(
     automation: Option<&IUIAutomation>,
+    locked_panel: Option<LockedCanvasPanel>,
     hwnd: usize,
     host: RECT,
     placement: StartPlacement,
-) -> Result<Position, &'static str> {
+) -> Result<(Position, Option<LockedCanvasPanel>), &'static str> {
     let width = host.right - host.left;
     let height = host.bottom - host.top;
     let dpi = dpi_for(hwnd);
@@ -474,7 +509,19 @@ fn start_target(
         anchor, edge, work, ..
     } = placement;
     if !is_full_screen_canvas(width, work.width()) {
-        return Ok(compute_target(anchor, width, height, work, edge, dpi));
+        return Ok((compute_target(anchor, width, height, work, edge, dpi), None));
+    }
+
+    // Once the panel's local offset inside the canvas has been verified before
+    // the first move, compute an absolute target from that locked geometry.
+    // Re-reading UIA after SetWindowPos on Windows 11 can return stale pre-move
+    // coordinates and double-apply the horizontal offset.
+    if let Some(panel) = locked_panel {
+        let target = panel.target_host_origin(placement, dpi);
+        if !target_within_work_bounds(work, target) {
+            return Err("target-out-of-bounds");
+        }
+        return Ok((target, Some(panel)));
     }
 
     let uia = automation.ok_or("no-automation")?;
@@ -490,22 +537,12 @@ fn start_target(
     if !panel_within_host_bounds(host, panel) {
         return Err("panel-outside-host");
     }
-    let (x, y) = visible_start_panel_target(
-        anchor,
-        panel.right - panel.left,
-        panel.bottom - panel.top,
-        work,
-        edge,
-        dpi,
-    );
-    let target = (
-        host.left.saturating_add(x.saturating_sub(panel.left)),
-        host.top.saturating_add(y.saturating_sub(panel.top)),
-    );
+    let measured = LockedCanvasPanel::from_host_and_panel(host, panel);
+    let target = measured.target_host_origin(placement, dpi);
     if !target_within_work_bounds(work, target) {
         return Err("target-out-of-bounds");
     }
-    Ok(target)
+    Ok((target, Some(measured)))
 }
 
 /// Complete the attempt only after observing a stable, aligned panel. A
@@ -565,6 +602,7 @@ fn monitor_while_open(hwnd: usize, token: u64, writer_token: u64, placement: Sta
     });
     let deadline = Instant::now() + START_PLACEMENT_TIMEOUT;
     let mut budget = CorrectionBudget::default();
+    let mut locked_panel: Option<LockedCanvasPanel> = None;
     let mut last_detail = "ok";
     let mut positioning = true;
     let mut first_tick = true;
@@ -592,16 +630,19 @@ fn monitor_while_open(hwnd: usize, token: u64, writer_token: u64, placement: Sta
             if positioning && now >= next_panel_check {
                 next_panel_check = now + START_PLACEMENT_POLL_INTERVAL;
                 work = work_area(anchor);
+                let mut observed_panel = None;
                 let correction = if now >= deadline {
                     Correction::Exhausted
                 } else if let Some(host) = window_rect(hwnd) {
                     match start_target(
                         automation.as_ref(),
+                        locked_panel,
                         hwnd,
                         host,
                         StartPlacement { work, ..placement },
                     ) {
-                        Ok(target) => {
+                        Ok((target, measured)) => {
+                            observed_panel = measured;
                             last_detail = "unstable";
                             budget.observe((host.left, host.top), target)
                         }
@@ -628,20 +669,37 @@ fn monitor_while_open(hwnd: usize, token: u64, writer_token: u64, placement: Sta
                 match correction {
                     Correction::Wait => {}
                     Correction::Move((x, y)) => {
-                        if !apply_position(hwnd, x, y) {
-                            log::result(
-                                "StartAnchor",
-                                "move-failed",
-                                false,
-                                false,
-                                &[
-                                    ("hwnd", format!("{hwnd:#x}")),
-                                    ("x", x.to_string()),
-                                    ("y", y.to_string()),
-                                    ("moves", budget.moves.to_string()),
-                                ],
-                            );
+                        if locked_panel.is_none() && observed_panel.is_some() {
+                            // Lock the verified pre-move panel geometry and drop UIA so
+                            // post-move verification uses absolute host coordinates.
+                            locked_panel = observed_panel;
+                            automation = None;
                         }
+                        let moved = apply_position(hwnd, x, y);
+                        log::result(
+                            "StartAnchor",
+                            if moved { "move" } else { "move-failed" },
+                            moved,
+                            moved,
+                            &[
+                                ("hwnd", format!("{hwnd:#x}")),
+                                ("x", x.to_string()),
+                                ("y", y.to_string()),
+                                ("moves", budget.moves.to_string()),
+                                (
+                                    "panel",
+                                    locked_panel.map_or_else(
+                                        || "none".to_owned(),
+                                        |p| {
+                                            format!(
+                                                "{},{},{}x{}",
+                                                p.local_x, p.local_y, p.width, p.height
+                                            )
+                                        },
+                                    ),
+                                ),
+                            ],
+                        );
                     }
                     Correction::Aligned | Correction::Exhausted => {
                         let aligned = correction == Correction::Aligned;
@@ -905,5 +963,61 @@ mod correction_tests {
         };
         assert!(target_within_work_bounds(work, (-632, -10)));
         assert!(!target_within_work_bounds(work, (-3404, 4)));
+    }
+
+    #[test]
+    fn locked_canvas_panel_computes_constant_absolute_target_after_move() {
+        let work = Anchor {
+            left: 0,
+            top: 0,
+            right: 2560,
+            bottom: 1363,
+        };
+        let anchor = Anchor {
+            left: 623,
+            top: 1372,
+            right: 673,
+            bottom: 1430,
+        };
+        let host = RECT {
+            left: 0,
+            top: 0,
+            right: 2560,
+            bottom: 1363,
+        };
+        let panel = RECT {
+            left: 860,
+            top: 100,
+            right: 1700,
+            bottom: 1350,
+        };
+        let placement = StartPlacement {
+            anchor,
+            edge: DockEdge::Bottom,
+            work,
+            original: (0, 0),
+        };
+        let locked = LockedCanvasPanel::from_host_and_panel(host, panel);
+        let first_target = locked.target_host_origin(placement, 96);
+        assert_eq!(first_target.0, -632);
+
+        // After moving the host to `first_target`, the locked geometry yields
+        // the exact same absolute target and aligns immediately without drift.
+        let mut budget = CorrectionBudget::default();
+        assert_eq!(budget.observe((0, 0), first_target), Correction::Wait);
+        assert_eq!(
+            budget.observe((0, 0), first_target),
+            Correction::Move(first_target)
+        );
+        let second_target = locked.target_host_origin(placement, 96);
+        assert_eq!(second_target, first_target);
+        assert_eq!(
+            budget.observe(first_target, second_target),
+            Correction::Wait
+        );
+        assert_eq!(
+            budget.observe(first_target, second_target),
+            Correction::Aligned
+        );
     }
 }
