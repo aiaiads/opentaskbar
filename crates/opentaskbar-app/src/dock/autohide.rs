@@ -328,7 +328,8 @@ impl DockState {
         let hwnd = self.hwnd as HWND;
         let suppress = self.fullscreen_on_own_monitor && self.target_hidden;
         if let Some(corner) = &self.show_desktop_corner {
-            corner.set_visible(self.settings.show_desktop_button && !self.fullscreen_on_own_monitor);
+            corner
+                .set_visible(self.settings.show_desktop_button && !self.fullscreen_on_own_monitor);
         }
         // SAFETY: hwnd is the dock's live HWND on the owning UI thread.
         let visible = unsafe { IsWindowVisible(hwnd) != 0 };
@@ -512,7 +513,11 @@ mod tests {
 
     #[test]
     fn fullscreen_owns_pointer_input_in_every_auto_hide_mode() {
-        for mode in [AutoHideMode::Disabled, AutoHideMode::Always, AutoHideMode::Smart] {
+        for mode in [
+            AutoHideMode::Disabled,
+            AutoHideMode::Always,
+            AutoHideMode::Smart,
+        ] {
             for (pointer_busy, at_edge, interaction_locked) in [
                 (false, false, false),
                 (false, true, false),
