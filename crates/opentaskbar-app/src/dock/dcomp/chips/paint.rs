@@ -1587,7 +1587,7 @@ impl DcompEngine {
                     let bottom_reserve = if has_timeline_row { 14.0_f32 } else { 0.0_f32 };
                     let top_band_h = (height_dips - bottom_reserve).max(16.0);
                     let art_sz = if is_bare {
-                        28.0_f32.min(top_band_h - 4.0).max(18.0)
+                        26.0_f32.min(top_band_h - 4.0).max(18.0)
                     } else {
                         28.0_f32.min(top_band_h - 6.0).max(14.0)
                     };
@@ -1710,7 +1710,8 @@ impl DcompEngine {
                             0.90,
                         )?;
                     } else {
-                        let controls_l = (width_dips - 88.0).max(info_l + 24.0);
+                        let controls_l =
+                            (width_dips - if is_bare { 98.0 } else { 88.0 }).max(info_l + 24.0);
                         let mid = top_band_h * 0.50;
                         let show_artist = top_band_h >= 28.0 && !artist.is_empty();
                         let title_bottom = if show_artist { mid + 2.0 } else { top_band_h };
@@ -1730,7 +1731,7 @@ impl DcompEngine {
                             );
                         }
 
-                        if hint.timeline_status.is_ready() {
+                        if has_timeline_row && hint.timeline_status.is_ready() {
                             let raw_elapsed = measure_text_w(position_text, &fmt_9_l);
                             let raw_duration = measure_text_w(duration_text, &fmt_9_l);
                             let row = crate::widgets::media_timeline_row_layout(
@@ -1766,7 +1767,7 @@ impl DcompEngine {
                                     0.94,
                                 )?;
                             }
-                        } else if hint.timeline_status.is_live() {
+                        } else if has_timeline_row && hint.timeline_status.is_live() {
                             let time_top = (height_dips - 13.0).max(top_band_h);
                             let time_bottom = (height_dips - 1.5).max(time_top + 10.0);
                             let dot_cy = (time_top + time_bottom) * 0.5;
