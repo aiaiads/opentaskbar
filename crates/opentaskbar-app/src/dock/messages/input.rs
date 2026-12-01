@@ -379,11 +379,7 @@ impl DockState {
             return;
         }
 
-        let apps_left = sm.vp_left.max(sm.apps_start_x);
-        let apps_right = sm
-            .vp_right
-            .min(sm.apps_start_x + self.app_strip_width_at(Instant::now(), false) + 8.0);
-        if mx >= apps_left && mx <= apps_right && self.app_fisheye_hit(mx, my) {
+        if self.app_fisheye_hit(mx, my) {
             if self.hovered_shell.is_some() {
                 self.hovered_shell = None;
                 self.pressed_shell = None;
@@ -890,6 +886,14 @@ impl DockState {
         }
         let sm = self.live_scroll_metrics();
         let (tray_rc, bin_rc, wrects) = self.right_widget_rects_dips();
+        if self.stack_drag.is_some_and(|drag| drag.active)
+            || self.widget_drag.is_some_and(|drag| drag.active)
+        {
+            self.update_content_order_drag(mx);
+        }
+        if self.drag.is_some_and(|drag| drag.active) {
+            self.update_drag(mx);
+        }
         let sdrag = self.stack_drag.take();
         let pressed_stack = self.pressed_stack.take();
         let wdrag = self.widget_drag.take();
@@ -898,7 +902,7 @@ impl DockState {
         if let Some(sdrag) = sdrag
             && sdrag.active
         {
-            self.finish_content_order_drag(sdrag.current_x - sdrag.grab_offset_x);
+            self.finish_content_order_drag(mx - sdrag.grab_offset_x);
             self.update_visuals();
             return;
         }
@@ -1002,7 +1006,7 @@ impl DockState {
                 wv.set_chip_opacity(1.0);
                 wv.bg.hide();
             }
-            self.finish_content_order_drag(wdrag.current_x - wdrag.grab_offset_x);
+            self.finish_content_order_drag(mx - wdrag.grab_offset_x);
             self.update_visuals();
             return;
         }
@@ -1355,7 +1359,7 @@ impl DockState {
             return;
         };
         let pin_target = slot_pin_target(&slot);
-        self.set_dock_pin(&pin_target, !slot.pinned);
+        self.set_dock_pin(idx, &pin_target, !slot.pinned);
     }
 
     /// Matches a live or pinned slot by HWND first, then by executable path

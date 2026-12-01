@@ -452,17 +452,17 @@ fn island_flyout_dispatch_matches_the_registry_for_all_builtins() {
         "clock",
         "weather",
         "audio",
+        "keyboard",
         // Legacy PascalCase spellings resolve to the same widget.
         "SystemStats",
         "QuickSettings",
+        "KeyboardLayout",
         "custom:demo",
         "Custom:Other",
     ] {
         assert!(has_real_widget_flyout(id), "{id} must open its flyout");
     }
     for id in [
-        "keyboard",
-        "KeyboardLayout",
         "aiusage_claude",
         "AiUsageClaude",
         "media",

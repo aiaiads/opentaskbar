@@ -1935,8 +1935,17 @@ fn settings_reload_syncs_widget_and_stack_visuals_before_sizing() {
     let refresh_body = &code[refresh..];
     let refresh_body =
         &refresh_body[..refresh_body.find("\n    fn ").unwrap_or(refresh_body.len())];
-    assert!(refresh_body.contains("let structure_changed = self.sync_widget_visuals()"));
-    assert!(refresh_body.contains("if width_changed || structure_changed"));
+    assert!(refresh_body.contains("let ordering = self.content_order_drag.is_some()"));
+    let sync = refresh_body
+        .find("let structure_changed = !ordering && self.sync_widget_visuals()")
+        .expect("widget structure is reconciled outside an active drag");
+    let resize = refresh_body
+        .find("if width_changed || structure_changed")
+        .expect("size or structure changes resize the dock");
+    let bounds = refresh_body
+        .find("self.sync_window_bounds()")
+        .expect("bounds");
+    assert!(sync < resize && resize < bounds);
 }
 
 #[test]

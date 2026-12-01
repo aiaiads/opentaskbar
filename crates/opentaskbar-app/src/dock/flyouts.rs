@@ -322,7 +322,7 @@ impl DockState {
         for cell in &content {
             match cell.item {
                 layout::ContentItem::App(index) if index < slot_count => {
-                    app_centers[index] = cell.center()
+                    app_centers[index] = cell.center();
                 }
                 layout::ContentItem::Stack(index) => stack_rects[index] = cell.rect,
                 layout::ContentItem::Widget(index) => widget_rects.push((index, cell.rect)),

@@ -6,218 +6,6 @@
 #![allow(clippy::map_unwrap_or)]
 use crate::dock::*;
 
-/// One item in the main scrollable dock strip (apps, folder stacks, and widgets).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum StripItem {
-    App(usize),
-    Stack(usize),
-    Widget(usize),
-}
-
-/// Unified horizontal geometry snapshot for the main dock strip.
-pub(crate) struct StripLayout {
-    pub(crate) slot_centers: Vec<f32>,
-    pub(crate) stack_rects: Vec<DipRect>,
-    pub(crate) widget_rects: Vec<DipRect>,
-    pub(crate) spans: Vec<(StripItem, f32, f32)>,
-}
-
-pub(crate) const STACK_TOKEN_PREFIX: &str = "stack:";
-
-pub(crate) fn stack_order_token(path: &str) -> String {
-    format!("{STACK_TOKEN_PREFIX}{}", path.trim())
-}
-
-pub(crate) fn widget_order_token(id: &str) -> String {
-    format!(
-        "widget:{}",
-        opentaskbar_core::settings::canonical_widget_setting_id(id)
-    )
-}
-
-pub(crate) fn slot_order_token(slot: &DockSlot) -> String {
-    if !slot.launch_path.is_empty() {
-        slot.launch_path.clone()
-    } else if !slot.key.is_empty() {
-        slot.key.clone()
-    } else {
-        slot.label.clone()
-    }
-}
-
-pub(crate) fn has_unified_stack_order(dock_item_order: &[String]) -> bool {
-    dock_item_order.iter().any(|token| {
-        token
-            .get(..STACK_TOKEN_PREFIX.len())
-            .is_some_and(|p| p.eq_ignore_ascii_case(STACK_TOKEN_PREFIX))
-    })
-}
-
-/// Resolves the left-to-right visual order of apps, folder stacks, and widgets from
-/// `dock_item_order`. Preserves the legacy `[Apps..., Stacks..., Widgets...]` order
-/// whenever `dock_item_order` contains no `stack:` tokens (full backward compatibility).
-pub(crate) fn resolve_strip_order(
-    dock_item_order: &[String],
-    app_tokens: &[String],
-    stack_tokens: &[String],
-    widget_tokens: &[String],
-) -> Vec<StripItem> {
-    let total = app_tokens.len() + stack_tokens.len() + widget_tokens.len();
-    if !has_unified_stack_order(dock_item_order) {
-        let mut items = Vec::with_capacity(total);
-        items.extend((0..app_tokens.len()).map(StripItem::App));
-        items.extend((0..stack_tokens.len()).map(StripItem::Stack));
-        items.extend((0..widget_tokens.len()).map(StripItem::Widget));
-        return items;
-    }
-
-    let mut used_app = vec![false; app_tokens.len()];
-    let mut used_stack = vec![false; stack_tokens.len()];
-    let mut used_widget = vec![false; widget_tokens.len()];
-    let mut items = Vec::with_capacity(total);
-
-    for token in dock_item_order {
-        let trimmed = token.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        if let Some(idx) = stack_tokens
-            .iter()
-            .enumerate()
-            .position(|(i, s)| !used_stack[i] && s.eq_ignore_ascii_case(trimmed))
-        {
-            used_stack[idx] = true;
-            items.push(StripItem::Stack(idx));
-            continue;
-        }
-        if let Some(idx) = widget_tokens
-            .iter()
-            .enumerate()
-            .position(|(i, w)| !used_widget[i] && w.eq_ignore_ascii_case(trimmed))
-        {
-            used_widget[idx] = true;
-            items.push(StripItem::Widget(idx));
-            continue;
-        }
-        if let Some(idx) = app_tokens
-            .iter()
-            .enumerate()
-            .position(|(i, a)| !used_app[i] && a.eq_ignore_ascii_case(trimmed))
-        {
-            used_app[idx] = true;
-            items.push(StripItem::App(idx));
-        }
-    }
-
-    // Place any newly opened/unlisted apps right after the last placed app (or at start).
-    let mut app_insert = items
-        .iter()
-        .rposition(|it| matches!(it, StripItem::App(_)))
-        .map_or(0, |pos| pos + 1);
-    for (idx, placed) in used_app.into_iter().enumerate() {
-        if !placed {
-            items.insert(app_insert, StripItem::App(idx));
-            app_insert += 1;
-        }
-    }
-
-    // Place any newly added/unlisted folders after the last placed folder or app.
-    let mut stack_insert = items
-        .iter()
-        .rposition(|it| matches!(it, StripItem::Stack(_)))
-        .or_else(|| items.iter().rposition(|it| matches!(it, StripItem::App(_))))
-        .map_or(0, |pos| pos + 1);
-    for (idx, placed) in used_stack.into_iter().enumerate() {
-        if !placed {
-            items.insert(stack_insert, StripItem::Stack(idx));
-            stack_insert += 1;
-        }
-    }
-
-    // Append any newly enabled/unlisted widgets at the end.
-    for (idx, placed) in used_widget.into_iter().enumerate() {
-        if !placed {
-            items.push(StripItem::Widget(idx));
-        }
-    }
-
-    items
-}
-
-/// Moves `move_item` to `to_index` in the unified strip and returns the updated
-/// `(dock_item_order, stack_folders)` lists for persistence. Returns `None` on no-op.
-pub(crate) fn reorder_unified_dock_item_order(
-    items: &[StripItem],
-    app_tokens: &[String],
-    stack_paths: &[String],
-    widget_tokens: &[String],
-    move_item: StripItem,
-    to_index: usize,
-) -> Option<(Vec<String>, Vec<String>)> {
-    if items.is_empty() {
-        return None;
-    }
-    let from = items.iter().position(|&it| it == move_item)?;
-    let to = to_index.min(items.len() - 1);
-    if from == to {
-        return None;
-    }
-    let mut reordered = items.to_vec();
-    let moved = reordered.remove(from);
-    reordered.insert(to, moved);
-
-    let mut dock_item_order = Vec::with_capacity(reordered.len());
-    let mut stack_folders = Vec::with_capacity(stack_paths.len());
-    for item in reordered {
-        match item {
-            StripItem::App(i) => {
-                if let Some(tok) = app_tokens.get(i).filter(|s| !s.is_empty()) {
-                    dock_item_order.push(tok.clone());
-                }
-            }
-            StripItem::Stack(i) => {
-                if let Some(path) = stack_paths.get(i).filter(|s| !s.trim().is_empty()) {
-                    dock_item_order.push(stack_order_token(path));
-                    stack_folders.push(path.clone());
-                }
-            }
-            StripItem::Widget(i) => {
-                if let Some(tok) = widget_tokens.get(i).filter(|s| !s.is_empty()) {
-                    dock_item_order.push(tok.clone());
-                }
-            }
-        }
-    }
-    Some((dock_item_order, stack_folders))
-}
-
-/// Updates the relative order of app tokens inside an existing unified `dock_item_order`
-/// without moving any `stack:` or `widget:` entries out of their positions.
-pub(crate) fn sync_unified_order_category(
-    dock_item_order: &mut Vec<String>,
-    new_category_tokens: &[String],
-    is_category: impl Fn(&str) -> bool,
-) {
-    if !has_unified_stack_order(dock_item_order) || new_category_tokens.is_empty() {
-        return;
-    }
-    let mut cat_iter = new_category_tokens.iter();
-    let mut next = Vec::with_capacity(dock_item_order.len().max(new_category_tokens.len()));
-    for token in dock_item_order.iter() {
-        if is_category(token) {
-            if let Some(replacement) = cat_iter.next() {
-                next.push(replacement.clone());
-            }
-        } else {
-            next.push(token.clone());
-        }
-    }
-    for remaining in cat_iter {
-        next.push(remaining.clone());
-    }
-    *dock_item_order = next;
-}
-
 /// Foreground is live state, not a property of a cached enumeration.
 fn refresh_foreground_flags(windows: &mut [RunningWindow], foreground: usize) {
     for window in windows {
@@ -1115,6 +903,7 @@ impl DockState {
             .get(idx)
             .copied()
             .unwrap_or(sm.apps_start_x)
+            + self.slots.get(idx).map_or(0.0, |slot| slot.slide_x)
     }
 
     /// Draw, hit-test and the Start anchor all resolve the same center. `End`
@@ -1209,7 +998,12 @@ impl DockState {
         let mut widget_rects = Vec::with_capacity(self.widget_visuals.len());
         for cell in self.content_cells(&sm, pill_top, pill_h, now, false) {
             if let layout::ContentItem::Widget(index) = cell.item {
-                widget_rects.push((self.widget_visuals[index].id, cell.rect));
+                let widget = &self.widget_visuals[index];
+                let (left, top, right, bottom) = cell.rect;
+                widget_rects.push((
+                    widget.id,
+                    (left + widget.slide_x, top, right + widget.slide_x, bottom),
+                ));
             }
         }
         let gap = widget_gap(&self.settings);
@@ -1242,7 +1036,12 @@ impl DockState {
         }
         let (_, pill_top, _, pill_h) = self.live_pill_geometry();
         let sm = self.live_scroll_metrics();
-        self.stack_rects_in(&sm, pill_top, pill_h)
+        let mut rects = self.stack_rects_in(&sm, pill_top, pill_h);
+        for (rect, stack) in rects.iter_mut().zip(&self.stack_visuals) {
+            rect.0 += stack.slide_x;
+            rect.2 += stack.slide_x;
+        }
+        rects
     }
 
     pub(crate) fn stack_rects_in(
@@ -1291,7 +1090,7 @@ impl DockState {
         } else {
             icon_size
         };
-        let rects = self.stack_rects_in(&sm, pill_top, pill_h);
+        let rects = self.stack_rects_dips();
         for (idx, &(l, _, r, _)) in rects.iter().enumerate() {
             if mx < l || mx > r {
                 continue;
@@ -1662,7 +1461,7 @@ impl DockState {
                 continue;
             }
             let dim = artwork_size * slot.scale;
-            let cx = centers[idx];
+            let cx = centers[idx] + slot.slide_x;
             let lift = self.slot_lift(slot);
             let top = icon_base_bottom - lift - (icon_size * slot.scale + dim) * 0.5;
             if mx >= cx - dim * 0.5 && mx <= cx + dim * 0.5 && my >= top && my <= icon_base_bottom {
@@ -1670,7 +1469,7 @@ impl DockState {
             }
         }
         if !self.stack_visuals.is_empty() {
-            let stack_rects = self.stack_rects_in(&sm, pill_top, pill_h);
+            let stack_rects = self.stack_rects_dips();
             for (sv, &(l, _, r, _)) in self.stack_visuals.iter().zip(stack_rects.iter()) {
                 let scale = sv.scale.max(1.0);
                 let dim = artwork_size * scale;
@@ -1711,10 +1510,8 @@ impl DockState {
             let dim = artwork * slot.scale;
             let icon_bottom = bottom - self.slot_lift(slot);
             let top = icon_bottom - (icon_size * slot.scale + dim) * 0.5;
-            mx >= centers[idx] - dim * 0.5
-                && mx <= centers[idx] + dim * 0.5
-                && my >= top
-                && my <= icon_bottom
+            let center = centers[idx] + slot.slide_x;
+            mx >= center - dim * 0.5 && mx <= center + dim * 0.5 && my >= top && my <= icon_bottom
         })
     }
 
@@ -1748,23 +1545,38 @@ impl DockState {
         if mx < sm.vp_left || mx > sm.vp_right {
             return None;
         }
-        let base = self.size_profile().cell;
-        let gap = slot_gap(&self.settings);
-        let max_dist = (base + gap) * 0.55;
-        let centers = self.slot_centers(&sm, false);
-        let widths = self.slot_widths(Instant::now());
-        self.slots
+        let now = Instant::now();
+        let (_, top, _, height) = self.live_pill_geometry_at(now);
+        let cells = self.content_cells(&sm, top, height, now, false);
+        // A mixed neighbor is not an app's clickable padding, even when the
+        // app and widget use different widths or are still sliding.
+        for cell in &cells {
+            let offset = match cell.item {
+                layout::ContentItem::Stack(index) => self.stack_visuals[index].slide_x,
+                layout::ContentItem::Widget(index) => self.widget_visuals[index].slide_x,
+                layout::ContentItem::Start => 0.0,
+                layout::ContentItem::App(_) => continue,
+            };
+            if mx >= cell.rect.0 + offset && mx <= cell.rect.2 + offset {
+                return None;
+            }
+        }
+        let padding = slot_gap(&self.settings) * 0.5;
+        cells
             .iter()
-            .enumerate()
-            .filter(|(_, slot)| !slot.is_exiting())
-            .map(|(i, _)| {
-                let cx = centers[i];
-                (i, cx, (mx - cx).abs())
+            .filter_map(|cell| {
+                let layout::ContentItem::App(index) = cell.item else {
+                    return None;
+                };
+                let slot = &self.slots[index];
+                let offset = slot.slide_x;
+                (!slot.is_exiting()
+                    && mx >= cell.rect.0 + offset - padding
+                    && mx <= cell.rect.2 + offset + padding)
+                    .then_some((index, (mx - cell.center() - offset).abs()))
             })
-            .filter(|(_, cx, _)| *cx >= sm.vp_left - base * 0.4 && *cx <= sm.vp_right + base * 0.4)
-            .min_by(|a, b| a.2.total_cmp(&b.2))
-            .filter(|(index, _, d)| *d <= max_dist.max(widths[*index] * 0.55))
-            .map(|(i, _, _)| i)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(index, _)| index)
     }
 
     /// Resting (unmagnified, unshifted) center of slot `idx` (P1-4 keyboard

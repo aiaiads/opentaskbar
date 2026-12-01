@@ -1034,78 +1034,77 @@ pub fn refresh_media_session(cache: &Arc<Mutex<MediaSessionSnapshot>>, force: bo
         .spawn(move || {
             let guard = guard;
             use windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager;
-            let next = match GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
-                .and_then(|op| op.join())
+            let next = if let Ok(manager) =
+                GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
+                    .and_then(|op| op.join())
             {
-                Ok(manager) => {
-                    let active_sessions = enumerate_smtc_sessions(&manager);
-                    let session = select_smtc_session(&manager);
-                    sync_smtc_event_subscriptions(
-                        &manager,
-                        session.as_ref(),
-                        &guard.0,
-                        previous.refresh_generation,
-                    );
-                    let mut next = if let Some(active) = session.as_ref() {
-                        if let Some(queried) = query_smtc_session(active, &previous) {
-                            queried
-                        } else {
-                            // A live SMTC session transiently failed TryGetMediaPropertiesAsync
-                            // or briefly returned empty strings during an update. Preserve the
-                            // previous snapshot within TTL rather than wiping the timeline to 0.
-                            let same_source = active
-                                .SourceAppUserModelId()
-                                .map(|s| s.to_string())
-                                .is_ok_and(|src| !src.is_empty() && src == previous.source_app_id);
-                            if same_source && !previous.title.is_empty() {
-                                let mut snapshot =
-                                    guard.0.lock().unwrap_or_else(|e| e.into_inner());
-                                if snapshot.refresh_generation == previous.refresh_generation {
-                                    snapshot.session_query_failed_at(Instant::now());
-                                }
-                                return;
-                            }
-                            MediaSessionSnapshot::default()
-                        }
+                let active_sessions = enumerate_smtc_sessions(&manager);
+                let session = select_smtc_session(&manager);
+                sync_smtc_event_subscriptions(
+                    &manager,
+                    session.as_ref(),
+                    &guard.0,
+                    previous.refresh_generation,
+                );
+                let mut next = if let Some(active) = session.as_ref() {
+                    if let Some(queried) = query_smtc_session(active, &previous) {
+                        queried
                     } else {
+                        // A live SMTC session transiently failed TryGetMediaPropertiesAsync
+                        // or briefly returned empty strings during an update. Preserve the
+                        // previous snapshot within TTL rather than wiping the timeline to 0.
+                        let same_source = active
+                            .SourceAppUserModelId()
+                            .map(|s| s.to_string())
+                            .is_ok_and(|src| !src.is_empty() && src == previous.source_app_id);
+                        if same_source && !previous.title.is_empty() {
+                            let mut snapshot = guard.0.lock().unwrap_or_else(|e| e.into_inner());
+                            if snapshot.refresh_generation == previous.refresh_generation {
+                                snapshot.session_query_failed_at(Instant::now());
+                            }
+                            drop(snapshot);
+                            return;
+                        }
                         MediaSessionSnapshot::default()
+                    }
+                } else {
+                    MediaSessionSnapshot::default()
+                };
+                next.active_sessions = active_sessions;
+                // LibreWolf can publish a frozen SMTC timeline. Strictly gate the UIA
+                // scan on LibreWolf so `EnumProcesses` + UIA never runs for Spotify,
+                // Chrome, Edge, Firefox, or any other player.
+                if !next.title.is_empty()
+                    && is_librewolf_source(&next.source_app_id)
+                    && let Some((pos, dur)) = crate::widgets::media_ext::librewolf_timeline(
+                        &next.source_app_id,
+                        &next.title,
+                    )
+                {
+                    next.position_secs_f64 = pos.max(0.0);
+                    next.duration_secs_f64 = dur.max(0.0);
+                    next.position_secs = pos.floor().max(0.0) as u64;
+                    next.duration_secs = dur.round().max(0.0) as u64;
+                    next.start_secs_f64 = 0.0;
+                    next.timeline_status = if dur > 0.0 {
+                        TimelineStatus::Ready
+                    } else {
+                        TimelineStatus::Unknown
                     };
-                    next.active_sessions = active_sessions;
-                    // LibreWolf can publish a frozen SMTC timeline. Strictly gate the UIA
-                    // scan on LibreWolf so `EnumProcesses` + UIA never runs for Spotify,
-                    // Chrome, Edge, Firefox, or any other player.
-                    if !next.title.is_empty()
-                        && is_librewolf_source(&next.source_app_id)
-                        && let Some((pos, dur)) = crate::widgets::media_ext::librewolf_timeline(
-                            &next.source_app_id,
-                            &next.title,
-                        )
-                    {
-                        next.position_secs_f64 = pos.max(0.0);
-                        next.duration_secs_f64 = dur.max(0.0);
-                        next.position_secs = pos.floor().max(0.0) as u64;
-                        next.duration_secs = dur.round().max(0.0) as u64;
-                        next.start_secs_f64 = 0.0;
-                        next.timeline_status = if dur > 0.0 {
-                            TimelineStatus::Ready
-                        } else {
-                            TimelineStatus::Unknown
-                        };
-                        next.timeline_updated_100ns = None;
-                        next.timeline_updated_at = None;
-                    }
-                    if select_smtc_session(&manager) != session {
-                        return;
-                    }
-                    next
+                    next.timeline_updated_100ns = None;
+                    next.timeline_updated_at = None;
                 }
-                Err(_) => {
-                    let mut snapshot = guard.0.lock().unwrap_or_else(|e| e.into_inner());
-                    if snapshot.refresh_generation == previous.refresh_generation {
-                        snapshot.session_query_failed_at(Instant::now());
-                    }
+                if select_smtc_session(&manager) != session {
                     return;
                 }
+                next
+            } else {
+                let mut snapshot = guard.0.lock().unwrap_or_else(|e| e.into_inner());
+                if snapshot.refresh_generation == previous.refresh_generation {
+                    snapshot.session_query_failed_at(Instant::now());
+                }
+                drop(snapshot);
+                return;
             };
             let retry_delay = {
                 let mut snapshot = guard.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -1505,11 +1504,11 @@ mod smtc_policy_tests {
         assert!(!snap.can_seek);
         let mut absent = snap.clone();
         absent.publish_at(MediaSessionSnapshot::default(), first_failure);
-        assert!(absent.title.is_empty());
+        assert_eq!(absent.title, "");
         snap.session_query_failed_at(
             first_failure + TIMELINE_PRESERVE_TTL + Duration::from_secs(1),
         );
-        assert!(snap.title.is_empty());
+        assert_eq!(snap.title, "");
     }
 
     #[test]

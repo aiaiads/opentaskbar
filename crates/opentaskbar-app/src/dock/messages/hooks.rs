@@ -238,7 +238,7 @@ impl DockState {
         }
     }
 
-    pub(crate) fn set_dock_pin(&mut self, path: &str, pinned: bool) {
+    pub(crate) fn set_dock_pin(&mut self, slot_index: usize, path: &str, pinned: bool) {
         if pinned && pins::pin_from_path(path).is_none() {
             tray::show_action_error(
                 self.hwnd,
@@ -248,6 +248,49 @@ impl DockState {
         }
         let settings_path = settings::settings_path();
         let mut next = settings::load_from(&settings_path);
+        // Pinning changes persistence, not visual placement. Capture the current
+        // mixed order before changing the backing slot's identity.
+        let cells = self.movable_content_cells();
+        let visible: Vec<String> = cells.iter().map(|cell| cell.token.clone()).collect();
+        if let Some((position, cell)) = cells
+            .iter()
+            .enumerate()
+            .find(|(_, cell)| cell.item == layout::ContentItem::App(slot_index))
+            && let Some(slot) = self.slots.get(slot_index)
+            && slot.group_index.is_none()
+            && slot.pinned != pinned
+        {
+            let replacement = if pinned {
+                Some(path.to_owned())
+            } else {
+                slot.windows.iter().find_map(|window| {
+                    self.running_windows
+                        .iter()
+                        .find(|tracked| tracked.hwnd == window.hwnd && tracked.pid == window.pid)
+                        .map(|tracked| {
+                            running_group_key(tracked, layout::aggregate_by_executable_path(&next))
+                        })
+                })
+            };
+            if let Some(replacement) = replacement {
+                let mut order = layout::move_content_token(
+                    &next.dock_item_order,
+                    &visible,
+                    &cell.token,
+                    position,
+                );
+                if !layout::content_token_matches(&cell.token, &replacement) {
+                    order.retain(|token| !layout::content_token_matches(token, &replacement));
+                    if let Some(token) = order
+                        .iter_mut()
+                        .find(|token| layout::content_token_matches(token, &cell.token))
+                    {
+                        *token = replacement;
+                    }
+                }
+                next.dock_item_order = order;
+            }
+        }
         let (add, remove) = if pinned {
             (&mut next.user_pinned_apps, &mut next.user_unpinned_apps)
         } else {

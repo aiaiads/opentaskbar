@@ -1673,6 +1673,114 @@ fn mixed_content_order_preserves_width_and_reserved_start() {
 }
 
 #[test]
+fn partial_order_places_new_apps_and_folders_before_widgets() {
+    let make = |item, token: &str, left| ContentCell {
+        item,
+        token: token.to_owned(),
+        rect: (left, 0.0, left + 40.0, 40.0),
+    };
+    let cells = vec![
+        make(ContentItem::App(0), "exe:a.exe", 0.0),
+        make(ContentItem::App(1), "b.exe", 44.0),
+        make(ContentItem::Stack(0), "stack:docs", 88.0),
+        make(ContentItem::Widget(0), "widget:Clock", 132.0),
+        make(ContentItem::Widget(1), "widget:Audio", 176.0),
+    ];
+    let placed = ordered_content_cells(cells, &["Widget:clock".to_owned()]);
+    assert_eq!(
+        placed.iter().map(|cell| cell.item).collect::<Vec<_>>(),
+        [
+            ContentItem::App(0),
+            ContentItem::App(1),
+            ContentItem::Stack(0),
+            ContentItem::Widget(0),
+            ContentItem::Widget(1),
+        ]
+    );
+}
+
+#[test]
+fn custom_mixed_order_survives_new_items_and_legacy_app_tokens() {
+    let make = |item, token: &str, left| ContentCell {
+        item,
+        token: token.to_owned(),
+        rect: (left, 0.0, left + 40.0, 40.0),
+    };
+    let cells = vec![
+        make(ContentItem::App(0), "exe:a.exe", 0.0),
+        make(ContentItem::App(1), "b.exe", 44.0),
+        make(ContentItem::App(2), "c.exe", 88.0),
+        make(ContentItem::Stack(0), "stack:docs", 132.0),
+        make(ContentItem::Widget(0), "widget:Clock", 176.0),
+        make(ContentItem::Widget(1), "widget:Audio", 220.0),
+    ];
+    let order = vec![
+        "a.exe".to_owned(),
+        "widget:Clock".to_owned(),
+        "b.exe".to_owned(),
+    ];
+    let placed = ordered_content_cells(cells, &order);
+    assert_eq!(
+        placed.iter().map(|cell| cell.item).collect::<Vec<_>>(),
+        [
+            ContentItem::App(0),
+            ContentItem::Widget(0),
+            ContentItem::App(1),
+            ContentItem::App(2),
+            ContentItem::Stack(0),
+            ContentItem::Widget(1),
+        ]
+    );
+}
+
+#[test]
+fn order_tokens_match_pin_and_running_identities_without_merging_distinct_aumids() {
+    assert!(content_token_matches(
+        "C:\\Apps\\a.exe",
+        "exe:c:\\apps\\a.exe"
+    ));
+    assert!(content_token_matches(
+        "shell:AppsFolder\\App!Main",
+        "aumid:app!main"
+    ));
+    assert!(!content_token_matches("aumid:app!main", "aumid:app!other"));
+    assert!(!content_token_matches("stack:a.exe", "exe:a.exe"));
+}
+
+#[test]
+fn mixed_move_canonicalizes_legacy_aliases_and_keeps_hidden_tokens() {
+    let visible = ["exe:a.exe", "widget:Clock", "b.exe", "stack:docs"].map(str::to_owned);
+    let saved = ["a.exe", "widget:Weather", "widget:clock", "b.exe"].map(str::to_owned);
+    let next = move_content_token(&saved, &visible, "widget:Clock", 3);
+    assert_eq!(
+        next,
+        [
+            "exe:a.exe",
+            "widget:Weather",
+            "b.exe",
+            "widget:Clock",
+            "stack:docs"
+        ]
+    );
+    let next = move_content_token(
+        &next,
+        &["exe:a.exe", "b.exe", "widget:Clock", "stack:docs"].map(str::to_owned),
+        "widget:Clock",
+        0,
+    );
+    assert_eq!(
+        next,
+        [
+            "widget:Clock",
+            "widget:Weather",
+            "exe:a.exe",
+            "b.exe",
+            "stack:docs"
+        ]
+    );
+}
+
+#[test]
 fn expanding_pill_keeps_its_center_at_every_width() {
     let window_width = 800.0;
     for width in [200.0, 350.0, 500.0, 800.0] {
