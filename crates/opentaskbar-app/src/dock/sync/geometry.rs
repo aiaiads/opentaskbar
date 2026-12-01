@@ -58,6 +58,13 @@ impl DockState {
             self.running_windows
                 .retain(|window| tracker::is_on_current_desktop(window.hwnd));
         }
+        // A worker snapshot may have been captured before the latest activation.
+        // Read the live HWND on every reconciliation, even when reusing the cache.
+        // SAFETY: GetForegroundWindow only reads the current foreground HWND.
+        let foreground = unsafe { GetForegroundWindow() } as usize;
+        for window in &mut self.running_windows {
+            window.is_foreground = window.hwnd == foreground;
+        }
         let mut next = build_slots_for(
             &self.pins,
             &self.running_windows,
