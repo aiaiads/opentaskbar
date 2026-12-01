@@ -1942,7 +1942,9 @@ fn settings_reload_syncs_widget_and_stack_visuals_before_sizing() {
     let resize = refresh_body
         .find("if width_changed || structure_changed")
         .expect("size or structure changes resize the dock");
-    let bounds = refresh_body.find("self.sync_window_bounds()").expect("bounds");
+    let bounds = refresh_body
+        .find("self.sync_window_bounds()")
+        .expect("bounds");
     assert!(sync < resize && resize < bounds);
 }
 
