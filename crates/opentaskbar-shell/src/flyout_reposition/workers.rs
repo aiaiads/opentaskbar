@@ -31,9 +31,8 @@ use super::geometry::{
 use super::model::{
     ANCHOR_ATTEMPT, ANCHOR_VALID, ANCHORED, ANCHORED_HWND, ATTEMPT_DELAY_MS, ATTEMPTS, Anchor,
     CONTROL_CENTER_ATTEMPTS, CONTROL_CENTER_DELAY_MS, CONTROL_CENTER_REASSERT_MS, FlyoutKind,
-    PANEL_REANCHOR_CHECK_INTERVAL, SEARCH_ATTEMPTS, SEARCH_DELAY_MS,
-    SEARCH_REANCHOR_CHECK_INTERVAL, SEARCH_REANCHOR_RETRY_INTERVAL, SEARCH_SETTLE_DELAY_MS,
-    SEARCH_SETTLE_FRAMES,
+    SEARCH_ATTEMPTS, SEARCH_DELAY_MS, SEARCH_REANCHOR_CHECK_INTERVAL,
+    SEARCH_REANCHOR_RETRY_INTERVAL, SEARCH_SETTLE_DELAY_MS, SEARCH_SETTLE_FRAMES,
 };
 use super::state::{
     bump_generation, cancelled, clear_anchor_state, generation_for, is_enabled, mark_closed,
@@ -179,11 +178,9 @@ impl Drop for PendingGuard {
 /// Journals a settled original rect. The second sample prevents an entrance
 /// animation frame from being recorded; `flyout_writer::remember` enforces the
 /// >= 100x100 size gate.
-fn journal_original(hwnd: usize, pid: u32, canvas: bool, work: Anchor) {
+fn journal_original(hwnd: usize, pid: u32, canvas: bool, work: Anchor) -> Option<Position> {
     thread::sleep(Duration::from_millis(30));
-    let Some(rect) = window_rect(hwnd) else {
-        return;
-    };
+    let rect = window_rect(hwnd)?;
     let width = rect.right - rect.left;
     let height = rect.bottom - rect.top;
     let (left, top) = if canvas {
@@ -192,6 +189,7 @@ fn journal_original(hwnd: usize, pid: u32, canvas: bool, work: Anchor) {
         (rect.left, rect.top)
     };
     flyout_writer::remember(hwnd, pid, left, top, width, height);
+    Some((left, top))
 }
 fn flyout_worker(
     kind: FlyoutKind,
@@ -259,7 +257,12 @@ fn start_worker(
         let canvas = is_full_screen_canvas(width, work.width());
         // Journal the *original* settled position before the first move. The
         // writer rejects rects smaller than 100x100 (animation frames).
-        journal_original(hwnd, pid, canvas, work);
+        let fallback_original = if canvas {
+            (work.left, work.top)
+        } else {
+            (rect.left, rect.top)
+        };
+        let original = journal_original(hwnd, pid, canvas, work).unwrap_or(fallback_original);
 
         // The Windows 11 HWND is a canvas, not the actual Start panel.
         // Never move it to a nominal origin and then chase its visible panel.
@@ -271,7 +274,7 @@ fn start_worker(
             anchor,
             edge,
             work,
-            original: (rect.left, rect.top),
+            original,
         };
         monitor_while_open(hwnd, token, writer_token, placement);
         return;
@@ -359,14 +362,15 @@ fn visible_start_panel_rect(automation: &IUIAutomation, hwnd: usize, host: RECT)
 // Stable observations prevent delayed UIA rectangles from accumulating a
 // relative displacement. Never chase Explorer for the lifetime of Start.
 const START_PLACEMENT_TIMEOUT: Duration = Duration::from_secs(3);
+const START_PLACEMENT_POLL_INTERVAL: Duration = Duration::from_millis(40);
+const MONITOR_POLL_INTERVAL: Duration = Duration::from_millis(100);
 const START_CORRECTION_LIMIT: u8 = 3;
 const START_POSITION_TOLERANCE: u32 = 2;
 
 type Position = (i32, i32);
 
 fn positions_near(a: Position, b: Position) -> bool {
-    a.0.abs_diff(b.0) <= START_POSITION_TOLERANCE
-        && a.1.abs_diff(b.1) <= START_POSITION_TOLERANCE
+    a.0.abs_diff(b.0) <= START_POSITION_TOLERANCE && a.1.abs_diff(b.1) <= START_POSITION_TOLERANCE
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -385,12 +389,12 @@ struct CorrectionBudget {
 
 impl CorrectionBudget {
     fn observe(&mut self, current: Position, target: Position) -> Correction {
-        let stable = self
-            .previous
-            .replace((current, target))
-            .is_some_and(|(old_current, old_target)| {
-                positions_near(old_current, current) && positions_near(old_target, target)
-            });
+        let stable =
+            self.previous
+                .replace((current, target))
+                .is_some_and(|(old_current, old_target)| {
+                    positions_near(old_current, current) && positions_near(old_target, target)
+                });
         if !stable {
             return Correction::Wait;
         }
@@ -460,7 +464,13 @@ fn start_target(
 
 /// Complete the attempt only after observing a stable, aligned panel. A
 /// successful SetWindowPos alone does not establish that Start is aligned.
-fn finish_start_placement(hwnd: usize, token: u64, writer_token: u64, aligned: bool) -> bool {
+fn finish_start_placement(
+    hwnd: usize,
+    token: u64,
+    writer_token: u64,
+    aligned: bool,
+    moves: u8,
+) -> bool {
     let _queue = reposition_queue(FlyoutKind::Start);
     if cancelled(FlyoutKind::Start, token, writer_token) {
         return false;
@@ -473,20 +483,32 @@ fn finish_start_placement(hwnd: usize, token: u64, writer_token: u64, aligned: b
     } else {
         clear_anchor_state();
     }
-    log::result("StartAnchor", "placement-verified", aligned, aligned, &[]);
+    let pos = window_rect(hwnd).map_or_else(
+        || "unknown".to_owned(),
+        |rect| format!("{},{}", rect.left, rect.top),
+    );
+    log::result(
+        "StartAnchor",
+        "placement-verified",
+        aligned,
+        aligned,
+        &[
+            ("hwnd", format!("{hwnd:#x}")),
+            ("moves", moves.to_string()),
+            ("pos", pos),
+        ],
+    );
     true
 }
 
 /// After the bounded positioning pass, only monitor liveness and Search.
 /// The Start host is never moved again until a new open session is scheduled.
-fn monitor_while_open(
-    hwnd: usize,
-    token: u64,
-    writer_token: u64,
-    placement: StartPlacement,
-) {
+fn monitor_while_open(hwnd: usize, token: u64, writer_token: u64, placement: StartPlacement) {
     let StartPlacement {
-        anchor, edge, mut work, original,
+        anchor,
+        edge,
+        mut work,
+        original,
     } = placement;
     let _apartment = AutomationApartment::initialize();
     let mut automation = _apartment.as_ref().and_then(|_| {
@@ -496,13 +518,22 @@ fn monitor_while_open(
     let deadline = Instant::now() + START_PLACEMENT_TIMEOUT;
     let mut budget = CorrectionBudget::default();
     let mut positioning = true;
+    let mut first_tick = true;
     let mut misses = 0u8;
     let mut last_search_hwnd = 0usize;
     let mut last_search_reanchor = None;
     let mut next_search_check = Instant::now();
     let mut next_panel_check = Instant::now();
     loop {
-        thread::sleep(Duration::from_millis(100));
+        if first_tick {
+            first_tick = false;
+        } else {
+            thread::sleep(if positioning {
+                START_PLACEMENT_POLL_INTERVAL
+            } else {
+                MONITOR_POLL_INTERVAL
+            });
+        }
         if cancelled(FlyoutKind::Start, token, writer_token) {
             return;
         }
@@ -510,7 +541,7 @@ fn monitor_while_open(
             misses = 0;
             let now = Instant::now();
             if positioning && now >= next_panel_check {
-                next_panel_check = now + PANEL_REANCHOR_CHECK_INTERVAL;
+                next_panel_check = now + START_PLACEMENT_POLL_INTERVAL;
                 work = work_area(anchor);
                 let correction = if now >= deadline {
                     Correction::Exhausted
@@ -539,15 +570,31 @@ fn monitor_while_open(
                 match correction {
                     Correction::Wait => {}
                     Correction::Move((x, y)) => {
-                        let _ = apply_position(hwnd, x, y);
+                        if !apply_position(hwnd, x, y) {
+                            log::result(
+                                "StartAnchor",
+                                "move-failed",
+                                false,
+                                false,
+                                &[
+                                    ("hwnd", format!("{hwnd:#x}")),
+                                    ("x", x.to_string()),
+                                    ("y", y.to_string()),
+                                    ("moves", budget.moves.to_string()),
+                                ],
+                            );
+                        }
                     }
                     Correction::Aligned | Correction::Exhausted => {
                         let aligned = correction == Correction::Aligned;
-                        if !aligned && budget.moves > 0 {
-                            // Best-effort rollback once, never a second retry loop.
-                            let _ = apply_position(hwnd, original.0, original.1);
+                        if !aligned
+                            && budget.moves > 0
+                            && !apply_position(hwnd, original.0, original.1)
+                        {
+                            log::info("StartAnchor rollback SetWindowPos failed.");
                         }
-                        if !finish_start_placement(hwnd, token, writer_token, aligned) {
+                        if !finish_start_placement(hwnd, token, writer_token, aligned, budget.moves)
+                        {
                             return;
                         }
                         positioning = false;
