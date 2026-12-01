@@ -168,13 +168,11 @@ pub fn group_content_width(widths: &[f32], group: &[usize], gap: f32) -> f32 {
     chips + gap * group.len().saturating_sub(1) as f32
 }
 
-/// Width of each symmetric control cluster (`‹` on the left, `›` + expand on the right).
-/// Both sides reserve the same width so the content is always centered.
-pub fn island_side_cluster_dips(has_paging: bool, has_expand: bool) -> f32 {
-    let nav = if has_paging { NAV_BUTTON_DIPS } else { 0.0 };
-    let expand = if has_expand { EXPAND_BUTTON_DIPS } else { 0.0 };
-    // Left: `‹`. Right: `›` + expand. The wider side sets both.
-    nav + expand
+/// Width of each symmetric control cluster (`pin` on the left, `expand` on the right).
+/// Paging uses drag/scroll/dots rather than arrow buttons. Both sides reserve the
+/// same width so the content is always centered.
+pub fn island_side_cluster_dips(_has_paging: bool, has_expand: bool) -> f32 {
+    if has_expand { EXPAND_BUTTON_DIPS } else { 0.0 }
 }
 
 /// Compact island width for `content_dips` of chips: symmetric padding and clusters.
@@ -245,15 +243,44 @@ pub fn island_header_layout_with_controls(
     has_expand: bool,
     controls_visible: bool,
 ) -> IslandHeaderLayout {
+    island_header_layout_for_height(
+        width_dips,
+        header_h,
+        header_h,
+        page_count,
+        current_page,
+        has_expand,
+        controls_visible,
+    )
+}
+
+/// Computes header controls and page dots for a capsule of `total_h` DIPs.
+/// In compact mode (`total_h <= header_h`) page dots sit below the chips inside
+/// the header; when expanded (`total_h > header_h`) the dots move to the bottom
+/// edge of the capsule so the header chip stays vertically centered.
+pub fn island_header_layout_for_height(
+    width_dips: f32,
+    header_h: f32,
+    total_h: f32,
+    page_count: usize,
+    current_page: usize,
+    has_expand: bool,
+    controls_visible: bool,
+) -> IslandHeaderLayout {
     let width = if width_dips.is_finite() {
         width_dips.max(1.0)
     } else {
-        MIN_COMPACT_WIDTH_DIPS
+        FIXED_WIDTH_DIPS
     };
     let header_h = if header_h.is_finite() && header_h > 8.0 {
         header_h
     } else {
         COMPACT_HEIGHT_DIPS
+    };
+    let total_h = if total_h.is_finite() && total_h > header_h {
+        total_h
+    } else {
+        header_h
     };
     let has_paging = page_count > 1;
     let show_controls = controls_visible;
@@ -263,37 +290,26 @@ pub fn island_header_layout_with_controls(
     let content_right = (width - HEADER_PAD_X_DIPS - side - gap).max(content_left + 1.0);
     let btn_h = 32.0_f32.min(header_h - 8.0);
     let btn_top = (header_h - btn_h) * 0.5;
-    let prev = (has_paging && show_controls).then_some((
+    let prev = None;
+    let pin = (has_expand && show_controls).then_some((
         HEADER_PAD_X_DIPS,
         btn_top,
-        HEADER_PAD_X_DIPS + NAV_BUTTON_DIPS,
+        HEADER_PAD_X_DIPS + EXPAND_BUTTON_DIPS,
         btn_top + btn_h,
     ));
-    let pin = (has_expand && show_controls).then(|| {
-        let left = HEADER_PAD_X_DIPS + if has_paging { NAV_BUTTON_DIPS } else { 0.0 };
-        (left, btn_top, left + EXPAND_BUTTON_DIPS, btn_top + btn_h)
-    });
-    let mut right_x = width - HEADER_PAD_X_DIPS;
-    let expand = (has_expand && show_controls).then(|| {
-        let rect = (
-            right_x - EXPAND_BUTTON_DIPS,
-            btn_top,
-            right_x,
-            btn_top + btn_h,
-        );
-        right_x -= EXPAND_BUTTON_DIPS;
-        rect
-    });
-    let next = (has_paging && show_controls).then_some((
-        right_x - NAV_BUTTON_DIPS,
+    let right_x = width - HEADER_PAD_X_DIPS;
+    let expand = (has_expand && show_controls).then_some((
+        right_x - EXPAND_BUTTON_DIPS,
         btn_top,
         right_x,
         btn_top + btn_h,
     ));
+    let next = None;
 
-    // Dots sit under the chips, so paged chips ride high while the dots exist.
-    // With controls hidden there is nothing under them: center the chip instead.
-    let (chip_top, chip_h) = if has_paging {
+    let dots_at_bottom = total_h > header_h + 1.0;
+    // Dots sit under the chips in compact mode; when expanded they move to the
+    // bottom edge of the capsule so the header chip can stay vertically centered.
+    let (chip_top, chip_h) = if has_paging && !dots_at_bottom {
         let h = PAGED_CHIP_H_DIPS.min(header_h - 12.0);
         if show_controls {
             (4.0, h)
@@ -315,8 +331,16 @@ pub fn island_header_layout_with_controls(
         let total_w = ACTIVE_DOT_W_DIPS
             + DOT_DIPS * (visible - 1) as f32
             + DOT_GAP_DIPS * (visible - 1) as f32;
-        let mut x = (content_left + content_right - total_w) * 0.5;
-        let cy = header_h - 7.0;
+        let mut x = if dots_at_bottom {
+            (width - total_w) * 0.5
+        } else {
+            (content_left + content_right - total_w) * 0.5
+        };
+        let cy = if dots_at_bottom {
+            total_h - 9.0
+        } else {
+            header_h - 7.0
+        };
         for page in first..first + visible {
             let w = if page == current {
                 ACTIVE_DOT_W_DIPS

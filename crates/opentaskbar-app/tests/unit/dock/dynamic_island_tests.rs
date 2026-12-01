@@ -631,25 +631,50 @@ fn single_widget_header_is_centered_without_a_dead_gutter() {
 }
 
 #[test]
-fn paged_header_has_symmetric_arrows_and_clickable_dots() {
-    let width = island_width_for_content(200.0, true, true);
-    let layout = island_header_layout(width, COMPACT_HEIGHT_DIPS, 4, 2, true);
-    let prev = layout.prev.expect("prev arrow");
-    let next = layout.next.expect("next arrow");
-    assert!((prev.2 - prev.0 - NAV_BUTTON_DIPS).abs() < 0.01);
-    assert!((next.2 - next.0 - NAV_BUTTON_DIPS).abs() < 0.01);
+fn paged_header_has_no_nav_arrows_and_moves_dots_to_bottom_when_expanded() {
+    let width = FIXED_WIDTH_DIPS;
+    let compact = island_header_layout(width, COMPACT_HEIGHT_DIPS, 4, 2, true);
+    assert!(compact.prev.is_none() && compact.next.is_none());
+    assert!(compact.pin.is_some() && compact.expand.is_some());
     assert!(
-        (layout.content_left - (width - layout.content_right)).abs() < 0.01,
+        (compact.content_left - (width - compact.content_right)).abs() < 0.01,
         "content stays centered"
     );
-    assert_eq!(layout.dots.len(), 4);
-    let active = layout.dots.iter().find(|(page, _)| *page == 2).unwrap().1;
+    assert_eq!(compact.dots.len(), 4);
+    let active = compact.dots.iter().find(|(page, _)| *page == 2).unwrap().1;
     assert!((active.2 - active.0 - ACTIVE_DOT_W_DIPS).abs() < 0.01);
-    let other = layout.dots.iter().find(|(page, _)| *page == 0).unwrap().1;
+    let other = compact.dots.iter().find(|(page, _)| *page == 0).unwrap().1;
     assert!((other.2 - other.0 - DOT_DIPS).abs() < 0.01);
-    // Dots sit below the chip, inside the header.
-    assert!(other.1 >= layout.chip_top + layout.chip_h);
+    // Compact mode keeps dots below the chip inside the header.
+    assert!(other.1 >= compact.chip_top + compact.chip_h);
     assert!(other.3 <= COMPACT_HEIGHT_DIPS);
+
+    // Expanded mode moves the dots to the bottom edge of the capsule and leaves
+    // room below the detail panel so they never overlap.
+    let expanded = island_header_layout_for_height(
+        width,
+        COMPACT_HEIGHT_DIPS,
+        EXPANDED_HEIGHT_DIPS,
+        4,
+        2,
+        true,
+        true,
+    );
+    assert!(expanded.prev.is_none() && expanded.next.is_none());
+    let exp_dot = expanded.dots.iter().find(|(page, _)| *page == 0).unwrap().1;
+    let detail = island_detail_layout_with_bottom_inset(
+        width,
+        COMPACT_HEIGHT_DIPS,
+        EXPANDED_HEIGHT_DIPS,
+        DETAILS_BOTTOM_WITH_DOTS_DIPS,
+        4,
+        3,
+    );
+    assert!(exp_dot.1 >= detail.panel.3);
+    assert!(exp_dot.3 <= EXPANDED_HEIGHT_DIPS);
+    // Header chip centers vertically once dots leave the header.
+    assert!(expanded.chip_top > compact.chip_top);
+
     // Many pages show a bounded window of dots around the current page.
     let many = island_header_layout(width, COMPACT_HEIGHT_DIPS, 30, 29, true);
     assert_eq!(many.dots.len(), MAX_VISIBLE_DOTS);
@@ -662,10 +687,10 @@ fn paged_header_has_symmetric_arrows_and_clickable_dots() {
 
 #[test]
 fn hidden_controls_expand_content_without_resizing_capsule() {
-    let width = island_width_for_content(200.0, true, true);
+    let width = FIXED_WIDTH_DIPS;
     let shown = island_header_layout_with_controls(width, COMPACT_HEIGHT_DIPS, 4, 2, true, true);
     let hidden = island_header_layout_with_controls(width, COMPACT_HEIGHT_DIPS, 4, 2, true, false);
-    assert!(shown.prev.is_some() && shown.next.is_some() && shown.expand.is_some());
+    assert!(shown.prev.is_none() && shown.next.is_none() && shown.expand.is_some());
     assert!(
         hidden.prev.is_none()
             && hidden.next.is_none()
@@ -673,7 +698,7 @@ fn hidden_controls_expand_content_without_resizing_capsule() {
             && hidden.pin.is_none()
     );
     assert_eq!(hidden.dots, [] as [(usize, (f32, f32, f32, f32)); 0]);
-    assert!(hidden.content_width() > shown.content_width() + 50.0);
+    assert!(hidden.content_width() > shown.content_width() + 40.0);
     assert!((hidden.content_left - HEADER_PAD_X_DIPS).abs() < 0.01);
     assert!((width - hidden.content_right - HEADER_PAD_X_DIPS).abs() < 0.01);
     // With no dots underneath, the chip is vertically centered.

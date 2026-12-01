@@ -24,7 +24,7 @@ impl DynamicIslandWindow {
         let hinstance = unsafe { GetModuleHandleW(std::ptr::null()) };
         let ex_style =
             WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP;
-        let init_w = (MIN_COMPACT_WIDTH_DIPS * monitor.dpi_scale).ceil() as i32;
+        let init_w = (FIXED_WIDTH_DIPS * monitor.dpi_scale).ceil() as i32;
         let init_h = (COMPACT_HEIGHT_DIPS * monitor.dpi_scale).ceil() as i32;
         // Spawn already at the persisted spot so a restarted island never flashes
         // at the monitor top before the first `position_window()`.
@@ -138,7 +138,7 @@ impl DynamicIslandWindow {
             groups: Vec::new(),
             current_page: 0,
             focus_slot: 0,
-            width_dips: MIN_COMPACT_WIDTH_DIPS,
+            width_dips: FIXED_WIDTH_DIPS,
             slide_offset_px: 0.0,
             slide_anim: None,
             pointer_down: false,
@@ -556,7 +556,7 @@ impl DynamicIslandWindow {
             DynamicIslandLayout::Paged => paged_groups(widths.len()),
             DynamicIslandLayout::Strip => {
                 let overhead = island_width_for_content(0.0, true, true) - sanitize_width(0.0);
-                let budget = (strip_max_width_dips(self.monitor_width_dips()) - overhead).max(80.0);
+                let budget = (self.fixed_width_dips() - overhead).max(80.0);
                 pack_strip_pages(&widths, budget, STRIP_GAP_DIPS)
             }
         };
@@ -593,51 +593,30 @@ impl DynamicIslandWindow {
         changed
     }
 
-    pub(crate) fn width_for_current_page(&self, widths: &[f32]) -> f32 {
+    /// Fixed capsule width clamped only when the monitor itself is narrower.
+    /// Compact (minimized) and expanded states share the exact same width so
+    /// only the height changes when expanding or collapsing.
+    pub(crate) fn fixed_width_dips(&self) -> f32 {
         let monitor_dips = self.monitor_width_dips();
         let effective_inset = island_geo::EDGE_INSET_DIPS.max(self.origin_dips().0);
-        // An island with no assigned widgets stays a compact hint chip.
-        if self.page_ids.is_empty() {
-            return policy::clamp_window_width(
-                220.0,
-                monitor_dips,
-                180.0,
-                MAX_WIDTH_DIPS,
-                effective_inset,
-            );
-        }
-        let strip = self.layout_mode() == DynamicIslandLayout::Strip;
-        let content = if strip {
-            // A stable Strip width: paging never makes the pill jump.
-            self.groups
-                .iter()
-                .map(|g| group_content_width(widths, g, STRIP_GAP_DIPS))
-                .fold(0.0_f32, f32::max)
-        } else {
-            self.groups
-                .get(self.current_page)
-                .map_or(0.0, |g| group_content_width(widths, g, STRIP_GAP_DIPS))
-        };
-        let has_paging = self.groups.len() > 1;
-        let mut width = island_width_for_content(content, has_paging, true);
-        let (min, max) = if self.island.expanded {
-            width = width.max(island_geo::EXPANDED_PREFERRED_MIN_DIPS);
-            (island_geo::EXPANDED_MIN_WIDTH_DIPS, MAX_WIDTH_DIPS)
-        } else if strip {
-            (
-                MIN_COMPACT_WIDTH_DIPS,
-                strip_max_width_dips(monitor_dips).max(MIN_COMPACT_WIDTH_DIPS),
-            )
-        } else {
-            (MIN_COMPACT_WIDTH_DIPS, MAX_WIDTH_DIPS)
-        };
-        policy::clamp_window_width(width, monitor_dips, min, max, effective_inset)
+        policy::clamp_window_width(
+            FIXED_WIDTH_DIPS,
+            monitor_dips,
+            MIN_COMPACT_WIDTH_DIPS,
+            FIXED_WIDTH_DIPS,
+            effective_inset,
+        )
+    }
+
+    pub(crate) fn width_for_current_page(&self, _widths: &[f32]) -> f32 {
+        self.fixed_width_dips()
     }
 
     pub(crate) fn header_layout(&self) -> IslandHeaderLayout {
-        let mut header = island_header_layout_with_controls(
+        let mut header = island_header_layout_for_height(
             self.width_dips,
             COMPACT_HEIGHT_DIPS,
+            self.height_dips(),
             self.groups.len(),
             self.current_page,
             has_expandable_content(self.page_ids.first().map(String::as_str)),
@@ -1063,10 +1042,16 @@ impl DynamicIslandWindow {
         {
             let spec = self.runtime.get().island_detail_spec(&id, &self.settings);
             let open_full = spec.has_full_flyout && has_real_widget_flyout(&id);
-            let layout = island_detail_layout(
+            let bottom_inset = if self.groups.len() > 1 {
+                DETAILS_BOTTOM_WITH_DOTS_DIPS
+            } else {
+                island_geo::DETAILS_PADDING_BOTTOM_DIPS
+            };
+            let layout = island_detail_layout_with_bottom_inset(
                 self.width_dips,
                 COMPACT_HEIGHT_DIPS,
                 EXPANDED_HEIGHT_DIPS,
+                bottom_inset,
                 spec.rows.len(),
                 spec.actions.len().min(3) + usize::from(open_full),
             );

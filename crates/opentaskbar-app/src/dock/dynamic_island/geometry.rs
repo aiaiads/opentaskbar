@@ -19,6 +19,11 @@ pub const CHIP_H_DIPS: f32 = 38.0;
 pub const PAGED_CHIP_H_DIPS: f32 = 34.0;
 /// Narrowest compact island: a single small chip plus symmetric padding.
 pub const MIN_COMPACT_WIDTH_DIPS: f32 = 150.0;
+/// Fixed capsule width shared by compact (minimized) and expanded states so only
+/// the height morphs between views.
+pub const FIXED_WIDTH_DIPS: f32 = 440.0;
+/// Bottom inset for the expanded detail card when page dots sit at the capsule bottom.
+pub const DETAILS_BOTTOM_WITH_DOTS_DIPS: f32 = 20.0;
 /// Horizontal space between two packed Strip widgets (the hairline sits in its middle).
 pub const STRIP_GAP_DIPS: f32 = 13.0;
 /// Absolute Strip pill cap and its share of the monitor width.
@@ -676,6 +681,26 @@ pub fn island_detail_layout(
     rows: usize,
     buttons: usize,
 ) -> IslandDetailLayout {
+    island_detail_layout_with_bottom_inset(
+        width_dips,
+        header_h,
+        total_h,
+        island_geo::DETAILS_PADDING_BOTTOM_DIPS,
+        rows,
+        buttons,
+    )
+}
+
+/// Same as [`island_detail_layout`] with a configurable bottom inset (e.g. to
+/// leave room for page dots along the bottom edge of the expanded capsule).
+pub fn island_detail_layout_with_bottom_inset(
+    width_dips: f32,
+    header_h: f32,
+    total_h: f32,
+    bottom_inset: f32,
+    rows: usize,
+    buttons: usize,
+) -> IslandDetailLayout {
     let width = if width_dips.is_finite() {
         width_dips.max(80.0)
     } else {
@@ -683,7 +708,7 @@ pub fn island_detail_layout(
     };
     let px = island_geo::DETAILS_PADDING_X_DIPS;
     let top = header_h + island_geo::DETAILS_PADDING_TOP_DIPS;
-    let bottom = (total_h - island_geo::DETAILS_PADDING_BOTTOM_DIPS).max(top + 40.0);
+    let bottom = (total_h - bottom_inset.max(0.0)).max(top + 40.0);
     let panel = (px, top, (width - px).max(px + 40.0), bottom);
     let inner_l = panel.0 + 14.0;
     let inner_r = (panel.2 - 14.0).max(inner_l + 20.0);
