@@ -238,7 +238,7 @@ impl DockState {
         }
     }
 
-    pub(crate) fn set_dock_pin(&mut self, path: &str, pinned: bool) {
+    pub(crate) fn set_dock_pin(&mut self, slot_index: usize, path: &str, pinned: bool) {
         if pinned && pins::pin_from_path(path).is_none() {
             tray::show_action_error(
                 self.hwnd,
@@ -250,25 +250,16 @@ impl DockState {
         let mut next = settings::load_from(&settings_path);
         // Pinning changes persistence, not visual placement. Capture the current
         // mixed order before changing the backing slot's identity.
-        let cells = self.live_content_cells();
-        let visible: Vec<String> = cells
-            .iter()
-            .filter(|cell| cell.item != layout::ContentItem::Start)
-            .map(|cell| cell.token.clone())
-            .collect();
+        let cells = self.movable_content_cells();
+        let visible: Vec<String> = cells.iter().map(|cell| cell.token.clone()).collect();
         if let Some((position, cell)) = cells
             .iter()
-            .filter(|cell| cell.item != layout::ContentItem::Start)
             .enumerate()
-            .find(|(_, cell)| {
-                matches!(cell.item, layout::ContentItem::App(index)
-                    if self.slots[index].launch_path.eq_ignore_ascii_case(path)
-                        && self.slots[index].group_index.is_none()
-                        && self.slots[index].pinned != pinned)
-            })
-            && let layout::ContentItem::App(index) = cell.item
+            .find(|(_, cell)| cell.item == layout::ContentItem::App(slot_index))
+            && let Some(slot) = self.slots.get(slot_index)
+            && slot.group_index.is_none()
+            && slot.pinned != pinned
         {
-            let slot = &self.slots[index];
             let replacement = if pinned {
                 Some(path.to_owned())
             } else {

@@ -891,8 +891,8 @@ impl DockState {
         {
             self.update_content_order_drag(mx);
         }
-        if let Some(drag) = self.drag.as_mut() {
-            drag.current_x = mx;
+        if self.drag.is_some_and(|drag| drag.active) {
+            self.update_drag(mx);
         }
         let sdrag = self.stack_drag.take();
         let pressed_stack = self.pressed_stack.take();
@@ -1359,7 +1359,7 @@ impl DockState {
             return;
         };
         let pin_target = slot_pin_target(&slot);
-        self.set_dock_pin(&pin_target, !slot.pinned);
+        self.set_dock_pin(idx, &pin_target, !slot.pinned);
     }
 
     /// Matches a live or pinned slot by HWND first, then by executable path

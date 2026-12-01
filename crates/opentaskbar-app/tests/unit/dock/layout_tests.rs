@@ -1725,10 +1725,10 @@ fn custom_mixed_order_survives_new_items_and_legacy_app_tokens() {
         [
             ContentItem::App(0),
             ContentItem::Widget(0),
-            ContentItem::Widget(1),
             ContentItem::App(1),
             ContentItem::App(2),
             ContentItem::Stack(0),
+            ContentItem::Widget(1),
         ]
     );
 }

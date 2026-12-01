@@ -1050,9 +1050,8 @@ impl DockState {
                 _ => None,
             };
             let visible: Vec<String> = self
-                .live_content_cells()
+                .movable_content_cells()
                 .into_iter()
-                .filter(|cell| cell.item != layout::ContentItem::Start)
                 .map(|cell| cell.token)
                 .collect();
             let token = format!("widget:{}", settings::canonical_widget_setting_id(wid));
@@ -1528,18 +1527,35 @@ impl DockState {
     /// Opens keyboard navigation from the dock hotkey. The dock itself is
     /// `WS_EX_NOACTIVATE`, so the focus ring is owned by the dock state rather
     /// than by Win32 focus; Enter activates the highlighted slot.
+    fn visual_app_indices(&self) -> Vec<usize> {
+        self.movable_content_cells()
+            .into_iter()
+            .filter_map(|cell| match cell.item {
+                layout::ContentItem::App(index) => Some(index),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn next_visual_app_index(&self, reverse: bool) -> Option<usize> {
+        let indices = self.visual_app_indices();
+        let current = self
+            .keyboard_idx
+            .and_then(|index| indices.iter().position(|&candidate| candidate == index));
+        keyboard_next_index(current, indices.len(), reverse).map(|index| indices[index])
+    }
+
     pub(crate) fn start_keyboard_navigation(&mut self) {
-        if self.slots.is_empty() {
+        let Some(idx) = self.next_visual_app_index(false) else {
             return;
-        }
-        let idx = self.keyboard_idx.map_or(0, |i| (i + 1) % self.slots.len());
+        };
         self.keyboard_idx = Some(idx);
         // Resting center (P1-4): a shifted live center could land between two
         // rest cells and make keyboard focus skip an icon.
         self.begin_hover_session();
         let center = self.rest_slot_center_x(idx);
         self.hover_mouse_x = Some(center);
-        self.update_hovered_index_from_mouse();
+        self.hovered_idx = Some(idx);
         self.sync_preview_hover();
         self.arm_win_key_reveal();
         self.ensure_animation();
@@ -1585,6 +1601,9 @@ impl DockState {
     /// Activates, cycles, or launches the dock slot at `idx` (`Win+1..9`, with `Shift`
     /// launching a new instance, matching Windows's native taskbar shortcuts).
     pub(crate) fn activate_slot_by_hotkey(&mut self, idx: usize, shift: bool) {
+        let Some(idx) = self.visual_app_indices().get(idx).copied() else {
+            return;
+        };
         let animations_on = self.animations_effective();
         let Some(slot) = self.slots.get_mut(idx) else {
             return;
@@ -1701,14 +1720,13 @@ impl DockState {
                 {
                     return;
                 }
-                let len = self.slots.len();
-                let next = keyboard_next_index(self.keyboard_idx, len, reverse);
+                let next = self.next_visual_app_index(reverse);
                 self.keyboard_idx = next;
                 if let Some(idx) = next {
                     self.begin_hover_session();
                     let mx = self.rest_slot_center_x(idx);
                     self.hover_mouse_x = Some(mx);
-                    self.update_hovered_index_from_mouse();
+                    self.hovered_idx = Some(idx);
                     self.sync_preview_hover();
                     self.ensure_animation();
                     self.session_max_scale = layout::MAX_FISHEYE_SCALE;

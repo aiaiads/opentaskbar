@@ -601,24 +601,38 @@ impl DockState {
         self.content_cells(&sm, top, height, now, false)
     }
 
-    fn slide_content_item(&mut self, item: layout::ContentItem, delta: f32) {
+    pub(crate) fn movable_content_cells(&self) -> Vec<layout::ContentCell> {
+        self.live_content_cells()
+            .into_iter()
+            .filter(|cell| match cell.item {
+                layout::ContentItem::Start => false,
+                layout::ContentItem::App(index) => !self.slots[index].is_exiting(),
+                _ => true,
+            })
+            .collect()
+    }
+
+    fn content_slide_mut(&mut self, item: layout::ContentItem) -> Option<(&mut f32, &mut f32)> {
         match item {
-            layout::ContentItem::App(index) => {
-                if let Some(slot) = self.slots.get_mut(index) {
-                    slot.slide_x += delta;
-                }
-            }
-            layout::ContentItem::Stack(index) => {
-                if let Some(stack) = self.stack_visuals.get_mut(index) {
-                    stack.slide_x += delta;
-                }
-            }
-            layout::ContentItem::Widget(index) => {
-                if let Some(widget) = self.widget_visuals.get_mut(index) {
-                    widget.slide_x += delta;
-                }
-            }
-            layout::ContentItem::Start => {}
+            layout::ContentItem::App(index) => self
+                .slots
+                .get_mut(index)
+                .map(|slot| (&mut slot.slide_x, &mut slot.slide_vel_x)),
+            layout::ContentItem::Stack(index) => self
+                .stack_visuals
+                .get_mut(index)
+                .map(|stack| (&mut stack.slide_x, &mut stack.slide_vel_x)),
+            layout::ContentItem::Widget(index) => self
+                .widget_visuals
+                .get_mut(index)
+                .map(|widget| (&mut widget.slide_x, &mut widget.slide_vel_x)),
+            layout::ContentItem::Start => None,
+        }
+    }
+
+    fn slide_content_item(&mut self, item: layout::ContentItem, delta: f32) {
+        if let Some((offset, _)) = self.content_slide_mut(item) {
+            *offset += delta;
         }
     }
 
@@ -680,7 +694,12 @@ impl DockState {
                 .into_iter()
                 .find(|cell| cell.item == drag.source)
         {
-            self.slide_content_item(drag.source, (center - cell.center()).clamp(-600.0, 600.0));
+            // The ghost already owns the displayed position. Replace, rather
+            // than accumulate, any residual offset from a previous gesture.
+            if let Some((offset, velocity)) = self.content_slide_mut(drag.source) {
+                *offset = (center - cell.center()).clamp(-600.0, 600.0);
+                *velocity = 0.0;
+            }
         }
         self.ensure_animation();
     }
@@ -960,13 +979,13 @@ impl DockState {
             self.update_content_order_drag(drag.current_x);
             let ghost_center_x = drag.current_x - drag.grab_offset_x;
             self.drag = None;
-            self.finish_content_order_drag(ghost_center_x);
             if self.animations_effective()
                 && let Some(slot) = self.slots.get_mut(drag.idx)
             {
                 slot.scale = 1.14;
                 slot.scale_velocity = 0.0;
             }
+            self.finish_content_order_drag(ghost_center_x);
             return true;
         }
         self.drag = None;

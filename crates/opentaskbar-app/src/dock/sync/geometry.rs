@@ -1548,23 +1548,38 @@ impl DockState {
         if mx < sm.vp_left || mx > sm.vp_right {
             return None;
         }
-        let base = self.size_profile().cell;
-        let gap = slot_gap(&self.settings);
-        let max_dist = (base + gap) * 0.55;
-        let centers = self.slot_centers(&sm, false);
-        let widths = self.slot_widths(Instant::now());
-        self.slots
+        let now = Instant::now();
+        let (_, top, _, height) = self.live_pill_geometry_at(now);
+        let cells = self.content_cells(&sm, top, height, now, false);
+        // A mixed neighbor is not an app's clickable padding, even when the
+        // app and widget use different widths or are still sliding.
+        for cell in &cells {
+            let offset = match cell.item {
+                layout::ContentItem::Stack(index) => self.stack_visuals[index].slide_x,
+                layout::ContentItem::Widget(index) => self.widget_visuals[index].slide_x,
+                layout::ContentItem::Start => 0.0,
+                layout::ContentItem::App(_) => continue,
+            };
+            if mx >= cell.rect.0 + offset && mx <= cell.rect.2 + offset {
+                return None;
+            }
+        }
+        let padding = slot_gap(&self.settings) * 0.5;
+        cells
             .iter()
-            .enumerate()
-            .filter(|(_, slot)| !slot.is_exiting())
-            .map(|(i, slot)| {
-                let cx = centers[i] + slot.slide_x;
-                (i, cx, (mx - cx).abs())
+            .filter_map(|cell| {
+                let layout::ContentItem::App(index) = cell.item else {
+                    return None;
+                };
+                let slot = &self.slots[index];
+                let offset = slot.slide_x;
+                (!slot.is_exiting()
+                    && mx >= cell.rect.0 + offset - padding
+                    && mx <= cell.rect.2 + offset + padding)
+                    .then_some((index, (mx - cell.center() - offset).abs()))
             })
-            .filter(|(_, cx, _)| *cx >= sm.vp_left - base * 0.4 && *cx <= sm.vp_right + base * 0.4)
-            .min_by(|a, b| a.2.total_cmp(&b.2))
-            .filter(|(index, _, d)| *d <= max_dist.max(widths[*index] * 0.55))
-            .map(|(i, _, _)| i)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(index, _)| index)
     }
 
     /// Resting (unmagnified, unshifted) center of slot `idx` (P1-4 keyboard

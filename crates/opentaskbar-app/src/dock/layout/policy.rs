@@ -35,6 +35,10 @@ fn token_payload<'a>(token: &'a str, prefix: &str) -> Option<&'a str> {
     head.eq_ignore_ascii_case(prefix).then_some(tail)
 }
 
+fn order_aumid(token: &str) -> Option<&str> {
+    token_payload(token, "aumid:").or_else(|| token_payload(token, "shell:AppsFolder\\"))
+}
+
 pub(crate) fn content_token_matches(a: &str, b: &str) -> bool {
     let a = a.trim();
     let b = b.trim();
@@ -44,10 +48,7 @@ pub(crate) fn content_token_matches(a: &str, b: &str) -> bool {
     if let Some((a, b)) = token_payload(a, "widget:").zip(token_payload(b, "widget:")) {
         return widget_order_matches(a, b);
     }
-    fn aumid(token: &str) -> Option<&str> {
-        token_payload(token, "aumid:").or_else(|| token_payload(token, "shell:AppsFolder\\"))
-    }
-    if let Some((a, b)) = aumid(a).zip(aumid(b)) {
+    if let Some((a, b)) = order_aumid(a).zip(order_aumid(b)) {
         return a.eq_ignore_ascii_case(b);
     }
     // Legacy saved executable paths and running-slot keys identify the same app.
@@ -84,11 +85,7 @@ fn resolve_content_order(mut cells: Vec<ContentCell>, saved: &[String]) -> Vec<C
                         .rposition(|cell| matches!(cell.item, ContentItem::App(_)))
                 })
                 .map_or(0, |index| index + 1),
-            ContentItem::Widget(_) => ordered
-                .iter()
-                .rposition(|cell| matches!(cell.item, ContentItem::Widget(_)))
-                .map_or(ordered.len(), |index| index + 1),
-            ContentItem::Start => ordered.len(),
+            ContentItem::Widget(_) | ContentItem::Start => ordered.len(),
         };
         ordered.insert(position, cell);
     }
