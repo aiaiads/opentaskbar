@@ -41,8 +41,6 @@ pub(crate) const START_TITLES: [&str; 24] = [
 ];
 pub(crate) const ATTEMPTS: usize = 40;
 pub(crate) const ATTEMPT_DELAY_MS: u64 = 20;
-pub(crate) const SETTLE_FRAMES: usize = 6;
-pub(crate) const SETTLE_DELAY_MS: u64 = 25;
 /// `RepositionSearchAsync`: 35 attempts x 20 ms, then 5 settle frames x 30 ms.
 pub(crate) const SEARCH_ATTEMPTS: usize = 35;
 pub(crate) const SEARCH_DELAY_MS: u64 = 20;
