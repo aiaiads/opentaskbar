@@ -639,6 +639,15 @@ pub fn focus_target_window(hwnd: isize) {
     crate::dock::restore_app_foreground(hwnd as usize, 0);
 }
 
+/// Media-specific sub-rects inside an expanded Dynamic Island detail card.
+#[derive(Clone, Debug, PartialEq)]
+pub struct IslandMediaLayout {
+    pub artwork: DipRect,
+    pub position_label: DipRect,
+    pub progress_bar: DipRect,
+    pub duration_label: DipRect,
+}
+
 /// Expanded detail card geometry shared by the renderer and the hit tester.
 #[derive(Clone, Debug, PartialEq)]
 pub struct IslandDetailLayout {
@@ -648,6 +657,7 @@ pub struct IslandDetailLayout {
     pub subtitle: DipRect,
     pub rows: Vec<DipRect>,
     pub buttons: Vec<DipRect>,
+    pub media: Option<IslandMediaLayout>,
 }
 
 /// Cycles an optional keyboard-focused control index forward or backward across `0..count`.
@@ -812,6 +822,109 @@ pub fn island_detail_layout_with_bottom_inset(
         subtitle,
         rows: row_rects,
         buttons: button_rects,
+        media: None,
+    }
+}
+
+/// Dedicated expanded layout for the Dynamic Island Media card:
+/// large rounded artwork on the left, track metadata + icon transport buttons
+/// on the right, and a full-width timeline bar with elapsed/total times below.
+pub fn island_media_detail_layout(
+    width_dips: f32,
+    header_h: f32,
+    total_h: f32,
+    bottom_inset: f32,
+) -> IslandDetailLayout {
+    let width = if width_dips.is_finite() {
+        width_dips.max(80.0)
+    } else {
+        FIXED_WIDTH_DIPS
+    };
+    let px = island_geo::DETAILS_PADDING_X_DIPS;
+    let top = header_h + island_geo::DETAILS_PADDING_TOP_DIPS;
+    let bottom = (total_h - bottom_inset.max(0.0)).max(top + 40.0);
+    let panel = (px, top, (width - px).max(px + 40.0), bottom);
+
+    let inner_l = panel.0 + 14.0;
+    let inner_r = (panel.2 - 14.0).max(inner_l + 40.0);
+    let inner_t = panel.1 + 14.0;
+    let inner_b = (panel.3 - 12.0).max(inner_t + 40.0);
+
+    // Bottom timeline row: `[elapsed] [==== progress ====] [duration]`
+    let timeline_h = 20.0;
+    let timeline_t = (inner_b - timeline_h).max(inner_t + 20.0);
+    let time_w = 40.0;
+    let bar_gap = 8.0;
+    let position_label = (inner_l, timeline_t, inner_l + time_w, inner_b);
+    let duration_label = (
+        (inner_r - time_w).max(inner_l + time_w),
+        timeline_t,
+        inner_r,
+        inner_b,
+    );
+    let bar_l = position_label.2 + bar_gap;
+    let bar_r = (duration_label.0 - bar_gap).max(bar_l + 12.0);
+    let bar_cy = (timeline_t + inner_b) * 0.5;
+    let progress_bar = (bar_l, bar_cy - 2.5, bar_r, bar_cy + 2.5);
+
+    // Upper body above the timeline bar: artwork on the left, track + transport buttons on the right.
+    let upper_b = (timeline_t - 12.0).max(inner_t + 32.0);
+    let upper_h = (upper_b - inner_t).max(32.0);
+    let art_sz = upper_h.clamp(48.0, 96.0);
+    let art_t = inner_t + (upper_h - art_sz) * 0.5;
+    let artwork = (inner_l, art_t, inner_l + art_sz, art_t + art_sz);
+
+    let right_l = artwork.2 + 14.0;
+    let right_r = inner_r.max(right_l + 40.0);
+    let headline = (right_l, art_t + 2.0, right_r, (art_t + 24.0).min(upper_b));
+    let subtitle = (
+        right_l,
+        headline.3 + 2.0,
+        right_r,
+        (headline.3 + 20.0).min(upper_b),
+    );
+
+    // Right-side icon transport buttons: Prev (36), Play/Pause (42), Next (36).
+    let side_btn = 36.0;
+    let play_btn = 42.0;
+    let btn_gap = 10.0;
+    let cluster_w = side_btn + btn_gap + play_btn + btn_gap + side_btn;
+    let btn_x0 = right_l + ((right_r - right_l - cluster_w) * 0.5).max(0.0);
+    let btn_cy = (artwork.3 - play_btn * 0.5).max(subtitle.3 + play_btn * 0.5 + 4.0);
+    let prev_rect = (
+        btn_x0,
+        btn_cy - side_btn * 0.5,
+        btn_x0 + side_btn,
+        btn_cy + side_btn * 0.5,
+    );
+    let play_x = prev_rect.2 + btn_gap;
+    let play_rect = (
+        play_x,
+        btn_cy - play_btn * 0.5,
+        play_x + play_btn,
+        btn_cy + play_btn * 0.5,
+    );
+    let next_x = play_rect.2 + btn_gap;
+    let next_rect = (
+        next_x,
+        btn_cy - side_btn * 0.5,
+        next_x + side_btn,
+        btn_cy + side_btn * 0.5,
+    );
+
+    IslandDetailLayout {
+        panel,
+        title: (0.0, 0.0, 0.0, 0.0),
+        headline,
+        subtitle,
+        rows: Vec::new(),
+        buttons: vec![prev_rect, play_rect, next_rect],
+        media: Some(IslandMediaLayout {
+            artwork,
+            position_label,
+            progress_bar,
+            duration_label,
+        }),
     }
 }
 

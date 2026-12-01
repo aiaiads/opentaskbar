@@ -72,6 +72,18 @@ pub struct IslandOverlayRender<'a> {
     pub pressed: Option<IslandOverlayButton>,
 }
 
+/// Media-specific data rendered inside the expanded Dynamic Island Media card.
+pub struct IslandMediaDetail {
+    pub has_media: bool,
+    pub playing: bool,
+    pub position_text: String,
+    pub duration_text: String,
+    pub progress: Option<f32>,
+    pub cover_pixels: Option<std::sync::Arc<(u32, u32, Vec<u8>)>>,
+    pub cover_path: Option<String>,
+    pub artwork_revision: u64,
+}
+
 /// Everything `create_island_detail_surface` needs to draw the expanded detail card.
 pub struct IslandDetailRender<'a> {
     pub spec: &'a crate::widgets::IslandDetailSpec,
@@ -83,4 +95,5 @@ pub struct IslandDetailRender<'a> {
     pub pressed_button: Option<usize>,
     /// Localized label of the trailing "open the full flyout" button.
     pub open_full_label: &'a str,
+    pub media: Option<&'a IslandMediaDetail>,
 }

@@ -1224,6 +1224,206 @@ impl DcompEngine {
                     }
                 };
 
+            if let (Some(media), Some(media_layout)) = (r.media, layout.media.as_ref()) {
+                // 1. Left rounded album artwork (SMTC cover pixels or cached art file).
+                let art_rc = local(media_layout.artwork);
+                let art_rr = rounded(art_rc, 12.0);
+                let decoded_cover = media.cover_pixels.clone().or_else(|| {
+                    media.cover_path.as_ref().and_then(|path| {
+                        crate::widgets::widget_icons::load_bgra(std::path::Path::new(path))
+                    })
+                });
+                let mut drew_cover = false;
+                if let Some(decoded) = decoded_cover {
+                    let (bw, bh, pixels) = &*decoded;
+                    let props = D2D1_BITMAP_PROPERTIES1 {
+                        pixelFormat: D2D1_PIXEL_FORMAT {
+                            format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                            alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+                        },
+                        dpiX: 96.0,
+                        dpiY: 96.0,
+                        ..Default::default()
+                    };
+                    if let Some(pitch) = bgra_upload_pitch(*bw, *bh, pixels.len())
+                        && let Ok(bitmap) = dc.CreateBitmap(
+                            D2D_SIZE_U {
+                                width: *bw,
+                                height: *bh,
+                            },
+                            Some(pixels.as_ptr().cast()),
+                            pitch,
+                            &props,
+                        )
+                    {
+                        let mask: windows::Win32::Graphics::Direct2D::ID2D1Geometry = self
+                            .d2d_factory
+                            .CreateRoundedRectangleGeometry(&art_rr)?
+                            .into();
+                        let lp = windows::Win32::Graphics::Direct2D::D2D1_LAYER_PARAMETERS1 {
+                            contentBounds: art_rc,
+                            geometricMask: std::mem::ManuallyDrop::new(Some(mask)),
+                            maskAntialiasMode:
+                                windows::Win32::Graphics::Direct2D::D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                            maskTransform: Matrix3x2::identity(),
+                            opacity: 1.0,
+                            opacityBrush: std::mem::ManuallyDrop::new(None),
+                            layerOptions:
+                                windows::Win32::Graphics::Direct2D::D2D1_LAYER_OPTIONS1_NONE,
+                        };
+                        let _layer = DrawingLayer::push(dc, lp);
+                        dc.DrawBitmap(
+                            &bitmap,
+                            Some(&art_rc),
+                            1.0,
+                            D2D1_INTERPOLATION_MODE_LINEAR,
+                            None,
+                            None,
+                        );
+                        drop(_layer);
+                        drew_cover = true;
+                    }
+                }
+                if !drew_cover {
+                    let fallback = dc.CreateSolidColorBrush(
+                        &color_rgba(ink.0, ink.1, ink.2, if r.is_dark { 0.10 } else { 0.08 }),
+                        None,
+                    )?;
+                    dc.FillRoundedRectangle(&art_rr, &fallback);
+                    draw_fluent_str_d2d(
+                        self,
+                        dc,
+                        "\u{E8D6}",
+                        art_rc,
+                        28.0,
+                        pal.text_secondary,
+                        0.85,
+                    )?;
+                }
+
+                // 2. Right-side track title and artist.
+                let fmt_media_title =
+                    self.cached_text_format(design::fonts::scaled_size(14.5), true, 1)?;
+                let fmt_media_sub =
+                    self.cached_text_format(design::fonts::scaled_size(11.5), false, 1)?;
+                draw_text(
+                    &r.spec.headline,
+                    &fmt_media_title,
+                    local(layout.headline),
+                    &p_brush,
+                );
+                draw_text(
+                    &r.spec.subtitle,
+                    &fmt_media_sub,
+                    local(layout.subtitle),
+                    &s_brush,
+                );
+
+                // 3. Right-side flat icon transport controls (Prev / Play-Pause / Next).
+                for (idx, rect) in layout.buttons.iter().enumerate() {
+                    let hovered = r.hovered_button == Some(idx);
+                    let pressed = r.pressed_button == Some(idx);
+                    let rc = local(*rect);
+                    let is_play = idx == 1;
+                    let glyph = match idx {
+                        0 => "\u{E892}",
+                        1 if media.playing => "\u{E769}",
+                        1 => "\u{E768}",
+                        _ => "\u{E893}",
+                    };
+                    let btn_radius = ((rc.bottom - rc.top) * 0.5).max(8.0);
+                    let (fill_alpha, glyph_color, glyph_alpha, glyph_size) = if is_play {
+                        let a = if pressed {
+                            0.78
+                        } else if hovered {
+                            1.0
+                        } else {
+                            0.92
+                        };
+                        (a, (0xff_u8, 0xff_u8, 0xff_u8), 0.98, 16.0)
+                    } else {
+                        let a = match (pressed, hovered, r.is_dark) {
+                            (true, _, true) => 0.22,
+                            (true, _, false) => 0.16,
+                            (false, true, true) => 0.14,
+                            (false, true, false) => 0.10,
+                            (false, false, _) => 0.0,
+                        };
+                        (
+                            a,
+                            pal.text_primary,
+                            if hovered || pressed { 1.0 } else { 0.88 },
+                            15.0,
+                        )
+                    };
+                    if fill_alpha > 0.0 {
+                        let fill_color = if is_play {
+                            color_rgba(accent.0, accent.1, accent.2, fill_alpha)
+                        } else {
+                            color_rgba(ink.0, ink.1, ink.2, fill_alpha)
+                        };
+                        let fill_brush = dc.CreateSolidColorBrush(&fill_color, None)?;
+                        dc.FillRoundedRectangle(&rounded(rc, btn_radius), &fill_brush);
+                    }
+                    draw_fluent_str_d2d(
+                        self,
+                        dc,
+                        glyph,
+                        rc,
+                        glyph_size,
+                        glyph_color,
+                        glyph_alpha,
+                    )?;
+                }
+
+                // 4. Bottom full-width timeline with elapsed and total times.
+                let fmt_time_l =
+                    self.cached_text_format(design::fonts::scaled_size(11.0), false, 1)?;
+                let fmt_time_r =
+                    self.cached_text_format(design::fonts::scaled_size(11.0), false, 2)?;
+                draw_text(
+                    &media.position_text,
+                    &fmt_time_l,
+                    local(media_layout.position_label),
+                    &s_brush,
+                );
+                draw_text(
+                    &media.duration_text,
+                    &fmt_time_r,
+                    local(media_layout.duration_label),
+                    &s_brush,
+                );
+                let track = dc.CreateSolidColorBrush(
+                    &color_rgba(ink.0, ink.1, ink.2, if r.is_dark { 0.16 } else { 0.12 }),
+                    None,
+                )?;
+                let bar = local(media_layout.progress_bar);
+                let bar_r = ((bar.bottom - bar.top) * 0.5).max(1.5);
+                dc.FillRoundedRectangle(&rounded(bar, bar_r), &track);
+                if let Some(progress) = media.progress.filter(|p| p.is_finite()) {
+                    let ratio = progress.clamp(0.0, 1.0);
+                    let fill_w = (bar.right - bar.left) * ratio;
+                    if fill_w >= 1.0 {
+                        let fill = dc.CreateSolidColorBrush(
+                            &color_rgba(accent.0, accent.1, accent.2, 0.95),
+                            None,
+                        )?;
+                        dc.FillRoundedRectangle(
+                            &rounded(
+                                D2D_RECT_F {
+                                    right: (bar.left + fill_w.max(bar_r * 2.0)).min(bar.right),
+                                    ..bar
+                                },
+                                bar_r,
+                            ),
+                            &fill,
+                        );
+                    }
+                }
+                dc.SetTransform(&prev);
+                return Ok(());
+            }
+
             draw_text(&r.spec.title, &fmt_title, local(layout.title), &s_brush);
             draw_text(
                 &r.spec.headline,

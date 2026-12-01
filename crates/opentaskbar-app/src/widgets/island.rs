@@ -1214,18 +1214,6 @@ impl WidgetRuntime {
             "media" => {
                 let snap = self.media_snapshot();
                 let has_media = !snap.title.is_empty();
-                let ratio = (snap.duration_secs > 0).then(|| {
-                    (snap.position_secs as f32 / snap.duration_secs as f32).clamp(0.0, 1.0)
-                });
-                let timeline_val = if snap.duration_secs > 0 {
-                    format!(
-                        "{} / {}",
-                        format_mm_secs(snap.position_secs),
-                        format_mm_secs(snap.duration_secs)
-                    )
-                } else {
-                    "—".to_owned()
-                };
                 make_spec(
                     if has_media {
                         snap.title
@@ -1237,14 +1225,7 @@ impl WidgetRuntime {
                     } else {
                         loc::t("MediaStartPlaybackHint")
                     },
-                    vec![
-                        row(loc::t("SeekLabel"), timeline_val, ratio),
-                        row(
-                            loc::t("Volume"),
-                            vol_label(self.audio_vol, self.audio_muted),
-                            Some(self.audio_vol as f32 / 100.0),
-                        ),
-                    ],
+                    Vec::new(),
                     vec![
                         act("prev", loc::t("MediaPrevious"), false),
                         act("play_pause", loc::t("MediaPlayPause"), true),

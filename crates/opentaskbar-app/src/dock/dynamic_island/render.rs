@@ -6,6 +6,7 @@
 #![allow(clippy::let_underscore_must_use, clippy::let_underscore_untyped)]
 // Legacy lint debt in this module; new code must satisfy the workspace lints.
 #![allow(clippy::single_match_else)]
+use crate::dock::dcomp::IslandMediaDetail;
 use crate::dock::dynamic_island::*;
 
 impl DynamicIslandWindow {
@@ -1047,14 +1048,54 @@ impl DynamicIslandWindow {
             } else {
                 island_geo::DETAILS_PADDING_BOTTOM_DIPS
             };
-            let layout = island_detail_layout_with_bottom_inset(
-                self.width_dips,
-                COMPACT_HEIGHT_DIPS,
-                EXPANDED_HEIGHT_DIPS,
-                bottom_inset,
-                spec.rows.len(),
-                spec.actions.len().min(3) + usize::from(open_full),
-            );
+            let is_media = registry::canonical_widget_id(&id) == "media";
+            let media_detail = if is_media {
+                let snap = self.runtime.get().media_snapshot();
+                let has_media = !snap.title.is_empty();
+                let pos_secs = snap.effective_position_secs_f64().max(0.0).floor() as u64;
+                let dur_secs = snap.effective_duration_secs_f64().max(0.0).round() as u64;
+                let (position_text, duration_text, progress) = if has_media && dur_secs > 0 {
+                    (
+                        format!("{}:{:02}", pos_secs / 60, pos_secs % 60),
+                        format!("{}:{:02}", dur_secs / 60, dur_secs % 60),
+                        Some((pos_secs as f32 / dur_secs as f32).clamp(0.0, 1.0)),
+                    )
+                } else {
+                    ("—".to_owned(), "—".to_owned(), None)
+                };
+                let cover_path = has_media
+                    .then(|| widgets::media_ext::find_cover_art(&snap.title, &snap.artist))
+                    .flatten();
+                Some(IslandMediaDetail {
+                    has_media,
+                    playing: snap.playing,
+                    position_text,
+                    duration_text,
+                    progress,
+                    cover_pixels: snap.cover_pixels,
+                    cover_path,
+                    artwork_revision: snap.artwork_revision,
+                })
+            } else {
+                None
+            };
+            let layout = if is_media {
+                island_media_detail_layout(
+                    self.width_dips,
+                    COMPACT_HEIGHT_DIPS,
+                    EXPANDED_HEIGHT_DIPS,
+                    bottom_inset,
+                )
+            } else {
+                island_detail_layout_with_bottom_inset(
+                    self.width_dips,
+                    COMPACT_HEIGHT_DIPS,
+                    EXPANDED_HEIGHT_DIPS,
+                    bottom_inset,
+                    spec.rows.len(),
+                    spec.actions.len().min(3) + usize::from(open_full),
+                )
+            };
             let mut key = String::with_capacity(512);
             let _ = write!(
                 key,
@@ -1064,6 +1105,18 @@ impl DynamicIslandWindow {
                 self.hovered_action,
                 self.pressed_action,
             );
+            if let Some(ref media) = media_detail {
+                let _ = write!(
+                    key,
+                    "|media={}|{}|{}|{}|{:?}|{}",
+                    media.has_media,
+                    media.playing,
+                    media.position_text,
+                    media.duration_text,
+                    media.progress.map(|p| (p * 200.0).round() as u32),
+                    media.artwork_revision,
+                );
+            }
             let mut dirty = false;
             if key != self.detail_key {
                 let mut shown = spec.clone();
@@ -1079,6 +1132,7 @@ impl DynamicIslandWindow {
                     hovered_button: self.hovered_action,
                     pressed_button: self.pressed_action,
                     open_full_label: &label,
+                    media: media_detail.as_ref(),
                 };
                 match self.dcomp.create_island_detail_surface(&render) {
                     Ok(surf) => {
