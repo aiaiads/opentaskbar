@@ -7,6 +7,10 @@
 // Legacy lint debt in this module; new code must satisfy the workspace lints.
 #![allow(clippy::manual_midpoint)]
 use std::ffi::c_void;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Mutex;
+use std::task::{Context as TaskContext, Poll, Waker};
 
 use windows_sys::Win32::Foundation::{
     FARPROC, GetLastError, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM,
@@ -32,8 +36,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     IsIconic, IsWindowVisible, IsZoomed, LR_DEFAULTCOLOR, LoadImageW, PostMessageW, RemovePropW,
     SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON, SW_RESTORE, SWP_FRAMECHANGED, SWP_NOACTIVATE,
     SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetForegroundWindow, SetPropW,
-    SetWindowPos, ShowWindow, WM_APP, WM_NCCALCSIZE, WM_NCDESTROY, WM_NCHITTEST, WM_SETICON,
-    WS_BORDER, WS_CAPTION, WS_DLGFRAME, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
+    SetWindowPos, ShowWindow, WM_APP, WM_DISPLAYCHANGE, WM_NCCALCSIZE, WM_NCDESTROY, WM_NCHITTEST,
+    WM_SETICON, WS_BORDER, WS_CAPTION, WS_DLGFRAME, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU,
+    WS_THICKFRAME,
 };
 
 use crate::platform::win32_helpers::{set_window_long_ptr, wide};
@@ -81,6 +86,80 @@ unsafe extern "system" {
         initial_owner: i32,
         name: *const u16,
     ) -> isize;
+}
+
+#[derive(Default)]
+struct DisplayChangeState {
+    pending: bool,
+    closed: bool,
+    waker: Option<Waker>,
+}
+
+/// Coalesced async signal woken by `WM_DISPLAYCHANGE` on the Settings HWND without
+/// blocking any GPUI executor worker thread.
+static DISPLAY_CHANGE_STATE: Mutex<DisplayChangeState> = Mutex::new(DisplayChangeState {
+    pending: false,
+    closed: false,
+    waker: None,
+});
+
+/// Resets the signal when a new Settings window opens.
+pub fn reset_display_change_signal() {
+    if let Ok(mut state) = DISPLAY_CHANGE_STATE.lock() {
+        state.pending = false;
+        state.closed = false;
+        state.waker = None;
+    }
+}
+
+/// Future resolving to `true` on the next `WM_DISPLAYCHANGE` event (coalescing bursts)
+/// or `false` once the Settings window closes (`WM_NCDESTROY`).
+pub fn next_display_change() -> impl Future<Output = bool> {
+    struct NextDisplayChange;
+
+    impl Future for NextDisplayChange {
+        type Output = bool;
+
+        fn poll(self: Pin<&mut Self>, cx: &mut TaskContext<'_>) -> Poll<bool> {
+            let Ok(mut state) = DISPLAY_CHANGE_STATE.lock() else {
+                return Poll::Ready(false);
+            };
+            if state.pending {
+                state.pending = false;
+                return Poll::Ready(true);
+            }
+            if state.closed {
+                return Poll::Ready(false);
+            }
+            state.waker = Some(cx.waker().clone());
+            Poll::Pending
+        }
+    }
+
+    NextDisplayChange
+}
+
+pub(crate) fn notify_display_change() {
+    let waker = DISPLAY_CHANGE_STATE.lock().ok().and_then(|mut state| {
+        if state.closed {
+            return None;
+        }
+        state.pending = true;
+        state.waker.take()
+    });
+    if let Some(waker) = waker {
+        waker.wake();
+    }
+}
+
+pub(crate) fn clear_display_change_subscriber() {
+    let waker = DISPLAY_CHANGE_STATE.lock().ok().and_then(|mut state| {
+        state.closed = true;
+        state.waker.take()
+    });
+    if let Some(waker) = waker {
+        waker.wake();
+    }
 }
 
 /// `RtlGetVersion` build >= 22000 (manifest-independent), cached for the process.
@@ -234,7 +313,13 @@ unsafe extern "system" fn nc_subclass_proc(
             apply_dwm_chrome(hwnd);
             0
         }
+        WM_DISPLAYCHANGE => {
+            notify_display_change();
+            // SAFETY: forwarding to GPUI's window proc so its own display metrics update.
+            unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+        }
         WM_NCDESTROY => {
+            clear_display_change_subscriber();
             let prop = wide(SETTINGS_WINDOW_PROP);
             // SAFETY: `hwnd` is still valid during WM_NCDESTROY; removing a missing
             // property / our own subclass is a harmless no-op.

@@ -289,6 +289,10 @@ impl SettingsView {
             } else {
                 "AiCursorNotSignedIn"
             }),
+            display_monitors: win32::enumerate_monitors(),
+            display_friendly_names: win32::friendly_monitor_names(),
+            selected_display: None,
+            island_drag_grab_offset: None,
         };
         // Populate countries and the selected country's cities in the background; flags are
         // bundled, so the picker needs no network for images.
@@ -300,13 +304,47 @@ impl SettingsView {
         // A dock context menu can switch profiles while this separate process is inactive.
         cx.observe_window_activation(window, Self::reload_on_activation)
             .detach();
+        // Refresh the display snapshot immediately when Windows fires `WM_DISPLAYCHANGE`
+        // (hotplug, resolution/DPI/topology change) using a non-blocking async waker.
+        window_chrome::reset_display_change_signal();
+        cx.spawn(async move |this, cx| {
+            while window_chrome::next_display_change().await {
+                if this
+                    .update(cx, |view, cx| {
+                        view.refresh_display_monitors(cx);
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
         view
+    }
+
+    pub(crate) fn refresh_display_monitors(&mut self, cx: &mut Context<Self>) -> bool {
+        let next_monitors = win32::enumerate_monitors();
+        let next_names = win32::friendly_monitor_names();
+        let changed = apply_display_snapshot(
+            &mut self.display_monitors,
+            &mut self.display_friendly_names,
+            next_monitors,
+            next_names,
+        );
+        if changed {
+            cx.notify();
+        }
+        changed
     }
 
     fn reload_on_activation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !window.is_window_active() {
             return;
         }
+        // Topology updates are independent of settings.json edits: notify immediately when
+        // monitors changed even if saved settings are identical.
+        self.refresh_display_monitors(cx);
         let Ok(latest) = settings::try_load_from(&settings::settings_path()) else {
             return;
         };

@@ -137,6 +137,7 @@ pub enum SettingsPage {
     Animations,
     Widgets,
     DynamicIsland,
+    Displays,
     Themes,
     AiAccounts,
     Shortcuts,
@@ -145,11 +146,12 @@ pub enum SettingsPage {
 }
 
 impl SettingsPage {
-    pub(crate) const TOP: [Self; 5] = [
+    pub(crate) const TOP: [Self; 6] = [
         Self::Dock,
         Self::Animations,
         Self::Widgets,
         Self::DynamicIsland,
+        Self::Displays,
         Self::Themes,
     ];
     pub(crate) const BOTTOM: [Self; 4] = [
@@ -165,6 +167,7 @@ impl SettingsPage {
             Self::Animations => loc::t("Animations"),
             Self::Widgets => loc::t("Widgets"),
             Self::DynamicIsland => loc::t("DynamicIslandTitle"),
+            Self::Displays => loc::t("SectionDisplays"),
             Self::Themes => loc::t("Themes"),
             Self::AiAccounts => loc::t("AiAccountsHeading"),
             Self::Shortcuts => loc::t("Shortcuts"),
@@ -179,6 +182,7 @@ impl SettingsPage {
             Self::Animations => crate::design::icons::AppIcon::Activity,
             Self::Widgets => crate::design::icons::AppIcon::NavWidgets,
             Self::DynamicIsland => crate::design::icons::AppIcon::NavDynamicIsland,
+            Self::Displays => crate::design::icons::AppIcon::Monitor,
             Self::Themes => crate::design::icons::AppIcon::NavThemes,
             Self::AiAccounts => crate::design::icons::AppIcon::Shield,
             Self::Shortcuts => crate::design::icons::AppIcon::Terminal,
@@ -197,6 +201,7 @@ impl SettingsPage {
             Self::Animations => loc::t("SettingsPageAnimationsDescription"),
             Self::Widgets => loc::t("SettingsPageWidgetsDescription"),
             Self::DynamicIsland => loc::t("DynamicIslandEnableDescription"),
+            Self::Displays => loc::t("SettingsPageDisplaysDescription"),
             Self::Themes => loc::t("SettingsPageThemesDescription"),
             Self::AiAccounts => loc::t("SettingDescAiUsageAccount"),
             Self::Shortcuts => loc::t("SettingsPageShortcuts"),
@@ -818,6 +823,14 @@ pub struct SettingsView {
     pub spatial_glass: Option<SpatialGlassHost>,
     pub last_glass_hwnd_state: Option<(bool, bool)>,
     pub ai_status: String,
+    /// Authoritative monitor snapshot shared by the Displays page and widget placement drawers.
+    pub display_monitors: Vec<win32::MonitorInfo>,
+    /// Optional Windows CCD EDID friendly names keyed by lowercased GDI device name.
+    pub display_friendly_names: HashMap<String, String>,
+    /// UI-only selected monitor device name on the Displays page; never mutates `target_display`.
+    pub selected_display: Option<String>,
+    /// Grab offset inside the Dynamic Island preview capsule, preserved across rerenders during drag.
+    pub island_drag_grab_offset: Option<(String, f32)>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -855,6 +868,7 @@ pub(crate) fn shell_color_slot(
 
 pub(crate) fn widget_placement_choices(
     monitors: &[win32::MonitorInfo],
+    friendly_names: &HashMap<String, String>,
 ) -> Vec<(Option<String>, String)> {
     let dock = loc::t("DynamicIslandDock");
     let island = loc::t("DynamicIslandTitle");
@@ -867,20 +881,99 @@ pub(crate) fn widget_placement_choices(
             format!("{island} — {all_displays}"),
         ),
     ];
-    for mon in monitors {
+    for (index, mon) in monitors.iter().enumerate() {
         choices.push((
             Some(mon.device_name.clone()),
-            format!("{island} — {}", mon.display_label()),
+            format!(
+                "{island} — {}",
+                monitor_option_label(index, mon, friendly_names)
+            ),
         ));
     }
     choices.push((Some("both".to_owned()), format!("{both} — {all_displays}")));
-    for mon in monitors {
+    for (index, mon) in monitors.iter().enumerate() {
         choices.push((
             Some(format!("both:{}", mon.device_name)),
-            format!("{both} — {}", mon.display_label()),
+            format!(
+                "{both} — {}",
+                monitor_option_label(index, mon, friendly_names)
+            ),
         ));
     }
     choices
+}
+
+/// Disambiguated monitor label for placement pickers so identical EDID monitor models
+/// stay distinguishable by display number and GDI device label without changing stored IDs.
+pub(crate) fn monitor_option_label(
+    index: usize,
+    mon: &win32::MonitorInfo,
+    friendly_names: &HashMap<String, String>,
+) -> String {
+    let friendly = monitor_display_name(mon, friendly_names);
+    let device_label = mon.display_label();
+    if friendly.eq_ignore_ascii_case(&device_label) {
+        format!("{} · {device_label}", index + 1)
+    } else {
+        format!("{} · {friendly} ({device_label})", index + 1)
+    }
+}
+
+/// Returns the Windows CCD EDID friendly name for `mon` when available, falling back to
+/// `mon.display_label()` (`DISPLAY1`). Persistent identity always remains `mon.device_name`.
+pub(crate) fn monitor_display_name(
+    mon: &win32::MonitorInfo,
+    friendly_names: &HashMap<String, String>,
+) -> String {
+    friendly_names
+        .get(&mon.device_name.trim().to_ascii_lowercase())
+        .filter(|name| !name.trim().is_empty())
+        .cloned()
+        .unwrap_or_else(|| mon.display_label())
+}
+
+/// Pure update helper for the cached monitor snapshot and friendly name map.
+/// Returns `true` when either list changed so callers notify GPUI independently of settings.
+pub(crate) fn apply_display_snapshot(
+    current_monitors: &mut Vec<win32::MonitorInfo>,
+    current_names: &mut HashMap<String, String>,
+    next_monitors: Vec<win32::MonitorInfo>,
+    next_names: HashMap<String, String>,
+) -> bool {
+    let changed = *current_monitors != next_monitors || *current_names != next_names;
+    if changed {
+        *current_monitors = next_monitors;
+        *current_names = next_names;
+    }
+    changed
+}
+
+/// Shared single-source mutation for assigning (or clearing) a widget's Dynamic Island
+/// placement. Used by both the widget drawer and the Displays page so both stay in sync.
+pub(crate) fn apply_widget_island_placement(
+    settings: &mut DockSettings,
+    wid: &str,
+    target: Option<&str>,
+) -> bool {
+    if target.is_some() && !widgets::registry::hardware_install_allowed(wid) {
+        return false;
+    }
+    settings
+        .dynamic_island_placements
+        .retain(|k, _| !dynamic_island::same_widget_id(k, wid));
+    if let Some(dev) = target {
+        settings.set_widget_enabled(wid, true);
+        if wid == "media" {
+            settings.show_media = true;
+        } else if wid == "clipboard" {
+            settings.set_clipboard_history_enabled(true);
+        }
+        let canonical = settings::canonical_widget_setting_id(wid);
+        settings
+            .dynamic_island_placements
+            .insert(canonical, dev.to_owned());
+    }
+    true
 }
 
 #[cfg(test)]

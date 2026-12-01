@@ -546,6 +546,7 @@ fn dock_hide_toggle_target_rows_match_search_row_ids() {
         include_str!("../../../src/ui/settings/pages/ai_auth.rs"),
         include_str!("../../../src/ui/settings/pages/animations.rs"),
         include_str!("../../../src/ui/settings/pages/backup_ui.rs"),
+        include_str!("../../../src/ui/settings/pages/displays.rs"),
         include_str!("../../../src/ui/settings/pages/dock.rs"),
         include_str!("../../../src/ui/settings/pages/island.rs"),
         include_str!("../../../src/ui/settings/pages/preferences.rs"),
@@ -929,4 +930,658 @@ fn animation_sliders_cover_their_whole_range() {
             "{min}..{max} by {step}"
         );
     }
+}
+
+#[test]
+fn displays_page_sits_below_dynamic_island_in_top_navigation() {
+    let di_pos = SettingsPage::TOP
+        .iter()
+        .position(|p| *p == SettingsPage::DynamicIsland)
+        .expect("DynamicIsland must be in TOP");
+    let displays_pos = SettingsPage::TOP
+        .iter()
+        .position(|p| *p == SettingsPage::Displays)
+        .expect("Displays must be in TOP");
+    assert_eq!(displays_pos, di_pos + 1);
+    assert_ne!(SettingsPage::Displays.title(), "");
+    assert_ne!(SettingsPage::Displays.description(), "");
+    assert_eq!(
+        SettingsPage::Displays.icon(),
+        crate::design::icons::AppIcon::Monitor
+    );
+}
+
+#[test]
+fn unified_display_roles_selection_and_disconnect_fallback() {
+    use crate::platform::win32::MonitorInfo;
+    use crate::ui::settings::pages::displays::{
+        MonitorDockRole, monitor_dock_role, resolve_selected_display_index,
+        saved_target_disconnected,
+    };
+
+    let m1 = MonitorInfo {
+        handle: 1,
+        device_name: r"\\.\DISPLAY1".to_owned(),
+        left: 0,
+        top: 0,
+        right: 1920,
+        bottom: 1080,
+        dpi_scale: 1.0,
+        is_primary: true,
+    };
+    let m2 = MonitorInfo {
+        handle: 2,
+        device_name: r"\\.\DISPLAY2".to_owned(),
+        left: 1920,
+        top: 0,
+        right: 4480,
+        bottom: 1440,
+        dpi_scale: 1.5,
+        is_primary: false,
+    };
+    let monitors = vec![m1.clone(), m2.clone()];
+
+    // Selecting m2 in the UI does not change target_display or dock role.
+    let mut settings = DockSettings {
+        target_display: None,
+        show_on_all_monitors: false,
+        mirror_main_dock: true,
+        ..Default::default()
+    };
+    assert_eq!(
+        resolve_selected_display_index(Some(r"\\.\DISPLAY2"), &monitors, &settings),
+        Some(1)
+    );
+    assert_eq!(settings.target_display, None);
+    assert_eq!(
+        monitor_dock_role(&m1, &monitors, &settings),
+        MonitorDockRole::Main
+    );
+    assert_eq!(
+        monitor_dock_role(&m2, &monitors, &settings),
+        MonitorDockRole::None
+    );
+
+    // Assigning m2 as main dock while show_on_all_monitors is true mirrors onto m1.
+    settings.target_display = Some(r"\\.\DISPLAY2".to_owned());
+    settings.show_on_all_monitors = true;
+    assert_eq!(
+        monitor_dock_role(&m2, &monitors, &settings),
+        MonitorDockRole::Main
+    );
+    assert_eq!(
+        monitor_dock_role(&m1, &monitors, &settings),
+        MonitorDockRole::Mirrored
+    );
+
+    // Turning off mirror switches m1 to Secondary while preserving both monitors.
+    settings.mirror_main_dock = false;
+    assert_eq!(
+        monitor_dock_role(&m1, &monitors, &settings),
+        MonitorDockRole::Secondary
+    );
+
+    // Disconnecting m2 falls back to primary m1 without erasing target_display.
+    let single = vec![m1.clone()];
+    assert_eq!(
+        resolve_selected_display_index(Some(r"\\.\DISPLAY2"), &single, &settings),
+        Some(0)
+    );
+    assert_eq!(
+        saved_target_disconnected(&single, &settings).as_deref(),
+        Some("DISPLAY2")
+    );
+    assert_eq!(settings.target_display.as_deref(), Some(r"\\.\DISPLAY2"));
+    assert_eq!(
+        monitor_dock_role(&m1, &single, &settings),
+        MonitorDockRole::Main
+    );
+
+    // Reconnecting m2 restores it as the main dock automatically.
+    assert_eq!(saved_target_disconnected(&monitors, &settings), None);
+    assert_eq!(
+        monitor_dock_role(&m2, &monitors, &settings),
+        MonitorDockRole::Main
+    );
+}
+
+#[test]
+fn monitor_layout_handles_negative_coords_portrait_and_many_monitors() {
+    use crate::platform::win32::MonitorInfo;
+    use crate::ui::settings::pages::displays::compute_monitor_layout;
+
+    let left_portrait = MonitorInfo {
+        handle: 1,
+        device_name: r"\\.\DISPLAY1".to_owned(),
+        left: -1080,
+        top: -420,
+        right: 0,
+        bottom: 1500,
+        dpi_scale: 1.25,
+        is_primary: false,
+    };
+    let center_primary = MonitorInfo {
+        handle: 2,
+        device_name: r"\\.\DISPLAY2".to_owned(),
+        left: 0,
+        top: 0,
+        right: 2560,
+        bottom: 1440,
+        dpi_scale: 1.0,
+        is_primary: true,
+    };
+    let top_stacked = MonitorInfo {
+        handle: 3,
+        device_name: r"\\.\DISPLAY3".to_owned(),
+        left: 320,
+        top: -1080,
+        right: 2240,
+        bottom: 0,
+        dpi_scale: 1.5,
+        is_primary: false,
+    };
+    let right_ultrawide = MonitorInfo {
+        handle: 4,
+        device_name: r"\\.\DISPLAY4".to_owned(),
+        left: 2560,
+        top: 180,
+        right: 6000,
+        bottom: 1620,
+        dpi_scale: 1.0,
+        is_primary: false,
+    };
+    let monitors = vec![left_portrait, center_primary, top_stacked, right_ultrawide];
+    let layout = compute_monitor_layout(&monitors, 680.0, 280.0);
+    assert_eq!(layout.rects.len(), 4);
+
+    // Every monitor stays inside the canvas and preserves its exact physical aspect ratio.
+    for (mon, rect) in monitors.iter().zip(&layout.rects) {
+        assert!(rect.width > 0.0 && rect.height > 0.0);
+        assert!(rect.x >= 0.0 && rect.x + rect.width <= 680.0 + 0.5);
+        assert!(rect.y >= 0.0 && rect.y + rect.height <= layout.canvas_height + 0.5);
+        let mon_aspect = mon.width() as f32 / mon.height() as f32;
+        let rect_aspect = rect.width / rect.height;
+        assert!(
+            (mon_aspect - rect_aspect).abs() < 0.01,
+            "aspect ratio drifted for {}: expected {mon_aspect}, got {rect_aspect}",
+            mon.device_name
+        );
+    }
+
+    // Non-overlapping Windows monitor rects must never overlap in the preview.
+    for i in 0..layout.rects.len() {
+        for j in (i + 1)..layout.rects.len() {
+            let a = layout.rects[i];
+            let b = layout.rects[j];
+            let overlaps = a.x < b.x + b.width - 0.1
+                && a.x + a.width > b.x + 0.1
+                && a.y < b.y + b.height - 0.1
+                && a.y + a.height > b.y + 0.1;
+            assert!(
+                !overlaps,
+                "preview rects {i} ({a:?}) and {j} ({b:?}) must not overlap"
+            );
+        }
+    }
+
+    // Relative geometry is preserved.
+    assert!(layout.rects[0].x + layout.rects[0].width <= layout.rects[1].x + 0.5);
+    assert!(layout.rects[2].y + layout.rects[2].height <= layout.rects[1].y + 0.5);
+    assert!(layout.rects[1].x + layout.rects[1].width <= layout.rects[3].x + 0.5);
+
+    // Single monitor and empty snapshots stay well-formed.
+    assert_eq!(
+        compute_monitor_layout(&[], 680.0, 280.0).rects,
+        [] as [crate::ui::settings::pages::displays::MonitorPreviewRect; 0]
+    );
+    let single = compute_monitor_layout(&monitors[1..2], 680.0, 280.0);
+    assert_eq!(single.rects.len(), 1);
+    assert!(single.rects[0].width <= 320.5);
+}
+
+#[test]
+fn dynamic_island_position_drag_presets_reset_and_legacy_compat() {
+    use crate::platform::win32::MonitorInfo;
+    use crate::ui::settings::pages::displays::{
+        effective_island_horizontal_ratio, island_grab_offset_on_capsule, island_ratio_from_drag,
+        preview_dock_bar_fraction,
+    };
+    use opentaskbar_core::settings::{DockEdge, DockWidthMode};
+
+    let mon = MonitorInfo {
+        handle: 1,
+        device_name: r"\\.\DISPLAY2".to_owned(),
+        left: 1920,
+        top: 0,
+        right: 4480,
+        bottom: 1440,
+        dpi_scale: 1.25,
+        is_primary: false,
+    };
+
+    let mut settings = DockSettings::default();
+    assert_eq!(effective_island_horizontal_ratio(&settings, &mon), 0.5);
+
+    // Legacy custom position (dx without horizontalRatio) is honored.
+    settings.set_dynamic_island_custom_position(&mon.device_name, &mon.device_name, 0.0, 0.0);
+    assert_eq!(effective_island_horizontal_ratio(&settings, &mon), 0.0);
+
+    // Explicit ratio overrides legacy offset and survives preset changes + reset.
+    settings.set_dynamic_island_horizontal_ratio(&mon.device_name, &mon.device_name, 1.0);
+    assert_eq!(effective_island_horizontal_ratio(&settings, &mon), 1.0);
+    settings.clear_dynamic_island_custom_position(&mon.device_name);
+    assert_eq!(effective_island_horizontal_ratio(&settings, &mon), 0.5);
+
+    // Grabbing inside the capsule preserves the grab offset (no initial jump).
+    let track_left = 100.0;
+    let track_w = 240.0;
+    let capsule_w = 60.0;
+    let inset = 6.0;
+    let grab = island_grab_offset_on_capsule(205.0, track_left, track_w, capsule_w, inset, 0.5);
+    assert_eq!(grab, Some(15.0));
+    assert_eq!(
+        island_ratio_from_drag(205.0, track_left, track_w, capsule_w, inset, 15.0),
+        0.5
+    );
+    assert_eq!(
+        island_grab_offset_on_capsule(120.0, track_left, track_w, capsule_w, inset, 0.5),
+        None
+    );
+
+    // Drag bounds clamp cleanly to [0.0, 1.0] accounting for capsule width & inset.
+    assert_eq!(
+        island_ratio_from_drag(20.0, track_left, track_w, capsule_w, inset, 30.0),
+        0.0
+    );
+    assert_eq!(
+        island_ratio_from_drag(220.0, track_left, track_w, capsule_w, inset, 30.0),
+        0.5
+    );
+    assert_eq!(
+        island_ratio_from_drag(500.0, track_left, track_w, capsule_w, inset, 30.0),
+        1.0
+    );
+    assert_eq!(
+        island_ratio_from_drag(f32::NAN, track_left, track_w, capsule_w, inset, 30.0),
+        0.5
+    );
+
+    // Dock preview bar fraction reflects real DockWidthMode and full_width settings.
+    settings.dock_width_mode = DockWidthMode::Auto;
+    settings.full_width = false;
+    assert_eq!(
+        preview_dock_bar_fraction(&settings, &mon, DockEdge::Bottom),
+        0.56
+    );
+    settings.full_width = true;
+    assert_eq!(
+        preview_dock_bar_fraction(&settings, &mon, DockEdge::Bottom),
+        0.92
+    );
+    settings.dock_width_mode = DockWidthMode::Percent;
+    settings.dock_width_percent = 70;
+    // Unified Full Width policy: explicit full_width stays full-width until cleared.
+    assert_eq!(
+        preview_dock_bar_fraction(&settings, &mon, DockEdge::Bottom),
+        0.92
+    );
+    settings.full_width = false;
+    assert_eq!(
+        preview_dock_bar_fraction(&settings, &mon, DockEdge::Bottom),
+        0.70
+    );
+    settings.dock_width_mode = DockWidthMode::Fill;
+    assert_eq!(
+        preview_dock_bar_fraction(&settings, &mon, DockEdge::Left),
+        0.92
+    );
+}
+
+#[test]
+fn per_monitor_dynamic_island_toggle_preserves_widget_placements_and_orders() {
+    use std::collections::HashSet;
+
+    use crate::dock::dynamic_island::{
+        is_dynamic_island_active_on_monitor, is_widget_visible_on_dock,
+        resolve_dynamic_island_displays, resolve_island_target_monitor,
+    };
+    use crate::platform::win32::MonitorInfo;
+    use opentaskbar_core::settings::DYNAMIC_ISLAND_ALL_DISPLAYS;
+
+    let m1 = MonitorInfo {
+        handle: 1,
+        device_name: r"\\.\DISPLAY1".to_owned(),
+        left: 0,
+        top: 0,
+        right: 1920,
+        bottom: 1080,
+        dpi_scale: 1.0,
+        is_primary: true,
+    };
+    let m2 = MonitorInfo {
+        handle: 2,
+        device_name: r"\\.\DISPLAY2".to_owned(),
+        left: 1920,
+        top: 0,
+        right: 3840,
+        bottom: 1080,
+        dpi_scale: 1.0,
+        is_primary: false,
+    };
+    let monitors = vec![m1.clone(), m2.clone()];
+
+    // Enabling DISPLAY2 explicitly with empty widget assignments must NOT remove
+    // DISPLAY1's automatic main-display fallback.
+    let mut empty_widgets_settings = DockSettings {
+        dynamic_island_enable: true,
+        show_on_all_monitors: false,
+        ..Default::default()
+    };
+    empty_widgets_settings.set_dynamic_island_display_enabled(&m2.device_name, true);
+    let resolved = resolve_dynamic_island_displays(&monitors, &empty_widgets_settings, &[]);
+    assert_eq!(resolved.len(), 2);
+    assert_eq!(resolved[0].0.device_name, m1.device_name);
+    assert_eq!(resolved[1].0.device_name, m2.device_name);
+
+    // Clearing DISPLAY2's override returns to automatic (main display only).
+    empty_widgets_settings.clear_dynamic_island_display_override(&m2.device_name);
+    assert_eq!(
+        empty_widgets_settings.dynamic_island_display_override(&m2.device_name),
+        None
+    );
+    let auto_only = resolve_dynamic_island_displays(&monitors, &empty_widgets_settings, &[]);
+    assert_eq!(auto_only.len(), 1);
+    assert_eq!(auto_only[0].0.device_name, m1.device_name);
+
+    // With "" (all displays), both monitors host Dynamic Island.
+    let mut settings = DockSettings {
+        dynamic_island_enable: true,
+        show_on_all_monitors: false,
+        ..Default::default()
+    };
+    settings.set_widget_enabled("clock", true);
+    settings.dynamic_island_widget_orders.insert(
+        "DISPLAY2".to_owned(),
+        vec!["clock".to_owned(), "weather".to_owned()],
+    );
+    assert!(super::apply_widget_island_placement(
+        &mut settings,
+        "clock",
+        Some(DYNAMIC_ISLAND_ALL_DISPLAYS)
+    ));
+    let active = resolve_dynamic_island_displays(&monitors, &settings, &["clock".to_owned()]);
+    assert_eq!(active.len(), 2);
+
+    // Disabling Dynamic Island on DISPLAY2 removes DISPLAY2's island WITHOUT deleting "" placement or widget order.
+    settings.set_dynamic_island_display_enabled(&m2.device_name, false);
+    assert_eq!(settings.validate(), [] as [&str; 0]);
+    assert!(is_dynamic_island_active_on_monitor(
+        &monitors,
+        &settings,
+        &m1.device_name
+    ));
+    assert!(!is_dynamic_island_active_on_monitor(
+        &monitors,
+        &settings,
+        &m2.device_name
+    ));
+    assert_eq!(
+        settings
+            .dynamic_island_placements
+            .get(&opentaskbar_core::settings::canonical_widget_setting_id(
+                "clock"
+            ))
+            .map(String::as_str),
+        Some(DYNAMIC_ISLAND_ALL_DISPLAYS)
+    );
+    assert_eq!(
+        settings.dynamic_island_widget_orders.get("DISPLAY2"),
+        Some(&vec!["clock".to_owned(), "weather".to_owned()])
+    );
+
+    // A legacy custom position pointing at disabled DISPLAY2 must NOT move DISPLAY1's island there.
+    settings.set_dynamic_island_custom_position(
+        &m1.device_name.to_ascii_lowercase(),
+        &m2.device_name,
+        24.0,
+        0.0,
+    );
+    let claimed: HashSet<String> = [m1.device_name.to_ascii_lowercase()].into_iter().collect();
+    let target = resolve_island_target_monitor(
+        &m1.device_name.to_ascii_lowercase(),
+        m1.clone(),
+        &monitors,
+        &settings,
+        &claimed,
+    );
+    assert_eq!(target.device_name, m1.device_name);
+
+    // A legacy custom position pointing at an already-claimed monitor must NOT duplicate islands.
+    settings.set_dynamic_island_display_enabled(&m2.device_name, true);
+    let both_claimed: HashSet<String> = [
+        m1.device_name.to_ascii_lowercase(),
+        m2.device_name.to_ascii_lowercase(),
+    ]
+    .into_iter()
+    .collect();
+    let target_no_dup = resolve_island_target_monitor(
+        &m1.device_name.to_ascii_lowercase(),
+        m1.clone(),
+        &monitors,
+        &settings,
+        &both_claimed,
+    );
+    assert_eq!(target_no_dup.device_name, m1.device_name);
+
+    // Focus Mode filters out non-focus widgets while keeping main fallback island intact.
+    settings.focus_mode = true;
+    settings.set_dynamic_island_show_focus_widgets(false);
+    settings.set_dynamic_island_display_enabled(&m2.device_name, false);
+    assert!(is_dynamic_island_active_on_monitor(
+        &monitors,
+        &settings,
+        &m1.device_name
+    ));
+    assert!(!is_dynamic_island_active_on_monitor(
+        &monitors,
+        &settings,
+        &m2.device_name
+    ));
+
+    // Disabling DISPLAY1 as well leaves clock visible on the dock so it never vanishes.
+    settings.focus_mode = false;
+    settings.set_dynamic_island_display_enabled(&m1.device_name, false);
+    assert!(is_widget_visible_on_dock(&settings, "clock", &monitors));
+
+    // Round-trip serialization preserves per-display overrides.
+    settings.set_dynamic_island_display_enabled(&m2.device_name, true);
+    let json = serde_json::to_string(&settings).unwrap();
+    let roundtrip: DockSettings = serde_json::from_str(&json).unwrap();
+    assert_eq!(
+        roundtrip.dynamic_island_display_override(&m2.device_name),
+        Some(true)
+    );
+    assert_eq!(
+        roundtrip.dynamic_island_display_override(&m1.device_name),
+        Some(false)
+    );
+}
+
+#[test]
+fn display_snapshot_updates_independently_and_prefers_friendly_names() {
+    use std::collections::HashMap;
+
+    use crate::platform::win32::MonitorInfo;
+
+    let m1 = MonitorInfo {
+        handle: 1,
+        device_name: r"\\.\DISPLAY1".to_owned(),
+        left: 0,
+        top: 0,
+        right: 1920,
+        bottom: 1080,
+        dpi_scale: 1.0,
+        is_primary: true,
+    };
+    let m2 = MonitorInfo {
+        handle: 2,
+        device_name: r"\\.\DISPLAY2".to_owned(),
+        left: 1920,
+        top: 0,
+        right: 3840,
+        bottom: 1080,
+        dpi_scale: 1.0,
+        is_primary: false,
+    };
+
+    let mut current_monitors = vec![m1.clone()];
+    let mut current_names = HashMap::new();
+    assert!(!super::apply_display_snapshot(
+        &mut current_monitors,
+        &mut current_names,
+        vec![m1.clone()],
+        HashMap::new(),
+    ));
+
+    let mut names = HashMap::new();
+    names.insert(r"\\.\display1".to_owned(), "DELL U2723QE".to_owned());
+    assert!(super::apply_display_snapshot(
+        &mut current_monitors,
+        &mut current_names,
+        vec![m1.clone(), m2.clone()],
+        names,
+    ));
+    assert_eq!(current_monitors.len(), 2);
+    assert_eq!(
+        super::monitor_display_name(&m1, &current_names),
+        "DELL U2723QE"
+    );
+    assert_eq!(super::monitor_display_name(&m2, &current_names), "DISPLAY2");
+}
+
+#[test]
+fn final_review_fixes_drag_persistence_async_signal_disambiguation_full_width_and_redirect_parity()
+{
+    use std::collections::HashMap;
+    use std::task::{Context, Poll, Waker};
+
+    use crate::dock::dynamic_island::resolve_effective_dynamic_island_displays;
+    use crate::platform::win32::MonitorInfo;
+    use crate::ui::settings::pages::displays::{
+        island_grab_offset_on_capsule, island_ratio_from_drag, preview_dock_bar_fraction,
+        resolve_drag_grab_offset,
+    };
+    use opentaskbar_core::settings::{DockEdge, DockShellStyle, DockWidthMode};
+
+    let m1 = MonitorInfo {
+        handle: 1,
+        device_name: r"\\.\DISPLAY1".to_owned(),
+        left: 0,
+        top: 0,
+        right: 2560,
+        bottom: 1440,
+        dpi_scale: 1.0,
+        is_primary: true,
+    };
+    let m2 = MonitorInfo {
+        handle: 2,
+        device_name: r"\\.\DISPLAY2".to_owned(),
+        left: 2560,
+        top: 0,
+        right: 5120,
+        bottom: 1440,
+        dpi_scale: 1.0,
+        is_primary: false,
+    };
+    let monitors = vec![m1.clone(), m2.clone()];
+
+    // (1) Edge-grab offset persists across multiple simulated rerenders during drag.
+    let track_left = 100.0;
+    let track_w = 240.0;
+    let capsule_w = 60.0;
+    let inset = 6.0;
+    // At ratio 0.5: capsule sits at [190..250]; grabbing near left edge (x = 194) gives offset 4.
+    let edge_offset =
+        island_grab_offset_on_capsule(194.0, track_left, track_w, capsule_w, inset, 0.5)
+            .expect("edge grab must land inside capsule");
+    assert_eq!(edge_offset, 4.0);
+    let persisted_state = Some((m2.device_name.clone(), edge_offset));
+    // Simulate 3 rerenders + drag moves: resolved grab offset stays 4.0 (never resets to 30.0).
+    for (pointer_x, expected_ratio) in [(194.0, 0.5), (210.8, 0.6), (110.0, 0.0)] {
+        let grab = resolve_drag_grab_offset(persisted_state.as_ref(), &m2.device_name, capsule_w);
+        assert_eq!(grab, 4.0);
+        assert_eq!(
+            island_ratio_from_drag(pointer_x, track_left, track_w, capsule_w, inset, grab),
+            expected_ratio
+        );
+    }
+
+    // (2) Non-blocking async WM_DISPLAYCHANGE signal coalesces bursts and exits on close.
+    crate::ui::settings::window_chrome::reset_display_change_signal();
+    let waker = Waker::noop();
+    let mut cx = Context::from_waker(waker);
+    let mut fut = std::pin::pin!(crate::ui::settings::window_chrome::next_display_change());
+    assert_eq!(fut.as_mut().poll(&mut cx), Poll::Pending);
+    crate::ui::settings::window_chrome::notify_display_change();
+    crate::ui::settings::window_chrome::notify_display_change();
+    assert_eq!(fut.as_mut().poll(&mut cx), Poll::Ready(true));
+    let mut fut2 = std::pin::pin!(crate::ui::settings::window_chrome::next_display_change());
+    assert_eq!(fut2.as_mut().poll(&mut cx), Poll::Pending);
+    crate::ui::settings::window_chrome::clear_display_change_subscriber();
+    assert_eq!(fut2.as_mut().poll(&mut cx), Poll::Ready(false));
+    crate::ui::settings::window_chrome::reset_display_change_signal();
+
+    // (3) Identical EDID model names produce distinct dropdown labels while keeping device_name IDs.
+    let mut same_edid = HashMap::new();
+    same_edid.insert(r"\\.\display1".to_owned(), "DELL U2723QE".to_owned());
+    same_edid.insert(r"\\.\display2".to_owned(), "DELL U2723QE".to_owned());
+    let choices = super::widget_placement_choices(&monitors, &same_edid);
+    let m1_label = choices
+        .iter()
+        .find(|(val, _)| val.as_deref() == Some(r"\\.\DISPLAY1"))
+        .map(|(_, lbl)| lbl.clone())
+        .expect("m1 choice must exist");
+    let m2_label = choices
+        .iter()
+        .find(|(val, _)| val.as_deref() == Some(r"\\.\DISPLAY2"))
+        .map(|(_, lbl)| lbl.clone())
+        .expect("m2 choice must exist");
+    assert_ne!(m1_label, m2_label);
+    assert!(m1_label.contains("DISPLAY1") && m1_label.contains("DELL U2723QE"));
+    assert!(m2_label.contains("DISPLAY2") && m2_label.contains("DELL U2723QE"));
+
+    // (4) Dock preview bar reflects DockShellStyle::FullWidthBar and shared effective_width.
+    let mut full_bar_settings = DockSettings {
+        dock_width_mode: DockWidthMode::Auto,
+        full_width: false,
+        dock_shell_style: DockShellStyle::FullWidthBar,
+        ..Default::default()
+    };
+    assert_eq!(
+        preview_dock_bar_fraction(&full_bar_settings, &m1, DockEdge::Bottom),
+        0.92
+    );
+    full_bar_settings.dock_shell_style = DockShellStyle::FloatingPill;
+    full_bar_settings.dock_width_mode = DockWidthMode::Pixels;
+    full_bar_settings.dock_width_pixels = 1280;
+    assert_eq!(
+        preview_dock_bar_fraction(&full_bar_settings, &m1, DockEdge::Bottom),
+        0.5
+    );
+
+    // (5) Effective Dynamic Island display resolution includes legacy redirects consistently.
+    let mut redirect_settings = DockSettings {
+        dynamic_island_enable: true,
+        show_on_all_monitors: false,
+        ..Default::default()
+    };
+    redirect_settings.set_dynamic_island_custom_position(
+        &m1.device_name.to_ascii_lowercase(),
+        &m2.device_name,
+        40.0,
+        0.0,
+    );
+    let effective = resolve_effective_dynamic_island_displays(&monitors, &redirect_settings, &[]);
+    assert_eq!(effective.len(), 1);
+    assert_eq!(effective[0].1.device_name, m2.device_name);
 }

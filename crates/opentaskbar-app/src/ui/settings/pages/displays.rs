@@ -1,0 +1,1325 @@
+// Best-effort filesystem/registration cleanup; failures are intentionally ignored.
+#![allow(clippy::let_underscore_must_use, clippy::let_underscore_untyped)]
+use std::cell::Cell;
+use std::rc::Rc;
+
+use opentaskbar_core::settings::DockEdge;
+
+use crate::dock::dynamic_island::{
+    is_focus_mode_widget, resolve_effective_dynamic_island_displays,
+};
+use crate::dock::layout::effective_edge;
+use crate::dock::{main_dock_monitor_index, monitor_matches_target, resolve_dock_monitors};
+use crate::platform::win32::MonitorInfo;
+use crate::ui::components::{CONTROL_RADIUS, ROW_INSET};
+use crate::ui::settings::*;
+
+const PREVIEW_MIN_CANVAS_H: f32 = 156.0;
+const PREVIEW_MAX_CANVAS_H: f32 = 280.0;
+const PREVIEW_PADDING: f32 = 16.0;
+const ISLAND_TRACK_INSET: f32 = 6.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MonitorDockRole {
+    Main,
+    Mirrored,
+    Secondary,
+    None,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MonitorPreviewRect {
+    pub index: usize,
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct MonitorLayout {
+    pub canvas_height: f32,
+    pub rects: Vec<MonitorPreviewRect>,
+}
+
+/// Single per-render snapshot of authoritative Dock and Dynamic Island roles across
+/// all connected monitors so neither policy is recomputed per monitor tile.
+struct DisplaysSnapshot {
+    dock_roles: Vec<MonitorDockRole>,
+    island_active: Vec<bool>,
+    selected_idx: Option<usize>,
+}
+
+impl DisplaysSnapshot {
+    fn build(
+        monitors: &[MonitorInfo],
+        settings: &DockSettings,
+        selected_display: Option<&str>,
+    ) -> Self {
+        let dock_resolved = resolve_dock_monitors(monitors, settings);
+        let dock_roles: Vec<MonitorDockRole> = monitors
+            .iter()
+            .map(|mon| {
+                match dock_resolved
+                    .iter()
+                    .find(|(candidate, _)| monitor_matches_target(candidate, &mon.device_name))
+                {
+                    Some((_, true)) => MonitorDockRole::Main,
+                    Some((_, false)) if settings.mirror_main_dock => MonitorDockRole::Mirrored,
+                    Some((_, false)) => MonitorDockRole::Secondary,
+                    None => MonitorDockRole::None,
+                }
+            })
+            .collect();
+
+        let focus_filter = settings.focus_mode;
+        let show_focus_widgets = settings.dynamic_island_show_focus_widgets();
+        let active_widget_ids: Vec<String> = widgets::active_widgets(settings)
+            .into_iter()
+            .map(|w| w.id.to_owned())
+            .filter(|id| !focus_filter || (show_focus_widgets && is_focus_mode_widget(id)))
+            .collect();
+        let island_resolved =
+            resolve_effective_dynamic_island_displays(monitors, settings, &active_widget_ids);
+        let island_active: Vec<bool> = monitors
+            .iter()
+            .map(|mon| {
+                island_resolved
+                    .iter()
+                    .any(|(_, candidate, _)| monitor_matches_target(candidate, &mon.device_name))
+            })
+            .collect();
+
+        let selected_idx = resolve_selected_display_index(selected_display, monitors, settings);
+        Self {
+            dock_roles,
+            island_active,
+            selected_idx,
+        }
+    }
+}
+
+#[derive(Clone)]
+struct IslandCapsuleDrag {
+    device: String,
+    capsule_w: f32,
+}
+
+/// Resolves the effective dock role of `monitor` using the authoritative runtime policy.
+pub fn monitor_dock_role(
+    monitor: &MonitorInfo,
+    all_monitors: &[MonitorInfo],
+    settings: &DockSettings,
+) -> MonitorDockRole {
+    let resolved = resolve_dock_monitors(all_monitors, settings);
+    match resolved
+        .iter()
+        .find(|(candidate, _)| monitor_matches_target(candidate, &monitor.device_name))
+    {
+        Some((_, true)) => MonitorDockRole::Main,
+        Some((_, false)) if settings.mirror_main_dock => MonitorDockRole::Mirrored,
+        Some((_, false)) => MonitorDockRole::Secondary,
+        None => MonitorDockRole::None,
+    }
+}
+
+/// Resolves which monitor is currently selected in the Displays UI.
+/// Falls back to the main dock monitor when no selection exists or the previously
+/// selected monitor was disconnected, without mutating `settings.target_display`.
+pub fn resolve_selected_display_index(
+    selected: Option<&str>,
+    monitors: &[MonitorInfo],
+    settings: &DockSettings,
+) -> Option<usize> {
+    if monitors.is_empty() {
+        return None;
+    }
+    selected
+        .filter(|target| !target.trim().is_empty())
+        .and_then(|target| {
+            monitors
+                .iter()
+                .position(|mon| monitor_matches_target(mon, target))
+        })
+        .or_else(|| main_dock_monitor_index(monitors, settings))
+}
+
+/// Returns the saved `target_display` label when it points to a currently disconnected monitor.
+pub fn saved_target_disconnected(
+    monitors: &[MonitorInfo],
+    settings: &DockSettings,
+) -> Option<String> {
+    let saved = settings
+        .target_display
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())?;
+    if monitors
+        .iter()
+        .any(|mon| monitor_matches_target(mon, saved))
+    {
+        return None;
+    }
+    let short = saved.trim_start_matches(r"\\.\").trim();
+    Some(if short.is_empty() {
+        saved.to_owned()
+    } else {
+        short.to_owned()
+    })
+}
+
+/// Normalizes real Windows monitor bounds (including negative coordinates, portrait
+/// orientations, stacked layouts, and mixed aspect ratios) using a single uniform scale
+/// so real aspect ratios, relative positions, and non-overlap are strictly preserved.
+pub fn compute_monitor_layout(
+    monitors: &[MonitorInfo],
+    canvas_w: f32,
+    max_canvas_h: f32,
+) -> MonitorLayout {
+    if monitors.is_empty()
+        || !canvas_w.is_finite()
+        || !max_canvas_h.is_finite()
+        || canvas_w <= 0.0
+        || max_canvas_h <= 0.0
+    {
+        return MonitorLayout {
+            canvas_height: PREVIEW_MIN_CANVAS_H,
+            rects: Vec::new(),
+        };
+    }
+
+    let min_x = monitors.iter().map(|m| m.left).min().unwrap_or(0) as f32;
+    let min_y = monitors.iter().map(|m| m.top).min().unwrap_or(0) as f32;
+    let max_x = monitors
+        .iter()
+        .map(|m| m.left + m.width())
+        .max()
+        .unwrap_or(1) as f32;
+    let max_y = monitors
+        .iter()
+        .map(|m| m.top + m.height())
+        .max()
+        .unwrap_or(1) as f32;
+
+    let bbox_w = (max_x - min_x).max(1.0);
+    let bbox_h = (max_y - min_y).max(1.0);
+    let inner_w = (canvas_w - PREVIEW_PADDING * 2.0).max(1.0);
+    let target_w = if monitors.len() == 1 {
+        inner_w.min(320.0)
+    } else {
+        inner_w
+    };
+
+    let max_h = max_canvas_h.max(PREVIEW_MIN_CANVAS_H);
+    let natural_h = target_w * (bbox_h / bbox_w) + PREVIEW_PADDING * 2.0;
+    let canvas_height = natural_h.clamp(PREVIEW_MIN_CANVAS_H, max_h);
+    let inner_h = (canvas_height - PREVIEW_PADDING * 2.0).max(1.0);
+
+    let scale = (target_w / bbox_w).min(inner_h / bbox_h);
+    let scaled_w = bbox_w * scale;
+    let scaled_h = bbox_h * scale;
+    let offset_x = (canvas_w - scaled_w) * 0.5;
+    let offset_y = (canvas_height - scaled_h) * 0.5;
+
+    let rects = monitors
+        .iter()
+        .enumerate()
+        .map(|(index, mon)| MonitorPreviewRect {
+            index,
+            x: offset_x + (mon.left as f32 - min_x) * scale,
+            y: offset_y + (mon.top as f32 - min_y) * scale,
+            width: mon.width() as f32 * scale,
+            height: mon.height() as f32 * scale,
+        })
+        .collect();
+
+    MonitorLayout {
+        canvas_height,
+        rects,
+    }
+}
+
+/// Computes the effective normalized horizontal position (`0.0..=1.0`) of the Dynamic Island
+/// on `monitor`, preserving legacy `dx_dips` offset compatibility when no ratio is stored.
+pub fn effective_island_horizontal_ratio(settings: &DockSettings, monitor: &MonitorInfo) -> f32 {
+    settings
+        .dynamic_island_horizontal_ratio(&monitor.device_name)
+        .unwrap_or_else(|| {
+            let monitor_width_dips = monitor.width() as f32 / monitor.dpi_scale.max(0.5);
+            settings
+                .dynamic_island_custom_position(&monitor.device_name)
+                .map_or(0.5, |(_, dx, _)| {
+                    (dx / (monitor_width_dips * 0.75).max(1.0)).clamp(0.0, 1.0)
+                })
+        })
+}
+
+/// Returns the grab offset inside the Dynamic Island capsule when `pointer_x` lands on
+/// the capsule itself (preventing an initial jump on drag), or `None` when the pointer
+/// clicked elsewhere on the track.
+pub fn island_grab_offset_on_capsule(
+    pointer_x: f32,
+    track_left: f32,
+    track_w: f32,
+    capsule_w: f32,
+    inset: f32,
+    current_ratio: f32,
+) -> Option<f32> {
+    if !(pointer_x.is_finite()
+        && track_left.is_finite()
+        && track_w.is_finite()
+        && capsule_w.is_finite()
+        && inset.is_finite()
+        && current_ratio.is_finite())
+    {
+        return None;
+    }
+    let usable = (track_w - capsule_w - inset * 2.0).max(0.0);
+    let capsule_left = track_left + inset + usable * current_ratio.clamp(0.0, 1.0);
+    let capsule_right = capsule_left + capsule_w;
+    if pointer_x >= capsule_left && pointer_x <= capsule_right {
+        Some((pointer_x - capsule_left).clamp(0.0, capsule_w))
+    } else {
+        None
+    }
+}
+
+/// Maps a pointer x-coordinate and preserved `grab_offset` inside the capsule to a
+/// clamped, 1%-quantized `0.0..=1.0` Dynamic Island horizontal ratio.
+pub fn island_ratio_from_drag(
+    pointer_x: f32,
+    track_left: f32,
+    track_w: f32,
+    capsule_w: f32,
+    inset: f32,
+    grab_offset: f32,
+) -> f32 {
+    if !(pointer_x.is_finite()
+        && track_left.is_finite()
+        && track_w.is_finite()
+        && capsule_w.is_finite()
+        && inset.is_finite()
+        && grab_offset.is_finite())
+    {
+        return 0.5;
+    }
+    let usable = (track_w - capsule_w - inset * 2.0).max(1.0);
+    let next_left = pointer_x - grab_offset;
+    let raw = ((next_left - track_left - inset) / usable).clamp(0.0, 1.0);
+    (raw * 100.0).round() / 100.0
+}
+
+/// Resolves the persisted drag grab offset for `device`, falling back to the capsule
+/// center when no gesture offset is active for that monitor.
+pub fn resolve_drag_grab_offset(
+    active: Option<&(String, f32)>,
+    device: &str,
+    capsule_w: f32,
+) -> f32 {
+    active
+        .filter(|(active_dev, offset)| {
+            active_dev.eq_ignore_ascii_case(device) && offset.is_finite()
+        })
+        .map_or(capsule_w * 0.5, |(_, offset)| offset.clamp(0.0, capsule_w))
+}
+
+/// Computes the dock preview bar's proportional span along its edge using the shared
+/// dock width policy (`full_width_active`, `DockShellStyle::FullWidthBar`, and
+/// `settings::effective_width`) without starting any renderer.
+pub fn preview_dock_bar_fraction(
+    settings: &DockSettings,
+    monitor: &MonitorInfo,
+    edge: DockEdge,
+) -> f32 {
+    let span_dips = match edge {
+        DockEdge::Bottom => monitor.width() as f32 / monitor.dpi_scale.max(0.5),
+        DockEdge::Left | DockEdge::Right => monitor.height() as f32 / monitor.dpi_scale.max(0.5),
+    }
+    .max(1.0);
+
+    if crate::dock::full_width_active(settings) || settings.dock_width_mode == DockWidthMode::Fill {
+        return 0.92;
+    }
+    if settings.dock_width_mode == DockWidthMode::Auto {
+        return 0.56;
+    }
+    (settings::effective_width(settings, span_dips) / span_dips).clamp(0.24, 0.92)
+}
+
+fn preview_capsule_width(tile_w: f32) -> f32 {
+    (tile_w * 0.28)
+        .clamp(22.0, 64.0)
+        .min((tile_w - ISLAND_TRACK_INSET * 2.0).max(14.0))
+}
+
+impl SettingsView {
+    pub(crate) fn render_displays(
+        &self,
+        t: &UiTheme,
+        content_width: f32,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let monitors = &self.display_monitors;
+        let single_monitor = monitors.len() <= 1;
+        let di_disabled = !self.settings.dynamic_island_enable;
+        let follow_mouse = self.settings.dynamic_island_follow_mouse();
+        let snapshot =
+            DisplaysSnapshot::build(monitors, &self.settings, self.selected_display.as_deref());
+        let selected_idx = snapshot.selected_idx;
+
+        let canvas_w = (content_width - ROW_INSET * 2.0).clamp(280.0, 760.0);
+        let layout = compute_monitor_layout(monitors, canvas_w, PREVIEW_MAX_CANVAS_H);
+        let dock_edge = effective_edge(&self.settings);
+
+        let mut canvas = div()
+            .relative()
+            .w_full()
+            .h(px(layout.canvas_height))
+            .rounded(px(10.0))
+            .border_1()
+            .border_color(rgba(t.border))
+            .bg(rgba(t.surface_muted))
+            .overflow_hidden();
+
+        let monitor_devices: Vec<String> = monitors.iter().map(|m| m.device_name.clone()).collect();
+        for rect in layout.rects {
+            let mon = &monitors[rect.index];
+            let is_selected = selected_idx == Some(rect.index);
+            let dock_role = snapshot.dock_roles[rect.index];
+            // In follow-mouse mode the runtime owns a single moving HWND: show it once
+            // on the selected display with a follow-cursor marker rather than duplicating
+            // capsules across every monitor.
+            let show_follow_marker = follow_mouse && !di_disabled && is_selected;
+            let show_per_monitor_island =
+                !follow_mouse && !di_disabled && snapshot.island_active[rect.index];
+            let show_island_capsule = show_follow_marker || show_per_monitor_island;
+            let ratio = if show_follow_marker {
+                0.5
+            } else {
+                effective_island_horizontal_ratio(&self.settings, mon)
+            };
+            let capsule_w = preview_capsule_width(rect.width);
+            let capsule_left = ISLAND_TRACK_INSET
+                + (rect.width - capsule_w - ISLAND_TRACK_INSET * 2.0).max(0.0) * ratio;
+
+            let device = mon.device_name.clone();
+            let select_device = device.clone();
+            let prev_device = monitor_devices
+                .get(if rect.index == 0 {
+                    monitor_devices.len().saturating_sub(1)
+                } else {
+                    rect.index - 1
+                })
+                .cloned();
+            let next_device = monitor_devices
+                .get((rect.index + 1) % monitor_devices.len().max(1))
+                .cloned();
+            let key_device = device.clone();
+
+            let mut tile = div()
+                .id(SharedString::from(format!("display-tile-{}", rect.index)))
+                .absolute()
+                .left(px(rect.x))
+                .top(px(rect.y))
+                .w(px(rect.width))
+                .h(px(rect.height))
+                .rounded(px(8.0))
+                .bg(rgba(if is_selected {
+                    t.accent_soft
+                } else {
+                    t.surface
+                }))
+                .border_color(rgba(if is_selected { t.accent } else { t.border }))
+                .when(is_selected, gpui::Styled::border_2)
+                .when(!is_selected, gpui::Styled::border_1)
+                .overflow_hidden()
+                .cursor_pointer()
+                .tab_index(0)
+                .focus({
+                    let ring = t.accent;
+                    move |style| style.border_color(rgba(ring))
+                })
+                .hover({
+                    let hover_border = if is_selected { t.accent } else { t.line_strong };
+                    move |style| style.border_color(rgba(hover_border))
+                })
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.selected_display = Some(select_device.clone());
+                    cx.notify();
+                }))
+                .on_key_down(cx.listener(move |this, ev: &KeyDownEvent, _, cx| {
+                    match ev.keystroke.key.as_str() {
+                        "enter" | "space" => {
+                            this.selected_display = Some(key_device.clone());
+                            cx.notify();
+                            cx.stop_propagation();
+                        }
+                        "left" | "up" => {
+                            if let Some(ref prev) = prev_device {
+                                this.selected_display = Some(prev.clone());
+                                cx.notify();
+                                cx.stop_propagation();
+                            }
+                        }
+                        "right" | "down" => {
+                            if let Some(ref next) = next_device {
+                                this.selected_display = Some(next.clone());
+                                cx.notify();
+                                cx.stop_propagation();
+                            }
+                        }
+                        _ => {}
+                    }
+                }));
+
+            // Single coordinate-based Dynamic Island track along the top edge.
+            if show_island_capsule {
+                let track_bounds: Rc<Cell<Option<(f32, f32)>>> = Rc::new(Cell::new(None));
+                let measure_bounds = track_bounds.clone();
+
+                let mut track = div()
+                    .id(SharedString::from(format!(
+                        "display-island-track-{}",
+                        rect.index
+                    )))
+                    .absolute()
+                    .top(px(0.0))
+                    .left(px(0.0))
+                    .right(px(0.0))
+                    .h(px(22.0))
+                    .child(
+                        gpui::canvas(
+                            move |bounds, _, _| {
+                                measure_bounds.set(Some((
+                                    f32::from(bounds.origin.x),
+                                    f32::from(bounds.size.width).max(1.0),
+                                )));
+                            },
+                            |_, (), _, _| {},
+                        )
+                        .absolute()
+                        .inset_0(),
+                    )
+                    // Center alignment hairline.
+                    .child(
+                        div()
+                            .absolute()
+                            .top(px(0.0))
+                            .left(px(rect.width * 0.5 - 0.5))
+                            .w(px(1.0))
+                            .h(px(13.0))
+                            .bg(rgba(t.separator)),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .top(px(5.0))
+                            .left(px(capsule_left))
+                            .w(px(capsule_w))
+                            .h(px(8.0))
+                            .rounded(px(4.0))
+                            .bg(rgba(if show_follow_marker {
+                                t.line_strong
+                            } else {
+                                t.accent
+                            }))
+                            .when(show_follow_marker, |el| {
+                                el.border_1().border_color(rgba(t.accent))
+                            }),
+                    );
+
+                if show_per_monitor_island {
+                    let down_bounds = track_bounds;
+                    let down_device = device.clone();
+                    let drag_start_device = device.clone();
+                    let drag_move_device = device.clone();
+
+                    track = track
+                        .cursor_ew_resize()
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, ev: &gpui::MouseDownEvent, _, cx| {
+                                this.selected_display = Some(down_device.clone());
+                                if let Some((left, width)) = down_bounds.get() {
+                                    let pointer_x = f32::from(ev.position.x);
+                                    if let Some(offset) = island_grab_offset_on_capsule(
+                                        pointer_x,
+                                        left,
+                                        width,
+                                        capsule_w,
+                                        ISLAND_TRACK_INSET,
+                                        ratio,
+                                    ) {
+                                        // Persist the grab point on SettingsView so rerenders
+                                        // from `cx.notify()` or `live_save()` never reset it.
+                                        this.island_drag_grab_offset =
+                                            Some((down_device.clone(), offset));
+                                        cx.notify();
+                                    } else {
+                                        // Direct click on the track moves the capsule center there.
+                                        let center_offset = capsule_w * 0.5;
+                                        this.island_drag_grab_offset =
+                                            Some((down_device.clone(), center_offset));
+                                        let next = island_ratio_from_drag(
+                                            pointer_x,
+                                            left,
+                                            width,
+                                            capsule_w,
+                                            ISLAND_TRACK_INSET,
+                                            center_offset,
+                                        );
+                                        if this
+                                            .settings
+                                            .dynamic_island_horizontal_ratio(&down_device)
+                                            .is_none_or(|cur| (cur - next).abs() >= 0.005)
+                                        {
+                                            this.settings.set_dynamic_island_horizontal_ratio(
+                                                &down_device,
+                                                &down_device,
+                                                next,
+                                            );
+                                            this.auto_save(cx);
+                                        } else {
+                                            cx.notify();
+                                        }
+                                    }
+                                }
+                            }),
+                        )
+                        .on_drag(
+                            IslandCapsuleDrag {
+                                device: drag_start_device,
+                                capsule_w,
+                            },
+                            |_, _, _, cx| cx.new(|_| gpui::Empty),
+                        )
+                        .on_drag_move::<IslandCapsuleDrag>(cx.listener(
+                            move |this, ev: &gpui::DragMoveEvent<IslandCapsuleDrag>, _, cx| {
+                                let payload = ev.drag(cx);
+                                if !payload.device.eq_ignore_ascii_case(&drag_move_device) {
+                                    return;
+                                }
+                                let left = f32::from(ev.bounds.origin.x);
+                                let width = f32::from(ev.bounds.size.width).max(1.0);
+                                let pointer_x = f32::from(ev.event.position.x);
+                                let grab = resolve_drag_grab_offset(
+                                    this.island_drag_grab_offset.as_ref(),
+                                    &drag_move_device,
+                                    payload.capsule_w,
+                                );
+                                let next = island_ratio_from_drag(
+                                    pointer_x,
+                                    left,
+                                    width,
+                                    payload.capsule_w,
+                                    ISLAND_TRACK_INSET,
+                                    grab,
+                                );
+                                this.selected_display = Some(drag_move_device.clone());
+                                if this
+                                    .settings
+                                    .dynamic_island_horizontal_ratio(&drag_move_device)
+                                    .is_none_or(|cur| (cur - next).abs() >= 0.005)
+                                {
+                                    this.settings.set_dynamic_island_horizontal_ratio(
+                                        &drag_move_device,
+                                        &drag_move_device,
+                                        next,
+                                    );
+                                    this.live_save(cx);
+                                }
+                            },
+                        ));
+                }
+                tile = tile.child(track);
+            }
+
+            // Effective Dock bar indicator reflecting width mode, Full Width, edge, and role.
+            if dock_role != MonitorDockRole::None {
+                let dock_color = match dock_role {
+                    MonitorDockRole::Main => t.accent,
+                    MonitorDockRole::Mirrored => (t.accent & 0xffff_ff00) | 0x8c,
+                    MonitorDockRole::Secondary => t.line_strong,
+                    MonitorDockRole::None => 0,
+                };
+                let frac = preview_dock_bar_fraction(&self.settings, mon, dock_edge);
+                let dock_bar = match dock_edge {
+                    DockEdge::Bottom => {
+                        let bar_w = (rect.width * frac).clamp(18.0, (rect.width - 8.0).max(10.0));
+                        div()
+                            .absolute()
+                            .bottom(px(4.0))
+                            .left(px((rect.width - bar_w) * 0.5))
+                            .w(px(bar_w))
+                            .h(px(5.0))
+                            .rounded(px(2.5))
+                            .bg(rgba(dock_color))
+                    }
+                    DockEdge::Left => {
+                        let bar_h = (rect.height * frac).clamp(18.0, (rect.height - 8.0).max(10.0));
+                        div()
+                            .absolute()
+                            .left(px(4.0))
+                            .top(px((rect.height - bar_h) * 0.5))
+                            .w(px(5.0))
+                            .h(px(bar_h))
+                            .rounded(px(2.5))
+                            .bg(rgba(dock_color))
+                    }
+                    DockEdge::Right => {
+                        let bar_h = (rect.height * frac).clamp(18.0, (rect.height - 8.0).max(10.0));
+                        div()
+                            .absolute()
+                            .right(px(4.0))
+                            .top(px((rect.height - bar_h) * 0.5))
+                            .w(px(5.0))
+                            .h(px(bar_h))
+                            .rounded(px(2.5))
+                            .bg(rgba(dock_color))
+                    }
+                };
+                tile = tile.child(dock_bar);
+            }
+
+            // Adaptive center label so narrow/many-monitor tiles stay legible without clipping.
+            let friendly = monitor_display_name(mon, &self.display_friendly_names);
+            let dpi_pct = (mon.dpi_scale * 100.0).round() as i32;
+            let meta_line = if dpi_pct != 100 {
+                format!("{}×{} · {}%", mon.width(), mon.height(), dpi_pct)
+            } else {
+                format!("{}×{}", mon.width(), mon.height())
+            };
+            let title_text = if rect.width >= 104.0 {
+                format!("{} · {friendly}", rect.index + 1)
+            } else {
+                format!("{}", rect.index + 1)
+            };
+
+            let mut center = div()
+                .w_full()
+                .h_full()
+                .px(px(6.0))
+                .pt(px(16.0))
+                .pb(px(12.0))
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap(px(2.0))
+                .child(
+                    div()
+                        .text_size(px(fonts::scaled_size(12.0)))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(rgba(t.text_primary))
+                        .truncate()
+                        .child(title_text),
+                );
+
+            if rect.height >= 64.0 && rect.width >= 88.0 {
+                center = center.child(
+                    div()
+                        .text_size(px(fonts::scaled_size(10.5)))
+                        .text_color(rgba(t.text_secondary))
+                        .truncate()
+                        .child(meta_line),
+                );
+            }
+
+            if rect.height >= 92.0 && rect.width >= 112.0 {
+                let mut tags = div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(4.0))
+                    .mt(px(2.0));
+                let mut has_tag = false;
+                if mon.is_primary {
+                    has_tag = true;
+                    tags = tags.child(
+                        div()
+                            .px(px(5.0))
+                            .py(px(1.0))
+                            .rounded(px(4.0))
+                            .bg(rgba(t.surface_muted))
+                            .border_1()
+                            .border_color(rgba(t.border))
+                            .text_size(px(fonts::scaled_size(9.5)))
+                            .text_color(rgba(t.text_secondary))
+                            .child(loc::t("TargetDisplayPrimary")),
+                    );
+                }
+                if dock_role == MonitorDockRole::Main {
+                    has_tag = true;
+                    tags = tags.child(
+                        div()
+                            .px(px(5.0))
+                            .py(px(1.0))
+                            .rounded(px(4.0))
+                            .bg(rgba(t.accent))
+                            .text_size(px(fonts::scaled_size(9.5)))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(rgba(t.accent_fg))
+                            .child(loc::t("DisplayMainDockBadge")),
+                    );
+                }
+                if has_tag {
+                    center = center.child(tags);
+                }
+            }
+
+            tile = tile.child(center);
+            canvas = canvas.child(tile);
+        }
+
+        let layout_row = div()
+            .w_full()
+            .px(px(ROW_INSET))
+            .py(px(14.0))
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .child(
+                div()
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(8.0))
+                    .child(
+                        div()
+                            .text_size(px(fonts::scaled_size(12.0)))
+                            .text_color(rgba(t.text_secondary))
+                            .child(if single_monitor {
+                                loc::t("DisplaySingleMonitorHint")
+                            } else {
+                                loc::t("SettingsPageDisplaysDescription")
+                            }),
+                    )
+                    .child(button(
+                        "displays-refresh",
+                        t,
+                        loc::t("WirelessBatteryRefresh"),
+                        ButtonVariant::Secondary,
+                        cx.listener(|this, _, _, cx| {
+                            this.refresh_display_monitors(cx);
+                        }),
+                    )),
+            )
+            .child(canvas)
+            .into_any_element();
+
+        let mut cards = vec![
+            section_card(t, loc::t("DisplayLayoutHeading"), vec![layout_row]).into_any_element(),
+        ];
+
+        // Section 2: Selected Display Settings (single panel reflecting the selected monitor).
+        if let Some(idx) = selected_idx
+            && let Some(sel) = monitors.get(idx)
+        {
+            let sel_device = sel.device_name.clone();
+            let sel_friendly = monitor_display_name(sel, &self.display_friendly_names);
+            let sel_dock_role = snapshot.dock_roles[idx];
+            let sel_dpi = (sel.dpi_scale * 100.0).round() as i32;
+            let sel_summary = format!(
+                "{} · {} ({}×{}, {}%)",
+                idx + 1,
+                sel_friendly,
+                sel.width(),
+                sel.height(),
+                sel_dpi
+            );
+
+            let explicit_target = self
+                .settings
+                .target_display
+                .as_deref()
+                .map(str::trim)
+                .filter(|v| !v.is_empty());
+            let already_main = sel_dock_role == MonitorDockRole::Main
+                && (explicit_target.is_some_and(|saved| monitor_matches_target(sel, saved))
+                    || (explicit_target.is_none() && sel.is_primary));
+            let can_set_main = !already_main;
+            let set_main_device = sel_device.clone();
+
+            let mut target_controls = div().flex().items_center().gap(px(8.0)).flex_shrink_0();
+            if explicit_target.is_some() {
+                target_controls = target_controls.child(button(
+                    "display-follow-primary",
+                    t,
+                    loc::t("DisplayFollowPrimary"),
+                    ButtonVariant::Secondary,
+                    cx.listener(|this, _, _, cx| {
+                        this.settings.target_display = None;
+                        this.auto_save(cx);
+                    }),
+                ));
+            }
+            target_controls = target_controls.child(button_with_state(
+                "display-set-main-dock",
+                t,
+                if already_main {
+                    loc::t("DisplayMainDockBadge")
+                } else {
+                    loc::t("DisplaySetMainDock")
+                },
+                if can_set_main {
+                    ButtonVariant::Primary
+                } else {
+                    ButtonVariant::Secondary
+                },
+                can_set_main,
+                cx.listener(move |this, _, _, cx| {
+                    this.settings.target_display = Some(set_main_device.clone());
+                    this.auto_save(cx);
+                }),
+            ));
+
+            let mut selected_rows: Vec<AnyElement> = vec![
+                div()
+                    .w_full()
+                    .px(px(ROW_INSET))
+                    .py(px(12.0))
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(8.0))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.0))
+                            .min_w_0()
+                            .child(icon_glyph("\u{E7F4}", 15.0, t.accent))
+                            .child(
+                                div()
+                                    .text_size(px(fonts::scaled_size(13.0)))
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .text_color(rgba(t.text_primary))
+                                    .child(sel_summary),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.0))
+                            .when(sel.is_primary, |row| {
+                                row.child(badge(t, loc::t("TargetDisplayPrimary"), false))
+                            })
+                            .when(sel_dock_role == MonitorDockRole::Main, |row| {
+                                row.child(badge(t, loc::t("DisplayMainDockBadge"), true))
+                            }),
+                    )
+                    .into_any_element(),
+            ];
+
+            if let Some(disconnected_name) = saved_target_disconnected(monitors, &self.settings) {
+                selected_rows.push(
+                    div()
+                        .w_full()
+                        .px(px(ROW_INSET))
+                        .py(px(10.0))
+                        .text_size(px(fonts::scaled_size(12.0)))
+                        .text_color(rgba(t.text_secondary))
+                        .child(loc::t_fmt("DisplayDisconnectedNote", &[&disconnected_name]))
+                        .into_any_element(),
+                );
+            }
+
+            selected_rows.push(self.target_row_desc(
+                "TargetDisplay",
+                t,
+                Some("\u{E7F4}"),
+                loc::t("TargetDisplay"),
+                loc::t("TargetDisplayDescription"),
+                target_controls,
+            ));
+
+            // Per-monitor Dynamic Island toggle with optional return-to-automatic Reset.
+            let sel_island_active = snapshot.island_active[idx];
+            let has_override = self
+                .settings
+                .dynamic_island_display_override(&sel_device)
+                .is_some();
+            let island_toggle_enabled = !di_disabled && !follow_mouse;
+            let toggle_device = sel_device.clone();
+            let clear_device = sel_device.clone();
+            let mut island_toggle_controls =
+                div().flex().items_center().gap(px(8.0)).flex_shrink_0();
+            if has_override {
+                island_toggle_controls = island_toggle_controls.child(button_with_state(
+                    "display-island-override-reset",
+                    t,
+                    loc::t("Reset"),
+                    ButtonVariant::Secondary,
+                    island_toggle_enabled,
+                    cx.listener(move |this, _, _, cx| {
+                        this.settings
+                            .clear_dynamic_island_display_override(&clear_device);
+                        this.auto_save(cx);
+                    }),
+                ));
+            }
+            island_toggle_controls = island_toggle_controls.child(ios_switch(
+                "display-island-enabled",
+                t,
+                sel_island_active,
+                cx.listener(move |this, _, _, cx| {
+                    if !this.settings.dynamic_island_enable
+                        || this.settings.dynamic_island_follow_mouse()
+                    {
+                        return;
+                    }
+                    let next = !sel_island_active;
+                    this.settings
+                        .set_dynamic_island_display_enabled(&toggle_device, next);
+                    this.auto_save(cx);
+                }),
+            ));
+            selected_rows.push(
+                dim_when(
+                    !island_toggle_enabled,
+                    setting_row_desc(
+                        t,
+                        Some("\u{E8A1}"),
+                        loc::t("DisplayIslandEnabled"),
+                        loc::t("DisplayIslandEnabledDesc"),
+                        island_toggle_controls,
+                    ),
+                )
+                .into_any_element(),
+            );
+
+            // Dynamic Island horizontal position presets + percentage readout + reset.
+            let sel_ratio = effective_island_horizontal_ratio(&self.settings, sel);
+            let pos_enabled = island_toggle_enabled && sel_island_active;
+            let segmented = div()
+                .flex()
+                .items_center()
+                .gap(px(4.0))
+                .p(px(3.0))
+                .rounded(px(CONTROL_RADIUS + 2.0))
+                .bg(rgba(t.surface_muted))
+                .border_1()
+                .border_color(rgba(t.border))
+                .children(
+                    [(0.0_f32, "Left"), (0.5, "Center"), (1.0, "Right")]
+                        .into_iter()
+                        .map(|(target, label)| {
+                            let preset_device = sel_device.clone();
+                            let active = (sel_ratio - target).abs() < 0.025;
+                            let hover_bg = if active {
+                                t.accent_hover
+                            } else {
+                                t.surface_hover
+                            };
+                            let hover_fg = if active { t.accent_fg } else { t.text_primary };
+                            div()
+                                .id(SharedString::from(format!("display-island-preset-{label}")))
+                                .px(px(10.0))
+                                .py(px(5.0))
+                                .rounded(px(CONTROL_RADIUS))
+                                .text_size(px(fonts::scaled_size(12.0)))
+                                .font_weight(if active {
+                                    gpui::FontWeight::SEMIBOLD
+                                } else {
+                                    gpui::FontWeight::MEDIUM
+                                })
+                                .bg(rgba(if active { t.accent } else { 0x0000_0000 }))
+                                .text_color(rgba(if active {
+                                    t.accent_fg
+                                } else {
+                                    t.text_secondary
+                                }))
+                                .when(pos_enabled, |btn| {
+                                    btn.cursor_pointer()
+                                        .hover(move |s| {
+                                            s.bg(rgba(hover_bg)).text_color(rgba(hover_fg))
+                                        })
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.settings.set_dynamic_island_horizontal_ratio(
+                                                &preset_device,
+                                                &preset_device,
+                                                target,
+                                            );
+                                            this.auto_save(cx);
+                                        }))
+                                })
+                                .child(loc::t(label))
+                        }),
+                );
+
+            let reset_device = sel_device.clone();
+            let pos_controls = div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .justify_end()
+                .gap(px(8.0))
+                .child(badge(
+                    t,
+                    loc::t_fmt("OpacityPercent", &[&format!("{:.0}", sel_ratio * 100.0)]),
+                    false,
+                ))
+                .child(segmented)
+                .child(button_with_state(
+                    "display-island-reset",
+                    t,
+                    loc::t("Reset"),
+                    ButtonVariant::Secondary,
+                    pos_enabled,
+                    cx.listener(move |this, _, _, cx| {
+                        this.settings
+                            .clear_dynamic_island_custom_position(&reset_device);
+                        this.auto_save(cx);
+                    }),
+                ));
+
+            selected_rows.push(
+                dim_when(
+                    !pos_enabled,
+                    self.target_row_desc(
+                        "DynamicIslandHorizontalPosition",
+                        t,
+                        Some("\u{E745}"),
+                        loc::t("DynamicIslandHorizontalPosition"),
+                        if follow_mouse {
+                            loc::t("SettingDescDynamicIslandFollowMouse")
+                        } else {
+                            loc::t("DisplayIslandPositionDesc")
+                        },
+                        pos_controls,
+                    ),
+                )
+                .into_any_element(),
+            );
+
+            // Shared Dynamic Island widget placement list (reuses drawer dropdown builder).
+            let active_widgets = widgets::active_widgets(&self.settings);
+            if !active_widgets.is_empty() {
+                let mut widget_rows = div()
+                    .w_full()
+                    .px(px(ROW_INSET))
+                    .py(px(12.0))
+                    .flex()
+                    .flex_col()
+                    .gap(px(10.0))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.0))
+                            .child(
+                                div()
+                                    .text_size(px(fonts::scaled_size(13.0)))
+                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                    .text_color(rgba(t.text_primary))
+                                    .child(loc::t("DisplayIslandWidgets")),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(fonts::scaled_size(11.5)))
+                                    .text_color(rgba(t.text_secondary))
+                                    .child(loc::t("DisplayIslandWidgetsDesc")),
+                            ),
+                    );
+
+                for widget in active_widgets {
+                    let wid = widget.id;
+                    widget_rows = widget_rows.child(
+                        div()
+                            .w_full()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap(px(12.0))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(8.0))
+                                    .min_w_0()
+                                    .child(icon_glyph(widget_glyph(wid), 14.0, t.text_secondary))
+                                    .child(
+                                        div()
+                                            .text_size(px(fonts::scaled_size(12.5)))
+                                            .text_color(rgba(t.text_primary))
+                                            .truncate()
+                                            .child(widgets::widget_name(wid)),
+                                    ),
+                            )
+                            .child(self.render_widget_placement_dropdown(
+                                format!("display-widget-place-{wid}"),
+                                wid,
+                                t,
+                                cx,
+                            )),
+                    );
+                }
+
+                selected_rows.push(dim_when(di_disabled, widget_rows).into_any_element());
+            }
+
+            cards.push(
+                section_card(t, loc::t("DisplaySelectedHeading"), selected_rows).into_any_element(),
+            );
+        }
+
+        // Section 3: General Dock Display Behavior (moved from Dock page).
+        let multi_dock_enabled = !single_monitor && self.settings.show_on_all_monitors;
+        let secondary_controls_enabled = multi_dock_enabled && !self.settings.mirror_main_dock;
+        let secondary_apps_dd = self.enum_dropdown(
+            "dock-secondary-apps",
+            t,
+            vec![
+                (
+                    loc::t("SecondaryAppsCurrent"),
+                    SecondaryAppScope::CurrentMonitorOnly,
+                ),
+                (loc::t("SecondaryAppsAll"), SecondaryAppScope::AllMonitors),
+            ],
+            self.settings.secondary_apps,
+            move |this, scope, cx| {
+                if !secondary_controls_enabled {
+                    return;
+                }
+                this.settings.secondary_apps = scope;
+                this.auto_save(cx);
+            },
+            cx,
+        );
+
+        cards.push(
+            section_card(
+                t,
+                loc::t("DisplayDockBehaviorHeading"),
+                vec![
+                    dim_when(
+                        single_monitor,
+                        self.target_row_desc(
+                            "AllMonitors",
+                            t,
+                            Some("\u{E7F4}"),
+                            loc::t("AllMonitors"),
+                            loc::t("AllMonitorsDescription"),
+                            ios_switch(
+                                "sw-allmon",
+                                t,
+                                self.settings.show_on_all_monitors,
+                                cx.listener(move |this, _, _, cx| {
+                                    if single_monitor {
+                                        return;
+                                    }
+                                    this.settings.show_on_all_monitors =
+                                        !this.settings.show_on_all_monitors;
+                                    this.auto_save(cx);
+                                }),
+                            ),
+                        ),
+                    )
+                    .into_any_element(),
+                    dim_when(
+                        !multi_dock_enabled,
+                        self.target_row_desc(
+                            "MirrorMainDock",
+                            t,
+                            Some("\u{E7F4}"),
+                            loc::t("MirrorMainDock"),
+                            loc::t("MirrorMainDockDescription"),
+                            ios_switch(
+                                "sw-mirror-dock",
+                                t,
+                                self.settings.mirror_main_dock,
+                                cx.listener(move |this, _, _, cx| {
+                                    if !multi_dock_enabled {
+                                        return;
+                                    }
+                                    this.settings.mirror_main_dock =
+                                        !this.settings.mirror_main_dock;
+                                    this.auto_save(cx);
+                                }),
+                            ),
+                        ),
+                    )
+                    .into_any_element(),
+                    dim_when(
+                        !secondary_controls_enabled,
+                        self.target_row_desc(
+                            "SecondaryApps",
+                            t,
+                            Some("\u{E7C4}"),
+                            loc::t("SecondaryApps"),
+                            loc::t("SecondaryAppsDescription"),
+                            secondary_apps_dd,
+                        ),
+                    )
+                    .into_any_element(),
+                    dim_when(
+                        !secondary_controls_enabled,
+                        self.target_row_desc(
+                            "SecondaryWidgets",
+                            t,
+                            Some("\u{E74C}"),
+                            loc::t("SecondaryWidgets"),
+                            loc::t("SecondaryWidgetsDescription"),
+                            ios_switch(
+                                "sw-secondary-widgets",
+                                t,
+                                self.settings.secondary_widgets,
+                                cx.listener(move |this, _, _, cx| {
+                                    if !secondary_controls_enabled {
+                                        return;
+                                    }
+                                    this.settings.secondary_widgets =
+                                        !this.settings.secondary_widgets;
+                                    this.auto_save(cx);
+                                }),
+                            ),
+                        ),
+                    )
+                    .into_any_element(),
+                ],
+            )
+            .into_any_element(),
+        );
+
+        // Section 4: General Dynamic Island Display Behavior (moved from Dynamic Island page).
+        let follow_mouse_enabled = !di_disabled && !single_monitor;
+        cards.push(
+            section_card(
+                t,
+                loc::t("DisplayIslandBehaviorHeading"),
+                vec![
+                    dim_when(
+                        !follow_mouse_enabled,
+                        self.target_row(
+                            "DynamicIslandFollowMouse",
+                            t,
+                            Some("\u{E962}"),
+                            loc::t("DynamicIslandFollowMouse"),
+                            ios_switch(
+                                "di-follow-mouse",
+                                t,
+                                follow_mouse,
+                                cx.listener(move |this, _, _, cx| {
+                                    if !follow_mouse_enabled {
+                                        return;
+                                    }
+                                    let next = !this.settings.dynamic_island_follow_mouse();
+                                    this.settings.set_dynamic_island_follow_mouse(next);
+                                    this.auto_save(cx);
+                                }),
+                            ),
+                        ),
+                    )
+                    .into_any_element(),
+                ],
+            )
+            .into_any_element(),
+        );
+
+        cards
+    }
+}

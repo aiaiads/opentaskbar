@@ -19,17 +19,137 @@ fn main_dock_monitor<'a>(
     monitors: &'a [MonitorInfo],
     settings: &DockSettings,
 ) -> Option<&'a MonitorInfo> {
-    settings
-        .target_display
-        .as_deref()
-        .filter(|target| !target.trim().is_empty())
-        .and_then(|target| {
-            monitors
-                .iter()
-                .find(|m| super::super::monitors::monitor_matches_target(m, target))
+    super::super::monitors::main_dock_monitor_index(monitors, settings)
+        .and_then(|idx| monitors.get(idx))
+}
+
+/// Resolves which monitors host a Dynamic Island (and their assigned widgets) in
+/// per-monitor mode, respecting global `dynamic_island_enable`, automatic placements
+/// and fallback first, then applying explicit per-display overrides independently.
+///
+/// Shared by both `DynamicIslandManager::apply` and the Settings Displays preview so
+/// runtime and UI always agree.
+pub fn resolve_dynamic_island_displays(
+    monitors: &[MonitorInfo],
+    settings: &DockSettings,
+    selected_widgets: &[String],
+) -> Vec<(MonitorInfo, Vec<String>)> {
+    if !settings.dynamic_island_enable || monitors.is_empty() {
+        return Vec::new();
+    }
+
+    // Pass 1: resolve the automatic baseline before applying per-display overrides,
+    // so enabling or disabling one display never alters fallback behavior on others.
+    let per_monitor_widgets: Vec<Vec<String>> = monitors
+        .iter()
+        .map(|mon| {
+            policy::widgets_for_display(
+                selected_widgets,
+                &settings.dynamic_island_placements,
+                &mon.device_name,
+            )
         })
-        .or_else(|| monitors.iter().find(|m| m.is_primary))
-        .or_else(|| monitors.first())
+        .collect();
+    let any_assigned = per_monitor_widgets.iter().any(|ids| !ids.is_empty());
+    let main_idx = super::super::monitors::main_dock_monitor_index(monitors, settings);
+
+    // Pass 2: combine automatic eligibility with explicit per-display overrides.
+    let mut resolved = Vec::new();
+    for (idx, (mon, assigned)) in monitors.iter().zip(per_monitor_widgets).enumerate() {
+        let auto_active = if any_assigned {
+            !assigned.is_empty()
+        } else if settings.show_on_all_monitors {
+            true
+        } else {
+            main_idx == Some(idx)
+        };
+        let effective = match settings.dynamic_island_display_override(&mon.device_name) {
+            Some(explicit) => explicit,
+            None => auto_active,
+        };
+        if effective {
+            resolved.push((mon.clone(), assigned));
+        }
+    }
+
+    resolved
+}
+
+/// Resolves the final target monitor for an island entry while guarding against legacy
+/// custom-position redirects onto explicitly disabled displays or onto a display that
+/// already hosts another island (which would create duplicate islands).
+pub fn resolve_island_target_monitor(
+    key: &str,
+    default_mon: MonitorInfo,
+    monitors: &[MonitorInfo],
+    settings: &DockSettings,
+    claimed_devices: &std::collections::HashSet<String>,
+) -> MonitorInfo {
+    if let Some((device, _, _)) = settings.dynamic_island_custom_position(key)
+        && let Some(saved) = monitors
+            .iter()
+            .find(|m| super::super::monitors::monitor_matches_target(m, &device))
+    {
+        let same_monitor =
+            super::super::monitors::monitor_matches_target(saved, &default_mon.device_name);
+        if same_monitor {
+            return saved.clone();
+        }
+        let saved_key = saved.device_name.to_ascii_lowercase();
+        let saved_disabled = settings.dynamic_island_display_override(&saved.device_name)
+            == Some(false)
+            && !settings.dynamic_island_follow_mouse();
+        if !saved_disabled && !claimed_devices.contains(&saved_key) {
+            return saved.clone();
+        }
+    }
+    default_mon
+}
+
+/// Resolves the final `(manager_key, target_monitor, assigned_widgets)` set for
+/// per-monitor Dynamic Island mode, including legacy custom-position redirects guarded
+/// against disabled displays and duplicates. Shared by `DynamicIslandManager::apply`
+/// and the Settings Displays snapshot so UI and runtime always agree.
+pub fn resolve_effective_dynamic_island_displays(
+    monitors: &[MonitorInfo],
+    settings: &DockSettings,
+    selected_widgets: &[String],
+) -> Vec<(String, MonitorInfo, Vec<String>)> {
+    let base = resolve_dynamic_island_displays(monitors, settings, selected_widgets);
+    let mut claimed: std::collections::HashSet<String> = base
+        .iter()
+        .map(|(mon, _)| mon.device_name.to_ascii_lowercase())
+        .collect();
+    let mut resolved = Vec::with_capacity(base.len());
+    for (default_mon, widget_ids) in base {
+        let key = default_mon.device_name.to_ascii_lowercase();
+        let target = resolve_island_target_monitor(&key, default_mon, monitors, settings, &claimed);
+        claimed.insert(target.device_name.to_ascii_lowercase());
+        resolved.push((key, target, widget_ids));
+    }
+    resolved
+}
+
+/// Returns whether Dynamic Island is effectively active on `device_name` given the
+/// current connected monitor snapshot and settings (ignoring follow-mouse relocation).
+pub fn is_dynamic_island_active_on_monitor(
+    monitors: &[MonitorInfo],
+    settings: &DockSettings,
+    device_name: &str,
+) -> bool {
+    if !settings.dynamic_island_enable {
+        return false;
+    }
+    let focus_filter = settings.focus_mode;
+    let show_focus_widgets = settings.dynamic_island_show_focus_widgets();
+    let selected: Vec<String> = widgets::active_widgets(settings)
+        .into_iter()
+        .map(|w| w.id.to_owned())
+        .filter(|id| !focus_filter || (show_focus_widgets && is_focus_mode_widget(id)))
+        .collect();
+    resolve_effective_dynamic_island_displays(monitors, settings, &selected)
+        .iter()
+        .any(|(_, mon, _)| super::super::monitors::monitor_matches_target(mon, device_name))
 }
 
 impl DynamicIslandManager {
@@ -60,60 +180,40 @@ impl DynamicIslandManager {
             .filter(|id| !focus_filter || (show_focus_widgets && is_focus_mode_widget(id)))
             .collect();
 
-        let mut desired: HashMap<String, (MonitorInfo, Vec<String>)> = HashMap::new();
-        for mon in monitors {
-            let assigned = policy::widgets_for_display(
-                &selected,
-                &settings.dynamic_island_placements,
-                &mon.device_name,
-            );
-            if !assigned.is_empty() {
-                desired.insert(
-                    mon.device_name.to_ascii_lowercase(),
-                    (mon.clone(), assigned),
-                );
-            }
-        }
-        // Keep the island visible when the feature is enabled even before any widget is assigned.
-        // Use the same "main display" resolution as the dock (`target_display`) instead of
-        // the Windows-primary flag; on multi-monitor setups those often differ, which made
-        // the island appear on the small secondary monitor.
-        if desired.is_empty() {
-            let fallback_monitors: Vec<&MonitorInfo> = if settings.show_on_all_monitors {
-                monitors.iter().collect()
-            } else {
-                main_dock_monitor(monitors, settings).into_iter().collect()
-            };
-            for mon in fallback_monitors {
-                desired.insert(
-                    mon.device_name.to_ascii_lowercase(),
-                    (mon.clone(), Vec::new()),
-                );
-            }
-        }
-
-        // Follow-mouse: one island (one HWND, one DComp engine) carrying every assigned widget,
-        // placed on the monitor under the cursor and relocated by its visibility timer.
-        if settings.dynamic_island_follow_mouse() && !desired.is_empty() {
-            let mut merged: Vec<String> = Vec::new();
-            for (_, ids) in desired.values() {
-                for id in ids {
-                    if !merged.iter().any(|m| island_widget_matches(m, id)) {
-                        merged.push(id.clone());
+        // Follow-mouse takes precedence over per-monitor toggles and manual positions:
+        // one island (one HWND, one DComp engine) carries every assigned widget and
+        // relocates to the monitor under the cursor.
+        let desired: HashMap<String, (MonitorInfo, Vec<String>)> =
+            if settings.dynamic_island_follow_mouse() {
+                let mut merged: Vec<String> = Vec::new();
+                for mon in monitors {
+                    for id in policy::widgets_for_display(
+                        &selected,
+                        &settings.dynamic_island_placements,
+                        &mon.device_name,
+                    ) {
+                        if !merged.iter().any(|m| island_widget_matches(m, &id)) {
+                            merged.push(id);
+                        }
                     }
                 }
-            }
-            let cursor_monitor = cursor_monitor_handle();
-            let monitor = monitors
-                .iter()
-                .find(|m| cursor_monitor != 0 && m.handle == cursor_monitor)
-                .or_else(|| main_dock_monitor(monitors, settings))
-                .cloned();
-            desired.clear();
-            if let Some(monitor) = monitor {
-                desired.insert(FOLLOW_MOUSE_KEY.to_owned(), (monitor, merged));
-            }
-        }
+                let cursor_monitor = cursor_monitor_handle();
+                let monitor = monitors
+                    .iter()
+                    .find(|m| cursor_monitor != 0 && m.handle == cursor_monitor)
+                    .or_else(|| main_dock_monitor(monitors, settings))
+                    .cloned();
+                let mut map = HashMap::new();
+                if let Some(monitor) = monitor {
+                    map.insert(FOLLOW_MOUSE_KEY.to_owned(), (monitor, merged));
+                }
+                map
+            } else {
+                resolve_effective_dynamic_island_displays(monitors, settings, &selected)
+                    .into_iter()
+                    .map(|(key, mon, assigned)| (key, (mon, assigned)))
+                    .collect()
+            };
 
         let stale_keys: Vec<String> = self
             .windows
@@ -127,16 +227,24 @@ impl DynamicIslandManager {
             }
         }
 
-        // A dragged island keeps its landing spot across restarts: the saved
-        // device wins over the default monitor resolution for that manager key.
-        for (key, (mut mon, widget_ids)) in desired {
-            if let Some((device, _, _)) = settings.dynamic_island_custom_position(&key)
-                && let Some(saved) = monitors
-                    .iter()
-                    .find(|m| super::super::monitors::monitor_matches_target(m, &device))
-            {
-                mon = saved.clone();
-            }
+        // For follow-mouse mode, apply any saved landing monitor when still connected.
+        // Per-monitor entries already ran `resolve_island_target_monitor` above.
+        let claimed_devices: std::collections::HashSet<String> = desired
+            .values()
+            .map(|(mon, _)| mon.device_name.to_ascii_lowercase())
+            .collect();
+        for (key, (default_mon, widget_ids)) in desired {
+            let mon = if key == FOLLOW_MOUSE_KEY {
+                resolve_island_target_monitor(
+                    &key,
+                    default_mon,
+                    monitors,
+                    settings,
+                    &claimed_devices,
+                )
+            } else {
+                default_mon
+            };
             if let Some(win) = self.windows.get_mut(&key) {
                 win.position_key.clone_from(&key);
                 win.apply(mon, widget_ids, settings, monitors, is_dark);
