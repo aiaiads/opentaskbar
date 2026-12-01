@@ -15,8 +15,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 static HIDDEN_DOCK_COUNT: AtomicUsize = AtomicUsize::new(0);
 
 thread_local! {
-    /// Per-HWND hidden set on the dock UI thread so repeated/direct `target_hidden`
-    /// mutations (e.g. from `wndproc.rs`) can never desync or leak `HIDDEN_DOCK_COUNT`.
+    /// Per-HWND edge-reveal set on the dock UI thread. Repeated evaluations and
+    /// fullscreen transitions must not desync or leak `HIDDEN_DOCK_COUNT`.
     static HIDDEN_DOCK_HWNDS: RefCell<HashSet<usize>> = RefCell::new(HashSet::new());
 }
 
@@ -323,7 +323,6 @@ impl DockState {
     /// a topmost HWND from cross-process hit testing. Hide the native window
     /// for fullscreen suppression, independently of normal auto-hide motion.
     fn sync_fullscreen_window_visibility(&mut self) {
-        use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetCapture;
         use windows_sys::Win32::UI::WindowsAndMessaging::{SW_HIDE, SW_SHOWNOACTIVATE, ShowWindow};
 
         let hwnd = self.hwnd as HWND;
@@ -333,29 +332,31 @@ impl DockState {
         }
         // SAFETY: hwnd is the dock's live HWND on the owning UI thread.
         let visible = unsafe { IsWindowVisible(hwnd) != 0 };
-        if visible == suppress {
-            if suppress {
-                self.hide_preview_now();
-                self.disarm_hover_intent();
-                self.hover_flyout_pending = None;
-                self.tracking_mouse = false;
-                self.last_mouse_move = None;
-                let _ = self.cancel_widget_or_stack_drag();
-                self.drag = None;
-                self.resize_drag = None;
-                self.scroll_pan = None;
-                self.cancel_content_order_drag();
-                // SAFETY: release only capture belonging to this dock, not another window.
-                unsafe {
-                    if GetCapture() == hwnd {
-                        let _ = ReleaseCapture();
-                    }
-                }
-            }
-            // SAFETY: hwnd remains live; showing without activation preserves app focus.
-            unsafe {
-                ShowWindow(hwnd, if suppress { SW_HIDE } else { SW_SHOWNOACTIVATE });
-            }
+        if visible != suppress {
+            return;
+        }
+
+        if suppress {
+            cancel_capture_for_dock(hwnd);
+            self.cancel_widget_or_stack_drag();
+            self.resize_drag = None;
+            self.scroll_pan = None;
+            self.pressed_idx = None;
+            self.pressed_shell = None;
+            self.pressed_stack = None;
+            self.pressed_scroll = None;
+            self.pressed_tray = false;
+            self.pressed_tray_pin = None;
+            self.pressed_bin = false;
+            self.hide_preview_now();
+            self.disarm_hover_intent();
+            self.hover_flyout_pending = None;
+            self.tracking_mouse = false;
+            self.last_mouse_move = None;
+        }
+        // SAFETY: hwnd remains live; showing without activation preserves app focus.
+        unsafe {
+            ShowWindow(hwnd, if suppress { SW_HIDE } else { SW_SHOWNOACTIVATE });
         }
     }
 

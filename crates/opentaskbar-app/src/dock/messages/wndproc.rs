@@ -96,6 +96,22 @@ fn clear_capture() {
     RBUTTON_CAPTURE_OWNER.with(|owner| owner.set(0));
 }
 
+/// Fullscreen takeover must clear capture bookkeeping explicitly: the synchronous
+/// WM_CAPTURECHANGED from ReleaseCapture can be skipped by DockWndProcGuard.
+pub(crate) fn cancel_capture_for_dock(hwnd: HWND) {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetCapture;
+
+    // SAFETY: querying capture on the owning UI thread; release only our HWND.
+    unsafe {
+        if GetCapture() == hwnd {
+            clear_capture();
+            ReleaseCapture();
+        } else if RBUTTON_CAPTURE_OWNER.with(|owner| owner.get() == hwnd as usize) {
+            clear_capture();
+        }
+    }
+}
+
 /// Pure hit-test policy: while a right-button gesture is captured, the dock
 /// claims the hit even outside the visual pill so the matching `WM_RBUTTONUP`
 /// cannot leak to Explorer.
