@@ -24,6 +24,7 @@ impl SettingsView {
         let modal_title = match self.brush_picker_target {
             BrushPickerTarget::ThemeToken => loc::t("ThemeBrushPicker"),
             BrushPickerTarget::BorderSurface(_) => loc::t("BorderColorLabel"),
+            BrushPickerTarget::ShellButton(kind) => loc::t(shell_color_key(kind)),
         };
 
         // 2D Saturation / Value field (Figma-style crisp interactive square).
@@ -224,18 +225,13 @@ impl SettingsView {
                 .items_center()
                 .justify_between()
                 .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(8.0))
-                        .child(icon_glyph("\u{E790}", 14.0, t.accent))
-                        .child(
-                            div()
-                                .text_size(px(fonts::scaled_size(14.0)))
-                                .font_weight(gpui::FontWeight::SEMIBOLD)
-                                .text_color(rgba(t.text_primary))
-                                .child(modal_title),
-                        ),
+                    div().flex().items_center().gap(px(8.0)).child(
+                        div()
+                            .text_size(px(fonts::scaled_size(14.0)))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(rgba(t.text_primary))
+                            .child(modal_title),
+                    ),
                 )
                 .child(
                     div()
@@ -387,7 +383,7 @@ impl SettingsView {
                         .h(px(24.0))
                         .rounded(px(4.0))
                         .border_2()
-                        .border_color(rgba(if selected { t.accent } else { 0xFFFF_FFFF }))
+                        .border_color(rgba(if selected { t.text_primary } else { t.border }))
                         .bg(rgba(color.to_gpui())),
                 );
             }
@@ -607,18 +603,28 @@ impl SettingsView {
             .items_center()
             .justify_between()
             .gap(px(8.0));
-        if let BrushPickerTarget::BorderSurface(index) = self.brush_picker_target {
-            footer = footer.child(button(
-                "figma-brush-reset",
-                t,
-                loc::t("Reset"),
-                ButtonVariant::Secondary,
-                cx.listener(move |this, _, window, cx| {
-                    this.reset_border_picker_color(index, window, cx)
-                }),
-            ));
-        } else {
-            footer = footer.child(div());
+        match self.brush_picker_target {
+            BrushPickerTarget::BorderSurface(index) => {
+                footer = footer.child(button(
+                    "figma-brush-reset",
+                    t,
+                    loc::t("Reset"),
+                    ButtonVariant::Secondary,
+                    cx.listener(move |this, _, window, cx| {
+                        this.reset_border_picker_color(index, window, cx)
+                    }),
+                ));
+            }
+            BrushPickerTarget::ShellButton(kind) => {
+                footer = footer.child(button(
+                    "figma-brush-reset",
+                    t,
+                    loc::t("Reset"),
+                    ButtonVariant::Secondary,
+                    cx.listener(move |this, _, _, cx| this.reset_shell_button_color(kind, cx)),
+                ));
+            }
+            BrushPickerTarget::ThemeToken => footer = footer.child(div()),
         }
         footer = footer.child(
             div()

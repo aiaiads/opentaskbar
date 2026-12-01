@@ -7,6 +7,11 @@
 use crate::dock::*;
 
 impl DockState {
+    fn replace_settings(&mut self, next: DockSettings) {
+        self.icon_animations = next.icon_animations.sanitized();
+        self.settings = next;
+    }
+
     pub(crate) fn reload_settings_live(&mut self) {
         // A settings change may disable previews or reorder the dock: close any
         // modal picker instead of leaving a stale snapshot on screen.
@@ -16,7 +21,7 @@ impl DockState {
             || ((self.settings.show_on_all_monitors || !self.monitor.is_primary)
                 && (self.settings.auto_hide != next.auto_hide))
         {
-            self.settings = next;
+            self.replace_settings(next);
             if !REBUILD_DOCKS.swap(true, Ordering::SeqCst) {
                 unsafe {
                     PostQuitMessage(0);
@@ -24,10 +29,26 @@ impl DockState {
             }
             return;
         }
+        // A dragged slider reloads many times a second. Redraw only what depends
+        // on size, and ignore a queued broadcast for a value already applied.
+        if is_animation_only_change(&self.settings, &next) {
+            self.apply_animations_live(next);
+            return;
+        }
+        if is_sizing_only_change(&self.settings, &next) {
+            self.apply_sizing_live(next);
+            return;
+        }
+        if self.size_settle_pending {
+            if self.settings == next {
+                return;
+            }
+            self.cancel_size_settle();
+        }
         // Re-resolve WS-1 effective geometry/density for this monitor before any
         // rebuild; the cached values feed every subsequent hot-path frame.
         self.effective = EffectiveMetrics::for_monitor(&next, self.mon_w_dips(), self.dpi);
-        self.settings = next;
+        self.replace_settings(next);
         self.widget_runtime.sync_countdown_default(&self.settings);
         window_picker::set_picker_enabled(self.settings.previews_enabled);
         set_win_key_reveal_gate(&self.settings);
@@ -90,50 +111,7 @@ impl DockState {
         }
         self.tooltip_cache = None;
         self.rebuild_theme_surfaces();
-        if let Some(ref corner) = self.show_desktop_corner {
-            let corner_h = self
-                .effective
-                .height_dips
-                .unwrap_or_else(|| pill_height_dips(&self.settings))
-                + if self.settings.dock_height_mode == DockHeightMode::Fill {
-                    0.0
-                } else {
-                    self.settings.dock_bottom_gap_pixels.max(0) as f32
-                };
-            corner.update_for_edge(
-                effective_edge(&self.settings),
-                self.monitor.clone(),
-                corner_h,
-                self.is_dark,
-                self.settings.show_desktop_button,
-            );
-        }
-        if !self.is_secondary {
-            let auto_hide = self.settings.auto_hide != AutoHideMode::Disabled;
-            let desired_total_dips = self
-                .effective
-                .height_dips
-                .unwrap_or_else(|| pill_height_dips(&self.settings))
-                + self.effective.bottom_inset_dips()
-                + if self.settings.dock_height_mode == DockHeightMode::Fill {
-                    0.0
-                } else {
-                    VERTICAL_EDGE_GAP
-                };
-            let desired_total_px = (desired_total_dips * self.dpi).ceil() as i32;
-            opentaskbar_shell::taskbar::update_replacement_settings(
-                self.hwnd,
-                auto_hide,
-                if self.monitor.is_primary {
-                    desired_total_px
-                } else {
-                    0
-                },
-            );
-        } else if self.appbar_registered && self.settings.auto_hide != AutoHideMode::Disabled {
-            opentaskbar_shell::appbar::unregister(self.hwnd, self.appbar_reason);
-            self.appbar_registered = false;
-        }
+        self.sync_shell_reservation();
         // Preserve the user's current scroll position across widget additions/removals so
         // removing a widget never snaps the taskbar back to the leading edge; clamp safely
         // to the updated strip bounds after visuals and window size are synced.
@@ -169,5 +147,155 @@ impl DockState {
         // The rebuild settled: reclaim the transient D2D/DComp/GDI working-set pages
         // it touched (throttled to once per WORKING_SET_TRIM_INTERVAL).
         maybe_trim_working_set();
+    }
+
+    /// Resizes the dock in place. Every surface is prepared before the window
+    /// moves, so the move and the new frame reach the screen together. Slow
+    /// shell work waits for `settle_live_resize`.
+    pub(crate) fn apply_sizing_live(&mut self, next: DockSettings) {
+        let old_base = layout::size_profile(&self.settings).cell;
+        let old_pill_h = self
+            .effective
+            .height_dips
+            .unwrap_or_else(|| pill_height_dips(&self.settings));
+        let next_effective = EffectiveMetrics::for_monitor(&next, self.mon_w_dips(), self.dpi);
+        let next_base = layout::size_profile(&next).cell;
+        let next_pill_h = next_effective
+            .height_dips
+            .unwrap_or_else(|| pill_height_dips(&next));
+        self.effective = next_effective;
+        self.replace_settings(next);
+        self.hovered_widget = None;
+        self.hovered_widget_sub = None;
+        self.hovered_stack = None;
+        self.hovered_idx = None;
+        self.hovered_scroll = None;
+        self.tooltip_cache = None;
+        self.tooltip_node.hide();
+        let preserved_scroll = self.scroll_target.max(0.0);
+        if old_base != next_base || old_pill_h != next_pill_h {
+            self.rebuild_theme_surfaces();
+        }
+        self.update_widget_shrink();
+        for index in 0..self.widget_visuals.len() {
+            let id = self.widget_visuals[index].id;
+            self.widget_visuals[index].compact_dips = self.widget_compact_dips_for(id);
+            self.widget_visuals[index].width_dips = self.widget_width_for(id);
+            self.paint_dock_widget_chip(index);
+        }
+        self.sync_window_bounds();
+        let max_scroll = self.live_scroll_metrics().max_scroll;
+        let clamped_scroll = preserved_scroll.clamp(0.0, max_scroll);
+        self.scroll_offset = clamped_scroll;
+        self.scroll_target = clamped_scroll;
+        self.update_visuals();
+        self.arm_size_settle();
+    }
+
+    /// Takes new animation settings without rebuilding anything.
+    fn apply_animations_live(&mut self, next: DockSettings) {
+        self.replace_settings(next);
+        self.hover_effects.clear();
+        // A larger magnification needs more room above the dock.
+        self.sync_window_bounds();
+        self.update_visuals();
+        // Shares the settle timer, which also absorbs duplicate broadcasts.
+        self.arm_size_settle();
+    }
+
+    fn arm_size_settle(&mut self) {
+        self.size_settle_pending = true;
+        let armed = unsafe { SetTimer(self.hwnd as HWND, TIMER_SIZE_SETTLE, SIZE_SETTLE_MS, None) };
+        if armed == 0 {
+            opentaskbar_core::log::warn(
+                "Could not arm live dock-size settle timer; applying the final layout immediately",
+            );
+            self.settle_live_resize();
+        }
+    }
+
+    fn cancel_size_settle(&mut self) {
+        self.size_settle_pending = false;
+        unsafe {
+            let _ = KillTimer(self.hwnd as HWND, TIMER_SIZE_SETTLE);
+        }
+    }
+
+    /// The size stopped changing: reserve the new work area and catch up.
+    pub(crate) fn settle_live_resize(&mut self) {
+        self.cancel_size_settle();
+        self.sync_shell_reservation();
+        self.request_missing_icons();
+        self.evaluate_auto_hide();
+        self.update_visuals();
+        maybe_trim_working_set();
+    }
+
+    /// Matches the show-desktop corner and the reserved work area to the dock's
+    /// current thickness. Changing the work area makes Windows re-lay out every
+    /// maximized window.
+    fn sync_shell_reservation(&mut self) {
+        if let Some(ref corner) = self.show_desktop_corner {
+            let corner_h = self
+                .effective
+                .height_dips
+                .unwrap_or_else(|| pill_height_dips(&self.settings))
+                + if self.settings.dock_height_mode == DockHeightMode::Fill {
+                    0.0
+                } else {
+                    self.settings.dock_bottom_gap_pixels.max(0) as f32
+                };
+            corner.update_for_edge(
+                effective_edge(&self.settings),
+                self.monitor.clone(),
+                corner_h,
+                self.is_dark,
+                self.settings.show_desktop_button,
+            );
+        }
+        let desired_total_px = self.effective.reserved_strip_px(&self.settings, self.dpi);
+        self.sync_monitor_appbar(desired_total_px);
+        if !self.is_secondary {
+            let auto_hide = self.settings.auto_hide != AutoHideMode::Disabled;
+            opentaskbar_shell::taskbar::update_replacement_settings(
+                self.hwnd,
+                auto_hide,
+                if self.monitor.is_primary {
+                    desired_total_px
+                } else {
+                    0
+                },
+            );
+        } else if self.appbar_registered && self.settings.auto_hide != AutoHideMode::Disabled {
+            opentaskbar_shell::appbar::unregister(self.hwnd, self.appbar_reason);
+            self.appbar_registered = false;
+        }
+    }
+
+    /// Resizes the strip of a bottom dock that holds its own per-monitor
+    /// `AppBar` (a mirror dock, or the main dock on a non-primary display).
+    fn sync_monitor_appbar(&self, strip_px: i32) {
+        if !self.appbar_registered
+            || !matches!(
+                self.appbar_reason,
+                "secondary-mirror-dock" | "main-target-display"
+            )
+            || self.settings.auto_hide != AutoHideMode::Disabled
+            || effective_edge(&self.settings) != DockEdge::Bottom
+        {
+            return;
+        }
+        let requested = windows_sys::Win32::Foundation::RECT {
+            left: self.monitor.left,
+            top: (self.monitor.bottom - strip_px).max(self.monitor.top),
+            right: self.monitor.right,
+            bottom: self.monitor.bottom,
+        };
+        opentaskbar_shell::appbar::set_position_pinned(
+            self.hwnd,
+            layout::appbar_position_flags(DockEdge::Bottom),
+            requested,
+            self.appbar_reason,
+        );
     }
 }

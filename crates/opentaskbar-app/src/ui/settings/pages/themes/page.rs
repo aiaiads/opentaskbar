@@ -46,7 +46,7 @@ impl SettingsView {
                     .child(button(
                         "btn-theme-new",
                         t,
-                        format!("+ {}", loc::t("ThemePackNew")),
+                        loc::t("ThemePackNew"),
                         ButtonVariant::Primary,
                         cx.listener(|this, _, win, cx| {
                             this.custom_theme_name = loc::t("ThemePackNewDefault");
@@ -148,23 +148,7 @@ impl SettingsView {
             ));
         }
 
-        let mut grid = div()
-            .w_full()
-            .px(px(16.0))
-            .py(px(12.0))
-            .flex()
-            .flex_col()
-            .gap(px(10.0));
-        let mut iter = theme_cards.into_iter();
-        while let Some(first) = iter.next() {
-            let mut row = div().w_full().flex().gap(px(10.0)).child(first);
-            if let Some(second) = iter.next() {
-                row = row.child(second);
-            } else {
-                row = row.child(div().flex_1().min_w_0());
-            }
-            grid = grid.child(row);
-        }
+        let grid = div().w_full().flex().flex_col().children(theme_cards);
         gallery_rows.push(grid.into_any_element());
 
         let mut out: Vec<AnyElement> = vec![
@@ -1002,6 +986,7 @@ impl SettingsView {
                                 self.settings.fisheye_intensity,
                                 |this, level, cx| {
                                     this.settings.fisheye_intensity = level;
+                                    this.settings.icon_animations.magnify_size = None;
                                     this.auto_save(cx);
                                 },
                                 cx,

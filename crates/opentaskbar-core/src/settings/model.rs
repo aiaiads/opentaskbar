@@ -22,10 +22,13 @@ pub enum DockEdge {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DockSize {
+    ExtraSmall,
+    Small,
     #[default]
     Compact,
     Medium,
     Large,
+    ExtraLarge,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -302,6 +305,16 @@ pub mod dock_metrics {
     pub const SIDE_INSET: f32 = 12.0;
     pub const FULL_WIDTH_SIDE_INSET: f32 = 6.0;
     pub const MAX_ICON_PADDING: f32 = 12.0;
+    /// User range of `DockScale`, applied on top of the size preset.
+    pub const MIN_DOCK_SCALE: f64 = 0.5;
+    pub const MAX_DOCK_SCALE: f64 = 1.5;
+    /// User range of `DockIconScale`: icon artwork size relative to the preset.
+    pub const MIN_ICON_SCALE: f64 = 0.7;
+    pub const MAX_ICON_SCALE: f64 = 1.2;
+    /// Smallest shelf, cell and icon any preset/scale combination can produce.
+    pub const MIN_SHELF: f32 = 20.0;
+    pub const MIN_CELL: f32 = 18.0;
+    pub const MIN_ICON: f32 = 12.0;
     /// `MainWindow.Resizing`: `DockCellSize` (52) plus the horizontal frame chrome (10 + 10).
     pub const MIN_DOCK_SURFACE_WIDTH: f32 = 72.0;
     /// Extent used by the extent-free helpers; reference resolves against the target monitor.
@@ -348,12 +361,32 @@ pub mod dock_metrics {
     /// and their resting icon sizes are 28/34/38 DIPs at 100% scale.
     pub fn for_size(size: DockSize, scale: f64, padding: i32) -> SizeProfile {
         let scale = if scale.is_finite() {
-            scale.clamp(0.75, 1.5)
+            scale.clamp(MIN_DOCK_SCALE, MAX_DOCK_SCALE)
         } else {
             1.0
         };
         let pad = (padding.max(0) as f32).min(MAX_ICON_PADDING);
         let base = match size {
+            DockSize::ExtraSmall => SizeProfile {
+                shelf: 32.0,
+                bottom_gap: 2.0,
+                cell: 26.0,
+                vertical_padding: 2.0,
+                icon: 19.0,
+                radius: 11.0,
+                cell_height: 0.0,
+                icon_padding: 0.0,
+            },
+            DockSize::Small => SizeProfile {
+                shelf: 40.0,
+                bottom_gap: 3.0,
+                cell: 32.0,
+                vertical_padding: 2.0,
+                icon: 23.0,
+                radius: 13.0,
+                cell_height: 0.0,
+                icon_padding: 0.0,
+            },
             DockSize::Compact => SizeProfile {
                 shelf: 48.0,
                 bottom_gap: 3.0,
@@ -384,6 +417,16 @@ pub mod dock_metrics {
                 cell_height: 0.0,
                 icon_padding: 0.0,
             },
+            DockSize::ExtraLarge => SizeProfile {
+                shelf: 76.0,
+                bottom_gap: 7.0,
+                cell: 58.0,
+                vertical_padding: 5.0,
+                icon: 44.0,
+                radius: 25.0,
+                cell_height: 0.0,
+                icon_padding: 0.0,
+            },
         };
         if (scale - 1.0).abs() < 0.001 {
             return SizeProfile {
@@ -393,14 +436,14 @@ pub mod dock_metrics {
             };
         }
         let factor = scale as f32;
-        let cell_height = (base.cell * factor).round();
+        let cell_height = (base.cell * factor).round().max(MIN_CELL);
         let cell = cell_height + pad;
-        let icon = (base.icon * factor).round();
+        let icon = (base.icon * factor).round().max(MIN_ICON);
         let vertical_padding = (base.vertical_padding * factor).round().max(2.0);
         let bottom_gap = (base.bottom_gap * factor).round().max(2.0);
         let surface = cell_height + vertical_padding * 2.0 + 2.0;
-        let shelf = (surface + bottom_gap + 1.0).max(36.0);
-        let radius = (base.radius * factor).round().clamp(10.0, 30.0);
+        let shelf = (surface + bottom_gap + 1.0).max(MIN_SHELF);
+        let radius = (base.radius * factor).round().clamp(6.0, 30.0);
         SizeProfile {
             shelf,
             bottom_gap,
@@ -570,6 +613,8 @@ pub const RETIRED_WIDGET_IDS: [&str; 10] = [
 pub const MAX_PINNED_TRAY_ICONS: usize = 64;
 pub const MAX_PINNED_TRAY_KEY_LEN: usize = 512;
 pub const MAX_ICON_PADDING: i32 = 12;
+/// Negative spacing pulls dock icons closer than the standard gap.
+pub const MIN_ICON_PADDING: i32 = -16;
 
 /// Validates and returns the slug of a user-created widget ID. The prefix is ASCII
 /// case-insensitive so older files written as `CUSTOM:...` stay supported; the slug itself is
@@ -741,6 +786,10 @@ pub struct DockSettings {
     pub dock_bottom_gap_pixels: i32,
     pub dock_icon_padding: i32,
     pub dock_scale: f64,
+    /// Icon artwork size relative to the size preset (`1.0` = preset proportions).
+    pub dock_icon_scale: f64,
+    /// Per-event dock icon effects and magnification tuning.
+    pub icon_animations: IconAnimationSettings,
     pub animations_enabled: bool,
     /// Target animation frame rate (`None` = monitor VSync/Hz, `Some(fps)` = `15..=monitor_hz`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -919,6 +968,14 @@ pub struct DockSettings {
     pub show_start_button: bool,
     pub show_search_button: bool,
     pub show_task_view_button: bool,
+    /// `#RRGGBB` / `#AARRGGBB` colours of the Start, Search and Task View
+    /// icons. `None` follows the theme.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_button_color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub search_button_color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_view_button_color: Option<String>,
     pub dock_width_mode: DockWidthMode,
     pub dock_width_pixels: i32,
     pub dock_width_percent: i32,
@@ -1022,6 +1079,8 @@ impl Default for DockSettings {
             dock_bottom_gap_pixels: 6,
             dock_icon_padding: 0,
             dock_scale: 1.0,
+            dock_icon_scale: 1.0,
+            icon_animations: IconAnimationSettings::default(),
             animations_enabled: true,
             animation_fps: None,
             magnification_enabled: true,
@@ -1122,6 +1181,9 @@ impl Default for DockSettings {
             show_start_button: true,
             show_search_button: true,
             show_task_view_button: true,
+            start_button_color: None,
+            search_button_color: None,
+            task_view_button_color: None,
             dock_width_mode: DockWidthMode::Auto,
             dock_width_pixels: 900,
             dock_width_percent: 60,

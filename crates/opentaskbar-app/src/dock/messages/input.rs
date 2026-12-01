@@ -368,6 +368,8 @@ impl DockState {
                 self.hovered_widget_sub = None;
                 if had_widget {
                     self.refresh_widgets_throttled();
+                    // Lets a chip that was open close again.
+                    self.ensure_animation();
                 }
                 self.update_visuals();
             }
@@ -378,9 +380,10 @@ impl DockState {
             .find(|(_, rc)| Self::hit_rect_in_vp(&sm, Some(*rc), mx, my))
             .copied();
         let over_widget = over_widget_hit.map(|(id, _)| id);
+        let fit = self.widget_fit_scale();
         let over_widget_sub = over_widget_hit.and_then(|(id, rc)| {
-            let rel_x = mx - rc.0;
-            let w = (rc.2 - rc.0).max(1.0);
+            let rel_x = (mx - rc.0) / fit;
+            let w = ((rc.2 - rc.0) / fit).max(1.0);
             match id {
                 "media" => {
                     let controls_l = w - 88.0;
@@ -1029,13 +1032,18 @@ impl DockState {
         }
         if self.pressed_bin {
             self.pressed_bin = false;
+            let clicked = Self::hit_rect_in_vp(&sm, bin_rc, mx, my);
             if self.animations_effective() {
-                self.bin_press_scale = self.bin_press_scale.min(0.92);
-                self.bin_press_vel = self.bin_press_vel.min(-1.8);
+                let (squish, push) = tap_impulse(self.icon_animations.press_depth);
+                self.bin_press_scale = self.bin_press_scale.min(squish);
+                self.bin_press_vel = self.bin_press_vel.min(push);
+                if clicked {
+                    self.bin_bounce_started = Some(Instant::now());
+                }
             }
             self.ensure_animation();
             self.update_visuals();
-            if Self::hit_rect_in_vp(&sm, bin_rc, mx, my) {
+            if clicked {
                 pins::launch("shell:RecycleBinFolder".to_owned());
             }
             return;
@@ -1046,7 +1054,7 @@ impl DockState {
             && wdrag.active
         {
             if let Some(wv) = self.widget_visuals.get(wdrag.from_index) {
-                wv.node.set_opacity(1.0);
+                wv.set_chip_opacity(1.0);
                 wv.bg.hide();
             }
             let visible: Vec<&'static str> = self.widget_visuals.iter().map(|wv| wv.id).collect();
@@ -1078,10 +1086,11 @@ impl DockState {
                 .iter()
                 .find(|(id, rc)| *id == wid && Self::hit_rect_in_vp(&sm, Some(*rc), mx, my))
             {
-                let rel_x = mx - rc.0;
-                let width = (rc.2 - rc.0).max(1.0);
+                let fit = self.widget_fit_scale();
+                let rel_x = (mx - rc.0) / fit;
+                let width = ((rc.2 - rc.0) / fit).max(1.0);
                 // N6: the Media chip's album art cycles between SMTC sessions.
-                if dynamic_island::media_album_art_hit(wid, rel_x, rc.3 - rc.1) {
+                if dynamic_island::media_album_art_hit(wid, rel_x, (rc.3 - rc.1) / fit) {
                     dynamic_island::cycle_media_session_async();
                     self.refresh_widgets_throttled();
                     self.update_visuals();
@@ -1151,8 +1160,9 @@ impl DockState {
             );
             if animations_on {
                 // Inject crisp tap impulse so ultra-fast clicks always feel tactile.
-                slot.press_scale = slot.press_scale.min(0.92);
-                slot.press_vel = slot.press_vel.min(-1.8);
+                let (squish, push) = tap_impulse(self.icon_animations.press_depth);
+                slot.press_scale = slot.press_scale.min(squish);
+                slot.press_vel = slot.press_vel.min(push);
                 if hwnds.is_empty() || shift {
                     // Cold launch or Shift+click new instance: 2-arc parabolic gravity bounce.
                     slot.bounce_started = Some(Instant::now());
@@ -1281,7 +1291,7 @@ impl DockState {
         let mut cancelled = false;
         if let Some(wdrag) = self.widget_drag.take() {
             if let Some(wv) = self.widget_visuals.get(wdrag.from_index) {
-                wv.node.set_opacity(1.0);
+                wv.set_chip_opacity(1.0);
                 wv.bg.hide();
             }
             cancelled = true;

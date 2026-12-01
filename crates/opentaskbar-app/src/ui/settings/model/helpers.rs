@@ -134,6 +134,7 @@ pub fn close_spawned_settings_windows() {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum SettingsPage {
     Dock,
+    Animations,
     Widgets,
     DynamicIsland,
     Themes,
@@ -144,8 +145,13 @@ pub enum SettingsPage {
 }
 
 impl SettingsPage {
-    pub(crate) const TOP: [Self; 4] =
-        [Self::Dock, Self::Widgets, Self::DynamicIsland, Self::Themes];
+    pub(crate) const TOP: [Self; 5] = [
+        Self::Dock,
+        Self::Animations,
+        Self::Widgets,
+        Self::DynamicIsland,
+        Self::Themes,
+    ];
     pub(crate) const BOTTOM: [Self; 4] = [
         Self::AiAccounts,
         Self::Shortcuts,
@@ -156,6 +162,7 @@ impl SettingsPage {
     pub(crate) fn title(self) -> String {
         match self {
             Self::Dock => loc::t("Dock"),
+            Self::Animations => loc::t("Animations"),
             Self::Widgets => loc::t("Widgets"),
             Self::DynamicIsland => loc::t("DynamicIslandTitle"),
             Self::Themes => loc::t("Themes"),
@@ -169,6 +176,7 @@ impl SettingsPage {
     pub(crate) fn icon(self) -> crate::design::icons::AppIcon {
         match self {
             Self::Dock => crate::design::icons::AppIcon::NavDock,
+            Self::Animations => crate::design::icons::AppIcon::Activity,
             Self::Widgets => crate::design::icons::AppIcon::NavWidgets,
             Self::DynamicIsland => crate::design::icons::AppIcon::NavDynamicIsland,
             Self::Themes => crate::design::icons::AppIcon::NavThemes,
@@ -186,6 +194,7 @@ impl SettingsPage {
     pub(crate) fn description(self) -> String {
         match self {
             Self::Dock => loc::t("SettingsPageDockDescription"),
+            Self::Animations => loc::t("SettingsPageAnimationsDescription"),
             Self::Widgets => loc::t("SettingsPageWidgetsDescription"),
             Self::DynamicIsland => loc::t("DynamicIslandEnableDescription"),
             Self::Themes => loc::t("SettingsPageThemesDescription"),
@@ -227,11 +236,28 @@ pub fn unit_suffix(percent: bool) -> &'static str {
     if percent { "%" } else { " px" }
 }
 
+/// A fixed, percentage or fill height overrides the size preset and scale, so
+/// using either control hands the height back to them.
+pub fn let_size_controls_set_height(settings: &mut DockSettings) {
+    settings.dock_height_mode = DockHeightMode::Auto;
+}
+
+/// Minimum spacing between the writes of a dragged sizing slider.
+pub const LIVE_SAVE_INTERVAL: Duration = Duration::from_millis(33);
+
+/// How long a live edit made at `now` must wait before it may be written.
+/// `Duration::ZERO` means write immediately.
+pub fn live_save_delay(last: Option<Instant>, now: Instant) -> Duration {
+    last.map_or(Duration::ZERO, |last| {
+        LIVE_SAVE_INTERVAL.saturating_sub(now.saturating_duration_since(last))
+    })
+}
+
 /// `(min, max, step)` bounds for the dock width stepper, matching `DockSettings::validate`.
 pub fn dock_width_stepper_bounds(mode: DockWidthMode) -> (i32, i32, i32) {
     match mode {
         DockWidthMode::Percent => (10, 100, 1),
-        _ => (100, 5000, 10),
+        _ => (72, 5000, 10),
     }
 }
 
@@ -239,7 +265,7 @@ pub fn dock_width_stepper_bounds(mode: DockWidthMode) -> (i32, i32, i32) {
 pub fn dock_height_stepper_bounds(mode: DockHeightMode) -> (i32, i32, i32) {
     match mode {
         DockHeightMode::Percent => (2, 25, 1),
-        _ => (24, 400, 2),
+        _ => (20, 400, 2),
     }
 }
 
@@ -291,6 +317,8 @@ pub fn setting_description_key(id: &str) -> Option<&'static str> {
         "StartWidgetIndex" => "SettingDescStartWidgetIndex",
         "DockScale" => "SettingDescDockScale",
         "DockBottomGap" => "DockBottomGapDescription",
+        "DockIconScale" => "SettingDescDockIconScale",
+        "AiUsageCompact" => "SettingDescAiUsageCompact",
         "DockIconPadding" => "SettingDescDockIconPadding",
         "LayoutFullWidth" => "SettingDescLayoutFullWidth",
         "AutoHide" => "SettingDescAutoHide",
@@ -301,6 +329,9 @@ pub fn setting_description_key(id: &str) -> Option<&'static str> {
         "ShowStartButton" => "SettingDescShowStartButton",
         "ShowSearchButton" => "SettingDescShowSearchButton",
         "ShowTaskViewButton" => "SettingDescShowTaskViewButton",
+        "StartButtonColor" => "SettingDescStartButtonColor",
+        "SearchButtonColor" => "SettingDescSearchButtonColor",
+        "TaskViewButtonColor" => "SettingDescTaskViewButtonColor",
         "TrayApps" => "SettingDescTrayApps",
         "RecycleBin" => "SettingDescRecycleBin",
         "WidgetShowDesktop" => "WidgetShowDesktopDescription",
@@ -743,6 +774,8 @@ pub struct SettingsView {
     /// timer flushes to disk + broadcasts reload.
     pub save_pending: bool,
     pub save_generation: u64,
+    /// When `live_save` last wrote, which paces the writes of a dragged slider.
+    pub last_live_save: Option<Instant>,
     pub saved_settings: DockSettings,
     pub update_status: String,
     pub update_release: Option<update::Release>,
@@ -796,6 +829,27 @@ pub enum BrushMode {
 pub enum BrushPickerTarget {
     ThemeToken,
     BorderSurface(usize),
+    ShellButton(crate::dock::ShellButton),
+}
+
+/// Locale key naming the colour setting of a Start, Search or Task View icon.
+pub(crate) fn shell_color_key(kind: crate::dock::ShellButton) -> &'static str {
+    match kind {
+        crate::dock::ShellButton::Start => "StartButtonColor",
+        crate::dock::ShellButton::Search => "SearchButtonColor",
+        crate::dock::ShellButton::TaskView => "TaskViewButtonColor",
+    }
+}
+
+pub(crate) fn shell_color_slot(
+    settings: &mut DockSettings,
+    kind: crate::dock::ShellButton,
+) -> &mut Option<String> {
+    match kind {
+        crate::dock::ShellButton::Start => &mut settings.start_button_color,
+        crate::dock::ShellButton::Search => &mut settings.search_button_color,
+        crate::dock::ShellButton::TaskView => &mut settings.task_view_button_color,
+    }
 }
 
 pub(crate) fn widget_placement_choices(

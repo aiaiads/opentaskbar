@@ -1,5 +1,7 @@
 // Legacy Win32/DirectComposition/GPUI FFI glue; new unsafe blocks must carry SAFETY comments.
 #![allow(clippy::borrow_as_ptr, clippy::undocumented_unsafe_blocks)]
+use crate::dock::dcomp::{ChipCollapse, WidgetChipSpec};
+use crate::dock::layout::ScalarSpringParams;
 use crate::dock::*;
 
 pub fn guid_eq(a: windows_sys::core::GUID, b: windows_sys::core::GUID) -> bool {
@@ -77,6 +79,17 @@ impl EffectiveMetrics {
             .map_or(VERTICAL_EDGE_GAP, |gap| gap.max(0) as f32)
     }
 
+    /// Height of the screen strip Windows reserves for a bottom dock, in
+    /// physical pixels. It ends at the top of the visible bar, so maximized
+    /// windows meet the dock; tooltip and magnification headroom is not
+    /// reserved.
+    pub(crate) fn reserved_strip_px(&self, settings: &DockSettings, dpi_scale: f32) -> i32 {
+        let height = self
+            .height_dips
+            .unwrap_or_else(|| pill_height_dips(settings));
+        ((height + self.bottom_inset_dips()) * dpi_scale).ceil() as i32
+    }
+
     pub(crate) fn widget_density(&self, id: &str) -> f32 {
         self.widget_densities
             .get(id)
@@ -84,6 +97,98 @@ impl EffectiveMetrics {
             .unwrap_or(1.0)
             .clamp(0.45, 1.35)
     }
+}
+
+/// `true` when `next` differs from `current` only in the settings the size
+/// sliders and presets edit, so the dock can resize without a full reload.
+pub fn is_sizing_only_change(current: &DockSettings, next: &DockSettings) -> bool {
+    if current == next {
+        return false;
+    }
+    let mut probe = current.clone();
+    probe.size = next.size;
+    probe.dock_height_mode = next.dock_height_mode;
+    probe.dock_scale = next.dock_scale;
+    probe.dock_icon_scale = next.dock_icon_scale;
+    probe.dock_icon_padding = next.dock_icon_padding;
+    probe.dock_bottom_gap_pixels = next.dock_bottom_gap_pixels;
+    probe == *next
+}
+
+/// `true` when only the icon animation settings differ, which need no rebuild.
+pub fn is_animation_only_change(current: &DockSettings, next: &DockSettings) -> bool {
+    if current.icon_animations == next.icon_animations {
+        return false;
+    }
+    let mut probe = current.clone();
+    probe.icon_animations = next.icon_animations;
+    probe == *next
+}
+
+/// `DockSettings::extra` key of the "Compact AI usage" option.
+pub const AI_COMPACT_SETTING: &str = "AiUsageCompact";
+/// Width range of a collapsed AI usage chip, in chip layout DIPs.
+pub const AI_COMPACT_MIN_WIDTH_DIPS: f32 = 78.0;
+pub const AI_COMPACT_MAX_WIDTH_DIPS: f32 = 120.0;
+/// Expand / collapse motion of an AI usage chip (about 0.25 s, no overshoot).
+pub const SPRING_CHIP_EXPAND: ScalarSpringParams = ScalarSpringParams {
+    omega: 24.0,
+    zeta: 1.0,
+    min_bound: 0.0,
+    max_bound: 1.0,
+    pos_eps: 0.004,
+    vel_eps: 0.02,
+};
+
+pub fn compact_ai_enabled(settings: &DockSettings) -> bool {
+    widgets::setting_bool(settings, AI_COMPACT_SETTING, false)
+}
+
+/// `(caption, value)` shown by a collapsed AI usage chip: how much of the 5 hour
+/// limit is left. Providers without a 5 hour window show the figure their full
+/// chip leads with. `None` for chips that are not AI usage.
+pub fn compact_ai_summary(spec: &WidgetChipSpec) -> Option<(String, String)> {
+    const FIVE_HOURS: &str = "5h";
+    let missing = || "\u{2014}".to_owned();
+    match spec {
+        WidgetChipSpec::AiDual { rows, .. } => {
+            let row = rows
+                .iter()
+                .find(|row| row.0 == FIVE_HOURS)
+                .or_else(|| rows.first())?;
+            // Like the full chip, the summary shows the quota that is left.
+            let value = row.1.map_or_else(missing, |used| {
+                let remaining = design::remaining_quota_ratio(used);
+                widgets::format_percent((remaining * 100.0).round() as u32)
+            });
+            Some((row.0.clone(), value))
+        }
+        WidgetChipSpec::AiOpenCode { columns } => {
+            let column = columns
+                .iter()
+                .find(|column| column.0 == FIVE_HOURS)
+                .or_else(|| columns.iter().find(|column| column.2.is_some()))
+                .or_else(|| columns.first())?;
+            Some((column.0.clone(), column.1.clone()))
+        }
+        WidgetChipSpec::AiCopilot { value_text, .. } => Some((String::new(), value_text.clone())),
+        WidgetChipSpec::AiBalance {
+            name, value_text, ..
+        } => Some(((*name).to_owned(), value_text.clone())),
+        _ => None,
+    }
+}
+
+/// Collapsed width that fits the provider logo and `value`.
+pub fn compact_ai_width(value: &str) -> f32 {
+    (52.0 + 8.0 * value.chars().count() as f32)
+        .clamp(AI_COMPACT_MIN_WIDTH_DIPS, AI_COMPACT_MAX_WIDTH_DIPS)
+}
+
+/// Width of a chip `expand` of the way from collapsed to full.
+pub fn collapsible_width(compact: f32, full: f32, expand: f32) -> f32 {
+    let compact = compact.min(full);
+    compact + (full - compact) * expand.clamp(0.0, 1.0)
 }
 
 /// Vertically centers app icons inside the dock pill (matching shell buttons), while reserving
@@ -246,11 +351,12 @@ fn compact_stopwatch_has_room_for_minutes_and_seconds() {
 }
 
 pub fn app_icon_vertical_metrics(pill_top: f32, pill_h: f32, icon_size: f32) -> (f32, f32, f32) {
-    let top = pill_top + ((pill_h - icon_size) * 0.5 - 1.5).max(4.0);
+    let k = layout::small_dock_factor(pill_h);
+    let top = pill_top + ((pill_h - icon_size) * 0.5 - 1.5 * k).max(4.0 * k);
     let bottom = top + icon_size;
     // Running/active indicator sits 2 DIP higher than before so it never hugs
     // (or gets clipped by) the pill's rounded bottom edge.
-    let dot_top = (bottom + 3.0).min(pill_top + pill_h - 7.5);
+    let dot_top = (bottom + 3.0 * k).min(pill_top + pill_h - 7.5 * k);
     (top, bottom, dot_top)
 }
 

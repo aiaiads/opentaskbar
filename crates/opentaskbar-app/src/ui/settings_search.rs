@@ -91,6 +91,23 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
         }
     };
 
+    // Animations
+    add(
+        SettingsPage::Animations,
+        "Animations",
+        &[
+            (
+                "Magnification",
+                "AnimMagnifySwitch",
+                "magnify zoom hover size spread speed lift",
+            ),
+            (
+                "AnimResetAll",
+                "",
+                "animation effect mouse-over launch bounce restore attention press close reset",
+            ),
+        ],
+    );
     // Dock — layout & dimensions
     add(
         SettingsPage::Dock,
@@ -101,7 +118,7 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
                 "",
                 "position edge bottom left right top alignment",
             ),
-            ("DockSize", "", "icon size compact medium large"),
+            ("DockSize", "", "icon size tiny small compact medium large"),
             (
                 "StartPlacement",
                 "",
@@ -109,6 +126,12 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
             ),
             ("StartWidgetIndex", "", "start widget index position order"),
             ("DockScale", "", "zoom scale percentage"),
+            ("DockIconScale", "", "icon size scale percentage"),
+            (
+                "AiUsageCompact",
+                "",
+                "ai usage limit compact collapse hover expand",
+            ),
             ("DockBottomGap", "", "bottom margin distance pixels"),
             ("DockIconPadding", "", "icon spacing padding pixels"),
             ("LayoutFullWidth", "", "fill screen edge to edge width"),
@@ -174,6 +197,17 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
                 "ShowTaskViewButton",
                 "",
                 "task view virtual desktop gizle gorev gorunumu",
+            ),
+            (
+                "StartButtonColor",
+                "",
+                "start button windows logo color colour",
+            ),
+            ("SearchButtonColor", "", "search button icon color colour"),
+            (
+                "TaskViewButtonColor",
+                "",
+                "task view button icon color colour",
             ),
             ("TrayApps", "", "system tray icons apps"),
             ("RecycleBin", "", "trash delete files"),
@@ -833,7 +867,7 @@ settings_rows! {
     ("Dock", "SearchSectionLayoutDimensions") => [
         ("SearchLabelAlignment", "Position", &["dock", "left", "center", "right"]),
         ("SearchLabelDockEdge", "Edge", &["vertical", "left", "right", "side"]),
-        ("SearchLabelDockSize", "Size", &["compact", "medium", "large"]),
+        ("SearchLabelDockSize", "Size", &["tiny", "small", "compact", "medium", "large"]),
         ("SearchLabelScale", "DockScale", &["zoom", "icon size"]),
         ("SearchLabelBottomMargin", "DockBottomGapPixels", &["gap", "margin", "bottom"]),
         ("SearchLabelTopGap", "DockTopGapPixels", &["top gap", "DockTopGapUnit", "DockTopGapPercent"]),
@@ -866,6 +900,9 @@ settings_rows! {
         ("SearchLabelShowDesktopStrip", "ShowDesktopButton", &["show desktop"]),
         ("SearchLabelSearchButton", "ShowSearchButton", &["search"]),
         ("SearchLabelTaskViewButton", "ShowTaskViewButton", &["task view"]),
+        ("StartButtonColor", "StartButtonColor", &["start", "windows logo", "colour"]),
+        ("SearchButtonColor", "SearchButtonColor", &["search", "colour"]),
+        ("TaskViewButtonColor", "TaskViewButtonColor", &["task view", "colour"]),
         ("SearchLabelAppGroups", "AppGroups", &["group"]),
     ],
     ("Themes", "SearchSectionThemeSurfaces") => [

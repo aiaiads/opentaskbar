@@ -239,7 +239,15 @@ impl DockState {
     pub(crate) fn sync_window_bounds(&mut self) {
         // Feed the live resting content width (dynamic widget widths, stacks) into
         // the window sizing so the HWND always holds the whole resting strip.
-        let live = self.rest_content_width_at(Instant::now());
+        // Collapsed chips are counted fully open, so the window holds still
+        // while one of them expands.
+        let closed_room: f32 = self
+            .widget_visuals
+            .iter()
+            .filter(|wv| wv.compact_dips > 0.0)
+            .map(|wv| (self.widget_open_width_for(wv.id) - wv.width_dips).max(0.0))
+            .sum();
+        let live = self.rest_content_width_at(Instant::now()) + closed_room;
         self.effective.live_rest_content_dips = Some(live);
         self.hover_rest_sm = None;
         let rect = self.window_rect_for_layout();
@@ -291,8 +299,13 @@ impl DockState {
 
     pub(crate) fn window_dips_for_layout(&self) -> (f32, f32) {
         let mon_w = self.mon_w_dips();
-        let (w, h) =
-            compute_window_dips_with(&self.settings, self.slots.len(), mon_w, &self.effective);
+        let (w, h) = compute_window_dips_with_animations(
+            &self.settings,
+            &self.icon_animations,
+            self.slots.len(),
+            mon_w,
+            &self.effective,
+        );
         if layout::themed_full_width_active(&self.settings) {
             (mon_w, h)
         } else {
@@ -571,7 +584,7 @@ impl DockState {
         capture_expansion_budget(
             cell,
             profile.icon,
-            profile_max_scale(&self.settings),
+            profile_max_scale_with_animations(&self.settings, &self.icon_animations),
             self.fisheye_growth_available(now),
             0.0,
             0.0,
@@ -626,23 +639,22 @@ impl DockState {
     }
 
     pub(crate) fn stack_lift(&self, scale: f32) -> f32 {
-        let profile = layout::size_profile(&self.settings);
-        let max_scale = profile_max_scale(&self.settings).min(self.session_max_scale);
-        let (_, pill_top, _, pill_h) = self.live_pill_geometry();
-        let (icon_top, _, _) = app_icon_vertical_metrics(pill_top, pill_h, profile.icon);
-        let headroom = if magnification_expands_dock(&self.settings) {
-            (pill_h - profile.icon - 4.0).max(0.0)
-        } else {
-            (icon_top - 4.0).max(0.0)
-        };
-        compute_safe_lift(scale, max_scale, profile.icon, headroom)
+        let max_scale = profile_max_scale_with_animations(&self.settings, &self.icon_animations)
+            .min(self.session_max_scale);
+        self.icon_lift(scale, max_scale)
     }
 
     /// `ComputeSafeLift` unchoked by `pill_top` headroom when `!magnification_expands_dock`.
     /// Deliberately excludes transient bounce/press/attention offsets so hit-testing stays rock-solid.
     pub(crate) fn slot_lift(&self, slot: &DockSlot) -> f32 {
+        let max_scale = profile_max_scale_with_animations(&self.settings, &self.icon_animations)
+            .min(self.session_max_scale);
+        self.icon_lift(slot.scale, max_scale)
+    }
+
+    /// How far an icon magnified to `scale` rises above the baseline.
+    pub(crate) fn icon_lift(&self, scale: f32, max_scale: f32) -> f32 {
         let profile = layout::size_profile(&self.settings);
-        let max_scale = profile_max_scale(&self.settings).min(self.session_max_scale);
         let (_, pill_top, _, pill_h) = self.live_pill_geometry();
         let (icon_top, _, _) = app_icon_vertical_metrics(pill_top, pill_h, profile.icon);
         let headroom = if magnification_expands_dock(&self.settings) {
@@ -650,7 +662,8 @@ impl DockState {
         } else {
             (icon_top - 4.0).max(0.0)
         };
-        compute_safe_lift(slot.scale, max_scale, profile.icon, headroom)
+        let max_lift = self.icon_animations.magnify_lift as f32 * layout::small_dock_factor(pill_h);
+        layout::compute_safe_lift_with(max_lift, scale, max_scale, profile.icon, headroom)
     }
 
     /// Same as `live_scroll_metrics`, but reuses pill geometry the caller has already computed.
@@ -913,6 +926,7 @@ impl DockState {
         let now = Instant::now();
         let (pill_left, pill_top, pill_w, pill_h) = self.live_pill_geometry_at(now);
         let sm = self.scroll_metrics_for_pill_at(pill_left, pill_w, now);
+        let inset = layout::cell_inset_dips(pill_h);
         // Widgets live in the same main strip right after the apps (matching `RebuildDockOrder`),
         // while Background Apps (`tray`) and Recycle Bin (`bin`) stay pinned to the trailing edge.
         let apps_w = self.app_strip_width_at(now, false);
@@ -933,7 +947,7 @@ impl DockState {
             let l = right_cursor - bw;
             let r = right_cursor;
             right_cursor -= bw + gap;
-            Some((l, pill_top + 6.0, r, pill_top + pill_h - 6.0))
+            Some((l, pill_top + inset, r, pill_top + pill_h - inset))
         } else {
             None
         };
@@ -941,7 +955,7 @@ impl DockState {
             let tw = layout::size_profile(&self.settings).cell;
             let l = right_cursor - tw;
             let r = right_cursor;
-            Some((l, pill_top + 6.0, r, pill_top + pill_h - 6.0))
+            Some((l, pill_top + inset, r, pill_top + pill_h - inset))
         } else {
             None
         };
@@ -978,13 +992,14 @@ impl DockState {
         if !self.slots.is_empty() {
             left_cursor += gap;
         }
+        let inset = layout::cell_inset_dips(pill_h);
         let mut rects = Vec::with_capacity(count);
         for w in widths.into_iter().take(count) {
             rects.push((
                 left_cursor,
-                pill_top + 6.0,
+                pill_top + inset,
                 left_cursor + w,
-                pill_top + pill_h - 6.0,
+                pill_top + pill_h - inset,
             ));
             left_cursor += w + gap;
         }
@@ -1484,8 +1499,9 @@ impl DockState {
         if !fisheye_enabled(&self.settings) || self.hover_mouse_x.is_none() {
             return 1.0;
         }
-        fisheye_target_scale(
+        layout::fisheye_target_scale_with_animations(
             &self.settings,
+            &self.icon_animations,
             self.hover_mouse_x,
             center_x,
             budget.effective_max_scale,

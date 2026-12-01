@@ -86,7 +86,7 @@ Değer değişmediyse `SetWindowPos` çağrısını atlamak gerekir; aksi halde 
 | Windows mekanizması | Rust koddaki yeri | Davranış |
 | :--- | :--- | :--- |
 | Komut satırı modları | `crates/opentaskbar-app/src/main.rs` | *(yok)* dock, `--settings`, `--restore`, `--extract-icons`, `--update*` / `action=update*`, `--software-render`; tek örnek kilidi |
-| Görev çubuğu gizle/restore, AppBar | `crates/opentaskbar-shell/src/taskbar.rs`, `appbar.rs` | `SHAppBarMessage` state/reservation, doğrulamalı `SetState`, ikincil taskbar'ları da kontrol eden görünürlük testi |
+| Görev çubuğu gizle/restore, AppBar | `crates/opentaskbar-shell/src/taskbar.rs`, `appbar.rs` | `SHAppBarMessage` state/reservation; geçerli recovery journal'ı yazılamazsa native taskbar değiştirilmez; state doğrulanmadan AppBar kaydı yok, başarısızlıkta journal'dan güvenli restore; dock yüksekliği `0` ise native taskbar'a dokunulmaz |
 | Kurtarma journal'ı | `crates/opentaskbar-shell/src/journal.rs` | `taskbar-state.txt`, yalnızca `ABS_AUTOHIDE \| ABS_ALWAYSONTOP` bitleri, bozuk/eski değer reddi, atomic `*.tmp` yazımı |
 | Flyout journal'ı | `crates/opentaskbar-shell/src/flyout_journal.rs`, `flyout_reposition.rs`, `flyout_writer.rs` | Start/Search/Control Center konumları, generation counter, HWND/PID doğrulaması, `native_flyout_reposition` tek anahtarı |
 | Watchdog (2. süreç) | `crates/opentaskbar-shell/src/watchdog.rs`, `tools/watchdog/watchdog.c`, `build.rs` | Yerleşik C PE, `--watchdog=<pid>:<token>`, 1 sn heartbeat, 4 sn × 3 kaçırma, clean-exit event'i, x64 `0x8664` / x86 `0x014C` |
@@ -219,10 +219,10 @@ cargo xtask gate version --tag v0.3.5-dev
 | :--- | :--- |
 | `crates/opentaskbar-core/tests/shell_recovery.rs` | Journal satır ayrıştırma, retry/backoff, watchdog argümanları, `finally` modifier semantiği, 3 denemeli restore doğrulaması |
 | `crates/opentaskbar-core/tests/dock_layout_extra.rs` | Yay fiziği, raised-cosine falloff, overlap guard, gap/height çözümü, sabitlenmiş grup sırası |
-| `crates/opentaskbar-core/tests/i18n_parity.rs`, `telemetry_parity.rs` | 14 × 1800 Rust anahtarı, çeviri regresyonları, yer tutucu korunması |
+| `crates/opentaskbar-core/tests/i18n_parity.rs`, `telemetry_parity.rs` | 14 × 1948 Rust anahtarı, çeviri regresyonları, yer tutucu korunması |
 | `crates/opentaskbar-shell/src/journal.rs` (unit) | Bozuk/eski journal, `*.tmp` atomic yazım, desteklenen bit maskesi |
 | `crates/opentaskbar-shell/src/watchdog.rs` (unit) | `--watchdog` argümanı, heartbeat token'ı, clean-exit sinyali |
-| `cargo xtask gate locale` | 14 × 1046 donmuş referans + 14 × 1800 Rust anahtarı, gerekli sözleşme anahtarları |
+| `cargo xtask gate locale` | 14 × 1046 donmuş referans + 14 × 1948 Rust anahtarı, gerekli sözleşme anahtarları |
 | `cargo xtask gate version` | Tag ↔ Cargo workspace `0.3.5` ↔ MSIX `0.3.5.0` |
 
 ### Canlı smoke kontrol listesi

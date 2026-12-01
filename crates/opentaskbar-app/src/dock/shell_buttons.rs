@@ -86,6 +86,20 @@ pub fn is_shell_button_visible(settings: &DockSettings, kind: ShellButton) -> bo
     }
 }
 
+/// The user's colour for a Start, Search or Task View icon. `None` (unset or
+/// unreadable) follows the theme.
+pub fn shell_button_color(
+    settings: &DockSettings,
+    kind: ShellButton,
+) -> Option<design::tokens::Rgba> {
+    let value = match kind {
+        ShellButton::Start => &settings.start_button_color,
+        ShellButton::Search => &settings.search_button_color,
+        ShellButton::TaskView => &settings.task_view_button_color,
+    };
+    value.as_deref().and_then(design::brush::parse_hex)
+}
+
 pub fn is_lead_shell_button(settings: &DockSettings, kind: ShellButton) -> bool {
     is_shell_button_visible(settings, kind)
         && (kind != ShellButton::Start
@@ -135,9 +149,10 @@ pub fn widgets_strip_width(settings: &DockSettings, has_apps: bool) -> f32 {
         return 0.0;
     }
     let gap_before = if has_apps { 8.0 } else { 0.0 };
+    let fit = design::widget_fit_scale(pill_height_dips(settings));
     let cards_w: f32 = active
         .iter()
-        .map(|wd| wd.width_dips + widget_gap(settings))
+        .map(|wd| wd.width_dips * fit + widget_gap(settings))
         .sum();
     gap_before
         + cards_w
@@ -193,7 +208,7 @@ pub fn base_trail_width_for(settings: &DockSettings) -> f32 {
 }
 
 pub fn tray_pin_cell(base: f32) -> f32 {
-    (base * 0.78).max(24.0)
+    (base * 0.78).max(14.0)
 }
 
 pub fn visible_tray_pin_count(

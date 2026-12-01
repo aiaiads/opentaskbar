@@ -95,6 +95,10 @@ impl WidgetVisual {
 impl DockState {
     pub(crate) fn update_visuals(&mut self) {
         let now = Instant::now();
+        if self.sync_hover_effect(now) {
+            self.ensure_animation();
+        }
+        let animations = self.icon_animations;
         let dpi = self.dpi;
         let profile = layout::size_profile(&self.settings);
         let base = profile.cell;
@@ -181,7 +185,8 @@ impl DockState {
         // 2. Shell buttons + divider share the horizontally clipped content coordinate space.
         let shell_top = pill_top + (pill_h - base) * 0.5;
         let box_sz_px = (base * dpi).ceil();
-        let glyph_surf_px = (shell_glyph_size_dips(base) * dpi).ceil();
+        let small = layout::small_dock_factor(pill_h);
+        let glyph_surf_px = (shell_glyph_size_dips(base, pill_h) * dpi).ceil();
         let bubble_px = (icon_container_size_dips(&self.settings) * dpi).ceil();
         let glyph_scale = if self.icon_bubble.is_some() {
             BUBBLE_GLYPH_SCALE
@@ -245,7 +250,7 @@ impl DockState {
             self.shell_icons[i].set_transform(scale, scale, gx_px, gy_px);
         }
 
-        let div_y = pill_top + (pill_h - 26.0) * 0.5;
+        let div_y = pill_top + (pill_h - layout::divider_height_dips(pill_h)) * 0.5;
         let lead_count = lead_shell_count(&self.settings);
         if !show_dividers || lead_count == 0 {
             self.divider.hide();
@@ -323,14 +328,7 @@ impl DockState {
             let press_dip_dips = (1.0 - press_factor) * 14.0;
             // Icon artwork is smaller than the cell (reference icon 28/34/38 vs cell 38/44/50).
             let dim = icon_size * self.slots[idx].scale * press_factor;
-            let bounce = slot_bounce_offset_dips(
-                self.slots[idx].bounce_started,
-                self.slots[idx].bounce_kind,
-                now,
-            )
-            .unwrap_or(0.0);
-            let attn_hop = attention_hop_dips(self.slots[idx].attention_started, now);
-            let total_hop = bounce + attn_hop;
+            let events = self.slot_event_pose(idx, &animations, now);
             let lift = self.slot_lift(&self.slots[idx]);
             let slide_x = self.slots[idx].slide_x;
             // `ApplicationIconProvider.UseHoverIcon`: only swap when a hover
@@ -350,31 +348,36 @@ impl DockState {
                 base_source
             };
             let source_ref = source_key.as_str();
-            let close = close_progress(self.slots[idx].close_started, now);
+            let close = close_progress(
+                self.slots[idx].close_started,
+                self.slots[idx].close_duration,
+                now,
+            );
             let exiting = self.slots[idx].is_exiting();
-            let open_p = open_progress(self.slots[idx].open_started, now);
             let opening = self.slots[idx].open_started.is_some() && !exiting;
-            let open_eased = cubic_ease_out(open_p);
-            let open_scale = if opening {
-                0.45 + 0.55 * open_eased
+            let arrival = if opening {
+                let progress = open_progress(
+                    self.slots[idx].open_started,
+                    self.slots[idx].open_duration,
+                    now,
+                );
+                appear_pose(&animations.appear, progress)
             } else {
-                1.0
+                IconPose::REST
             };
-            let open_rise = if opening {
-                (1.0 - open_eased) * 8.0
+            // An unpinned icon leaves the dock; a pinned one only dips.
+            let departure = if exiting {
+                vanish_pose(&animations.vanish, close)
+            } else if self.slots[idx].close_started.is_some() {
+                pinned_close_pose(&animations.vanish, close)
             } else {
-                0.0
+                IconPose::REST
             };
-            let desired_opacity = if exiting {
-                1.0 - close.powi(2)
-            } else if opening {
-                (open_p * 1.4).clamp(0.0, 1.0)
-            } else {
-                1.0
-            };
-            if exiting || opening || self.slot_visuals[idx].fading {
+            let pose = events.combine(arrival).combine(departure);
+            let desired_opacity = pose.opacity;
+            if desired_opacity < 1.0 || self.slot_visuals[idx].fading {
                 self.slot_visuals[idx].icon.set_opacity(desired_opacity);
-                self.slot_visuals[idx].fading = exiting || opening;
+                self.slot_visuals[idx].fading = desired_opacity < 1.0;
             }
 
             let loaded_icon = self.icon_surfaces.get(source_ref);
@@ -417,21 +420,17 @@ impl DockState {
                     badge.hide();
                 }
             } else {
-                let pulse = (close * std::f32::consts::PI).sin().max(0.0);
-                let (width, height, sink) = if exiting {
-                    // Uniform aspect-ratio shrink with gentle downward ease-out fade.
-                    let remaining = (1.0 - close).max(0.0);
-                    (dim * remaining, dim * remaining, dim * 0.22 * close)
-                } else {
-                    let s = dim * open_scale * (1.0 - 0.16 * pulse);
-                    (s, s, dim * 0.08 * pulse)
-                };
+                let (width, height, sink) =
+                    (dim * pose.scale_x, dim * pose.scale_y, dim * pose.sink);
                 let slot_center = cursor_x + slot_w * layout_frac * 0.5;
-                // Inward bounce away from the screen edge on every dock edge.
+                // Effects scale with the dock; positive lift moves away from the
+                // screen edge on every dock edge, shift runs along the dock.
+                let lift_away = bounce_direction(edge) * pose.lift * small;
+                let shift = pose.shift * small;
                 let (bounce_dx, bounce_dy) = if vertical {
-                    (bounce_direction(edge) * total_hop, 0.0)
+                    (lift_away, shift)
                 } else {
-                    (0.0, bounce_direction(edge) * total_hop)
+                    (shift, lift_away)
                 };
                 let has_secondary = self.slots[idx].secondary_icon_source.is_some();
                 let (pri_w, pri_h, pri_dx, pri_dy) = if has_secondary {
@@ -440,11 +439,7 @@ impl DockState {
                     (width, height, 0.0, 0.0)
                 };
                 let ix = slot_center + slide_x + bounce_dx - pri_w * 0.5 + pri_dx;
-                let iy = icon_base_bottom - lift * layout_frac
-                    + bounce_dy
-                    + press_dip_dips
-                    + open_rise
-                    + sink
+                let iy = icon_base_bottom - lift * layout_frac + bounce_dy + press_dip_dips + sink
                     - pri_h
                     + pri_dy;
                 let icon_px = icon_cache::ICON_PX as f32;
@@ -479,22 +474,26 @@ impl DockState {
                         let sec_x = slot_center + slide_x + bounce_dx + width * 0.13 - sec_w * 0.5;
                         let sec_y = iy + pri_h - pri_dy - height * 0.55 - sec_h * 0.5;
                         sec_node.set_opacity(0.94 * desired_opacity);
-                        sec_node.set_transform(
+                        sec_node.set_rotated_transform(
                             sec_w * dpi / icon_px,
                             sec_h * dpi / icon_px,
                             sec_x * dpi,
                             sec_y * dpi,
+                            pose.angle_degrees,
+                            ((ix + pri_w * 0.5) * dpi, (iy + pri_h * 0.5) * dpi),
                         );
                     }
                 } else if let Some(sec_node) = &self.slot_visuals[idx].secondary_icon {
                     sec_node.hide();
                 }
 
-                self.slot_visuals[idx].icon.set_transform(
+                self.slot_visuals[idx].icon.set_rotated_transform(
                     pri_w * glyph_scale * dpi / icon_px,
                     pri_h * glyph_scale * dpi / icon_px,
                     (ix + pri_w * (1.0 - glyph_scale) * 0.5) * dpi,
                     (iy + pri_h * (1.0 - glyph_scale) * 0.5) * dpi,
+                    pose.angle_degrees,
+                    ((ix + pri_w * 0.5) * dpi, (iy + pri_h * 0.5) * dpi),
                 );
 
                 // Distortion-free active indicator morph (symmetric rounded clip on 16 DIP pill).
@@ -555,7 +554,7 @@ impl DockState {
                             indicator_radius * dpi,
                         );
                     }
-                    let dot_scale = 0.5 + 0.5 * presence;
+                    let dot_scale = (0.5 + 0.5 * presence) * small;
                     let dot_opacity = if attention {
                         if let Some(started) = self.slots[idx].attention_started {
                             let phase = (now.saturating_duration_since(started).as_secs_f32()
@@ -570,8 +569,8 @@ impl DockState {
                         (0.55 + 0.45 * active_t) * presence
                     };
                     let dx_px = (slot_center + slide_x) * dpi - dot_surf_w_px * 0.5 * dot_scale;
-                    let dy_px =
-                        (dot_top + indicator_height * 0.5) * dpi - dot_surf_h_px * 0.5 * dot_scale;
+                    let dy_px = (dot_top + indicator_height * 0.5 * small) * dpi
+                        - dot_surf_h_px * 0.5 * dot_scale;
                     self.slot_visuals[idx].dot.set_rect_and_opacity(
                         dot_scale,
                         dot_scale,
@@ -603,17 +602,17 @@ impl DockState {
                         if self.slot_visuals[idx].badge_count != badge_count {
                             badge.set_content(Some(&self.badge_dot_surf));
                         }
-                        let bx = slot_center + slide_x + bounce_dx + width * 0.5 - 7.0;
-                        let by = iy - 2.0;
-                        badge.set_transform(1.0, 1.0, (bx * dpi).round(), (by * dpi).round());
+                        let bx = slot_center + slide_x + bounce_dx + width * 0.5 - 7.0 * small;
+                        let by = iy - 2.0 * small;
+                        badge.set_transform(small, small, (bx * dpi).round(), (by * dpi).round());
                     } else {
                         if let Some(ref surface) = badge_surface {
                             badge.set_content(Some(surface));
                         }
-                        let badge_px = if badge_count > 99 { 22.0 } else { 18.0 };
+                        let badge_px = if badge_count > 99 { 22.0 } else { 18.0 } * small;
                         let bx = slot_center + slide_x + bounce_dx + width * 0.5 - badge_px * 0.6;
-                        let by = iy - 4.0;
-                        badge.set_transform(1.0, 1.0, (bx * dpi).round(), (by * dpi).round());
+                        let by = iy - 4.0 * small;
+                        badge.set_transform(small, small, (bx * dpi).round(), (by * dpi).round());
                     }
                 }
                 self.slot_visuals[idx].badge_count = badge_count;
@@ -719,6 +718,15 @@ impl DockState {
         let media_chip_radius_px = dcomp::preview_chip_radius(widget_h) * dpi;
         for (orig_idx, (wx, widget_top, right, bottom)) in widget_order.into_iter().zip(rects) {
             let wv = &mut self.widget_visuals[orig_idx];
+            if let Some(clip) = &wv.full_clip {
+                dcomp::DcompEngine::update_clip_rect(
+                    clip,
+                    0.0,
+                    0.0,
+                    (wv.width_dips * dpi).round(),
+                    (widget_h * dpi).round(),
+                );
+            }
             if let Some(wdrag) = active_widget_drag
                 && orig_idx == wdrag.from_index
             {
@@ -743,13 +751,21 @@ impl DockState {
                         media_chip_radius_px,
                     );
                 }
-                wv.node.set_opacity(0.92);
+                wv.set_chip_opacity(0.92);
                 wv.node.set_transform(
                     1.0,
                     1.0,
                     (drag_x * dpi).round(),
                     ((widget_top - 3.0) * dpi).round(),
                 );
+                if let Some(summary_node) = &wv.summary_node {
+                    summary_node.set_transform(
+                        1.0,
+                        1.0,
+                        (drag_x * dpi).round(),
+                        ((widget_top - 3.0) * dpi).round(),
+                    );
+                }
             } else {
                 if glass_chips {
                     let hovered = self.hovered_widget == Some(wv.id);
@@ -784,9 +800,17 @@ impl DockState {
                         media_chip_radius_px,
                     );
                 }
-                wv.node.set_opacity(1.0);
+                wv.set_chip_opacity(1.0);
                 wv.node
                     .set_transform(1.0, 1.0, (wx * dpi).round(), (widget_top * dpi).round());
+                if let Some(summary_node) = &wv.summary_node {
+                    summary_node.set_transform(
+                        1.0,
+                        1.0,
+                        (wx * dpi).round(),
+                        (widget_top * dpi).round(),
+                    );
+                }
             }
         }
 
@@ -796,56 +820,7 @@ impl DockState {
             let mut right_cursor = sm.right_anchor_x;
 
             if self.settings.show_recycle_bin {
-                let bx_box = right_cursor - base;
-                let box_x_px = (bx_box * dpi).round();
-                let box_y_px = (shell_top * dpi).round();
-                // Spring-driven hover/press: fade-in the pill background and
-                // apply a centered micro-lift scale identical to shell buttons.
-                let hover_t = ((self.bin_hover_scale - 1.0) / 0.07).clamp(0.0, 1.0);
-                let bin_s = self.bin_hover_scale * self.bin_press_scale;
-                let bin_dip_px = (1.0 - self.bin_press_scale) * 10.0 * dpi;
-                if let Some(bubble) = &self.icon_bubble {
-                    position_shell_bubble(
-                        &self.bin_bg,
-                        bubble,
-                        bubble_px,
-                        (box_x_px, box_y_px, box_sz_px),
-                        bin_s,
-                        bin_dip_px,
-                    );
-                } else if self.pressed_bin {
-                    let bg_s = 0.94_f32;
-                    let bg_off = box_sz_px * (1.0 - bg_s) * 0.5;
-                    self.bin_bg.set_content(Some(&self.shell_bg_press));
-                    self.bin_bg
-                        .set_transform(bg_s, bg_s, box_x_px + bg_off, box_y_px + bg_off);
-                } else if self.hovered_bin || hover_t > 0.04 {
-                    let bg_s = if self.hovered_bin && hover_t <= 0.04 {
-                        1.0
-                    } else {
-                        0.86 + 0.14 * hover_t
-                    };
-                    let bg_off = box_sz_px * (1.0 - bg_s) * 0.5;
-                    self.bin_bg.set_content(Some(&self.shell_bg_hover));
-                    self.bin_bg
-                        .set_transform(bg_s, bg_s, box_x_px + bg_off, box_y_px + bg_off);
-                } else {
-                    self.bin_bg.hide();
-                }
-                let artwork_px = if self.bin_surf_px >= 63.0 {
-                    if self.icon_bubble.is_some() {
-                        icon_size * dpi
-                    } else {
-                        base * 0.86 * dpi
-                    }
-                } else {
-                    glyph_surf_px
-                };
-                let target_px = artwork_px * bin_s * glyph_scale;
-                let scale = target_px / self.bin_surf_px;
-                let bx_px = box_x_px + (box_sz_px - target_px) * 0.5;
-                let by_px = box_y_px + (box_sz_px - target_px) * 0.5 + bin_dip_px;
-                self.bin_node.set_transform(scale, scale, bx_px, by_px);
+                self.update_recycle_bin_visual(right_cursor - base, icon_base_bottom, pill_h, now);
                 right_cursor -= base + wg;
             } else {
                 self.bin_bg.hide();
@@ -881,11 +856,12 @@ impl DockState {
                 let tx_px = box_x_px + (box_sz_px - drawn_px) * 0.5;
                 let ty_px = box_y_px + (box_sz_px - drawn_px) * 0.5 + tray_dip_px;
                 self.tray_node.set_transform(scale, scale, tx_px, ty_px);
+                let inset = layout::cell_inset_dips(pill_h);
                 let tray_rect = (
                     tx_box,
-                    pill_top + 6.0,
+                    pill_top + inset,
                     right_cursor,
-                    pill_top + pill_h - 6.0,
+                    pill_top + pill_h - inset,
                 );
                 self.update_tray_pin_visuals(tray_rect, shell_top);
                 right_cursor -= base + wg;
@@ -1281,7 +1257,8 @@ impl DockState {
         let profile = layout::size_profile(&self.settings);
         let effective_max =
             if fisheye_enabled(&self.settings) && !magnification_expands_dock(&self.settings) {
-                profile_max_scale(&self.settings).min(self.session_max_scale)
+                profile_max_scale_with_animations(&self.settings, &self.icon_animations)
+                    .min(self.session_max_scale)
             } else {
                 1.0
             };
@@ -2191,6 +2168,7 @@ impl DockState {
             self.widget_runtime.advance_timers(&self.settings, elapsed);
         }
         let widget_h = layout::size_profile(&self.settings).cell;
+        let fit = self.widget_fit_scale();
         let border_rgb = self
             .settings
             .widget_border_color
@@ -2225,9 +2203,9 @@ impl DockState {
             if key_scratch != wv.last_key
                 && let Ok(surf) = self.dcomp.create_widget_chip_surface(
                     &spec,
-                    wv.width_dips,
-                    widget_h,
-                    self.dpi,
+                    wv.width_dips / fit,
+                    widget_h / fit,
+                    self.dpi * fit,
                     self.is_dark,
                     interaction,
                     border_rgb,

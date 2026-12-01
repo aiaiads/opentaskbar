@@ -157,7 +157,11 @@ pub fn card_button(
     } else {
         theme.surface_muted
     };
-    let border = if selected { theme.accent } else { theme.border };
+    let border = if selected {
+        theme.line_strong
+    } else {
+        theme.border
+    };
     let fg = if selected {
         theme.accent
     } else {
@@ -301,8 +305,8 @@ pub fn segmented_item(
         .cursor_pointer()
         .tab_index(0)
         .focus({
-            let accent = theme.accent;
-            move |style| style.border_color(rgba(accent))
+            let ring = theme.line_strong;
+            move |style| style.border_color(rgba(ring))
         })
         .hover(move |s| s.bg(rgba(hover_bg)))
         .active(|s| s.opacity(BUTTON_ACTIVE_OPACITY))
@@ -323,7 +327,11 @@ pub(crate) fn slider_step_from_ratio(ratio: f32, steps: usize) -> usize {
     ((clamped * max_idx as f32).round() as usize).min(max_idx)
 }
 
+/// Drag payload of a slider track, so one slider never reacts to another's drag.
+struct SliderDrag(&'static str);
+
 /// Interactive live slider supporting click, continuous drag, and keyboard arrow adjustments.
+/// A drag keeps tracking the pointer after it leaves the track.
 pub fn live_slider<F>(
     id_prefix: &'static str,
     theme: &UiTheme,
@@ -354,19 +362,13 @@ where
             slider_step_from_ratio(s as f32 / (slices - 1) as f32, count)
         };
         let cb_down = make_handler(mapped_idx);
-        let cb_move = cb_down.clone();
         stops = stops.child(
             div()
                 .id(SharedString::from(format!("{id_prefix}-{s}")))
                 .flex_1()
                 .h_full()
                 .cursor_pointer()
-                .on_mouse_down(MouseButton::Left, move |_, win, cx| cb_down(win, cx))
-                .on_mouse_move(move |ev, win, cx| {
-                    if ev.pressed_button == Some(MouseButton::Left) {
-                        cb_move(win, cx);
-                    }
-                }),
+                .on_mouse_down(MouseButton::Left, move |_, win, cx| cb_down(win, cx)),
         );
     }
 
@@ -374,6 +376,10 @@ where
     let cb_inc = make_handler((cur_idx + 1).min(max_idx));
     let cb_min = make_handler(0);
     let cb_max = make_handler(max_idx);
+    // Built up front: the drag listener outlives this call, `make_handler` may not.
+    let drag_handlers: Vec<_> = (0..count).map(&make_handler).collect();
+    // The step last sent by this drag; moves inside one step are ignored.
+    let dragged_step = std::cell::Cell::new(None);
 
     div()
         .flex()
@@ -391,8 +397,8 @@ where
                 .border_color(rgba(0))
                 .tab_index(0)
                 .focus({
-                    let accent = theme.accent;
-                    move |style| style.border_color(rgba(accent))
+                    let ring = theme.line_strong;
+                    move |style| style.border_color(rgba(ring))
                 })
                 .on_key_down(
                     move |ev: &KeyDownEvent, win, cx| match ev.keystroke.key.as_str() {
@@ -403,6 +409,18 @@ where
                         _ => {}
                     },
                 )
+                .on_drag(SliderDrag(id_prefix), |_, _, _, cx| cx.new(|_| gpui::Empty))
+                .on_drag_move::<SliderDrag>(move |ev, win, cx| {
+                    if ev.drag(cx).0 != id_prefix {
+                        return;
+                    }
+                    let width = f32::from(ev.bounds.size.width).max(1.0);
+                    let offset = f32::from(ev.event.position.x - ev.bounds.origin.x);
+                    let step = slider_step_from_ratio(offset / width, count);
+                    if dragged_step.replace(Some(step)) != Some(step) {
+                        drag_handlers[step](win, cx);
+                    }
+                })
                 .flex()
                 .items_center()
                 .child(
@@ -417,7 +435,7 @@ where
                                 .w(px(fill_w))
                                 .h_full()
                                 .rounded(px(3.0))
-                                .bg(rgba(theme.accent)),
+                                .bg(rgba(theme.line_strong)),
                         ),
                 )
                 .child(
@@ -429,7 +447,7 @@ where
                         .rounded(px(7.0))
                         .bg(rgba(theme.switch_thumb))
                         .border_1()
-                        .border_color(rgba(theme.accent)),
+                        .border_color(rgba(theme.line_strong)),
                 )
                 .child(stops),
         )
@@ -455,7 +473,7 @@ fn stepper_button(
     on_click: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
 ) -> gpui::Stateful<Div> {
     let hover = theme.surface_hover;
-    let accent = theme.accent;
+    let ring = theme.line_strong;
     div()
         .id(id)
         .w(px(STEPPER_BUTTON_W))
@@ -467,7 +485,7 @@ fn stepper_button(
         .border_1()
         .border_color(rgba(0))
         .tab_index(0)
-        .focus(move |style| style.border_color(rgba(accent)))
+        .focus(move |style| style.border_color(rgba(ring)))
         .text_size(px(fonts::scaled_size(13.0)))
         .text_color(rgba(theme.text_primary))
         .cursor_pointer()
@@ -517,7 +535,7 @@ pub fn stepper(
 pub fn sidebar_nav_item(
     id: impl Into<gpui::ElementId>,
     theme: &UiTheme,
-    glyph: &'static str,
+    _glyph: &'static str,
     label: impl Into<SharedString>,
     count_badge: Option<String>,
     active: bool,
@@ -533,7 +551,6 @@ pub fn sidebar_nav_item(
     } else {
         theme.text_secondary
     };
-    let icon_col = fg;
     let hover = if active {
         theme.surface_muted
     } else {
@@ -555,7 +572,7 @@ pub fn sidebar_nav_item(
         .bg(rgba(bg))
         .tab_index(0)
         .focus({
-            let ring = theme.separator;
+            let ring = theme.line_strong;
             move |style| style.border_color(rgba(ring))
         })
         .cursor_pointer()
@@ -570,11 +587,6 @@ pub fn sidebar_nav_item(
                 .flex_1()
                 .min_w_0()
                 .overflow_hidden()
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .child(icon_glyph(glyph, 14.0, icon_col)),
-                )
                 .child(
                     div()
                         .flex_1()

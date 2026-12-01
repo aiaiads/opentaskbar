@@ -56,13 +56,13 @@ fn dock_stepper_bounds_match_core_validation() {
     let (w_px_min, w_px_max, w_px_step) = super::dock_width_stepper_bounds(DockWidthMode::Pixels);
     let (w_pct_min, w_pct_max, w_pct_step) =
         super::dock_width_stepper_bounds(DockWidthMode::Percent);
-    assert_eq!((w_px_min, w_px_max, w_px_step), (100, 5000, 10));
+    assert_eq!((w_px_min, w_px_max, w_px_step), (72, 5000, 10));
     assert_eq!((w_pct_min, w_pct_max, w_pct_step), (10, 100, 1));
 
     let (h_px_min, h_px_max, h_px_step) = super::dock_height_stepper_bounds(DockHeightMode::Pixels);
     let (h_pct_min, h_pct_max, h_pct_step) =
         super::dock_height_stepper_bounds(DockHeightMode::Percent);
-    assert_eq!((h_px_min, h_px_max, h_px_step), (24, 400, 2));
+    assert_eq!((h_px_min, h_px_max, h_px_step), (20, 400, 2));
     assert_eq!((h_pct_min, h_pct_max, h_pct_step), (2, 25, 1));
 
     let (g_px_min, g_px_max, g_px_step) = super::dock_top_gap_stepper_bounds(DockGapUnit::Pixels);
@@ -544,6 +544,7 @@ fn dock_hide_toggle_target_rows_match_search_row_ids() {
         include_str!("../../../src/ui/settings/pages/mod.rs"),
         include_str!("../../../src/ui/settings/pages/about.rs"),
         include_str!("../../../src/ui/settings/pages/ai_auth.rs"),
+        include_str!("../../../src/ui/settings/pages/animations.rs"),
         include_str!("../../../src/ui/settings/pages/backup_ui.rs"),
         include_str!("../../../src/ui/settings/pages/dock.rs"),
         include_str!("../../../src/ui/settings/pages/island.rs"),
@@ -839,6 +840,93 @@ fn widget_has_card_drawer_covers_all_catalog_entries_and_ai_providers() {
             super::widget_has_card_drawer(widget.id),
             "missing card drawer for catalog widget {}",
             widget.id
+        );
+    }
+}
+
+#[test]
+fn live_save_writes_at_once_then_paces_a_drag() {
+    let start = std::time::Instant::now();
+    let interval = super::LIVE_SAVE_INTERVAL;
+    assert!(super::live_save_delay(None, start).is_zero());
+    assert_eq!(super::live_save_delay(Some(start), start), interval);
+    let part = interval / 3;
+    assert_eq!(
+        super::live_save_delay(Some(start), start + part),
+        interval.saturating_sub(part)
+    );
+    assert!(super::live_save_delay(Some(start), start + interval).is_zero());
+}
+
+#[test]
+fn sizing_ranges_match_core_validation() {
+    use opentaskbar_core::settings::dock_metrics::{
+        MAX_DOCK_SCALE, MAX_ICON_SCALE, MIN_DOCK_SCALE, MIN_ICON_SCALE,
+    };
+
+    for (dock_scale, dock_icon_scale) in [
+        (MIN_DOCK_SCALE, MIN_ICON_SCALE),
+        (MAX_DOCK_SCALE, MAX_ICON_SCALE),
+    ] {
+        let settings = DockSettings {
+            dock_scale,
+            dock_icon_scale,
+            ..Default::default()
+        };
+        assert!(settings.validate().is_empty(), "{:?}", settings.validate());
+    }
+    let outside = DockSettings {
+        dock_scale: MIN_DOCK_SCALE - 0.01,
+        dock_icon_scale: MAX_ICON_SCALE + 0.01,
+        ..Default::default()
+    };
+    let errors = outside.validate();
+    assert!(errors.contains(&"DockScaleOutOfRange"), "{errors:?}");
+    assert!(errors.contains(&"DockIconScaleOutOfRange"), "{errors:?}");
+}
+
+#[test]
+fn size_controls_take_the_height_back_from_a_fixed_value() {
+    use opentaskbar_core::settings::DockHeightMode;
+
+    for mode in [
+        DockHeightMode::Pixels,
+        DockHeightMode::Percent,
+        DockHeightMode::Fill,
+    ] {
+        let mut settings = DockSettings {
+            dock_height_mode: mode,
+            ..Default::default()
+        };
+        super::let_size_controls_set_height(&mut settings);
+        assert_eq!(settings.dock_height_mode, DockHeightMode::Auto);
+    }
+}
+
+#[test]
+fn animation_sliders_cover_their_whole_range() {
+    use crate::ui::settings::pages::animations::range_slider_position;
+    use opentaskbar_core::settings::animation_limits as limits;
+
+    for ((min, max), step) in [
+        (limits::MAGNIFY_SIZE, 1),
+        (limits::MAGNIFY_RANGE, 5),
+        (limits::MAGNIFY_SPEED, 5),
+        (limits::MAGNIFY_LIFT, 1),
+        (limits::PRESS_DEPTH, 1),
+        (limits::STRENGTH, 5),
+        (limits::SPIN_STRENGTH, 100),
+        (limits::EVENT_DURATION_MS, 20),
+        (limits::TRANSITION_DURATION_MS, 20),
+    ] {
+        let (low, steps) = range_slider_position(min, (min, max), step);
+        let (high, _) = range_slider_position(max, (min, max), step);
+        assert_eq!((low, high), (0.0, 1.0), "{min}..{max}");
+        // The last step lands exactly on the maximum.
+        assert_eq!(
+            min + (steps as i32 - 1) * step,
+            max,
+            "{min}..{max} by {step}"
         );
     }
 }

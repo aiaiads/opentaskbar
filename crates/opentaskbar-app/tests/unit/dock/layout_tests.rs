@@ -1852,3 +1852,171 @@ fn order_stack_entries_precomputed_keys_cap_40_deterministically() {
         [] as [crate::dock::layout::helpers::StackEntry; 0]
     );
 }
+
+const ALL_DOCK_SIZES: [DockSize; 6] = [
+    DockSize::ExtraSmall,
+    DockSize::Small,
+    DockSize::Compact,
+    DockSize::Medium,
+    DockSize::Large,
+    DockSize::ExtraLarge,
+];
+
+#[test]
+fn every_size_combination_keeps_content_inside_the_shelf() {
+    for size in ALL_DOCK_SIZES {
+        for scale_pct in 50..=150 {
+            for icon_pct in [70, 100, 120] {
+                let settings = DockSettings {
+                    size,
+                    dock_scale: f64::from(scale_pct) / 100.0,
+                    dock_icon_scale: f64::from(icon_pct) / 100.0,
+                    ..DockSettings::default()
+                };
+                let profile = size_profile(&settings);
+                let case = format!("{size:?} {scale_pct}% icons {icon_pct}%: {profile:?}");
+                assert!(profile.icon <= profile.cell - 2.0, "{case}");
+                let (top, bottom, dot_top) =
+                    crate::dock::app_icon_vertical_metrics(0.0, profile.shelf, profile.icon);
+                let dot_height = 3.5 * small_dock_factor(profile.shelf);
+                assert!(top >= 0.0 && bottom <= profile.shelf, "{case}");
+                assert!(dot_top + dot_height <= profile.shelf, "{case}");
+                // The indicator may touch the icon but never cover it by a DIP.
+                assert!(dot_top > bottom - 1.0, "{case}");
+                // Widget chips are as tall as a cell.
+                assert!(profile.cell <= profile.shelf, "{case}");
+                assert!(slot_gap(&settings) >= 0.0, "{case}");
+            }
+        }
+    }
+}
+
+#[test]
+fn smallest_dock_is_well_below_the_old_minimum() {
+    let smallest = size_profile(&DockSettings {
+        size: DockSize::ExtraSmall,
+        dock_scale: 0.5,
+        ..DockSettings::default()
+    });
+    assert_eq!(
+        (smallest.shelf, smallest.cell, smallest.icon),
+        (20.0, 18.0, 12.0)
+    );
+    // The previous minimum was Compact at 75%: a 36 DIP shelf.
+    let compact_half = size_profile(&DockSettings {
+        dock_scale: 0.5,
+        ..DockSettings::default()
+    });
+    assert_eq!(compact_half.shelf, 24.0);
+}
+
+#[test]
+fn presets_grow_strictly_and_regular_docks_keep_their_spacing() {
+    let profiles: Vec<SizeProfile> = ALL_DOCK_SIZES
+        .into_iter()
+        .map(|size| {
+            size_profile(&DockSettings {
+                size,
+                ..DockSettings::default()
+            })
+        })
+        .collect();
+    for pair in profiles.windows(2) {
+        assert!(pair[0].shelf < pair[1].shelf);
+        assert!(pair[0].cell < pair[1].cell);
+        assert!(pair[0].icon < pair[1].icon);
+    }
+    // The standard dock keeps its exact metrics.
+    let standard = DockSettings::default();
+    assert_eq!(slot_gap(&standard), BASE_CELL_GAP_DIPS);
+    let shelf = size_profile(&standard).shelf;
+    assert_eq!(small_dock_factor(shelf), 1.0);
+    assert_eq!(cell_inset_dips(shelf), 6.0);
+    assert_eq!(divider_height_dips(shelf), 26.0);
+    assert_eq!(shell_glyph_floor_dips(shelf), 22.0);
+    // Chips are drawn unzoomed, at the standard cell height.
+    assert_eq!(crate::design::widget_fit_scale(shelf), 1.0);
+    assert_eq!(size_profile(&standard).cell, 38.0);
+}
+
+#[test]
+fn a_smaller_dock_is_the_standard_one_scaled_down() {
+    let half = DockSettings {
+        dock_scale: 0.5,
+        ..DockSettings::default()
+    };
+    let shelf = size_profile(&half).shelf;
+    assert_eq!(shelf, 24.0);
+    assert_eq!(small_dock_factor(shelf), 0.5);
+    assert_eq!(slot_gap(&half), (BASE_CELL_GAP_DIPS * 0.5).round());
+    assert_eq!(cell_inset_dips(shelf), 3.0);
+    assert_eq!(divider_height_dips(shelf), 13.0);
+    // Widgets shrink with the bar instead of keeping their full size.
+    assert_eq!(crate::design::widget_fit_scale(shelf), 0.5);
+    assert_eq!(size_profile(&half).cell, 19.0);
+    // Every step down shrinks the widget content, with no flat stretch.
+    let mut previous = 0.0;
+    for pill in 20..=48 {
+        let zoom = crate::design::widget_fit_scale(pill as f32);
+        assert_eq!(zoom, small_dock_factor(pill as f32));
+        assert!(zoom > previous, "{pill}: {zoom}");
+        previous = zoom;
+    }
+}
+
+#[test]
+fn icon_scale_changes_only_the_icon() {
+    let base = size_profile(&DockSettings::default());
+    let smaller = size_profile(&DockSettings {
+        dock_icon_scale: 0.7,
+        ..DockSettings::default()
+    });
+    let larger = size_profile(&DockSettings {
+        dock_icon_scale: 1.2,
+        ..DockSettings::default()
+    });
+    assert!(smaller.icon < base.icon && base.icon < larger.icon);
+    for other in [smaller, larger] {
+        assert_eq!((other.shelf, other.cell), (base.shelf, base.cell));
+    }
+}
+
+#[test]
+fn negative_spacing_tightens_icons_without_letting_them_touch() {
+    let spaced = |size, dock_scale, dock_icon_padding| DockSettings {
+        size,
+        dock_scale,
+        dock_icon_padding,
+        ..DockSettings::default()
+    };
+    // On the standard dock each step below zero closes the gap by one DIP.
+    let standard = |padding| slot_gap(&spaced(DockSize::Compact, 1.0, padding));
+    assert_eq!(standard(0), 9.0);
+    assert_eq!(standard(-4), 5.0);
+    assert_eq!(standard(-9), 0.0);
+    assert!(standard(-16) < 0.0);
+
+    for size in ALL_DOCK_SIZES {
+        for scale in [0.5, 0.62, 1.0, 1.5] {
+            let mut previous = f32::MIN;
+            for padding in -16..=12 {
+                let settings = spaced(size, scale, padding);
+                let profile = size_profile(&settings);
+                let case = format!("{size:?} x{scale} spacing {padding}");
+                let apps = slot_gap(&settings);
+                assert!(
+                    profile.cell + apps - profile.icon >= MIN_ICON_SEPARATION_DIPS,
+                    "{case}: icons too close"
+                );
+                assert!(widget_gap(&settings) >= MIN_CARD_GAP_DIPS, "{case}");
+                assert!(apps >= previous, "{case}: gap must not shrink going up");
+                previous = apps;
+            }
+        }
+    }
+    // Values outside the slider range are clamped.
+    assert_eq!(
+        icon_padding_dips(&spaced(DockSize::Compact, 1.0, -99)),
+        -16.0
+    );
+}

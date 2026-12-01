@@ -250,6 +250,7 @@ impl SettingsView {
             theme_status: String::new(),
             save_pending: false,
             save_generation: 0,
+            last_live_save: None,
             update_status: String::new(),
             update_release: None,
             widget_panel: None,
@@ -581,6 +582,32 @@ impl SettingsView {
         .detach();
     }
 
+    /// Save path for the dock sizing sliders. The dock only sees what is on
+    /// disk, so a drag writes as it goes: at once, then at most every
+    /// `LIVE_SAVE_INTERVAL`, and once more for the final value.
+    pub(crate) fn live_save(&mut self, cx: &mut Context<Self>) {
+        self.save_pending = true;
+        self.save_generation = self.save_generation.wrapping_add(1);
+        let generation = self.save_generation;
+        let delay = live_save_delay(self.last_live_save, Instant::now());
+        if delay.is_zero() {
+            self.last_live_save = Some(Instant::now());
+            self.save_settings(cx);
+            return;
+        }
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(delay).await;
+            let _ = this.update(cx, |view, cx| {
+                if view.save_pending && view.save_generation == generation {
+                    view.last_live_save = Some(Instant::now());
+                    view.save_settings(cx);
+                }
+            });
+        })
+        .detach();
+    }
+
     pub(crate) fn save_immediately(&mut self, cx: &mut Context<Self>) {
         self.save_settings(cx);
     }
@@ -730,7 +757,7 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let id = self.widget_panel?;
-        let accent = t.accent;
+        let ring = t.line_strong;
         Some(
             div()
                 .id("widget-panel-host")
@@ -753,7 +780,7 @@ impl SettingsView {
                         .rounded(px(14.0))
                         .bg(rgba(t.surface))
                         .border_1()
-                        .border_color(rgba(accent))
+                        .border_color(rgba(ring))
                         .child(
                             div()
                                 .w_full()

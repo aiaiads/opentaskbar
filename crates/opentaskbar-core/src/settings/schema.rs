@@ -330,7 +330,7 @@ pub fn normalize_legacy_json(raw: &str) -> String {
     if let Some(padding) = root
         .get("DockIconPaddingX")
         .and_then(Value::as_i64)
-        .map(|value| value.clamp(0, i64::from(MAX_ICON_PADDING)) as i32)
+        .map(|value| value.clamp(i64::from(MIN_ICON_PADDING), i64::from(MAX_ICON_PADDING)) as i32)
     {
         root.insert("DockIconPadding".to_owned(), Value::from(padding));
         root.remove("DockIconPaddingX");
@@ -700,7 +700,12 @@ pub fn try_load_from(path: &Path) -> io::Result<DockSettings> {
     })?;
     settings.migrate_legacy();
     settings.dock_opacity = settings.dock_opacity.clamp(0.0, 1.0);
-    settings.dock_scale = settings.dock_scale.clamp(0.75, 1.5);
+    settings.dock_scale = settings
+        .dock_scale
+        .clamp(dock_metrics::MIN_DOCK_SCALE, dock_metrics::MAX_DOCK_SCALE);
+    settings.dock_icon_scale = settings
+        .dock_icon_scale
+        .clamp(dock_metrics::MIN_ICON_SCALE, dock_metrics::MAX_ICON_SCALE);
     settings.dynamic_island_opacity = settings.dynamic_island_opacity.clamp(0.1, 1.0);
     settings.surface_opacity = settings.surface_opacity.clamp(0.1, 1.0);
     settings.glass_blur_sigma = settings.glass_blur_sigma.clamp(0.0, 36.0);

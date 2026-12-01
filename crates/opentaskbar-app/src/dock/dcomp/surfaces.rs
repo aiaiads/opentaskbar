@@ -528,9 +528,15 @@ impl DcompEngine {
             } else {
                 // Unconditionally overwrite the matrix to clear any partially bound X animation.
                 let _ = node.transform.SetMatrix(&mat);
-                node.state
-                    .matrix
-                    .set(Some([scale_x.max(0.01), scale_y.max(0.01), base_x, base_y]));
+                node.state.matrix.set(Some([
+                    scale_x.max(0.01),
+                    scale_y.max(0.01),
+                    base_x,
+                    base_y,
+                    0.0,
+                    0.0,
+                    0.0,
+                ]));
                 self.dirty.set(true);
             }
         }

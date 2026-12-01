@@ -6,6 +6,8 @@ use crate::dock::*;
 
 impl DockState {
     pub(crate) fn step_animations(&mut self, now: Instant) -> bool {
+        let animations = self.icon_animations;
+        let press_scale = press_scale_for(animations.press_depth);
         // With animations disabled there must be no spring/fisheye/bounce math on
         // the VSync path, and no exiting slots waiting for a close animation that
         // will never be ticked. Snap EVERY animated channel to target in one pass.
@@ -35,7 +37,7 @@ impl DockState {
                 slot.slide_vel_x = 0.0;
                 let dragging_this = active_drag.is_some_and(|d| d.idx == idx);
                 slot.press_scale = if self.pressed_idx == Some(idx) && !dragging_this {
-                    0.86
+                    press_scale
                 } else {
                     1.0
                 };
@@ -52,6 +54,8 @@ impl DockState {
                 };
                 slot.indicator_active_vel = 0.0;
             }
+            self.step_chip_expansion(None);
+            self.hover_effects.clear();
             self.shell_scales = [1.0; 3];
             self.shell_velocities = [0.0; 3];
             for kind in ShellButton::ALL {
@@ -77,10 +81,11 @@ impl DockState {
             self.tray_hover_vel = 0.0;
             self.tray_press_scale = if self.pressed_tray { 0.86 } else { 1.0 };
             self.tray_press_vel = 0.0;
-            self.bin_hover_scale = if self.hovered_bin { 1.08 } else { 1.0 };
+            self.bin_hover_scale = 1.0;
             self.bin_hover_vel = 0.0;
-            self.bin_press_scale = if self.pressed_bin { 0.86 } else { 1.0 };
+            self.bin_press_scale = if self.pressed_bin { press_scale } else { 1.0 };
             self.bin_press_vel = 0.0;
+            self.bin_bounce_started = None;
             for (idx, pin) in self.tray_pin_visuals.iter_mut().enumerate() {
                 pin.hover_scale = if self.hovered_tray_pin == Some(idx) {
                     1.08
@@ -108,8 +113,10 @@ impl DockState {
         }
         if self.drag.is_none() {
             let previous_count = self.slots.len();
-            self.slots
-                .retain(|slot| !slot.is_exiting() || close_progress(slot.close_started, now) < 1.0);
+            self.slots.retain(|slot| {
+                !slot.is_exiting()
+                    || close_progress(slot.close_started, slot.close_duration, now) < 1.0
+            });
             if self.slots.len() != previous_count {
                 self.rebuild_visual_tree();
                 self.sync_window_bounds();
@@ -183,19 +190,25 @@ impl DockState {
         // Crisp critically damped tracking while hovering, softer decay on exit.
         let (stiffness, damping) =
             layout::fisheye_spring_params(self.hover_mouse_x.is_some() || merge_target.is_some());
-        let max_scale = profile_max_scale(&self.settings)
+        // Magnification speed scales time: stiffness by its square keeps the
+        // spring critically damped. Shell buttons keep the stock motion.
+        let speed = animations.magnify_speed as f32 / 100.0;
+        let (icon_stiffness, icon_damping) = (stiffness * speed * speed, damping * speed);
+        let max_scale = profile_max_scale_with_animations(&self.settings, &self.icon_animations)
             .min(self.session_max_scale)
             .max(MERGE_TARGET_SCALE);
         for (idx, slot) in self.slots.iter_mut().enumerate() {
             if let Some(started) = slot.open_started {
-                if open_progress(Some(started), now) < 1.0 {
+                if open_progress(Some(started), slot.open_duration, now) < 1.0 {
                     moving = true;
                 } else {
                     slot.open_started = None;
                 }
             }
             if slot.close_started.is_some() {
-                if slot.is_exiting() || close_progress(slot.close_started, now) < 1.0 {
+                if slot.is_exiting()
+                    || close_progress(slot.close_started, slot.close_duration, now) < 1.0
+                {
                     moving = true;
                 } else {
                     slot.close_started = None;
@@ -244,8 +257,8 @@ impl DockState {
                 slot.scale_velocity,
                 dt,
                 max_scale,
-                stiffness,
-                damping,
+                icon_stiffness,
+                icon_damping,
             );
             slot.scale = scale;
             slot.scale_velocity = velocity;
@@ -267,7 +280,7 @@ impl DockState {
             // Tactile press-down squish + springy release.
             let dragging_this = active_drag.is_some_and(|d| d.idx == idx);
             let press_target = if self.pressed_idx == Some(idx) && !dragging_this {
-                0.86
+                press_scale
             } else {
                 1.0
             };
@@ -286,19 +299,21 @@ impl DockState {
                 moving = true;
             }
 
-            if let Some(started) = slot.bounce_started {
-                if slot_bounce_offset_dips(Some(started), slot.bounce_kind, now).is_some() {
+            if slot.bounce_started.is_some() {
+                if slot_click_pose(&animations, slot.bounce_started, slot.bounce_kind, now)
+                    .is_some()
+                {
                     moving = true;
                 } else {
                     slot.bounce_started = None;
                 }
             }
 
-            if let Some(started) = slot.attention_started {
-                if now.saturating_duration_since(started).as_secs_f32() < ATTENTION_DURATION_SECS {
+            if slot.attention_started.is_some() {
+                if slot_attention_pose(&animations, slot.attention_started, now).is_some() {
                     moving = true;
                 } else {
-                    // Stop pulsing after 4.5s (0 FPS idle!) while keeping static amber highlight.
+                    // The effect is over (0 FPS idle) but the amber highlight stays.
                     slot.attention_started = None;
                 }
             }
@@ -359,25 +374,22 @@ impl DockState {
             };
             let (stack_k, stack_c) = layout::fisheye_spring_params(hover_x.is_some());
             for (idx, (sv, center)) in self.stack_visuals.iter_mut().zip(centers).enumerate() {
-                let target = if fisheye_enabled(&self.settings) && hover_x.is_some() {
-                    fisheye_target_scale(
-                        &self.settings,
-                        hover_x,
-                        center,
-                        budget.effective_max_scale,
-                        0.0,
-                    )
-                } else {
-                    1.0
-                };
+                let target = layout::fisheye_target_scale_with_animations(
+                    &self.settings,
+                    &self.icon_animations,
+                    hover_x,
+                    center,
+                    budget.effective_max_scale,
+                    0.0,
+                );
                 let (scale, velocity, settled) = layout::step_spring_with(
                     sv.scale,
                     target,
                     sv.scale_velocity,
                     dt,
                     max_scale.max(1.0),
-                    stack_k,
-                    stack_c,
+                    stack_k * speed * speed,
+                    stack_c * speed,
                 );
                 sv.scale = scale;
                 sv.scale_velocity = velocity;
@@ -423,15 +435,43 @@ impl DockState {
                 SPRING_PRESS_RELEASE
             },
         );
-        let bin_ht = if self.hovered_bin { 1.08 } else { 1.0 };
-        moving |= step_scalar_spring(
-            &mut self.bin_hover_scale,
-            &mut self.bin_hover_vel,
-            bin_ht,
+        // The Recycle Bin moves with the app icon springs.
+        let (bin_k, bin_c) = layout::fisheye_spring_params(self.hovered_bin);
+        let (bin_scale, bin_velocity, bin_settled) = layout::step_spring_with(
+            self.bin_hover_scale,
+            recycle_bin_target_scale_with_animations(
+                &self.settings,
+                &self.icon_animations,
+                self.hovered_bin,
+            ),
+            self.bin_hover_vel,
             dt,
-            SPRING_TRAILING_HOVER,
+            profile_max_scale_with_animations(&self.settings, &self.icon_animations).max(1.0),
+            bin_k * speed * speed,
+            bin_c * speed,
         );
-        let bin_pt = if self.pressed_bin { 0.86 } else { 1.0 };
+        self.bin_hover_scale = bin_scale;
+        self.bin_hover_vel = bin_velocity;
+        moving |= !bin_settled;
+        if self.bin_bounce_started.is_some() {
+            if slot_click_pose(
+                &animations,
+                self.bin_bounce_started,
+                BounceKind::Launch,
+                now,
+            )
+            .is_some()
+            {
+                moving = true;
+            } else {
+                self.bin_bounce_started = None;
+            }
+        }
+        let bin_pt = if self.pressed_bin {
+            press_scale_for(animations.press_depth)
+        } else {
+            1.0
+        };
         moving |= step_scalar_spring(
             &mut self.bin_press_scale,
             &mut self.bin_press_vel,
@@ -474,6 +514,9 @@ impl DockState {
                 },
             );
         }
+
+        moving |= self.step_chip_expansion(Some(dt));
+        moving |= self.has_pending_hover_effect(now);
 
         // macOS fixed-point anchoring for expanding docks: the strip shifts so the
         // hovered point stays under the cursor and growth splits left and right.

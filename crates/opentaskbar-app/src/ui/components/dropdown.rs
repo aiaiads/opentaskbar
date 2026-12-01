@@ -85,6 +85,7 @@ pub fn dropdown_option_row(
         theme.surface_hover
     };
     let cb = opt.on_select.clone();
+    let ring = theme.line_strong;
     let mut left = div()
         .flex()
         .items_center()
@@ -129,7 +130,7 @@ pub fn dropdown_option_row(
         .gap(px(gap))
         .cursor_pointer()
         .tab_index(0)
-        .focus(move |s| s.border_1().border_color(rgba(accent)))
+        .focus(move |s| s.border_1().border_color(rgba(ring)))
         .hover(move |s| s.bg(rgba(opt_hover)))
         .on_click(move |_, window, cx| {
             cx.stop_propagation();
@@ -203,9 +204,13 @@ pub fn dropdown_labeled(
     } else {
         theme.surface_muted
     };
-    let trigger_border = if open { theme.accent } else { theme.border };
+    let trigger_border = if open {
+        theme.line_strong
+    } else {
+        theme.border
+    };
     let hover_bg = theme.surface_hover;
-    let accent = theme.accent;
+    let ring = theme.line_strong;
 
     let mut trigger_left = div()
         .flex()
@@ -248,7 +253,7 @@ pub fn dropdown_labeled(
         .gap(px(10.0))
         .cursor_pointer()
         .tab_index(0)
-        .focus(move |style| style.border_color(rgba(accent)))
+        .focus(move |style| style.border_color(rgba(ring)))
         .hover(move |s| s.bg(rgba(hover_bg)))
         .active(|s| s.opacity(0.88))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -297,7 +302,7 @@ pub fn dropdown_labeled(
                 idx,
                 opt,
                 opt.selected,
-                accent,
+                ring,
                 30.0,
                 10.0,
                 None,
@@ -328,9 +333,13 @@ pub fn icon_action_menu(
     } else {
         theme.surface_muted
     };
-    let trigger_border = if open { theme.accent } else { theme.border };
+    let trigger_border = if open {
+        theme.line_strong
+    } else {
+        theme.border
+    };
     let hover_bg = theme.surface_hover;
-    let accent = theme.accent;
+    let ring = theme.line_strong;
     let dot_color = if open {
         theme.accent
     } else {
@@ -360,7 +369,7 @@ pub fn icon_action_menu(
         .gap(px(2.5))
         .cursor_pointer()
         .tab_index(0)
-        .focus(move |style| style.border_color(rgba(accent)))
+        .focus(move |style| style.border_color(rgba(ring)))
         .hover(move |s| s.bg(rgba(hover_bg)))
         .active(|s| s.opacity(0.86))
         .on_mouse_down(MouseButton::Left, move |_, window, cx| {
@@ -401,7 +410,7 @@ pub fn icon_action_menu(
                 idx,
                 opt,
                 opt.selected,
-                accent,
+                ring,
                 30.0,
                 8.0,
                 None,

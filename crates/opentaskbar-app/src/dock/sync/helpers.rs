@@ -139,6 +139,85 @@ impl DockState {
         }
     }
 
+    /// Draws the Recycle Bin like an app icon: same size and baseline, with the
+    /// same magnification, lift, mouse-over and click effects.
+    pub(crate) fn update_recycle_bin_visual(
+        &mut self,
+        cell_left: f32,
+        icon_base_bottom: f32,
+        pill_h: f32,
+        now: Instant,
+    ) {
+        let dpi = self.dpi;
+        let profile = layout::size_profile(&self.settings);
+        let animations = self.icon_animations;
+        let click = slot_click_pose(
+            &animations,
+            self.bin_bounce_started,
+            BounceKind::Launch,
+            now,
+        );
+        let hover = self
+            .hover_effects
+            .iter()
+            .find(|hover| hover.key == RECYCLE_BIN_EFFECT_KEY)
+            .and_then(|hover| hover.pose(&animations.mouseover, now));
+        let pose = [click, hover]
+            .into_iter()
+            .flatten()
+            .fold(IconPose::REST, IconPose::combine);
+
+        let dim = profile.icon * self.bin_hover_scale * self.bin_press_scale;
+        let (width, height) = (dim * pose.scale_x, dim * pose.scale_y);
+        let small = layout::small_dock_factor(pill_h);
+        let edge = effective_edge(&self.settings);
+        let lift_away = bounce_direction(edge) * pose.lift * small;
+        let shift = pose.shift * small;
+        let (bounce_dx, bounce_dy) = if layout::is_vertical(edge) {
+            (lift_away, shift)
+        } else {
+            (shift, lift_away)
+        };
+        let lift = self.icon_lift(
+            self.bin_hover_scale,
+            profile_max_scale_with_animations(&self.settings, &self.icon_animations),
+        );
+        let press_dip = (1.0 - self.bin_press_scale) * 14.0;
+        let x = cell_left + (profile.cell - width) * 0.5 + bounce_dx;
+        let y = icon_base_bottom - lift + bounce_dy + press_dip + dim * pose.sink - height;
+
+        if pose.opacity < 1.0 || self.bin_fading {
+            self.bin_node.set_opacity(pose.opacity);
+            self.bin_fading = pose.opacity < 1.0;
+        }
+        // In an icon bubble the artwork shrinks to sit inside it, as app icons do.
+        let center_px = ((x + width * 0.5) * dpi, (y + height * 0.5) * dpi);
+        let glyph_scale = if let Some(bubble) = &self.icon_bubble {
+            let bubble_scale = (width / profile.icon).max(0.01);
+            let drawn = (icon_container_size_dips(&self.settings) * dpi).ceil() * bubble_scale;
+            self.bin_bg.set_content(Some(bubble));
+            self.bin_bg.set_rect_and_opacity(
+                bubble_scale,
+                bubble_scale,
+                center_px.0 - drawn * 0.5,
+                center_px.1 - drawn * 0.5,
+                pose.opacity,
+            );
+            BUBBLE_GLYPH_SCALE
+        } else {
+            self.bin_bg.hide();
+            1.0
+        };
+        self.bin_node.set_rotated_transform(
+            width * glyph_scale * dpi / self.bin_surf_px,
+            height * glyph_scale * dpi / self.bin_surf_px,
+            (x + width * (1.0 - glyph_scale) * 0.5) * dpi,
+            (y + height * (1.0 - glyph_scale) * 0.5) * dpi,
+            pose.angle_degrees,
+            center_px,
+        );
+    }
+
     /// `"{label} ({count})"` tooltip for a folder stack. Reads ONLY from the
     /// in-memory `FolderSnapshotCache` and triggers an async background scan if
     /// stale or missing (zero synchronous `read_dir` on hover).

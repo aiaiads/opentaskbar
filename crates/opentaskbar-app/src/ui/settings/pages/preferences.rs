@@ -75,9 +75,9 @@ impl SettingsView {
                     .h(px(34.0))
                     .px(px(10.0))
                     .rounded(px(9.0))
-                    .bg(rgba(t.accent_soft))
+                    .bg(rgba(t.surface_hover))
                     .border_1()
-                    .border_color(rgba(t.accent))
+                    .border_color(rgba(t.line_strong))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -101,7 +101,7 @@ impl SettingsView {
                     );
 
                 if animations_enabled {
-                    let accent_rgb = t.accent & 0xFFFF_FF00;
+                    let ring_rgb = t.line_strong & 0xFFFF_FF00;
                     pill.with_animation(
                         SharedString::from(format!("{btn_id}-pulse")),
                         Animation::new(Duration::from_millis(1400))
@@ -109,7 +109,7 @@ impl SettingsView {
                             .with_easing(pulsating_between(0.42, 1.0)),
                         move |el, delta| {
                             let alpha = (delta.clamp(0.0, 1.0) * 255.0).round() as u32;
-                            el.border_color(rgba(accent_rgb | alpha))
+                            el.border_color(rgba(ring_rgb | alpha))
                         },
                     )
                     .into_any_element()
@@ -118,7 +118,7 @@ impl SettingsView {
                 }
             } else {
                 let hover_bg = t.surface_hover;
-                let hover_border = t.accent;
+                let hover_border = t.line_strong;
                 let idle_border = if has_error {
                     t.destructive
                 } else if has_conflict {

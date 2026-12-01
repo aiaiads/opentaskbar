@@ -15,8 +15,29 @@ pub struct WidgetVisual {
     pub(crate) bg: VisualNode,
     pub(crate) media_ambient: Option<Box<MediaAmbientVisuals>>,
     pub(crate) node: VisualNode,
+    pub(crate) summary_node: Option<VisualNode>,
+    pub(crate) full_clip: Option<IDCompositionRectangleClip>,
     pub(crate) last_key: String,
+    pub(crate) has_collapsible_surfaces: bool,
+    /// Collapsed width in chip layout DIPs; `0.0` for a chip that never collapses.
+    pub(crate) compact_dips: f32,
+    /// `0.0` collapsed to `1.0` fully expanded.
+    pub(crate) expand: f32,
+    pub(crate) expand_velocity: f32,
     pub(crate) glass_hover: Option<GlassChipHover>,
+}
+
+impl WidgetVisual {
+    pub(crate) fn set_chip_opacity(&self, opacity: f32) {
+        if self.has_collapsible_surfaces
+            && let Some(summary_node) = &self.summary_node
+        {
+            self.node.set_opacity(opacity * self.expand);
+            summary_node.set_opacity(opacity * (1.0 - self.expand));
+        } else {
+            self.node.set_opacity(opacity);
+        }
+    }
 }
 
 /// Compositor-driven 3-layer mesh gradient visuals owned exclusively by the Media widget.
@@ -455,6 +476,9 @@ pub struct DockSlot {
     pub(crate) bounce_kind: BounceKind,
     pub(crate) open_started: Option<Instant>,
     pub(crate) close_started: Option<Instant>,
+    /// Lengths of this slot's arrival and departure animations.
+    pub(crate) open_duration: Duration,
+    pub(crate) close_duration: Duration,
     pub(crate) indicator_presence: f32,
     pub(crate) indicator_presence_vel: f32,
     pub(crate) indicator_active: f32,
@@ -487,9 +511,9 @@ impl DockSlot {
 
     pub(crate) fn layout_fraction(&self, now: Instant) -> f32 {
         if self.is_exiting() {
-            1.0 - close_progress(self.close_started, now)
+            1.0 - close_progress(self.close_started, self.close_duration, now)
         } else if self.open_started.is_some() {
-            cubic_ease_out(open_progress(self.open_started, now))
+            cubic_ease_out(open_progress(self.open_started, self.open_duration, now))
         } else {
             1.0
         }
@@ -675,6 +699,8 @@ pub struct DockState {
     pub(crate) is_dark: bool,
     pub(crate) reload_msg: u32,
     pub(crate) settings: DockSettings,
+    /// Sanitized once per settings snapshot; animation frames only read this copy.
+    pub(crate) icon_animations: opentaskbar_core::settings::IconAnimationSettings,
     /// Cached WS-1 effective geometry/density for this monitor.
     pub(crate) effective: EffectiveMetrics,
     pub(crate) pins: Vec<PinnedApp>,
@@ -723,8 +749,13 @@ pub struct DockState {
     pub(crate) tray_bg: VisualNode,
     pub(crate) tray_node: VisualNode,
     pub(crate) tray_pin_visuals: Vec<TrayPinVisual>,
+    /// Backdrop shown only when the shell style puts icons in bubbles.
     pub(crate) bin_bg: VisualNode,
     pub(crate) bin_node: VisualNode,
+    /// Start of the Recycle Bin's click effect.
+    pub(crate) bin_bounce_started: Option<Instant>,
+    /// The last frame drew the Recycle Bin translucent.
+    pub(crate) bin_fading: bool,
     pub(crate) bin_empty_surf: IDCompositionSurface,
     pub(crate) bin_full_surf: IDCompositionSurface,
     pub(crate) bin_surf_px: f32,
@@ -888,6 +919,10 @@ pub struct DockState {
     pub(crate) last_mouse_move: Option<(f32, f32)>,
     /// `WM_APP_SETTINGS_RELOAD` is posted once; the idle message performs the save + reload.
     pub(crate) settings_reload_pending: bool,
+    /// A live resize is in progress; `TIMER_SIZE_SETTLE` finishes it.
+    pub(crate) size_settle_pending: bool,
+    /// Mouse-over effects: the hovered icon's, plus any still playing out.
+    pub(crate) hover_effects: Vec<HoverEffect>,
     /// Rate-limits animation wake-ups to one per VSync frame (>=8 ms).
     pub(crate) last_animation_request: Option<Instant>,
     /// Dynamic Island page/expanded state (headless policy, shared with the dock host).
@@ -929,6 +964,7 @@ impl DockState {
         light_strip: bool,
     ) -> windows::core::Result<Self> {
         let dpi = monitor.dpi_scale;
+        let icon_animations = settings.icon_animations.sanitized();
         // Theme pack, Windows accent and editor overrides must be live before the
         // first surface is drawn so startup matches a later live reload.
         crate::design::theme::sync_from_settings(&settings);
@@ -941,7 +977,8 @@ impl DockState {
         let pill_h = pill_height_dips(&settings);
         // `IconPack.CornerRadius` = 16/19/22 per profile; an explicit user
         // override in settings still wins.
-        let radius = design::shell_style::resolve_dock_corner_radius(&settings, pill_h);
+        let radius =
+            design::shell_style::resolve_dock_corner_radius(&settings, pill_h).min(pill_h * 0.5);
 
         let pal = design::palette(is_dark);
         let (pill_rgb, bd_rgb, hover_rgb, press_rgb, div_rgb, dot_act_rgb) = if is_dark {
@@ -1024,7 +1061,7 @@ impl DockState {
         let shell_accent = design::palette(is_dark).accent;
         let shell_bg_hover = dcomp.create_shell_pill_surface(
             shell_px,
-            10.0 * dpi,
+            10.0 * layout::small_dock_factor(pill_h) * dpi,
             hover_rgb,
             is_dark,
             false,
@@ -1032,7 +1069,7 @@ impl DockState {
         )?;
         let shell_bg_press = dcomp.create_shell_pill_surface(
             shell_px,
-            10.0 * dpi,
+            10.0 * layout::small_dock_factor(pill_h) * dpi,
             press_rgb,
             is_dark,
             true,
@@ -1043,32 +1080,28 @@ impl DockState {
             dcomp.create_node()?,
             dcomp.create_node()?,
         ];
-        let glyph_px = (shell_glyph_size_dips(base) * dpi).ceil() as u32;
+        let glyph_px = (shell_glyph_size_dips(base, pill_h) * dpi).ceil() as u32;
+        let shell_icon =
+            |glyph: ShellGlyph, kind: ShellButton| -> windows::core::Result<VisualNode> {
+                let node = dcomp.create_node()?;
+                let surface = dcomp.create_tinted_shell_glyph_surface(
+                    glyph,
+                    glyph_px,
+                    is_dark,
+                    shell_button_color(&settings, kind),
+                )?;
+                node.set_content(Some(&surface));
+                Ok(node)
+            };
         let shell_icons = [
-            {
-                let n = dcomp.create_node()?;
-                let s = dcomp.create_shell_glyph_surface(ShellGlyph::Start, glyph_px, is_dark)?;
-                n.set_content(Some(&s));
-                n
-            },
-            {
-                let n = dcomp.create_node()?;
-                let s = dcomp.create_shell_glyph_surface(ShellGlyph::Search, glyph_px, is_dark)?;
-                n.set_content(Some(&s));
-                n
-            },
-            {
-                let n = dcomp.create_node()?;
-                let s =
-                    dcomp.create_shell_glyph_surface(ShellGlyph::TaskView, glyph_px, is_dark)?;
-                n.set_content(Some(&s));
-                n
-            },
+            shell_icon(ShellGlyph::Start, ShellButton::Start)?,
+            shell_icon(ShellGlyph::Search, ShellButton::Search)?,
+            shell_icon(ShellGlyph::TaskView, ShellButton::TaskView)?,
         ];
 
         let div_surf = dcomp.create_rounded_rect_surface(
             (1.5 * dpi).ceil() as u32,
-            (26.0 * dpi).ceil() as u32,
+            (layout::divider_height_dips(pill_h) * dpi).ceil() as u32,
             0.75 * dpi,
             div_rgb,
         )?;
@@ -1247,6 +1280,7 @@ impl DockState {
             is_dark,
             reload_msg,
             settings,
+            icon_animations,
             effective,
             pins,
             slots: initial_slots,
@@ -1287,6 +1321,8 @@ impl DockState {
             tray_pin_visuals: Vec::new(),
             bin_bg,
             bin_node,
+            bin_bounce_started: None,
+            bin_fading: false,
             bin_empty_surf,
             bin_full_surf,
             bin_surf_px,
@@ -1356,7 +1392,7 @@ impl DockState {
             stack_drag: None,
             resize_drag: None,
             keyboard_idx: None,
-            session_max_scale: layout::HOVER_SCALE,
+            session_max_scale: layout::MAX_FISHEYE_SCALE,
             hover_rest_sm: None,
             fisheye_shift: 0.0,
             fisheye_anchor_x: None,
@@ -1392,6 +1428,8 @@ impl DockState {
             last_start_menu_open: false,
             last_mouse_move: None,
             settings_reload_pending: false,
+            size_settle_pending: false,
+            hover_effects: Vec::new(),
             last_animation_request: None,
             island: IslandState::new(Vec::new()),
             scroll_offset: 0.0,
@@ -1426,8 +1464,8 @@ impl DockState {
 
 pub(crate) const BUBBLE_GLYPH_SCALE: f32 = 0.82;
 
-pub(crate) fn shell_glyph_size_dips(cell: f32) -> f32 {
-    (cell * 0.68).max(22.0)
+pub(crate) fn shell_glyph_size_dips(cell: f32, pill_h: f32) -> f32 {
+    (cell * 0.68).max(layout::shell_glyph_floor_dips(pill_h))
 }
 
 pub(crate) fn icon_container_size_dips(settings: &DockSettings) -> f32 {

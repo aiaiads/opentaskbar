@@ -1,6 +1,7 @@
 // Legacy lint debt in this module; new code must satisfy the workspace lints.
 #![allow(clippy::redundant_closure_for_method_calls)]
 use crate::dock::layout::*;
+use opentaskbar_core::settings::{MAX_ICON_PADDING, MIN_ICON_PADDING, dock_metrics};
 
 // `DockMetrics` constants.
 pub const HEADROOM_DIPS: f32 = 24.0;
@@ -41,18 +42,24 @@ pub const PREVIEW_FADE_MS: u64 = 140;
 pub const ISLAND_ANIM_MS: u64 = 180;
 pub const DETAILS_PANEL_WIDTH_DIPS: f32 = 246.0;
 
-// `DockMetrics.For` size profiles: Compact / Medium / Large at 100% scale.
-// (Shelf, Cell, Icon, Radius) = (48/58/66, 38/44/50, 28/34/38, 16/19/22).
-pub const PROFILE_SHELF_DIPS: [f32; 3] = [48.0, 58.0, 66.0];
-pub const PROFILE_CELL_DIPS: [f32; 3] = [38.0, 44.0, 50.0];
-pub const PROFILE_ICON_DIPS: [f32; 3] = [28.0, 34.0, 38.0];
-pub const PROFILE_RADIUS_DIPS: [f32; 3] = [16.0, 19.0, 22.0];
+// `DockMetrics.For` size profiles at 100% scale, in `profile_index` order:
+// ExtraSmall / Small / Compact / Medium / Large / ExtraLarge.
+pub const PROFILE_SHELF_DIPS: [f32; 6] = [32.0, 40.0, 48.0, 58.0, 66.0, 76.0];
+pub const PROFILE_CELL_DIPS: [f32; 6] = [26.0, 32.0, 38.0, 44.0, 50.0, 58.0];
+pub const PROFILE_ICON_DIPS: [f32; 6] = [19.0, 23.0, 28.0, 34.0, 38.0, 44.0];
+pub const PROFILE_RADIUS_DIPS: [f32; 6] = [11.0, 13.0, 16.0, 19.0, 22.0, 25.0];
 /// Secondary light-strip shelf reservation per profile (`SecondaryDockWindow`).
-pub const PROFILE_SECONDARY_SHELF_DIPS: [f32; 3] = [52.0, 60.0, 68.0];
+pub const PROFILE_SECONDARY_SHELF_DIPS: [f32; 6] = [36.0, 44.0, 52.0, 60.0, 68.0, 78.0];
 /// Full dock window height (headroom + shelf) per profile.
-pub const PROFILE_HEADROOM_DIPS: [f32; 3] = [76.0, 84.0, 92.0];
-/// `DockMetrics.HoverScale` ceiling — magnification never exceeds 1.5x.
-pub const MAX_FISHEYE_SCALE: f32 = 1.5;
+pub const PROFILE_HEADROOM_DIPS: [f32; 6] = [60.0, 68.0, 76.0, 84.0, 92.0, 102.0];
+/// The standard dock (Compact at 100%). A thinner shelf is drawn as this one
+/// scaled down: spacing, corners, indicators and widgets shrink together.
+pub const SMALL_DOCK_SHELF_DIPS: f32 = 48.0;
+/// Shelf height an icon cannot use on a regular dock: the inset above it plus
+/// the indicator below, less half a DIP of tolerated overlap.
+pub const ICON_RESERVED_SHELF_DIPS: f32 = 11.0;
+/// Magnification never exceeds 2x (the presets stop at `HOVER_SCALE`).
+pub const MAX_FISHEYE_SCALE: f32 = 2.0;
 /// `DockMetrics.AutoHideDelayMs`: delayed hide after the pointer leaves the dock.
 pub const AUTOHIDE_DELAY_MS: u64 = 400;
 /// `DockScrollViewer`: one wheel notch advances two cells.
@@ -91,13 +98,38 @@ pub struct SizeProfile {
     pub preview_card: (f32, f32),
 }
 
-/// Compact=0, Medium=1, Large=2. Unknown values clamp to Compact.
+/// Index of `size` in the `PROFILE_*_DIPS` tables, smallest first.
 pub fn profile_index(size: DockSize) -> usize {
     match size {
-        DockSize::Compact => 0,
-        DockSize::Medium => 1,
-        DockSize::Large => 2,
+        DockSize::ExtraSmall => 0,
+        DockSize::Small => 1,
+        DockSize::Compact => 2,
+        DockSize::Medium => 3,
+        DockSize::Large => 4,
+        DockSize::ExtraLarge => 5,
     }
+}
+
+/// `1.0` for shelves of at least `SMALL_DOCK_SHELF_DIPS`, shrinking in
+/// proportion below that.
+pub fn small_dock_factor(shelf_dips: f32) -> f32 {
+    (shelf_dips / SMALL_DOCK_SHELF_DIPS).clamp(0.4, 1.0)
+}
+
+/// Top/bottom inset of widget, stack and tray hit cells inside the pill (6 DIP
+/// on a regular dock).
+pub fn cell_inset_dips(shelf_dips: f32) -> f32 {
+    6.0 * small_dock_factor(shelf_dips)
+}
+
+/// Smallest shell glyph: 22 DIP on a standard dock.
+pub fn shell_glyph_floor_dips(shelf_dips: f32) -> f32 {
+    22.0 * small_dock_factor(shelf_dips)
+}
+
+/// Height of the section dividers (26 DIP on a regular dock).
+pub fn divider_height_dips(shelf_dips: f32) -> f32 {
+    26.0 * small_dock_factor(shelf_dips)
 }
 
 /// The typed `DockSettings::magnification_expands_dock` field is the single
@@ -138,13 +170,30 @@ pub fn aggregate_by_executable_path(settings: &DockSettings) -> bool {
 pub fn size_profile(settings: &DockSettings) -> SizeProfile {
     let i = profile_index(settings.size);
     let scale = if settings.dock_scale.is_finite() {
-        settings.dock_scale.clamp(0.75, 1.5) as f32
+        settings
+            .dock_scale
+            .clamp(dock_metrics::MIN_DOCK_SCALE, dock_metrics::MAX_DOCK_SCALE) as f32
+    } else {
+        1.0
+    };
+    let icon_scale = if settings.dock_icon_scale.is_finite() {
+        settings
+            .dock_icon_scale
+            .clamp(dock_metrics::MIN_ICON_SCALE, dock_metrics::MAX_ICON_SCALE) as f32
     } else {
         1.0
     };
     let shelf = PROFILE_SHELF_DIPS[i];
-    let cell_h = (PROFILE_CELL_DIPS[i] * scale).round().max(24.0);
-    let radius = (PROFILE_RADIUS_DIPS[i] * scale).round().clamp(10.0, 30.0);
+    let scaled_shelf = (shelf * scale).round().max(dock_metrics::MIN_SHELF);
+    let cell_h = (PROFILE_CELL_DIPS[i] * scale)
+        .round()
+        .max(dock_metrics::MIN_CELL);
+    // The icon must fit its cell and leave the indicator room on the shelf.
+    let shelf_room = scaled_shelf - ICON_RESERVED_SHELF_DIPS * small_dock_factor(scaled_shelf);
+    let max_icon = (cell_h - 2.0)
+        .min(shelf_room.floor())
+        .max(dock_metrics::MIN_ICON);
+    let radius = (PROFILE_RADIUS_DIPS[i] * scale).round().clamp(6.0, 30.0);
     let secondary_shelf = (PROFILE_SECONDARY_SHELF_DIPS[i] * scale).round();
     // `WindowHeight = Headroom + Shelf`. When magnification is allowed to expand
     // the dock itself, the extra headroom strip is no longer reserved.
@@ -156,13 +205,15 @@ pub fn size_profile(settings: &DockSettings) -> SizeProfile {
             .max(0.0)
     };
     SizeProfile {
-        shelf: (shelf * scale).round(),
+        shelf: scaled_shelf,
         cell: cell_h,
-        icon: (PROFILE_ICON_DIPS[i] * scale).round().max(20.0),
+        icon: (PROFILE_ICON_DIPS[i] * scale * icon_scale)
+            .round()
+            .clamp(dock_metrics::MIN_ICON, max_icon),
         radius,
         secondary_shelf,
         headroom,
-        preview_card: if i == 2 {
+        preview_card: if matches!(settings.size, DockSize::Large | DockSize::ExtraLarge) {
             PREVIEW_CARD_LARGE_DIPS
         } else {
             PREVIEW_CARD_DIPS
@@ -170,9 +221,23 @@ pub fn size_profile(settings: &DockSettings) -> SizeProfile {
     }
 }
 
-/// The only place `dock_icon_padding` enters horizontal layout (0..=12 DIP).
+/// Closest two neighbouring icons may come, edge to edge.
+pub const MIN_ICON_SEPARATION_DIPS: f32 = 2.0;
+/// Closest two widget cards may come.
+pub const MIN_CARD_GAP_DIPS: f32 = 2.0;
+
+/// The only place `dock_icon_padding` enters horizontal layout.
 pub fn icon_padding_dips(settings: &DockSettings) -> f32 {
-    settings.dock_icon_padding.clamp(0, 12) as f32
+    settings
+        .dock_icon_padding
+        .clamp(MIN_ICON_PADDING, MAX_ICON_PADDING) as f32
+}
+
+/// Lowest gap between icon cells. A cell is wider than its icon, so cells may
+/// overlap (a negative gap) while the icons themselves stay apart.
+pub fn min_icon_gap(settings: &DockSettings) -> f32 {
+    let profile = size_profile(settings);
+    (profile.icon + MIN_ICON_SEPARATION_DIPS - profile.cell).min(0.0)
 }
 
 /// Single gap function: a baseline gap plus the user spacing, applied once.
@@ -180,19 +245,26 @@ pub fn icon_padding_dips(settings: &DockSettings) -> f32 {
 /// Every section uses this helper (apps `9`, shell `4`, widgets/trail `6`), so a
 /// spacing change grows all strides by exactly `padding` and never by `2*padding`.
 pub fn gap_for(settings: &DockSettings, baseline: f32) -> f32 {
+    let factor = small_dock_factor(size_profile(settings).shelf);
+    let baseline = if factor < 1.0 {
+        (baseline * factor).round()
+    } else {
+        baseline
+    };
     baseline + icon_padding_dips(settings)
 }
 
 pub fn slot_gap(settings: &DockSettings) -> f32 {
-    gap_for(settings, BASE_CELL_GAP_DIPS)
+    gap_for(settings, BASE_CELL_GAP_DIPS).max(min_icon_gap(settings))
 }
 
 pub fn shell_gap(settings: &DockSettings) -> f32 {
-    gap_for(settings, SHELL_GAP_DIPS)
+    gap_for(settings, SHELL_GAP_DIPS).max(min_icon_gap(settings))
 }
 
 pub fn widget_gap(settings: &DockSettings) -> f32 {
-    gap_for(settings, WIDGET_GAP_DIPS)
+    // Widget cards fill their cells, so they cannot overlap like icon cells.
+    gap_for(settings, WIDGET_GAP_DIPS).max(MIN_CARD_GAP_DIPS)
 }
 
 /// Width of `count` equal cells separated by `gap` (no trailing gap).

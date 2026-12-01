@@ -1,4 +1,4 @@
-//! Reusable iOS + shadcn/ui GPUI design system components for OpenTaskBar.
+//! Shared desktop controls for OpenTaskBar settings.
 //!
 //! Features:
 //! - Semantic Light/Dark tokens
@@ -77,6 +77,9 @@ pub struct UiTheme {
     pub border: u32,
     pub border_width: f32,
     pub separator: u32,
+    /// Focus rings, selections, carets and slider fills. Neutral grey, so
+    /// no theme can turn the window's lines coloured.
+    pub line_strong: u32,
     pub text_primary: u32,
     pub text_secondary: u32,
     pub accent: u32,
@@ -137,6 +140,7 @@ impl UiTheme {
             border: if is_dark { 0xffffff16 } else { 0x00000014 },
             border_width: 1.0,
             separator: if is_dark { 0xffffff10 } else { 0x0000000e },
+            line_strong: if is_dark { 0xffffff73 } else { 0x00000066 },
             text_primary: gpui_rgba(p.text_primary, 0xff),
             text_secondary: gpui_rgba(p.text_secondary, 0xff),
             accent: gpui_rgba(p.accent, 0xff),
