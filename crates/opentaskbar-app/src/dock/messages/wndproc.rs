@@ -1049,8 +1049,16 @@ impl DockState {
                 "quicksettings" => Some(focus_label.as_str()),
                 _ => None,
             };
-            let visible: Vec<&'static str> = self.widget_visuals.iter().map(|wv| wv.id).collect();
-            let position = visible.iter().position(|id| id == wid);
+            let visible: Vec<String> = self
+                .live_content_cells()
+                .into_iter()
+                .filter(|cell| cell.item != layout::ContentItem::Start)
+                .map(|cell| cell.token)
+                .collect();
+            let token = format!("widget:{}", settings::canonical_widget_setting_id(wid));
+            let position = visible
+                .iter()
+                .position(|key| layout::content_token_matches(key, &token));
             let can_move_earlier = position.is_some_and(|pos| pos > 0);
             let can_move_later = position.is_some_and(|pos| pos + 1 < visible.len());
             self.hover_flyout_open = true;
@@ -1144,19 +1152,21 @@ impl DockState {
                     self.reload_settings_live();
                 }
                 WidgetContextAction::MoveEarlier | WidgetContextAction::MoveLater => {
-                    let offset = if action == WidgetContextAction::MoveEarlier {
-                        -1
-                    } else {
-                        1
-                    };
-                    if let Some(order) = layout::move_widget_in_order(
-                        &visible,
-                        &self.settings.widget_order,
-                        wid,
-                        offset,
-                    ) {
-                        self.settings.widget_order = order;
-                        self.save_and_reload_settings();
+                    if let Some(position) = position {
+                        let insertion = if action == WidgetContextAction::MoveEarlier {
+                            position.saturating_sub(1)
+                        } else {
+                            (position + 2).min(visible.len())
+                        };
+                        self.settings.dock_item_order = layout::move_content_token(
+                            &self.settings.dock_item_order,
+                            &visible,
+                            &token,
+                            insertion,
+                        );
+                        self.persist_pin_order();
+                        self.hover_rest_sm = None;
+                        self.update_visuals();
                     }
                 }
                 WidgetContextAction::Remove => {

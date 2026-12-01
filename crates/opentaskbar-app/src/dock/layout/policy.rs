@@ -44,10 +44,9 @@ pub(crate) fn content_token_matches(a: &str, b: &str) -> bool {
     if let Some((a, b)) = token_payload(a, "widget:").zip(token_payload(b, "widget:")) {
         return widget_order_matches(a, b);
     }
-    let aumid = |token| {
-        token_payload(token, "aumid:")
-            .or_else(|| token_payload(token, "shell:AppsFolder\\"))
-    };
+    fn aumid(token: &str) -> Option<&str> {
+        token_payload(token, "aumid:").or_else(|| token_payload(token, "shell:AppsFolder\\"))
+    }
     if let Some((a, b)) = aumid(a).zip(aumid(b)) {
         return a.eq_ignore_ascii_case(b);
     }
@@ -125,6 +124,28 @@ pub(crate) fn ordered_content_cells(
         left = cell.rect.2 + gaps.get(index).copied().unwrap_or(0.0);
     }
     cells
+}
+
+/// Canonicalize visible aliases before applying the existing hidden-item-preserving
+/// move policy. A no-op insertion also records newly visible items at their
+/// resolved positions, e.g. before a pin changes its identity.
+pub(crate) fn move_content_token(
+    saved: &[String],
+    visible: &[String],
+    moved: &str,
+    insertion: usize,
+) -> Vec<String> {
+    let saved: Vec<String> = saved
+        .iter()
+        .map(|token| {
+            visible
+                .iter()
+                .find(|key| content_token_matches(token, key))
+                .cloned()
+                .unwrap_or_else(|| token.clone())
+        })
+        .collect();
+    move_visible_item(&saved, visible, moved, insertion)
 }
 
 pub const PINNED_LEAD_TOKENS: [&str; 3] = ["start", "search", "taskview"];

@@ -903,6 +903,7 @@ impl DockState {
             .get(idx)
             .copied()
             .unwrap_or(sm.apps_start_x)
+            + self.slots.get(idx).map_or(0.0, |slot| slot.slide_x)
     }
 
     /// Draw, hit-test and the Start anchor all resolve the same center. `End`
@@ -997,7 +998,12 @@ impl DockState {
         let mut widget_rects = Vec::with_capacity(self.widget_visuals.len());
         for cell in self.content_cells(&sm, pill_top, pill_h, now, false) {
             if let layout::ContentItem::Widget(index) = cell.item {
-                widget_rects.push((self.widget_visuals[index].id, cell.rect));
+                let widget = &self.widget_visuals[index];
+                let (left, top, right, bottom) = cell.rect;
+                widget_rects.push((
+                    widget.id,
+                    (left + widget.slide_x, top, right + widget.slide_x, bottom),
+                ));
             }
         }
         let gap = widget_gap(&self.settings);
@@ -1030,7 +1036,12 @@ impl DockState {
         }
         let (_, pill_top, _, pill_h) = self.live_pill_geometry();
         let sm = self.live_scroll_metrics();
-        self.stack_rects_in(&sm, pill_top, pill_h)
+        let mut rects = self.stack_rects_in(&sm, pill_top, pill_h);
+        for (rect, stack) in rects.iter_mut().zip(&self.stack_visuals) {
+            rect.0 += stack.slide_x;
+            rect.2 += stack.slide_x;
+        }
+        rects
     }
 
     pub(crate) fn stack_rects_in(
@@ -1079,7 +1090,7 @@ impl DockState {
         } else {
             icon_size
         };
-        let rects = self.stack_rects_in(&sm, pill_top, pill_h);
+        let rects = self.stack_rects_dips();
         for (idx, &(l, _, r, _)) in rects.iter().enumerate() {
             if mx < l || mx > r {
                 continue;
@@ -1450,7 +1461,7 @@ impl DockState {
                 continue;
             }
             let dim = artwork_size * slot.scale;
-            let cx = centers[idx];
+            let cx = centers[idx] + slot.slide_x;
             let lift = self.slot_lift(slot);
             let top = icon_base_bottom - lift - (icon_size * slot.scale + dim) * 0.5;
             if mx >= cx - dim * 0.5 && mx <= cx + dim * 0.5 && my >= top && my <= icon_base_bottom {
@@ -1458,7 +1469,7 @@ impl DockState {
             }
         }
         if !self.stack_visuals.is_empty() {
-            let stack_rects = self.stack_rects_in(&sm, pill_top, pill_h);
+            let stack_rects = self.stack_rects_dips();
             for (sv, &(l, _, r, _)) in self.stack_visuals.iter().zip(stack_rects.iter()) {
                 let scale = sv.scale.max(1.0);
                 let dim = artwork_size * scale;
@@ -1499,8 +1510,9 @@ impl DockState {
             let dim = artwork * slot.scale;
             let icon_bottom = bottom - self.slot_lift(slot);
             let top = icon_bottom - (icon_size * slot.scale + dim) * 0.5;
-            mx >= centers[idx] - dim * 0.5
-                && mx <= centers[idx] + dim * 0.5
+            let center = centers[idx] + slot.slide_x;
+            mx >= center - dim * 0.5
+                && mx <= center + dim * 0.5
                 && my >= top
                 && my <= icon_bottom
         })
@@ -1545,8 +1557,8 @@ impl DockState {
             .iter()
             .enumerate()
             .filter(|(_, slot)| !slot.is_exiting())
-            .map(|(i, _)| {
-                let cx = centers[i];
+            .map(|(i, slot)| {
+                let cx = centers[i] + slot.slide_x;
                 (i, cx, (mx - cx).abs())
             })
             .filter(|(_, cx, _)| *cx >= sm.vp_left - base * 0.4 && *cx <= sm.vp_right + base * 0.4)

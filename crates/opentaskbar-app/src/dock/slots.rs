@@ -211,7 +211,7 @@ pub fn load_effective_pins(settings: &DockSettings) -> Vec<PinnedApp> {
     items.sort_by_key(|pin| {
         grouped
             .iter()
-            .position(|token| token.eq_ignore_ascii_case(&pin.launch_path))
+            .position(|token| layout::content_token_matches(token, &pin.launch_path))
             .unwrap_or(usize::MAX)
     });
     items

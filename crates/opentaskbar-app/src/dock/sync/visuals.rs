@@ -594,7 +594,7 @@ impl DockState {
         });
     }
 
-    fn live_content_cells(&self) -> Vec<layout::ContentCell> {
+    pub(crate) fn live_content_cells(&self) -> Vec<layout::ContentCell> {
         let now = Instant::now();
         let (left, top, width, height) = self.live_pill_geometry_at(now);
         let sm = self.scroll_metrics_for_pill_at(left, width, now);
@@ -636,19 +636,12 @@ impl DockState {
         let source = drag.source;
         let insertion = target + usize::from(target > drag.from);
         let moved = &drag.visible[drag.from];
-        let saved: Vec<String> = self
-            .settings
-            .dock_item_order
-            .iter()
-            .map(|token| {
-                drag.visible
-                    .iter()
-                    .find(|visible| layout::content_token_matches(token, visible))
-                    .cloned()
-                    .unwrap_or_else(|| token.clone())
-            })
-            .collect();
-        let preview = layout::move_visible_item(&saved, &drag.visible, moved, insertion);
+        let preview = layout::move_content_token(
+            &self.settings.dock_item_order,
+            &drag.visible,
+            moved,
+            insertion,
+        );
         let before = self.live_content_cells();
         if let Some(drag) = self.content_order_drag.as_mut() {
             drag.target = target;
@@ -924,8 +917,8 @@ impl DockState {
     }
 
     pub(crate) fn persist_pin_order(&mut self) {
-        let order: Vec<String> = self
-            .live_content_cells()
+        let cells = self.live_content_cells();
+        let order: Vec<String> = cells
             .iter()
             .filter_map(|cell| {
                 if let layout::ContentItem::App(index) = cell.item {

@@ -1742,6 +1742,27 @@ fn order_tokens_match_pin_and_running_identities_without_merging_distinct_aumids
 }
 
 #[test]
+fn mixed_move_canonicalizes_legacy_aliases_and_keeps_hidden_tokens() {
+    let visible = ["exe:a.exe", "widget:Clock", "b.exe", "stack:docs"].map(str::to_owned);
+    let saved = ["a.exe", "widget:Weather", "widget:clock", "b.exe"].map(str::to_owned);
+    let next = move_content_token(&saved, &visible, "widget:Clock", 3);
+    assert_eq!(
+        next,
+        ["exe:a.exe", "widget:Weather", "b.exe", "widget:Clock", "stack:docs"]
+    );
+    let next = move_content_token(
+        &next,
+        &["exe:a.exe", "b.exe", "widget:Clock", "stack:docs"].map(str::to_owned),
+        "widget:Clock",
+        0,
+    );
+    assert_eq!(
+        next,
+        ["widget:Clock", "widget:Weather", "exe:a.exe", "b.exe", "stack:docs"]
+    );
+}
+
+#[test]
 fn expanding_pill_keeps_its_center_at_every_width() {
     let window_width = 800.0;
     for width in [200.0, 350.0, 500.0, 800.0] {
