@@ -583,15 +583,15 @@ fn notify_opened(hwnd: usize) {
         // Never unwind across the WinEvent boundary.
         catch_unwind(|| cb(hwnd, dock_hwnd)).unwrap_or(false)
     });
-    if scheduled {
-        // The callback reads the press-time rect synchronously. Consume it
-        // afterwards so the next keyboard open cannot inherit it.
-        clear_pressed_origin();
-    } else {
+    if !scheduled {
         // If the dock has not published its anchor yet, let the other open
         // signal retry instead of permanently deduplicating a failed request.
         clear_open_notification();
     }
+    // Keep PRESSED_ORIGIN alive for the press gesture window (and until cloak
+    // or reset) so an auxiliary StartMenuExperienceHost window uncloaking
+    // first cannot wipe the clicked button anchor before the real CoreWindow
+    // arrives.
 }
 
 unsafe extern "system" fn on_cloak_event(

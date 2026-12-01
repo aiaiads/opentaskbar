@@ -206,6 +206,17 @@ pub fn find_start_window() -> Option<usize> {
     largest_window(find_core_windows(&[START_MENU_EXE]))
 }
 
+pub(crate) fn is_core_window(hwnd: usize) -> bool {
+    if hwnd == 0 {
+        return false;
+    }
+    let mut class = [0u16; 64];
+    // SAFETY: querying the class name of a handle validated by the caller.
+    let len = unsafe { GetClassNameW(hwnd as HWND, class.as_mut_ptr(), class.len() as i32) };
+    len > 0
+        && String::from_utf16_lossy(&class[..len as usize]).eq_ignore_ascii_case(CORE_WINDOW_CLASS)
+}
+
 unsafe extern "system" fn visit_window(hwnd: HWND, lparam: LPARAM) -> i32 {
     // SAFETY: `lparam` carries a mutable reference alive for the enumeration.
     unsafe {
@@ -225,11 +236,7 @@ unsafe extern "system" fn visit_window(hwnd: HWND, lparam: LPARAM) -> i32 {
         if !discovery.pids.contains(&pid) {
             return 1;
         }
-        let mut class = [0u16; 64];
-        let len = GetClassNameW(hwnd, class.as_mut_ptr(), class.len() as i32);
-        let is_core = len > 0
-            && String::from_utf16_lossy(&class[..len as usize])
-                .eq_ignore_ascii_case(CORE_WINDOW_CLASS);
+        let is_core = is_core_window(hwnd as usize);
         if area > discovery.area || (area == discovery.area && is_core && !discovery.is_core) {
             discovery.hwnd = hwnd as usize;
             discovery.area = area;

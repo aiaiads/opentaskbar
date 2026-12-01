@@ -19,16 +19,18 @@ use windows::Win32::UI::Accessibility::{
     CUIAutomation, IUIAutomation, UIA_CustomControlTypeId, UIA_GroupControlTypeId,
     UIA_PaneControlTypeId, UIA_WindowControlTypeId,
 };
-use windows_sys::Win32::Foundation::{HWND, RECT};
+use windows_sys::Win32::Foundation::{HWND, RECT, TRUE};
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
-use windows_sys::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
+use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowThreadProcessId, IsWindow};
 
 use super::discovery::{
     apply_position, find_control_center_window, find_search_windows, find_start_window,
-    is_valid_hwnd, is_window_live, largest_window, rect_area, window_pid, window_rect, work_area,
+    is_core_window, is_valid_hwnd, is_window_live, largest_window, rect_area, window_pid,
+    window_rect, work_area,
 };
 use super::geometry::{
-    compute_flyout_target, compute_target, is_full_screen_canvas, visible_start_panel_target,
+    canvas_local_x, compute_flyout_target, compute_target, is_full_screen_canvas,
+    visible_start_panel_target,
 };
 use super::model::{
     ANCHOR_ATTEMPT, ANCHOR_VALID, ANCHORED, ANCHORED_HWND, ATTEMPT_DELAY_MS, ATTEMPTS, Anchor,
@@ -225,6 +227,37 @@ fn dpi_for(hwnd: usize) -> u32 {
     let dpi = unsafe { GetDpiForWindow(hwnd as HWND) };
     if dpi == 0 { 96 } else { dpi }
 }
+/// Picks the real Start window between a hook hint and live discovery.
+/// Larger area wins; on equal areas (for example, a full-screen auxiliary host
+/// alongside the real Windows 11 `CoreWindow` canvas), `CoreWindow` wins.
+#[must_use]
+fn choose_start_hwnd(
+    hint: Option<(usize, i64, bool)>,
+    discovered: Option<(usize, i64, bool)>,
+) -> Option<usize> {
+    match (hint, discovered) {
+        (Some((hint_hwnd, hint_area, hint_core)), Some((found_hwnd, found_area, found_core)))
+            if found_hwnd != hint_hwnd =>
+        {
+            if found_area > hint_area || (found_area == hint_area && found_core && !hint_core) {
+                Some(found_hwnd)
+            } else {
+                Some(hint_hwnd)
+            }
+        }
+        (Some((hint_hwnd, _, _)), _) => Some(hint_hwnd),
+        (None, Some((found_hwnd, _, _))) => Some(found_hwnd),
+        (None, None) => None,
+    }
+}
+
+fn start_hwnd_candidate(hwnd: usize) -> Option<(usize, i64, bool)> {
+    is_valid_hwnd(hwnd).then(|| {
+        let area = window_rect(hwnd).map_or(0, rect_area);
+        (hwnd, area, is_core_window(hwnd))
+    })
+}
+
 fn start_worker(
     anchor: Anchor,
     hwnd_hint: usize,
@@ -241,22 +274,12 @@ fn start_worker(
             return;
         }
         // A cloak-event HWND can be recycled or point to an auxiliary Win11
-        // host while the visible Start canvas lives on a larger Start HWND.
-        // Revalidate every round and prefer the largest live Start host.
-        let discovered = find_start_window();
-        let hwnd = match (is_valid_hwnd(hwnd_hint), discovered) {
-            (true, Some(found)) if found != hwnd_hint => {
-                let hint_area = window_rect(hwnd_hint).map_or(0, rect_area);
-                let found_area = window_rect(found).map_or(0, rect_area);
-                if found_area > hint_area {
-                    found
-                } else {
-                    hwnd_hint
-                }
-            }
-            (true, _) => hwnd_hint,
-            (false, Some(found)) => found,
-            (false, None) => continue,
+        // host while the visible Start canvas lives on a CoreWindow Start HWND.
+        // Revalidate every round and prefer the largest / CoreWindow Start host.
+        let discovered = find_start_window().and_then(start_hwnd_candidate);
+        let hint = start_hwnd_candidate(hwnd_hint);
+        let Some(hwnd) = choose_start_hwnd(hint, discovered) else {
+            continue;
         };
         if !is_valid_hwnd(hwnd) {
             continue;
@@ -306,6 +329,8 @@ fn start_worker(
             edge,
             work,
             original,
+            pid,
+            canvas,
         };
         monitor_while_open(hwnd, token, writer_token, placement);
         return;
@@ -425,6 +450,10 @@ const START_PLACEMENT_POLL_INTERVAL: Duration = Duration::from_millis(40);
 const MONITOR_POLL_INTERVAL: Duration = Duration::from_millis(100);
 const START_CORRECTION_LIMIT: u8 = 3;
 const START_POSITION_TOLERANCE: u32 = 2;
+/// After this many consecutive UIA `no-panel`/`no-automation` misses (~480 ms),
+/// fall back to the standard centered Windows 11 panel geometry so Start still
+/// aligns to the clicked button instead of timing out at `(0, 0)`.
+const START_UIA_FALLBACK_MISSES: u8 = 12;
 
 type Position = (i32, i32);
 
@@ -476,6 +505,45 @@ struct StartPlacement {
     edge: DockEdge,
     work: Anchor,
     original: Position,
+    pid: u32,
+    canvas: bool,
+}
+
+fn scale_dips(dips: i32, dpi: u32) -> i32 {
+    (f64::from(dips) * f64::from(dpi.max(1)) / 96.0).round() as i32
+}
+
+/// Deterministic Windows 11 Start panel geometry used only when UIA cannot
+/// locate a visible panel container after repeated polls.
+#[must_use]
+fn fallback_canvas_panel(work: Anchor, dpi: u32) -> LockedCanvasPanel {
+    let width = scale_dips(642, dpi).min(work.width().max(1));
+    let height = scale_dips(724, dpi).min(work.height().max(1));
+    let gap = scale_dips(12, dpi);
+    let local_x = canvas_local_x(work.width(), width, gap, false).max(0);
+    let local_y = (work.height() - height - gap).max(0);
+    LockedCanvasPanel {
+        local_x,
+        local_y,
+        width,
+        height,
+    }
+}
+
+/// Restores a moved full-screen Start canvas back to its resting work-area
+/// origin once the flyout is cloaked/hidden so the next open starts from a
+/// clean `(work.left, work.top)` instead of accumulating horizontal drift.
+fn restore_cloaked_canvas_origin(hwnd: usize, expected_pid: u32, original: Position) {
+    if hwnd == 0 || expected_pid == 0 {
+        return;
+    }
+    // SAFETY: verifying window liveness and PID before a position-only restore.
+    let still_same_hidden_owner = unsafe { IsWindow(hwnd as HWND) == TRUE }
+        && !is_window_live(hwnd)
+        && window_pid(hwnd) == expected_pid;
+    if still_same_hidden_owner {
+        let _: bool = apply_position(hwnd, original.0, original.1);
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -646,6 +714,8 @@ fn monitor_while_open(hwnd: usize, token: u64, writer_token: u64, placement: Sta
         edge,
         mut work,
         original,
+        pid,
+        canvas,
     } = placement;
     let _apartment = AutomationApartment::initialize();
     let mut automation = _apartment.as_ref().and_then(|_| {
@@ -655,6 +725,8 @@ fn monitor_while_open(hwnd: usize, token: u64, writer_token: u64, placement: Sta
     let deadline = Instant::now() + START_PLACEMENT_TIMEOUT;
     let mut budget = CorrectionBudget::default();
     let mut locked_panel: Option<LockedCanvasPanel> = None;
+    let mut uia_misses = 0u8;
+    let mut canvas_moved = false;
     let mut last_detail = "ok";
     let mut positioning = true;
     let mut first_tick = true;
@@ -674,6 +746,9 @@ fn monitor_while_open(hwnd: usize, token: u64, writer_token: u64, placement: Sta
             });
         }
         if cancelled(FlyoutKind::Start, token, writer_token) {
+            if canvas_moved {
+                restore_cloaked_canvas_origin(hwnd, pid, original);
+            }
             return;
         }
         if is_valid_hwnd(hwnd) {
@@ -694,6 +769,7 @@ fn monitor_while_open(hwnd: usize, token: u64, writer_token: u64, placement: Sta
                         StartPlacement { work, ..placement },
                     ) {
                         Ok((target, measured)) => {
+                            uia_misses = 0;
                             observed_panel = measured;
                             last_detail = "unstable";
                             budget.observe((host.left, host.top), target)
@@ -701,6 +777,16 @@ fn monitor_while_open(hwnd: usize, token: u64, writer_token: u64, placement: Sta
                         Err(reason) => {
                             last_detail = reason;
                             budget.previous = None;
+                            if canvas
+                                && locked_panel.is_none()
+                                && matches!(reason, "no-panel" | "no-automation")
+                            {
+                                uia_misses = uia_misses.saturating_add(1);
+                                if uia_misses >= START_UIA_FALLBACK_MISSES {
+                                    locked_panel = Some(fallback_canvas_panel(work, dpi_for(hwnd)));
+                                    automation = None;
+                                }
+                            }
                             Correction::Wait
                         }
                     }
@@ -736,6 +822,9 @@ fn monitor_while_open(hwnd: usize, token: u64, writer_token: u64, placement: Sta
                             }
                             apply_position(hwnd, x, y)
                         };
+                        if moved && canvas {
+                            canvas_moved = true;
+                        }
                         log::result(
                             "StartAnchor",
                             if moved { "move" } else { "move-failed" },
@@ -836,6 +925,9 @@ fn monitor_while_open(hwnd: usize, token: u64, writer_token: u64, placement: Sta
         } else {
             misses += 1;
             if misses >= 2 {
+                if canvas_moved {
+                    restore_cloaked_canvas_origin(hwnd, pid, original);
+                }
                 {
                     let _queue = reposition_queue(FlyoutKind::Start);
                     if cancelled(FlyoutKind::Start, token, writer_token) {
@@ -1090,6 +1182,8 @@ mod correction_tests {
             edge: DockEdge::Bottom,
             work,
             original: (0, 0),
+            pid: 0,
+            canvas: true,
         };
         let locked = LockedCanvasPanel::from_host_and_panel(host, panel);
         let first_target = locked.target_host_origin(placement, 96);
@@ -1113,5 +1207,61 @@ mod correction_tests {
             budget.observe(first_target, second_target),
             Correction::Aligned
         );
+    }
+
+    #[test]
+    fn choose_start_hwnd_prefers_larger_area_and_core_window_on_tie() {
+        let full_screen = 2560 * 1440;
+        // Equal-area auxiliary hint loses to the real CoreWindow.
+        assert_eq!(
+            choose_start_hwnd(
+                Some((0x0047_0b6c, full_screen, false)),
+                Some((0x00b5_05de, full_screen, true)),
+            ),
+            Some(0x00b5_05de)
+        );
+        // CoreWindow hint is preserved against a non-CoreWindow of equal area.
+        assert_eq!(
+            choose_start_hwnd(
+                Some((0x00b5_05de, full_screen, true)),
+                Some((0x0047_0b6c, full_screen, false)),
+            ),
+            Some(0x00b5_05de)
+        );
+        // Larger discovered window always wins.
+        assert_eq!(
+            choose_start_hwnd(Some((0x1111, 500, true)), Some((0x2222, 5000, false))),
+            Some(0x2222)
+        );
+        assert_eq!(choose_start_hwnd(None, None), None);
+    }
+
+    #[test]
+    fn fallback_canvas_panel_aligns_within_work_bounds() {
+        let work = Anchor {
+            left: 0,
+            top: 0,
+            right: 2560,
+            bottom: 1363,
+        };
+        let anchor = Anchor {
+            left: 602,
+            top: 1371,
+            right: 653,
+            bottom: 1430,
+        };
+        let placement = StartPlacement {
+            anchor,
+            edge: DockEdge::Bottom,
+            work,
+            original: (0, 0),
+            pid: 0,
+            canvas: true,
+        };
+        let panel = fallback_canvas_panel(work, 96);
+        let target = panel.target_host_origin(placement, 96);
+        assert!(panel_target_within_work_bounds(work, target, panel));
+        // Centered panel shifts left toward the Start button at x=602..653.
+        assert!(target.0 < 0);
     }
 }

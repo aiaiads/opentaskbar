@@ -19,14 +19,15 @@ use windows::core::GUID;
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM};
 use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows_sys::Win32::System::Threading::{
-    OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, QueryFullProcessImageNameW,
-    TerminateProcess,
+    AttachThreadInput, GetCurrentThreadId, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    PROCESS_TERMINATE, QueryFullProcessImageNameW, TerminateProcess,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumChildWindows, EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow,
-    GetWindow, GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId,
-    IsIconic, IsWindow, IsWindowVisible, PostMessageW, SW_MINIMIZE, SW_RESTORE,
-    SetForegroundWindow, ShowWindow, WM_CLOSE, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    ASFW_ANY, AllowSetForegroundWindow, BringWindowToTop, EnumChildWindows, EnumWindows, GW_OWNER,
+    GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetWindow, GetWindowLongPtrW,
+    GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow,
+    IsWindowVisible, PostMessageW, SW_MINIMIZE, SW_RESTORE, SetForegroundWindow, ShowWindow,
+    SwitchToThisWindow, WM_CLOSE, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 use windows_sys::core::BOOL;
 
@@ -751,7 +752,9 @@ pub fn find_app_window(pid: u32) -> Option<usize> {
     search.hwnd
 }
 
-/// Activates and restores a specific window.
+/// Activates and restores a specific window, including when a `WS_EX_NOACTIVATE`
+/// dock click fires while a Windows shell flyout (Start or Search) holds the
+/// foreground lock.
 pub fn activate_window(hwnd_val: usize) {
     if hwnd_val == 0 {
         return;
@@ -765,7 +768,44 @@ pub fn activate_window(hwnd_val: usize) {
         if IsIconic(hwnd) != 0 {
             ShowWindow(hwnd, SW_RESTORE);
         }
-        SetForegroundWindow(hwnd);
+        AllowSetForegroundWindow(ASFW_ANY);
+        if SetForegroundWindow(hwnd) != 0 && GetForegroundWindow() == hwnd {
+            return;
+        }
+
+        let foreground = GetForegroundWindow();
+        let current_thread = GetCurrentThreadId();
+        let foreground_thread = if foreground.is_null() {
+            0
+        } else {
+            GetWindowThreadProcessId(foreground, std::ptr::null_mut())
+        };
+        let target_thread = GetWindowThreadProcessId(hwnd, std::ptr::null_mut());
+
+        let attached_fg = foreground_thread != 0
+            && foreground_thread != current_thread
+            && AttachThreadInput(current_thread, foreground_thread, 1) != 0;
+        let attached_target = target_thread != 0
+            && target_thread != current_thread
+            && target_thread != foreground_thread
+            && AttachThreadInput(current_thread, target_thread, 1) != 0;
+
+        BringWindowToTop(hwnd);
+        let _ = SetForegroundWindow(hwnd);
+
+        if attached_target {
+            let _ = AttachThreadInput(current_thread, target_thread, 0);
+        }
+        if attached_fg {
+            let _ = AttachThreadInput(current_thread, foreground_thread, 0);
+        }
+
+        // Shell UWP/AppContainer flyouts (StartMenuExperienceHost, SearchHost)
+        // can reject AttachThreadInput from a non-activating dock; SwitchToThisWindow
+        // triggers the shell Alt+Tab switch path and light-dismisses the overlay.
+        if GetForegroundWindow() != hwnd {
+            SwitchToThisWindow(hwnd, 1);
+        }
     }
 }
 

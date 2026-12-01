@@ -13,10 +13,11 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     MAPVK_VK_TO_VSC, MapVirtualKeyW, SendInput, VK_ESCAPE, VK_LWIN,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    IsWindow, PostMessageW, SC_TASKLIST, SetForegroundWindow, WM_KEYDOWN, WM_KEYUP, WM_SYSCOMMAND,
+    GetForegroundWindow, IsWindow, PostMessageW, SC_TASKLIST, SetForegroundWindow, WM_KEYDOWN,
+    WM_KEYUP, WM_SYSCOMMAND,
 };
 
-use super::discovery::{find_search_window, find_start_window, is_window_live};
+use super::discovery::{find_search_window, find_start_window, is_window_live, window_pid};
 use super::model::{ANCHORED_HWND, EscDelivery, FlyoutKind};
 use super::state::{
     CloseSessionGuard, begin_close, bump_generation, cancelled, clear_close_session_if_current,
@@ -71,6 +72,25 @@ pub fn esc_delivery(foreground_acquired: bool) -> EscDelivery {
     } else {
         EscDelivery::Posted
     }
+}
+
+/// True when `SendInput(VK_ESCAPE)` is safe to route to `target_hwnd`: either
+/// `SetForegroundWindow` succeeded, or the target window (or another window in
+/// the same shell host process) already owns the foreground. A `WS_EX_NOACTIVATE`
+/// dock does not hold the foreground lock, so `SetForegroundWindow` commonly
+/// returns `0` even when Start/Search is already the active foreground window.
+#[must_use]
+pub fn target_ready_for_escape(
+    target_hwnd: usize,
+    foreground_hwnd: usize,
+    target_pid: u32,
+    foreground_pid: u32,
+    set_foreground_ok: bool,
+) -> bool {
+    target_hwnd != 0
+        && (set_foreground_ok
+            || foreground_hwnd == target_hwnd
+            || (target_pid != 0 && target_pid == foreground_pid))
 }
 
 /// The `VK_LWIN` fallback fires only when the shell post failed or the open
@@ -153,8 +173,29 @@ fn post_escape(handle: HWND) {
 }
 fn send_escape_to_window(hwnd: usize, label: &str) {
     let handle = hwnd as HWND;
-    // SAFETY: focusing a window that just passed the liveness check.
-    let focused = unsafe { SetForegroundWindow(handle) != 0 };
+    // SAFETY: querying the current foreground handle is read-only.
+    let foreground = unsafe { GetForegroundWindow() as usize };
+    let target_pid = window_pid(hwnd);
+    let foreground_pid = if foreground != 0 {
+        window_pid(foreground)
+    } else {
+        0
+    };
+    let already_focused =
+        target_ready_for_escape(hwnd, foreground, target_pid, foreground_pid, false);
+    let set_foreground_ok = if already_focused {
+        true
+    } else {
+        // SAFETY: focusing a window that just passed the liveness check.
+        unsafe { SetForegroundWindow(handle) != 0 }
+    };
+    let focused = target_ready_for_escape(
+        hwnd,
+        foreground,
+        target_pid,
+        foreground_pid,
+        set_foreground_ok,
+    );
     match esc_delivery(focused) {
         EscDelivery::SendInput => {
             let mapped = unsafe { MapVirtualKeyW(u32::from(VK_ESCAPE), MAPVK_VK_TO_VSC) };
@@ -238,6 +279,23 @@ pub fn close_start(hwnd: usize, on_verified: impl FnOnce() + Send + 'static) -> 
             if wait_for_close(hwnd, Duration::from_millis(180)) {
                 complete_start_close(session, on_verified);
                 return;
+            }
+            if !close_session_is_current(session) {
+                return;
+            }
+            // If Start is still live (e.g. another window took foreground so ESC
+            // could not be injected safely), toggle Start closed with VK_LWIN
+            // while verifying the window is still live right before injection.
+            if is_window_live(hwnd) {
+                if !with_close_session(session, || {
+                    let _: bool = crate::taskbar::send_chord(&[VK_LWIN]);
+                }) {
+                    return;
+                }
+                if wait_for_close(hwnd, Duration::from_millis(180)) {
+                    complete_start_close(session, on_verified);
+                    return;
+                }
             }
             if !close_session_is_current(session) {
                 return;

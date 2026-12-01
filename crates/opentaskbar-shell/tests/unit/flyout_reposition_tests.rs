@@ -501,6 +501,20 @@ fn focus_failure_switches_esc_to_the_targeted_post_path() {
 }
 
 #[test]
+fn escape_target_accepts_already_foreground_or_same_pid_shell_window() {
+    // Already the foreground window: safe for SendInput even if SetForegroundWindow returned false.
+    assert!(target_ready_for_escape(0x100, 0x100, 42, 42, false));
+    // Same shell host PID (e.g. XAML CoreWindow child holds focus): safe for SendInput.
+    assert!(target_ready_for_escape(0x100, 0x200, 42, 42, false));
+    // Different foreground process and SetForegroundWindow failed: must not inject global ESC.
+    assert!(!target_ready_for_escape(0x100, 0x300, 42, 99, false));
+    // SetForegroundWindow succeeded: safe for SendInput.
+    assert!(target_ready_for_escape(0x100, 0x300, 42, 99, true));
+    // Zero target handle is never ready.
+    assert!(!target_ready_for_escape(0, 0, 0, 0, true));
+}
+
+#[test]
 fn open_fallback_only_fires_for_an_unverified_post() {
     assert!(!open_fallback_needed(true, true));
     assert!(open_fallback_needed(true, false));
