@@ -238,6 +238,25 @@ fn normalize_to_square_without_upscale_preserves_native_resolution() {
 }
 
 #[test]
+fn downscale_icon_for_surface_prefilters_large_icons_without_upscaling_small_ones() {
+    let large = RawIcon {
+        width: 256,
+        height: 256,
+        pixels: Arc::from(vec![0xffu8; 256 * 256 * 4]),
+    };
+    let downscaled = downscale_icon_for_surface(large, 64);
+    assert_eq!((downscaled.width, downscaled.height), (64, 64));
+
+    let small = RawIcon {
+        width: 32,
+        height: 32,
+        pixels: Arc::from(vec![0xffu8; 32 * 32 * 4]),
+    };
+    let preserved = downscale_icon_for_surface(small, 64);
+    assert_eq!((preserved.width, preserved.height), (32, 32));
+}
+
+#[test]
 fn native_recycle_bin_icons_extract_for_both_empty_and_full_states() {
     let empty = extract_recycle_bin_icon(false).expect("empty native recycle bin icon");
     let full = extract_recycle_bin_icon(true).expect("full native recycle bin icon");

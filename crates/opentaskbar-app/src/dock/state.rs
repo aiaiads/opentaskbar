@@ -1198,10 +1198,11 @@ impl DockState {
         // Empty and Full icons are extracted and sized independently because Windows's
         // native `imageres.dll` empty (-55) and full (-54) bitmaps have different
         // non-transparent alpha bounding boxes.
+        let bin_target_px = recycle_bin_surface_px(profile.icon, dpi);
         let (bin_empty_surf, bin_empty_surf_px) =
-            create_recycle_bin_surface(&dcomp, false, glyph_px, is_dark)?;
+            create_recycle_bin_surface(&dcomp, false, bin_target_px, glyph_px, is_dark)?;
         let (bin_full_surf, bin_full_surf_px) =
-            create_recycle_bin_surface(&dcomp, true, glyph_px, is_dark)?;
+            create_recycle_bin_surface(&dcomp, true, bin_target_px, glyph_px, is_dark)?;
         let bin_is_full = widgets::is_recycle_bin_non_empty();
         bin_node.set_content(Some(if bin_is_full {
             &bin_full_surf
@@ -1490,18 +1491,30 @@ impl DockState {
     }
 }
 
+/// Target physical pixel edge for the Recycle Bin GPU surface.
+/// DirectComposition's `LINEAR` interpolation has no mipmaps and aliases
+/// sharply below 0.5x scale; pre-filtering the 256px Windows stock icon
+/// near 1.5x its resting size keeps resting (~0.67x) and magnified (~1.0x)
+/// rendering smooth without blurry upscaling.
+pub(crate) fn recycle_bin_surface_px(icon_dips: f32, dpi: f32) -> u32 {
+    let desired = (icon_dips.max(1.0) * dpi.max(1.0) * 1.5).ceil() as u32;
+    desired.clamp(icon_cache::ICON_PX, icon_cache::RECYCLE_BIN_ICON_PX)
+}
+
 /// Builds a single Recycle Bin visual surface (empty or full) and returns its
 /// physical pixel edge length so each state scales independently.
 pub(crate) fn create_recycle_bin_surface(
     dcomp: &DcompEngine,
     full: bool,
+    target_px: u32,
     glyph_px: u32,
     is_dark: bool,
 ) -> windows::core::Result<(IDCompositionSurface, f32)> {
-    if let Some(raw) = icon_cache::extract_recycle_bin_icon(full)
-        && let Ok(surf) = dcomp.create_app_icon_surface(&raw)
-    {
-        return Ok((surf, raw.width.max(1) as f32));
+    if let Some(raw) = icon_cache::extract_recycle_bin_icon(full) {
+        let filtered = icon_cache::downscale_icon_for_surface(raw, target_px);
+        if let Ok(surf) = dcomp.create_app_icon_surface(&filtered) {
+            return Ok((surf, filtered.width.max(1) as f32));
+        }
     }
     let glyph = if full {
         ShellGlyph::RecycleBinFull

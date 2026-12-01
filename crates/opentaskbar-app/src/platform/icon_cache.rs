@@ -1077,6 +1077,17 @@ fn extract_stock_icon(siid: i32, target_size: u32, allow_upscale: bool) -> Optio
     raw.and_then(|icon| normalize_to_square_with_upscale(icon, target_size, allow_upscale))
 }
 
+/// Resamples an icon down to `target_size` using premultiplied Lanczos3
+/// without ever upscaling smaller bitmaps. Keeps DirectComposition's
+/// mipmap-free linear transform within its alias-free 0.5x..1.0x range.
+pub fn downscale_icon_for_surface(icon: RawIcon, target_size: u32) -> RawIcon {
+    let target = target_size.clamp(1, MAX_DIM);
+    if icon.width <= target && icon.height <= target {
+        return icon;
+    }
+    normalize_to_square_with_upscale(icon.clone(), target, false).unwrap_or(icon)
+}
+
 /// Extracts the native Windows Shell Recycle Bin icon (Empty or Full) at its native
 /// resolution up to [`RECYCLE_BIN_ICON_PX`] without upscaling smaller bitmaps,
 /// reusing the bounded in-memory icon cache across theme rebuilds.

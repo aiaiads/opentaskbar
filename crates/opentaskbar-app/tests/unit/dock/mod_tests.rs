@@ -3640,6 +3640,24 @@ fn reserved_strip_ends_at_the_top_of_the_visible_bar() {
 }
 
 #[test]
+fn recycle_bin_surface_px_keeps_dcomp_downscale_in_alias_free_range() {
+    use crate::dock::state::recycle_bin_surface_px;
+    use crate::platform::icon_cache::{ICON_PX, RECYCLE_BIN_ICON_PX};
+
+    for (icon_dips, dpi) in [(36.0_f32, 1.0_f32), (44.0, 1.0), (44.0, 1.5), (48.0, 2.0)] {
+        let surf_px = recycle_bin_surface_px(icon_dips, dpi);
+        assert!((ICON_PX..=RECYCLE_BIN_ICON_PX).contains(&surf_px));
+        let resting_scale = (icon_dips * dpi) / surf_px as f32;
+        assert!(
+            (0.5..=1.0).contains(&resting_scale),
+            "resting scale {resting_scale} out of alias-free range for ({icon_dips}, {dpi})"
+        );
+    }
+    assert_eq!(recycle_bin_surface_px(0.0, 1.0), ICON_PX);
+    assert_eq!(recycle_bin_surface_px(300.0, 2.0), RECYCLE_BIN_ICON_PX);
+}
+
+#[test]
 fn recycle_bin_magnifies_like_an_app_icon() {
     let mut settings = DockSettings {
         animations_enabled: true,

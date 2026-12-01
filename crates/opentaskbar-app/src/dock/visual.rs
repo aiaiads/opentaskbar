@@ -1610,15 +1610,24 @@ impl DockState {
         {
             self.tray_node.set_content(Some(&s));
         }
-        if let Ok((empty, empty_px)) =
-            super::state::create_recycle_bin_surface(&self.dcomp, false, glyph_px, is_dark)
-        {
+        let bin_target_px = super::state::recycle_bin_surface_px(self.size_profile().icon, dpi);
+        if let Ok((empty, empty_px)) = super::state::create_recycle_bin_surface(
+            &self.dcomp,
+            false,
+            bin_target_px,
+            glyph_px,
+            is_dark,
+        ) {
             self.bin_empty_surf = empty;
             self.bin_empty_surf_px = empty_px;
         }
-        if let Ok((full, full_px)) =
-            super::state::create_recycle_bin_surface(&self.dcomp, true, glyph_px, is_dark)
-        {
+        if let Ok((full, full_px)) = super::state::create_recycle_bin_surface(
+            &self.dcomp,
+            true,
+            bin_target_px,
+            glyph_px,
+            is_dark,
+        ) {
             self.bin_full_surf = full;
             self.bin_full_surf_px = full_px;
         }
