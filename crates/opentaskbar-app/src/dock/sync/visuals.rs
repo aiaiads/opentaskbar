@@ -938,24 +938,6 @@ impl DockState {
                 }
             })
             .collect();
-        let app_tokens: Vec<String> = self
-            .slots
-            .iter()
-            .map(super::geometry::slot_order_token)
-            .collect();
-        super::geometry::sync_unified_order_category(
-            &mut self.settings.dock_item_order,
-            &app_tokens,
-            |tok| {
-                !tok.get(..7)
-                    .is_some_and(|p| p.eq_ignore_ascii_case("widget:"))
-                    && !tok
-                        .get(..super::geometry::STACK_TOKEN_PREFIX.len())
-                        .is_some_and(|p| {
-                            p.eq_ignore_ascii_case(super::geometry::STACK_TOKEN_PREFIX)
-                        })
-            },
-        );
         self.settings.pin_order = Some(order);
         if let Err(error) = settings::save_to(&settings::settings_path(), &self.settings) {
             opentaskbar_core::log::error(format!("Could not save dock settings: {error}"));
@@ -981,6 +963,8 @@ impl DockState {
                 self.merge_slots_into_app_group(drag.idx, target_idx);
                 return true;
             }
+            // A short pass through a merge zone is still an ordinary reorder.
+            self.update_content_order_drag(drag.current_x);
             let ghost_center_x = drag.current_x - drag.grab_offset_x;
             self.drag = None;
             self.finish_content_order_drag(ghost_center_x);

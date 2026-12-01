@@ -30,16 +30,74 @@ impl ContentCell {
     }
 }
 
-pub(crate) fn content_token_matches(a: &str, b: &str) -> bool {
-    a.eq_ignore_ascii_case(b)
-        || a.strip_prefix("widget:")
-            .zip(b.strip_prefix("widget:"))
-            .is_some_and(|(a, b)| widget_order_matches(a, b))
+fn token_payload<'a>(token: &'a str, prefix: &str) -> Option<&'a str> {
+    let (head, tail) = token.split_at_checked(prefix.len())?;
+    head.eq_ignore_ascii_case(prefix).then_some(tail)
 }
 
-/// Reassign content cells to persisted order while retaining the original
-/// spacing, total extent and the reserved Start position. The gap separating
-/// split islands remains at the same boundary, not attached to a moving item.
+pub(crate) fn content_token_matches(a: &str, b: &str) -> bool {
+    let a = a.trim();
+    let b = b.trim();
+    if a.eq_ignore_ascii_case(b) {
+        return true;
+    }
+    if let Some((a, b)) = token_payload(a, "widget:").zip(token_payload(b, "widget:")) {
+        return widget_order_matches(a, b);
+    }
+    let aumid = |token| {
+        token_payload(token, "aumid:")
+            .or_else(|| token_payload(token, "shell:AppsFolder\\"))
+    };
+    if let Some((a, b)) = aumid(a).zip(aumid(b)) {
+        return a.eq_ignore_ascii_case(b);
+    }
+    // Legacy saved executable paths and running-slot keys identify the same app.
+    if let Some(path) = token_payload(a, "exe:") {
+        return path.eq_ignore_ascii_case(b);
+    }
+    token_payload(b, "exe:").is_some_and(|path| path.eq_ignore_ascii_case(a))
+}
+
+/// Saved positions take precedence. Unlisted items join their natural neighbors
+/// without moving any previously ordered item, even when categories are mixed.
+fn resolve_content_order(mut cells: Vec<ContentCell>, saved: &[String]) -> Vec<ContentCell> {
+    let mut ordered = Vec::with_capacity(cells.len());
+    for token in saved {
+        if let Some(index) = cells
+            .iter()
+            .position(|cell| content_token_matches(token, &cell.token))
+        {
+            ordered.push(cells.remove(index));
+        }
+    }
+    for cell in cells {
+        let position = match cell.item {
+            ContentItem::App(_) => ordered
+                .iter()
+                .rposition(|cell| matches!(cell.item, ContentItem::App(_)))
+                .map_or(0, |index| index + 1),
+            ContentItem::Stack(_) => ordered
+                .iter()
+                .rposition(|cell| matches!(cell.item, ContentItem::Stack(_)))
+                .or_else(|| {
+                    ordered
+                        .iter()
+                        .rposition(|cell| matches!(cell.item, ContentItem::App(_)))
+                })
+                .map_or(0, |index| index + 1),
+            ContentItem::Widget(_) => ordered
+                .iter()
+                .rposition(|cell| matches!(cell.item, ContentItem::Widget(_)))
+                .map_or(ordered.len(), |index| index + 1),
+            ContentItem::Start => ordered.len(),
+        };
+        ordered.insert(position, cell);
+    }
+    ordered
+}
+
+/// Preserve the available extent, spacing and reserved Start position while
+/// resolving the one shared order used by rendering, input and magnification.
 pub(crate) fn ordered_content_cells(
     mut cells: Vec<ContentCell>,
     saved: &[String],
@@ -56,12 +114,7 @@ pub(crate) fn ordered_content_cells(
         .iter()
         .position(|cell| cell.item == ContentItem::Start)
         .map(|index| (index, cells.remove(index)));
-    cells.sort_by_key(|cell| {
-        saved
-            .iter()
-            .position(|token| content_token_matches(token, &cell.token))
-            .unwrap_or(usize::MAX)
-    });
+    cells = resolve_content_order(cells, saved);
     if let Some((index, cell)) = start {
         cells.insert(index, cell);
     }
