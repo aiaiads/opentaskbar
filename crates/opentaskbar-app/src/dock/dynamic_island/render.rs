@@ -754,24 +754,29 @@ impl DynamicIslandWindow {
         }
     }
 
-    /// True while the expanded detail card is showing the dedicated Media layout,
-    /// which already includes artwork, controls, and timeline so the header chip
-    /// would only duplicate it.
-    pub(crate) fn media_detail_expanded(&self) -> bool {
-        self.island.expanded
-            && self.current_presentation() == Presentation::Full
+    /// True while the active page is the Media widget in Full presentation
+    /// (both compact/minimized and expanded states).
+    pub(crate) fn is_media_page_active(&self) -> bool {
+        self.current_presentation() == Presentation::Full
             && self
                 .current_widget_id()
                 .is_some_and(|id| registry::canonical_widget_id(id) == "media")
     }
 
-    /// Synchronizes the GPU-driven cover-art ambient backdrop behind the expanded
-    /// Media card, scaling opacity to stay legible on both Glass and Solid surfaces.
+    /// True while the expanded detail card is showing the dedicated Media layout,
+    /// which already includes artwork, controls, and timeline so the header chip
+    /// would only duplicate it.
+    pub(crate) fn media_detail_expanded(&self) -> bool {
+        self.island.expanded && self.is_media_page_active()
+    }
+
+    /// Synchronizes the GPU-driven cover-art ambient backdrop behind the Media
+    /// page (both minimized and expanded), scaling opacity for Glass and Solid.
     pub(crate) fn sync_media_ambient(&mut self) {
         use crate::widgets::media_ambient::{
             AmbientModeInput, AmbientRenderMode, resolve_ambient_mode,
         };
-        if !self.is_visible || !self.media_detail_expanded() {
+        if !self.is_visible || !self.is_media_page_active() {
             if let Some(ambient) = self.media_ambient.as_deref_mut() {
                 ambient.hide_and_pause();
             }
@@ -1011,6 +1016,23 @@ impl DynamicIslandWindow {
             return Vec::new();
         };
         let vp_w = header.content_width();
+        if group.len() == 1
+            && let Some(&idx) = group.first()
+            && self
+                .page_ids
+                .get(idx)
+                .is_some_and(|id| registry::canonical_widget_id(id) == "media")
+        {
+            return vec![(
+                idx,
+                (
+                    header.content_left,
+                    header.chip_top,
+                    header.content_right,
+                    header.chip_top + header.chip_h,
+                ),
+            )];
+        }
         let content_w = group_content_width(widths, group, STRIP_GAP_DIPS);
         let mut x = header.content_left + ((vp_w - content_w) * 0.5).max(0.0);
         let top = header.chip_top;

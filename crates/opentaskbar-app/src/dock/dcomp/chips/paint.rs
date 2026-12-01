@@ -1547,41 +1547,50 @@ impl DcompEngine {
                     progress,
                 } => {
                     let hint = crate::widgets::chip_media_hint();
-                    if hint.adaptive_backdrop_active && hint.has_media {
-                        // Adaptive ambient gradient sits in a dedicated DirectComposition visual
-                        // behind this foreground surface. Paint a translucent contrast scrim
-                        // clipped to the exact card radius so text/icons remain crisp at 100%
-                        // intensity without redrawing the backdrop on foreground updates.
-                        let r = card_style.radius(height_dips);
-                        let card_rr = rrect(0.5, 0.5, width_dips - 0.5, height_dips - 0.5, r);
-                        let (scrim_rgb, scrim_alpha) =
-                            crate::widgets::media_ambient::adaptive_scrim_for_foreground(
-                                pal.text_primary,
-                            );
-                        let scrim = color_rgba(scrim_rgb.0, scrim_rgb.1, scrim_rgb.2, scrim_alpha);
-                        let scrim_b = dc.CreateSolidColorBrush(&scrim, None)?;
-                        dc.FillRoundedRectangle(&card_rr, &scrim_b);
-                        if let Some(border) = border_rgb
-                            && border_width_dips > 0.0
-                        {
-                            let rim_col = color_rgba(border.0, border.1, border.2, 0.85);
-                            let rim_b = dc.CreateSolidColorBrush(&rim_col, None)?;
-                            dc.DrawRoundedRectangle(
-                                &card_rr,
-                                &rim_b,
-                                border_width_dips,
-                                None,
-                            );
+                    let is_bare = chrome == ChipChrome::Bare;
+                    if !is_bare {
+                        if hint.adaptive_backdrop_active && hint.has_media {
+                            // Adaptive ambient gradient sits in a dedicated DirectComposition visual
+                            // behind this foreground surface. Paint a translucent contrast scrim
+                            // clipped to the exact card radius so text/icons remain crisp at 100%
+                            // intensity without redrawing the backdrop on foreground updates.
+                            let r = card_style.radius(height_dips);
+                            let card_rr = rrect(0.5, 0.5, width_dips - 0.5, height_dips - 0.5, r);
+                            let (scrim_rgb, scrim_alpha) =
+                                crate::widgets::media_ambient::adaptive_scrim_for_foreground(
+                                    pal.text_primary,
+                                );
+                            let scrim =
+                                color_rgba(scrim_rgb.0, scrim_rgb.1, scrim_rgb.2, scrim_alpha);
+                            let scrim_b = dc.CreateSolidColorBrush(&scrim, None)?;
+                            dc.FillRoundedRectangle(&card_rr, &scrim_b);
+                            if let Some(border) = border_rgb
+                                && border_width_dips > 0.0
+                            {
+                                let rim_col = color_rgba(border.0, border.1, border.2, 0.85);
+                                let rim_b = dc.CreateSolidColorBrush(&rim_col, None)?;
+                                dc.DrawRoundedRectangle(
+                                    &card_rr,
+                                    &rim_b,
+                                    border_width_dips,
+                                    None,
+                                );
+                            }
+                            draw_chip_overlay(dc, width_dips, height_dips, is_dark, interaction)?;
+                        } else {
+                            draw_card(border_rgb)?;
                         }
-                        draw_chip_overlay(dc, width_dips, height_dips, is_dark, interaction)?;
-                    } else {
-                        draw_card(border_rgb)?;
                     }
-                    let has_timeline_row = hint.has_media
+                    let has_timeline_row = !is_bare
+                        && hint.has_media
                         && (hint.timeline_status.is_ready() || hint.timeline_status.is_live());
                     let bottom_reserve = if has_timeline_row { 14.0_f32 } else { 0.0_f32 };
                     let top_band_h = (height_dips - bottom_reserve).max(16.0);
-                    let art_sz = 28.0_f32.min(top_band_h - 6.0).max(14.0);
+                    let art_sz = if is_bare {
+                        28.0_f32.min(top_band_h - 4.0).max(18.0)
+                    } else {
+                        28.0_f32.min(top_band_h - 6.0).max(14.0)
+                    };
                     let art_y = if has_timeline_row {
                         ((top_band_h - art_sz) * 0.5).max(3.0)
                     } else {
@@ -1783,37 +1792,95 @@ impl DcompEngine {
 
                         // 3 sub-buttons: 0=Prev, 1=Play/Pause (dynamic glyph), 2=Next
                         let play_glyph = if hint.playing { "\u{E769}" } else { "\u{E768}" };
-                        let btns: [(f32, f32, &str, bool); 3] = [
-                            (controls_l, 25.0, "\u{E892}", false),
-                            (controls_l + 27.0, 27.0, play_glyph, true),
-                            (controls_l + 56.0, 25.0, "\u{E893}", false),
-                        ];
-                        for (i, (bx, bw, glyph, has_base_bg)) in btns.iter().enumerate() {
-                            let control_h = bh.min(top_band_h.max(16.0));
-                            let control_y = ((top_band_h - control_h) * 0.5).max(2.0);
-                            let brc = rect(*bx, control_y, bx + bw, control_y + control_h);
-                            let rr = D2D1_ROUNDED_RECT { rect: brc, radiusX: 7.0, radiusY: 7.0 };
-                            if i == 1 && hint.playing {
-                                let accent_fill = dc.CreateSolidColorBrush(
-                                    &color_rgba(accent_rgb.0, accent_rgb.1, accent_rgb.2, 0.22),
-                                    None,
-                                )?;
-                                dc.FillRoundedRectangle(&rr, &accent_fill);
-                            } else if active_sub == Some(i as u8) {
-                                let hb = dc.CreateSolidColorBrush(
-                                    &if is_dark { color_rgba(0xff, 0xff, 0xff, 0.16) } else { color_rgba(0x00, 0x00, 0x00, 0.11) },
-                                    None,
-                                )?;
-                                dc.FillRoundedRectangle(&rr, &hb);
-                            } else if *has_base_bg {
-                                dc.FillRoundedRectangle(&rr, &surf_sel_b);
+                        if is_bare {
+                            let side_sz = 26.0_f32.min(top_band_h - 2.0).max(18.0);
+                            let play_sz = 28.0_f32.min(top_band_h - 1.0).max(20.0);
+                            let gap = 5.0_f32;
+                            let total_w = side_sz + gap + play_sz + gap + side_sz;
+                            let x0 = (width_dips - total_w - 4.0).max(info_l + 24.0);
+                            let btns = [
+                                (x0, side_sz, "\u{E892}", false),
+                                (x0 + side_sz + gap, play_sz, play_glyph, true),
+                                (x0 + side_sz + gap + play_sz + gap, side_sz, "\u{E893}", false),
+                            ];
+                            for (i, (bx, sz, glyph, is_play)) in btns.into_iter().enumerate() {
+                                let by_btn = ((top_band_h - sz) * 0.5).max(1.0);
+                                let brc = rect(bx, by_btn, bx + sz, by_btn + sz);
+                                let rr = D2D1_ROUNDED_RECT {
+                                    rect: brc,
+                                    radiusX: sz * 0.5,
+                                    radiusY: sz * 0.5,
+                                };
+                                let hovered = active_sub == Some(i as u8);
+                                if is_play {
+                                    let fill = dc.CreateSolidColorBrush(
+                                        &color_rgba(
+                                            accent_rgb.0,
+                                            accent_rgb.1,
+                                            accent_rgb.2,
+                                            if hovered { 1.0 } else { 0.90 },
+                                        ),
+                                        None,
+                                    )?;
+                                    dc.FillRoundedRectangle(&rr, &fill);
+                                    let glyph_rc = if !hint.playing {
+                                        rect(brc.left + 1.0, brc.top, brc.right + 1.0, brc.bottom)
+                                    } else {
+                                        brc
+                                    };
+                                    draw_glyph(glyph, glyph_rc, 12.0, (0xff, 0xff, 0xff), 0.98)?;
+                                } else {
+                                    let alpha = match (hovered, is_dark) {
+                                        (true, true) => 0.18,
+                                        (true, false) => 0.12,
+                                        (false, true) => 0.08,
+                                        (false, false) => 0.06,
+                                    };
+                                    let fill = dc.CreateSolidColorBrush(
+                                        &if is_dark {
+                                            color_rgba(0xff, 0xff, 0xff, alpha)
+                                        } else {
+                                            color_rgba(0x00, 0x00, 0x00, alpha)
+                                        },
+                                        None,
+                                    )?;
+                                    dc.FillRoundedRectangle(&rr, &fill);
+                                    draw_glyph(glyph, brc, 11.0, pal.text_primary, 0.92)?;
+                                }
                             }
-                            let glyph_col = if i == 1 && hint.playing {
-                                accent_rgb
-                            } else {
-                                pal.text_primary
-                            };
-                            draw_glyph(glyph, brc, if i == 1 { 12.0 } else { 10.5 }, glyph_col, 0.95)?;
+                        } else {
+                            let btns: [(f32, f32, &str, bool); 3] = [
+                                (controls_l, 25.0, "\u{E892}", false),
+                                (controls_l + 27.0, 27.0, play_glyph, true),
+                                (controls_l + 56.0, 25.0, "\u{E893}", false),
+                            ];
+                            for (i, (bx, bw, glyph, has_base_bg)) in btns.iter().enumerate() {
+                                let control_h = bh.min(top_band_h.max(16.0));
+                                let control_y = ((top_band_h - control_h) * 0.5).max(2.0);
+                                let brc = rect(*bx, control_y, bx + bw, control_y + control_h);
+                                let rr = D2D1_ROUNDED_RECT { rect: brc, radiusX: 7.0, radiusY: 7.0 };
+                                if i == 1 && hint.playing {
+                                    let accent_fill = dc.CreateSolidColorBrush(
+                                        &color_rgba(accent_rgb.0, accent_rgb.1, accent_rgb.2, 0.22),
+                                        None,
+                                    )?;
+                                    dc.FillRoundedRectangle(&rr, &accent_fill);
+                                } else if active_sub == Some(i as u8) {
+                                    let hb = dc.CreateSolidColorBrush(
+                                        &if is_dark { color_rgba(0xff, 0xff, 0xff, 0.16) } else { color_rgba(0x00, 0x00, 0x00, 0.11) },
+                                        None,
+                                    )?;
+                                    dc.FillRoundedRectangle(&rr, &hb);
+                                } else if *has_base_bg {
+                                    dc.FillRoundedRectangle(&rr, &surf_sel_b);
+                                }
+                                let glyph_col = if i == 1 && hint.playing {
+                                    accent_rgb
+                                } else {
+                                    pal.text_primary
+                                };
+                                draw_glyph(glyph, brc, if i == 1 { 12.0 } else { 10.5 }, glyph_col, 0.95)?;
+                            }
                         }
                     }
                 }
