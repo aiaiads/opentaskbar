@@ -1058,8 +1058,7 @@ pub fn refresh_media_session(cache: &Arc<Mutex<MediaSessionSnapshot>>, force: bo
                             .map(|s| s.to_string())
                             .is_ok_and(|src| !src.is_empty() && src == previous.source_app_id);
                         if same_source && !previous.title.is_empty() {
-                            let mut snapshot =
-                                guard.0.lock().unwrap_or_else(|e| e.into_inner());
+                            let mut snapshot = guard.0.lock().unwrap_or_else(|e| e.into_inner());
                             if snapshot.refresh_generation == previous.refresh_generation {
                                 snapshot.session_query_failed_at(Instant::now());
                             }
