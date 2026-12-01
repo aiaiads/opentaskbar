@@ -6,6 +6,13 @@
 #![allow(clippy::map_unwrap_or)]
 use crate::dock::*;
 
+/// Foreground is live state, not a property of a cached enumeration.
+fn refresh_foreground_flags(windows: &mut [RunningWindow], foreground: usize) {
+    for window in windows {
+        window.is_foreground = foreground != 0 && window.hwnd == foreground;
+    }
+}
+
 impl DockState {
     pub(crate) fn sync_slots(&mut self, animate_closes: bool) -> bool {
         if self.drag.is_some() {
@@ -62,9 +69,7 @@ impl DockState {
         // Read the live HWND on every reconciliation, even when reusing the cache.
         // SAFETY: GetForegroundWindow only reads the current foreground HWND.
         let foreground = unsafe { GetForegroundWindow() } as usize;
-        for window in &mut self.running_windows {
-            window.is_foreground = window.hwnd == foreground;
-        }
+        refresh_foreground_flags(&mut self.running_windows, foreground);
         let mut next = build_slots_for(
             &self.pins,
             &self.running_windows,
@@ -83,17 +88,17 @@ impl DockState {
             );
         }
         let len_changed = next.len() != self.slots.len();
-        let mut indicator_or_state_changed = false;
+        // Detect indicator changes independently of structural changes: an earlier
+        // changed slot (or a changed length) must not short-circuit the animation wake.
+        let indicator_or_state_changed = next.iter().zip(&self.slots).any(|(a, b)| {
+            a.is_foreground != b.is_foreground
+                || a.windows.is_empty() != b.windows.is_empty()
+                || a.attention_active != b.attention_active
+        });
         let changed = len_changed
+            || indicator_or_state_changed
             || next.iter().zip(self.slots.iter()).any(|(a, b)| {
-                let ind_changed = a.is_foreground != b.is_foreground
-                    || a.windows.is_empty() != b.windows.is_empty()
-                    || a.attention_active != b.attention_active;
-                if ind_changed {
-                    indicator_or_state_changed = true;
-                }
                 a.key != b.key
-                    || ind_changed
                     || a.windows.len() != b.windows.len()
                     || a.open_started != b.open_started
                     || a.close_started != b.close_started
@@ -155,7 +160,8 @@ impl DockState {
             self.update_hovered_index_from_mouse();
             self.sync_preview_hover();
         }
-        if indicator_or_state_changed
+        if len_changed
+            || indicator_or_state_changed
             || self.slots.iter().any(|slot| {
                 slot.close_started.is_some()
                     || slot.open_started.is_some()
@@ -1412,5 +1418,44 @@ impl DockState {
         if self.fisheye_shift.abs() < 0.05 {
             self.fisheye_shift = 0.0;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn window(hwnd: usize, is_foreground: bool) -> RunningWindow {
+        RunningWindow {
+            hwnd,
+            pid: 1,
+            title: String::new(),
+            exe_path: String::new(),
+            aumid: String::new(),
+            is_foreground,
+        }
+    }
+
+    #[test]
+    fn live_focus_overrides_stale_snapshot_flags() {
+        let mut windows = [window(10, true), window(20, false)];
+        refresh_foreground_flags(&mut windows, 20);
+        assert!(!windows[0].is_foreground);
+        assert!(windows[1].is_foreground);
+
+        refresh_foreground_flags(&mut windows, 10);
+        assert!(windows[0].is_foreground);
+        assert!(!windows[1].is_foreground);
+    }
+
+    #[test]
+    fn untracked_or_empty_foreground_clears_all_flags() {
+        let mut windows = [window(10, true), window(20, false)];
+        refresh_foreground_flags(&mut windows, 99);
+        assert!(windows.iter().all(|window| !window.is_foreground));
+
+        refresh_foreground_flags(&mut windows, 20);
+        refresh_foreground_flags(&mut windows, 0);
+        assert!(windows.iter().all(|window| !window.is_foreground));
     }
 }
