@@ -50,54 +50,6 @@ pub(crate) fn drag_reorder_target(
     idx
 }
 
-/// Reorders visible dock widgets by moving `from_index` to `to_index`, ensuring every
-/// visible widget is recorded in canonical form and preserving non-visible entries after them.
-#[must_use]
-pub(crate) fn reorder_widgets_in_order(
-    visible: &[&str],
-    existing_order: &[String],
-    from_index: usize,
-    to_index: usize,
-) -> Option<Vec<String>> {
-    if from_index >= visible.len() || to_index >= visible.len() || from_index == to_index {
-        return None;
-    }
-    let mut moved: Vec<&str> = visible.to_vec();
-    let item = moved.remove(from_index);
-    moved.insert(to_index, item);
-    let mut out: Vec<String> = moved
-        .iter()
-        .map(|id| settings::canonical_widget_setting_id(id))
-        .collect();
-    for entry in existing_order {
-        if !out.iter().any(|id| layout::widget_order_matches(id, entry)) {
-            out.push(entry.clone());
-        }
-    }
-    Some(out)
-}
-
-/// Reorders non-empty `stack_folders` by moving `from_index` to `to_index`.
-#[must_use]
-pub(crate) fn reorder_stack_folders(
-    folders: &[String],
-    from_index: usize,
-    to_index: usize,
-) -> Option<Vec<String>> {
-    let mut active: Vec<String> = folders
-        .iter()
-        .map(|p| p.trim())
-        .filter(|p| !p.is_empty())
-        .map(str::to_owned)
-        .collect();
-    if from_index >= active.len() || to_index >= active.len() || from_index == to_index {
-        return None;
-    }
-    let item = active.remove(from_index);
-    active.insert(to_index, item);
-    Some(active)
-}
-
 impl DockState {
     pub(crate) fn handle_mouse_move(&mut self, mx: f32, my: f32) {
         if !self.tracking_mouse {
@@ -191,21 +143,19 @@ impl DockState {
                 wdrag.active = true;
                 self.hovered_widget = None;
                 self.hovered_widget_sub = None;
+                self.hover_mouse_x = None;
+                self.hovered_idx = None;
+                self.hovered_shell = None;
+                self.hovered_stack = None;
+                self.stack_hover_x = None;
                 self.pressed_widget = None;
                 self.cancel_widget_hover();
                 self.hover_capture_id = None;
                 let _ = self.widget_runtime.hover.end_slider_capture(Instant::now());
             }
             if wdrag.active {
-                let (_, _, wrects) = self.right_widget_rects_dips();
-                let spans: Vec<(f32, f32)> = wrects
-                    .iter()
-                    .map(|(_, (l, _, r, _))| (*l, (r - l).max(1.0)))
-                    .collect();
-                let pointer_center = mx - wdrag.grab_offset_x;
-                wdrag.to_index =
-                    drag_reorder_target(&spans, pointer_center, wdrag.to_index, DRAG_THRESHOLD_PX);
                 self.widget_drag = Some(wdrag);
+                self.update_content_order_drag(mx);
                 self.update_visuals();
             } else {
                 self.widget_drag = Some(wdrag);
@@ -222,17 +172,13 @@ impl DockState {
                 self.pressed_stack = None;
                 self.stack_hover_x = None;
                 self.hover_mouse_x = None;
-                self.fisheye_anchor_x = None;
                 self.hovered_idx = None;
                 self.cancel_widget_hover();
                 self.ensure_animation();
             }
             if sdrag.active {
-                let spans = self.rest_stack_spans_dips();
-                let pointer_center = mx - sdrag.grab_offset_x;
-                sdrag.to_index =
-                    drag_reorder_target(&spans, pointer_center, sdrag.to_index, DRAG_THRESHOLD_PX);
                 self.stack_drag = Some(sdrag);
+                self.update_content_order_drag(mx);
                 self.update_visuals();
             } else {
                 self.stack_drag = Some(sdrag);
@@ -311,7 +257,6 @@ impl DockState {
             self.stack_hover_x = None;
             if magnifies {
                 self.begin_hover_session();
-                self.fisheye_anchor_x = Some(mx);
             }
             // Shell hover feeds the same fisheye pointer as app icons: the shell
             // glyphs then magnify around the pointer instead of staying at 1.0.
@@ -344,7 +289,6 @@ impl DockState {
                 self.hovered_shell = None;
                 self.begin_hover_session();
                 self.hover_mouse_x = Some(mx);
-                self.fisheye_anchor_x = Some(mx);
                 self.hovered_idx = None;
                 self.sync_preview_hover();
             }
@@ -454,7 +398,6 @@ impl DockState {
             // Freeze the resting layout for this hover session (P0-3/P1-5).
             self.begin_hover_session();
             self.hover_mouse_x = Some(mx);
-            self.fisheye_anchor_x = Some(mx);
             self.update_hovered_index_from_mouse();
             if self.hovered_idx != prev_idx {
                 self.sync_preview_hover();
@@ -468,7 +411,6 @@ impl DockState {
             self.hovered_shell = None;
             self.hover_mouse_x = None;
             self.hovered_idx = None;
-            self.fisheye_anchor_x = None;
             self.hover_rest_sm = None;
             self.sync_preview_hover();
             self.ensure_animation();
@@ -731,8 +673,8 @@ impl DockState {
                     grab_offset_x: mx - (l + r) * 0.5,
                     active: false,
                     from_index: index,
-                    to_index: index,
                 });
+                self.begin_content_order_drag(layout::ContentItem::Stack(index), mx);
             }
             self.ensure_animation();
             self.update_visuals();
@@ -766,18 +708,15 @@ impl DockState {
             .copied()
         {
             self.pressed_widget = Some(wid);
-            if self.widget_visuals.len() > 1
-                && let Some(from_index) = self.widget_visuals.iter().position(|wv| wv.id == wid)
-            {
+            if let Some(from_index) = self.widget_visuals.iter().position(|wv| wv.id == wid) {
                 self.widget_drag = Some(WidgetDragState {
-                    widget_id: wid,
                     origin_x: mx,
                     current_x: mx,
                     grab_offset_x: mx - (rc.0 + rc.2) * 0.5,
                     active: false,
                     from_index,
-                    to_index: from_index,
                 });
+                self.begin_content_order_drag(layout::ContentItem::Widget(from_index), mx);
             }
             // Explicit click wins over the post-flyout suppression window.
             self.widget_runtime.hover.clear_suppression();
@@ -805,6 +744,7 @@ impl DockState {
                 merge_candidate: None,
                 merge_target: None,
             });
+            self.begin_content_order_drag(layout::ContentItem::App(idx), mx);
             self.ensure_animation();
             self.update_visuals();
         }
@@ -958,17 +898,12 @@ impl DockState {
         if let Some(sdrag) = sdrag
             && sdrag.active
         {
-            if let Some(reordered) = reorder_stack_folders(
-                &self.settings.stack_folders,
-                sdrag.from_index,
-                sdrag.to_index,
-            ) {
-                self.settings.stack_folders = reordered;
-                self.save_and_reload_settings();
-            } else {
-                self.update_visuals();
-            }
+            self.finish_content_order_drag(sdrag.current_x - sdrag.grab_offset_x);
+            self.update_visuals();
             return;
+        }
+        if pressed_stack.is_some() {
+            self.cancel_content_order_drag();
         }
         if let Some(index) = pressed_stack {
             if self.animations_effective()
@@ -1067,19 +1002,12 @@ impl DockState {
                 wv.set_chip_opacity(1.0);
                 wv.bg.hide();
             }
-            let visible: Vec<&'static str> = self.widget_visuals.iter().map(|wv| wv.id).collect();
-            if let Some(reordered) = reorder_widgets_in_order(
-                &visible,
-                &self.settings.widget_order,
-                wdrag.from_index,
-                wdrag.to_index,
-            ) {
-                self.settings.widget_order = reordered;
-                self.save_and_reload_settings();
-            } else {
-                self.update_visuals();
-            }
+            self.finish_content_order_drag(wdrag.current_x - wdrag.grab_offset_x);
+            self.update_visuals();
             return;
+        }
+        if pressed_widget.is_some() {
+            self.cancel_content_order_drag();
         }
         if let Some(wid) = pressed_widget {
             self.update_visuals();
@@ -1326,6 +1254,18 @@ impl DockState {
             self.pressed_stack = None;
             cancelled = true;
         }
+        if self.drag.take().is_some() {
+            self.pressed_idx = None;
+            self.drag_hover_started = None;
+            unsafe {
+                let _ = KillTimer(self.hwnd as HWND, TIMER_DRAG_HOVER);
+                let _ = KillTimer(self.hwnd as HWND, TIMER_DRAG_MERGE);
+            }
+            cancelled = true;
+        }
+        if cancelled {
+            self.cancel_content_order_drag();
+        }
         cancelled
     }
 
@@ -1492,7 +1432,7 @@ mod tests;
 
 #[cfg(test)]
 mod drag_reorder_tests {
-    use super::{drag_reorder_target, reorder_stack_folders, reorder_widgets_in_order};
+    use super::drag_reorder_target;
 
     #[test]
     fn drag_reorder_target_respects_hysteresis_on_variable_width_widgets() {
@@ -1509,31 +1449,23 @@ mod drag_reorder_tests {
     }
 
     #[test]
-    fn reorder_widgets_populates_missing_visible_and_preserves_hidden() {
-        let visible = ["clock", "stats", "audio"];
-        let existing = vec!["Weather".to_owned(), "Clock".to_owned()];
-        let next = reorder_widgets_in_order(&visible, &existing, 0, 2)
-            .expect("moving index 0 -> 2 produces an updated order");
-        assert_eq!(next, vec!["SystemStats", "Audio", "Clock", "Weather"]);
-        assert_eq!(reorder_widgets_in_order(&visible, &existing, 1, 1), None);
-    }
-
-    #[test]
-    fn reorder_stack_folders_moves_entry_and_ignores_noop() {
-        let folders = vec![
-            r"C:\Downloads".to_owned(),
-            r"C:\Desktop".to_owned(),
-            r"C:\Docs".to_owned(),
+    fn mixed_reorder_keeps_hidden_entries_and_persists_both_directions() {
+        let visible = vec![
+            "app:a".to_owned(),
+            "stack:folder".to_owned(),
+            "widget:Clock".to_owned(),
         ];
+        let saved = vec!["widget:Weather".to_owned(), "app:a".to_owned()];
+        let moved = crate::dock::layout::move_visible_item(&saved, &visible, "stack:folder", 3);
         assert_eq!(
-            reorder_stack_folders(&folders, 2, 0),
-            Some(vec![
-                r"C:\Docs".to_owned(),
-                r"C:\Downloads".to_owned(),
-                r"C:\Desktop".to_owned(),
-            ])
+            moved,
+            ["widget:Weather", "app:a", "widget:Clock", "stack:folder"]
         );
-        assert_eq!(reorder_stack_folders(&folders, 1, 1), None);
+        let moved = crate::dock::layout::move_visible_item(&moved, &visible, "stack:folder", 0);
+        assert_eq!(
+            moved,
+            ["widget:Weather", "stack:folder", "app:a", "widget:Clock"]
+        );
     }
 
     #[test]
