@@ -31,9 +31,8 @@ use super::geometry::{
 use super::model::{
     ANCHOR_ATTEMPT, ANCHOR_VALID, ANCHORED, ANCHORED_HWND, ATTEMPT_DELAY_MS, ATTEMPTS, Anchor,
     CONTROL_CENTER_ATTEMPTS, CONTROL_CENTER_DELAY_MS, CONTROL_CENTER_REASSERT_MS, FlyoutKind,
-    PANEL_REANCHOR_CHECK_INTERVAL, SEARCH_ATTEMPTS, SEARCH_DELAY_MS,
-    SEARCH_REANCHOR_CHECK_INTERVAL, SEARCH_REANCHOR_RETRY_INTERVAL, SEARCH_SETTLE_DELAY_MS,
-    SEARCH_SETTLE_FRAMES, SETTLE_DELAY_MS, SETTLE_FRAMES,
+    SEARCH_ATTEMPTS, SEARCH_DELAY_MS, SEARCH_REANCHOR_CHECK_INTERVAL,
+    SEARCH_REANCHOR_RETRY_INTERVAL, SEARCH_SETTLE_DELAY_MS, SEARCH_SETTLE_FRAMES,
 };
 use super::state::{
     bump_generation, cancelled, clear_anchor_state, generation_for, is_enabled, mark_closed,
@@ -179,11 +178,9 @@ impl Drop for PendingGuard {
 /// Journals a settled original rect. The second sample prevents an entrance
 /// animation frame from being recorded; `flyout_writer::remember` enforces the
 /// >= 100x100 size gate.
-fn journal_original(hwnd: usize, pid: u32, canvas: bool, work: Anchor) {
+fn journal_original(hwnd: usize, pid: u32, canvas: bool, work: Anchor) -> Option<Position> {
     thread::sleep(Duration::from_millis(30));
-    let Some(rect) = window_rect(hwnd) else {
-        return;
-    };
+    let rect = window_rect(hwnd)?;
     let width = rect.right - rect.left;
     let height = rect.bottom - rect.top;
     let (left, top) = if canvas {
@@ -192,6 +189,7 @@ fn journal_original(hwnd: usize, pid: u32, canvas: bool, work: Anchor) {
         (rect.left, rect.top)
     };
     flyout_writer::remember(hwnd, pid, left, top, width, height);
+    Some((left, top))
 }
 fn flyout_worker(
     kind: FlyoutKind,
@@ -259,74 +257,26 @@ fn start_worker(
         let canvas = is_full_screen_canvas(width, work.width());
         // Journal the *original* settled position before the first move. The
         // writer rejects rects smaller than 100x100 (animation frames).
-        journal_original(hwnd, pid, canvas, work);
+        let fallback_original = if canvas {
+            (work.left, work.top)
+        } else {
+            (rect.left, rect.top)
+        };
+        let original = journal_original(hwnd, pid, canvas, work).unwrap_or(fallback_original);
 
-        let dpi = dpi_for(hwnd);
-        let (x, y) = compute_target(anchor, width, height, work, edge, dpi);
+        // The Windows 11 HWND is a canvas, not the actual Start panel.
+        // Never move it to a nominal origin and then chase its visible panel.
+        // The bounded placement pass below measures the actual panel first.
         if cancelled(FlyoutKind::Start, token, writer_token) || !is_valid_hwnd(hwnd) {
             return;
         }
-        if !apply_position(hwnd, x, y) {
-            continue;
-        }
-        for _ in 0..SETTLE_FRAMES {
-            thread::sleep(Duration::from_millis(SETTLE_DELAY_MS));
-            if cancelled(FlyoutKind::Start, token, writer_token) || !is_valid_hwnd(hwnd) {
-                return;
-            }
-            apply_position(hwnd, x, y);
-        }
-        // Explorer can re-assert its own Z-order/position right after the
-        // entrance transition; one final move wins that race.
-        if cancelled(FlyoutKind::Start, token, writer_token)
-            || !is_valid_hwnd(hwnd)
-            || !apply_position(hwnd, x, y)
-        {
-            return;
-        }
-        {
-            let _queue = reposition_queue(FlyoutKind::Start);
-            if !set_anchored(hwnd, token, writer_token) {
-                return;
-            }
-        }
-        log::result(
-            "StartAnchor",
-            "anchored",
-            true,
-            true,
-            &[
-                ("hwnd", format!("{hwnd:#x}")),
-                ("x", x.to_string()),
-                ("y", y.to_string()),
-                (
-                    "anchor",
-                    format!(
-                        "{},{},{},{}",
-                        anchor.left, anchor.top, anchor.right, anchor.bottom
-                    ),
-                ),
-                (
-                    "work",
-                    format!("{},{},{},{}", work.left, work.top, work.right, work.bottom),
-                ),
-                (
-                    "window",
-                    format!("{},{},{},{}", width, height, rect.left, rect.top),
-                ),
-                ("dpi", dpi.to_string()),
-                ("canvas", canvas.to_string()),
-                (
-                    "panel_source",
-                    if canvas {
-                        "nominal".to_owned()
-                    } else {
-                        "window".to_owned()
-                    },
-                ),
-            ],
-        );
-        monitor_while_open(hwnd, token, writer_token, anchor, edge, work);
+        let placement = StartPlacement {
+            anchor,
+            edge,
+            work,
+            original,
+        };
+        monitor_while_open(hwnd, token, writer_token, placement);
         return;
     }
     let still_current = {
@@ -408,71 +358,247 @@ fn visible_start_panel_rect(automation: &IUIAutomation, hwnd: usize, host: RECT)
     }
     best.map(|(rect, _)| rect)
 }
-/// Keeps `is_anchored()` honest: once the Start flyout closes (or its handle is
-/// recycled), the flag drops without needing a callback from the app crate.
-fn monitor_while_open(
+// The correction budget belongs to one open session, not to a timer tick.
+// Stable observations prevent delayed UIA rectangles from accumulating a
+// relative displacement. Never chase Explorer for the lifetime of Start.
+const START_PLACEMENT_TIMEOUT: Duration = Duration::from_secs(3);
+const START_PLACEMENT_POLL_INTERVAL: Duration = Duration::from_millis(40);
+const MONITOR_POLL_INTERVAL: Duration = Duration::from_millis(100);
+const START_CORRECTION_LIMIT: u8 = 3;
+const START_POSITION_TOLERANCE: u32 = 2;
+
+type Position = (i32, i32);
+
+fn positions_near(a: Position, b: Position) -> bool {
+    a.0.abs_diff(b.0) <= START_POSITION_TOLERANCE && a.1.abs_diff(b.1) <= START_POSITION_TOLERANCE
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Correction {
+    Wait,
+    Move(Position),
+    Aligned,
+    Exhausted,
+}
+
+#[derive(Default)]
+struct CorrectionBudget {
+    previous: Option<(Position, Position)>,
+    moves: u8,
+}
+
+impl CorrectionBudget {
+    fn observe(&mut self, current: Position, target: Position) -> Correction {
+        let stable =
+            self.previous
+                .replace((current, target))
+                .is_some_and(|(old_current, old_target)| {
+                    positions_near(old_current, current) && positions_near(old_target, target)
+                });
+        if !stable {
+            return Correction::Wait;
+        }
+        if positions_near(current, target) {
+            return Correction::Aligned;
+        }
+        if self.moves >= START_CORRECTION_LIMIT {
+            return Correction::Exhausted;
+        }
+        self.moves += 1;
+        // A subsequent correction requires two fresh observations after the move.
+        self.previous = None;
+        Correction::Move(target)
+    }
+}
+
+#[derive(Clone, Copy)]
+struct StartPlacement {
+    anchor: Anchor,
+    edge: DockEdge,
+    work: Anchor,
+    original: Position,
+}
+
+fn start_target(
+    automation: Option<&IUIAutomation>,
+    hwnd: usize,
+    host: RECT,
+    placement: StartPlacement,
+) -> Option<Position> {
+    let width = host.right - host.left;
+    let height = host.bottom - host.top;
+    let dpi = dpi_for(hwnd);
+    let StartPlacement {
+        anchor, edge, work, ..
+    } = placement;
+    if !is_full_screen_canvas(width, work.width()) {
+        return Some(compute_target(anchor, width, height, work, edge, dpi));
+    }
+
+    let panel = visible_start_panel_rect(automation?, hwnd, host)?;
+    // UIA and GetWindowRect are separate cross-process reads. Reject a sample
+    // if the HWND moved during measurement or the panel is outside its canvas.
+    let after = window_rect(hwnd)?;
+    if (host.left, host.top, host.right, host.bottom)
+        != (after.left, after.top, after.right, after.bottom)
+        || panel.left < host.left
+        || panel.top < host.top
+        || panel.right > host.right
+        || panel.bottom > host.bottom
+    {
+        return None;
+    }
+    let (x, y) = visible_start_panel_target(
+        anchor,
+        panel.right - panel.left,
+        panel.bottom - panel.top,
+        work,
+        edge,
+        dpi,
+    );
+    Some((
+        host.left.saturating_add(x.saturating_sub(panel.left)),
+        host.top.saturating_add(y.saturating_sub(panel.top)),
+    ))
+}
+
+/// Complete the attempt only after observing a stable, aligned panel. A
+/// successful SetWindowPos alone does not establish that Start is aligned.
+fn finish_start_placement(
     hwnd: usize,
     token: u64,
     writer_token: u64,
-    anchor: Anchor,
-    edge: DockEdge,
-    mut work: Anchor,
-) {
+    aligned: bool,
+    moves: u8,
+) -> bool {
+    let _queue = reposition_queue(FlyoutKind::Start);
+    if cancelled(FlyoutKind::Start, token, writer_token) {
+        return false;
+    }
+    if aligned {
+        if !set_anchored(hwnd, token, writer_token) {
+            return false;
+        }
+        ANCHOR_ATTEMPT.store(false, Ordering::Release);
+    } else {
+        clear_anchor_state();
+    }
+    let pos = window_rect(hwnd).map_or_else(
+        || "unknown".to_owned(),
+        |rect| format!("{},{}", rect.left, rect.top),
+    );
+    log::result(
+        "StartAnchor",
+        "placement-verified",
+        aligned,
+        aligned,
+        &[
+            ("hwnd", format!("{hwnd:#x}")),
+            ("moves", moves.to_string()),
+            ("pos", pos),
+        ],
+    );
+    true
+}
+
+/// After the bounded positioning pass, only monitor liveness and Search.
+/// The Start host is never moved again until a new open session is scheduled.
+fn monitor_while_open(hwnd: usize, token: u64, writer_token: u64, placement: StartPlacement) {
+    let StartPlacement {
+        anchor,
+        edge,
+        mut work,
+        original,
+    } = placement;
     let _apartment = AutomationApartment::initialize();
-    let automation = _apartment.as_ref().and_then(|_| {
+    let mut automation = _apartment.as_ref().and_then(|_| {
         // SAFETY: COM is initialized on this monitor thread.
         unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }.ok()
     });
+    let deadline = Instant::now() + START_PLACEMENT_TIMEOUT;
+    let mut budget = CorrectionBudget::default();
+    let mut positioning = true;
+    let mut first_tick = true;
     let mut misses = 0u8;
     let mut last_search_hwnd = 0usize;
     let mut last_search_reanchor = None;
     let mut next_search_check = Instant::now();
     let mut next_panel_check = Instant::now();
     loop {
-        thread::sleep(Duration::from_millis(100));
+        if first_tick {
+            first_tick = false;
+        } else {
+            thread::sleep(if positioning {
+                START_PLACEMENT_POLL_INTERVAL
+            } else {
+                MONITOR_POLL_INTERVAL
+            });
+        }
         if cancelled(FlyoutKind::Start, token, writer_token) {
             return;
         }
         if is_valid_hwnd(hwnd) {
             misses = 0;
             let now = Instant::now();
-            if now >= next_panel_check {
-                next_panel_check = now + PANEL_REANCHOR_CHECK_INTERVAL;
+            if positioning && now >= next_panel_check {
+                next_panel_check = now + START_PLACEMENT_POLL_INTERVAL;
                 work = work_area(anchor);
-                if let Some(host) = window_rect(hwnd) {
-                    let width = host.right - host.left;
-                    let height = host.bottom - host.top;
-                    let dpi = dpi_for(hwnd);
-                    let (mut x, mut y) = compute_target(anchor, width, height, work, edge, dpi);
-                    if is_full_screen_canvas(width, work.width())
-                        && let Some(panel) = automation
-                            .as_ref()
-                            .and_then(|uia| visible_start_panel_rect(uia, hwnd, host))
-                    {
-                        // Move the visible panel, not the full monitor-sized host.
-                        let panel_width = panel.right.saturating_sub(panel.left);
-                        let panel_height = panel.bottom.saturating_sub(panel.top);
-                        let (panel_x, panel_y) = visible_start_panel_target(
-                            anchor,
-                            panel_width,
-                            panel_height,
-                            work,
-                            edge,
-                            dpi,
-                        );
-                        x = host.left.saturating_add(panel_x.saturating_sub(panel.left));
-                        y = host.top.saturating_add(panel_y.saturating_sub(panel.top));
+                let correction = if now >= deadline {
+                    Correction::Exhausted
+                } else if let Some(host) = window_rect(hwnd)
+                    && let Some(target) = start_target(
+                        automation.as_ref(),
+                        hwnd,
+                        host,
+                        StartPlacement { work, ..placement },
+                    )
+                {
+                    budget.observe((host.left, host.top), target)
+                } else {
+                    budget.previous = None;
+                    Correction::Wait
+                };
+                if cancelled(FlyoutKind::Start, token, writer_token) || !is_valid_hwnd(hwnd) {
+                    return;
+                }
+                // A slow UIA request may have consumed the remaining budget.
+                let correction = if Instant::now() >= deadline {
+                    Correction::Exhausted
+                } else {
+                    correction
+                };
+                match correction {
+                    Correction::Wait => {}
+                    Correction::Move((x, y)) => {
+                        if !apply_position(hwnd, x, y) {
+                            log::result(
+                                "StartAnchor",
+                                "move-failed",
+                                false,
+                                false,
+                                &[
+                                    ("hwnd", format!("{hwnd:#x}")),
+                                    ("x", x.to_string()),
+                                    ("y", y.to_string()),
+                                    ("moves", budget.moves.to_string()),
+                                ],
+                            );
+                        }
                     }
-                    // UIA may transiently be unavailable; keep the last horizontal
-                    // placement instead of snapping the canvas back to the center.
-                    else if is_full_screen_canvas(width, work.width()) {
-                        x = host.left;
-                    }
-                    if cancelled(FlyoutKind::Start, token, writer_token) {
-                        return;
-                    }
-                    if (host.left, host.top) != (x, y) {
-                        apply_position(hwnd, x, y);
+                    Correction::Aligned | Correction::Exhausted => {
+                        let aligned = correction == Correction::Aligned;
+                        if !aligned
+                            && budget.moves > 0
+                            && !apply_position(hwnd, original.0, original.1)
+                        {
+                            log::info("StartAnchor rollback SetWindowPos failed.");
+                        }
+                        if !finish_start_placement(hwnd, token, writer_token, aligned, budget.moves)
+                        {
+                            return;
+                        }
+                        positioning = false;
+                        automation = None;
                     }
                 }
             }
@@ -648,4 +774,34 @@ fn control_center_worker(
         return;
     }
     log::result("ControlCenterAnchor", "window-not-found", false, false, &[]);
+}
+
+#[cfg(test)]
+mod correction_tests {
+    use super::*;
+
+    #[test]
+    fn correction_requires_stable_samples_and_accepts_pixel_jitter() {
+        let mut budget = CorrectionBudget::default();
+        assert_eq!(budget.observe((0, 0), (100, 50)), Correction::Wait);
+        assert_eq!(budget.observe((0, 0), (300, 50)), Correction::Wait);
+        assert_eq!(
+            budget.observe((0, 0), (300, 50)),
+            Correction::Move((300, 50))
+        );
+        assert_eq!(budget.observe((300, 50), (301, 51)), Correction::Wait);
+        assert_eq!(budget.observe((300, 50), (300, 50)), Correction::Aligned);
+    }
+
+    #[test]
+    fn stale_or_oscillating_measurements_cannot_move_forever() {
+        let mut budget = CorrectionBudget::default();
+        for i in 0..START_CORRECTION_LIMIT {
+            let target = (i32::from(i) * 100 + 100, 0);
+            assert_eq!(budget.observe((0, 0), target), Correction::Wait);
+            assert_eq!(budget.observe((0, 0), target), Correction::Move(target));
+        }
+        assert_eq!(budget.observe((0, 0), (500, 0)), Correction::Wait);
+        assert_eq!(budget.observe((0, 0), (500, 0)), Correction::Exhausted);
+    }
 }
