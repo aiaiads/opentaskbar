@@ -113,16 +113,29 @@ fn async_snapshot_posts_wake_after_delivering_reply() {
     let mut message: MSG = unsafe { std::mem::zeroed() };
     loop {
         // SAFETY: this thread owns the fixture window and message storage.
-        if unsafe { PeekMessageW(&mut message, window.0, SNAPSHOT_READY, SNAPSHOT_READY, PM_REMOVE) }
-            != 0
+        if unsafe {
+            PeekMessageW(
+                &mut message,
+                window.0,
+                SNAPSHOT_READY,
+                SNAPSHOT_READY,
+                PM_REMOVE,
+            )
+        } != 0
         {
             break;
         }
-        assert!(Instant::now() < deadline, "worker did not post snapshot wake");
+        assert!(
+            Instant::now() < deadline,
+            "worker did not post snapshot wake"
+        );
         std::thread::sleep(Duration::from_millis(1));
     }
     assert_eq!(message.message, SNAPSHOT_READY);
-    assert!(rx.try_recv().is_ok(), "reply must be queued before the wake");
+    assert!(
+        rx.try_recv().is_ok(),
+        "reply must be queued before the wake"
+    );
 }
 
 #[test]

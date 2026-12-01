@@ -16,7 +16,10 @@ impl DockState {
     /// app attention blink, and auto-clear on focus.
     pub(crate) fn handle_shell_hook(&mut self, event: usize, target_hwnd: usize) {
         if target_hwnd == 0
-            && !matches!(event, HSHELL_WINDOWACTIVATED_CODE | HSHELL_RUDEAPPACTIVATED_CODE)
+            && !matches!(
+                event,
+                HSHELL_WINDOWACTIVATED_CODE | HSHELL_RUDEAPPACTIVATED_CODE
+            )
         {
             return;
         }
