@@ -604,12 +604,12 @@ pub(crate) fn widget_strip_start(
 /// Use the chip surface's pixel origin and allocation for drawing, hits and anchors.
 pub(crate) fn widget_chip_rects(
     (start_x, pill_top, pill_h): (f32, f32, f32),
+    height: f32,
     gap: f32,
     inserted_start: Option<(usize, f32)>,
     dpi: f32,
     widths: impl Iterator<Item = f32>,
 ) -> impl Iterator<Item = crate::dock::DipRect> {
-    let height = crate::design::widget_height_dips(pill_h);
     let top_px = ((pill_top + (pill_h - height) * 0.5) * dpi).round();
     let bottom = (top_px + (height * dpi).ceil()) / dpi;
     widths.enumerate().scan(start_x, move |x, (index, width)| {
@@ -811,6 +811,7 @@ mod split_island_tests {
         let dpi = 1.25;
         let rects = widget_chip_rects(
             (widget_start, 32.0, 48.0),
+            38.0,
             gap,
             None,
             dpi,
@@ -845,6 +846,36 @@ mod split_island_tests {
             x += width + gap;
         }
         assert_eq!(x, sm.right_anchor_x - tray_w);
+    }
+
+    #[test]
+    fn widget_height_matches_app_cell_across_profiles_and_dpi() {
+        for size in [DockSize::Compact, DockSize::Medium, DockSize::Large] {
+            for dock_scale in [0.75, 1.0, 1.5] {
+                let settings = DockSettings {
+                    size,
+                    dock_scale,
+                    ..DockSettings::default()
+                };
+                let profile = size_profile(&settings);
+                for dpi in [1.0, 1.25, 1.5, 2.0] {
+                    let rect = widget_chip_rects(
+                        (0.0, 0.0, profile.shelf),
+                        profile.cell,
+                        6.0,
+                        None,
+                        dpi,
+                        std::iter::once(80.0),
+                    )
+                    .next()
+                    .expect("widget rect");
+                    assert_eq!(
+                        ((rect.3 - rect.1) * dpi).round(),
+                        (profile.cell * dpi).ceil()
+                    );
+                }
+            }
+        }
     }
 
     #[test]
