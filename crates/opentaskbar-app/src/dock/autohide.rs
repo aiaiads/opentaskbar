@@ -179,12 +179,20 @@ pub(crate) const fn dock_native_window_should_hide(
 
 /// Single authoritative mapping from auto-hide inputs to the desired native HWND
 /// state. Kept pure so the state machine can be tested without a real HWND.
+///
+/// `fullscreen_any_monitor` is `true` when a fullscreen app covers *some* monitor
+/// of the current desktop. It only escalates an already hidden dock's
+/// `Passthrough` to `Hidden`: `WS_EX_TRANSPARENT` is not cross-process
+/// click-through for a topmost layered window, so a visually hidden dock must
+/// remove its HWND whenever a fullscreen app (game/video) could receive the
+/// clicks. It never changes the visual target or own-monitor reveal gating.
 #[must_use]
 pub(crate) const fn native_dock_visibility(
     target_hidden: bool,
     fullscreen_on_own_monitor: bool,
     hide_progress: f32,
     interaction_locked: bool,
+    fullscreen_any_monitor: bool,
 ) -> NativeDockVisibility {
     if dock_native_window_should_hide(
         target_hidden,
@@ -197,6 +205,9 @@ pub(crate) const fn native_dock_visibility(
     // A hidden dock that still holds an interaction grab keeps its HWND
     // interactive until the grab ends, matching `dock_input_transparent`.
     if target_hidden && !interaction_locked {
+        if fullscreen_any_monitor {
+            return NativeDockVisibility::Hidden;
+        }
         return NativeDockVisibility::Passthrough;
     }
     NativeDockVisibility::Interactive
@@ -341,28 +352,9 @@ impl DockState {
         self.cached_anchored.is_some_and(|(_, value)| value)
     }
 
-    /// Monitor whose area the hidden dock removes from cross-process hit testing:
-    /// the dock's own monitor when it hosts the only dock, otherwise every
-    /// monitor while a fullscreen app on *any* monitor suppresses the dock.
-    ///
-    /// `WS_EX_TRANSPARENT` does not produce cross-process click-through for a
-    /// topmost layered window, so `SW_HIDE` is the only reliable path. Limiting
-    /// the check to the dock's own monitor left a `SW_HIDE`-ed dock on another
-    /// monitor next to a fullscreen app (game/video) where it still held its HWND.
-    pub(crate) fn fullscreen_coverage_monitor(&self) -> Option<&MonitorInfo> {
-        if self.all_monitors.len() <= 1 {
-            return Some(&self.monitor);
-        }
-        self.all_monitors
-            .iter()
-            .find(|monitor| win32::is_any_fullscreen_on_monitor(monitor))
-    }
-
-    /// A dock hides for a fullscreen app covering the dock's monitor (or, in a
-    /// multi-monitor setup, a fullscreen app on any monitor, since the hidden
-    /// dock's hit-testing must be removed there too). Scans are throttled with
-    /// the same 1 s budget as the overlap scan and never run from the 200 ms
-    /// revealed-guard tick.
+    /// A dock's *visual* auto-hide input: a fullscreen app covering **only its own**
+    /// monitor. Scans are throttled with the same 1 s budget as the overlap scan
+    /// and never run from the 200 ms revealed-guard tick.
     pub(crate) fn refresh_fullscreen_state(&mut self, now: Instant) {
         if self
             .last_fullscreen_scan
@@ -370,12 +362,47 @@ impl DockState {
         {
             self.last_fullscreen_scan = Some(now);
             let was_hidden = self.fullscreen_on_own_monitor;
-            self.fullscreen_on_own_monitor = self.fullscreen_coverage_monitor().is_some();
+            self.fullscreen_on_own_monitor = win32::is_any_fullscreen_on_monitor(&self.monitor);
             if self.fullscreen_on_own_monitor && !was_hidden {
                 // A modal picker covers the game while its window is alive.
                 window_picker::request_close_all();
             }
+            self.refresh_fullscreen_any_monitor();
         }
+    }
+
+    /// Refreshes the native-only multi-monitor coverage input.
+    ///
+    /// The scan for monitors *other than* this dock's runs only when the dock is
+    /// visually hidden and still holds its HWND (a delayed auto-hide dock), so
+    /// idle multi-monitor cost matches the single-monitor path. Results are kept
+    /// across skipped ticks and refresh at the same 1 s budget; a fullscreen app
+    /// opening on another monitor can therefore delay a hidden dock's native hide
+    /// by at most one interval, and fullscreen exit converges on the next scan.
+    pub(crate) fn refresh_fullscreen_any_monitor(&mut self) {
+        if self.all_monitors.len() <= 1 || self.hwnd == 0 || self.is_suspended() {
+            self.cached_fullscreen_any_monitor = false;
+            return;
+        }
+        let interaction_locked = self.drag.is_some()
+            || self.stack_drag.is_some()
+            || self.widget_drag.is_some()
+            || self.resize_drag.is_some()
+            || self.scroll_pan.is_some();
+        let undecided = !self.target_hidden || interaction_locked || self.hide_progress < 0.99;
+        if undecided {
+            // The dock is visible or interactive: focus must stay per monitor,
+            // so another monitor's fullscreen app is ignored.
+            self.cached_fullscreen_any_monitor = false;
+            return;
+        }
+        // Mode switches can replace the dock HWND; re-hide it rather than leave a
+        // stale `true` behind when the new HWND is visible.
+        self.cached_fullscreen_any_monitor = self.fullscreen_on_own_monitor
+            || self
+                .all_monitors
+                .iter()
+                .any(win32::is_any_fullscreen_on_monitor);
     }
 
     /// Arms the one Win-key grace window. Every producer (low-level hook, direct
@@ -572,6 +599,7 @@ impl DockState {
             self.fullscreen_on_own_monitor,
             self.hide_progress,
             interaction_locked,
+            self.cached_fullscreen_any_monitor && !interaction_locked,
         )
     }
 
@@ -962,7 +990,7 @@ mod tests {
 
         // Steady visible frames: zero Win32 calls.
         for _ in 0..10 {
-            let desired = native_dock_visibility(false, false, 0.0, false);
+            let desired = native_dock_visibility(false, false, 0.0, false, false);
             let corner = show_desktop_corner_should_be_visible(true, false, desired);
             run_reconcile(&mut cache, &mut ops, desired, corner);
         }
@@ -974,7 +1002,7 @@ mod tests {
         // then zero native calls for every subsequent animation frame until >= 0.99.
         for step in 0..20 {
             let progress = step as f32 * 0.049; // 0.0 .. 0.931
-            let desired = native_dock_visibility(true, false, progress, false);
+            let desired = native_dock_visibility(true, false, progress, false, false);
             let corner = show_desktop_corner_should_be_visible(true, false, desired);
             run_reconcile(&mut cache, &mut ops, desired, corner);
         }
@@ -985,7 +1013,7 @@ mod tests {
         // Crosses >= 0.99 threshold: hides dock HWND and Show Desktop corner once,
         // with no redundant style write on Passthrough -> Hidden.
         for progress in [0.99, 1.0, 1.0] {
-            let desired = native_dock_visibility(true, false, progress, false);
+            let desired = native_dock_visibility(true, false, progress, false, false);
             let corner = show_desktop_corner_should_be_visible(true, false, desired);
             run_reconcile(&mut cache, &mut ops, desired, corner);
         }
@@ -995,7 +1023,7 @@ mod tests {
 
         // Edge reveal: clears WS_EX_TRANSPARENT, shows dock HWND and corner once.
         for progress in [1.0, 0.5, 0.0] {
-            let desired = native_dock_visibility(false, false, progress, false);
+            let desired = native_dock_visibility(false, false, progress, false, false);
             let corner = show_desktop_corner_should_be_visible(true, false, desired);
             run_reconcile(&mut cache, &mut ops, desired, corner);
         }
@@ -1013,13 +1041,13 @@ mod tests {
         run_reconcile(
             &mut cache,
             &mut ops,
-            native_dock_visibility(true, false, 0.4, false),
+            native_dock_visibility(true, false, 0.4, false, false),
             true,
         );
         run_reconcile(
             &mut cache,
             &mut ops,
-            native_dock_visibility(false, false, 0.4, false),
+            native_dock_visibility(false, false, 0.4, false, false),
             true,
         );
         assert_eq!(ops.passthrough_calls, vec![true, false]);
@@ -1030,7 +1058,7 @@ mod tests {
         run_reconcile(
             &mut cache,
             &mut ops,
-            native_dock_visibility(true, false, 0.2, false),
+            native_dock_visibility(true, false, 0.2, false, false),
             true,
         );
         assert_eq!(ops.passthrough_calls, vec![true, false, true]);
@@ -1043,14 +1071,14 @@ mod tests {
         let mut ops = MockNativeOps::default();
 
         // Normal auto-hide while interaction locked stays Interactive until unlocked.
-        let locked_hide = native_dock_visibility(true, false, 1.0, true);
+        let locked_hide = native_dock_visibility(true, false, 1.0, true, false);
         assert_eq!(locked_hide, NativeDockVisibility::Interactive);
         run_reconcile(&mut cache, &mut ops, locked_hide, true);
         assert_eq!(ops.hidden_calls, [] as [bool; 0]);
         assert_eq!(ops.passthrough_calls, [] as [bool; 0]);
 
         // Fullscreen overrides even an active interaction lock immediately.
-        let fs_locked = native_dock_visibility(true, true, 0.0, true);
+        let fs_locked = native_dock_visibility(true, true, 0.0, true, false);
         assert_eq!(fs_locked, NativeDockVisibility::Hidden);
         let fs_corner = show_desktop_corner_should_be_visible(true, true, fs_locked);
         assert!(!fs_corner);
@@ -1060,7 +1088,7 @@ mod tests {
 
         // Fullscreen exits while Always auto-hide keeps target_hidden = true at progress 0.5:
         // transitions Hidden -> Passthrough (sets WS_EX_TRANSPARENT before showing).
-        let after_fs_tucking = native_dock_visibility(true, false, 0.5, false);
+        let after_fs_tucking = native_dock_visibility(true, false, 0.5, false, false);
         assert_eq!(after_fs_tucking, NativeDockVisibility::Passthrough);
         let corner_after_fs = show_desktop_corner_should_be_visible(true, false, after_fs_tucking);
         run_reconcile(&mut cache, &mut ops, after_fs_tucking, corner_after_fs);
@@ -1195,6 +1223,186 @@ mod tests {
         assert_eq!(cache_m2.visibility, NativeDockVisibility::Interactive);
         assert_eq!(ops1.hidden_calls, vec![true]);
         assert_eq!(ops2.hidden_calls, [] as [bool; 0]);
+    }
+
+    #[test]
+    fn native_visibility_without_fullscreen_keeps_per_monitor_states() {
+        // Regression guard for #246 multi-monitor leak: the native decision must
+        // not depend on another monitor unless the dock is already visually
+        // hidden. Visible/interactive docks stay interactive.
+        assert_eq!(
+            native_dock_visibility(false, false, 0.0, false, false),
+            NativeDockVisibility::Interactive
+        );
+        // Visually hidden dock, no fullscreen anywhere: WS_EX_TRANSPARENT slide.
+        assert_eq!(
+            native_dock_visibility(true, false, 0.3, false, false),
+            NativeDockVisibility::Passthrough
+        );
+        // Visually hidden and tucked, another monitor has fullscreen: HWND must
+        // leave cross-process hit testing.
+        assert_eq!(
+            native_dock_visibility(true, false, 1.0, false, true),
+            NativeDockVisibility::Hidden
+        );
+        // Another monitor's fullscreen must never touch an interacted dock.
+        assert_eq!(
+            native_dock_visibility(true, false, 1.0, true, true),
+            NativeDockVisibility::Interactive
+        );
+    }
+
+    #[test]
+    fn visual_hidden_state_is_per_monitor() {
+        // Regression guard (#246): the old `fullscreen_coverage_monitor` folded
+        // *any* monitor's fullscreen into this dock's own-monitor flag, tucking
+        // the visible dock next to a game on another display. A dock must see
+        // only its own coverage here.
+        //
+        // Visual auto-hide relies on `fullscreen_on_own_monitor` only. Another
+        // monitor's coverage (the native-only input) must not set it.
+        let mut docks = [false; 2];
+        // Fullscreen only on A: A hides, B stays visible.
+        docks[0] = resolve_auto_hide_should_hide(
+            AutoHideMode::Smart,
+            true,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+        );
+        docks[1] = resolve_auto_hide_should_hide(
+            AutoHideMode::Smart,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+        );
+        assert!(docks[0]);
+        assert!(!docks[1]);
+
+        // Fullscreen moves A -> B.
+        let a_after_move = resolve_auto_hide_should_hide(
+            AutoHideMode::Smart,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+        );
+        let b_after_move = resolve_auto_hide_should_hide(
+            AutoHideMode::Smart,
+            true,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+        );
+        assert!(!a_after_move);
+        assert!(b_after_move);
+
+        // Different auto-hide policies: Smart dock overlapped by a window on A,
+        // Disabled dock on B stays shown even when A has fullscreen.
+        let smart_overlap = resolve_auto_hide_should_hide(
+            AutoHideMode::Smart,
+            false,
+            false,
+            false,
+            false,
+            true,
+            false,
+            false,
+            false,
+        );
+        let disabled_fullscreen_elsewhere = native_dock_visibility(false, false, 0.0, false, true);
+        assert!(smart_overlap);
+        assert_eq!(
+            disabled_fullscreen_elsewhere,
+            NativeDockVisibility::Interactive
+        );
+
+        // Corner and Win-key gating are per monitor as well.
+        assert!(!show_desktop_corner_should_be_visible(
+            true,
+            true,
+            NativeDockVisibility::Hidden
+        ));
+        assert!(show_desktop_corner_should_be_visible(
+            true,
+            false,
+            NativeDockVisibility::Interactive
+        ));
+        // Edge reveal is gated by the dock's own fullscreen only.
+        assert!(!edge_reveal_requested(true, true, true));
+        assert!(edge_reveal_requested(true, true, false));
+        // Win-key overrides fullscreen for the dock whose monitor hosts the game.
+        assert!(!resolve_auto_hide_should_hide(
+            AutoHideMode::Smart,
+            true,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            true,
+        ));
+    }
+
+    #[test]
+    fn coverage_input_is_scoped_to_hidden_docks_and_resets_when_visible() {
+        // The native coverage input must be an input of the hidden dock only.
+        // A visible dock ignores another monitor's fullscreen app entirely, so
+        // ongoing evaluation cannot flip the visual state through it.
+        let visible_elsewhere = native_dock_visibility(false, false, 0.0, false, true);
+        assert_eq!(visible_elsewhere, NativeDockVisibility::Interactive);
+        let visible_own = native_dock_visibility(false, true, 0.0, false, true);
+        assert_eq!(
+            visible_own,
+            NativeDockVisibility::Interactive,
+            "Win-key reveal keeps it interactive"
+        );
+        // Once hidden & tucked, a covered monitor removes the HWND.
+        assert_eq!(
+            native_dock_visibility(true, false, 1.0, false, true),
+            NativeDockVisibility::Hidden
+        );
+        // Fullscreen exit (coverage input back to false) reveals normally again.
+        assert_eq!(
+            native_dock_visibility(true, false, 1.0, false, false),
+            NativeDockVisibility::Hidden,
+            "auto-hide tuck still hides without fullscreen"
+        );
+        assert_eq!(
+            native_dock_visibility(true, false, 0.9, false, false),
+            NativeDockVisibility::Passthrough
+        );
+    }
+
+    #[test]
+    fn native_and_visual_state_are_separate_for_a_delayed_dock() {
+        // A dock that visualizes "hidden" but still slides (Passthrough) must
+        // drop its HWND when another monitor is covered by fullscreen, without
+        // changing its visual target.
+        let center = NativeDockVisibility::Passthrough;
+        assert_ne!(
+            native_dock_visibility(true, false, 0.5, false, true),
+            center,
+            "native and visual visibility must diverge for a hidden dock during fullscreen elsewhere"
+        );
     }
 
     const CROSS_PROC_HELPER_ENV: &str = "OPENTASKBAR_CROSS_PROC_TARGET_RECT";
