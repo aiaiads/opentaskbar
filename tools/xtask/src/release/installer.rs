@@ -12,13 +12,24 @@ fn wix_output(root: &Path, tool: &Path, args: &[&str]) -> Result<String, String>
         .current_dir(root)
         .output()
         .map_err(|error| error.to_string())?;
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     if !output.status.success() {
-        return Err(format!(
-            "WiX failed: {}",
-            String::from_utf8_lossy(&output.stderr)
-        ));
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let detail = if !stderr.trim().is_empty() {
+            stderr.trim()
+        } else {
+            stdout.trim()
+        };
+        return Err(format!("WiX failed ({}): {detail}", output.status));
     }
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    Ok(stdout)
+}
+
+fn has_ui_extension(extensions_output: &str) -> bool {
+    extensions_output.lines().any(|line| {
+        let mut fields = line.split_whitespace();
+        fields.next() == Some("WixToolset.UI.wixext") && fields.next() == Some(WIX_VERSION)
+    })
 }
 
 pub(super) fn resolve_wix(root: &Path, install: bool) -> Result<PathBuf, String> {
@@ -57,11 +68,11 @@ pub(super) fn resolve_wix(root: &Path, install: bool) -> Result<PathBuf, String>
     } else {
         return Err(format!("WiX {WIX_VERSION} required; use --install-tool"));
     };
-    let extensions = wix_output(root, &tool, &["extension", "list", "-g"])?;
-    let installed = extensions.lines().any(|line| {
-        let mut fields = line.split_whitespace();
-        fields.next() == Some("WixToolset.UI.wixext") && fields.next() == Some(WIX_VERSION)
-    });
+    // WiX 5 exits non-zero when the global extension cache is empty on a fresh
+    // runner; treat a non-zero `extension list` as not installed so
+    // `--install-tool` can add `WixToolset.UI.wixext` instead of aborting early.
+    let installed = wix_output(root, &tool, &["extension", "list", "-g"])
+        .is_ok_and(|extensions| has_ui_extension(&extensions));
     if !installed {
         if !install {
             return Err("WiX UI extension missing; use --install-tool".to_owned());
@@ -249,5 +260,12 @@ mod tests {
     #[test]
     fn escapes_rtf_control_characters() {
         assert!(license_rtf("a{b}\\c\n").contains("a\\{b\\}\\\\c\\par "));
+    }
+
+    #[test]
+    fn ui_extension_parser_matches_exact_pinned_version() {
+        assert!(has_ui_extension("WixToolset.UI.wixext 5.0.2\n"));
+        assert!(!has_ui_extension("WixToolset.UI.wixext 5.0.1\n"));
+        assert!(!has_ui_extension(""));
     }
 }
