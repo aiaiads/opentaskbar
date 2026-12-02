@@ -692,13 +692,13 @@ impl Render for SettingsView {
             .bg(rgba(t.surface))
             .border_1()
             .border_color(rgba(if search_focused {
-                t.line_strong
+                t.focus_indicator
             } else {
                 t.border
             }))
             .cursor_text()
             .focus({
-                let ring = t.line_strong;
+                let ring = t.focus_indicator;
                 move |style| style.border_color(rgba(ring))
             })
             .on_click(cx.listener(|this: &mut Self, _, window, cx| {

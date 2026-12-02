@@ -21,7 +21,7 @@ pub fn ios_switch(
     } else {
         theme.text_secondary
     };
-    let focus_border = theme.line_strong;
+    let focus_border = theme.focus_indicator;
 
     div()
         .id(id)
@@ -137,7 +137,7 @@ pub fn button_with_state(
         .flex_shrink_0()
         .when(!enabled, |b| b.opacity(DISABLED_OPACITY).cursor_default())
         .when(enabled, move |b| {
-            let focus = theme.text_primary;
+            let focus = theme.focus_indicator;
             b.cursor_pointer()
                 .tab_index(0)
                 .focus(move |style| style.border_color(rgba(focus)))
@@ -197,7 +197,7 @@ pub fn card_button(
         .cursor_pointer()
         .tab_index(0)
         .focus({
-            let focus = theme.text_primary;
+            let focus = theme.focus_indicator;
             move |s| s.border_color(rgba(focus))
         })
         .hover(move |s| s.bg(rgba(hover)))
@@ -243,7 +243,7 @@ pub fn compact_card_button(
         .cursor_pointer()
         .tab_index(0)
         .focus({
-            let focus = theme.text_primary;
+            let focus = theme.focus_indicator;
             move |s| s.border_color(rgba(focus))
         })
         .hover({
@@ -315,7 +315,7 @@ pub fn segmented_item(
         .cursor_pointer()
         .tab_index(0)
         .focus({
-            let ring = theme.line_strong;
+            let ring = theme.focus_indicator;
             move |style| style.border_color(rgba(ring))
         })
         .hover(move |s| s.bg(rgba(hover_bg)))
@@ -407,7 +407,7 @@ where
                 .border_color(rgba(0))
                 .tab_index(0)
                 .focus({
-                    let ring = theme.line_strong;
+                    let ring = theme.focus_indicator;
                     move |style| style.border_color(rgba(ring))
                 })
                 .on_key_down(
@@ -483,7 +483,7 @@ fn stepper_button(
     on_click: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
 ) -> gpui::Stateful<Div> {
     let hover = theme.surface_hover;
-    let ring = theme.line_strong;
+    let ring = theme.focus_indicator;
     div()
         .id(id)
         .w(px(STEPPER_BUTTON_W))
@@ -582,7 +582,7 @@ pub fn sidebar_nav_item(
         .bg(rgba(bg))
         .tab_index(0)
         .focus({
-            let ring = theme.line_strong;
+            let ring = theme.focus_indicator;
             move |style| style.border_color(rgba(ring))
         })
         .cursor_pointer()

@@ -85,7 +85,7 @@ pub fn dropdown_option_row(
         theme.surface_hover
     };
     let cb = opt.on_select.clone();
-    let ring = theme.line_strong;
+    let ring = theme.focus_indicator;
     let mut left = div()
         .flex()
         .items_center()
@@ -210,7 +210,7 @@ pub fn dropdown_labeled(
         theme.border
     };
     let hover_bg = theme.surface_hover;
-    let ring = theme.line_strong;
+    let ring = theme.focus_indicator;
 
     let mut trigger_left = div()
         .flex()
@@ -339,7 +339,7 @@ pub fn icon_action_menu(
         theme.border
     };
     let hover_bg = theme.surface_hover;
-    let ring = theme.line_strong;
+    let ring = theme.focus_indicator;
     let dot_color = if open {
         theme.accent
     } else {

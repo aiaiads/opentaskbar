@@ -49,7 +49,11 @@ impl SettingsView {
                 if pending.is_empty() {
                     return;
                 }
-                let mut row = div().w_full().flex_shrink_0().flex().gap(px(12.0));
+                let mut row = div()
+                    .w_full()
+                    .flex_shrink_0()
+                    .flex()
+                    .gap(px(widget_card::COLUMN_GAP));
                 for &w in pending.iter() {
                     row = row.child(this.render_widget_card(w, t, is_dark, window, cx));
                 }

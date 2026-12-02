@@ -211,7 +211,7 @@ pub fn searchable_dropdown(
         theme.border
     };
     let hover_bg = theme.surface_hover;
-    let ring = theme.line_strong;
+    let ring = theme.focus_indicator;
 
     let mut trigger_left = div()
         .flex()

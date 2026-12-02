@@ -436,7 +436,7 @@ impl SettingsView {
                 .cursor_pointer()
                 .tab_index(0)
                 .focus({
-                    let ring = t.accent;
+                    let ring = t.focus_indicator;
                     move |style| style.border_color(rgba(ring))
                 })
                 .hover({
