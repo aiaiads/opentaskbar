@@ -214,6 +214,7 @@ pub(crate) struct IslandAtmosphereState {
     elapsed_secs: f32,
     last_tick: Option<Instant>,
     size_dips: (f32, f32),
+    surface: Option<(IDCompositionSurface, u32, u32)>,
     particles: Vec<Particle>,
     splashes: Vec<Splash>,
     meteor: Option<Meteor>,
@@ -230,13 +231,14 @@ impl Default for IslandAtmosphereState {
             elapsed_secs: 0.0,
             last_tick: None,
             size_dips: (0.0, 0.0),
+            surface: None,
             particles: Vec::new(),
             splashes: Vec::new(),
             meteor: None,
-            next_meteor_secs: 3.2,
+            next_meteor_secs: 4.5,
             flash: 0.0,
             flash_stage: 0,
-            next_flash_secs: 2.8,
+            next_flash_secs: 3.5,
         }
     }
 }
@@ -253,6 +255,11 @@ impl IslandAtmosphereState {
     }
 
     pub(crate) fn reset_clock(&mut self) {
+        self.last_tick = None;
+    }
+
+    pub(crate) fn release_surface(&mut self) {
+        self.surface = None;
         self.last_tick = None;
     }
 
@@ -308,20 +315,21 @@ impl IslandAtmosphereState {
                 ..
             } => {
                 let is_storm = kind == WeatherKind::Storm;
-                let base_speed = if is_storm { 340.0 } else { 245.0 };
-                let slant = if is_storm { 0.28 } else { 0.20 };
+                let compact_scale = if h < 80.0 { 0.55 } else { 1.0 };
+                let base_speed = (if is_storm { 165.0 } else { 115.0 }) * compact_scale;
+                let slant = if is_storm { 0.26 } else { 0.19 };
                 for idx in 0..self.particles.len() {
                     let mut p = self.particles[idx];
                     p.x -= base_speed * slant * p.speed * dt;
                     p.y += base_speed * p.speed * dt;
                     if p.y > h {
-                        if p.depth > 0.8 && self.splashes.len() < 12 && self.next_f32() < 0.42 {
+                        if p.depth > 0.8 && self.splashes.len() < 12 && self.next_f32() < 0.38 {
                             let max_r = 4.5 + self.next_f32() * 4.5;
                             self.splashes.push(Splash {
                                 x: p.x,
                                 r: 1.0,
                                 max_r,
-                                alpha: 0.36,
+                                alpha: 0.34,
                             });
                         }
                         p.y = -14.0;
@@ -333,23 +341,23 @@ impl IslandAtmosphereState {
                     self.particles[idx] = p;
                 }
                 self.splashes.retain_mut(|s| {
-                    s.r += 18.0 * dt;
-                    s.alpha *= 0.06_f32.powf(dt);
+                    s.r += 11.0 * dt;
+                    s.alpha *= 0.14_f32.powf(dt);
                     s.alpha >= 0.02 && s.r <= s.max_r
                 });
                 if is_storm {
                     self.next_flash_secs -= dt;
                     if self.next_flash_secs <= 0.0 {
-                        self.flash = 0.28;
+                        self.flash = 0.26;
                         self.flash_stage = 1;
-                        self.next_flash_secs = 3.0 + self.next_f32() * 4.2;
+                        self.next_flash_secs = 4.0 + self.next_f32() * 5.0;
                     }
                     if self.flash_stage == 1 && self.flash < 0.08 {
-                        self.flash = 0.20;
+                        self.flash = 0.18;
                         self.flash_stage = 0;
                     }
                     if self.flash > 0.004 {
-                        self.flash *= 0.008_f32.powf(dt);
+                        self.flash *= 0.015_f32.powf(dt);
                     } else {
                         self.flash = 0.0;
                     }
@@ -361,11 +369,12 @@ impl IslandAtmosphereState {
                 kind: WeatherKind::Snow,
                 ..
             } => {
+                let compact_scale = if h < 80.0 { 0.65 } else { 1.0 };
                 for idx in 0..self.particles.len() {
                     let mut p = self.particles[idx];
-                    p.phase += dt * (0.9 + p.depth * 0.65);
-                    p.y += (14.0 + p.depth * 22.0) * dt;
-                    p.x += (6.0 + p.phase.sin() * (9.0 + p.depth * 9.0)) * dt;
+                    p.phase += dt * (0.45 + p.depth * 0.35);
+                    p.y += (7.0 + p.depth * 10.0) * compact_scale * dt;
+                    p.x += (2.8 + p.phase.sin() * (4.5 + p.depth * 4.5)) * dt;
                     if p.y > h + 12.0 {
                         p.y = -12.0;
                         p.x = self.next_f32() * w;
@@ -381,16 +390,16 @@ impl IslandAtmosphereState {
                 ..
             } => {
                 for p in &mut self.particles {
-                    p.phase += dt * (1.0 + p.speed * 0.6);
+                    p.phase += dt * (0.45 + p.speed * 0.30);
                 }
             }
             AtmosphereScene::Clock { minutes_of_day } => {
                 let hour = (minutes_of_day % 1440) as f32 / 60.0;
                 let is_night = !(5.5..20.0).contains(&hour);
                 for p in &mut self.particles {
-                    p.phase += dt * (1.0 + p.speed * 0.7);
+                    p.phase += dt * (0.45 + p.speed * 0.35);
                     if !is_night {
-                        p.x += 5.0 * p.speed * dt;
+                        p.x += 2.6 * p.speed * dt;
                         if p.x > w + 10.0 {
                             p.x = -10.0;
                         }
@@ -404,11 +413,11 @@ impl IslandAtmosphereState {
                         self.meteor = Some(Meteor {
                             x: mx,
                             y: my,
-                            vx: -200.0,
-                            vy: 78.0,
-                            life: 0.65,
+                            vx: -140.0,
+                            vy: 54.0,
+                            life: 0.75,
                         });
-                        self.next_meteor_secs = 4.0 + self.next_f32() * 4.5;
+                        self.next_meteor_secs = 5.5 + self.next_f32() * 5.5;
                     }
                     if let Some(mut m) = self.meteor {
                         m.x += m.vx * dt;
@@ -423,7 +432,9 @@ impl IslandAtmosphereState {
         }
     }
 
-    /// Renders the current atmospheric frame onto a DirectComposition surface.
+    /// Renders the current atmospheric frame onto a reused DirectComposition surface
+    /// (preserving DirectComposition's atlas `offset` in the DPI transform so frames
+    /// never disappear into off-tile atlas coordinates).
     pub(crate) fn render_surface(
         &mut self,
         dcomp: &DcompEngine,
@@ -439,76 +450,94 @@ impl IslandAtmosphereState {
         let dpi = dpi.max(0.5);
         let w_px = (w * dpi).ceil().max(1.0) as u32;
         let h_px = (h * dpi).ceil().max(1.0) as u32;
+        let surface = match &self.surface {
+            Some((existing, sw, sh)) if *sw == w_px && *sh == h_px => existing.clone(),
+            _ => {
+                // SAFETY: `dcomp.dcomp_device` is live on the owning UI thread.
+                let created = unsafe {
+                    dcomp.dcomp_device.CreateSurface(
+                        w_px,
+                        h_px,
+                        windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM,
+                        windows::Win32::Graphics::Dxgi::Common::DXGI_ALPHA_MODE_PREMULTIPLIED,
+                    )?
+                };
+                self.surface = Some((created.clone(), w_px, h_px));
+                created
+            }
+        };
+
         let elapsed = self.elapsed_secs;
         let particles = &self.particles;
         let splashes = &self.splashes;
         let meteor = self.meteor;
         let flash = self.flash;
 
-        dcomp.draw_surface(w_px, h_px, |dc, _sw, _sh| unsafe {
-            let mut prev = Matrix3x2::identity();
-            dc.GetTransform(&raw mut prev);
+        // SAFETY: `surface` is a valid DComp surface created by `dcomp.dcomp_device`.
+        let mut offset = windows::Win32::Foundation::POINT::default();
+        let dc: ID2D1DeviceContext = unsafe { surface.BeginDraw(None, &raw mut offset)? };
+        let draw_res = unsafe {
+            dc.SetDpi(96.0, 96.0);
             dc.SetTransform(&Matrix3x2 {
                 M11: dpi,
                 M12: 0.0,
                 M21: 0.0,
                 M22: dpi,
-                M31: 0.0,
-                M32: 0.0,
+                M31: offset.x as f32,
+                M32: offset.y as f32,
             });
+            dc.Clear(Some(&D2D1_COLOR_F {
+                r: 0.0,
+                g: 0.0,
+                b: 0.0,
+                a: 0.0,
+            }));
 
             match scene {
                 AtmosphereScene::Weather {
                     kind: kind @ (WeatherKind::Rain | WeatherKind::Storm),
                     ..
-                } => {
-                    draw_rain(
-                        dcomp,
-                        dc,
-                        w,
-                        h,
-                        is_dark,
-                        kind == WeatherKind::Storm,
-                        particles,
-                        splashes,
-                        flash,
-                    )?;
-                }
+                } => draw_rain(
+                    dcomp,
+                    &dc,
+                    w,
+                    h,
+                    is_dark,
+                    kind == WeatherKind::Storm,
+                    particles,
+                    splashes,
+                    flash,
+                ),
                 AtmosphereScene::Weather {
                     kind: WeatherKind::Snow,
                     ..
-                } => {
-                    draw_snow(dc, w, h, is_dark, particles)?;
-                }
+                } => draw_snow(&dc, w, h, is_dark, particles),
                 AtmosphereScene::Weather {
                     kind: WeatherKind::Clear,
                     minutes_of_day,
-                } => {
-                    draw_clear_weather(
-                        dcomp,
-                        dc,
-                        w,
-                        h,
-                        is_dark,
-                        minutes_of_day,
-                        elapsed,
-                        particles,
-                    )?;
-                }
+                } => draw_clear_weather(
+                    dcomp,
+                    &dc,
+                    w,
+                    h,
+                    is_dark,
+                    minutes_of_day,
+                    elapsed,
+                    particles,
+                ),
                 AtmosphereScene::Weather {
                     kind: WeatherKind::Cloudy,
                     minutes_of_day,
-                } => {
-                    draw_clouds(dcomp, dc, w, h, is_dark, minutes_of_day, elapsed)?;
-                }
+                } => draw_clouds(dcomp, &dc, w, h, is_dark, minutes_of_day, elapsed),
                 AtmosphereScene::Clock { minutes_of_day } => {
-                    draw_clock_sky(dcomp, dc, w, h, is_dark, minutes_of_day, particles, meteor)?;
+                    draw_clock_sky(dcomp, &dc, w, h, is_dark, minutes_of_day, particles, meteor)
                 }
             }
-
-            dc.SetTransform(&raw const prev);
-            Ok(())
-        })
+        };
+        let end_res = unsafe { surface.EndDraw() };
+        draw_res?;
+        end_res?;
+        Ok(surface)
     }
 }
 
@@ -1087,16 +1116,16 @@ unsafe fn draw_clouds(
         let compact = h < 80.0;
         let specs: &[(f32, f32, f32, f32, f32)] = if compact {
             &[
-                (0.10, -0.18, 122.0, 7.0, 0.24),
-                (0.54, 0.02, 98.0, 10.5, 0.28),
-                (0.86, -0.10, 130.0, 8.5, 0.22),
+                (0.10, -0.18, 122.0, 2.8, 0.24),
+                (0.54, 0.02, 98.0, 4.2, 0.28),
+                (0.86, -0.10, 130.0, 3.4, 0.22),
             ]
         } else {
             &[
-                (0.04, -0.02, 210.0, 5.5, 0.24),
-                (0.46, 0.08, 195.0, 8.5, 0.28),
-                (0.80, 0.26, 170.0, 11.5, 0.22),
-                (0.24, 0.42, 200.0, 13.0, 0.20),
+                (0.04, -0.02, 210.0, 2.2, 0.24),
+                (0.46, 0.08, 195.0, 3.4, 0.28),
+                (0.80, 0.26, 170.0, 4.6, 0.22),
+                (0.24, 0.42, 200.0, 5.2, 0.20),
             ]
         };
         for &(x0, y_frac, cw, speed, base_a) in specs {

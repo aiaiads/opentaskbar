@@ -386,6 +386,7 @@ impl DynamicIslandWindow {
         }
         if self.atmosphere_node.try_set_content(None).is_ok() {
             self.atmosphere_node.hide();
+            self.atmosphere.release_surface();
             dirty = true;
         }
         if dirty {
@@ -898,7 +899,7 @@ impl DynamicIslandWindow {
             if anim_on {
                 AmbientRenderMode::Animated {
                     opacity: 0.92,
-                    cycle_secs: 11.0,
+                    cycle_secs: 20.0,
                 }
             } else {
                 AmbientRenderMode::Static { opacity: 0.85 }
@@ -975,6 +976,7 @@ impl DynamicIslandWindow {
         }
         self.atmosphere_node.hide();
         let _ = self.atmosphere_node.try_set_content(None);
+        self.atmosphere.release_surface();
     }
 
     pub(crate) fn update_atmosphere_timer(&mut self, active_scene: bool) {
@@ -1047,7 +1049,7 @@ impl DynamicIslandWindow {
         let h = self.height_dips();
         self.atmosphere.step(scene, w, h);
         self.render_atmosphere_frame(scene);
-        self.dcomp.commit_if_dirty();
+        self.dcomp.commit();
     }
 
     pub(crate) fn render_all(&mut self) {
