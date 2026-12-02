@@ -413,15 +413,21 @@ impl SettingsView {
             .gap(px(2.0))
             .min_w_0()
             .child(
-                div().flex().items_center().gap(px(7.0)).min_w_0().child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_size(px(fonts::scaled_size(12.5)))
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .text_color(rgba(t.text_primary))
-                        .child(widgets::widget_name(w.id)),
-                ),
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .min_w_0()
+                    .child(widget_card_icon(wid, &self.settings, t, is_dark))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(px(fonts::scaled_size(12.5)))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(rgba(t.text_primary))
+                            .child(widgets::widget_name(w.id)),
+                    ),
             );
         if let Some(sub) = summary {
             meta = meta.child(
