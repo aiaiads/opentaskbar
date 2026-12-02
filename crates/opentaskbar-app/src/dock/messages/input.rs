@@ -1294,8 +1294,7 @@ impl DockState {
         let left_down = unsafe { GetAsyncKeyState(i32::from(VK_LBUTTON)) } < 0;
         ESCAPE_DRAG_CANCELLED.with(|flag| flag.set(left_down));
         ESCAPE_CLICK_LATCH.with(|latch| latch.set(true));
-        crate::dock::run::escape_hook_state::LAST_ESCAPE_CANCEL_AT
-            .with(|slot| slot.set(Some(Instant::now())));
+        LAST_ESCAPE_CANCEL_AT.with(|slot| slot.set(Some(Instant::now())));
     }
 
     /// Single central cancel for Escape: ends every dock item gesture without
@@ -1351,9 +1350,7 @@ impl DockState {
         self.pressed_tray_pin = None;
         self.pressed_bin = false;
         self.pressed_widget = None;
-        swallow_escaped_left_release(
-            crate::dock::run::escape_hook_state::LAST_ESCAPE_CANCEL_AT.with(std::cell::Cell::get),
-        );
+        swallow_escaped_left_release(LAST_ESCAPE_CANCEL_AT.with(std::cell::Cell::get));
         true
     }
 
