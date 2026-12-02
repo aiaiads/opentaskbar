@@ -57,6 +57,7 @@ impl DockState {
         self.hover_flyout_pending = None;
         self.hover_flyout_open = false;
         self.hover_capture_id = None;
+        clear_escape_click_latch();
         self.hovered_scroll = None;
         self.hovered_resize = None;
         self.hover_mouse_x = None;

@@ -74,6 +74,65 @@ const KEYEVENTF_KEYUP_FLAG: u32 = 0x0002;
 /// `Win+1..9` chord so Windows does not pop open the Start menu on `Win` release.
 const VK_WIN_COMBO_MASK: u8 = 0xE8;
 const WIN_KEY_REVEAL_DEBOUNCE_MS: u64 = 120;
+/// Auto-repeat gap between repeated key-downs of one held key.
+const ESCAPE_REPEAT_GAP_MS: u32 = 100;
+/// Upper bound on queued repeat messages when their timestamps are unusable.
+const ESCAPE_LONG_HOLD_MS: u128 = 100;
+/// A release after an Escape-cancelled drag is swallowed only within this window;
+/// an auto-repeat cancel inside the same burst keeps the latch armed.
+pub(crate) const ESCAPE_BURST_GUARD_MS: u64 = 300;
+
+/// `WH_KEYBOARD_LL` hook state on the dock UI thread. This lives beside the
+/// `win_key_hook` procedure so `dock/mod.rs` does not need to re-export it.
+pub(crate) mod escape_hook_state {
+    use super::*;
+
+    thread_local! {
+        /// Always-installed hook forwarding Escape (`WM_APP_DOCK_ESCAPE`).
+        pub(crate) static ESCAPE_HOOK: std::cell::Cell<HHOOK> =
+            const { std::cell::Cell::new(std::ptr::null_mut()) };
+        /// Stamp of the last routed Escape key-down, used only for the long-hold
+        /// repeat guard of [`escape_cancel_hook`]. Cleared on Escape key-up so a
+        /// newer press after a rebuild (stale `Instant`) always routes again.
+        pub(crate) static LAST_ESCAPE_KEYDOWN: std::cell::Cell<Option<Instant>> =
+            const { std::cell::Cell::new(None) };
+        /// When the dock last cancelled a gesture for Escape; bounds how long
+        /// the release-swallow latch may re-arm itself.
+        pub(crate) static LAST_ESCAPE_CANCEL_AT: std::cell::Cell<Option<Instant>> =
+            const { std::cell::Cell::new(None) };
+    }
+}
+
+#[cfg(test)]
+mod escape_hook_tests {
+    use super::{ESCAPE_LONG_HOLD_MS, ESCAPE_REPEAT_GAP_MS, escape_repeat_suppressed};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn escape_repeat_guard_forwards_fresh_taps_and_skips_held_key() {
+        let t0 = Instant::now();
+        // First key-down of a burst always forwards.
+        assert!(!escape_repeat_suppressed(None, 1_000, t0));
+        // Auto-repeat continues the same press (close timestamps, quick delivery).
+        assert!(escape_repeat_suppressed(
+            Some((1_000, t0)),
+            1_030,
+            t0 + Duration::from_millis(30)
+        ));
+        // A genuinely new tap after Escape was released is forwarded again.
+        assert!(!escape_repeat_suppressed(
+            Some((1_000, t0)),
+            2_000,
+            t0 + Duration::from_millis(500)
+        ));
+        // A queued stale message must not be mistaken for a live repeat forever.
+        assert!(!escape_repeat_suppressed(
+            Some((1_000, t0)),
+            1_000 + ESCAPE_REPEAT_GAP_MS,
+            t0 + Duration::from_millis(ESCAPE_LONG_HOLD_MS as u64 + 1)
+        ));
+    }
+}
 
 /// True while `win_key_hook` should intercept hardware volume keys and route them to
 /// the Dynamic Island Volume HUD instead of Windows's default volume OSD.
@@ -380,6 +439,140 @@ pub fn sync_keyboard_hook(enabled: bool) {
             }
         }
     });
+}
+
+/// Installs or removes the dedicated, always-on `WH_KEYBOARD_LL` hook that routes
+/// Escape to the dock windows (`WM_APP_DOCK_ESCAPE`). A dock slot drag keeps
+/// `WM_MOUSEACTIVATE` at `MA_NOACTIVATE`, so the dock never owns `WM_KEYDOWN`
+/// while dragging and cannot rely on [`win_key_hook`] (installed only for the
+/// optional Win-key reveal). Failure is non-fatal and logged: every other Escape
+/// path keeps working.
+pub fn sync_escape_hook(enabled: bool) {
+    escape_hook_state::ESCAPE_HOOK.with(|slot| {
+        let current = slot.get();
+        if enabled {
+            if current.is_null() {
+                escape_hook_state::LAST_ESCAPE_KEYDOWN.with(|last| last.set(None));
+                let hinstance = unsafe { GetModuleHandleW(std::ptr::null()) };
+                let hook = unsafe {
+                    SetWindowsHookExW(WH_KEYBOARD_LL, Some(escape_cancel_hook), hinstance, 0)
+                };
+                if hook.is_null() {
+                    // SAFETY: reading the last-error code set by the failed hook call.
+                    let error = unsafe { windows_sys::Win32::Foundation::GetLastError() };
+                    opentaskbar_core::log::warn(format!(
+                        "Escape keyboard hook install failed (0x{error:08X}); Esc cannot cancel a dock drag."
+                    ));
+                }
+                slot.set(hook);
+            }
+        } else if !current.is_null() {
+            unsafe {
+                let _ = UnhookWindowsHookEx(current);
+            }
+            slot.set(std::ptr::null_mut());
+        }
+    });
+}
+
+thread_local! {
+    /// Stamp of the last routed Escape key-down, used only for the long-hold
+    /// repeat guard of [`escape_cancel_hook`].
+    static LAST_ESCAPE_KEYDOWN: std::cell::Cell<Option<Instant>> =
+        const { std::cell::Cell::new(None) };
+    /// When the dock last cancelled a gesture for Escape; bounds how long the
+    /// release-swallow latch may re-arm itself.
+    static LAST_ESCAPE_CANCEL_AT: std::cell::Cell<Option<Instant>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// True when a real Escape key-down continues one long-held repeat burst: its
+/// previous key-down was recorded by the hook and is queued close enough to be
+/// the same burst. A quick second tap after release is a fresh press and routes.
+fn escape_repeat_suppressed(previous: Option<(u32, Instant)>, time: u32, now: Instant) -> bool {
+    let Some((last_time, last_at)) = previous else {
+        return false;
+    };
+    let queue_delay = now.saturating_duration_since(last_at).as_millis();
+    time.wrapping_sub(last_time) <= ESCAPE_REPEAT_GAP_MS && queue_delay <= ESCAPE_LONG_HOLD_MS
+}
+
+/// Routes a real Escape key-down to every dock window. Never swallows the key:
+/// the focused application and the dock's own `WM_KEYDOWN` path still see it.
+/// `win_key_hook` may be installed on the same thread; whichever hook is later in
+/// the chain forwards the burst and the other one skips it.
+pub unsafe extern "system" fn escape_cancel_hook(
+    code: i32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    let msg = wparam as u32;
+    if code < 0
+        || lparam == 0
+        || !matches!(msg, WM_KEYDOWN | WM_SYSKEYDOWN | WM_KEYUP | WM_SYSKEYUP)
+    {
+        return unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) };
+    }
+    let info = unsafe { &*(lparam as *const KbdLlHookStruct) };
+    if matches!(msg, WM_KEYUP | WM_SYSKEYUP) {
+        // A completed press ends the burst; the next Escape is a fresh tap even if
+        // a dock rebuild left a stale `Instant` behind.
+        if info.vk_code == VK_ESCAPE as u32 {
+            escape_hook_state::LAST_ESCAPE_KEYDOWN.with(|last| last.set(None));
+        }
+        return unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) };
+    }
+    // SAFETY: modifier probing from a low-level hook only reads the key state.
+    let win_down =
+        unsafe { GetAsyncKeyState(VK_LWIN as i32) < 0 || GetAsyncKeyState(VK_RWIN as i32) < 0 };
+    let ctrl_down = unsafe { GetAsyncKeyState(VK_CONTROL as i32) < 0 };
+    if !keyboard_escape_should_route(
+        true,
+        is_injected_key_event(info.flags),
+        info.vk_code,
+        VK_ESCAPE as u32,
+        win_down,
+        ctrl_down,
+    ) {
+        return unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) };
+    }
+    let now = Instant::now();
+    // A key the hook already saw pressed (its previous message was this Escape
+    // key-down) is repeating, not a new tap.
+    let previous = escape_hook_state::LAST_ESCAPE_KEYDOWN.with(std::cell::Cell::get);
+    let repeat = escape_repeat_suppressed(previous.map(|at| (info.time, at)), info.time, now);
+    escape_hook_state::LAST_ESCAPE_KEYDOWN.with(|last| last.set(Some(now)));
+    if repeat {
+        return unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) };
+    }
+    let mut pid = 0u32;
+    let foreground = unsafe { GetForegroundWindow() };
+    let foreground_thread = unsafe { GetWindowThreadProcessId(foreground, &mut pid) };
+    let current_thread = unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() };
+    // The hook runs on the dock UI thread, so a foreground window created on this
+    // very thread is one of our dock/island/settings windows handling Escape itself.
+    let own_window = !foreground.is_null()
+        && keyboard_escape_owns_foreground(
+            foreground_thread,
+            current_thread,
+            pid,
+            std::process::id(),
+        );
+    if own_window && window_picker::any_active() {
+        // The focused window picker is outside the dock's `WM_KEYDOWN` path.
+        window_picker::request_close_all();
+    }
+    if !own_window {
+        DOCK_HWNDS.with(|list| {
+            for hwnd in list.borrow().iter() {
+                // SAFETY: `hwnd` is a live dock window created on this UI thread.
+                unsafe {
+                    let _ = PostMessageW(*hwnd as HWND, WM_APP_DOCK_ESCAPE, 0, 0);
+                }
+            }
+        });
+    }
+    unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) }
 }
 
 #[repr(C)]
@@ -1130,6 +1323,7 @@ pub fn run(mut settings: DockSettings) {
         let edge_hook: HHOOK =
             unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(edge_reveal_hook), hinstance, 0) };
         sync_keyboard_hook(true);
+        sync_escape_hook(true);
         let alert_hook = install_notification_alert_hook();
 
         let mut msg: MSG = unsafe { std::mem::zeroed() };
@@ -1163,6 +1357,7 @@ pub fn run(mut settings: DockSettings) {
             }
         }
         sync_keyboard_hook(false);
+        sync_escape_hook(false);
         if !alert_hook.is_null() {
             unsafe {
                 let _ = UnhookWinEvent(alert_hook);

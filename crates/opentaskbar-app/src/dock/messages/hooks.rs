@@ -10,6 +10,44 @@
 )]
 use crate::dock::*;
 
+/// True while the one-shot Escape click latch (swallowing the release after a
+/// cancelled dock drag) is armed.
+pub(crate) fn escape_click_latch_pending() -> bool {
+    ESCAPE_CLICK_LATCH.with(std::cell::Cell::get)
+}
+
+/// Disarms the Escape click latch without consuming anything (fresh press edge).
+pub(crate) fn clear_escape_click_latch() {
+    ESCAPE_DRAG_CANCELLED.with(|flag| flag.set(false));
+    ESCAPE_CLICK_LATCH.with(|latch| latch.set(false));
+}
+
+/// Swallows the release that follows an Escape-cancelled drag. Returns `true`
+/// exactly once for that release; the latch re-arms only while the cancelling
+/// Escape key is still held (an auto-repeat belonging to the same key-down
+/// sequence), so a released button can never leave a latch that eats a later
+/// real click.
+pub(crate) fn swallow_escaped_left_release(cancelled_at: Option<Instant>) -> bool {
+    if !ESCAPE_CLICK_LATCH.with(|latch| latch.replace(false)) {
+        return false;
+    }
+    ESCAPE_DRAG_CANCELLED.with(|flag| flag.set(false));
+    let now = Instant::now();
+    let cancel_age = cancelled_at.map_or(Duration::MAX, |at| now.saturating_duration_since(at));
+    let escape_held = unsafe { GetAsyncKeyState(i32::from(VK_ESCAPE)) } < 0;
+    if escape_click_latch_rearmed(cancel_age, escape_held) {
+        let _ = ESCAPE_CLICK_LATCH.try_with(|latch| latch.set(true));
+    }
+    true
+}
+
+/// Pure latch rule: swallow the immediate release of an Escape-cancelled drag,
+/// then disarm so the next gesture is normal. Only a cancel still inside the
+/// same Escape key burst re-arms.
+pub(crate) fn escape_click_latch_rearmed(cancel_age: Duration, escape_still_held: bool) -> bool {
+    escape_still_held && cancel_age < Duration::from_millis(ESCAPE_BURST_GUARD_MS)
+}
+
 impl DockState {
     /// Handles Win32 `"SHELLHOOK"` messages (`HSHELL_WINDOWDESTROYED` / `HSHELL_FLASH` /
     /// `HSHELL_WINDOWACTIVATED` / `HSHELL_RUDEAPPACTIVATED`) for instant close detection,

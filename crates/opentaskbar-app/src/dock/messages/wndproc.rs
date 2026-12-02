@@ -347,6 +347,11 @@ pub unsafe extern "system" fn wnd_proc(
             }
         }
         WM_LBUTTONDOWN => {
+            // Swallow a press queued after an Escape-cancelled drag: it must not
+            // re-arm the grab, and its release stays latched as well.
+            if escape_click_latch_pending() {
+                return 0;
+            }
             let mx = loword_i16(lparam) / state.dpi;
             let my = hiword_i16(lparam) / state.dpi;
             state.handle_lbutton_down(mx, my);
@@ -360,6 +365,11 @@ pub unsafe extern "system" fn wnd_proc(
             0
         }
         WM_LBUTTONUP => {
+            if state.consume_escaped_release() {
+                state.evaluate_auto_hide();
+                state.update_visuals();
+                return 0;
+            }
             let mx = loword_i16(lparam) / state.dpi;
             let my = hiword_i16(lparam) / state.dpi;
             state.handle_lbutton_up(mx, my);
@@ -486,6 +496,15 @@ pub unsafe extern "system" fn wnd_proc(
                 state.set_animating(false);
             }
             state.update_visuals();
+            0
+        }
+        WM_APP_DOCK_ESCAPE => {
+            // Posted by the always-on Escape hook: the dock rarely owns
+            // `WM_KEYDOWN` mid-drag. Cancels a dock item gesture only; with no
+            // gesture active it does nothing (flyouts keep their keyed path).
+            if state.cancel_active_drag() {
+                state.evaluate_auto_hide();
+            }
             0
         }
         WM_APP_WINDOW_SNAPSHOT => {
@@ -1838,9 +1857,8 @@ impl DockState {
                 }
             }
             VK_ESCAPE => {
-                if self.cancel_widget_or_stack_drag() {
-                    release_capture(CAP_LEFT);
-                    self.update_visuals();
+                if self.cancel_active_drag() {
+                    self.evaluate_auto_hide();
                     return;
                 }
                 let mut closed_transient =

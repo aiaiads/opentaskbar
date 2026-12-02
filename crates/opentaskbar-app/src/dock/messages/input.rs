@@ -627,6 +627,8 @@ impl DockState {
     }
 
     pub(crate) fn handle_lbutton_down(&mut self, mx: f32, my: f32) {
+        // A fresh press edge ends any pending Escape release swallow.
+        clear_escape_click_latch();
         self.hide_preview_now();
         // Remember the real app under the flyout before any modal takes focus.
         let foreground = unsafe { GetForegroundWindow() } as usize;
@@ -1276,6 +1278,85 @@ impl DockState {
         cancelled
     }
 
+    /// True when any dock item gesture is active or merely armed by a press.
+    pub(crate) fn any_drag_active(&self) -> bool {
+        self.drag.is_some()
+            || self.widget_drag.is_some()
+            || self.stack_drag.is_some()
+            || self.content_order_drag.is_some()
+            || self.resize_drag.is_some()
+    }
+
+    /// Marks the follow-up release of an Escape-cancelled gesture to be swallowed.
+    /// Kept until that release so a `WM_LBUTTONDOWN` queued *after* the cancel is
+    /// swallowed too instead of re-arming a drag.
+    fn latch_escape_release(&self) {
+        let left_down = unsafe { GetAsyncKeyState(i32::from(VK_LBUTTON)) } < 0;
+        ESCAPE_DRAG_CANCELLED.with(|flag| flag.set(left_down));
+        ESCAPE_CLICK_LATCH.with(|latch| latch.set(true));
+        crate::dock::run::escape_hook_state::LAST_ESCAPE_CANCEL_AT
+            .with(|slot| slot.set(Some(Instant::now())));
+    }
+
+    /// Single central cancel for Escape: ends every dock item gesture without
+    /// committing order, preview or resize, restores the pre-drag visuals,
+    /// releases capture and reconciles hover/auto-hide. The pressed fields are
+    /// cleared so the release cannot activate the item that was grabbed.
+    pub(crate) fn cancel_active_drag(&mut self) -> bool {
+        if !escape_cancels_drag(self.any_drag_active()) {
+            return false;
+        }
+        let _ = self.cancel_widget_or_stack_drag();
+        self.stack_drag = None;
+        self.pressed_stack = None;
+        self.drag = None;
+        self.pressed_idx = None;
+        self.drag_hover_started = None;
+        unsafe {
+            let _ = KillTimer(self.hwnd as HWND, TIMER_DRAG_HOVER);
+            let _ = KillTimer(self.hwnd as HWND, TIMER_DRAG_MERGE);
+        }
+        // Resize cancel restores nothing persisted: the size is only saved by the
+        // matching release, which the latch below swallows.
+        self.resize_drag = None;
+        self.cancel_content_order_drag();
+        self.pressed_shell = None;
+        self.pressed_scroll = None;
+        self.pressed_tray = false;
+        self.pressed_tray_pin = None;
+        self.pressed_bin = false;
+        self.pressed_widget = None;
+        self.pressed_shell_start_was_open = false;
+        self.pressed_shell_search_was_open = false;
+        self.latch_escape_release();
+        release_capture(CAP_LEFT);
+        self.ensure_animation();
+        self.update_visuals();
+        self.reconcile_pointer_after_interaction();
+        true
+    }
+
+    /// Handles the release that may follow an Escape cancel. Returns `true` when
+    /// the release was swallowed (nothing may launch or open). The latch is
+    /// cleared here so it can never eat a later real click.
+    pub(crate) fn consume_escaped_release(&mut self) -> bool {
+        if !ESCAPE_DRAG_CANCELLED.with(std::cell::Cell::get) {
+            return false;
+        }
+        self.pressed_idx = None;
+        self.pressed_shell = None;
+        self.pressed_stack = None;
+        self.pressed_scroll = None;
+        self.pressed_tray = false;
+        self.pressed_tray_pin = None;
+        self.pressed_bin = false;
+        self.pressed_widget = None;
+        swallow_escaped_left_release(
+            crate::dock::run::escape_hook_state::LAST_ESCAPE_CANCEL_AT.with(std::cell::Cell::get),
+        );
+        true
+    }
+
     /// Applies one volume wheel step and repaints `%`, speaker glyph and tooltip
     /// on the same frame (unthrottled). Also pushes an instant Dynamic Island HUD
     /// update when the volume HUD is enabled.
@@ -1486,5 +1567,65 @@ mod drag_reorder_tests {
             windows_sys::Win32::UI::WindowsAndMessaging::WM_CAPTURECHANGED,
             0x0215
         );
+    }
+
+    #[test]
+    fn escape_release_latch_rearms_only_inside_the_same_key_burst() {
+        use super::super::hooks::escape_click_latch_rearmed;
+        use std::time::Duration;
+        // Immediate release while Escape is still held (auto-repeat): keep swallowing.
+        assert!(escape_click_latch_rearmed(Duration::from_millis(10), true));
+        // Escape already released: the next click is a normal gesture.
+        assert!(!escape_click_latch_rearmed(
+            Duration::from_millis(10),
+            false
+        ));
+        // Stale cancel can never re-arm even if the key state looks held.
+        assert!(!escape_click_latch_rearmed(
+            Duration::from_millis(300),
+            true
+        ));
+    }
+
+    #[test]
+    fn central_cancel_clears_every_gesture_field_without_persisting() {
+        let cancel = include_str!("input.rs")
+            .split("pub(crate) fn cancel_active_drag")
+            .nth(1)
+            .expect("central cancel exists")
+            .split("pub(crate) fn consume_escaped_release")
+            .next()
+            .expect("cancel body")
+            .split("mod tests")
+            .next()
+            .expect("cancel body only");
+        for field in [
+            "self.drag = None;",
+            "self.pressed_idx = None;",
+            "self.stack_drag = None;",
+            // Widget/folder-stack drags are cleared by the reused cancel helper.
+            "self.cancel_widget_or_stack_drag()",
+            "self.resize_drag = None;",
+            "self.cancel_content_order_drag();",
+            "self.pressed_widget = None;",
+            "TIMER_DRAG_HOVER",
+            "TIMER_DRAG_MERGE",
+            "release_capture(CAP_LEFT)",
+            "self.reconcile_pointer_after_interaction();",
+        ] {
+            assert!(cancel.contains(field), "cancel must clear `{field}`");
+        }
+        // Cancelling never commits order, pins or resize settings.
+        for forbidden in [
+            "finish_content_order_drag",
+            "finish_drag",
+            "persist_pin_order",
+            "save_to",
+        ] {
+            assert!(
+                !cancel.contains(forbidden),
+                "cancel must not call `{forbidden}`"
+            );
+        }
     }
 }
