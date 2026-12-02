@@ -403,11 +403,13 @@ impl Render for SettingsView {
                             widgets::custom_widgets::manifest_hash,
                         );
                     }
-                    let columns = if content_width < px(WIDGET_COLUMNS_BREAKPOINT) {
-                        1
-                    } else {
-                        2
-                    };
+                    let effective_content_width = (f32::from(content_width)
+                        - root_border_width.unwrap_or(0.0) * 2.0)
+                        .max(0.0);
+                    let columns = crate::ui::settings::pages::widgets::widget_grid_columns(
+                        effective_content_width,
+                        fonts::scaled_size(1.0),
+                    );
                     self.render_widgets(&t, is_dark, columns, window, cx)
                 }
                 SettingsPage::DynamicIsland => self.render_dynamic_island(&t, cx),

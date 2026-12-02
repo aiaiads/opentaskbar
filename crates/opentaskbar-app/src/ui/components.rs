@@ -64,9 +64,12 @@ pub(crate) mod widget_card {
     pub const TITLE_SIZE: f32 = 12.5;
     pub const DESCRIPTION_SIZE: f32 = 11.0;
     pub const STATUS_SIZE: f32 = 10.0;
-    /// Minimum width a collapsed card needs for its title, description and actions.
-    /// Used for the single/two-column breakpoint instead of an arbitrary pixel guess.
-    pub const MIN_CONTENT_WIDTH: f32 = 320.0;
+    /// Minimum width a collapsed card needs for its title, description and actions
+    /// at the 13 px reference scale (`254 * 2 + 12 = 520` DIP two-column breakpoint).
+    pub const MIN_CONTENT_WIDTH: f32 = 254.0;
+    /// Minimum height of a standard collapsed widget card (~two-line text height + padding)
+    /// so single-line and two-line cards align across rows while taller cards can grow.
+    pub const MIN_HEIGHT: f32 = 62.0;
 }
 /// Base font size for standard GPUI controls (buttons, dropdown triggers/options,
 /// segmented items, slider readouts) authored for the 13 px reference scale.
