@@ -297,9 +297,7 @@ thread_local! {
     /// Active `WH_KEYBOARD_LL` hook handle on the dock UI thread (null when Win-key reveal is off).
     pub(super) static KEYBOARD_HOOK: std::cell::Cell<HHOOK> =
         const { std::cell::Cell::new(std::ptr::null_mut()) };
-    /// Always-installed `WH_KEYBOARD_LL` hook forwarding Escape (`WM_APP_DOCK_ESCAPE`).
-    pub(super) static ESCAPE_HOOK: std::cell::Cell<HHOOK> =
-        const { std::cell::Cell::new(std::ptr::null_mut()) };
+
     /// Physical left button must still be down when an Escape cancels a drag;
     /// the flag then survives until that release is answered and swallowed.
     static ESCAPE_DRAG_CANCELLED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };

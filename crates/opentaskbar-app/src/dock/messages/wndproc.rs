@@ -348,8 +348,11 @@ pub unsafe extern "system" fn wnd_proc(
         }
         WM_LBUTTONDOWN => {
             // Swallow a press queued after an Escape-cancelled drag: it must not
-            // re-arm the grab, and its release stays latched as well.
+            // re-arm the grab. The latch re-arms for that gesture's release only
+            // while the button is still down; a later fresh press clears it so
+            // one swallowed press can never cascade into a second.
             if escape_click_latch_pending() {
+                clear_escape_click_latch();
                 return 0;
             }
             let mx = loword_i16(lparam) / state.dpi;

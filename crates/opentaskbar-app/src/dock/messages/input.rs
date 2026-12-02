@@ -1336,10 +1336,12 @@ impl DockState {
     }
 
     /// Handles the release that may follow an Escape cancel. Returns `true` when
-    /// the release was swallowed (nothing may launch or open). The latch is
-    /// cleared here so it can never eat a later real click.
+    /// the release was actually swallowed (nothing may launch or open). The
+    /// latch is cleared here so it can never eat a later real click.
     pub(crate) fn consume_escaped_release(&mut self) -> bool {
-        if !ESCAPE_DRAG_CANCELLED.with(std::cell::Cell::get) {
+        let (swallowed, _) =
+            swallow_escaped_left_release(LAST_ESCAPE_CANCEL_AT.with(std::cell::Cell::get));
+        if !swallowed {
             return false;
         }
         self.pressed_idx = None;
@@ -1350,7 +1352,6 @@ impl DockState {
         self.pressed_tray_pin = None;
         self.pressed_bin = false;
         self.pressed_widget = None;
-        swallow_escaped_left_release(LAST_ESCAPE_CANCEL_AT.with(std::cell::Cell::get));
         true
     }
 
@@ -1571,15 +1572,28 @@ mod drag_reorder_tests {
         use super::super::hooks::escape_click_latch_rearmed;
         use std::time::Duration;
         // Immediate release while Escape is still held (auto-repeat): keep swallowing.
-        assert!(escape_click_latch_rearmed(Duration::from_millis(10), true));
+        assert!(escape_click_latch_rearmed(
+            Duration::from_millis(10),
+            true,
+            true
+        ));
+        // Escape held but the button already released: no release is coming, so
+        // the latch must disarm instead of eating a later real click.
+        assert!(!escape_click_latch_rearmed(
+            Duration::from_millis(10),
+            true,
+            false
+        ));
         // Escape already released: the next click is a normal gesture.
         assert!(!escape_click_latch_rearmed(
             Duration::from_millis(10),
-            false
+            false,
+            true
         ));
-        // Stale cancel can never re-arm even if the key state looks held.
+        // Stale cancel can never re-arm even if both keys look held.
         assert!(!escape_click_latch_rearmed(
             Duration::from_millis(300),
+            true,
             true
         ));
     }

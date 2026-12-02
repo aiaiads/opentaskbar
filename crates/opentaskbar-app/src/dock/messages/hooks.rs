@@ -22,30 +22,37 @@ pub(crate) fn clear_escape_click_latch() {
     ESCAPE_CLICK_LATCH.with(|latch| latch.set(false));
 }
 
-/// Swallows the release that follows an Escape-cancelled drag. Returns `true`
-/// exactly once for that release; the latch re-arms only while the cancelling
-/// Escape key is still held (an auto-repeat belonging to the same key-down
-/// sequence), so a released button can never leave a latch that eats a later
-/// real click.
-pub(crate) fn swallow_escaped_left_release(cancelled_at: Option<Instant>) -> bool {
+/// Swallows the release that follows an Escape-cancelled drag. The latch only
+/// re-arms while the cancelling Escape key *and* the pressed left button are
+/// still physically down (an auto-repeat inside the same gesture), so a
+/// released button can never leave a latch that eats a later real click.
+pub(crate) fn swallow_escaped_left_release(cancelled_at: Option<Instant>) -> (bool, bool) {
     if !ESCAPE_CLICK_LATCH.with(|latch| latch.replace(false)) {
-        return false;
+        return (false, false);
     }
-    ESCAPE_DRAG_CANCELLED.with(|flag| flag.set(false));
+    let was_cancelled = ESCAPE_DRAG_CANCELLED.with(|flag| flag.replace(false));
     let now = Instant::now();
     let cancel_age = cancelled_at.map_or(Duration::MAX, |at| now.saturating_duration_since(at));
     let escape_held = unsafe { GetAsyncKeyState(i32::from(VK_ESCAPE)) } < 0;
-    if escape_click_latch_rearmed(cancel_age, escape_held) {
+    let button_down = unsafe { GetAsyncKeyState(i32::from(VK_LBUTTON)) } < 0;
+    let rearmed = escape_click_latch_rearmed(cancel_age, escape_held, button_down);
+    if rearmed {
         let _ = ESCAPE_CLICK_LATCH.try_with(|latch| latch.set(true));
     }
-    true
+    (was_cancelled, rearmed)
 }
 
-/// Pure latch rule: swallow the immediate release of an Escape-cancelled drag,
-/// then disarm so the next gesture is normal. Only a cancel still inside the
-/// same Escape key burst re-arms.
-pub(crate) fn escape_click_latch_rearmed(cancel_age: Duration, escape_still_held: bool) -> bool {
-    escape_still_held && cancel_age < Duration::from_millis(ESCAPE_BURST_GUARD_MS)
+/// Pure latch rule: the latch re-arms only for a cancel still inside the same
+/// Escape burst whose left button is still physically pressed. A held Escape
+/// with a released button (or a stale cancel) disarms for good.
+pub(crate) fn escape_click_latch_rearmed(
+    cancel_age: Duration,
+    escape_still_held: bool,
+    button_still_down: bool,
+) -> bool {
+    escape_still_held
+        && button_still_down
+        && cancel_age < Duration::from_millis(ESCAPE_BURST_GUARD_MS)
 }
 
 impl DockState {
