@@ -106,6 +106,27 @@ fn shell_anchors_are_selected_per_kind_not_across_kinds() {
 }
 
 #[test]
+fn destroying_a_dock_drops_only_its_own_start_anchor_entries() {
+    let mut anchors = vec![
+        (11, FlyoutKind::Start, (100, 900, 160, 940)),
+        (11, FlyoutKind::ControlCenter, (300, 900, 360, 940)),
+        (22, FlyoutKind::Start, (-1860, 900, -1800, 940)),
+    ];
+    retain_dock(&mut anchors, 11);
+    // The destroyed dock's Start *and* other kinds are gone; the surviving dock
+    // keeps its anchor so a monitor-only Start open still resolves a real owner.
+    assert_eq!(
+        anchors,
+        vec![(22, FlyoutKind::Start, (-1860, 900, -1800, 940))]
+    );
+    retain_dock(&mut anchors, 22);
+    assert!(anchors.is_empty());
+    // A handle with no published anchors is a no-op, not a panic.
+    retain_dock(&mut anchors, 99);
+    assert!(anchors.is_empty());
+}
+
+#[test]
 fn clicked_start_button_anchor_wins_over_the_resting_rect() {
     use crate::platform::start_menu_state::choose_start_anchor;
     let clicked = (120, 900, 180, 940);

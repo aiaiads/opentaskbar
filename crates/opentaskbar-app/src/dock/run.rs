@@ -82,8 +82,9 @@ const ESCAPE_LONG_HOLD_MS: u128 = 100;
 /// an auto-repeat cancel inside the same burst keeps the latch armed.
 pub(crate) const ESCAPE_BURST_GUARD_MS: u64 = 300;
 
-/// Always-installed `WH_KEYBOARD_LL` hook forwarding Escape (`WM_APP_DOCK_ESCAPE`).
 thread_local! {
+    /// `WH_KEYBOARD_LL` Escape hook state on the dock UI thread: the
+    /// always-installed hook forwarding Escape (`WM_APP_DOCK_ESCAPE`).
     pub(crate) static ESCAPE_HOOK: std::cell::Cell<HHOOK> =
         const { std::cell::Cell::new(std::ptr::null_mut()) };
 }
@@ -467,7 +468,7 @@ thread_local! {
         const { std::cell::Cell::new(None) };
     /// When the dock last cancelled a gesture for Escape; bounds how long the
     /// release-swallow latch may re-arm itself.
-    static LAST_ESCAPE_CANCEL_AT: std::cell::Cell<Option<Instant>> =
+    pub(crate) static LAST_ESCAPE_CANCEL_AT: std::cell::Cell<Option<Instant>> =
         const { std::cell::Cell::new(None) };
 }
 

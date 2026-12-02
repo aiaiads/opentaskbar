@@ -1032,6 +1032,9 @@ pub unsafe extern "system" fn wnd_proc(
                     state.shell_hook_registered = false;
                 }
             }
+            if let Ok(mut anchors) = SHELL_BUTTON_ANCHORS.lock() {
+                retain_dock(&mut anchors, state.hwnd);
+            }
             state.window_close_timer_ms = None;
             state.window_close_fast_until = None;
             0

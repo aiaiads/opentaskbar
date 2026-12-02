@@ -256,6 +256,13 @@ pub fn start_button_anchor_for(hwnd: usize) -> (i32, i32, i32, i32) {
     shell_button_anchor_for(hwnd, FlyoutKind::Start)
 }
 
+/// Drops every anchor published by `destroyed`, so a dock that was destroyed
+/// (monitor hot-unplug, settings reload) cannot keep supplying a stale Start
+/// rect to a later `on_opened` selection.
+pub fn retain_dock(anchors: &mut Vec<AnchorEntry>, destroyed: usize) {
+    anchors.retain(|(owner, _, _)| *owner != destroyed);
+}
+
 pub fn publish_shell_button_anchor(hwnd: usize, kind: FlyoutKind, anchor: (i32, i32, i32, i32)) {
     if let Ok(mut anchors) = SHELL_BUTTON_ANCHORS.lock() {
         if let Some(entry) = anchors
