@@ -82,7 +82,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SC_TASKLIST, WM_KEYDOWN, WM_KEYUP, WM_SYSCOMMAND,
 };
 #[cfg(test)]
-use workers::consistent_edge;
+use workers::{consistent_edge, fast_canvas_eligible};
 
 #[cfg(test)]
 #[path = "../tests/unit/flyout_reposition_tests.rs"]

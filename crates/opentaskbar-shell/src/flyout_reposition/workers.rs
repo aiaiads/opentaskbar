@@ -685,6 +685,13 @@ fn try_fast_reposition_cached_canvas(
     if dpi != entry.dpi {
         return None;
     }
+    // The cached panel origin is relative to a monitor-sized Start canvas. A
+    // discrete (non-canvas) Start window must never be moved by it.
+    let rect = window_rect(entry.hwnd)?;
+    let host_is_canvas = is_full_screen_canvas(rect.right.saturating_sub(rect.left), work.width());
+    if !fast_canvas_eligible(host_is_canvas) {
+        return None;
+    }
     let placement = StartPlacement {
         anchor,
         edge,
@@ -702,6 +709,12 @@ fn try_fast_reposition_cached_canvas(
         return Some((entry.hwnd, entry.pid, entry.panel));
     }
     None
+}
+
+/// The cached-canvas fast path may only move a full-screen Start canvas; a
+/// discrete Start window is positioned by the regular measurement pass.
+pub(crate) fn fast_canvas_eligible(host_is_canvas: bool) -> bool {
+    host_is_canvas
 }
 
 #[must_use]

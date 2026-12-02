@@ -285,6 +285,21 @@ fn stale_settings_edge_is_replaced_by_the_anchor_geometry() {
 }
 
 #[test]
+fn cached_canvas_fast_path_rejects_discrete_start_windows() {
+    // BUG-02: the cached panel origin only matches a monitor-sized canvas; a
+    // discrete Start popup must go through the measured placement pass.
+    assert!(fast_canvas_eligible(is_full_screen_canvas(
+        1920,
+        work().width()
+    )));
+    assert!(!fast_canvas_eligible(is_full_screen_canvas(
+        640,
+        work().width()
+    )));
+    assert!(!fast_canvas_eligible(false));
+}
+
+#[test]
 fn anchor_and_hwnd_validation_reject_degenerate_inputs() {
     assert!(!Anchor::default().is_valid());
     assert!(
