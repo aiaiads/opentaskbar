@@ -202,9 +202,11 @@ impl DockState {
             let _ = KillTimer(hwnd, TIMER_DRAG_HOVER);
             let _ = KillTimer(hwnd, TIMER_DRAG_MERGE);
             let _ = KillTimer(hwnd, TIMER_HIDE_DELAY);
+            let _ = KillTimer(hwnd, TIMER_WINDOW_CREATION);
         }
         self.window_close_timer_ms = None;
         self.window_close_fast_until = None;
+        self.stop_window_creation_follow_up();
     }
 
     pub(crate) fn resume_from_suspension(&mut self) {

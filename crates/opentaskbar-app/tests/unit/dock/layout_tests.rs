@@ -1303,6 +1303,63 @@ fn window_snapshot_and_widget_refresh_are_throttled() {
 }
 
 #[test]
+fn creation_event_arms_a_bounded_follow_up_chain() {
+    // Regression: creation events precede visibility/title, so the dock must
+    // arm its own short follow-up scan instead of waiting for the 800 ms poll.
+    // The old implementation had no timer: `arm` here is the only arming path.
+    let mut chain = WindowCreationFollowUp::default();
+    assert!(!chain.is_active());
+    let first = chain.arm(false).expect("creation must arm a follow-up");
+    assert!(chain.is_active());
+    assert!(first <= Duration::from_millis(100));
+    assert!(first < WINDOW_SNAPSHOT_MIN_INTERVAL);
+
+    // The sequence terminates: each completion yields the next delay, then None.
+    let mut delays = vec![first];
+    while let Some(next) = chain.on_snapshot() {
+        delays.push(next);
+    }
+    assert!(!chain.is_active());
+    assert!(delays.len() >= 2);
+    assert!(delays.windows(2).all(|w| w[0] < w[1]), "{delays:?}");
+    assert_eq!(chain.on_snapshot(), None);
+}
+
+#[test]
+fn creation_bursts_coalesce_into_one_bounded_chain() {
+    let mut chain = WindowCreationFollowUp::default();
+    for _ in 0..50 {
+        // Every creation restarts the same chain instead of stacking timers.
+        assert!(chain.arm(false).is_some());
+    }
+    // `arm` already yielded the first follow-up; each completion yields the next.
+    let mut scans = 1;
+    while chain.on_snapshot().is_some() {
+        scans += 1;
+        assert!(scans <= WINDOW_CREATION_FOLLOW_UP_DELAYS.len());
+    }
+    assert_eq!(scans, WINDOW_CREATION_FOLLOW_UP_DELAYS.len());
+}
+
+#[test]
+fn suspended_dock_arms_no_creation_follow_up() {
+    let mut chain = WindowCreationFollowUp::default();
+    assert_eq!(chain.arm(true), None);
+    assert!(!chain.is_active());
+    assert_eq!(chain.on_snapshot(), None);
+}
+
+#[test]
+fn creation_follow_up_bypasses_poll_throttle_but_poll_keeps_it() {
+    // Event-driven follow-ups request scans explicitly; only the periodic poll
+    // must respect the 750 ms window snapshot throttle.
+    let now = Instant::now();
+    let fresh = Some(now - Duration::from_millis(10));
+    assert!(!window_snapshot_due(fresh, false, now));
+    assert!(!window_snapshot_due(Some(now), true, now));
+}
+
+#[test]
 fn reference_size_profile_vectors_are_exact() {
     let expected = [
         (48.0, 38.0, 28.0, 16.0, 52.0, 76.0),

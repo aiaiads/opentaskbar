@@ -762,6 +762,19 @@ fn async_snapshot_and_widget_refresh_throttles_come_from_one_policy() {
 }
 
 #[test]
+fn window_creation_follow_up_stays_bounded_and_faster_than_the_poll() {
+    // The creation chain is the only path that reaches snapshots before the
+    // 800 ms poll; each step must stay well inside the 100 ms first-window
+    // target or the UWP settle window, and the chain must always end.
+    let delays = layout::WINDOW_CREATION_FOLLOW_UP_DELAYS;
+    assert!(delays[0] <= Duration::from_millis(50));
+    assert!(delays[0] < layout::WINDOW_SNAPSHOT_MIN_INTERVAL);
+    assert!(delays.windows(2).all(|w| w[0] < w[1]));
+    assert_eq!(layout::creation_follow_up_delay(delays.len()), None);
+    assert_eq!(TIMER_WINDOW_CREATION, 15);
+}
+
+#[test]
 fn aumid_grouping_merges_packaged_windows_but_keeps_shared_hosts_separate() {
     let packaged = RunningWindow {
         hwnd: 1,

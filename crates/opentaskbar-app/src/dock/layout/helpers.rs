@@ -304,6 +304,84 @@ pub fn window_snapshot_due(last: Option<Instant>, in_flight: bool, now: Instant)
         && last.is_none_or(|at| now.saturating_duration_since(at) >= WINDOW_SNAPSHOT_MIN_INTERVAL)
 }
 
+/// Delays, counted from the creation signal, for the bounded event-driven
+/// follow-up scans.
+///
+/// `HSHELL_WINDOWCREATED` (and `EVENT_OBJECT_CREATE` for UWP hosts) arrives
+/// before the new window is shown and titled, so the immediate enumeration
+/// usually misses it. The first follow-up catches ordinary Win32 windows; the
+/// later ones cover slow shells and packaged `ApplicationFrameWindow` hosts
+/// that only get their content window/AUMID afterwards. These deliberately
+/// bypass the 750 ms poll throttle but stay bounded: no timer is left armed.
+pub const WINDOW_CREATION_FOLLOW_UP_DELAYS: [Duration; 3] = [
+    Duration::from_millis(40),
+    Duration::from_millis(150),
+    Duration::from_millis(600),
+];
+
+/// Delay before the next follow-up scan after `attempt` completed scans
+/// (`0` = the initial request made by the creation event).
+pub fn creation_follow_up_delay(attempt: usize) -> Option<Duration> {
+    WINDOW_CREATION_FOLLOW_UP_DELAYS.get(attempt).copied()
+}
+
+/// State machine for the creation → short follow-up chain.
+///
+/// A new creation event re-arms a fresh chain (restarting at attempt 0) rather
+/// than extending it, so bursts of creations coalesce into one bounded chain.
+/// Each scan completion advances one step; the chain ends after the last delay.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct WindowCreationFollowUp {
+    /// Index of the next follow-up scan; `creation_follow_up_delay(attempt)`
+    /// yields the delay to arm for it.
+    attempt: usize,
+    /// Whether a creation chain is currently pending. A default (never armed)
+    /// chain is inactive even though `attempt` is a valid delay index.
+    armed: bool,
+}
+
+impl WindowCreationFollowUp {
+    /// A creation signal was observed: starts a fresh chain and returns the
+    /// delay of the first follow-up timer. Suspended docks arm nothing, so the
+    /// existing 800 ms poll remains the only (paused) mechanism.
+    pub fn arm(&mut self, suspended: bool) -> Option<Duration> {
+        if suspended {
+            return None;
+        }
+        self.attempt = 0;
+        self.armed = true;
+        creation_follow_up_delay(self.attempt)
+    }
+
+    /// A creation-armed follow-up timer fired and its scan completed; returns
+    /// the delay for the next scan in this chain.
+    pub fn on_snapshot(&mut self) -> Option<Duration> {
+        if !self.armed {
+            return None;
+        }
+        self.attempt += 1;
+        let next = creation_follow_up_delay(self.attempt);
+        self.armed = next.is_some();
+        next
+    }
+
+    /// True while a follow-up chain is still pending.
+    pub fn is_active(&self) -> bool {
+        self.armed
+    }
+
+    /// Index of the next follow-up scan; `creation_follow_up_delay(attempt)`
+    /// yields the delay to arm for it.
+    pub fn attempt(&self) -> usize {
+        self.attempt
+    }
+
+    pub fn reset(&mut self) {
+        self.attempt = 0;
+        self.armed = false;
+    }
+}
+
 /// Mouse-driven `refresh_widgets` calls collapse into at most one chip rebuild
 /// per frame budget. Settings reloads and animation ticks call the unthrottled
 /// entry point explicitly.

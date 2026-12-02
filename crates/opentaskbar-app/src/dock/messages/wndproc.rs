@@ -941,6 +941,28 @@ pub unsafe extern "system" fn wnd_proc(
             }
             0
         }
+        WM_TIMER if wparam == TIMER_WINDOW_CREATION => {
+            // One-shot: Windows does not repeat it, but kill it explicitly so a
+            // re-armed chain always starts from a clean state.
+            unsafe {
+                let _ = KillTimer(hwnd, TIMER_WINDOW_CREATION);
+            }
+            if state.is_suspended() {
+                state.stop_window_creation_follow_up();
+                return 0;
+            }
+            // Bypass the poll throttle for this event-driven scan. If another
+            // scan is still in flight the dirty flag replays this one.
+            if state.drag.is_none() {
+                state.window_snapshot_dirty = true;
+                if state.sync_slots(true) {
+                    state.update_visuals();
+                }
+            }
+            // Advance the chain; `on_snapshot` returns the next delay or `None`.
+            state.advance_window_creation_follow_up();
+            0
+        }
         WM_TIMER if wparam == TIMER_WINDOW_CLOSE => {
             if state.is_suspended() {
                 return 0;
@@ -979,6 +1001,7 @@ pub unsafe extern "system" fn wnd_proc(
                 KillTimer(hwnd, TIMER_HIDE_DELAY);
                 KillTimer(hwnd, TIMER_HOTKEY_CAPTURE);
                 KillTimer(hwnd, TIMER_DRAG_MERGE);
+                KillTimer(hwnd, TIMER_WINDOW_CREATION);
                 WTSUnRegisterSessionNotification(hwnd);
                 if state.power_notify != 0 {
                     let _ = UnregisterPowerSettingNotification(state.power_notify);

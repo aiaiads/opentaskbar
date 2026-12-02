@@ -30,21 +30,59 @@ impl DockState {
         if self.is_suspended() || self.light_strip {
             return;
         }
-        if self.drag.is_some() || self.stack_drag.is_some() || self.widget_drag.is_some() {
-            self.window_snapshot_dirty = true;
-            return;
-        }
-        if self.window_snapshot_in_flight {
-            // Coalesce creation bursts, but repeat the snapshot if a creation
-            // event arrived after enumeration began.
-            self.window_snapshot_dirty = true;
+        self.window_creation_signaled_at = Some(Instant::now());
+        // The shell reports creation before the new HWND is enumerable (and
+        // before UWP hosts get a title/AUMID), so the immediate scan normally
+        // misses it. Arm a bounded chain of short follow-up scans instead of
+        // waiting up to 800 ms for the poll. Overlapping events only restart
+        // the chain, so bursts coalesce into one bounded set of scans.
+        self.window_creation_follow_up.arm(false);
+        self.sync_window_creation_timer();
+        // Requests coalesce through `window_snapshot_in_flight`; a follow-up
+        // that could not start yet is replayed via the dirty flag. A drag freezes
+        // snapshots and replays the dirty scan once it ends.
+        self.window_snapshot_dirty = true;
+        self.request_window_snapshot();
+    }
+
+    /// Arms the single `TIMER_WINDOW_CREATION` one-shot for the pending
+    /// follow-up delay, or kills it when the chain is finished/suspended.
+    pub(crate) fn sync_window_creation_timer(&mut self) {
+        let delay = if self.is_suspended() {
+            None
         } else {
-            self.request_window_snapshot();
-            // Shell reports creation before the new HWND is always enumerable.
-            // One follow-up after this snapshot closes that race without polling
-            // continuously or delaying the first update.
-            self.window_snapshot_dirty = true;
+            layout::creation_follow_up_delay(self.window_creation_follow_up.attempt())
+        };
+        let Some(delay) = delay else {
+            self.stop_window_creation_follow_up();
+            return;
+        };
+        // SAFETY: `hwnd` is this dock's window; SetTimer replaces any pending
+        // one-shot of this id, so the chain never stacks timers.
+        unsafe {
+            SetTimer(
+                self.hwnd as HWND,
+                TIMER_WINDOW_CREATION,
+                u32::try_from(delay.as_millis()).unwrap_or(1).max(1),
+                None,
+            );
         }
+    }
+
+    /// Ends the creation follow-up chain and disarms its timer.
+    pub(crate) fn stop_window_creation_follow_up(&mut self) {
+        self.window_creation_follow_up.reset();
+        // SAFETY: `hwnd` is this dock's window; killing an unarmed timer is a no-op.
+        unsafe {
+            let _ = KillTimer(self.hwnd as HWND, TIMER_WINDOW_CREATION);
+        }
+    }
+
+    /// Called when a `TIMER_WINDOW_CREATION` follow-up scan ran: re-arms the
+    /// next step of the chain, or disarms it after the last step.
+    pub(crate) fn advance_window_creation_follow_up(&mut self) {
+        self.window_creation_follow_up.on_snapshot();
+        self.sync_window_creation_timer();
     }
 
     pub(crate) fn sync_slots(&mut self, animate_closes: bool) -> bool {
@@ -181,6 +219,23 @@ impl DockState {
             }
         }
         self.slots = next;
+        if len_changed
+            && let Some(signaled) = self.window_creation_signaled_at.take()
+            && self
+                .slots
+                .iter()
+                .any(|slot| !slot.windows.is_empty() && slot.close_started.is_none())
+        {
+            // Creation to dock-state latency. DEBUG only (`OT_VERBOSE_LOG=1`) so
+            // the 100 ms target is measurable in a live session; one call per new
+            // window.
+            let elapsed_ms = opentaskbar_core::log::elapsed_ms(signaled);
+            opentaskbar_core::log::debug(format!(
+                "dock.window_created elapsed_ms={elapsed_ms} slots={} windows={}",
+                self.slots.len(),
+                self.running_windows.len()
+            ));
+        }
         if len_changed {
             self.rebuild_visual_tree();
             self.sync_window_bounds();

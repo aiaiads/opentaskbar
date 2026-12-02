@@ -746,6 +746,10 @@ pub struct DockState {
     /// A creation event arrived while an enumeration was already in flight.
     pub(crate) window_snapshot_dirty: bool,
     pub(crate) last_window_snapshot: Option<Instant>,
+    /// Creation → short follow-up scan chain (drives `TIMER_WINDOW_CREATION`).
+    pub(crate) window_creation_follow_up: layout::WindowCreationFollowUp,
+    /// When the latest creation signal arrived; used only for latency telemetry.
+    pub(crate) window_creation_signaled_at: Option<Instant>,
     /// Mouse-driven chip rebuilds collapse into one per frame budget.
     pub(crate) last_widget_refresh: Option<Instant>,
     /// Secondary docks either mirror the main strip or reserve a light shelf.
@@ -1321,6 +1325,8 @@ impl DockState {
             window_snapshot_in_flight: false,
             window_snapshot_dirty: false,
             last_window_snapshot: None,
+            window_creation_follow_up: layout::WindowCreationFollowUp::default(),
+            window_creation_signaled_at: None,
             last_widget_refresh: None,
             is_secondary,
             light_strip,
