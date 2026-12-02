@@ -940,3 +940,26 @@ fn auto_close_delay_uses_fast_close_for_auto_hide_and_unexpanded_reveal() {
         None
     );
 }
+
+#[test]
+fn clock_detail_layout_separates_summary_and_calendar_columns() {
+    let layout = island_clock_detail_layout(
+        FIXED_WIDTH_DIPS,
+        MEDIA_EXPANDED_HEADER_DIPS,
+        CLOCK_EXPANDED_HEIGHT_DIPS,
+        DETAILS_BOTTOM_WITH_DOTS_DIPS,
+    );
+    let clock = layout.clock.expect("clock sub-layout");
+    assert_eq!(layout.buttons.len(), 1, "single settings icon button");
+    assert!(layout.media.is_none());
+    assert!(clock.time_rect.3 < clock.weekday_rect.1);
+    assert!(clock.weekday_rect.3 < clock.date_rect.1);
+    assert!(clock.date_rect.3 < clock.tz_rect.1);
+    assert!(clock.progress_label.3 <= clock.progress_bar.1);
+    assert!(clock.time_rect.2 < clock.divider_x);
+    assert!(clock.divider_x < clock.cal_header.0);
+    assert!(clock.cal_header.3 < clock.cal_weekdays.1);
+    assert!(clock.cal_weekdays.3 < clock.cal_grid.1);
+    assert!(clock.cal_grid.3 <= layout.panel.3);
+    assert!(clock.cal_grid.2 <= layout.panel.2);
+}

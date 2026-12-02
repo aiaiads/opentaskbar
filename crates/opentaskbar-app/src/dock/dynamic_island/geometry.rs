@@ -24,7 +24,9 @@ pub const MIN_COMPACT_WIDTH_DIPS: f32 = 150.0;
 pub const FIXED_WIDTH_DIPS: f32 = 440.0;
 /// Tighter expanded height for the unified Media card (header chip is hidden).
 pub const MEDIA_EXPANDED_HEIGHT_DIPS: f32 = 208.0;
-/// Compact top control bar height (pin + collapse chevron) while the Media card is expanded.
+/// Expanded height for the Clock + monthly mini-calendar card (header chip is hidden).
+pub const CLOCK_EXPANDED_HEIGHT_DIPS: f32 = 220.0;
+/// Compact top control bar height (pin + collapse chevron) while a unified card is expanded.
 pub const MEDIA_EXPANDED_HEADER_DIPS: f32 = 34.0;
 /// Bottom inset for the expanded detail card when page dots sit at the capsule bottom.
 pub const DETAILS_BOTTOM_WITH_DOTS_DIPS: f32 = 20.0;
@@ -652,6 +654,23 @@ pub struct IslandMediaLayout {
     pub duration_label: DipRect,
 }
 
+/// Clock-specific sub-rects inside an expanded Dynamic Island detail card.
+#[derive(Clone, Debug, PartialEq)]
+pub struct IslandClockLayout {
+    pub time_rect: DipRect,
+    pub weekday_rect: DipRect,
+    pub date_rect: DipRect,
+    pub tz_rect: DipRect,
+    pub progress_label: DipRect,
+    pub progress_bar: DipRect,
+    pub divider_x: f32,
+    pub divider_top: f32,
+    pub divider_bottom: f32,
+    pub cal_header: DipRect,
+    pub cal_weekdays: DipRect,
+    pub cal_grid: DipRect,
+}
+
 /// Expanded detail card geometry shared by the renderer and the hit tester.
 #[derive(Clone, Debug, PartialEq)]
 pub struct IslandDetailLayout {
@@ -662,6 +681,7 @@ pub struct IslandDetailLayout {
     pub rows: Vec<DipRect>,
     pub buttons: Vec<DipRect>,
     pub media: Option<IslandMediaLayout>,
+    pub clock: Option<IslandClockLayout>,
 }
 
 /// Cycles an optional keyboard-focused control index forward or backward across `0..count`.
@@ -827,6 +847,7 @@ pub fn island_detail_layout_with_bottom_inset(
         rows: row_rects,
         buttons: button_rects,
         media: None,
+        clock: None,
     }
 }
 
@@ -930,6 +951,127 @@ pub fn island_media_detail_layout(
             position_label,
             progress_bar,
             duration_label,
+        }),
+        clock: None,
+    }
+}
+
+/// Dedicated expanded layout for the Dynamic Island Clock card:
+/// left column with large time, full weekday + date, timezone pill, settings
+/// icon button, and slim day-progress bar; right column with a compact monthly
+/// mini calendar highlighting today.
+pub fn island_clock_detail_layout(
+    width_dips: f32,
+    header_h: f32,
+    total_h: f32,
+    bottom_inset: f32,
+) -> IslandDetailLayout {
+    let width = if width_dips.is_finite() {
+        width_dips.max(80.0)
+    } else {
+        FIXED_WIDTH_DIPS
+    };
+    let px = island_geo::DETAILS_PADDING_X_DIPS;
+    let top = (header_h - 4.0).max(24.0);
+    let bottom = (total_h - bottom_inset.max(0.0)).max(top + 40.0);
+    let panel = (px, top, (width - px).max(px + 40.0), bottom);
+
+    let inner_l = panel.0 + 10.0;
+    let inner_r = (panel.2 - 10.0).max(inner_l + 40.0);
+    let inner_t = panel.1 + 4.0;
+    let inner_b = (panel.3 - 6.0).max(inner_t + 40.0);
+    let inner_w = (inner_r - inner_l).max(80.0);
+
+    let left_w = (inner_w * 0.42).clamp(132.0, 174.0);
+    let left_r = (inner_l + left_w).min(inner_r - 40.0);
+
+    let time_rect = (
+        inner_l,
+        inner_t + 4.0,
+        left_r,
+        (inner_t + 38.0).min(inner_b),
+    );
+    let weekday_rect = (
+        inner_l,
+        time_rect.3 + 4.0,
+        left_r,
+        (time_rect.3 + 23.0).min(inner_b),
+    );
+    let date_rect = (
+        inner_l,
+        weekday_rect.3 + 1.0,
+        left_r,
+        (weekday_rect.3 + 19.0).min(inner_b),
+    );
+
+    let progress_bar = (
+        inner_l,
+        (inner_b - 6.0).max(date_rect.3 + 6.0),
+        left_r,
+        (inner_b - 1.5).max(date_rect.3 + 10.0),
+    );
+    let progress_label = (
+        inner_l,
+        (progress_bar.1 - 18.0).max(date_rect.3 + 2.0),
+        left_r,
+        (progress_bar.1 - 3.0).max(date_rect.3 + 16.0),
+    );
+
+    let btn_sz = 22.0;
+    let settings_btn = (
+        (left_r - btn_sz).max(inner_l),
+        (progress_label.1 - btn_sz - 3.0).max(date_rect.3 + 4.0),
+        left_r,
+        (progress_label.1 - 3.0).max(date_rect.3 + 4.0 + btn_sz),
+    );
+    let tz_rect = (
+        inner_l,
+        settings_btn.1 + 2.0,
+        (settings_btn.0 - 6.0).max(inner_l + 20.0),
+        settings_btn.3 - 2.0,
+    );
+
+    let divider_x = (left_r + 12.0).min(inner_r - 20.0);
+    let divider_top = inner_t + 6.0;
+    let divider_bottom = (inner_b - 4.0).max(divider_top + 10.0);
+
+    let cal_l = (divider_x + 12.0).min(inner_r - 20.0);
+    let cal_r = inner_r;
+    let cal_header = (cal_l, inner_t + 4.0, cal_r, (inner_t + 22.0).min(inner_b));
+    let cal_weekdays = (
+        cal_l,
+        cal_header.3 + 2.0,
+        cal_r,
+        (cal_header.3 + 17.0).min(inner_b),
+    );
+    let cal_grid = (
+        cal_l,
+        cal_weekdays.3 + 3.0,
+        cal_r,
+        (inner_b - 2.0).max(cal_weekdays.3 + 20.0),
+    );
+
+    IslandDetailLayout {
+        panel,
+        title: (0.0, 0.0, 0.0, 0.0),
+        headline: time_rect,
+        subtitle: date_rect,
+        rows: Vec::new(),
+        buttons: vec![settings_btn],
+        media: None,
+        clock: Some(IslandClockLayout {
+            time_rect,
+            weekday_rect,
+            date_rect,
+            tz_rect,
+            progress_label,
+            progress_bar,
+            divider_x,
+            divider_top,
+            divider_bottom,
+            cal_header,
+            cal_weekdays,
+            cal_grid,
         }),
     }
 }

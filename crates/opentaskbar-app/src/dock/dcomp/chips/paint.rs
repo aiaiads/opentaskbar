@@ -548,9 +548,50 @@ impl DcompEngine {
                 } => {
                     draw_card(border_rgb)?;
                     let show_wd = !crate::widgets::clock_weekday_is_redundant(date, weekday);
+                    let clock_glyph = icons::named_glyph("Clock").unwrap_or("\u{E823}");
+                    if chrome == ChipChrome::Bare && width_dips >= 180.0 {
+                        // Minimized Dynamic Island single-row layout: bold time on the left,
+                        // right-aligned date on the opposite end so the 440 DIP capsule stays
+                        // balanced and leaves clear vertical room above the page dots.
+                        draw_glyph(
+                            clock_glyph,
+                            rect(6.0, cy - 7.5, 21.0, cy + 7.5),
+                            13.5,
+                            pal.text_secondary,
+                            0.78,
+                        )?;
+                        let time_r = if date.is_empty() {
+                            width_dips - 6.0
+                        } else {
+                            (width_dips * 0.52).max(96.0)
+                        };
+                        draw_text(
+                            time,
+                            &fmt_15_b_l,
+                            rect(26.0, 0.0, time_r, height_dips),
+                            &p_brush,
+                        );
+                        if !date.is_empty() {
+                            let fmt_date_r = self.cached_text_format(
+                                design::fonts::scaled_size(11.5),
+                                false,
+                                2,
+                            )?;
+                            let date_label = if show_wd && !weekday.is_empty() {
+                                format!("{weekday}, {date}")
+                            } else {
+                                date.clone()
+                            };
+                            draw_text(
+                                &date_label,
+                                &fmt_date_r,
+                                rect((width_dips * 0.45).max(80.0), 0.0, width_dips - 6.0, height_dips),
+                                &s_brush,
+                            );
+                        }
+                    } else {
                     let below = crate::widgets::chip_clock_below()
                         || (!date.is_empty() && width_dips < 126.0);
-                    let clock_glyph = icons::named_glyph("Clock").unwrap_or("\u{E823}");
                     if date.is_empty() {
                         // Hidden date style: centered clock icon + crisp tabular time.
                         let time_w = measure_text_w(time, &fmt_15_b_l);
@@ -643,6 +684,7 @@ impl DcompEngine {
                                 &p_brush,
                             );
                         }
+                    }
                     }
                 }
                 WidgetChipSpec::Weather {

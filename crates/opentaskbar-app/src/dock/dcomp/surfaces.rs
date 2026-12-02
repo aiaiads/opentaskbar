@@ -1413,6 +1413,271 @@ impl DcompEngine {
                 return Ok(());
             }
 
+            if let (Some(clock), Some(clock_layout)) = (r.clock, layout.clock.as_ref()) {
+                // 1. Left column: large tabular time, full weekday, full date, timezone +
+                // compact settings icon button, and slim day-progress bar.
+                let time_pt = match clock.time_text.chars().count() {
+                    0..=5 => 25.0,
+                    6..=8 => 20.5,
+                    _ => 17.5,
+                };
+                let fmt_time =
+                    self.cached_text_format(design::fonts::scaled_size(time_pt), true, 1)?;
+                let fmt_weekday =
+                    self.cached_text_format(design::fonts::scaled_size(12.5), true, 1)?;
+                let fmt_date =
+                    self.cached_text_format(design::fonts::scaled_size(11.5), false, 1)?;
+                let fmt_meta =
+                    self.cached_text_format(design::fonts::scaled_size(10.0), false, 1)?;
+                let fmt_meta_b =
+                    self.cached_text_format(design::fonts::scaled_size(10.0), true, 1)?;
+
+                draw_text(&clock.time_text, &fmt_time, local(clock_layout.time_rect), &p_brush);
+                draw_text(
+                    &clock.weekday_text,
+                    &fmt_weekday,
+                    local(clock_layout.weekday_rect),
+                    &p_brush,
+                );
+                draw_text(&clock.date_text, &fmt_date, local(clock_layout.date_rect), &s_brush);
+                draw_text(&clock.tz_label, &fmt_meta_b, local(clock_layout.tz_rect), &s_brush);
+
+                if let Some(&btn_rect) = layout.buttons.first() {
+                    let brc = local(btn_rect);
+                    let hovered = r.hovered_button == Some(0);
+                    let pressed = r.pressed_button == Some(0);
+                    let bg_alpha = if pressed {
+                        if r.is_dark { 0.22 } else { 0.16 }
+                    } else if hovered {
+                        if r.is_dark { 0.14 } else { 0.10 }
+                    } else if r.is_dark {
+                        0.06
+                    } else {
+                        0.05
+                    };
+                    let btn_bg = dc.CreateSolidColorBrush(
+                        &color_rgba(ink.0, ink.1, ink.2, bg_alpha),
+                        None,
+                    )?;
+                    let btn_r = ((brc.right - brc.left).min(brc.bottom - brc.top) * 0.5).max(4.0);
+                    dc.FillRoundedRectangle(&rounded(brc, btn_r), &btn_bg);
+                    draw_fluent_str_d2d(
+                        self,
+                        dc,
+                        "\u{E713}",
+                        brc,
+                        11.5,
+                        if hovered || pressed {
+                            pal.text_primary
+                        } else {
+                            pal.text_secondary
+                        },
+                        if hovered || pressed { 0.96 } else { 0.82 },
+                    )?;
+                }
+
+                draw_text(
+                    &clock.day_progress_text,
+                    &fmt_meta,
+                    local(clock_layout.progress_label),
+                    &s_brush,
+                );
+                let track = dc.CreateSolidColorBrush(
+                    &color_rgba(ink.0, ink.1, ink.2, if r.is_dark { 0.16 } else { 0.12 }),
+                    None,
+                )?;
+                let bar = local(clock_layout.progress_bar);
+                let bar_r = ((bar.bottom - bar.top) * 0.5).max(1.5);
+                dc.FillRoundedRectangle(&rounded(bar, bar_r), &track);
+                let ratio = clock.day_progress.clamp(0.0, 1.0);
+                let fill_w = (bar.right - bar.left) * ratio;
+                if fill_w >= 1.0 {
+                    let fill = dc.CreateSolidColorBrush(
+                        &color_rgba(accent.0, accent.1, accent.2, 0.95),
+                        None,
+                    )?;
+                    dc.FillRoundedRectangle(
+                        &rounded(
+                            D2D_RECT_F {
+                                right: (bar.left + fill_w.max(bar_r * 2.0)).min(bar.right),
+                                ..bar
+                            },
+                            bar_r,
+                        ),
+                        &fill,
+                    );
+                }
+
+                // 2. Subtle vertical separator between clock summary and mini calendar.
+                let div_brush = dc.CreateSolidColorBrush(
+                    &color_rgba(ink.0, ink.1, ink.2, if r.is_dark { 0.10 } else { 0.08 }),
+                    None,
+                )?;
+                let dx = clock_layout.divider_x - pl;
+                dc.DrawLine(
+                    Vector2 {
+                        X: dx,
+                        Y: clock_layout.divider_top - pt,
+                    },
+                    Vector2 {
+                        X: dx,
+                        Y: clock_layout.divider_bottom - pt,
+                    },
+                    &div_brush,
+                    1.0,
+                    None,
+                );
+
+                // 3. Right column: compact monthly mini calendar.
+                let fmt_cal_hdr =
+                    self.cached_text_format(design::fonts::scaled_size(11.5), true, 1)?;
+                let fmt_cal_dow =
+                    self.cached_text_format(design::fonts::scaled_size(9.5), true, 0)?;
+                let fmt_cal_day =
+                    self.cached_text_format(design::fonts::scaled_size(10.0), false, 0)?;
+                let fmt_cal_today =
+                    self.cached_text_format(design::fonts::scaled_size(10.0), true, 0)?;
+
+                draw_text(
+                    &clock.month_year_label,
+                    &fmt_cal_hdr,
+                    local(clock_layout.cal_header),
+                    &p_brush,
+                );
+
+                let dow_rc = local(clock_layout.cal_weekdays);
+                let cell_w = ((dow_rc.right - dow_rc.left) / 7.0).max(1.0);
+                let dow_brush = dc.CreateSolidColorBrush(
+                    &color_rgba(
+                        pal.text_secondary.0,
+                        pal.text_secondary.1,
+                        pal.text_secondary.2,
+                        0.72,
+                    ),
+                    None,
+                )?;
+                for (col, label) in clock.weekday_headers.iter().enumerate() {
+                    let cl = dow_rc.left + col as f32 * cell_w;
+                    draw_text(
+                        label,
+                        &fmt_cal_dow,
+                        D2D_RECT_F {
+                            left: cl,
+                            top: dow_rc.top,
+                            right: cl + cell_w,
+                            bottom: dow_rc.bottom,
+                        },
+                        &dow_brush,
+                    );
+                }
+
+                let grid_rc = local(clock_layout.cal_grid);
+                let first_wd = crate::widgets::telemetry::weekday_of(clock.year, clock.month, 1);
+                let leading = crate::widgets::telemetry::calendar_leading_blanks(
+                    clock.first_day_of_week,
+                    first_wd,
+                ) as i32;
+                let cur_days =
+                    crate::widgets::telemetry::days_in_month(clock.year, clock.month) as i32;
+                let (prev_y, prev_m) = if clock.month == 1 {
+                    (clock.year - 1, 12)
+                } else {
+                    (clock.year, clock.month - 1)
+                };
+                let prev_days = crate::widgets::telemetry::days_in_month(prev_y, prev_m) as i32;
+                let week_rows = ((leading + cur_days + 6) / 7).clamp(5, 6);
+                let cell_h = ((grid_rc.bottom - grid_rc.top) / week_rows as f32).max(1.0);
+
+                let in_month_brush = dc.CreateSolidColorBrush(
+                    &color_rgba(
+                        pal.text_primary.0,
+                        pal.text_primary.1,
+                        pal.text_primary.2,
+                        0.90,
+                    ),
+                    None,
+                )?;
+                let out_month_brush = dc.CreateSolidColorBrush(
+                    &color_rgba(
+                        pal.text_secondary.0,
+                        pal.text_secondary.1,
+                        pal.text_secondary.2,
+                        0.32,
+                    ),
+                    None,
+                )?;
+                let accent_brush = dc.CreateSolidColorBrush(
+                    &color_rgba(accent.0, accent.1, accent.2, 0.96),
+                    None,
+                )?;
+                let accent_lum =
+                    (0.299 * f32::from(accent.0) + 0.587 * f32::from(accent.1) + 0.114 * f32::from(accent.2))
+                        / 255.0;
+                let today_fg = if accent_lum >= 0.62 {
+                    (0x10_u8, 0x10_u8, 0x12_u8)
+                } else {
+                    (0xff_u8, 0xff_u8, 0xff_u8)
+                };
+                let today_text_brush = dc.CreateSolidColorBrush(
+                    &color_rgba(today_fg.0, today_fg.1, today_fg.2, 0.98),
+                    None,
+                )?;
+
+                for cell in 0..(week_rows * 7) {
+                    let row = cell / 7;
+                    let col = cell % 7;
+                    let d_idx = cell - leading + 1;
+                    let (day_num, in_month) = if d_idx < 1 {
+                        (prev_days + d_idx, false)
+                    } else if d_idx > cur_days {
+                        (d_idx - cur_days, false)
+                    } else {
+                        (d_idx, true)
+                    };
+                    let cl = grid_rc.left + col as f32 * cell_w;
+                    let ct = grid_rc.top + row as f32 * cell_h;
+                    let cell_rect = D2D_RECT_F {
+                        left: cl,
+                        top: ct,
+                        right: cl + cell_w,
+                        bottom: ct + cell_h,
+                    };
+                    let is_today = in_month && day_num as u32 == clock.today_day;
+                    if is_today {
+                        let pill_sz = cell_w.min(cell_h).clamp(14.0, 20.0);
+                        let cx = (cell_rect.left + cell_rect.right) * 0.5;
+                        let cy = (cell_rect.top + cell_rect.bottom) * 0.5;
+                        let pill = D2D_RECT_F {
+                            left: cx - pill_sz * 0.5,
+                            top: cy - pill_sz * 0.5,
+                            right: cx + pill_sz * 0.5,
+                            bottom: cy + pill_sz * 0.5,
+                        };
+                        dc.FillRoundedRectangle(&rounded(pill, pill_sz * 0.5), &accent_brush);
+                        draw_text(
+                            &day_num.to_string(),
+                            &fmt_cal_today,
+                            cell_rect,
+                            &today_text_brush,
+                        );
+                    } else {
+                        draw_text(
+                            &day_num.to_string(),
+                            &fmt_cal_day,
+                            cell_rect,
+                            if in_month {
+                                &in_month_brush
+                            } else {
+                                &out_month_brush
+                            },
+                        );
+                    }
+                }
+
+                dc.SetTransform(&prev);
+                return Ok(());
+            }
+
             draw_text(&r.spec.title, &fmt_title, local(layout.title), &s_brush);
             draw_text(
                 &r.spec.headline,

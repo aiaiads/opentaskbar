@@ -68,7 +68,7 @@ impl DynamicIslandWindow {
             self.release_overlay_surface();
         }
         if presentation == Presentation::Full {
-            if self.media_detail_expanded() {
+            if self.unified_detail_expanded() {
                 self.viewport_node.set_opacity(0.0);
                 self.viewport_node.hide();
             } else {
@@ -878,7 +878,7 @@ impl DynamicIslandWindow {
         self.chrome_node.set_opacity(alpha);
         match self.presentation {
             Presentation::Full => {
-                if self.media_detail_expanded() {
+                if self.unified_detail_expanded() {
                     self.viewport_node.set_opacity(0.0);
                     self.viewport_node.hide();
                 } else {

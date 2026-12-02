@@ -6,7 +6,7 @@
 #![allow(clippy::let_underscore_must_use, clippy::let_underscore_untyped)]
 // Legacy lint debt in this module; new code must satisfy the workspace lints.
 #![allow(clippy::single_match_else)]
-use crate::dock::dcomp::IslandMediaDetail;
+use crate::dock::dcomp::{IslandClockDetail, IslandMediaDetail};
 use crate::dock::dynamic_island::*;
 use opentaskbar_core::settings::SurfaceBackground;
 
@@ -465,14 +465,14 @@ impl DynamicIslandWindow {
     pub(crate) fn height_dips(&self) -> f32 {
         match self.current_presentation() {
             Presentation::Full => {
-                if self.island.expanded
-                    && self
-                        .current_widget_id()
-                        .is_some_and(|id| registry::canonical_widget_id(id) == "media")
-                {
-                    MEDIA_EXPANDED_HEIGHT_DIPS
+                if self.island.expanded {
+                    match self.current_widget_id().map(registry::canonical_widget_id) {
+                        Some("media") => MEDIA_EXPANDED_HEIGHT_DIPS,
+                        Some("clock") => CLOCK_EXPANDED_HEIGHT_DIPS,
+                        _ => policy::island_height_dips(true),
+                    }
                 } else {
-                    policy::island_height_dips(self.island.expanded)
+                    policy::island_height_dips(false)
                 }
             }
             Presentation::Minimal => MINIMAL_HEIGHT_DIPS,
@@ -636,7 +636,7 @@ impl DynamicIslandWindow {
     }
 
     pub(crate) fn header_layout(&self) -> IslandHeaderLayout {
-        let header_h = if self.media_detail_expanded() {
+        let header_h = if self.unified_detail_expanded() {
             MEDIA_EXPANDED_HEADER_DIPS
         } else {
             COMPACT_HEIGHT_DIPS
@@ -763,11 +763,25 @@ impl DynamicIslandWindow {
                 .is_some_and(|id| registry::canonical_widget_id(id) == "media")
     }
 
+    /// True while the active page is the Clock widget in Full presentation.
+    pub(crate) fn is_clock_page_active(&self) -> bool {
+        self.current_presentation() == Presentation::Full
+            && self
+                .current_widget_id()
+                .is_some_and(|id| registry::canonical_widget_id(id) == "clock")
+    }
+
     /// True while the expanded detail card is showing the dedicated Media layout,
     /// which already includes artwork, controls, and timeline so the header chip
     /// would only duplicate it.
     pub(crate) fn media_detail_expanded(&self) -> bool {
         self.island.expanded && self.is_media_page_active()
+    }
+
+    /// True while an expanded detail card (Media or Clock) owns its own full
+    /// header content and hides the compact header chip to avoid duplication.
+    pub(crate) fn unified_detail_expanded(&self) -> bool {
+        self.island.expanded && (self.is_media_page_active() || self.is_clock_page_active())
     }
 
     /// Synchronizes the GPU-driven cover-art ambient backdrop behind the Media
@@ -849,7 +863,7 @@ impl DynamicIslandWindow {
         self.sync_media_ambient();
         match presentation {
             Presentation::Full => {
-                if self.media_detail_expanded() {
+                if self.unified_detail_expanded() {
                     self.viewport_node.hide();
                 } else {
                     self.viewport_node.set_transform(1.0, 1.0, 0.0, 0.0);
@@ -1021,7 +1035,7 @@ impl DynamicIslandWindow {
             && self
                 .page_ids
                 .get(idx)
-                .is_some_and(|id| registry::canonical_widget_id(id) == "media")
+                .is_some_and(|id| matches!(registry::canonical_widget_id(id), "media" | "clock"))
         {
             return vec![(
                 idx,
@@ -1176,7 +1190,9 @@ impl DynamicIslandWindow {
             } else {
                 island_geo::DETAILS_PADDING_BOTTOM_DIPS
             };
-            let is_media = registry::canonical_widget_id(&id) == "media";
+            let canonical_id = registry::canonical_widget_id(&id);
+            let is_media = canonical_id == "media";
+            let is_clock = canonical_id == "clock";
             let media_detail = if is_media {
                 let snap = self.runtime.get().media_snapshot();
                 let has_media = !snap.title.is_empty();
@@ -1207,11 +1223,54 @@ impl DynamicIslandWindow {
             } else {
                 None
             };
+            let clock_detail = if is_clock {
+                let info = widgets::telemetry::local_clock_info();
+                let (time_text, _) = widgets::telemetry::format_clock(&info, &self.settings);
+                let weekday_text = widgets::telemetry::weekday_name(
+                    widgets::telemetry::weekday_of(info.year, info.month, info.day),
+                );
+                let month_full = loc::t(widgets::telemetry::month_key(info.month));
+                let date_text = format!("{} {} {}", info.day, month_full, info.year);
+                let month_year_label = format!("{} {}", month_full, info.year);
+                let (day_ratio, _, _, left_hrs) = widgets::telemetry::day_progress_metrics();
+                let day_progress_text = format!(
+                    "{} · {}",
+                    widgets::day_progress_percent_text(day_ratio),
+                    loc::t_fmt("DayProgressRemaining", &[&left_hrs.to_string()]),
+                );
+                let first_day = info.first_day_of_week % 7;
+                let weekday_headers = std::array::from_fn(|i| {
+                    widgets::telemetry::weekday_short_name((first_day + i as u32) % 7)
+                });
+                Some(IslandClockDetail {
+                    time_text,
+                    weekday_text,
+                    date_text,
+                    tz_label: info.tz_label,
+                    day_progress: day_ratio.clamp(0.0, 1.0),
+                    day_progress_text,
+                    month_year_label,
+                    weekday_headers,
+                    year: info.year,
+                    month: info.month,
+                    today_day: info.day,
+                    first_day_of_week: first_day,
+                })
+            } else {
+                None
+            };
             let layout = if is_media {
                 island_media_detail_layout(
                     self.width_dips,
                     MEDIA_EXPANDED_HEADER_DIPS,
                     MEDIA_EXPANDED_HEIGHT_DIPS,
+                    bottom_inset,
+                )
+            } else if is_clock {
+                island_clock_detail_layout(
+                    self.width_dips,
+                    MEDIA_EXPANDED_HEADER_DIPS,
+                    CLOCK_EXPANDED_HEIGHT_DIPS,
                     bottom_inset,
                 )
             } else {
@@ -1245,6 +1304,21 @@ impl DynamicIslandWindow {
                     media.artwork_revision,
                 );
             }
+            if let Some(ref clock) = clock_detail {
+                let _ = write!(
+                    key,
+                    "|clock={}|{}|{}|{}|{}|{}-{}-{}|{}",
+                    clock.time_text,
+                    clock.date_text,
+                    clock.tz_label,
+                    clock.day_progress_text,
+                    (clock.day_progress * 200.0).round() as u32,
+                    clock.year,
+                    clock.month,
+                    clock.today_day,
+                    clock.first_day_of_week,
+                );
+            }
             let mut dirty = false;
             if key != self.detail_key {
                 let mut shown = spec.clone();
@@ -1261,6 +1335,7 @@ impl DynamicIslandWindow {
                     pressed_button: self.pressed_action,
                     open_full_label: &label,
                     media: media_detail.as_ref(),
+                    clock: clock_detail.as_ref(),
                 };
                 match self.dcomp.create_island_detail_surface(&render) {
                     Ok(surf) => {
