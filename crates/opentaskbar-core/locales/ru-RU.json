@@ -813,7 +813,8 @@
     "DisplayIslandWidgetsDesc": "Выберите, где отображаются активные виджеты, сохраняя прежние настройки.",
     "DisplayOpenSettings": "Управление экранами",
     "DisplaySingleMonitorHint": "Подключён один экран. Параметры нескольких экранов станут доступны при подключении второго монитора.",
-    "DisplayDisconnectedNote": "Сохранённый основной экран ({0}) отключён. Используется основной экран Windows до повторного подключения."
+    "DisplayDisconnectedNote": "Сохранённый основной экран ({0}) отключён. Используется основной экран Windows до повторного подключения.",
+    "AppGroupDefaultName": "Группа {0}"
   },
   "widgets": {
     "AiUsageCompact": "Компактное использование ИИ",
@@ -1175,7 +1176,9 @@
     "WidgetApprovalRequired": "Требуется подтверждение",
     "WidgetCountEmpty": "Пусто",
     "AiUsageUnknownProvider": "Неизвестный AI-провайдер",
-    "IslandGapLabel": "Промежуток между островами"
+    "IslandGapLabel": "Промежуток между островами",
+    "HudNumLockOn": "Num Lock ВКЛ.",
+    "HudNumLockOff": "Num Lock ВЫКЛ."
   },
   "common": {
     "SearchButtonColor": "Цвет значка поиска",
@@ -1380,7 +1383,10 @@
     "SearchSectionAiAgentMonitor": "Мониторинг AI-агентов",
     "SearchSectionBehaviorDisplays": "Поведение и мониторы",
     "SearchSectionMotion": "Анимация",
-    "SearchSectionLayoutDimensions": "Макет и размеры"
+    "SearchSectionLayoutDimensions": "Макет и размеры",
+    "ErrorPinAppUnavailable": "Не удалось закрепить приложение. Его исполняемый файл или ярлык недоступен.",
+    "ErrorPinBackgroundTargetEmpty": "Не удалось закрепить фоновое приложение. Цель закрепления пуста.",
+    "ErrorSaveDockPin": "Не удалось сохранить закрепление в доке. Убедитесь, что папка настроек доступна для записи, и повторите попытку."
   },
   "telemetry": {
     "StorageFree": "{0} ГиБ свободно",

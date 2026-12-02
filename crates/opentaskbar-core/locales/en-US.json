@@ -813,7 +813,8 @@
     "DisplayIslandWidgetsDesc": "Choose where active widgets appear without losing saved placements.",
     "DisplayOpenSettings": "Manage displays",
     "DisplaySingleMonitorHint": "One display connected. Multi-display options unlock when another monitor is attached.",
-    "DisplayDisconnectedNote": "Saved main display ({0}) is disconnected. Using the primary display until it reconnects."
+    "DisplayDisconnectedNote": "Saved main display ({0}) is disconnected. Using the primary display until it reconnects.",
+    "AppGroupDefaultName": "Group {0}"
   },
   "widgets": {
     "AiUsageCompact": "Compact AI usage",
@@ -1175,7 +1176,9 @@
     "WidgetApprovalRequired": "Approval required",
     "WidgetCountEmpty": "Empty",
     "AiUsageUnknownProvider": "Unknown AI provider",
-    "IslandGapLabel": "Island gap"
+    "IslandGapLabel": "Island gap",
+    "HudNumLockOn": "Num Lock ON",
+    "HudNumLockOff": "Num Lock OFF"
   },
   "common": {
     "SearchButtonColor": "Search icon color",
@@ -1380,7 +1383,10 @@
     "SearchSectionAiAgentMonitor": "AI Agent Monitor",
     "SearchSectionBehaviorDisplays": "Behavior & Displays",
     "SearchSectionMotion": "Motion",
-    "SearchSectionLayoutDimensions": "Layout & Dimensions"
+    "SearchSectionLayoutDimensions": "Layout & Dimensions",
+    "ErrorPinAppUnavailable": "Could not pin the app. Its executable or shortcut is unavailable.",
+    "ErrorPinBackgroundTargetEmpty": "Could not pin the background app. The pin target is empty.",
+    "ErrorSaveDockPin": "Could not save the dock pin. Check that the settings folder is writable and try again."
   },
   "telemetry": {
     "StorageFree": "{0} GiB free",

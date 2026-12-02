@@ -813,7 +813,8 @@
     "DisplayIslandWidgetsDesc": "Виберіть, де показувати активні віджети, не втрачаючи збережених налаштувань.",
     "DisplayOpenSettings": "Керувати екранами",
     "DisplaySingleMonitorHint": "Підключено один екран. Параметри кількох екранів стануть доступні після підключення іншого монітора.",
-    "DisplayDisconnectedNote": "Збережений основний екран ({0}) відключено. До повторного підключення використовується основний екран."
+    "DisplayDisconnectedNote": "Збережений основний екран ({0}) відключено. До повторного підключення використовується основний екран.",
+    "AppGroupDefaultName": "Група {0}"
   },
   "widgets": {
     "AiUsageCompact": "Компактне використання ШІ",
@@ -1175,7 +1176,9 @@
     "WidgetApprovalRequired": "Потрібне схвалення",
     "WidgetCountEmpty": "Порожньо",
     "AiUsageUnknownProvider": "Невідомий AI-провайдер",
-    "IslandGapLabel": "Проміжок між островами"
+    "IslandGapLabel": "Проміжок між островами",
+    "HudNumLockOn": "Num Lock УВІМК.",
+    "HudNumLockOff": "Num Lock ВИМК."
   },
   "common": {
     "SearchButtonColor": "Колір значка пошуку",
@@ -1380,7 +1383,10 @@
     "SearchSectionAiAgentMonitor": "Моніторинг AI-агентів",
     "SearchSectionBehaviorDisplays": "Поведінка та монітори",
     "SearchSectionMotion": "Анімація",
-    "SearchSectionLayoutDimensions": "Макет і розміри"
+    "SearchSectionLayoutDimensions": "Макет і розміри",
+    "ErrorPinAppUnavailable": "Не вдалося закріпити програму. Її виконуваний файл або ярлик недоступний.",
+    "ErrorPinBackgroundTargetEmpty": "Не вдалося закріпити фонову програму. Ціль закріплення порожня.",
+    "ErrorSaveDockPin": "Не вдалося зберегти закріплення на доку. Перевірте, чи папка налаштувань доступна для запису, і спробуйте ще раз."
   },
   "telemetry": {
     "StorageFree": "{0} ГіБ вільно",

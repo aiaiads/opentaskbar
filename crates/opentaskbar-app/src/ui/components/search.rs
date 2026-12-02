@@ -240,38 +240,39 @@ pub fn searchable_dropdown(
     );
 
     let toggle = on_toggle.clone();
-    let trigger = div()
-        .id(SharedString::from(format!("sdd-trig-{id}")))
-        .min_w(px(CONTROL_RAIL_WIDTH))
-        .h(px(32.0))
-        .px(px(11.0))
-        .rounded(px(CONTROL_RADIUS))
-        .bg(rgba(trigger_bg))
-        .border_1()
-        .border_color(rgba(trigger_border))
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap(px(10.0))
-        .cursor_pointer()
-        .tab_index(0)
-        .focus(move |style| style.border_color(rgba(ring)))
-        .hover(move |s| s.bg(rgba(hover_bg)))
-        .active(|s| s.opacity(0.88))
-        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-            cx.stop_propagation();
-            toggle(window, cx);
-        })
-        .child(trigger_left)
-        .child(icon_glyph(
-            if open { "\u{E70E}" } else { "\u{E70D}" },
-            10.0,
-            if open {
-                theme.accent
-            } else {
-                theme.text_secondary
-            },
-        ));
+    let trigger = with_keyboard_focus_ring(
+        div()
+            .id(SharedString::from(format!("sdd-trig-{id}")))
+            .min_w(px(CONTROL_RAIL_WIDTH))
+            .h(px(32.0))
+            .px(px(11.0))
+            .rounded(px(CONTROL_RADIUS))
+            .bg(rgba(trigger_bg))
+            .border_1()
+            .border_color(rgba(trigger_border))
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(10.0))
+            .cursor_pointer(),
+        ring,
+    )
+    .hover(move |s| s.bg(rgba(hover_bg)))
+    .active(|s| s.opacity(0.88))
+    .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+        cx.stop_propagation();
+        toggle(window, cx);
+    })
+    .child(trigger_left)
+    .child(icon_glyph(
+        if open { "\u{E70E}" } else { "\u{E70D}" },
+        10.0,
+        if open {
+            theme.accent
+        } else {
+            theme.text_secondary
+        },
+    ));
 
     let mut wrap = div().relative().flex_shrink_0().child(trigger);
 
