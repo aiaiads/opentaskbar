@@ -460,3 +460,22 @@ fn component_radius_and_opacity_tokens_maintain_hierarchy() {
         assert!(super::CONTROL_INNER_RADIUS > 0.0);
     }
 }
+
+#[test]
+fn input_modality_toggles_focus_visibility_and_reports_transitions() {
+    use super::{InputModality, input_modality, keyboard_focus_visible, set_input_modality};
+
+    let _ = set_input_modality(InputModality::Pointer);
+    assert_eq!(input_modality(), InputModality::Pointer);
+    assert!(!keyboard_focus_visible());
+    // Setting the same modality again is a no-op (no unnecessary window refresh).
+    assert!(!set_input_modality(InputModality::Pointer));
+
+    assert!(set_input_modality(InputModality::Keyboard));
+    assert_eq!(input_modality(), InputModality::Keyboard);
+    assert!(keyboard_focus_visible());
+    assert!(!set_input_modality(InputModality::Keyboard));
+
+    assert!(set_input_modality(InputModality::Pointer));
+    assert!(!keyboard_focus_visible());
+}
