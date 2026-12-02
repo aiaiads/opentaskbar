@@ -80,6 +80,18 @@ fn run_checked(program: &Path, args: &[String], what: &str) -> Result<(), String
     Err(format!("{what} failed ({}): {details}", output.status))
 }
 
+fn push_msiexec_property(command: &mut Command, name: &str, value: &Path) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.raw_arg(format!("{name}=\"{}\"", value.display()));
+    }
+    #[cfg(not(windows))]
+    {
+        command.arg(format!("{name}={}", value.display()));
+    }
+}
+
 fn run_smoke_install(
     msi: &Path,
     install_dir: &Path,
@@ -91,20 +103,27 @@ fn run_smoke_install(
     }
     fs::create_dir_all(install_dir)
         .map_err(|error| format!("Cannot create {}: {error}", install_dir.display()))?;
-    // Windows Installer rejects a directory property containing ".." segments.
+    // Windows Installer rejects ".." segments, `\\?\` prefixes, and escaped
+    // quotes (`\"...\"`) that `Command::arg` produces when callers embed quotes.
+    let msi_canonical = dunce::canonicalize(msi)
+        .map_err(|error| format!("Cannot resolve {}: {error}", msi.display()))?;
     let canonical = dunce::canonicalize(install_dir)
         .map_err(|error| format!("Cannot resolve {}: {error}", install_dir.display()))?;
-    let transform_arg = transform.map(|path| format!("TRANSFORMS=\"{}\"", path.display()));
-    let msi_text = msi.to_string_lossy();
-    let folder_arg = format!("INSTALLFOLDER=\"{}\"", canonical.display());
+    let transform_canonical = transform
+        .map(|path| {
+            dunce::canonicalize(path)
+                .map_err(|error| format!("Cannot resolve {}: {error}", path.display()))
+        })
+        .transpose()?;
 
-    let mut install_args = vec!["/i".to_owned(), format!("\"{msi_text}\"")];
-    if let Some(arg) = &transform_arg {
-        install_args.push(arg.clone());
+    let mut install_cmd = Command::new("msiexec.exe");
+    install_cmd.arg("/i").arg(&msi_canonical);
+    if let Some(path) = &transform_canonical {
+        push_msiexec_property(&mut install_cmd, "TRANSFORMS", path);
     }
-    install_args.extend(["/qn".to_owned(), "/norestart".to_owned(), folder_arg]);
-    let install = Command::new("msiexec.exe")
-        .args(&install_args)
+    install_cmd.args(["/qn", "/norestart"]);
+    push_msiexec_property(&mut install_cmd, "INSTALLFOLDER", &canonical);
+    let install = install_cmd
         .status()
         .map_err(|error| format!("Cannot run msiexec install: {error}"))?;
     if !install.success() {
@@ -117,13 +136,13 @@ fn run_smoke_install(
         ));
     }
 
-    let mut uninstall_args = vec!["/x".to_owned(), format!("\"{msi_text}\"")];
-    if let Some(arg) = &transform_arg {
-        uninstall_args.push(arg.clone());
+    let mut uninstall_cmd = Command::new("msiexec.exe");
+    uninstall_cmd.arg("/x").arg(&msi_canonical);
+    if let Some(path) = &transform_canonical {
+        push_msiexec_property(&mut uninstall_cmd, "TRANSFORMS", path);
     }
-    uninstall_args.extend(["/qn".to_owned(), "/norestart".to_owned()]);
-    let uninstall = Command::new("msiexec.exe")
-        .args(&uninstall_args)
+    uninstall_cmd.args(["/qn", "/norestart"]);
+    let uninstall = uninstall_cmd
         .status()
         .map_err(|error| format!("Cannot run msiexec uninstall: {error}"))?;
     if !uninstall.success() {
