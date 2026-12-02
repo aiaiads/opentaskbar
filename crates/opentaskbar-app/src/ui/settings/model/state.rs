@@ -141,6 +141,18 @@ impl SettingsView {
         sync_from_settings(&settings);
         let focus = cx.focus_handle();
         focus.focus(window);
+        let window_id = window_id_u64(window);
+        let _ = set_window_focus_modality(window_id, InputModality::Pointer, cx);
+        cx.on_window_closed(move |app| {
+            if !app
+                .windows()
+                .iter()
+                .any(|open| open.window_id().as_u64() == window_id)
+            {
+                remove_window_focus_modality(window_id, app);
+            }
+        })
+        .detach();
         let widget_runtime = widgets::WidgetRuntime::with_settings(&settings);
         // Settings previews render cached values and fixtures; do not start widget
         // telemetry polling just because the Settings window was opened.

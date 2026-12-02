@@ -123,6 +123,9 @@ pub struct UiTheme {
     /// Keyboard focus indicator. Kept separate from `line_strong` so a theme
     /// or control border change cannot silently redefine accessibility affordances.
     pub focus_indicator: u32,
+    /// Whether `FocusPolicy::FocusVisible` controls should render keyboard focus rings
+    /// in the current frame for the owning window.
+    pub focus_visible: bool,
     pub text_primary: u32,
     pub text_secondary: u32,
     pub accent: u32,
@@ -195,6 +198,7 @@ impl UiTheme {
             // Same neutral focus line as `line_strong` at the reference palette, but
             // named independently so slider/selection colours can evolve separately.
             focus_indicator: if is_dark { 0xffffff73 } else { 0x71717aff },
+            focus_visible: true,
             text_primary: gpui_rgba(p.text_primary, 0xff),
             text_secondary: gpui_rgba(p.text_secondary, 0xff),
             accent: gpui_rgba(p.accent, 0xff),
@@ -313,6 +317,11 @@ impl UiTheme {
                 t
             }
         }
+    }
+
+    pub fn with_focus_visible(mut self, focus_visible: bool) -> Self {
+        self.focus_visible = focus_visible;
+        self
     }
 }
 
@@ -661,6 +670,7 @@ thread_local! {
 mod buttons;
 mod cards;
 mod dropdown;
+mod focus;
 mod layout;
 mod search;
 mod text;
@@ -668,6 +678,7 @@ mod text;
 pub use self::buttons::*;
 pub use self::cards::*;
 pub use self::dropdown::*;
+pub use self::focus::*;
 pub use self::layout::*;
 pub use self::search::*;
 pub use self::text::*;
