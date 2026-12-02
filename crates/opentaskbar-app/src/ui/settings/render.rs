@@ -864,8 +864,23 @@ impl Render for SettingsView {
             .id("settings")
             .track_focus(&self.focus)
             .tab_group()
-            .on_action(|_: &TabNext, window, _| window.focus_next())
-            .on_action(|_: &TabPrevious, window, _| window.focus_prev())
+            .capture_any_mouse_down(|_, window, _| {
+                if set_input_modality(InputModality::Pointer) {
+                    window.refresh();
+                }
+            })
+            .on_action(|_: &TabNext, window, _| {
+                if set_input_modality(InputModality::Keyboard) {
+                    window.refresh();
+                }
+                window.focus_next();
+            })
+            .on_action(|_: &TabPrevious, window, _| {
+                if set_input_modality(InputModality::Keyboard) {
+                    window.refresh();
+                }
+                window.focus_prev();
+            })
             .on_action(cx.listener(|this, _: &CloseWidgetPanel, window, cx| {
                 this.open_dropdown = None;
                 this.brush_picker_open = false;

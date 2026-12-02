@@ -130,7 +130,9 @@ pub fn dropdown_option_row(
         .gap(px(gap))
         .cursor_pointer()
         .tab_index(0)
-        .focus(move |s| s.border_1().border_color(rgba(ring)))
+        .when(keyboard_focus_visible(), |row| {
+            row.focus(move |s| s.border_1().border_color(rgba(ring)))
+        })
         .hover(move |s| s.bg(rgba(opt_hover)))
         .on_click(move |_, window, cx| {
             cx.stop_propagation();
@@ -238,39 +240,40 @@ pub fn dropdown_labeled(
             .child(current_label),
     );
 
-    let trigger = div()
-        .id(SharedString::from(format!("dd-trig-{id}")))
-        .min_w(px(CONTROL_RAIL_WIDTH))
-        .h(px(32.0))
-        .px(px(11.0))
-        .rounded(px(CONTROL_RADIUS))
-        .bg(rgba(trigger_bg))
-        .border_1()
-        .border_color(rgba(trigger_border))
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap(px(10.0))
-        .cursor_pointer()
-        .tab_index(0)
-        .focus(move |style| style.border_color(rgba(ring)))
-        .hover(move |s| s.bg(rgba(hover_bg)))
-        .active(|s| s.opacity(0.88))
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_click(move |_, window, cx| {
-            cx.stop_propagation();
-            on_toggle(window, cx);
-        })
-        .child(trigger_left)
-        .child(icon_glyph(
-            if open { "\u{E70E}" } else { "\u{E70D}" },
-            10.0,
-            if open {
-                theme.accent
-            } else {
-                theme.text_secondary
-            },
-        ));
+    let trigger = with_keyboard_focus_ring(
+        div()
+            .id(SharedString::from(format!("dd-trig-{id}")))
+            .min_w(px(CONTROL_RAIL_WIDTH))
+            .h(px(32.0))
+            .px(px(11.0))
+            .rounded(px(CONTROL_RADIUS))
+            .bg(rgba(trigger_bg))
+            .border_1()
+            .border_color(rgba(trigger_border))
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(10.0))
+            .cursor_pointer(),
+        ring,
+    )
+    .hover(move |s| s.bg(rgba(hover_bg)))
+    .active(|s| s.opacity(0.88))
+    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+    .on_click(move |_, window, cx| {
+        cx.stop_propagation();
+        on_toggle(window, cx);
+    })
+    .child(trigger_left)
+    .child(icon_glyph(
+        if open { "\u{E70E}" } else { "\u{E70D}" },
+        10.0,
+        if open {
+            theme.accent
+        } else {
+            theme.text_secondary
+        },
+    ));
 
     let mut wrap = div().relative().flex_shrink_0().child(trigger);
 
@@ -354,31 +357,32 @@ pub fn icon_action_menu(
             .bg(rgba(dot_color))
     };
 
-    let trigger = div()
-        .id(SharedString::from(format!("icon-act-trig-{id}")))
-        .w(px(30.0))
-        .h(px(30.0))
-        .rounded(px(CONTROL_RADIUS))
-        .bg(rgba(trigger_bg))
-        .border_1()
-        .border_color(rgba(trigger_border))
-        .flex()
-        .flex_col()
-        .items_center()
-        .justify_center()
-        .gap(px(2.5))
-        .cursor_pointer()
-        .tab_index(0)
-        .focus(move |style| style.border_color(rgba(ring)))
-        .hover(move |s| s.bg(rgba(hover_bg)))
-        .active(|s| s.opacity(0.86))
-        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-            cx.stop_propagation();
-            on_toggle(window, cx);
-        })
-        .child(dot())
-        .child(dot())
-        .child(dot());
+    let trigger = with_keyboard_focus_ring(
+        div()
+            .id(SharedString::from(format!("icon-act-trig-{id}")))
+            .w(px(30.0))
+            .h(px(30.0))
+            .rounded(px(CONTROL_RADIUS))
+            .bg(rgba(trigger_bg))
+            .border_1()
+            .border_color(rgba(trigger_border))
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap(px(2.5))
+            .cursor_pointer(),
+        ring,
+    )
+    .hover(move |s| s.bg(rgba(hover_bg)))
+    .active(|s| s.opacity(0.86))
+    .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+        cx.stop_propagation();
+        on_toggle(window, cx);
+    })
+    .child(dot())
+    .child(dot())
+    .child(dot());
 
     let mut wrap = div().relative().flex_shrink_0().child(trigger);
 
