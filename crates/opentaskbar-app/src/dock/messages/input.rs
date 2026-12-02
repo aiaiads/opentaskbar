@@ -1235,7 +1235,7 @@ impl DockState {
         let (_, _, rects) = self.right_widget_rects_dips();
         rects
             .into_iter()
-            .find(|(_, (l, _, r, _))| mx >= *l && mx <= *r)
+            .find(|(_, (l, t, r, b))| mx >= *l && mx <= *r && my >= *t && my <= *b)
             .map(|(id, _)| id)
     }
 
@@ -1341,17 +1341,10 @@ impl DockState {
         if !horizontal
             && let Some(idx) = over_slot
             && let Some(slot) = self.slots.get(idx)
+            && !slot.windows.is_empty()
         {
-            if !slot.windows.is_empty() {
-                let hwnds = slot.hwnds();
-                tracker::cycle_windows(&hwnds, delta < 0);
-            }
-            return;
-        }
-        // Dock-wide background wheel (outside widgets and app icons) adjusts the
-        // volume only when the user enabled it.
-        if !horizontal && hit_widget.is_none() && self.settings.wheel_volume_enabled {
-            self.apply_volume_wheel(delta);
+            let hwnds = slot.hwnds();
+            tracker::cycle_windows(&hwnds, delta < 0);
         }
     }
 

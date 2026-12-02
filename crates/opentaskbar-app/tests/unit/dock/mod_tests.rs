@@ -1785,18 +1785,19 @@ fn audio_wheel_is_never_gated_and_menus_use_the_dock_anchor() {
     let code = dock_production_sources();
     let wheel = code.find("fn handle_mouse_wheel(").expect("wheel handler");
     let body = &code[wheel..];
-    let audio = body.find("Some(\"audio\")").expect("audio arm");
+    let wheel_body = &body[..body.find("\n    fn ").unwrap_or(body.len())];
     assert!(
-        !body[..body.find("\n    fn ").unwrap_or(body.len())]
-            .contains("Some(\"audio\" | \"media\")"),
+        wheel_body.contains("Some(\"audio\")"),
+        "audio chip must handle wheel volume"
+    );
+    assert!(
+        !wheel_body.contains("Some(\"audio\" | \"media\")"),
         "media widget must not adjust volume on wheel scroll"
     );
-    let gate = body
-        .find("self.settings.wheel_volume_enabled")
-        .expect("background gate");
-    assert!(
-        audio < gate,
-        "chip volume must not depend on wheel_volume_enabled"
+    assert_eq!(
+        wheel_body.matches("self.apply_volume_wheel(delta)").count(),
+        1,
+        "volume wheel must only trigger over the Audio widget, never over app icons or dock background"
     );
     assert!(code.contains("adjust_volume_wheel(i32::from(delta))"));
     // Both wheel paths are de-duplicated.
