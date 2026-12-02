@@ -126,6 +126,19 @@ pub struct IslandWeatherDetail {
     pub forecast: Vec<IslandWeatherForecastRow>,
 }
 
+#[derive(Debug, Default)]
+pub struct IslandPrayerDetail {
+    pub city: String,
+    pub countdown: String,
+    pub current: String,
+    pub day: String,
+    pub progress: Option<f32>,
+    pub next_row: Option<usize>,
+    pub current_row: Option<usize>,
+    pub accent: (u8, u8, u8),
+    pub configured: bool,
+}
+
 /// Everything `create_island_detail_surface` needs to draw the expanded detail card.
 pub struct IslandDetailRender<'a> {
     pub spec: &'a crate::widgets::IslandDetailSpec,
@@ -138,6 +151,7 @@ pub struct IslandDetailRender<'a> {
     /// Localized label of the trailing "open the full flyout" button.
     pub open_full_label: &'a str,
     pub media: Option<&'a IslandMediaDetail>,
+    pub prayer: Option<&'a IslandPrayerDetail>,
     pub clock: Option<&'a IslandClockDetail>,
     pub weather: Option<&'a IslandWeatherDetail>,
 }

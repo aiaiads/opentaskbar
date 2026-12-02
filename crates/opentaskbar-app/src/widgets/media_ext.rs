@@ -952,6 +952,7 @@ pub fn build_media_flyout(
         }
     }
     FlyoutSpec {
+        atmosphere: None,
         title: loc::t("DynamicIslandShortMedia"),
         subtitle: None,
         width_dips: 312.0,
