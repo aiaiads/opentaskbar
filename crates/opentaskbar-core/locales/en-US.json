@@ -314,6 +314,7 @@
     "AnimRepeat": "Repeat",
     "AnimLoop": "Repeat while hovering",
     "AnimResetAll": "Reset all animations",
+    "AnimGenieEffect": "Genie window transition",
     "General": "General",
     "Appearance": "Appearance",
     "PreviewFlyout": "Preview flyout",

@@ -734,6 +734,7 @@ pub struct DockState {
     pub(crate) settings: DockSettings,
     /// Sanitized once per settings snapshot; animation frames only read this copy.
     pub(crate) icon_animations: opentaskbar_core::settings::IconAnimationSettings,
+    pub(super) genie: Option<super::genie::Transition>,
     /// Cached WS-1 effective geometry/density for this monitor.
     pub(crate) effective: EffectiveMetrics,
     pub(crate) pins: Vec<PinnedApp>,
@@ -1014,6 +1015,7 @@ impl DockState {
         set_win_key_reveal_gate(&settings);
         sync_replace_volume_osd(&settings);
         let dcomp = DcompEngine::new(hwnd)?;
+        super::genie::update_renderer(&settings);
         let profile = layout::size_profile(&settings);
         let base = profile.cell;
         let pill_h = pill_height_dips(&settings);
@@ -1317,6 +1319,7 @@ impl DockState {
             reload_msg,
             settings,
             icon_animations,
+            genie: None,
             effective,
             pins,
             slots: initial_slots,

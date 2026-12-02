@@ -1150,7 +1150,7 @@ impl DockState {
             if picker_opened {
                 self.reassert_taskbar_hidden_after_modal();
             }
-            if !picker_opened && (shift || !tracker::activate_or_toggle_verified(&identities)) {
+            if !picker_opened && (shift || !self.activate_dock_windows(idx, &identities)) {
                 pins::launch_app(launch_path, hwnds.first().copied(), ctrl && shift);
             }
         } else {

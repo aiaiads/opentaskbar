@@ -73,6 +73,7 @@ impl DockState {
                 self.request_window_snapshot_for_creation();
             }
             HSHELL_WINDOWDESTROYED_CODE => {
+                self.forget_genie_window(target_hwnd);
                 if self.is_suspended() || self.drag.is_some() {
                     return;
                 }

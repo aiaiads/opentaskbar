@@ -136,6 +136,7 @@ use opentaskbar_core::wide;
 mod autohide;
 mod effects;
 mod flyouts;
+mod genie;
 mod messages;
 mod metrics;
 mod monitors;

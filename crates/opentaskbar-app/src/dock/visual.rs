@@ -181,6 +181,7 @@ impl DockState {
     }
 
     pub(crate) fn pause_for_suspension(&mut self) {
+        self.cancel_genie(false);
         self.set_animating(false);
         self.last_frame = None;
         self.last_animation_request = None;

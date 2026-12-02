@@ -308,6 +308,8 @@ fn every_shell_flyout_open_path_posts_the_anchor_request() {
         include_str!("../../../src/dock/sync/settings.rs"),
         include_str!("../../../src/dock/sync/visuals.rs"),
         include_str!("../../../src/dock/flyouts.rs"),
+        include_str!("../../../src/dock/genie.rs"),
+        include_str!("../../../src/dock/genie/gpu.rs"),
         include_str!("../../../src/dock/messages.rs"),
         include_str!("../../../src/dock/messages/helpers.rs"),
         include_str!("../../../src/dock/messages/hooks.rs"),

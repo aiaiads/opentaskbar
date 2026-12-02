@@ -8,8 +8,12 @@ use crate::dock::*;
 
 impl DockState {
     fn replace_settings(&mut self, next: DockSettings) {
+        if self.settings != next {
+            self.cancel_genie(!next.genie_effect || !next.animations_enabled || next.focus_mode);
+        }
         self.icon_animations = next.icon_animations.sanitized();
         self.settings = next;
+        super::super::genie::update_renderer(&self.settings);
     }
 
     pub(crate) fn reload_settings_live(&mut self) {

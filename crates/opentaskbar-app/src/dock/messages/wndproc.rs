@@ -690,6 +690,12 @@ pub unsafe extern "system" fn wnd_proc(
             state.handle_key_down(wparam as u16);
             0
         }
+        windows_sys::Win32::UI::WindowsAndMessaging::WM_DISPLAYCHANGE
+        | windows_sys::Win32::UI::WindowsAndMessaging::WM_DPICHANGED => {
+            state.cancel_genie(true);
+            // SAFETY: forward the original, unchanged window message to default processing.
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+        }
         WM_POWERBROADCAST => {
             if wparam as u32 == PBT_POWERSETTINGCHANGE && lparam != 0 {
                 let setting = unsafe { &*(lparam as *const POWERBROADCAST_SETTING) };
@@ -734,6 +740,10 @@ pub unsafe extern "system" fn wnd_proc(
                 state.resync_foreground_after_session();
                 state.update_suspension_state(false, state.display_off);
             }
+            0
+        }
+        WM_TIMER if wparam == super::super::genie::TIMER => {
+            state.tick_genie();
             0
         }
         WM_TIMER if wparam == TIMER_HOTKEY_CAPTURE => {
@@ -1009,6 +1019,7 @@ pub unsafe extern "system" fn wnd_proc(
             0
         }
         WM_DESTROY => {
+            state.cancel_genie(false);
             crate::ui::flyout::dismiss_active_flyout();
             if !state.is_secondary {
                 sync_keyboard_hook(false);
@@ -1773,7 +1784,7 @@ impl DockState {
         self.update_visuals();
         // Keyboard activation of a secondary dock slot uses the same picker path.
         let picker_opened = self.show_picker_for_windows(&slot_windows, &launch_path);
-        if !picker_opened && !tracker::activate_or_toggle_verified(&identities) {
+        if !picker_opened && !self.activate_dock_windows(idx, &identities) {
             pins::launch_app(launch_path, hwnds.first().copied(), false);
         }
     }

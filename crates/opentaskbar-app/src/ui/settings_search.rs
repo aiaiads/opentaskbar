@@ -101,6 +101,11 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
                 "",
                 "animation effect mouse-over launch bounce restore attention press close reset",
             ),
+            (
+                "AnimGenieEffect",
+                "",
+                "genie window minimize restore transition",
+            ),
         ],
     );
     // Dock — layout & dimensions
