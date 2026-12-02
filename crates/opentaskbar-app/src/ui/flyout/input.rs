@@ -387,6 +387,11 @@ impl FlyoutState<'_> {
         if self.closing {
             return;
         }
+        // Commit the hovered slider's intensity so the close animation paints it
+        // at rest instead of frozen mid-transition (the hover loop reuses TIMER_ANIM,
+        // which a close keeps alive and the producer below clears for that reason).
+        self.hover_anim = false;
+        self.hover_t.clear();
         self.close_from = self.opacity;
         self.closing = true;
         self.sync_dismiss_timer();
@@ -414,6 +419,10 @@ impl FlyoutState<'_> {
         }
         self.animating = true;
         self.anim_start = Instant::now();
+        // The hover loop is folded into this timer, so any hover value still
+        // settling would otherwise never reach its resting intensity.
+        self.hover_anim = false;
+        self.hover_t.clear();
         unsafe {
             if SetTimer(self.hwnd, TIMER_ANIM, flyout_anim_interval_ms(), None) == 0 {
                 self.animating = false;
