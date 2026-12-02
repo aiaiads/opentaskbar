@@ -92,10 +92,18 @@ fn push_msiexec_property(command: &mut Command, name: &str, value: &Path) {
     }
 }
 
+fn push_msiexec_transform(command: &mut Command, transform: &str) {
+    if transform.starts_with(':') {
+        command.arg(format!("TRANSFORMS={transform}"));
+    } else {
+        push_msiexec_property(command, "TRANSFORMS", Path::new(transform));
+    }
+}
+
 fn run_smoke_install(
     msi: &Path,
     install_dir: &Path,
-    transform: Option<&Path>,
+    transform: Option<&str>,
 ) -> Result<(), String> {
     if install_dir.exists() {
         fs::remove_dir_all(install_dir)
@@ -109,17 +117,22 @@ fn run_smoke_install(
         .map_err(|error| format!("Cannot resolve {}: {error}", msi.display()))?;
     let canonical = dunce::canonicalize(install_dir)
         .map_err(|error| format!("Cannot resolve {}: {error}", install_dir.display()))?;
-    let transform_canonical = transform
-        .map(|path| {
-            dunce::canonicalize(path)
-                .map_err(|error| format!("Cannot resolve {}: {error}", path.display()))
+    let transform_arg = transform
+        .map(|value| {
+            if value.starts_with(':') {
+                Ok(value.to_owned())
+            } else {
+                dunce::canonicalize(Path::new(value))
+                    .map(|path| path.to_string_lossy().into_owned())
+                    .map_err(|error| format!("Cannot resolve {value}: {error}"))
+            }
         })
         .transpose()?;
 
     let mut install_cmd = Command::new("msiexec.exe");
     install_cmd.arg("/i").arg(&msi_canonical);
-    if let Some(path) = &transform_canonical {
-        push_msiexec_property(&mut install_cmd, "TRANSFORMS", path);
+    if let Some(value) = &transform_arg {
+        push_msiexec_transform(&mut install_cmd, value);
     }
     install_cmd.args(["/qn", "/norestart"]);
     push_msiexec_property(&mut install_cmd, "INSTALLFOLDER", &canonical);
@@ -138,8 +151,8 @@ fn run_smoke_install(
 
     let mut uninstall_cmd = Command::new("msiexec.exe");
     uninstall_cmd.arg("/x").arg(&msi_canonical);
-    if let Some(path) = &transform_canonical {
-        push_msiexec_property(&mut uninstall_cmd, "TRANSFORMS", path);
+    if let Some(value) = &transform_arg {
+        push_msiexec_transform(&mut uninstall_cmd, value);
     }
     uninstall_cmd.args(["/qn", "/norestart"]);
     let uninstall = uninstall_cmd
@@ -249,24 +262,59 @@ pub fn run(
         )]);
     }
 
-    if smoke_install {
-        let transform_path = transform.map(|value| repo_path(&value));
-        if let Some(path) = &transform_path
-            && !path.is_file()
-        {
+    #[cfg(windows)]
+    {
+        let (template, storages) =
+            crate::release::installer::msi_db::inspect_embedded_transforms(&msi)
+                .map_err(|error| vec![error])?;
+        let (_, langs) = template
+            .split_once(';')
+            .ok_or_else(|| vec![format!("Malformed MSI PID_TEMPLATE: {template:?}")])?;
+        let lang_list: Vec<&str> = langs
+            .split(',')
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .collect();
+        if lang_list.len() != 14 {
             return Err(vec![format!(
-                "Language transform is missing: {}",
-                path.display()
+                "MSI {} PID_TEMPLATE lists {} languages ({template}); expected 14.",
+                msi.display(),
+                lang_list.len()
             )]);
         }
+        for lcid in &lang_list[1..] {
+            if !storages.iter().any(|name| name == lcid) {
+                return Err(vec![format!(
+                    "MSI {} is missing embedded language transform storage :{lcid}.",
+                    msi.display()
+                )]);
+            }
+        }
+    }
+
+    if smoke_install {
+        let resolved_transform = match transform {
+            Some(value) if value.starts_with(':') => Some(value),
+            Some(value) => {
+                let path = repo_path(&value);
+                if !path.is_file() {
+                    return Err(vec![format!(
+                        "Language transform is missing: {}",
+                        path.display()
+                    )]);
+                }
+                Some(path.to_string_lossy().into_owned())
+            }
+            None => None,
+        };
         let install_dir = root.join(format!("artifacts/tmp/msi-smoke-{architecture}"));
-        if let Err(error) = run_smoke_install(&msi, &install_dir, transform_path.as_deref()) {
+        if let Err(error) = run_smoke_install(&msi, &install_dir, resolved_transform.as_deref()) {
             return Err(vec![error]);
         }
     }
 
     let mut message = format!(
-        "MSI check passed for {}: ICE validation, Destination Folder dialog, per-user scope and {} payload present.",
+        "MSI check passed for {}: ICE validation, 13 embedded language transforms, Destination Folder dialog, per-user scope and {} payload present.",
         msi.file_name().unwrap_or_default().to_string_lossy(),
         architecture
     );
