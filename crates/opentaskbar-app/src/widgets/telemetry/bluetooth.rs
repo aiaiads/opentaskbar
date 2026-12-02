@@ -640,7 +640,7 @@ mod kind_override_tests {
             BluetoothDeviceKind::Phone,
         ] {
             let label = bluetooth_kind_label(kind);
-            assert!(!label.is_empty());
+            assert_ne!(label, "", "device kind {kind:?} must resolve a label");
             assert_ne!(label, "Generic");
             assert_ne!(label, "Headphones");
         }
