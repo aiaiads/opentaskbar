@@ -963,3 +963,65 @@ fn clock_detail_layout_separates_summary_and_calendar_columns() {
     assert!(clock.cal_grid.3 <= layout.panel.3);
     assert!(clock.cal_grid.2 <= layout.panel.2);
 }
+
+#[test]
+fn screen_capture_overlay_detection_matches_snipping_and_topmost_overlays_only() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        WS_CAPTION, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    };
+
+    let mon = MonitorInfo {
+        handle: 1,
+        device_name: r"\\.\DISPLAY1".to_owned(),
+        left: 0,
+        top: 0,
+        right: 1920,
+        bottom: 1080,
+        dpi_scale: 1.0,
+        is_primary: true,
+    };
+
+    assert!(win32::is_screen_capture_exe(
+        r"C:\Windows\SystemApps\MicrosoftWindows.Client.CBS\ScreenClippingHost.exe"
+    ));
+    assert!(!win32::is_screen_capture_exe(r"C:\Windows\notepad.exe"));
+
+    // Topmost borderless fullscreen capture overlay (even with WS_EX_TOOLWINDOW) matches.
+    assert!(win32::is_topmost_fullscreen_overlay(
+        0,
+        WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
+        false,
+        (0, 0, 1920, 1080),
+        &mon,
+    ));
+    // Non-topmost fullscreen or titled maximized windows do not trigger passthrough.
+    assert!(!win32::is_topmost_fullscreen_overlay(
+        0,
+        0,
+        false,
+        (0, 0, 1920, 1080),
+        &mon,
+    ));
+    assert!(!win32::is_topmost_fullscreen_overlay(
+        WS_CAPTION,
+        WS_EX_TOPMOST,
+        false,
+        (0, 0, 1920, 1080),
+        &mon,
+    ));
+    // Cloaked or partial topmost overlays (e.g. small floating PiP) do not match.
+    assert!(!win32::is_topmost_fullscreen_overlay(
+        0,
+        WS_EX_TOPMOST,
+        true,
+        (0, 0, 1920, 1080),
+        &mon,
+    ));
+    assert!(!win32::is_topmost_fullscreen_overlay(
+        0,
+        WS_EX_TOPMOST,
+        false,
+        (1400, 700, 1900, 1000),
+        &mon,
+    ));
+}

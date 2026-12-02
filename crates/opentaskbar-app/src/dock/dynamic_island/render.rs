@@ -176,6 +176,7 @@ impl DynamicIslandWindow {
             refresh_hz,
             last_fullscreen_scan: None,
             fullscreen_cached: false,
+            input_passthrough: false,
             page_keys: Vec::new(),
             page_pos: Vec::new(),
             page_base: Vec::new(),

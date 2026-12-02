@@ -212,6 +212,13 @@ pub unsafe extern "system" fn island_wnd_proc(
     match msg {
         WM_MOUSEACTIVATE => MA_NOACTIVATE as isize,
         WM_NCHITTEST => {
+            if state.input_passthrough || state.target_hidden {
+                return HTTRANSPARENT as LRESULT;
+            }
+            if win32::is_screen_capture_overlay_active(&state.monitor) {
+                state.set_input_passthrough(true);
+                return HTTRANSPARENT as LRESULT;
+            }
             if state.settings.dynamic_island_style() == DynamicIslandStyle::Floating {
                 let x = loword_i16(lparam) as i32;
                 let y = hiword_i16(lparam) as i32;
@@ -241,7 +248,11 @@ pub unsafe extern "system" fn island_wnd_proc(
             0
         }
         WM_MOUSEMOVE => {
-            if is_modal_flyout_active() {
+            if is_modal_flyout_active() || state.input_passthrough {
+                return 0;
+            }
+            if win32::is_screen_capture_overlay_active(&state.monitor) {
+                state.set_input_passthrough(true);
                 return 0;
             }
             state.handle_mouse_move(loword_i16(lparam), hiword_i16(lparam));
@@ -255,7 +266,11 @@ pub unsafe extern "system" fn island_wnd_proc(
             0
         }
         WM_LBUTTONDOWN => {
-            if is_modal_flyout_active() {
+            if is_modal_flyout_active() || state.input_passthrough {
+                return 0;
+            }
+            if win32::is_screen_capture_overlay_active(&state.monitor) {
+                state.set_input_passthrough(true);
                 return 0;
             }
             state.handle_lbutton_down(loword_i16(lparam), hiword_i16(lparam));

@@ -466,13 +466,7 @@ impl DynamicIslandWindow {
             Presentation::Minimal => {
                 self.minimal_is_lyric || self.closed_display == DynamicIslandClosedDisplay::Music
             }
-            Presentation::Full => {
-                !self.pin_visible()
-                    && self
-                        .current_widget_id()
-                        .is_some_and(|id| registry::canonical_widget_id(id) == "media")
-            }
-            Presentation::Overlay => false,
+            Presentation::Full | Presentation::Overlay => false,
         }
     }
 

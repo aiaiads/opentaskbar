@@ -489,6 +489,9 @@ pub struct DynamicIslandWindow {
     pub(crate) refresh_hz: u32,
     pub(crate) last_fullscreen_scan: Option<Instant>,
     pub(crate) fullscreen_cached: bool,
+    /// True while `WS_EX_TRANSPARENT` is applied so pointer input passes straight
+    /// through to cross-process screen-capture overlays or while hiding.
+    pub(crate) input_passthrough: bool,
     /// Surface cache keys: an unchanged key skips the redraw, and a render pass that
     /// changed nothing skips `IDCompositionDevice::Commit`.
     pub(crate) page_keys: Vec<String>,
