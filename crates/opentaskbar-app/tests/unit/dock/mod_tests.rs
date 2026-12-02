@@ -120,10 +120,10 @@ fn destroying_a_dock_drops_only_its_own_start_anchor_entries() {
         vec![(22, FlyoutKind::Start, (-1860, 900, -1800, 940))]
     );
     retain_dock(&mut anchors, 22);
-    assert!(anchors.is_empty());
+    assert_eq!(anchors.len(), 0);
     // A handle with no published anchors is a no-op, not a panic.
     retain_dock(&mut anchors, 99);
-    assert!(anchors.is_empty());
+    assert_eq!(anchors.len(), 0);
 }
 
 #[test]
