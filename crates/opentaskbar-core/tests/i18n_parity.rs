@@ -23,7 +23,7 @@ const LANGS: &[&str] = &[
     "ru-RU", "tr-TR", "uk-UA", "zh-CN",
 ];
 
-const EXPECTED_KEY_COUNT: usize = 1964;
+const EXPECTED_KEY_COUNT: usize = 1970;
 
 const C3_NEW_KEYS: &[&str] = &[
     // Window picker and magnification labels.
@@ -307,6 +307,12 @@ const TRANSLATED_EVERYWHERE: &[&str] = &[
     "DropdownSearchPlaceholder",
     "DropdownNoResults",
     "WeatherLocationUsed",
+    "ErrorPinAppUnavailable",
+    "ErrorPinBackgroundTargetEmpty",
+    "ErrorSaveDockPin",
+    "AppGroupDefaultName",
+    "HudNumLockOn",
+    "HudNumLockOff",
 ];
 
 /// Baseline number of values that are byte-identical to en-US in each catalog. This is a

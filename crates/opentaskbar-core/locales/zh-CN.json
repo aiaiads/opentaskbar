@@ -813,7 +813,8 @@
     "DisplayIslandWidgetsDesc": "在不丢失已保存配置的情况下选择活动小组件的显示位置。",
     "DisplayOpenSettings": "管理显示器",
     "DisplaySingleMonitorHint": "当前仅连接一台显示器。连接另一台显示器后将启用多显示器选项。",
-    "DisplayDisconnectedNote": "已保存的主显示器（{0}）已断开连接。重新连接前将使用主显示器。"
+    "DisplayDisconnectedNote": "已保存的主显示器（{0}）已断开连接。重新连接前将使用主显示器。",
+    "AppGroupDefaultName": "分组 {0}"
   },
   "widgets": {
     "AiUsageCompact": "紧凑显示 AI 用量",
@@ -1175,7 +1176,9 @@
     "WidgetApprovalRequired": "需要批准",
     "WidgetCountEmpty": "空",
     "AiUsageUnknownProvider": "未知的 AI 提供程序",
-    "IslandGapLabel": "岛屿间距"
+    "IslandGapLabel": "岛屿间距",
+    "HudNumLockOn": "Num Lock 开启",
+    "HudNumLockOff": "Num Lock 关闭"
   },
   "common": {
     "SearchButtonColor": "搜索图标颜色",
@@ -1380,7 +1383,10 @@
     "SearchSectionAiAgentMonitor": "AI 代理监视器",
     "SearchSectionBehaviorDisplays": "行为与显示器",
     "SearchSectionMotion": "动效",
-    "SearchSectionLayoutDimensions": "布局与尺寸"
+    "SearchSectionLayoutDimensions": "布局与尺寸",
+    "ErrorPinAppUnavailable": "无法固定该应用。其可执行文件或快捷方式不可用。",
+    "ErrorPinBackgroundTargetEmpty": "无法固定后台应用。固定目标为空。",
+    "ErrorSaveDockPin": "无法保存 Dock 固定项。请检查设置文件夹是否可写，然后重试。"
   },
   "telemetry": {
     "StorageFree": "剩余 {0} GiB",

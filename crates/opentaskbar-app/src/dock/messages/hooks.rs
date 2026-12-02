@@ -240,10 +240,7 @@ impl DockState {
 
     pub(crate) fn set_dock_pin(&mut self, slot_index: usize, path: &str, pinned: bool) {
         if pinned && pins::pin_from_path(path).is_none() {
-            tray::show_action_error(
-                self.hwnd,
-                "Could not pin the app. Its executable or shortcut is unavailable.",
-            );
+            tray::show_action_error(self.hwnd, &loc::t("ErrorPinAppUnavailable"));
             return;
         }
         let settings_path = settings::settings_path();
@@ -306,10 +303,7 @@ impl DockState {
     pub(crate) fn set_background_pin(&mut self, path: &str, pinned: bool) {
         // Pin keys can be `guid:` / `path:` / AppsFolder specs, not just existing files.
         if path.trim().is_empty() {
-            tray::show_action_error(
-                self.hwnd,
-                "Could not pin the background app. The pin target is empty.",
-            );
+            tray::show_action_error(self.hwnd, &loc::t("ErrorPinBackgroundTargetEmpty"));
             return;
         }
         let mut next = settings::load_from(&settings::settings_path());
@@ -319,10 +313,7 @@ impl DockState {
 
     pub(crate) fn save_pin_change(&mut self, next: &DockSettings) {
         if settings::save_to(&settings::settings_path(), next).is_err() {
-            tray::show_action_error(
-                self.hwnd,
-                "Could not save the dock pin. Check that the settings folder is writable and try again.",
-            );
+            tray::show_action_error(self.hwnd, &loc::t("ErrorSaveDockPin"));
             return;
         }
 

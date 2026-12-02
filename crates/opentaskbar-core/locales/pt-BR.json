@@ -813,7 +813,8 @@
     "DisplayIslandWidgetsDesc": "Escolha onde os widgets ativos aparecem sem perder as posições salvas.",
     "DisplayOpenSettings": "Gerenciar telas",
     "DisplaySingleMonitorHint": "Uma tela conectada. As opções de várias telas são habilitadas ao conectar outro monitor.",
-    "DisplayDisconnectedNote": "A tela principal salva ({0}) está desconectada. Usando a tela primária até reconectar."
+    "DisplayDisconnectedNote": "A tela principal salva ({0}) está desconectada. Usando a tela primária até reconectar.",
+    "AppGroupDefaultName": "Grupo {0}"
   },
   "widgets": {
     "AiUsageCompact": "Uso de IA compacto",
@@ -1175,7 +1176,9 @@
     "WidgetApprovalRequired": "Aprovação necessária",
     "WidgetCountEmpty": "Vazio",
     "AiUsageUnknownProvider": "Provedor de IA desconhecido",
-    "IslandGapLabel": "Espaçamento entre ilhas"
+    "IslandGapLabel": "Espaçamento entre ilhas",
+    "HudNumLockOn": "Num Lock ATIVADO",
+    "HudNumLockOff": "Num Lock DESATIVADO"
   },
   "common": {
     "SearchButtonColor": "Cor do ícone de pesquisa",
@@ -1380,7 +1383,10 @@
     "SearchSectionAiAgentMonitor": "Monitor do agente de IA",
     "SearchSectionBehaviorDisplays": "Comportamento e telas",
     "SearchSectionMotion": "Movimento",
-    "SearchSectionLayoutDimensions": "Layout e dimensões"
+    "SearchSectionLayoutDimensions": "Layout e dimensões",
+    "ErrorPinAppUnavailable": "Não foi possível fixar o aplicativo. O executável ou atalho não está disponível.",
+    "ErrorPinBackgroundTargetEmpty": "Não foi possível fixar o aplicativo em segundo plano. O destino de fixação está vazio.",
+    "ErrorSaveDockPin": "Não foi possível salvar a fixação no dock. Verifique se a pasta de configurações permite gravação e tente novamente."
   },
   "telemetry": {
     "StorageFree": "{0} GiB livres",

@@ -518,7 +518,11 @@ impl WidgetChipSpec {
                 .map(|(kind, percent, _, _)| {
                     line(
                         "WidgetDetailDevice",
-                        format!("{kind:?} {}", crate::widgets::format_percent(*percent)),
+                        format!(
+                            "{} {}",
+                            crate::widgets::telemetry::bluetooth_kind_label(*kind),
+                            crate::widgets::format_percent(*percent)
+                        ),
                     )
                 })
                 .collect(),

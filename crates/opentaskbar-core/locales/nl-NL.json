@@ -813,7 +813,8 @@
     "DisplayIslandWidgetsDesc": "Kies waar actieve widgets verschijnen zonder opgeslagen plaatsingen te verliezen.",
     "DisplayOpenSettings": "Schermen beheren",
     "DisplaySingleMonitorHint": "Eén scherm aangesloten. Opties voor meerdere schermen worden actief zodra een tweede scherm is verbonden.",
-    "DisplayDisconnectedNote": "Opgeslagen hoofdscherm ({0}) is losgekoppeld. Het primaire scherm wordt gebruikt tot het weer verbonden is."
+    "DisplayDisconnectedNote": "Opgeslagen hoofdscherm ({0}) is losgekoppeld. Het primaire scherm wordt gebruikt tot het weer verbonden is.",
+    "AppGroupDefaultName": "Groep {0}"
   },
   "widgets": {
     "AiUsageCompact": "Compact AI-gebruik",
@@ -1175,7 +1176,9 @@
     "WidgetApprovalRequired": "Goedkeuring vereist",
     "WidgetCountEmpty": "Leeg",
     "AiUsageUnknownProvider": "Onbekende AI-provider",
-    "IslandGapLabel": "Eilandafstand"
+    "IslandGapLabel": "Eilandafstand",
+    "HudNumLockOn": "Num Lock AAN",
+    "HudNumLockOff": "Num Lock UIT"
   },
   "common": {
     "SearchButtonColor": "Kleur van het zoekpictogram",
@@ -1380,7 +1383,10 @@
     "SearchSectionAiAgentMonitor": "AI-agentmonitor",
     "SearchSectionBehaviorDisplays": "Gedrag en schermen",
     "SearchSectionMotion": "Beweging",
-    "SearchSectionLayoutDimensions": "Indeling en afmetingen"
+    "SearchSectionLayoutDimensions": "Indeling en afmetingen",
+    "ErrorPinAppUnavailable": "Kan de app niet vastmaken. Het uitvoerbare bestand of de snelkoppeling is niet beschikbaar.",
+    "ErrorPinBackgroundTargetEmpty": "Kan de achtergrond-app niet vastmaken. Het vastmaakdoel is leeg.",
+    "ErrorSaveDockPin": "Kan de vastgemaakte dock-app niet opslaan. Controleer of de instellingenmap beschrijfbaar is en probeer het opnieuw."
   },
   "telemetry": {
     "StorageFree": "{0} GiB beschikbaar",

@@ -813,7 +813,8 @@
     "DisplayIslandWidgetsDesc": "Kayıtlı yerleşimleri kaybetmeden etkin widget'ların hangi ekranda görüneceğini seçin.",
     "DisplayOpenSettings": "Ekranları yönet",
     "DisplaySingleMonitorHint": "Tek ekran bağlı. İkinci bir ekran bağlandığında çoklu ekran seçenekleri etkinleşir.",
-    "DisplayDisconnectedNote": "Kayıtlı ana ekran ({0}) bağlı değil. Yeniden bağlanana kadar birincil ekran kullanılıyor."
+    "DisplayDisconnectedNote": "Kayıtlı ana ekran ({0}) bağlı değil. Yeniden bağlanana kadar birincil ekran kullanılıyor.",
+    "AppGroupDefaultName": "Grup {0}"
   },
   "widgets": {
     "AiUsageCompact": "Kompakt yapay zekâ kullanımı",
@@ -1175,7 +1176,9 @@
     "WidgetApprovalRequired": "Onay gerekli",
     "WidgetCountEmpty": "Boş",
     "AiUsageUnknownProvider": "Bilinmeyen AI sağlayıcısı",
-    "IslandGapLabel": "Ada aralığı"
+    "IslandGapLabel": "Ada aralığı",
+    "HudNumLockOn": "Num Lock AÇIK",
+    "HudNumLockOff": "Num Lock KAPALI"
   },
   "common": {
     "SearchButtonColor": "Arama simgesi rengi",
@@ -1380,7 +1383,10 @@
     "SearchSectionAiAgentMonitor": "AI ajan monitörü",
     "SearchSectionBehaviorDisplays": "Davranış ve ekranlar",
     "SearchSectionMotion": "Hareket",
-    "SearchSectionLayoutDimensions": "Düzen ve boyutlar"
+    "SearchSectionLayoutDimensions": "Düzen ve boyutlar",
+    "ErrorPinAppUnavailable": "Uygulama sabitlenemedi. Çalıştırılabilir dosyası veya kısayolu kullanılamıyor.",
+    "ErrorPinBackgroundTargetEmpty": "Arka plan uygulaması sabitlenemedi. Sabitleme hedefi boş.",
+    "ErrorSaveDockPin": "Dock sabitlemesi kaydedilemedi. Ayarlar klasörünün yazılabilir olduğunu kontrol edip yeniden deneyin."
   },
   "telemetry": {
     "StorageFree": "{0} GiB boş",

@@ -813,7 +813,8 @@
     "DisplayIslandWidgetsDesc": "Legen Sie fest, wo aktive Widgets erscheinen, ohne gespeicherte Zuweisungen zu verlieren.",
     "DisplayOpenSettings": "Bildschirme verwalten",
     "DisplaySingleMonitorHint": "Ein Bildschirm verbunden. Mehrmonitor-Optionen werden aktiv, sobald ein weiterer Bildschirm verbunden ist.",
-    "DisplayDisconnectedNote": "Gespeicherter Hauptbildschirm ({0}) ist getrennt. Bis zur erneuten Verbindung wird der Primärbildschirm verwendet."
+    "DisplayDisconnectedNote": "Gespeicherter Hauptbildschirm ({0}) ist getrennt. Bis zur erneuten Verbindung wird der Primärbildschirm verwendet.",
+    "AppGroupDefaultName": "Gruppe {0}"
   },
   "widgets": {
     "AiUsageCompact": "Kompakte KI-Nutzung",
@@ -1175,7 +1176,9 @@
     "WidgetApprovalRequired": "Genehmigung erforderlich",
     "WidgetCountEmpty": "Leer",
     "AiUsageUnknownProvider": "Unbekannter KI-Anbieter",
-    "IslandGapLabel": "Inselabstand"
+    "IslandGapLabel": "Inselabstand",
+    "HudNumLockOn": "Num Lock AN",
+    "HudNumLockOff": "Num Lock AUS"
   },
   "common": {
     "SearchButtonColor": "Farbe des Suchsymbols",
@@ -1380,7 +1383,10 @@
     "SearchSectionAiAgentMonitor": "KI-Agent-Monitor",
     "SearchSectionBehaviorDisplays": "Verhalten & Anzeigen",
     "SearchSectionMotion": "Bewegung",
-    "SearchSectionLayoutDimensions": "Layout & Abmessungen"
+    "SearchSectionLayoutDimensions": "Layout & Abmessungen",
+    "ErrorPinAppUnavailable": "Die App konnte nicht angeheftet werden. Ihre ausführbare Datei oder Verknüpfung ist nicht verfügbar.",
+    "ErrorPinBackgroundTargetEmpty": "Die Hintergrund-App konnte nicht angeheftet werden. Das Ziel zum Anheften ist leer.",
+    "ErrorSaveDockPin": "Die Dock-Anheftung konnte nicht gespeichert werden. Prüfe, ob der Einstellungsordner beschreibbar ist, und versuche es erneut."
   },
   "telemetry": {
     "StorageFree": "{0} GiB frei",
