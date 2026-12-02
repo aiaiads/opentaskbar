@@ -4,6 +4,18 @@
 #![allow(clippy::checked_conversions)]
 use crate::dock::dynamic_island::*;
 
+/// Timeline ratio from a physical-pixel x offset on a bar of `width_px`, using a
+/// DIP thumb `radius_dip` scaled to pointer pixels so 0 px and the bar end map to
+/// exactly 0.0 and 1.0 regardless of DPI.
+pub(crate) fn media_progress_ratio_px(x_px: f32, width_px: f32, radius_dip: f32, dpi: f32) -> f32 {
+    let dpi = if dpi.is_finite() && dpi > 0.0 {
+        dpi
+    } else {
+        1.0
+    };
+    crate::widgets::media_ext::island_slider_ratio_at(x_px, width_px, radius_dip * dpi)
+}
+
 impl DynamicIslandWindow {
     /// Converts window-client pixels to capsule-local DIPs.
     pub(crate) fn to_local_dips(&self, mx_px: f32, my_px: f32) -> (f32, f32) {
@@ -88,9 +100,10 @@ impl DynamicIslandWindow {
         }
         let hit = (bar.0 - 4.0, bar.1 - 8.0, bar.2 + 4.0, bar.3 + 8.0);
         rect_contains(hit, mx, my).then(|| {
-            // Same thumb inset as the painter so the seek lands where the thumb is drawn.
+            // The thumb inset is a DIP value; `mx`/`width` are physical pixels, so
+            // scale it by the pointer DPI to keep the seek aligned with the thumb.
             let radius = crate::widgets::media_ext::island_slider_thumb_radius(0.0);
-            crate::widgets::media_ext::island_slider_ratio_at(mx - bar.0, width, radius)
+            media_progress_ratio_px(mx - bar.0, width, radius, self.dpi())
         })
     }
 
@@ -745,5 +758,40 @@ impl DynamicIslandWindow {
             }
             WidgetContextAction::Dock(_) | WidgetContextAction::None => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::media_progress_ratio_px;
+    use crate::widgets::media_ext::island_slider_thumb_radius;
+
+    #[test]
+    fn media_thumb_inset_maps_bar_ends_exactly_at_150_percent_dpi() {
+        let dpi = 1.5;
+        let radius = island_slider_thumb_radius(0.0);
+        let width_px = 300.0;
+        assert_eq!(media_progress_ratio_px(0.0, width_px, radius, dpi), 0.0);
+        assert_eq!(
+            media_progress_ratio_px(width_px, width_px, radius, dpi),
+            1.0
+        );
+        // Out-of-range and degenerate inputs stay clamped/finite.
+        assert_eq!(
+            media_progress_ratio_px(width_px + 50.0, width_px, radius, dpi),
+            1.0
+        );
+        assert_eq!(media_progress_ratio_px(-20.0, width_px, radius, dpi), 0.0);
+        assert_eq!(media_progress_ratio_px(0.0, width_px, radius, 1.0), 0.0);
+        assert_eq!(media_progress_ratio_px(0.0, 1.0, radius, dpi), 0.0);
+        // An invalid DPI degrades to identity instead of an infinite inset.
+        assert_eq!(
+            media_progress_ratio_px(width_px, width_px, radius, 0.0),
+            1.0
+        );
+        assert_eq!(
+            media_progress_ratio_px(width_px, width_px, radius, f32::NAN),
+            1.0
+        );
     }
 }
