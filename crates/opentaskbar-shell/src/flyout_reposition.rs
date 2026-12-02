@@ -47,6 +47,8 @@ pub use input::{
 };
 pub use model::{Anchor, CORE_WINDOW_CLASS, EscDelivery, FlyoutKind, START_MENU_EXE};
 pub use state::{anchor_pending, is_anchored, is_enabled, mark_closed, mark_opened, set_enabled};
+#[cfg(test)]
+pub(crate) use workers::consistent_edge;
 pub use workers::{reposition_flyout, reposition_start};
 
 // Test-only aliases: the relocated unit module uses `use super::*` and must see

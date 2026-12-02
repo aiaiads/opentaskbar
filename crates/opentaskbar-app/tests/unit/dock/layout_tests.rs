@@ -1323,6 +1323,9 @@ fn creation_event_arms_a_bounded_follow_up_chain() {
     assert!(delays.len() >= 2);
     assert!(delays.windows(2).all(|w| w[0] < w[1]), "{delays:?}");
     assert_eq!(chain.on_snapshot(), None);
+    // A settled chain does not re-arm when poked again.
+    assert_eq!(chain.on_snapshot(), None);
+    assert!(!chain.is_active());
 }
 
 #[test]

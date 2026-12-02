@@ -168,7 +168,7 @@ fn run_reposition_queue(kind: FlyoutKind) {
 /// so when it clearly belongs to a different edge than the settings file claims
 /// (dock moved after the file was read), trust the anchor geometry. Consistent
 /// inputs are returned unchanged.
-pub(super) fn consistent_edge(
+pub(crate) fn consistent_edge(
     configured: DockEdge,
     anchor: Anchor,
     work: Anchor,
@@ -235,9 +235,9 @@ fn flyout_worker(
     anchor: Anchor,
     hwnd_hint: usize,
     edge: DockEdge,
+    work: Anchor,
     token: u64,
     writer_token: u64,
-    work: Anchor,
 ) {
     match kind {
         FlyoutKind::Start => start_worker(anchor, hwnd_hint, edge, token, writer_token, work),

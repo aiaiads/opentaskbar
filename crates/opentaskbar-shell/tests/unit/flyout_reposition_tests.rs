@@ -260,6 +260,16 @@ fn edge_implied_by_anchor_matches_each_dock_side() {
         edge_implied_by_anchor(floating, bottom, 96),
         DockEdge::Right
     );
+    let floating_left = Anchor {
+        left: 200,
+        top: 500,
+        right: 260,
+        bottom: 540,
+    };
+    assert_eq!(
+        edge_implied_by_anchor(floating_left, bottom, 96),
+        DockEdge::Left
+    );
 }
 
 #[test]
