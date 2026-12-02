@@ -87,25 +87,27 @@ impl DynamicIslandWindow {
             return None;
         }
         let hit = (bar.0 - 4.0, bar.1 - 8.0, bar.2 + 4.0, bar.3 + 8.0);
-        rect_contains(hit, mx, my).then(|| ((mx - bar.0) / width).clamp(0.0, 1.0))
+        rect_contains(hit, mx, my).then(|| {
+            // Same thumb inset as the painter so the seek lands where the thumb is drawn.
+            let radius = crate::widgets::media_ext::island_slider_thumb_radius(0.0);
+            crate::widgets::media_ext::island_slider_ratio_at(mx - bar.0, width, radius)
+        })
     }
 
     /// Seeks the active SMTC session off the UI thread so WinRT never blocks input.
     pub(crate) fn seek_media_to_ratio(&mut self, ratio: f32) {
         let snap = self.runtime.get().media_snapshot();
         let dur = snap.effective_duration_secs_f64();
-        if snap.title.is_empty() || !dur.is_finite() || dur <= 0.0 {
+        if snap.title.is_empty() || !snap.can_seek || !dur.is_finite() || dur <= 0.0 {
             return;
         }
         let target_secs = (f64::from(ratio.clamp(0.0, 1.0)) * dur).clamp(0.0, dur);
-        let spawned = std::thread::Builder::new()
-            .name("opentaskbar-media-seek".to_owned())
-            .spawn(move || {
-                let _ = widgets::telemetry::media_seek_secs(target_secs);
-            });
-        if let Err(err) = spawned {
-            opentaskbar_core::log::warn(format!("Media seek spawn failed: {err}"));
-        }
+        // Anchor locally so a stale provider echo cannot snap the bar back, and coalesce the
+        // WinRT seek onto a worker (latest target wins; never blocks input).
+        let runtime = self.runtime.get();
+        let now = runtime.now_secs();
+        crate::widgets::media_ext::confirm_seek(&mut runtime.media_timeline, target_secs, now);
+        runtime.seek_media_coalesced(target_secs);
     }
 
     pub(crate) fn open_flyout_for(&mut self, wid: &str) {
@@ -322,6 +324,7 @@ impl DynamicIslandWindow {
         if self.pointer_down
             && self.pressed_btn.is_none()
             && self.pressed_action.is_none()
+            && self.hit_media_progress_ratio(mx, my).is_none()
             && self.groups.len() > 1
             && (mx_px - self.drag_start_x).abs() > 6.0 * dpi
         {
@@ -339,6 +342,7 @@ impl DynamicIslandWindow {
 
         let next_btn = self.hit_button(mx, my);
         let next_action = self.hit_action(mx, my);
+        let next_media_bar = self.hit_media_progress_ratio(mx, my).is_some();
         let chip_hit = if next_btn.is_none() && next_action.is_none() {
             self.hit_chip(mx, my)
         } else {
@@ -353,11 +357,13 @@ impl DynamicIslandWindow {
             || next_action != self.hovered_action
             || next_chip != self.hovered_chip
             || next_sub != self.hovered_widget_sub
+            || next_media_bar != self.hovered_media_bar
         {
             self.hovered_btn = next_btn;
             self.hovered_action = next_action;
             self.hovered_chip = next_chip;
             self.hovered_widget_sub = next_sub;
+            self.hovered_media_bar = next_media_bar;
             // Strip: the expanded card follows the hovered widget.
             if let Some(idx) = next_chip
                 && let Some(slot) = self
@@ -385,6 +391,9 @@ impl DynamicIslandWindow {
             self.hovered_overlay_btn = None;
             self.chrome_key.clear();
             self.overlay_key.clear();
+            if self.hovered_media_bar {
+                self.hovered_media_bar = false;
+            }
             self.render_all();
             self.update_waveform_timer();
             self.arm_auto_close();
@@ -392,11 +401,13 @@ impl DynamicIslandWindow {
         if self.hovered_btn.is_some()
             || self.hovered_chip.is_some()
             || self.hovered_action.is_some()
+            || self.hovered_media_bar
         {
             self.hovered_btn = None;
             self.hovered_chip = None;
             self.hovered_widget_sub = None;
             self.hovered_action = None;
+            self.hovered_media_bar = false;
             self.render_all();
         }
         if self.settings.dynamic_island_auto_hide {
