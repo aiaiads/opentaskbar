@@ -460,3 +460,36 @@ fn component_radius_and_opacity_tokens_maintain_hierarchy() {
         assert!(super::CONTROL_INNER_RADIUS > 0.0);
     }
 }
+
+#[test]
+fn widget_card_tokens_preserve_the_existing_optical_metrics() {
+    use super::{spacing, widget_card};
+
+    // The card geometry is tokenized, not redesigned: these are the values the
+    // Settings widget grid was already authored with.
+    assert_eq!(widget_card::PADDING, 13.0);
+    assert_eq!(widget_card::GAP, 10.0);
+    assert_eq!(widget_card::RADIUS, 4.0);
+    assert_eq!(widget_card::COLUMN_GAP, spacing::XL);
+    assert_eq!(widget_card::ACTION_GAP, spacing::XL);
+    assert_eq!(widget_card::TEXT_GAP, spacing::XS);
+    const {
+        assert!(widget_card::MIN_CONTENT_WIDTH > 0.0);
+
+        // Spacing scale stays monotonic; card gaps are anchored to it.
+        assert!(spacing::XS < spacing::SM);
+        assert!(spacing::SM < spacing::MD);
+        assert!(spacing::MD < spacing::LG);
+        assert!(spacing::LG < spacing::XL);
+        assert!(spacing::XL < spacing::XXL);
+    }
+}
+
+#[test]
+fn focus_indicator_token_is_declared_independently_of_line_strong() {
+    let theme = super::UiTheme::new(true);
+    // At the reference palette the two neutral lines coincide, so this commit is
+    // visually inert. Having two fields prevents later border changes from
+    // redefining the accessibility affordance by accident.
+    assert_eq!(theme.focus_indicator, theme.line_strong);
+}

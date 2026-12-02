@@ -31,6 +31,43 @@ pub(crate) const CONTROL_RADIUS: f32 = 8.0;
 /// (segmented track items and stepper buttons).
 const CONTROL_INNER_RADIUS: f32 = CONTROL_RADIUS - 3.0;
 pub(crate) const ROW_INSET: f32 = 16.0;
+
+/// Spacing scale for GPUI Settings. Values are the optical measurements the
+/// current UI was authored with; components use the step that matches their role
+/// (inside a control, between controls, between sections) instead of arbitrary literals.
+pub(crate) mod spacing {
+    pub const XS: f32 = 2.0;
+    pub const SM: f32 = 4.0;
+    pub const MD: f32 = 6.0;
+    pub const LG: f32 = 8.0;
+    pub const XL: f32 = 12.0;
+    pub const XXL: f32 = 16.0;
+}
+
+/// Geometry of a collapsed widget card. Kept separate from control metrics:
+/// cards hold a two-line text block plus actions and do not share a control's radius.
+pub(crate) mod widget_card {
+    use super::spacing;
+
+    pub const PADDING: f32 = 13.0;
+    /// Card-internal gap is 10 DIP: the optical balance of the two-line text
+    /// block, deliberately not rounded to the shared spacing scale.
+    pub const GAP: f32 = 10.0;
+    pub const RADIUS: f32 = 4.0;
+    /// Horizontal space between the two card columns of the widget grid.
+    pub const COLUMN_GAP: f32 = spacing::XL;
+    /// Space between a card's text block and its Settings/switch rail.
+    pub const ACTION_GAP: f32 = spacing::XL;
+    /// Space between the icon/title row and the description row.
+    pub const TEXT_GAP: f32 = spacing::XS;
+    /// Title/description typography, authored for the 13 px reference scale.
+    pub const TITLE_SIZE: f32 = 12.5;
+    pub const DESCRIPTION_SIZE: f32 = 11.0;
+    pub const STATUS_SIZE: f32 = 10.0;
+    /// Minimum width a collapsed card needs for its title, description and actions.
+    /// Used for the single/two-column breakpoint instead of an arbitrary pixel guess.
+    pub const MIN_CONTENT_WIDTH: f32 = 320.0;
+}
 /// Base font size for standard GPUI controls (buttons, dropdown triggers/options,
 /// segmented items, slider readouts) authored for the 13 px reference scale.
 const CONTROL_FONT_SIZE: f32 = 12.0;
@@ -80,6 +117,9 @@ pub struct UiTheme {
     /// Focus rings, selections, carets and slider fills. Neutral grey, so
     /// no theme can turn the window's lines coloured.
     pub line_strong: u32,
+    /// Keyboard focus indicator. Kept separate from `line_strong` so a theme
+    /// or control border change cannot silently redefine accessibility affordances.
+    pub focus_indicator: u32,
     pub text_primary: u32,
     pub text_secondary: u32,
     pub accent: u32,
@@ -149,6 +189,9 @@ impl UiTheme {
                 gpui_rgba(p.sep_rgb, 0xff)
             },
             line_strong: if is_dark { 0xffffff73 } else { 0x71717aff },
+            // Same neutral focus line as `line_strong` at the reference palette, but
+            // named independently so slider/selection colours can evolve separately.
+            focus_indicator: if is_dark { 0xffffff73 } else { 0x71717aff },
             text_primary: gpui_rgba(p.text_primary, 0xff),
             text_secondary: gpui_rgba(p.text_secondary, 0xff),
             accent: gpui_rgba(p.accent, 0xff),
