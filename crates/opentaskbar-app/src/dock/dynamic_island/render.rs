@@ -208,8 +208,9 @@ impl DynamicIslandWindow {
             hovered_overlay_btn: None,
             pressed_overlay_btn: None,
             presentation: Presentation::Full,
-            revealed: false,
-            pinned: false,
+            revealed: settings.dynamic_island_pinned()
+                && settings.dynamic_island_idle_mode() != DynamicIslandIdleMode::Full,
+            pinned: settings.dynamic_island_pinned(),
             pointer_inside: false,
             privacy_dots: 0,
             waveform_bars: [0; 4],
@@ -260,6 +261,10 @@ impl DynamicIslandWindow {
         self.scale = settings.dynamic_island_scale();
         self.idle_mode = settings.dynamic_island_idle_mode();
         self.closed_display = settings.dynamic_island_closed_display();
+        self.pinned = settings.dynamic_island_pinned();
+        if self.pinned && self.idle_mode != DynamicIslandIdleMode::Full {
+            self.revealed = true;
+        }
         if self.idle_mode != DynamicIslandIdleMode::Minimal {
             self.minimal_text = None;
             self.minimal_is_lyric = false;

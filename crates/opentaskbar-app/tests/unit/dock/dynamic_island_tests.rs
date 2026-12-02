@@ -1060,3 +1060,14 @@ fn weather_detail_layout_and_atmospheric_palettes_cover_all_modes() {
     assert_ne!(dawn.colors, noon.colors);
     assert_ne!(noon.colors, sunset.colors);
 }
+
+#[test]
+fn dynamic_island_pinned_round_trips_through_settings_json() {
+    let mut settings = DockSettings::default();
+    assert!(!settings.dynamic_island_pinned());
+    settings.set_dynamic_island_pinned(true);
+    assert!(settings.dynamic_island_pinned());
+    let json = serde_json::to_string(&settings).expect("serialize settings");
+    let loaded: DockSettings = serde_json::from_str(&json).expect("deserialize settings");
+    assert!(loaded.dynamic_island_pinned());
+}
