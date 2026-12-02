@@ -330,11 +330,16 @@ pub fn creation_follow_up_delay(attempt: usize) -> Option<Duration> {
 /// A new creation event re-arms a fresh chain (restarting at attempt 0) rather
 /// than extending it, so bursts of creations coalesce into one bounded chain.
 /// Each scan completion advances one step; the chain ends after the last delay.
+/// A scan deferred by an active drag re-arms without advancing, at most
+/// `WINDOW_CREATION_FOLLOW_UP_DELAYS.len()` times, so the chain is neither
+/// starved by a long drag nor retried forever.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct WindowCreationFollowUp {
     /// Index of the next follow-up scan; `creation_follow_up_delay(attempt)`
     /// yields the delay to arm for it.
     attempt: usize,
+    /// Follow-up scans deferred so far because a drag was active.
+    deferred: usize,
     /// Whether a creation chain is currently pending. A default (never armed)
     /// chain is inactive even though `attempt` is a valid delay index.
     armed: bool,
@@ -349,8 +354,22 @@ impl WindowCreationFollowUp {
             return None;
         }
         self.attempt = 0;
+        self.deferred = 0;
         self.armed = true;
         creation_follow_up_delay(self.attempt)
+    }
+
+    /// A creation-armed follow-up timer fired but its scan was skipped because a
+    /// drag is active: keep the current step and re-arm it once more, until the
+    /// deferral budget is spent. Returns the re-armed delay, or `None` when the
+    /// caller must advance the chain instead.
+    pub fn on_drag_deferred(&mut self) -> Option<Duration> {
+        let current = self.current_delay()?;
+        if self.deferred >= WINDOW_CREATION_FOLLOW_UP_DELAYS.len() {
+            return None;
+        }
+        self.deferred += 1;
+        Some(current)
     }
 
     /// A creation-armed follow-up timer fired and its scan completed; returns
@@ -360,9 +379,18 @@ impl WindowCreationFollowUp {
             return None;
         }
         self.attempt += 1;
+        self.deferred = 0;
         let next = creation_follow_up_delay(self.attempt);
         self.armed = next.is_some();
         next
+    }
+
+    /// Delay currently armed for the next (or deferred) follow-up scan.
+    pub fn current_delay(&self) -> Option<Duration> {
+        if !self.armed {
+            return None;
+        }
+        creation_follow_up_delay(self.attempt)
     }
 
     /// True while a follow-up chain is still pending.
@@ -378,6 +406,7 @@ impl WindowCreationFollowUp {
 
     pub fn reset(&mut self) {
         self.attempt = 0;
+        self.deferred = 0;
         self.armed = false;
     }
 }

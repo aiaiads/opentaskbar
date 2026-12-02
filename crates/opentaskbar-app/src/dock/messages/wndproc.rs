@@ -975,14 +975,18 @@ pub unsafe extern "system" fn wnd_proc(
             }
             // Bypass the poll throttle for this event-driven scan. If another
             // scan is still in flight the dirty flag replays this one.
-            if state.drag.is_none() {
+            if state.any_drag_active() {
+                // A drag freezes snapshots; re-arm this step instead of consuming
+                // the chain empty. The dirty flag survives for the later scan.
+                state.window_snapshot_dirty = true;
+                state.defer_window_creation_follow_up();
+            } else {
                 state.window_snapshot_dirty = true;
                 if state.sync_slots(true) {
                     state.update_visuals();
                 }
+                state.advance_window_creation_follow_up();
             }
-            // Advance the chain; `on_snapshot` returns the next delay or `None`.
-            state.advance_window_creation_follow_up();
             0
         }
         WM_TIMER if wparam == TIMER_WINDOW_CLOSE => {

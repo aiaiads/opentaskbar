@@ -1342,6 +1342,59 @@ fn creation_bursts_coalesce_into_one_bounded_chain() {
 }
 
 #[test]
+fn creation_follow_up_defers_during_drag_but_never_loops() {
+    let mut chain = WindowCreationFollowUp::default();
+    chain.arm(false).expect("creation arms a follow-up");
+    // A drag lasting the whole chain: each fire re-arms the same step, bounded
+    // by the number of delays, and never advances the scan index.
+    let mut re_arms = 0;
+    while let Some(delay) = chain.on_drag_deferred() {
+        assert_eq!(delay, WINDOW_CREATION_FOLLOW_UP_DELAYS[0]);
+        assert_eq!(chain.attempt(), 0);
+        re_arms += 1;
+        assert!(re_arms <= WINDOW_CREATION_FOLLOW_UP_DELAYS.len() + 1);
+    }
+    assert_eq!(re_arms, WINDOW_CREATION_FOLLOW_UP_DELAYS.len());
+    assert!(chain.is_active());
+    // Budget spent: the next fire advances (drag ended or not) and the chain
+    // still completes its remaining scans.
+    assert_eq!(
+        chain.on_snapshot(),
+        Some(WINDOW_CREATION_FOLLOW_UP_DELAYS[1])
+    );
+    assert!(chain.is_active());
+}
+
+#[test]
+fn creation_follow_up_resumes_after_drag_ends() {
+    let mut chain = WindowCreationFollowUp::default();
+    chain.arm(false).expect("creation arms a follow-up");
+    assert!(chain.on_drag_deferred().is_some());
+    // Drag ended: the deferred step scans, then the chain advances normally.
+    assert_eq!(
+        chain.on_snapshot(),
+        Some(WINDOW_CREATION_FOLLOW_UP_DELAYS[1])
+    );
+    assert_eq!(
+        chain.current_delay(),
+        Some(WINDOW_CREATION_FOLLOW_UP_DELAYS[1])
+    );
+    assert_eq!(
+        chain.on_snapshot(),
+        Some(WINDOW_CREATION_FOLLOW_UP_DELAYS[2])
+    );
+    assert_eq!(chain.on_snapshot(), None);
+    assert!(!chain.is_active());
+}
+
+#[test]
+fn inactive_creation_chain_defers_nothing() {
+    let mut chain = WindowCreationFollowUp::default();
+    assert_eq!(chain.on_drag_deferred(), None);
+    assert_eq!(chain.current_delay(), None);
+}
+
+#[test]
 fn suspended_dock_arms_no_creation_follow_up() {
     let mut chain = WindowCreationFollowUp::default();
     assert_eq!(chain.arm(true), None);

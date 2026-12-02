@@ -80,9 +80,11 @@ impl DockState {
         }
     }
 
-    /// Ends the creation follow-up chain and disarms its timer.
+    /// Ends the creation follow-up chain and disarms its timer. The creation
+    /// timestamp is dropped so the chain cannot later log a bogus latency.
     pub(crate) fn stop_window_creation_follow_up(&mut self) {
         self.window_creation_follow_up.reset();
+        self.window_creation_signaled_at = None;
         // SAFETY: `hwnd` is this dock's window; killing an unarmed timer is a no-op.
         unsafe {
             let _ = KillTimer(self.hwnd as HWND, TIMER_WINDOW_CREATION);
@@ -94,6 +96,16 @@ impl DockState {
     pub(crate) fn advance_window_creation_follow_up(&mut self) {
         self.window_creation_follow_up.on_snapshot();
         self.sync_window_creation_timer();
+    }
+
+    /// Called when a follow-up timer fired during a drag: re-arms the same step
+    /// a bounded number of times so the drag cannot consume the chain.
+    pub(crate) fn defer_window_creation_follow_up(&mut self) {
+        if self.window_creation_follow_up.on_drag_deferred().is_none() {
+            self.advance_window_creation_follow_up();
+        } else {
+            self.sync_window_creation_timer();
+        }
     }
 
     pub(crate) fn sync_slots(&mut self, animate_closes: bool) -> bool {
