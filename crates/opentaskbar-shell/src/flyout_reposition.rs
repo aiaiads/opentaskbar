@@ -38,7 +38,7 @@ pub(crate) use discovery::find_search_windows;
 pub use discovery::{exe_is_start_host, find_search_window, find_start_window, is_valid_hwnd};
 pub use geometry::{
     canvas_local_x, compute_control_center_target, compute_flyout_target, compute_search_target,
-    compute_target, hwnd_is_usable, is_full_screen_canvas, side_flyout_y,
+    compute_target, edge_implied_by_anchor, hwnd_is_usable, is_full_screen_canvas, side_flyout_y,
 };
 pub use input::{
     StartCloseResult, close_is_verified, close_search, close_start, esc_delivery, escape_inputs,
@@ -81,6 +81,8 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     SC_TASKLIST, WM_KEYDOWN, WM_KEYUP, WM_SYSCOMMAND,
 };
+#[cfg(test)]
+use workers::consistent_edge;
 
 #[cfg(test)]
 #[path = "../tests/unit/flyout_reposition_tests.rs"]

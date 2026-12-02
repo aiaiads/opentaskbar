@@ -154,6 +154,103 @@ fn clicked_dock_anchor_wins_over_monitor_guess() {
 }
 
 #[test]
+fn windows_key_start_picks_the_dock_on_the_start_windows_monitor() {
+    // No dock pressed (Windows key): `dock_hwnd == 0`. The anchor must come
+    // from the monitor where the Start window opened, not the first-inserted
+    // (primary) dock. The old `select_anchor_for(hwnd == 0)` returned the
+    // primary dock here.
+    let anchors = [
+        (11, FlyoutKind::Start, (100, 900, 160, 940)), // primary (inserted first)
+        (22, FlyoutKind::Start, (-1860, 900, -1800, 940)), // left secondary dock
+        (33, FlyoutKind::Start, (0, 0, 0, 0)),         // hidden Start button
+    ];
+    let monitors = |hwnd: usize| match hwnd {
+        11 => 1,
+        22 | 33 => 2,
+        900 => 2, // the Start window opened on monitor 2
+        _ => 0,
+    };
+    assert_eq!(
+        select_start_owner_for(&anchors, 0, monitors),
+        (11, (100, 900, 160, 940)),
+        "an unknown Start window keeps the deterministic first-valid dock"
+    );
+    assert_eq!(
+        select_start_owner_for(&anchors, 900, monitors),
+        (22, (-1860, 900, -1800, 940))
+    );
+    // Only when the Start window's monitor hosts no dock does the first valid
+    // dock win; a hidden rect is never selected.
+    let monitors_other = |hwnd: usize| match hwnd {
+        11 => 1,
+        22 => 2,
+        900 => 3,
+        _ => 0,
+    };
+    assert_eq!(
+        select_start_owner_for(&anchors, 900, monitors_other),
+        (11, (100, 900, 160, 940))
+    );
+    assert_eq!(
+        select_anchor_for(&anchors, FlyoutKind::Start, 900, monitors),
+        (-1860, 900, -1800, 940)
+    );
+}
+
+#[test]
+fn resting_start_anchor_matches_the_painted_cell_not_a_magnified_one() {
+    use crate::dock::layout::centered_shell_rect;
+    use crate::dock::shell_buttons::is_shell_button_visible;
+    use crate::dock::sync::shell_button_screen_anchor_in;
+    let settings = DockSettings::default();
+    assert!(is_shell_button_visible(&settings, ShellButton::Start));
+    let base = settings.size_profile().cell;
+    let center = 60.0;
+    // The resting cell is exactly what `shell_button_anchor_dips` returns
+    // (`rest_pill_geometry_at` + `rest_scroll_metrics`, cell = painted width).
+    let resting = centered_shell_rect(center, base, 960.0, 1024.0);
+    for dpi in [96.0, 120.0, 144.0, 168.0] {
+        for window in [(0, 900, 800, 1080), (-1920, 0, -1120, 1080)] {
+            let painted = shell_button_screen_anchor_in(window, Some(resting), dpi);
+            // Press-time and registry rects are built by the same helper, so
+            // they agree bit for bit (no repeated repositioning).
+            assert_eq!(
+                shell_button_screen_anchor_in(
+                    window,
+                    Some(centered_shell_rect(center, base, 960.0, 1024.0)),
+                    dpi
+                ),
+                painted
+            );
+            // The old live path used the magnified (>= 1x) cell. That rect is
+            // wider than the painted one and must never be the press anchor.
+            let magnified = centered_shell_rect(center, base * 1.25, 960.0, 1024.0);
+            assert!(
+                shell_button_screen_anchor_in(window, Some(magnified), dpi).2
+                    - shell_button_screen_anchor_in(window, Some(magnified), dpi).0
+                    > painted.2 - painted.0
+            );
+            // The magnified rect also lifts the top edge onto the icon band.
+            let lifted = centered_shell_rect(center, base * 1.25, 930.0, 1024.0);
+            assert!(
+                shell_button_screen_anchor_in(window, Some(lifted), dpi).1
+                    < shell_button_screen_anchor_in(window, Some(resting), dpi).1
+            );
+            let left_inset = f64::from(base) * 0.5 * f64::from(dpi);
+            let expected_left = (f64::from(window.0) + f64::from(center) * f64::from(dpi)
+                - left_inset)
+                .round() as i32;
+            assert_eq!(painted.0, expected_left);
+        }
+    }
+    // A hidden button never produces a fake anchor.
+    assert_eq!(
+        shell_button_screen_anchor_in((0, 0, 800, 1080), None, 1.0),
+        (0, 0, 0, 0)
+    );
+}
+
+#[test]
 fn flyout_message_codes_are_distinct_and_round_trip() {
     let mut codes = std::collections::HashSet::new();
     for kind in [

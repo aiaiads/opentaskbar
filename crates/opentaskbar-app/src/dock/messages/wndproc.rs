@@ -1077,7 +1077,11 @@ impl DockState {
         // Shell buttons have no app slot; anchor the menu to the clicked cell
         // instead of falling back to GetCursorPos with a whole-pill rect.
         if let Some(shell) = self.hit_shell_button(mx, my) {
-            let anchor = self.live_shell_button_screen_anchor(shell);
+            // Republish first so a resize whose bounds were unchanged cannot
+            // leave a stale registry rect behind; the menu then tracks the
+            // button's current painted cell.
+            self.refresh_shell_button_anchors();
+            let anchor = self.shell_button_screen_anchor(shell);
             return Some(crate::ui::menu::MenuAnchor {
                 visible_rect: windows::Win32::Foundation::RECT {
                     left: anchor.0,

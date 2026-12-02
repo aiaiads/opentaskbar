@@ -967,9 +967,9 @@ pub fn note_press(now: Instant) {
     note_press_with_owner(now, 0, (0, 0, 0, 0));
 }
 
-/// Same as `note_press`, but also records the dock and the *live* Start button
-/// screen rect at press time. `on_opened` uses the owner to pick the clicked
-/// dock; the rect keeps the flyout on the magnified button cell the user hit.
+/// Same as `note_press`, but also records the dock and the *resting* Start
+/// button screen rect at press time. `on_opened` uses the owner to pick the
+/// clicked dock; the rect keeps the flyout on the painted button cell.
 pub fn note_press_with_owner(now: Instant, dock_hwnd: usize, button_anchor: (i32, i32, i32, i32)) {
     if let Ok(mut state) = STATE.lock() {
         state.pressed_at = Some(now);
@@ -999,8 +999,9 @@ fn press_origin_is_fresh(pressed_at: Option<Instant>, now: Instant) -> bool {
 }
 
 /// Pure anchor choice for `on_opened`: a valid clicked-button rect always wins
-/// over a resting registry rect. An invalid click rect (hidden button, stale
-/// geometry) falls back to the registry entry for the owning dock.
+/// over the registry rect (they agree when both come from the resting layout).
+/// An invalid click rect (hidden button, stale geometry) falls back to the
+/// registry entry for the owning dock.
 #[must_use]
 pub fn choose_start_anchor(
     clicked: (i32, i32, i32, i32),

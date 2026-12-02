@@ -6,6 +6,17 @@
 #![allow(clippy::map_unwrap_or)]
 use crate::dock::*;
 
+/// Physical screen rect of a shell button from its resting DIP cell. An empty
+/// result (hidden button) never overwrites a real anchor.
+pub(crate) fn shell_button_screen_anchor_in(
+    window: (i32, i32, i32, i32),
+    cell: Option<(f32, f32, f32, f32)>,
+    dpi: f32,
+) -> (i32, i32, i32, i32) {
+    cell.map(|button| anchor_from_window_rect(window, button, dpi))
+        .unwrap_or((0, 0, 0, 0))
+}
+
 /// Foreground is live state, not a property of a cached enumeration.
 fn refresh_foreground_flags(windows: &mut [RunningWindow], foreground: usize) {
     for window in windows {
@@ -1220,10 +1231,21 @@ impl DockState {
         ))
     }
 
-    /// Physical screen rect of the shell button under the live layout, for the
-    /// dock that owns this state. Used to capture the clicked button at press
-    /// time (P-start-anchor) so `on_opened` never falls back to the resting
-    /// whole-window rect.
+    /// Physical screen rect of a shell button in the current dock window, built
+    /// on `shell_button_anchor_dips` (the resting layout). This is exactly the
+    /// rect `refresh_shell_button_anchors` publishes, so the press-time anchor
+    /// and the registry agree and a magnified/pressed hover can never shift the
+    /// menu away from the painted cell.
+    pub(crate) fn shell_button_screen_anchor(&self, kind: ShellButton) -> (i32, i32, i32, i32) {
+        let mut win_rc: RECT = unsafe { std::mem::zeroed() };
+        unsafe {
+            GetWindowRect(self.hwnd as HWND, &mut win_rc);
+        }
+        let window = (win_rc.left, win_rc.top, win_rc.right, win_rc.bottom);
+        shell_button_screen_anchor_in(window, self.shell_button_anchor_dips(kind), self.dpi)
+    }
+
+    #[cfg(test)]
     pub(crate) fn live_shell_button_screen_anchor(
         &self,
         kind: ShellButton,
@@ -1240,8 +1262,9 @@ impl DockState {
 
     /// Publishes the screen rects of the dock's Start, Search and tray/notification
     /// buttons. Start feeds the `on_opened` hook; Search and Control Center are
-    /// resolved from the same registry when their flyouts open. All three use the
-    /// live shell-button layout, so a flyout lands above the button that was clicked.
+    /// resolved from the same registry when their flyouts open. Start and Search
+    /// use the resting shell-button layout (identical to the press-time anchor),
+    /// so a flyout lands on the painted button cell, never on a magnified one.
     pub(crate) fn refresh_shell_button_anchors(&self) {
         let mut win_rc: RECT = unsafe { std::mem::zeroed() };
         unsafe {
@@ -1253,10 +1276,11 @@ impl DockState {
             (ShellButton::Start, FlyoutKind::Start),
             (ShellButton::Search, FlyoutKind::Search),
         ] {
-            let anchor = self
-                .shell_button_anchor_dips(shell)
-                .map(|button| anchor_from_window_rect(window, button, self.dpi))
-                .unwrap_or((0, 0, 0, 0));
+            let anchor = shell_button_screen_anchor_in(
+                window,
+                self.shell_button_anchor_dips(shell),
+                self.dpi,
+            );
             publish_shell_button_anchor(self.hwnd, kind, anchor);
         }
 

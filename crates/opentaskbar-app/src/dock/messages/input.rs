@@ -599,10 +599,11 @@ impl DockState {
                 }
             }
         } else if shell == ShellButton::Start {
-            // Capture the *live* Start button rect (magnified cell under the
-            // pointer), not the resting whole-window rect. `on_opened` resolves
-            // this anchor through the dock that was clicked.
-            let anchor = self.live_shell_button_screen_anchor(ShellButton::Start);
+            // Capture the *resting* Start button rect - the same cell that is
+            // painted and that `refresh_shell_button_anchors` publishes, never a
+            // magnified/pressed one - so the menu cannot shift by the hover scale
+            // or pill-width delta. `on_opened` resolves it through the clicked dock.
+            let anchor = self.shell_button_screen_anchor(ShellButton::Start);
             start_menu_state::note_press_with_owner(now, self.hwnd, anchor);
             let was_open = start_menu_state::is_open()
                 || start_menu_state::was_open_at_press(now)
@@ -814,8 +815,9 @@ impl DockState {
             return;
         }
         // `handle_lbutton_up` refreshes resting anchors before reaching
-        // here; republish the rect captured at press so the flyout targets
-        // the clicked (possibly magnified) button, not a whole-window rect.
+        // here; republishing the press-time rect keeps them idempotent (both
+        // come from the resting layout) and never lets a stale registry entry
+        // win if the refresh was skipped.
         let (owner, clicked) = start_menu_state::pressed_start_anchor();
         if owner == self.hwnd && clicked.2 > clicked.0 && clicked.3 > clicked.1 {
             publish_shell_button_anchor(self.hwnd, FlyoutKind::Start, clicked);
