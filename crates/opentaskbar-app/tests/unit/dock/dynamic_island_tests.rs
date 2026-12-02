@@ -365,6 +365,7 @@ fn island_pointer_input_does_not_move_or_save_window_position() {
 #[test]
 fn position_window_is_the_single_placement_source() {
     let src = concat!(
+        include_str!("../../../src/dock/dynamic_island/atmosphere.rs"),
         include_str!("../../../src/dock/dynamic_island/geometry.rs"),
         include_str!("../../../src/dock/dynamic_island/render.rs"),
         include_str!("../../../src/dock/dynamic_island/input/pointer.rs"),
@@ -391,6 +392,7 @@ fn position_window_is_the_single_placement_source() {
 #[test]
 fn island_flyouts_and_menus_open_below_the_island() {
     let src = concat!(
+        include_str!("../../../src/dock/dynamic_island/atmosphere.rs"),
         include_str!("../../../src/dock/dynamic_island/geometry.rs"),
         include_str!("../../../src/dock/dynamic_island/input.rs"),
         include_str!("../../../src/dock/dynamic_island/input/actions.rs"),
