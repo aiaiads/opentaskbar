@@ -1005,6 +1005,7 @@ pub unsafe extern "system" fn wnd_proc(
             crate::ui::flyout::dismiss_active_flyout();
             if !state.is_secondary {
                 sync_keyboard_hook(false);
+                sync_escape_hook(false);
             }
             unsafe {
                 KillTimer(hwnd, TIMER_POLL);
