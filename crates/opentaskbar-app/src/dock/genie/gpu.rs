@@ -426,7 +426,7 @@ mod tests {
             Dwm::DwmFlush,
             Gdi::{GetDC, GetPixel, ReleaseDC, UpdateWindow},
         },
-        UI::WindowsAndMessaging::WindowFromPoint,
+        UI::WindowsAndMessaging::{SW_HIDE, WindowFromPoint},
     };
 
     fn painted_window(bounds: RECT, style: u32) -> Result<OverlayWindow> {
@@ -577,6 +577,47 @@ mod tests {
             )?;
             // SAFETY: this waits for the compositor to present the test frame.
             windows::core::HRESULT(unsafe { DwmFlush() }).ok()?;
+        }
+        // SAFETY: the capture is finished and the test owns this source window.
+        unsafe {
+            ShowWindow(source.0.0, SW_HIDE);
+        }
+        let mouth = POINT {
+            x: surface.left + 6,
+            y: warped_point.y,
+        };
+        let beside_mouth = POINT { x: mouth.x, y: 115 };
+        let far_corner = POINT { x: 415, y: 108 };
+        let target = (surface.left, mouth.y);
+        let deadline = Instant::now() + Duration::from_secs(1);
+        loop {
+            overlay.draw(&gpu, &snapshot, rect, target, DockEdge::Left, 0.4)?;
+            // SAFETY: wait for the test draw before reading pixels from the compositor.
+            windows::core::HRESULT(unsafe { DwmFlush() }).ok()?;
+            if desktop_pixel(mouth) == source_color
+                && desktop_pixel(beside_mouth) == background_color
+                && desktop_pixel(far_corner) == source_color
+            {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "the window must reach the narrow mouth while its far side remains wide"
+            );
+        }
+        let deadline = Instant::now() + Duration::from_secs(1);
+        loop {
+            overlay.draw(&gpu, &snapshot, rect, target, DockEdge::Left, 0.8)?;
+            // SAFETY: wait for the test draw before reading pixels from the compositor.
+            windows::core::HRESULT(unsafe { DwmFlush() }).ok()?;
+            if desktop_pixel(mouth) == source_color && desktop_pixel(far_corner) == background_color
+            {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "the far side must follow the window into the stationary mouth"
+            );
         }
         for (edge, point) in [
             (DockEdge::Bottom, (200, surface.bottom - 1)),

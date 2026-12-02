@@ -22,20 +22,28 @@ float4 pixel(float4 position : SV_Position) : SV_Target {
     float nearAxial = nearIsLow ? low.y : high.y;
     float farAxial = nearIsLow ? high.y : low.y;
 
-    // Keep the axial span positive even when the icon overlaps the window.
-    float travel = smoothstep(0.0, 1.0, progress);
-    float start = lerp(nearAxial, destination.y, travel);
-    float end = start + (farAxial - nearAxial) * (1.0 - travel);
-    float along = (pixelPosition.y - start) / (end - start);
+    float direction = nearIsLow ? -1.0 : 1.0;
+    // Reach the icon before the far edge has travelled far. The second movement
+    // draws the window through the stationary funnel, so the neck stays at the icon.
+    float reach = smoothstep(0.0, 0.43, progress);
+    float drawIn = smoothstep(0.23, 1.0, progress);
+    float mouth = lerp(nearAxial, destination.y, reach);
+    float fullSpan = max(direction * (mouth - farAxial), 1.0);
+    float span = max(fullSpan * (1.0 - drawIn), 0.5);
+    float axialDistance = direction * (mouth - pixelPosition.y);
+    float along = axialDistance / span;
 
-    // The icon-facing side contracts first, with a smooth transition to the far edge.
-    float pinch = smoothstep(0.0, 1.0, saturate(progress * (1.0 + 1.7 * (1.0 - saturate(along)))));
-    float acrossLow = lerp(low.x, destination.x - 0.5, pinch);
-    float acrossHigh = lerp(high.x, destination.x + 0.5, pinch);
+    // Use a fixed distance field rather than the current texture position. This
+    // keeps the S-curve in place while successive rows of the window pass through.
+    float pinch = reach * (1.0 - smoothstep(0.0, 1.0, axialDistance / fullSpan));
+    float mouthHalf = lerp(clamp((high.x - low.x) * 0.045, 5.0, 19.0), 0.5,
+                           smoothstep(0.84, 1.0, progress));
+    float acrossLow = lerp(low.x, destination.x - mouthHalf, pinch);
+    float acrossHigh = lerp(high.x, destination.x + mouthHalf, pinch);
     float across = (pixelPosition.x - acrossLow) / (acrossHigh - acrossLow);
     if (along < 0.0 || along > 1.0 || across < 0.0 || across > 1.0) discard;
 
     float axialUv = nearIsLow ? along : 1.0 - along;
     float2 uv = vertical ? float2(across, axialUv) : float2(axialUv, across);
-    return snapshot.Sample(linearClamp, uv) * (1.0 - smoothstep(0.87, 1.0, progress));
+    return snapshot.Sample(linearClamp, uv) * (1.0 - smoothstep(0.94, 1.0, progress));
 }

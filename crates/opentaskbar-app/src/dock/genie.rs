@@ -26,7 +26,7 @@ use windows_sys::Win32::{
 
 pub(super) const TIMER: usize = 15;
 const PREPARE_LIMIT: Duration = Duration::from_millis(150);
-const TRAVEL: Duration = Duration::from_millis(240);
+const TRAVEL: Duration = Duration::from_millis(420);
 const SNAPSHOT_LIFETIME: Duration = Duration::from_secs(5);
 static CAPTURE_BUSY: AtomicBool = AtomicBool::new(false);
 static RENDERER: Mutex<Renderer> = Mutex::new(Renderer::Disabled);
@@ -174,11 +174,17 @@ struct Geometry {
 
 impl Geometry {
     fn surface(self) -> RECT {
+        // Leave room around an icon outside the source bounds for the shader's neck.
+        const MOUTH_MARGIN: i32 = 20;
+        let (x_margin, y_margin) = match self.edge {
+            DockEdge::Bottom => (MOUTH_MARGIN, 0),
+            DockEdge::Left | DockEdge::Right => (0, MOUTH_MARGIN),
+        };
         RECT {
-            left: self.rect.left.min(self.point.0),
-            top: self.rect.top.min(self.point.1),
-            right: self.rect.right.max(self.point.0 + 1),
-            bottom: self.rect.bottom.max(self.point.1 + 1),
+            left: self.rect.left.min(self.point.0 - x_margin),
+            top: self.rect.top.min(self.point.1 - y_margin),
+            right: self.rect.right.max(self.point.0 + x_margin + 1),
+            bottom: self.rect.bottom.max(self.point.1 + y_margin + 1),
         }
     }
 }
@@ -700,4 +706,33 @@ fn step(window: Window, stage: Stage, now: Instant) -> windows::core::Result<Opt
 
 fn log_error(operation: &str, error: &windows::core::Error) {
     opentaskbar_core::log::warn(format!("Genie: {operation} ({:#010x})", error.code().0));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn genie_surface_includes_the_neck_outside_the_source_bounds() {
+        let rect = RECT {
+            left: -400,
+            top: 30,
+            right: -200,
+            bottom: 180,
+        };
+        let bottom = Geometry {
+            rect,
+            point: (-450, 220),
+            edge: DockEdge::Bottom,
+        }
+        .surface();
+        assert!(bottom.left < -450 && bottom.bottom > 220);
+        let side = Geometry {
+            rect,
+            point: (-470, 195),
+            edge: DockEdge::Left,
+        }
+        .surface();
+        assert!(side.left <= -470 && side.bottom > 195 + 19);
+    }
 }
