@@ -85,7 +85,6 @@ pub fn dropdown_option_row(
         theme.surface_hover
     };
     let cb = opt.on_select.clone();
-    let ring = theme.line_strong;
     let mut left = div()
         .flex()
         .items_center()
@@ -116,35 +115,38 @@ pub fn dropdown_option_row(
             .child(opt.label.clone()),
     );
 
-    div()
-        .id(SharedString::from(format!("{id}-{opt_index}")))
-        .w_full()
-        .min_h(px(fonts::control_min_height(min_h, CONTROL_FONT_SIZE, 4.0)))
-        .px(px(9.0))
-        .py(px(5.0))
-        .rounded(px(6.0))
-        .bg(rgba(opt_bg))
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap(px(gap))
-        .cursor_pointer()
-        .tab_index(0)
-        .when(keyboard_focus_visible(), |row| {
-            row.focus(move |s| s.border_1().border_color(rgba(ring)))
-        })
-        .hover(move |s| s.bg(rgba(opt_hover)))
-        .on_click(move |_, window, cx| {
-            cx.stop_propagation();
-            cb(window, cx);
-            if let Some(close) = &close {
-                close(window, cx);
-            }
-        })
-        .child(left)
-        .when(opt.selected, |row| {
-            row.child(icon_glyph("\u{E73E}", 11.0, accent))
-        })
+    apply_focus_ring(
+        div()
+            .id(SharedString::from(format!("{id}-{opt_index}")))
+            .w_full()
+            .min_h(px(fonts::control_min_height(min_h, CONTROL_FONT_SIZE, 4.0)))
+            .px(px(9.0))
+            .py(px(5.0))
+            .rounded(px(6.0))
+            .border_1()
+            .border_color(rgba(0))
+            .bg(rgba(opt_bg))
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(gap))
+            .cursor_pointer()
+            .tab_index(0),
+        theme,
+        FocusPolicy::FocusVisible,
+    )
+    .hover(move |s| s.bg(rgba(opt_hover)))
+    .on_click(move |_, window, cx| {
+        cx.stop_propagation();
+        cb(window, cx);
+        if let Some(close) = &close {
+            close(window, cx);
+        }
+    })
+    .child(left)
+    .when(opt.selected, |row| {
+        row.child(icon_glyph("\u{E73E}", 11.0, accent))
+    })
 }
 
 /// Shared deferred popover shell for all three dropdown builders: viewport-aware placement
@@ -212,8 +214,8 @@ pub fn dropdown_labeled(
         theme.border
     };
     let hover_bg = theme.surface_hover;
-    let ring = theme.line_strong;
 
+    let ring = theme.focus_indicator;
     let mut trigger_left = div()
         .flex()
         .items_center()
@@ -240,7 +242,7 @@ pub fn dropdown_labeled(
             .child(current_label),
     );
 
-    let trigger = with_keyboard_focus_ring(
+    let trigger = apply_focus_ring(
         div()
             .id(SharedString::from(format!("dd-trig-{id}")))
             .min_w(px(CONTROL_RAIL_WIDTH))
@@ -254,8 +256,10 @@ pub fn dropdown_labeled(
             .items_center()
             .justify_between()
             .gap(px(10.0))
-            .cursor_pointer(),
-        ring,
+            .cursor_pointer()
+            .tab_index(0),
+        theme,
+        FocusPolicy::FocusVisible,
     )
     .hover(move |s| s.bg(rgba(hover_bg)))
     .active(|s| s.opacity(0.88))
@@ -342,7 +346,7 @@ pub fn icon_action_menu(
         theme.border
     };
     let hover_bg = theme.surface_hover;
-    let ring = theme.line_strong;
+    let ring = theme.focus_indicator;
     let dot_color = if open {
         theme.accent
     } else {
@@ -357,7 +361,9 @@ pub fn icon_action_menu(
             .bg(rgba(dot_color))
     };
 
-    let trigger = with_keyboard_focus_ring(
+    let toggle_mouse = std::rc::Rc::new(on_toggle);
+    let toggle_key = toggle_mouse.clone();
+    let trigger = apply_focus_ring(
         div()
             .id(SharedString::from(format!("icon-act-trig-{id}")))
             .w(px(30.0))
@@ -371,14 +377,22 @@ pub fn icon_action_menu(
             .items_center()
             .justify_center()
             .gap(px(2.5))
-            .cursor_pointer(),
-        ring,
+            .cursor_pointer()
+            .tab_index(0),
+        theme,
+        FocusPolicy::FocusVisible,
     )
     .hover(move |s| s.bg(rgba(hover_bg)))
     .active(|s| s.opacity(0.86))
     .on_mouse_down(MouseButton::Left, move |_, window, cx| {
         cx.stop_propagation();
-        on_toggle(window, cx);
+        toggle_mouse(window, cx);
+    })
+    .on_click(move |event, window, cx| {
+        if event.is_keyboard() {
+            cx.stop_propagation();
+            toggle_key(window, cx);
+        }
     })
     .child(dot())
     .child(dot())

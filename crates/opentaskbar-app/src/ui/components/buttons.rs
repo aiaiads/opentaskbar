@@ -2,48 +2,6 @@
 #![allow(clippy::unreadable_literal)]
 use crate::ui::components::*;
 
-/// Tracks whether focus indicators should be shown (keyboard navigation) or
-/// hidden (pointer click / drag) within the current UI thread.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum InputModality {
-    #[default]
-    Pointer,
-    Keyboard,
-}
-
-thread_local! {
-    static INPUT_MODALITY: std::cell::Cell<InputModality> =
-        const { std::cell::Cell::new(InputModality::Pointer) };
-}
-
-/// Returns the active input modality for focus-visible styling.
-pub fn input_modality() -> InputModality {
-    INPUT_MODALITY.with(std::cell::Cell::get)
-}
-
-/// True when focus rings should be rendered (keyboard Tab / arrow navigation).
-pub fn keyboard_focus_visible() -> bool {
-    input_modality() == InputModality::Keyboard
-}
-
-/// Updates the active input modality and returns `true` when it changed so callers
-/// can schedule a repaint.
-pub fn set_input_modality(modality: InputModality) -> bool {
-    INPUT_MODALITY.with(|slot| slot.replace(modality) != modality)
-}
-
-/// Registers Tab-focus navigation while restricting the focus ring to keyboard
-/// navigation (`InputModality::Keyboard`), so mouse clicks and drags never leave
-/// a focus border behind and GPUI focus order stays intact.
-pub fn with_keyboard_focus_ring<E: gpui::StatefulInteractiveElement>(el: E, ring_color: u32) -> E {
-    let el = el.tab_index(0);
-    if keyboard_focus_visible() {
-        el.focus(move |style| style.border_color(rgba(ring_color)))
-    } else {
-        el
-    }
-}
-
 /// Desktop toggle with a 36x20 track and a larger interactive target.
 pub fn ios_switch(
     id: impl Into<gpui::ElementId>,
@@ -63,30 +21,26 @@ pub fn ios_switch(
     } else {
         theme.text_secondary
     };
-    let focus_border = theme.line_strong;
 
-    with_keyboard_focus_ring(
+    apply_focus_ring(
         div()
             .id(id)
             .w(px(40.0))
             .h(px(28.0))
             .rounded(px(14.0))
             .border_2()
-            .border_color(rgba(0x00000000)),
-        focus_border,
+            .border_color(rgba(0x00000000))
+            .tab_index(0)
+            .hover(|style| style.opacity(0.92))
+            .active(|style| style.opacity(0.82))
+            .cursor_pointer()
+            .flex()
+            .items_center()
+            .justify_center()
+            .on_click(on_click),
+        theme,
+        FocusPolicy::FocusVisible,
     )
-    .hover(|style| style.opacity(0.92))
-    .active(|style| style.opacity(0.82))
-    .cursor_pointer()
-    .flex()
-    .items_center()
-    .justify_center()
-    .on_click(move |event, window, cx| {
-        if event.is_keyboard() && set_input_modality(InputModality::Keyboard) {
-            window.refresh();
-        }
-        on_click(event, window, cx);
-    })
     .child(
         div()
             .w(px(36.0))
@@ -160,6 +114,7 @@ pub fn button_with_state(
         ),
     };
 
+    let theme_copy = *theme;
     let pressed_bg = theme.accent_pressed;
     div()
         .id(id)
@@ -175,13 +130,17 @@ pub fn button_with_state(
         .flex_shrink_0()
         .when(!enabled, |b| b.opacity(DISABLED_OPACITY).cursor_default())
         .when(enabled, move |b| {
-            with_keyboard_focus_ring(b.cursor_pointer(), theme.text_primary)
-                .hover(move |s| s.bg(rgba(hover_bg)))
-                .active(move |s| match variant {
-                    ButtonVariant::Primary => s.bg(rgba(pressed_bg)),
-                    _ => s.opacity(BUTTON_ACTIVE_OPACITY),
-                })
-                .on_click(on_click)
+            apply_focus_ring(
+                b.cursor_pointer().tab_index(0),
+                &theme_copy,
+                FocusPolicy::FocusVisible,
+            )
+            .hover(move |s| s.bg(rgba(hover_bg)))
+            .active(move |s| match variant {
+                ButtonVariant::Primary => s.bg(rgba(pressed_bg)),
+                _ => s.opacity(BUTTON_ACTIVE_OPACITY),
+            })
+            .on_click(on_click)
         })
         .child(label.into())
 }
@@ -217,7 +176,7 @@ pub fn card_button(
     } else {
         theme.surface_hover
     };
-    let mut row = with_keyboard_focus_ring(
+    let mut row = apply_focus_ring(
         div()
             .id(id)
             .when_some(metrics.min_height(), |el, min_h| el.min_h(px(min_h)))
@@ -230,8 +189,10 @@ pub fn card_button(
             .flex()
             .items_center()
             .gap(px(5.0))
-            .cursor_pointer(),
-        theme.text_primary,
+            .cursor_pointer()
+            .tab_index(0),
+        theme,
+        FocusPolicy::FocusVisible,
     )
     .hover(move |s| s.bg(rgba(hover)))
     .active(|s| s.opacity(BUTTON_ACTIVE_OPACITY))
@@ -264,7 +225,7 @@ pub fn compact_card_button(
     } else {
         (theme.surface_muted, theme.text_secondary)
     };
-    with_keyboard_focus_ring(
+    apply_focus_ring(
         div()
             .id(id)
             .when_some(metrics.min_height(), |el, min_h| el.min_h(px(min_h)))
@@ -274,8 +235,10 @@ pub fn compact_card_button(
             .bg(rgba(bg))
             .border_1()
             .border_color(rgba(theme.border))
-            .cursor_pointer(),
-        theme.text_primary,
+            .cursor_pointer()
+            .tab_index(0),
+        theme,
+        FocusPolicy::FocusVisible,
     )
     .hover({
         let hover = theme.surface_hover;
@@ -328,7 +291,7 @@ pub fn segmented_item(
     } else {
         theme.surface_hover
     };
-    with_keyboard_focus_ring(
+    apply_focus_ring(
         div()
             .id(id)
             .px(px(9.0))
@@ -344,8 +307,10 @@ pub fn segmented_item(
                 gpui::FontWeight::MEDIUM
             })
             .text_color(rgba(fg))
-            .cursor_pointer(),
-        theme.line_strong,
+            .cursor_pointer()
+            .tab_index(0),
+        theme,
+        FocusPolicy::FocusVisible,
     )
     .hover(move |s| s.bg(rgba(hover_bg)))
     .active(|s| s.opacity(BUTTON_ACTIVE_OPACITY))
@@ -426,7 +391,7 @@ where
         .gap(px(10.0))
         .flex_shrink_0()
         .child(
-            with_keyboard_focus_ring(
+            apply_focus_ring(
                 div()
                     .id(SharedString::from(format!("{id_prefix}-track")))
                     .relative()
@@ -434,39 +399,17 @@ where
                     .h(px(22.0))
                     .rounded(px(6.0))
                     .border_1()
-                    .border_color(rgba(0)),
-                theme.line_strong,
+                    .border_color(rgba(0))
+                    .tab_index(0),
+                theme,
+                FocusPolicy::FocusVisible,
             )
             .on_key_down(
                 move |ev: &KeyDownEvent, win, cx| match ev.keystroke.key.as_str() {
-                    "left" | "down" => {
-                        if set_input_modality(InputModality::Keyboard) {
-                            win.refresh();
-                        }
-                        cb_dec(win, cx);
-                        cx.stop_propagation();
-                    }
-                    "right" | "up" => {
-                        if set_input_modality(InputModality::Keyboard) {
-                            win.refresh();
-                        }
-                        cb_inc(win, cx);
-                        cx.stop_propagation();
-                    }
-                    "home" => {
-                        if set_input_modality(InputModality::Keyboard) {
-                            win.refresh();
-                        }
-                        cb_min(win, cx);
-                        cx.stop_propagation();
-                    }
-                    "end" => {
-                        if set_input_modality(InputModality::Keyboard) {
-                            win.refresh();
-                        }
-                        cb_max(win, cx);
-                        cx.stop_propagation();
-                    }
+                    "left" | "down" => cb_dec(win, cx),
+                    "right" | "up" => cb_inc(win, cx),
+                    "home" => cb_min(win, cx),
+                    "end" => cb_max(win, cx),
                     _ => {}
                 },
             )
@@ -534,7 +477,7 @@ fn stepper_button(
     on_click: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
 ) -> gpui::Stateful<Div> {
     let hover = theme.surface_hover;
-    with_keyboard_focus_ring(
+    apply_focus_ring(
         div()
             .id(id)
             .w(px(STEPPER_BUTTON_W))
@@ -544,8 +487,10 @@ fn stepper_button(
             .justify_center()
             .rounded(px(CONTROL_INNER_RADIUS))
             .border_1()
-            .border_color(rgba(0)),
-        theme.line_strong,
+            .border_color(rgba(0))
+            .tab_index(0),
+        theme,
+        FocusPolicy::FocusVisible,
     )
     .text_size(px(fonts::scaled_size(13.0)))
     .text_color(rgba(theme.text_primary))
@@ -618,7 +563,7 @@ pub fn sidebar_nav_item(
         theme.surface_hover
     };
 
-    let mut row = with_keyboard_focus_ring(
+    let mut row = apply_focus_ring(
         div()
             .id(id)
             .relative()
@@ -631,18 +576,15 @@ pub fn sidebar_nav_item(
             .rounded(px(6.0))
             .border_1()
             .border_color(rgba(0))
-            .bg(rgba(bg)),
-        theme.line_strong,
+            .bg(rgba(bg))
+            .tab_index(0),
+        theme,
+        FocusPolicy::FocusVisible,
     )
     .cursor_pointer()
     .hover(move |s| s.bg(rgba(hover)))
     .active(|s| s.opacity(0.86))
-    .on_click(move |event, window, cx| {
-        if event.is_keyboard() && set_input_modality(InputModality::Keyboard) {
-            window.refresh();
-        }
-        on_click(event, window, cx);
-    })
+    .on_click(on_click)
     .child(
         div()
             .flex()

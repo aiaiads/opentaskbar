@@ -375,7 +375,7 @@ impl SettingsView {
             .bg(rgba(t.surface_muted))
             .border_1()
             .border_color(rgba(if name_focused {
-                t.line_strong
+                t.focus_indicator
             } else {
                 t.border
             }))
