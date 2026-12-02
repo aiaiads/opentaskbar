@@ -783,6 +783,14 @@ fn is_shell_flyout_window(hwnd: HWND) -> bool {
     pid != 0 && process_image_path(pid).is_some_and(|path| is_shell_flyout_exe(&path))
 }
 
+/// True when the current foreground window belongs to a native Windows shell
+/// flyout (Start, Search, or Quick Settings / ShellExperienceHost).
+#[must_use]
+pub fn is_shell_flyout_foreground() -> bool {
+    // SAFETY: read-only foreground window query.
+    unsafe { is_shell_flyout_window(GetForegroundWindow()) }
+}
+
 /// Dismisses an active Windows shell flyout (Start, Search, Quick Settings)
 /// with `VK_ESCAPE` so its AppContainer foreground lock is released before we
 /// focus a desktop app window from a `WS_EX_NOACTIVATE` dock click.

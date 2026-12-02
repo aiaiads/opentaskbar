@@ -1028,8 +1028,7 @@ pub fn configure_native_dock_hwnd(hwnd_val: usize) {
     // SAFETY: `hwnd` is a live top-level window owned by the current thread.
     unsafe {
         let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as usize;
-        let next = (ex & !(WS_EX_APPWINDOW as usize))
-            | (WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE) as usize;
+        let next = (ex & !(WS_EX_APPWINDOW as usize)) | (WS_EX_TOOLWINDOW | WS_EX_TOPMOST) as usize;
         set_window_long_ptr(hwnd, GWL_EXSTYLE, next as isize);
 
         // Enable Windows 11 HostBackdropBrush sampling on transparent WS_EX_NOREDIRECTIONBITMAP
