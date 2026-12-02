@@ -358,7 +358,11 @@ impl DockState {
     }
 
     pub(crate) fn save_pin_change(&mut self, next: &DockSettings) {
-        if settings::save_to(&settings::settings_path(), next).is_err() {
+        // `next` already carries only the pin/list edits made here (callers start
+        // from a fresh disk read), so it is a direct snapshot, not a partial diff.
+        self.settings.clone_from(next);
+        if let Err(error) = self.save_settings_change(&settings::settings_path()) {
+            opentaskbar_core::log::error(format!("Could not save dock pin change: {error}"));
             tray::show_action_error(self.hwnd, &loc::t("ErrorSaveDockPin"));
             return;
         }
@@ -497,10 +501,9 @@ impl DockState {
             // picks up any app pins added in the same drop.
             self.save_and_reload_settings();
         } else if added {
-            let _ = opentaskbar_core::settings::save_to(
-                &opentaskbar_core::settings::settings_path(),
-                &self.settings,
-            );
+            if let Err(error) = self.save_settings_change(&settings::settings_path()) {
+                opentaskbar_core::log::error(format!("Could not save dock pins: {error}"));
+            }
             self.pins = load_effective_pins(&self.settings);
             self.sync_slots(false);
             self.update_visuals();

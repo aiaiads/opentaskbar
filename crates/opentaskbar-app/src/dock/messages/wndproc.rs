@@ -282,10 +282,9 @@ pub unsafe extern "system" fn wnd_proc(
             let my = hiword_i16(lparam) / state.dpi;
             if state.hit_resize_edge(mx, my).is_some() {
                 state.settings.dock_custom_width_dips = None;
-                let _ = opentaskbar_core::settings::save_to(
-                    &opentaskbar_core::settings::settings_path(),
-                    &state.settings,
-                );
+                if let Err(error) = state.save_settings_change(&settings::settings_path()) {
+                    opentaskbar_core::log::error(format!("Could not save dock width: {error}"));
+                }
                 state.sync_window_bounds();
                 state.update_visuals();
             }
@@ -1276,10 +1275,7 @@ impl DockState {
                         settings::canonical_widget_setting_id(wid),
                         opentaskbar_core::settings::DYNAMIC_ISLAND_ALL_DISPLAYS.to_owned(),
                     );
-                    if let Err(error) = opentaskbar_core::settings::save_to(
-                        &opentaskbar_core::settings::settings_path(),
-                        &self.settings,
-                    ) {
+                    if let Err(error) = self.save_settings_change(&settings::settings_path()) {
                         opentaskbar_core::log::error(format!(
                             "Could not place widget {wid} on Dynamic Island: {error}"
                         ));
@@ -1306,10 +1302,7 @@ impl DockState {
                         self.settings
                             .dynamic_island_placements
                             .insert(settings::canonical_widget_setting_id(wid), device);
-                        if let Err(error) = opentaskbar_core::settings::save_to(
-                            &opentaskbar_core::settings::settings_path(),
-                            &self.settings,
-                        ) {
+                        if let Err(error) = self.save_settings_change(&settings::settings_path()) {
                             opentaskbar_core::log::error(format!(
                                 "Could not place widget {wid} on display: {error}"
                             ));
@@ -1332,10 +1325,11 @@ impl DockState {
                     self.settings
                         .dynamic_island_placements
                         .retain(|k, _| !opentaskbar_core::dynamic_island::same_widget_id(k, wid));
-                    let _ = opentaskbar_core::settings::save_to(
-                        &opentaskbar_core::settings::settings_path(),
-                        &self.settings,
-                    );
+                    if let Err(error) = self.save_settings_change(&settings::settings_path()) {
+                        opentaskbar_core::log::error(format!(
+                            "Could not move widget {wid} to the taskbar: {error}"
+                        ));
+                    }
                     self.reload_settings_live();
                 }
                 WidgetContextAction::MoveEarlier | WidgetContextAction::MoveLater => {
@@ -1358,10 +1352,7 @@ impl DockState {
                 }
                 WidgetContextAction::Remove => {
                     self.settings.set_widget_enabled(wid, false);
-                    if let Err(error) = opentaskbar_core::settings::save_to(
-                        &opentaskbar_core::settings::settings_path(),
-                        &self.settings,
-                    ) {
+                    if let Err(error) = self.save_settings_change(&settings::settings_path()) {
                         opentaskbar_core::log::error(format!(
                             "Could not remove widget {wid}: {error}"
                         ));
@@ -1376,10 +1367,13 @@ impl DockState {
                     {
                         match outcome {
                             widgets::DirectClickOutcome::SettingsChanged => {
-                                let _ = opentaskbar_core::settings::save_to(
-                                    &opentaskbar_core::settings::settings_path(),
-                                    &self.settings,
-                                );
+                                if let Err(error) =
+                                    self.save_settings_change(&settings::settings_path())
+                                {
+                                    opentaskbar_core::log::error(format!(
+                                        "Could not save widget {wid} settings: {error}"
+                                    ));
+                                }
                                 self.reload_settings_live();
                             }
                             widgets::DirectClickOutcome::Handled
@@ -1502,7 +1496,11 @@ impl DockState {
                         } else {
                             group.executable_paths.push(slot.launch_path.clone());
                         }
-                        let _ = settings::save_to(&settings::settings_path(), &self.settings);
+                        if let Err(error) = self.save_settings_change(&settings::settings_path()) {
+                            opentaskbar_core::log::error(format!(
+                                "Could not save app group membership: {error}"
+                            ));
+                        }
                         self.reload_settings_live();
                     }
                 }
@@ -1542,7 +1540,11 @@ impl DockState {
                                 },
                             );
                         }
-                        let _ = settings::save_to(&settings::settings_path(), &self.settings);
+                        if let Err(error) = self.save_settings_change(&settings::settings_path()) {
+                            opentaskbar_core::log::error(format!(
+                                "Could not save app group: {error}"
+                            ));
+                        }
                         self.reload_settings_live();
                     }
                 }
@@ -1592,7 +1594,11 @@ impl DockState {
                 if let Some(profile) = self.settings.profiles.get(idx) {
                     let mut next = self.settings.clone();
                     apply_dock_profile(&mut next, profile);
-                    if settings::save_to(&settings::settings_path(), &next).is_ok() {
+                    self.settings.clone_from(&next);
+                    if self
+                        .save_settings_change(&settings::settings_path())
+                        .is_ok()
+                    {
                         // Reload against the previous settings so monitor geometry changes
                         // can request a dock rebuild. Notify the other docks asynchronously.
                         self.reload_settings_live();
@@ -1616,7 +1622,11 @@ impl DockState {
                         .retain(|p| !p.name.eq_ignore_ascii_case(&name));
                     self.settings.profiles.push(snap);
                     self.settings.active_profile = Some(name);
-                    let _ = settings::save_to(&settings::settings_path(), &self.settings);
+                    if let Err(error) = self.save_settings_change(&settings::settings_path()) {
+                        opentaskbar_core::log::error(format!(
+                            "Could not save new profile: {error}"
+                        ));
+                    }
                     self.reload_settings_live();
                 }
             }
@@ -1632,7 +1642,13 @@ impl DockState {
                             .any(|x| x.eq_ignore_ascii_case(&p))
                         {
                             self.settings.stack_folders.push(p);
-                            let _ = settings::save_to(&settings::settings_path(), &self.settings);
+                            if let Err(error) =
+                                self.save_settings_change(&settings::settings_path())
+                            {
+                                opentaskbar_core::log::error(format!(
+                                    "Could not save folder stack: {error}"
+                                ));
+                            }
                             self.reload_settings_live();
                         }
                     }
@@ -1642,16 +1658,19 @@ impl DockState {
             ContextAction::RemoveStack(idx) => {
                 if idx < self.settings.stack_folders.len() {
                     self.settings.stack_folders.remove(idx);
-                    let _ = settings::save_to(&settings::settings_path(), &self.settings);
+                    if let Err(error) = self.save_settings_change(&settings::settings_path()) {
+                        opentaskbar_core::log::error(format!(
+                            "Could not remove folder stack: {error}"
+                        ));
+                    }
                     self.reload_settings_live();
                 }
             }
             ContextAction::ToggleFocusMode => {
                 self.settings.focus_mode = !self.settings.focus_mode;
-                let _ = opentaskbar_core::settings::save_to(
-                    &opentaskbar_core::settings::settings_path(),
-                    &self.settings,
-                );
+                if let Err(error) = self.save_settings_change(&settings::settings_path()) {
+                    opentaskbar_core::log::error(format!("Could not save focus mode: {error}"));
+                }
                 self.reload_settings_live();
             }
             ContextAction::Settings => settings_ui::spawn_settings_window(),

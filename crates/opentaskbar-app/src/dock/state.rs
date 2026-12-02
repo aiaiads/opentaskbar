@@ -732,6 +732,10 @@ pub struct DockState {
     pub(crate) is_dark: bool,
     pub(crate) reload_msg: u32,
     pub(crate) settings: DockSettings,
+    /// The on-disk snapshot `settings` was loaded from or last written as. Dock writes
+    /// merge their edits onto the file's current state against this baseline, so edits
+    /// another window persisted in the meantime are not overwritten.
+    pub(crate) settings_baseline: DockSettings,
     /// Sanitized once per settings snapshot; animation frames only read this copy.
     pub(crate) icon_animations: opentaskbar_core::settings::IconAnimationSettings,
     pub(super) genie: Option<super::genie::Transition>,
@@ -1007,6 +1011,7 @@ impl DockState {
         light_strip: bool,
     ) -> windows::core::Result<Self> {
         let dpi = monitor.dpi_scale;
+        let settings_baseline = settings.clone();
         let icon_animations = settings.icon_animations.sanitized();
         // Theme pack, Windows accent and editor overrides must be live before the
         // first surface is drawn so startup matches a later live reload.
@@ -1318,6 +1323,7 @@ impl DockState {
             is_dark,
             reload_msg,
             settings,
+            settings_baseline,
             icon_animations,
             genie: None,
             effective,

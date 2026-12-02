@@ -1705,7 +1705,9 @@ impl DockState {
         if !layout::take_deferred_reload(&mut self.settings_reload_pending) {
             return;
         }
-        let _ = settings::save_to(&settings::settings_path(), &self.settings);
+        if let Err(error) = self.save_settings_change(&settings::settings_path()) {
+            opentaskbar_core::log::error(format!("Could not save dock settings: {error}"));
+        }
         self.reload_settings_live();
     }
 }

@@ -850,10 +850,9 @@ impl DockState {
             || self.pressed_idx.is_some();
         if self.resize_drag.take().is_some() {
             release_capture(CAP_LEFT);
-            let _ = opentaskbar_core::settings::save_to(
-                &opentaskbar_core::settings::settings_path(),
-                &self.settings,
-            );
+            if let Err(error) = self.save_settings_change(&settings::settings_path()) {
+                opentaskbar_core::log::error(format!("Could not save dock size: {error}"));
+            }
             // Snap quantized SpatialGlass surfaces to the final resized pill width.
             self.update_visuals();
             return;
@@ -1056,10 +1055,11 @@ impl DockState {
                         .handle_direct_click(wid, rel_x, width, &mut self.settings);
                 match outcome {
                     widgets::DirectClickOutcome::SettingsChanged => {
-                        let _ = opentaskbar_core::settings::save_to(
-                            &opentaskbar_core::settings::settings_path(),
-                            &self.settings,
-                        );
+                        if let Err(error) = self.save_settings_change(&settings::settings_path()) {
+                            opentaskbar_core::log::error(format!(
+                                "Could not save widget settings: {error}"
+                            ));
+                        }
                         self.reload_settings_live();
                     }
                     widgets::DirectClickOutcome::Handled => {
@@ -1073,10 +1073,13 @@ impl DockState {
                         crate::ui::flyout::set_next_hover_anchor(None);
                         let changed = self.open_widget_flyout_at(wid, *rc);
                         if changed {
-                            let _ = opentaskbar_core::settings::save_to(
-                                &opentaskbar_core::settings::settings_path(),
-                                &self.settings,
-                            );
+                            if let Err(error) =
+                                self.save_settings_change(&settings::settings_path())
+                            {
+                                opentaskbar_core::log::error(format!(
+                                    "Could not save widget settings: {error}"
+                                ));
+                            }
                             self.reload_settings_live();
                         } else {
                             self.refresh_widgets_throttled();

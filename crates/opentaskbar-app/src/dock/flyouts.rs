@@ -1550,7 +1550,9 @@ impl DockState {
                         self.settings.app_groups.remove(group_index);
                     }
                 }
-                let _ = settings::save_to(&settings::settings_path(), &self.settings);
+                if let Err(error) = self.save_settings_change(&settings::settings_path()) {
+                    opentaskbar_core::log::error(format!("Could not save dock settings: {error}"));
+                }
                 self.reload_settings_live();
             }
             Some(id) if id >= GROUP_FLYOUT_ROW_ID_BASE => {
@@ -1896,7 +1898,7 @@ impl DockState {
     }
 
     pub(crate) fn save_and_reload_settings(&mut self) {
-        if let Err(error) = settings::save_to(&settings::settings_path(), &self.settings) {
+        if let Err(error) = self.save_settings_change(&settings::settings_path()) {
             opentaskbar_core::log::error(format!("Could not save dock settings: {error}"));
             return;
         }

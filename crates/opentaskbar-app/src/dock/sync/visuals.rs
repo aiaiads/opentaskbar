@@ -955,7 +955,7 @@ impl DockState {
             })
             .collect();
         self.settings.pin_order = Some(order);
-        if let Err(error) = settings::save_to(&settings::settings_path(), &self.settings) {
+        if let Err(error) = self.save_settings_change(&settings::settings_path()) {
             opentaskbar_core::log::error(format!("Could not save dock settings: {error}"));
         } else if self.reload_msg != 0 {
             // SAFETY: PostMessageW queues the existing settings-reload notification.
