@@ -3176,27 +3176,27 @@ fn native_dock_visibility_and_corner_policies_cover_all_lifecycle_modes() {
     };
 
     assert_eq!(
-        native_dock_visibility(false, false, 0.0, false),
+        native_dock_visibility(false, false, 0.0, false, false),
         NativeDockVisibility::Interactive
     );
     assert_eq!(
-        native_dock_visibility(true, false, 0.0, false),
+        native_dock_visibility(true, false, 0.0, false, false),
         NativeDockVisibility::Passthrough
     );
     assert_eq!(
-        native_dock_visibility(true, false, 0.98, false),
+        native_dock_visibility(true, false, 0.98, false, false),
         NativeDockVisibility::Passthrough
     );
     assert_eq!(
-        native_dock_visibility(true, false, 0.99, false),
+        native_dock_visibility(true, false, 0.99, false, false),
         NativeDockVisibility::Hidden
     );
     assert_eq!(
-        native_dock_visibility(true, false, 1.0, true),
+        native_dock_visibility(true, false, 1.0, true, false),
         NativeDockVisibility::Interactive
     );
     assert_eq!(
-        native_dock_visibility(true, true, 0.0, true),
+        native_dock_visibility(true, true, 0.0, true, false),
         NativeDockVisibility::Hidden
     );
 

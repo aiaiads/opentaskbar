@@ -941,6 +941,10 @@ pub struct DockState {
     /// a different display must never hide this dock.
     pub(crate) last_fullscreen_scan: Option<Instant>,
     pub(crate) fullscreen_on_own_monitor: bool,
+    /// Latest multi-monitor fullscreen scan. Used only to remove the HWND of an
+    /// already hidden dock from cross-process hit testing; it never changes the
+    /// visual auto-hide target, the corner or own-monitor reveal gating.
+    pub(crate) cached_fullscreen_any_monitor: bool,
     /// Cached `flyout_reposition::is_anchored()` answer (>=2 s TTL). The 200 ms
     /// guard tick reads the cache instead of validating the Start process.
     pub(crate) cached_anchored: Option<(Instant, bool)>,
@@ -1451,6 +1455,7 @@ impl DockState {
             cached_overlap: false,
             last_fullscreen_scan: None,
             fullscreen_on_own_monitor: false,
+            cached_fullscreen_any_monitor: false,
             cached_anchored: None,
             last_anchor_pending: false,
             last_start_menu_open: false,
