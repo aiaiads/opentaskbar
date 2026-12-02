@@ -48,7 +48,7 @@ pub use input::{
 pub use model::{Anchor, CORE_WINDOW_CLASS, EscDelivery, FlyoutKind, START_MENU_EXE};
 pub use state::{anchor_pending, is_anchored, is_enabled, mark_closed, mark_opened, set_enabled};
 #[cfg(test)]
-pub(crate) use workers::consistent_edge;
+pub(crate) use workers::{consistent_edge, fast_canvas_eligible};
 pub use workers::{reposition_flyout, reposition_start};
 
 // Test-only aliases: the relocated unit module uses `use super::*` and must see
@@ -83,8 +83,6 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     SC_TASKLIST, WM_KEYDOWN, WM_KEYUP, WM_SYSCOMMAND,
 };
-#[cfg(test)]
-use workers::{consistent_edge, fast_canvas_eligible};
 
 #[cfg(test)]
 #[path = "../tests/unit/flyout_reposition_tests.rs"]

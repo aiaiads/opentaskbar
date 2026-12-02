@@ -160,7 +160,7 @@ fn run_reposition_queue(kind: FlyoutKind) {
             anchor.right,
             anchor.bottom
         ));
-        flyout_worker(kind, anchor, hwnd_hint, edge, token, writer_token, work);
+        flyout_worker(kind, anchor, hwnd_hint, edge, work, token, writer_token);
     }
 }
 
