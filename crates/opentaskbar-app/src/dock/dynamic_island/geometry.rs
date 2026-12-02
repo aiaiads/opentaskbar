@@ -26,6 +26,8 @@ pub const FIXED_WIDTH_DIPS: f32 = 440.0;
 pub const MEDIA_EXPANDED_HEIGHT_DIPS: f32 = 208.0;
 /// Expanded height for the Clock + monthly mini-calendar card (header chip is hidden).
 pub const CLOCK_EXPANDED_HEIGHT_DIPS: f32 = 220.0;
+/// Expanded height for the Weather + 3-day thermal forecast card (header chip is hidden).
+pub const WEATHER_EXPANDED_HEIGHT_DIPS: f32 = 222.0;
 /// Compact top control bar height (pin + collapse chevron) while a unified card is expanded.
 pub const MEDIA_EXPANDED_HEADER_DIPS: f32 = 34.0;
 /// Bottom inset for the expanded detail card when page dots sit at the capsule bottom.
@@ -85,8 +87,11 @@ pub const TIMER_WAVEFORM: usize = 8;
 pub const TIMER_GULP: usize = 9;
 /// Advances both the entrance fade and the expand/collapse morph.
 pub const TIMER_TRANSITION: usize = 10;
+/// ~30 Hz atmospheric particle/sky layer for Weather & Clock when visible and animated.
+pub const TIMER_ATMOSPHERE: usize = 11;
 
 pub const WAVEFORM_INTERVAL_MS: u32 = 66;
+pub const ATMOSPHERE_INTERVAL_MS: u32 = 33;
 /// Minimal (slim resting) capsule geometry.
 pub const MINIMAL_HEIGHT_DIPS: f32 = 30.0;
 pub const MINIMAL_MIN_WIDTH_DIPS: f32 = 120.0;
@@ -671,6 +676,23 @@ pub struct IslandClockLayout {
     pub cal_grid: DipRect,
 }
 
+/// Weather-specific sub-rects inside an expanded Dynamic Island detail card.
+#[derive(Clone, Debug, PartialEq)]
+pub struct IslandWeatherLayout {
+    pub hero_icon: DipRect,
+    pub hero_temp: DipRect,
+    pub city_rect: DipRect,
+    pub cond_rect: DipRect,
+    pub pills_rect: DipRect,
+    pub divider_x: f32,
+    pub divider_top: f32,
+    pub divider_bottom: f32,
+    pub forecast_title: DipRect,
+    pub forecast_today_range: DipRect,
+    pub forecast_sep_y: f32,
+    pub forecast_rows: Vec<DipRect>,
+}
+
 /// Expanded detail card geometry shared by the renderer and the hit tester.
 #[derive(Clone, Debug, PartialEq)]
 pub struct IslandDetailLayout {
@@ -682,6 +704,7 @@ pub struct IslandDetailLayout {
     pub buttons: Vec<DipRect>,
     pub media: Option<IslandMediaLayout>,
     pub clock: Option<IslandClockLayout>,
+    pub weather: Option<IslandWeatherLayout>,
 }
 
 /// Cycles an optional keyboard-focused control index forward or backward across `0..count`.
@@ -848,6 +871,7 @@ pub fn island_detail_layout_with_bottom_inset(
         buttons: button_rects,
         media: None,
         clock: None,
+        weather: None,
     }
 }
 
@@ -953,6 +977,7 @@ pub fn island_media_detail_layout(
             duration_label,
         }),
         clock: None,
+        weather: None,
     }
 }
 
@@ -1072,6 +1097,126 @@ pub fn island_clock_detail_layout(
             cal_header,
             cal_weekdays,
             cal_grid,
+        }),
+        weather: None,
+    }
+}
+
+/// Dedicated expanded layout for the Dynamic Island Weather card:
+/// left column with hero icon + temperature, city, condition, compact metric pills,
+/// and refresh button; right column with 3-day thermal-bar forecast.
+pub fn island_weather_detail_layout(
+    width_dips: f32,
+    header_h: f32,
+    total_h: f32,
+    bottom_inset: f32,
+    forecast_count: usize,
+) -> IslandDetailLayout {
+    let width = if width_dips.is_finite() {
+        width_dips.max(80.0)
+    } else {
+        FIXED_WIDTH_DIPS
+    };
+    let px = island_geo::DETAILS_PADDING_X_DIPS;
+    let top = (header_h - 4.0).max(24.0);
+    let bottom = (total_h - bottom_inset.max(0.0)).max(top + 40.0);
+    let panel = (px, top, (width - px).max(px + 40.0), bottom);
+
+    let inner_l = panel.0 + 10.0;
+    let inner_r = (panel.2 - 10.0).max(inner_l + 40.0);
+    let inner_t = panel.1 + 4.0;
+    let inner_b = (panel.3 - 6.0).max(inner_t + 40.0);
+    let inner_w = (inner_r - inner_l).max(80.0);
+
+    let left_w = (inner_w * 0.43).clamp(136.0, 178.0);
+    let left_r = (inner_l + left_w).min(inner_r - 40.0);
+
+    let hero_icon = (inner_l, inner_t + 6.0, inner_l + 34.0, inner_t + 40.0);
+    let hero_temp = (
+        hero_icon.2 + 8.0,
+        inner_t + 4.0,
+        left_r,
+        (inner_t + 40.0).min(inner_b),
+    );
+    let city_rect = (
+        inner_l,
+        hero_temp.3 + 6.0,
+        left_r,
+        (hero_temp.3 + 24.0).min(inner_b),
+    );
+    let cond_rect = (
+        inner_l,
+        city_rect.3 + 1.0,
+        left_r,
+        (city_rect.3 + 18.0).min(inner_b),
+    );
+
+    let btn_sz = 24.0;
+    let refresh_btn = (
+        (left_r - btn_sz).max(inner_l),
+        (inner_b - btn_sz - 2.0).max(cond_rect.3 + 6.0),
+        left_r,
+        (inner_b - 2.0).max(cond_rect.3 + 6.0 + btn_sz),
+    );
+    let pills_rect = (
+        inner_l,
+        (inner_b - 44.0).max(cond_rect.3 + 6.0),
+        (refresh_btn.0 - 6.0).max(inner_l + 30.0),
+        inner_b - 2.0,
+    );
+
+    let divider_x = (left_r + 12.0).min(inner_r - 20.0);
+    let divider_top = inner_t + 6.0;
+    let divider_bottom = (inner_b - 4.0).max(divider_top + 10.0);
+
+    let right_l = (divider_x + 12.0).min(inner_r - 20.0);
+    let right_r = inner_r;
+    let hdr_b = (inner_t + 22.0).min(inner_b);
+    let forecast_title = (
+        right_l,
+        inner_t + 4.0,
+        (right_r - 68.0).max(right_l + 40.0),
+        hdr_b,
+    );
+    let forecast_today_range = ((right_r - 72.0).max(right_l), inner_t + 4.0, right_r, hdr_b);
+    let forecast_sep_y = hdr_b + 3.0;
+
+    let rows_top = forecast_sep_y + 8.0;
+    let rows_count = forecast_count.min(3);
+    let mut forecast_rows = Vec::with_capacity(rows_count);
+    if rows_count > 0 {
+        let avail_h = (inner_b - rows_top - 4.0).max(rows_count as f32 * 18.0);
+        let row_h = (avail_h / rows_count as f32).clamp(22.0, 36.0);
+        let total_rows_h = row_h * rows_count as f32;
+        let start_y = rows_top + ((avail_h - total_rows_h) * 0.5).max(0.0);
+        for i in 0..rows_count {
+            let rt = start_y + i as f32 * row_h;
+            forecast_rows.push((right_l, rt, right_r, (rt + row_h).min(inner_b)));
+        }
+    }
+
+    IslandDetailLayout {
+        panel,
+        title: (0.0, 0.0, 0.0, 0.0),
+        headline: hero_temp,
+        subtitle: cond_rect,
+        rows: Vec::new(),
+        buttons: vec![refresh_btn],
+        media: None,
+        clock: None,
+        weather: Some(IslandWeatherLayout {
+            hero_icon,
+            hero_temp,
+            city_rect,
+            cond_rect,
+            pills_rect,
+            divider_x,
+            divider_top,
+            divider_bottom,
+            forecast_title,
+            forecast_today_range,
+            forecast_sep_y,
+            forecast_rows,
         }),
     }
 }

@@ -1025,3 +1025,38 @@ fn screen_capture_overlay_detection_matches_snipping_and_topmost_overlays_only()
         &mon,
     ));
 }
+
+#[test]
+fn weather_detail_layout_and_atmospheric_palettes_cover_all_modes() {
+    let layout = island_weather_detail_layout(
+        FIXED_WIDTH_DIPS,
+        MEDIA_EXPANDED_HEADER_DIPS,
+        WEATHER_EXPANDED_HEIGHT_DIPS,
+        DETAILS_BOTTOM_WITH_DOTS_DIPS,
+        3,
+    );
+    let weather = layout.weather.expect("weather sub-layout");
+    assert_eq!(layout.buttons.len(), 1, "single refresh icon button");
+    assert_eq!(weather.forecast_rows.len(), 3);
+    assert!(weather.hero_icon.2 < weather.hero_temp.0);
+    assert!(weather.hero_temp.3 < weather.city_rect.1);
+    assert!(weather.city_rect.3 < weather.cond_rect.1);
+    assert!(weather.hero_temp.2 < weather.divider_x);
+    assert!(weather.divider_x < weather.forecast_title.0);
+    assert!(weather.forecast_rows[0].3 <= weather.forecast_rows[1].1 + 0.5);
+    assert!(weather.forecast_rows[2].3 <= layout.panel.3);
+
+    // Clear weather switches cleanly between daylight azure and clear-night indigo.
+    let clear_day = weather_ambient_palette(crate::widgets::WeatherKind::Clear, 12 * 60);
+    let clear_night = weather_ambient_palette(crate::widgets::WeatherKind::Clear, 2 * 60);
+    assert_ne!(clear_day.colors, clear_night.colors);
+
+    // 24-hour clock sky transitions smoothly across night, dawn, noon, and sunset.
+    let night = clock_sky_palette(2 * 60);
+    let dawn = clock_sky_palette(6 * 60 + 30);
+    let noon = clock_sky_palette(14 * 60);
+    let sunset = clock_sky_palette(18 * 60 + 30);
+    assert_ne!(night.colors, dawn.colors);
+    assert_ne!(dawn.colors, noon.colors);
+    assert_ne!(noon.colors, sunset.colors);
+}

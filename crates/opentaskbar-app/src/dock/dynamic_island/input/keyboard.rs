@@ -173,6 +173,7 @@ impl DynamicIslandWindow {
             KillTimer(self.hwnd as HWND, TIMER_AUTO_CLOSE);
             KillTimer(self.hwnd as HWND, TIMER_WAVEFORM);
             KillTimer(self.hwnd as HWND, TIMER_GULP);
+            KillTimer(self.hwnd as HWND, TIMER_ATMOSPHERE);
             set_window_long_ptr(self.hwnd as HWND, GWLP_USERDATA, 0);
             DestroyWindow(self.hwnd as HWND);
         }
@@ -354,6 +355,7 @@ pub unsafe extern "system" fn island_wnd_proc(
                 TIMER_WAVEFORM => state.step_waveform(),
                 TIMER_TRANSITION => state.step_transition(),
                 TIMER_GULP => state.step_gulp(),
+                TIMER_ATMOSPHERE => state.step_atmosphere(),
                 _ => {}
             }
             0

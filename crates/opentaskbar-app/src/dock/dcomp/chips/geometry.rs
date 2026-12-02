@@ -100,6 +100,32 @@ pub struct IslandClockDetail {
     pub first_day_of_week: u32,
 }
 
+/// One forecast day row inside the expanded Dynamic Island Weather card.
+pub struct IslandWeatherForecastRow {
+    pub day: String,
+    pub kind: crate::widgets::WeatherKind,
+    pub low_text: String,
+    pub high_text: String,
+    /// Normalized `[0.0, 1.0]` start/end of this day's temperature bar within the 3-day span.
+    pub bar_start: f32,
+    pub bar_end: f32,
+}
+
+/// Weather-specific data rendered inside the expanded Dynamic Island Weather card.
+pub struct IslandWeatherDetail {
+    pub available: bool,
+    pub kind: crate::widgets::WeatherKind,
+    pub temp_text: String,
+    pub city_text: String,
+    pub condition_text: String,
+    pub today_range_text: String,
+    pub feels_like_pill: String,
+    pub humidity_pill: String,
+    pub wind_pill: String,
+    pub forecast_title: String,
+    pub forecast: Vec<IslandWeatherForecastRow>,
+}
+
 /// Everything `create_island_detail_surface` needs to draw the expanded detail card.
 pub struct IslandDetailRender<'a> {
     pub spec: &'a crate::widgets::IslandDetailSpec,
@@ -113,4 +139,5 @@ pub struct IslandDetailRender<'a> {
     pub open_full_label: &'a str,
     pub media: Option<&'a IslandMediaDetail>,
     pub clock: Option<&'a IslandClockDetail>,
+    pub weather: Option<&'a IslandWeatherDetail>,
 }

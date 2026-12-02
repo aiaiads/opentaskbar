@@ -436,8 +436,13 @@ pub struct DynamicIslandWindow {
     pub(crate) overlay_deadline: Option<Instant>,
     pub(crate) paused_overlay_ms: Option<u32>,
     pub(crate) chrome_node: VisualNode,
-    /// GPU-composited cover-art mesh gradient behind the expanded Media card.
+    /// GPU-composited organic mesh gradient behind Media, Weather, and Clock pages.
     pub(crate) media_ambient: Option<Box<crate::dock::state::MediaAmbientVisuals>>,
+    /// Atmospheric particle/celestial Direct2D visual behind Weather and Clock pages.
+    pub(crate) atmosphere_node: VisualNode,
+    pub(crate) atmosphere_clip: IDCompositionRectangleClip,
+    pub(crate) atmosphere: IslandAtmosphereState,
+    pub(crate) atmosphere_timer: bool,
     pub(crate) viewport_node: VisualNode,
     pub(crate) viewport_clip: IDCompositionRectangleClip,
     /// One visual per widget (`page_ids`), positioned by its page group.

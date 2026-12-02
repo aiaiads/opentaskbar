@@ -341,6 +341,7 @@ impl DynamicIslandWindow {
             TIMER_TRANSITION,
             TIMER_GULP,
             TIMER_WAVEFORM,
+            TIMER_ATMOSPHERE,
             TIMER_HOVER_EXPAND,
             TIMER_AUTO_CLOSE,
             TIMER_OVERLAY,
@@ -351,6 +352,8 @@ impl DynamicIslandWindow {
         }
         self.fast_tick = false;
         self.waveform_timer = false;
+        self.atmosphere_timer = false;
+        self.atmosphere.reset_clock();
         self.hide_last_tick = None;
         if let Some(slide) = self.slide_anim.take() {
             self.slide_offset_px = slide.to_px;

@@ -1678,6 +1678,332 @@ impl DcompEngine {
                 return Ok(());
             }
 
+            if let (Some(weather), Some(w_layout)) = (r.weather, layout.weather.as_ref()) {
+                let weather_visual = |kind: crate::widgets::WeatherKind| -> (&'static str, Rgb) {
+                    match kind {
+                        crate::widgets::WeatherKind::Clear => ("\u{E706}", (0xfb, 0xbf, 0x24)),
+                        crate::widgets::WeatherKind::Cloudy => ("\u{E753}", (0xcb, 0xd5, 0xe1)),
+                        crate::widgets::WeatherKind::Rain => ("\u{EB42}", (0x38, 0xbd, 0xf8)),
+                        crate::widgets::WeatherKind::Snow => ("\u{E9CA}", (0xba, 0xe6, 0xfd)),
+                        crate::widgets::WeatherKind::Storm => ("\u{E945}", (0xa5, 0xb4, 0xfc)),
+                    }
+                };
+                let bar_endpoints = |kind: crate::widgets::WeatherKind| -> (Rgb, Rgb) {
+                    match kind {
+                        crate::widgets::WeatherKind::Clear => ((0xfb, 0xbf, 0x24), (0xf9, 0x73, 0x16)),
+                        crate::widgets::WeatherKind::Cloudy => ((0x94, 0xa3, 0xb8), (0xcb, 0xd5, 0xe1)),
+                        crate::widgets::WeatherKind::Rain => ((0x38, 0xbd, 0xf8), (0x81, 0x8c, 0xf8)),
+                        crate::widgets::WeatherKind::Snow => ((0xba, 0xe6, 0xfd), (0x60, 0xa5, 0xfa)),
+                        crate::widgets::WeatherKind::Storm => ((0x81, 0x8c, 0xf8), (0xc0, 0x84, 0xfc)),
+                    }
+                };
+
+                // 1. Left column: hero icon + temperature, city, condition, metric pills, refresh icon.
+                let (hero_glyph, hero_col) = weather_visual(weather.kind);
+                draw_fluent_str_d2d(
+                    self,
+                    dc,
+                    hero_glyph,
+                    local(w_layout.hero_icon),
+                    28.0,
+                    if weather.available {
+                        hero_col
+                    } else {
+                        pal.text_secondary
+                    },
+                    if weather.available { 0.98 } else { 0.72 },
+                )?;
+                let fmt_temp =
+                    self.cached_text_format(design::fonts::scaled_size(27.0), true, 1)?;
+                let fmt_city =
+                    self.cached_text_format(design::fonts::scaled_size(13.0), true, 1)?;
+                let fmt_cond =
+                    self.cached_text_format(design::fonts::scaled_size(11.5), false, 1)?;
+                let fmt_pill =
+                    self.cached_text_format(design::fonts::scaled_size(9.5), true, 0)?;
+
+                draw_text(
+                    &weather.temp_text,
+                    &fmt_temp,
+                    local(w_layout.hero_temp),
+                    &p_brush,
+                );
+                draw_text(
+                    &weather.city_text,
+                    &fmt_city,
+                    local(w_layout.city_rect),
+                    &p_brush,
+                );
+                draw_text(
+                    &weather.condition_text,
+                    &fmt_cond,
+                    local(w_layout.cond_rect),
+                    &s_brush,
+                );
+
+                // Compact rounded metric pills (up to 3 pills wrapped cleanly in 2 rows).
+                let pills = [
+                    weather.feels_like_pill.as_str(),
+                    weather.humidity_pill.as_str(),
+                    weather.wind_pill.as_str(),
+                ];
+                let pills_rc = local(w_layout.pills_rect);
+                let pill_bg = dc.CreateSolidColorBrush(
+                    &color_rgba(ink.0, ink.1, ink.2, if r.is_dark { 0.08 } else { 0.06 }),
+                    None,
+                )?;
+                let pill_h = 18.0_f32;
+                let pill_gap = 5.0_f32;
+                let mut px = pills_rc.left;
+                let mut py = pills_rc.top;
+                for text in pills {
+                    if text.is_empty() {
+                        continue;
+                    }
+                    let wtxt: Vec<u16> = text.encode_utf16().collect();
+                    let text_w = self
+                        .dwrite_factory
+                        .CreateTextLayout(&wtxt, &fmt_pill, 160.0, pill_h)
+                        .ok()
+                        .and_then(|tl| {
+                            let mut metrics = DWRITE_TEXT_METRICS::default();
+                            tl.GetMetrics(&mut metrics).ok().map(|()| metrics.width)
+                        })
+                        .unwrap_or(44.0);
+                    let pw = (text_w + 12.0).min(pills_rc.right - pills_rc.left);
+                    if px > pills_rc.left && px + pw > pills_rc.right + 0.5 {
+                        px = pills_rc.left;
+                        py += pill_h + 4.0;
+                    }
+                    if py + pill_h > pills_rc.bottom + 2.0 {
+                        break;
+                    }
+                    let prc = D2D_RECT_F {
+                        left: px,
+                        top: py,
+                        right: (px + pw).min(pills_rc.right),
+                        bottom: py + pill_h,
+                    };
+                    dc.FillRoundedRectangle(&rounded(prc, 6.0), &pill_bg);
+                    draw_text(text, &fmt_pill, prc, &s_brush);
+                    px += pw + pill_gap;
+                }
+
+                // Circular refresh button (`buttons[0]` -> ("weather", "refresh")).
+                if let Some(&btn_rect) = layout.buttons.first() {
+                    let brc = local(btn_rect);
+                    let hovered = r.hovered_button == Some(0);
+                    let pressed = r.pressed_button == Some(0);
+                    let bg_alpha = if pressed {
+                        if r.is_dark { 0.22 } else { 0.16 }
+                    } else if hovered {
+                        if r.is_dark { 0.14 } else { 0.10 }
+                    } else if r.is_dark {
+                        0.07
+                    } else {
+                        0.06
+                    };
+                    let btn_bg = dc.CreateSolidColorBrush(
+                        &color_rgba(ink.0, ink.1, ink.2, bg_alpha),
+                        None,
+                    )?;
+                    let btn_r = ((brc.right - brc.left).min(brc.bottom - brc.top) * 0.5).max(4.0);
+                    dc.FillRoundedRectangle(&rounded(brc, btn_r), &btn_bg);
+                    draw_fluent_str_d2d(
+                        self,
+                        dc,
+                        "\u{E72C}",
+                        brc,
+                        11.5,
+                        if hovered || pressed {
+                            pal.text_primary
+                        } else {
+                            pal.text_secondary
+                        },
+                        if hovered || pressed { 0.96 } else { 0.84 },
+                    )?;
+                }
+
+                // 2. Vertical separator.
+                let div_brush = dc.CreateSolidColorBrush(
+                    &color_rgba(ink.0, ink.1, ink.2, if r.is_dark { 0.10 } else { 0.08 }),
+                    None,
+                )?;
+                let dx = w_layout.divider_x - pl;
+                dc.DrawLine(
+                    Vector2 {
+                        X: dx,
+                        Y: w_layout.divider_top - pt,
+                    },
+                    Vector2 {
+                        X: dx,
+                        Y: w_layout.divider_bottom - pt,
+                    },
+                    &div_brush,
+                    1.0,
+                    None,
+                );
+
+                // 3. Right column: 3-day thermal-bar forecast.
+                let fmt_hdr_l =
+                    self.cached_text_format(design::fonts::scaled_size(11.0), true, 1)?;
+                let fmt_hdr_r =
+                    self.cached_text_format(design::fonts::scaled_size(11.0), true, 2)?;
+                let fmt_day =
+                    self.cached_text_format(design::fonts::scaled_size(11.5), true, 1)?;
+                let fmt_lo =
+                    self.cached_text_format(design::fonts::scaled_size(10.5), false, 2)?;
+                let fmt_hi =
+                    self.cached_text_format(design::fonts::scaled_size(10.5), true, 1)?;
+
+                draw_text(
+                    &weather.forecast_title,
+                    &fmt_hdr_l,
+                    local(w_layout.forecast_title),
+                    &s_brush,
+                );
+                draw_text(
+                    &weather.today_range_text,
+                    &fmt_hdr_r,
+                    local(w_layout.forecast_today_range),
+                    &s_brush,
+                );
+                let sep_y = w_layout.forecast_sep_y - pt;
+                let hdr_l = w_layout.forecast_title.0 - pl;
+                let hdr_r = w_layout.forecast_today_range.2 - pl;
+                dc.DrawLine(
+                    Vector2 { X: hdr_l, Y: sep_y },
+                    Vector2 { X: hdr_r, Y: sep_y },
+                    &div_brush,
+                    1.0,
+                    None,
+                );
+
+                let track_brush = dc.CreateSolidColorBrush(
+                    &color_rgba(ink.0, ink.1, ink.2, if r.is_dark { 0.16 } else { 0.12 }),
+                    None,
+                )?;
+                let (bar_c0, bar_c1) = bar_endpoints(weather.kind);
+                for (row, r_rect) in weather.forecast.iter().zip(w_layout.forecast_rows.iter()) {
+                    let rc = local(*r_rect);
+                    let row_w = (rc.right - rc.left).max(60.0);
+                    let day_r = rc.left + 38.0;
+                    let icon_l = day_r + 2.0;
+                    let icon_r = icon_l + 20.0;
+                    let lo_l = icon_r + 4.0;
+                    let lo_r = lo_l + 28.0;
+                    let hi_w = 28.0;
+                    let hi_l = (rc.right - hi_w).max(lo_r + 24.0);
+                    let bar_l = lo_r + 7.0;
+                    let bar_r = (hi_l - 7.0).max(bar_l + 12.0);
+                    let bar_cy = (rc.top + rc.bottom) * 0.5;
+                    let _ = row_w;
+
+                    draw_text(
+                        &row.day,
+                        &fmt_day,
+                        D2D_RECT_F {
+                            left: rc.left,
+                            top: rc.top,
+                            right: day_r,
+                            bottom: rc.bottom,
+                        },
+                        &p_brush,
+                    );
+                    let (fglyph, fcol) = weather_visual(row.kind);
+                    draw_fluent_str_d2d(
+                        self,
+                        dc,
+                        fglyph,
+                        D2D_RECT_F {
+                            left: icon_l,
+                            top: rc.top,
+                            right: icon_r,
+                            bottom: rc.bottom,
+                        },
+                        14.0,
+                        fcol,
+                        0.96,
+                    )?;
+                    draw_text(
+                        &row.low_text,
+                        &fmt_lo,
+                        D2D_RECT_F {
+                            left: lo_l,
+                            top: rc.top,
+                            right: lo_r,
+                            bottom: rc.bottom,
+                        },
+                        &s_brush,
+                    );
+                    draw_text(
+                        &row.high_text,
+                        &fmt_hi,
+                        D2D_RECT_F {
+                            left: hi_l,
+                            top: rc.top,
+                            right: rc.right,
+                            bottom: rc.bottom,
+                        },
+                        &p_brush,
+                    );
+
+                    let track_rc = D2D_RECT_F {
+                        left: bar_l,
+                        top: bar_cy - 2.5,
+                        right: bar_r,
+                        bottom: bar_cy + 2.5,
+                    };
+                    dc.FillRoundedRectangle(&rounded(track_rc, 2.5), &track_brush);
+
+                    let span_w = (bar_r - bar_l).max(1.0);
+                    let s0 = row.bar_start.clamp(0.0, 0.9);
+                    let s1 = row.bar_end.clamp((s0 + 0.18).min(1.0), 1.0);
+                    let fill_rc = D2D_RECT_F {
+                        left: bar_l + span_w * s0,
+                        top: track_rc.top,
+                        right: bar_l + span_w * s1,
+                        bottom: track_rc.bottom,
+                    };
+                    let stops = [
+                        D2D1_GRADIENT_STOP {
+                            position: 0.0,
+                            color: color_rgba(bar_c0.0, bar_c0.1, bar_c0.2, 0.95),
+                        },
+                        D2D1_GRADIENT_STOP {
+                            position: 1.0,
+                            color: color_rgba(bar_c1.0, bar_c1.1, bar_c1.2, 0.95),
+                        },
+                    ];
+                    if let Ok(stop_col) = dc.CreateGradientStopCollection(
+                        &stops,
+                        D2D1_COLOR_SPACE_SRGB,
+                        D2D1_COLOR_SPACE_SRGB,
+                        D2D1_BUFFER_PRECISION_8BPC_UNORM,
+                        D2D1_EXTEND_MODE_CLAMP,
+                        D2D1_COLOR_INTERPOLATION_MODE_PREMULTIPLIED,
+                    ) && let Ok(grad_brush) = dc.CreateLinearGradientBrush(
+                        &D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+                            startPoint: Vector2 {
+                                X: fill_rc.left,
+                                Y: bar_cy,
+                            },
+                            endPoint: Vector2 {
+                                X: fill_rc.right,
+                                Y: bar_cy,
+                            },
+                        },
+                        None,
+                        &stop_col,
+                    ) {
+                        dc.FillRoundedRectangle(&rounded(fill_rc, 2.5), &grad_brush);
+                    }
+                }
+
+                dc.SetTransform(&prev);
+                return Ok(());
+            }
+
             draw_text(&r.spec.title, &fmt_title, local(layout.title), &s_brush);
             draw_text(
                 &r.spec.headline,

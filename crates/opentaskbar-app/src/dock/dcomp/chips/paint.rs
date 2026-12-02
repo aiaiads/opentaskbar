@@ -723,6 +723,71 @@ impl DcompEngine {
                             crate::widgets::WeatherKind::Cloudy => "\u{E753}",
                             crate::widgets::WeatherKind::Clear => "\u{E706}",
                         };
+                        if chrome == ChipChrome::Bare && width_dips >= 180.0 {
+                            // Minimized Dynamic Island single-row layout: colored icon + bold temp
+                            // + single-line city/condition on the left, Hi/Lo range right-aligned.
+                            draw_glyph(
+                                glyph,
+                                rect(6.0, cy - 9.0, 24.0, cy + 9.0),
+                                16.0,
+                                *icon_color,
+                                0.98,
+                            )?;
+                            let temp_l = 28.0;
+                            let temp_w = measure_text_w(temp, &fmt_15_b_l).clamp(28.0, 56.0);
+                            draw_text(
+                                temp,
+                                &fmt_15_b_l,
+                                rect(temp_l, 0.0, temp_l + temp_w + 2.0, height_dips),
+                                &p_brush,
+                            );
+                            let range_str = today_range.as_deref().map(|range| {
+                                let mut parts = range.split('/');
+                                let hi = parts.next().map(str::trim).unwrap_or("");
+                                let lo = parts.next().map(str::trim).unwrap_or("");
+                                if !hi.is_empty() && !lo.is_empty() {
+                                    format!("↑{hi}  ↓{lo}")
+                                } else {
+                                    range.to_owned()
+                                }
+                            });
+                            let range_w = range_str
+                                .as_deref()
+                                .map(|s| measure_text_w(s, &fmt_11_b_r).clamp(44.0, 96.0))
+                                .unwrap_or(0.0);
+                            let info_l = temp_l + temp_w + 8.0;
+                            let info_r = if range_w > 0.0 {
+                                (width_dips - range_w - 14.0).max(info_l + 24.0)
+                            } else {
+                                width_dips - 6.0
+                            };
+                            let summary = if place.is_empty() {
+                                condition.clone()
+                            } else if condition.is_empty() {
+                                place.clone()
+                            } else {
+                                format!("{place} · {condition}")
+                            };
+                            draw_text(
+                                &summary,
+                                &fmt_11_l,
+                                rect(info_l, 0.0, info_r, height_dips),
+                                &s_brush,
+                            );
+                            if let Some(ref rtxt) = range_str {
+                                draw_text(
+                                    rtxt,
+                                    &fmt_11_b_r,
+                                    rect(
+                                        (width_dips - range_w - 8.0).max(info_r + 4.0),
+                                        0.0,
+                                        width_dips - 6.0,
+                                        height_dips,
+                                    ),
+                                    &s_brush,
+                                );
+                            }
+                        } else {
                         let well_sz = 26.0_f32.min(height_dips - 8.0).max(20.0);
                         let well_l = 8.0;
                         let well_t = cy - well_sz * 0.5;
@@ -812,6 +877,7 @@ impl DcompEngine {
                                     &p_brush,
                                 );
                             }
+                        }
                         }
                     }
                 }
