@@ -8,10 +8,6 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
-      experimental_linker:
-        description: Test rust-lld instead of the default MSVC linker
-        type: boolean
-        default: false
       compiler_cache:
         description: Test sccache with GitHub Actions cache
         type: boolean
@@ -67,8 +63,12 @@ jobs:
           echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
           echo "dependencies=$dependencies" >> "$GITHUB_OUTPUT"
 
-  rust-checks:
-    name: Rust checks (Windows x64)
+  # Clippy, tests and the linked binary build are independent, so they run as
+  # parallel jobs instead of three full compiles in one job. Each job keeps its
+  # own rust-cache entry (the job id is part of the cache key), and only master
+  # writes caches so pull requests do not churn the 10 GB cache budget.
+  rust-clippy:
+    name: Rust clippy (Windows x64)
     needs: changes
     if: needs.changes.outputs.docs_only != 'true'
     runs-on: windows-latest
@@ -80,14 +80,15 @@ jobs:
 
       - name: Set up Rust toolchain
         run: |
-          rustup toolchain install stable --profile minimal --component clippy,rustfmt
+          rustup toolchain install stable --profile minimal --component clippy
           rustup default stable
 
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          key: windows-x64-ci-nosymbols-${{ inputs.experimental_linker || false }}-${{ inputs.compiler_cache || false }}
+          key: windows-x64-clippy-nosymbols-${{ inputs.compiler_cache || false }}
           cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/master' }}
 
       - name: Set up experimental compiler cache
         if: github.event_name == 'workflow_dispatch' && inputs.compiler_cache
@@ -99,23 +100,92 @@ jobs:
           "RUSTC_WRAPPER=sccache" >> $env:GITHUB_ENV
           "SCCACHE_GHA_ENABLED=true" >> $env:GITHUB_ENV
 
-      - name: Enable experimental linker
-        if: github.event_name == 'workflow_dispatch' && inputs.experimental_linker
-        run: |
-          "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=rust-lld" >> $env:GITHUB_ENV
-
       - name: Clippy (warnings as errors)
         run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Compiler cache statistics
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.compiler_cache
+        run: sccache --show-stats
+
+  rust-tests:
+    name: Rust tests (Windows x64)
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
+    runs-on: windows-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: windows-x64-tests-nosymbols-${{ inputs.compiler_cache || false }}
+          cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+
+      - name: Set up experimental compiler cache
+        if: github.event_name == 'workflow_dispatch' && inputs.compiler_cache
+        uses: mozilla-actions/sccache-action@7d986dd989559c6ecdb630a3fd2557667be217ad # v0.0.9
+
+      - name: Enable experimental compiler cache
+        if: github.event_name == 'workflow_dispatch' && inputs.compiler_cache
+        run: |
+          "RUSTC_WRAPPER=sccache" >> $env:GITHUB_ENV
+          "SCCACHE_GHA_ENABLED=true" >> $env:GITHUB_ENV
 
       - name: Run Rust test suite
         run: cargo test --workspace
 
-      - name: i18n gate
-        run: cargo xtask gate i18n
+      - name: Compiler cache statistics
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.compiler_cache
+        run: sccache --show-stats
+
+  rust-build:
+    name: Rust build (Windows x64)
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
+    runs-on: windows-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: windows-x64-build-nosymbols-${{ inputs.compiler_cache || false }}
+          cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+
+      - name: Set up experimental compiler cache
+        if: github.event_name == 'workflow_dispatch' && inputs.compiler_cache
+        uses: mozilla-actions/sccache-action@7d986dd989559c6ecdb630a3fd2557667be217ad # v0.0.9
+
+      - name: Enable experimental compiler cache
+        if: github.event_name == 'workflow_dispatch' && inputs.compiler_cache
+        run: |
+          "RUSTC_WRAPPER=sccache" >> $env:GITHUB_ENV
+          "SCCACHE_GHA_ENABLED=true" >> $env:GITHUB_ENV
 
       # Keep the normal executable link check; test harnesses are not equivalent.
       - name: Debug build
         run: cargo build --workspace --timings
+
+      - name: i18n gate
+        run: cargo xtask gate i18n
 
       - name: Compiler cache statistics
         if: always() && github.event_name == 'workflow_dispatch' && inputs.compiler_cache
@@ -209,7 +279,7 @@ jobs:
   build-and-test:
     name: Build & Test (Windows x64)
     runs-on: ubuntu-latest
-    needs: [changes, rust-checks, static-analysis, dependency-policy, fast-checks]
+    needs: [changes, rust-clippy, rust-tests, rust-build, static-analysis, dependency-policy, fast-checks]
     if: always()
     steps:
       - name: Require all applicable checks
@@ -217,7 +287,9 @@ jobs:
           CLASSIFY: ${{ needs.changes.result }}
           DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
           DEPENDENCIES: ${{ needs.changes.outputs.dependencies }}
-          RUST: ${{ needs.rust-checks.result }}
+          CLIPPY: ${{ needs.rust-clippy.result }}
+          TESTS: ${{ needs.rust-tests.result }}
+          BUILD: ${{ needs.rust-build.result }}
           STATIC: ${{ needs.static-analysis.result }}
           POLICY: ${{ needs.dependency-policy.result }}
           FAST: ${{ needs.fast-checks.result }}
@@ -225,11 +297,15 @@ jobs:
           set -eu
           test "$CLASSIFY" = success
           if [ "$DOCS_ONLY" = true ]; then
-            test "$RUST" = skipped
+            test "$CLIPPY" = skipped
+            test "$TESTS" = skipped
+            test "$BUILD" = skipped
             test "$POLICY" = skipped
             test "$FAST" = skipped
           else
-            test "$RUST" = success
+            test "$CLIPPY" = success
+            test "$TESTS" = success
+            test "$BUILD" = success
             test "$POLICY" = success
             test "$FAST" = success
           fi
