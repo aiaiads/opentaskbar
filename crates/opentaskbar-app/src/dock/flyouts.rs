@@ -1486,6 +1486,7 @@ impl DockState {
         let title =
             layout::group_flyout_title(&group.name, live_total, group.executable_paths.len());
         let spec = FlyoutSpec {
+            atmosphere: None,
             title,
             subtitle: None,
             width_dips: 316.0,
