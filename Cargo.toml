@@ -29,23 +29,20 @@ sha2 = "0.11"
 serde_json = { version = "1", features = ["preserve_order"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 windows = { version = "0.62", features = [
-  # WS-B: WinRT Start-menu/MSIX identity (Windows.ApplicationModel) and radio
-  # toggles (Windows.Devices.Radios). Kept in the workspace root so every
-  # crate can opt in without editing this file again.
+  # WS-B: WinRT Start-menu/MSIX identity (Windows.ApplicationModel). Radio
+  # toggles use raw WinRT activation in platform/radio.rs, so Devices_Radios is
+  # intentionally not enabled. Keep this list to the bindings the code uses:
+  # every feature grows the generated module and the compile time.
   "ApplicationModel",
   "Data_Xml_Dom",
   "Devices_Bluetooth",
   "Devices_Bluetooth_GenericAttributeProfile",
   "Devices_Enumeration",
-  "Devices_Radios",
   "Foundation",
-  "Foundation_Numerics",
   "Graphics",
   "Graphics_DirectX",
   "Graphics_Effects",
-  "Graphics_Imaging",
   "Media_Control",
-  "Media_Ocr",
   "Storage_Streams",
   "System",
   "UI",
@@ -54,10 +51,7 @@ windows = { version = "0.62", features = [
   "UI_Composition_Effects",
   "UI_Notifications",
   "UI_Notifications_Management",
-  "Win32_Devices_DeviceAndDriverInstallation",
   "Win32_Devices_Display",
-  "Win32_Devices_HumanInterfaceDevice",
-  "Win32_Devices_Properties",
   "Win32_Foundation",
   "Win32_Graphics_Direct2D",
   "Win32_Graphics_Direct2D_Common",
@@ -73,12 +67,7 @@ windows = { version = "0.62", features = [
   "Win32_Storage_FileSystem",
   "Win32_System_Com",
   "Win32_System_Com_StructuredStorage",
-  "Win32_System_DataExchange",
   "Win32_System_Ole",
-  "Win32_System_Pipes",
-  "Win32_System_Power",
-  "Win32_System_RemoteDesktop",
-  "Win32_System_SystemServices",
   "Win32_System_Variant",
   "Win32_System_WinRT",
   "Win32_System_WinRT_Composition",
