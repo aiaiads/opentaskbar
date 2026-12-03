@@ -12,7 +12,7 @@ Thank you for your interest in contributing to OpenTaskbar!
 ### Prerequisites
 - Windows 10 (version 19041 or higher) or Windows 11, x64 or x86
 - Rust stable toolchain (`rustup`); the minimum version is declared in `Cargo.toml`
-- PowerShell 7+ for the build/packaging scripts
+- Visual Studio C++ build tools (MSVC) or a GNU C toolchain, used to compile the native helper executables
 
 ### Building the Project
 ```pwsh
@@ -21,7 +21,7 @@ cargo build --workspace
 
 To produce a portable EXE and verify it:
 ```pwsh
-.\scripts\release.ps1 -Step portable -Runtime win-x64
+cargo xtask release build --arch x64
 cargo xtask gate portable --executable-name OpenTaskbar-x64.exe
 ```
 

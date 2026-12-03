@@ -16,3 +16,6 @@ opentaskbar-core = { path = "../opentaskbar-core" }
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = ["Win32_UI_Accessibility"] }
 windows-sys.workspace = true
+
+[target.'cfg(windows)'.build-dependencies]
+cc.workspace = true

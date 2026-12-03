@@ -5,10 +5,13 @@
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 const IMAGE_FILE_MACHINE_I386: u16 = 0x014C;
 const IMAGE_FILE_MACHINE_AMD64: u16 = 0x8664;
+
+mod native {
+    include!("../../tools/build-support/native_exe.rs");
+}
 
 fn pe_machine(path: &Path) -> Option<u16> {
     let bytes = fs::read(path).ok()?;
@@ -27,42 +30,28 @@ fn pe_machine(path: &Path) -> Option<u16> {
 }
 
 fn build_native_updater() {
+    let target = env::var("TARGET").expect("TARGET");
     let target_arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
-    let (arch, expected_machine) = match target_arch.as_str() {
-        "x86_64" => ("x64", IMAGE_FILE_MACHINE_AMD64),
-        "x86" => ("x86", IMAGE_FILE_MACHINE_I386),
+    let expected_machine = match target_arch.as_str() {
+        "x86_64" => IMAGE_FILE_MACHINE_AMD64,
+        "x86" => IMAGE_FILE_MACHINE_I386,
         other => panic!("No native updater build rule for target architecture `{other}`"),
     };
 
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
-    let script = std::path::absolute(manifest_dir.join("../../tools/updater/build.ps1"))
-        .expect("Bad updater build script path");
     let source = std::path::absolute(manifest_dir.join("../../tools/updater/updater.c"))
         .expect("Bad updater source path");
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
-    let output_dir = out_dir.join("updater");
-    let updater = output_dir.join("OpenTaskbarUpdater.exe");
 
-    fs::create_dir_all(&output_dir).expect("could not create updater OUT_DIR");
-
-    let status = Command::new("powershell.exe")
-        .arg("-NoProfile")
-        .arg("-ExecutionPolicy")
-        .arg("Bypass")
-        .arg("-File")
-        .arg(&script)
-        .arg("-Architecture")
-        .arg(arch)
-        .arg("-OutputDir")
-        .arg(&output_dir)
-        .arg("-Force")
-        .arg("-NoFallback")
-        .status()
-        .unwrap_or_else(|e| panic!("Could not start updater build script: {e}"));
-    assert!(
-        status.success(),
-        "tools/updater/build.ps1 -Architecture {arch} -NoFallback failed for {target_arch}"
-    );
+    // A wrong-architecture helper must fail the build instead of shipping a
+    // binary that cannot update an installation of the same architecture.
+    let updater = native::build(&native::Spec {
+        name: "OpenTaskbarUpdater",
+        source: &source,
+        out_dir: &out_dir,
+        target: &target,
+        libs: &["user32", "shell32", "bcrypt"],
+    });
 
     let actual = pe_machine(&updater).unwrap_or(0);
     assert!(
@@ -75,7 +64,6 @@ fn build_native_updater() {
         updater.to_string_lossy()
     );
     println!("cargo:rerun-if-changed={}", source.to_string_lossy());
-    println!("cargo:rerun-if-changed={}", script.to_string_lossy());
 }
 
 fn main() {

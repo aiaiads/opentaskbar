@@ -39,4 +39,5 @@ windows-numerics.workspace = true
 windows-sys.workspace = true
 
 [target.'cfg(windows)'.build-dependencies]
+cc.workspace = true
 embed-resource = "3.0.12"

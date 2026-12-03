@@ -63,16 +63,8 @@ jobs:
           queries: ${{ github.event_name != 'pull_request' && 'security-extended' || '' }}
           build-mode: manual
 
-      - name: Build native watchdog (x64, no fallback)
-        shell: pwsh
-        working-directory: tools/watchdog
-        run: |
-          $out = '../../artifacts/tmp/watchdog-codeql'
-          & ./build.ps1 -Architecture x64 -OutputDir $out -Force -NoFallback
-          if ($LASTEXITCODE -ne 0) { throw "watchdog build failed with exit code $LASTEXITCODE" }
-          if (-not (Test-Path -LiteralPath (Join-Path $out 'OpenTaskbarWatchdog.exe') -PathType Leaf)) {
-            throw 'watchdog build did not produce OpenTaskbarWatchdog.exe'
-          }
+      - name: Build native watchdog (x64)
+        run: cargo build --locked -p opentaskbar-shell --target-dir artifacts/tmp/watchdog-codeql
 
       - name: Perform CodeQL analysis
         uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
