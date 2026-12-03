@@ -3,3 +3,11 @@ target-dir = "artifacts/cargo"
 
 [alias]
 xtask = "run --locked --quiet -p opentaskbar-xtask --"
+
+# rust-lld ships with the Rust toolchain and links COFF much faster than link.exe.
+# Keep both release targets on the same linker so x64 and x86 builds agree.
+[target.x86_64-pc-windows-msvc]
+linker = "rust-lld"
+
+[target.i686-pc-windows-msvc]
+linker = "rust-lld"
