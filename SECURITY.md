@@ -38,7 +38,7 @@ Please do not include live credentials, tokens or personal data in a report.
 
 ## Scope and Hardening Notes
 
-- The application is Rust-only: `crates/opentaskbar-core` (settings, paths, i18n), `crates/opentaskbar-shell` (taskbar journal, AppBar, watchdog) and `crates/opentaskbar-app` (GPUI UI and Win32 layer). Reports about the root workspace and these crates are in scope.
+- The application is Rust-only: `crates/opentaskbar-core` (settings, paths, i18n), `crates/opentaskbar-shell` (taskbar journal, AppBar, watchdog) and `crates/opentaskbar-app` (DirectComposition dock, GPUI Settings UI and Win32 layer). Reports about the root workspace and these crates are in scope.
 - Provider credentials live only in local CLI/keyring stores or DPAPI-protected files under `%LOCALAPPDATA%\OpenTaskbar\secrets\`. They are never logged, passed on a command line or exported in backups.
 - Approved custom widgets can only request DPAPI-encrypted secrets in their own `widget:<slug>:<key>` namespace, and only for keys declared in their manifest; requests for other names are refused. Re-approving an edited manifest restarts the sidecar with the new code.
 - Theme/backup imports reject path traversal, absolute paths and unexpected entries; widget token overrides are capped and typed.
