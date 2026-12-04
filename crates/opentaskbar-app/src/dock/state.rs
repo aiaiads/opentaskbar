@@ -578,6 +578,21 @@ pub struct WidgetDragState {
     pub(crate) from_index: usize,
 }
 
+/// Pointer-owned seek on the Media chip's timeline row, mapped in dock client coordinates so
+/// the drag keeps tracking the pointer when it leaves the chip.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MediaScrubState {
+    pub(crate) chip_left: f32,
+    pub(crate) fit: f32,
+    pub(crate) bar: crate::widgets::MediaSeekBar,
+}
+
+impl MediaScrubState {
+    pub(crate) fn ratio_at(self, mx: f32) -> f32 {
+        self.bar.ratio_at((mx - self.chip_left) / self.fit)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StackDragState {
     pub(crate) origin_x: f32,
@@ -895,6 +910,7 @@ pub struct DockState {
     pub(crate) pressed_scroll: Option<bool>,
     pub(crate) drag: Option<DragState>,
     pub(crate) widget_drag: Option<WidgetDragState>,
+    pub(crate) media_scrub: Option<MediaScrubState>,
     pub(crate) stack_drag: Option<StackDragState>,
     pub(crate) content_order_drag: Option<ContentOrderDrag>,
     pub(crate) resize_drag: Option<ResizeDragState>,
@@ -1441,6 +1457,7 @@ impl DockState {
             pressed_scroll: None,
             drag: None,
             widget_drag: None,
+            media_scrub: None,
             stack_drag: None,
             content_order_drag: None,
             resize_drag: None,

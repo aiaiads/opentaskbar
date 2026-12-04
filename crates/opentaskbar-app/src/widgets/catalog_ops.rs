@@ -204,6 +204,23 @@ pub fn setting_i64(settings: &DockSettings, key: &str, default: i64) -> i64 {
         .unwrap_or(default)
 }
 
+/// Settings key of the opt-in player flyout opened by clicking the Media widget body.
+pub const MEDIA_PLAYER_FLYOUT_SETTING: &str = "MediaPlayerFlyout";
+
+/// Whether clicking the Media widget outside its transport buttons opens the player flyout
+/// (off by default: the chip stays a click-through mini player).
+pub fn media_player_flyout_enabled(settings: &DockSettings) -> bool {
+    setting_bool(settings, MEDIA_PLAYER_FLYOUT_SETTING, false)
+}
+
+/// Settings key of the opt-in "hide the Media widget while nothing is playing or paused".
+pub const MEDIA_HIDE_WHEN_IDLE_SETTING: &str = "MediaHideWhenIdle";
+
+/// Whether the dock hides the Media widget while no player has a playing or paused item.
+pub fn media_hide_when_idle(settings: &DockSettings) -> bool {
+    setting_bool(settings, MEDIA_HIDE_WHEN_IDLE_SETTING, false)
+}
+
 pub fn setting_f64(settings: &DockSettings, key: &str, default: f64) -> f64 {
     setting_value(settings, key)
         .and_then(|v| v.as_f64())

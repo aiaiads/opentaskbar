@@ -775,6 +775,9 @@ impl DockState {
                     // included), so there is no second `show_media` gate here.
                     !self.light_strip
                         && (!self.is_secondary || self.settings.secondary_widgets)
+                        && (wd.id != "media"
+                            || !widgets::media_hide_when_idle(&self.settings)
+                            || self.widget_runtime.media_recently_present())
                         && dynamic_island::is_widget_visible_on_dock(
                             &self.settings,
                             wd.id,

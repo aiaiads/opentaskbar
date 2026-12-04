@@ -136,6 +136,13 @@ impl DockState {
             return;
         }
 
+        if let Some(scrub) = self.media_scrub {
+            self.widget_runtime.update_media_drag(scrub.ratio_at(mx));
+            self.refresh_widgets();
+            self.update_visuals();
+            return;
+        }
+
         if let Some(mut wdrag) = self.widget_drag {
             self.hide_preview_now();
             wdrag.current_x = mx;
@@ -706,6 +713,9 @@ impl DockState {
             .find(|(_, rc)| Self::hit_rect_in_vp(&sm, Some(*rc), mx, my))
             .copied()
         {
+            if wid == "media" && self.begin_media_scrub(rc, mx, my) {
+                return;
+            }
             self.pressed_widget = Some(wid);
             if let Some(from_index) = self.widget_visuals.iter().position(|wv| wv.id == wid) {
                 self.widget_drag = Some(WidgetDragState {
@@ -832,6 +842,14 @@ impl DockState {
     }
 
     pub(crate) fn handle_lbutton_up(&mut self, mx: f32, my: f32) {
+        if let Some(scrub) = self.media_scrub.take() {
+            release_capture(CAP_LEFT);
+            self.widget_runtime
+                .finish_media_drag(Some(scrub.ratio_at(mx)));
+            self.refresh_widgets();
+            self.update_visuals();
+            return;
+        }
         // Snapshot whether this gesture started on the dock before the handlers
         // below take the individual press fields. It guards the up-path fallback
         // so a release over an icon never activates it after a press that began
@@ -1246,10 +1264,47 @@ impl DockState {
             .map(|(id, _)| id)
     }
 
+    /// Starts a seek drag when a press lands on the Media chip's timeline row of a seekable item.
+    fn begin_media_scrub(&mut self, rc: (f32, f32, f32, f32), mx: f32, my: f32) -> bool {
+        let fit = self.widget_fit_scale();
+        let (width, height) = ((rc.2 - rc.0) / fit, (rc.3 - rc.1) / fit);
+        let snap = self.widget_runtime.media_snapshot();
+        let duration = snap.effective_duration_secs_f64().round().max(0.0) as u64;
+        let elapsed = (snap.position_secs).min(duration);
+        let Some(bar) = widgets::media_chip_seek_bar(
+            width,
+            height,
+            &widgets::media_ext::format_clock(elapsed),
+            &widgets::media_ext::format_clock(duration),
+            (mx - rc.0) / fit,
+            (my - rc.1) / fit,
+        ) else {
+            return false;
+        };
+        let scrub = MediaScrubState {
+            chip_left: rc.0,
+            fit,
+            bar,
+        };
+        if !self.widget_runtime.begin_media_drag(scrub.ratio_at(mx)) {
+            return false;
+        }
+        self.media_scrub = Some(scrub);
+        self.cancel_widget_hover();
+        self.refresh_widgets();
+        self.update_visuals();
+        true
+    }
+
     /// Cancels an active or armed widget/folder-stack drag (`WM_CAPTURECHANGED` / `Esc`),
     /// restoring the dragged visual opacity and landing highlight without modifying order.
     pub(crate) fn cancel_widget_or_stack_drag(&mut self) -> bool {
         let mut cancelled = false;
+        if self.media_scrub.take().is_some() {
+            self.widget_runtime.cancel_media_drag();
+            self.refresh_widgets();
+            cancelled = true;
+        }
         if let Some(wdrag) = self.widget_drag.take() {
             if let Some(wv) = self.widget_visuals.get(wdrag.from_index) {
                 wv.set_chip_opacity(1.0);

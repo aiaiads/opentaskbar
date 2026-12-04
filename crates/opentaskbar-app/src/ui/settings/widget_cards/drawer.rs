@@ -626,6 +626,34 @@ impl SettingsView {
                             }),
                         ),
                     ),
+                    setting_row_desc(
+                        t,
+                        Some("\u{E8A7}"),
+                        loc::t("MediaPlayerFlyout"),
+                        loc::t("MediaPlayerFlyoutDescription"),
+                        self.extra_bool_switch(
+                            "sw-media-player-flyout",
+                            t,
+                            widgets::MEDIA_PLAYER_FLYOUT_SETTING,
+                            false,
+                            cx,
+                        ),
+                    )
+                    .into_any_element(),
+                    setting_row_desc(
+                        t,
+                        Some("\u{ED1A}"),
+                        loc::t("MediaHideWhenIdle"),
+                        loc::t("MediaHideWhenIdleDescription"),
+                        self.extra_bool_switch(
+                            "sw-media-hide-idle",
+                            t,
+                            widgets::MEDIA_HIDE_WHEN_IDLE_SETTING,
+                            false,
+                            cx,
+                        ),
+                    )
+                    .into_any_element(),
                     self.target_row(
                         "ResetMediaAmbient",
                         t,
