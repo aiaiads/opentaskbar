@@ -1703,6 +1703,7 @@
     "DockTopGapDescription": "Ruimte boven de dock (0 = gelijk).",
     "DockTopGapUnit": "Bovenste eenheid",
     "DockBottomGap": "Onderste tussenruimte",
+    "DockContentEdgePad": "Randmarge",
     "DockBottomGapDescription": "Ruimte onder de dock (0 = gelijk).",
     "DockBottomGapUnit": "Onderste eenheid",
     "DockWidthValue": "Breedte",

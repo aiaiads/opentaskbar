@@ -1703,6 +1703,7 @@
     "DockTopGapDescription": "Spazio sopra il dock (0 = a filo).",
     "DockTopGapUnit": "Unita superiore",
     "DockBottomGap": "Spaziatura inferiore",
+    "DockContentEdgePad": "Margine laterale",
     "DockBottomGapDescription": "Spazio sotto il dock (0 = a filo).",
     "DockBottomGapUnit": "Unita inferiore",
     "DockWidthValue": "Larghezza",

@@ -1703,6 +1703,7 @@
     "DockTopGapDescription": "Odstęp nad dokiem (0 = na równo).",
     "DockTopGapUnit": "Jednostka górna",
     "DockBottomGap": "Dolny odstęp",
+    "DockContentEdgePad": "Margines boczny",
     "DockBottomGapDescription": "Odstęp pod dokiem (0 = na równo).",
     "DockBottomGapUnit": "Jednostka dolna",
     "DockWidthValue": "Szerokość",

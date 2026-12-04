@@ -133,6 +133,11 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
                 "ai usage limit compact collapse hover expand",
             ),
             ("DockBottomGap", "", "bottom margin distance pixels"),
+            (
+                "DockContentEdgePad",
+                "",
+                "edge padding margin side right left pixels",
+            ),
             ("DockIconPadding", "", "icon spacing padding pixels"),
             ("LayoutFullWidth", "", "fill screen edge to edge width"),
             (

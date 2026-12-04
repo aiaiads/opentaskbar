@@ -1703,6 +1703,7 @@
     "DockTopGapDescription": "Отступ над панелью (0 = вровень).",
     "DockTopGapUnit": "Единица сверху",
     "DockBottomGap": "Нижний отступ",
+    "DockContentEdgePad": "Отступ от края",
     "DockBottomGapDescription": "Отступ под панелью (0 = вровень).",
     "DockBottomGapUnit": "Единица снизу",
     "DockWidthValue": "Ширина",

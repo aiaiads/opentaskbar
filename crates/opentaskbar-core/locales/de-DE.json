@@ -1703,6 +1703,7 @@
     "DockTopGapDescription": "Abstand ueber dem Dock (0 = buendig).",
     "DockTopGapUnit": "Obere Einheit",
     "DockBottomGap": "Unterer Abstand",
+    "DockContentEdgePad": "Randabstand",
     "DockBottomGapDescription": "Abstand unter dem Dock (0 = buendig).",
     "DockBottomGapUnit": "Untere Einheit",
     "DockWidthValue": "Breite",

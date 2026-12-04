@@ -1528,11 +1528,12 @@ pub fn pill_height_dips(settings: &DockSettings) -> f32 {
 
 pub fn content_min_pill_width(settings: &DockSettings, slot_count: usize, mon_w_dips: f32) -> f32 {
     let icons_w = app_strip_width(settings, slot_count);
-    pill_width_for_content(content_strip_width(
+    pill_width_for_content(layout::content_strip_width_with_edge_pad(
         shell_section_width(settings),
         icons_w,
         widgets_section_width(settings, slot_count, mon_w_dips),
         0.0,
+        layout::content_edge_pad(settings),
     ))
 }
 
