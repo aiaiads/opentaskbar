@@ -560,6 +560,14 @@ pub fn pin_real_exe_lower(pin: &PinnedApp) -> Option<String> {
             .then_some(launch)
         })
         .map(str::to_lowercase)
+        .or_else(|| {
+            // The File Explorer pin carries only the shell AUMID while Explorer
+            // windows report just `explorer.exe`; match them through the exe the
+            // pin launches so they share one slot instead of an "Explorer" duplicate.
+            let id = pin_effective_aumid(pin)?;
+            pins::explorer_launch_target(&format!(r"shell:AppsFolder\{id}"))
+                .map(|exe| exe.to_lowercase())
+        })
 }
 
 /// Stable cache key for a dock slot's icon surface/retry state. When a slot has
