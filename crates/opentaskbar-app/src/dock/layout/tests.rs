@@ -2328,3 +2328,40 @@ fn configured_edge_pad_defaults_and_clamps_to_the_slider_range() {
     capsule.dock_corner_style = opentaskbar_core::settings::DockCornerStyle::Capsule;
     assert_eq!(content_edge_pad(&capsule), 16.0);
 }
+
+#[test]
+fn tray_group_cell_resolves_between_the_saved_widgets() {
+    let cell = |item, token: &str, x: f32| ContentCell {
+        item,
+        token: token.to_owned(),
+        rect: (x, 0.0, x + 10.0, 10.0),
+    };
+    let ordered = |cells, saved: &[&str]| {
+        let saved: Vec<String> = saved.iter().map(|token| (*token).to_owned()).collect();
+        ordered_content_cells(cells, &saved)
+            .into_iter()
+            .map(|cell| cell.token)
+            .collect::<Vec<_>>()
+    };
+
+    // A saved tray-group token places the group between the widgets.
+    let cells = vec![
+        cell(ContentItem::Widget(0), "widget:Clock", 0.0),
+        cell(ContentItem::Widget(1), "widget:Audio", 10.0),
+        cell(ContentItem::Tray, TRAY_GROUP_TOKEN, 20.0),
+    ];
+    assert_eq!(
+        ordered(cells, &["widget:Clock", "tray-group", "widget:Audio"]),
+        ["widget:Clock", "tray-group", "widget:Audio"]
+    );
+
+    // Without the token the group joins the end of the resolved order.
+    let cells = vec![
+        cell(ContentItem::Widget(0), "widget:Clock", 0.0),
+        cell(ContentItem::Tray, TRAY_GROUP_TOKEN, 10.0),
+    ];
+    assert_eq!(
+        ordered(cells, &["widget:Clock"]),
+        ["widget:Clock", "tray-group"]
+    );
+}
