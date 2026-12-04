@@ -135,7 +135,8 @@ pub fn setting_value(settings: &DockSettings, key: &str) -> Option<serde_json::V
             | "islandtogglehotkey"
             | "ocrhotkey"
             | "screenshothotkey"
-            | "clipboardhotkey" => return None,
+            | "clipboardhotkey"
+            | "dockcontentedgepad" => return None,
             // Hot typed fields accessed by widget chip/flyout/layout renderers.
             "weatherunit" => {
                 let name = match settings.weather_unit {

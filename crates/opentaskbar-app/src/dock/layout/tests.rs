@@ -2263,3 +2263,32 @@ fn negative_spacing_tightens_icons_without_letting_them_touch() {
         -16.0
     );
 }
+
+#[test]
+fn configured_edge_pad_defaults_and_clamps_to_the_slider_range() {
+    // Unset falls back to the default end padding.
+    assert_eq!(
+        configured_edge_pad(&DockSettings::default()),
+        CONTENT_EDGE_PAD_DIPS as i64
+    );
+
+    let with_pad = |value: serde_json::Value| {
+        let mut settings = DockSettings::default();
+        settings
+            .extra
+            .insert(CONTENT_EDGE_PAD_SETTING.into(), value);
+        settings
+    };
+    assert_eq!(configured_edge_pad(&with_pad(json!(20))), 20);
+    // Out-of-range values are clamped to the 0..=24 DIP slider range.
+    assert_eq!(configured_edge_pad(&with_pad(json!(-5))), 0);
+    assert_eq!(
+        configured_edge_pad(&with_pad(json!(100))),
+        CONTENT_EDGE_PAD_MAX_DIPS
+    );
+
+    // The capsule corner style adds its fixed cap padding on top of the pad.
+    let mut capsule = with_pad(json!(10));
+    capsule.dock_corner_style = opentaskbar_core::settings::DockCornerStyle::Capsule;
+    assert_eq!(content_edge_pad(&capsule), 16.0);
+}
