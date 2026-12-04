@@ -638,6 +638,7 @@
     "ContentAlignStart": "Début",
     "ContentAlignCenter": "Centre",
     "ContentAlignEnd": "Fin",
+    "ContentAlignSplit": "Scindé",
     "PreviewDisabledHint": "Les aperçus sont désactivés dans les paramètres",
     "GlassBlurLabel": "Flou du verre",
     "GlassSaturationLabel": "Éclat des couleurs du verre",

@@ -638,6 +638,7 @@
     "ContentAlignStart": "Start",
     "ContentAlignCenter": "Center",
     "ContentAlignEnd": "End",
+    "ContentAlignSplit": "Split",
     "PreviewDisabledHint": "Previews are disabled in Settings",
     "GlassBlurLabel": "Glass blur",
     "GlassSaturationLabel": "Glass vibrancy",

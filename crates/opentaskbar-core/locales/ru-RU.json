@@ -638,6 +638,7 @@
     "ContentAlignStart": "Начало",
     "ContentAlignCenter": "Центр",
     "ContentAlignEnd": "Конец",
+    "ContentAlignSplit": "По краям",
     "PreviewDisabledHint": "Предпросмотр отключен в настройках",
     "GlassBlurLabel": "Размытие стекла",
     "GlassSaturationLabel": "Насыщенность стекла",

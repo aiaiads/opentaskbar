@@ -107,6 +107,7 @@ impl SettingsView {
                 (loc::t("ContentAlignStart"), DockContentAlignment::Left),
                 (loc::t("ContentAlignCenter"), DockContentAlignment::Center),
                 (loc::t("ContentAlignEnd"), DockContentAlignment::Right),
+                (loc::t("ContentAlignSplit"), DockContentAlignment::Split),
             ],
             self.settings.content_alignment,
             |this, value, cx| {

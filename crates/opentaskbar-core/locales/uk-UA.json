@@ -638,6 +638,7 @@
     "ContentAlignStart": "Початок",
     "ContentAlignCenter": "Центр",
     "ContentAlignEnd": "Кінець",
+    "ContentAlignSplit": "По краях",
     "PreviewDisabledHint": "Попередній перегляд вимкнено в налаштуваннях",
     "GlassBlurLabel": "Розмиття скла",
     "GlassSaturationLabel": "Насиченість скла",

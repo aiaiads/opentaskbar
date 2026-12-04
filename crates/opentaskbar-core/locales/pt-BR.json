@@ -638,6 +638,7 @@
     "ContentAlignStart": "Início",
     "ContentAlignCenter": "Centro",
     "ContentAlignEnd": "Fim",
+    "ContentAlignSplit": "Dividido",
     "PreviewDisabledHint": "As visualizações estão desativadas nas configurações",
     "GlassBlurLabel": "Desfoque do vidro",
     "GlassSaturationLabel": "Vivacidade do vidro",

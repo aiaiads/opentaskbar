@@ -1513,19 +1513,23 @@ fn wheel_direction_and_step_match_reference() {
 fn content_alignment_and_gesture_toggles_are_decided_by_policy() {
     assert_eq!(
         content_alignment_offset(500.0, 300.0, DockContentAlignment::Left),
-        0.0
+        (0.0, 0.0)
     );
     assert_eq!(
         content_alignment_offset(500.0, 300.0, DockContentAlignment::Center),
-        100.0
+        (100.0, 0.0)
     );
     assert_eq!(
         content_alignment_offset(500.0, 300.0, DockContentAlignment::Right),
-        200.0
+        (200.0, 0.0)
+    );
+    assert_eq!(
+        content_alignment_offset(500.0, 300.0, DockContentAlignment::Split),
+        (0.0, 200.0)
     );
     assert_eq!(
         content_alignment_offset(300.0, 500.0, DockContentAlignment::Center),
-        0.0
+        (0.0, 0.0)
     );
     assert!(drag_hover_allowed(true));
     assert!(!drag_hover_allowed(false));

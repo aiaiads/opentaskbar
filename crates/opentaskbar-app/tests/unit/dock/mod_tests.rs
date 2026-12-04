@@ -2002,8 +2002,23 @@ fn wide_pill_keeps_widgets_flush_against_the_trail_group() {
             DockContentAlignment::Right => {
                 assert!((right_gap - CONTENT_EDGE_PAD_DIPS).abs() < 0.01);
             }
+            DockContentAlignment::Split => unreachable!("covered below"),
         }
     }
+    // `Split` (Windows taskbar layout): apps hug the start edge, the widgets
+    // and trail group hug the end edge, and the slack sits between them.
+    let split = compute_scroll_metrics(
+        vp_left,
+        vp_right,
+        apps_w + widgets_w,
+        trail_w,
+        shell_w,
+        0.0,
+        DockContentAlignment::Split,
+    );
+    assert_eq!(split.shell_start_x, vp_left + CONTENT_EDGE_PAD_DIPS);
+    assert_eq!(split.right_anchor_x, vp_right - CONTENT_EDGE_PAD_DIPS);
+    assert_eq!(split.widgets_shift, slack);
     // A content-fitted pill has no slack: Start stays at the inner edge.
     let fitted = compute_scroll_metrics(
         vp_left,

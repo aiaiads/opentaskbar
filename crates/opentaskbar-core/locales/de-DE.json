@@ -638,6 +638,7 @@
     "ContentAlignStart": "Anfang",
     "ContentAlignCenter": "Mitte",
     "ContentAlignEnd": "Ende",
+    "ContentAlignSplit": "Geteilt",
     "PreviewDisabledHint": "Vorschaus sind in den Einstellungen deaktiviert",
     "GlassBlurLabel": "Glas-Unschärfe",
     "GlassSaturationLabel": "Glas-Farbsättigung",

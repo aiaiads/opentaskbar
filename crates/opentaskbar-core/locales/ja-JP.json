@@ -638,6 +638,7 @@
     "ContentAlignStart": "先頭",
     "ContentAlignCenter": "中央",
     "ContentAlignEnd": "末尾",
+    "ContentAlignSplit": "両端",
     "PreviewDisabledHint": "プレビューは設定で無効になっています",
     "GlassBlurLabel": "ガラスのぼかし",
     "GlassSaturationLabel": "ガラスの彩度",
