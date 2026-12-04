@@ -1006,6 +1006,22 @@ fn stop_background_app(owner_hwnd: usize, app: &BackgroundApp) {
     }
 }
 
+/// Moves pinned rows to the front of the background-app menu. The sort is
+/// stable, so pinned and unpinned rows each keep their relative order.
+fn sort_pinned_rows_to_front(
+    rows: &mut [(String, Option<BackgroundApp>, Option<String>)],
+    pinned_paths: &[String],
+) {
+    rows.sort_by_key(|(path, _, key)| {
+        !pinned_paths.iter().any(|pin| {
+            tray_host::pin_key_matches_path(pin, path)
+                || key
+                    .as_deref()
+                    .is_some_and(|key| tray_host::pin_keys_equal(pin, key))
+        })
+    });
+}
+
 /// Opens our shared `DockFlyout` for Background Apps with icons, scroll overflow, and right-click menu.
 pub(super) fn open_background_apps_flyout(
     owner_hwnd: usize,
@@ -1038,14 +1054,7 @@ pub(super) fn open_background_apps_flyout(
     }
     if tray_pins_in_flyout_only(settings) {
         // Pinned rows lead the list (stable, so each group keeps its order).
-        rows.sort_by_key(|(path, _, key)| {
-            !pinned_paths.iter().any(|pin| {
-                tray_host::pin_key_matches_path(pin, path)
-                    || key
-                        .as_deref()
-                        .is_some_and(|key| tray_host::pin_keys_equal(pin, key))
-            })
-        });
+        sort_pinned_rows_to_front(&mut rows, pinned_paths);
     }
     let pinned_spec_for = |index: usize, path: &str| -> Option<&str> {
         let key = rows.get(index).and_then(|(_, _, key)| key.as_deref());
@@ -1261,7 +1270,8 @@ mod tests;
 mod tray_fix_tests {
     use super::{
         AppRowMenu, BackgroundApp, TrayIconInfo, app_row_menu, apply_promoted_tray_import,
-        collect_promoted_pins, filter_and_deduplicate_live_apps, tray_use_custom_menu,
+        collect_promoted_pins, filter_and_deduplicate_live_apps, sort_pinned_rows_to_front,
+        tray_pins_in_flyout_only, tray_use_custom_menu,
     };
     use opentaskbar_core::settings::DockSettings;
 
@@ -1332,6 +1342,60 @@ mod tray_fix_tests {
             .extra
             .insert("TrayUseCustomMenu".into(), serde_json::json!("true"));
         assert!(tray_use_custom_menu(&settings));
+    }
+
+    #[test]
+    fn tray_pins_in_flyout_only_defaults_false_and_parses_bool_or_string() {
+        let mut settings = DockSettings::default();
+        assert!(!tray_pins_in_flyout_only(&settings));
+        settings
+            .extra
+            .insert("TrayPinsInFlyoutOnly".into(), serde_json::json!(true));
+        assert!(tray_pins_in_flyout_only(&settings));
+        settings
+            .extra
+            .insert("TrayPinsInFlyoutOnly".into(), serde_json::json!("false"));
+        assert!(!tray_pins_in_flyout_only(&settings));
+        settings
+            .extra
+            .insert("TrayPinsInFlyoutOnly".into(), serde_json::json!("true"));
+        assert!(tray_pins_in_flyout_only(&settings));
+    }
+
+    #[test]
+    fn flyout_sort_leads_with_pinned_rows_and_keeps_each_group_order() {
+        // One pin by raw path, one by registry key; both must lead the menu.
+        let pinned = vec![
+            r"C:\Apps\Beta.exe".to_owned(),
+            "guid:6d809377-6af0-444b-8957-a3773f02200e".to_owned(),
+        ];
+        let mut rows = vec![
+            (r"C:\Apps\Alpha.exe".to_owned(), None, None),
+            (
+                r"C:\Apps\Beta.exe".to_owned(),
+                None,
+                Some(pinned[0].clone()),
+            ),
+            (r"C:\Apps\Gamma.exe".to_owned(), None, None),
+            (
+                r"C:\Apps\Delta.exe".to_owned(),
+                None,
+                Some(pinned[1].clone()),
+            ),
+        ];
+        sort_pinned_rows_to_front(&mut rows, &pinned);
+        let paths: Vec<&str> = rows.iter().map(|(path, _, _)| path.as_str()).collect();
+        // Stable sort: Beta (path pin) and Delta (key pin) lead in their
+        // original relative order; Alpha and Gamma follow unchanged.
+        assert_eq!(
+            paths,
+            [
+                r"C:\Apps\Beta.exe",
+                r"C:\Apps\Delta.exe",
+                r"C:\Apps\Alpha.exe",
+                r"C:\Apps\Gamma.exe"
+            ]
+        );
     }
 
     fn tray_icon(path: &str, key: &str, is_promoted: bool) -> TrayIconInfo {

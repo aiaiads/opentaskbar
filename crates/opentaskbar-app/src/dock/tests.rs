@@ -616,6 +616,13 @@ fn compact_pins_fit_before_the_background_button_and_overflow_on_narrow_monitors
     assert!((first.0 - (tray.0 - gap - count as f32 * cell)).abs() < 0.01);
     settings.show_tray_button = false;
     assert_eq!(visible_tray_pin_count(&settings, 3, 1920.0), 0);
+    // Pins that live only in the tray menu are never drawn beside the tray,
+    // even on a wide monitor with the tray button visible.
+    settings.show_tray_button = true;
+    settings
+        .extra
+        .insert("TrayPinsInFlyoutOnly".into(), serde_json::json!(true));
+    assert_eq!(visible_tray_pin_count(&settings, 3, 1920.0), 0);
 }
 
 #[test]
