@@ -494,10 +494,7 @@ impl WidgetRuntime {
                                 offset,
                                 settings.clock_24_hour,
                             ),
-                            Some(loc::t_fmt(
-                                "PrayerRemaining",
-                                &[&m.remaining_min.to_string()],
-                            )),
+                            Some(telemetry::prayer_remaining_text(settings, m.remaining_min)),
                             if c.city.is_empty() {
                                 settings.prayer_city.clone()
                             } else {
@@ -1088,7 +1085,7 @@ impl WidgetRuntime {
                         settings.clock_24_hour,
                     );
                     let remaining =
-                        loc::t_fmt("PrayerRemaining", &[&moment.remaining_min.to_string()]);
+                        telemetry::prayer_remaining_text(settings, moment.remaining_min);
                     let city = if cache.city.is_empty() {
                         settings.prayer_city.as_str()
                     } else {

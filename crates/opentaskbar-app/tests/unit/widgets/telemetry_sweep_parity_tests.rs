@@ -118,6 +118,32 @@ fn ai_reset_countdown_handles_epoch_seconds() {
 }
 
 #[test]
+fn prayer_countdown_switches_between_minutes_and_hours() {
+    let mut settings = DockSettings::default();
+    assert_eq!(
+        prayer_remaining_text(&settings, 251),
+        loc::t_fmt("PrayerRemaining", &["251"])
+    );
+    crate::widgets::set_setting(
+        &mut settings,
+        PRAYER_COUNTDOWN_HOURS_SETTING,
+        serde_json::json!(true),
+    );
+    assert_eq!(
+        prayer_remaining_text(&settings, 251),
+        loc::t_fmt("PrayerRemainingHoursLeft", &["4", "11"])
+    );
+    assert_eq!(
+        prayer_remaining_text(&settings, 60),
+        loc::t_fmt("PrayerRemainingHoursLeft", &["1", "0"])
+    );
+    assert_eq!(
+        prayer_remaining_text(&settings, 59),
+        loc::t_fmt("PrayerRemainingMinutesLeft", &["59"])
+    );
+}
+
+#[test]
 fn day_progress_respects_leap_year_and_first_day_of_week() {
     // 2024 is a leap year (366 days). Dec 31 noon = (365 + 0.5) / 366.
     let (day, _, year_leap, left) = day_progress_for(2024, 12, 31, 2, 12, 0, 1);
