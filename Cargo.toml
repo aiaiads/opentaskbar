@@ -3,6 +3,8 @@ resolver = "3"
 members = [
   "crates/opentaskbar-core",
   "crates/opentaskbar-shell",
+  "crates/opentaskbar-platform",
+  "crates/opentaskbar-widgets",
   "crates/opentaskbar-app",
   "tools/xtask",
 ]
