@@ -7,6 +7,7 @@
     clippy::redundant_closure_for_method_calls,
     clippy::single_match_else
 )]
+use crate::dock::dynamic_island::SkyTime;
 use crate::widgets::*;
 
 pub(crate) const STOPWATCH_MIN_WIDTH_DIPS: f32 = 110.0;
@@ -433,6 +434,7 @@ impl WidgetRuntime {
                     info.weekday_short
                 };
                 WidgetChipSpec::Clock {
+                    sky_time: SkyTime::from_minutes(info.hour * 60 + info.minute),
                     time,
                     date,
                     weekday,
@@ -461,6 +463,11 @@ impl WidgetRuntime {
                 };
                 let icon_color = weather_icon_color(snap.kind, is_dark);
                 WidgetChipSpec::Weather {
+                    sky_time: if available {
+                        SkyTime::from_minutes(telemetry::local_minutes_of_day())
+                    } else {
+                        SkyTime::default()
+                    },
                     available,
                     icon_color,
                     kind: snap.kind,

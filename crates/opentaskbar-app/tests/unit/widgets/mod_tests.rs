@@ -1320,3 +1320,154 @@ fn app_groups_flyout_handles_empty_groups_cleanly() {
     assert_eq!(spec.blocks.len(), 1);
     assert!(matches!(&spec.blocks[0], FlyoutBlock::Note(_)));
 }
+
+#[test]
+fn clock_and_weather_atmospheres_reach_chips_and_flyout_specs() {
+    use crate::dock::dynamic_island::SurfaceAtmosphere;
+    let runtime = WidgetRuntime::default();
+    let settings = DockSettings::default();
+    assert!(matches!(
+        runtime.chip_spec("clock", &settings, true).atmosphere(),
+        Some(SurfaceAtmosphere::Clock(_))
+    ));
+    assert!(matches!(
+        WidgetRuntime::build_calendar_spec(2026, 12, None).atmosphere,
+        Some(SurfaceAtmosphere::Clock(_))
+    ));
+    assert_eq!(
+        runtime.prayer_flyout(&settings).atmosphere,
+        runtime
+            .prayer_period(&settings)
+            .map(SurfaceAtmosphere::Prayer)
+    );
+    let mut cache = runtime.weather.lock().expect("weather fixture");
+    *cache = telemetry::WeatherCache::default();
+    assert!(
+        WidgetRuntime::weather_spec(&cache, &settings, false)
+            .atmosphere
+            .is_none()
+    );
+    drop(cache);
+    assert!(
+        runtime
+            .chip_spec("weather", &settings, false)
+            .atmosphere()
+            .is_none()
+    );
+    let mut cache = runtime.weather.lock().expect("weather fixture");
+    cache.temp_c = "15".to_owned();
+    cache.kind = WeatherKind::Rain;
+    assert!(matches!(
+        WidgetRuntime::weather_spec(&cache, &settings, false).atmosphere,
+        Some(SurfaceAtmosphere::Weather(WeatherKind::Rain, _))
+    ));
+    drop(cache);
+    assert!(matches!(
+        runtime.chip_spec("weather", &settings, false).atmosphere(),
+        Some(SurfaceAtmosphere::Weather(WeatherKind::Rain, _))
+    ));
+}
+
+#[test]
+fn sky_motif_requires_space_after_measured_localized_content() {
+    use crate::dock::dcomp::{ChipChrome, chip_motif_fits};
+    use opentaskbar_core::settings::{ClockDateLayout, ClockDateStyle};
+    let mut settings = DockSettings::default();
+    // Widths come from the same layout settings as the live chip. The measured
+    // content end includes the clock glyph, time and any date or weekday column.
+    for seconds in [false, true] {
+        settings.clock_show_seconds = seconds;
+        for style in [ClockDateStyle::Hidden, ClockDateStyle::DayAndShortDate] {
+            settings.date_style = style;
+            for layout in [ClockDateLayout::Beside, ClockDateLayout::Below] {
+                settings.clock_date_layout = layout;
+                let width = clock_width_dips(&settings);
+                assert!(!chip_motif_fits(width, width - 35.0, ChipChrome::Card));
+                assert_eq!(
+                    chip_motif_fits(width, width - 36.0, ChipChrome::Card),
+                    width >= 120.0
+                );
+                assert!(!chip_motif_fits(width, 0.0, ChipChrome::Bare));
+            }
+        }
+    }
+    for compact in [false, true] {
+        let width = weather_width_dips(compact);
+        assert!(chip_motif_fits(width, width - 36.0, ChipChrome::Card));
+        assert!(!chip_motif_fits(width, width - 35.0, ChipChrome::Card));
+        assert!(!chip_motif_fits(width, 0.0, ChipChrome::Bare));
+    }
+}
+
+#[test]
+fn configured_prayer_flyout_and_chip_share_the_active_period() {
+    let runtime = WidgetRuntime::default();
+    let mut settings = DockSettings::default();
+    settings.set_widget_enabled("prayer", true);
+    settings.prayer_country = "TR".to_owned();
+    settings.prayer_city = "Ankara".to_owned();
+    let key = runtime.prayer_key(&settings).expect("configured city");
+    // Put tomorrow's Fajr first: the documented cold-start sky is Isha
+    // independently of the local time, timezone or clock format on the runner.
+    let day_min = (telemetry::now_unix_sec().expect("system time") / 86400 + 1) * 1440;
+    let day = |start: i64| {
+        let (y, m, d) = telemetry::civil_date_from_utc_offset(start * 60, 0);
+        telemetry::PrayerDay {
+            d: telemetry::civil_date_string(y, m, d).expect("valid date"),
+            u: [300, 360, 720, 900, 1080, 1200].map(|v| start + v),
+            o: [0; 6],
+        }
+    };
+    runtime.prayer.lock().expect("prayer fixture").cache = Some(telemetry::PrayerCache {
+        v: telemetry::PRAYER_CACHE_VERSION,
+        cc: key.country,
+        city: key.city,
+        m: key.method,
+        tz: "UTC".to_owned(),
+        days: [day(day_min), day(day_min + 1440)],
+    });
+    let expected = Some(crate::dock::dynamic_island::SurfaceAtmosphere::Prayer(
+        telemetry::PrayerPeriod::Isha,
+    ));
+    assert_eq!(runtime.prayer_flyout(&settings).atmosphere, expected);
+    assert_eq!(
+        runtime.chip_spec("prayer", &settings, true).atmosphere(),
+        expected
+    );
+}
+
+#[test]
+fn weather_flyout_uses_dark_icon_colors_for_true_black_in_light_theme() {
+    let mut settings = DockSettings::default();
+    settings.widget_background = opentaskbar_core::settings::SurfaceBackground::TrueBlack;
+    let cache = telemetry::WeatherCache {
+        city: "Ankara".to_owned(),
+        temp_c: "14".to_owned(),
+        condition: "Cloudy".to_owned(),
+        kind: WeatherKind::Cloudy,
+        forecast_days: vec![("Tue".to_owned(), "Rain".to_owned(), "12° / 5°".to_owned())],
+        forecast_kinds: vec![WeatherKind::Rain],
+        ..telemetry::WeatherCache::default()
+    };
+    let spec = WidgetRuntime::weather_spec(&cache, &settings, false);
+    assert!(spec.atmosphere.is_some());
+    assert!(spec.blocks.iter().any(|block| matches!(
+        block,
+        FlyoutBlock::HeroHeader { glyph_color, .. }
+            if *glyph_color == weather_icon_color(WeatherKind::Cloudy, true)
+    )));
+    assert!(spec.blocks.iter().any(|block| matches!(
+        block,
+        FlyoutBlock::GlyphStatRow { glyph_color, .. }
+            if *glyph_color == weather_icon_color(WeatherKind::Rain, true)
+    )));
+    // Unavailable weather stays neutral, so Light theme keeps its light-mode icon color.
+    let unavailable = telemetry::WeatherCache::default();
+    let neutral = WidgetRuntime::weather_spec(&unavailable, &settings, false);
+    assert!(neutral.atmosphere.is_none());
+    assert!(neutral.blocks.iter().any(|block| matches!(
+        block,
+        FlyoutBlock::HeroHeader { glyph_color, .. }
+            if *glyph_color == weather_icon_color(WeatherKind::Clear, false)
+    )));
+}

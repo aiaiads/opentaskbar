@@ -1181,3 +1181,111 @@ fn prayer_atmosphere_is_static_distinct_and_meets_wcag_aa_contrast() {
     assert!(cols.divider_x < cols.cal_header.0);
     assert!(layout.buttons[0].3 < cols.progress_label.1);
 }
+
+#[test]
+fn static_clock_and_weather_skies_meet_aa_in_both_theme_families() {
+    use crate::widgets::{WeatherKind, media_ambient::wcag_contrast_ratio};
+    for minutes in (0..1440).step_by(15) {
+        let time = SkyTime::from_minutes(minutes);
+        let weather = [
+            WeatherKind::Clear,
+            WeatherKind::Cloudy,
+            WeatherKind::Rain,
+            WeatherKind::Storm,
+            WeatherKind::Snow,
+        ];
+        for scene in std::iter::once(SurfaceAtmosphere::Clock(time))
+            .chain(weather.map(|kind| SurfaceAtmosphere::Weather(kind, time)))
+        {
+            for (dark, ink) in [(true, (255, 255, 255)), (false, (18, 18, 18))] {
+                let sky = scene.palette(dark);
+                for stop in sky.colors {
+                    assert!(
+                        wcag_contrast_ratio(ink, stop) >= 4.5,
+                        "{scene:?}, dark={dark}, stop={stop:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn static_sky_time_wraps_and_quantizes_before_cache_lookup() {
+    for minute in 0..1440 {
+        let time = SkyTime::from_minutes(minute);
+        assert_eq!(time.minutes(), minute / 15 * 15);
+        assert_eq!(time, SkyTime::from_minutes(minute + 1440));
+    }
+}
+
+#[test]
+fn prayer_surface_preserves_all_six_reviewed_palettes() {
+    for period in crate::widgets::telemetry::PrayerPeriod::ALL {
+        for dark in [false, true] {
+            let sky = SurfaceAtmosphere::Prayer(period).palette(dark);
+            let prayer = prayer_ambient_palette(period, dark);
+            assert_eq!(sky.colors, prayer.colors);
+            assert_eq!(sky.accent, prayer.accent);
+        }
+    }
+}
+
+#[test]
+fn glass_keeps_clock_and_weather_ink_legible_over_black_and_white_wallpapers() {
+    use crate::widgets::WeatherKind;
+    use crate::widgets::media_ambient::wcag_contrast_ratio;
+    let over = |(r, g, b): crate::design::Rgb, (br, bg, bb): crate::design::Rgb, alpha: f32| {
+        let channel =
+            |fg: u8, bg: u8| (f32::from(fg) * alpha + f32::from(bg) * (1.0 - alpha)).round() as u8;
+        (channel(r, br), channel(g, bg), channel(b, bb))
+    };
+    for dark in [false, true] {
+        let ink = SurfaceAtmosphere::ink(dark);
+        let base = SurfaceAtmosphere::glass_base(dark);
+        for wallpaper in [(0, 0, 0), (255, 255, 255)] {
+            let surface = over(base, wallpaper, SurfaceAtmosphere::GLASS_BASE_ALPHA);
+            let pal = crate::design::palette(dark);
+            let glass_card = over((255, 255, 255), surface, if dark { 0.08 } else { 0.56 });
+            let glass_hover = over((255, 255, 255), surface, if dark { 0.14 } else { 0.76 });
+            let adjacent_day_ink = SurfaceAtmosphere::secondary_glass_ink(dark, pal.text_secondary);
+            assert_ne!(adjacent_day_ink, ink);
+            for background in [
+                surface,
+                glass_card,
+                glass_hover,
+                pal.elevated,
+                pal.hover,
+                pal.surface,
+            ] {
+                assert!(wcag_contrast_ratio(ink, background) >= 4.5);
+                assert!(wcag_contrast_ratio(adjacent_day_ink, background) >= 4.5);
+            }
+            let (today_ink, today_fill) = if dark {
+                (pal.text_primary, pal.selected_fill)
+            } else {
+                ((255, 255, 255), pal.widget_blue)
+            };
+            assert!(wcag_contrast_ratio(today_ink, today_fill) >= 4.5);
+            for minutes in (0..1440).step_by(15) {
+                let t = SkyTime::from_minutes(minutes);
+                for scene in [
+                    SurfaceAtmosphere::Clock(t),
+                    SurfaceAtmosphere::Weather(WeatherKind::Clear, t),
+                    SurfaceAtmosphere::Weather(WeatherKind::Snow, t),
+                ] {
+                    for stop in scene.palette(dark).colors {
+                        // Include the full flyout fade and the pressed (strongest) chip wash.
+                        for alpha in [0.0, 0.24, 0.34, 0.38, 0.42, 0.48] {
+                            let painted = over(stop, surface, alpha);
+                            assert!(
+                                wcag_contrast_ratio(ink, painted) >= 4.5,
+                                "{scene:?} {painted:?}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

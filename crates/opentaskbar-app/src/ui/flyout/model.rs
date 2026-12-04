@@ -581,7 +581,7 @@ pub enum FlyoutBlock {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct FlyoutSpec {
-    pub atmosphere: Option<crate::widgets::telemetry::PrayerPeriod>,
+    pub atmosphere: Option<crate::dock::dynamic_island::SurfaceAtmosphere>,
     pub title: String,
     pub subtitle: Option<String>,
     pub width_dips: f32,

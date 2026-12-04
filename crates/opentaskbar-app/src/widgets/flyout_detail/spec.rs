@@ -1,8 +1,129 @@
 // Legacy lint debt in this module; new code must satisfy the workspace lints.
 #![allow(clippy::map_unwrap_or)]
+use crate::dock::dynamic_island::{SkyTime, SurfaceAtmosphere};
 use crate::widgets::*;
 
 impl WidgetRuntime {
+    pub(crate) fn weather_spec(
+        snap: &telemetry::WeatherCache,
+        settings: &DockSettings,
+        is_dark: bool,
+    ) -> FlyoutSpec {
+        let dash_or = |s: &str| {
+            if s.is_empty() {
+                "—".to_owned()
+            } else {
+                s.to_owned()
+            }
+        };
+        let city = if snap.city.is_empty() {
+            settings.weather_city.clone()
+        } else {
+            snap.city.clone()
+        };
+        // Chip, flyout and tooltip all use the same effective unit / formatting.
+        let (temp, feels, today_range) = weather_display(snap, settings);
+        let unit = weather_unit(settings);
+        let wind = snap.formatted_wind(unit);
+        let atmosphere = (!snap.temp_c.is_empty()).then(|| {
+            SurfaceAtmosphere::Weather(
+                snap.kind,
+                SkyTime::from_minutes(telemetry::local_minutes_of_day()),
+            )
+        });
+        let dark_icon = is_dark
+            || (atmosphere.is_some()
+                && settings.widget_background
+                    == opentaskbar_core::settings::SurfaceBackground::TrueBlack);
+        let mut blocks = vec![
+            FlyoutBlock::HeroHeader {
+                glyph: if atmosphere.is_some_and(SurfaceAtmosphere::is_clear_night) {
+                    0xe708
+                } else {
+                    weather_icon_glyph(snap.kind)
+                },
+                glyph_color: weather_icon_color(snap.kind, dark_icon),
+                title: if city.is_empty() {
+                    loc::t("WidgetWeather")
+                } else {
+                    city.clone()
+                },
+                subtitle: Some(if snap.condition.is_empty() {
+                    loc::t("WidgetWeather")
+                } else {
+                    snap.condition.clone()
+                }),
+                right_value: Some(if snap.temp_c.is_empty() {
+                    "—".to_owned()
+                } else {
+                    temp
+                }),
+            },
+            // Balanced 2×2 metric grid (Feels Like, Humidity, Wind, Today Hi/Lo).
+            FlyoutBlock::MetricTiles(vec![
+                (
+                    loc::t("FeelsLikeLabel"),
+                    if snap.feels_like.is_empty() {
+                        "—".to_owned()
+                    } else {
+                        feels
+                    },
+                ),
+                (loc::t("WeatherHumidity"), dash_or(&snap.humidity)),
+                (loc::t("WeatherWind"), dash_or(&wind)),
+                (loc::t("WeatherToday"), dash_or(&today_range)),
+            ]),
+            FlyoutBlock::StatRow {
+                label: loc::t("WeatherSource"),
+                value: "Open-Meteo".to_owned(),
+            },
+        ];
+        if !snap.forecast_days.is_empty() {
+            blocks.push(FlyoutBlock::Separator);
+            blocks.push(FlyoutBlock::StatRow {
+                label: loc::t("WeatherForecast3Days"),
+                value: String::new(),
+            });
+            for (i, (day, condition, high_low)) in snap.forecast_days.iter().take(3).enumerate() {
+                let value = if let Some((Some(hi), Some(lo))) = snap.forecast_hi_lo_c.get(i) {
+                    format!(
+                        "{} / {}",
+                        telemetry::format_temperature(*hi, unit),
+                        telemetry::format_temperature(*lo, unit)
+                    )
+                } else {
+                    high_low.clone()
+                };
+                let kind = snap
+                    .forecast_kinds
+                    .get(i)
+                    .copied()
+                    .unwrap_or(WeatherKind::Cloudy);
+                blocks.push(FlyoutBlock::GlyphStatRow {
+                    glyph: weather_icon_glyph(kind),
+                    glyph_color: weather_icon_color(kind, dark_icon),
+                    icon: None,
+                    label: day.clone(),
+                    detail: Some(condition.clone()),
+                    value,
+                });
+            }
+        }
+        blocks.push(FlyoutBlock::Separator);
+        blocks.push(FlyoutBlock::ButtonBar(vec![(
+            1,
+            loc::t("AiUsageRefresh"),
+            false,
+        )]));
+        FlyoutSpec {
+            atmosphere,
+            title: String::new(),
+            subtitle: None,
+            width_dips: 312.0,
+            blocks,
+        }
+    }
+
     pub(crate) fn prayer_flyout(&self, settings: &DockSettings) -> FlyoutSpec {
         let mut blocks = Vec::new();
         let mut buttons = Vec::new();
@@ -75,7 +196,7 @@ impl WidgetRuntime {
         }
         blocks.push(FlyoutBlock::ButtonBar(buttons));
         FlyoutSpec {
-            atmosphere: self.prayer_period(settings),
+            atmosphere: self.prayer_period(settings).map(SurfaceAtmosphere::Prayer),
             title: widget_name("prayer"),
             subtitle: Some(settings.prayer_city.clone()),
             width_dips: 320.0,
@@ -144,7 +265,9 @@ impl WidgetRuntime {
         let info = telemetry::local_clock_info();
         let today = (info.year, info.month, info.day);
         FlyoutSpec {
-            atmosphere: None,
+            atmosphere: Some(SurfaceAtmosphere::Clock(SkyTime::from_minutes(
+                info.hour * 60 + info.minute,
+            ))),
             title: String::new(),
             subtitle: None,
             width_dips: 316.0,
