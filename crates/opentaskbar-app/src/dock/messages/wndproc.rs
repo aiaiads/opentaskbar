@@ -1475,7 +1475,8 @@ impl DockState {
                 AppContextAction::Open => {
                     let identities: Vec<(usize, u32)> =
                         slot.windows.iter().map(|w| (w.hwnd, w.pid)).collect();
-                    if !tracker::activate_or_toggle_verified(&identities) {
+                    if !tracker::activate_or_toggle_verified(&identities, self.keyboard_target_hwnd)
+                    {
                         pins::launch_app(slot.launch_path, window, false);
                     }
                 }
@@ -1865,7 +1866,7 @@ impl DockState {
             pins::launch_app(launch_path, hwnds.first().copied(), false);
         } else if hwnds.len() > 1 && is_foreground {
             tracker::cycle_windows(&hwnds, false);
-        } else if !tracker::activate_or_toggle_verified(&identities) {
+        } else if !tracker::activate_or_toggle_verified(&identities, self.keyboard_target_hwnd) {
             pins::launch_app(launch_path, hwnds.first().copied(), false);
         }
     }
