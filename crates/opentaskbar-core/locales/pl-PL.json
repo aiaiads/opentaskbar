@@ -3,6 +3,7 @@
     "SettingsPageAnimationsDescription": "Wybierz i dostosuj efekty ikon doku.",
     "SettingDescDynamicIslandReplaceVolumeOsd": "Po naciśnięciu klawiszy głośności używaj wskaźnika głośności Dynamic Island.",
     "SettingDescTrayUseCustomMenu": "Po wyłączeniu tej opcji kliknięcie prawym przyciskiem myszy aplikacji działającej w tle otwiera jej własne menu w zasobniku.",
+    "SettingDescTrayPinsInFlyoutOnly": "Przypięte aplikacje w tle są wyświetlane na górze menu aplikacji w tle zamiast na pasku zadań.",
     "Settings": "Ustawienia",
     "SettingsTitle": "Ustawienia OpenTaskbar",
     "ClockSettingsHeading": "Ustawienia daty i godziny",
@@ -1600,6 +1601,7 @@
   },
   "dock": {
     "TrayUseCustomMenu": "Używaj menu zasobnika OpenTaskBar",
+    "TrayPinsInFlyoutOnly": "Przypięte aplikacje w tle tylko w menu",
     "ResizeDockFromLeft": "Zmień rozmiar doku od lewej",
     "ResizeDockFromRight": "Zmień rozmiar doku od prawej",
     "ScrollDockHelp": "Użyj Shift/Ctrl + kółko myszy lub przeciągnij środkowym przyciskiem, aby przewinąć dok.",

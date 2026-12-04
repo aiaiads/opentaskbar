@@ -3,6 +3,7 @@
     "SettingsPageAnimationsDescription": "Scegli e regola gli effetti delle icone del dock.",
     "SettingDescDynamicIslandReplaceVolumeOsd": "Mostra l’indicatore del volume di Dynamic Island quando premi i tasti del volume.",
     "SettingDescTrayUseCustomMenu": "Se disattivato, un clic con il tasto destro su un’app in background apre il menu dell’app nell’area di notifica.",
+    "SettingDescTrayPinsInFlyoutOnly": "Le app in background fissate compaiono in cima al menu delle app in background invece che sulla barra delle applicazioni.",
     "Settings": "Impostazioni",
     "SettingsTitle": "Impostazioni di OpenTaskbar",
     "ClockSettingsHeading": "Impostazioni data e ora",
@@ -1600,6 +1601,7 @@
   },
   "dock": {
     "TrayUseCustomMenu": "Usa il menu dell’area di notifica di OpenTaskBar",
+    "TrayPinsInFlyoutOnly": "App in background fissate solo nel menu",
     "ResizeDockFromLeft": "Ridimensiona dock da sinistra",
     "ResizeDockFromRight": "Ridimensiona dock da destra",
     "ScrollDockHelp": "Maiusc/Ctrl + rotellina o clic centrale del mouse per scorrere il dock.",
