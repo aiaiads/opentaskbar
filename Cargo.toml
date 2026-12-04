@@ -116,6 +116,10 @@ lto = "thin"
 codegen-units = 1
 strip = "symbols"
 
+# Keep release LTO and size optimization while parallelizing the large app crate.
+[profile.release.package.opentaskbar-app]
+codegen-units = 16
+
 [profile.release-fast]
 inherits = "release"
 lto = false
