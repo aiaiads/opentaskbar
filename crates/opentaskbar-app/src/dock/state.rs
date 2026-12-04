@@ -578,6 +578,16 @@ pub struct WidgetDragState {
     pub(crate) from_index: usize,
 }
 
+/// Press on the background-apps group (pinned tray icons + tray button),
+/// armed until the pointer travels past the drag threshold.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TrayDragState {
+    pub(crate) origin_x: f32,
+    pub(crate) current_x: f32,
+    pub(crate) grab_offset_x: f32,
+    pub(crate) active: bool,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StackDragState {
     pub(crate) origin_x: f32,
@@ -895,6 +905,7 @@ pub struct DockState {
     pub(crate) pressed_scroll: Option<bool>,
     pub(crate) drag: Option<DragState>,
     pub(crate) widget_drag: Option<WidgetDragState>,
+    pub(crate) tray_drag: Option<TrayDragState>,
     pub(crate) stack_drag: Option<StackDragState>,
     pub(crate) content_order_drag: Option<ContentOrderDrag>,
     pub(crate) resize_drag: Option<ResizeDragState>,
@@ -1441,6 +1452,7 @@ impl DockState {
             pressed_scroll: None,
             drag: None,
             widget_drag: None,
+            tray_drag: None,
             stack_drag: None,
             content_order_drag: None,
             resize_drag: None,

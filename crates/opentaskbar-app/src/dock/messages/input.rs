@@ -163,6 +163,27 @@ impl DockState {
             return;
         }
 
+        if let Some(mut tdrag) = self.tray_drag {
+            self.hide_preview_now();
+            tdrag.current_x = mx;
+            if !tdrag.active && (mx - tdrag.origin_x).abs() >= DRAG_THRESHOLD_PX {
+                tdrag.active = true;
+                self.pressed_tray = false;
+                self.pressed_tray_pin = None;
+                self.hovered_tray = false;
+                self.hovered_tray_pin = None;
+                self.hover_mouse_x = None;
+                self.hovered_idx = None;
+                self.cancel_widget_hover();
+            }
+            self.tray_drag = Some(tdrag);
+            if tdrag.active {
+                self.update_content_order_drag(mx);
+                self.update_visuals();
+            }
+            return;
+        }
+
         if let Some(mut sdrag) = self.stack_drag {
             self.hide_preview_now();
             sdrag.current_x = mx;
@@ -685,12 +706,14 @@ impl DockState {
                 .user_pinned_background_apps
                 .get(index)
                 .cloned();
+            self.arm_tray_drag(mx, tray_rc);
             self.ensure_animation();
             self.update_visuals();
             return;
         }
         if Self::hit_rect_in_vp(&sm, tray_rc, mx, my) {
             self.pressed_tray = true;
+            self.arm_tray_drag(mx, tray_rc);
             self.ensure_animation();
             self.update_visuals();
             return;
@@ -747,6 +770,22 @@ impl DockState {
             self.ensure_animation();
             self.update_visuals();
         }
+    }
+
+    /// Arms a drag of the background-apps group from a press on its tray
+    /// button or one of its pinned tray icons.
+    fn arm_tray_drag(&mut self, mx: f32, tray: Option<DipRect>) {
+        let Some((_, _, right, _)) = tray else {
+            return;
+        };
+        let group_center = right - self.tray_group_width() * 0.5;
+        self.tray_drag = Some(TrayDragState {
+            origin_x: mx,
+            current_x: mx,
+            grab_offset_x: mx - group_center,
+            active: false,
+        });
+        self.begin_content_order_drag(layout::ContentItem::Tray, mx);
     }
 
     /// Search button toggle: a press that found Search open dismisses it and
@@ -840,6 +879,7 @@ impl DockState {
             || self.drag.is_some()
             || self.widget_drag.is_some()
             || self.stack_drag.is_some()
+            || self.tray_drag.is_some()
             || self.pressed_scroll.is_some()
             || self.pressed_shell.is_some()
             || self.pressed_stack.is_some()
@@ -892,6 +932,7 @@ impl DockState {
         let (tray_rc, bin_rc, wrects) = self.right_widget_rects_dips();
         if self.stack_drag.is_some_and(|drag| drag.active)
             || self.widget_drag.is_some_and(|drag| drag.active)
+            || self.tray_drag.is_some_and(|drag| drag.active)
         {
             self.update_content_order_drag(mx);
         }
@@ -926,6 +967,14 @@ impl DockState {
                 self.open_stack_flyout(index);
             }
             return;
+        }
+        if let Some(tdrag) = self.tray_drag.take() {
+            if tdrag.active {
+                self.finish_content_order_drag(mx - tdrag.grab_offset_x);
+                self.update_visuals();
+                return;
+            }
+            self.cancel_content_order_drag();
         }
         if let Some(path) = self.pressed_tray_pin.take() {
             if self.animations_effective()
@@ -1266,6 +1315,11 @@ impl DockState {
             self.pressed_stack = None;
             cancelled = true;
         }
+        if self.tray_drag.take().is_some() {
+            self.pressed_tray = false;
+            self.pressed_tray_pin = None;
+            cancelled = true;
+        }
         if self.drag.take().is_some() {
             self.pressed_idx = None;
             self.drag_hover_started = None;
@@ -1286,6 +1340,7 @@ impl DockState {
         self.drag.is_some()
             || self.widget_drag.is_some()
             || self.stack_drag.is_some()
+            || self.tray_drag.is_some()
             || self.content_order_drag.is_some()
             || self.resize_drag.is_some()
     }

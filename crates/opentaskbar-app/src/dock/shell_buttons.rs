@@ -195,6 +195,9 @@ pub fn app_strip_width(settings: &DockSettings, slot_count: usize) -> f32 {
         }
 }
 
+/// Room for the trailing group's leading divider plus breathing space.
+pub const TRAIL_DIVIDER_ROOM_DIPS: f32 = 13.0;
+
 pub fn base_trail_width_for(settings: &DockSettings) -> f32 {
     let mut w = 0.0;
     let base = layout::size_profile(settings).cell;
@@ -205,7 +208,7 @@ pub fn base_trail_width_for(settings: &DockSettings) -> f32 {
         w += base + widget_gap(settings);
     }
     if w > 0.0 {
-        w + 13.0 // left TrayGroupDivider + breathing room
+        w + TRAIL_DIVIDER_ROOM_DIPS
     } else {
         0.0
     }
