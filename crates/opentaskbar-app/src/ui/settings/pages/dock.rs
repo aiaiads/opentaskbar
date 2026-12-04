@@ -553,11 +553,11 @@ impl SettingsView {
                         t,
                         Some("\u{E767}"),
                         loc::t("WheelVolume"),
-                        self.bool_switch(
+                        self.extra_bool_switch(
                             "sw-wheel-volume",
                             t,
-                            self.settings.wheel_volume_enabled,
-                            |s| &mut s.wheel_volume_enabled,
+                            widgets::AUDIO_WHEEL_VOLUME_SETTING,
+                            true,
                             cx,
                         ),
                     ),

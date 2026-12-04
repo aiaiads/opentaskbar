@@ -60,9 +60,10 @@ use telemetry::{BluetoothBatteryDevice, BluetoothDeviceKind};
 
 #[allow(unused_imports)]
 pub use catalog_ops::{
-    catalog, compact_id, installed_catalog_widget_ids, is_widget_installed, set_setting,
-    setting_bool, setting_f64, setting_i64, setting_str, setting_string_list, setting_value,
-    setting_value_from,
+    AUDIO_WHEEL_VOLUME_SETTING, VOLUME_WHEEL_STEP_MAX, VOLUME_WHEEL_STEP_SETTING,
+    audio_wheel_volume_enabled, catalog, compact_id, installed_catalog_widget_ids,
+    is_widget_installed, set_setting, setting_bool, setting_f64, setting_i64, setting_str,
+    setting_string_list, setting_value, setting_value_from, volume_wheel_step,
 };
 #[allow(unused_imports)]
 pub use focus_break::{

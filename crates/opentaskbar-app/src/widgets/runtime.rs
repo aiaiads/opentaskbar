@@ -1370,16 +1370,16 @@ impl WidgetRuntime {
         settings.prayer_location().is_some()
     }
 
-    /// `AudioWidget` wheel handler: 120 delta = ±5% with fractional remainder carried across
-    /// events. Refreshes live audio state first, preserves mute when scrolling down, auto-unmutes
-    /// when scrolling up, and invalidates the cached tooltip immediately.
-    pub fn adjust_volume_wheel(&mut self, delta: i32) -> u32 {
+    /// `AudioWidget` wheel handler: 120 delta = ±`step_pct`% with fractional remainder carried
+    /// across events. Refreshes live audio state first, preserves mute when scrolling down,
+    /// auto-unmutes when scrolling up, and invalidates the cached tooltip immediately.
+    pub fn adjust_volume_wheel(&mut self, delta: i32, step_pct: u32) -> u32 {
         (self.audio_vol, self.audio_muted) = get_audio_state();
         let next = media_ext::volume_from_wheel_step(
             self.audio_vol,
             delta,
             &mut self.volume_wheel_remainder,
-            5,
+            i32::try_from(step_pct).unwrap_or(1),
         );
         telemetry::set_audio_volume_preserving_mute(next, delta > 0);
         (self.audio_vol, self.audio_muted) = get_audio_state();

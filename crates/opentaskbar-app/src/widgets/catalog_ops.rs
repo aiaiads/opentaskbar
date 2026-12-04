@@ -204,6 +204,32 @@ pub fn setting_i64(settings: &DockSettings, key: &str, default: i64) -> i64 {
         .unwrap_or(default)
 }
 
+/// Settings key: the mouse wheel over the Audio widget changes the volume. Replaces the
+/// legacy `wheel_volume_enabled` field, which only ever governed dock-background
+/// scrolling (since removed) and is saved as `false` for most users.
+pub const AUDIO_WHEEL_VOLUME_SETTING: &str = "AudioWheelVolume";
+
+/// Whether wheeling over the Audio widget changes the volume (on by default).
+pub fn audio_wheel_volume_enabled(settings: &DockSettings) -> bool {
+    setting_bool(settings, AUDIO_WHEEL_VOLUME_SETTING, true)
+}
+
+/// Settings key of the volume change per mouse-wheel detent over the Audio widget.
+pub const VOLUME_WHEEL_STEP_SETTING: &str = "VolumeWheelStep";
+pub const VOLUME_WHEEL_STEP_DEFAULT: u32 = 5;
+pub const VOLUME_WHEEL_STEP_MAX: u32 = 10;
+
+/// Volume percent per wheel detent, clamped to `1..=VOLUME_WHEEL_STEP_MAX`.
+pub fn volume_wheel_step(settings: &DockSettings) -> u32 {
+    let step = setting_i64(
+        settings,
+        VOLUME_WHEEL_STEP_SETTING,
+        i64::from(VOLUME_WHEEL_STEP_DEFAULT),
+    )
+    .clamp(1, i64::from(VOLUME_WHEEL_STEP_MAX));
+    u32::try_from(step).unwrap_or(VOLUME_WHEEL_STEP_DEFAULT)
+}
+
 pub fn setting_f64(settings: &DockSettings, key: &str, default: f64) -> f64 {
     setting_value(settings, key)
         .and_then(|v| v.as_f64())
