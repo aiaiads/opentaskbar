@@ -795,7 +795,19 @@ pub unsafe extern "system" fn flyout_wnd_proc(
                 state.sync_dismiss_timer();
             } else if EXTERNAL_MENU_ACTIVE.swap(false, Ordering::AcqRel) {
                 state.stays_open = stays_open_for_external_menu(false, state.base_stays_open);
-                state.begin_close();
+                // The external menu is gone. Only dismiss the flyout when the
+                // click that ended it landed outside the flyout; clicking the
+                // flyout itself dismisses the menu but keeps the flyout open.
+                let mut rc = RECT::default();
+                // SAFETY: `rc` is a valid out parameter for our own flyout window.
+                let inside = unsafe { GetWindowRect(hwnd, &mut rc) } != 0
+                    && point.x >= rc.left
+                    && point.x <= rc.right
+                    && point.y >= rc.top
+                    && point.y <= rc.bottom;
+                if !inside {
+                    state.begin_close();
+                }
             }
             0
         }
