@@ -71,6 +71,8 @@ pub(crate) const WM_APP_OVERLAY_ICONS: u32 = WM_APP + 0x29;
 pub(crate) const WM_APP_INPUT_REGION: u32 = WM_APP + 0x2B;
 /// A dock must rescan for a fullscreen app on its monitor (`post_fullscreen_recheck`).
 pub(crate) const WM_APP_FULLSCREEN_RECHECK: u32 = WM_APP + 0x2A;
+/// The window picker activated another app; re-read the external foreground.
+pub(crate) const WM_APP_EXTERNAL_FOREGROUND: u32 = WM_APP + 0x2C;
 pub(crate) const VOLUME_KEY_MUTE: usize = 0;
 pub(crate) const VOLUME_KEY_UP: usize = 1;
 pub(crate) const VOLUME_KEY_DOWN: usize = 2;
@@ -831,6 +833,23 @@ pub(crate) fn post_fullscreen_recheck() {
         // SAFETY: posting to a dock window; a destroyed window only makes it fail.
         unsafe {
             let _ = PostMessageW(hwnd as HWND, WM_APP_FULLSCREEN_RECHECK, 0, 0);
+        }
+    }
+}
+
+/// Tells every dock that another app was activated by the window picker, so the
+/// dock records it for the click-to-toggle bridge.
+pub(crate) fn post_external_foreground_changed() {
+    let hwnds = {
+        let guard = ACTIVE_DOCK_HWNDS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        collect_live_dock_hwnds(&guard)
+    };
+    for hwnd in hwnds {
+        // SAFETY: posting to a dock window; a destroyed window only makes it fail.
+        unsafe {
+            let _ = PostMessageW(hwnd as HWND, WM_APP_EXTERNAL_FOREGROUND, 0, 0);
         }
     }
 }

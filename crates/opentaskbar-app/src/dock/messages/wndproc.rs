@@ -646,6 +646,10 @@ pub unsafe extern "system" fn wnd_proc(
             state.sync_input_region();
             0
         }
+        WM_APP_EXTERNAL_FOREGROUND => {
+            state.note_external_foreground();
+            0
+        }
         WM_APP_FULLSCREEN_RECHECK => {
             if !state.is_suspended() {
                 state.recheck_fullscreen_now();

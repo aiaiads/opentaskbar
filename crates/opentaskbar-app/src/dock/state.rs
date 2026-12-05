@@ -999,7 +999,7 @@ pub struct DockState {
     pub(crate) shell_hook_registered: bool,
     /// Window and time of the latest `HSHELL_FLASH`, to tell the redraw between two
     /// flashes apart from an ordinary title or icon redraw.
-    pub(crate) last_attention_flash: Option<(usize, Instant)>,
+    pub(crate) attention_flashes: Vec<(usize, Instant)>,
     /// 450 ms drag-hover bring-to-front gesture.
     pub(crate) drag_hover_started: Option<Instant>,
     /// Smart auto-hide rescans only on a genuine shell/foreground change, never
@@ -1540,7 +1540,7 @@ impl DockState {
             session_locked: false,
             display_off: false,
             shell_hook_registered: false,
-            last_attention_flash: None,
+            attention_flashes: Vec::new(),
             drag_hover_started: None,
             overlap_dirty: true,
             last_overlap_scan: None,

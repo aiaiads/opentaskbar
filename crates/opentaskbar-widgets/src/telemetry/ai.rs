@@ -96,18 +96,73 @@ pub fn chip_click_opens_claude(widget_id: &str, settings: &DockSettings) -> bool
         && provider_flag(settings, AI_CLAUDE_OPEN_APP_SETTING, "aiusage_claude")
 }
 
+/// Whether the Claude MSIX package is registered for the current user. An
+/// in-place upgrade can leave the old per-user launcher behind, so prefer the
+/// package that is actually installed.
+fn claude_msix_installed() -> bool {
+    use windows_sys::Win32::System::Registry::{
+        HKEY_CURRENT_USER, KEY_READ, RegCloseKey, RegEnumKeyExW, RegOpenKeyExW,
+    };
+    const PACKAGES: &str = r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages";
+    let wide = |text: &str| text.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+    let subkey = wide(PACKAGES);
+    let mut key = std::ptr::null_mut();
+    // SAFETY: `subkey` is NUL-terminated; `key` is a valid out pointer.
+    if unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, subkey.as_ptr(), 0, KEY_READ, &mut key) } != 0 {
+        return false;
+    }
+    let mut found = false;
+    let mut index = 0u32;
+    loop {
+        let mut name = [0u16; 256];
+        let mut name_len = name.len() as u32;
+        // SAFETY: the name buffer and length are valid; optional out pointers are null.
+        let status = unsafe {
+            RegEnumKeyExW(
+                key,
+                index,
+                name.as_mut_ptr(),
+                &mut name_len,
+                std::ptr::null(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
+        if status != 0 {
+            break;
+        }
+        let name = String::from_utf16_lossy(&name[..name_len as usize]);
+        if name
+            .to_ascii_lowercase()
+            .starts_with("claude_pzs8sxrjxfjjc_")
+        {
+            found = true;
+            break;
+        }
+        index += 1;
+    }
+    // SAFETY: `key` came from a successful `RegOpenKeyExW`.
+    unsafe { RegCloseKey(key) };
+    found
+}
+
 /// Launch target of the Claude desktop app. Launching it while it already runs
 /// hands off to the running instance, which restores and focuses its window
 /// (also from the tray), so one target covers both "bring to front" and
-/// "start". Current builds are an MSIX package; older per-user installs keep
-/// their launcher under `%LOCALAPPDATA%\AnthropicClaude`.
+/// "start". The MSIX package wins when it is registered; older per-user
+/// installs keep their launcher under `%LOCALAPPDATA%\AnthropicClaude`.
 pub fn claude_app_target() -> String {
+    const MSIX: &str = r"shell:AppsFolder\Claude_pzs8sxrjxfjjc!Claude";
     let legacy = std::env::var_os("LOCALAPPDATA")
         .map(|local| std::path::Path::new(&local).join(r"AnthropicClaude\claude.exe"))
         .filter(|exe| exe.is_file());
+    if claude_msix_installed() {
+        return MSIX.to_owned();
+    }
     match legacy {
         Some(exe) => exe.to_string_lossy().into_owned(),
-        None => r"shell:AppsFolder\Claude_pzs8sxrjxfjjc!Claude".to_owned(),
+        None => MSIX.to_owned(),
     }
 }
 
