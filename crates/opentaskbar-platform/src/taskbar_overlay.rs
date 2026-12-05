@@ -182,7 +182,12 @@ impl Drop for OverlayIconTap {
         drop(shared);
         // SAFETY: posting to the tap window; its thread uninstalls and destroys it on `WM_CLOSE`.
         let posted = unsafe { PostMessageW(self.hwnd as HWND, WM_CLOSE, 0, 0) } != 0;
-        if posted && let Some(thread) = self.thread.take() {
+        if !posted {
+            // The tap thread may have exited without its `WM_CLOSE`; hand the
+            // property back ourselves so it never names the dead window.
+            uninstall_stale(self.hwnd);
+        }
+        if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
     }
@@ -259,6 +264,9 @@ fn run_tap(ready: &mpsc::Sender<Result<usize, String>>) {
             DispatchMessageW(&raw const msg);
         }
     }
+    // The loop can also end without `WM_CLOSE` (WM_QUIT or a get-message
+    // error); always hand the property back before this thread exits.
+    close_tap(hwnd);
 }
 
 /// Hands the property back and destroys the tap window (tap thread only).
@@ -361,6 +369,24 @@ fn uninstall(tap: HWND, installation: Installation) {
             && IsWindow(installation.band) != 0
         {
             SetPropW(installation.tray, prop.as_ptr(), installation.band);
+        }
+    }
+}
+
+/// Hands `TaskbandHWND` back without the tap thread's state, for the drop path
+/// where the thread already exited. Only restores a property still naming `tap`.
+fn uninstall_stale(tap: usize) {
+    let tray_class = wide("Shell_TrayWnd");
+    let prop = wide(TASKBAND_PROP);
+    // SAFETY: NUL-terminated strings; the property is only written after it is
+    // verified to still name our tap, and a stale tray only makes the calls fail.
+    unsafe {
+        let tray = FindWindowW(tray_class.as_ptr(), std::ptr::null());
+        if tray.is_null() || GetPropW(tray, prop.as_ptr()) != tap as HWND {
+            return;
+        }
+        if let Some(band) = find_band(tray) {
+            SetPropW(tray, prop.as_ptr(), band);
         }
     }
 }

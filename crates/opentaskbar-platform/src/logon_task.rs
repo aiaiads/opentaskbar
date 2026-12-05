@@ -27,6 +27,28 @@ pub const LOGON_ARG: &str = "--logon";
 
 /// Stable task identifier in the Task Scheduler root folder (not display text).
 const TASK_NAME: &str = "OpenTaskbar";
+
+/// Per-user task name: the Task Scheduler root folder is machine-wide, so a
+/// fixed name would let one account overwrite or delete another account's task.
+fn task_name() -> String {
+    let user = std::env::var("USERNAME").unwrap_or_default();
+    let user: String = user
+        .chars()
+        .map(|c| {
+            if matches!(c, '\\' | '/' | ':' | ',') {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let user = user.trim();
+    if user.is_empty() {
+        TASK_NAME.to_owned()
+    } else {
+        format!("{TASK_NAME}-{user}")
+    }
+}
 const ROOT_FOLDER: &str = "\\";
 const ERROR_FILE_NOT_FOUND: i32 = 0x8007_0002_u32 as i32;
 
@@ -180,7 +202,7 @@ fn root_folder() -> windows::core::Result<ITaskFolder> {
 /// `ITaskFolder::RegisterTask` with the user and password left empty; the
 /// returned registered task is released immediately.
 fn register_task_xml(folder: &ITaskFolder, xml: &str) -> windows::core::Result<()> {
-    let name = BSTR::from(TASK_NAME);
+    let name = BSTR::from(task_name());
     let xml = BSTR::from(xml);
     let mut registered: *mut core::ffi::c_void = std::ptr::null_mut();
     // SAFETY: `folder` is a live `ITaskFolder` whose slot 16 is
@@ -237,7 +259,7 @@ pub fn delete() {
     };
     // SAFETY: COM apartment held above; the name is owned for the call.
     let result =
-        root_folder().and_then(|folder| unsafe { folder.DeleteTask(&BSTR::from(TASK_NAME), 0) });
+        root_folder().and_then(|folder| unsafe { folder.DeleteTask(&BSTR::from(task_name()), 0) });
     match result {
         Err(error) if error.code().0 != ERROR_FILE_NOT_FOUND => {
             log::warn(format!("Logon task removal failed: {error}"));

@@ -828,11 +828,10 @@ unsafe extern "system" fn on_cloak_event(
                 state.closed_at = closed_at;
                 // Exclude this cloaked handle from live open checks until it
                 // uncloaks again, so a real dismissal still toggles correctly.
-                if is_open {
-                    state.closed_windows = DismissedWindows::NONE;
-                } else {
-                    state.closed_windows.insert(hwnd as usize);
-                }
+                // Do not clear earlier dismissals here: all hosts of one close
+                // cloak in sequence, so a sibling may still be visible when the
+                // first handle arrives. A real reopen clears the set on UNCLOAK.
+                state.closed_windows.insert(hwnd as usize);
             }
             let effective_next = if is_open { next_hwnd } else { 0 };
             if should_notify_state_changed(was_open, is_open, prev_hwnd, effective_next) {

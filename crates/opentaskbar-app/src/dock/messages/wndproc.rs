@@ -1524,6 +1524,7 @@ impl DockState {
                     {
                         pins::launch_app(slot.launch_path, window, false);
                     }
+                    self.note_external_foreground();
                 }
                 AppContextAction::NewWindow => pins::launch_app(slot.launch_path, window, false),
                 AppContextAction::RunAsAdmin => pins::launch_app(slot.launch_path, window, true),
@@ -1914,6 +1915,9 @@ impl DockState {
         } else if !tracker::activate_or_toggle_verified(&identities, self.keyboard_target_hwnd) {
             pins::launch_app(launch_path, hwnds.first().copied(), false);
         }
+        // Remember the activated app so a second hotkey press toggles it even
+        // while `GetForegroundWindow` briefly reports no window.
+        self.note_external_foreground();
     }
 
     /// Handles intercepted hardware volume keys (`VK_VOLUME_UP/DOWN/MUTE`) via Core Audio
@@ -1955,6 +1959,9 @@ impl DockState {
         self.widget_runtime.audio_vol = u32::from(level.pct);
         self.widget_runtime.audio_muted = level.muted;
         self.widget_runtime.tooltip_text = None;
+        // The audio widget and its tooltip must follow the new device now, not
+        // on the next 2 s poll.
+        self.update_visuals();
     }
 
     fn show_volume_change(&mut self, vol: u32, muted: bool) {

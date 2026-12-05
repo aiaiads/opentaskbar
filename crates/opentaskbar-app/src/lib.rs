@@ -293,21 +293,23 @@ pub fn run() {
 
     #[cfg(windows)]
     {
-        // A logon-task launch can precede Explorer's taskbar; it must not take
-        // over shell state until Explorer answers, and it yields to the Run
-        // key when startup is disabled or Explorer never becomes ready.
-        if args.iter().any(|a| a == platform::logon_task::LOGON_ARG)
-            && !platform::logon_task::should_continue_logon_launch()
-        {
-            return;
-        }
-
         let Some(_lock) = opentaskbar_core::single_instance::SingleInstance::acquire(
             opentaskbar_core::single_instance::MUTEX_NAME,
         ) else {
             opentaskbar_core::log::info("Another OpenTaskBar instance is already running.");
             return;
         };
+
+        // A logon-task launch can precede Explorer's taskbar; it must not take
+        // over shell state until Explorer answers, and it yields to the Run
+        // key when startup is disabled or Explorer never becomes ready. Checked
+        // after the single-instance mutex so a redundant logon launch exits
+        // immediately instead of probing for up to two minutes.
+        if args.iter().any(|a| a == platform::logon_task::LOGON_ARG)
+            && !platform::logon_task::should_continue_logon_launch()
+        {
+            return;
+        }
 
         if opentaskbar_shell::journal::has_pending() {
             opentaskbar_shell::taskbar::restore_from_journal();
