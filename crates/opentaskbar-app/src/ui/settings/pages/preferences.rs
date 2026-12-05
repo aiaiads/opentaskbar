@@ -395,6 +395,25 @@ impl SettingsView {
                 )],
             )
             .into_any_element(),
+            section_card(
+                t,
+                loc::t("ReplaceWindowsTaskbar"),
+                vec![self.target_row_desc(
+                    "ReplaceWindowsTaskbar",
+                    t,
+                    Some("\u{E8FB}"),
+                    loc::t("ReplaceWindowsTaskbar"),
+                    loc::t("SettingDescReplaceWindowsTaskbar"),
+                    self.bool_switch(
+                        "sw-replace-windows-taskbar",
+                        t,
+                        self.settings.replace_windows_taskbar,
+                        |s| &mut s.replace_windows_taskbar,
+                        cx,
+                    ),
+                )],
+            )
+            .into_any_element(),
             if opentaskbar_platform::app_identity::is_packaged() {
                 section_card(
                     t,
