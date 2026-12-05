@@ -789,6 +789,8 @@ pub struct DockState {
     /// Sanitized once per settings snapshot; animation frames only read this copy.
     pub(crate) icon_animations: opentaskbar_core::settings::IconAnimationSettings,
     pub(super) genie: Option<super::genie::Transition>,
+    /// Per-window snapshots for the restore genie (bounded to a few entries).
+    pub(super) genie_cache: Vec<super::genie::CachedImage>,
     /// Cached WS-1 effective geometry/density for this monitor.
     pub(crate) effective: EffectiveMetrics,
     pub(crate) pins: Vec<PinnedApp>,
@@ -1396,6 +1398,7 @@ impl DockState {
             settings_unreadable: None,
             icon_animations,
             genie: None,
+            genie_cache: Vec::new(),
             effective,
             pins,
             slots: initial_slots,

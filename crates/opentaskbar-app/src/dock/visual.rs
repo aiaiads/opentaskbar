@@ -182,6 +182,8 @@ impl DockState {
 
     pub(crate) fn pause_for_suspension(&mut self) {
         self.cancel_genie(false);
+        // Cached snapshots live in GPU memory and may not survive a display loss.
+        self.genie_cache.clear();
         self.set_animating(false);
         self.last_frame = None;
         self.last_animation_request = None;

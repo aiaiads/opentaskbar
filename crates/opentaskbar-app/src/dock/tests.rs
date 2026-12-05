@@ -902,6 +902,37 @@ fn window_creation_follow_up_stays_bounded_and_faster_than_the_poll() {
 }
 
 #[test]
+fn dock_timer_ids_are_unique() {
+    use std::collections::HashSet;
+    let ids = [
+        TIMER_POLL,
+        TIMER_PREVIEW_SHOW,
+        TIMER_PREVIEW_HIDE,
+        TIMER_WIDGETS,
+        TIMER_PREVIEW_WATCH,
+        TIMER_WINDOW_CLOSE,
+        TIMER_WIDGET_ANIM,
+        TIMER_REVEALED_GUARD,
+        TIMER_DRAG_HOVER,
+        TIMER_HOVER_INTENT,
+        TIMER_HIDE_DELAY,
+        TIMER_HOTKEY_CAPTURE,
+        TIMER_DRAG_MERGE,
+        TIMER_SIZE_SETTLE,
+        TIMER_WINDOW_CREATION,
+        TIMER_CLOCK_SECOND,
+        TIMER_FULLSCREEN_RECHECK,
+        genie::TIMER,
+    ];
+    assert_eq!(
+        ids.len(),
+        ids.iter().copied().collect::<HashSet<_>>().len(),
+        "dock timer IDs must be unique; a duplicate makes one WM_TIMER arm dead and \
+         lets one feature's KillTimer stop another"
+    );
+}
+
+#[test]
 fn aumid_grouping_merges_packaged_windows_but_keeps_shared_hosts_separate() {
     let packaged = RunningWindow {
         hwnd: 1,

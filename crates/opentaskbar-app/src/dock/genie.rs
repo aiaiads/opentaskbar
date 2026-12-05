@@ -24,10 +24,14 @@ use windows_sys::Win32::{
     },
 };
 
-pub(super) const TIMER: usize = 15;
+pub(super) const TIMER: usize = 18;
 const PREPARE_LIMIT: Duration = Duration::from_millis(150);
 const TRAVEL: Duration = Duration::from_millis(420);
-const SNAPSHOT_LIFETIME: Duration = Duration::from_secs(5);
+/// How long a minimized window's snapshot can be reused for the restore genie.
+const SNAPSHOT_LIFETIME: Duration = Duration::from_mins(1);
+/// Keep a few windows' snapshots so minimizing several apps in a row does not
+/// evict the one the user restores next.
+const SNAPSHOT_CACHE_MAX: usize = 3;
 static CAPTURE_BUSY: AtomicBool = AtomicBool::new(false);
 static RENDERER: Mutex<Renderer> = Mutex::new(Renderer::Disabled);
 
@@ -227,6 +231,14 @@ pub(super) struct Transition {
     stage: Stage,
 }
 
+/// Snapshot kept after a minimize so restoring the same window can animate.
+pub(super) struct CachedImage {
+    window: Window,
+    monitor: RECT,
+    image: Image,
+    expires: Instant,
+}
+
 fn start_capture(
     window: Window,
     rect: RECT,
@@ -386,6 +398,32 @@ impl DockState {
         {
             self.cancel_genie(false);
         }
+        self.genie_cache.retain(|cached| cached.window.hwnd != hwnd);
+    }
+
+    fn take_cached_image(
+        &mut self,
+        window: Window,
+        monitor: RECT,
+        now: Instant,
+    ) -> Option<CachedImage> {
+        let index = self.genie_cache.iter().position(|cached| {
+            cached.window == window && cached.monitor == monitor && cached.expires > now
+        })?;
+        Some(self.genie_cache.remove(index))
+    }
+
+    fn cache_image(&mut self, window: Window, monitor: RECT, image: Image, expires: Instant) {
+        self.genie_cache.retain(|cached| cached.window != window);
+        if self.genie_cache.len() >= SNAPSHOT_CACHE_MAX {
+            self.genie_cache.remove(0);
+        }
+        self.genie_cache.push(CachedImage {
+            window,
+            monitor,
+            image,
+            expires,
+        });
     }
 
     pub(super) fn activate_dock_windows(&mut self, index: usize, windows: &[(usize, u32)]) -> bool {
@@ -421,21 +459,16 @@ impl DockState {
         {
             return true;
         }
-        let previous = self.genie.take();
+        self.genie.take();
         stop_timer(self.hwnd);
         let now = Instant::now();
         let stage = if window.minimized() {
-            let Some(Transition {
-                window: old,
-                monitor: display,
-                stage: Stage::Cached { image, expires },
-            }) = previous
+            let Some(CachedImage { image, expires, .. }) =
+                self.take_cached_image(window, monitor, now)
             else {
                 return false;
             };
-            if old != window
-                || monitor != display
-                || expires <= now
+            if expires <= now
                 || window.capture_excluded()
                 || window.normal_position() != Some(image.normal_position)
             {
@@ -519,13 +552,13 @@ impl DockState {
         }
         let now = Instant::now();
         match step(window, stage, now) {
+            Ok(Some(Stage::Cached { image, expires })) => {
+                // Park the snapshot per window; the next restore of this window
+                // can animate from it even if other apps were minimized since.
+                self.cache_image(window, monitor, image, expires);
+                stop_timer(self.hwnd);
+            }
             Ok(Some(stage)) => {
-                if matches!(stage, Stage::Cached { .. })
-                    && !timer(self.hwnd, SNAPSHOT_LIFETIME.as_millis() as u32)
-                {
-                    stop_timer(self.hwnd);
-                    return;
-                }
                 self.genie = Some(Transition {
                     window,
                     monitor,
