@@ -580,6 +580,9 @@ impl DockState {
         }
         self.schedule_preview_hide();
         self.evaluate_auto_hide();
+        // Leaving content always shrinks the input region back to the pill so
+        // the app above the empty headroom can be clicked immediately.
+        self.sync_input_region();
         if self.settings.auto_hide != AutoHideMode::Disabled {
             unsafe {
                 SetTimer(

@@ -513,6 +513,9 @@ pub unsafe extern "system" fn wnd_proc(
                 state.set_animating(false);
             }
             state.update_visuals();
+            // Re-evaluate the input region after a frame so the headroom stops
+            // blocking the app behind it as soon as animations settle.
+            state.sync_input_region();
             0
         }
         WM_APP_DOCK_ESCAPE => {
