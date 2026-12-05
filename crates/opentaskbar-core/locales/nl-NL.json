@@ -639,6 +639,7 @@
     "ContentAlignStart": "Begin",
     "ContentAlignCenter": "Midden",
     "ContentAlignEnd": "Einde",
+    "ContentAlignSplit": "Gesplitst",
     "PreviewDisabledHint": "Voorbeelden zijn uitgeschakeld in Instellingen",
     "GlassBlurLabel": "Glasvervaging",
     "GlassSaturationLabel": "Glaskleurintensiteit",

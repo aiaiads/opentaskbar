@@ -639,6 +639,7 @@
     "ContentAlignStart": "起始",
     "ContentAlignCenter": "居中",
     "ContentAlignEnd": "结束",
+    "ContentAlignSplit": "两端",
     "PreviewDisabledHint": "预览已在设置中禁用",
     "GlassBlurLabel": "玻璃模糊",
     "GlassSaturationLabel": "玻璃饱和度",

@@ -942,7 +942,7 @@ settings_rows! {
         ("SearchLabelFullWidth", "Layout", &["FullWidth", "stretch"]),
         ("SearchLabelWidthMode", "DockWidthMode", &["DockWidthPixels", "DockWidthPercent", "fixed", "percent"]),
         ("SearchLabelHeightMode", "DockHeightMode", &["DockHeightPixels", "DockHeightPercent", "side dock"]),
-        ("SearchLabelContentAlignment", "ContentAlignment", &["ContentAlignStart", "ContentAlignCenter", "ContentAlignEnd"]),
+        ("SearchLabelContentAlignment", "ContentAlignment", &["ContentAlignStart", "ContentAlignCenter", "ContentAlignEnd", "ContentAlignSplit"]),
         ("SearchLabelResetWidth", "DockCustomWidthDips", &["auto", "width"]),
     ],
     ("Dock", "SearchSectionBehaviorDisplays") => [

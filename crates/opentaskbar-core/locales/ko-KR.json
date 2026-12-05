@@ -639,6 +639,7 @@
     "ContentAlignStart": "시작",
     "ContentAlignCenter": "가운데",
     "ContentAlignEnd": "끝",
+    "ContentAlignSplit": "양쪽 정렬",
     "PreviewDisabledHint": "미리 보기가 설정에서 비활성화되어 있습니다",
     "GlassBlurLabel": "유리 흐림",
     "GlassSaturationLabel": "유리 채도",

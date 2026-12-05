@@ -310,6 +310,9 @@ pub struct ScrollMetrics {
     pub(crate) shell_start_x: f32,
     pub(crate) apps_start_x: f32,
     pub(crate) right_anchor_x: f32,
+    /// Extra shift of the widgets and trailing group past the apps
+    /// (`DockContentAlignment::Split`); `0` for every other alignment.
+    pub(crate) widgets_shift: f32,
     pub(crate) can_scroll_left: bool,
     pub(crate) can_scroll_right: bool,
 }
@@ -358,9 +361,10 @@ pub(crate) fn compute_scroll_metrics_with_edge_pad(
     // only the trailing anchor split the slack into a bogus gap between the
     // last widget and the trail divider plus a second gap right of the Recycle
     // Bin. A content-fitted pill has no slack, so Start stays at the inner
-    // edge there; a scrolling strip always starts at the edge.
-    let strip_shift = if max_scroll > 0.5 {
-        0.0
+    // edge there; a scrolling strip always starts at the edge. `Split`
+    // instead puts the slack between the apps and the widgets group.
+    let (strip_shift, widgets_shift) = if max_scroll > 0.5 {
+        (0.0, 0.0)
     } else {
         content_alignment_offset(vp_w, content_w, alignment)
     };
@@ -369,7 +373,7 @@ pub(crate) fn compute_scroll_metrics_with_edge_pad(
     let right_anchor_x = if max_scroll > 0.5 {
         vp_left + content_w - edge_pad - offset
     } else {
-        (vp_left + content_w - edge_pad + strip_shift).min(vp_right - edge_pad)
+        (vp_left + content_w - edge_pad + strip_shift + widgets_shift).min(vp_right - edge_pad)
     };
     ScrollMetrics {
         vp_left,
@@ -379,6 +383,7 @@ pub(crate) fn compute_scroll_metrics_with_edge_pad(
         shell_start_x,
         apps_start_x,
         right_anchor_x,
+        widgets_shift,
         can_scroll_left: max_scroll > 0.5 && offset > 1.0,
         can_scroll_right: max_scroll > 0.5 && offset < max_scroll - 1.0,
     }

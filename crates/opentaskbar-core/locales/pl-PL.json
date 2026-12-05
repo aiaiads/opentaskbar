@@ -639,6 +639,7 @@
     "ContentAlignStart": "Początek",
     "ContentAlignCenter": "Środek",
     "ContentAlignEnd": "Koniec",
+    "ContentAlignSplit": "Rozdzielone",
     "PreviewDisabledHint": "Podglądy są wyłączone w ustawieniach",
     "GlassBlurLabel": "Rozmycie szkła",
     "GlassSaturationLabel": "Nasycenie szkła",

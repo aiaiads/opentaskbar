@@ -411,7 +411,7 @@ impl DockState {
             sm.apps_start_x + apps_w,
             apps_w > 0.0,
             self.island_separation(apps_w),
-        )
+        ) + sm.widgets_shift
     }
 
     pub(crate) fn shell_island_spans(

@@ -639,6 +639,7 @@
     "ContentAlignStart": "Inicio",
     "ContentAlignCenter": "Centro",
     "ContentAlignEnd": "Fin",
+    "ContentAlignSplit": "Dividido",
     "PreviewDisabledHint": "Las vistas previas están desactivadas en Ajustes",
     "GlassBlurLabel": "Desenfoque del cristal",
     "GlassSaturationLabel": "Intensidad de color del cristal",
