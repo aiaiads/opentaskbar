@@ -518,9 +518,22 @@ fn filter_and_deduplicate_live_apps(
 /// menu and opens nothing when the app has no such menu.
 #[must_use]
 pub(crate) fn tray_use_custom_menu(settings: &DockSettings) -> bool {
+    extra_flag(settings, "TrayUseCustomMenu")
+}
+
+/// Returns `true` when pinned background apps live only at the top of the
+/// tray flyout (`extra["TrayPinsInFlyoutOnly"] == true`) instead of as icons
+/// beside the tray button. Defaults to `false`.
+#[must_use]
+pub(crate) fn tray_pins_in_flyout_only(settings: &DockSettings) -> bool {
+    extra_flag(settings, "TrayPinsInFlyoutOnly")
+}
+
+/// Boolean `extra` setting, accepting the legacy `"true"` string form.
+fn extra_flag(settings: &DockSettings, key: &str) -> bool {
     settings
         .extra
-        .get("TrayUseCustomMenu")
+        .get(key)
         .and_then(|v| {
             v.as_bool()
                 .or_else(|| v.as_str().map(|s| s.eq_ignore_ascii_case("true")))
@@ -1022,6 +1035,17 @@ pub(super) fn open_background_apps_flyout(
             let path = tray_host::resolve_pin_path(pin).unwrap_or_else(|| pin.trim().to_owned());
             rows.push((path, None, Some(pin.clone())));
         }
+    }
+    if tray_pins_in_flyout_only(settings) {
+        // Pinned rows lead the list (stable, so each group keeps its order).
+        rows.sort_by_key(|(path, _, key)| {
+            !pinned_paths.iter().any(|pin| {
+                tray_host::pin_key_matches_path(pin, path)
+                    || key
+                        .as_deref()
+                        .is_some_and(|key| tray_host::pin_keys_equal(pin, key))
+            })
+        });
     }
     let pinned_spec_for = |index: usize, path: &str| -> Option<&str> {
         let key = rows.get(index).and_then(|(_, _, key)| key.as_deref());

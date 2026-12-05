@@ -726,6 +726,22 @@ impl SettingsView {
                             cx,
                         ),
                     ),
+                    // Pinned background apps: icons beside the tray button (OFF)
+                    // or only at the top of the tray flyout (ON).
+                    self.target_row_desc(
+                        "TrayPinsInFlyoutOnly",
+                        t,
+                        Some("\u{E718}"),
+                        loc::t("TrayPinsInFlyoutOnly"),
+                        loc::t("SettingDescTrayPinsInFlyoutOnly"),
+                        self.extra_bool_switch(
+                            "sw-tray-pins-flyout-only",
+                            t,
+                            "TrayPinsInFlyoutOnly",
+                            false,
+                            cx,
+                        ),
+                    ),
                     self.target_row(
                         "RecycleBin",
                         t,

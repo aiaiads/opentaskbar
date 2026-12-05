@@ -220,7 +220,7 @@ pub fn visible_tray_pin_count(
     slot_count: usize,
     mon_w_dips: f32,
 ) -> usize {
-    if !settings.show_tray_button {
+    if !settings.show_tray_button || tray::tray_pins_in_flyout_only(settings) {
         return 0;
     }
     let base = layout::size_profile(settings).cell;
