@@ -10,6 +10,9 @@ enum SaveMode {
     Replace,
 }
 
+pub(crate) type StepperRead = dyn Fn(&DockSettings) -> i32;
+pub(crate) type StepperWrite = dyn Fn(&mut DockSettings, i32);
+
 fn settings_for_save(
     path: &Path,
     baseline: &DockSettings,
@@ -176,6 +179,9 @@ impl SettingsView {
             save_pending: false,
             save_generation: 0,
             save_task: None,
+            stepper_repeat_generation: 0,
+            stepper_repeat_task: None,
+            stepper_repeat_dirty: false,
             last_live_save: None,
             update_status: String::new(),
             update_release: None,
@@ -271,6 +277,9 @@ impl SettingsView {
 
     fn reload_on_activation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !window.is_window_active() {
+            // Focus loss must stop a held stepper so no repeat timer keeps running in the
+            // background; the accumulated value is persisted once here.
+            self.end_stepper_repeat(cx);
             return;
         }
         // Topology updates are independent of settings.json edits: notify immediately when
@@ -557,6 +566,79 @@ impl SettingsView {
                 }
             });
         }));
+    }
+
+    /// Applies one stepper press immediately and starts an accelerated repeat while
+    /// the button stays held. The repeat task is generation-guarded and cancelled by
+    /// [`Self::end_stepper_repeat`]; values are persisted once on release instead of
+    /// writing every repeat tick.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn begin_stepper_repeat(
+        &mut self,
+        min: i32,
+        max: i32,
+        base_step: i32,
+        kind: crate::ui::components::StepKind,
+        direction: i32,
+        read: std::rc::Rc<StepperRead>,
+        write: std::rc::Rc<StepperWrite>,
+        cx: &mut Context<Self>,
+    ) {
+        let delta = crate::ui::components::step_amount(base_step, kind) * direction.signum();
+        // Replacing the generation cancels any prior hold; dropping the task stops its timer.
+        self.stepper_repeat_generation = self.stepper_repeat_generation.wrapping_add(1);
+        self.stepper_repeat_task = None;
+        let generation = self.stepper_repeat_generation;
+        let current = read(&self.settings);
+        let next = current.saturating_add(delta).clamp(min, max);
+        if next != current {
+            write(&mut self.settings, next);
+            self.stepper_repeat_dirty = true;
+            cx.notify();
+        }
+        if next != current {
+            self.stepper_repeat_task = Some(cx.spawn(async move |this, cx| {
+                let mut tick = 0usize;
+                loop {
+                    cx.background_executor()
+                        .timer(crate::ui::components::repeat_delay(tick))
+                        .await;
+                    tick = tick.saturating_add(1);
+                    let keep_going = this
+                        .update(cx, |view, cx| {
+                            // Keep looping only while the generation guard is current and the value
+                            // still changes (stops immediately at a bound).
+
+                            if view.stepper_repeat_generation != generation {
+                                return false;
+                            }
+                            let current = read(&view.settings);
+                            let next = current.saturating_add(delta).clamp(min, max);
+                            if next == current {
+                                return false;
+                            }
+                            write(&mut view.settings, next);
+                            view.stepper_repeat_dirty = true;
+                            cx.notify();
+                            true
+                        })
+                        .unwrap_or(false);
+                    if !keep_going {
+                        break;
+                    }
+                }
+            }));
+        }
+    }
+
+    /// Stops a press-and-hold repeat and flushes one debounced save for the accumulated edits.
+    pub(crate) fn end_stepper_repeat(&mut self, cx: &mut Context<Self>) {
+        self.stepper_repeat_generation = self.stepper_repeat_generation.wrapping_add(1);
+        self.stepper_repeat_task = None;
+        if self.stepper_repeat_dirty {
+            self.stepper_repeat_dirty = false;
+            self.auto_save(cx);
+        }
     }
 
     /// Save path for the dock sizing sliders. The dock only sees what is on

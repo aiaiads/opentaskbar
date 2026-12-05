@@ -474,8 +474,14 @@ impl SettingsView {
                             }),
                         ),
                     ),
-                    dim_when(
+                    disabled_hint(
+                        SharedString::from("hint-drawer-0"),
+                        t,
                         !adaptive_on,
+                        loc::t_fmt(
+                            "DisabledReasonEnableAbove",
+                            &[&loc::t("MediaAdaptiveBackground")],
+                        ),
                         self.target_row_desc(
                             "MediaAnimatedGradient",
                             t,
@@ -498,8 +504,21 @@ impl SettingsView {
                         ),
                     )
                     .into_any_element(),
-                    dim_when(
+                    disabled_hint(
+                        SharedString::from("hint-drawer-1"),
+                        t,
                         !adaptive_on || !animated_on,
+                        if !adaptive_on {
+                            loc::t_fmt(
+                                "DisabledReasonEnableAbove",
+                                &[&loc::t("MediaAdaptiveBackground")],
+                            )
+                        } else {
+                            loc::t_fmt(
+                                "DisabledReasonEnableAbove",
+                                &[&loc::t("MediaAnimatedGradient")],
+                            )
+                        },
                         self.target_row_desc(
                             "MediaAnimationSpeed",
                             t,
@@ -530,8 +549,14 @@ impl SettingsView {
                         ),
                     )
                     .into_any_element(),
-                    dim_when(
+                    disabled_hint(
+                        SharedString::from("hint-drawer-2"),
+                        t,
                         !adaptive_on,
+                        loc::t_fmt(
+                            "DisabledReasonEnableAbove",
+                            &[&loc::t("MediaAdaptiveBackground")],
+                        ),
                         self.target_row_desc(
                             "MediaColorIntensity",
                             t,
@@ -560,8 +585,21 @@ impl SettingsView {
                         ),
                     )
                     .into_any_element(),
-                    dim_when(
+                    disabled_hint(
+                        SharedString::from("hint-drawer-3"),
+                        t,
                         !adaptive_on || !animated_on,
+                        if !adaptive_on {
+                            loc::t_fmt(
+                                "DisabledReasonEnableAbove",
+                                &[&loc::t("MediaAdaptiveBackground")],
+                            )
+                        } else {
+                            loc::t_fmt(
+                                "DisabledReasonEnableAbove",
+                                &[&loc::t("MediaAnimatedGradient")],
+                            )
+                        },
                         self.target_row_desc(
                             "MediaPauseWhenIdle",
                             t,

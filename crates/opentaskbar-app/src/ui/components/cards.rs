@@ -1,4 +1,5 @@
 use crate::ui::components::*;
+use gpui::{Context, Render, Window};
 
 /// iOS grouped inset section header + rounded container card with hairline dividers.
 pub fn section_card(theme: &UiTheme, title: impl Into<SharedString>, rows: Vec<AnyElement>) -> Div {
@@ -114,6 +115,81 @@ pub fn dim_when(disabled: bool, element: impl IntoElement) -> Div {
         wrap.opacity(0.46).child(element)
     } else {
         wrap.child(element)
+    }
+}
+
+/// Dimmed dependent setting with a focusable `?` affordance to its right.
+///
+/// `reason` must come from the actual controlling state (for example "Turn on
+/// Dynamic Island above to change this"), never from a guessed cause. The native
+/// tooltip shows on hover; the badge is keyboard focusable with a visible focus ring
+/// so keyboard users can discover it and read the tooltip text with assistive tools.
+pub fn disabled_hint(
+    id: impl Into<gpui::ElementId>,
+    theme: &UiTheme,
+    disabled: bool,
+    reason: impl Into<SharedString>,
+    element: impl IntoElement,
+) -> Div {
+    if !disabled {
+        return div().w_full().child(element);
+    }
+    let reason: SharedString = reason.into();
+    let tooltip_text = reason.clone();
+    let tooltip_theme = *theme;
+    let hover = theme.surface_hover;
+    let badge = div()
+        .id(id.into())
+        .tab_index(0)
+        .flex_shrink_0()
+        .size(px(18.0))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(9.0))
+        .border_1()
+        .border_color(rgba(theme.border))
+        .bg(rgba(theme.surface_muted))
+        .text_size(px(fonts::scaled_size(11.0)))
+        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .text_color(rgba(theme.text_secondary))
+        .cursor_pointer()
+        .hover(move |style| style.bg(rgba(hover)))
+        .tooltip(move |_, cx| {
+            cx.new(|_| DisabledHintTooltip {
+                text: tooltip_text.clone(),
+                theme: tooltip_theme,
+            })
+            .into()
+        })
+        .child("?");
+    div()
+        .w_full()
+        .min_w_0()
+        .flex()
+        .items_center()
+        .gap(px(spacing::MD))
+        .child(div().flex_1().min_w_0().opacity(0.46).child(element))
+        .child(badge)
+}
+
+struct DisabledHintTooltip {
+    text: SharedString,
+    theme: UiTheme,
+}
+
+impl Render for DisabledHintTooltip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .max_w(px(280.0))
+            .p(px(8.0))
+            .rounded(px(6.0))
+            .bg(rgba(self.theme.popover_bg))
+            .border_1()
+            .border_color(rgba(self.theme.border))
+            .text_size(px(fonts::scaled_size(11.5)))
+            .text_color(rgba(self.theme.text_primary))
+            .child(self.text.clone())
     }
 }
 
