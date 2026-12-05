@@ -215,6 +215,7 @@ impl Drop for Capture {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct Snapshot {
     view: ID3D11ShaderResourceView,
     pub(super) size: (i32, i32),
@@ -355,6 +356,35 @@ impl Overlay {
         edge: DockEdge,
         progress: f32,
     ) -> Result<bool> {
+        self.draw_impl(gpu, snapshot, rect, target, edge, progress, false)
+    }
+
+    /// First frame of a transition: present without vsync so the overlay is
+    /// guaranteed ready before the window is minimized. A
+    /// `DXGI_ERROR_WAS_STILL_DRAWING` here would otherwise skip the animation.
+    pub(super) fn draw_first(
+        &self,
+        gpu: &Gpu,
+        snapshot: &Snapshot,
+        rect: RECT,
+        target: (i32, i32),
+        edge: DockEdge,
+        progress: f32,
+    ) -> Result<bool> {
+        self.draw_impl(gpu, snapshot, rect, target, edge, progress, true)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_impl(
+        &self,
+        gpu: &Gpu,
+        snapshot: &Snapshot,
+        rect: RECT,
+        target: (i32, i32),
+        edge: DockEdge,
+        progress: f32,
+        first: bool,
+    ) -> Result<bool> {
         let x = |value: i32| (value - self.bounds.left) as f32;
         let y = |value: i32| (value - self.bounds.top) as f32;
         let edge = match edge {
@@ -399,7 +429,15 @@ impl Overlay {
         }
         drop(context);
         // SAFETY: all commands for this buffer were submitted and the overlay owns the swap chain.
-        let status = unsafe { self.swap_chain.Present(1, DXGI_PRESENT_DO_NOT_WAIT) };
+        // The first frame presents without vsync so it cannot be skipped while the
+        // window is still on screen; later frames stay paced by the dock's VSync loop.
+        let status = unsafe {
+            if first {
+                self.swap_chain.Present(0, DXGI_PRESENT(0))
+            } else {
+                self.swap_chain.Present(1, DXGI_PRESENT_DO_NOT_WAIT)
+            }
+        };
         if status == DXGI_ERROR_WAS_STILL_DRAWING {
             return Ok(false);
         }

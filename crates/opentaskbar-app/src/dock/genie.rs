@@ -19,14 +19,12 @@ use windows_sys::Win32::{
     Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute},
     UI::WindowsAndMessaging::{
         GetForegroundWindow, GetWindowDisplayAffinity, GetWindowPlacement,
-        GetWindowThreadProcessId, IsIconic, KillTimer, SW_MINIMIZE, SetTimer, ShowWindow, WDA_NONE,
-        WINDOWPLACEMENT,
+        GetWindowThreadProcessId, IsIconic, SW_MINIMIZE, ShowWindow, WDA_NONE, WINDOWPLACEMENT,
     },
 };
 
-pub(super) const TIMER: usize = 18;
-const PREPARE_LIMIT: Duration = Duration::from_millis(150);
-const TRAVEL: Duration = Duration::from_millis(420);
+const PREPARE_LIMIT: Duration = Duration::from_millis(200);
+const TRAVEL: Duration = Duration::from_millis(360);
 /// How long a minimized window's snapshot can be reused for the restore genie.
 const SNAPSHOT_LIFETIME: Duration = Duration::from_mins(1);
 /// Keep a few windows' snapshots so minimizing several apps in a row does not
@@ -193,6 +191,7 @@ impl Geometry {
     }
 }
 
+#[derive(Clone)]
 struct Image {
     gpu: Arc<Gpu>,
     snapshot: Snapshot,
@@ -314,16 +313,11 @@ fn capture_image(
     Ok(None)
 }
 
-fn timer(dock: usize, interval_ms: u32) -> bool {
-    // SAFETY: the dock HWND belongs to this thread and TIMER is reserved for Genie.
-    unsafe { SetTimer(dock as _, TIMER, interval_ms, None) != 0 }
-}
-
-fn stop_timer(dock: usize) {
-    // SAFETY: this removes only the Genie timer attached to the dock HWND.
-    unsafe {
-        KillTimer(dock as _, TIMER);
-    }
+/// Smoothstep time curve: soft acceleration out of the dock and a soft landing
+/// back into it. Monotonic, so restore (1 -> 0) reverses cleanly.
+fn ease_in_out(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
 }
 
 impl DockState {
@@ -372,20 +366,19 @@ impl DockState {
     }
 
     pub(super) fn cancel_genie(&mut self, finish_pending: bool) {
-        if let Some(transition) = self.genie.take() {
-            stop_timer(self.hwnd);
-            if finish_pending {
-                match transition.stage {
-                    Stage::Capturing { .. } => transition.window.minimize(),
-                    Stage::Restoring { foreground, .. }
-                        if transition.window.live()
-                            && transition.window.minimized()
-                            && foreground == foreground_hwnd() =>
-                    {
-                        super::tracker::activate_window(transition.window.hwnd);
-                    }
-                    _ => {}
+        if let Some(transition) = self.genie.take()
+            && finish_pending
+        {
+            match transition.stage {
+                Stage::Capturing { .. } => transition.window.minimize(),
+                Stage::Restoring { foreground, .. }
+                    if transition.window.live()
+                        && transition.window.minimized()
+                        && foreground == foreground_hwnd() =>
+                {
+                    super::tracker::activate_window(transition.window.hwnd);
                 }
+                _ => {}
             }
         }
     }
@@ -460,7 +453,6 @@ impl DockState {
             return true;
         }
         self.genie.take();
-        stop_timer(self.hwnd);
         let now = Instant::now();
         let stage = if window.minimized() {
             let Some(CachedImage { image, expires, .. }) =
@@ -515,15 +507,15 @@ impl DockState {
                 deadline,
             }
         };
-        if !timer(self.hwnd, 10) {
-            opentaskbar_core::log::warn("Genie: could not start animation timer");
-            return false;
-        }
         self.genie = Some(Transition {
             window,
             monitor,
             stage,
         });
+        // Drive frames from the dock's VSync producer (DwmFlush / monitor refresh
+        // rate) instead of a fixed 10 ms timer.
+        self.last_frame.get_or_insert(now);
+        self.set_animating(true);
         true
     }
 
@@ -534,11 +526,9 @@ impl DockState {
             stage,
         }) = self.genie.take()
         else {
-            stop_timer(self.hwnd);
             return;
         };
         if !window.live() || self.genie_monitor() != monitor {
-            stop_timer(self.hwnd);
             return;
         }
         if !self.genie_enabled() {
@@ -551,24 +541,28 @@ impl DockState {
             return;
         }
         let now = Instant::now();
+        let was_capturing = matches!(stage, Stage::Capturing { .. });
         match step(window, stage, now) {
             Ok(Some(Stage::Cached { image, expires })) => {
                 // Park the snapshot per window; the next restore of this window
                 // can animate from it even if other apps were minimized since.
                 self.cache_image(window, monitor, image, expires);
-                stop_timer(self.hwnd);
             }
             Ok(Some(stage)) => {
+                if was_capturing && let Stage::Minimizing { image, .. } = &stage {
+                    // Cache when the minimize starts, so restoring during the
+                    // animation still finds a snapshot.
+                    self.cache_image(window, monitor, image.clone(), now + SNAPSHOT_LIFETIME);
+                }
                 self.genie = Some(Transition {
                     window,
                     monitor,
                     stage,
                 });
             }
-            Ok(None) => stop_timer(self.hwnd),
+            Ok(None) => {}
             Err(error) => {
                 log_error("rendering transition", &error);
-                stop_timer(self.hwnd);
                 if matches!(
                     error.code(),
                     DXGI_ERROR_DEVICE_REMOVED | DXGI_ERROR_DEVICE_RESET
@@ -603,17 +597,17 @@ fn step(window: Window, stage: Stage, now: Instant) -> windows::core::Result<Opt
             match result.try_recv() {
                 Ok(Ok(Some(image))) => {
                     let rect = geometry.rect;
-                    let size = (rect.right - rect.left, rect.bottom - rect.top);
-                    if image.snapshot.size != size
-                        || window.normal_position() != Some(image.normal_position)
-                    {
+                    // The shader samples normalised UVs, so a snapshot that is a
+                    // pixel or two off the frame bounds is scaled instead of
+                    // dropping the whole animation.
+                    if window.normal_position() != Some(image.normal_position) {
                         window.minimize();
                         return Ok(None);
                     }
                     let first_frame =
                         Overlay::new(&image.gpu, geometry.surface()).and_then(|overlay| {
                             overlay
-                                .draw(
+                                .draw_first(
                                     &image.gpu,
                                     &image.snapshot,
                                     rect,
@@ -680,7 +674,7 @@ fn step(window: Window, stage: Stage, now: Instant) -> windows::core::Result<Opt
                     expires: now + SNAPSHOT_LIFETIME,
                 }));
             }
-            let progress = (now - start).as_secs_f32() / TRAVEL.as_secs_f32();
+            let progress = ease_in_out((now - start).as_secs_f32() / TRAVEL.as_secs_f32());
             overlay.draw(
                 &image.gpu,
                 &image.snapshot,
@@ -712,7 +706,7 @@ fn step(window: Window, stage: Stage, now: Instant) -> windows::core::Result<Opt
                 super::tracker::activate_window(window.hwnd);
                 return Ok(None);
             }
-            let progress = 1.0 - elapsed.as_secs_f32() / TRAVEL.as_secs_f32();
+            let progress = 1.0 - ease_in_out(elapsed.as_secs_f32() / TRAVEL.as_secs_f32());
             match overlay.draw(
                 &image.gpu,
                 &image.snapshot,

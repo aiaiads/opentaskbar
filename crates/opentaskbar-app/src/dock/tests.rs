@@ -922,7 +922,6 @@ fn dock_timer_ids_are_unique() {
         TIMER_WINDOW_CREATION,
         TIMER_CLOCK_SECOND,
         TIMER_FULLSCREEN_RECHECK,
-        genie::TIMER,
     ];
     assert_eq!(
         ids.len(),

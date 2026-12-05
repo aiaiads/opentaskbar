@@ -499,15 +499,18 @@ pub unsafe extern "system" fn wnd_proc(
                 return 0;
             }
             let now = Instant::now();
-            if !state.is_animating() && !state.has_pending_motion(now) {
+            if state.genie.is_none() && !state.is_animating() && !state.has_pending_motion(now) {
                 return 0;
             }
             let moving = state.step_animations(now);
+            if state.genie.is_some() {
+                state.tick_genie();
+            }
             let effective = effective_animations_enabled(
                 state.settings.animations_enabled,
                 state.settings.focus_mode,
             );
-            if !vsync_tick_allowed(effective, moving) {
+            if !vsync_tick_allowed(effective, moving || state.genie.is_some()) {
                 // Park BEFORE submitting the final snapped frame so `sync_rect_quantized`
                 // sees `is_animating() == false` and snaps glass surfaces cleanly once.
                 state.set_animating(false);
@@ -787,10 +790,6 @@ pub unsafe extern "system" fn wnd_proc(
                 state.resync_foreground_after_session();
                 state.update_suspension_state(false, state.display_off);
             }
-            0
-        }
-        WM_TIMER if wparam == super::super::genie::TIMER => {
-            state.tick_genie();
             0
         }
         WM_TIMER if wparam == TIMER_HOTKEY_CAPTURE => {
@@ -1919,7 +1918,7 @@ impl DockState {
             pins::launch_app(launch_path, hwnds.first().copied(), false);
         } else if hwnds.len() > 1 && is_foreground {
             tracker::cycle_windows(&hwnds, false);
-        } else if !tracker::activate_or_toggle_verified(&identities, self.keyboard_target_hwnd) {
+        } else if !self.activate_dock_windows(idx, &identities) {
             pins::launch_app(launch_path, hwnds.first().copied(), false);
         }
         // Remember the activated app so a second hotkey press toggles it even
