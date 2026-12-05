@@ -3525,6 +3525,7 @@ fn collapsed_ai_chip_reports_the_five_hour_limit() {
     assert_eq!(caption, "30d");
 
     let clock = dcomp::WidgetChipSpec::Clock {
+        sky_time: crate::dock::dynamic_island::SkyTime::default(),
         time: String::new(),
         date: String::new(),
         weekday: String::new(),
@@ -3965,4 +3966,23 @@ fn shell_button_colors_are_independent_and_fall_back_to_the_theme() {
     assert_eq!(start, Some((0xff, 0x88, 0x00, 0xff)));
     assert!(shell_button_color(&settings, ShellButton::Search).is_none());
     assert!(shell_button_color(&settings, ShellButton::TaskView).is_none());
+}
+
+#[test]
+fn dock_surface_key_tracks_quarter_hours_and_visible_clock_seconds_independently() {
+    use crate::dock::dynamic_island::SkyTime;
+    let key = |minutes, time: &str| {
+        let spec = dcomp::WidgetChipSpec::Clock {
+            sky_time: SkyTime::from_minutes(minutes),
+            time: time.to_owned(),
+            date: String::new(),
+            weekday: String::new(),
+        };
+        let mut key = String::new();
+        spec.write_cache_key(&mut key);
+        key
+    };
+    assert_eq!(key(600, "10:00"), key(614, "10:00"));
+    assert_ne!(key(614, "10:00"), key(615, "10:00"));
+    assert_ne!(key(600, "10:00:00"), key(600, "10:00:01"));
 }

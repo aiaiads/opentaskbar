@@ -95,6 +95,20 @@ pub fn forced_colors_enabled() -> bool {
     hc.dwFlags & HCF_HIGHCONTRASTON != 0
 }
 
+/// Opaque text/background pair selected by the current Windows contrast theme.
+pub fn forced_window_colors() -> Option<(crate::design::Rgb, crate::design::Rgb)> {
+    use windows_sys::Win32::Graphics::Gdi::{COLOR_WINDOW, COLOR_WINDOWTEXT, GetSysColor};
+    if !forced_colors_enabled() {
+        return None;
+    }
+    let rgb = |index| {
+        // SAFETY: both callers supply valid system color indices, with no pointer arguments.
+        let [r, g, b, _] = unsafe { GetSysColor(index) }.to_le_bytes();
+        (r, g, b)
+    };
+    Some((rgb(COLOR_WINDOWTEXT), rgb(COLOR_WINDOW)))
+}
+
 const MENU_SEARCH: u32 = 999;
 const MENU_FOCUS_MODE: u32 = 998;
 const MENU_SETTINGS: u32 = 1000;

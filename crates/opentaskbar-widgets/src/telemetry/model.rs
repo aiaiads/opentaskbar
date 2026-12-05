@@ -388,6 +388,13 @@ pub fn calendar_leading_blanks(first_day_of_week: u32, weekday_of_first: u32) ->
     (weekday_of_first + 7 - first_day_of_week % 7) % 7
 }
 
+pub fn local_minutes_of_day() -> u32 {
+    let mut time = SYSTEMTIME::default();
+    // SAFETY: GetLocalTime initializes the writable SYSTEMTIME on the stack.
+    unsafe { GetLocalTime(&mut time) };
+    u32::from(time.wHour) * 60 + u32::from(time.wMinute)
+}
+
 pub fn local_clock_info() -> LocalClockInfo {
     let mut lt: SYSTEMTIME = unsafe { std::mem::zeroed() };
     let mut ut: SYSTEMTIME = unsafe { std::mem::zeroed() };

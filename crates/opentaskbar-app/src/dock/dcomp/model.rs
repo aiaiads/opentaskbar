@@ -226,12 +226,14 @@ pub struct SystemStatColumn {
 pub enum WidgetChipSpec {
     /// `ClockWidget.xaml`: `[ClockIcon 15px] [15px Bold Time] [11.5px Date / 10.5px Weekday]`
     Clock {
+        sky_time: crate::dock::dynamic_island::SkyTime,
         time: String,
         date: String,
         weekday: String,
     },
     /// `WeatherWidget.cs`: `[Icon 20px] [18px Bold Temp] [Place / Condition] | [Today / High/Low]` or unavailable text
     Weather {
+        sky_time: crate::dock::dynamic_island::SkyTime,
         available: bool,
         icon_color: Rgb,
         kind: crate::widgets::WeatherKind,
@@ -375,6 +377,25 @@ pub struct ChipCollapse<'a> {
 }
 
 impl WidgetChipSpec {
+    pub fn atmosphere(&self) -> Option<crate::dock::dynamic_island::SurfaceAtmosphere> {
+        use crate::dock::dynamic_island::SurfaceAtmosphere;
+        match self {
+            Self::Clock { sky_time, .. } => Some(SurfaceAtmosphere::Clock(*sky_time)),
+            Self::Weather {
+                available: true,
+                kind,
+                sky_time,
+                ..
+            } => Some(SurfaceAtmosphere::Weather(*kind, *sky_time)),
+            Self::Prayer {
+                available: true,
+                period,
+                ..
+            } => period.map(SurfaceAtmosphere::Prayer),
+            _ => None,
+        }
+    }
+
     pub(crate) fn write_dock_surface_key(
         &self,
         out: &mut String,
@@ -385,6 +406,13 @@ impl WidgetChipSpec {
         chrome: ChipChrome,
     ) {
         self.write_cache_key(out);
+        if matches!(
+            self,
+            Self::Clock { .. } | Self::Weather { .. } | Self::Prayer { .. }
+        ) && let Some(colors) = crate::platform::win32::forced_window_colors()
+        {
+            let _ = write!(out, "|hc={colors:?}");
+        }
         let _ = write!(
             out,
             "|{width:.1}|{height:.1}|{is_dark}|{border_rgb:?}|{border_width}|{interaction:?}|{chrome:?}",
@@ -469,6 +497,7 @@ impl WidgetChipSpec {
                 time,
                 date,
                 weekday,
+                ..
             } => vec![
                 line("WidgetDetailTime", time.clone()),
                 line("WidgetDate", date.clone()),
