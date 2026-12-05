@@ -597,6 +597,9 @@ pub unsafe extern "system" fn win_key_hook(code: i32, wparam: WPARAM, lparam: LP
         // Volume keys -> Dynamic Island Volume HUD (suppresses Windows OSD). Injected keys are
         // included: keyboard volume knobs are often driven by vendor software that injects
         // them, and OpenTaskbar itself never injects volume keys, so this cannot loop.
+        // Trade-off: a tool that changes the endpoint through Core Audio *and* injects the
+        // key as a notification gets one extra step from us. Skipping injected keys instead
+        // would drop the HUD for vendor knobs, which is the delay this hook exists to fix.
         if is_key_down && REPLACE_VOLUME_OSD.load(Ordering::Relaxed) {
             let volume_action = match info.vk_code {
                 VK_VOLUME_MUTE_CODE => Some(VOLUME_KEY_MUTE),

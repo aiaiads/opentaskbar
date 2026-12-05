@@ -14,6 +14,11 @@
 //!
 //! The tap window runs on its own thread, so neither a slow Explorer nor an app's call can
 //! stall the dock UI; the dock reads the recorded overlays through a shared store.
+//!
+//! Limitation: an app that created its `ITaskbarList` object before the tap installed keeps
+//! sending to the band address it captured at creation time, so the tap never sees those
+//! calls. The overlay appears once the app re-creates the object (typically after the app or
+//! Explorer restarts). Existing objects cannot be redirected without injecting into the app.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
