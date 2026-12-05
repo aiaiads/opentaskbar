@@ -750,7 +750,7 @@ impl DockSettings {
     }
 
     pub fn clipboard_max_items(&self) -> usize {
-        self.extra_usize_clamped("ClipboardMaxItems", 15, 5, 50)
+        self.extra_usize_clamped("ClipboardMaxItems", 50, 5, 50)
     }
 
     pub fn set_clipboard_max_items(&mut self, max_items: usize) {
@@ -763,6 +763,32 @@ impl DockSettings {
 
     pub fn set_clipboard_ignore_sensitive(&mut self, enabled: bool) {
         self.set_extra_bool("ClipboardIgnoreSensitive", enabled);
+    }
+
+    pub fn clipboard_retention_days(&self) -> u32 {
+        self.extra_u32_clamped("ClipboardRetentionDays", 7, 1, 30)
+    }
+
+    pub fn set_clipboard_retention_days(&mut self, days: u32) {
+        self.set_extra_u32_clamped("ClipboardRetentionDays", days, 1, 30);
+    }
+
+    pub fn clipboard_excluded_apps(&self) -> Vec<String> {
+        self.extra_string_list("ClipboardExcludedApps")
+            .into_iter()
+            .filter(|name| valid_clipboard_executable_name(name))
+            .take(64)
+            .collect()
+    }
+
+    pub fn set_clipboard_excluded_apps(&mut self, apps: Vec<String>) {
+        self.set_extra_string_list(
+            "ClipboardExcludedApps",
+            apps.into_iter()
+                .filter(|name| valid_clipboard_executable_name(name))
+                .take(64)
+                .collect(),
+        );
     }
 
     // ---- N5 Smart OCR & Screenshot ----
@@ -1138,6 +1164,15 @@ impl DockSettings {
             self.enabled_widgets.retain(|w| !is_same(w));
         }
     }
+}
+
+fn valid_clipboard_executable_name(name: &str) -> bool {
+    let name = name.trim();
+    !name.is_empty()
+        && name.chars().count() <= 260
+        && !name.chars().any(char::is_control)
+        && !name.contains('/')
+        && !name.contains('\\')
 }
 
 impl DockSettings {

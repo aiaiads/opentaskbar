@@ -164,3 +164,77 @@ fn file_drop_specs_use_only_saved_references_and_enforce_configured_limits() {
         path.parent().expect("temporary directory"),
     ));
 }
+
+#[test]
+fn clipboard_history_requires_consent_and_filters_saved_entries() {
+    let path = temp_store_path();
+    let mut store = LocalWidgetStore::at(path.clone());
+    store.ensure_loaded();
+
+    let paused = clipboard_history_spec(&store, &ClipboardHistoryView::default(), false, true);
+    assert!(paused.blocks.iter().any(|block| matches!(
+        block,
+        FlyoutBlock::Paragraph(text)
+            if text == &opentaskbar_core::i18n::t("ClipboardConsentQuestion")
+    )));
+    assert!(paused.blocks.iter().any(|block| matches!(
+        block,
+        FlyoutBlock::ButtonBar(buttons)
+            if buttons.iter().any(|(id, _, _)| *id == CLIPBOARD_ENABLE_ID)
+    )));
+    assert!(
+        !paused
+            .blocks
+            .iter()
+            .any(|block| matches!(block, FlyoutBlock::ActionRow { .. }))
+    );
+
+    store
+        .transact(|data| {
+            data.add_clipboard_entry(
+                ClipboardEntryContent::Text("Rust project notes".to_owned()),
+                Some("editor.exe".to_owned()),
+                1,
+                50,
+            )?;
+            data.add_clipboard_entry(
+                ClipboardEntryContent::Text("Dinner recipe".to_owned()),
+                Some("browser.exe".to_owned()),
+                2,
+                50,
+            )?;
+            Ok(())
+        })
+        .expect("clipboard items should persist locally");
+
+    let mut view = ClipboardHistoryView {
+        search: "rust".to_owned(),
+        ..ClipboardHistoryView::default()
+    };
+    let filtered = clipboard_history_spec(&store, &view, true, true);
+    assert!(filtered.blocks.iter().any(|block| matches!(
+        block,
+        FlyoutBlock::ActionRow { title, .. } if title == "Rust project notes"
+    )));
+    assert!(!filtered.blocks.iter().any(|block| matches!(
+        block,
+        FlyoutBlock::ActionRow { title, .. } if title == "Dinner recipe"
+    )));
+
+    view.confirm_clear = true;
+    let confirm = clipboard_history_spec(&store, &view, true, true);
+    assert!(confirm.blocks.iter().any(|block| matches!(
+        block,
+        FlyoutBlock::Note(text)
+            if text == &opentaskbar_core::i18n::t("ClipboardClearConfirm")
+    )));
+    assert!(confirm.blocks.iter().any(|block| matches!(
+        block,
+        FlyoutBlock::ButtonBar(buttons)
+            if buttons.iter().any(|(id, _, _)| *id == CLIPBOARD_CANCEL_CLEAR_ID)
+    )));
+
+    drop(fs::remove_dir_all(
+        path.parent().expect("temporary directory"),
+    ));
+}

@@ -838,6 +838,27 @@ impl WidgetRuntime {
                     bottom: summary.1,
                 }
             }
+            "clipboardhistory" => {
+                let summary = self.local_widget_store.lock().map_or_else(
+                    |_| ("!".to_owned(), loc::t("LocalWidgetDataError"), true),
+                    |store| {
+                        local_widgets::clipboard_history_chip_text(
+                            &store,
+                            settings.clipboard_history_enabled(),
+                        )
+                    },
+                );
+                WidgetChipSpec::Simple {
+                    icon: WidgetIcon::Glyph(0xE8C8),
+                    icon_color: if summary.2 {
+                        pal.danger
+                    } else {
+                        pal.widget_accent
+                    },
+                    top: summary.0,
+                    bottom: summary.1,
+                }
+            }
             "keyboard" => WidgetChipSpec::Keyboard {
                 code: self.current_keyboard_code(),
             },
@@ -870,7 +891,6 @@ impl WidgetRuntime {
             },
         }
     }
-
     /// Concise reference-style tooltip above each hovered widget.
     /// Per-frame accessor. The expensive path (COM device name, disk queries, file checks)
     /// runs at most twice per second for the same sub-button instead of on every VSync.
@@ -978,6 +998,16 @@ impl WidgetRuntime {
                         setting_bool(settings, "QuickNotesShowTitle", true),
                     );
                     format!("{label} · {value}")
+                },
+            ),
+            "clipboardhistory" => self.local_widget_store.lock().map_or_else(
+                |_| loc::t("LocalWidgetDataError"),
+                |store| {
+                    let (count, summary, _) = local_widgets::clipboard_history_chip_text(
+                        &store,
+                        settings.clipboard_history_enabled(),
+                    );
+                    format!("{summary} · {count}")
                 },
             ),
             "audio" => {
@@ -1295,8 +1325,8 @@ impl WidgetRuntime {
                 DirectClickOutcome::Handled
             }
             "clock" | "audio" | "weather" | "dayprogress" | "stats" | "netspeed" | "storage"
-            | "keyboard" | "stacks" | "groups" | "clipboard" | "shelf" | "todo" | "quicknotes"
-            | "filedrop" | "prayer" => DirectClickOutcome::OpenFlyout,
+            | "keyboard" | "stacks" | "groups" | "clipboard" | "clipboardhistory" | "shelf"
+            | "todo" | "quicknotes" | "filedrop" | "prayer" => DirectClickOutcome::OpenFlyout,
             _ => DirectClickOutcome::Handled,
         }
     }

@@ -150,7 +150,7 @@ impl WidgetRuntime {
         }
 
         let id = canonical_widget_id(id);
-        if matches!(id, "quicknotes" | "todo" | "filedrop")
+        if matches!(id, "quicknotes" | "todo" | "filedrop" | "clipboardhistory")
             && let Ok(mut store) = self.local_widget_store.lock()
         {
             store.ensure_loaded();
@@ -662,6 +662,212 @@ impl WidgetRuntime {
                         init.clone()
                     }),
                 });
+            }
+            "clipboardhistory" => {
+                let mut settings_changed = false;
+                let mut view = local_widgets::ClipboardHistoryView::default();
+                let init = if let Ok(mut store) = self.local_widget_store.lock() {
+                    local_widgets::open_clipboard_history_spec(
+                        &mut store,
+                        &view,
+                        settings.clipboard_history_enabled(),
+                        settings.clipboard_retention_days(),
+                        is_dark,
+                    )
+                } else {
+                    FlyoutSpec {
+                        atmosphere: None,
+                        title: loc::t("WidgetClipboard"),
+                        subtitle: None,
+                        width_dips: 440.0,
+                        blocks: vec![FlyoutBlock::Note(loc::t("LocalWidgetDataError"))],
+                    }
+                };
+                show_live!("clipboardhistory", init.clone(), |ev| match ev {
+                    LiveEvent::TextChange { id, text }
+                        if id == local_widgets::CLIPBOARD_SEARCH_ID =>
+                    {
+                        view.search = text.chars().take(120).collect();
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::clipboard_history_spec(
+                                &store,
+                                &view,
+                                settings.clipboard_history_enabled(),
+                                is_dark,
+                            )
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::TextCommit { id, text }
+                        if id == local_widgets::CLIPBOARD_SEARCH_ID =>
+                    {
+                        view.search = text.chars().take(120).collect();
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::clipboard_history_spec(
+                                &store,
+                                &view,
+                                settings.clipboard_history_enabled(),
+                                is_dark,
+                            )
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(local_widgets::CLIPBOARD_ENABLE_ID) => {
+                        if !settings.clipboard_history_enabled() {
+                            settings.set_clipboard_history_enabled(true);
+                            settings_changed = true;
+                        }
+                        LiveOutcome::Close
+                    }
+                    LiveEvent::Click(local_widgets::CLIPBOARD_CANCEL_CLEAR_ID)
+                        if !settings.clipboard_history_enabled() =>
+                        LiveOutcome::Close,
+                    LiveEvent::Click(local_widgets::CLIPBOARD_CANCEL_CLEAR_ID) => {
+                        view.confirm_clear = false;
+                        view.message_key = None;
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::clipboard_history_spec(
+                                &store,
+                                &view,
+                                settings.clipboard_history_enabled(),
+                                is_dark,
+                            )
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(local_widgets::CLIPBOARD_CLEAR_ID) => {
+                        view.confirm_clear = true;
+                        view.message_key = None;
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::clipboard_history_spec(
+                                &store,
+                                &view,
+                                settings.clipboard_history_enabled(),
+                                is_dark,
+                            )
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(local_widgets::CLIPBOARD_CONFIRM_CLEAR_ID) => {
+                        let result = self
+                            .local_widget_store
+                            .lock()
+                            .map_err(|_| std::io::Error::other("local widget data lock poisoned"))
+                            .and_then(|mut store| {
+                                store.transact(|data| {
+                                    data.clear_clipboard_history();
+                                    Ok(())
+                                })
+                            });
+                        view.confirm_clear = false;
+                        view.message_key = Some(if result.is_ok() {
+                            "ClipboardCleared"
+                        } else {
+                            "LocalWidgetDataError"
+                        });
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::clipboard_history_spec(
+                                &store,
+                                &view,
+                                settings.clipboard_history_enabled(),
+                                is_dark,
+                            )
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(id)
+                        if (local_widgets::CLIPBOARD_PIN_BASE
+                            ..local_widgets::CLIPBOARD_PIN_BASE + 10)
+                            .contains(&id) =>
+                    {
+                        let index = (id - local_widgets::CLIPBOARD_PIN_BASE) as usize;
+                        let result = self
+                            .local_widget_store
+                            .lock()
+                            .map_err(|_| std::io::Error::other("local widget data lock poisoned"))
+                            .and_then(|mut store| {
+                                let (entry_id, _, pinned) =
+                                    local_widgets::clipboard_entry_at(&store, index, &view.search)?;
+                                store.transact(|data| {
+                                    data.set_clipboard_entry_pinned(entry_id, !pinned)
+                                })
+                            });
+                        view.message_key = result.is_err().then_some("LocalWidgetDataError");
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::clipboard_history_spec(
+                                &store,
+                                &view,
+                                settings.clipboard_history_enabled(),
+                                is_dark,
+                            )
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(id)
+                        if (local_widgets::CLIPBOARD_COPY_BASE
+                            ..local_widgets::CLIPBOARD_COPY_BASE + 10)
+                            .contains(&id) =>
+                    {
+                        let index = (id - local_widgets::CLIPBOARD_COPY_BASE) as usize;
+                        let content = self
+                            .local_widget_store
+                            .lock()
+                            .map_err(|_| std::io::Error::other("local widget data lock poisoned"))
+                            .and_then(|store| {
+                                local_widgets::clipboard_entry_at(&store, index, &view.search)
+                                    .map(|(_, content, _)| content)
+                            });
+                        let owner = owner_hwnd as _;
+                        if content.is_ok_and(|content| {
+                            crate::dock::clipboard_history::write_clipboard_entry(owner, &content)
+                        }) {
+                            LiveOutcome::Close
+                        } else {
+                            view.message_key = Some("ErrorClipboardCopy");
+                            LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                                local_widgets::clipboard_history_spec(
+                                    &store,
+                                    &view,
+                                    settings.clipboard_history_enabled(),
+                                    is_dark,
+                                )
+                            } else {
+                                init.clone()
+                            })
+                        }
+                    }
+                    LiveEvent::Click(local_widgets::CLIPBOARD_RETRY_ID) => {
+                        if let Ok(mut store) = self.local_widget_store.lock() {
+                            store.retry();
+                            LiveOutcome::Update(local_widgets::open_clipboard_history_spec(
+                                &mut store,
+                                &view,
+                                settings.clipboard_history_enabled(),
+                                settings.clipboard_retention_days(),
+                                is_dark,
+                            ))
+                        } else {
+                            LiveOutcome::Update(init.clone())
+                        }
+                    }
+                    _ => LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                        local_widgets::clipboard_history_spec(
+                            &store,
+                            &view,
+                            settings.clipboard_history_enabled(),
+                            is_dark,
+                        )
+                    } else {
+                        init.clone()
+                    }),
+                });
+                return Self::flyout_settings_changed("clipboardhistory", settings_changed);
             }
             "filedrop" => {
                 let mut view = local_widgets::FileDropView::default();

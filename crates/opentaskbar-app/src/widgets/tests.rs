@@ -28,6 +28,7 @@ const EXPECTED_BUILTIN_CATALOG_WIDGETS: &[(&str, &str)] = &[
     ("quicknotes", "Productivity"),
     ("todo", "Productivity"),
     ("filedrop", "Productivity"),
+    ("clipboardhistory", "Productivity"),
 ];
 
 #[test]
@@ -183,6 +184,10 @@ fn hover_does_not_request_settings_reload() {
         false
     ));
     assert!(!WidgetRuntime::flyout_settings_changed("stats", false));
+    assert!(!WidgetRuntime::flyout_settings_changed(
+        "clipboardhistory",
+        false
+    ));
     // Real click/commit paths keep the previous save + live-reload behaviour.
     assert!(WidgetRuntime::flyout_settings_changed(
         "bluetoothbattery",
@@ -190,6 +195,10 @@ fn hover_does_not_request_settings_reload() {
     ));
     assert!(WidgetRuntime::flyout_settings_changed(
         "quicksettings",
+        true
+    ));
+    assert!(WidgetRuntime::flyout_settings_changed(
+        "clipboardhistory",
         true
     ));
     // Widgets without a click-driven settings mutation never request a reload.

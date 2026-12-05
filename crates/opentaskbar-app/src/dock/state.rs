@@ -815,6 +815,7 @@ pub struct DockState {
     pub(crate) last_widget_refresh: Option<Instant>,
     /// Secondary docks either mirror the main strip or reserve a light shelf.
     pub(crate) is_secondary: bool,
+    pub(crate) clipboard_history_listener_registered: bool,
     pub(crate) light_strip: bool,
     pub(crate) appbar_registered: bool,
     /// Reason/tag passed to `appbar::register` so shutdown removes the same
@@ -1423,6 +1424,7 @@ impl DockState {
             window_creation_signaled_at: None,
             last_widget_refresh: None,
             is_secondary,
+            clipboard_history_listener_registered: false,
             light_strip,
             appbar_registered: false,
             appbar_reason: "secondary-light-strip",

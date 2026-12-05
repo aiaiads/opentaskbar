@@ -10,9 +10,13 @@ use serde::{Deserialize, Serialize};
 pub const MAX_QUICK_NOTES: usize = 200;
 pub const MAX_TODO_TASKS: usize = 500;
 pub const MAX_FILE_DROP_ITEMS: usize = 32;
+pub const MAX_CLIPBOARD_HISTORY_ITEMS: usize = 50;
 pub const MAX_TITLE_CHARS: usize = 160;
 pub const MAX_NOTE_BODY_CHARS: usize = 10_000;
 pub const MAX_FILE_PATH_CHARS: usize = 32_767;
+pub const MAX_CLIPBOARD_TEXT_CHARS: usize = 8_192;
+pub const MAX_CLIPBOARD_IMAGE_BASE64_CHARS: usize = 65_536;
+pub const MAX_CLIPBOARD_SOURCE_CHARS: usize = 260;
 const SCHEMA_VERSION: u32 = 1;
 const MAX_DATA_BYTES: u64 = 4 * 1024 * 1024;
 
@@ -49,6 +53,22 @@ pub struct FileDropEntry {
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
+pub enum ClipboardEntryContent {
+    Text(String),
+    PngBase64(String),
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+pub struct ClipboardHistoryEntry {
+    pub id: u64,
+    pub content: ClipboardEntryContent,
+    pub source_app: Option<String>,
+    pub captured_at_unix_ms: u64,
+    pub pinned: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(default)]
 pub struct LocalWidgetData {
     schema_version: u32,
@@ -57,6 +77,7 @@ pub struct LocalWidgetData {
     tasks: Vec<TodoTask>,
     quick_note_draft: Option<QuickNoteDraft>,
     file_drop_entries: Vec<FileDropEntry>,
+    clipboard_history_entries: Vec<ClipboardHistoryEntry>,
 }
 
 impl Default for LocalWidgetData {
@@ -68,6 +89,7 @@ impl Default for LocalWidgetData {
             tasks: Vec::new(),
             quick_note_draft: None,
             file_drop_entries: Vec::new(),
+            clipboard_history_entries: Vec::new(),
         }
     }
 }
@@ -86,6 +108,11 @@ impl LocalWidgetData {
     #[must_use]
     pub fn file_drop_entries(&self) -> &[FileDropEntry] {
         &self.file_drop_entries
+    }
+
+    #[must_use]
+    pub fn clipboard_history_entries(&self) -> &[ClipboardHistoryEntry] {
+        &self.clipboard_history_entries
     }
 
     #[must_use]
@@ -251,6 +278,85 @@ impl LocalWidgetData {
         self.file_drop_entries.clear();
     }
 
+    pub fn add_clipboard_entry(
+        &mut self,
+        content: ClipboardEntryContent,
+        source_app: Option<String>,
+        captured_at_unix_ms: u64,
+        max_items: usize,
+    ) -> io::Result<u64> {
+        validate_clipboard_content(&content).map_err(invalid_input)?;
+        let source_app = valid_clipboard_source(source_app).map_err(invalid_input)?;
+        let max_items = max_items.clamp(1, MAX_CLIPBOARD_HISTORY_ITEMS);
+        if let Some(existing) = self
+            .clipboard_history_entries
+            .iter_mut()
+            .find(|entry| entry.content == content)
+        {
+            existing.source_app = source_app;
+            existing.captured_at_unix_ms = captured_at_unix_ms;
+            return Ok(existing.id);
+        }
+        while self.clipboard_history_entries.len() >= max_items {
+            let Some(oldest_unpinned) = self
+                .clipboard_history_entries
+                .iter()
+                .enumerate()
+                .filter(|(_, entry)| !entry.pinned)
+                .min_by_key(|(_, entry)| entry.captured_at_unix_ms)
+                .map(|(index, _)| index)
+            else {
+                return Err(invalid_input(
+                    "the clipboard history item limit has been reached",
+                ));
+            };
+            self.clipboard_history_entries.remove(oldest_unpinned);
+        }
+        let id = self.allocate_id()?;
+        self.clipboard_history_entries.push(ClipboardHistoryEntry {
+            id,
+            content,
+            source_app,
+            captured_at_unix_ms,
+            pinned: false,
+        });
+        Ok(id)
+    }
+
+    pub fn set_clipboard_entry_pinned(&mut self, id: u64, pinned: bool) -> io::Result<()> {
+        let Some(entry) = self
+            .clipboard_history_entries
+            .iter_mut()
+            .find(|entry| entry.id == id)
+        else {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "clipboard history entry not found",
+            ));
+        };
+        entry.pinned = pinned;
+        Ok(())
+    }
+
+    pub fn delete_clipboard_entry(&mut self, id: u64) -> io::Result<()> {
+        remove_record(
+            &mut self.clipboard_history_entries,
+            id,
+            "clipboard history entry",
+        )
+    }
+
+    pub fn clear_clipboard_history(&mut self) {
+        self.clipboard_history_entries.clear();
+    }
+
+    pub fn prune_clipboard_history(&mut self, now_unix_ms: u64, retention_days: u32) {
+        let retention_ms = u64::from(retention_days.clamp(1, 30)) * 24 * 60 * 60 * 1_000;
+        self.clipboard_history_entries.retain(|entry| {
+            entry.pinned || now_unix_ms.saturating_sub(entry.captured_at_unix_ms) <= retention_ms
+        });
+    }
+
     fn allocate_id(&mut self) -> io::Result<u64> {
         let id = self.next_id;
         self.next_id = id
@@ -266,11 +372,15 @@ impl LocalWidgetData {
         if self.notes.len() > MAX_QUICK_NOTES
             || self.tasks.len() > MAX_TODO_TASKS
             || self.file_drop_entries.len() > MAX_FILE_DROP_ITEMS
+            || self.clipboard_history_entries.len() > MAX_CLIPBOARD_HISTORY_ITEMS
         {
             return Err(invalid_data("local widget data exceeds record limits"));
         }
         let mut ids = HashSet::with_capacity(
-            self.notes.len() + self.tasks.len() + self.file_drop_entries.len(),
+            self.notes.len()
+                + self.tasks.len()
+                + self.file_drop_entries.len()
+                + self.clipboard_history_entries.len(),
         );
         let mut max_id = 0;
         let mut pinned_count = 0;
@@ -289,6 +399,11 @@ impl LocalWidgetData {
         for entry in &self.file_drop_entries {
             validate_record_id(entry.id, &mut ids, &mut max_id)?;
             validate_file_path(&entry.path).map_err(invalid_data)?;
+        }
+        for entry in &self.clipboard_history_entries {
+            validate_record_id(entry.id, &mut ids, &mut max_id)?;
+            validate_clipboard_content(&entry.content).map_err(invalid_data)?;
+            validate_clipboard_source(entry.source_app.as_deref()).map_err(invalid_data)?;
         }
         if let Some(draft) = &self.quick_note_draft {
             if draft.title.chars().count() > MAX_TITLE_CHARS
@@ -401,6 +516,58 @@ fn validate_file_path(path: &str) -> Result<(), &'static str> {
     Ok(())
 }
 
+fn validate_clipboard_content(content: &ClipboardEntryContent) -> Result<(), &'static str> {
+    match content {
+        ClipboardEntryContent::Text(text)
+            if !text.trim().is_empty()
+                && text.chars().count() <= MAX_CLIPBOARD_TEXT_CHARS
+                && !text.chars().any(|ch| ch == '\0') =>
+        {
+            Ok(())
+        }
+        ClipboardEntryContent::PngBase64(value)
+            if value.len() <= MAX_CLIPBOARD_IMAGE_BASE64_CHARS
+                && value.starts_with("iVBORw0KGgo")
+                && value
+                    .bytes()
+                    .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, b'+' | b'/' | b'=')) =>
+        {
+            Ok(())
+        }
+        _ => Err("clipboard content is empty, unsupported, or exceeds the supported length"),
+    }
+}
+
+fn valid_clipboard_source(source: Option<String>) -> Result<Option<String>, &'static str> {
+    let Some(source) = source else {
+        return Ok(None);
+    };
+    let source = source.trim();
+    validate_clipboard_source(Some(source))?;
+    if source.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(source.to_owned()))
+}
+
+fn validate_clipboard_source(source: Option<&str>) -> Result<(), &'static str> {
+    let Some(source) = source else {
+        return Ok(());
+    };
+    let source = source.trim();
+    if source.is_empty() {
+        return Ok(());
+    }
+    if source.chars().count() > MAX_CLIPBOARD_SOURCE_CHARS
+        || source.chars().any(char::is_control)
+        || source.contains('/')
+        || source.contains('\\')
+    {
+        return Err("clipboard source name is invalid");
+    }
+    Ok(())
+}
+
 fn validate_record_id(id: u64, ids: &mut HashSet<u64>, max_id: &mut u64) -> io::Result<()> {
     if id == 0 || !ids.insert(id) {
         return Err(invalid_data(
@@ -442,6 +609,12 @@ impl HasId for TodoTask {
 }
 
 impl HasId for FileDropEntry {
+    fn id(&self) -> u64 {
+        self.id
+    }
+}
+
+impl HasId for ClipboardHistoryEntry {
     fn id(&self) -> u64 {
         self.id
     }

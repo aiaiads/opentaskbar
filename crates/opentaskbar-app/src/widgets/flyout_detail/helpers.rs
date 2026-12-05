@@ -73,6 +73,23 @@ impl WidgetRuntime {
                     )
                 },
             ),
+            "clipboardhistory" => self.local_widget_store.lock().map_or_else(
+                |_| FlyoutSpec {
+                    atmosphere: None,
+                    title: loc::t("WidgetClipboard"),
+                    subtitle: None,
+                    width_dips: 440.0,
+                    blocks: vec![FlyoutBlock::Note(loc::t("LocalWidgetDataError"))],
+                },
+                |store| {
+                    local_widgets::clipboard_history_spec(
+                        &store,
+                        &local_widgets::ClipboardHistoryView::default(),
+                        settings.clipboard_history_enabled(),
+                        is_dark,
+                    )
+                },
+            ),
             _ => FlyoutSpec {
                 atmosphere: None,
                 title: String::new(),
