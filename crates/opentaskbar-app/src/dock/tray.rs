@@ -1206,6 +1206,9 @@ pub(super) fn open_background_apps_flyout(
         blocks,
     };
 
+    // A Pin/Unpin chosen from the native right-click menu is reported back to
+    // the dock exactly like the row's pin button (same `(spec, add)` shape).
+    let mut right_click_pin: Option<(String, bool)> = None;
     let mut handle_right_click = |id: u32| -> bool {
         let Some((index, _)) = decode_app_row_id(id) else {
             return false;
@@ -1221,14 +1224,28 @@ pub(super) fn open_background_apps_flyout(
         // SAFETY: `click_point` is a valid out parameter for the system cursor API.
         unsafe { GetCursorPos(&mut click_point) };
 
-        // 1) The app's own Windows Jump List (the menu shown for its taskbar
-        // button) in a native Win32 menu.
-        if crate::platform::win32::show_app_jump_list_menu(
+        // 1) The app's own Windows Jump List plus the shell footer Windows adds
+        // (Pin/Unpin, Close window), in a native Win32 menu.
+        let pinned = pinned_spec_for(index, &app.exe_path).is_some();
+        let outcome = crate::platform::win32::show_app_jump_list_menu(
             owner_hwnd,
             (app.hwnd != 0).then_some(app.hwnd),
             &app.exe_path,
             click_point,
-        ) {
+            pinned,
+        );
+        if outcome.shown {
+            if outcome.close_window && app.hwnd != 0 {
+                // SAFETY: `app.hwnd` is the app's live top-level window.
+                unsafe {
+                    PostMessageW(app.hwnd as HWND, WM_CLOSE, 0, 0);
+                }
+            }
+            if outcome.toggle_pin {
+                let existing = pinned_spec_for(index, &app.exe_path);
+                let pin_spec = existing.map_or_else(|| app.exe_path.clone(), str::to_owned);
+                right_click_pin = Some((pin_spec, existing.is_none()));
+            }
             return false;
         }
 
@@ -1268,6 +1285,11 @@ pub(super) fn open_background_apps_flyout(
         BorderStyle::from_menu_settings(is_dark, settings),
         FlyoutOptions::tray().with_edge(edge),
     );
+    // A Pin/Unpin from the row's native right-click menu takes precedence over
+    // the primary (left-click) action, matching the row pin button's outcome.
+    if let Some(pin) = right_click_pin {
+        return Some(pin);
+    }
     match action {
         Some(FlyoutAction::Primary(1)) => pins::launch("taskmgr.exe".to_owned()),
         Some(FlyoutAction::Primary(2)) => opentaskbar_shell::taskbar::open_tray_overflow(),

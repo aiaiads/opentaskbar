@@ -1546,20 +1546,36 @@ pub fn show_dock_context_menu_with_entries(
     (chosen, map_context_action(chosen))
 }
 
+/// Outcome of [`show_app_jump_list_menu`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct JumpListMenuOutcome {
+    /// The menu was shown (the app published at least one Jump List entry).
+    pub shown: bool,
+    /// The user picked the shell-style "Close window" item.
+    pub close_window: bool,
+    /// The user picked the shell-style "Pin/Unpin" item.
+    pub toggle_pin: bool,
+}
+
+/// Ids for the shell-added footer items (the app's own commands use small ids).
+const JUMP_MENU_CLOSE: u32 = 0xFF00;
+const JUMP_MENU_PIN: u32 = 0xFF01;
+
 /// Shows the application's own Windows Jump List as a native Win32 menu at
-/// `click_point` and invokes the selected command.
+/// `click_point`, followed by the shell-style footer items Windows adds to the
+/// taskbar menu (Pin/Unpin, Close window), and invokes the selected command.
 ///
-/// This is the menu Windows itself draws for the app's taskbar button, so the
-/// styling is fully native (the dock does not re-render it). Returns `false`
-/// when the app publishes no displayable Jump List, letting the caller decide
-/// what to do instead.
+/// The menu is drawn by Win32 (no dock design). `outcome.shown` is `false` when
+/// the app publishes no displayable Jump List, so the caller can fall back.
 pub fn show_app_jump_list_menu(
     owner_hwnd: usize,
     app_window: Option<usize>,
     app_launch_path: &str,
     click_point: POINT,
-) -> bool {
+    pinned: bool,
+) -> JumpListMenuOutcome {
     use crate::platform::jumplist;
+    let mut outcome = JumpListMenuOutcome::default();
     let window = app_window.unwrap_or(0);
     let launch_path = app_launch_path.to_owned();
     // `read_jump_list` is documented to run on a worker STA. The dock UI thread
@@ -1570,17 +1586,17 @@ pub fn show_app_jump_list_menu(
         .ok()
         .flatten();
     let Some(list) = list else {
-        return false;
+        return outcome;
     };
     if list.groups.iter().all(|group| group.entries.is_empty()) {
         jumplist::release_session(list.session_id);
-        return false;
+        return outcome;
     }
     // SAFETY: standard Win32 menu construction; the handle is destroyed below.
     let menu = unsafe { CreatePopupMenu() };
     if menu.is_null() {
         jumplist::release_session(list.session_id);
-        return false;
+        return outcome;
     }
     let mut commands: Vec<(u32, i32)> = Vec::new();
     let mut next_id = 1u32;
@@ -1611,6 +1627,33 @@ pub fn show_app_jump_list_menu(
         // SAFETY: separator has no text payload.
         unsafe { AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null()) };
     }
+    // Shell-style footer: Windows adds Pin/Unpin and Close window to the taskbar
+    // menu on top of the app's Jump List.
+    // SAFETY: separator has no text payload.
+    unsafe { AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null()) };
+    let pin_label = if pinned {
+        loc::t("Unpin")
+    } else {
+        loc::t("PinApplication")
+    };
+    let pin_label: Vec<u16> = pin_label.encode_utf16().chain(Some(0)).collect();
+    // SAFETY: `pin_label` is NUL-terminated and outlives the call.
+    unsafe { AppendMenuW(menu, MF_STRING, JUMP_MENU_PIN as usize, pin_label.as_ptr()) };
+    if app_window.is_some() {
+        let close_label: Vec<u16> = loc::t("CloseWindow")
+            .encode_utf16()
+            .chain(Some(0))
+            .collect();
+        // SAFETY: `close_label` is NUL-terminated and outlives the call.
+        unsafe {
+            AppendMenuW(
+                menu,
+                MF_STRING,
+                JUMP_MENU_CLOSE as usize,
+                close_label.as_ptr(),
+            )
+        };
+    }
     // The native menu dismisses on an outside click only while its owner is the
     // foreground window; the taskbar-button flow relies on the same contract.
     // SAFETY: `owner_hwnd` is the live dock window.
@@ -1632,13 +1675,19 @@ pub fn show_app_jump_list_menu(
     unsafe { PostMessageW(owner_hwnd as HWND, 0, 0, 0) };
     // SAFETY: `menu` was created above and is no longer used.
     unsafe { DestroyMenu(menu) };
-    if chosen != 0
-        && let Some((_, command)) = commands.iter().find(|(id, _)| *id == chosen as u32)
-    {
-        jumplist::invoke_command(list.session_id, *command, owner_hwnd);
+    match chosen as u32 {
+        JUMP_MENU_PIN => outcome.toggle_pin = true,
+        JUMP_MENU_CLOSE => outcome.close_window = true,
+        id if id != 0 => {
+            if let Some((_, command)) = commands.iter().find(|(cmd, _)| *cmd == id) {
+                jumplist::invoke_command(list.session_id, *command, owner_hwnd);
+            }
+        }
+        _ => {}
     }
     jumplist::release_session(list.session_id);
-    true
+    outcome.shown = true;
+    outcome
 }
 
 #[allow(clippy::too_many_arguments)]
