@@ -18,17 +18,17 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use opentaskbar_shell::tracker::{self, RunningWindow};
-use windows_sys::Win32::Foundation::{CloseHandle, HWND, POINT};
+use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, POINT};
 use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows_sys::Win32::System::Threading::{
     OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, QueryFullProcessImageNameW,
     TerminateProcess,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    AllowSetForegroundWindow, FindWindowExW, GWL_EXSTYLE, GetCursorPos, GetWindowLongPtrW,
-    GetWindowThreadProcessId, IsIconic, IsWindowVisible, MB_ICONWARNING, MB_OK, MessageBoxW,
-    PostMessageW, SW_RESTORE, SW_SHOW, SetForegroundWindow, ShowWindow, WM_APP, WM_CLOSE,
-    WM_CONTEXTMENU, WM_USER, WS_EX_TOOLWINDOW,
+    AllowSetForegroundWindow, EnumWindows, FindWindowExW, GWL_EXSTYLE, GetClassNameW, GetCursorPos,
+    GetWindowLongPtrW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, MB_ICONWARNING, MB_OK,
+    MessageBoxW, PostMessageW, SW_RESTORE, SW_SHOW, SetForegroundWindow, ShowWindow, WM_APP,
+    WM_CLOSE, WM_CONTEXTMENU, WM_USER, WS_EX_TOOLWINDOW,
 };
 
 use crate::platform::tray_host::{self, TrayIconInfo};
@@ -869,9 +869,15 @@ pub(super) fn show_pinned_app_menu(
         (Vec::new(), Vec::new())
     };
     if native_items.is_empty() {
-        // No Win32 menu. A Qt app can still be asked to show its own tray
-        // menu; anything else opens nothing (never OpenTaskBar's own menu).
+        // No Win32 menu. Qt and Electron/Chromium apps can still be asked to
+        // show their own tray menu; anything else opens nothing (never
+        // OpenTaskBar's own menu).
         if pid != 0 && post_qt_tray_context_menu(pid) {
+            return false;
+        }
+        if let Some(app) = app.as_ref()
+            && post_electron_tray_menu(&app.exe_path)
+        {
             return false;
         }
         return false;
@@ -930,6 +936,70 @@ fn post_qt_tray_context_menu(pid: u32) -> bool {
         return unsafe {
             PostMessageW(after, QT_TRAY_CALLBACK_MESSAGE, 0, WM_CONTEXTMENU as isize) != 0
         };
+    }
+}
+
+/// Electron/Chromium tray callback message and the first icon id the host
+/// assigns (`kNotifyIconMessage`, `kBaseIconId + 1` in Electron's source).
+const ELECTRON_TRAY_MESSAGE: u32 = WM_APP + 1;
+const ELECTRON_FIRST_ICON_ID: usize = 3;
+/// `WM_RBUTTONDOWN`: Electron's host treats it as a single right click and pops
+/// the app's own context menu.
+const WM_RBUTTONDOWN_CODE: u32 = 0x0204;
+
+/// Posts a right-click to an Electron/Chromium app's tray host so the app shows
+/// its own native context menu, exactly like clicking its Explorer tray icon.
+/// The host is a hidden window whose class ends in `NotifyIconHostWindow`
+/// (`Electron_NotifyIconHostWindow`, `OwlElectron_…` in forks).
+fn post_electron_tray_menu(exe_path: &str) -> bool {
+    struct Search<'a> {
+        exe_path: &'a str,
+        hwnd: HWND,
+    }
+    unsafe extern "system" fn visit(hwnd: HWND, lparam: LPARAM) -> windows_sys::core::BOOL {
+        // SAFETY: EnumWindows invokes this synchronously while Search is alive.
+        unsafe {
+            let search = &mut *(lparam as *mut Search);
+            let mut class = [0u16; 128];
+            let len = GetClassNameW(hwnd, class.as_mut_ptr(), class.len() as i32);
+            if len <= 0 {
+                return 1;
+            }
+            let class = String::from_utf16_lossy(&class[..len as usize]).to_ascii_lowercase();
+            if !class.contains("notifyiconhostwindow") {
+                return 1;
+            }
+            let mut pid = 0;
+            GetWindowThreadProcessId(hwnd, &mut pid);
+            if pid == 0
+                || process_image_path(pid)
+                    .is_none_or(|path| !path.eq_ignore_ascii_case(search.exe_path))
+            {
+                return 1;
+            }
+            // Let the app's own SetForegroundWindow succeed before its menu opens.
+            AllowSetForegroundWindow(pid);
+            search.hwnd = hwnd;
+            0
+        }
+    }
+    let mut search = Search {
+        exe_path,
+        hwnd: std::ptr::null_mut(),
+    };
+    // SAFETY: the callback only reads window/PID data and writes to `search`.
+    unsafe { EnumWindows(Some(visit), (&raw mut search) as LPARAM) };
+    if search.hwnd.is_null() {
+        return false;
+    }
+    // SAFETY: posting to the app's verified tray host window.
+    unsafe {
+        PostMessageW(
+            search.hwnd,
+            ELECTRON_TRAY_MESSAGE,
+            ELECTRON_FIRST_ICON_ID,
+            WM_RBUTTONDOWN_CODE as isize,
+        ) != 0
     }
 }
 
@@ -1168,11 +1238,13 @@ pub(super) fn open_background_apps_flyout(
                 );
             }
             AppRowMenu::None => {
-                // No Win32 menu: a Qt app can still show its own tray menu;
-                // anything else opens nothing (never OpenTaskBar's own menu).
+                // No Win32 menu: ask Qt and Electron/Chromium apps to show
+                // their own tray menu; anything else opens nothing (never
+                // OpenTaskBar's own menu).
                 if app.pid != 0 {
                     let _ = post_qt_tray_context_menu(app.pid);
                 }
+                let _ = post_electron_tray_menu(&app.exe_path);
             }
         }
         false
