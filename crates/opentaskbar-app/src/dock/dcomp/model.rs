@@ -251,6 +251,18 @@ pub enum WidgetChipSpec {
         stale: bool,
         status: String,
     },
+    /// Kraken Spot close from the latest committed candle.
+    Crypto {
+        icon: WidgetIcon,
+        symbol: String,
+        pair: String,
+        price: Option<String>,
+        change: Option<String>,
+        period: String,
+        change_positive: bool,
+        stale: bool,
+        status: String,
+    },
     /// `PrayerWidget.cs`: atmospheric 6-period dock chip (leading crescent, next prayer
     /// name + local time, muted countdown) or the neutral unconfigured/fetching/failed
     /// state. `period` tints the dock chrome fill/border/motif; Dynamic Island chrome
@@ -556,6 +568,24 @@ impl WidgetChipSpec {
                 }
                 if let Some(change) = change {
                     out.push(line("CurrencyChange", change.clone()));
+                }
+                out.push(line("WidgetDetailStatus", status.clone()));
+                out
+            }
+            Self::Crypto {
+                pair,
+                price,
+                change,
+                period,
+                status,
+                ..
+            } => {
+                let mut out = vec![line("CryptoPair", pair.clone())];
+                if let Some(price) = price {
+                    out.push(line("CryptoPrice", price.clone()));
+                }
+                if let Some(change) = change {
+                    out.push(line("CryptoChange", format!("{change} · {period}")));
                 }
                 out.push(line("WidgetDetailStatus", status.clone()));
                 out

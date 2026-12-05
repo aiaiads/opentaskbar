@@ -4,6 +4,78 @@ use crate::dock::dynamic_island::{SkyTime, SurfaceAtmosphere};
 use crate::widgets::*;
 
 impl WidgetRuntime {
+    pub(crate) fn crypto_spec(display: &CryptoDisplay, is_dark: bool) -> FlyoutSpec {
+        let pal = design::palette(is_dark);
+        let trend_color = if display.change_positive {
+            pal.success
+        } else {
+            pal.danger
+        };
+        let mut blocks = vec![
+            FlyoutBlock::HeroHeader {
+                glyph: 0xe945,
+                glyph_color: pal.widget_accent,
+                title: loc::t("WidgetCrypto"),
+                subtitle: Some(display.pair.clone()),
+                right_value: display.price.clone(),
+            },
+            FlyoutBlock::StatRow {
+                label: loc::t("CryptoSource"),
+                value: "Kraken Spot".to_owned(),
+            },
+        ];
+        if let Some(change) = &display.change {
+            blocks.push(FlyoutBlock::StatRow {
+                label: loc::t("CryptoChange"),
+                value: format!("{change} · {}", display.period_label),
+            });
+        }
+        blocks.push(FlyoutBlock::StatRow {
+            label: loc::t("CryptoAsOf"),
+            value: display
+                .as_of
+                .clone()
+                .unwrap_or_else(|| loc::t(display.status_key)),
+        });
+        if display.history.iter().any(Option::is_some) {
+            blocks.push(FlyoutBlock::HistoryChart {
+                label: loc::t("CryptoHistory"),
+                points: display.history.clone(),
+                accent: trend_color,
+            });
+        } else {
+            blocks.push(FlyoutBlock::Note(loc::t(display.status_key)));
+        }
+        for asset in display
+            .watchlist
+            .iter()
+            .filter(|asset| asset.symbol != display.symbol)
+        {
+            blocks.push(FlyoutBlock::StatRow {
+                label: asset.pair.clone(),
+                value: asset
+                    .price
+                    .clone()
+                    .unwrap_or_else(|| loc::t(asset.status_key)),
+            });
+        }
+        if let Some(retrieved_at) = &display.retrieved_at {
+            blocks.push(FlyoutBlock::Note(retrieved_at.clone()));
+        }
+        blocks.push(FlyoutBlock::ButtonBar(vec![(
+            1,
+            loc::t("AiUsageRefresh"),
+            false,
+        )]));
+        FlyoutSpec {
+            atmosphere: None,
+            title: String::new(),
+            subtitle: None,
+            width_dips: 440.0,
+            blocks,
+        }
+    }
+
     pub(crate) fn currency_spec(display: &CurrencyDisplay, is_dark: bool) -> FlyoutSpec {
         let pal = design::palette(is_dark);
         let mut blocks = vec![

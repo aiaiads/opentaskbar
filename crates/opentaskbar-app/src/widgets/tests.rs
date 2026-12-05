@@ -30,6 +30,7 @@ const EXPECTED_BUILTIN_CATALOG_WIDGETS: &[(&str, &str)] = &[
     ("filedrop", "Productivity"),
     ("clipboardhistory", "Productivity"),
     ("currency", "Finance"),
+    ("crypto", "Finance"),
 ];
 
 #[test]
@@ -1543,6 +1544,85 @@ fn currency_snapshot_is_shared_by_chip_island_and_flyout_without_filling_history
             if label == &opentaskbar_core::i18n::t("WidgetDetailStatus")
                 && value == &opentaskbar_core::i18n::t("CurrencyStale")
     )));
+}
+
+#[test]
+fn crypto_snapshot_is_shared_by_chip_island_and_flyout_with_completed_candles() {
+    let mut runtime = WidgetRuntime::default();
+    let settings = DockSettings::default();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("system time should follow the Unix epoch")
+        .as_secs();
+    let assets = [("BTC", 92_480.0, -1.24), ("ETH", 3_210.0, 2.31)]
+        .map(|(symbol, price, change)| telemetry::CryptoAssetSnapshot {
+            symbol: symbol.to_owned(),
+            pair: format!("{symbol}/USD"),
+            status: telemetry::CryptoAssetStatus::Available,
+            close_price: Some(price),
+            change_percent: Some(change),
+            history: (0..24).map(|index| price - f64::from(index)).collect(),
+            last_closed_at_unix: Some(now),
+        })
+        .to_vec();
+    let mut cache = telemetry::CryptoCache::default();
+    cache.watchlist = settings.crypto_watchlist();
+    cache.quote = settings.crypto_quote();
+    cache.period_hours = settings.crypto_period_hours();
+    cache.status = telemetry::CryptoStatus::Available;
+    cache.snapshot = Some(telemetry::CryptoMarketSnapshot {
+        watchlist: cache.watchlist.clone(),
+        quote: cache.quote.clone(),
+        period_hours: cache.period_hours,
+        retrieved_at_unix_ms: now * 1000,
+        assets,
+    });
+    *runtime.crypto.lock().expect("crypto cache fixture") = cache.clone();
+
+    let display = crypto_display(&cache, &settings);
+    assert_eq!(display.pair, "BTC/USD");
+    assert_eq!(display.price.as_deref(), Some("$92,480"));
+    assert_eq!(display.change.as_deref(), Some("−1.24%"));
+    assert!(!display.change_positive);
+    assert!(!display.stale);
+    let flyout_display = crypto_flyout_display(&cache, &settings);
+    assert_eq!(flyout_display.history.len(), 24);
+    assert_eq!(flyout_display.watchlist.len(), 2);
+    assert_eq!(flyout_display.watchlist[1].pair, "ETH/USD");
+
+    assert!(matches!(
+        runtime.chip_spec("crypto", &settings, false),
+        WidgetChipSpec::Crypto {
+            symbol,
+            pair,
+            price: Some(price),
+            change: Some(_),
+            ..
+        } if symbol == "BTC" && pair == "BTC/USD" && price == "$92,480"
+    ));
+    let island = runtime.island_detail_spec("crypto", &settings);
+    assert_eq!(island.headline, "$92,480");
+    assert_eq!(island.rows.len(), 4);
+
+    let flyout = WidgetRuntime::crypto_spec(&flyout_display, false);
+    assert!(flyout.blocks.iter().any(|block| matches!(
+        block,
+        FlyoutBlock::HistoryChart { points, .. } if points.len() == 24
+    )));
+    assert!(flyout.blocks.iter().any(|block| matches!(
+        block,
+        FlyoutBlock::StatRow { label, value }
+            if label == "ETH/USD" && value == "$3,210"
+    )));
+
+    cache.status = telemetry::CryptoStatus::Stale;
+    *runtime.crypto.lock().expect("stale crypto cache fixture") = cache.clone();
+    let stale_display = crypto_display(&cache, &settings);
+    assert!(stale_display.stale);
+    assert!(matches!(
+        runtime.chip_spec("crypto", &settings, false),
+        WidgetChipSpec::Crypto { stale: true, .. }
+    ));
 }
 
 #[test]

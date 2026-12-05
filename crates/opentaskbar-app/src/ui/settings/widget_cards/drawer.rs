@@ -1113,6 +1113,151 @@ impl SettingsView {
                     .into_any_element(),
                 ]
             }
+            "crypto" => {
+                let watchlist = self.settings.crypto_watchlist();
+                let watchlist_summary = if watchlist.len() > 2 {
+                    loc::t_fmt("CryptoWatchlistSelected", &[&watchlist.len().to_string()])
+                } else {
+                    watchlist.join(", ")
+                };
+                let entity = cx.entity().downgrade();
+                let watchlist_options = opentaskbar_core::settings::CRYPTO_ASSET_SYMBOLS
+                    .iter()
+                    .map(|symbol| {
+                        let symbol = (*symbol).to_owned();
+                        let selected = watchlist.iter().any(|item| item == &symbol);
+                        let entity = entity.clone();
+                        let selected_symbol = symbol.clone();
+                        DropdownOption {
+                            label: SharedString::from(symbol),
+                            flag_path: None,
+                            glyph: None,
+                            selected,
+                            on_select: std::rc::Rc::new(move |_win, app| {
+                                let selected_symbol = selected_symbol.clone();
+                                let _ = entity.update(app, |this, cx| {
+                                    this.open_dropdown = None;
+                                    let mut watchlist = this.settings.crypto_watchlist();
+                                    let changed = if let Some(index) =
+                                        watchlist.iter().position(|item| item == &selected_symbol)
+                                    {
+                                        if watchlist.len() > 1 {
+                                            watchlist.remove(index);
+                                            true
+                                        } else {
+                                            false
+                                        }
+                                    } else {
+                                        watchlist.push(selected_symbol);
+                                        true
+                                    };
+                                    if changed {
+                                        this.settings.set_crypto_watchlist(watchlist);
+                                        this.auto_save(cx);
+                                    }
+                                    cx.notify();
+                                });
+                            }),
+                        }
+                    })
+                    .collect();
+                let quotes: Vec<String> = opentaskbar_core::settings::CRYPTO_QUOTE_SYMBOLS
+                    .iter()
+                    .map(|quote| (*quote).to_owned())
+                    .collect();
+                let quote = self.settings.crypto_quote();
+                let quote_index = quotes
+                    .iter()
+                    .position(|option| option == &quote)
+                    .unwrap_or(0);
+                vec![
+                    setting_row_desc(
+                        t,
+                        Some("\u{E945}"),
+                        loc::t("CryptoWatchlist"),
+                        loc::t("CryptoWatchlistDescription"),
+                        self.make_dropdown_labeled(
+                            "crypto-watchlist",
+                            SharedString::from(watchlist_summary),
+                            t,
+                            watchlist_options,
+                            cx,
+                        ),
+                    )
+                    .into_any_element(),
+                    setting_row_desc(
+                        t,
+                        Some("\u{E8C7}"),
+                        loc::t("CryptoQuote"),
+                        loc::t("CryptoQuoteDescription"),
+                        self.enum_dropdown(
+                            "crypto-quote",
+                            t,
+                            quotes
+                                .iter()
+                                .cloned()
+                                .enumerate()
+                                .map(|(index, value)| (value, index))
+                                .collect(),
+                            quote_index,
+                            move |this, index, cx| {
+                                if let Some(quote) = quotes.get(index) {
+                                    this.settings.set_crypto_quote(quote.clone());
+                                    this.auto_save(cx);
+                                }
+                            },
+                            cx,
+                        ),
+                    )
+                    .into_any_element(),
+                    setting_row_desc(
+                        t,
+                        Some("\u{E895}"),
+                        loc::t("CryptoRefresh"),
+                        loc::t("CryptoRefreshDescription"),
+                        self.enum_dropdown(
+                            "crypto-refresh",
+                            t,
+                            [5_u32, 15, 30, 60]
+                                .into_iter()
+                                .map(|minutes| {
+                                    (loc::t_fmt("MinutesShort", &[&minutes.to_string()]), minutes)
+                                })
+                                .collect(),
+                            self.settings.crypto_refresh_minutes(),
+                            |this, minutes, cx| {
+                                this.settings.set_crypto_refresh_minutes(minutes);
+                                this.auto_save(cx);
+                            },
+                            cx,
+                        ),
+                    )
+                    .into_any_element(),
+                    setting_row_desc(
+                        t,
+                        Some("\u{E823}"),
+                        loc::t("CryptoPeriod"),
+                        loc::t("CryptoPeriodDescription"),
+                        self.enum_dropdown(
+                            "crypto-period",
+                            t,
+                            [
+                                (loc::t("CryptoPeriodHour"), 1_u32),
+                                (loc::t("CryptoPeriodDay"), 24),
+                                (loc::t("CryptoPeriodWeek"), 168),
+                            ]
+                            .to_vec(),
+                            self.settings.crypto_period_hours(),
+                            |this, period, cx| {
+                                this.settings.set_crypto_period_hours(period);
+                                this.auto_save(cx);
+                            },
+                            cx,
+                        ),
+                    )
+                    .into_any_element(),
+                ]
+            }
             "countdown" => vec![self.target_row(
                 "CountdownDefaultMinutes",
                 t,

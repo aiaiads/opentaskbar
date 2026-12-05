@@ -907,6 +907,51 @@ impl WidgetRuntime {
                     vec![act("refresh", loc::t("AiUsageRefresh"), true)],
                 )
             }
+            "crypto" => {
+                let display = crypto_display_from_shared(&self.crypto, settings);
+                let headline = display
+                    .price
+                    .clone()
+                    .unwrap_or_else(|| loc::t(display.status_key));
+                let mut rows = vec![
+                    row(loc::t("CryptoSource"), "Kraken Spot", None),
+                    row(
+                        loc::t("CryptoAsOf"),
+                        display
+                            .as_of
+                            .clone()
+                            .unwrap_or_else(|| loc::t(display.status_key)),
+                        None,
+                    ),
+                ];
+                if let Some(change) = display.change.clone() {
+                    rows.push(row(
+                        loc::t("CryptoChange"),
+                        format!("{change} · {}", display.period_label),
+                        None,
+                    ));
+                }
+                if let Some(asset) = display
+                    .watchlist
+                    .iter()
+                    .find(|asset| asset.symbol != display.symbol)
+                {
+                    rows.push(row(
+                        asset.pair.clone(),
+                        asset
+                            .price
+                            .clone()
+                            .unwrap_or_else(|| loc::t(asset.status_key)),
+                        None,
+                    ));
+                }
+                make_spec(
+                    headline,
+                    format!("{} · {}", display.pair, loc::t(display.status_key)),
+                    rows,
+                    vec![act("refresh", loc::t("AiUsageRefresh"), true)],
+                )
+            }
             "dayprogress" => {
                 let (day, week, year, left) = day_progress_metrics();
                 make_spec(

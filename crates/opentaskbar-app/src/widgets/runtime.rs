@@ -241,6 +241,7 @@ const REL_KEYBOARD: u64 = 1 << 7;
 const REL_AI_USAGE: u64 = 1 << 8;
 const REL_PRAYER: u64 = 1 << 9;
 const REL_CURRENCY: u64 = 1 << 10;
+const REL_CRYPTO: u64 = 1 << 11;
 
 impl WidgetRuntime {
     /// Monotonic seconds on the media timeline clock.
@@ -586,6 +587,7 @@ impl WidgetRuntime {
             (REL_KEYBOARD, "keyboard"),
             (REL_PRAYER, "prayer"),
             (REL_CURRENCY, "currency"),
+            (REL_CRYPTO, "crypto"),
         ] {
             if settings.is_widget_enabled(id) {
                 mask |= bit;
@@ -646,6 +648,13 @@ impl WidgetRuntime {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             telemetry::clear_currency_cache(&mut cache);
+        }
+        if released & REL_CRYPTO != 0 {
+            let mut cache = self
+                .crypto
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            telemetry::clear_crypto_cache(&mut cache);
         }
         if released & REL_BLUETOOTH_BATTERY != 0 {
             *self
@@ -1054,6 +1063,16 @@ impl WidgetRuntime {
                 &settings.currency_base(),
                 &settings.currency_quote(),
                 settings.currency_refresh_minutes(),
+                false,
+            );
+        }
+        if settings.is_widget_enabled("crypto") {
+            telemetry::refresh_crypto(
+                &self.crypto,
+                &settings.crypto_watchlist(),
+                &settings.crypto_quote(),
+                settings.crypto_refresh_minutes(),
+                settings.crypto_period_hours(),
                 false,
             );
         }

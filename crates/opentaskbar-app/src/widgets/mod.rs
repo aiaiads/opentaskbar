@@ -145,6 +145,7 @@ pub use telemetry::{
 pub use widget_snapshot::{POLL_TTL, WidgetPollSnapshot};
 
 mod chips;
+mod crypto;
 mod currency;
 mod flyout_detail;
 mod format;
@@ -153,6 +154,7 @@ mod model;
 mod runtime;
 
 pub use self::chips::*;
+pub use self::crypto::*;
 pub use self::currency::*;
 pub use self::flyout_detail::*;
 pub use self::format::*;

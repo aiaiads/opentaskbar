@@ -4,6 +4,9 @@ use crate::settings::*;
 pub const DISPLAY_DOCK_SCALE_KEY: &str = "DisplayDockScale";
 /// Smallest and largest per-display dock size multiplier.
 pub const DISPLAY_DOCK_SCALE_RANGE: (f64, f64) = (0.5, 1.5);
+/// Markets available through Kraken's unauthenticated Spot OHLC endpoint.
+pub const CRYPTO_ASSET_SYMBOLS: &[&str] = &["BTC", "ETH", "SOL", "XRP", "ADA", "DOGE"];
+pub const CRYPTO_QUOTE_SYMBOLS: &[&str] = &["USD", "EUR", "GBP", "USDT"];
 
 pub fn null_as_i32<'de, D>(deserializer: D) -> Result<i32, D::Error>
 where
@@ -784,6 +787,70 @@ impl DockSettings {
         self.set_extra_string(key, normalized_currency_code(value).unwrap_or_default());
     }
 
+    // ---- Kraken Spot crypto widget ----
+
+    pub fn crypto_watchlist(&self) -> Vec<String> {
+        let symbols = self.extra_string_list("CryptoWatchlist");
+        if symbols.is_empty() {
+            return ["BTC", "ETH"].map(str::to_owned).to_vec();
+        }
+        symbols
+            .into_iter()
+            .filter_map(|symbol| normalized_crypto_symbol(&symbol))
+            .collect()
+    }
+
+    pub fn set_crypto_watchlist(&mut self, symbols: Vec<String>) {
+        self.set_extra_string_list(
+            "CryptoWatchlist",
+            symbols
+                .into_iter()
+                .filter_map(|symbol| normalized_crypto_symbol(&symbol))
+                .collect(),
+        );
+    }
+
+    pub fn crypto_quote(&self) -> String {
+        let quote = self.extra_str("CryptoQuote").unwrap_or("USD");
+        normalized_crypto_quote(quote).unwrap_or_else(|| "USD".to_owned())
+    }
+
+    pub fn set_crypto_quote(&mut self, quote: String) {
+        self.set_extra_string(
+            "CryptoQuote",
+            normalized_crypto_quote(&quote).unwrap_or_else(|| "USD".to_owned()),
+        );
+    }
+
+    pub fn crypto_refresh_minutes(&self) -> u32 {
+        self.extra_u32_clamped("CryptoRefreshMinutes", 5, 5, 60)
+    }
+
+    pub fn set_crypto_refresh_minutes(&mut self, minutes: u32) {
+        self.set_extra_u32_clamped("CryptoRefreshMinutes", minutes, 5, 60);
+    }
+
+    pub fn crypto_period_hours(&self) -> u32 {
+        let period = self.extra_u32_clamped("CryptoPeriodHours", 24, 1, 168);
+        match period {
+            1 | 24 | 168 => period,
+            _ => 24,
+        }
+    }
+
+    pub fn set_crypto_period_hours(&mut self, hours: u32) {
+        self.set_extra_u32_clamped(
+            "CryptoPeriodHours",
+            if matches!(hours, 1 | 24 | 168) {
+                hours
+            } else {
+                24
+            },
+            1,
+            168,
+        );
+    }
+
     // ---- N3 Clipboard History ----
 
     pub fn clipboard_history_enabled(&self) -> bool {
@@ -1215,6 +1282,20 @@ fn normalized_currency_code(value: &str) -> Option<String> {
     let code = value.trim();
     (code.len() == 3 && code.bytes().all(|byte| byte.is_ascii_alphabetic()))
         .then(|| code.to_ascii_uppercase())
+}
+
+fn normalized_crypto_symbol(value: &str) -> Option<String> {
+    let symbol = value.trim().to_ascii_uppercase();
+    CRYPTO_ASSET_SYMBOLS
+        .contains(&symbol.as_str())
+        .then_some(symbol)
+}
+
+fn normalized_crypto_quote(value: &str) -> Option<String> {
+    let quote = value.trim().to_ascii_uppercase();
+    CRYPTO_QUOTE_SYMBOLS
+        .contains(&quote.as_str())
+        .then_some(quote)
 }
 
 fn valid_clipboard_executable_name(name: &str) -> bool {

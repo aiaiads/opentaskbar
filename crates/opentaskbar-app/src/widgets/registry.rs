@@ -517,6 +517,17 @@ pub const BUILTINS: &[WidgetDescriptor] = &[
         HardwareNeed::None,
         ShrinkPriority::Normal,
     ),
+    catalog_wd(
+        "crypto",
+        "Crypto",
+        "WidgetCrypto",
+        "Finance",
+        158.0,
+        true,
+        true,
+        HardwareNeed::None,
+        ShrinkPriority::Normal,
+    ),
     // Dock-only helpers (no Settings card, but a real dock chip).
     dock_wd(
         "stacks",
@@ -639,7 +650,14 @@ pub fn descriptor_has_settings(id: &str) -> bool {
 pub fn widget_has_inline_settings(id: &str) -> bool {
     matches!(
         canonical_widget_id(id),
-        "clock" | "prayer" | "weather" | "stats" | "bluetoothbattery" | "focus" | "currency"
+        "clock"
+            | "prayer"
+            | "weather"
+            | "stats"
+            | "bluetoothbattery"
+            | "focus"
+            | "currency"
+            | "crypto"
     )
 }
 

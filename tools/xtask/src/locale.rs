@@ -14,7 +14,7 @@ const LANGS: [&str; 14] = [
     "ru-RU", "tr-TR", "uk-UA", "zh-CN",
 ];
 const EXPECTED_REFERENCE_KEYS: usize = 1046;
-const EXPECTED_RUST_KEYS: usize = 2161;
+const EXPECTED_RUST_KEYS: usize = 2188;
 
 const REQUIRED: &[&str] = &[
     "HudNumLockOn",
@@ -215,6 +215,33 @@ const REQUIRED: &[&str] = &[
     "LocalWidgetDataSaveError",
     "LocalWidgetInputInvalid",
     "LocalWidgetRetry",
+    "WidgetCrypto",
+    "WidgetCryptoDescription",
+    "CryptoWatchlist",
+    "CryptoWatchlistDescription",
+    "CryptoWatchlistSelected",
+    "CryptoQuote",
+    "CryptoQuoteDescription",
+    "CryptoRefresh",
+    "CryptoRefreshDescription",
+    "CryptoPeriod",
+    "CryptoPeriodDescription",
+    "CryptoPeriodHour",
+    "CryptoPeriodDay",
+    "CryptoPeriodWeek",
+    "CryptoSource",
+    "CryptoPrice",
+    "CryptoChange",
+    "CryptoHistory",
+    "CryptoAsOf",
+    "CryptoLastClosedAt",
+    "CryptoFetchedAt",
+    "CryptoLoading",
+    "CryptoAvailable",
+    "CryptoUnavailable",
+    "CryptoFailed",
+    "CryptoStale",
+    "CryptoAssetUnavailable",
 ];
 
 /// High-visibility labels that are already translated everywhere and must

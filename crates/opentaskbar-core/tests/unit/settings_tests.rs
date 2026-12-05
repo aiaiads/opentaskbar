@@ -1347,7 +1347,7 @@ fn canonicalize_placements_preserves_recent_alias_updates() {
 #[test]
 fn local_productivity_widgets_are_supported_and_retired_ids_stay_rejected() {
     assert_eq!(SUPPORTED_WIDGET_IDS.len(), 31);
-    assert_eq!(CATALOG_WIDGET_COUNT, 29);
+    assert_eq!(CATALOG_WIDGET_COUNT, 30);
 
     for id in [
         "QuickNotes",
@@ -1659,6 +1659,38 @@ fn extra_backed_feature_settings_defaults_clamping_and_round_trip() {
     );
 
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn crypto_settings_validate_watchlist_quote_refresh_and_period() {
+    let mut settings = DockSettings::default();
+    assert_eq!(settings.crypto_watchlist(), ["BTC", "ETH"]);
+    assert_eq!(settings.crypto_quote(), "USD");
+    assert_eq!(settings.crypto_refresh_minutes(), 5);
+    assert_eq!(settings.crypto_period_hours(), 24);
+
+    settings.set_crypto_watchlist(vec![
+        " btc ".to_owned(),
+        "eth".to_owned(),
+        "BTC".to_owned(),
+        "not-a-coin".to_owned(),
+    ]);
+    settings.set_crypto_quote(" eur ".to_owned());
+    settings.set_crypto_refresh_minutes(1);
+    settings.set_crypto_period_hours(168);
+    assert_eq!(settings.crypto_watchlist(), ["BTC", "ETH"]);
+    assert_eq!(settings.crypto_quote(), "EUR");
+    assert_eq!(settings.crypto_refresh_minutes(), 5);
+    assert_eq!(settings.crypto_period_hours(), 168);
+
+    settings.set_crypto_watchlist(Vec::new());
+    settings.set_crypto_quote("unsupported".to_owned());
+    settings.set_crypto_refresh_minutes(1_000);
+    settings.set_crypto_period_hours(48);
+    assert_eq!(settings.crypto_watchlist(), ["BTC", "ETH"]);
+    assert_eq!(settings.crypto_quote(), "USD");
+    assert_eq!(settings.crypto_refresh_minutes(), 60);
+    assert_eq!(settings.crypto_period_hours(), 24);
 }
 
 #[test]

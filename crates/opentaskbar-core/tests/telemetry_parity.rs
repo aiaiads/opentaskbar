@@ -82,6 +82,33 @@ const FEATURE_KEYS: &[&str] = &[
     "WidgetDensityCompact",
     "WidgetDensityFull",
     "AiUsageRingLabel",
+    "WidgetCrypto",
+    "WidgetCryptoDescription",
+    "CryptoWatchlist",
+    "CryptoWatchlistDescription",
+    "CryptoWatchlistSelected",
+    "CryptoQuote",
+    "CryptoQuoteDescription",
+    "CryptoRefresh",
+    "CryptoRefreshDescription",
+    "CryptoPeriod",
+    "CryptoPeriodDescription",
+    "CryptoPeriodHour",
+    "CryptoPeriodDay",
+    "CryptoPeriodWeek",
+    "CryptoSource",
+    "CryptoPrice",
+    "CryptoChange",
+    "CryptoHistory",
+    "CryptoAsOf",
+    "CryptoLastClosedAt",
+    "CryptoFetchedAt",
+    "CryptoLoading",
+    "CryptoAvailable",
+    "CryptoUnavailable",
+    "CryptoFailed",
+    "CryptoStale",
+    "CryptoAssetUnavailable",
 ];
 
 #[test]
@@ -135,7 +162,7 @@ fn prayer_reminder_templates_keep_their_placeholders_replaceable() {
 #[test]
 fn locale_key_counts_stay_at_the_contract_value() {
     for tag in LANGS {
-        assert_eq!(i18n::key_count(tag), 2161, "{tag} key count drifted");
+        assert_eq!(i18n::key_count(tag), 2188, "{tag} key count drifted");
     }
 }
 

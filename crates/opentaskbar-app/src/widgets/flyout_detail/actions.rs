@@ -1304,6 +1304,20 @@ impl WidgetRuntime {
                     );
                 }
             }
+            "crypto" => {
+                let display = crypto_flyout_display_from_shared(&self.crypto, settings);
+                let spec = Self::crypto_spec(&display, is_dark);
+                if show_primary(spec) == Some(1) {
+                    telemetry::refresh_crypto(
+                        &self.crypto,
+                        &settings.crypto_watchlist(),
+                        &settings.crypto_quote(),
+                        settings.crypto_refresh_minutes(),
+                        settings.crypto_period_hours(),
+                        true,
+                    );
+                }
+            }
             // `NetSpeedWidget`: live throughput + 6-stream speed test with cancel/retry/restart.
             "netspeed" => {
                 let build = |runtime: &Self| {
