@@ -5,6 +5,7 @@
     clippy::cloned_instead_of_copied,
     clippy::redundant_closure_for_method_calls
 )]
+use crate::ui::components::SidebarNavState;
 use crate::ui::settings::*;
 
 /// Font-independent vector caption glyphs so Windows 10 / LTSC installs without
@@ -222,17 +223,31 @@ impl Render for SettingsView {
             .and_then(parse_hex_color)
             .unwrap_or(t.border);
         let width = window.viewport_size().width;
-        let narrow = width < px(SIDEBAR_BREAKPOINT);
-        let inset = px(if narrow { 20.0 } else { 32.0 });
-        let content_width = width - inset * 2.0 - px(if narrow { 0.0 } else { SIDEBAR_WIDTH });
+        let layout_mode = settings_layout_mode(f32::from(width));
+        let icon_rail = layout_mode != SettingsLayoutMode::FullSidebar;
+        let inset = px(match layout_mode {
+            SettingsLayoutMode::FullSidebar => 32.0,
+            SettingsLayoutMode::IconRail => 24.0,
+            SettingsLayoutMode::CompactIconRail => 14.0,
+        });
+        let content_width = width
+            - inset * 2.0
+            - px(if icon_rail {
+                SIDEBAR_ICON_RAIL_WIDTH
+            } else {
+                SIDEBAR_WIDTH
+            });
         let make_nav = |p: SettingsPage, cx: &mut Context<Self>| -> AnyElement {
             sidebar_nav_item(
                 SharedString::from(format!("nav-{}", p.title())),
                 &t,
                 p.glyph(),
                 p.title(),
-                None,
-                self.page == p,
+                SidebarNavState {
+                    count_badge: None,
+                    active: self.page == p,
+                    icon_only: icon_rail,
+                },
                 cx.listener(move |this, _, window, cx| {
                     this.open_dropdown = None;
                     this.cancel_hotkey_recording(Self::window_hwnd(window) as isize, cx);
@@ -248,7 +263,6 @@ impl Render for SettingsView {
                     }
                 }),
             )
-            .when(narrow, |item| item.w(px(156.0)))
             .into_any_element()
         };
         let top_nav: Vec<AnyElement> = SettingsPage::TOP
@@ -257,29 +271,29 @@ impl Render for SettingsView {
                 if p != SettingsPage::Widgets {
                     return make_nav(p, cx);
                 }
-                let mut tree = div()
-                    .flex()
-                    .flex_col()
-                    .w_full()
-                    .min_w_0()
-                    .when(narrow, |item| item.w(px(240.0)));
+                let mut tree = div().flex().flex_col().w_full().min_w_0();
                 tree = tree.child(
                     sidebar_nav_item(
                         "nav-widgets-tree",
                         &t,
                         p.glyph(),
                         p.title(),
-                        None,
-                        self.page == p,
+                        SidebarNavState {
+                            count_badge: None,
+                            active: self.page == p,
+                            icon_only: icon_rail,
+                        },
                         cx.listener(move |this, _, window, cx| {
                             this.cancel_hotkey_recording(Self::window_hwnd(window) as isize, cx);
                             this.open_dropdown = None;
                             this.clear_search();
                             if this.page == SettingsPage::Widgets {
-                                this.widget_tree_open = !this.widget_tree_open;
+                                if !icon_rail {
+                                    this.widget_tree_open = !this.widget_tree_open;
+                                }
                             } else {
                                 this.page = SettingsPage::Widgets;
-                                this.widget_tree_open = true;
+                                this.widget_tree_open = !icon_rail;
                                 this.highlight_row = None;
                                 this.scroll_anchor = None;
                                 this.scroll_handle.set_offset(gpui::point(px(0.0), px(0.0)));
@@ -287,8 +301,8 @@ impl Render for SettingsView {
                             cx.notify();
                         }),
                     )
-                    .child(div().flex_shrink_0().ml(px(4.0)).child(
-                        icon_glyph(
+                    .when(!icon_rail, |item| {
+                        item.child(div().flex_shrink_0().ml(px(4.0)).child(icon_glyph(
                             if self.widget_tree_open {
                                 "\u{E70D}"
                             } else {
@@ -296,10 +310,10 @@ impl Render for SettingsView {
                             },
                             12.0,
                             t.text_secondary,
-                        ),
-                    )),
+                        )))
+                    }),
                 );
-                if self.widget_tree_open {
+                if self.widget_tree_open && !icon_rail {
                     let categories: Vec<&'static str> = ["All", "Active"]
                         .into_iter()
                         .chain(widgets::WIDGET_CATEGORIES.iter().copied())
@@ -357,8 +371,11 @@ impl Render for SettingsView {
                                             &t,
                                             glyph,
                                             category_label(category),
-                                            None,
-                                            selected,
+                                            SidebarNavState {
+                                                count_badge: None,
+                                                active: selected,
+                                                icon_only: icon_rail,
+                                            },
                                             cx.listener(move |this, _, window, cx| {
                                                 this.cancel_hotkey_recording(
                                                     Self::window_hwnd(window) as isize,
@@ -506,24 +523,23 @@ impl Render for SettingsView {
             .flex_col()
             .justify_between()
             .gap(px(12.0))
-            .p(px(14.0))
+            .w(px(if icon_rail {
+                SIDEBAR_ICON_RAIL_WIDTH
+            } else {
+                SIDEBAR_WIDTH
+            }))
+            .h_full()
+            .p(px(if icon_rail { 8.0 } else { 14.0 }))
             .bg(rgba(t.sidebar_bg))
             .border_color(rgba(t.border))
-            .when(narrow, |panel| panel.w_full().border_b_1())
-            .when(!narrow, |panel| {
-                panel
-                    .w(px(SIDEBAR_WIDTH))
-                    .h_full()
-                    .border_r_1()
-                    .rounded_bl(px(corner_radius))
-            })
+            .border_r_1()
+            .rounded_bl(px(corner_radius))
             .child(
                 div()
                     .w_full()
                     .flex()
                     .gap(px(4.0))
-                    .when(narrow, |nav| nav.flex_wrap())
-                    .when(!narrow, |nav| nav.flex_col())
+                    .flex_col()
                     .children(top_nav),
             )
             .child(
@@ -534,8 +550,7 @@ impl Render for SettingsView {
                     .border_color(rgba(t.separator))
                     .flex()
                     .gap(px(4.0))
-                    .when(narrow, |nav| nav.flex_wrap())
-                    .when(!narrow, |nav| nav.flex_col())
+                    .flex_col()
                     .children(bottom_nav),
             );
 
@@ -599,7 +614,7 @@ impl Render for SettingsView {
                     .w_full()
                     .flex_shrink_0()
                     .px(inset)
-                    .py(px(if narrow { 12.0 } else { 18.0 }))
+                    .py(px(if icon_rail { 12.0 } else { 18.0 }))
                     .border_b_1()
                     .border_color(rgba(t.border))
                     .flex()
@@ -961,7 +976,6 @@ impl Render for SettingsView {
                     .min_h_0()
                     .w_full()
                     .flex()
-                    .when(narrow, |root| root.flex_col())
                     .overflow_hidden()
                     .child(sidebar)
                     .child(main),

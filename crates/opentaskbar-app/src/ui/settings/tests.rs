@@ -1,11 +1,12 @@
 use super::{
-    BrushMode, DockSettings, FALLBACK_WIDGET_GLYPH, SettingsPage, WIN_H, WIN_W,
+    BrushMode, DockSettings, FALLBACK_WIDGET_GLYPH, SettingsLayoutMode, SettingsPage, WIN_H, WIN_W,
     ai_cli_sign_in_command, brush_to_json, build_backup, build_brush, city_list, civil_from_days,
     close_spawned_settings_windows, field_cell_hsv, fit_settings_size, gradient_stop_at,
     import_backup_into, inspect_backup, location_auto_fill_value, persist_theme_tokens,
     read_density_override, reorder_gradient_stop, resolve_startup_toggle, safe_backup_path,
-    settings_corner_radius, settings_root_draws_border, settings_search, settings_window_options,
-    weather_country_for, widget_glyph, write_density_override, zip_store, zip_unstore,
+    settings_corner_radius, settings_layout_mode, settings_root_draws_border, settings_search,
+    settings_window_options, weather_country_for, widget_glyph, write_density_override, zip_store,
+    zip_unstore,
 };
 use crate::design::brush::Hsv;
 use crate::design::theme::{apply_token_overrides, theme_test_guard, token_overrides_from_json};
@@ -518,6 +519,22 @@ fn settings_window_uses_the_fixed_dialog_size_and_disables_resize() {
             "{field} must be mirrored in SETTINGS_ROWS"
         );
     }
+}
+
+#[test]
+fn settings_navigation_switches_to_an_icon_rail_at_the_design_breakpoints() {
+    assert_eq!(settings_layout_mode(900.0), SettingsLayoutMode::FullSidebar);
+    assert_eq!(settings_layout_mode(899.0), SettingsLayoutMode::IconRail);
+    assert_eq!(settings_layout_mode(720.0), SettingsLayoutMode::IconRail);
+    assert_eq!(
+        settings_layout_mode(719.0),
+        SettingsLayoutMode::CompactIconRail
+    );
+    assert_eq!(
+        settings_layout_mode(f32::NAN),
+        SettingsLayoutMode::FullSidebar
+    );
+    assert_eq!(SettingsPage::TOP.len() + SettingsPage::BOTTOM.len(), 10);
 }
 
 #[test]
