@@ -1362,7 +1362,8 @@ impl DockState {
     /// on the same frame (unthrottled). Also pushes an instant Dynamic Island HUD
     /// update when the volume HUD is enabled.
     pub(crate) fn apply_volume_wheel(&mut self, delta: i16) {
-        self.widget_runtime.adjust_volume_wheel(i32::from(delta));
+        self.widget_runtime
+            .adjust_volume_wheel(i32::from(delta), widgets::volume_wheel_step(&self.settings));
         if self.settings.dynamic_island_enable
             && self.settings.hud_volume_enabled()
             && let Some((pct, muted)) = self.widget_runtime.audio_volume_snapshot()
@@ -1384,8 +1385,8 @@ impl DockState {
         if !horizontal {
             match hit_widget.map(registry::canonical_widget_id) {
                 // Only the Audio chip owns the volume wheel; Media does not adjust system volume
-                // on scroll, and `wheel_volume_enabled` governs dock-wide background scrolling.
-                Some("audio") => {
+                // on scroll. The user can turn the Audio wheel off.
+                Some("audio") if widgets::audio_wheel_volume_enabled(&self.settings) => {
                     self.apply_volume_wheel(delta);
                     return;
                 }

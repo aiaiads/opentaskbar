@@ -1979,7 +1979,9 @@ fn audio_wheel_is_never_gated_and_menus_use_the_dock_anchor() {
         1,
         "volume wheel must only trigger over the Audio widget, never over app icons or dock background"
     );
-    assert!(code.contains("adjust_volume_wheel(i32::from(delta))"));
+    assert!(code.contains(
+        "adjust_volume_wheel(i32::from(delta), widgets::volume_wheel_step(&self.settings))"
+    ));
     // Both wheel paths are de-duplicated.
     assert!(code.contains("layout::WheelSource::Window"));
     assert!(code.contains("layout::WheelSource::Hook"));
