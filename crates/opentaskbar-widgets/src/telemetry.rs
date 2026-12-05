@@ -79,6 +79,7 @@ mod ai;
 mod ai_key_format;
 mod audio;
 mod bluetooth;
+mod currency;
 mod detail;
 mod gpu;
 mod http;
@@ -94,6 +95,7 @@ pub use self::ai::*;
 pub use self::ai_key_format::*;
 pub use self::audio::*;
 pub use self::bluetooth::*;
+pub use self::currency::*;
 pub use self::detail::*;
 pub use self::gpu::*;
 pub use self::http::*;
@@ -116,6 +118,10 @@ mod tests;
 #[cfg(test)]
 #[path = "../tests/unit/telemetry_full_detail_tests.rs"]
 mod full_detail_tests;
+
+#[cfg(test)]
+#[path = "../tests/unit/telemetry_currency_tests.rs"]
+mod currency_tests;
 
 #[cfg(test)]
 #[path = "../tests/unit/telemetry_sweep_parity_tests.rs"]

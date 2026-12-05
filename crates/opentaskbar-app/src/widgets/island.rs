@@ -879,6 +879,34 @@ impl WidgetRuntime {
                     vec![act("refresh", loc::t("AiUsageRefresh"), true)],
                 )
             }
+            "currency" => {
+                let display = currency_display_from_shared(&self.currency, settings);
+                let headline = display
+                    .rate
+                    .clone()
+                    .unwrap_or_else(|| loc::t(display.status_key));
+                let mut rows = vec![
+                    row(loc::t("CurrencyPair"), display.pair.clone(), None),
+                    row(loc::t("CurrencyProvider"), "ECB", None),
+                    row(
+                        loc::t("CurrencyAsOf"),
+                        display
+                            .published_on
+                            .clone()
+                            .unwrap_or_else(|| loc::t(display.status_key)),
+                        None,
+                    ),
+                ];
+                if let Some(change) = display.change.clone() {
+                    rows.push(row(loc::t("CurrencyChange"), change, None));
+                }
+                make_spec(
+                    headline,
+                    format!("{} · {}", display.pair, loc::t(display.status_key)),
+                    rows,
+                    vec![act("refresh", loc::t("AiUsageRefresh"), true)],
+                )
+            }
             "dayprogress" => {
                 let (day, week, year, left) = day_progress_metrics();
                 make_spec(

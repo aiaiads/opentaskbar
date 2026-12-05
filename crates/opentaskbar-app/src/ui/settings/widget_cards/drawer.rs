@@ -1008,6 +1008,111 @@ impl SettingsView {
                     .into_any_element(),
                 ]
             }
+            "currency" => {
+                let currencies = widgets::telemetry::ECB_REFERENCE_CURRENCIES;
+                let base = self.settings.currency_base();
+                let quote = self.settings.currency_quote();
+                let base_index = currencies
+                    .iter()
+                    .position(|code| *code == base && *code != quote)
+                    .or_else(|| currencies.iter().position(|code| *code != quote))
+                    .unwrap_or(0);
+                let quote_index = currencies
+                    .iter()
+                    .position(|code| *code == quote && *code != base)
+                    .or_else(|| currencies.iter().position(|code| *code != base))
+                    .unwrap_or(0);
+                let currency_options = |except: &str| {
+                    currencies
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, code)| **code != except)
+                        .map(|(index, code)| ((*code).to_owned(), index))
+                        .collect::<Vec<_>>()
+                };
+                vec![
+                    setting_row_desc(
+                        t,
+                        Some("\u{E8C7}"),
+                        loc::t("CurrencyBase"),
+                        loc::t("CurrencyPairDescription"),
+                        self.enum_dropdown(
+                            "currency-base",
+                            t,
+                            currency_options(&quote),
+                            base_index,
+                            move |this, index, cx| {
+                                if let Some(code) = currencies.get(index) {
+                                    this.settings.set_currency_base((*code).to_owned());
+                                    this.auto_save(cx);
+                                }
+                            },
+                            cx,
+                        ),
+                    )
+                    .into_any_element(),
+                    setting_row_desc(
+                        t,
+                        Some("\u{E8C7}"),
+                        loc::t("CurrencyQuote"),
+                        loc::t("CurrencyPairDescription"),
+                        self.enum_dropdown(
+                            "currency-quote",
+                            t,
+                            currency_options(&base),
+                            quote_index,
+                            move |this, index, cx| {
+                                if let Some(code) = currencies.get(index) {
+                                    this.settings.set_currency_quote((*code).to_owned());
+                                    this.auto_save(cx);
+                                }
+                            },
+                            cx,
+                        ),
+                    )
+                    .into_any_element(),
+                    setting_row_desc(
+                        t,
+                        Some("\u{E895}"),
+                        loc::t("CurrencyRefresh"),
+                        loc::t("CurrencyRefreshDescription"),
+                        self.enum_dropdown(
+                            "currency-refresh",
+                            t,
+                            [15_u32, 30, 60, 120]
+                                .into_iter()
+                                .map(|minutes| {
+                                    (
+                                        loc::t_fmt("CurrencyRefreshEvery", &[&minutes.to_string()]),
+                                        minutes,
+                                    )
+                                })
+                                .collect(),
+                            self.settings.currency_refresh_minutes(),
+                            |this, minutes, cx| {
+                                this.settings.set_currency_refresh_minutes(minutes);
+                                this.auto_save(cx);
+                            },
+                            cx,
+                        ),
+                    )
+                    .into_any_element(),
+                    setting_row_desc(
+                        t,
+                        Some("\u{E73E}"),
+                        loc::t("CurrencyShowChange"),
+                        loc::t("CurrencyShowChangeDescription"),
+                        self.extra_bool_switch(
+                            "sw-currency-show-change",
+                            t,
+                            "CurrencyShowChange",
+                            true,
+                            cx,
+                        ),
+                    )
+                    .into_any_element(),
+                ]
+            }
             "countdown" => vec![self.target_row(
                 "CountdownDefaultMinutes",
                 t,

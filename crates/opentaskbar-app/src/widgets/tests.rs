@@ -29,6 +29,7 @@ const EXPECTED_BUILTIN_CATALOG_WIDGETS: &[(&str, &str)] = &[
     ("todo", "Productivity"),
     ("filedrop", "Productivity"),
     ("clipboardhistory", "Productivity"),
+    ("currency", "Finance"),
 ];
 
 #[test]
@@ -1446,6 +1447,102 @@ fn sky_motif_requires_space_after_measured_localized_content() {
         assert!(!chip_motif_fits(width, width - 35.0, ChipChrome::Card));
         assert!(!chip_motif_fits(width, 0.0, ChipChrome::Bare));
     }
+}
+
+#[test]
+fn currency_snapshot_is_shared_by_chip_island_and_flyout_without_filling_history_gaps() {
+    let mut runtime = WidgetRuntime::default();
+    let settings = DockSettings::default();
+    let mut cache = telemetry::CurrencyCache::default();
+    cache.base = "USD".to_owned();
+    cache.quote = "TRY".to_owned();
+    cache.status = telemetry::CurrencyStatus::Available;
+    cache.snapshot = Some(telemetry::CurrencyQuoteSnapshot {
+        base: "USD".to_owned(),
+        quote: "TRY".to_owned(),
+        published_on: "2026-06-03".to_owned(),
+        latest_reference_date: "2026-06-03".to_owned(),
+        retrieved_at_unix_ms: 0,
+        rate: 43.0,
+        change_percent: Some(7.5),
+        history: vec![
+            telemetry::CurrencyRatePoint {
+                date: "2026-06-01".to_owned(),
+                value: Some(40.0),
+            },
+            telemetry::CurrencyRatePoint {
+                date: "2026-06-02".to_owned(),
+                value: None,
+            },
+            telemetry::CurrencyRatePoint {
+                date: "2026-06-03".to_owned(),
+                value: Some(43.0),
+            },
+        ],
+        eur_to_quote: Some(51.6),
+        gbp_to_quote: Some(34.4),
+    });
+    *runtime.currency.lock().expect("currency cache fixture") = cache.clone();
+
+    let display = currency_display(&cache, &settings);
+    assert_eq!(display.pair, "USD/TRY");
+    assert!(display.rate.is_some());
+    assert!(display.change.is_some());
+    assert!(display.eur_to_quote.is_some());
+    assert!(display.gbp_to_quote.is_some());
+    let flyout_display = currency_flyout_display(&cache, &settings);
+    assert_eq!(flyout_display.history.len(), 3);
+    assert!(flyout_display.history[1].is_none());
+
+    assert!(matches!(
+        runtime.chip_spec("currency", &settings, false),
+        WidgetChipSpec::Currency {
+            rate: Some(_),
+            change: Some(_),
+            ..
+        }
+    ));
+    let island = runtime.island_detail_spec("currency", &settings);
+    assert_eq!(
+        island.headline.as_str(),
+        display.rate.as_deref().unwrap_or("")
+    );
+    assert_eq!(island.rows.len(), 4);
+
+    let flyout = WidgetRuntime::currency_spec(&flyout_display, false);
+    assert!(flyout.blocks.iter().any(|block| matches!(
+        block,
+        FlyoutBlock::HistoryChart { points, .. }
+            if points.len() == 3 && points[1].is_none()
+    )));
+    for rate in [display.eur_to_quote.as_ref(), display.gbp_to_quote.as_ref()]
+        .into_iter()
+        .flatten()
+    {
+        assert!(flyout.blocks.iter().any(|block| matches!(
+            block,
+            FlyoutBlock::StatRow { value, .. } if value == rate
+        )));
+    }
+
+    cache.status = telemetry::CurrencyStatus::Stale;
+    *runtime
+        .currency
+        .lock()
+        .expect("stale currency cache fixture") = cache.clone();
+    let stale_display = currency_display(&cache, &settings);
+    assert!(stale_display.stale);
+    assert!(matches!(
+        runtime.chip_spec("currency", &settings, false),
+        WidgetChipSpec::Currency { stale: true, .. }
+    ));
+    let stale_flyout = WidgetRuntime::currency_spec(&stale_display, false);
+    assert!(stale_flyout.blocks.iter().any(|block| matches!(
+        block,
+        FlyoutBlock::StatRow { label, value }
+            if label == &opentaskbar_core::i18n::t("WidgetDetailStatus")
+                && value == &opentaskbar_core::i18n::t("CurrencyStale")
+    )));
 }
 
 #[test]

@@ -1291,6 +1291,19 @@ impl WidgetRuntime {
                         Some(Instant::now() + std::time::Duration::from_secs(30 * 60));
                 }
             }
+            "currency" => {
+                let display = currency_flyout_display_from_shared(&self.currency, settings);
+                let spec = Self::currency_spec(&display, is_dark);
+                if show_primary(spec) == Some(1) {
+                    telemetry::refresh_currency(
+                        &self.currency,
+                        &settings.currency_base(),
+                        &settings.currency_quote(),
+                        settings.currency_refresh_minutes(),
+                        true,
+                    );
+                }
+            }
             // `NetSpeedWidget`: live throughput + 6-stream speed test with cancel/retry/restart.
             "netspeed" => {
                 let build = |runtime: &Self| {

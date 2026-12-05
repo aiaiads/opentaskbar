@@ -504,7 +504,7 @@ pub fn block_height_px_for_width(block: &FlyoutBlock, dpi: f32, content_w: i32) 
         FlyoutBlock::TextArea { value, .. } => text_area_height_px(value, dpi, content_w),
         FlyoutBlock::DropZone { .. } => s(78.0),
         FlyoutBlock::FileReferenceRow { .. } => s(33.0),
-        FlyoutBlock::Chart { .. } => s(80.0),
+        FlyoutBlock::Chart { .. } | FlyoutBlock::HistoryChart { .. } => s(80.0),
         FlyoutBlock::Image { size_dips, .. } => s(image_size_dips(*size_dips)) + s(8.0),
         FlyoutBlock::IconBar { buttons } => {
             if buttons.is_empty() {
@@ -858,7 +858,7 @@ pub fn layout_flyout(spec: &FlyoutSpec, width_px: i32, dpi: f32) -> (i32, i32, V
                 ));
                 y += h;
             }
-            FlyoutBlock::Chart { .. } => y += s(80.0),
+            FlyoutBlock::Chart { .. } | FlyoutBlock::HistoryChart { .. } => y += s(80.0),
             FlyoutBlock::Image { size_dips, .. } => y += s(image_size_dips(*size_dips)) + s(8.0),
             FlyoutBlock::IconBar { buttons } => {
                 if !buttons.is_empty() {

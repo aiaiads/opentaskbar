@@ -7,7 +7,8 @@
 //!   `aiusage_opencode`, `aiusage_copilot`, `aiusage_deepseek`,
 //!   `aiusage_openrouter`, `aiusage_cursor`
 //! - `Media & Controls`  (4): `media`, `audio`, `quicksettings`, `keyboard`
-//! - `Productivity`      (5): `focus`, `screenshot`, `quicknotes`, `todo`, `filedrop`
+//! - `Productivity`      (6): `focus`, `screenshot`, `quicknotes`, `todo`, `filedrop`, `clipboardhistory`
+//! - `Finance`           (1): `currency`
 //!
 //! Folder Stacks and App Groups are dock-only helpers; Show Desktop is a shell action.
 //! User-created widgets are loaded dynamically and are not part of these built-in counts.
@@ -144,6 +145,7 @@ pub use telemetry::{
 pub use widget_snapshot::{POLL_TTL, WidgetPollSnapshot};
 
 mod chips;
+mod currency;
 mod flyout_detail;
 mod format;
 mod island;
@@ -151,6 +153,7 @@ mod model;
 mod runtime;
 
 pub use self::chips::*;
+pub use self::currency::*;
 pub use self::flyout_detail::*;
 pub use self::format::*;
 pub use self::island::*;

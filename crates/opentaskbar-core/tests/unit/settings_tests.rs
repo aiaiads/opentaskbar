@@ -1346,10 +1346,16 @@ fn canonicalize_placements_preserves_recent_alias_updates() {
 
 #[test]
 fn local_productivity_widgets_are_supported_and_retired_ids_stay_rejected() {
-    assert_eq!(SUPPORTED_WIDGET_IDS.len(), 30);
-    assert_eq!(CATALOG_WIDGET_COUNT, 28);
+    assert_eq!(SUPPORTED_WIDGET_IDS.len(), 31);
+    assert_eq!(CATALOG_WIDGET_COUNT, 29);
 
-    for id in ["QuickNotes", "Todo", "FileDrop", "ClipboardHistory"] {
+    for id in [
+        "QuickNotes",
+        "Todo",
+        "FileDrop",
+        "ClipboardHistory",
+        "Currency",
+    ] {
         assert!(is_supported_widget_id(id), "{id}");
     }
     assert_eq!(
@@ -1358,6 +1364,7 @@ fn local_productivity_widgets_are_supported_and_retired_ids_stay_rejected() {
     );
     assert_eq!(canonical_builtin_widget_id("todo"), Some("Todo"));
     assert_eq!(canonical_builtin_widget_id("filedrop"), Some("FileDrop"));
+    assert_eq!(canonical_builtin_widget_id("currency"), Some("Currency"));
 
     for retired in ["Clipboard", "FileShelf", "Tasks", "AiAgents", "agents"] {
         assert!(!is_supported_widget_id(retired), "{retired}");
@@ -1404,6 +1411,23 @@ fn extra_backed_feature_settings_defaults_clamping_and_round_trip() {
     assert!(s.shelf_enabled());
     assert_eq!(s.shelf_max_items(), 16);
     assert!(s.shelf_confirm_clear());
+
+    assert_eq!(s.currency_base(), "USD");
+    assert_eq!(s.currency_quote(), "TRY");
+    assert_eq!(s.currency_refresh_minutes(), 30);
+    assert!(s.currency_show_change());
+    s.set_currency_base(" eur ".to_owned());
+    s.set_currency_quote("gbp".to_owned());
+    s.set_currency_refresh_minutes(5);
+    s.set_currency_show_change(false);
+    assert_eq!(s.currency_base(), "EUR");
+    assert_eq!(s.currency_quote(), "GBP");
+    assert_eq!(s.currency_refresh_minutes(), 15);
+    assert!(!s.currency_show_change());
+    s.set_currency_base("U$D".to_owned());
+    assert_eq!(s.currency_base(), "USD");
+    s.set_currency_refresh_minutes(1000);
+    assert_eq!(s.currency_refresh_minutes(), 120);
 
     assert!(!s.clipboard_history_enabled());
     assert_eq!(s.clipboard_max_items(), 50);

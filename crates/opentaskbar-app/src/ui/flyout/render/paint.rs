@@ -2180,6 +2180,60 @@ impl FlyoutState<'_> {
                         }
                         y += s(80.0);
                     }
+                    FlyoutBlock::HistoryChart {
+                        label,
+                        points,
+                        accent,
+                    } => {
+                        d2d.draw_text(
+                            label,
+                            d2d_rect(pad_f, yf, pad_f + content_wf, yf + sf(16.0)),
+                            sf(12.0),
+                            DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                            TextAlign::Left,
+                            text_fg,
+                            false,
+                        );
+                        let plot_top = yf + sf(18.0);
+                        let plot_h = sf(42.0);
+                        let plot_bot = plot_top + plot_h;
+                        d2d.draw_line(pad_f, plot_bot, pad_f + content_wf, plot_bot, sep_col, 1.0);
+                        let values = points
+                            .iter()
+                            .flatten()
+                            .copied()
+                            .filter(|value| value.is_finite())
+                            .collect::<Vec<_>>();
+                        if let (Some(min), Some(max)) = (
+                            values.iter().copied().reduce(f32::min),
+                            values.iter().copied().reduce(f32::max),
+                        ) {
+                            let slot = content_wf / points.len().max(1) as f32;
+                            let bar_w = (slot * 0.58).clamp(sf(2.0), sf(8.0));
+                            let bars = d2d_rgba(*accent, 0.92);
+                            for (index, point) in points.iter().enumerate() {
+                                let Some(value) = point.filter(|value| value.is_finite()) else {
+                                    continue;
+                                };
+                                let normalized = if max - min <= f32::EPSILON {
+                                    0.72
+                                } else {
+                                    ((value - min) / (max - min)).clamp(0.0, 1.0)
+                                };
+                                let height = sf(4.0) + normalized * (plot_h - sf(5.0));
+                                let center = pad_f + (index as f32 + 0.5) * slot;
+                                d2d.fill_rrect(
+                                    center - bar_w * 0.5,
+                                    plot_bot - height,
+                                    center + bar_w * 0.5,
+                                    plot_bot,
+                                    bar_w * 0.5,
+                                    bars,
+                                );
+                            }
+                        }
+                        y += s(80.0);
+                    }
                     FlyoutBlock::Image {
                         glyph,
                         path,

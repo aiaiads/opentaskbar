@@ -189,7 +189,7 @@ pub const WIDGET_ALIASES: &[(&str, &str)] = &[
     ("cursor", "aiusage_cursor"),
 ];
 
-/// Every built-in descriptor in one table: 28 catalog cards, two dock-only
+/// Every built-in descriptor in one table: 29 catalog cards, two dock-only
 /// helpers and one shell action.
 pub const BUILTINS: &[WidgetDescriptor] = &[
     // Time & Weather
@@ -505,6 +505,18 @@ pub const BUILTINS: &[WidgetDescriptor] = &[
         HardwareNeed::None,
         ShrinkPriority::Normal,
     ),
+    // Finance
+    catalog_wd(
+        "currency",
+        "Currency",
+        "WidgetCurrency",
+        "Finance",
+        150.0,
+        true,
+        true,
+        HardwareNeed::None,
+        ShrinkPriority::Normal,
+    ),
     // Dock-only helpers (no Settings card, but a real dock chip).
     dock_wd(
         "stacks",
@@ -627,7 +639,7 @@ pub fn descriptor_has_settings(id: &str) -> bool {
 pub fn widget_has_inline_settings(id: &str) -> bool {
     matches!(
         canonical_widget_id(id),
-        "clock" | "prayer" | "weather" | "stats" | "bluetoothbattery" | "focus"
+        "clock" | "prayer" | "weather" | "stats" | "bluetoothbattery" | "focus" | "currency"
     )
 }
 
@@ -639,6 +651,7 @@ pub fn category_i18n_key(category: &str) -> &str {
         "AI Quotas" => "WidgetCategoryAi",
         "Media & Controls" => "WidgetCategoryMedia",
         "Productivity" => "WidgetCategoryProductivity",
+        "Finance" => "WidgetCategoryFinance",
         other => other,
     }
 }
