@@ -397,7 +397,18 @@ impl DcompEngine {
                     draw_brand(provider_id, rect(10.0, cy - 8.0, 26.0, cy + 8.0), brand_color.unwrap_or(pal.text_primary))?;
                     draw_vdiv(32.0, 18.0);
                     let rx = 38.0;
-                    let (lbl_r, bl, bw, reset_span) = ai_dual_row_geometry(width_dips);
+                    let (lbl_r, bl, bw, reset_span) = {
+                        // Reserve room for the longest measured localised label.
+                        let label_font = design::fonts::scaled_size(10.0);
+                        let label_w = rows
+                            .iter()
+                            .map(|(lbl, _, _, _)| {
+                                crate::ui::menu::estimate_text_width_dips(lbl, label_font)
+                            })
+                            .fold(0.0_f32, f32::max)
+                            + 2.0;
+                        ai_dual_row_geometry_with_label(width_dips, label_w)
+                    };
                     let muted_tr = dc.CreateSolidColorBrush(
                         &if is_dark {
                             color_rgba(0x7c, 0x86, 0x98, 0.35)

@@ -859,7 +859,8 @@ impl WidgetRuntime {
         let prayer_compact = setting_bool(settings, "PrayerCompactMode", false)
             || opentaskbar_core::settings::resolve_widget_density(settings, "prayer")
                 == WidgetDensityMode::Compact;
-        self.prayer_width = prayer_width_dips(prayer_compact);
+        let prayer_hours = setting_bool(settings, telemetry::PRAYER_COUNTDOWN_HOURS_SETTING, false);
+        self.prayer_width = prayer_width_dips_for(prayer_compact, prayer_hours);
         let storage_primary_only = setting_bool(settings, "StorageCompactMode", false);
         let storage_density_compact =
             opentaskbar_core::settings::resolve_widget_density(settings, "storage")
@@ -1280,7 +1281,9 @@ impl WidgetRuntime {
                 let compact = setting_bool(settings, "PrayerCompactMode", false)
                     || opentaskbar_core::settings::resolve_widget_density(settings, "prayer")
                         == WidgetDensityMode::Compact;
-                prayer_width_dips(compact)
+                let hours =
+                    setting_bool(settings, telemetry::PRAYER_COUNTDOWN_HOURS_SETTING, false);
+                prayer_width_dips_for(compact, hours)
             }
             "stats" => stats_width_dips(self.stats_col_count),
             "storage" => {

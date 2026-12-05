@@ -517,12 +517,7 @@ impl DockState {
     pub(crate) fn reconcile_pointer_after_interaction(&mut self) {
         // Do NOT clear `tick_pending` here: it belongs to the VSync producer and
         // clearing it on the interaction path floods the queue with new ticks.
-        if self.drag.is_some()
-            || self.widget_drag.is_some()
-            || self.stack_drag.is_some()
-            || self.resize_drag.is_some()
-            || self.scroll_pan.is_some()
-        {
+        if self.interaction_locked() {
             return;
         }
         // A menu/popup/window covering the dock means the pointer is no longer
@@ -550,12 +545,7 @@ impl DockState {
         self.last_mouse_move = None;
         // A slider capture keeps the panel open; `on_leave` is a no-op while captured.
         self.cancel_widget_hover();
-        if self.drag.is_some()
-            || self.widget_drag.is_some()
-            || self.stack_drag.is_some()
-            || self.resize_drag.is_some()
-            || self.scroll_pan.is_some()
-        {
+        if self.interaction_locked() {
             return;
         }
         self.hover_mouse_x = None;
@@ -1400,6 +1390,12 @@ impl DockState {
             || self.media_scrub.is_some()
             || self.content_order_drag.is_some()
             || self.resize_drag.is_some()
+    }
+
+    /// True when a pointer gesture (drag, scrub or scroll-pan) is in progress;
+    /// the dock must stay visible and interactive while it runs.
+    pub(crate) fn interaction_locked(&self) -> bool {
+        self.any_drag_active() || self.scroll_pan.is_some()
     }
 
     /// Marks the follow-up release of an Escape-cancelled gesture to be swallowed.

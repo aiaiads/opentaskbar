@@ -58,7 +58,7 @@ pub struct MediaDetails {
     pub timeline_status: TimelineStatus,
     pub playing: bool,
     pub cover_path: Option<String>,
-    /// Decoded SMTC artwork (straight-alpha BGRA); preferred over `cover_path`.
+    /// Decoded SMTC artwork (premultiplied BGRA); preferred over `cover_path`.
     pub cover_pixels: Option<std::sync::Arc<(u32, u32, Vec<u8>)>>,
     pub tint: Rgb,
     pub volume: u32,

@@ -1174,10 +1174,14 @@ impl DockState {
 
     /// Arms `TIMER_CLOCK_SECOND` for just after the next wall-clock second, so
     /// a seconds clock ticks in step with the system clock; disarms it when no
-    /// seconds clock is shown.
+    /// seconds clock is shown or the dock is not visible.
     pub(crate) fn sync_clock_second_timer(&self) {
         let hwnd = self.hwnd as HWND;
-        if self.is_suspended() || self.seconds_clock_index().is_none() {
+        if self.is_suspended()
+            || self.target_hidden
+            || self.fullscreen_on_own_monitor
+            || self.seconds_clock_index().is_none()
+        {
             // SAFETY: killing a timer of this window; a missing timer is a no-op.
             let _ = unsafe { KillTimer(hwnd, TIMER_CLOCK_SECOND) };
             return;
@@ -1209,6 +1213,11 @@ impl DockState {
             let blink = enabled && ai_reset_blink_enabled(&self.settings, provider);
             if !blink {
                 self.ai_reset_alerts.retain(|id| *id != provider);
+            }
+            // A disabled provider (or one with both alerts off) must not keep a
+            // pending watch, or re-enabling it would fire a stale reset alert.
+            if !enabled || (!notify && !blink) {
+                self.ai_reset_watches.retain(|(id, _)| *id != provider);
             }
             any_enabled |= notify || blink;
             providers.push((provider, notify, blink));

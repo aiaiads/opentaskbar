@@ -913,7 +913,14 @@ pub fn build_slots_for(
         if !pin_matches[pin_idx].is_empty() || pin_aumids[pin_idx].is_some() {
             continue;
         }
-        let stem = pin.name.to_lowercase();
+        // Identity comes from the launch path, never from the (localized) display name.
+        let Some(stem) = Path::new(pin.launch_path.trim())
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .map(str::to_lowercase)
+        else {
+            continue;
+        };
         let matched_idx = groups.iter().enumerate().find_map(|(idx, (key, _))| {
             if claimed_group[idx] {
                 return None;

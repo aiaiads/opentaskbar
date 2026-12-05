@@ -2044,7 +2044,8 @@ impl FlyoutState<'_> {
                         );
                         if let Some(decoded) = pixels.as_deref() {
                             let (w, h, bgra) = decoded;
-                            d2d.draw_bgra_bitmap(*w, *h, bgra, dst);
+                            // SMTC artwork is decoded premultiplied; do not premultiply twice.
+                            d2d.draw_premultiplied_bgra_bitmap(*w, *h, bgra, dst);
                         } else if let Some(path) = path.as_deref().filter(|p| !p.is_empty()) {
                             d2d.draw_cover_image(path, dst);
                         } else {

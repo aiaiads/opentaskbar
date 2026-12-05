@@ -622,6 +622,11 @@ impl SettingsView {
                 ),
             ];
             for (id, glyph, key, label, desc) in toggles {
+                let checked = if key == widgets::telemetry::AI_RESET_NOTIFY_SETTING {
+                    widgets::telemetry::ai_reset_notify_enabled(&self.settings, wid)
+                } else {
+                    widgets::telemetry::ai_reset_blink_enabled(&self.settings, wid)
+                };
                 let key = widgets::telemetry::provider_setting_key(key, wid);
                 rows.push(
                     setting_row_desc(
@@ -629,7 +634,7 @@ impl SettingsView {
                         Some(glyph),
                         loc::t(label),
                         loc::t(desc),
-                        self.extra_bool_switch(id, t, key, false, cx),
+                        self.extra_bool_switch_checked(id, t, key, checked, cx),
                     )
                     .into_any_element(),
                 );

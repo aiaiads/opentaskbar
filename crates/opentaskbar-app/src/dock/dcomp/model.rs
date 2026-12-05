@@ -1010,10 +1010,19 @@ pub fn ai_dual_percent_dips() -> f32 {
 /// Non-overlapping horizontal layout for one `AiDual` row: `(lbl_r, bar_l, bar_w, reset_rect)`.
 /// Never produces negative widths or right-edge overflow even on narrow chips.
 pub fn ai_dual_row_geometry(width_dips: f32) -> (f32, f32, f32, Option<(f32, f32)>) {
+    ai_dual_row_geometry_with_label(width_dips, 21.0)
+}
+
+/// Same as [`ai_dual_row_geometry`], but reserves room for the measured short
+/// label so localized `5 Std.` / `5 godz.` / `5時間` labels are not clipped.
+pub fn ai_dual_row_geometry_with_label(
+    width_dips: f32,
+    label_w_dips: f32,
+) -> (f32, f32, f32, Option<(f32, f32)>) {
     let rx = 38.0_f32;
     let right_edge = (width_dips - 7.0).max(rx + 4.0);
     let avail = (right_edge - rx).max(4.0);
-    let lbl_w = 21.0_f32.min(avail * 0.35);
+    let lbl_w = label_w_dips.max(21.0).min(avail * 0.35);
     let bar_l = rx + lbl_w + 3.0;
     let rem = (right_edge - bar_l).max(0.0);
     let want_reset = (avail * 0.42).clamp(26.0, 56.0);

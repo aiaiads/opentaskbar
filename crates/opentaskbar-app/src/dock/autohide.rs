@@ -488,11 +488,7 @@ impl DockState {
             self.cached_fullscreen_any_monitor = false;
             return;
         }
-        let interaction_locked = self.drag.is_some()
-            || self.stack_drag.is_some()
-            || self.widget_drag.is_some()
-            || self.resize_drag.is_some()
-            || self.scroll_pan.is_some();
+        let interaction_locked = self.interaction_locked();
         let undecided = !self.target_hidden || interaction_locked || self.hide_progress < 0.99;
         if undecided {
             // The dock is visible or interactive: focus must stay per monitor,
@@ -528,9 +524,7 @@ impl DockState {
             self.refresh_fullscreen_state(now);
         }
         let pointer_busy = self.tracking_mouse
-            || self.drag.is_some()
-            || self.stack_drag.is_some()
-            || self.widget_drag.is_some()
+            || self.any_drag_active()
             || self
                 .preview
                 .as_deref()
@@ -604,11 +598,7 @@ impl DockState {
         // If the shell's reposition attempt finished without anchoring Start,
         // hiding the dock is the only way to guarantee no overlap remains.
         // While the attempt is pending the dock must stay put (no ~800 ms flicker).
-        let interaction_locked = self.drag.is_some()
-            || self.stack_drag.is_some()
-            || self.widget_drag.is_some()
-            || self.resize_drag.is_some()
-            || self.scroll_pan.is_some();
+        let interaction_locked = self.interaction_locked();
         let start_fallback = start_menu_hide_fallback(
             start_menu_open_on_own_monitor,
             anchored,
@@ -716,11 +706,7 @@ pub(crate) unsafe fn apply_hwnd_hidden(hwnd: HWND, hide: bool) -> bool {
 
 impl DockState {
     pub(crate) fn desired_native_visibility(&self) -> NativeDockVisibility {
-        let interaction_locked = self.drag.is_some()
-            || self.stack_drag.is_some()
-            || self.widget_drag.is_some()
-            || self.resize_drag.is_some()
-            || self.scroll_pan.is_some();
+        let interaction_locked = self.interaction_locked();
         native_dock_visibility(
             self.target_hidden,
             self.fullscreen_on_own_monitor,
@@ -806,6 +792,12 @@ impl DockState {
             },
         );
         self.native_window = native;
+        let now_hidden = self.native_window.visibility == NativeDockVisibility::Hidden;
+        if was_hidden != now_hidden {
+            // Re-arm or disarm the seconds clock only on a real hide/show
+            // transition; re-arming on every sync would reset the tick phase.
+            self.sync_clock_second_timer();
+        }
         if was_hidden && self.native_window.visibility == NativeDockVisibility::Interactive {
             // Revealing from `SW_HIDE` over a fullscreen app, a maximized window
             // or the Start menu: re-assert the topmost band right away so the

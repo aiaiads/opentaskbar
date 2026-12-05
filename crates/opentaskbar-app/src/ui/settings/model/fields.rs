@@ -157,13 +157,27 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let key = key.into();
+        let checked = widgets::setting_bool(&self.settings, &key, default);
+        self.extra_bool_switch_checked(id, t, key, checked, cx)
+    }
+
+    /// Toggle switch bound to an `extra` key whose displayed value is supplied
+    /// separately (used when a legacy global key acts as the fallback).
+    pub(crate) fn extra_bool_switch_checked(
+        &self,
+        id: &'static str,
+        t: &UiTheme,
+        key: impl Into<String>,
+        checked: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let key = key.into();
         ios_switch(
             id,
             t,
-            widgets::setting_bool(&self.settings, &key, default),
+            checked,
             cx.listener(move |this, _, _, cx| {
-                let next = !widgets::setting_bool(&this.settings, &key, default);
-                widgets::set_setting(&mut this.settings, &key, serde_json::Value::Bool(next));
+                widgets::set_setting(&mut this.settings, &key, serde_json::Value::Bool(!checked));
                 this.auto_save(cx);
             }),
         )

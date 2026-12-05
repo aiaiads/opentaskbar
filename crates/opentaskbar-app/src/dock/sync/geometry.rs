@@ -1636,8 +1636,7 @@ impl DockState {
         // A hidden dock is fully transparent to input: no bottom HTCLIENT band.
         // Reveal is driven by the WH_MOUSE_LL hook (WM_APP_EDGE_REVEAL), not by
         // this window receiving a mouse message at the screen edge.
-        let any_drag =
-            self.drag.is_some() || self.stack_drag.is_some() || self.widget_drag.is_some();
+        let any_drag = self.any_drag_active();
         if crate::dock::autohide::dock_input_transparent(
             self.target_hidden,
             any_drag,

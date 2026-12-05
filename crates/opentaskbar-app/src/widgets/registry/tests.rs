@@ -161,3 +161,11 @@ fn prayer_descriptor_has_expected_category_inline_settings_and_search() {
     assert!(opt.matches_search("prayer"));
     assert_eq!(canonical_widget_id("Prayer"), "prayer");
 }
+
+#[test]
+fn prayer_width_grows_for_the_hours_countdown() {
+    assert_eq!(prayer_width_dips_for(false, false), 152.0);
+    assert_eq!(prayer_width_dips_for(false, true), 176.0);
+    // Compact keeps its single-line width even in hours mode.
+    assert_eq!(prayer_width_dips_for(true, true), 90.0);
+}

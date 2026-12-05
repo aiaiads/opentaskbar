@@ -39,8 +39,8 @@ impl WidgetVisual {
         {
             if !self.pulsing {
                 self.node.set_opacity(opacity * self.expand);
+                summary_node.set_opacity(opacity * (1.0 - self.expand));
             }
-            summary_node.set_opacity(opacity * (1.0 - self.expand));
         } else if !self.pulsing {
             self.node.set_opacity(opacity);
         }

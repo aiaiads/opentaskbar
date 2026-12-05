@@ -206,3 +206,13 @@ fn ai_copilot_and_cursor_geometries_reserve_non_overlapping_right_reset_spans() 
     assert!(crr <= 145.0 + 1e-3);
     assert!(crr - crl >= 32.0);
 }
+
+#[test]
+fn ai_dual_geometry_reserves_the_measured_label_width() {
+    let (lbl_r, bar_l, _, _) = ai_dual_row_geometry(196.0);
+    // A localized "5 godz." label needs more than the 21 DIP default.
+    let (lbl_r_wide, bar_l_wide, _, _) = ai_dual_row_geometry_with_label(196.0, 32.0);
+    assert!(lbl_r_wide > lbl_r);
+    assert!(bar_l_wide > bar_l);
+    assert!(bar_l_wide > lbl_r_wide);
+}

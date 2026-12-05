@@ -893,23 +893,42 @@ pub fn refresh_claude_oauth(path: &std::path::Path, auth: &serde_json::Value) ->
             if let Some(new_refresh) = root.get("refresh_token").and_then(|v| v.as_str()) {
                 target.insert("refreshToken".to_owned(), serde_json::json!(new_refresh));
             }
-            // Keep `expiresAt` in step with the new token, or every reader
-            // (the CLI included) would still see the old, expired deadline.
-            if let Some(expires_in) = root.get("expires_in").and_then(serde_json::Value::as_i64) {
-                target.insert(
-                    "expiresAt".to_owned(),
-                    serde_json::json!(
-                        unix_now_ms().saturating_add(expires_in.saturating_mul(1000))
-                    ),
+            // Always refresh the deadline: leaving a stale `expiresAt` behind
+            // would make every later read think the fresh token is expired.
+            let expires_at = root
+                .get("expires_in")
+                .and_then(serde_json::Value::as_i64)
+                .map_or_else(
+                    || unix_now_ms().saturating_add(60 * 60 * 1000),
+                    |expires_in| unix_now_ms().saturating_add(expires_in.saturating_mul(1000)),
                 );
-            }
-            let _ = std::fs::write(
-                path,
+            target.insert("expiresAt".to_owned(), serde_json::json!(expires_at));
+            // Atomic replace so a crash mid-write cannot corrupt the CLI's
+            // credentials file (this now runs on every token expiry).
+            let tmp = path.with_extension("json.tmp");
+            if std::fs::write(
+                &tmp,
                 serde_json::to_string_pretty(&file).unwrap_or_default(),
-            );
+            )
+            .is_ok()
+            {
+                let _ = opentaskbar_core::settings::replace_file_with_retry(&tmp, path);
+            }
         }
     }
     Some(token)
+}
+
+/// Refreshes the on-disk Claude OAuth token after a 401, regardless of the
+/// stored `expiresAt` (which may be missing on credentials written by old CLI
+/// versions). Returns the new access token.
+fn refresh_claude_oauth_from_disk() -> Option<String> {
+    let home = std::env::var_os("USERPROFILE").map(PathBuf::from)?;
+    let path = home.join(".claude").join(".credentials.json");
+    let raw = std::fs::read_to_string(&path).ok()?;
+    let value: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    let auth = value.get("claudeAiOauth").unwrap_or(&value);
+    refresh_claude_oauth(&path, auth)
 }
 
 pub fn read_provider_token(provider_id: &str) -> Option<(String, Option<String>)> {
@@ -1163,14 +1182,28 @@ pub fn fetch_ai_snapshot(provider_id: &str) -> AiUsageSnapshot {
         }
         "aiusage_claude" => {
             snap.plan = extra;
-            if let Some((200, body)) = winhttp_get(
+            let beta = "oauth-2025-04-20";
+            let mut response = winhttp_get(
                 "api.anthropic.com",
                 "/api/oauth/usage",
-                &[
-                    ("Authorization", &auth_hdr),
-                    ("anthropic-beta", "oauth-2025-04-20"),
-                ],
-            ) && let Ok(root) = serde_json::from_str::<serde_json::Value>(&body)
+                &[("Authorization", &auth_hdr), ("anthropic-beta", beta)],
+            );
+            // A credentials file without `expiresAt` never looks expired, so a
+            // stale token can surface as 401/403. Refresh once and retry.
+            if response
+                .as_ref()
+                .is_some_and(|(status, _)| *status == 401 || *status == 403)
+                && let Some(new_token) = refresh_claude_oauth_from_disk()
+            {
+                let retry_hdr = format!("Bearer {new_token}");
+                response = winhttp_get(
+                    "api.anthropic.com",
+                    "/api/oauth/usage",
+                    &[("Authorization", &retry_hdr), ("anthropic-beta", beta)],
+                );
+            }
+            if let Some((200, body)) = response
+                && let Ok(root) = serde_json::from_str::<serde_json::Value>(&body)
             {
                 for (key, lbl) in [("five_hour", "5h"), ("seven_day", "7d")] {
                     if let Some(obj) = root.get(key)

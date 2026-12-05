@@ -41,8 +41,6 @@ pub fn media_chip_seek_bar(
     rel_x: f32,
     rel_y: f32,
 ) -> Option<MediaSeekBar> {
-    // Touch slop above the thin row; the transport buttons sit in the band above it.
-    const ROW_SLOP_DIPS: f32 = 3.0;
     let font = design::fonts::scaled_size(9.0);
     let row = media_timeline_row_layout(
         width_dips,
@@ -50,8 +48,9 @@ pub fn media_chip_seek_bar(
         crate::ui::menu::estimate_text_width_dips(elapsed_text, font),
         crate::ui::menu::estimate_text_width_dips(duration_text, font),
     );
-    let in_row = rel_y >= row.text_top - ROW_SLOP_DIPS
-        && (row.elapsed_left..=row.duration_right).contains(&rel_x);
+    // The row starts at the text band; the transport buttons sit above it, so
+    // no upward slop may intercept their lower edge as a seek.
+    let in_row = rel_y >= row.text_top && (row.elapsed_left..=row.duration_right).contains(&rel_x);
     (in_row && row.bar_width > 4.0).then_some(MediaSeekBar {
         left: row.bar_left,
         width: row.bar_width,

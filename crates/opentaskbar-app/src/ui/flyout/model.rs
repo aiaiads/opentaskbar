@@ -575,7 +575,7 @@ pub enum FlyoutBlock {
         series: Vec<(String, Vec<f32>)>,
         accent: Rgb,
     },
-    /// Cover art / country flag. `pixels` (straight-alpha BGRA, e.g. SMTC artwork) wins over
+    /// Cover art / country flag. `pixels` (premultiplied BGRA, e.g. SMTC artwork) wins over
     /// `path`; `glyph` is a Segoe Fluent Icons code point used when neither can be drawn.
     /// `size_dips` is the square size; `centered` places it in the middle of the content width.
     Image {
