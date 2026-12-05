@@ -18,7 +18,7 @@ use windows_sys::Win32::{
     Foundation::RECT as RawRect,
     Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute},
     UI::WindowsAndMessaging::{
-        GetForegroundWindow, GetWindowDisplayAffinity, GetWindowPlacement,
+        GetClassNameW, GetForegroundWindow, GetWindowDisplayAffinity, GetWindowPlacement,
         GetWindowThreadProcessId, IsIconic, SW_MINIMIZE, ShowWindow, WDA_NONE, WINDOWPLACEMENT,
     },
 };
@@ -145,6 +145,13 @@ impl Window {
                 ShowWindow(self.hwnd().0, SW_MINIMIZE);
             }
         }
+    }
+
+    fn class_name(self) -> String {
+        let mut buf = [0u16; 128];
+        // SAFETY: Win32 writes at most `buf.len()` UTF-16 units into the buffer.
+        let len = unsafe { GetClassNameW(self.hwnd().0, buf.as_mut_ptr(), buf.len() as i32) };
+        String::from_utf16_lossy(&buf[..len.max(0) as usize])
     }
 
     fn bounds(self) -> Option<RECT> {
@@ -302,7 +309,24 @@ fn capture_image(
     let Some(normal_position) = window.normal_position() else {
         return Ok(None);
     };
-    let capture = Capture::start(&gpu, window.hwnd())?;
+    // UWP/ApplicationFrameHost windows are not reliably capturable with
+    // `CreateForWindow`; likewise some elevated/custom-hosted windows. Fall back
+    // to capturing the monitor and cropping the window rect, which works for
+    // anything visible on screen.
+    let capture = if window
+        .class_name()
+        .eq_ignore_ascii_case("ApplicationFrameWindow")
+    {
+        Capture::start_monitor(&gpu, window.hwnd(), rect)?
+    } else {
+        match Capture::start(&gpu, window.hwnd()) {
+            Ok(capture) => capture,
+            Err(error) => {
+                log_error("window capture; trying monitor capture", &error);
+                Capture::start_monitor(&gpu, window.hwnd(), rect)?
+            }
+        }
+    };
     while Instant::now() < deadline {
         if let Some(snapshot) = capture.snapshot(&gpu)? {
             return Ok(Some(Image {

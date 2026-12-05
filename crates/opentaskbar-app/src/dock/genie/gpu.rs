@@ -119,6 +119,8 @@ impl Gpu {
 pub(super) struct Capture {
     session: GraphicsCaptureSession,
     pool: Direct3D11CaptureFramePool,
+    /// Sub-rectangle of the captured surface to copy into the snapshot.
+    crop: RECT,
 }
 
 impl Capture {
@@ -132,6 +134,68 @@ impl Capture {
                 CreateDirect3D11DeviceFromDXGIDevice(&dxgi)?.cast()?,
             )
         };
+        let size = item.Size()?;
+        let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(
+            &device,
+            DirectXPixelFormat::B8G8R8A8UIntNormalized,
+            2,
+            size,
+        )?;
+        let capture = Self {
+            session: pool.CreateCaptureSession(&item)?,
+            pool,
+            crop: RECT {
+                left: 0,
+                top: 0,
+                right: size.Width,
+                bottom: size.Height,
+            },
+        };
+        capture.session.SetIsCursorCaptureEnabled(false)?;
+        capture.session.StartCapture()?;
+        Ok(capture)
+    }
+
+    /// Monitor capture fallback used for windows that `CreateForWindow` cannot
+    /// capture reliably (UWP `ApplicationFrameWindow`, elevated or custom-hosted
+    /// windows). The foreground window is on top, so cropping its screen rect out
+    /// of the monitor frame yields exactly what the user sees.
+    pub(super) fn start_monitor(gpu: &Gpu, hwnd: HWND, rect: RECT) -> Result<Self> {
+        use windows::Win32::Graphics::Gdi::{
+            GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+        };
+        // SAFETY: read-only monitor queries; the output struct is initialised.
+        let hmon = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: `info` is a correctly sized MONITORINFO.
+        let monitor_ok = unsafe { GetMonitorInfoW(hmon, &raw mut info) }.as_bool();
+        if !monitor_ok {
+            return Err(Error::from_thread());
+        }
+        let monitor = info.rcMonitor;
+        let crop = RECT {
+            left: (rect.left - monitor.left).max(0),
+            top: (rect.top - monitor.top).max(0),
+            right: (rect.right - monitor.left).min(monitor.right - monitor.left),
+            bottom: (rect.bottom - monitor.top).min(monitor.bottom - monitor.top),
+        };
+        if crop.right <= crop.left || crop.bottom <= crop.top {
+            return Err(Error::from_hresult(
+                windows::Win32::Foundation::E_INVALIDARG,
+            ));
+        }
+        let interop = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
+        let dxgi: IDXGIDevice = gpu.device.cast()?;
+        // SAFETY: the monitor handle is live and the DXGI device belongs to `gpu`.
+        let (item, device): (GraphicsCaptureItem, IDirect3DDevice) = unsafe {
+            (
+                interop.CreateForMonitor(hmon)?,
+                CreateDirect3D11DeviceFromDXGIDevice(&dxgi)?.cast()?,
+            )
+        };
         let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(
             &device,
             DirectXPixelFormat::B8G8R8A8UIntNormalized,
@@ -141,6 +205,7 @@ impl Capture {
         let capture = Self {
             session: pool.CreateCaptureSession(&item)?,
             pool,
+            crop,
         };
         capture.session.SetIsCursorCaptureEnabled(false)?;
         capture.session.StartCapture()?;
@@ -169,8 +234,17 @@ impl Capture {
             {
                 return Ok(None);
             }
-            desc.Width = size.Width as u32;
-            desc.Height = size.Height as u32;
+            // Crop the captured surface down to the window rectangle. For a
+            // monitor capture this is the window sub-rect; for a window capture
+            // it is the whole item.
+            let left = self.crop.left.clamp(0, size.Width.saturating_sub(1));
+            let top = self.crop.top.clamp(0, size.Height.saturating_sub(1));
+            let right = self.crop.right.clamp(left + 1, size.Width);
+            let bottom = self.crop.bottom.clamp(top + 1, size.Height);
+            let width = (right - left) as u32;
+            let height = (bottom - top) as u32;
+            desc.Width = width;
+            desc.Height = height;
             desc.BindFlags = D3D11_BIND_SHADER_RESOURCE.0 as u32;
             desc.MiscFlags = 0;
             let mut texture = None;
@@ -178,10 +252,12 @@ impl Capture {
                 .CreateTexture2D(&raw const desc, None, Some(&raw mut texture))?;
             let texture = missing(texture)?;
             let crop = D3D11_BOX {
-                right: desc.Width,
-                bottom: desc.Height,
+                left: left as u32,
+                top: top as u32,
+                right: left as u32 + width,
+                bottom: top as u32 + height,
+                front: 0,
                 back: 1,
-                ..Default::default()
             };
             gpu.context()?.CopySubresourceRegion(
                 &texture,
@@ -198,7 +274,7 @@ impl Capture {
                 .CreateShaderResourceView(&texture, None, Some(&raw mut view))?;
             Ok(Some(Snapshot {
                 view: missing(view)?,
-                size: (size.Width, size.Height),
+                size: (width as i32, height as i32),
             }))
         }
     }
