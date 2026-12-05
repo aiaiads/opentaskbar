@@ -19,9 +19,29 @@ pub const RELOAD_MSG_NAME: &str = "OpenTaskBarReloadSettings";
 /// and `WindowOptions::is_resizable` is false, so no resize handle is rendered.
 pub const WIN_W: f32 = 1040.0;
 pub const WIN_H: f32 = 740.0;
-pub const SIDEBAR_BREAKPOINT: f32 = 680.0;
+pub const SIDEBAR_BREAKPOINT: f32 = 900.0;
+pub const SETTINGS_COMPACT_CONTENT_BREAKPOINT: f32 = 720.0;
 pub const SIDEBAR_WIDTH: f32 = 244.0;
+pub const SIDEBAR_ICON_RAIL_WIDTH: f32 = 56.0;
 pub const WIDGET_COLUMNS_BREAKPOINT: f32 = 520.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SettingsLayoutMode {
+    FullSidebar,
+    IconRail,
+    CompactIconRail,
+}
+
+pub(crate) fn settings_layout_mode(width: f32) -> SettingsLayoutMode {
+    if !width.is_finite() || width >= SIDEBAR_BREAKPOINT {
+        SettingsLayoutMode::FullSidebar
+    } else if width >= SETTINGS_COMPACT_CONTENT_BREAKPOINT {
+        SettingsLayoutMode::IconRail
+    } else {
+        SettingsLayoutMode::CompactIconRail
+    }
+}
+
 /// Focus timer bounds exposed for the Widgets page steppers and their regression tests.
 pub const FOCUS_MINUTES_MAX: i32 = 90;
 pub const FOCUS_BREAK_MINUTES_MAX: i32 = 30;
