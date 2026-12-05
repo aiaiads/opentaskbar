@@ -1015,6 +1015,24 @@ impl WidgetRuntime {
                     ],
                 )
             }
+            "quicknotes" | "todo" => {
+                let summary = self.local_widget_store.lock().map_or_else(
+                    |_| ("—".to_owned(), loc::t("LocalWidgetDataError"), true),
+                    |store| {
+                        local_widgets::local_widget_chip_text(
+                            &store,
+                            id,
+                            setting_bool(settings, "QuickNotesShowTitle", true),
+                        )
+                    },
+                );
+                make_spec(
+                    summary.0.clone(),
+                    summary.1.clone(),
+                    vec![row(loc::t("WidgetDetailStatus"), summary.1, None)],
+                    vec![act("open_settings", loc::t("Settings"), false)],
+                )
+            }
             "stats" => {
                 let (_, used_gib, total_gib) = telemetry::sample_ram_info();
                 let mut rows = vec![
@@ -1484,6 +1502,10 @@ impl WidgetRuntime {
             }
             ("clock", "open_settings") => {
                 pins::launch("ms-settings:dateandtime".to_owned());
+                true
+            }
+            ("quicknotes" | "todo", "open_settings") => {
+                crate::dock::spawn_settings_for_widget(id);
                 true
             }
             ("weather", "refresh") => {

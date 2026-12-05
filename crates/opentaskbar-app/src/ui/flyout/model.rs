@@ -292,7 +292,14 @@ pub fn wm_close_action(msg: u32, already_closing: bool) -> WmCloseAction {
 pub fn live_tick_tag(tag: &str) -> bool {
     matches!(
         tag,
-        "clock" | "stats" | "focus" | "stopwatch" | "countdown" | "netspeed" | "media"
+        "clock"
+            | "stats"
+            | "focus"
+            | "stopwatch"
+            | "countdown"
+            | "netspeed"
+            | "media"
+            | "quicknotes"
     )
 }
 
@@ -399,6 +406,11 @@ pub enum LiveEvent {
     },
     /// Text input committed with Enter (numeric inputs are clamped to their bounds).
     TextCommit {
+        id: u32,
+        text: String,
+    },
+    /// An in-place edit changed. Text areas use this for bounded draft recovery.
+    TextChange {
         id: u32,
         text: String,
     },
@@ -589,6 +601,13 @@ pub enum FlyoutBlock {
         min: f64,
         max: f64,
     },
+    /// Multiline editor. Enter inserts a line break; Ctrl+Enter commits the value.
+    TextArea {
+        id: u32,
+        label: String,
+        value: String,
+        max_chars: usize,
+    },
     /// Multi-series sparkline/area chart: `(series_name, samples)` with an accent color.
     Chart {
         label: String,
@@ -612,6 +631,7 @@ pub enum FlyoutBlock {
 
     Separator,
     Note(String),
+    Paragraph(String),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -697,5 +717,11 @@ mod live_tick_tests {
             ],
         };
         assert_eq!(live_tick_ms_for_spec(&countdown), LIVE_TICK_MS);
+    }
+
+    #[test]
+    fn only_quick_notes_uses_a_live_tick_for_draft_recovery() {
+        assert!(live_tick_tag("quicknotes"));
+        assert!(!live_tick_tag("todo"));
     }
 }

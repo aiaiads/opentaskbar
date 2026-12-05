@@ -32,12 +32,21 @@ pub struct TodoTask {
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+pub struct QuickNoteDraft {
+    pub note_id: Option<u64>,
+    pub title: String,
+    pub body: String,
+    pub updated_at_unix_ms: u64,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(default)]
 pub struct LocalWidgetData {
     schema_version: u32,
     next_id: u64,
     notes: Vec<QuickNote>,
     tasks: Vec<TodoTask>,
+    quick_note_draft: Option<QuickNoteDraft>,
 }
 
 impl Default for LocalWidgetData {
@@ -47,6 +56,7 @@ impl Default for LocalWidgetData {
             next_id: 1,
             notes: Vec::new(),
             tasks: Vec::new(),
+            quick_note_draft: None,
         }
     }
 }
@@ -60,6 +70,34 @@ impl LocalWidgetData {
     #[must_use]
     pub fn tasks(&self) -> &[TodoTask] {
         &self.tasks
+    }
+
+    #[must_use]
+    pub fn quick_note_draft(&self) -> Option<&QuickNoteDraft> {
+        self.quick_note_draft.as_ref()
+    }
+
+    pub fn set_quick_note_draft(&mut self, draft: QuickNoteDraft) -> io::Result<()> {
+        if draft.title.chars().count() > MAX_TITLE_CHARS
+            || draft.body.chars().count() > MAX_NOTE_BODY_CHARS
+        {
+            return Err(invalid_input("note draft exceeds the supported length"));
+        }
+        if draft
+            .note_id
+            .is_some_and(|id| !self.notes.iter().any(|note| note.id == id))
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "draft note not found",
+            ));
+        }
+        self.quick_note_draft = Some(draft);
+        Ok(())
+    }
+
+    pub fn clear_quick_note_draft(&mut self) {
+        self.quick_note_draft = None;
     }
 
     pub fn add_note(
@@ -121,7 +159,15 @@ impl LocalWidgetData {
     }
 
     pub fn delete_note(&mut self, id: u64) -> io::Result<()> {
-        remove_record(&mut self.notes, id, "note")
+        remove_record(&mut self.notes, id, "note")?;
+        if self
+            .quick_note_draft
+            .as_ref()
+            .is_some_and(|draft| draft.note_id == Some(id))
+        {
+            self.quick_note_draft = None;
+        }
+        Ok(())
     }
 
     pub fn add_task(&mut self, title: String, created_at_unix_ms: u64) -> io::Result<u64> {
@@ -180,6 +226,19 @@ impl LocalWidgetData {
         for task in &self.tasks {
             validate_record_id(task.id, &mut ids, &mut max_id)?;
             validate_title(&task.title).map_err(invalid_data)?;
+        }
+        if let Some(draft) = &self.quick_note_draft {
+            if draft.title.chars().count() > MAX_TITLE_CHARS
+                || draft.body.chars().count() > MAX_NOTE_BODY_CHARS
+            {
+                return Err(invalid_data("note draft exceeds the supported length"));
+            }
+            if draft
+                .note_id
+                .is_some_and(|id| !self.notes.iter().any(|note| note.id == id))
+            {
+                return Err(invalid_data("note draft references a missing note"));
+            }
         }
         if pinned_count > 1 {
             return Err(invalid_data("local widget data has multiple pinned notes"));

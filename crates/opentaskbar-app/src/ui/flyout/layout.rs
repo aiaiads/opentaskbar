@@ -501,6 +501,7 @@ pub fn block_height_px_for_width(block: &FlyoutBlock, dpi: f32, content_w: i32) 
         FlyoutBlock::ButtonBar(_) => s(34.0) + s(6.0),
         FlyoutBlock::SeekSlider { .. } => s(44.0),
         FlyoutBlock::TextInput { .. } => s(56.0),
+        FlyoutBlock::TextArea { value, .. } => text_area_height_px(value, dpi, content_w),
         FlyoutBlock::Chart { .. } => s(80.0),
         FlyoutBlock::Image { size_dips, .. } => s(image_size_dips(*size_dips)) + s(8.0),
         FlyoutBlock::IconBar { buttons } => {
@@ -514,7 +515,54 @@ pub fn block_height_px_for_width(block: &FlyoutBlock, dpi: f32, content_w: i32) 
         }
         FlyoutBlock::Separator => s(14.0),
         FlyoutBlock::Note(_) => s(24.0),
+        FlyoutBlock::Paragraph(text) => paragraph_height_px(text, dpi, content_w),
     }
+}
+
+pub(crate) fn text_area_height_px(text: &str, dpi: f32, content_w: i32) -> i32 {
+    let s = |value: f32| (value * dpi).round() as i32;
+    let rows = wrapped_text_rows(text, dpi, content_w).max(4);
+    s(18.0) + s(8.0) + rows * s(16.0) + s(12.0)
+}
+
+pub(crate) fn paragraph_height_px(text: &str, dpi: f32, content_w: i32) -> i32 {
+    let s = |value: f32| (value * dpi).round() as i32;
+    let rows = wrapped_text_rows(text, dpi, content_w).max(1);
+    rows * s(17.0) + s(4.0)
+}
+
+fn wrapped_text_rows(text: &str, dpi: f32, content_w: i32) -> i32 {
+    let width_dips = (content_w as f32 / dpi.max(0.5)).max(40.0);
+    let units_per_row = (width_dips / (11.5 * 0.55)).max(8.0);
+    text.split('\n')
+        .map(|line| {
+            let units: f32 = line
+                .chars()
+                .map(|character| {
+                    if is_wide_character(character) {
+                        2.0
+                    } else {
+                        1.0
+                    }
+                })
+                .sum();
+            (units / units_per_row).ceil().max(1.0) as i32
+        })
+        .sum::<i32>()
+        .max(1)
+}
+
+fn is_wide_character(character: char) -> bool {
+    matches!(
+        character as u32,
+        0x1100..=0x11FF
+            | 0x2E80..=0xA4CF
+            | 0xAC00..=0xD7AF
+            | 0xF900..=0xFAFF
+            | 0xFE30..=0xFE6F
+            | 0xFF00..=0xFF60
+            | 0xFFE0..=0xFFE6
+    )
 }
 
 /// Returns `true` when a block spanning `[block_top, block_bottom)` overlaps the
@@ -786,6 +834,14 @@ pub fn layout_flyout(spec: &FlyoutSpec, width_px: i32, dpi: f32) -> (i32, i32, V
                 ));
                 y += s(56.0);
             }
+            FlyoutBlock::TextArea { id, value, .. } => {
+                let height = text_area_height_px(value, dpi, content_w);
+                targets.push(HitTarget::text(
+                    *id,
+                    rect_i32(pad, y + s(26.0), pad + content_w, y + height),
+                ));
+                y += height;
+            }
             FlyoutBlock::Chart { .. } => y += s(80.0),
             FlyoutBlock::Image { size_dips, .. } => y += s(image_size_dips(*size_dips)) + s(8.0),
             FlyoutBlock::IconBar { buttons } => {
@@ -808,6 +864,7 @@ pub fn layout_flyout(spec: &FlyoutSpec, width_px: i32, dpi: f32) -> (i32, i32, V
             }
             FlyoutBlock::Separator => y += s(14.0),
             FlyoutBlock::Note(_) => y += s(24.0),
+            FlyoutBlock::Paragraph(text) => y += paragraph_height_px(text, dpi, content_w),
         }
     }
     // A trailing button bar sits on the outer padding, so drop its inter-block gap

@@ -149,6 +149,13 @@ impl WidgetRuntime {
             return false;
         }
 
+        let id = canonical_widget_id(id);
+        if matches!(id, "quicknotes" | "todo")
+            && let Ok(mut store) = self.local_widget_store.lock()
+        {
+            store.ensure_loaded();
+        }
+
         // Full `AiUsageWidget.BuildFlyout` — spend / breakdown / reset / plan chip /
         // severity dot / refresh. Full detail is read from the shared AI fetch cache.
         if let Some(ai) = telemetry::ai_provider_meta(id) {
@@ -174,6 +181,488 @@ impl WidgetRuntime {
         }
 
         match id {
+            "quicknotes" => {
+                let mut view = local_widgets::QuickNotesView::default();
+                let init = if let Ok(store) = self.local_widget_store.lock() {
+                    local_widgets::restore_note_draft(&store, &mut view);
+                    local_widgets::quick_notes_spec(&store, &view, is_dark)
+                } else {
+                    FlyoutSpec {
+                        atmosphere: None,
+                        title: loc::t("WidgetQuickNotes"),
+                        subtitle: None,
+                        width_dips: 320.0,
+                        blocks: vec![FlyoutBlock::Note(loc::t("LocalWidgetDataError"))],
+                    }
+                };
+                show_live!("quicknotes", init.clone(), |ev| match ev {
+                    LiveEvent::TextChange { id, text } => {
+                        match id {
+                            local_widgets::NOTE_TITLE_ID => view.title = text,
+                            local_widgets::NOTE_BODY_ID => view.body = text,
+                            _ => {}
+                        }
+                        view.dirty = true;
+                        view.message_key = None;
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::quick_notes_spec(&store, &view, is_dark)
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Update => {
+                        if view.dirty {
+                            let saved = self
+                                .local_widget_store
+                                .lock()
+                                .map_err(|_| {
+                                    std::io::Error::other("local widget data lock poisoned")
+                                })
+                                .and_then(|mut store| {
+                                    local_widgets::persist_note_draft(&mut store, &view)
+                                });
+                            if let Err(error) = saved {
+                                view.message_key = Some(local_widgets::error_key(&error));
+                            }
+                        }
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::quick_notes_spec(&store, &view, is_dark)
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(local_widgets::NOTE_NEW_ID) => {
+                        if view.dirty {
+                            view.message_key = Some("QuickNotesDraftUnsaved");
+                        } else {
+                            view.selected_id = None;
+                            view.creating = true;
+                            view.title.clear();
+                            view.body.clear();
+                            view.confirm_delete_id = None;
+                            view.confirm_discard = false;
+                            view.message_key = None;
+                        }
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::quick_notes_spec(&store, &view, is_dark)
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::TextCommit {
+                        id: local_widgets::NOTE_TITLE_ID,
+                        text,
+                    } => {
+                        view.title = text;
+                        view.dirty = true;
+                        view.message_key = None;
+                        let saved = self
+                            .local_widget_store
+                            .lock()
+                            .map_err(|_| std::io::Error::other("local widget data lock poisoned"))
+                            .and_then(|mut store| {
+                                local_widgets::persist_note_draft(&mut store, &view)
+                            });
+                        if let Err(error) = saved {
+                            view.message_key = Some(local_widgets::error_key(&error));
+                        }
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::quick_notes_spec(&store, &view, is_dark)
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::TextCommit {
+                        id: local_widgets::NOTE_BODY_ID,
+                        text,
+                    } => {
+                        view.body = text;
+                        view.dirty = true;
+                        view.message_key = None;
+                        let saved = self
+                            .local_widget_store
+                            .lock()
+                            .map_err(|_| std::io::Error::other("local widget data lock poisoned"))
+                            .and_then(|mut store| {
+                                local_widgets::persist_note_draft(&mut store, &view)
+                            });
+                        if let Err(error) = saved {
+                            view.message_key = Some(local_widgets::error_key(&error));
+                        }
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::quick_notes_spec(&store, &view, is_dark)
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(local_widgets::NOTE_SAVE_ID) => {
+                        let save_result = self
+                            .local_widget_store
+                            .lock()
+                            .map_err(|_| std::io::Error::other("local widget data lock poisoned"))
+                            .and_then(|mut store| {
+                                store.transact(|data| {
+                                    let note_id = if let Some(note_id) = view.selected_id {
+                                        data.update_note(
+                                            note_id,
+                                            view.title.clone(),
+                                            view.body.clone(),
+                                            local_widgets::current_unix_millis(),
+                                        )?;
+                                        note_id
+                                    } else {
+                                        data.add_note(
+                                            view.title.clone(),
+                                            view.body.clone(),
+                                            local_widgets::current_unix_millis(),
+                                        )?
+                                    };
+                                    data.clear_quick_note_draft();
+                                    Ok(note_id)
+                                })
+                            });
+                        match save_result {
+                            Ok(note_id) => {
+                                view.selected_id = Some(note_id);
+                                view.creating = false;
+                                view.dirty = false;
+                                view.confirm_discard = false;
+                                view.confirm_delete_id = None;
+                                view.message_key = None;
+                            }
+                            Err(error) => view.message_key = Some(local_widgets::error_key(&error)),
+                        }
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::quick_notes_spec(&store, &view, is_dark)
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(local_widgets::NOTE_PIN_ID) => {
+                        let result = view.selected_id.map_or_else(
+                            || Err(std::io::Error::other("no note selected")),
+                            |note_id| {
+                                self.local_widget_store
+                                    .lock()
+                                    .map_err(|_| {
+                                        std::io::Error::other("local widget data lock poisoned")
+                                    })
+                                    .and_then(|mut store| {
+                                        let pin = store
+                                            .data()
+                                            .and_then(|data| {
+                                                data.notes().iter().find(|note| note.id == note_id)
+                                            })
+                                            .is_some_and(|note| !note.pinned);
+                                        store.transact(|data| data.set_note_pinned(note_id, pin))
+                                    })
+                            },
+                        );
+                        if let Err(error) = result {
+                            view.message_key = Some(local_widgets::error_key(&error));
+                        }
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::quick_notes_spec(&store, &view, is_dark)
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(local_widgets::NOTE_DELETE_ID) => {
+                        view.confirm_delete_id = view.selected_id;
+                        view.confirm_discard = false;
+                        view.message_key = None;
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::quick_notes_spec(&store, &view, is_dark)
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(local_widgets::NOTE_CONFIRM_DELETE_ID) => {
+                        let result = view.selected_id.map_or_else(
+                            || Err(std::io::Error::other("no note selected")),
+                            |note_id| {
+                                self.local_widget_store
+                                    .lock()
+                                    .map_err(|_| {
+                                        std::io::Error::other("local widget data lock poisoned")
+                                    })
+                                    .and_then(|mut store| {
+                                        store.transact(|data| data.delete_note(note_id))
+                                    })
+                            },
+                        );
+                        match result {
+                            Ok(()) => {
+                                view = local_widgets::QuickNotesView::default();
+                                if let Ok(store) = self.local_widget_store.lock()
+                                    && let Some(note_id) = local_widgets::default_note_id(&store)
+                                {
+                                    local_widgets::select_note(&store, &mut view, note_id);
+                                }
+                            }
+                            Err(error) => view.message_key = Some(local_widgets::error_key(&error)),
+                        }
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::quick_notes_spec(&store, &view, is_dark)
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(local_widgets::NOTE_CANCEL_DELETE_ID) => {
+                        view.confirm_delete_id = None;
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::quick_notes_spec(&store, &view, is_dark)
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(local_widgets::NOTE_DISCARD_ID) => {
+                        view.confirm_discard = true;
+                        view.confirm_delete_id = None;
+                        view.message_key = None;
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::quick_notes_spec(&store, &view, is_dark)
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(local_widgets::NOTE_CONFIRM_DISCARD_ID) => {
+                        let result = self
+                            .local_widget_store
+                            .lock()
+                            .map_err(|_| std::io::Error::other("local widget data lock poisoned"))
+                            .and_then(|mut store| {
+                                store.transact(|data| {
+                                    data.clear_quick_note_draft();
+                                    Ok(())
+                                })
+                            });
+                        match result {
+                            Ok(()) => {
+                                let selected_id = view.selected_id;
+                                view = local_widgets::QuickNotesView::default();
+                                if let Some(selected_id) = selected_id
+                                    && let Ok(store) = self.local_widget_store.lock()
+                                {
+                                    local_widgets::select_note(&store, &mut view, selected_id);
+                                }
+                            }
+                            Err(error) => view.message_key = Some(local_widgets::error_key(&error)),
+                        }
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::quick_notes_spec(&store, &view, is_dark)
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(local_widgets::NOTE_CANCEL_DISCARD_ID) => {
+                        view.confirm_discard = false;
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::quick_notes_spec(&store, &view, is_dark)
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(id)
+                        if (local_widgets::NOTE_ROW_BASE..local_widgets::NOTE_ROW_BASE + 200)
+                            .contains(&id) =>
+                    {
+                        if view.dirty {
+                            view.message_key = Some("QuickNotesDraftUnsaved");
+                        } else if let Ok(store) = self.local_widget_store.lock() {
+                            let index = (id - local_widgets::NOTE_ROW_BASE) as usize;
+                            let note_id = store
+                                .data()
+                                .and_then(|data| {
+                                    local_widgets::ordered_notes(data).get(index).copied()
+                                })
+                                .map(|note| note.id);
+                            if let Some(note_id) = note_id {
+                                local_widgets::select_note(&store, &mut view, note_id);
+                            }
+                        }
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::quick_notes_spec(&store, &view, is_dark)
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(local_widgets::NOTE_RETRY_ID) => {
+                        if let Ok(mut store) = self.local_widget_store.lock() {
+                            store.retry();
+                            local_widgets::restore_note_draft(&store, &mut view);
+                            LiveOutcome::Update(local_widgets::quick_notes_spec(
+                                &store, &view, is_dark,
+                            ))
+                        } else {
+                            LiveOutcome::Update(init.clone())
+                        }
+                    }
+                    _ => LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                        local_widgets::quick_notes_spec(&store, &view, is_dark)
+                    } else {
+                        init.clone()
+                    }),
+                });
+            }
+            "todo" => {
+                let mut view = local_widgets::TodoView::default();
+                let init = if let Ok(store) = self.local_widget_store.lock() {
+                    view.selected_id = local_widgets::default_task_id(&store);
+                    local_widgets::todo_spec(&store, &view, is_dark)
+                } else {
+                    FlyoutSpec {
+                        atmosphere: None,
+                        title: loc::t("WidgetTodo"),
+                        subtitle: None,
+                        width_dips: 320.0,
+                        blocks: vec![FlyoutBlock::Note(loc::t("LocalWidgetDataError"))],
+                    }
+                };
+                show_live!("todo", init.clone(), |ev| match ev {
+                    LiveEvent::TextCommit {
+                        id: local_widgets::TASK_ADD_ID,
+                        text,
+                    } => {
+                        let result = self
+                            .local_widget_store
+                            .lock()
+                            .map_err(|_| std::io::Error::other("local widget data lock poisoned"))
+                            .and_then(|mut store| {
+                                store.transact(|data| {
+                                    data.add_task(text, local_widgets::current_unix_millis())
+                                })
+                            });
+                        match result {
+                            Ok(task_id) => {
+                                view.selected_id = Some(task_id);
+                                view.message_key = None;
+                            }
+                            Err(error) => view.message_key = Some(local_widgets::error_key(&error)),
+                        }
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::todo_spec(&store, &view, is_dark)
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(local_widgets::TASK_COMPLETE_ID) => {
+                        let result = view.selected_id.map_or_else(
+                            || Err(std::io::Error::other("no task selected")),
+                            |task_id| {
+                                self.local_widget_store
+                                    .lock()
+                                    .map_err(|_| {
+                                        std::io::Error::other("local widget data lock poisoned")
+                                    })
+                                    .and_then(|mut store| {
+                                        let completed = store
+                                            .data()
+                                            .and_then(|data| {
+                                                data.tasks().iter().find(|task| task.id == task_id)
+                                            })
+                                            .is_some_and(|task| !task.completed);
+                                        store.transact(|data| {
+                                            data.set_task_completed(task_id, completed)
+                                        })
+                                    })
+                            },
+                        );
+                        if let Err(error) = result {
+                            view.message_key = Some(local_widgets::error_key(&error));
+                        } else {
+                            view.message_key = None;
+                        }
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::todo_spec(&store, &view, is_dark)
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(local_widgets::TASK_DELETE_ID) => {
+                        view.confirm_delete_id = view.selected_id;
+                        view.message_key = None;
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::todo_spec(&store, &view, is_dark)
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(local_widgets::TASK_CONFIRM_DELETE_ID) => {
+                        let result = view.selected_id.map_or_else(
+                            || Err(std::io::Error::other("no task selected")),
+                            |task_id| {
+                                self.local_widget_store
+                                    .lock()
+                                    .map_err(|_| {
+                                        std::io::Error::other("local widget data lock poisoned")
+                                    })
+                                    .and_then(|mut store| {
+                                        store.transact(|data| data.delete_task(task_id))
+                                    })
+                            },
+                        );
+                        match result {
+                            Ok(()) => {
+                                view.confirm_delete_id = None;
+                                view.message_key = None;
+                                if let Ok(store) = self.local_widget_store.lock() {
+                                    view.selected_id = local_widgets::default_task_id(&store);
+                                }
+                            }
+                            Err(error) => view.message_key = Some(local_widgets::error_key(&error)),
+                        }
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::todo_spec(&store, &view, is_dark)
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(local_widgets::TASK_CANCEL_DELETE_ID) => {
+                        view.confirm_delete_id = None;
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::todo_spec(&store, &view, is_dark)
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(id)
+                        if (local_widgets::TASK_ROW_BASE..local_widgets::TASK_ROW_BASE + 500)
+                            .contains(&id) =>
+                    {
+                        let index = (id - local_widgets::TASK_ROW_BASE) as usize;
+                        if let Ok(store) = self.local_widget_store.lock() {
+                            view.selected_id = store
+                                .data()
+                                .and_then(|data| {
+                                    local_widgets::ordered_tasks(data).get(index).copied()
+                                })
+                                .map(|task| task.id);
+                            view.confirm_delete_id = None;
+                            view.message_key = None;
+                        }
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::todo_spec(&store, &view, is_dark)
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(local_widgets::TASK_RETRY_ID) => {
+                        if let Ok(mut store) = self.local_widget_store.lock() {
+                            store.retry();
+                            view.selected_id = local_widgets::default_task_id(&store);
+                            LiveOutcome::Update(local_widgets::todo_spec(&store, &view, is_dark))
+                        } else {
+                            LiveOutcome::Update(init.clone())
+                        }
+                    }
+                    _ => LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                        local_widgets::todo_spec(&store, &view, is_dark)
+                    } else {
+                        init.clone()
+                    }),
+                });
+            }
             // System stats flyout: uptime, memory, GPU, charts and top processes (union).
             "stats" => {
                 // Opening the flyout refreshes the top-process rows immediately and arms the

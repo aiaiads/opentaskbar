@@ -853,6 +853,22 @@ impl SettingsView {
                     ),
                 ),
             ],
+            "quicknotes" => vec![
+                setting_row_desc(
+                    t,
+                    Some("\u{E8A5}"),
+                    loc::t("QuickNotesShowTitle"),
+                    loc::t("QuickNotesShowTitleDescription"),
+                    self.extra_bool_switch(
+                        "sw-quicknotes-show-title",
+                        t,
+                        "QuickNotesShowTitle",
+                        true,
+                        cx,
+                    ),
+                )
+                .into_any_element(),
+            ],
             "countdown" => vec![self.target_row(
                 "CountdownDefaultMinutes",
                 t,

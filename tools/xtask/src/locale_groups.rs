@@ -77,6 +77,15 @@ const RULES: &[(&str, &[&str])] = &[
             "Hud",
             "Notification",
             "Prayer",
+            "QuickNotes",
+            "LocalWidget",
+            "TodoProgress",
+            "TodoEmpty",
+            "TodoSelected",
+            "TodoCompleted",
+            "TodoMarkComplete",
+            "TodoMarkIncomplete",
+            "TodoDeleteConfirm",
         ],
     ),
     (
@@ -164,6 +173,9 @@ mod tests {
         assert_eq!(path_for("WeatherCity"), "telemetry.WeatherCity");
         assert_eq!(category_for("PrayerFajr"), "widgets");
         assert_eq!(path_for("PrayerMethodLabel"), "widgets.PrayerMethodLabel");
+        assert_eq!(path_for("QuickNotesEmpty"), "widgets.QuickNotesEmpty");
+        assert_eq!(path_for("TodoProgress"), "widgets.TodoProgress");
+        assert_eq!(path_for("LocalWidgetRetry"), "widgets.LocalWidgetRetry");
         assert_eq!(category_for("MiddleClickClose"), "dock");
         assert_eq!(category_for("ThemeFieldName"), "themes");
         assert_eq!(category_for("CompletelyUnknown"), "other");

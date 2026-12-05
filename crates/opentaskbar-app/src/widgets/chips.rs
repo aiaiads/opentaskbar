@@ -812,6 +812,28 @@ impl WidgetRuntime {
                     ],
                 }
             }
+            "quicknotes" | "todo" => {
+                let summary = self.local_widget_store.lock().map_or_else(
+                    |_| ("!".to_owned(), loc::t("LocalWidgetDataError"), true),
+                    |store| {
+                        local_widgets::local_widget_chip_text(
+                            &store,
+                            id,
+                            setting_bool(settings, "QuickNotesShowTitle", true),
+                        )
+                    },
+                );
+                WidgetChipSpec::Simple {
+                    icon: WidgetIcon::Glyph(if id == "quicknotes" { 0xE70B } else { 0xE8FB }),
+                    icon_color: if summary.2 {
+                        pal.danger
+                    } else {
+                        pal.widget_accent
+                    },
+                    top: summary.0,
+                    bottom: summary.1,
+                }
+            }
             "keyboard" => WidgetChipSpec::Keyboard {
                 code: self.current_keyboard_code(),
             },
@@ -943,6 +965,17 @@ impl WidgetRuntime {
                 Some(3) => loc::t("QuickSettingsPanel"),
                 _ => loc::t("WidgetQuickSettings").to_owned(),
             },
+            "quicknotes" | "todo" => self.local_widget_store.lock().map_or_else(
+                |_| loc::t("LocalWidgetDataError"),
+                |store| {
+                    let (value, label, _) = local_widgets::local_widget_chip_text(
+                        &store,
+                        id,
+                        setting_bool(settings, "QuickNotesShowTitle", true),
+                    );
+                    format!("{label} · {value}")
+                },
+            ),
             "audio" => {
                 let dev = telemetry::default_audio_device_name(false)
                     .unwrap_or_else(|| loc::t("AudioOutput").to_owned());
@@ -1258,9 +1291,8 @@ impl WidgetRuntime {
                 DirectClickOutcome::Handled
             }
             "clock" | "audio" | "weather" | "dayprogress" | "stats" | "netspeed" | "storage"
-            | "keyboard" | "stacks" | "groups" | "clipboard" | "shelf" | "todo" | "prayer" => {
-                DirectClickOutcome::OpenFlyout
-            }
+            | "keyboard" | "stacks" | "groups" | "clipboard" | "shelf" | "todo" | "quicknotes"
+            | "prayer" => DirectClickOutcome::OpenFlyout,
             _ => DirectClickOutcome::Handled,
         }
     }

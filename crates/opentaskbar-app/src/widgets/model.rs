@@ -195,6 +195,8 @@ pub struct WidgetRuntime {
     pub(crate) timeline_epoch: Instant,
     /// 1 s TTL cache for disk / keyboard reads made by chip renderers on every VSync.
     pub(crate) poll_snapshot: WidgetPollSnapshot,
+    /// User-owned note and task records. Loading and writes happen outside render callbacks.
+    pub(crate) local_widget_store: Mutex<super::local_widgets::LocalWidgetStore>,
     /// Multi-stream NetSpeed test controller.
     pub(crate) speedtest: SpeedTestController,
     pub(crate) speedtest_started_at: Option<Instant>,
@@ -327,6 +329,7 @@ impl WidgetRuntime {
             media_seek: telemetry::SeekCoalescer::default(),
             timeline_epoch: Instant::now(),
             poll_snapshot: WidgetPollSnapshot::default(),
+            local_widget_store: Mutex::new(super::local_widgets::LocalWidgetStore::default()),
             speedtest: SpeedTestController::new(),
             speedtest_started_at: None,
             hover: WidgetHoverCoordinator::new(),

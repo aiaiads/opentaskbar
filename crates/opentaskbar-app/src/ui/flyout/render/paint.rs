@@ -1929,6 +1929,62 @@ impl FlyoutState<'_> {
                         }
                         y += s(56.0);
                     }
+                    FlyoutBlock::TextArea {
+                        id, label, value, ..
+                    } => {
+                        let area_h = text_area_height_px(value, dpi, content_w);
+                        let box_top = yf + sf(26.0);
+                        let box_bottom = yf + area_h as f32;
+                        let editing = editing_state.as_ref().is_some_and(|(eid, _)| eid == id);
+                        let hovered = hovered_id == Some(*id);
+                        d2d.draw_text(
+                            label,
+                            d2d_rect(pad_f, yf, pad_f + content_wf, yf + sf(16.0)),
+                            sf(11.0),
+                            DWRITE_FONT_WEIGHT_MEDIUM,
+                            TextAlign::Left,
+                            muted_fg,
+                            false,
+                        );
+                        d2d.fill_rrect_bordered(
+                            pad_f,
+                            box_top,
+                            pad_f + content_wf,
+                            box_bottom,
+                            pill_r,
+                            if editing || hovered {
+                                hover_bg
+                            } else {
+                                card_bg
+                            },
+                            if editing { accent } else { border_col },
+                            if editing { 1.5 } else { 1.0 },
+                        );
+                        let shown = if editing {
+                            let buffer = editing_state
+                                .as_ref()
+                                .map(|(_, buffer)| buffer.as_str())
+                                .unwrap_or("");
+                            format!("{buffer}|")
+                        } else {
+                            value.clone()
+                        };
+                        d2d.draw_text(
+                            &shown,
+                            d2d_rect(
+                                pad_f + sf(9.0),
+                                box_top + sf(5.0),
+                                pad_f + content_wf - sf(9.0),
+                                box_bottom - sf(5.0),
+                            ),
+                            sf(12.0),
+                            DWRITE_FONT_WEIGHT_NORMAL,
+                            TextAlign::Left,
+                            if editing { text_fg } else { muted_fg },
+                            false,
+                        );
+                        y += area_h;
+                    }
                     FlyoutBlock::Chart {
                         label,
                         series,
@@ -2146,6 +2202,19 @@ impl FlyoutState<'_> {
                             false,
                         );
                         y += h;
+                    }
+                    FlyoutBlock::Paragraph(text) => {
+                        let paragraph_h = paragraph_height_px(text, dpi, content_w);
+                        d2d.draw_text(
+                            text,
+                            d2d_rect(pad_f, yf, pad_f + content_wf, yf + paragraph_h as f32),
+                            sf(11.5),
+                            DWRITE_FONT_WEIGHT_NORMAL,
+                            TextAlign::Left,
+                            muted_fg,
+                            false,
+                        );
+                        y += paragraph_h;
                     }
                 }
             }
