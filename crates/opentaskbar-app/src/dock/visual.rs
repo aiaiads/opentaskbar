@@ -214,6 +214,9 @@ impl DockState {
     }
 
     pub(crate) fn resume_from_suspension(&mut self) {
+        // A display-off transition can invalidate the D3D device silently;
+        // rebuild the Genie renderer so it does not stay half-dead.
+        super::genie::reset_renderer(&self.settings);
         unsafe {
             let hwnd = self.hwnd as HWND;
             SetTimer(hwnd, TIMER_POLL, 800, None);

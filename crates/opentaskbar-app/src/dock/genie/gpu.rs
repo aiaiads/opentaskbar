@@ -109,10 +109,13 @@ impl Gpu {
     }
 
     fn context(&self) -> Result<MutexGuard<'_, ID3D11DeviceContext>> {
-        // Capture and drawing use the same immediate context from different threads.
-        self.context
+        // Capture and drawing use the same immediate context from different
+        // threads. A poisoned lock only means a previous holder panicked; the
+        // device is still usable, so recover instead of disabling Genie forever.
+        Ok(self
+            .context
             .lock()
-            .map_err(|_| Error::from_hresult(windows::Win32::Foundation::E_FAIL))
+            .unwrap_or_else(std::sync::PoisonError::into_inner))
     }
 }
 

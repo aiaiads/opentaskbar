@@ -12,7 +12,10 @@ use std::sync::{
 use std::time::{Duration, Instant};
 use windows::Graphics::Capture::GraphicsCaptureSession;
 use windows::Win32::Foundation::{HWND, RECT};
-use windows::Win32::Graphics::Dxgi::{DXGI_ERROR_DEVICE_REMOVED, DXGI_ERROR_DEVICE_RESET};
+use windows::Win32::Graphics::Dxgi::{
+    DXGI_ERROR_DEVICE_HUNG, DXGI_ERROR_DEVICE_REMOVED, DXGI_ERROR_DEVICE_RESET,
+    DXGI_ERROR_DRIVER_INTERNAL_ERROR,
+};
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
 use windows_sys::Win32::{
     Foundation::RECT as RawRect,
@@ -51,23 +54,39 @@ enum Renderer {
 }
 
 pub(super) fn update_renderer(settings: &opentaskbar_core::settings::DockSettings) {
-    let Ok(mut renderer) = RENDERER.lock() else {
-        return;
-    };
+    let mut renderer = RENDERER
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if !settings.genie_effect || !settings.animations_enabled || settings.focus_mode {
         *renderer = Renderer::Disabled;
         return;
     }
     let now = Instant::now();
-    let stale = RENDERER_LAST_ATTEMPT
-        .lock()
-        .ok()
-        .and_then(|slot| *slot)
-        .is_none_or(|attempt| now.duration_since(attempt) >= Duration::from_secs(10));
+    // Poll a prepared result first: a completed init must not be mistaken for a
+    // stalled one and restarted. Only an empty channel older than the backoff is
+    // treated as stuck.
+    if let Renderer::Preparing(receive) = &*renderer {
+        match receive.try_recv() {
+            Ok(Ok(gpu)) => *renderer = Renderer::Ready(gpu),
+            Ok(Err(error)) => {
+                log_error("preparing GPU", &error);
+                *renderer = Renderer::Unavailable;
+            }
+            Err(TryRecvError::Disconnected) => *renderer = Renderer::Unavailable,
+            Err(TryRecvError::Empty) => {}
+        }
+    }
+    let stale = {
+        let guard = RENDERER_LAST_ATTEMPT
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        (*guard).is_none_or(|attempt| now.duration_since(attempt) >= Duration::from_secs(10))
+    };
     match &*renderer {
         Renderer::Ready(_) => return,
         Renderer::Preparing(_) | Renderer::Unavailable if !stale => return,
-        // Disabled, a stuck preparation, or a failed init: (re)start below.
+        // Disabled, a stuck preparation, or a failed init past the backoff:
+        // (re)start below.
         _ => {}
     }
     let (send, receive) = channel();
@@ -86,8 +105,24 @@ pub(super) fn update_renderer(settings: &opentaskbar_core::settings::DockSetting
     }
 }
 
+/// Rebuilds the device after a display loss. A suspended session can invalidate
+/// the D3D device before any draw reports it, so a half-dead renderer would
+/// otherwise keep failing and disable Genie permanently.
+pub(super) fn reset_renderer(settings: &opentaskbar_core::settings::DockSettings) {
+    CAPTURE_BUSY.store(false, Ordering::Release);
+    *CAPTURE_STARTED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    *RENDERER
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Renderer::Disabled;
+    update_renderer(settings);
+}
+
 fn renderer() -> Option<Arc<Gpu>> {
-    let mut renderer = RENDERER.lock().ok()?;
+    let mut renderer = RENDERER
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Renderer::Preparing(receive) = &*renderer {
         *renderer = match receive.try_recv() {
             Ok(Ok(gpu)) => Renderer::Ready(gpu),
@@ -278,11 +313,12 @@ fn start_capture(
         }
     }
     let now = Instant::now();
-    let stale = CAPTURE_STARTED
-        .lock()
-        .ok()
-        .and_then(|slot| *slot)
-        .is_some_and(|started| now.duration_since(started) >= Duration::from_secs(2));
+    let stale = {
+        let guard = CAPTURE_STARTED
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        (*guard).is_some_and(|started| now.duration_since(started) >= Duration::from_secs(2))
+    };
     if CAPTURE_BUSY.swap(true, Ordering::Acquire) {
         if !stale {
             opentaskbar_core::log::info("Genie: previous capture still running");
@@ -294,9 +330,9 @@ fn start_capture(
         opentaskbar_core::log::warn("Genie: reset a stuck capture worker");
         return None;
     }
-    if let Ok(mut slot) = CAPTURE_STARTED.lock() {
-        *slot = Some(now);
-    }
+    *CAPTURE_STARTED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(now);
     let permit = CapturePermit;
     let (send, receive) = channel();
     let worker = std::thread::Builder::new()
@@ -640,11 +676,17 @@ impl DockState {
                 log_error("rendering transition", &error);
                 if matches!(
                     error.code(),
-                    DXGI_ERROR_DEVICE_REMOVED | DXGI_ERROR_DEVICE_RESET
+                    DXGI_ERROR_DEVICE_REMOVED
+                        | DXGI_ERROR_DEVICE_RESET
+                        | DXGI_ERROR_DEVICE_HUNG
+                        | DXGI_ERROR_DRIVER_INTERNAL_ERROR
                 ) {
-                    if let Ok(mut renderer) = RENDERER.lock() {
-                        *renderer = Renderer::Disabled;
-                    }
+                    // Cached snapshots belong to the lost device; drop them so a
+                    // later restore does not keep failing on stale textures.
+                    self.genie_cache.clear();
+                    *RENDERER
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = Renderer::Disabled;
                     update_renderer(&self.settings);
                 }
             }
