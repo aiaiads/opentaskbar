@@ -517,6 +517,31 @@ pub fn fetch_prayer_day(
     parse_prayer_day(&body, date_yyyymmdd, method, fallback_offset)
 }
 
+/// Settings key: write the time left until the next prayer in hours and minutes.
+pub const PRAYER_COUNTDOWN_HOURS_SETTING: &str = "PrayerCountdownHours";
+
+/// Time-left caption for the next prayer: whole minutes by default ("251 min"),
+/// hours and minutes when [`PRAYER_COUNTDOWN_HOURS_SETTING`] is on ("4h 11m left").
+pub fn prayer_remaining_text(settings: &DockSettings, remaining_min: u16) -> String {
+    let show_hours = settings
+        .extra
+        .get(PRAYER_COUNTDOWN_HOURS_SETTING)
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
+    if !show_hours {
+        return loc::t_fmt("PrayerRemaining", &[&remaining_min.to_string()]);
+    }
+    let (hours, minutes) = (remaining_min / 60, remaining_min % 60);
+    if hours == 0 {
+        loc::t_fmt("PrayerRemainingMinutesLeft", &[&minutes.to_string()])
+    } else {
+        loc::t_fmt(
+            "PrayerRemainingHoursLeft",
+            &[&hours.to_string(), &minutes.to_string()],
+        )
+    }
+}
+
 // ---- Period selection ----
 
 /// Everything every Prayer surface needs about "now": the period already underway and the
