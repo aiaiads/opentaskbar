@@ -18,17 +18,18 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use opentaskbar_shell::tracker::{self, RunningWindow};
-use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, POINT};
+use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, POINT, RECT};
 use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows_sys::Win32::System::Threading::{
     OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, QueryFullProcessImageNameW,
     TerminateProcess,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    AllowSetForegroundWindow, EnumWindows, FindWindowExW, GWL_EXSTYLE, GWLP_USERDATA,
-    GetClassNameW, GetCursorPos, GetWindowLongPtrW, GetWindowThreadProcessId, IsIconic,
-    IsWindowVisible, MB_ICONWARNING, MB_OK, MessageBoxW, PostMessageW, SW_RESTORE, SW_SHOW,
-    SetForegroundWindow, ShowWindow, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_USER, WS_EX_TOOLWINDOW,
+    AllowSetForegroundWindow, EnumWindows, FindWindowExW, FindWindowW, GWL_EXSTYLE, GWLP_USERDATA,
+    GetClassNameW, GetCursorPos, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId,
+    IsIconic, IsWindowVisible, MB_ICONWARNING, MB_OK, MessageBoxW, PostMessageW, SW_RESTORE,
+    SW_SHOW, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos,
+    ShowWindow, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_USER, WS_EX_TOOLWINDOW,
 };
 
 use crate::platform::tray_host::{self, TrayIconInfo};
@@ -1064,6 +1065,45 @@ fn post_walk_tray_context_menu(pid: u32) -> bool {
     search.posted
 }
 
+/// Best-effort reposition of a just-opened external tray menu. Tailscale-style
+/// tray apps anchor their menu to the real tray icon, which OpenTaskBar has
+/// replaced and hidden, so it would otherwise pop up at the hidden tray corner.
+/// Move the shell popup so its bottom-left sits at the row that was clicked.
+fn place_external_menu_at(point: POINT) {
+    let class: Vec<u16> = "#32768".encode_utf16().chain(Some(0)).collect();
+    for _ in 0..40 {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        // SAFETY: read-only lookup of the shell popup-menu class.
+        let menu = unsafe { FindWindowW(class.as_ptr(), std::ptr::null()) };
+        if menu.is_null() {
+            continue;
+        }
+        let mut rc = RECT::default();
+        // SAFETY: `rc` is a valid out parameter for the menu's live window.
+        if unsafe { GetWindowRect(menu, &mut rc) } == 0 {
+            return;
+        }
+        let width = rc.right - rc.left;
+        let height = rc.bottom - rc.top;
+        let monitor = crate::platform::win32::monitor_for_point_px(point.x, point.y);
+        let x = point.x.min(monitor.right - width).max(monitor.left);
+        let y = (point.y - height).max(monitor.top);
+        // SAFETY: moving the target's popup menu keeps its size and z-order.
+        unsafe {
+            SetWindowPos(
+                menu,
+                std::ptr::null_mut(),
+                x,
+                y,
+                0,
+                0,
+                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+        }
+        return;
+    }
+}
+
 /// Shows the target application's own remapped menu and forwards the chosen
 /// command to it.
 fn show_row_native_menu(
@@ -1326,13 +1366,19 @@ pub(super) fn open_background_apps_flyout(
             );
             return false;
         }
+        // External tray menus open asynchronously in the target process, after
+        // this callback returns. Keep the flyout open until the existing
+        // menu-candidate hook sees the click leave the menu.
         if app.pid != 0 && post_walk_tray_context_menu(app.pid) {
+            flyout::hold_external_context_menu();
+            place_external_menu_at(click_point);
             return false;
         }
-        if app.pid != 0 {
-            let _ = post_qt_tray_context_menu(app.pid);
+        let posted = (app.pid != 0 && post_qt_tray_context_menu(app.pid))
+            || post_electron_tray_menu(&app.exe_path);
+        if posted {
+            flyout::hold_external_context_menu();
         }
-        let _ = post_electron_tray_menu(&app.exe_path);
         false
     };
 

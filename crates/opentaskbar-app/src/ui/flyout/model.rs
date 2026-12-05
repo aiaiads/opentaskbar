@@ -86,6 +86,15 @@ pub fn external_context_menu_active() -> bool {
     EXTERNAL_MENU_ACTIVE.load(Ordering::Acquire)
 }
 
+/// Keeps a flyout open while an externally drawn tray menu (Qt/Electron/walk)
+/// owns the foreground. Such a menu opens asynchronously in the target
+/// process, after the right-click callback has returned, so the short
+/// suppression used for the dock's own menus cannot cover it. The existing
+/// menu-candidate hook clears this on the next outside click.
+pub fn hold_external_context_menu() {
+    EXTERNAL_MENU_ACTIVE.store(true, Ordering::Release);
+}
+
 /// Physical work area (`rcWork`) of the monitor nearest to `(x, y)`, plus that
 /// monitor's effective DPI scale when it can be read. The work area excludes the
 /// Windows taskbar and other app bars, so popups sized and clamped against it never
