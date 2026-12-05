@@ -189,7 +189,7 @@ pub const WIDGET_ALIASES: &[(&str, &str)] = &[
     ("cursor", "aiusage_cursor"),
 ];
 
-/// Every built-in descriptor in one table: 23 catalog cards, two dock-only
+/// Every built-in descriptor in one table: 24 catalog cards, two dock-only
 /// helpers and one shell action.
 pub const BUILTINS: &[WidgetDescriptor] = &[
     // Time & Weather
