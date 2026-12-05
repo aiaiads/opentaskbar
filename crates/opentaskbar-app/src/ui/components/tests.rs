@@ -6,6 +6,57 @@ use super::{
 };
 
 #[test]
+fn button_variants_have_distinct_semantics_and_readable_fills() {
+    use crate::design::{self, tokens::Rgba};
+
+    let unpack = |color: u32| {
+        Rgba::new(
+            (color >> 24) as u8,
+            (color >> 16) as u8,
+            (color >> 8) as u8,
+            color as u8,
+        )
+    };
+    for is_dark in [false, true] {
+        let palette = design::palette(is_dark);
+        let theme = super::UiTheme::from_palette(&palette, is_dark);
+        let primary = super::button_colors(&theme, super::ButtonVariant::Primary);
+        let secondary = super::button_colors(&theme, super::ButtonVariant::Secondary);
+        let danger = super::button_colors(&theme, super::ButtonVariant::Danger);
+        let danger_subtle = super::button_colors(&theme, super::ButtonVariant::DangerSubtle);
+        let warning = super::button_colors(&theme, super::ButtonVariant::Warning);
+
+        assert_ne!(primary.bg, secondary.bg);
+        assert_ne!(danger.bg, danger_subtle.bg);
+        assert_ne!(warning.bg, secondary.bg);
+        assert_eq!(danger.bg, theme.destructive);
+        assert_eq!(danger_subtle.bg, theme.destructive_soft);
+        assert_eq!(warning.bg, theme.warning_soft);
+        for bg in [danger.bg, danger.hover_bg] {
+            assert!(unpack(bg).contrast_ratio(unpack(danger.fg)) >= 4.5);
+        }
+
+        let surface = unpack(theme.surface_muted);
+        let warning_bg = unpack(theme.warning_soft).composite_over(surface);
+        assert!(warning_bg.contrast_ratio(unpack(warning.fg)) >= 4.5);
+    }
+}
+
+#[test]
+fn settings_controls_share_one_height_and_readable_description_measure() {
+    assert_eq!(super::CONTROL_HEIGHT, 32.0);
+    assert_eq!(super::INPUT_HEIGHT, 28.0);
+    assert_eq!(super::CONTROL_RAIL_WIDTH, 164.0);
+    assert!((24.0..=28.0).contains(&super::WIDGET_ICON_SLOT));
+    const {
+        assert!(super::WIDGET_ICON_GLYPH < super::WIDGET_ICON_SLOT);
+        assert!(super::SETTING_ICON_GLYPH < super::SETTING_ICON_SLOT);
+    }
+    assert_eq!(super::SETTING_ICON_SLOT, 28.0);
+    assert!((320.0..=520.0).contains(&super::SETTING_DESCRIPTION_MAX_WIDTH));
+}
+
+#[test]
 fn primary_button_colors_keep_text_contrast_on_hover() {
     use crate::design::{self, tokens::Rgba};
 
