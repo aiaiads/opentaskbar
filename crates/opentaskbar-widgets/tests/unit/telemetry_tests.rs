@@ -567,3 +567,24 @@ fn hwinfo_cpu_temperature_is_absent_without_live_sensor_data() {
     truncated.truncate(48 + 100);
     assert_eq!(parse_cpu_temperature(&truncated), None);
 }
+
+#[test]
+fn hwinfo_rejects_overflowing_offsets_sizes_and_counts() {
+    let reading = [(1, "CPU Package", "C", 60.9)];
+    // Offset beyond the mapping.
+    let mut bad_offset = hwinfo_snapshot(b"HWiS", &reading);
+    bad_offset[32..36].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert_eq!(parse_cpu_temperature(&bad_offset), None);
+
+    // Reading size that overflows the offset arithmetic.
+    let mut bad_size = hwinfo_snapshot(b"HWiS", &reading);
+    bad_size[36..40].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert_eq!(parse_cpu_temperature(&bad_size), None);
+
+    // Count large enough to overflow when multiplied by a huge size still stops safely.
+    let mut huge = hwinfo_snapshot(b"HWiS", &reading);
+    huge[32..36].copy_from_slice(&48u32.to_le_bytes());
+    huge[36..40].copy_from_slice(&0x8000_0000u32.to_le_bytes());
+    huge[40..44].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert_eq!(parse_cpu_temperature(&huge), None);
+}

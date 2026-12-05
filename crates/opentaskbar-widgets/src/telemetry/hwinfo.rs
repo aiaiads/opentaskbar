@@ -10,6 +10,9 @@ use windows_sys::Win32::System::Memory::{
 };
 
 const SHARED_MEMORY_NAME: &str = "Global\\HWiNFO_SENS_SM2";
+/// Upper bound on the mapped region inspected. HWiNFO snapshots are far smaller;
+/// this prevents a malformed/large section from turning one poll into a huge read.
+const MAX_SHARED_MEMORY_BYTES: usize = 16 * 1024 * 1024;
 /// `HWiS`; HWiNFO rewrites it to `DEAD` when shared memory is switched off.
 const SIGNATURE_ACTIVE: u32 = u32::from_le_bytes(*b"HWiS");
 const SENSOR_TYPE_TEMPERATURE: u32 = 1;
@@ -60,8 +63,10 @@ pub fn sample_cpu_temperature() -> Option<f32> {
     };
     let celsius = (queried != 0).then(|| {
         // SAFETY: `VirtualQuery` reports `RegionSize` readable bytes starting at the view base,
-        // and the view stays mapped until `UnmapViewOfFile` below.
-        let bytes = unsafe { std::slice::from_raw_parts(view.Value.cast::<u8>(), info.RegionSize) };
+        // and the view stays mapped until `UnmapViewOfFile` below. Clamp to a defensive upper
+        // bound so a malformed section cannot make one poll read an arbitrarily large region.
+        let readable = info.RegionSize.min(MAX_SHARED_MEMORY_BYTES);
+        let bytes = unsafe { std::slice::from_raw_parts(view.Value.cast::<u8>(), readable) };
         parse_cpu_temperature(bytes)
     });
     // SAFETY: `view` was returned by `MapViewOfFile` and the slice above is no longer used.
@@ -74,14 +79,23 @@ pub(crate) fn parse_cpu_temperature(bytes: &[u8]) -> Option<f32> {
     if bytes.len() < HEADER_LEN || read_u32(bytes, 0)? != SIGNATURE_ACTIVE {
         return None;
     }
-    let offset = read_u32(bytes, READINGS_OFFSET_FIELD)? as usize;
-    let size = read_u32(bytes, READING_SIZE_FIELD)? as usize;
-    let count = read_u32(bytes, READING_COUNT_FIELD)? as usize;
-    if size < READING_MIN_LEN {
+    let offset = usize::try_from(read_u32(bytes, READINGS_OFFSET_FIELD)?).ok()?;
+    let size = usize::try_from(read_u32(bytes, READING_SIZE_FIELD)?).ok()?;
+    let count = usize::try_from(read_u32(bytes, READING_COUNT_FIELD)?).ok()?;
+    if offset < HEADER_LEN || size < READING_MIN_LEN {
         return None;
     }
+    // Only complete readings that actually fit in the snapshot are considered. Checked
+    // arithmetic keeps a corrupt offset/size/count from overflowing or panicking.
+    let available = bytes.len().checked_sub(offset)?;
+    let max_count = available / size;
+    let count = count.min(max_count);
     let readings: Vec<&[u8]> = (0..count)
-        .map_while(|index| bytes.get(offset + index * size..offset + (index + 1) * size))
+        .filter_map(|index| {
+            let start = offset.checked_add(index.checked_mul(size)?)?;
+            let end = start.checked_add(size)?;
+            bytes.get(start..end)
+        })
         .filter(|reading| read_u32(reading, 0) == Some(SENSOR_TYPE_TEMPERATURE))
         .collect();
     CPU_LABELS.iter().find_map(|label| {
@@ -109,7 +123,8 @@ fn reading_celsius(reading: &[u8]) -> Option<f32> {
 }
 
 fn read_u32(bytes: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?))
+    let end = at.checked_add(4)?;
+    Some(u32::from_le_bytes(bytes.get(at..end)?.try_into().ok()?))
 }
 
 fn c_str(bytes: &[u8]) -> &[u8] {
