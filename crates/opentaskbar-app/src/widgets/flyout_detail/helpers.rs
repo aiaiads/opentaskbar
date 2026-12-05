@@ -57,6 +57,22 @@ impl WidgetRuntime {
                 );
                 spec
             }
+            "filedrop" => self.local_widget_store.lock().map_or_else(
+                |_| FlyoutSpec {
+                    atmosphere: None,
+                    title: loc::t("WidgetFileDrop"),
+                    subtitle: None,
+                    width_dips: 320.0,
+                    blocks: vec![FlyoutBlock::Note(loc::t("LocalWidgetDataError"))],
+                },
+                |store| {
+                    local_widgets::file_drop_spec(
+                        &store,
+                        &local_widgets::FileDropView::default(),
+                        is_dark,
+                    )
+                },
+            ),
             _ => FlyoutSpec {
                 atmosphere: None,
                 title: String::new(),

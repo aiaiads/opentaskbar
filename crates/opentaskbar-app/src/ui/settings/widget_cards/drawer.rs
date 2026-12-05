@@ -869,6 +869,39 @@ impl SettingsView {
                 )
                 .into_any_element(),
             ],
+            "filedrop" => vec![
+                setting_row_desc(
+                    t,
+                    Some("\u{E9E9}"),
+                    loc::t("ShelfMaxItems"),
+                    loc::t("FileDropMaxItemsDescription"),
+                    self.number_stepper(
+                        "filedrop-max-items",
+                        t,
+                        self.settings.shelf_max_items() as i32,
+                        4,
+                        32,
+                        |s| s.shelf_max_items() as i32,
+                        |s, value| s.set_shelf_max_items(value.clamp(4, 32) as usize),
+                        cx,
+                    ),
+                )
+                .into_any_element(),
+                setting_row_desc(
+                    t,
+                    Some("\u{E73A}"),
+                    loc::t("FileDropConfirmClear"),
+                    loc::t("FileDropConfirmClearDescription"),
+                    self.extra_bool_switch(
+                        "sw-filedrop-confirm-clear",
+                        t,
+                        "ShelfConfirmClear",
+                        true,
+                        cx,
+                    ),
+                )
+                .into_any_element(),
+            ],
             "countdown" => vec![self.target_row(
                 "CountdownDefaultMinutes",
                 t,

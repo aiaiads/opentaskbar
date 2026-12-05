@@ -7,7 +7,7 @@
 //!   `aiusage_opencode`, `aiusage_copilot`, `aiusage_deepseek`,
 //!   `aiusage_openrouter`, `aiusage_cursor`
 //! - `Media & Controls`  (4): `media`, `audio`, `quicksettings`, `keyboard`
-//! - `Productivity`      (4): `focus`, `screenshot`, `quicknotes`, `todo`
+//! - `Productivity`      (5): `focus`, `screenshot`, `quicknotes`, `todo`, `filedrop`
 //!
 //! Folder Stacks and App Groups are dock-only helpers; Show Desktop is a shell action.
 //! User-created widgets are loaded dynamically and are not part of these built-in counts.
@@ -27,7 +27,7 @@ pub mod ai_flyout;
 pub mod catalog_ops;
 pub mod custom_widgets;
 pub mod focus_break;
-mod local_widgets;
+pub(crate) mod local_widgets;
 mod media_flyout;
 pub mod registry;
 pub mod speedtest;

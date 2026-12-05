@@ -1015,7 +1015,7 @@ impl WidgetRuntime {
                     ],
                 )
             }
-            "quicknotes" | "todo" => {
+            "quicknotes" | "todo" | "filedrop" => {
                 let summary = self.local_widget_store.lock().map_or_else(
                     |_| ("—".to_owned(), loc::t("LocalWidgetDataError"), true),
                     |store| {
@@ -1504,7 +1504,7 @@ impl WidgetRuntime {
                 pins::launch("ms-settings:dateandtime".to_owned());
                 true
             }
-            ("quicknotes" | "todo", "open_settings") => {
+            ("quicknotes" | "todo" | "filedrop", "open_settings") => {
                 crate::dock::spawn_settings_for_widget(id);
                 true
             }

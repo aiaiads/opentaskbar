@@ -659,6 +659,19 @@ pub unsafe extern "system" fn flyout_wnd_proc(
             state.paint();
             0
         }
+        WM_DROPFILES => {
+            let paths = win32::extract_dropped_files_bounded(
+                wparam,
+                opentaskbar_core::local_widget_data::MAX_FILE_DROP_ITEMS,
+            );
+            if let Some(id) = state.spec.blocks.iter().find_map(|block| match block {
+                FlyoutBlock::DropZone { id, .. } => Some(*id),
+                _ => None,
+            }) {
+                state.dispatch_live(LiveEvent::DropFiles { id, paths });
+            }
+            0
+        }
         WM_SETCURSOR => {
             let cid = if state.hovered_id.is_some() || state.dragging_slider.is_some() {
                 IDC_HAND

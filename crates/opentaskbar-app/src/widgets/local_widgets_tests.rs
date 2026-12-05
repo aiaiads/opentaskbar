@@ -114,3 +114,53 @@ fn local_widget_store_recovers_an_unfinished_note_draft() {
         path.parent().expect("temporary directory"),
     ));
 }
+
+#[test]
+fn file_drop_specs_use_only_saved_references_and_enforce_configured_limits() {
+    let path = temp_store_path();
+    let mut store = LocalWidgetStore::at(path.clone());
+    store.ensure_loaded();
+
+    let empty = file_drop_spec(&store, &FileDropView::default(), true);
+    assert!(empty.blocks.iter().any(|block| matches!(
+        block,
+        FlyoutBlock::DropZone { label, .. } if label == &opentaskbar_core::i18n::t("FileDropDropHere")
+    )));
+    assert!(empty.blocks.iter().any(|block| matches!(
+        block,
+        FlyoutBlock::Note(text) if text == &opentaskbar_core::i18n::t("FileDropEmpty")
+    )));
+
+    let summary = add_file_drop_references(
+        &mut store,
+        &[r"C:\Temp\one.txt".to_owned(), r"C:\Temp\one.txt".to_owned()],
+        2,
+    )
+    .expect("valid absolute references should be recorded");
+    assert_eq!(summary.added, 1);
+    assert_eq!(summary.duplicates, 1);
+    assert!(!summary.limit_reached);
+
+    let spec = file_drop_spec(&store, &FileDropView::default(), false);
+    assert!(spec.blocks.iter().any(|block| matches!(
+        block,
+        FlyoutBlock::FileReferenceRow { title, .. } if title == "one.txt"
+    )));
+
+    let limited = add_file_drop_references(&mut store, &[r"C:\Temp\two.txt".to_owned()], 1)
+        .expect("the limit is reported without corrupting saved references");
+    assert_eq!(limited.added, 0);
+    assert!(limited.limit_reached);
+    assert_eq!(
+        store
+            .data()
+            .expect("loaded store")
+            .file_drop_entries()
+            .len(),
+        1
+    );
+
+    drop(fs::remove_dir_all(
+        path.parent().expect("temporary directory"),
+    ));
+}

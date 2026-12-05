@@ -414,6 +414,11 @@ pub enum LiveEvent {
         id: u32,
         text: String,
     },
+    /// Files dropped onto a widget's explicit drop target.
+    DropFiles {
+        id: u32,
+        paths: Vec<String>,
+    },
 }
 
 /// Result of handling a `LiveEvent`: either replace the flyout spec in place or close cleanly.
@@ -607,6 +612,17 @@ pub enum FlyoutBlock {
         label: String,
         value: String,
         max_chars: usize,
+    },
+    /// Native file reference drop target. The handler stores paths, never file contents.
+    DropZone {
+        id: u32,
+        label: String,
+    },
+    /// File Drop entry with a separate remove target on the trailing edge.
+    FileReferenceRow {
+        id: u32,
+        remove_id: u32,
+        title: String,
     },
     /// Multi-series sparkline/area chart: `(series_name, samples)` with an accent color.
     Chart {

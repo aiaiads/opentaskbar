@@ -731,6 +731,14 @@ impl DockSettings {
         self.set_extra_usize_clamped("ShelfMaxItems", max_items, 4, 32);
     }
 
+    pub fn shelf_confirm_clear(&self) -> bool {
+        self.extra_bool("ShelfConfirmClear", true)
+    }
+
+    pub fn set_shelf_confirm_clear(&mut self, enabled: bool) {
+        self.set_extra_bool("ShelfConfirmClear", enabled);
+    }
+
     // ---- N3 Clipboard History ----
 
     pub fn clipboard_history_enabled(&self) -> bool {

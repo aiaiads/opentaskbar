@@ -9,7 +9,7 @@ OpenTaskbar is an open-source desktop dock and taskbar utility for Windows, buil
 Preferences, pinned apps, widget settings, profiles, themes and diagnostics stay on your device in the shared folder `%LOCALAPPDATA%\OpenTaskbar\`:
 
 - `settings.json` stores preferences and pins. OpenTaskbar preserves unknown keys on save and backs up unreadable files before restoring defaults.
-- `widget-data.json` local Quick Notes, recoverable note drafts and Todo tasks. These records stay on the device and are not sent to OpenTaskbar services.
+- `widget-data.json` stores local Quick Notes, recoverable note drafts, Todo tasks and File Drop path references. These records stay on the device and are not sent to OpenTaskbar services. File Drop stores paths, not file contents; clearing the shelf removes references and never deletes the original files or folders.
 - `log.txt` diagnostics (rotated to `log.old.txt`).
 - `Themes\` theme packs, `rust-cache\icon-cache\` extracted icons, and local caches such as `country-city-cache.json` and `wireless-battery-cache.json`.
 - `secrets\*.bin` encrypted provider credentials, protected with Windows DPAPI and app-specific entropy.

@@ -168,7 +168,7 @@ Everything lives in `%LOCALAPPDATA%\OpenTaskbar\`:
 | Path | Contents |
 | :--- | :--- |
 | `settings.json` | Preferences, dock geometry, pins, widget IDs, profiles |
-| `widget-data.json` | Quick Notes, recoverable note drafts and Todo tasks |
+| `widget-data.json` | Quick Notes, recoverable note drafts, Todo tasks and File Drop path references |
 | `log.txt` | Diagnostics; rotated to `log.old.txt` |
 | `Themes\` | Installed theme packs |
 | `secrets\` | DPAPI-protected provider credentials |
@@ -180,7 +180,7 @@ Unknown settings keys are preserved on save, invalid JSON is backed up before de
 
 ### Widget catalog
 
-The built-in catalog is generated from `crates/opentaskbar-app/src/widgets/registry.rs` and contains 26 cards: Time & Weather (Clock & Date, Weather, Day Progress, Stopwatch, Countdown), System & Hardware (System Stats, Net Speed, Battery, Bluetooth Battery, Storage), AI Quotas (Claude, Codex, OpenCode, Copilot, DeepSeek, OpenRouter, Cursor), Media & Controls (Media, Audio, Quick Settings, Keyboard Layout) and Productivity (Focus, Screenshot, Quick Notes, Todo). Folder Stacks and App Groups are dock-only helpers, not catalog cards; Show Desktop is a shell action with no dock chip. Custom widgets run as separate local processes and are added to the catalog dynamically.
+The built-in catalog is generated from `crates/opentaskbar-app/src/widgets/registry.rs` and contains 27 cards: Time & Weather (Clock & Date, Weather, Day Progress, Stopwatch, Countdown), System & Hardware (System Stats, Net Speed, Battery, Bluetooth Battery, Storage), AI Quotas (Claude, Codex, OpenCode, Copilot, DeepSeek, OpenRouter, Cursor), Media & Controls (Media, Audio, Quick Settings, Keyboard Layout) and Productivity (Focus, Screenshot, Quick Notes, Todo, File Drop). Folder Stacks and App Groups are dock-only helpers, not catalog cards; Show Desktop is a shell action with no dock chip. Custom widgets run as separate local processes and are added to the catalog dynamically.
 
 ### Code layout
 

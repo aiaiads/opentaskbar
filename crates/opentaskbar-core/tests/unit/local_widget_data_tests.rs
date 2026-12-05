@@ -20,6 +20,77 @@ fn missing_file_starts_with_real_empty_state() {
 
     assert!(data.notes().is_empty());
     assert!(data.tasks().is_empty());
+    assert!(data.file_drop_entries().is_empty());
+}
+
+#[test]
+fn existing_widget_data_without_file_drop_loads_with_an_empty_shelf() {
+    let path = temp_file("widget-data.json");
+    fs::create_dir_all(path.parent().expect("temp file parent")).expect("temp directory");
+    fs::write(
+        &path,
+        br#"{"schema_version":1,"next_id":1,"notes":[],"tasks":[],"quick_note_draft":null}"#,
+    )
+    .expect("legacy widget data fixture");
+
+    let data = load_from(&path).expect("existing widget data should remain readable");
+    assert!(data.file_drop_entries().is_empty());
+
+    let _ = fs::remove_dir_all(path.parent().expect("temp file parent"));
+}
+
+#[test]
+fn file_references_round_trip_without_copying_the_target() {
+    let path = temp_file("widget-data.json");
+    let mut data = LocalWidgetData::default();
+    let id = data
+        .add_file_reference(r"C:\Temp\report.pdf".to_owned(), 42, 12)
+        .expect("an absolute file reference should be accepted");
+    save_to(&path, &data).expect("file references should save atomically");
+
+    let loaded = load_from(&path).expect("saved file references should load");
+    assert_eq!(loaded.file_drop_entries().len(), 1);
+    assert_eq!(loaded.file_drop_entries()[0].id, id);
+    assert_eq!(loaded.file_drop_entries()[0].path, r"C:\Temp\report.pdf");
+    assert_eq!(loaded.file_drop_entries()[0].added_at_unix_ms, 42);
+
+    let _ = fs::remove_dir_all(path.parent().expect("temp file parent"));
+}
+
+#[test]
+fn file_references_enforce_absolute_paths_duplicates_and_item_limits() {
+    let mut data = LocalWidgetData::default();
+    assert_eq!(
+        data.add_file_reference("relative.txt".to_owned(), 1, 12)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::InvalidInput
+    );
+
+    let first = r"C:\Temp\sample.txt".to_owned();
+    data.add_file_reference(first.clone(), 1, 1)
+        .expect("first reference should be accepted");
+    assert_eq!(
+        data.add_file_reference(first.to_ascii_uppercase(), 2, 1)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::AlreadyExists
+    );
+    assert_eq!(
+        data.add_file_reference(r"C:\Temp\other.txt".to_owned(), 3, 1)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::InvalidInput
+    );
+
+    let id = data.file_drop_entries()[0].id;
+    data.delete_file_reference(id)
+        .expect("reference should be removable");
+    assert!(data.file_drop_entries().is_empty());
+    data.add_file_reference(r"C:\Temp\other.txt".to_owned(), 4, 1)
+        .expect("a removed reference should free one slot");
+    data.clear_file_references();
+    assert!(data.file_drop_entries().is_empty());
 }
 
 #[test]

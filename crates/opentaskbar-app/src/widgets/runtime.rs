@@ -856,7 +856,10 @@ impl WidgetRuntime {
         let now = self.last_tick;
         self.sync_lazy_subsystems(settings);
 
-        if settings.is_widget_enabled("quicknotes") || settings.is_widget_enabled("todo") {
+        if settings.is_widget_enabled("quicknotes")
+            || settings.is_widget_enabled("todo")
+            || settings.is_widget_enabled("filedrop")
+        {
             if let Ok(mut store) = self.local_widget_store.lock() {
                 store.ensure_loaded();
             }

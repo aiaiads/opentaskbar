@@ -189,7 +189,7 @@ pub const WIDGET_ALIASES: &[(&str, &str)] = &[
     ("cursor", "aiusage_cursor"),
 ];
 
-/// Every built-in descriptor in one table: 26 catalog cards, two dock-only
+/// Every built-in descriptor in one table: 27 catalog cards, two dock-only
 /// helpers and one shell action.
 pub const BUILTINS: &[WidgetDescriptor] = &[
     // Time & Weather
@@ -478,6 +478,17 @@ pub const BUILTINS: &[WidgetDescriptor] = &[
         "WidgetTodo",
         "Productivity",
         132.0,
+        true,
+        true,
+        HardwareNeed::None,
+        ShrinkPriority::Normal,
+    ),
+    catalog_wd(
+        "filedrop",
+        "File Drop",
+        "WidgetFileDrop",
+        "Productivity",
+        118.0,
         true,
         true,
         HardwareNeed::None,

@@ -109,6 +109,10 @@ pub fn show_flyout_impl<'a>(
     };
 
     let animate = FLYOUT_ANIMATIONS_ENABLED.load(Ordering::Relaxed);
+    let accepts_file_drop = spec
+        .blocks
+        .iter()
+        .any(|block| matches!(block, FlyoutBlock::DropZone { .. }));
     let slide_px = if animate { s(SLIDE_OFFSET_DIPS) } else { 0 };
     let (dx, dy) = slide_offset(options.edge, slide_px);
     let use_glass_backdrop = border.glass_config.enabled;
@@ -140,6 +144,10 @@ pub fn show_flyout_impl<'a>(
             handle.detach();
         }
         return None;
+    }
+    if accepts_file_drop {
+        // SAFETY: `hwnd` is the live native flyout window created above.
+        unsafe { DragAcceptFiles(hwnd, 1) };
     }
 
     let (spatial_glass, dcomp_fg) = if use_glass_backdrop {
