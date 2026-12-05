@@ -26,7 +26,7 @@ use windows_sys::Win32::{
 const PREPARE_LIMIT: Duration = Duration::from_millis(200);
 const TRAVEL: Duration = Duration::from_millis(360);
 /// How long a minimized window's snapshot can be reused for the restore genie.
-const SNAPSHOT_LIFETIME: Duration = Duration::from_mins(1);
+const SNAPSHOT_LIFETIME: Duration = Duration::from_mins(5);
 /// Keep a few windows' snapshots so minimizing several apps in a row does not
 /// evict the one the user restores next.
 const SNAPSHOT_CACHE_MAX: usize = 3;
@@ -243,7 +243,10 @@ fn start_capture(
     rect: RECT,
     deadline: Instant,
 ) -> Option<Receiver<windows::core::Result<Option<Image>>>> {
-    let gpu = renderer()?;
+    let Some(gpu) = renderer() else {
+        opentaskbar_core::log::info("Genie: renderer not ready");
+        return None;
+    };
     struct CapturePermit;
     impl Drop for CapturePermit {
         fn drop(&mut self) {
@@ -251,6 +254,7 @@ fn start_capture(
         }
     }
     if CAPTURE_BUSY.swap(true, Ordering::Acquire) {
+        opentaskbar_core::log::info("Genie: previous capture still running");
         return None;
     }
     let permit = CapturePermit;
@@ -318,6 +322,16 @@ fn capture_image(
 fn ease_in_out(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
+}
+
+/// DWM bounds can drift by a pixel or two between the capture start and the
+/// frame; treat that as the same geometry instead of dropping the animation.
+fn rects_close(a: RECT, b: RECT) -> bool {
+    const TOLERANCE: i32 = 2;
+    (a.left - b.left).abs() <= TOLERANCE
+        && (a.top - b.top).abs() <= TOLERANCE
+        && (a.right - b.right).abs() <= TOLERANCE
+        && (a.bottom - b.bottom).abs() <= TOLERANCE
 }
 
 impl DockState {
@@ -458,6 +472,7 @@ impl DockState {
             let Some(CachedImage { image, expires, .. }) =
                 self.take_cached_image(window, monitor, now)
             else {
+                opentaskbar_core::log::info("Genie: no cached snapshot for restore");
                 return false;
             };
             if expires <= now
@@ -588,9 +603,12 @@ fn step(window: Window, stage: Stage, now: Instant) -> windows::core::Result<Opt
                 return Ok(None);
             }
             if now >= deadline
-                || window.bounds() != Some(geometry.rect)
+                || window
+                    .bounds()
+                    .is_none_or(|bounds| !rects_close(bounds, geometry.rect))
                 || window.capture_excluded()
             {
+                opentaskbar_core::log::info("Genie: capture aborted (deadline or geometry moved)");
                 window.minimize();
                 return Ok(None);
             }
