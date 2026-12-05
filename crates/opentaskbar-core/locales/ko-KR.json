@@ -1703,6 +1703,7 @@
     "DockTopGapDescription": "독 위쪽의 간격입니다 (0 = 붙음).",
     "DockTopGapUnit": "위쪽 단위",
     "DockBottomGap": "아래쪽 간격",
+    "DockContentEdgePad": "가장자리 여백",
     "DockBottomGapDescription": "독 아래쪽의 간격입니다 (0 = 붙음).",
     "DockBottomGapUnit": "아래쪽 단위",
     "DockWidthValue": "너비",

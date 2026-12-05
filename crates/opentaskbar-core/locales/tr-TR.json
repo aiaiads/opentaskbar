@@ -1703,6 +1703,7 @@
     "DockTopGapDescription": "Görev çubuğunun üstündeki boşluk (0 = kenara yapışık).",
     "DockTopGapUnit": "Üst boşluk birimi",
     "DockBottomGap": "Alt boşluk",
+    "DockContentEdgePad": "Kenar boşluğu",
     "DockBottomGapDescription": "Görev çubuğunun altındaki boşluk (0 = kenara yapışık).",
     "DockBottomGapUnit": "Alt birim",
     "DockWidthValue": "Genişlik",

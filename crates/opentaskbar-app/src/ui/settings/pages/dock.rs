@@ -1,5 +1,6 @@
 // Best-effort filesystem/registration cleanup; failures are intentionally ignored.
 #![allow(clippy::let_underscore_must_use, clippy::let_underscore_untyped)]
+use crate::dock::layout;
 use crate::ui::settings::*;
 use opentaskbar_core::settings::{MAX_ICON_PADDING, MIN_ICON_PADDING, dock_metrics};
 
@@ -425,6 +426,35 @@ impl SettingsView {
                         let next = ((i as i32) * 2).clamp(0, 32);
                         if this.settings.dock_bottom_gap_pixels != next {
                             this.settings.dock_bottom_gap_pixels = next;
+                            this.live_save(cx);
+                        }
+                    },
+                    cx,
+                ),
+            ),
+            self.target_row(
+                "DockContentEdgePad",
+                t,
+                Some(DOCK_GAP_GLYPH),
+                loc::t("DockContentEdgePad"),
+                self.setting_slider(
+                    "edge-pad",
+                    t,
+                    layout::configured_edge_pad(&self.settings) as f32
+                        / layout::CONTENT_EDGE_PAD_MAX_DIPS as f32,
+                    (layout::CONTENT_EDGE_PAD_MAX_DIPS / 2 + 1) as usize,
+                    loc::t_fmt(
+                        "PixelsValue",
+                        &[&layout::configured_edge_pad(&self.settings).to_string()],
+                    ),
+                    |this, i, _, cx| {
+                        let next = (i as i64 * 2).clamp(0, layout::CONTENT_EDGE_PAD_MAX_DIPS);
+                        if layout::configured_edge_pad(&this.settings) != next {
+                            widgets::set_setting(
+                                &mut this.settings,
+                                layout::CONTENT_EDGE_PAD_SETTING,
+                                serde_json::json!(next),
+                            );
                             this.live_save(cx);
                         }
                     },

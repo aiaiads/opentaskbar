@@ -1703,6 +1703,7 @@
     "DockTopGapDescription": "Dock 上方的间距（0 = 齐平）。",
     "DockTopGapUnit": "顶部单位",
     "DockBottomGap": "底部间距",
+    "DockContentEdgePad": "边缘间距",
     "DockBottomGapDescription": "Dock 下方的间距（0 = 齐平）。",
     "DockBottomGapUnit": "底部单位",
     "DockWidthValue": "宽度",

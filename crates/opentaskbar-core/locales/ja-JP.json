@@ -1703,6 +1703,7 @@
     "DockTopGapDescription": "ドックの上の余白 (0 = 隙間なし)。",
     "DockTopGapUnit": "上部の単位",
     "DockBottomGap": "下部の間隔",
+    "DockContentEdgePad": "端の余白",
     "DockBottomGapDescription": "ドックの下の余白 (0 = 隙間なし)。",
     "DockBottomGapUnit": "下部の単位",
     "DockWidthValue": "幅",

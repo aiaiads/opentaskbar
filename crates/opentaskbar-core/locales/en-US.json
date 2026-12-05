@@ -1703,6 +1703,7 @@
     "DockTopGapDescription": "Space above the dock (0 = flush).",
     "DockTopGapUnit": "Top unit",
     "DockBottomGap": "Bottom spacing",
+    "DockContentEdgePad": "Edge padding",
     "DockBottomGapDescription": "Space below the dock (0 = flush).",
     "DockBottomGapUnit": "Bottom unit",
     "DockWidthValue": "Width",

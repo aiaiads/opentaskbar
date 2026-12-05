@@ -1703,6 +1703,7 @@
     "DockTopGapDescription": "Espacio sobre el dock (0 = al ras).",
     "DockTopGapUnit": "Unidad superior",
     "DockBottomGap": "Espacio inferior",
+    "DockContentEdgePad": "Margen lateral",
     "DockBottomGapDescription": "Espacio bajo el dock (0 = al ras).",
     "DockBottomGapUnit": "Unidad inferior",
     "DockWidthValue": "Ancho",
