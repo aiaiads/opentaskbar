@@ -211,6 +211,46 @@ impl SettingsPage {
     }
 }
 
+/// Position of a page in the sidebar order. Used only to pick the direction of the
+/// fade/slide transition so moving up and down the navigation feels reversible.
+pub(crate) fn settings_page_index(page: SettingsPage) -> usize {
+    SettingsPage::TOP
+        .iter()
+        .chain(SettingsPage::BOTTOM.iter())
+        .position(|candidate| *candidate == page)
+        .unwrap_or(0)
+}
+
+/// `+1` when navigating down the sidebar, `-1` when moving back up.
+pub(crate) fn settings_page_slide_direction(from: SettingsPage, to: SettingsPage) -> f32 {
+    if settings_page_index(to) >= settings_page_index(from) {
+        1.0
+    } else {
+        -1.0
+    }
+}
+
+/// Settings page/card transition length. Reduced motion resolves to zero and callers skip
+/// creating an animation element entirely.
+pub(crate) fn settings_transition_ms(reduced_motion: bool) -> u32 {
+    crate::design::tokens::MotionTokens::resolve_ms(
+        crate::design::tokens::MotionTokens::DIALOG_MS,
+        reduced_motion,
+    )
+}
+
+/// Vertical offset in DIP for the page transition's initial state.
+pub(crate) fn settings_transition_offset(direction: f32, progress: f32) -> f32 {
+    direction * 6.0 * (1.0 - progress.clamp(0.0, 1.0))
+}
+
+/// Drawer height/opacity progress: expanding reveals with `delta`, collapsing hides with
+/// the reverse so both directions can share the same animation element.
+pub(crate) fn settings_drawer_progress(collapsing: bool, delta: f32) -> f32 {
+    let delta = delta.clamp(0.0, 1.0);
+    if collapsing { 1.0 - delta } else { delta }
+}
+
 /// Display label for a widget filter/category value stored in `widget_filter`.
 pub fn category_label(category: &str) -> String {
     match category {
@@ -789,6 +829,19 @@ pub struct SettingsView {
     /// paired with the widget's manifest hash so stale errors are pruned on external removal/recreation.
     pub custom_widget_errors: HashMap<&'static str, (Option<String>, String)>,
     pub expanded_widget: Option<&'static str>,
+    /// Widget whose drawer is still mounted while its collapse animation runs. The card
+    /// keeps its full-width expanded layout until this clears so the grid does not jump.
+    pub collapsing_widget: Option<&'static str>,
+    /// Animation generation per widget id so rapid toggles restart cleanly instead of
+    /// stacking, and stale completion timers can be ignored.
+    pub widget_card_animations: HashMap<&'static str, u64>,
+    /// Last measured natural drawer height (DIP) per widget, used for height animation.
+    pub widget_card_drawer_heights: HashMap<&'static str, f32>,
+    /// Page that produced the current animation generation, plus the generation itself.
+    /// Any navigation path (sidebar, search, deep link) is detected during render.
+    pub(crate) last_rendered_page: SettingsPage,
+    pub(crate) page_transition_generation: u64,
+    pub(crate) page_slide_direction: f32,
     pub open_dropdown: Option<String>,
     pub startup_enabled: bool,
     /// Localized error key from the last startup write/read (empty when both succeeded).
@@ -1138,5 +1191,143 @@ mod deep_link_tests {
             localize_theme_error("Built-in theme 'nord' cannot be overwritten."),
             loc::t("ErrorThemeInvalid")
         );
+    }
+}
+
+impl SettingsView {
+    /// App animations, Focus Mode and the OS reduced-motion preference in one gate.
+    pub(crate) fn settings_motion_reduced(&self) -> bool {
+        !crate::dock::layout::effective_decorative_motion_enabled(
+            self.settings.animations_enabled,
+            self.settings.focus_mode,
+        )
+    }
+
+    /// Card id that must keep the expanded grid slot: the open card or the one still
+    /// animating closed.
+    pub(crate) fn widget_card_open_id(&self) -> Option<&'static str> {
+        self.expanded_widget.or(self.collapsing_widget)
+    }
+
+    /// Opens/closes a widget card without stacking animations. The generation guard also
+    /// cancels a pending cleanup timer when the user toggles the same card again quickly.
+    pub(crate) fn toggle_widget_card(&mut self, wid: &'static str, cx: &mut Context<Self>) {
+        if let Some(previous) = self.expanded_widget
+            && previous != wid
+        {
+            self.widget_card_animations.remove(previous);
+            self.collapsing_widget = None;
+        }
+        let collapsing = self.expanded_widget == Some(wid);
+        self.expanded_widget = if collapsing { None } else { Some(wid) };
+        if !collapsing {
+            self.collapsing_widget = None;
+        }
+        self.begin_widget_card_animation(wid, collapsing, cx);
+    }
+
+    /// Starts one bounded card animation. Reduced motion resolves immediately and never
+    /// leaves a transient collapsing card or a wake-up timer behind.
+    fn begin_widget_card_animation(
+        &mut self,
+        wid: &'static str,
+        collapsing: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let reduced = self.settings_motion_reduced();
+        let generation = self
+            .widget_card_animations
+            .get(wid)
+            .copied()
+            .unwrap_or(0)
+            .wrapping_add(1);
+        if reduced {
+            self.widget_card_animations.remove(wid);
+            self.collapsing_widget = None;
+            return;
+        }
+        self.widget_card_animations.insert(wid, generation);
+        if collapsing {
+            self.collapsing_widget = Some(wid);
+        }
+        let ms = settings_transition_ms(false);
+        let entity = cx.entity().downgrade();
+        cx.spawn(async move |_, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(u64::from(ms) + 24))
+                .await;
+            let _ = entity.update(cx, |view, cx| {
+                if view.widget_card_animations.get(wid).copied() != Some(generation) {
+                    return;
+                }
+                view.widget_card_animations.remove(wid);
+                if view.collapsing_widget == Some(wid) && view.expanded_widget != Some(wid) {
+                    view.collapsing_widget = None;
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+}
+
+#[cfg(test)]
+mod motion_tests {
+    use super::*;
+
+    #[test]
+    fn page_slide_direction_reverses_with_sidebar_order() {
+        assert_eq!(
+            settings_page_slide_direction(SettingsPage::Dock, SettingsPage::Widgets),
+            1.0
+        );
+        assert_eq!(
+            settings_page_slide_direction(SettingsPage::About, SettingsPage::Dock),
+            -1.0
+        );
+        assert_eq!(
+            settings_page_slide_direction(SettingsPage::Dock, SettingsPage::Dock),
+            1.0
+        );
+    }
+
+    #[test]
+    fn page_index_covers_every_sidebar_entry_once() {
+        let mut indices: Vec<usize> = SettingsPage::TOP
+            .iter()
+            .chain(SettingsPage::BOTTOM.iter())
+            .map(|page| settings_page_index(*page))
+            .collect();
+        indices.sort_unstable();
+        assert_eq!(
+            indices,
+            (0..SettingsPage::TOP.len() + SettingsPage::BOTTOM.len()).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn reduced_motion_collapses_transition_duration() {
+        assert_eq!(settings_transition_ms(true), 0);
+        assert_eq!(
+            settings_transition_ms(false),
+            crate::design::tokens::MotionTokens::DIALOG_MS
+        );
+    }
+
+    #[test]
+    fn transition_offset_moves_toward_zero() {
+        assert_eq!(settings_transition_offset(1.0, 0.0), 6.0);
+        assert_eq!(settings_transition_offset(-1.0, 0.0), -6.0);
+        assert_eq!(settings_transition_offset(1.0, 1.0), 0.0);
+        assert_eq!(settings_transition_offset(1.0, 2.0), 0.0);
+    }
+
+    #[test]
+    fn drawer_progress_reverses_for_collapse() {
+        assert_eq!(settings_drawer_progress(false, 0.0), 0.0);
+        assert_eq!(settings_drawer_progress(false, 0.75), 0.75);
+        assert_eq!(settings_drawer_progress(true, 0.0), 1.0);
+        assert_eq!(settings_drawer_progress(true, 0.75), 0.25);
+        assert_eq!(settings_drawer_progress(true, 2.0), 0.0);
     }
 }

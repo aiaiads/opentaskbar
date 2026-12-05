@@ -236,7 +236,14 @@ impl SettingsView {
         let enabled = self.settings.is_widget_enabled(wid);
         let available = widgets::registry::hardware_install_allowed(wid);
         let has_inline = widget_has_card_drawer(wid);
-        let expanded = has_inline && self.expanded_widget == Some(wid);
+        let is_expanded = has_inline && self.expanded_widget == Some(wid);
+        let is_collapsing = has_inline && self.collapsing_widget == Some(wid);
+        // Keep the full-width expanded layout while the drawer animates closed so the grid
+        // slot and header do not jump out from under the user.
+        let expanded = is_expanded || is_collapsing;
+        let card_animation = has_inline
+            .then(|| self.widget_card_animations.get(wid).copied())
+            .flatten();
         let border_col = t.border;
         let card_hover = if expanded { t.surface } else { t.surface_hover };
         let target_id = format!("widget-{wid}");
@@ -256,26 +263,24 @@ impl SettingsView {
             Some(card_button(
                 SharedString::from(format!("wcfg-{wid}")),
                 t,
-                Some(if expanded { "\u{E70E}" } else { "\u{E713}" }),
-                if expanded {
+                Some(if is_expanded { "\u{E70E}" } else { "\u{E713}" }),
+                if is_expanded {
                     loc::t("Close")
                 } else {
                     loc::t("Settings")
                 },
-                expanded,
+                is_expanded,
                 cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
                     this.open_dropdown = None;
-                    this.expanded_widget = if this.expanded_widget == Some(wid) {
-                        None
-                    } else {
+                    if this.expanded_widget != Some(wid) {
                         match wid {
                             "weather" => this.ensure_weather_cities_loaded(cx),
                             "prayer" => this.ensure_prayer_cities_loaded(cx),
                             _ => {}
                         }
-                        Some(wid)
-                    };
+                    }
+                    this.toggle_widget_card(wid, cx);
                     cx.notify();
                 }),
             ))
@@ -323,9 +328,12 @@ impl SettingsView {
                         );
                         if succeeded
                             && action == CustomWidgetAction::Remove
-                            && this.expanded_widget == Some(wid)
+                            && this.widget_card_open_id() == Some(wid)
                         {
                             this.expanded_widget = None;
+                            this.collapsing_widget = None;
+                            this.widget_card_animations.remove(wid);
+                            this.widget_card_drawer_heights.remove(wid);
                         }
                         cx.notify();
                     }),
@@ -574,7 +582,7 @@ impl SettingsView {
 
         if expanded {
             let rows = self.render_widget_inline_settings(wid, t, window, cx);
-            let mut drawer = div()
+            let mut content = div()
                 .w_full()
                 .pt(px(spacing::LG))
                 .border_t_1()
@@ -583,12 +591,62 @@ impl SettingsView {
                 .flex_col();
             let count = rows.len();
             for (idx, row) in rows.into_iter().enumerate() {
-                drawer = drawer.child(row);
+                content = content.child(row);
                 if idx + 1 < count {
-                    drawer =
-                        drawer.child(div().h(px(1.0)).mx(px(spacing::LG)).bg(rgba(t.separator)));
+                    content =
+                        content.child(div().h(px(1.0)).mx(px(spacing::LG)).bg(rgba(t.separator)));
                 }
             }
+            // Measure the natural drawer height once so subsequent expand/collapse can
+            // interpolate it. The callback schedules one update only when the height
+            // actually changed, so an archived drawer does not keep requesting frames.
+            let entity = cx.entity().downgrade();
+            let content = content.on_children_prepainted(move |bounds, window, _| {
+                let mut top = f32::INFINITY;
+                let mut bottom = f32::NEG_INFINITY;
+                for child in bounds {
+                    top = top.min(f32::from(child.origin.y));
+                    bottom = bottom.max(f32::from(child.origin.y + child.size.height));
+                }
+                let height = bottom - top + spacing::LG + 1.0;
+                if !height.is_finite() || height <= 0.0 {
+                    return;
+                }
+                let entity = entity.clone();
+                window.on_next_frame(move |_, cx| {
+                    let _ = entity.update(cx, |view, cx| {
+                        let changed = view
+                            .widget_card_drawer_heights
+                            .get(wid)
+                            .is_none_or(|current| (current - height).abs() > 0.5);
+                        if changed {
+                            view.widget_card_drawer_heights.insert(wid, height);
+                            cx.notify();
+                        }
+                    });
+                });
+            });
+            let measured = self.widget_card_drawer_heights.get(wid).copied();
+            let drawer = div().w_full().overflow_hidden().child(content);
+            let drawer = if let Some(generation) = card_animation {
+                let ms = settings_transition_ms(false);
+                drawer
+                    .with_animation(
+                        SharedString::from(format!("wcard-anim-{wid}-{generation}")),
+                        Animation::new(Duration::from_millis(u64::from(ms)))
+                            .with_easing(gpui::ease_in_out),
+                        move |element, delta| {
+                            let progress = settings_drawer_progress(is_collapsing, delta);
+                            match measured {
+                                Some(height) => element.h(px(height * progress)).opacity(progress),
+                                None => element.opacity(progress),
+                            }
+                        },
+                    )
+                    .into_any_element()
+            } else {
+                drawer.into_any_element()
+            };
             card = card.child(drawer);
         }
 
