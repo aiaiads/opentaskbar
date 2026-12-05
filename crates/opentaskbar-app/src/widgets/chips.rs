@@ -470,6 +470,24 @@ impl WidgetRuntime {
                     status: loc::t(display.status_key),
                 }
             }
+            "crypto" => {
+                let display = crypto_display_from_shared(&self.crypto, settings);
+                let icon = crate::design::icons::lucide("IconZap")
+                    .map_or(WidgetIcon::Glyph(0xE945), |path| {
+                        WidgetIcon::PathData(path.to_owned())
+                    });
+                WidgetChipSpec::Crypto {
+                    icon,
+                    symbol: display.symbol,
+                    pair: display.pair,
+                    price: display.price,
+                    change: display.change,
+                    period: display.period_label,
+                    change_positive: display.change_positive,
+                    stale: display.stale,
+                    status: loc::t(display.status_key),
+                }
+            }
             "dayprogress" => {
                 let (day, _, _, left) = day_progress_metrics();
                 let left_suffix = loc::t_fmt("WidgetDurationHour", &[&left.to_string()]);
@@ -1030,6 +1048,22 @@ impl WidgetRuntime {
                     (None, _) => format!("{} · {}", display.pair, loc::t(display.status_key)),
                 }
             }
+            "crypto" => {
+                let display = crypto_display_from_shared(&self.crypto, settings);
+                let freshness = if display.stale {
+                    format!(" · {}", loc::t(display.status_key))
+                } else {
+                    String::new()
+                };
+                match (display.price, display.change) {
+                    (Some(price), Some(change)) => format!(
+                        "{} · {price} · {change} · {}{freshness}",
+                        display.pair, display.period_label
+                    ),
+                    (Some(price), None) => format!("{} · {price}{freshness}", display.pair),
+                    (None, _) => format!("{} · {}", display.pair, loc::t(display.status_key)),
+                }
+            }
             "stats" => {
                 let history = self.stats.cpu_history.as_vec();
                 let avg = if history.is_empty() {
@@ -1314,9 +1348,9 @@ impl WidgetRuntime {
                 launch("ms-settings:bluetooth");
                 DirectClickOutcome::Handled
             }
-            "clock" | "audio" | "weather" | "currency" | "dayprogress" | "stats" | "netspeed"
-            | "storage" | "keyboard" | "stacks" | "groups" | "clipboard" | "clipboardhistory"
-            | "shelf" | "todo" | "quicknotes" | "filedrop" | "prayer" => {
+            "clock" | "audio" | "weather" | "currency" | "crypto" | "dayprogress" | "stats"
+            | "netspeed" | "storage" | "keyboard" | "stacks" | "groups" | "clipboard"
+            | "clipboardhistory" | "shelf" | "todo" | "quicknotes" | "filedrop" | "prayer" => {
                 DirectClickOutcome::OpenFlyout
             }
             _ => DirectClickOutcome::Handled,
@@ -1389,6 +1423,17 @@ impl WidgetRuntime {
                     &settings.currency_base(),
                     &settings.currency_quote(),
                     settings.currency_refresh_minutes(),
+                    true,
+                );
+                true
+            }
+            "crypto" => {
+                telemetry::refresh_crypto(
+                    &self.crypto,
+                    &settings.crypto_watchlist(),
+                    &settings.crypto_quote(),
+                    settings.crypto_refresh_minutes(),
+                    settings.crypto_period_hours(),
                     true,
                 );
                 true

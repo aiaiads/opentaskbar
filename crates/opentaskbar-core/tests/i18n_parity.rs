@@ -23,7 +23,7 @@ const LANGS: &[&str] = &[
     "ru-RU", "tr-TR", "uk-UA", "zh-CN",
 ];
 
-const EXPECTED_KEY_COUNT: usize = 2133;
+const EXPECTED_KEY_COUNT: usize = 2160;
 
 const C3_NEW_KEYS: &[&str] = &[
     // Window picker and magnification labels.
@@ -174,6 +174,33 @@ const C3_NEW_KEYS: &[&str] = &[
     "ClipboardLastCopied",
     "ClipboardDaysSuffix",
     "ClipboardManageExcludedApps",
+    "WidgetCrypto",
+    "WidgetCryptoDescription",
+    "CryptoWatchlist",
+    "CryptoWatchlistDescription",
+    "CryptoWatchlistSelected",
+    "CryptoQuote",
+    "CryptoQuoteDescription",
+    "CryptoRefresh",
+    "CryptoRefreshDescription",
+    "CryptoPeriod",
+    "CryptoPeriodDescription",
+    "CryptoPeriodHour",
+    "CryptoPeriodDay",
+    "CryptoPeriodWeek",
+    "CryptoSource",
+    "CryptoPrice",
+    "CryptoChange",
+    "CryptoHistory",
+    "CryptoAsOf",
+    "CryptoLastClosedAt",
+    "CryptoFetchedAt",
+    "CryptoLoading",
+    "CryptoAvailable",
+    "CryptoUnavailable",
+    "CryptoFailed",
+    "CryptoStale",
+    "CryptoAssetUnavailable",
 ];
 
 #[test]

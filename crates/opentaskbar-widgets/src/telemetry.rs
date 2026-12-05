@@ -78,6 +78,7 @@ use opentaskbar_platform::http::parse_retry_after as parse_retry_after_header;
 mod ai;
 mod audio;
 mod bluetooth;
+mod crypto;
 mod currency;
 mod detail;
 mod gpu;
@@ -93,6 +94,7 @@ mod weather;
 pub use self::ai::*;
 pub use self::audio::*;
 pub use self::bluetooth::*;
+pub use self::crypto::*;
 pub use self::currency::*;
 pub use self::detail::*;
 pub use self::gpu::*;
@@ -120,6 +122,10 @@ mod full_detail_tests;
 #[cfg(test)]
 #[path = "../tests/unit/telemetry_currency_tests.rs"]
 mod currency_tests;
+
+#[cfg(test)]
+#[path = "../tests/unit/telemetry_crypto_tests.rs"]
+mod crypto_tests;
 
 #[cfg(test)]
 #[path = "../tests/unit/telemetry_sweep_parity_tests.rs"]

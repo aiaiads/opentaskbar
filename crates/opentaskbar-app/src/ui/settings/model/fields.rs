@@ -50,6 +50,37 @@ impl SettingsView {
         })
     }
 
+    pub(crate) fn make_dropdown_labeled(
+        &self,
+        id: impl Into<String>,
+        label: impl Into<SharedString>,
+        t: &UiTheme,
+        options: Vec<DropdownOption>,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let id = id.into();
+        let is_open = self.open_dropdown.as_deref() == Some(id.as_str());
+        let entity = cx.entity().downgrade();
+        let toggle_id = id.clone();
+        crate::ui::components::dropdown_labeled(
+            id,
+            t,
+            is_open,
+            Some(label.into()),
+            options,
+            move |_win, app| {
+                let _ = entity.update(app, |this, cx| {
+                    if this.open_dropdown.as_deref() == Some(toggle_id.as_str()) {
+                        this.open_dropdown = None;
+                    } else {
+                        this.open_dropdown = Some(toggle_id.clone());
+                    }
+                    cx.notify();
+                });
+            },
+        )
+    }
+
     /// Builds a dropdown for a copyable enum without repeating entity/closure boilerplate,
     /// passing `&mut Window` when the selection also syncs window-level state (glass/theme).
     pub(crate) fn enum_dropdown_win<T, F>(

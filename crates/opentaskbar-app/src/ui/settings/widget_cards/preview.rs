@@ -79,6 +79,19 @@ impl SettingsView {
                 }
                 *status = loc::t("CurrencyAvailable");
             }
+            WidgetChipSpec::Crypto {
+                price,
+                change,
+                change_positive,
+                status,
+                ..
+            } if price.is_none() => {
+                sample = true;
+                *price = Some("$92,480".to_owned());
+                *change = Some("−1.24%".to_owned());
+                *change_positive = false;
+                *status = loc::t("CryptoAvailable");
+            }
             WidgetChipSpec::BatteryLiquid {
                 present,
                 percent,
@@ -467,6 +480,36 @@ impl SettingsView {
                 } else {
                     content = content.child(txt(10.0, sub, status));
                 }
+                chip(content)
+            }
+            WidgetChipSpec::Crypto {
+                symbol,
+                pair,
+                price,
+                change,
+                change_positive,
+                period,
+                status,
+                ..
+            } => {
+                let title = price
+                    .as_ref()
+                    .map_or_else(|| pair.clone(), |price| format!("{symbol} {price}"));
+                let color = if change_positive {
+                    crate::design::gpui_rgba(pal.success, 0xff)
+                } else {
+                    crate::design::gpui_rgba(pal.danger, 0xff)
+                };
+                let content = vcol(0.0)
+                    .child(txt_w(13.0, gpui::FontWeight::BOLD, fg, title))
+                    .child(txt(
+                        9.0,
+                        color,
+                        change.as_ref().map_or_else(
+                            || status.clone(),
+                            |change| format!("{change} · {period}"),
+                        ),
+                    ));
                 chip(content)
             }
             WidgetChipSpec::Prayer {

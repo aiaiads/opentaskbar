@@ -1088,6 +1088,62 @@ impl DcompEngine {
                         draw_text(status, &fmt_10_l, rect(left, mid - 0.5, right, height_dips - 2.0), &s_brush);
                     }
                 }
+                WidgetChipSpec::Crypto {
+                    icon,
+                    symbol,
+                    pair,
+                    price,
+                    change,
+                    period,
+                    change_positive,
+                    stale,
+                    status,
+                } => {
+                    draw_card(border_rgb)?;
+                    draw_chip_icon(
+                        self,
+                        &self.d2d_factory,
+                        dc,
+                        icon,
+                        16.0,
+                        cy,
+                        14.0,
+                        pal.text_primary,
+                    )?;
+                    let primary = price
+                        .as_ref()
+                        .map_or_else(|| pair.clone(), |price| format!("{symbol} {price}"));
+                    draw_text(
+                        &primary,
+                        &fmt_13_b_l,
+                        rect(31.0, (cy - 13.0).max(1.0), width_dips - 5.0, cy + 1.0),
+                        &p_brush,
+                    );
+                    let secondary = if *stale {
+                        status.clone()
+                    } else if let Some(change) = change {
+                        format!("{change} · {period}")
+                    } else {
+                        status.clone()
+                    };
+                    let color = if *stale {
+                        pal.warning
+                    } else if change.is_some() && !change_positive {
+                        pal.danger
+                    } else if change.is_some() {
+                        pal.success
+                    } else {
+                        pal.text_secondary
+                    };
+                    let secondary_color = color_rgba(color.0, color.1, color.2, 0.98);
+                    let secondary_brush = dc.CreateSolidColorBrush(&secondary_color, None)?;
+                    draw_text(
+                        &secondary,
+                        &fmt_10_l,
+                        rect(31.0, cy, width_dips - 5.0, height_dips - 2.0),
+                        &secondary_brush,
+                    );
+                }
                 WidgetChipSpec::DayProgress {
                     ratio,
                     percent,
