@@ -287,7 +287,14 @@ pub(super) struct Transition {
     window: Window,
     monitor: RECT,
     stage: Stage,
+    /// When this transition started, used to abandon a stalled one instead of
+    /// swallowing clicks forever.
+    started: Instant,
 }
+
+/// A transition that has not finished in this time is treated as stalled (VSync
+/// stopped, capture hung, window wedged) and a new click may replace it.
+const TRANSITION_TIMEOUT: Duration = Duration::from_millis(1500);
 
 /// Snapshot kept after a minimize so restoring the same window can animate.
 pub(super) struct CachedImage {
@@ -553,21 +560,22 @@ impl DockState {
         // so a transient device loss cannot disable Genie until restart.
         update_renderer(&self.settings);
         let monitor = self.genie_monitor();
-        // While this window already has a transition in flight, swallow further
-        // clicks instead of tearing the overlay down and starting a new capture.
-        // Rapid clicking used to churn captures/overlays until the GPU state
-        // wedged and Genie stopped for good.
+        let now = Instant::now();
+        // While this window already has a healthy transition in flight, swallow
+        // further clicks instead of tearing the overlay down and starting a new
+        // capture. A stalled transition (VSync stopped, capture hung) must not
+        // swallow clicks forever: past the timeout it is abandoned below.
         if let Some(transition) = &self.genie
             && transition.window == window
             && matches!(
                 transition.stage,
                 Stage::Capturing { .. } | Stage::Minimizing { .. } | Stage::Restoring { .. }
             )
+            && now.duration_since(transition.started) < TRANSITION_TIMEOUT
         {
             return true;
         }
         self.genie.take();
-        let now = Instant::now();
         let stage = if window.minimized() {
             let Some(CachedImage { image, expires, .. }) =
                 self.take_cached_image(window, monitor, now)
@@ -626,6 +634,7 @@ impl DockState {
             window,
             monitor,
             stage,
+            started: now,
         });
         // Drive frames from the dock's VSync producer (DwmFlush / monitor refresh
         // rate) instead of a fixed 10 ms timer.
@@ -639,6 +648,7 @@ impl DockState {
             window,
             monitor,
             stage,
+            started,
         }) = self.genie.take()
         else {
             return;
@@ -651,6 +661,7 @@ impl DockState {
                 window,
                 monitor,
                 stage,
+                started,
             });
             self.cancel_genie(!self.session_locked && !self.display_off);
             return;
@@ -673,6 +684,7 @@ impl DockState {
                     window,
                     monitor,
                     stage,
+                    started,
                 });
             }
             Ok(None) => {}

@@ -58,6 +58,11 @@ impl DockState {
             .stack_size(256 * 1024)
             .spawn(move || {
                 let (lock, cvar) = &*signal;
+                // Last time a VSync tick was actually posted. If `tick_pending`
+                // stays set without the window processing it (a modal message
+                // loop removed it, or the post was lost), the producer would
+                // otherwise stall forever and freeze every animation.
+                let mut last_post = Instant::now();
                 loop {
                     {
                         let mut active = lock.lock().unwrap_or_else(|e| e.into_inner());
@@ -97,6 +102,21 @@ impl DockState {
                         let posted = unsafe { PostMessageW(hwnd_val as HWND, WM_APP_VSYNC, 0, 0) };
                         if posted == 0 {
                             tick_pending.store(false, Ordering::Release);
+                        } else {
+                            last_post = Instant::now();
+                        }
+                    } else if last_post.elapsed() > Duration::from_millis(500) {
+                        // The pending tick never reached the window. Force a new
+                        // one so a lost message cannot freeze the animation loop.
+                        tick_pending.store(false, Ordering::Release);
+                        if !tick_pending.swap(true, Ordering::AcqRel) {
+                            let posted =
+                                unsafe { PostMessageW(hwnd_val as HWND, WM_APP_VSYNC, 0, 0) };
+                            if posted == 0 {
+                                tick_pending.store(false, Ordering::Release);
+                            } else {
+                                last_post = Instant::now();
+                            }
                         }
                     }
                 }
