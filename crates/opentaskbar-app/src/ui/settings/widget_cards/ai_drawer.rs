@@ -58,6 +58,63 @@ impl SettingsView {
         }
     }
 
+    /// Invalidates every built-in provider's cached display identity.
+    pub(crate) fn invalidate_ai_identity_cache(&mut self) {
+        self.ai_identity_cache.clear();
+        self.ai_identity_dirty
+            .extend(widgets::telemetry::AI_PROVIDERS.iter().map(|meta| meta.id));
+    }
+
+    /// Invalidates one built-in provider. Unknown ids are ignored so the cache stays
+    /// bounded to the provider catalog and can never hold another provider's identity.
+    pub(crate) fn invalidate_ai_identity(&mut self, provider: &'static str) {
+        if widgets::telemetry::ai_provider_meta(provider).is_none() {
+            return;
+        }
+        self.ai_identity_cache.remove(provider);
+        self.ai_identity_dirty.insert(provider);
+    }
+
+    /// Loads dirty display identities once per UI event, not once per render. Only
+    /// session-backed sources are read; API-key/env sources cache an empty identity.
+    pub(crate) fn refresh_ai_identity_cache(&mut self) {
+        if self.ai_identity_dirty.is_empty() {
+            return;
+        }
+        let dirty = std::mem::take(&mut self.ai_identity_dirty);
+        for meta in widgets::telemetry::AI_PROVIDERS {
+            if !dirty.contains(meta.id) {
+                continue;
+            }
+            let probe = widgets::telemetry::ai_auth_probe(meta.id);
+            let identity = if matches!(
+                probe.source,
+                AiAuthSource::CliFile | AiAuthSource::GhKeyring | AiAuthSource::CursorPkce
+            ) {
+                widgets::telemetry::ai_account_identity(meta.id)
+            } else {
+                widgets::telemetry::AiAccountIdentity::default()
+            };
+            self.ai_identity_cache.insert(meta.id, identity);
+        }
+        self.ai_identity_cache
+            .retain(|id, _| widgets::telemetry::ai_provider_meta(id).is_some());
+    }
+
+    /// Refreshes the cache only when entering the AI Accounts page; normal renders read
+    /// the cached display values without touching provider session files.
+    pub(crate) fn sync_ai_identity_cache_for_page(&mut self) {
+        if self.page == SettingsPage::AiAccounts {
+            if !self.ai_identity_page_visible {
+                self.ai_identity_page_visible = true;
+                self.invalidate_ai_identity_cache();
+            }
+            self.refresh_ai_identity_cache();
+        } else {
+            self.ai_identity_page_visible = false;
+        }
+    }
+
     /// Account, sign-in (Cursor PKCE / CLI), DPAPI API key, and connection-test rows
     /// rendered on the dedicated `SettingsPage::AiAccounts` page.
     pub(crate) fn render_ai_provider_account_rows(
@@ -73,12 +130,13 @@ impl SettingsView {
         let is_testing = self.ai_testing.contains(wid);
 
         // Only a CLI/OAuth session can carry trustworthy local account identity. Env and
-        // DPAPI API-key sources deliberately show no identity.
+        // DPAPI API-key sources deliberately show no identity. The display value comes from
+        // the per-provider cache filled on page entry or an explicit account action.
         let identity = if matches!(
             probe.source,
             AiAuthSource::CliFile | AiAuthSource::GhKeyring | AiAuthSource::CursorPkce
         ) {
-            widgets::telemetry::ai_account_identity(wid)
+            self.ai_identity_cache.get(wid).cloned().unwrap_or_default()
         } else {
             widgets::telemetry::AiAccountIdentity::default()
         };
@@ -231,7 +289,7 @@ impl SettingsView {
                     loc::t("AiUsageCursorSignIn")
                 },
                 if signed_in {
-                    ButtonVariant::Secondary
+                    ButtonVariant::DangerSubtle
                 } else {
                     ButtonVariant::Primary
                 },
@@ -242,6 +300,7 @@ impl SettingsView {
                         this.ai_status = loc::t("AiCursorNotSignedIn");
                         this.ai_test_status.remove(wid);
                         this.ai_revealed_emails.remove(wid);
+                        this.invalidate_ai_identity(wid);
                         this.save_immediately(cx);
                         return;
                     }
@@ -260,6 +319,7 @@ impl SettingsView {
                                 view.ai_status = loc::t("AiCursorSignedIn");
                                 view.ai_test_status.remove(wid);
                                 view.ai_revealed_emails.remove(wid);
+                                view.invalidate_ai_identity(wid);
                                 view.save_immediately(cx);
                             } else {
                                 view.ai_status = loc::t("AiUsageCursorSignInTimedOut");
@@ -315,6 +375,9 @@ impl SettingsView {
                                 },
                             ),
                         );
+                        if launched {
+                            this.invalidate_ai_identity(wid);
+                        }
                         cx.notify();
                     }),
                 )
@@ -474,6 +537,7 @@ impl SettingsView {
                             this.ai_secret_selections.remove(wid);
                             this.ai_testing.insert(wid);
                             this.ai_test_status.remove(wid);
+                            this.invalidate_ai_identity(wid);
                             notify_docks_reload();
                             cx.notify();
                             cx.spawn(async move |this, cx| {
@@ -502,13 +566,14 @@ impl SettingsView {
                     SharedString::from(format!("ai-key-clear-{wid}")),
                     t,
                     loc::t("AiUsageApiKeyClear"),
-                    ButtonVariant::Secondary,
+                    ButtonVariant::DangerSubtle,
                     has_dpapi || !raw_buf.is_empty(),
                     cx.listener(move |this, _, _, cx| {
                         widgets::telemetry::clear_dpapi_secret(secret_key);
                         this.ai_secret_buffers.remove(wid);
                         this.ai_secret_selections.remove(wid);
                         this.ai_test_status.remove(wid);
+                        this.invalidate_ai_identity(wid);
                         notify_docks_reload();
                         cx.notify();
                     }),
