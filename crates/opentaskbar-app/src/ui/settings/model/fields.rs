@@ -152,17 +152,18 @@ impl SettingsView {
         &self,
         id: &'static str,
         t: &UiTheme,
-        key: &'static str,
+        key: impl Into<String>,
         default: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let key = key.into();
         ios_switch(
             id,
             t,
-            widgets::setting_bool(&self.settings, key, default),
+            widgets::setting_bool(&self.settings, &key, default),
             cx.listener(move |this, _, _, cx| {
-                let next = !widgets::setting_bool(&this.settings, key, default);
-                widgets::set_setting(&mut this.settings, key, serde_json::Value::Bool(next));
+                let next = !widgets::setting_bool(&this.settings, &key, default);
+                widgets::set_setting(&mut this.settings, &key, serde_json::Value::Bool(next));
                 this.auto_save(cx);
             }),
         )

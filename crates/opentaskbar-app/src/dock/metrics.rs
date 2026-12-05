@@ -169,11 +169,12 @@ pub fn compact_ai_summary(spec: &WidgetChipSpec) -> Option<(String, String)> {
     const FIVE_HOURS: &str = "5h";
     let missing = || "\u{2014}".to_owned();
     match spec {
-        WidgetChipSpec::AiDual { rows, .. } => {
-            let row = rows
-                .iter()
-                .find(|row| row.0 == FIVE_HOURS)
-                .or_else(|| rows.first())?;
+        WidgetChipSpec::AiDual {
+            rows, session_row, ..
+        } => {
+            // The session row is pinned by the chip builder, so a localized label
+            // is never used as an identifier.
+            let row = rows.get(*session_row).or_else(|| rows.first())?;
             // Like the full chip, the summary shows the quota that is left.
             let value = row.1.map_or_else(missing, |used| {
                 let remaining = design::remaining_quota_ratio(used);

@@ -322,6 +322,10 @@ pub enum WidgetChipSpec {
         brand_color: Option<Rgb>,
         /// `(short_label, used_01, bar_color, reset_text)`
         rows: Vec<AiQuotaRow>,
+        /// Index of the 5-hour session row inside `rows`; the compact chip shows it.
+        session_row: usize,
+        /// Percent column drawn beside each bar.
+        percent: crate::widgets::telemetry::AiPercentMode,
     },
     /// `AiUsageWidget.cs` triple-column OpenCode layout (`1h | 7d | 30d`)
     AiOpenCode {
@@ -996,6 +1000,13 @@ pub fn battery_fill_fraction(percent: u32) -> f32 {
 
 /// Resolves chip selection fill and stroke from the active semantic palette so custom theme
 /// packs drive selected chip states consistently across renderers.
+/// Extra chip width for the optional `AiDual` percent column. It fits `%100` in the
+/// column's `scaled_size(10)` text, so it grows with the user's font size instead of
+/// trimming the value to `%1…`.
+pub fn ai_dual_percent_dips() -> f32 {
+    design::fonts::scaled_size(28.0)
+}
+
 /// Non-overlapping horizontal layout for one `AiDual` row: `(lbl_r, bar_l, bar_w, reset_rect)`.
 /// Never produces negative widths or right-edge overflow even on narrow chips.
 pub fn ai_dual_row_geometry(width_dips: f32) -> (f32, f32, f32, Option<(f32, f32)>) {

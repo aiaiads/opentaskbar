@@ -77,6 +77,150 @@ pub struct AiWindowData {
     pub label: String,
     pub used: f32,
     pub reset_text: String,
+    /// Reset moment (Unix ms) when the provider reports one, so the countdown
+    /// can be re-rendered between fetches instead of freezing at fetch time.
+    pub reset_unix_ms: Option<i64>,
+}
+
+/// Settings key: show a toast when a 5-hour quota window resets.
+pub const AI_RESET_NOTIFY_SETTING: &str = "AiResetNotify";
+/// Settings key: blink the AI usage chip after a 5-hour reset until it is clicked.
+pub const AI_RESET_BLINK_SETTING: &str = "AiResetBlink";
+/// Settings key: which quota percent to show beside the Claude/Codex bars.
+pub const AI_SHOW_PERCENT_SETTING: &str = "AiUsageShowPercent";
+
+/// Per-widget key of an AI setting: `<global>_<provider>` (e.g. `AiResetNotify_aiusage_claude`).
+pub fn provider_setting_key(global: &str, provider: &str) -> String {
+    format!("{global}_{provider}")
+}
+
+fn provider_flag(settings: &DockSettings, global: &str, provider: &str) -> bool {
+    let key = provider_setting_key(global, provider);
+    settings
+        .extra
+        .get(&key)
+        .or_else(|| settings.extra.get(global))
+        .and_then(|value| {
+            value
+                .as_bool()
+                .or_else(|| value.as_str().map(|s| s.eq_ignore_ascii_case("true")))
+        })
+        .unwrap_or(false)
+}
+
+/// Whether a reset toast is enabled for `provider` (per-widget override, else global).
+pub fn ai_reset_notify_enabled(settings: &DockSettings, provider: &str) -> bool {
+    provider_flag(settings, AI_RESET_NOTIFY_SETTING, provider)
+}
+
+/// Whether a reset blink is enabled for `provider` (per-widget override, else global).
+pub fn ai_reset_blink_enabled(settings: &DockSettings, provider: &str) -> bool {
+    provider_flag(settings, AI_RESET_BLINK_SETTING, provider)
+}
+
+/// Convert a provider's consumed quota into the remaining presentation ratio.
+pub fn remaining_quota_ratio(used: f32) -> f32 {
+    (1.0 - used).clamp(0.0, 1.0)
+}
+
+/// Percent column beside the Claude/Codex quota bars.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AiPercentMode {
+    #[default]
+    Off,
+    /// Share of the limit still available (what the bar shows).
+    Remaining,
+    /// Share of the limit already consumed, as Claude itself reports it.
+    Used,
+}
+
+impl AiPercentMode {
+    /// Legacy/global switch, kept for callers that do not scope by widget.
+    pub fn from_settings(settings: &DockSettings) -> Self {
+        Self::from_value(settings.extra.get(AI_SHOW_PERCENT_SETTING))
+    }
+
+    /// Per-widget mode: the provider override wins, else the legacy global switch.
+    pub fn for_provider(settings: &DockSettings, provider: &str) -> Self {
+        let key = provider_setting_key(AI_SHOW_PERCENT_SETTING, provider);
+        Self::from_value(
+            settings
+                .extra
+                .get(&key)
+                .or_else(|| settings.extra.get(AI_SHOW_PERCENT_SETTING)),
+        )
+    }
+
+    fn from_value(value: Option<&serde_json::Value>) -> Self {
+        match value {
+            // The first release stored an on/off switch for the remaining share.
+            Some(serde_json::Value::Bool(true)) => Self::Remaining,
+            Some(serde_json::Value::String(mode)) if mode.eq_ignore_ascii_case("Remaining") => {
+                Self::Remaining
+            }
+            Some(serde_json::Value::String(mode)) if mode.eq_ignore_ascii_case("Used") => {
+                Self::Used
+            }
+            _ => Self::Off,
+        }
+    }
+
+    pub fn setting_value(self) -> &'static str {
+        match self {
+            Self::Off => "Off",
+            Self::Remaining => "Remaining",
+            Self::Used => "Used",
+        }
+    }
+
+    /// Whole percent to print for a window with `used` in `[0, 1]`, or `None` when off.
+    pub fn percent(self, used: f32) -> Option<u32> {
+        (self != Self::Off).then(|| (self.bar_ratio(used) * 100.0).round() as u32)
+    }
+
+    /// Bar fill for a window with `used` in `[0, 1]`: usage in `Used` mode, so the bar agrees
+    /// with the printed percent; otherwise the remaining share (the chip's default look).
+    pub fn bar_ratio(self, used: f32) -> f32 {
+        match self {
+            Self::Used => used.clamp(0.0, 1.0),
+            Self::Off | Self::Remaining => remaining_quota_ratio(used),
+        }
+    }
+}
+/// Providers whose chip shows a 5-hour session window.
+pub const AI_SESSION_PROVIDERS: [&str; 2] = ["aiusage_claude", "aiusage_codex"];
+
+/// Watches one quota window's reset moment and reports each reset once.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AiResetWatch {
+    pending_ms: Option<i64>,
+}
+
+impl AiResetWatch {
+    /// Feeds the latest reported reset moment (Unix ms). Returns `true` exactly
+    /// once when a reset that was still ahead has passed; resets already in the
+    /// past when first seen (stale data, startup) never fire.
+    pub fn observe(&mut self, reset_ms: Option<i64>, now_ms: i64) -> bool {
+        let fired = self.pending_ms.is_some_and(|pending| now_ms >= pending);
+        if fired {
+            self.pending_ms = None;
+        }
+        if let Some(reset) = reset_ms.filter(|&reset| reset > now_ms) {
+            self.pending_ms = Some(reset);
+        }
+        fired
+    }
+}
+
+impl AiWindowData {
+    /// Countdown to the reset as of `now_secs`, or the fetched text when the
+    /// provider gave no timestamp.
+    pub fn live_reset_text(&self, now_secs: u64) -> String {
+        self.reset_unix_ms
+            .filter(|&ms| ms > 0)
+            .and_then(|ms| countdown_from_unix(ms / 1000, now_secs))
+            .unwrap_or_else(|| self.reset_text.clone())
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -687,7 +831,7 @@ pub fn gh_cli_token() -> Option<String> {
 }
 
 /// Milliseconds since the Unix epoch, the unit of Claude's `expiresAt`.
-pub(crate) fn unix_now_ms() -> i64 {
+pub fn unix_now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| {
@@ -1032,15 +1176,15 @@ pub fn fetch_ai_snapshot(provider_id: &str) -> AiUsageSnapshot {
                     if let Some(obj) = root.get(key)
                         && let Some(used) = obj.get("utilization").and_then(parse_pct_01)
                     {
-                        let reset = obj
-                            .get("resets_at")
-                            .and_then(|v| v.as_str())
+                        let resets_at = obj.get("resets_at").and_then(|v| v.as_str());
+                        let reset = resets_at
                             .map(format_reset_iso)
                             .unwrap_or_else(|| "—".to_owned());
                         snap.windows.push(AiWindowData {
                             label: lbl.to_owned(),
                             used,
                             reset_text: reset,
+                            reset_unix_ms: parse_reset_ms(resets_at),
                         });
                     }
                 }
@@ -1080,6 +1224,7 @@ pub fn fetch_ai_snapshot(provider_id: &str) -> AiUsageSnapshot {
                             label: lbl.to_owned(),
                             used,
                             reset_text,
+                            reset_unix_ms: ms,
                         });
                     }
                 }
@@ -1123,6 +1268,7 @@ pub fn fetch_ai_snapshot(provider_id: &str) -> AiUsageSnapshot {
                                 label: lbl.to_owned(),
                                 used,
                                 reset_text,
+                                reset_unix_ms: ms,
                             });
                             break;
                         }
@@ -1151,6 +1297,7 @@ pub fn fetch_ai_snapshot(provider_id: &str) -> AiUsageSnapshot {
                     label: loc::t("AiUsageMonthly"),
                     used,
                     reset_text: reset,
+                    reset_unix_ms: None,
                 });
             }
         }
@@ -1173,6 +1320,7 @@ pub fn fetch_ai_snapshot(provider_id: &str) -> AiUsageSnapshot {
                     label: detail.label,
                     used: detail.used,
                     reset_text: format_reset_from_ms_or_dash(detail.reset_unix_ms),
+                    reset_unix_ms: detail.reset_unix_ms,
                 });
             }
         }

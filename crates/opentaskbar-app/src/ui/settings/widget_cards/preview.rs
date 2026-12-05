@@ -1095,6 +1095,7 @@ impl SettingsView {
                 provider_id,
                 brand_color,
                 rows,
+                ..
             } => {
                 let dot_col =
                     brand_color.unwrap_or_else(|| widgets::ai_provider_color(provider_id));
