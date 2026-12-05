@@ -1411,6 +1411,23 @@ impl WidgetRuntime {
                         (self.audio_vol, self.audio_muted) = get_audio_state();
                         LiveOutcome::Update(build_qs_spec(self, settings))
                     }
+                    LiveEvent::Wheel {
+                        id: QUICK_SETTINGS_VOLUME_SLIDER_ID,
+                        step,
+                        delta,
+                    } => {
+                        // Step from the live output volume, not the spec ratio:
+                        // Quick Settings is not ticked, so external volume
+                        // changes leave the spec stale while it is open.
+                        let (volume, _) = get_audio_state();
+                        if let Some(next) =
+                            crate::ui::flyout::wheel_next_ratio(volume as f32 / 100.0, step, delta)
+                        {
+                            set_audio_volume((next * 100.0).round() as u32);
+                        }
+                        (self.audio_vol, self.audio_muted) = get_audio_state();
+                        LiveOutcome::Update(build_qs_spec(self, settings))
+                    }
                     LiveEvent::Click(5) => {
                         // C4 `platform::radio::set` — real WinRT Wi-Fi toggle.
                         self.toggle_radio("wifi");

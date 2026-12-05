@@ -360,6 +360,14 @@ pub enum LiveEvent {
         id: u32,
         ratio: f32,
     },
+    /// Mouse wheel over an opted-in slider. `step` is the ratio per `WHEEL_DELTA`
+    /// detent and `delta` the raw wheel delta, so the widget applies it to its
+    /// live state instead of the (possibly stale) spec ratio.
+    Wheel {
+        id: u32,
+        step: f32,
+        delta: i16,
+    },
     /// Media timeline scrubbing — `ratio` is in `0.0..=1.0`.
     Seek {
         id: u32,

@@ -2044,7 +2044,18 @@ impl FlyoutState<'_> {
                         );
                         if let Some(decoded) = pixels.as_deref() {
                             let (w, h, bgra) = decoded;
-                            // SMTC artwork is decoded premultiplied; do not premultiply twice.
+                            // SMTC artwork is decoded premultiplied; do not premultiply
+                            // twice. Letterbox non-square thumbnails instead of stretching.
+                            let dst = if *w > 0 && *h > 0 {
+                                let (wf, hf) = (*w as f32, *h as f32);
+                                let scale = (szf / wf).min(szf / hf);
+                                let (dw, dh) = (wf * scale, hf * scale);
+                                let cx = left + (szf - dw) * 0.5;
+                                let cy = yf + (szf - dh) * 0.5;
+                                d2d_rect(cx, cy, cx + dw, cy + dh)
+                            } else {
+                                dst
+                            };
                             d2d.draw_premultiplied_bgra_bitmap(*w, *h, bgra, dst);
                         } else if let Some(path) = path.as_deref().filter(|p| !p.is_empty()) {
                             d2d.draw_cover_image(path, dst);

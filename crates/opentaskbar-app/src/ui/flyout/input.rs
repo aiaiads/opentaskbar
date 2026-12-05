@@ -671,12 +671,11 @@ pub unsafe extern "system" fn flyout_wnd_proc(
                     .hit_at(pt.x, pt.y)
                     .is_some_and(|target| target.is_slider && target.id == slider_id)
                 {
-                    if let Some(ratio) = wheel_slider_ratio(&state.spec, slider_id, step, delta) {
-                        state.dispatch_live(LiveEvent::Slider {
-                            id: slider_id,
-                            ratio,
-                        });
-                    }
+                    state.dispatch_live(LiveEvent::Wheel {
+                        id: slider_id,
+                        step,
+                        delta,
+                    });
                     return 0;
                 }
             }

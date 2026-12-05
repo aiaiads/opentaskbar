@@ -582,7 +582,8 @@ fn shell_display_name(parsing_name: &str) -> Option<String> {
         name?
     };
     let name = name.trim();
-    (!name.is_empty()).then(|| name.to_owned())
+    let unresolved = is_resource_reference(name) || name.starts_with("@{");
+    (!name.is_empty() && !unresolved).then(|| name.to_owned())
 }
 
 fn is_resource_reference(value: &str) -> bool {
