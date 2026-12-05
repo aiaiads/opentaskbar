@@ -553,11 +553,15 @@ impl DockState {
         // so a transient device loss cannot disable Genie until restart.
         update_renderer(&self.settings);
         let monitor = self.genie_monitor();
+        // While this window already has a transition in flight, swallow further
+        // clicks instead of tearing the overlay down and starting a new capture.
+        // Rapid clicking used to churn captures/overlays until the GPU state
+        // wedged and Genie stopped for good.
         if let Some(transition) = &self.genie
             && transition.window == window
             && matches!(
                 transition.stage,
-                Stage::Capturing { .. } | Stage::Restoring { .. }
+                Stage::Capturing { .. } | Stage::Minimizing { .. } | Stage::Restoring { .. }
             )
         {
             return true;
