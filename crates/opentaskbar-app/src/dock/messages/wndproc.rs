@@ -267,6 +267,7 @@ pub unsafe extern "system" fn wnd_proc(
                 || state.hovered_scroll.is_some()
                 || state.widget_drag.is_some()
                 || state.stack_drag.is_some()
+                || state.tray_drag.is_some()
             {
                 IDC_HAND
             } else {
@@ -323,7 +324,10 @@ pub unsafe extern "system" fn wnd_proc(
         WM_MOUSEACTIVATE => {
             if crate::dock::autohide::dock_input_transparent(
                 state.target_hidden,
-                state.drag.is_some() || state.stack_drag.is_some() || state.widget_drag.is_some(),
+                state.drag.is_some()
+                    || state.stack_drag.is_some()
+                    || state.widget_drag.is_some()
+                    || state.tray_drag.is_some(),
                 state.resize_drag.is_some(),
                 state.scroll_pan.is_some(),
             ) {

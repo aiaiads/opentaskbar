@@ -1867,6 +1867,38 @@ fn order_tokens_match_pin_and_running_identities_without_merging_distinct_aumids
 }
 
 #[test]
+fn tray_group_trails_only_behind_every_visible_widget() {
+    let widgets = ["widget:Clock", "widget:Audio"].map(str::to_owned);
+    let order = |tokens: &[&str]| tokens.iter().map(|t| (*t).to_owned()).collect::<Vec<_>>();
+    // Empty or tray-less orders keep the default trailing place.
+    assert!(tray_group_trails(&[], &widgets));
+    assert!(tray_group_trails(&order(&["widget:Clock"]), &widgets));
+    assert!(tray_group_trails(
+        &order(&["widget:audio", "widget:Clock", "tray-group"]),
+        &widgets
+    ));
+    // A hidden widget saved after the group does not pull it inline.
+    assert!(tray_group_trails(
+        &order(&[
+            "widget:Clock",
+            "widget:Audio",
+            "tray-group",
+            "widget:Weather"
+        ]),
+        &widgets
+    ));
+    assert!(!tray_group_trails(
+        &order(&["widget:Clock", "tray-group", "widget:Audio"]),
+        &widgets
+    ));
+    // An unlisted visible widget resolves after the group.
+    assert!(!tray_group_trails(
+        &order(&["widget:Clock", "tray-group"]),
+        &widgets
+    ));
+}
+
+#[test]
 fn mixed_move_canonicalizes_legacy_aliases_and_keeps_hidden_tokens() {
     let visible = ["exe:a.exe", "widget:Clock", "b.exe", "stack:docs"].map(str::to_owned);
     let saved = ["a.exe", "widget:Weather", "widget:clock", "b.exe"].map(str::to_owned);
