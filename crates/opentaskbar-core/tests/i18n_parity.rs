@@ -23,7 +23,7 @@ const LANGS: &[&str] = &[
     "ru-RU", "tr-TR", "uk-UA", "zh-CN",
 ];
 
-const EXPECTED_KEY_COUNT: usize = 2085;
+const EXPECTED_KEY_COUNT: usize = 2107;
 
 const C3_NEW_KEYS: &[&str] = &[
     // Window picker and magnification labels.
@@ -147,6 +147,28 @@ const C3_NEW_KEYS: &[&str] = &[
     "IslandGapLabel",
     "ThemePresetLiquidGlass2",
     "ThemePresetRosePine",
+    "ClipboardCollection",
+    "ClipboardConsentQuestion",
+    "ClipboardConsentBody",
+    "ClipboardProtectedFormatsNotice",
+    "ClipboardKeepOff",
+    "ClipboardEnableHistory",
+    "ClipboardClearConfirm",
+    "ClipboardUnknownSource",
+    "ClipboardPinned",
+    "ClipboardRetention",
+    "ClipboardRetentionDescription",
+    "ClipboardMaxItemsDescription",
+    "ClipboardExcludedApps",
+    "ClipboardExcludedAppsDescription",
+    "ClipboardSelectExcludedApp",
+    "ClipboardCleared",
+    "ClipboardText",
+    "ClipboardImage",
+    "ClipboardLink",
+    "ClipboardLastCopied",
+    "ClipboardDaysSuffix",
+    "ClipboardManageExcludedApps",
 ];
 
 #[test]

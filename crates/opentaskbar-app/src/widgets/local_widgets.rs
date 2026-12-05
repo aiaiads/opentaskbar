@@ -3,7 +3,8 @@ use std::path::PathBuf;
 
 use opentaskbar_core::i18n as loc;
 use opentaskbar_core::local_widget_data::{
-    LocalWidgetData, QuickNote, QuickNoteDraft, TodoTask, load_from, save_to,
+    ClipboardEntryContent, ClipboardHistoryEntry, LocalWidgetData, QuickNote, QuickNoteDraft,
+    TodoTask, load_from, save_to,
 };
 
 use crate::ui::flyout::{BarTone, FlyoutBlock, FlyoutSpec};
@@ -36,6 +37,14 @@ pub(crate) const FILE_DROP_OPEN_FOLDER_ID: u32 = 5;
 pub(crate) const FILE_DROP_RETRY_ID: u32 = 6;
 pub(crate) const FILE_DROP_ROW_BASE: u32 = 3_000;
 pub(crate) const FILE_DROP_REMOVE_BASE: u32 = 4_000;
+pub(crate) const CLIPBOARD_ENABLE_ID: u32 = 1;
+pub(crate) const CLIPBOARD_CLEAR_ID: u32 = 2;
+pub(crate) const CLIPBOARD_CONFIRM_CLEAR_ID: u32 = 3;
+pub(crate) const CLIPBOARD_CANCEL_CLEAR_ID: u32 = 4;
+pub(crate) const CLIPBOARD_SEARCH_ID: u32 = 5;
+pub(crate) const CLIPBOARD_RETRY_ID: u32 = 6;
+pub(crate) const CLIPBOARD_COPY_BASE: u32 = 1_000;
+pub(crate) const CLIPBOARD_PIN_BASE: u32 = 2_000;
 
 #[derive(Default)]
 enum StoreState {
@@ -139,6 +148,13 @@ pub(crate) struct TodoView {
 pub(crate) struct FileDropView {
     pub confirm_clear: bool,
     pub message: Option<String>,
+}
+
+#[derive(Default)]
+pub(crate) struct ClipboardHistoryView {
+    pub search: String,
+    pub confirm_clear: bool,
+    pub message_key: Option<&'static str>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -438,6 +454,258 @@ pub(crate) fn file_drop_spec(
         width_dips: 440.0,
         blocks,
     }
+}
+
+pub(crate) fn clipboard_history_spec(
+    store: &LocalWidgetStore,
+    view: &ClipboardHistoryView,
+    collection_enabled: bool,
+    is_dark: bool,
+) -> FlyoutSpec {
+    if store.failed() {
+        return failed_store_spec("WidgetClipboard", CLIPBOARD_RETRY_ID);
+    }
+    let entries = store
+        .data()
+        .map(ordered_clipboard_entries)
+        .unwrap_or_default();
+    let count = entries.len();
+    let count_label = localized_clipboard_count(count);
+    let palette = crate::design::active_palette(is_dark);
+    let mut blocks = vec![FlyoutBlock::HeroHeader {
+        glyph: 0xE8C8,
+        glyph_color: palette.widget_accent,
+        title: loc::t("WidgetClipboard"),
+        subtitle: Some(count_label),
+        right_value: None,
+    }];
+    if !collection_enabled {
+        blocks.push(FlyoutBlock::Paragraph(loc::t("ClipboardConsentQuestion")));
+        blocks.push(FlyoutBlock::Paragraph(loc::t("ClipboardConsentBody")));
+        blocks.push(FlyoutBlock::Paragraph(loc::t(
+            "ClipboardProtectedFormatsNotice",
+        )));
+        blocks.push(FlyoutBlock::ButtonBar(vec![
+            (CLIPBOARD_CANCEL_CLEAR_ID, loc::t("ClipboardKeepOff"), false),
+            (CLIPBOARD_ENABLE_ID, loc::t("ClipboardEnableHistory"), true),
+        ]));
+        return FlyoutSpec {
+            atmosphere: None,
+            title: loc::t("WidgetClipboard"),
+            subtitle: None,
+            width_dips: 440.0,
+            blocks,
+        };
+    }
+    if view.confirm_clear {
+        blocks.push(FlyoutBlock::Note(loc::t("ClipboardClearConfirm")));
+        blocks.push(FlyoutBlock::ButtonBar(vec![
+            (CLIPBOARD_CONFIRM_CLEAR_ID, loc::t("ClipboardClear"), true),
+            (CLIPBOARD_CANCEL_CLEAR_ID, loc::t("Cancel"), false),
+        ]));
+    } else {
+        blocks.push(FlyoutBlock::TextInput {
+            id: CLIPBOARD_SEARCH_ID,
+            label: loc::t("DropdownSearchPlaceholder"),
+            value: view.search.clone(),
+            numeric: false,
+            min: 0.0,
+            max: 0.0,
+        });
+        let filtered = entries
+            .into_iter()
+            .filter(|entry| clipboard_entry_matches(entry, &view.search))
+            .take(10)
+            .collect::<Vec<_>>();
+        if filtered.is_empty() {
+            blocks.push(FlyoutBlock::Note(loc::t("DetailClipboardNoHistory")));
+            blocks.push(FlyoutBlock::Paragraph(loc::t("DetailClipboardCopyHint")));
+        } else {
+            for (index, entry) in filtered.iter().enumerate() {
+                let preview = clipboard_entry_preview(entry);
+                let source = entry
+                    .source_app
+                    .clone()
+                    .unwrap_or_else(|| loc::t("ClipboardUnknownSource"));
+                blocks.push(FlyoutBlock::ActionRow {
+                    id: CLIPBOARD_COPY_BASE + index as u32,
+                    title: preview,
+                    subtitle: Some(format!(
+                        "{} · {}",
+                        source,
+                        clipboard_entry_kind_label(&entry.content)
+                    )),
+                    badge: entry.pinned.then(|| loc::t("ClipboardPinned")),
+                    icon: None,
+                    destructive: false,
+                });
+                blocks.push(FlyoutBlock::IconBar {
+                    buttons: vec![(
+                        CLIPBOARD_PIN_BASE + index as u32,
+                        if entry.pinned {
+                            loc::t("Unpin")
+                        } else {
+                            loc::t("Pin")
+                        },
+                        if entry.pinned { 0xE77A } else { 0xE840 },
+                        entry.pinned,
+                    )],
+                });
+            }
+        }
+        blocks.push(FlyoutBlock::ButtonBar(vec![(
+            CLIPBOARD_CLEAR_ID,
+            loc::t("ClipboardClear"),
+            false,
+        )]));
+    }
+    if let Some(message) = view.message_key {
+        blocks.push(FlyoutBlock::Note(loc::t(message)));
+    }
+    FlyoutSpec {
+        atmosphere: None,
+        title: loc::t("WidgetClipboard"),
+        subtitle: None,
+        width_dips: 440.0,
+        blocks,
+    }
+}
+
+pub(crate) fn open_clipboard_history_spec(
+    store: &mut LocalWidgetStore,
+    view: &ClipboardHistoryView,
+    collection_enabled: bool,
+    retention_days: u32,
+    is_dark: bool,
+) -> FlyoutSpec {
+    store.ensure_loaded();
+    let now = current_unix_millis();
+    let retention_ms = u64::from(retention_days.clamp(1, 30)) * 24 * 60 * 60 * 1_000;
+    let has_expired_entries = store.data().is_some_and(|data| {
+        data.clipboard_history_entries().iter().any(|entry| {
+            !entry.pinned && now.saturating_sub(entry.captured_at_unix_ms) > retention_ms
+        })
+    });
+    if has_expired_entries
+        && store
+            .transact(|data| {
+                data.prune_clipboard_history(now, retention_days);
+                Ok(())
+            })
+            .is_err()
+    {
+        return failed_store_spec("WidgetClipboard", CLIPBOARD_RETRY_ID);
+    }
+    clipboard_history_spec(store, view, collection_enabled, is_dark)
+}
+
+pub(crate) fn ordered_clipboard_entries(data: &LocalWidgetData) -> Vec<&ClipboardHistoryEntry> {
+    let mut entries: Vec<_> = data.clipboard_history_entries().iter().collect();
+    entries.sort_by(|left, right| {
+        right
+            .pinned
+            .cmp(&left.pinned)
+            .then_with(|| right.captured_at_unix_ms.cmp(&left.captured_at_unix_ms))
+            .then_with(|| right.id.cmp(&left.id))
+    });
+    entries
+}
+
+pub(crate) fn clipboard_entry_at(
+    store: &LocalWidgetStore,
+    index: usize,
+    search: &str,
+) -> io::Result<(u64, ClipboardEntryContent, bool)> {
+    let data = store
+        .data()
+        .ok_or_else(|| io::Error::other("local widget data is unavailable"))?;
+    ordered_clipboard_entries(data)
+        .into_iter()
+        .filter(|entry| clipboard_entry_matches(entry, search))
+        .nth(index)
+        .map(|entry| (entry.id, entry.content.clone(), entry.pinned))
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "clipboard entry not found"))
+}
+
+pub(crate) fn clipboard_history_chip_text(
+    store: &LocalWidgetStore,
+    collection_enabled: bool,
+) -> (String, String, bool) {
+    if store.failed() {
+        return ("!".to_owned(), loc::t("LocalWidgetDataError"), true);
+    }
+    if !collection_enabled {
+        return ("—".to_owned(), loc::t("DetailClipboardPaused"), false);
+    }
+    let Some(data) = store.data() else {
+        return ("—".to_owned(), loc::t("WidgetDetailStatus"), false);
+    };
+    let entries = ordered_clipboard_entries(data);
+    let count = localized_clipboard_count(entries.len());
+    let subtitle = entries.first().map_or_else(
+        || loc::t("DetailClipboardNoHistory"),
+        |entry| {
+            format!(
+                "{} · {}",
+                loc::t("ClipboardLastCopied"),
+                clipboard_entry_kind_label(&entry.content)
+            )
+        },
+    );
+    (count, subtitle, false)
+}
+
+fn clipboard_entry_matches(entry: &ClipboardHistoryEntry, search: &str) -> bool {
+    let search = search.trim();
+    if search.is_empty() {
+        return true;
+    }
+    let search = search.to_lowercase();
+    entry
+        .source_app
+        .as_deref()
+        .is_some_and(|source| source.to_lowercase().contains(&search))
+        || match &entry.content {
+            ClipboardEntryContent::Text(text) => text.to_lowercase().contains(&search),
+            ClipboardEntryContent::PngBase64(_) => {
+                loc::t("ClipboardImage").to_lowercase().contains(&search)
+            }
+        }
+}
+
+fn clipboard_entry_preview(entry: &ClipboardHistoryEntry) -> String {
+    match &entry.content {
+        ClipboardEntryContent::Text(text) => {
+            let cleaned = text.split_whitespace().collect::<Vec<_>>().join(" ");
+            let mut preview: String = cleaned.chars().take(120).collect();
+            if cleaned.chars().count() > 120 {
+                preview.push('…');
+            }
+            preview
+        }
+        ClipboardEntryContent::PngBase64(_) => loc::t("ClipboardImage"),
+    }
+}
+
+fn clipboard_entry_kind_label(content: &ClipboardEntryContent) -> String {
+    match content {
+        ClipboardEntryContent::Text(text)
+            if text.starts_with("https://") || text.starts_with("http://") =>
+        {
+            loc::t("ClipboardLink")
+        }
+        ClipboardEntryContent::Text(_) => loc::t("ClipboardText"),
+        ClipboardEntryContent::PngBase64(_) => loc::t("ClipboardImage"),
+    }
+}
+
+fn localized_clipboard_count(count: usize) -> String {
+    let key = if count == 1 {
+        "ClipboardClipCountOne"
+    } else {
+        "ClipboardClipCountMany"
+    };
+    loc::t_fmt(key, &[&count.to_string()])
 }
 
 pub(crate) fn add_file_drop_references(

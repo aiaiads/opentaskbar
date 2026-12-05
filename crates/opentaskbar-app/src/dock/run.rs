@@ -1240,6 +1240,7 @@ pub fn run(mut settings: DockSettings) {
                 Ok(mut state) => {
                     state.settings_baseline.clone_from(&settings_baseline);
                     state.settings_unreadable = settings_unreadable;
+                    state.sync_clipboard_history_listener();
                     let strip_px = state.effective.reserved_strip_px(&settings, state.dpi);
                     let main_desired_total_px = if is_main { strip_px } else { 0 };
                     if light_strip && !auto_hide {

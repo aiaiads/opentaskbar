@@ -1033,6 +1033,23 @@ impl WidgetRuntime {
                     vec![act("open_settings", loc::t("Settings"), false)],
                 )
             }
+            "clipboardhistory" => {
+                let summary = self.local_widget_store.lock().map_or_else(
+                    |_| ("—".to_owned(), loc::t("LocalWidgetDataError"), true),
+                    |store| {
+                        local_widgets::clipboard_history_chip_text(
+                            &store,
+                            settings.clipboard_history_enabled(),
+                        )
+                    },
+                );
+                make_spec(
+                    summary.0.clone(),
+                    summary.1.clone(),
+                    vec![row(loc::t("WidgetDetailStatus"), summary.1, None)],
+                    vec![act("open_settings", loc::t("Settings"), false)],
+                )
+            }
             "stats" => {
                 let (_, used_gib, total_gib) = telemetry::sample_ram_info();
                 let mut rows = vec![
@@ -1504,7 +1521,7 @@ impl WidgetRuntime {
                 pins::launch("ms-settings:dateandtime".to_owned());
                 true
             }
-            ("quicknotes" | "todo" | "filedrop", "open_settings") => {
+            ("quicknotes" | "todo" | "filedrop" | "clipboardhistory", "open_settings") => {
                 crate::dock::spawn_settings_for_widget(id);
                 true
             }

@@ -68,7 +68,7 @@ fn set_language_normalizes_and_rejects_unknown_tags() {
 #[test]
 fn all_catalogs_share_one_identical_key_set() {
     let reference = keys(DEFAULT_LANGUAGE);
-    assert_eq!(reference.len(), 2085);
+    assert_eq!(reference.len(), 2107);
     for (tag, _) in LANGUAGES {
         assert_eq!(key_count(tag), reference.len(), "{tag} key count differs");
         assert_eq!(keys(tag), reference, "{tag} key set differs");
@@ -181,6 +181,28 @@ fn contract_keys_resolve_in_every_catalog() {
         "IslandGapLabel",
         "ThemePresetLiquidGlass2",
         "ThemePresetRosePine",
+        "ClipboardCollection",
+        "ClipboardConsentQuestion",
+        "ClipboardConsentBody",
+        "ClipboardProtectedFormatsNotice",
+        "ClipboardKeepOff",
+        "ClipboardEnableHistory",
+        "ClipboardClearConfirm",
+        "ClipboardUnknownSource",
+        "ClipboardPinned",
+        "ClipboardRetention",
+        "ClipboardRetentionDescription",
+        "ClipboardMaxItemsDescription",
+        "ClipboardExcludedApps",
+        "ClipboardExcludedAppsDescription",
+        "ClipboardSelectExcludedApp",
+        "ClipboardCleared",
+        "ClipboardText",
+        "ClipboardImage",
+        "ClipboardLink",
+        "ClipboardLastCopied",
+        "ClipboardDaysSuffix",
+        "ClipboardManageExcludedApps",
     ];
     for (tag, _) in LANGUAGES {
         for key in NEW_KEYS {

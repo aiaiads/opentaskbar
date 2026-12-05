@@ -20,11 +20,12 @@ license = "MIT"
 repository = "https://github.com/alztrk/opentaskbar"
 
 [workspace.dependencies]
+base64 = "0.22"
 cc = "1.11"
 gpui = { version = "0.2.2", default-features = false, features = [
   "windows-manifest",
 ] }
-image = { version = "0.25", default-features = false }
+image = { version = "0.25", default-features = false, features = ["png"] }
 raw-window-handle = "0.6"
 serde = { version = "1", features = ["derive"] }
 sha2 = "0.11"

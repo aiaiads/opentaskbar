@@ -35,8 +35,125 @@ fn existing_widget_data_without_file_drop_loads_with_an_empty_shelf() {
 
     let data = load_from(&path).expect("existing widget data should remain readable");
     assert!(data.file_drop_entries().is_empty());
+    assert!(data.clipboard_history_entries().is_empty());
 
     let _ = fs::remove_dir_all(path.parent().expect("temp file parent"));
+}
+
+#[test]
+fn clipboard_history_deduplicates_pins_and_prunes_by_retention() {
+    let mut data = LocalWidgetData::default();
+    let first = data
+        .add_clipboard_entry(
+            ClipboardEntryContent::Text("https://example.test".to_owned()),
+            Some("browser.exe".to_owned()),
+            1_000,
+            2,
+        )
+        .expect("supported text should be captured");
+    let same = data
+        .add_clipboard_entry(
+            ClipboardEntryContent::Text("https://example.test".to_owned()),
+            Some("browser.exe".to_owned()),
+            2_000,
+            2,
+        )
+        .expect("duplicate content should update the existing row");
+    assert_eq!(first, same);
+    data.set_clipboard_entry_pinned(first, true)
+        .expect("entry should be pinnable");
+    data.add_clipboard_entry(
+        ClipboardEntryContent::Text("second".to_owned()),
+        None,
+        3_000,
+        2,
+    )
+    .expect("second entry should be captured");
+    data.add_clipboard_entry(
+        ClipboardEntryContent::Text("third".to_owned()),
+        None,
+        4_000,
+        2,
+    )
+    .expect("oldest unpinned entry should be evicted at the limit");
+
+    data.prune_clipboard_history(40 * 24 * 60 * 60 * 1_000, 7);
+    assert_eq!(data.clipboard_history_entries().len(), 1);
+    assert_eq!(data.clipboard_history_entries()[0].id, first);
+    assert!(data.clipboard_history_entries()[0].pinned);
+}
+
+#[test]
+fn clipboard_history_rejects_unbounded_content_and_clear_removes_pins_too() {
+    let mut data = LocalWidgetData::default();
+    let oversized = "x".repeat(MAX_CLIPBOARD_TEXT_CHARS + 1);
+    assert_eq!(
+        data.add_clipboard_entry(
+            ClipboardEntryContent::Text(oversized),
+            None,
+            1,
+            MAX_CLIPBOARD_HISTORY_ITEMS,
+        )
+        .unwrap_err()
+        .kind(),
+        io::ErrorKind::InvalidInput
+    );
+    let id = data
+        .add_clipboard_entry(
+            ClipboardEntryContent::Text("kept only until clear".to_owned()),
+            None,
+            1,
+            MAX_CLIPBOARD_HISTORY_ITEMS,
+        )
+        .expect("valid text should be captured");
+    data.set_clipboard_entry_pinned(id, true)
+        .expect("entry should be pinnable");
+    data.clear_clipboard_history();
+    assert!(data.clipboard_history_entries().is_empty());
+}
+
+#[test]
+fn clipboard_history_shrinks_to_a_lowered_limit_without_evicting_pins() {
+    let mut data = LocalWidgetData::default();
+    data.add_clipboard_entry(
+        ClipboardEntryContent::Text("oldest".to_owned()),
+        None,
+        1,
+        50,
+    )
+    .expect("first item should be captured");
+    let pinned = data
+        .add_clipboard_entry(
+            ClipboardEntryContent::Text("pinned".to_owned()),
+            None,
+            2,
+            50,
+        )
+        .expect("second item should be captured");
+    data.set_clipboard_entry_pinned(pinned, true)
+        .expect("item should be pinnable");
+    data.add_clipboard_entry(ClipboardEntryContent::Text("newer".to_owned()), None, 3, 50)
+        .expect("third item should be captured");
+
+    data.add_clipboard_entry(
+        ClipboardEntryContent::Text("new item".to_owned()),
+        None,
+        4,
+        2,
+    )
+    .expect("lowering the configured limit should prune old items");
+
+    assert_eq!(data.clipboard_history_entries().len(), 2);
+    assert!(
+        data.clipboard_history_entries()
+            .iter()
+            .any(|entry| entry.id == pinned && entry.pinned)
+    );
+    assert!(
+        data.clipboard_history_entries()
+            .iter()
+            .any(|entry| entry.content == ClipboardEntryContent::Text("new item".to_owned()))
+    );
 }
 
 #[test]

@@ -1346,10 +1346,10 @@ fn canonicalize_placements_preserves_recent_alias_updates() {
 
 #[test]
 fn local_productivity_widgets_are_supported_and_retired_ids_stay_rejected() {
-    assert_eq!(SUPPORTED_WIDGET_IDS.len(), 29);
-    assert_eq!(CATALOG_WIDGET_COUNT, 27);
+    assert_eq!(SUPPORTED_WIDGET_IDS.len(), 30);
+    assert_eq!(CATALOG_WIDGET_COUNT, 28);
 
-    for id in ["QuickNotes", "Todo", "FileDrop"] {
+    for id in ["QuickNotes", "Todo", "FileDrop", "ClipboardHistory"] {
         assert!(is_supported_widget_id(id), "{id}");
     }
     assert_eq!(
@@ -1406,8 +1406,22 @@ fn extra_backed_feature_settings_defaults_clamping_and_round_trip() {
     assert!(s.shelf_confirm_clear());
 
     assert!(!s.clipboard_history_enabled());
-    assert_eq!(s.clipboard_max_items(), 15);
+    assert_eq!(s.clipboard_max_items(), 50);
     assert!(s.clipboard_ignore_sensitive());
+    assert_eq!(s.clipboard_retention_days(), 7);
+    assert!(s.clipboard_excluded_apps().is_empty());
+
+    s.set_clipboard_max_items(500);
+    assert_eq!(s.clipboard_max_items(), 50);
+    s.set_clipboard_retention_days(0);
+    assert_eq!(s.clipboard_retention_days(), 1);
+    s.set_clipboard_excluded_apps(vec![
+        "chrome.exe".to_owned(),
+        "Chrome.exe".to_owned(),
+        r"C:\\Apps\\browser.exe".to_owned(),
+        "editor.exe".to_owned(),
+    ]);
+    assert_eq!(s.clipboard_excluded_apps(), ["chrome.exe", "editor.exe"]);
 
     assert!(s.smart_ocr_enabled());
     assert!(s.quick_screenshot_enabled());

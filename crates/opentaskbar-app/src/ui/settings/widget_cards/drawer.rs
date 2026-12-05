@@ -857,6 +857,112 @@ impl SettingsView {
                 )
                 .into_any_element(),
             ],
+            "clipboardhistory" => {
+                let excluded_apps = self.settings.clipboard_excluded_apps();
+                let excluded_summary = if excluded_apps.is_empty() {
+                    loc::t("ClipboardExcludedAppsDescription")
+                } else {
+                    format!(
+                        "{}: {}",
+                        loc::t("ClipboardExcludedAppsDescription"),
+                        excluded_apps.join(", ")
+                    )
+                };
+                vec![
+                    setting_row_desc(
+                        t,
+                        Some("\u{E8C8}"),
+                        loc::t("ClipboardCollection"),
+                        loc::t("ClipboardConsentBody"),
+                        self.extra_bool_switch(
+                            "sw-clipboard-history-collection",
+                            t,
+                            "ClipboardHistoryEnabled",
+                            false,
+                            cx,
+                        ),
+                    )
+                    .into_any_element(),
+                    setting_row_desc(
+                        t,
+                        Some("\u{E8D7}"),
+                        loc::t("ClipboardRetention"),
+                        loc::t("ClipboardRetentionDescription"),
+                        self.number_stepper_with_suffix(
+                            "clipboard-retention-days",
+                            t,
+                            self.settings.clipboard_retention_days() as i32,
+                            &loc::t("ClipboardDaysSuffix"),
+                            1,
+                            30,
+                            1,
+                            |s| s.clipboard_retention_days() as i32,
+                            |s, value| s.set_clipboard_retention_days(value.clamp(1, 30) as u32),
+                            cx,
+                        ),
+                    )
+                    .into_any_element(),
+                    setting_row_desc(
+                        t,
+                        Some("\u{E9D2}"),
+                        loc::t("ClipboardMaxItems"),
+                        loc::t("ClipboardMaxItemsDescription"),
+                        self.number_stepper(
+                            "clipboard-max-items",
+                            t,
+                            self.settings.clipboard_max_items() as i32,
+                            5,
+                            50,
+                            |s| s.clipboard_max_items() as i32,
+                            |s, value| s.set_clipboard_max_items(value.clamp(5, 50) as usize),
+                            cx,
+                        ),
+                    )
+                    .into_any_element(),
+                    setting_row_desc(
+                        t,
+                        Some("\u{E8D7}"),
+                        loc::t("ClipboardExcludedApps"),
+                        excluded_summary,
+                        button(
+                            "clipboard-excluded-apps-manage",
+                            t,
+                            loc::t("ClipboardManageExcludedApps"),
+                            ButtonVariant::Secondary,
+                            cx.listener(|_this, _, _, cx| {
+                                let title = loc::t("ClipboardSelectExcludedApp");
+                                let filter_name = loc::t("Application");
+                                run_modal_then(
+                                    cx,
+                                    move || prompt::open_file(&title, &filter_name, "*.exe"),
+                                    |this, picked, cx| {
+                                        let Some(name) = picked
+                                            .and_then(|path| {
+                                                path.file_name().map(|name| name.to_owned())
+                                            })
+                                            .and_then(|name| name.to_str().map(str::to_owned))
+                                        else {
+                                            return;
+                                        };
+                                        let mut excluded = this.settings.clipboard_excluded_apps();
+                                        if let Some(index) = excluded
+                                            .iter()
+                                            .position(|app| app.eq_ignore_ascii_case(&name))
+                                        {
+                                            excluded.remove(index);
+                                        } else {
+                                            excluded.push(name);
+                                        }
+                                        this.settings.set_clipboard_excluded_apps(excluded);
+                                        this.auto_save(cx);
+                                    },
+                                );
+                            }),
+                        ),
+                    )
+                    .into_any_element(),
+                ]
+            }
             "countdown" => vec![self.target_row(
                 "CountdownDefaultMinutes",
                 t,

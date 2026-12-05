@@ -1085,9 +1085,14 @@ pub unsafe extern "system" fn wnd_proc(
             }
             0
         }
+        crate::dock::clipboard_history::WM_CLIPBOARDUPDATE => {
+            state.capture_clipboard_history();
+            0
+        }
         WM_DESTROY => {
             state.cancel_genie(false);
             crate::ui::flyout::dismiss_active_flyout();
+            state.set_clipboard_history_listener(false);
             if !state.is_secondary {
                 sync_keyboard_hook(false);
                 sync_escape_hook(false);

@@ -14,7 +14,7 @@ const LANGS: [&str; 14] = [
     "ru-RU", "tr-TR", "uk-UA", "zh-CN",
 ];
 const EXPECTED_REFERENCE_KEYS: usize = 1046;
-const EXPECTED_RUST_KEYS: usize = 2085;
+const EXPECTED_RUST_KEYS: usize = 2107;
 
 const REQUIRED: &[&str] = &[
     "HudNumLockOn",
@@ -46,6 +46,28 @@ const REQUIRED: &[&str] = &[
     "WidgetPreviewSampleData",
     "DynamicIslandReplaceVolumeOsd",
     "SettingDescDynamicIslandReplaceVolumeOsd",
+    "ClipboardCollection",
+    "ClipboardConsentQuestion",
+    "ClipboardConsentBody",
+    "ClipboardProtectedFormatsNotice",
+    "ClipboardKeepOff",
+    "ClipboardEnableHistory",
+    "ClipboardClearConfirm",
+    "ClipboardUnknownSource",
+    "ClipboardPinned",
+    "ClipboardRetention",
+    "ClipboardRetentionDescription",
+    "ClipboardMaxItemsDescription",
+    "ClipboardExcludedApps",
+    "ClipboardExcludedAppsDescription",
+    "ClipboardSelectExcludedApp",
+    "ClipboardCleared",
+    "ClipboardText",
+    "ClipboardImage",
+    "ClipboardLink",
+    "ClipboardLastCopied",
+    "ClipboardDaysSuffix",
+    "ClipboardManageExcludedApps",
     // Window picker and magnification labels.
     "WindowPickerTitle",
     "WindowPickerPrevious",

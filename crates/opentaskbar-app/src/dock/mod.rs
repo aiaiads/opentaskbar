@@ -134,6 +134,7 @@ use opentaskbar_core::wide;
 // Imported names above are shared with the submodules via `use crate::dock::*`.
 
 mod autohide;
+pub(crate) mod clipboard_history;
 mod effects;
 mod flyouts;
 mod genie;
