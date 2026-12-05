@@ -416,7 +416,7 @@ impl DockState {
             return;
         }
 
-        if self.app_fisheye_hit(mx, my) {
+        if self.app_fisheye_continues(mx, my) {
             if self.hovered_shell.is_some() {
                 self.hovered_shell = None;
                 self.pressed_shell = None;
@@ -434,6 +434,10 @@ impl DockState {
             self.update_hovered_index_from_mouse();
             if self.hovered_idx != prev_idx {
                 self.sync_preview_hover();
+                // Start the icon's mouse-over effect now, not at the next frame:
+                // a pointer that crosses several icons between two frames would
+                // otherwise skip the effects of the icons it passed.
+                self.sync_hover_effect(Instant::now());
             }
             if fisheye_enabled(&self.settings) {
                 self.ensure_animation();
