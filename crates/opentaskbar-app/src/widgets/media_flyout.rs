@@ -14,13 +14,16 @@ pub fn build_media_flyout(
     sessions: &[AudioAppSession],
     _settings: &DockSettings,
 ) -> FlyoutSpec {
+    // Player-style header: large centered cover (music-note placeholder without artwork).
+    const COVER_DIPS: f32 = 160.0;
     let mut blocks = Vec::new();
-    if let Some(ref path) = details.cover_path {
-        // C2 FlyoutBlock::Image — album cover / flag.
+    if !details.title.is_empty() {
         blocks.push(FlyoutBlock::Image {
             glyph: 0xE93C, // MusicNote
-            path: Some(path.clone()),
-            size_dips: 56.0,
+            path: details.cover_path.clone(),
+            pixels: details.cover_pixels.clone(),
+            size_dips: COVER_DIPS,
+            centered: true,
         });
     }
     blocks.push(FlyoutBlock::Hero {
@@ -34,7 +37,7 @@ pub fn build_media_flyout(
         } else {
             Some(details.artist.clone())
         },
-        centered: false,
+        centered: true,
         large: false,
         right_meta: None,
     });

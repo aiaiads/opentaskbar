@@ -58,6 +58,8 @@ pub struct MediaDetails {
     pub timeline_status: TimelineStatus,
     pub playing: bool,
     pub cover_path: Option<String>,
+    /// Decoded SMTC artwork (straight-alpha BGRA); preferred over `cover_path`.
+    pub cover_pixels: Option<std::sync::Arc<(u32, u32, Vec<u8>)>>,
     pub tint: Rgb,
     pub volume: u32,
     pub muted: bool,
@@ -869,6 +871,7 @@ pub fn get_details(snap: &MediaSessionSnapshot, volume: u32, muted: bool) -> Med
         timeline_status: snap.timeline_status,
         playing: snap.playing,
         cover_path,
+        cover_pixels: snap.cover_pixels.clone(),
         tint,
         volume,
         muted,
