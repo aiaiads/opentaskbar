@@ -16,11 +16,6 @@ pub(crate) const STOPWATCH_TEXT_GAP_DIPS: f32 = 2.0;
 pub(crate) const TIMED_CHIP_BUTTON_MAX_DIPS: f32 = 25.0;
 pub(crate) const TIMED_CHIP_BUTTON_INSET_DIPS: f32 = 7.0;
 
-/// Visual rendering hints shared between `WidgetRuntime::chip_spec` and `dock/dcomp.rs`
-/// so enhanced chip visuals (Media art/progress/playing, Focus ring/phase, Countdown bar,
-/// Storage drive bars, Clock Below layout, OpenRouter credit bar) stay in sync with cache keys
-/// without breaking the public `WidgetChipSpec` enum layout consumed by `ui/settings.rs`.
-
 /// Horizontal span of the dock Media chip's seek bar, in chip-relative DIP.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MediaSeekBar {
@@ -63,6 +58,10 @@ pub fn media_chip_seek_bar(
     })
 }
 
+/// Visual rendering hints shared between `WidgetRuntime::chip_spec` and `dock/dcomp.rs`
+/// so enhanced chip visuals (Media art/progress/playing, Focus ring/phase, Countdown bar,
+/// Storage drive bars, Clock Below layout, OpenRouter credit bar) stay in sync with cache keys
+/// without breaking the public `WidgetChipSpec` enum layout consumed by `ui/settings.rs`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MediaChipHint {
     pub playing: bool,
