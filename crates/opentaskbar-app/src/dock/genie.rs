@@ -31,7 +31,12 @@ const SNAPSHOT_LIFETIME: Duration = Duration::from_mins(5);
 /// evict the one the user restores next.
 const SNAPSHOT_CACHE_MAX: usize = 3;
 static CAPTURE_BUSY: AtomicBool = AtomicBool::new(false);
+/// When the current capture worker started, so a hung one cannot disable Genie
+/// until the next restart.
+static CAPTURE_STARTED: Mutex<Option<Instant>> = Mutex::new(None);
 static RENDERER: Mutex<Renderer> = Mutex::new(Renderer::Disabled);
+/// Last renderer preparation attempt, used to retry a failed or stuck init.
+static RENDERER_LAST_ATTEMPT: Mutex<Option<Instant>> = Mutex::new(None);
 
 fn foreground_hwnd() -> usize {
     // SAFETY: GetForegroundWindow takes no input pointers.
@@ -53,8 +58,17 @@ pub(super) fn update_renderer(settings: &opentaskbar_core::settings::DockSetting
         *renderer = Renderer::Disabled;
         return;
     }
-    if !matches!(*renderer, Renderer::Disabled) {
-        return;
+    let now = Instant::now();
+    let stale = RENDERER_LAST_ATTEMPT
+        .lock()
+        .ok()
+        .and_then(|slot| *slot)
+        .is_none_or(|attempt| now.duration_since(attempt) >= Duration::from_secs(10));
+    match &*renderer {
+        Renderer::Ready(_) => return,
+        Renderer::Preparing(_) | Renderer::Unavailable if !stale => return,
+        // Disabled, a stuck preparation, or a failed init: (re)start below.
+        _ => {}
     }
     let (send, receive) = channel();
     *renderer = match std::thread::Builder::new()
@@ -67,6 +81,9 @@ pub(super) fn update_renderer(settings: &opentaskbar_core::settings::DockSetting
             Renderer::Unavailable
         }
     };
+    if let Ok(mut slot) = RENDERER_LAST_ATTEMPT.lock() {
+        *slot = Some(now);
+    }
 }
 
 fn renderer() -> Option<Arc<Gpu>> {
@@ -260,9 +277,25 @@ fn start_capture(
             CAPTURE_BUSY.store(false, Ordering::Release);
         }
     }
+    let now = Instant::now();
+    let stale = CAPTURE_STARTED
+        .lock()
+        .ok()
+        .and_then(|slot| *slot)
+        .is_some_and(|started| now.duration_since(started) >= Duration::from_secs(2));
     if CAPTURE_BUSY.swap(true, Ordering::Acquire) {
-        opentaskbar_core::log::info("Genie: previous capture still running");
+        if !stale {
+            opentaskbar_core::log::info("Genie: previous capture still running");
+            return None;
+        }
+        // A worker is stuck (hung window or GPU call). Free the gate so the next
+        // attempt can capture instead of disabling Genie until restart.
+        CAPTURE_BUSY.store(false, Ordering::Release);
+        opentaskbar_core::log::warn("Genie: reset a stuck capture worker");
         return None;
+    }
+    if let Ok(mut slot) = CAPTURE_STARTED.lock() {
+        *slot = Some(now);
     }
     let permit = CapturePermit;
     let (send, receive) = channel();
@@ -480,6 +513,9 @@ impl DockState {
     }
 
     fn try_genie(&mut self, window: Window, point: (i32, i32), edge: DockEdge) -> bool {
+        // Retry a failed or stuck GPU init on each attempt (throttled inside),
+        // so a transient device loss cannot disable Genie until restart.
+        update_renderer(&self.settings);
         let monitor = self.genie_monitor();
         if let Some(transition) = &self.genie
             && transition.window == window
