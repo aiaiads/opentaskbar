@@ -25,10 +25,10 @@ use windows_sys::Win32::System::Threading::{
     TerminateProcess,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    AllowSetForegroundWindow, EnumWindows, FindWindowExW, GWL_EXSTYLE, GetClassNameW, GetCursorPos,
-    GetWindowLongPtrW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, MB_ICONWARNING, MB_OK,
-    MessageBoxW, PostMessageW, SW_RESTORE, SW_SHOW, SetForegroundWindow, ShowWindow, WM_APP,
-    WM_CLOSE, WM_CONTEXTMENU, WM_USER, WS_EX_TOOLWINDOW,
+    AllowSetForegroundWindow, EnumWindows, FindWindowExW, GWL_EXSTYLE, GWLP_USERDATA,
+    GetClassNameW, GetCursorPos, GetWindowLongPtrW, GetWindowThreadProcessId, IsIconic,
+    IsWindowVisible, MB_ICONWARNING, MB_OK, MessageBoxW, PostMessageW, SW_RESTORE, SW_SHOW,
+    SetForegroundWindow, ShowWindow, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_USER, WS_EX_TOOLWINDOW,
 };
 
 use crate::platform::tray_host::{self, TrayIconInfo};
@@ -1003,6 +1003,67 @@ fn post_electron_tray_menu(exe_path: &str) -> bool {
     }
 }
 
+/// `lxn/walk` (Go) tray callback messages. Older walk uses `WM_APP` on the form
+/// that owns the icon; the newer sink-window variant (used by Tailscale) uses
+/// `WM_USER + 3` on its dedicated `WalkNotifyIconSink` window.
+const WALK_LEGACY_TRAY_MESSAGE: u32 = WM_APP;
+const WALK_SINK_TRAY_MESSAGE: u32 = WM_USER + 3;
+
+/// Posts `WM_CONTEXTMENU` to a walk (Go) app's tray owner so the app shows its
+/// own tray menu. Covers both the dedicated `WalkNotifyIconSink` window and the
+/// older form that stores its `*NotifyIcon` in `GWLP_USERDATA` (ordinary walk
+/// windows leave it zero, so only the real owner is messaged — sending the
+/// message elsewhere would dereference a null NotifyIcon).
+fn post_walk_tray_context_menu(pid: u32) -> bool {
+    if pid == 0 {
+        return false;
+    }
+    struct Search {
+        pid: u32,
+        posted: bool,
+    }
+    unsafe extern "system" fn visit(hwnd: HWND, lparam: LPARAM) -> windows_sys::core::BOOL {
+        // SAFETY: EnumWindows invokes this synchronously while Search is alive;
+        // only window/PID/class/user-data reads happen here.
+        unsafe {
+            let search = &mut *(lparam as *mut Search);
+            let mut owner_pid = 0;
+            GetWindowThreadProcessId(hwnd, &mut owner_pid);
+            if owner_pid != search.pid {
+                return 1;
+            }
+            let mut class = [0u16; 128];
+            let len = GetClassNameW(hwnd, class.as_mut_ptr(), class.len() as i32);
+            if len <= 0 {
+                return 1;
+            }
+            let class = String::from_utf16_lossy(&class[..len as usize]);
+            let message = if class.contains("WalkNotifyIconSink") {
+                WALK_SINK_TRAY_MESSAGE
+            } else if (class.contains("Walk_MainWindow_Class")
+                || class.contains("Walk_Dialog_Class"))
+                && GetWindowLongPtrW(hwnd, GWLP_USERDATA) != 0
+            {
+                WALK_LEGACY_TRAY_MESSAGE
+            } else {
+                return 1;
+            };
+            // Walk shows its menu with `SetForegroundWindow` first; grant the
+            // target the right to raise it before posting.
+            AllowSetForegroundWindow(search.pid);
+            if PostMessageW(hwnd, message, 0, WM_CONTEXTMENU as isize) != 0 {
+                search.posted = true;
+                return 0;
+            }
+            1
+        }
+    }
+    let mut search = Search { pid, posted: false };
+    // SAFETY: the callback only reads window data and writes to `search`.
+    unsafe { EnumWindows(Some(visit), (&raw mut search) as LPARAM) };
+    search.posted
+}
+
 /// Shows the target application's own remapped menu and forwards the chosen
 /// command to it.
 fn show_row_native_menu(
@@ -1263,6 +1324,9 @@ pub(super) fn open_background_apps_flyout(
                 &native_commands,
                 native_items,
             );
+            return false;
+        }
+        if app.pid != 0 && post_walk_tray_context_menu(app.pid) {
             return false;
         }
         if app.pid != 0 {
