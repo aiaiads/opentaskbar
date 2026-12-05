@@ -502,6 +502,8 @@ pub fn block_height_px_for_width(block: &FlyoutBlock, dpi: f32, content_w: i32) 
         FlyoutBlock::SeekSlider { .. } => s(44.0),
         FlyoutBlock::TextInput { .. } => s(56.0),
         FlyoutBlock::TextArea { value, .. } => text_area_height_px(value, dpi, content_w),
+        FlyoutBlock::DropZone { .. } => s(78.0),
+        FlyoutBlock::FileReferenceRow { .. } => s(33.0),
         FlyoutBlock::Chart { .. } => s(80.0),
         FlyoutBlock::Image { size_dips, .. } => s(image_size_dips(*size_dips)) + s(8.0),
         FlyoutBlock::IconBar { buttons } => {
@@ -841,6 +843,20 @@ pub fn layout_flyout(spec: &FlyoutSpec, width_px: i32, dpi: f32) -> (i32, i32, V
                     rect_i32(pad, y + s(26.0), pad + content_w, y + height),
                 ));
                 y += height;
+            }
+            FlyoutBlock::DropZone { .. } => y += s(78.0),
+            FlyoutBlock::FileReferenceRow { id, remove_id, .. } => {
+                let h = s(33.0);
+                let remove_w = s(30.0);
+                targets.push(HitTarget::click(
+                    *id,
+                    rect_i32(pad, y, pad + content_w - remove_w, y + h),
+                ));
+                targets.push(HitTarget::click(
+                    *remove_id,
+                    rect_i32(pad + content_w - remove_w, y, pad + content_w, y + h),
+                ));
+                y += h;
             }
             FlyoutBlock::Chart { .. } => y += s(80.0),
             FlyoutBlock::Image { size_dips, .. } => y += s(image_size_dips(*size_dips)) + s(8.0),

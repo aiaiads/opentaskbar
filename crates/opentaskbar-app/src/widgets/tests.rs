@@ -27,6 +27,7 @@ const EXPECTED_BUILTIN_CATALOG_WIDGETS: &[(&str, &str)] = &[
     ("screenshot", "Productivity"),
     ("quicknotes", "Productivity"),
     ("todo", "Productivity"),
+    ("filedrop", "Productivity"),
 ];
 
 #[test]

@@ -1346,10 +1346,10 @@ fn canonicalize_placements_preserves_recent_alias_updates() {
 
 #[test]
 fn local_productivity_widgets_are_supported_and_retired_ids_stay_rejected() {
-    assert_eq!(SUPPORTED_WIDGET_IDS.len(), 28);
-    assert_eq!(CATALOG_WIDGET_COUNT, 26);
+    assert_eq!(SUPPORTED_WIDGET_IDS.len(), 29);
+    assert_eq!(CATALOG_WIDGET_COUNT, 27);
 
-    for id in ["QuickNotes", "Todo"] {
+    for id in ["QuickNotes", "Todo", "FileDrop"] {
         assert!(is_supported_widget_id(id), "{id}");
     }
     assert_eq!(
@@ -1357,6 +1357,7 @@ fn local_productivity_widgets_are_supported_and_retired_ids_stay_rejected() {
         Some("QuickNotes")
     );
     assert_eq!(canonical_builtin_widget_id("todo"), Some("Todo"));
+    assert_eq!(canonical_builtin_widget_id("filedrop"), Some("FileDrop"));
 
     for retired in ["Clipboard", "FileShelf", "Tasks", "AiAgents", "agents"] {
         assert!(!is_supported_widget_id(retired), "{retired}");
@@ -1402,6 +1403,7 @@ fn extra_backed_feature_settings_defaults_clamping_and_round_trip() {
 
     assert!(s.shelf_enabled());
     assert_eq!(s.shelf_max_items(), 16);
+    assert!(s.shelf_confirm_clear());
 
     assert!(!s.clipboard_history_enabled());
     assert_eq!(s.clipboard_max_items(), 15);
@@ -1509,6 +1511,7 @@ fn extra_backed_feature_settings_defaults_clamping_and_round_trip() {
 
     s.set_shelf_enabled(false);
     s.set_shelf_max_items(24);
+    s.set_shelf_confirm_clear(false);
 
     s.set_clipboard_history_enabled(true);
     s.set_clipboard_max_items(30);
@@ -1580,6 +1583,7 @@ fn extra_backed_feature_settings_defaults_clamping_and_round_trip() {
 
     assert!(!reloaded.shelf_enabled());
     assert_eq!(reloaded.shelf_max_items(), 24);
+    assert!(!reloaded.shelf_confirm_clear());
 
     assert!(reloaded.clipboard_history_enabled());
     assert_eq!(reloaded.clipboard_max_items(), 30);

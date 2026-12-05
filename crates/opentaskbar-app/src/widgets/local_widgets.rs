@@ -28,6 +28,14 @@ pub(crate) const TASK_CONFIRM_DELETE_ID: u32 = 4;
 pub(crate) const TASK_CANCEL_DELETE_ID: u32 = 5;
 pub(crate) const TASK_RETRY_ID: u32 = 6;
 pub(crate) const TASK_ROW_BASE: u32 = 1_000;
+pub(crate) const FILE_DROP_ZONE_ID: u32 = 1;
+pub(crate) const FILE_DROP_CLEAR_ID: u32 = 2;
+pub(crate) const FILE_DROP_CONFIRM_CLEAR_ID: u32 = 3;
+pub(crate) const FILE_DROP_CANCEL_CLEAR_ID: u32 = 4;
+pub(crate) const FILE_DROP_OPEN_FOLDER_ID: u32 = 5;
+pub(crate) const FILE_DROP_RETRY_ID: u32 = 6;
+pub(crate) const FILE_DROP_ROW_BASE: u32 = 3_000;
+pub(crate) const FILE_DROP_REMOVE_BASE: u32 = 4_000;
 
 #[derive(Default)]
 enum StoreState {
@@ -125,6 +133,19 @@ pub(crate) struct TodoView {
     pub selected_id: Option<u64>,
     pub confirm_delete_id: Option<u64>,
     pub message_key: Option<&'static str>,
+}
+
+#[derive(Default)]
+pub(crate) struct FileDropView {
+    pub confirm_clear: bool,
+    pub message: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct FileDropAddSummary {
+    pub added: usize,
+    pub duplicates: usize,
+    pub limit_reached: bool,
 }
 
 pub(crate) fn quick_notes_spec(
@@ -352,6 +373,107 @@ pub(crate) fn todo_spec(store: &LocalWidgetStore, view: &TodoView, is_dark: bool
     }
 }
 
+pub(crate) fn file_drop_spec(
+    store: &LocalWidgetStore,
+    view: &FileDropView,
+    is_dark: bool,
+) -> FlyoutSpec {
+    if store.failed() {
+        return failed_store_spec("WidgetFileDrop", FILE_DROP_RETRY_ID);
+    }
+    let data = store.data();
+    let entries = data.map(ordered_file_drop_entries).unwrap_or_default();
+    let count_label = localized_count(entries.len(), "FileDropCountOne", "FileDropCountMany");
+    let mut blocks = vec![FlyoutBlock::HeroHeader {
+        glyph: 0xE8B7,
+        glyph_color: crate::design::active_palette(is_dark).widget_accent,
+        title: loc::t("WidgetFileDrop"),
+        subtitle: Some(count_label),
+        right_value: None,
+    }];
+    blocks.push(FlyoutBlock::DropZone {
+        id: FILE_DROP_ZONE_ID,
+        label: loc::t("FileDropDropHere"),
+    });
+    if entries.is_empty() {
+        blocks.push(FlyoutBlock::Note(loc::t("FileDropEmpty")));
+    } else {
+        for (index, entry) in entries.iter().enumerate() {
+            blocks.push(FlyoutBlock::FileReferenceRow {
+                id: FILE_DROP_ROW_BASE + index as u32,
+                remove_id: FILE_DROP_REMOVE_BASE + index as u32,
+                title: file_drop_display_name(&entry.path),
+            });
+        }
+        blocks.push(FlyoutBlock::Separator);
+        if view.confirm_clear {
+            blocks.push(FlyoutBlock::Note(loc::t("FileDropClearConfirm")));
+            blocks.push(FlyoutBlock::ButtonBar(vec![
+                (FILE_DROP_CONFIRM_CLEAR_ID, loc::t("FileDropClear"), true),
+                (FILE_DROP_CANCEL_CLEAR_ID, loc::t("Cancel"), false),
+            ]));
+            blocks.push(FlyoutBlock::ButtonBar(vec![(
+                FILE_DROP_OPEN_FOLDER_ID,
+                loc::t("OpenFolderInExplorer"),
+                false,
+            )]));
+        } else {
+            blocks.push(FlyoutBlock::ButtonBar(vec![
+                (FILE_DROP_CLEAR_ID, loc::t("FileDropClear"), false),
+                (
+                    FILE_DROP_OPEN_FOLDER_ID,
+                    loc::t("OpenFolderInExplorer"),
+                    false,
+                ),
+            ]));
+        }
+    }
+    if let Some(message) = &view.message {
+        blocks.push(FlyoutBlock::Note(message.clone()));
+    }
+    FlyoutSpec {
+        atmosphere: None,
+        title: String::new(),
+        subtitle: None,
+        width_dips: 440.0,
+        blocks,
+    }
+}
+
+pub(crate) fn add_file_drop_references(
+    store: &mut LocalWidgetStore,
+    paths: &[String],
+    max_items: usize,
+) -> io::Result<FileDropAddSummary> {
+    let now = current_unix_millis();
+    store.transact(|data| {
+        let max_items =
+            max_items.clamp(1, opentaskbar_core::local_widget_data::MAX_FILE_DROP_ITEMS);
+        let mut summary = FileDropAddSummary::default();
+        for (index, path) in paths.iter().enumerate() {
+            if index >= opentaskbar_core::local_widget_data::MAX_FILE_DROP_ITEMS {
+                summary.limit_reached = true;
+                break;
+            }
+            if data
+                .file_drop_entries()
+                .iter()
+                .any(|entry| entry.path.eq_ignore_ascii_case(path))
+            {
+                summary.duplicates += 1;
+                continue;
+            }
+            if data.file_drop_entries().len() >= max_items {
+                summary.limit_reached = true;
+                break;
+            }
+            data.add_file_reference(path.clone(), now, max_items)?;
+            summary.added += 1;
+        }
+        Ok(summary)
+    })
+}
+
 pub(crate) fn ordered_notes(data: &LocalWidgetData) -> Vec<&QuickNote> {
     let mut notes: Vec<_> = data.notes().iter().collect();
     notes.sort_by(|left, right| {
@@ -373,6 +495,39 @@ pub(crate) fn ordered_tasks(data: &LocalWidgetData) -> Vec<&TodoTask> {
             .then_with(|| left.id.cmp(&right.id))
     });
     tasks
+}
+
+pub(crate) fn ordered_file_drop_entries(
+    data: &LocalWidgetData,
+) -> Vec<&opentaskbar_core::local_widget_data::FileDropEntry> {
+    data.file_drop_entries().iter().rev().collect()
+}
+
+pub(crate) fn file_drop_path_at(store: &LocalWidgetStore, index: usize) -> io::Result<String> {
+    let data = store
+        .data()
+        .ok_or_else(|| io::Error::other("local widget data is unavailable"))?;
+    ordered_file_drop_entries(data)
+        .get(index)
+        .map(|entry| entry.path.clone())
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "file reference not found"))
+}
+
+pub(crate) fn file_drop_path_error_key(error: &io::Error) -> &'static str {
+    match error.kind() {
+        io::ErrorKind::NotFound => "FileDropMissing",
+        io::ErrorKind::PermissionDenied => "FileDropAccessError",
+        io::ErrorKind::Other => "LocalWidgetDataError",
+        _ => "FileDropAccessError",
+    }
+}
+
+pub(crate) fn file_drop_data_error_key(error: &io::Error) -> &'static str {
+    if error.kind() == io::ErrorKind::InvalidInput {
+        "FileDropAccessError"
+    } else {
+        error_key(error)
+    }
 }
 
 pub(crate) fn local_widget_chip_text(
@@ -414,6 +569,18 @@ pub(crate) fn local_widget_chip_text(
                 (
                     format!("{completed}/{}", tasks.len()),
                     loc::t("WidgetTodo"),
+                    false,
+                )
+            }
+        }
+        "filedrop" => {
+            let count = data.file_drop_entries().len();
+            if count == 0 {
+                ("—".to_owned(), loc::t("FileDropEmpty"), false)
+            } else {
+                (
+                    count.to_string(),
+                    localized_count(count, "FileDropCountOne", "FileDropCountMany"),
                     false,
                 )
             }
@@ -537,6 +704,14 @@ fn short_label(text: &str, max_chars: usize) -> String {
         value.push('…');
     }
     value
+}
+
+fn file_drop_display_name(path: &str) -> String {
+    std::path::Path::new(path)
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| loc::t("FileDropFolderName"))
 }
 
 fn log_store_failure(operation: &str, error: &io::Error) {

@@ -449,6 +449,55 @@ impl DockState {
     }
 
     pub(crate) fn handle_drop_files(&mut self, hdrop: usize) {
+        let mut screen_pt = POINT { x: 0, y: 0 };
+        unsafe {
+            GetCursorPos(&mut screen_pt);
+        }
+        let mut pt = screen_pt;
+        unsafe { ScreenToClient(self.hwnd as HWND, &mut pt) };
+        let mx = pt.x as f32 / self.dpi;
+        let my = pt.y as f32 / self.dpi;
+        let sm = self.live_scroll_metrics();
+        let (_, _, widget_rects) = self.right_widget_rects_dips();
+        if let Some((_, rect)) = widget_rects.iter().find(|(id, _)| *id == "filedrop")
+            && Self::hit_rect_in_vp(&sm, Some(*rect), mx, my)
+        {
+            let files = win32::extract_dropped_files_bounded(
+                hdrop,
+                opentaskbar_core::local_widget_data::MAX_FILE_DROP_ITEMS,
+            );
+            if files.is_empty() {
+                return;
+            }
+            let result = self
+                .widget_runtime
+                .local_widget_store
+                .lock()
+                .map_err(|_| std::io::Error::other("local widget data lock poisoned"))
+                .and_then(|mut store| {
+                    crate::widgets::local_widgets::add_file_drop_references(
+                        &mut store,
+                        &files,
+                        self.settings.shelf_max_items(),
+                    )
+                });
+            match result {
+                Ok(summary) if summary.limit_reached => {
+                    tray::show_action_error(self.hwnd, &loc::t("FileDropLimitReached"));
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    let message = loc::t(crate::widgets::local_widgets::file_drop_data_error_key(
+                        &error,
+                    ));
+                    tray::show_action_error(self.hwnd, &message);
+                }
+            }
+            self.widget_runtime.tooltip_text = None;
+            self.update_visuals();
+            return;
+        }
+
         let files = win32::extract_dropped_files(hdrop);
         if files.is_empty() {
             return;
@@ -456,10 +505,6 @@ impl DockState {
 
         // Dropping files on the Win11 Show Desktop corner moves (or Ctrl+copies) them
         // to the Desktop through a real SHFileOperation with Explorer undo support.
-        let mut screen_pt = POINT { x: 0, y: 0 };
-        unsafe {
-            GetCursorPos(&mut screen_pt);
-        }
         let over_desktop_corner = self.settings.show_desktop_button
             && (self.monitor.right - screen_pt.x).unsigned_abs() <= 24
             && (self.monitor.bottom - screen_pt.y).unsigned_abs() <= 48;
@@ -472,18 +517,10 @@ impl DockState {
             return;
         }
 
-        let mut pt = POINT { x: 0, y: 0 };
-        unsafe {
-            GetCursorPos(&mut pt);
-            ScreenToClient(self.hwnd as HWND, &mut pt);
-        }
-        let mx = pt.x as f32 / self.dpi;
-        let my = pt.y as f32 / self.dpi;
         self.hover_mouse_x = Some(mx);
         self.update_hovered_index_from_mouse();
 
         // Dropping files onto the Recycle Bin deletes them (move to bin, not permanent).
-        let sm = self.live_scroll_metrics();
         let (_, bin_rc, _) = self.right_widget_rects_dips();
         if drop_targets_recycle_bin(Self::hit_rect_in_vp(&sm, bin_rc, mx, my), &files)
             && delete_files_to_recycle_bin(self.hwnd, &files)

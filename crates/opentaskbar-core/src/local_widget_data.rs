@@ -9,8 +9,10 @@ use serde::{Deserialize, Serialize};
 
 pub const MAX_QUICK_NOTES: usize = 200;
 pub const MAX_TODO_TASKS: usize = 500;
+pub const MAX_FILE_DROP_ITEMS: usize = 32;
 pub const MAX_TITLE_CHARS: usize = 160;
 pub const MAX_NOTE_BODY_CHARS: usize = 10_000;
+pub const MAX_FILE_PATH_CHARS: usize = 32_767;
 const SCHEMA_VERSION: u32 = 1;
 const MAX_DATA_BYTES: u64 = 4 * 1024 * 1024;
 
@@ -40,6 +42,13 @@ pub struct QuickNoteDraft {
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+pub struct FileDropEntry {
+    pub id: u64,
+    pub path: String,
+    pub added_at_unix_ms: u64,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(default)]
 pub struct LocalWidgetData {
     schema_version: u32,
@@ -47,6 +56,7 @@ pub struct LocalWidgetData {
     notes: Vec<QuickNote>,
     tasks: Vec<TodoTask>,
     quick_note_draft: Option<QuickNoteDraft>,
+    file_drop_entries: Vec<FileDropEntry>,
 }
 
 impl Default for LocalWidgetData {
@@ -57,6 +67,7 @@ impl Default for LocalWidgetData {
             notes: Vec::new(),
             tasks: Vec::new(),
             quick_note_draft: None,
+            file_drop_entries: Vec::new(),
         }
     }
 }
@@ -70,6 +81,11 @@ impl LocalWidgetData {
     #[must_use]
     pub fn tasks(&self) -> &[TodoTask] {
         &self.tasks
+    }
+
+    #[must_use]
+    pub fn file_drop_entries(&self) -> &[FileDropEntry] {
+        &self.file_drop_entries
     }
 
     #[must_use]
@@ -197,6 +213,44 @@ impl LocalWidgetData {
         remove_record(&mut self.tasks, id, "task")
     }
 
+    pub fn add_file_reference(
+        &mut self,
+        path: String,
+        added_at_unix_ms: u64,
+        max_items: usize,
+    ) -> io::Result<u64> {
+        validate_file_path(&path).map_err(invalid_input)?;
+        if self
+            .file_drop_entries
+            .iter()
+            .any(|entry| entry.path.eq_ignore_ascii_case(&path))
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "file reference already exists",
+            ));
+        }
+        let max_items = max_items.clamp(1, MAX_FILE_DROP_ITEMS);
+        if self.file_drop_entries.len() >= max_items {
+            return Err(invalid_input("the file drop item limit has been reached"));
+        }
+        let id = self.allocate_id()?;
+        self.file_drop_entries.push(FileDropEntry {
+            id,
+            path,
+            added_at_unix_ms,
+        });
+        Ok(id)
+    }
+
+    pub fn delete_file_reference(&mut self, id: u64) -> io::Result<()> {
+        remove_record(&mut self.file_drop_entries, id, "file reference")
+    }
+
+    pub fn clear_file_references(&mut self) {
+        self.file_drop_entries.clear();
+    }
+
     fn allocate_id(&mut self) -> io::Result<u64> {
         let id = self.next_id;
         self.next_id = id
@@ -209,10 +263,15 @@ impl LocalWidgetData {
         if self.schema_version != SCHEMA_VERSION {
             return Err(invalid_data("unsupported local widget data version"));
         }
-        if self.notes.len() > MAX_QUICK_NOTES || self.tasks.len() > MAX_TODO_TASKS {
+        if self.notes.len() > MAX_QUICK_NOTES
+            || self.tasks.len() > MAX_TODO_TASKS
+            || self.file_drop_entries.len() > MAX_FILE_DROP_ITEMS
+        {
             return Err(invalid_data("local widget data exceeds record limits"));
         }
-        let mut ids = HashSet::with_capacity(self.notes.len() + self.tasks.len());
+        let mut ids = HashSet::with_capacity(
+            self.notes.len() + self.tasks.len() + self.file_drop_entries.len(),
+        );
         let mut max_id = 0;
         let mut pinned_count = 0;
         for note in &self.notes {
@@ -226,6 +285,10 @@ impl LocalWidgetData {
         for task in &self.tasks {
             validate_record_id(task.id, &mut ids, &mut max_id)?;
             validate_title(&task.title).map_err(invalid_data)?;
+        }
+        for entry in &self.file_drop_entries {
+            validate_record_id(entry.id, &mut ids, &mut max_id)?;
+            validate_file_path(&entry.path).map_err(invalid_data)?;
         }
         if let Some(draft) = &self.quick_note_draft {
             if draft.title.chars().count() > MAX_TITLE_CHARS
@@ -325,6 +388,19 @@ fn validate_title(title: &str) -> Result<(), &'static str> {
     Ok(())
 }
 
+fn validate_file_path(path: &str) -> Result<(), &'static str> {
+    if path.is_empty()
+        || path.chars().count() > MAX_FILE_PATH_CHARS
+        || path.chars().any(char::is_control)
+    {
+        return Err("file path is empty or exceeds the supported length");
+    }
+    if !Path::new(path).is_absolute() {
+        return Err("file path must be absolute");
+    }
+    Ok(())
+}
+
 fn validate_record_id(id: u64, ids: &mut HashSet<u64>, max_id: &mut u64) -> io::Result<()> {
     if id == 0 || !ids.insert(id) {
         return Err(invalid_data(
@@ -360,6 +436,12 @@ impl HasId for QuickNote {
 }
 
 impl HasId for TodoTask {
+    fn id(&self) -> u64 {
+        self.id
+    }
+}
+
+impl HasId for FileDropEntry {
     fn id(&self) -> u64 {
         self.id
     }

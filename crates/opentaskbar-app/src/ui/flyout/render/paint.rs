@@ -1985,6 +1985,106 @@ impl FlyoutState<'_> {
                         );
                         y += area_h;
                     }
+                    FlyoutBlock::DropZone { label, .. } => {
+                        let zone_h = sf(78.0);
+                        let zone_top = yf;
+                        let zone_bottom = zone_top + zone_h;
+                        let zone_r = sf(9.0);
+                        d2d.fill_rrect_bordered(
+                            pad_f,
+                            zone_top,
+                            pad_f + content_wf,
+                            zone_bottom,
+                            zone_r,
+                            card_bg,
+                            subtle_border,
+                            1.0,
+                        );
+                        d2d.draw_glyph(
+                            '\u{E896}',
+                            d2d_rect(
+                                pad_f + content_wf * 0.5 - sf(16.0),
+                                zone_top + sf(8.0),
+                                pad_f + content_wf * 0.5 + sf(16.0),
+                                zone_top + sf(40.0),
+                            ),
+                            sf(28.0),
+                            accent,
+                        );
+                        d2d.draw_text(
+                            label,
+                            d2d_rect(
+                                pad_f + sf(8.0),
+                                zone_top + sf(43.0),
+                                pad_f + content_wf - sf(8.0),
+                                zone_bottom - sf(4.0),
+                            ),
+                            sf(13.0),
+                            DWRITE_FONT_WEIGHT_MEDIUM,
+                            TextAlign::Center,
+                            text_fg,
+                            false,
+                        );
+                        y += s(78.0);
+                    }
+                    FlyoutBlock::FileReferenceRow {
+                        id,
+                        remove_id,
+                        title,
+                        ..
+                    } => {
+                        let h = sf(33.0);
+                        let remove_w = sf(30.0);
+                        let row_right = pad_f + content_wf;
+                        let remove_left = row_right - remove_w;
+                        let hovered = hovered_id == Some(*id)
+                            || hovered_id == Some(*remove_id)
+                            || focused_id == Some(*id)
+                            || focused_id == Some(*remove_id);
+                        if hovered {
+                            d2d.fill_rrect(pad_f, yf, row_right, yf + h, pill_r, hover_bg);
+                        }
+                        d2d.draw_glyph(
+                            '\u{E8A5}',
+                            d2d_rect(
+                                pad_f + sf(1.0),
+                                yf + sf(7.0),
+                                pad_f + sf(20.0),
+                                yf + sf(26.0),
+                            ),
+                            sf(18.0),
+                            text_fg,
+                        );
+                        d2d.draw_text(
+                            title,
+                            d2d_rect(pad_f + sf(28.0), yf, remove_left - sf(4.0), yf + h),
+                            sf(12.5),
+                            DWRITE_FONT_WEIGHT_MEDIUM,
+                            TextAlign::Left,
+                            text_fg,
+                            false,
+                        );
+                        d2d.draw_glyph(
+                            '\u{E711}',
+                            d2d_rect(
+                                remove_left + sf(7.0),
+                                yf + sf(8.0),
+                                row_right - sf(7.0),
+                                yf + sf(25.0),
+                            ),
+                            sf(16.0),
+                            muted_fg,
+                        );
+                        d2d.fill_rrect(
+                            pad_f,
+                            yf + h - sf(1.0),
+                            row_right,
+                            yf + h,
+                            sf(0.5),
+                            subtle_border,
+                        );
+                        y += s(33.0);
+                    }
                     FlyoutBlock::Chart {
                         label,
                         series,

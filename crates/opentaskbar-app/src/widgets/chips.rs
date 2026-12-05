@@ -799,7 +799,7 @@ impl WidgetRuntime {
                     ],
                 }
             }
-            "quicknotes" | "todo" => {
+            "quicknotes" | "todo" | "filedrop" => {
                 let summary = self.local_widget_store.lock().map_or_else(
                     |_| ("!".to_owned(), loc::t("LocalWidgetDataError"), true),
                     |store| {
@@ -811,7 +811,11 @@ impl WidgetRuntime {
                     },
                 );
                 WidgetChipSpec::Simple {
-                    icon: WidgetIcon::Glyph(if id == "quicknotes" { 0xE70B } else { 0xE8FB }),
+                    icon: WidgetIcon::Glyph(match id {
+                        "quicknotes" => 0xE70B,
+                        "todo" => 0xE8FB,
+                        _ => 0xE8B7,
+                    }),
                     icon_color: if summary.2 {
                         pal.danger
                     } else {
@@ -936,7 +940,7 @@ impl WidgetRuntime {
                 Some(3) => loc::t("QuickSettingsPanel"),
                 _ => loc::t("WidgetQuickSettings").to_owned(),
             },
-            "quicknotes" | "todo" => self.local_widget_store.lock().map_or_else(
+            "quicknotes" | "todo" | "filedrop" => self.local_widget_store.lock().map_or_else(
                 |_| loc::t("LocalWidgetDataError"),
                 |store| {
                     let (value, label, _) = local_widgets::local_widget_chip_text(
@@ -1256,7 +1260,7 @@ impl WidgetRuntime {
             }
             "clock" | "audio" | "weather" | "dayprogress" | "stats" | "netspeed" | "storage"
             | "keyboard" | "stacks" | "groups" | "clipboard" | "shelf" | "todo" | "quicknotes"
-            | "prayer" => DirectClickOutcome::OpenFlyout,
+            | "filedrop" | "prayer" => DirectClickOutcome::OpenFlyout,
             _ => DirectClickOutcome::Handled,
         }
     }

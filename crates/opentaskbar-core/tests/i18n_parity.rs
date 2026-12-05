@@ -23,7 +23,7 @@ const LANGS: &[&str] = &[
     "ru-RU", "tr-TR", "uk-UA", "zh-CN",
 ];
 
-const EXPECTED_KEY_COUNT: usize = 2065;
+const EXPECTED_KEY_COUNT: usize = 2085;
 
 const C3_NEW_KEYS: &[&str] = &[
     // Window picker and magnification labels.
@@ -431,6 +431,26 @@ fn new_widget_keys_and_weekdays_resolve_in_every_catalog() {
             "TodoMarkComplete",
             "TodoMarkIncomplete",
             "TodoDeleteConfirm",
+            "WidgetFileDrop",
+            "WidgetFileDropDesc",
+            "FileDropCountOne",
+            "FileDropCountMany",
+            "FileDropDropHere",
+            "FileDropEmpty",
+            "FileDropClear",
+            "FileDropClearConfirm",
+            "FileDropRemoved",
+            "FileDropCleared",
+            "FileDropAdded",
+            "FileDropAlreadyPresent",
+            "FileDropLimitReached",
+            "FileDropNothingToAdd",
+            "FileDropFolderName",
+            "FileDropMissing",
+            "FileDropAccessError",
+            "FileDropMaxItemsDescription",
+            "FileDropConfirmClear",
+            "FileDropConfirmClearDescription",
             "LocalWidgetDataError",
             "LocalWidgetDataSaveError",
             "LocalWidgetInputInvalid",

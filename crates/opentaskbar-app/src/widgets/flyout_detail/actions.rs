@@ -150,7 +150,7 @@ impl WidgetRuntime {
         }
 
         let id = canonical_widget_id(id);
-        if matches!(id, "quicknotes" | "todo")
+        if matches!(id, "quicknotes" | "todo" | "filedrop")
             && let Ok(mut store) = self.local_widget_store.lock()
         {
             store.ensure_loaded();
@@ -658,6 +658,254 @@ impl WidgetRuntime {
                     }
                     _ => LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
                         local_widgets::todo_spec(&store, &view, is_dark)
+                    } else {
+                        init.clone()
+                    }),
+                });
+            }
+            "filedrop" => {
+                let mut view = local_widgets::FileDropView::default();
+                let init = if let Ok(store) = self.local_widget_store.lock() {
+                    local_widgets::file_drop_spec(&store, &view, is_dark)
+                } else {
+                    FlyoutSpec {
+                        atmosphere: None,
+                        title: loc::t("WidgetFileDrop"),
+                        subtitle: None,
+                        width_dips: 320.0,
+                        blocks: vec![FlyoutBlock::Note(loc::t("LocalWidgetDataError"))],
+                    }
+                };
+                show_live!("filedrop", init.clone(), |ev| match ev {
+                    LiveEvent::DropFiles {
+                        id: local_widgets::FILE_DROP_ZONE_ID,
+                        paths,
+                    } => {
+                        let result = self
+                            .local_widget_store
+                            .lock()
+                            .map_err(|_| std::io::Error::other("local widget data lock poisoned"))
+                            .and_then(|mut store| {
+                                local_widgets::add_file_drop_references(
+                                    &mut store,
+                                    &paths,
+                                    settings.shelf_max_items(),
+                                )
+                            });
+                        view.message = match result {
+                            Ok(summary) if summary.limit_reached => {
+                                Some(loc::t("FileDropLimitReached"))
+                            }
+                            Ok(summary) if summary.added > 0 => {
+                                Some(loc::t_fmt("FileDropAdded", &[&summary.added.to_string()]))
+                            }
+                            Ok(summary) if summary.duplicates > 0 => {
+                                Some(loc::t("FileDropAlreadyPresent"))
+                            }
+                            Ok(_) => Some(loc::t("FileDropNothingToAdd")),
+                            Err(error) => {
+                                Some(loc::t(local_widgets::file_drop_data_error_key(&error)))
+                            }
+                        };
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::file_drop_spec(&store, &view, is_dark)
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(local_widgets::FILE_DROP_CLEAR_ID) => {
+                        if settings.shelf_confirm_clear() {
+                            view.confirm_clear = true;
+                            view.message = None;
+                        } else {
+                            let result = self
+                                .local_widget_store
+                                .lock()
+                                .map_err(|_| {
+                                    std::io::Error::other("local widget data lock poisoned")
+                                })
+                                .and_then(|mut store| {
+                                    store.transact(|data| {
+                                        data.clear_file_references();
+                                        Ok(())
+                                    })
+                                });
+                            view.message = result.map_or_else(
+                                |error| Some(loc::t(local_widgets::error_key(&error))),
+                                |()| Some(loc::t("FileDropCleared")),
+                            );
+                        }
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::file_drop_spec(&store, &view, is_dark)
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(local_widgets::FILE_DROP_CONFIRM_CLEAR_ID) => {
+                        let result = self
+                            .local_widget_store
+                            .lock()
+                            .map_err(|_| std::io::Error::other("local widget data lock poisoned"))
+                            .and_then(|mut store| {
+                                store.transact(|data| {
+                                    data.clear_file_references();
+                                    Ok(())
+                                })
+                            });
+                        view.confirm_clear = false;
+                        view.message = result.map_or_else(
+                            |error| Some(loc::t(local_widgets::error_key(&error))),
+                            |()| Some(loc::t("FileDropCleared")),
+                        );
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::file_drop_spec(&store, &view, is_dark)
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(local_widgets::FILE_DROP_CANCEL_CLEAR_ID) => {
+                        view.confirm_clear = false;
+                        view.message = None;
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::file_drop_spec(&store, &view, is_dark)
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(local_widgets::FILE_DROP_OPEN_FOLDER_ID) => {
+                        let folder = self
+                            .local_widget_store
+                            .lock()
+                            .map_err(|_| std::io::Error::other("local widget data lock poisoned"))
+                            .and_then(|store| local_widgets::file_drop_path_at(&store, 0))
+                            .and_then(|path| {
+                                let item_path = std::path::Path::new(&path);
+                                let folder = match std::fs::metadata(item_path) {
+                                    Ok(metadata) if metadata.is_dir() => item_path.to_path_buf(),
+                                    Ok(_) => item_path
+                                        .parent()
+                                        .map(std::path::Path::to_path_buf)
+                                        .ok_or_else(|| {
+                                        std::io::Error::new(
+                                            std::io::ErrorKind::NotFound,
+                                            "file parent not found",
+                                        )
+                                    })?,
+                                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                                        item_path
+                                            .parent()
+                                            .map(std::path::Path::to_path_buf)
+                                            .ok_or(error)?
+                                    }
+                                    Err(error) => return Err(error),
+                                };
+                                if folder.try_exists()? {
+                                    Ok(folder)
+                                } else {
+                                    Err(std::io::Error::new(
+                                        std::io::ErrorKind::NotFound,
+                                        "containing folder not found",
+                                    ))
+                                }
+                            });
+                        match folder {
+                            Ok(path) => {
+                                pins::launch_with_args(
+                                    "explorer.exe".to_owned(),
+                                    format!("\"{}\"", path.display()),
+                                );
+                                LiveOutcome::Close
+                            }
+                            Err(error) => {
+                                view.message =
+                                    Some(loc::t(local_widgets::file_drop_path_error_key(&error)));
+                                LiveOutcome::Update(
+                                    if let Ok(store) = self.local_widget_store.lock() {
+                                        local_widgets::file_drop_spec(&store, &view, is_dark)
+                                    } else {
+                                        init.clone()
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    LiveEvent::Click(id)
+                        if (local_widgets::FILE_DROP_REMOVE_BASE
+                            ..local_widgets::FILE_DROP_REMOVE_BASE + 32)
+                            .contains(&id) =>
+                    {
+                        let index = (id - local_widgets::FILE_DROP_REMOVE_BASE) as usize;
+                        let result = self
+                            .local_widget_store
+                            .lock()
+                            .map_err(|_| std::io::Error::other("local widget data lock poisoned"))
+                            .and_then(|mut store| {
+                                let file_id = store
+                                    .data()
+                                    .and_then(|data| {
+                                        local_widgets::ordered_file_drop_entries(data)
+                                            .get(index)
+                                            .map(|entry| entry.id)
+                                    })
+                                    .ok_or_else(|| {
+                                        std::io::Error::new(
+                                            std::io::ErrorKind::NotFound,
+                                            "file reference not found",
+                                        )
+                                    })?;
+                                store.transact(|data| data.delete_file_reference(file_id))
+                            });
+                        view.message = result.map_or_else(
+                            |error| Some(loc::t(local_widgets::error_key(&error))),
+                            |()| Some(loc::t("FileDropRemoved")),
+                        );
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::file_drop_spec(&store, &view, is_dark)
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(id)
+                        if (local_widgets::FILE_DROP_ROW_BASE
+                            ..local_widgets::FILE_DROP_ROW_BASE + 32)
+                            .contains(&id) =>
+                    {
+                        let index = (id - local_widgets::FILE_DROP_ROW_BASE) as usize;
+                        let path = self
+                            .local_widget_store
+                            .lock()
+                            .map_err(|_| std::io::Error::other("local widget data lock poisoned"))
+                            .and_then(|store| local_widgets::file_drop_path_at(&store, index));
+                        match path.and_then(|path| std::fs::metadata(&path).map(|_| path)) {
+                            Ok(path) => {
+                                pins::launch(path);
+                                LiveOutcome::Close
+                            }
+                            Err(error) => {
+                                view.message =
+                                    Some(loc::t(local_widgets::file_drop_path_error_key(&error)));
+                                LiveOutcome::Update(
+                                    if let Ok(store) = self.local_widget_store.lock() {
+                                        local_widgets::file_drop_spec(&store, &view, is_dark)
+                                    } else {
+                                        init.clone()
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    LiveEvent::Click(local_widgets::FILE_DROP_RETRY_ID) => {
+                        if let Ok(mut store) = self.local_widget_store.lock() {
+                            store.retry();
+                            LiveOutcome::Update(local_widgets::file_drop_spec(
+                                &store, &view, is_dark,
+                            ))
+                        } else {
+                            LiveOutcome::Update(init.clone())
+                        }
+                    }
+                    _ => LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                        local_widgets::file_drop_spec(&store, &view, is_dark)
                     } else {
                         init.clone()
                     }),
