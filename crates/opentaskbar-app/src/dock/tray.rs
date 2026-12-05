@@ -27,8 +27,8 @@ use windows_sys::Win32::System::Threading::{
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, FindWindowExW, GWL_EXSTYLE, GetCursorPos, GetWindowLongPtrW,
     GetWindowThreadProcessId, IsIconic, IsWindowVisible, MB_ICONWARNING, MB_OK, MessageBoxW,
-    PostMessageW, SW_RESTORE, SW_SHOW, SetForegroundWindow, ShowWindow, WM_APP, WM_CLOSE, WM_USER,
-    WS_EX_TOOLWINDOW,
+    PostMessageW, SW_RESTORE, SW_SHOW, SetForegroundWindow, ShowWindow, WM_APP, WM_CLOSE,
+    WM_CONTEXTMENU, WM_USER, WS_EX_TOOLWINDOW,
 };
 
 use crate::platform::tray_host::{self, TrayIconInfo};
@@ -513,14 +513,6 @@ fn filter_and_deduplicate_live_apps(
 }
 
 /// Returns `true` when the user opted into OpenTaskBar's custom tray context menu
-/// (`extra["TrayUseCustomMenu"] == true`). Defaults to `false`: right-clicking a
-/// background-app row shows only the target's own `GetMenu` / `GetSystemMenu`
-/// menu and opens nothing when the app has no such menu.
-#[must_use]
-pub(crate) fn tray_use_custom_menu(settings: &DockSettings) -> bool {
-    extra_flag(settings, "TrayUseCustomMenu")
-}
-
 /// Returns `true` when pinned background apps live only at the top of the
 /// tray flyout (`extra["TrayPinsInFlyoutOnly"] == true`) instead of as icons
 /// beside the tray button. Defaults to `false`.
@@ -546,20 +538,14 @@ fn extra_flag(settings: &DockSettings, key: &str) -> bool {
 enum AppRowMenu {
     /// The target's own `GetMenu` / `GetSystemMenu` entries.
     Native,
-    /// OpenTaskBar's menu (explicit `TrayUseCustomMenu` opt-in only).
-    Custom,
-    /// The target exposes no Win32 menu: open nothing instead of our own menu.
+    /// The target exposes no Win32 menu: open nothing (never our own menu).
     None,
 }
 
-/// Pure policy for the row context menu. Background apps that draw their own
-/// tray popup expose no `GetMenu` commands, so waiting for native entries and
-/// silently falling back to our menu is what users see as "our menu shows up".
+/// Pure policy for the row context menu: only the target's own Win32 menu.
 #[must_use]
-fn app_row_menu(settings: &DockSettings, has_native_menu: bool) -> AppRowMenu {
-    if tray_use_custom_menu(settings) {
-        AppRowMenu::Custom
-    } else if has_native_menu {
+fn app_row_menu(has_native_menu: bool) -> AppRowMenu {
+    if has_native_menu {
         AppRowMenu::Native
     } else {
         AppRowMenu::None
@@ -872,36 +858,27 @@ pub(super) fn show_pinned_app_menu(
     pin_key: &str,
     anchor: Option<menu::MenuAnchor>,
 ) -> bool {
-    let path = tray_host::resolve_pin_path(pin_key).unwrap_or_else(|| pin_key.trim().to_owned());
-    let use_custom = tray_use_custom_menu(settings);
-    let live_hwnd = if use_custom {
-        0
-    } else {
-        enumerate_background_apps()
-            .into_iter()
-            .find(|app| tray_host::pin_key_matches_path(pin_key, &app.exe_path))
-            .map_or(0, |app| app.hwnd)
-    };
-    let (native_commands, native_items) = if !use_custom && live_hwnd != 0 {
+    let app = enumerate_background_apps()
+        .into_iter()
+        .find(|app| tray_host::pin_key_matches_path(pin_key, &app.exe_path));
+    let live_hwnd = app.as_ref().map_or(0, |app| app.hwnd);
+    let pid = app.as_ref().map_or(0, |app| app.pid);
+    let (native_commands, native_items) = if live_hwnd != 0 {
         remap_native_menu_entries(menu::native_app_menu_entries(live_hwnd))
     } else {
         (Vec::new(), Vec::new())
     };
-    let entries = if !use_custom && !native_items.is_empty() {
-        let mut items = native_items;
-        items.push(MenuEntry::Separator);
-        items.push(MenuEntry::item(2, MenuIcon::Pin, loc::t("UnpinTrayIcon")));
-        items
-    } else {
-        vec![
-            MenuEntry::item(
-                1,
-                MenuIcon::Play,
-                format!("{} · {}", loc::t("Open"), friendly_name(&path)),
-            ),
-            MenuEntry::item(2, MenuIcon::Pin, loc::t("UnpinTrayIcon")),
-        ]
-    };
+    if native_items.is_empty() {
+        // No Win32 menu. A Qt app can still be asked to show its own tray
+        // menu; anything else opens nothing (never OpenTaskBar's own menu).
+        if pid != 0 && post_qt_tray_context_menu(pid) {
+            return false;
+        }
+        return false;
+    }
+    let mut entries = native_items;
+    entries.push(MenuEntry::Separator);
+    entries.push(MenuEntry::item(2, MenuIcon::Pin, loc::t("UnpinTrayIcon")));
     // The pinned icon lives on the dock pill: anchor the menu to the visible
     // pill so it opens beside the dock instead of at the raw cursor position.
     match menu::show_popup_menu_with_anchor(
@@ -911,7 +888,6 @@ pub(super) fn show_pinned_app_menu(
         BorderStyle::from_menu_settings(is_dark, settings),
         anchor,
     ) {
-        Some(1) => open_pinned_app(owner_hwnd, &path),
         Some(2) => return true,
         Some(id) => {
             if let Some((_, command)) = native_commands.iter().find(|(item, _)| *item == id) {
@@ -921,6 +897,40 @@ pub(super) fn show_pinned_app_menu(
         None => {}
     }
     false
+}
+
+/// Posts a right-click to a Qt app's tray callback so the app shows its own
+/// context menu. Returns false when no Qt tray window belongs to `pid`.
+fn post_qt_tray_context_menu(pid: u32) -> bool {
+    if pid == 0 {
+        return false;
+    }
+    let title: Vec<u16> = QT_TRAY_WINDOW_TITLE.encode_utf16().chain(Some(0)).collect();
+    let mut after: HWND = std::ptr::null_mut();
+    loop {
+        // SAFETY: `title` is NUL-terminated; a null parent searches top-level windows.
+        after = unsafe {
+            FindWindowExW(
+                std::ptr::null_mut(),
+                after,
+                std::ptr::null(),
+                title.as_ptr(),
+            )
+        };
+        if after.is_null() {
+            return false;
+        }
+        let mut owner_pid = 0;
+        // SAFETY: `after` was just returned by `FindWindowExW`.
+        unsafe { GetWindowThreadProcessId(after, &mut owner_pid) };
+        if owner_pid != pid {
+            continue;
+        }
+        // SAFETY: plain message post to a window of the verified process.
+        return unsafe {
+            PostMessageW(after, QT_TRAY_CALLBACK_MESSAGE, 0, WM_CONTEXTMENU as isize) != 0
+        };
+    }
 }
 
 /// Shows the target application's own remapped menu and forwards the chosen
@@ -1126,7 +1136,6 @@ pub(super) fn open_background_apps_flyout(
         blocks,
     };
 
-    let mut open_from_menu: Option<BackgroundApp> = None;
     let mut handle_right_click = |id: u32| -> bool {
         let Some((index, _)) = decode_app_row_id(id) else {
             return false;
@@ -1146,10 +1155,7 @@ pub(super) fn open_background_apps_flyout(
         // SAFETY: `click_point` is a valid out parameter for the system cursor API.
         unsafe { GetCursorPos(&mut click_point) };
 
-        // Default: show the target app's own menu. Background apps that draw
-        // their own tray popup (Electron, Qt, …) expose nothing through
-        // `GetMenu`, so there the row opens no menu at all instead of ours.
-        match app_row_menu(settings, !native_items.is_empty()) {
+        match app_row_menu(!native_items.is_empty()) {
             AppRowMenu::Native => {
                 show_row_native_menu(
                     owner_hwnd,
@@ -1160,55 +1166,16 @@ pub(super) fn open_background_apps_flyout(
                     &native_commands,
                     native_items,
                 );
-                return false;
             }
-            AppRowMenu::None => return false,
-            AppRowMenu::Custom => {}
-        }
-
-        let mut entries = vec![
-            MenuEntry::item(
-                1,
-                MenuIcon::Play,
-                format!("{} · {}", loc::t("Open"), app.name),
-            ),
-            MenuEntry::Separator,
-            MenuEntry::destructive(3, MenuIcon::Power, loc::t("Terminate")),
-        ];
-        // The target's own `GetMenu` / `GetSystemMenu` commands are shown inline
-        // (not behind a "System menu" submenu) when the custom menu is in use.
-        if !native_items.is_empty() {
-            entries.push(MenuEntry::Separator);
-            entries.extend(native_items);
-        }
-        let chosen = menu::with_explicit_menu_origin(click_point, None, || {
-            menu::show_popup_menu_with_anchor(
-                owner_hwnd,
-                is_dark,
-                &entries,
-                BorderStyle::from_menu_settings(is_dark, settings),
-                None,
-            )
-        })
-        .unwrap_or(0);
-        match chosen {
-            1 => {
-                open_from_menu = Some(app.clone());
-                true
-            }
-            3 => {
-                stop_background_app(owner_hwnd, app);
-                false
-            }
-            id => {
-                // Native commands must be sent to the *target* window, not to
-                // our popup, and never keep a stale menu id after the click.
-                if let Some((_, command)) = native_commands.iter().find(|(item, _)| *item == id) {
-                    menu::invoke_native_app_command(app.hwnd, *command);
+            AppRowMenu::None => {
+                // No Win32 menu: a Qt app can still show its own tray menu;
+                // anything else opens nothing (never OpenTaskBar's own menu).
+                if app.pid != 0 {
+                    let _ = post_qt_tray_context_menu(app.pid);
                 }
-                false
             }
         }
+        false
     };
 
     // `FlyoutOptions::tray()` arms the #32768 retention hook so the target
@@ -1224,10 +1191,6 @@ pub(super) fn open_background_apps_flyout(
         BorderStyle::from_menu_settings(is_dark, settings),
         FlyoutOptions::tray().with_edge(edge),
     );
-    if let Some(app) = open_from_menu {
-        activate_or_relaunch(&app);
-        return None;
-    }
     match action {
         Some(FlyoutAction::Primary(1)) => pins::launch("taskmgr.exe".to_owned()),
         Some(FlyoutAction::Primary(2)) => opentaskbar_shell::taskbar::open_tray_overflow(),
@@ -1271,7 +1234,7 @@ mod tray_fix_tests {
     use super::{
         AppRowMenu, BackgroundApp, TrayIconInfo, app_row_menu, apply_promoted_tray_import,
         collect_promoted_pins, filter_and_deduplicate_live_apps, sort_pinned_rows_to_front,
-        tray_pins_in_flyout_only, tray_use_custom_menu,
+        tray_pins_in_flyout_only,
     };
     use opentaskbar_core::settings::DockSettings;
 
@@ -1279,19 +1242,10 @@ mod tray_fix_tests {
     /// by default, and nothing at all when the app exposes no Win32 menu.
     #[test]
     fn background_rows_open_only_the_targets_own_menu() {
-        let mut settings = DockSettings::default();
-        // Electron / Qt background apps expose no `GetMenu` commands.
-        assert_eq!(app_row_menu(&settings, false), AppRowMenu::None);
-        // A classic Win32 app exposes its own menu even without any commands
-        // marker, so it must be shown rather than replaced by our menu.
-        assert_eq!(app_row_menu(&settings, true), AppRowMenu::Native);
-
-        // The explicit opt-in keeps OpenTaskBar's custom menu available.
-        settings
-            .extra
-            .insert("TrayUseCustomMenu".into(), serde_json::json!(true));
-        assert_eq!(app_row_menu(&settings, false), AppRowMenu::Custom);
-        assert_eq!(app_row_menu(&settings, true), AppRowMenu::Custom);
+        // Electron / Qt background apps expose no `GetMenu` commands: nothing.
+        assert_eq!(app_row_menu(false), AppRowMenu::None);
+        // A classic Win32 app exposes its own menu, so it must be shown.
+        assert_eq!(app_row_menu(true), AppRowMenu::Native);
     }
 
     #[test]
@@ -1324,24 +1278,6 @@ mod tray_fix_tests {
         assert_eq!(live[0].name, "Discord");
         assert!(live[0].exe_path.contains("app-1.0.9200"));
         assert_eq!(live[0].hwnd, 777);
-    }
-
-    #[test]
-    fn tray_use_custom_menu_defaults_false_and_parses_bool_or_string() {
-        let mut settings = DockSettings::default();
-        assert!(!tray_use_custom_menu(&settings));
-        settings
-            .extra
-            .insert("TrayUseCustomMenu".into(), serde_json::json!(true));
-        assert!(tray_use_custom_menu(&settings));
-        settings
-            .extra
-            .insert("TrayUseCustomMenu".into(), serde_json::json!("false"));
-        assert!(!tray_use_custom_menu(&settings));
-        settings
-            .extra
-            .insert("TrayUseCustomMenu".into(), serde_json::json!("true"));
-        assert!(tray_use_custom_menu(&settings));
     }
 
     #[test]

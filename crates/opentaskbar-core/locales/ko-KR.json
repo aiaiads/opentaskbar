@@ -2,7 +2,6 @@
   "settings": {
     "SettingsPageAnimationsDescription": "독 아이콘 효과를 선택하고 조정합니다.",
     "SettingDescDynamicIslandReplaceVolumeOsd": "볼륨 키를 누를 때 Dynamic Island의 볼륨 표시를 사용합니다.",
-    "SettingDescTrayUseCustomMenu": "이 옵션을 끄면 백그라운드 앱을 마우스 오른쪽 버튼으로 클릭할 때 해당 앱의 알림 영역 메뉴가 열립니다.",
     "SettingDescTrayPinsInFlyoutOnly": "고정한 백그라운드 앱을 작업 표시줄 대신 백그라운드 앱 메뉴 맨 위에 표시합니다.",
     "Settings": "설정",
     "SettingsTitle": "OpenTaskbar 설정",
@@ -1623,7 +1622,6 @@
     "StatsGpuShort": "GPU"
   },
   "dock": {
-    "TrayUseCustomMenu": "OpenTaskBar 알림 영역 메뉴 사용",
     "TrayPinsInFlyoutOnly": "고정한 백그라운드 앱을 메뉴에만 표시",
     "ResizeDockFromLeft": "왼쪽에서 독 크기 조절",
     "ResizeDockFromRight": "오른쪽에서 독 크기 조절",

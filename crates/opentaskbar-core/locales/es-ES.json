@@ -2,7 +2,6 @@
   "settings": {
     "SettingsPageAnimationsDescription": "Elige y ajusta los efectos de los iconos del dock.",
     "SettingDescDynamicIslandReplaceVolumeOsd": "Usa el indicador de volumen de Dynamic Island al pulsar las teclas de volumen.",
-    "SettingDescTrayUseCustomMenu": "Si se desactiva, al hacer clic con el botón derecho en una aplicación en segundo plano se abre su propio menú de bandeja.",
     "SettingDescTrayPinsInFlyoutOnly": "Las apps en segundo plano ancladas aparecen al principio del menú de apps en segundo plano en lugar de en la barra de tareas.",
     "Settings": "Configuración",
     "SettingsTitle": "Configuración de OpenTaskbar",
@@ -1623,7 +1622,6 @@
     "StatsGpuShort": "GPU"
   },
   "dock": {
-    "TrayUseCustomMenu": "Usar el menú de bandeja de OpenTaskBar",
     "TrayPinsInFlyoutOnly": "Apps en segundo plano ancladas solo en el menú",
     "ResizeDockFromLeft": "Redimensionar dock desde la izquierda",
     "ResizeDockFromRight": "Redimensionar dock desde la derecha",

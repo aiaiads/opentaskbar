@@ -2,7 +2,6 @@
   "settings": {
     "SettingsPageAnimationsDescription": "Dock simgelerinin efektlerini seçip ayarlayın.",
     "SettingDescDynamicIslandReplaceVolumeOsd": "Ses tuşlarına bastığınızda Dynamic Island’ın ses düzeyi göstergesini kullan.",
-    "SettingDescTrayUseCustomMenu": "Kapalıyken, arka planda çalışan bir uygulamaya sağ tıkladığınızda uygulamanın kendi bildirim alanı menüsü açılır.",
     "SettingDescTrayPinsInFlyoutOnly": "Sabitlenmiş arka plan uygulamaları görev çubuğu yerine arka plan uygulamaları menüsünün en üstünde gösterilir.",
     "Settings": "Ayarlar",
     "SettingsTitle": "OpenTaskbar ayarları",
@@ -1623,7 +1622,6 @@
     "StatsGpuShort": "GPU"
   },
   "dock": {
-    "TrayUseCustomMenu": "OpenTaskBar bildirim alanı menüsünü kullan",
     "TrayPinsInFlyoutOnly": "Sabitlenmiş arka plan uygulamalarını yalnızca menüde göster",
     "ResizeDockFromLeft": "Dock’u sol kenarından yeniden boyutlandır",
     "ResizeDockFromRight": "Dock’u sağ kenarından yeniden boyutlandır",

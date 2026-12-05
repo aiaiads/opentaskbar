@@ -2,7 +2,6 @@
   "settings": {
     "SettingsPageAnimationsDescription": "Wybierz i dostosuj efekty ikon doku.",
     "SettingDescDynamicIslandReplaceVolumeOsd": "Po naciśnięciu klawiszy głośności używaj wskaźnika głośności Dynamic Island.",
-    "SettingDescTrayUseCustomMenu": "Po wyłączeniu tej opcji kliknięcie prawym przyciskiem myszy aplikacji działającej w tle otwiera jej własne menu w zasobniku.",
     "SettingDescTrayPinsInFlyoutOnly": "Przypięte aplikacje w tle są wyświetlane na górze menu aplikacji w tle zamiast na pasku zadań.",
     "Settings": "Ustawienia",
     "SettingsTitle": "Ustawienia OpenTaskbar",
@@ -1623,7 +1622,6 @@
     "StatsGpuShort": "GPU"
   },
   "dock": {
-    "TrayUseCustomMenu": "Używaj menu zasobnika OpenTaskBar",
     "TrayPinsInFlyoutOnly": "Przypięte aplikacje w tle tylko w menu",
     "ResizeDockFromLeft": "Zmień rozmiar doku od lewej",
     "ResizeDockFromRight": "Zmień rozmiar doku od prawej",

@@ -2,7 +2,6 @@
   "settings": {
     "SettingsPageAnimationsDescription": "Choisissez et réglez les effets des icônes du dock.",
     "SettingDescDynamicIslandReplaceVolumeOsd": "Affiche l’indicateur de volume de Dynamic Island lorsque vous appuyez sur les touches de volume.",
-    "SettingDescTrayUseCustomMenu": "Si cette option est désactivée, un clic droit sur une application en arrière-plan ouvre son propre menu dans la zone de notification.",
     "SettingDescTrayPinsInFlyoutOnly": "Les applications d’arrière-plan épinglées apparaissent en haut du menu des applications d’arrière-plan au lieu de la barre des tâches.",
     "Settings": "Paramètres",
     "SettingsTitle": "Paramètres d'OpenTaskbar",
@@ -1623,7 +1622,6 @@
     "StatsGpuShort": "GPU"
   },
   "dock": {
-    "TrayUseCustomMenu": "Utiliser le menu de notification d’OpenTaskBar",
     "TrayPinsInFlyoutOnly": "Applications d’arrière-plan épinglées uniquement dans le menu",
     "ResizeDockFromLeft": "Redimensionner le dock depuis la gauche",
     "ResizeDockFromRight": "Redimensionner le dock depuis la droite",

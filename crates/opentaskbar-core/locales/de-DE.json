@@ -2,7 +2,6 @@
   "settings": {
     "SettingsPageAnimationsDescription": "Effekte der Dock-Symbole auswählen und anpassen.",
     "SettingDescDynamicIslandReplaceVolumeOsd": "Beim Drücken der Lautstärketasten die Lautstärkeanzeige von Dynamic Island verwenden.",
-    "SettingDescTrayUseCustomMenu": "Wenn diese Option deaktiviert ist, öffnet ein Rechtsklick auf eine Hintergrund-App deren eigenes Infobereichsmenü.",
     "SettingDescTrayPinsInFlyoutOnly": "Angeheftete Hintergrund-Apps erscheinen oben im Menü der Hintergrund-Apps statt in der Taskleiste.",
     "Settings": "Einstellungen",
     "SettingsTitle": "OpenTaskbar-Einstellungen",
@@ -1623,7 +1622,6 @@
     "StatsGpuShort": "GPU"
   },
   "dock": {
-    "TrayUseCustomMenu": "Infobereichsmenü von OpenTaskBar verwenden",
     "TrayPinsInFlyoutOnly": "Angeheftete Hintergrund-Apps nur im Menü",
     "ResizeDockFromLeft": "Dock von links anpassen",
     "ResizeDockFromRight": "Dock von rechts anpassen",

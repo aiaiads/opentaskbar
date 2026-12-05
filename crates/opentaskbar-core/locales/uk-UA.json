@@ -2,7 +2,6 @@
   "settings": {
     "SettingsPageAnimationsDescription": "Виберіть і налаштуйте ефекти значків дока.",
     "SettingDescDynamicIslandReplaceVolumeOsd": "Показувати індикатор гучності Dynamic Island після натискання клавіш гучності.",
-    "SettingDescTrayUseCustomMenu": "Якщо вимкнено, клацання правою кнопкою миші на фоновій програмі відкриває її власне меню в області сповіщень.",
     "SettingDescTrayPinsInFlyoutOnly": "Закріплені фонові програми показуються вгорі меню фонових програм, а не на панелі завдань.",
     "Settings": "Налаштування",
     "SettingsTitle": "Налаштування OpenTaskbar",
@@ -1623,7 +1622,6 @@
     "StatsGpuShort": "GPU"
   },
   "dock": {
-    "TrayUseCustomMenu": "Використовувати меню області сповіщень OpenTaskBar",
     "TrayPinsInFlyoutOnly": "Закріплені фонові програми лише в меню",
     "ResizeDockFromLeft": "Змінити розмір док-панелі зліва",
     "ResizeDockFromRight": "Змінити розмір док-панелі справа",
