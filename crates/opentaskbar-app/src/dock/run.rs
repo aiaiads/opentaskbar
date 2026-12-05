@@ -61,6 +61,8 @@ pub(crate) fn foreground_monitor_or_cursor_fallback() -> usize {
 pub(crate) const WM_APP_WIN_SLOT: u32 = WM_APP + 0x23;
 /// Posted by `win_key_hook` when Dynamic Island intercepts hardware volume keys.
 pub(crate) const WM_APP_VOLUME_KEY: u32 = WM_APP + 0x24;
+/// A dock must rescan for a fullscreen app on its monitor (`post_fullscreen_recheck`).
+pub(crate) const WM_APP_FULLSCREEN_RECHECK: u32 = WM_APP + 0x2A;
 pub(crate) const VOLUME_KEY_MUTE: usize = 0;
 pub(crate) const VOLUME_KEY_UP: usize = 1;
 pub(crate) const VOLUME_KEY_DOWN: usize = 2;
@@ -787,6 +789,24 @@ pub unsafe extern "system" fn notification_alert_hook(
     });
 }
 
+/// Tells every dock that a fullscreen app may have appeared or gone: the foreground
+/// window changed (seen only by the main dock's shell hook) or a watched fullscreen
+/// app resized its window. Each dock hides for a fullscreen app on its own monitor,
+/// so each rechecks right away instead of on its next 1 s scan.
+pub(crate) fn post_fullscreen_recheck() {
+    let hwnds = {
+        let guard = ACTIVE_DOCK_HWNDS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        collect_live_dock_hwnds(&guard)
+    };
+    for hwnd in hwnds {
+        // SAFETY: posting to a dock window; a destroyed window only makes it fail.
+        unsafe {
+            let _ = PostMessageW(hwnd as HWND, WM_APP_FULLSCREEN_RECHECK, 0, 0);
+        }
+    }
+}
 pub fn install_notification_alert_hook() -> HANDLE {
     unsafe {
         SetWinEventHook(
