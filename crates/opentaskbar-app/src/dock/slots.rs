@@ -1016,6 +1016,7 @@ pub fn build_slots_for(
                     } else {
                         old.attention_active
                     },
+                    attention_dimmed: !clear_alerts && old.attention_dimmed,
                     alert_badge,
                     badge,
                     group_index: None,
@@ -1136,6 +1137,7 @@ pub fn build_slots_for(
                     } else {
                         old.attention_active
                     },
+                    attention_dimmed: !clear_alerts && old.attention_dimmed,
                     alert_badge,
                     badge,
                     group_index: None,
@@ -1199,6 +1201,7 @@ pub fn build_slots_for(
             indicator_active_vel: 0.0,
             attention_started: None,
             attention_active: false,
+            attention_dimmed: false,
             alert_badge: 0,
             badge,
             group_index: None,
@@ -1269,6 +1272,7 @@ pub fn build_slots_for(
             indicator_active_vel: 0.0,
             attention_started: None,
             attention_active: false,
+            attention_dimmed: false,
             alert_badge: 0,
             badge,
             group_index: None,
@@ -1438,6 +1442,7 @@ pub fn collapse_app_groups(
             }),
             indicator_active_vel: old.map_or(0.0, |o| o.indicator_active_vel),
             attention_active: running && !is_foreground && old.is_some_and(|o| o.attention_active),
+            attention_dimmed: running && !is_foreground && old.is_some_and(|o| o.attention_dimmed),
             attention_started: old
                 .filter(|_| running && !is_foreground)
                 .and_then(|o| o.attention_started),
@@ -1519,6 +1524,7 @@ pub fn keep_closing_slots(
                 slot.open_started = None;
                 slot.attention_started = None;
                 slot.attention_active = false;
+                slot.attention_dimmed = false;
             }
         } else if !old.pinned {
             let mut exiting = old.clone();
@@ -1528,6 +1534,7 @@ pub fn keep_closing_slots(
             exiting.open_started = None;
             exiting.attention_started = None;
             exiting.attention_active = false;
+            exiting.attention_dimmed = false;
             exiting.alert_badge = 0;
             exiting.badge = 0;
             exiting.close_started = Some(started);
