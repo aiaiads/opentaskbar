@@ -120,9 +120,10 @@ pub use media_ext::{
 pub use opentaskbar_widgets::{MediaTimelineRowLayout, media_timeline_row_layout};
 #[allow(unused_imports)]
 pub use registry::{
-    STATS_MAX_COLUMNS, WIDGET_ALIASES, WIDGET_CATEGORIES, WidgetDensity, WidgetDescriptor,
-    WidgetLayout, WidgetOption, active_widgets, bluetooth_width_dips, canonical_widget_id,
-    catalog_widgets, category_i18n_key, clock_width_dips, descriptor_for, descriptor_has_settings,
+    BLUETOOTH_MAX_TILES, STATS_MAX_COLUMNS, WIDGET_ALIASES, WIDGET_CATEGORIES, WidgetDensity,
+    WidgetDescriptor, WidgetLayout, WidgetOption, active_widgets, bluetooth_tile_at,
+    bluetooth_tile_span, bluetooth_width_dips, canonical_widget_id, catalog_widgets,
+    category_i18n_key, clock_width_dips, descriptor_for, descriptor_has_settings,
     hardware_available, prayer_width_dips, prayer_width_dips_for, stats_width_dips,
     storage_width_dips, storage_width_dips_for, weather_width_dips, widget_descriptor,
     widget_has_flyout, widget_has_inline_settings, widget_layout, widget_name,
