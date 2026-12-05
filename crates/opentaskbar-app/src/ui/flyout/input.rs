@@ -6,7 +6,10 @@
 #![allow(clippy::cast_lossless, clippy::verbose_bit_mask)]
 use crate::ui::flyout::*;
 use std::cell::RefCell;
-use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
+use windows_sys::Win32::UI::WindowsAndMessaging::{KillTimer, PostMessageW, SetTimer, WM_CLOSE};
+
+/// Focus-loss close delay; long enough for a capture overlay to take over.
+const BLUR_CLOSE_DELAY_MS: u32 = 180;
 
 thread_local! {
     static CAPTURE_WINDOW: Cell<(usize, bool)> = const { Cell::new((0, false)) };
@@ -29,7 +32,11 @@ fn screen_capture_window(hwnd: HWND) -> bool {
         if cached == target as usize {
             return result;
         }
-        let result = crate::platform::privacy_dots::is_screen_capture_window(target);
+        // The process-name check covers ScreenClippingHost / Snipping Tool /
+        // ScreenSketch; the overlay check additionally recognises ShareX,
+        // Lightshot, Greenshot, Flameshot and Snipaste region overlays.
+        let result = crate::platform::privacy_dots::is_screen_capture_window(target)
+            || crate::platform::win32::is_screen_capture_overlay_active_foreground();
         cache.set((target as usize, result));
         result
     })
@@ -984,7 +991,12 @@ pub unsafe extern "system" fn flyout_wnd_proc(
                 && !external_context_menu_active()
                 && !screen_capture_window(wparam as HWND)
             {
-                state.begin_close();
+                // Defer: a Win+Shift+S / Snipping Tool overlay claims the
+                // foreground a beat later. Closing immediately would drop the
+                // flyout from the screenshot, so re-check for the overlay from
+                // the one-shot timer instead.
+                // SAFETY: arming a short one-shot timer on our own flyout window.
+                unsafe { SetTimer(hwnd, TIMER_BLUR_CLOSE, BLUR_CLOSE_DELAY_MS, None) };
             }
             0
         }
@@ -994,6 +1006,26 @@ pub unsafe extern "system" fn flyout_wnd_proc(
                 && !state.stays_open
                 && !external_context_menu_active()
                 && !screen_capture_window(lparam as HWND)
+            {
+                // SAFETY: arming a short one-shot timer on our own flyout window.
+                unsafe { SetTimer(hwnd, TIMER_BLUR_CLOSE, BLUR_CLOSE_DELAY_MS, None) };
+            }
+            0
+        }
+        WM_ACTIVATE => {
+            // Regaining focus cancels a pending deferred close.
+            // SAFETY: cancelling our own timer.
+            unsafe { KillTimer(hwnd, TIMER_BLUR_CLOSE) };
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+        }
+        WM_TIMER if wparam == TIMER_BLUR_CLOSE => {
+            // SAFETY: cancelling our own one-shot timer.
+            unsafe { KillTimer(hwnd, TIMER_BLUR_CLOSE) };
+            if !state.closing
+                && !state.suppress_blur
+                && !state.stays_open
+                && !external_context_menu_active()
+                && !screen_capture_window(unsafe { GetForegroundWindow() })
             {
                 state.begin_close();
             }

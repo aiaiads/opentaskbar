@@ -4,9 +4,9 @@ use super::{
     MENU_TASKMGR, MENU_WIDGET_REMOVE, MENU_WIDGET_SETTINGS, MenuEntry, MenuIcon, MonitorInfo,
     STACK_MENU_ADD, STACK_MENU_MANAGE, STACK_MENU_OPEN, STACK_MENU_REMOVE, WS_CAPTION,
     WS_THICKFRAME, WidgetContextAction, build_dock_menu_entries, dock_menu_entries,
-    folder_stack_menu_entries, fullscreen_scan_verdict, is_borderless_fullscreen_candidate,
-    map_context_action, map_widget_context_action, monitor_from_raw, order_monitors,
-    widget_menu_entries,
+    folder_stack_menu_entries, fullscreen_scan_verdict, fullscreen_suppresses_dock,
+    is_borderless_fullscreen_candidate, map_context_action, map_widget_context_action,
+    monitor_from_raw, order_monitors, widget_menu_entries,
 };
 use opentaskbar_core::i18n as loc;
 use opentaskbar_core::settings::DockSettings;
@@ -399,6 +399,19 @@ fn fullscreen_hides_only_while_it_is_the_top_window_on_its_monitor() {
     // No fullscreen window on this monitor, or none at all.
     assert!(!top_is_fullscreen(&[(false, true), (false, false)]));
     assert!(!top_is_fullscreen(&[]));
+}
+
+#[test]
+fn fullscreen_hides_the_dock_only_while_it_owns_the_foreground() {
+    const GAME: u32 = 4242;
+    const OTHER: u32 = 9001;
+    // Game in front: suppress the dock.
+    assert!(fullscreen_suppresses_dock(GAME, GAME));
+    // Alt-tabbed to another app (or to the desktop/start menu): keep it visible.
+    assert!(!fullscreen_suppresses_dock(GAME, OTHER));
+    // No fullscreen window was found, or the foreground is unknown.
+    assert!(!fullscreen_suppresses_dock(0, OTHER));
+    assert!(!fullscreen_suppresses_dock(GAME, 0));
 }
 
 #[test]

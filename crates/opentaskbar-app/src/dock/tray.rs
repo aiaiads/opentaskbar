@@ -1213,40 +1213,45 @@ pub(super) fn open_background_apps_flyout(
         let Some((_, Some(app), _)) = rows.get(index) else {
             return false;
         };
-        let (native_commands, native_items) =
-            remap_native_menu_entries(menu::native_app_menu_entries(app.hwnd));
-
-        // A row inside the flyout is not on the dock pill: `None` keeps this
-        // menu cursor-anchored next to the row that was right-clicked. Capture
-        // the click point synchronously (the cursor has not moved yet while
-        // this WM_RBUTTONUP handler runs) so the menu cannot drift to a later
-        // cursor position after the modal loop starts.
+        // A row inside the flyout is not on the dock pill: the native menu is
+        // cursor-anchored next to the row that was right-clicked. Capture the
+        // click point synchronously (the cursor has not moved yet while this
+        // WM_RBUTTONUP handler runs) so the menu cannot drift afterwards.
         let mut click_point = POINT { x: 0, y: 0 };
         // SAFETY: `click_point` is a valid out parameter for the system cursor API.
         unsafe { GetCursorPos(&mut click_point) };
 
-        match app_row_menu(!native_items.is_empty()) {
-            AppRowMenu::Native => {
-                show_row_native_menu(
-                    owner_hwnd,
-                    is_dark,
-                    settings,
-                    click_point,
-                    app,
-                    &native_commands,
-                    native_items,
-                );
-            }
-            AppRowMenu::None => {
-                // No Win32 menu: ask Qt and Electron/Chromium apps to show
-                // their own tray menu; anything else opens nothing (never
-                // OpenTaskBar's own menu).
-                if app.pid != 0 {
-                    let _ = post_qt_tray_context_menu(app.pid);
-                }
-                let _ = post_electron_tray_menu(&app.exe_path);
-            }
+        // 1) The app's own Windows Jump List (the menu shown for its taskbar
+        // button) in a native Win32 menu.
+        if crate::platform::win32::show_app_jump_list_menu(
+            owner_hwnd,
+            (app.hwnd != 0).then_some(app.hwnd),
+            &app.exe_path,
+            click_point,
+        ) {
+            return false;
         }
+
+        // 2) Fall back to the window's own Win32 menu, then its tray menu.
+        // Anything else opens nothing (never OpenTaskBar's own menu).
+        let (native_commands, native_items) =
+            remap_native_menu_entries(menu::native_app_menu_entries(app.hwnd));
+        if let AppRowMenu::Native = app_row_menu(!native_items.is_empty()) {
+            show_row_native_menu(
+                owner_hwnd,
+                is_dark,
+                settings,
+                click_point,
+                app,
+                &native_commands,
+                native_items,
+            );
+            return false;
+        }
+        if app.pid != 0 {
+            let _ = post_qt_tray_context_menu(app.pid);
+        }
+        let _ = post_electron_tray_menu(&app.exe_path);
         false
     };
 

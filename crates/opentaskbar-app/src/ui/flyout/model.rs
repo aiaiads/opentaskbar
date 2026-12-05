@@ -12,6 +12,9 @@ pub const TIMER_DISMISS: usize = 2;
 /// Live widget tick. Deliberately distinct from animation/dismiss so a data
 /// refresh can never start (or cancel) the close animation.
 pub const TIMER_LIVE: usize = 3;
+/// Deferred focus-loss close: gives a Win+Shift+S / Snipping Tool overlay time
+/// to become the foreground window so the flyout stays visible in the capture.
+pub const TIMER_BLUR_CLOSE: usize = 4;
 /// One second matches the clock's second hand, the stopwatch/countdown display,
 /// stats sampling and the network speed-test progress (no sub-second repaint).
 pub const LIVE_TICK_MS: u32 = 1000;
