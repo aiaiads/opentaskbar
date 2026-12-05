@@ -42,4 +42,5 @@ pub mod icon_cache {
 
 pub mod theme_packs;
 pub mod update;
+pub mod volume_watch;
 pub mod win32;
