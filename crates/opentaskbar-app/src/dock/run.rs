@@ -61,6 +61,8 @@ pub(crate) fn foreground_monitor_or_cursor_fallback() -> usize {
 pub(crate) const WM_APP_WIN_SLOT: u32 = WM_APP + 0x23;
 /// Posted by `win_key_hook` when Dynamic Island intercepts hardware volume keys.
 pub(crate) const WM_APP_VOLUME_KEY: u32 = WM_APP + 0x24;
+/// An app set, changed or cleared its taskbar overlay badge (`taskbar_overlay`).
+pub(crate) const WM_APP_OVERLAY_ICONS: u32 = WM_APP + 0x29;
 pub(crate) const VOLUME_KEY_MUTE: usize = 0;
 pub(crate) const VOLUME_KEY_UP: usize = 1;
 pub(crate) const VOLUME_KEY_DOWN: usize = 2;
@@ -787,6 +789,23 @@ pub unsafe extern "system" fn notification_alert_hook(
     });
 }
 
+/// Asks every dock to repaint its badges after an app overlay changed. Runs on the overlay
+/// tap thread, so it reads the process-wide dock list and only posts.
+fn post_overlay_icons_changed() {
+    let hwnds = {
+        let guard = ACTIVE_DOCK_HWNDS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        collect_live_dock_hwnds(&guard)
+    };
+    for hwnd in hwnds {
+        // SAFETY: posting to a dock window; a destroyed window only makes it fail.
+        unsafe {
+            let _ = PostMessageW(hwnd as HWND, WM_APP_OVERLAY_ICONS, 0, 0);
+        }
+    }
+}
+
 pub fn install_notification_alert_hook() -> HANDLE {
     unsafe {
         SetWinEventHook(
@@ -1015,6 +1034,14 @@ pub fn run(mut settings: DockSettings) {
     // flyout (natively light-dismissing it and granting SetForegroundWindow
     // permission), while returning MA_NOACTIVATE for all ordinary clicks.
     let ex_style = WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOREDIRECTIONBITMAP;
+    // Outlives dock rebuilds so app overlays set earlier survive a display change; dropped
+    // when `run` returns, before `end_replacement` brings the native taskbar back.
+    let _overlay_tap =
+        crate::platform::taskbar_overlay::OverlayIconTap::start(post_overlay_icons_changed)
+            .inspect_err(|err| {
+                opentaskbar_core::log::warn(format!("App overlay badges unavailable: {err}"));
+            })
+            .ok();
 
     loop {
         let startup_t0 = Instant::now();

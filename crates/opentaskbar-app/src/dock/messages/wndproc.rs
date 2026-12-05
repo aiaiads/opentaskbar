@@ -617,6 +617,12 @@ pub unsafe extern "system" fn wnd_proc(
             state.handle_volume_key(wparam);
             0
         }
+        WM_APP_OVERLAY_ICONS => {
+            if !state.is_suspended() {
+                state.update_visuals();
+            }
+            0
+        }
         WM_APP_SETTINGS_RELOAD => {
             // Idle half: save + reload only once per coalesced request.
             state.flush_deferred_settings_reload();
