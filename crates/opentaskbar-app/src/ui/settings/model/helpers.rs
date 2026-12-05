@@ -326,6 +326,7 @@ pub const WIDGET_GLYPHS: &[(&str, &str)] = &[
     ("todo", "\u{E8FB}"),
     ("filedrop", "\u{E8B7}"),
     ("clipboardhistory", "\u{E8C8}"),
+    ("currency", "\u{E8C7}"),
 ];
 pub const AI_USAGE_GLYPH: &str = "\u{E99A}";
 pub const FALLBACK_WIDGET_GLYPH: &str = "\u{F246}";

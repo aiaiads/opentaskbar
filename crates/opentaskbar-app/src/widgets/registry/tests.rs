@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn builtin_registry_metadata_is_well_formed() {
-    assert_eq!(BUILTINS.iter().filter(|widget| widget.catalog).count(), 28);
+    assert_eq!(BUILTINS.iter().filter(|widget| widget.catalog).count(), 29);
     let categories: std::collections::HashSet<_> = BUILTINS
         .iter()
         .filter(|w| w.catalog)
@@ -65,10 +65,12 @@ fn shell_helpers_keep_old_visibility_rules() {
     assert!(widget_has_flyout("todo"));
     assert!(widget_has_flyout("filedrop"));
     assert!(widget_has_flyout("clipboardhistory"));
+    assert!(widget_has_flyout("currency"));
     assert!(descriptor_has_settings("quicknotes"));
     assert!(descriptor_has_settings("todo"));
     assert!(descriptor_has_settings("filedrop"));
     assert!(descriptor_has_settings("clipboardhistory"));
+    assert!(descriptor_has_settings("currency"));
     assert!(WidgetOption::for_id("stacks").is_none());
     // Case-insensitive + canonical lookup through the one shared helper.
     assert_eq!(descriptor_for("Clock").unwrap().id, "clock");
@@ -80,8 +82,10 @@ fn shell_helpers_keep_old_visibility_rules() {
     assert!(descriptor_has_settings("Clock"));
     assert!(!descriptor_has_settings("Dns"));
     assert!(widget_has_inline_settings("Stats"));
+    assert!(widget_has_inline_settings("currency"));
     assert!(!widget_has_inline_settings("Countdown"));
     assert_eq!(category_i18n_key("AI Quotas"), "WidgetCategoryAi");
+    assert_eq!(category_i18n_key("Finance"), "WidgetCategoryFinance");
 }
 
 #[test]

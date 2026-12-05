@@ -687,6 +687,51 @@ impl DockSettings {
         self.set_extra_bool("ShelfConfirmClear", enabled);
     }
 
+    // ---- Currency reference widget ----
+
+    pub fn currency_base(&self) -> String {
+        self.currency_code("CurrencyBase", "USD")
+    }
+
+    pub fn set_currency_base(&mut self, code: String) {
+        self.set_currency_code("CurrencyBase", &code);
+    }
+
+    pub fn currency_quote(&self) -> String {
+        self.currency_code("CurrencyQuote", "TRY")
+    }
+
+    pub fn set_currency_quote(&mut self, code: String) {
+        self.set_currency_code("CurrencyQuote", &code);
+    }
+
+    pub fn currency_refresh_minutes(&self) -> u32 {
+        self.extra_u32_clamped("CurrencyRefreshMinutes", 30, 15, 120)
+    }
+
+    pub fn set_currency_refresh_minutes(&mut self, minutes: u32) {
+        self.set_extra_u32_clamped("CurrencyRefreshMinutes", minutes, 15, 120);
+    }
+
+    pub fn currency_show_change(&self) -> bool {
+        self.extra_bool("CurrencyShowChange", true)
+    }
+
+    pub fn set_currency_show_change(&mut self, enabled: bool) {
+        self.set_extra_bool("CurrencyShowChange", enabled);
+    }
+
+    fn currency_code(&self, key: &str, default: &str) -> String {
+        self.extra_str(key).map_or_else(
+            || default.to_owned(),
+            |value| normalized_currency_code(value).unwrap_or_default(),
+        )
+    }
+
+    fn set_currency_code(&mut self, key: &str, value: &str) {
+        self.set_extra_string(key, normalized_currency_code(value).unwrap_or_default());
+    }
+
     // ---- N3 Clipboard History ----
 
     pub fn clipboard_history_enabled(&self) -> bool {
@@ -1112,6 +1157,12 @@ impl DockSettings {
             self.enabled_widgets.retain(|w| !is_same(w));
         }
     }
+}
+
+fn normalized_currency_code(value: &str) -> Option<String> {
+    let code = value.trim();
+    (code.len() == 3 && code.bytes().all(|byte| byte.is_ascii_alphabetic()))
+        .then(|| code.to_ascii_uppercase())
 }
 
 fn valid_clipboard_executable_name(name: &str) -> bool {

@@ -64,6 +64,21 @@ impl SettingsView {
                 *condition = loc::t("WeatherClear");
                 *today_range = Some("18° / 24°".to_owned());
             }
+            WidgetChipSpec::Currency {
+                rate,
+                change,
+                change_positive,
+                status,
+                ..
+            } if rate.is_none() => {
+                sample = true;
+                *rate = Some("42.50".to_owned());
+                if self.settings.currency_show_change() {
+                    *change = Some("+0.32%".to_owned());
+                    *change_positive = true;
+                }
+                *status = loc::t("CurrencyAvailable");
+            }
             WidgetChipSpec::BatteryLiquid {
                 present,
                 percent,
@@ -425,6 +440,34 @@ impl SettingsView {
                     }
                     chip(row)
                 }
+            }
+            WidgetChipSpec::Currency {
+                pair,
+                rate,
+                change,
+                change_positive,
+                status,
+                stale: _,
+            } => {
+                let mut content =
+                    vcol(0.0).child(txt_w(10.0, gpui::FontWeight::SEMIBOLD, sub, pair));
+                if let Some(rate) = rate {
+                    content = content.child(
+                        hrow(5.0)
+                            .child(txt_w(13.0, gpui::FontWeight::BOLD, fg, rate))
+                            .when_some(change, |row, change| {
+                                let color = if change_positive {
+                                    crate::design::gpui_rgba(pal.success, 0xff)
+                                } else {
+                                    crate::design::gpui_rgba(pal.warning, 0xff)
+                                };
+                                row.child(txt(9.0, color, change))
+                            }),
+                    );
+                } else {
+                    content = content.child(txt(10.0, sub, status));
+                }
+                chip(content)
             }
             WidgetChipSpec::Prayer {
                 available,

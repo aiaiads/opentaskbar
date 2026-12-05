@@ -459,6 +459,17 @@ impl WidgetRuntime {
                     today_range: (!formatted_range.is_empty()).then_some(formatted_range),
                 }
             }
+            "currency" => {
+                let display = currency_display_from_shared(&self.currency, settings);
+                WidgetChipSpec::Currency {
+                    pair: display.pair,
+                    rate: display.rate,
+                    change: display.change,
+                    change_positive: display.change_positive,
+                    stale: display.stale,
+                    status: loc::t(display.status_key),
+                }
+            }
             "dayprogress" => {
                 let (day, _, _, left) = day_progress_metrics();
                 let left_suffix = loc::t_fmt("WidgetDurationHour", &[&left.to_string()]);
@@ -1004,6 +1015,21 @@ impl WidgetRuntime {
                     loc::t_fmt("WeatherTooltip", &[&settings.weather_city])
                 }
             }
+            "currency" => {
+                let display = currency_display_from_shared(&self.currency, settings);
+                let freshness = if display.stale {
+                    format!(" · {}", loc::t(display.status_key))
+                } else {
+                    String::new()
+                };
+                match (display.rate, display.change) {
+                    (Some(rate), Some(change)) => {
+                        format!("{} · {rate} · {change}{freshness}", display.pair)
+                    }
+                    (Some(rate), None) => format!("{} · {rate}{freshness}", display.pair),
+                    (None, _) => format!("{} · {}", display.pair, loc::t(display.status_key)),
+                }
+            }
             "stats" => {
                 let history = self.stats.cpu_history.as_vec();
                 let avg = if history.is_empty() {
@@ -1288,9 +1314,11 @@ impl WidgetRuntime {
                 launch("ms-settings:bluetooth");
                 DirectClickOutcome::Handled
             }
-            "clock" | "audio" | "weather" | "dayprogress" | "stats" | "netspeed" | "storage"
-            | "keyboard" | "stacks" | "groups" | "clipboard" | "clipboardhistory" | "shelf"
-            | "todo" | "quicknotes" | "filedrop" | "prayer" => DirectClickOutcome::OpenFlyout,
+            "clock" | "audio" | "weather" | "currency" | "dayprogress" | "stats" | "netspeed"
+            | "storage" | "keyboard" | "stacks" | "groups" | "clipboard" | "clipboardhistory"
+            | "shelf" | "todo" | "quicknotes" | "filedrop" | "prayer" => {
+                DirectClickOutcome::OpenFlyout
+            }
             _ => DirectClickOutcome::Handled,
         }
     }
@@ -1353,6 +1381,16 @@ impl WidgetRuntime {
                 telemetry::refresh_weather(&self.weather, &settings.weather_city, true);
                 self.weather_retry_at =
                     Some(Instant::now() + std::time::Duration::from_secs(30 * 60));
+                true
+            }
+            "currency" => {
+                telemetry::refresh_currency(
+                    &self.currency,
+                    &settings.currency_base(),
+                    &settings.currency_quote(),
+                    settings.currency_refresh_minutes(),
+                    true,
+                );
                 true
             }
             "prayer" => self.request_prayer_manual_refresh(settings),

@@ -242,6 +242,15 @@ pub enum WidgetChipSpec {
         condition: String,
         today_range: Option<String>,
     },
+    /// ECB reference exchange rate with its quote pair and optional publication change.
+    Currency {
+        pair: String,
+        rate: Option<String>,
+        change: Option<String>,
+        change_positive: bool,
+        stale: bool,
+        status: String,
+    },
     /// `PrayerWidget.cs`: atmospheric 6-period dock chip (leading crescent, next prayer
     /// name + local time, muted countdown) or the neutral unconfigured/fetching/failed
     /// state. `period` tints the dock chrome fill/border/motif; Dynamic Island chrome
@@ -526,6 +535,23 @@ impl WidgetChipSpec {
                 if !available {
                     out.push(line("WidgetDetailStatus", loc::t("SystemDataUnavailable")));
                 }
+                out
+            }
+            Self::Currency {
+                pair,
+                rate,
+                change,
+                status,
+                ..
+            } => {
+                let mut out = vec![line("CurrencyPair", pair.clone())];
+                if let Some(rate) = rate {
+                    out.push(line("CurrencyRate", rate.clone()));
+                }
+                if let Some(change) = change {
+                    out.push(line("CurrencyChange", change.clone()));
+                }
+                out.push(line("WidgetDetailStatus", status.clone()));
                 out
             }
             Self::Prayer {

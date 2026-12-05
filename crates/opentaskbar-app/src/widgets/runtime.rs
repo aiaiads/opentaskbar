@@ -227,6 +227,7 @@ const REL_AUDIO: u64 = 1 << 6;
 const REL_KEYBOARD: u64 = 1 << 7;
 const REL_AI_USAGE: u64 = 1 << 8;
 const REL_PRAYER: u64 = 1 << 9;
+const REL_CURRENCY: u64 = 1 << 10;
 
 impl WidgetRuntime {
     /// Monotonic seconds on the media timeline clock.
@@ -571,6 +572,7 @@ impl WidgetRuntime {
             (REL_AUDIO, "audio"),
             (REL_KEYBOARD, "keyboard"),
             (REL_PRAYER, "prayer"),
+            (REL_CURRENCY, "currency"),
         ] {
             if settings.is_widget_enabled(id) {
                 mask |= bit;
@@ -624,6 +626,13 @@ impl WidgetRuntime {
             self.weather_fail_count = 0;
             self.weather_retry_at = None;
             self.weather_width = weather_width_dips(false);
+        }
+        if released & REL_CURRENCY != 0 {
+            let mut cache = self
+                .currency
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            telemetry::clear_currency_cache(&mut cache);
         }
         if released & REL_BLUETOOTH_BATTERY != 0 {
             *self
@@ -1013,6 +1022,15 @@ impl WidgetRuntime {
                     Some(now + std::time::Duration::from_secs(120))
                 };
             }
+        }
+        if settings.is_widget_enabled("currency") {
+            telemetry::refresh_currency(
+                &self.currency,
+                &settings.currency_base(),
+                &settings.currency_quote(),
+                settings.currency_refresh_minutes(),
+                false,
+            );
         }
         if let Some(key) = self.prayer_key(settings)
             && let Some(now_sec) = telemetry::now_unix_sec()

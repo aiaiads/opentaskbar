@@ -23,7 +23,7 @@ const LANGS: &[&str] = &[
     "ru-RU", "tr-TR", "uk-UA", "zh-CN",
 ];
 
-const EXPECTED_KEY_COUNT: usize = 2107;
+const EXPECTED_KEY_COUNT: usize = 2133;
 
 const C3_NEW_KEYS: &[&str] = &[
     // Window picker and magnification labels.
@@ -125,6 +125,11 @@ const C3_NEW_KEYS: &[&str] = &[
     // OLED and display care.
     "SectionDisplayCare",
     "SurfaceTrueBlack",
+    "WidgetCategoryFinance",
+    "WidgetCurrency",
+    "CurrencyPairDescription",
+    "CurrencyReferenceOnly",
+    "CurrencyLoading",
     "OledReduceGlow",
     "OledReduceGlowHelp",
     "BurnInShift",

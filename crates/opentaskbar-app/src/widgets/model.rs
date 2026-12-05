@@ -140,6 +140,7 @@ pub struct WidgetRuntime {
     pub(crate) weather_last_city: String,
     pub(crate) weather_fail_count: u32,
     pub(crate) weather_retry_at: Option<Instant>,
+    pub(crate) currency: Arc<Mutex<telemetry::CurrencyCache>>,
     /// Enabled Prayer widget state. The struct itself is tiny; its contents stay
     /// `None`/default until the widget is enabled and configured, so no thread,
     /// timer, cache read or allocation happens before that.
@@ -301,6 +302,7 @@ impl WidgetRuntime {
             weather_last_city: String::new(),
             weather_fail_count: 0,
             weather_retry_at: None,
+            currency: Arc::new(Mutex::new(telemetry::CurrencyCache::default())),
             prayer: std::sync::LazyLock::new(Default::default),
             prayer_live_update: std::sync::LazyLock::new(Default::default),
             prayer_last_key: None,

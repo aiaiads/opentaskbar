@@ -630,6 +630,12 @@ pub enum FlyoutBlock {
         series: Vec<(String, Vec<f32>)>,
         accent: Rgb,
     },
+    /// Single series with fixed-position gaps, used when dates without a publication must remain visible.
+    HistoryChart {
+        label: String,
+        points: Vec<Option<f32>>,
+        accent: Rgb,
+    },
     /// Cover art / country flag. `pixels` (premultiplied BGRA, e.g. SMTC artwork) wins over
     /// `path`; `glyph` is a Segoe Fluent Icons code point used when neither can be drawn.
     /// `size_dips` is the square size; `centered` places it in the middle of the content width.

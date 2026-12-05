@@ -78,6 +78,7 @@ const RULES: &[(&str, &[&str])] = &[
             "Notification",
             "Prayer",
             "QuickNotes",
+            "Currency",
             "LocalWidget",
             "TodoProgress",
             "TodoEmpty",
@@ -175,6 +176,7 @@ mod tests {
         assert_eq!(category_for("PrayerFajr"), "widgets");
         assert_eq!(path_for("PrayerMethodLabel"), "widgets.PrayerMethodLabel");
         assert_eq!(path_for("QuickNotesEmpty"), "widgets.QuickNotesEmpty");
+        assert_eq!(path_for("CurrencyFetchedAt"), "widgets.CurrencyFetchedAt");
         assert_eq!(path_for("TodoProgress"), "widgets.TodoProgress");
         assert_eq!(path_for("LocalWidgetRetry"), "widgets.LocalWidgetRetry");
         assert_eq!(category_for("MiddleClickClose"), "dock");
