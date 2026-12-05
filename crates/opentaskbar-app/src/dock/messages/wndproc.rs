@@ -902,6 +902,7 @@ pub unsafe extern "system" fn wnd_proc(
             if state.refresh_widgets() {
                 state.update_visuals();
             }
+            state.sync_clock_second_timer();
             state.display_care_tick();
             let wants_widget_anim =
                 (effective_animations_enabled(
@@ -921,6 +922,17 @@ pub unsafe extern "system" fn wnd_proc(
                     let _ = KillTimer(hwnd, TIMER_WIDGET_ANIM);
                 }
             }
+            0
+        }
+        WM_TIMER if wparam == TIMER_CLOCK_SECOND => {
+            if !state.is_suspended()
+                && !dynamic_island::is_modal_flyout_active()
+                && let Some(index) = state.seconds_clock_index()
+                && state.paint_dock_widget_chip(index)
+            {
+                state.update_visuals();
+            }
+            state.sync_clock_second_timer();
             0
         }
         WM_TIMER if wparam == TIMER_WIDGET_ANIM => {
