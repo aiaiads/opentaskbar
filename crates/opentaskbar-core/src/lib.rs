@@ -17,6 +17,7 @@ pub mod dynamic_island;
 pub mod hotkey;
 pub mod i18n;
 pub mod json;
+pub mod local_widget_data;
 pub mod log;
 pub mod paths;
 pub mod placement;

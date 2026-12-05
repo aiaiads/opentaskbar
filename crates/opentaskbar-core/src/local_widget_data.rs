@@ -1,0 +1,319 @@
+//! Bounded local records for widgets that own user content.
+
+use std::collections::HashSet;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Read, Write};
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+pub const MAX_QUICK_NOTES: usize = 200;
+pub const MAX_TODO_TASKS: usize = 500;
+pub const MAX_TITLE_CHARS: usize = 160;
+pub const MAX_NOTE_BODY_CHARS: usize = 10_000;
+const SCHEMA_VERSION: u32 = 1;
+const MAX_DATA_BYTES: u64 = 4 * 1024 * 1024;
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+pub struct QuickNote {
+    pub id: u64,
+    pub title: String,
+    pub body: String,
+    pub pinned: bool,
+    pub updated_at_unix_ms: u64,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+pub struct TodoTask {
+    pub id: u64,
+    pub title: String,
+    pub completed: bool,
+    pub created_at_unix_ms: u64,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(default)]
+pub struct LocalWidgetData {
+    schema_version: u32,
+    next_id: u64,
+    notes: Vec<QuickNote>,
+    tasks: Vec<TodoTask>,
+}
+
+impl Default for LocalWidgetData {
+    fn default() -> Self {
+        Self {
+            schema_version: SCHEMA_VERSION,
+            next_id: 1,
+            notes: Vec::new(),
+            tasks: Vec::new(),
+        }
+    }
+}
+
+impl LocalWidgetData {
+    #[must_use]
+    pub fn notes(&self) -> &[QuickNote] {
+        &self.notes
+    }
+
+    #[must_use]
+    pub fn tasks(&self) -> &[TodoTask] {
+        &self.tasks
+    }
+
+    pub fn add_note(
+        &mut self,
+        title: String,
+        body: String,
+        updated_at_unix_ms: u64,
+    ) -> io::Result<u64> {
+        let title = valid_title(title)?;
+        if body.chars().count() > MAX_NOTE_BODY_CHARS {
+            return Err(invalid_input("note body exceeds the supported length"));
+        }
+        if self.notes.len() >= MAX_QUICK_NOTES {
+            return Err(invalid_input("the quick note limit has been reached"));
+        }
+        let id = self.allocate_id()?;
+        self.notes.push(QuickNote {
+            id,
+            title,
+            body,
+            pinned: false,
+            updated_at_unix_ms,
+        });
+        Ok(id)
+    }
+
+    pub fn update_note(
+        &mut self,
+        id: u64,
+        title: String,
+        body: String,
+        updated_at_unix_ms: u64,
+    ) -> io::Result<()> {
+        let title = valid_title(title)?;
+        if body.chars().count() > MAX_NOTE_BODY_CHARS {
+            return Err(invalid_input("note body exceeds the supported length"));
+        }
+        let Some(note) = self.notes.iter_mut().find(|note| note.id == id) else {
+            return Err(io::Error::new(io::ErrorKind::NotFound, "note not found"));
+        };
+        note.title = title;
+        note.body = body;
+        note.updated_at_unix_ms = updated_at_unix_ms;
+        Ok(())
+    }
+
+    pub fn set_note_pinned(&mut self, id: u64, pinned: bool) -> io::Result<()> {
+        if !self.notes.iter().any(|note| note.id == id) {
+            return Err(io::Error::new(io::ErrorKind::NotFound, "note not found"));
+        }
+        if pinned {
+            for note in &mut self.notes {
+                note.pinned = note.id == id;
+            }
+        } else if let Some(note) = self.notes.iter_mut().find(|note| note.id == id) {
+            note.pinned = false;
+        }
+        Ok(())
+    }
+
+    pub fn delete_note(&mut self, id: u64) -> io::Result<()> {
+        remove_record(&mut self.notes, id, "note")
+    }
+
+    pub fn add_task(&mut self, title: String, created_at_unix_ms: u64) -> io::Result<u64> {
+        let title = valid_title(title)?;
+        if self.tasks.len() >= MAX_TODO_TASKS {
+            return Err(invalid_input("the todo task limit has been reached"));
+        }
+        let id = self.allocate_id()?;
+        self.tasks.push(TodoTask {
+            id,
+            title,
+            completed: false,
+            created_at_unix_ms,
+        });
+        Ok(id)
+    }
+
+    pub fn set_task_completed(&mut self, id: u64, completed: bool) -> io::Result<()> {
+        let Some(task) = self.tasks.iter_mut().find(|task| task.id == id) else {
+            return Err(io::Error::new(io::ErrorKind::NotFound, "task not found"));
+        };
+        task.completed = completed;
+        Ok(())
+    }
+
+    pub fn delete_task(&mut self, id: u64) -> io::Result<()> {
+        remove_record(&mut self.tasks, id, "task")
+    }
+
+    fn allocate_id(&mut self) -> io::Result<u64> {
+        let id = self.next_id;
+        self.next_id = id
+            .checked_add(1)
+            .ok_or_else(|| invalid_input("local record identifier space is exhausted"))?;
+        Ok(id)
+    }
+
+    fn validate(&self) -> io::Result<()> {
+        if self.schema_version != SCHEMA_VERSION {
+            return Err(invalid_data("unsupported local widget data version"));
+        }
+        if self.notes.len() > MAX_QUICK_NOTES || self.tasks.len() > MAX_TODO_TASKS {
+            return Err(invalid_data("local widget data exceeds record limits"));
+        }
+        let mut ids = HashSet::with_capacity(self.notes.len() + self.tasks.len());
+        let mut max_id = 0;
+        let mut pinned_count = 0;
+        for note in &self.notes {
+            validate_record_id(note.id, &mut ids, &mut max_id)?;
+            validate_title(&note.title).map_err(invalid_data)?;
+            if note.body.chars().count() > MAX_NOTE_BODY_CHARS {
+                return Err(invalid_data("note body exceeds the supported length"));
+            }
+            pinned_count += usize::from(note.pinned);
+        }
+        for task in &self.tasks {
+            validate_record_id(task.id, &mut ids, &mut max_id)?;
+            validate_title(&task.title).map_err(invalid_data)?;
+        }
+        if pinned_count > 1 {
+            return Err(invalid_data("local widget data has multiple pinned notes"));
+        }
+        if self.next_id <= max_id {
+            return Err(invalid_data(
+                "local widget data has an invalid next identifier",
+            ));
+        }
+        Ok(())
+    }
+}
+
+pub fn load_local_widget_data() -> io::Result<LocalWidgetData> {
+    load_from(&crate::paths::local_widget_data_path())
+}
+
+pub fn load_from(path: &Path) -> io::Result<LocalWidgetData> {
+    let mut file = match File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Ok(LocalWidgetData::default());
+        }
+        Err(error) => return Err(error),
+    };
+    let mut bytes = Vec::new();
+    Read::by_ref(&mut file)
+        .take(MAX_DATA_BYTES + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_DATA_BYTES {
+        return Err(invalid_data(
+            "local widget data file exceeds the supported size",
+        ));
+    }
+    let data: LocalWidgetData = serde_json::from_slice(&bytes)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+    data.validate()?;
+    Ok(data)
+}
+
+pub fn save_to(path: &Path, data: &LocalWidgetData) -> io::Result<()> {
+    data.validate()?;
+    let serialized = serde_json::to_vec_pretty(data)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+    if serialized.len() as u64 > MAX_DATA_BYTES {
+        return Err(invalid_input(
+            "local widget data exceeds the supported size",
+        ));
+    }
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let tmp = crate::settings::unique_settings_tmp(path);
+    let result = (|| {
+        let mut file = OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        file.write_all(&serialized)?;
+        file.sync_all()?;
+        drop(file);
+        crate::settings::replace_file_with_retry(&tmp, path)
+    })();
+    if result.is_err() {
+        drop(fs::remove_file(&tmp));
+    }
+    result
+}
+
+pub fn save_local_widget_data(data: &LocalWidgetData) -> io::Result<()> {
+    save_to(&crate::paths::local_widget_data_path(), data)
+}
+
+fn valid_title(title: String) -> io::Result<String> {
+    let title = title.trim().to_owned();
+    validate_title(&title).map_err(invalid_input)?;
+    Ok(title)
+}
+
+fn validate_title(title: &str) -> Result<(), &'static str> {
+    if title.trim().is_empty() {
+        return Err("title cannot be empty");
+    }
+    if title.chars().count() > MAX_TITLE_CHARS {
+        return Err("title exceeds the supported length");
+    }
+    Ok(())
+}
+
+fn validate_record_id(id: u64, ids: &mut HashSet<u64>, max_id: &mut u64) -> io::Result<()> {
+    if id == 0 || !ids.insert(id) {
+        return Err(invalid_data(
+            "local widget data has a duplicate or invalid identifier",
+        ));
+    }
+    *max_id = (*max_id).max(id);
+    Ok(())
+}
+
+fn remove_record<T>(records: &mut Vec<T>, id: u64, kind: &str) -> io::Result<()>
+where
+    T: HasId,
+{
+    let Some(index) = records.iter().position(|record| record.id() == id) else {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("{kind} not found"),
+        ));
+    };
+    records.remove(index);
+    Ok(())
+}
+
+trait HasId {
+    fn id(&self) -> u64;
+}
+
+impl HasId for QuickNote {
+    fn id(&self) -> u64 {
+        self.id
+    }
+}
+
+impl HasId for TodoTask {
+    fn id(&self) -> u64 {
+        self.id
+    }
+}
+
+fn invalid_input(message: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, message)
+}
+
+fn invalid_data(message: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, message)
+}
+
+#[cfg(test)]
+#[path = "../tests/unit/local_widget_data_tests.rs"]
+mod tests;
