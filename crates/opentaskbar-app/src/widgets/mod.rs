@@ -1,7 +1,7 @@
 //! Unified widget registry, runtime state, and reference parity `DockFlyout` builders.
 //!
 //! Built-in catalog categories:
-//! - `Time & Weather`    (5): `clock`, `weather`, `dayprogress`, `stopwatch`, `countdown`
+//! - `Time & Weather`    (6): `clock`, `prayer`, `weather`, `dayprogress`, `stopwatch`, `countdown`
 //! - `System & Hardware` (5): `stats`, `netspeed`, `battery`, `bluetoothbattery`, `storage`
 //! - `AI Quotas`         (7): `aiusage_claude`, `aiusage_codex`,
 //!   `aiusage_opencode`, `aiusage_copilot`, `aiusage_deepseek`,
