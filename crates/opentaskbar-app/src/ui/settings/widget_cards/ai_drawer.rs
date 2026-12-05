@@ -38,6 +38,26 @@ impl SettingsView {
         }
     }
 
+    /// Advisory local key-shape warning. It never includes the entered key and does not
+    /// authenticate anything; the connection test is the real provider check.
+    fn ai_key_format_warning(check: &widgets::telemetry::AiApiKeyCheck) -> Option<String> {
+        match check.shape {
+            widgets::telemetry::AiApiKeyShape::UnexpectedPrefix => Some(loc::t_fmt(
+                "AiUsageKeyFormatUnexpectedPrefix",
+                &[check.expected_prefix.unwrap_or("—")],
+            )),
+            widgets::telemetry::AiApiKeyShape::UnexpectedFormat => {
+                Some(loc::t("AiUsageKeyFormatUnexpectedFormat"))
+            }
+            widgets::telemetry::AiApiKeyShape::InvalidCharacters => {
+                Some(loc::t("AiUsageKeyFormatInvalidCharacters"))
+            }
+            widgets::telemetry::AiApiKeyShape::Empty
+            | widgets::telemetry::AiApiKeyShape::Recognized
+            | widgets::telemetry::AiApiKeyShape::Unverified => None,
+        }
+    }
+
     /// Account, sign-in (Cursor PKCE / CLI), DPAPI API key, and connection-test rows
     /// rendered on the dedicated `SettingsPage::AiAccounts` page.
     pub(crate) fn render_ai_provider_account_rows(
@@ -52,6 +72,35 @@ impl SettingsView {
         let probe = widgets::telemetry::ai_auth_probe(wid);
         let is_testing = self.ai_testing.contains(wid);
 
+        // Only a CLI/OAuth session can carry trustworthy local account identity. Env and
+        // DPAPI API-key sources deliberately show no identity.
+        let identity = if matches!(
+            probe.source,
+            AiAuthSource::CliFile | AiAuthSource::GhKeyring | AiAuthSource::CursorPkce
+        ) {
+            widgets::telemetry::ai_account_identity(wid)
+        } else {
+            widgets::telemetry::AiAccountIdentity::default()
+        };
+        let email_revealed = self.ai_revealed_emails.contains(wid);
+        let has_identity_email = identity.email.is_some();
+        let identity_text = {
+            let mut parts = Vec::new();
+            if let Some(email) = identity.email.as_deref() {
+                parts.push(if email_revealed {
+                    email.to_owned()
+                } else {
+                    widgets::telemetry::mask_email(email)
+                });
+            } else if let Some(account) = identity.account.as_deref() {
+                parts.push(account.to_owned());
+            }
+            if let Some(plan) = identity.plan.as_deref().filter(|plan| !plan.is_empty()) {
+                parts.push(plan.to_owned());
+            }
+            parts.join(" · ")
+        };
+
         let status_label = Self::ai_provider_status_label(&probe);
 
         let mut status_controls = div()
@@ -62,6 +111,24 @@ impl SettingsView {
             .gap(px(6.0));
         if probe.has_token || probe.env_override {
             status_controls = status_controls.child(badge(t, status_label, true));
+        }
+        if has_identity_email {
+            status_controls = status_controls.child(button(
+                SharedString::from(format!("ai-reveal-email-{wid}")),
+                t,
+                loc::t(if email_revealed {
+                    "AiUsageAccountHideEmail"
+                } else {
+                    "AiUsageAccountShowEmail"
+                }),
+                ButtonVariant::Secondary,
+                cx.listener(move |this, _, _, cx| {
+                    if !this.ai_revealed_emails.remove(wid) {
+                        this.ai_revealed_emails.insert(wid);
+                    }
+                    cx.notify();
+                }),
+            ));
         }
         status_controls = status_controls.child(button_with_state(
             SharedString::from(format!("ai-test-{wid}")),
@@ -105,12 +172,22 @@ impl SettingsView {
         let is_first_provider = widgets::telemetry::AI_PROVIDERS
             .first()
             .is_some_and(|first| first.id == wid);
-        let account_row = setting_row(
-            t,
-            Some("\u{E99A}"),
-            loc::t("AiUsageAccountLabel"),
-            status_controls,
-        );
+        let account_row = if identity_text.is_empty() {
+            setting_row(
+                t,
+                Some("\u{E99A}"),
+                loc::t("AiUsageAccountLabel"),
+                status_controls,
+            )
+        } else {
+            setting_row_desc(
+                t,
+                Some("\u{E99A}"),
+                loc::t("AiUsageAccountLabel"),
+                identity_text,
+                status_controls,
+            )
+        };
         rows.push(if is_first_provider {
             self.mark_target("SettingDescAiUsageAccount", t, account_row)
                 .into_any_element()
@@ -164,6 +241,7 @@ impl SettingsView {
                         this.settings.extra.remove("CursorAuthToken");
                         this.ai_status = loc::t("AiCursorNotSignedIn");
                         this.ai_test_status.remove(wid);
+                        this.ai_revealed_emails.remove(wid);
                         this.save_immediately(cx);
                         return;
                     }
@@ -181,6 +259,7 @@ impl SettingsView {
                                 view.settings.extra.remove("CursorAuthToken");
                                 view.ai_status = loc::t("AiCursorSignedIn");
                                 view.ai_test_status.remove(wid);
+                                view.ai_revealed_emails.remove(wid);
                                 view.save_immediately(cx);
                             } else {
                                 view.ai_status = loc::t("AiUsageCursorSignInTimedOut");
@@ -285,6 +364,11 @@ impl SettingsView {
                 .unwrap_or("");
             let is_focused = focus_handle.is_focused(window);
             let has_input = !raw_buf.trim().is_empty();
+            let format_warning = if has_input && !probe.env_override {
+                Self::ai_key_format_warning(&widgets::telemetry::ai_api_key_check(wid, raw_buf))
+            } else {
+                None
+            };
 
             let input_display = if !raw_buf.is_empty() {
                 let masked = "•".repeat(raw_buf.chars().count());
@@ -430,7 +514,15 @@ impl SettingsView {
                     }),
                 ));
 
-            let api_key_row = if probe.env_override && !probe.env_var_hint.is_empty() {
+            let api_key_row = if let Some(warning) = format_warning {
+                setting_row_desc(
+                    t,
+                    Some("\u{E8D7}"),
+                    loc::t("AiUsageApiKeyLabel"),
+                    warning,
+                    key_controls,
+                )
+            } else if probe.env_override && !probe.env_var_hint.is_empty() {
                 setting_row_desc(
                     t,
                     Some("\u{E8D7}"),

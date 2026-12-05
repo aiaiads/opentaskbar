@@ -152,6 +152,7 @@ impl SettingsView {
             ai_secret_focus,
             ai_test_status: HashMap::new(),
             ai_testing: HashSet::new(),
+            ai_revealed_emails: HashSet::new(),
             saved_settings: settings.clone(),
             settings,
             widget_runtime,
