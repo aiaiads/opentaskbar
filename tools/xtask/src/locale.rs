@@ -14,7 +14,7 @@ const LANGS: [&str; 14] = [
     "ru-RU", "tr-TR", "uk-UA", "zh-CN",
 ];
 const EXPECTED_REFERENCE_KEYS: usize = 1046;
-const EXPECTED_RUST_KEYS: usize = 2036;
+const EXPECTED_RUST_KEYS: usize = 2065;
 
 const REQUIRED: &[&str] = &[
     "HudNumLockOn",
@@ -141,6 +141,36 @@ const REQUIRED: &[&str] = &[
     "IslandGapLabel",
     "ThemePresetLiquidGlass2",
     "ThemePresetSimplyTransparent",
+    // Local Quick Notes and Todo widgets.
+    "WidgetQuickNotes",
+    "QuickNotesCountOne",
+    "QuickNotesCountMany",
+    "QuickNotesNew",
+    "QuickNotesTitle",
+    "QuickNotesBody",
+    "QuickNotesDeleteConfirm",
+    "QuickNotesPinned",
+    "QuickNotesRecent",
+    "QuickNotesPin",
+    "QuickNotesUnpin",
+    "QuickNotesEmpty",
+    "QuickNotesDiscardConfirm",
+    "QuickNotesDraftRestored",
+    "QuickNotesDraftUnsaved",
+    "QuickNotesShowTitle",
+    "QuickNotesShowTitleDescription",
+    "QuickNotesDiscard",
+    "TodoProgress",
+    "TodoEmpty",
+    "TodoSelected",
+    "TodoCompleted",
+    "TodoMarkComplete",
+    "TodoMarkIncomplete",
+    "TodoDeleteConfirm",
+    "LocalWidgetDataError",
+    "LocalWidgetDataSaveError",
+    "LocalWidgetInputInvalid",
+    "LocalWidgetRetry",
 ];
 
 /// High-visibility labels that are already translated everywhere and must

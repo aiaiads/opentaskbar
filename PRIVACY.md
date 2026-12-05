@@ -1,6 +1,6 @@
 # Privacy Policy — OpenTaskbar
 
-Last updated: 2026-11-27
+Last updated: 2026-12-05
 
 OpenTaskbar is an open-source desktop dock and taskbar utility for Windows, built entirely in Rust. Privacy-respecting defaults are the rule: nothing is collected, sold or transmitted to the developer.
 
@@ -9,6 +9,7 @@ OpenTaskbar is an open-source desktop dock and taskbar utility for Windows, buil
 Preferences, pinned apps, widget settings, profiles, themes and diagnostics stay on your device in the shared folder `%LOCALAPPDATA%\OpenTaskbar\`:
 
 - `settings.json` preferences and pins; unknown keys are preserved on save and unreadable files are backed up before defaults are restored.
+- `widget-data.json` local Quick Notes, recoverable note drafts and Todo tasks. These records stay on the device and are not sent to OpenTaskbar services.
 - `log.txt` diagnostics (rotated to `log.old.txt`).
 - `Themes\` theme packs, `rust-cache\icon-cache\` extracted icons, and local caches such as `country-city-cache.json` and `wireless-battery-cache.json`.
 - `secrets\*.bin` encrypted provider credentials, protected with Windows DPAPI and app-specific entropy.

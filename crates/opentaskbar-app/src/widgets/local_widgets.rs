@@ -1,0 +1,551 @@
+use std::io;
+use std::path::PathBuf;
+
+use opentaskbar_core::i18n as loc;
+use opentaskbar_core::local_widget_data::{
+    LocalWidgetData, QuickNote, QuickNoteDraft, TodoTask, load_from, save_to,
+};
+
+use crate::ui::flyout::{BarTone, FlyoutBlock, FlyoutSpec};
+
+pub(crate) const NOTE_NEW_ID: u32 = 1;
+pub(crate) const NOTE_TITLE_ID: u32 = 2;
+pub(crate) const NOTE_BODY_ID: u32 = 3;
+pub(crate) const NOTE_SAVE_ID: u32 = 4;
+pub(crate) const NOTE_PIN_ID: u32 = 5;
+pub(crate) const NOTE_DELETE_ID: u32 = 6;
+pub(crate) const NOTE_CONFIRM_DELETE_ID: u32 = 7;
+pub(crate) const NOTE_CANCEL_DELETE_ID: u32 = 8;
+pub(crate) const NOTE_RETRY_ID: u32 = 9;
+pub(crate) const NOTE_DISCARD_ID: u32 = 10;
+pub(crate) const NOTE_CONFIRM_DISCARD_ID: u32 = 11;
+pub(crate) const NOTE_CANCEL_DISCARD_ID: u32 = 12;
+pub(crate) const NOTE_ROW_BASE: u32 = 100;
+pub(crate) const TASK_ADD_ID: u32 = 1;
+pub(crate) const TASK_COMPLETE_ID: u32 = 2;
+pub(crate) const TASK_DELETE_ID: u32 = 3;
+pub(crate) const TASK_CONFIRM_DELETE_ID: u32 = 4;
+pub(crate) const TASK_CANCEL_DELETE_ID: u32 = 5;
+pub(crate) const TASK_RETRY_ID: u32 = 6;
+pub(crate) const TASK_ROW_BASE: u32 = 1_000;
+
+#[derive(Default)]
+enum StoreState {
+    #[default]
+    NotLoaded,
+    Ready(LocalWidgetData),
+    Failed,
+}
+
+pub(crate) struct LocalWidgetStore {
+    path: PathBuf,
+    state: StoreState,
+}
+
+impl Default for LocalWidgetStore {
+    fn default() -> Self {
+        Self::at(opentaskbar_core::paths::local_widget_data_path())
+    }
+}
+
+impl LocalWidgetStore {
+    fn at(path: PathBuf) -> Self {
+        Self {
+            path,
+            state: StoreState::NotLoaded,
+        }
+    }
+
+    pub(crate) fn ensure_loaded(&mut self) {
+        if !matches!(self.state, StoreState::NotLoaded) {
+            return;
+        }
+        match load_from(&self.path) {
+            Ok(data) => self.state = StoreState::Ready(data),
+            Err(error) => {
+                log_store_failure("load", &error);
+                self.state = StoreState::Failed;
+            }
+        }
+    }
+
+    pub(crate) fn retry(&mut self) {
+        self.state = StoreState::NotLoaded;
+        self.ensure_loaded();
+    }
+
+    pub(crate) fn unload(&mut self) {
+        self.state = StoreState::NotLoaded;
+    }
+
+    pub(crate) fn data(&self) -> Option<&LocalWidgetData> {
+        match &self.state {
+            StoreState::Ready(data) => Some(data),
+            StoreState::NotLoaded | StoreState::Failed => None,
+        }
+    }
+
+    pub(crate) fn failed(&self) -> bool {
+        matches!(self.state, StoreState::Failed)
+    }
+
+    pub(crate) fn transact<T>(
+        &mut self,
+        update: impl FnOnce(&mut LocalWidgetData) -> io::Result<T>,
+    ) -> io::Result<T> {
+        self.ensure_loaded();
+        let StoreState::Ready(current) = &self.state else {
+            return Err(io::Error::other("local widget data is unavailable"));
+        };
+        let mut next = current.clone();
+        let result = update(&mut next)?;
+        if let Err(error) = save_to(&self.path, &next) {
+            log_store_failure("save", &error);
+            return Err(error);
+        }
+        self.state = StoreState::Ready(next);
+        Ok(result)
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct QuickNotesView {
+    pub selected_id: Option<u64>,
+    pub creating: bool,
+    pub title: String,
+    pub body: String,
+    pub dirty: bool,
+    pub confirm_delete_id: Option<u64>,
+    pub confirm_discard: bool,
+    pub message_key: Option<&'static str>,
+}
+
+#[derive(Default)]
+pub(crate) struct TodoView {
+    pub selected_id: Option<u64>,
+    pub confirm_delete_id: Option<u64>,
+    pub message_key: Option<&'static str>,
+}
+
+pub(crate) fn quick_notes_spec(
+    store: &LocalWidgetStore,
+    view: &QuickNotesView,
+    is_dark: bool,
+) -> FlyoutSpec {
+    if store.failed() {
+        return failed_store_spec("WidgetQuickNotes", NOTE_RETRY_ID);
+    }
+    let data = store.data();
+    let notes = data.map(ordered_notes).unwrap_or_default();
+    let count = notes.len();
+    let count_label = localized_count(count, "QuickNotesCountOne", "QuickNotesCountMany");
+    let mut blocks = vec![FlyoutBlock::HeroHeader {
+        glyph: 0xE70B,
+        glyph_color: crate::design::active_palette(is_dark).widget_accent,
+        title: loc::t("WidgetQuickNotes"),
+        subtitle: Some(count_label),
+        right_value: None,
+    }];
+    blocks.push(FlyoutBlock::ButtonBar(vec![(
+        NOTE_NEW_ID,
+        loc::t("QuickNotesNew"),
+        true,
+    )]));
+
+    let selected = view
+        .selected_id
+        .and_then(|id| notes.iter().find(|note| note.id == id).copied());
+    if view.creating || selected.is_some() {
+        blocks.push(FlyoutBlock::Separator);
+        blocks.push(FlyoutBlock::TextInput {
+            id: NOTE_TITLE_ID,
+            label: loc::t("QuickNotesTitle"),
+            value: view.title.clone(),
+            numeric: false,
+            min: 0.0,
+            max: 0.0,
+        });
+        blocks.push(FlyoutBlock::TextArea {
+            id: NOTE_BODY_ID,
+            label: loc::t("QuickNotesBody"),
+            value: view.body.clone(),
+            max_chars: opentaskbar_core::local_widget_data::MAX_NOTE_BODY_CHARS,
+        });
+        if view.confirm_discard {
+            blocks.push(FlyoutBlock::Note(loc::t("QuickNotesDiscardConfirm")));
+            blocks.push(FlyoutBlock::ButtonBar(vec![
+                (NOTE_CONFIRM_DISCARD_ID, loc::t("QuickNotesDiscard"), true),
+                (NOTE_CANCEL_DISCARD_ID, loc::t("Cancel"), false),
+            ]));
+        } else if let Some(delete_id) = view.confirm_delete_id {
+            if let Some(note) = notes.iter().find(|note| note.id == delete_id) {
+                blocks.push(FlyoutBlock::Note(loc::t_fmt(
+                    "QuickNotesDeleteConfirm",
+                    &[&note.title],
+                )));
+                blocks.push(FlyoutBlock::ButtonBar(vec![
+                    (NOTE_CONFIRM_DELETE_ID, loc::t("ThemePackDelete"), true),
+                    (NOTE_CANCEL_DELETE_ID, loc::t("Cancel"), false),
+                ]));
+            }
+        } else if view.dirty {
+            blocks.push(FlyoutBlock::ButtonBar(vec![
+                (NOTE_SAVE_ID, loc::t("AiUsageApiKeySave"), true),
+                (NOTE_DISCARD_ID, loc::t("QuickNotesDiscard"), false),
+            ]));
+        } else if selected.is_some() {
+            blocks.push(FlyoutBlock::ButtonBar(vec![
+                (NOTE_SAVE_ID, loc::t("AiUsageApiKeySave"), true),
+                (
+                    NOTE_PIN_ID,
+                    loc::t(if selected.is_some_and(|note| note.pinned) {
+                        "QuickNotesUnpin"
+                    } else {
+                        "QuickNotesPin"
+                    }),
+                    false,
+                ),
+                (NOTE_DELETE_ID, loc::t("ThemePackDelete"), false),
+            ]));
+        } else {
+            blocks.push(FlyoutBlock::ButtonBar(vec![(
+                NOTE_SAVE_ID,
+                loc::t("AiUsageApiKeySave"),
+                true,
+            )]));
+        }
+        if let Some(key) = view.message_key {
+            blocks.push(FlyoutBlock::Note(loc::t(key)));
+        }
+    } else if notes.is_empty() {
+        blocks.push(FlyoutBlock::Note(loc::t("QuickNotesEmpty")));
+    }
+
+    if !notes.is_empty() {
+        blocks.push(FlyoutBlock::Separator);
+        blocks.push(FlyoutBlock::Note(loc::t("QuickNotesRecent")));
+        for (index, note) in notes.iter().enumerate() {
+            if Some(note.id) == view.selected_id {
+                continue;
+            }
+            let subtitle = if note.body.is_empty() {
+                None
+            } else {
+                Some(note_preview(&note.body))
+            };
+            blocks.push(FlyoutBlock::ActionRow {
+                id: NOTE_ROW_BASE + index as u32,
+                title: note.title.clone(),
+                subtitle,
+                badge: note.pinned.then(|| loc::t("QuickNotesPinned")),
+                icon: None,
+                destructive: false,
+            });
+        }
+    }
+    FlyoutSpec {
+        atmosphere: None,
+        title: String::new(),
+        subtitle: None,
+        width_dips: 352.0,
+        blocks,
+    }
+}
+
+pub(crate) fn todo_spec(store: &LocalWidgetStore, view: &TodoView, is_dark: bool) -> FlyoutSpec {
+    if store.failed() {
+        return failed_store_spec("WidgetTodo", TASK_RETRY_ID);
+    }
+    let tasks = store.data().map(ordered_tasks).unwrap_or_default();
+    let total = tasks.len();
+    let completed = tasks.iter().filter(|task| task.completed).count();
+    let count_label = localized_count(total, "TodoTaskCountOne", "TodoTaskCountMany");
+    let mut blocks = vec![FlyoutBlock::HeroHeader {
+        glyph: 0xE8FB,
+        glyph_color: crate::design::active_palette(is_dark).widget_accent,
+        title: loc::t("WidgetTodo"),
+        subtitle: Some(count_label),
+        right_value: Some(if total == 0 {
+            String::new()
+        } else {
+            format!("{completed}/{total}")
+        }),
+    }];
+    if total > 0 {
+        blocks.push(FlyoutBlock::ProgressBar {
+            label: loc::t("TodoProgress"),
+            value_text: format!("{completed}/{total}"),
+            ratio: completed as f32 / total as f32,
+            tone: BarTone::Accent,
+        });
+    }
+    blocks.push(FlyoutBlock::TextInput {
+        id: TASK_ADD_ID,
+        label: loc::t("TodoAddPlaceholder"),
+        value: String::new(),
+        numeric: false,
+        min: 0.0,
+        max: 0.0,
+    });
+
+    if tasks.is_empty() {
+        blocks.push(FlyoutBlock::Note(loc::t("TodoEmpty")));
+    } else {
+        blocks.push(FlyoutBlock::Separator);
+        for (index, task) in tasks.iter().enumerate() {
+            let selected = Some(task.id) == view.selected_id;
+            blocks.push(FlyoutBlock::ActionRow {
+                id: TASK_ROW_BASE + index as u32,
+                title: task.title.clone(),
+                subtitle: Some(loc::t(if selected {
+                    "TodoSelected"
+                } else if task.completed {
+                    "TodoCompleted"
+                } else {
+                    "TodoMarkComplete"
+                })),
+                badge: task.completed.then(|| loc::t("TodoCompleted")),
+                icon: None,
+                destructive: false,
+            });
+        }
+        if let Some(task) = view
+            .selected_id
+            .and_then(|id| tasks.iter().find(|task| task.id == id).copied())
+        {
+            if let Some(delete_id) = view.confirm_delete_id {
+                if delete_id == task.id {
+                    blocks.push(FlyoutBlock::Note(loc::t_fmt(
+                        "TodoDeleteConfirm",
+                        &[&task.title],
+                    )));
+                    blocks.push(FlyoutBlock::ButtonBar(vec![
+                        (TASK_CONFIRM_DELETE_ID, loc::t("ThemePackDelete"), true),
+                        (TASK_CANCEL_DELETE_ID, loc::t("Cancel"), false),
+                    ]));
+                }
+            } else {
+                blocks.push(FlyoutBlock::ButtonBar(vec![
+                    (
+                        TASK_COMPLETE_ID,
+                        loc::t(if task.completed {
+                            "TodoMarkIncomplete"
+                        } else {
+                            "TodoMarkComplete"
+                        }),
+                        true,
+                    ),
+                    (TASK_DELETE_ID, loc::t("ThemePackDelete"), false),
+                ]));
+            }
+        }
+    }
+    if let Some(key) = view.message_key {
+        blocks.push(FlyoutBlock::Note(loc::t(key)));
+    }
+    FlyoutSpec {
+        atmosphere: None,
+        title: String::new(),
+        subtitle: None,
+        width_dips: 352.0,
+        blocks,
+    }
+}
+
+pub(crate) fn ordered_notes(data: &LocalWidgetData) -> Vec<&QuickNote> {
+    let mut notes: Vec<_> = data.notes().iter().collect();
+    notes.sort_by(|left, right| {
+        right
+            .pinned
+            .cmp(&left.pinned)
+            .then_with(|| right.updated_at_unix_ms.cmp(&left.updated_at_unix_ms))
+            .then_with(|| right.id.cmp(&left.id))
+    });
+    notes
+}
+
+pub(crate) fn ordered_tasks(data: &LocalWidgetData) -> Vec<&TodoTask> {
+    let mut tasks: Vec<_> = data.tasks().iter().collect();
+    tasks.sort_by(|left, right| {
+        left.completed
+            .cmp(&right.completed)
+            .then_with(|| left.created_at_unix_ms.cmp(&right.created_at_unix_ms))
+            .then_with(|| left.id.cmp(&right.id))
+    });
+    tasks
+}
+
+pub(crate) fn local_widget_chip_text(
+    store: &LocalWidgetStore,
+    widget_id: &str,
+    show_note_title: bool,
+) -> (String, String, bool) {
+    if store.failed() {
+        return ("!".to_owned(), loc::t("LocalWidgetDataError"), true);
+    }
+    let Some(data) = store.data() else {
+        return ("—".to_owned(), loc::t("WidgetDetailStatus"), false);
+    };
+    match widget_id {
+        "quicknotes" => {
+            let notes = ordered_notes(data);
+            if show_note_title && let Some(pinned) = notes.iter().find(|note| note.pinned) {
+                (
+                    short_label(&pinned.title, 18),
+                    localized_count(notes.len(), "QuickNotesCountOne", "QuickNotesCountMany"),
+                    false,
+                )
+            } else if notes.is_empty() {
+                ("—".to_owned(), loc::t("QuickNotesEmpty"), false)
+            } else {
+                (
+                    notes.len().to_string(),
+                    localized_count(notes.len(), "QuickNotesCountOne", "QuickNotesCountMany"),
+                    false,
+                )
+            }
+        }
+        "todo" => {
+            let tasks = data.tasks();
+            if tasks.is_empty() {
+                ("—".to_owned(), loc::t("TodoEmpty"), false)
+            } else {
+                let completed = tasks.iter().filter(|task| task.completed).count();
+                (
+                    format!("{completed}/{}", tasks.len()),
+                    loc::t("WidgetTodo"),
+                    false,
+                )
+            }
+        }
+        _ => ("—".to_owned(), String::new(), false),
+    }
+}
+
+pub(crate) fn default_note_id(store: &LocalWidgetStore) -> Option<u64> {
+    ordered_notes(store.data()?).first().map(|note| note.id)
+}
+
+pub(crate) fn default_task_id(store: &LocalWidgetStore) -> Option<u64> {
+    ordered_tasks(store.data()?).first().map(|task| task.id)
+}
+
+pub(crate) fn select_note(store: &LocalWidgetStore, view: &mut QuickNotesView, id: u64) {
+    if let Some(note) = store
+        .data()
+        .and_then(|data| data.notes().iter().find(|note| note.id == id))
+    {
+        view.selected_id = Some(id);
+        view.creating = false;
+        view.title.clone_from(&note.title);
+        view.body.clone_from(&note.body);
+        view.confirm_delete_id = None;
+        view.confirm_discard = false;
+        view.dirty = false;
+        view.message_key = None;
+    }
+}
+
+pub(crate) fn restore_note_draft(store: &LocalWidgetStore, view: &mut QuickNotesView) {
+    let Some(draft) = store.data().and_then(LocalWidgetData::quick_note_draft) else {
+        if let Some(id) = default_note_id(store) {
+            select_note(store, view, id);
+        }
+        return;
+    };
+    view.selected_id = draft.note_id;
+    view.creating = draft.note_id.is_none();
+    view.title.clone_from(&draft.title);
+    view.body.clone_from(&draft.body);
+    view.dirty = true;
+    view.message_key = Some("QuickNotesDraftRestored");
+}
+
+pub(crate) fn persist_note_draft(
+    store: &mut LocalWidgetStore,
+    view: &QuickNotesView,
+) -> io::Result<()> {
+    let already_saved = store
+        .data()
+        .and_then(LocalWidgetData::quick_note_draft)
+        .is_some_and(|draft| {
+            draft.note_id == view.selected_id
+                && draft.title == view.title
+                && draft.body == view.body
+        });
+    if already_saved {
+        return Ok(());
+    }
+    store.transact(|data| {
+        data.set_quick_note_draft(QuickNoteDraft {
+            note_id: view.selected_id,
+            title: view.title.clone(),
+            body: view.body.clone(),
+            updated_at_unix_ms: current_unix_millis(),
+        })
+    })
+}
+
+pub(crate) fn current_unix_millis() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |duration| {
+            duration.as_millis().min(u128::from(u64::MAX)) as u64
+        })
+}
+
+pub(crate) fn error_key(error: &io::Error) -> &'static str {
+    if error.kind() == io::ErrorKind::InvalidInput {
+        "LocalWidgetInputInvalid"
+    } else {
+        "LocalWidgetDataSaveError"
+    }
+}
+
+fn failed_store_spec(title_key: &str, retry_id: u32) -> FlyoutSpec {
+    FlyoutSpec {
+        atmosphere: None,
+        title: loc::t(title_key),
+        subtitle: None,
+        width_dips: 320.0,
+        blocks: vec![
+            FlyoutBlock::Note(loc::t("LocalWidgetDataError")),
+            FlyoutBlock::ButtonBar(vec![(retry_id, loc::t("LocalWidgetRetry"), true)]),
+        ],
+    }
+}
+
+fn localized_count(count: usize, one_key: &str, many_key: &str) -> String {
+    if count == 1 {
+        loc::t(one_key)
+    } else {
+        loc::t_fmt(many_key, &[&count.to_string()])
+    }
+}
+
+fn note_preview(body: &str) -> String {
+    let mut preview: String = body.chars().take(180).collect();
+    if body.chars().count() > 180 {
+        preview.push('…');
+    }
+    preview
+}
+
+fn short_label(text: &str, max_chars: usize) -> String {
+    let mut value: String = text.chars().take(max_chars).collect();
+    if text.chars().count() > max_chars {
+        value.push('…');
+    }
+    value
+}
+
+fn log_store_failure(operation: &str, error: &io::Error) {
+    opentaskbar_core::log::error(format!(
+        "local widget data {operation} failed ({})",
+        error.kind()
+    ));
+}
+
+#[cfg(test)]
+#[path = "local_widgets_tests.rs"]
+mod tests;

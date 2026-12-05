@@ -1,6 +1,6 @@
 //! Shared reference parity `DockFlyout` window rendered with Slate Neutral + Aurora design tokens.
 //!
-//! Used across Background Apps (System Tray), Folder Stacks, App Groups, and all 23 Dock Widgets.
+//! Used across Background Apps (System Tray), Folder Stacks, App Groups, and the catalog widgets.
 //! Supports:
 //! - Exact `DockFlyout.cs` visuals (`#252B37` dark / `#FFFFFF` light, `14px` padding, 190ms ease-out)
 //! - In-place live interactive updates (`show_flyout_live`) for Calendar month/year navigation,
@@ -46,8 +46,8 @@ use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetKeyState, ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT,
-    TrackMouseEvent, VK_BACK, VK_DELETE, VK_DOWN, VK_ESCAPE, VK_LBUTTON, VK_LEFT, VK_MBUTTON,
-    VK_RBUTTON, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
+    TrackMouseEvent, VK_BACK, VK_CONTROL, VK_DELETE, VK_DOWN, VK_ESCAPE, VK_LBUTTON, VK_LEFT,
+    VK_MBUTTON, VK_RBUTTON, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
@@ -106,6 +106,7 @@ mod spec;
 
 pub use self::input::*;
 pub use self::layout::*;
+pub(crate) use self::layout::{paragraph_height_px, text_area_height_px};
 pub use self::model::*;
 pub use self::render::*;
 pub use self::spec::*;

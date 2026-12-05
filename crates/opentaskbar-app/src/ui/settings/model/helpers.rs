@@ -322,6 +322,8 @@ pub const WIDGET_GLYPHS: &[(&str, &str)] = &[
     ("keyboard", "\u{E765}"),
     ("focus", "\u{E7C8}"),
     ("screenshot", "\u{E8FE}"),
+    ("quicknotes", "\u{E70B}"),
+    ("todo", "\u{E8FB}"),
 ];
 pub const AI_USAGE_GLYPH: &str = "\u{E99A}";
 pub const FALLBACK_WIDGET_GLYPH: &str = "\u{F246}";

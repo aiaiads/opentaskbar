@@ -38,6 +38,13 @@ fn note_and_task_mutations_round_trip_atomically() {
     .expect("existing note should update");
     data.set_note_pinned(note_id, true)
         .expect("existing note should pin");
+    data.set_quick_note_draft(QuickNoteDraft {
+        note_id: Some(note_id),
+        title: "Release checklist".to_owned(),
+        body: "unsaved revision".to_owned(),
+        updated_at_unix_ms: 14,
+    })
+    .expect("valid draft should be retained for recovery");
     let task_id = data
         .add_task("Review the release".to_owned(), 14)
         .expect("valid task should be accepted");
@@ -48,6 +55,7 @@ fn note_and_task_mutations_round_trip_atomically() {
     let loaded = load_from(&path).expect("saved data should load");
     assert_eq!(loaded, data);
     assert!(loaded.notes()[0].pinned);
+    assert_eq!(loaded.quick_note_draft().unwrap().body, "unsaved revision");
     assert!(loaded.tasks()[0].completed);
 
     let _ = fs::remove_dir_all(path.parent().expect("temp file parent"));

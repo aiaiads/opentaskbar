@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn builtin_registry_metadata_is_well_formed() {
-    assert_eq!(BUILTINS.iter().filter(|widget| widget.catalog).count(), 24);
+    assert_eq!(BUILTINS.iter().filter(|widget| widget.catalog).count(), 26);
     let categories: std::collections::HashSet<_> = BUILTINS
         .iter()
         .filter(|w| w.catalog)
@@ -61,6 +61,10 @@ fn shell_helpers_keep_old_visibility_rules() {
     assert!(!WidgetOption::for_id("netspeed").unwrap().has_settings);
     assert!(WidgetOption::for_id("weather").unwrap().live_preview);
     assert!(widget_descriptor("stacks").is_some_and(|d| !d.catalog && d.dock_descriptor));
+    assert!(widget_has_flyout("quicknotes"));
+    assert!(widget_has_flyout("todo"));
+    assert!(descriptor_has_settings("quicknotes"));
+    assert!(descriptor_has_settings("todo"));
     assert!(WidgetOption::for_id("stacks").is_none());
     // Case-insensitive + canonical lookup through the one shared helper.
     assert_eq!(descriptor_for("Clock").unwrap().id, "clock");

@@ -23,7 +23,7 @@ const LANGS: &[&str] = &[
     "ru-RU", "tr-TR", "uk-UA", "zh-CN",
 ];
 
-const EXPECTED_KEY_COUNT: usize = 2036;
+const EXPECTED_KEY_COUNT: usize = 2065;
 
 const C3_NEW_KEYS: &[&str] = &[
     // Window picker and magnification labels.
@@ -406,6 +406,35 @@ fn new_widget_keys_and_weekdays_resolve_in_every_catalog() {
             "WidgetDevicePhone",
             "WidgetDetailRemaining",
             "WidgetLyrics",
+            "WidgetQuickNotes",
+            "QuickNotesCountOne",
+            "QuickNotesCountMany",
+            "QuickNotesNew",
+            "QuickNotesTitle",
+            "QuickNotesBody",
+            "QuickNotesDeleteConfirm",
+            "QuickNotesPinned",
+            "QuickNotesRecent",
+            "QuickNotesPin",
+            "QuickNotesUnpin",
+            "QuickNotesEmpty",
+            "QuickNotesDiscardConfirm",
+            "QuickNotesDraftRestored",
+            "QuickNotesDraftUnsaved",
+            "QuickNotesShowTitle",
+            "QuickNotesShowTitleDescription",
+            "QuickNotesDiscard",
+            "TodoProgress",
+            "TodoEmpty",
+            "TodoSelected",
+            "TodoCompleted",
+            "TodoMarkComplete",
+            "TodoMarkIncomplete",
+            "TodoDeleteConfirm",
+            "LocalWidgetDataError",
+            "LocalWidgetDataSaveError",
+            "LocalWidgetInputInvalid",
+            "LocalWidgetRetry",
             "WidgetDurationHour",
             "WidgetDurationDayHour",
             "WidgetWeekdayShortSun",

@@ -1345,11 +1345,20 @@ fn canonicalize_placements_preserves_recent_alias_updates() {
 }
 
 #[test]
-fn retired_agent_monitor_id_is_not_a_supported_widget() {
-    assert_eq!(SUPPORTED_WIDGET_IDS.len(), 26);
-    assert_eq!(CATALOG_WIDGET_COUNT, 24);
+fn local_productivity_widgets_are_supported_and_retired_ids_stay_rejected() {
+    assert_eq!(SUPPORTED_WIDGET_IDS.len(), 28);
+    assert_eq!(CATALOG_WIDGET_COUNT, 26);
 
-    for retired in ["Clipboard", "FileShelf", "Todo", "AiAgents", "agents"] {
+    for id in ["QuickNotes", "Todo"] {
+        assert!(is_supported_widget_id(id), "{id}");
+    }
+    assert_eq!(
+        canonical_builtin_widget_id("quicknotes"),
+        Some("QuickNotes")
+    );
+    assert_eq!(canonical_builtin_widget_id("todo"), Some("Todo"));
+
+    for retired in ["Clipboard", "FileShelf", "Tasks", "AiAgents", "agents"] {
         assert!(!is_supported_widget_id(retired), "{retired}");
     }
 }

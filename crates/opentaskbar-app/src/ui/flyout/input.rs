@@ -168,14 +168,26 @@ impl FlyoutState<'_> {
     pub(crate) fn apply_live_spec(&mut self, next: FlyoutSpec) {
         if let Some((editing, _)) = &self.editing {
             for block in &next.blocks {
-                if let FlyoutBlock::TextInput { id, value, .. } = block
-                    && *id == *editing
-                    && let Some(previous) = self.spec.blocks.iter_mut().find_map(|b| match b {
-                        FlyoutBlock::TextInput { id: old, value, .. } if old == editing => {
-                            Some(value)
-                        }
-                        _ => None,
-                    })
+                let next_value = match block {
+                    FlyoutBlock::TextInput { id, value, .. }
+                    | FlyoutBlock::TextArea { id, value, .. }
+                        if *id == *editing =>
+                    {
+                        Some(value)
+                    }
+                    _ => None,
+                };
+                if let Some(value) = next_value
+                    && let Some(previous) =
+                        self.spec.blocks.iter_mut().find_map(|block| match block {
+                            FlyoutBlock::TextInput { id, value, .. }
+                            | FlyoutBlock::TextArea { id, value, .. }
+                                if id == editing =>
+                            {
+                                Some(value)
+                            }
+                            _ => None,
+                        })
                     && previous != value
                 {
                     previous.clone_from(value);
@@ -310,6 +322,7 @@ impl FlyoutState<'_> {
     pub(crate) fn begin_editing(&mut self, id: u32) {
         let initial = self.spec.blocks.iter().find_map(|block| match block {
             FlyoutBlock::TextInput { id: bid, value, .. } if *bid == id => Some(value.clone()),
+            FlyoutBlock::TextArea { id: bid, value, .. } if *bid == id => Some(value.clone()),
             _ => None,
         });
         if let Some(value) = initial {
@@ -336,13 +349,69 @@ impl FlyoutState<'_> {
                 FlyoutBlock::TextInput { id: bid, numeric: true, .. } if *bid == id
             )
         });
+        let max_chars = self
+            .spec
+            .blocks
+            .iter()
+            .find_map(|block| match block {
+                FlyoutBlock::TextArea {
+                    id: bid, max_chars, ..
+                } if *bid == id => Some(*max_chars),
+                _ => None,
+            })
+            .unwrap_or(MAX_TEXT_CHARS);
         let changed = self
             .editing
             .as_mut()
-            .is_some_and(|(_, buf)| push_char(buf, ch, numeric, MAX_TEXT_CHARS));
+            .is_some_and(|(_, buf)| push_char(buf, ch, numeric, max_chars));
         if changed {
             unsafe { InvalidateRect(self.hwnd, std::ptr::null(), 0) };
+            self.notify_text_area_change();
         }
+    }
+
+    pub(crate) fn editing_newline(&mut self) {
+        let Some(id) = self.editing.as_ref().map(|(id, _)| *id) else {
+            return;
+        };
+        let max_chars = self.spec.blocks.iter().find_map(|block| match block {
+            FlyoutBlock::TextArea {
+                id: bid, max_chars, ..
+            } if *bid == id => Some(*max_chars),
+            _ => None,
+        });
+        if let Some(max_chars) = max_chars
+            && let Some((_, buffer)) = self.editing.as_mut()
+            && buffer.chars().count() < max_chars
+        {
+            buffer.push('\n');
+            unsafe { InvalidateRect(self.hwnd, std::ptr::null(), 0) };
+            self.notify_text_area_change();
+        }
+    }
+
+    fn notify_text_area_change(&mut self) {
+        let Some((id, text)) = self.editing.as_ref() else {
+            return;
+        };
+        if !self.spec.blocks.iter().any(
+            |block| matches!(block, FlyoutBlock::TextArea { id: area_id, .. } if area_id == id),
+        ) {
+            return;
+        }
+        let id = *id;
+        let text = text.clone();
+        self.dispatch_live(LiveEvent::TextChange { id, text });
+    }
+
+    fn editing_is_multiline(&self) -> bool {
+        let Some(id) = self.editing.as_ref().map(|(id, _)| *id) else {
+            return false;
+        };
+        self.spec
+            .blocks
+            .iter()
+            .any(|block| matches!(block, FlyoutBlock::TextArea { id: bid, .. } if *bid == id))
     }
 
     /// Backspace in the active C2 `TextInput` editor.
@@ -351,6 +420,7 @@ impl FlyoutState<'_> {
             && buf.pop().is_some()
         {
             unsafe { InvalidateRect(self.hwnd, std::ptr::null(), 0) };
+            self.notify_text_area_change();
         }
     }
 
@@ -361,6 +431,7 @@ impl FlyoutState<'_> {
         {
             buf.clear();
             unsafe { InvalidateRect(self.hwnd, std::ptr::null(), 0) };
+            self.notify_text_area_change();
         }
     }
 
@@ -932,6 +1003,12 @@ pub unsafe extern "system" fn flyout_wnd_proc(
         }
         WM_KEYDOWN if state.editing.is_some() && !state.closing => {
             match wparam as u16 {
+                VK_RETURN
+                    if state.editing_is_multiline()
+                        && unsafe { GetKeyState(VK_CONTROL as i32) } >= 0 =>
+                {
+                    state.editing_newline();
+                }
                 VK_RETURN => state.commit_editing(),
                 VK_ESCAPE => state.cancel_editing(),
                 VK_BACK => state.editing_backspace(),

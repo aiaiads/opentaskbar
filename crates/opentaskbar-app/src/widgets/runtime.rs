@@ -833,6 +833,14 @@ impl WidgetRuntime {
         let now = self.last_tick;
         self.sync_lazy_subsystems(settings);
 
+        if settings.is_widget_enabled("quicknotes") || settings.is_widget_enabled("todo") {
+            if let Ok(mut store) = self.local_widget_store.lock() {
+                store.ensure_loaded();
+            }
+        } else if let Ok(mut store) = self.local_widget_store.lock() {
+            store.unload();
+        }
+
         let need_media = settings.is_widget_enabled("media");
         let need_drives = settings.is_widget_enabled("storage");
         let need_keyboard = settings.is_widget_enabled("keyboard");
