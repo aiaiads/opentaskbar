@@ -25,9 +25,10 @@ use windows_sys::Win32::System::Threading::{
     TerminateProcess,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GetCursorPos, GetWindowLongPtrW, GetWindowThreadProcessId, IsIconic,
-    IsWindowVisible, MB_ICONWARNING, MB_OK, MessageBoxW, PostMessageW, SW_RESTORE, SW_SHOW,
-    SetForegroundWindow, ShowWindow, WM_CLOSE, WS_EX_TOOLWINDOW,
+    AllowSetForegroundWindow, FindWindowExW, GWL_EXSTYLE, GetCursorPos, GetWindowLongPtrW,
+    GetWindowThreadProcessId, IsIconic, IsWindowVisible, MB_ICONWARNING, MB_OK, MessageBoxW,
+    PostMessageW, SW_RESTORE, SW_SHOW, SetForegroundWindow, ShowWindow, WM_APP, WM_CLOSE, WM_USER,
+    WS_EX_TOOLWINDOW,
 };
 
 use crate::platform::tray_host::{self, TrayIconInfo};
@@ -724,12 +725,62 @@ pub fn enumerate_background_apps() -> Vec<BackgroundApp> {
     filter_and_deduplicate_live_apps(apps, |path| Path::new(path).exists())
 }
 
+/// Title Qt (5 and 6) gives the hidden top-level window that receives its tray
+/// icon callbacks (`qwindowssystemtrayicon.cpp`).
+const QT_TRAY_WINDOW_TITLE: &str = "QTrayIconMessageWindow";
+/// Qt's `MYWM_NOTIFYICON` tray callback message.
+const QT_TRAY_CALLBACK_MESSAGE: u32 = WM_APP + 101;
+/// `NIN_SELECT`: a primary click on a `NOTIFYICON_VERSION_4` tray icon.
+const NIN_SELECT: u32 = WM_USER;
+
+/// Restores a tray-only Qt app (OBS Studio, qBittorrent, ...) the way a click
+/// on its real tray icon would. Qt does not notice a hidden main window being
+/// shown with `ShowWindow` and leaves it unpainted (a blank white frame), so
+/// the app has to un-hide itself through its own tray handler.
+fn activate_qt_tray_icon(pid: u32) -> bool {
+    let title: Vec<u16> = QT_TRAY_WINDOW_TITLE.encode_utf16().chain(Some(0)).collect();
+    let mut after: HWND = std::ptr::null_mut();
+    loop {
+        // SAFETY: `title` is NUL-terminated; a null parent searches top-level windows.
+        after = unsafe {
+            FindWindowExW(
+                std::ptr::null_mut(),
+                after,
+                std::ptr::null(),
+                title.as_ptr(),
+            )
+        };
+        if after.is_null() {
+            return false;
+        }
+        let mut owner_pid = 0;
+        // SAFETY: `after` was just returned by `FindWindowExW`.
+        unsafe { GetWindowThreadProcessId(after, &mut owner_pid) };
+        if owner_pid != pid {
+            continue;
+        }
+        // SAFETY: plain message post to a window of the verified process; the
+        // foreground grant lets the app raise the window it is about to show.
+        // Icon id 0 (high word) is the id Qt registers its icons with.
+        return unsafe {
+            AllowSetForegroundWindow(pid);
+            PostMessageW(after, QT_TRAY_CALLBACK_MESSAGE, 0, NIN_SELECT as isize) != 0
+        };
+    }
+}
+
 fn activate_or_relaunch(app: &BackgroundApp) {
     let same_process =
         process_image_path(app.pid).is_some_and(|path| path.eq_ignore_ascii_case(&app.exe_path));
     let mut identity_window = None;
     if same_process {
-        if let Some(window) = tracker::find_app_window(app.pid) {
+        let window = tracker::find_app_window(app.pid);
+        // SAFETY: read-only visibility query on a window of the matched process.
+        let has_visible_window = window.is_some_and(|w| unsafe { IsWindowVisible(w as HWND) } != 0);
+        if !has_visible_window && activate_qt_tray_icon(app.pid) {
+            return;
+        }
+        if let Some(window) = window {
             let hwnd = window as HWND;
             identity_window = Some(window);
             // SAFETY: The window was selected from the application's current top-level windows.
