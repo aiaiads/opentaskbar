@@ -3539,6 +3539,19 @@ unsafe fn paint_atmosphere_header(
         target.FillRectangle(&bounds, &wash);
         target.PopLayer();
         std::mem::ManuallyDrop::drop(&mut params.opacityBrush);
+        if matches!(
+            scene,
+            SurfaceAtmosphere::Prayer(_) | SurfaceAtmosphere::Developer(_)
+        ) {
+            draw_header_motif(
+                d2d,
+                (width - 48.0 * dpi, 48.0 * dpi),
+                2.0 * dpi,
+                scene,
+                sky,
+                dark,
+            )?;
+        }
         if let SurfaceAtmosphere::Caffeine(mood) = scene
             && mood.is_active()
         {

@@ -82,6 +82,32 @@ impl SkyTime {
     }
 }
 
+/// State-reactive Developer-widget scene. The live reading picks the wash and the header
+/// motif, so an idle contribution day, a flat star week or an empty pull-request queue each
+/// get their own calibrated (dimmer) surface instead of the active one.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum DevAtmosphereKind {
+    GitHubActivity { active_today: bool },
+    GitHubStars { rising: bool },
+    GitHubPrIssues { has_open: bool },
+    LeetCode { active_today: bool },
+    Linear,
+    Resend,
+    Supabase,
+}
+
+impl DevAtmosphereKind {
+    /// Whether the scene carries live activity, so wash and motif stay at full strength.
+    pub const fn is_active(self) -> bool {
+        match self {
+            Self::GitHubActivity { active_today } | Self::LeetCode { active_today } => active_today,
+            Self::GitHubStars { rising } => rising,
+            Self::GitHubPrIssues { has_open } => has_open,
+            Self::Linear | Self::Resend | Self::Supabase => true,
+        }
+    }
+}
+
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum SurfaceAtmosphere {
     Prayer(crate::widgets::telemetry::PrayerPeriod),
@@ -108,6 +134,7 @@ pub enum SurfaceAtmosphere {
     Bluetooth(BluetoothMood),
     Thermal(ThermalLoad),
     Brightness(BrightnessMood),
+    Developer(DevAtmosphereKind),
 }
 
 impl SurfaceAtmosphere {
@@ -137,6 +164,7 @@ impl SurfaceAtmosphere {
         let mut sky = match self {
             Self::Prayer(period) => return prayer_ambient_palette(period, dark),
             Self::Caffeine(mood) => return caffeine_ambient_palette(mood, dark),
+            Self::Developer(kind) => return developer_ambient_palette(kind, dark),
             Self::Clock(time) => clock_sky_palette(time.minutes()),
             Self::Weather(kind, time) => {
                 let mut sky = weather_ambient_palette(kind, time.minutes());
@@ -340,6 +368,82 @@ pub fn world_clock_ambient_palette(active_is_night: bool, hour_bucket: u8) -> Am
         AmbientPalette {
             colors,
             accent: (0xf5, 0x9e, 0x0b),
+            is_monochrome: false,
+        }
+    }
+}
+
+/// Bespoke three-stop wash and accent for one [`DevAtmosphereKind`]. The dark family keeps
+/// the approved brand-dark stops verbatim; the light family lifts the same hues toward the
+/// paper tint so primary ink keeps AA contrast under the header wash.
+#[must_use]
+pub fn developer_ambient_palette(kind: DevAtmosphereKind, dark: bool) -> AmbientPalette {
+    use DevAtmosphereKind as Kind;
+    let (colors, accent): ([Rgb; 3], Rgb) = match kind {
+        // GitHub contribution matrix: emerald wash with a dim obsidian-slate nudge when
+        // the user has not contributed today.
+        Kind::GitHubActivity { active_today: true } => (
+            [(0x0a, 0x36, 0x22), (0x19, 0x6c, 0x2e), (0x46, 0xa7, 0x58)],
+            (0x7e, 0xe7, 0x9b),
+        ),
+        Kind::GitHubActivity {
+            active_today: false,
+        } => (
+            [(0x16, 0x1b, 0x22), (0x21, 0x26, 0x2d), (0x30, 0x36, 0x3d)],
+            (0x7d, 0x85, 0x90),
+        ),
+        // Stellar gold-indigo nebula while the star counts are still climbing.
+        Kind::GitHubStars { rising: true } => (
+            [(0x23, 0x1c, 0x42), (0x6d, 0x4c, 0x17), (0xfb, 0xbf, 0x24)],
+            (0xfb, 0xbf, 0x24),
+        ),
+        Kind::GitHubStars { rising: false } => (
+            [(0x18, 0x18, 0x38), (0x2f, 0x2b, 0x5e), (0x8b, 0x8f, 0xb8)],
+            (0xb4, 0xba, 0xd6),
+        ),
+        // Violet-indigo git graph: bright while the queue has open work.
+        Kind::GitHubPrIssues { has_open: true } => (
+            [(0x1e, 0x16, 0x42), (0x4c, 0x1d, 0x95), (0xa7, 0x8b, 0xfa)],
+            (0xa7, 0x8b, 0xfa),
+        ),
+        Kind::GitHubPrIssues { has_open: false } => (
+            [(0x1a, 0x1a, 0x2a), (0x2c, 0x2a, 0x4a), (0x6b, 0x6b, 0x8f)],
+            (0x9c, 0x9c, 0xc0),
+        ),
+        // Warm amber-obsidian forge.
+        Kind::LeetCode { active_today: true } => (
+            [(0x2e, 0x1c, 0x0a), (0x92, 0x40, 0x0e), (0xfb, 0xbf, 0x24)],
+            (0xff, 0xb8, 0x30),
+        ),
+        Kind::LeetCode {
+            active_today: false,
+        } => (
+            [(0x22, 0x1a, 0x12), (0x4a, 0x2e, 0x16), (0x9a, 0x74, 0x2c)],
+            (0xd8, 0xa5, 0x4a),
+        ),
+        Kind::Linear => (
+            [(0x19, 0x1a, 0x3d), (0x37, 0x30, 0xa3), (0x81, 0x8c, 0xf8)],
+            (0x81, 0x8c, 0xf8),
+        ),
+        Kind::Resend => (
+            [(0x0e, 0x24, 0x20), (0x11, 0x5e, 0x59), (0x2d, 0xd4, 0xbf)],
+            (0x2d, 0xd4, 0xbf),
+        ),
+        Kind::Supabase => (
+            [(0x09, 0x2e, 0x20), (0x05, 0x96, 0x69), (0x3e, 0xcf, 0x8e)],
+            (0x3e, 0xcf, 0x8e),
+        ),
+    };
+    if dark {
+        AmbientPalette {
+            colors,
+            accent,
+            is_monochrome: false,
+        }
+    } else {
+        AmbientPalette {
+            colors: colors.map(|stop| lerp_rgb(stop, (255, 252, 250), 0.74)),
+            accent: lerp_rgb(accent, (18, 22, 38), 0.34),
             is_monochrome: false,
         }
     }
