@@ -224,7 +224,7 @@ pub(super) fn package(args: &[String]) -> Result<(), String> {
             "defaultDirectory": "%LOCALAPPDATA%\\Programs\\OpenTaskbar",
             "startMenu": "Start Menu and desktop shortcuts; removable from Settings > Apps",
             "localization": "en-US MSI with 13 embedded language transforms (_Storages)",
-            "upgrade": "AllowSameVersionUpgrades: newer dev/stable builds replace older ones"
+            "upgrade": "AllowSameVersionUpgrades with afterInstallExecute removal and forced file replacement; custom install folder preserved"
         });
         manifest["verification"]["msi"] =
             json!("wix msi validate ICEs plus cargo xtask gate msi dialog/payload check");

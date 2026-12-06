@@ -28,7 +28,13 @@ to `Program Files`, so no elevation prompt appears. Your settings, themes and
 watchdog still live in the shared `%LOCALAPPDATA%\OpenTaskbar\` folder.
 
 Installing a newer build (dev or stable) replaces the older one automatically.
-User data is not removed by upgrades or uninstalls.
+The installer keeps the folder you chose and removes the old product inside the
+same transaction, so a failed upgrade rolls back to the previous version. User
+data is not removed by upgrades or uninstalls.
+
+OpenTaskbar is per-user only. The installer rejects `ALLUSERS=1` or `ALLUSERS=2`
+with a localized message; install it while signed in as the user who will run
+the dock.
 
 ## Choosing another language for the installer
 
