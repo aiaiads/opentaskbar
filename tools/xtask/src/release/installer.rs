@@ -498,11 +498,10 @@ pub(super) fn run(args: &[String]) -> Result<(), String> {
     }
     crate::version::run(Some(tag)).map_err(|errors| errors.join("\n"))?;
     let root = crate::repo_root();
-    let commit = super::provenance::commit(&root)?;
+    let commit = super::source_commit(&root)?;
     let cultures = cultures(&root)?;
     let payload = root.join(format!("artifacts/release/OpenTaskbar-{arch}.exe"));
     super::validate(&payload, if arch == "x64" { 0x8664 } else { 0x014c })?;
-    super::provenance::check(&root, &payload, &commit, tag, None)?;
     let wix = resolve_wix(&root, install)?;
     let output = root.join("artifacts/msi-rust");
     fs::create_dir_all(&output).map_err(|error| error.to_string())?;
@@ -601,13 +600,12 @@ pub(super) fn run(args: &[String]) -> Result<(), String> {
         if !msi.is_file() {
             return Err(format!("missing WiX output: {}", msi.display()));
         }
-        if super::provenance::commit(&root)? != commit {
+        if super::source_commit(&root)? != commit {
             return Err("source changed during MSI build".to_owned());
         }
-        super::provenance::check(&root, &payload, &commit, tag, None)?;
         let destination = output.join(format!("{base}.msi"));
         fs::rename(&msi, &destination).map_err(|error| error.to_string())?;
-        super::provenance::record(&root, &destination, &commit, tag, Some(&payload))
+        Ok(())
     })();
     let cleanup = fs::remove_dir_all(&staging);
     result?;
