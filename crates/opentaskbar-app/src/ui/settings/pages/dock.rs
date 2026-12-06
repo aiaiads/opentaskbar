@@ -5,7 +5,7 @@ use crate::ui::settings::*;
 use opentaskbar_core::settings::{MAX_ICON_PADDING, MIN_ICON_PADDING, dock_metrics};
 
 /// `(first percent, step count)` of a one-percent-per-step slider over a ratio range.
-fn percent_slider_range(min: f64, max: f64) -> (i32, usize) {
+pub(super) fn percent_slider_range(min: f64, max: f64) -> (i32, usize) {
     let first = (min * 100.0).round() as i32;
     let last = (max * 100.0).round() as i32;
     (first, (last - first) as usize + 1)
@@ -494,6 +494,13 @@ impl SettingsView {
                 Some("\u{E9D9}"),
                 loc::t("AiUsageCompact"),
                 self.extra_bool_switch("sw-ai-compact", t, "AiUsageCompact", false, cx),
+            ),
+            self.target_row(
+                "WidgetMediaCompact",
+                t,
+                Some("\u{E8D6}"),
+                loc::t("WidgetMediaCompact"),
+                self.extra_bool_switch("sw-media-compact", t, "MediaCompact", false, cx),
             ),
             setting_row_desc(
                 t,

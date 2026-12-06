@@ -1580,7 +1580,7 @@ impl SettingsView {
                                 "getting-started-confirm-skip",
                                 theme,
                                 loc::t("GettingStartedSkip"),
-                                ButtonVariant::Destructive,
+                                ButtonVariant::DangerSubtle,
                                 self.tutorial_confirm_skip_focus.clone(),
                                 skip_focused,
                                 cx.listener(|this, _, window, cx| {

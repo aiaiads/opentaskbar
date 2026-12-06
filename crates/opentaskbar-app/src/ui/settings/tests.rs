@@ -3,11 +3,11 @@ use super::{
     SettingsLayoutMode, SettingsPage, WIN_H, WIN_W, ai_cli_sign_in_command, brush_to_json,
     build_backup, build_brush, city_list, civil_from_days, close_spawned_settings_windows,
     field_cell_hsv, fit_getting_started_size, fit_settings_size, getting_started_window_options,
-    gradient_stop_at, import_backup_into, inspect_backup, location_auto_fill_value,
-    persist_theme_tokens, read_density_override, reorder_gradient_stop, resolve_startup_toggle,
-    safe_backup_path, settings_corner_radius, settings_layout_mode, settings_root_draws_border,
-    settings_search, settings_window_options, weather_country_for, widget_glyph,
-    write_density_override, zip_store, zip_unstore,
+    gradient_stop_at, import_backup_into, inspect_backup, persist_theme_tokens,
+    read_density_override, reorder_gradient_stop, resolve_startup_toggle, safe_backup_path,
+    settings_corner_radius, settings_layout_mode, settings_root_draws_border, settings_search,
+    settings_window_options, weather_country_for, widget_glyph, write_density_override, zip_store,
+    zip_unstore,
 };
 use crate::design::brush::Hsv;
 use crate::design::theme::{apply_token_overrides, theme_test_guard, token_overrides_from_json};
@@ -34,6 +34,30 @@ fn widget_glyphs_avoid_unassigned_codepoints() {
     assert_ne!(widget_glyph("countdown"), "\u{E917}");
     assert_eq!(widget_glyph("countdown"), "\u{EA8F}");
     assert_ne!(widget_glyph("countdown"), widget_glyph("stopwatch"));
+}
+
+#[test]
+fn every_builtin_widget_has_a_distinct_single_glyph() {
+    use std::collections::HashSet;
+
+    let mut seen = HashSet::new();
+    for (id, glyph) in super::WIDGET_GLYPHS {
+        assert_eq!(
+            glyph.chars().count(),
+            1,
+            "widget `{id}` must resolve exactly one Fluent glyph"
+        );
+        let code = glyph.chars().next().unwrap() as u32;
+        assert!(
+            (0xE000..=0xF8FF).contains(&code),
+            "widget `{id}` must stay in the Fluent private-use range"
+        );
+        assert!(seen.insert(*glyph), "duplicate widget glyph for `{id}`");
+        assert_eq!(widget_glyph(id), *glyph);
+    }
+    assert_eq!(seen.len(), super::WIDGET_GLYPHS.len());
+    assert!(!seen.contains(super::FALLBACK_WIDGET_GLYPH));
+    assert!(!seen.contains(super::AI_USAGE_GLYPH));
 }
 
 #[test]
@@ -445,21 +469,6 @@ fn city_picker_uses_platform_country_city_api() {
     assert!(city_list("Turkey").iter().any(|c| c == "İstanbul"));
     assert_eq!(weather_country_for("İzmir, Turkey"), "Turkey");
     assert_eq!(weather_country_for("Istanbul"), "Turkey");
-}
-
-#[test]
-fn automatic_location_only_fills_an_empty_saved_city() {
-    let detected = Some(("Turkey".to_owned(), "İstanbul".to_owned()));
-    assert_eq!(
-        location_auto_fill_value("", &detected),
-        Some("İstanbul, Turkey".to_owned())
-    );
-    assert_eq!(
-        location_auto_fill_value("  ", &detected),
-        Some("İstanbul, Turkey".to_owned())
-    );
-    assert_eq!(location_auto_fill_value("Izmir, Turkey", &detected), None);
-    assert_eq!(location_auto_fill_value("", &None), None);
 }
 
 #[test]
@@ -1441,7 +1450,7 @@ fn per_monitor_dynamic_island_toggle_preserves_widget_placements_and_orders() {
     // Disabling DISPLAY1 as well leaves clock visible on the dock so it never vanishes.
     settings.focus_mode = false;
     settings.set_dynamic_island_display_enabled(&m1.device_name, false);
-    assert!(is_widget_visible_on_dock(&settings, "clock", &monitors));
+    assert!(is_widget_visible_on_dock(&settings, "clock", &monitors, ""));
 
     // Round-trip serialization preserves per-display overrides.
     settings.set_dynamic_island_display_enabled(&m2.device_name, true);
@@ -1599,6 +1608,20 @@ fn final_review_fixes_drag_persistence_async_signal_disambiguation_full_width_an
     assert_ne!(m1_label, m2_label);
     assert!(m1_label.contains("DISPLAY1") && m1_label.contains("DELL U2723QE"));
     assert!(m2_label.contains("DISPLAY2") && m2_label.contains("DELL U2723QE"));
+    // Each display also exposes a taskbar-only placement that stores `dock:<device>`.
+    for monitor in &monitors {
+        let dock_id = format!(
+            "{}:{}",
+            opentaskbar_core::dynamic_island::DOCK_DISPLAY_PLACEMENT_PREFIX,
+            monitor.device_name
+        );
+        let dock_choice = choices
+            .iter()
+            .find(|(val, _)| val.as_deref() == Some(dock_id.as_str()))
+            .map(|(_, lbl)| lbl.clone())
+            .expect("per-dock placement choice must exist");
+        assert!(dock_choice.contains(&monitor.display_label()));
+    }
 
     // (4) Dock preview bar reflects DockShellStyle::FullWidthBar and shared effective_width.
     let mut full_bar_settings = DockSettings {

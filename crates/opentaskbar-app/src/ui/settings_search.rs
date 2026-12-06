@@ -132,6 +132,11 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
                 "",
                 "ai usage limit compact collapse hover expand",
             ),
+            (
+                "WidgetMediaCompact",
+                "",
+                "media music spotify album art cover sound wave compact collapse hover expand",
+            ),
             ("DockBottomGap", "", "bottom margin distance pixels"),
             (
                 "DockContentEdgePad",
@@ -492,6 +497,13 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
             "storage compact mode drive disk",
         ),
         (
+            "netspeed",
+            "NetSpeedCompactMode",
+            "WidgetNetSpeed",
+            "",
+            "net speed network internet compact mode mini graph",
+        ),
+        (
             "media",
             "WidgetShowInDockMedia",
             "WidgetMedia",
@@ -774,12 +786,29 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
     );
     add(
         SettingsPage::Preferences,
-        "CheckForUpdates",
-        &[
-            ("CheckUpdatesSetting", "", "update check automatic version"),
-            ("AutoUpdateSetting", "", "auto update install background"),
-        ],
+        "ReplaceWindowsTaskbar",
+        &[(
+            "ReplaceWindowsTaskbar",
+            "",
+            "windows taskbar dock replace alongside",
+        )],
     );
+    if opentaskbar_platform::app_identity::is_packaged() {
+        add(
+            SettingsPage::Preferences,
+            "CheckForUpdates",
+            &[("StoreUpdates", "", "microsoft store update version")],
+        );
+    } else {
+        add(
+            SettingsPage::Preferences,
+            "CheckForUpdates",
+            &[
+                ("CheckUpdatesSetting", "", "update check automatic version"),
+                ("AutoUpdateSetting", "", "auto update install background"),
+            ],
+        );
+    }
     add(
         SettingsPage::Preferences,
         "Backup",
@@ -792,7 +821,10 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
     add(
         SettingsPage::About,
         "About",
-        &[("Version", "", "build version")],
+        &[
+            ("Version", "", "build version"),
+            ("PrivacyPolicy", "", "privacy policy data collection"),
+        ],
     );
     add(
         SettingsPage::About,

@@ -3,7 +3,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use opentaskbar_core::settings::DockEdge;
+use opentaskbar_core::settings::{DISPLAY_DOCK_SCALE_RANGE, DockEdge};
 
 use crate::dock::dynamic_island::{
     is_focus_mode_widget, resolve_effective_dynamic_island_displays,
@@ -937,6 +937,66 @@ impl SettingsView {
                 target_controls,
             ));
 
+            // Per-display dock size on top of the display's own scaling, with Reset to native.
+            let has_dock = sel_dock_role != MonitorDockRole::None;
+            let scale_pct = (self.settings.display_dock_scale(&sel_device) * 100.0).round() as i32;
+            let (scale_min, scale_steps) = super::dock::percent_slider_range(
+                DISPLAY_DOCK_SCALE_RANGE.0,
+                DISPLAY_DOCK_SCALE_RANGE.1,
+            );
+            let slider_device = sel_device.clone();
+            let scale_reset_device = sel_device.clone();
+            let scale_controls = div()
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .flex_shrink_0()
+                .when(scale_pct != 100, |row| {
+                    row.child(button_with_state(
+                        "display-dock-scale-reset",
+                        t,
+                        loc::t("Reset"),
+                        ButtonVariant::Secondary,
+                        has_dock,
+                        cx.listener(move |this, _, _, cx| {
+                            this.settings
+                                .set_display_dock_scale(&scale_reset_device, 1.0);
+                            this.auto_save(cx);
+                        }),
+                    ))
+                })
+                .child(self.setting_slider(
+                    "display-dock-scale",
+                    t,
+                    (scale_pct - scale_min) as f32 / (scale_steps - 1) as f32,
+                    scale_steps,
+                    loc::t_fmt("OpacityPercent", &[&scale_pct.to_string()]),
+                    move |this, i, _, cx| {
+                        let next = f64::from(scale_min + i as i32) / 100.0;
+                        if (this.settings.display_dock_scale(&slider_device) - next).abs() > 0.001 {
+                            this.settings.set_display_dock_scale(&slider_device, next);
+                            this.auto_save(cx);
+                        }
+                    },
+                    cx,
+                ));
+            selected_rows.push(
+                disabled_hint(
+                    SharedString::from("hint-displays-0"),
+                    t,
+                    !has_dock,
+                    loc::t("DisabledReasonDockHidden"),
+                    setting_row_desc(
+                        t,
+                        Some("\u{E8A3}"),
+                        loc::t("DisplayDockScale"),
+                        loc::t("DisplayDockScaleDesc"),
+                        scale_controls,
+                    ),
+                )
+                .into_any_element(),
+            );
+
             // Per-monitor Dynamic Island toggle with optional return-to-automatic Reset.
             let sel_island_active = snapshot.island_active[idx];
             let has_override = self
@@ -979,8 +1039,21 @@ impl SettingsView {
                 }),
             ));
             selected_rows.push(
-                dim_when(
+                disabled_hint(
+                    SharedString::from("hint-displays-1"),
+                    t,
                     !island_toggle_enabled,
+                    if di_disabled {
+                        loc::t_fmt(
+                            "DisabledReasonEnableAbove",
+                            &[&loc::t("DynamicIslandEnable")],
+                        )
+                    } else {
+                        loc::t_fmt(
+                            "DisabledReasonTurnOffAbove",
+                            &[&loc::t("DynamicIslandFollowMouse")],
+                        )
+                    },
                     setting_row_desc(
                         t,
                         Some("\u{E8A1}"),
@@ -1078,8 +1151,23 @@ impl SettingsView {
                 ));
 
             selected_rows.push(
-                dim_when(
+                disabled_hint(
+                    SharedString::from("hint-displays-2"),
+                    t,
                     !pos_enabled,
+                    if follow_mouse {
+                        loc::t_fmt(
+                            "DisabledReasonTurnOffAbove",
+                            &[&loc::t("DynamicIslandFollowMouse")],
+                        )
+                    } else if !sel_island_active {
+                        loc::t("DisabledReasonIslandNotOnDisplay")
+                    } else {
+                        loc::t_fmt(
+                            "DisabledReasonEnableAbove",
+                            &[&loc::t("DynamicIslandEnable")],
+                        )
+                    },
                     self.target_row_desc(
                         "DynamicIslandHorizontalPosition",
                         t,
@@ -1159,7 +1247,19 @@ impl SettingsView {
                     );
                 }
 
-                selected_rows.push(dim_when(di_disabled, widget_rows).into_any_element());
+                selected_rows.push(
+                    disabled_hint(
+                        SharedString::from("hint-displays-3"),
+                        t,
+                        di_disabled,
+                        loc::t_fmt(
+                            "DisabledReasonEnableAbove",
+                            &[&loc::t("DynamicIslandEnable")],
+                        ),
+                        widget_rows,
+                    )
+                    .into_any_element(),
+                );
             }
 
             cards.push(
@@ -1196,8 +1296,11 @@ impl SettingsView {
                 t,
                 loc::t("DisplayDockBehaviorHeading"),
                 vec![
-                    dim_when(
+                    disabled_hint(
+                        SharedString::from("hint-displays-4"),
+                        t,
                         single_monitor,
+                        loc::t("DisabledReasonSingleDisplay"),
                         self.target_row_desc(
                             "AllMonitors",
                             t,
@@ -1220,8 +1323,11 @@ impl SettingsView {
                         ),
                     )
                     .into_any_element(),
-                    dim_when(
+                    disabled_hint(
+                        SharedString::from("hint-displays-5"),
+                        t,
                         !multi_dock_enabled,
+                        loc::t_fmt("DisabledReasonEnableAbove", &[&loc::t("AllMonitors")]),
                         self.target_row_desc(
                             "MirrorMainDock",
                             t,
@@ -1244,8 +1350,15 @@ impl SettingsView {
                         ),
                     )
                     .into_any_element(),
-                    dim_when(
+                    disabled_hint(
+                        SharedString::from("hint-displays-6"),
+                        t,
                         !secondary_controls_enabled,
+                        if !multi_dock_enabled {
+                            loc::t_fmt("DisabledReasonEnableAbove", &[&loc::t("AllMonitors")])
+                        } else {
+                            loc::t_fmt("DisabledReasonTurnOffAbove", &[&loc::t("MirrorMainDock")])
+                        },
                         self.target_row_desc(
                             "SecondaryApps",
                             t,
@@ -1256,8 +1369,15 @@ impl SettingsView {
                         ),
                     )
                     .into_any_element(),
-                    dim_when(
+                    disabled_hint(
+                        SharedString::from("hint-displays-7"),
+                        t,
                         !secondary_controls_enabled,
+                        if !multi_dock_enabled {
+                            loc::t_fmt("DisabledReasonEnableAbove", &[&loc::t("AllMonitors")])
+                        } else {
+                            loc::t_fmt("DisabledReasonTurnOffAbove", &[&loc::t("MirrorMainDock")])
+                        },
                         self.target_row_desc(
                             "SecondaryWidgets",
                             t,
@@ -1292,8 +1412,18 @@ impl SettingsView {
                 t,
                 loc::t("DisplayIslandBehaviorHeading"),
                 vec![
-                    dim_when(
+                    disabled_hint(
+                        SharedString::from("hint-displays-8"),
+                        t,
                         !follow_mouse_enabled,
+                        if di_disabled {
+                            loc::t_fmt(
+                                "DisabledReasonEnableAbove",
+                                &[&loc::t("DynamicIslandEnable")],
+                            )
+                        } else {
+                            loc::t("DisabledReasonSingleDisplay")
+                        },
                         self.target_row(
                             "DynamicIslandFollowMouse",
                             t,

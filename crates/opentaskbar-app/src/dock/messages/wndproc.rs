@@ -5,6 +5,7 @@
 // Legacy lint debt in this module; new code must satisfy the workspace lints.
 #![allow(clippy::assigning_clones, clippy::redundant_closure_for_method_calls)]
 use crate::dock::*;
+use windows_sys::Win32::System::Shutdown::{EWX_LOGOFF, ExitWindowsEx};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GA_ROOT, GetAncestor, MA_ACTIVATE, MA_NOACTIVATE, WM_CAPTURECHANGED, WM_MOUSEACTIVATE,
 };
@@ -153,7 +154,32 @@ pub(crate) fn screen_point_from_dock(left: i32, top: i32, dpi: f32, mx: f32, my:
     }
 }
 
+/// Dock window procedure. Dispatches to [`dock_wnd_proc`], then scopes the
+/// Escape keyboard hook to dock item drags: a message that started (or armed)
+/// a drag installs it and the one that ended or cancelled the last drag
+/// removes it, so no global keyboard hook runs while nothing is dragged.
 pub unsafe extern "system" fn wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    let result = unsafe { dock_wnd_proc(hwnd, msg, wparam, lparam) };
+    // A nested call for a window whose outer frame still owns its state must
+    // not read it; the outer frame reconciles once it returns.
+    if !DockWndProcGuard::is_entered(hwnd as usize) {
+        let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const DockState };
+        let drag_active = !ptr.is_null()
+            && msg != WM_DESTROY
+            // SAFETY: the pointer is the live `DockState` owned by this window
+            // and no other frame on this thread is borrowing it.
+            && unsafe { &*ptr }.any_drag_active();
+        sync_escape_hook_for_drag(hwnd as usize, drag_active);
+    }
+    result
+}
+
+unsafe extern "system" fn dock_wnd_proc(
     hwnd: HWND,
     msg: u32,
     wparam: WPARAM,
@@ -299,6 +325,19 @@ pub unsafe extern "system" fn wnd_proc(
                 }
                 state.sync_window_bounds();
                 state.update_visuals();
+            } else {
+                // `CS_DBLCLKS` is registered solely so double-clicking a resize edge
+                // resets custom dock width. Rapid clicks elsewhere on the dock (within
+                // Windows's double-click window, e.g. back-to-back app / Genie toggles)
+                // must still press like `WM_LBUTTONDOWN` instead of dropping before up.
+                if escape_click_latch_pending() {
+                    clear_escape_click_latch();
+                    return 0;
+                }
+                state.handle_lbutton_down(mx, my);
+                if crate::platform::start_menu_state::is_open() {
+                    crate::platform::start_menu_state::on_dock_activated();
+                }
             }
             0
         }
@@ -523,7 +562,7 @@ pub unsafe extern "system" fn wnd_proc(
             0
         }
         WM_APP_DOCK_ESCAPE => {
-            // Posted by the always-on Escape hook: the dock rarely owns
+            // Posted by the drag-scoped Escape hook: the dock rarely owns
             // `WM_KEYDOWN` mid-drag. Cancels a dock item gesture only; with no
             // gesture active it does nothing (flyouts keep their keyed path).
             if state.cancel_active_drag() {
@@ -747,6 +786,19 @@ pub unsafe extern "system" fn wnd_proc(
             // SAFETY: forward the original, unchanged window message to default processing.
             unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
         }
+        windows_sys::Win32::UI::WindowsAndMessaging::WM_DEVICECHANGE => {
+            // A device was added or removed (for example a wireless mouse switched to its
+            // cable): re-probe wireless batteries now instead of waiting for the next poll.
+            // Bursts of notifications coalesce into one queued refresh.
+            if wparam as u32 == windows_sys::Win32::UI::WindowsAndMessaging::DBT_DEVNODES_CHANGED
+                && state.settings.is_widget_enabled("bluetoothbattery")
+            {
+                state
+                    .widget_runtime
+                    .refresh_bluetooth_devices_forced(&state.settings);
+            }
+            1
+        }
         WM_POWERBROADCAST => {
             if wparam as u32 == PBT_POWERSETTINGCHANGE && lparam != 0 {
                 let setting = unsafe { &*(lparam as *const POWERBROADCAST_SETTING) };
@@ -805,6 +857,10 @@ pub unsafe extern "system" fn wnd_proc(
         }
         WM_TIMER if wparam == TIMER_SIZE_SETTLE => {
             state.settle_live_resize();
+            0
+        }
+        WM_TIMER if wparam == TIMER_MEDIA_WAVE => {
+            state.step_media_wave();
             0
         }
         WM_TIMER if wparam == TIMER_DRAG_MERGE => {
@@ -1093,10 +1149,10 @@ pub unsafe extern "system" fn wnd_proc(
         WM_DESTROY => {
             state.cancel_genie(false);
             crate::ui::flyout::dismiss_active_flyout();
+            sync_escape_hook_for_drag(hwnd as usize, false);
             state.set_clipboard_history_listener(false);
             if !state.is_secondary {
                 sync_keyboard_hook(false);
-                sync_escape_hook(false);
             }
             unsafe {
                 KillTimer(hwnd, TIMER_POLL);
@@ -1113,6 +1169,7 @@ pub unsafe extern "system" fn wnd_proc(
                 KillTimer(hwnd, TIMER_HOTKEY_CAPTURE);
                 KillTimer(hwnd, TIMER_DRAG_MERGE);
                 KillTimer(hwnd, TIMER_WINDOW_CREATION);
+                KillTimer(hwnd, TIMER_MEDIA_WAVE);
                 WTSUnRegisterSessionNotification(hwnd);
                 if state.power_notify != 0 {
                     let _ = UnregisterPowerSettingNotification(state.power_notify);
@@ -1141,43 +1198,6 @@ impl DockState {
         screen_point_from_dock(left, top, self.dpi, mx, my)
     }
 
-    /// Cached app button image for a dock slot, used as the icon of the app's
-    /// own labelled row in its context menu. Returns `None` when no cached
-    /// pixels exist, which leaves that row without an icon.
-    pub(crate) fn app_context_menu_bitmap(
-        &self,
-        slot: &crate::dock::DockSlot,
-    ) -> Option<crate::ui::menu::MenuBitmap> {
-        let mut candidates: Vec<String> = Vec::new();
-        for cand in &slot.icon_candidates {
-            if !cand.trim().is_empty() && !candidates.iter().any(|c| c.eq_ignore_ascii_case(cand)) {
-                candidates.push(cand.clone());
-            }
-        }
-        if !slot.icon_source.trim().is_empty()
-            && !candidates
-                .iter()
-                .any(|c| c.eq_ignore_ascii_case(&slot.icon_source))
-        {
-            candidates.push(slot.icon_source.clone());
-        }
-        if !slot.launch_path.trim().is_empty()
-            && !candidates
-                .iter()
-                .any(|c| c.eq_ignore_ascii_case(&slot.launch_path))
-        {
-            candidates.push(slot.launch_path.clone());
-        }
-        for cand in candidates {
-            if let Some(raw) = crate::platform::icon_cache::read_cached_raw(&cand) {
-                return Some(crate::ui::menu::MenuBitmap::new(
-                    raw.width, raw.height, raw.pixels,
-                ));
-            }
-        }
-        None
-    }
-
     /// Menu anchor for a right click: the clicked icon's column on a bottom/top
     /// dock (or its row on a side dock), with the pill's vertical bounds and
     /// edge so the menu still opens outside the visible dock.
@@ -1202,6 +1222,25 @@ impl DockState {
                     top: anchor.1,
                     right: anchor.2,
                     bottom: anchor.3,
+                },
+                edge: base.edge,
+            });
+        }
+        let (tray_rc, _, _) = self.right_widget_rects_dips();
+        if let Some(index) = self.hit_tray_pin(tray_rc, mx, my)
+            && let Some(tray) = tray_rc
+        {
+            let cell = tray_pin_cell(self.size_profile().cell);
+            let count = self.tray_pin_visuals.len();
+            let (left, _, right, _) =
+                tray_pin_rect(tray, cell, widget_gap(&self.settings), count, index);
+            let (pill_left, _, _, _) = self.live_pill_geometry();
+            return Some(crate::ui::menu::MenuAnchor {
+                visible_rect: windows::Win32::Foundation::RECT {
+                    left: pill.left + ((left - pill_left) * self.dpi).round() as i32,
+                    top: pill.top,
+                    right: pill.left + ((right - pill_left) * self.dpi).round() as i32,
+                    bottom: pill.bottom,
                 },
                 edge: base.edge,
             });
@@ -1258,14 +1297,21 @@ impl DockState {
             self.show_stack_context_menu(index);
             return;
         }
-        if let Some(index) = self.hit_tray_pin(tray_rc, mx, my) {
-            let path = self.settings.user_pinned_background_apps[index].clone();
+        if let Some(index) = self.hit_tray_pin(tray_rc, mx, my)
+            && let Some(path) = self
+                .settings
+                .user_pinned_background_apps
+                .get(index)
+                .cloned()
+        {
+            let click_point = self.click_screen_point(mx, my);
             self.hover_flyout_open = true;
             let unpin = tray::show_pinned_app_menu(
                 self.hwnd,
                 self.is_dark,
                 &self.settings,
                 &path,
+                click_point,
                 self.dock_menu_anchor(),
             );
             self.reassert_taskbar_hidden_after_modal();
@@ -1509,23 +1555,17 @@ impl DockState {
                 .first()
                 .and_then(|first| resolve_terminate_exe(&slot, first, &self.running_windows))
                 .map(str::to_owned);
-            // Show the clicked app's own cached button image on its labelled menu
-            // row. Resolving from the cache mirrors the dock/flyout icon path; no
-            // image means that row simply has no icon (never a generic glyph).
-            let app_image = self.app_context_menu_bitmap(&slot);
             // The app's own menu commands are merged into the normal right-click
             // menu by show_app_context_menu; no Ctrl modifier is required.
             let action = win32::show_app_context_menu(
                 self.hwnd,
                 window,
                 self.is_dark,
-                &slot.label,
                 &slot.launch_path,
                 slot.pinned,
                 running,
                 &self.settings,
                 self.dock_menu_anchor(),
-                app_image,
             );
             self.reassert_taskbar_hidden_after_modal();
             match action {
@@ -1766,13 +1806,15 @@ impl DockState {
             ContextAction::EventViewer => pins::launch("eventvwr.msc".to_owned()),
             ContextAction::NetworkConnections => pins::launch("ncpa.cpl".to_owned()),
             ContextAction::LockWorkstation => {
-                pins::launch_with_args(
-                    "rundll32.exe".to_owned(),
-                    "user32.dll,LockWorkStation".to_owned(),
-                );
+                if !opentaskbar_platform::privacy_dots::lock_workstation() {
+                    opentaskbar_core::log::error("Could not lock the workstation");
+                }
             }
             ContextAction::SignOut => {
-                pins::launch_with_args("shutdown.exe".to_owned(), "/l".to_owned());
+                // SAFETY: logs off the current interactive session without forcing applications closed.
+                if unsafe { ExitWindowsEx(EWX_LOGOFF, 0) } == 0 {
+                    opentaskbar_core::log::error("Could not sign out of the current session");
+                }
             }
             ContextAction::RestartComputer => {
                 pins::launch_with_args("shutdown.exe".to_owned(), "/r /t 0".to_owned());
@@ -1781,11 +1823,18 @@ impl DockState {
                 pins::launch_with_args("shutdown.exe".to_owned(), "/s /t 0".to_owned());
             }
             ContextAction::SleepComputer => {
-                // bHibernate=0 (sleep/S3), bForce=1, bWakeupEventsDisabled=0.
-                pins::launch_with_args(
-                    "rundll32.exe".to_owned(),
-                    "powrprof.dll,SetSuspendState 0,1,0".to_owned(),
-                );
+                if let Err(error) = std::thread::Builder::new()
+                    .name("opentaskbar-suspend".to_owned())
+                    .spawn(|| {
+                        if !opentaskbar_platform::privacy_dots::sleep_system() {
+                            opentaskbar_core::log::error("Could not suspend the system");
+                        }
+                    })
+                {
+                    opentaskbar_core::log::error(format!(
+                        "Could not start the suspend worker: {error}"
+                    ));
+                }
             }
             ContextAction::ShowDesktop => opentaskbar_shell::taskbar::show_desktop(),
             ContextAction::RestoreTaskbar => {

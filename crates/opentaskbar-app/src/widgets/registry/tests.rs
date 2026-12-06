@@ -58,7 +58,8 @@ fn shell_helpers_keep_old_visibility_rules() {
     assert!(!widget_has_flyout("showdesktop"));
     assert!(WidgetOption::for_id("showdesktop").is_some());
     assert!(WidgetOption::for_id("clock").unwrap().has_settings);
-    assert!(!WidgetOption::for_id("netspeed").unwrap().has_settings);
+    assert!(!WidgetOption::for_id("battery").unwrap().has_settings);
+    assert!(WidgetOption::for_id("netspeed").unwrap().has_settings);
     assert!(WidgetOption::for_id("weather").unwrap().live_preview);
     assert!(widget_descriptor("stacks").is_some_and(|d| !d.catalog && d.dock_descriptor));
     assert!(widget_has_flyout("quicknotes"));
@@ -162,6 +163,13 @@ fn dynamic_width_helpers_adapt_to_settings_and_counts() {
     assert_eq!(weather_width_dips(true), 152.0);
     assert_eq!(prayer_width_dips(false), 152.0);
     assert_eq!(prayer_width_dips(true), 90.0);
+    // The full chip keeps the sparkline lanes (painted from 110 DIPs up); compact drops them.
+    assert_eq!(
+        netspeed_width_dips(false),
+        widget_descriptor("netspeed").map_or(0.0, |d| d.width_dips)
+    );
+    assert!(netspeed_width_dips(false) >= 110.0);
+    assert!(netspeed_width_dips(true) < 110.0);
     assert!(storage_width_dips(2, false) > storage_width_dips(1, true));
     assert!(bluetooth_width_dips(2) > bluetooth_width_dips(0));
 }
@@ -184,4 +192,88 @@ fn prayer_width_grows_for_the_hours_countdown() {
     assert_eq!(prayer_width_dips_for(false, true), 176.0);
     // Compact keeps its single-line width even in hours mode.
     assert_eq!(prayer_width_dips_for(true, true), 90.0);
+}
+
+#[test]
+fn bluetooth_tooltip_tile_matches_the_painted_tile() {
+    let width = bluetooth_width_dips(2);
+    let (second_left, tile_w) = bluetooth_tile_span(width, 2, 1);
+    assert_eq!(bluetooth_tile_at(second_left - 1.0, width, 2), Some(0));
+    assert_eq!(bluetooth_tile_at(second_left + 1.0, width, 2), Some(1));
+    // Chip padding on either edge belongs to the nearest tile, never to a missing one.
+    assert_eq!(bluetooth_tile_at(0.0, width, 2), Some(0));
+    assert_eq!(
+        bluetooth_tile_at(second_left + tile_w + 5.0, width, 2),
+        Some(1)
+    );
+    // Only three tiles are drawn however many devices report.
+    assert_eq!(
+        bluetooth_tile_at(width, bluetooth_width_dips(5), 5),
+        Some(2)
+    );
+    assert_eq!(bluetooth_tile_at(10.0, width, 0), None);
+}
+
+#[test]
+fn stats_columns_stay_readable_at_full_and_compact_density() {
+    for count in 1..=4u8 {
+        let full = stats_width_dips(count);
+        let wide = stats_column_layout(full, usize::from(count));
+        assert_eq!(wide.pad_x, 10.0);
+        assert_eq!(wide.gap, 10.0);
+        assert!(wide.column_width >= STATS_MIN_COLUMN_DIPS);
+
+        // Widget density Compact scales the chip to 82% of its full width.
+        let compact = full * 0.82;
+        let narrow = stats_column_layout(compact, usize::from(count));
+        assert!(
+            narrow.column_width >= STATS_MIN_COLUMN_DIPS - 0.01,
+            "{count} compact columns are {} DIP wide",
+            narrow.column_width
+        );
+        let total = narrow.pad_x * 2.0
+            + narrow.column_width * f32::from(count)
+            + narrow.gap * f32::from(count.saturating_sub(1));
+        assert!((total - compact).abs() < 0.01);
+    }
+}
+
+#[test]
+fn stats_row_rects_never_overlap_or_escape_the_chip() {
+    for height in [26.0_f32, 32.0, 36.0, 38.0, 44.0, 58.0, 76.0] {
+        let row = stats_row_layout(height, 1.0);
+        assert!(row.label_top >= 0.0);
+        assert!(row.label_size > 0.0);
+        assert!(row.value_size > 0.0);
+        assert!(row.label_bottom <= row.value_top);
+        assert!(row.label_bottom - row.label_top >= row.label_size * STATS_LINE_HEIGHT - 0.001);
+        assert!(row.value_top <= row.value_bottom);
+        assert!(row.value_bottom <= row.bar_y);
+        assert!(row.bar_y + row.bar_h <= height + 0.001);
+    }
+}
+
+#[test]
+fn weather_range_only_appears_in_the_full_layout() {
+    assert!(!weather_show_range(weather_width_dips(true)));
+    assert!(weather_show_range(weather_width_dips(false)));
+    assert!(!weather_show_range(weather_width_dips(false) * 0.82));
+}
+
+#[test]
+fn netspeed_compact_uses_one_decision_for_switch_and_density() {
+    use opentaskbar_core::settings::WidgetDensityMode;
+
+    let mut settings = DockSettings::default();
+    assert!(!netspeed_compact(&settings));
+
+    settings.global_widget_density = WidgetDensityMode::Compact;
+    assert!(netspeed_compact(&settings));
+
+    settings.global_widget_density = WidgetDensityMode::Full;
+    settings
+        .extra
+        .insert("NetSpeedCompactMode".into(), serde_json::Value::Bool(true));
+    assert!(netspeed_compact(&settings));
+    assert!(netspeed_width_dips(netspeed_compact(&settings)) < 110.0);
 }

@@ -1,5 +1,6 @@
 {
   "settings": {
+    "SettingDescReplaceWindowsTaskbar": "Masque la barre des tâches Windows pendant l’exécution d’OpenTaskbar. Les modifications prennent effet au redémarrage d’OpenTaskbar.",
     "SettingsPageAnimationsDescription": "Choisissez et réglez les effets des icônes du dock.",
     "SettingDescDynamicIslandReplaceVolumeOsd": "Affiche l’indicateur de volume de Dynamic Island lorsque vous appuyez sur les touches de volume.",
     "SettingDescTrayPinsInFlyoutOnly": "Les applications d’arrière-plan épinglées apparaissent en haut du menu des applications d’arrière-plan au lieu de la barre des tâches.",
@@ -165,6 +166,7 @@
     "SettingDescWeatherUnit": "Choisissez Celsius ou Fahrenheit pour les températures.",
     "SettingDescWeatherCountry": "Sélectionnez le pays utilisé pour filtrer les villes météo.",
     "SettingDescWeatherCity": "Sélectionnez la ville affichée dans le widget météo.",
+    "SettingDescWeatherDetectLocation": "Utilise les services de localisation Windows. Si nécessaire, vos coordonnées sont envoyées à api.bigdatacloud.net pour trouver votre ville.",
     "SettingDescWeatherRefreshCities": "Rechargez la liste des villes pour le pays sélectionné.",
     "SettingDescAiUsageCursorAccount": "Connectez ou déconnectez votre compte Cursor pour le suivi.",
     "SettingDescAiUsageAccount": "Gérez la clé API ou la connexion de ce fournisseur d'IA.",
@@ -178,6 +180,7 @@
     "SettingDescDockScale": "Ajustez la taille globale du dock et de ses icônes.",
     "SettingDescDockIconScale": "Agrandissez ou réduisez les icônes du dock sans modifier le dock lui-même.",
     "SettingDescAiUsageCompact": "Affiche les limites d’IA avec le logo et le quota restant sur 5 heures. Survolez une limite pour la développer.",
+    "SettingDescMediaCompact": "Affiche le média en cours avec sa pochette et une onde sonore. Survolez-le pour voir le titre, l’artiste et le temps restant.",
     "SettingDescDockIconPadding": "Ajustez l'espacement horizontal entre les icônes du dock.",
     "SettingDescResetDockWidth": "Réinitialisez la largeur du dock à sa valeur automatique.",
     "SettingDescLayoutFullWidth": "Étirez le dock sur toute la largeur du moniteur.",
@@ -233,6 +236,7 @@
     "SettingDescRestoreIgnoredDevices": "Réaffichez les appareils sans fil précédemment masqués.",
     "SettingDescWirelessMultiBrand": "Activez les protocoles batterie étendus pour d'autres marques.",
     "SettingDescStorageCompactMode": "Affichez une puce stockage courte avec le lecteur principal.",
+    "SettingDescNetSpeedCompactMode": "Affiche une puce de débit réseau plus petite avec uniquement les vitesses de téléchargement et d'envoi, sans graphique.",
     "SettingDescShowMedia": "Affichez les commandes multimédias en cours sur le dock.",
     "SettingDescMediaWaveform": "Affichez une forme d'onde audio animée pendant la lecture.",
     "SettingDescMediaLyrics": "Récupérez et affichez les paroles synchronisées via LRCLIB.",
@@ -367,6 +371,7 @@
     "GettingStartedWelcomeHint": "Entrée pour commencer",
     "GettingStartedWelcomePreviewContent": "Tes applications, widgets et commandes rapides",
     "GettingStartedWorkWindow": "Fenêtre de travail",
+"ReplaceWindowsTaskbar": "Remplacer la barre des tâches Windows",
     "TaskViewButtonColor": "Couleur de l’icône Vue des tâches",
     "AnimMagnifySection": "Agrandissement au survol",
     "AnimMagnifySize": "Taille agrandie",
@@ -539,6 +544,7 @@
     "PlacementInWidgets": "Dans les widgets",
     "WheelVolume": "Contrôle du volume à la molette",
     "WheelVolumeDescription": "La molette de la souris sur le widget Son modifie le volume.",
+    "StoreUpdates": "Mises à jour du Microsoft Store",
     "CheckUpdatesSetting": "Rechercher automatiquement les mises à jour",
     "CheckUpdatesSettingDescription": "Avertir lorsqu’une nouvelle version d’OpenTaskbar est disponible.",
     "Country": "Pays",
@@ -596,6 +602,7 @@
     "SourceCode": "Code source",
     "Gradient": "Dégradé",
     "Preferences": "Préférences",
+    "PrivacyPolicy": "Politique de confidentialité",
     "About": "À propos",
     "Windows": "Windows",
     "Today": "Aujourd'hui",
@@ -933,6 +940,8 @@
     "DisplayFollowPrimary": "Suivre l'écran principal",
     "DisplayIslandEnabled": "Dynamic Island sur cet écran",
     "DisplayIslandEnabledDesc": "Affiche ou masque Dynamic Island indépendamment sur l'écran sélectionné.",
+    "DisplayDockScale": "Taille du dock sur cet écran",
+    "DisplayDockScaleDesc": "Affiche le dock de l'écran sélectionné plus grand ou plus petit que sa taille native.",
     "DisplayIslandPositionDesc": "Faites glisser l'aperçu de Dynamic Island ci-dessus ou choisissez un préréglage.",
     "DisplayIslandWidgets": "Widgets sur cet écran",
     "DisplayIslandWidgetsDesc": "Choisissez où apparaissent les widgets actifs sans perdre vos placements enregistrés.",
@@ -943,6 +952,7 @@
   },
   "widgets": {
     "AiUsageCompact": "Utilisation de l’IA compacte",
+    "WidgetMediaCompact": "Média compact",
     "WidgetDeviceHeadset": "Casque",
     "WidgetDeviceGamepad": "Manette",
     "WidgetDeviceSpeaker": "Enceinte",
@@ -1174,6 +1184,11 @@
     "AiUsageApiKeySaved": "Enregistrée (••••••••)",
     "AiUsageApiKeySave": "Enregistrer",
     "AiUsageApiKeyClear": "Effacer",
+    "AiUsageKeyFormatUnexpectedPrefix": "Cette clé ne correspond pas au format documenté. Préfixe attendu : {0}.",
+    "AiUsageKeyFormatUnexpectedFormat": "La clé a une longueur ou des caractères inattendus. Vérifiez qu'elle a été copiée en entier.",
+    "AiUsageKeyFormatInvalidCharacters": "La clé contient des espaces ou des caractères de contrôle.",
+    "AiUsageAccountShowEmail": "Afficher l'e-mail",
+    "AiUsageAccountHideEmail": "Masquer l'e-mail",
     "WidgetShowDesktop": "Afficher le bureau",
     "WidgetShowDesktopDescription": "Cliquez pour afficher le bureau, survolez en glissant des fichiers pour le révéler ou déposez-les pour les déplacer sur le Bureau.",
     "WidgetShowDesktopShort": "Bureau",
@@ -1514,40 +1529,71 @@
     "GitStatusShowChangesDescription": "Affiche le nombre de fichiers modifiés dans le dock.",
     "GitStatusCommitSubject": "Message du dernier commit",
     "WidgetGitHubActivity": "Activité GitHub",
-    "WidgetEmail": "E-mail",
-    "WidgetEmailDescription": "Affiche le nombre de messages non lus dans la boîte de réception Outlook.",
-    "EmailUnread": "Messages non lus",
-    "EmailUnreadCount": "Non lus : {0}",
-    "EmailConnectedAccounts": "Comptes connectés : {0}",
-    "EmailClientId": "ID client Microsoft Entra",
+    "WidgetEmail": "E-mail"
+,
+    "WidgetEmailDescription": "Affiche le nombre de messages non lus dans la boîte de réception Outlook."
+,
+    "EmailUnread": "Messages non lus"
+,
+    "EmailUnreadCount": "Non lus : {0}"
+,
+    "EmailConnectedAccounts": "Comptes connectés : {0}"
+,
+    "EmailClientId": "ID client Microsoft Entra"
+,
     "EmailClientIdDescription": "Inscrivez un client public dans Microsoft Entra, activez les flux mobiles et de bureau, ajoutez http://localhost comme URI de redirection, puis saisissez son GUID ici.",
-    "EmailClientIdConfigured": "L’identifiant client est configuré.",
-    "EmailClientIdInvalid": "Saisissez un GUID valide pour l’identifiant client Microsoft Entra.",
-    "EmailClientIdMissing": "Configurez l’identifiant client Microsoft Entra pour connecter un compte.",
-    "EmailClientIdChanged": "Les comptes enregistrés appartiennent à un autre identifiant client. Déconnectez-les avant de les reconnecter.",
-    "EmailConnect": "Connecter un compte",
-    "EmailConnecting": "Connexion à Outlook…",
-    "EmailDisconnect": "Déconnecter les comptes",
-    "EmailNotConnected": "Aucun compte Outlook connecté.",
-    "EmailRefreshDescription": "Fréquence de mise à jour du nombre de messages non lus dans la boîte de réception.",
-    "EmailUnreadOnly": "Nombre de messages non lus",
-    "EmailUnreadOnlyDescription": "Seul le nombre de messages non lus de la boîte de réception est demandé à Outlook.",
-    "EmailPreviewsUnavailable": "Aperçus des messages indisponibles",
-    "EmailPreviewsUnavailableDescription": "Les objets, les corps et les aperçus des messages ne sont jamais demandés ni affichés.",
-    "EmailConsentTitle": "Continuer vers Outlook ?",
+    "EmailClientIdConfigured": "L’identifiant client est configuré."
+,
+    "EmailClientIdInvalid": "Saisissez un GUID valide pour l’identifiant client Microsoft Entra."
+,
+    "EmailClientIdMissing": "Configurez l’identifiant client Microsoft Entra pour connecter un compte."
+,
+    "EmailClientIdChanged": "Les comptes enregistrés appartiennent à un autre identifiant client. Déconnectez-les avant de les reconnecter."
+,
+    "EmailConnect": "Connecter un compte"
+,
+    "EmailConnecting": "Connexion à Outlook…"
+,
+    "EmailDisconnect": "Déconnecter les comptes"
+,
+    "EmailNotConnected": "Aucun compte Outlook connecté."
+,
+    "EmailRefreshDescription": "Fréquence de mise à jour du nombre de messages non lus dans la boîte de réception."
+,
+    "EmailUnreadOnly": "Nombre de messages non lus"
+,
+    "EmailUnreadOnlyDescription": "Seul le nombre de messages non lus de la boîte de réception est demandé à Outlook."
+,
+    "EmailPreviewsUnavailable": "Aperçus des messages indisponibles"
+,
+    "EmailPreviewsUnavailableDescription": "Les objets, les corps et les aperçus des messages ne sont jamais demandés ni affichés."
+,
+    "EmailConsentTitle": "Continuer vers Outlook ?"
+,
     "EmailConsentBody": "OpenTaskbar demande User.Read pour identifier les comptes connectés, Mail.ReadBasic pour lire le nombre de messages non lus et offline_access pour actualiser la connexion. Seuls les identifiants des comptes et le nombre de messages non lus de la boîte de réception sont récupérés. Les listes de messages, objets, corps et aperçus ne sont jamais demandés ni affichés.",
-    "EmailConsentContinue": "Continuer vers Outlook",
-    "EmailAvailable": "Outlook est connecté.",
-    "EmailPartial": "Certains comptes connectés n’ont pas pu être actualisés.",
-    "EmailAuthenticationRequired": "Reconnectez-vous à Outlook.",
-    "EmailPermissionDenied": "Microsoft a refusé l’accès au nombre de messages non lus de la boîte de réception.",
-    "EmailRateLimited": "Microsoft Graph limite les requêtes. Les données seront actualisées plus tard.",
-    "EmailFailed": "Impossible de charger le nombre de messages non lus d’Outlook.",
-    "EmailLoading": "Chargement de l’état du compte Outlook.",
-    "EmailOpenInbox": "Ouvrir la boîte de réception Outlook",
-    "EmailConfigureClientId": "Configurer l’ID client",
+    "EmailConsentContinue": "Continuer vers Outlook"
+,
+    "EmailAvailable": "Outlook est connecté."
+,
+    "EmailPartial": "Certains comptes connectés n’ont pas pu être actualisés."
+,
+    "EmailAuthenticationRequired": "Reconnectez-vous à Outlook."
+,
+    "EmailPermissionDenied": "Microsoft a refusé l’accès au nombre de messages non lus de la boîte de réception."
+,
+    "EmailRateLimited": "Microsoft Graph limite les requêtes. Les données seront actualisées plus tard."
+,
+    "EmailFailed": "Impossible de charger le nombre de messages non lus d’Outlook."
+,
+    "EmailLoading": "Chargement de l’état du compte Outlook."
+,
+    "EmailOpenInbox": "Ouvrir la boîte de réception Outlook"
+,
+    "EmailConfigureClientId": "Configurer l’ID client"
+,
     "EmailOtherAccounts": "Autres comptes : {0}",
-    "EmailBrowserAuthSuccess": "Outlook est connecté. Vous pouvez fermer cette fenêtre.",
+    "EmailBrowserAuthSuccess": "Outlook est connecté. Vous pouvez fermer cette fenêtre."
+,
     "EmailBrowserAuthFailure": "La connexion à Outlook a échoué. Revenez à OpenTaskbar et réessayez."
   },
   "common": {
@@ -1574,6 +1620,14 @@
     "NoActiveAudioApps": "Aucune application ne lit de audio",
     "Ok": "OK",
     "Cancel": "Annuler",
+    "DisabledReasonEnableAbove": "Activez « {0} » ci-dessus pour modifier ce réglage.",
+    "DisabledReasonTurnOffAbove": "Désactivez « {0} » ci-dessus pour modifier ce réglage.",
+    "DisabledReasonSingleDisplay": "Connectez un autre écran pour modifier ce réglage.",
+    "DisabledReasonClosedDisplayFull": "Le mode inactif est « Complet » ; l’affichage fermé n’est donc pas utilisé. Choisissez « Réduit » ou « Fermé » ci-dessus.",
+    "DisabledReasonIslandNotOnDisplay": "Activez Dynamic Island pour cet écran ci-dessus pour modifier ce réglage.",
+    "DisabledReasonDockHidden": "Activez le dock pour cet écran ci-dessus pour modifier ce réglage.",
+    "DisabledReasonSplitIslands": "Choisissez le style de dock « Îlots séparés » ci-dessus pour modifier ce réglage.",
+    "DisabledReasonIconContainerNone": "Choisissez ci-dessus un style de conteneur d’icônes pour modifier ce réglage.",
     "OpenRecycleBin": "Ouvrir la Corbeille",
     "AddStack": "Ajouter une pile de dossiers",
     "RemoveStack": "Supprimer la pile",
@@ -1727,6 +1781,7 @@
     "BackupReadFailed": "Impossible de lire la sauvegarde",
     "BackupSummary": "Résumé de la sauvegarde",
     "BackupValid": "La sauvegarde est valide",
+    "OpenMicrosoftStore": "Ouvrir le Microsoft Store",
     "OpenRepository": "Ouvrir le dépôt",
     "SearchMatchesCount": "Résultats correspondants",
     "SearchSectionDockUtilities": "Utilitaires du dock",
@@ -1790,7 +1845,8 @@
     "WeatherToday": "Aujourd'hui",
     "WeatherForecast3Days": "Prévisions sur 3 jours",
     "WeatherCity": "Ville météo",
-    "WeatherCityHint": "Laissez le champ vide pour utiliser les services de localisation de Windows.",
+    "WeatherCityHint": "Sélectionnez une ville pour la météo.",
+    "WeatherDetectLocation": "Détecter ma position",
     "NetworkDownload": "Téléchargement",
     "NetworkUpload": "Téléversement",
     "NetworkTotalReceived": "Total téléchargé",
@@ -1897,7 +1953,7 @@
     "StatsGpuLoad": "Charge GPU",
     "StatsGpuTooltip": "GPU {0}%",
     "StatsGpuTooltipWithTemp": "GPU {0}% · {1}°C",
-    "StatsMemoryChart": "{0} / {1} GiB",
+    "StatsMemoryChart": "RAM · {0} / {1} GiB",
     "StatsTooltip": "CPU {0}% · moy. {1}% · RAM {2}% · {3} · {4} {5}",
     "StorageNoFixedDrives": "Aucun disque fixe trouvé",
     "WeatherGeocodeFailed": "Impossible de résoudre la ville",
@@ -1920,6 +1976,7 @@
     "WeatherLocationUsed": "Votre position est utilisée",
     "WeatherCompactMode": "Puce météo compacte",
     "StorageCompactMode": "Puce de stockage compacte",
+    "NetSpeedCompactMode": "Vue compacte",
     "WirelessMultiBrandEnabled": "Protocoles étendus pour casques et souris sans fil",
     "WeatherCityWithUnit": "{0} · {1}",
     "StatsCpuRamSummary": "CPU {0} · RAM {1}",
@@ -2072,7 +2129,9 @@
     "DockWidthPixelsLabel": "Largeur du dock (px)",
     "TrayAppNameFallback": "Application",
     "TrayFallbackAppName": "Application",
-    "DockWidthPixelsValue": "{0} ({1}px)"
+    "DockWidthPixelsValue": "{0} ({1}px)",
+    "TaskbarReplacementConsentTitle": "Remplacer la barre des tâches Windows ?",
+    "TaskbarReplacementConsentMessage": "OpenTaskbar peut masquer la barre des tâches Windows et utiliser le dock à sa place.\n\nLa barre des tâches Windows réapparaît automatiquement à la fermeture d’OpenTaskbar, et vous pouvez la rétablir à tout moment avec « Restaurer la barre des tâches Windows » dans les Paramètres.\n\nChoisissez Oui pour masquer la barre des tâches Windows, ou Non pour la conserver et utiliser le dock à côté."
   },
   "themes": {
     "Theme": "Thème",

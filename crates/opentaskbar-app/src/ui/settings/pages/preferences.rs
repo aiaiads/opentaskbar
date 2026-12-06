@@ -418,73 +418,119 @@ impl SettingsView {
             .into_any_element(),
             section_card(
                 t,
-                loc::t("CheckForUpdates"),
-                vec![
-                    self.target_row(
-                        "CheckUpdatesSetting",
+                loc::t("ReplaceWindowsTaskbar"),
+                vec![self.target_row_desc(
+                    "ReplaceWindowsTaskbar",
+                    t,
+                    Some("\u{E8FB}"),
+                    loc::t("ReplaceWindowsTaskbar"),
+                    loc::t("SettingDescReplaceWindowsTaskbar"),
+                    self.bool_switch(
+                        "sw-replace-windows-taskbar",
                         t,
-                        Some("\u{E895}"),
-                        loc::t("CheckUpdatesSetting"),
-                        self.bool_switch(
-                            "sw-check-updates",
-                            t,
-                            self.settings.check_updates,
-                            |s| &mut s.check_updates,
-                            cx,
-                        ),
+                        self.settings.replace_windows_taskbar,
+                        |s| &mut s.replace_windows_taskbar,
+                        cx,
                     ),
-                    self.target_row_desc(
-                        "AutoUpdateSetting",
-                        t,
-                        Some("\u{E896}"),
-                        loc::t("AutoUpdateSetting"),
-                        loc::t("AutoUpdateSettingDescription"),
-                        self.bool_switch(
-                            "sw-auto-update",
+                )],
+            )
+            .into_any_element(),
+            if opentaskbar_platform::app_identity::is_packaged() {
+                section_card(
+                    t,
+                    loc::t("CheckForUpdates"),
+                    vec![
+                        self.target_row(
+                            "StoreUpdates",
                             t,
-                            self.settings.auto_update,
-                            |s| &mut s.auto_update,
-                            cx,
-                        ),
-                    ),
-                    {
-                        let mut controls = div()
-                            .w_full()
-                            .px(px(16.0))
-                            .py(px(10.0))
-                            .flex()
-                            .items_center()
-                            .gap(px(8.0))
-                            .child(button(
-                                "btn-check-update",
+                            Some("\u{E895}"),
+                            loc::t("StoreUpdates"),
+                            button(
+                                "btn-store-updates",
                                 t,
-                                loc::t("CheckForUpdates"),
+                                loc::t("OpenMicrosoftStore"),
                                 ButtonVariant::Secondary,
                                 cx.listener(|this, _, window, cx| this.check_updates(window, cx)),
-                            ))
-                            .when(!self.update_status.is_empty(), |row| {
-                                row.child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .text_size(px(fonts::scaled_size(12.0)))
-                                        .text_color(rgba(t.text_secondary))
-                                        .child(self.update_status.clone()),
-                                )
-                            });
-                        if let Some(release) = &self.update_release {
-                            controls = controls.child(button(
-                                "btn-download-update",
+                            ),
+                        )
+                        .into_any_element(),
+                    ],
+                )
+            } else {
+                section_card(
+                    t,
+                    loc::t("CheckForUpdates"),
+                    vec![
+                        self.target_row(
+                            "CheckUpdatesSetting",
+                            t,
+                            Some("\u{E895}"),
+                            loc::t("CheckUpdatesSetting"),
+                            self.bool_switch(
+                                "sw-check-updates",
                                 t,
-                                loc::t_fmt("UpdateDownload", &[&release.version]),
-                                ButtonVariant::Secondary,
-                                cx.listener(|this, _, window, cx| this.download_update(window, cx)),
-                            ));
-                        }
-                        controls.into_any_element()
-                    },
-                ],
-            )
+                                self.settings.check_updates,
+                                |s| &mut s.check_updates,
+                                cx,
+                            ),
+                        ),
+                        self.target_row_desc(
+                            "AutoUpdateSetting",
+                            t,
+                            Some("\u{E896}"),
+                            loc::t("AutoUpdateSetting"),
+                            loc::t("AutoUpdateSettingDescription"),
+                            self.bool_switch(
+                                "sw-auto-update",
+                                t,
+                                self.settings.auto_update,
+                                |s| &mut s.auto_update,
+                                cx,
+                            ),
+                        ),
+                        {
+                            let mut controls = div()
+                                .w_full()
+                                .px(px(16.0))
+                                .py(px(10.0))
+                                .flex()
+                                .items_center()
+                                .gap(px(8.0))
+                                .child(button(
+                                    "btn-check-update",
+                                    t,
+                                    loc::t("CheckForUpdates"),
+                                    ButtonVariant::Secondary,
+                                    cx.listener(|this, _, window, cx| {
+                                        this.check_updates(window, cx);
+                                    }),
+                                ))
+                                .when(!self.update_status.is_empty(), |row| {
+                                    row.child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .text_size(px(fonts::scaled_size(12.0)))
+                                            .text_color(rgba(t.text_secondary))
+                                            .child(self.update_status.clone()),
+                                    )
+                                });
+                            if let Some(release) = &self.update_release {
+                                controls = controls.child(button(
+                                    "btn-download-update",
+                                    t,
+                                    loc::t_fmt("UpdateDownload", &[&release.version]),
+                                    ButtonVariant::Secondary,
+                                    cx.listener(|this, _, window, cx| {
+                                        this.download_update(window, cx);
+                                    }),
+                                ));
+                            }
+                            controls.into_any_element()
+                        },
+                    ],
+                )
+            }
             .into_any_element(),
             section_card(t, loc::t("SectionSystem"), {
                 let rows: Vec<AnyElement> = vec![
@@ -563,10 +609,38 @@ impl SettingsView {
                                 t,
                                 loc::t("ExportSettings"),
                                 ButtonVariant::Secondary,
+                                // The file picker is a blocking Win32 modal; see `run_modal_then`.
                                 cx.listener(|this, _, _, cx| {
-                                    let dst = settings::app_data_dir().join("settings.backup.json");
-                                    let _ = settings::save_to(&dst, &this.settings_for_export());
-                                    cx.notify();
+                                    let exported = this.settings_for_export();
+                                    let filter = loc::t("SettingsBackup");
+                                    run_modal_then(
+                                        cx,
+                                        move || {
+                                            prompt::save_file(
+                                                &loc::t("ExportSettings"),
+                                                "opentaskbar-settings.json",
+                                                &filter,
+                                                "*.json",
+                                            )
+                                        },
+                                        move |this, path, cx| {
+                                            let Some(path) = path else {
+                                                return;
+                                            };
+                                            this.backup_status =
+                                                match settings::save_to(&path, &exported) {
+                                                    Ok(()) => loc::t_fmt(
+                                                        "BackupExported",
+                                                        &[path.to_string_lossy().as_ref()],
+                                                    ),
+                                                    Err(err) => loc::t_fmt(
+                                                        "BackupExportFailed",
+                                                        &[&err.to_string()],
+                                                    ),
+                                                };
+                                            cx.notify();
+                                        },
+                                    );
                                 }),
                             ))
                             .child(button(
@@ -574,15 +648,45 @@ impl SettingsView {
                                 t,
                                 loc::t("ImportSettings"),
                                 ButtonVariant::Secondary,
-                                cx.listener(|this, _, _, cx| {
-                                    let src = settings::app_data_dir().join("settings.backup.json");
-                                    match settings::try_load_from(&src) {
-                                        Ok(imported) => {
-                                            this.replace_settings(imported, cx);
-                                        }
-                                        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-                                        Err(err) => this.report_save_error(err, cx),
-                                    }
+                                cx.listener(|_this, _, _, cx| {
+                                    let filter = loc::t("SettingsBackup");
+                                    run_modal_then(
+                                        cx,
+                                        move || {
+                                            prompt::open_file(
+                                                &loc::t("ImportSettings"),
+                                                &filter,
+                                                "*.json",
+                                            )
+                                        },
+                                        move |this, path, cx| {
+                                            let Some(path) = path else {
+                                                return;
+                                            };
+                                            match settings::try_load_from(&path) {
+                                                Ok(imported) => {
+                                                    if this.replace_settings(imported, cx) {
+                                                        this.backup_status = loc::t_fmt(
+                                                            "BackupImported",
+                                                            &[path.to_string_lossy().as_ref()],
+                                                        );
+                                                    } else if let Some(err) = &this.save_error {
+                                                        this.backup_status = loc::t_fmt(
+                                                            "BackupImportFailed",
+                                                            &[err],
+                                                        );
+                                                    }
+                                                }
+                                                Err(err) => {
+                                                    this.backup_status = loc::t_fmt(
+                                                        "BackupImportFailed",
+                                                        &[&err.to_string()],
+                                                    );
+                                                }
+                                            }
+                                            cx.notify();
+                                        },
+                                    );
                                 }),
                             )),
                     )
@@ -596,7 +700,7 @@ impl SettingsView {
                             "btn-reset-all",
                             t,
                             loc::t("Reset"),
-                            ButtonVariant::Destructive,
+                            ButtonVariant::Danger,
                             cx.listener(|this, _, _, cx| {
                                 if this.replace_settings(DockSettings::default(), cx) {
                                     this.custom_theme_name.clear();

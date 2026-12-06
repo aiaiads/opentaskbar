@@ -451,7 +451,7 @@ impl SettingsView {
                     SharedString::from(format!("{id}-clear")),
                     t,
                     "\u{00D7}",
-                    false,
+                    ButtonVariant::DangerSubtle,
                     cx.listener(move |this, _, _, cx| this.reset_shell_button_color(kind, cx)),
                 ))
             })
@@ -573,6 +573,13 @@ impl SettingsView {
     }
 
     pub(crate) fn check_updates(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use opentaskbar_platform::app_identity;
+
+        if app_identity::is_packaged() {
+            pins::launch(app_identity::store_update_uri());
+            return;
+        }
+
         self.update_status = loc::t("QuickLoading");
         self.update_release = None;
         cx.notify();

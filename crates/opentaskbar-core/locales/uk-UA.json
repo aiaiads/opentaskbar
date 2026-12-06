@@ -1,5 +1,6 @@
 {
   "settings": {
+    "SettingDescReplaceWindowsTaskbar": "Приховувати панель завдань Windows під час роботи OpenTaskbar. Зміни наберуть чинності після перезапуску OpenTaskbar.",
     "SettingsPageAnimationsDescription": "Виберіть і налаштуйте ефекти значків дока.",
     "SettingDescDynamicIslandReplaceVolumeOsd": "Показувати індикатор гучності Dynamic Island після натискання клавіш гучності.",
     "SettingDescTrayPinsInFlyoutOnly": "Закріплені фонові програми показуються вгорі меню фонових програм, а не на панелі завдань.",
@@ -165,6 +166,7 @@
     "SettingDescWeatherUnit": "Оберіть Цельсій або Фаренгейт для температури погоди.",
     "SettingDescWeatherCountry": "Оберіть країну для фільтрації списку міст.",
     "SettingDescWeatherCity": "Оберіть місто, яке відображається у віджеті погоди.",
+    "SettingDescWeatherDetectLocation": "Використовує служби визначення розташування Windows. За потреби ваші координати надсилаються на api.bigdatacloud.net для визначення міста.",
     "SettingDescWeatherRefreshCities": "Перезавантажити список міст для обраної країни.",
     "SettingDescAiUsageCursorAccount": "Підключіть або відключіть акаунт Cursor для обліку.",
     "SettingDescAiUsageAccount": "Керуйте API-ключем або входом для цього провайдера ШІ.",
@@ -178,6 +180,7 @@
     "SettingDescDockScale": "Налаштуйте загальний масштаб дока та його значків.",
     "SettingDescDockIconScale": "Збільшуйте або зменшуйте значки дока, не змінюючи сам док.",
     "SettingDescAiUsageCompact": "Показувати ліміти ШІ як логотип і залишок 5-годинного ліміту. Наведіть вказівник, щоб розгорнути.",
+    "SettingDescMediaCompact": "Показувати поточне відтворення як обкладинку альбому та звукову хвилю. Наведіть вказівник, щоб побачити назву, виконавця та час, що залишився.",
     "SettingDescDockIconPadding": "Налаштуйте горизонтальний відступ між значками дока.",
     "SettingDescResetDockWidth": "Скинути ширину дока до автоматичного значення.",
     "SettingDescLayoutFullWidth": "Розтягнути док на всю ширину монітора.",
@@ -233,6 +236,7 @@
     "SettingDescRestoreIgnoredDevices": "Повернути раніше приховані бездротові пристрої.",
     "SettingDescWirelessMultiBrand": "Увімкнути розширені протоколи батареї для інших брендів.",
     "SettingDescStorageCompactMode": "Показувати короткий чип дисків лише з основним розділом.",
+    "SettingDescNetSpeedCompactMode": "Показує менший віджет швидкості мережі лише зі швидкістю завантаження та вивантаження, без графіка.",
     "SettingDescShowMedia": "Показувати керування відтворенням медіа у доці.",
     "SettingDescMediaWaveform": "Показувати анімовану звукову хвилю під час відтворення.",
     "SettingDescMediaLyrics": "Завантажувати та показувати синхронізовані тексти з LRCLIB.",
@@ -367,6 +371,7 @@
     "GettingStartedWelcomeHint": "Натисніть Enter, щоб почати",
     "GettingStartedWelcomePreviewContent": "Ваші програми, віджети та швидкі команди",
     "GettingStartedWorkWindow": "Робоче вікно",
+"ReplaceWindowsTaskbar": "Замінити панель завдань Windows",
     "TaskViewButtonColor": "Колір значка подання завдань",
     "AnimMagnifySection": "Збільшення при наведенні",
     "AnimMagnifySize": "Розмір після збільшення",
@@ -539,6 +544,7 @@
     "PlacementInWidgets": "У віджетах",
     "WheelVolume": "Регулювання гучності коліщатком миші",
     "WheelVolumeDescription": "Коліщатко миші над віджетом звуку змінює гучність.",
+    "StoreUpdates": "Оновлення Microsoft Store",
     "CheckUpdatesSetting": "Автоматично перевіряти оновлення",
     "CheckUpdatesSettingDescription": "Сповіщати про наявність нової версії OpenTaskbar.",
     "Country": "Країна",
@@ -596,6 +602,7 @@
     "SourceCode": "Вихідний код",
     "Gradient": "Градієнт",
     "Preferences": "Налаштування",
+    "PrivacyPolicy": "Політика конфіденційності",
     "About": "Про програму",
     "Windows": "Windows",
     "Today": "Сьогодні",
@@ -933,6 +940,8 @@
     "DisplayFollowPrimary": "Слідувати за основним екраном",
     "DisplayIslandEnabled": "Dynamic Island на цьому екрані",
     "DisplayIslandEnabledDesc": "Незалежно вмикайте або вимикайте Dynamic Island на вибраному екрані.",
+    "DisplayDockScale": "Розмір дока на цьому дисплеї",
+    "DisplayDockScaleDesc": "Показувати док на вибраному дисплеї більшим або меншим за його початковий розмір.",
     "DisplayIslandPositionDesc": "Перетягніть попередній перегляд Dynamic Island вище або виберіть позицію.",
     "DisplayIslandWidgets": "Віджети на цьому екрані",
     "DisplayIslandWidgetsDesc": "Виберіть, де показувати активні віджети, не втрачаючи збережених налаштувань.",
@@ -943,6 +952,7 @@
   },
   "widgets": {
     "AiUsageCompact": "Компактне використання ШІ",
+    "WidgetMediaCompact": "Компактний медіаплеєр",
     "WidgetDeviceHeadset": "Гарнітура",
     "WidgetDeviceGamepad": "Геймпад",
     "WidgetDeviceSpeaker": "Динамік",
@@ -1174,6 +1184,11 @@
     "AiUsageApiKeySaved": "Збережено (••••••••)",
     "AiUsageApiKeySave": "Зберегти",
     "AiUsageApiKeyClear": "Очистити",
+    "AiUsageKeyFormatUnexpectedPrefix": "Ключ не відповідає задокументованому формату. Очікуваний префікс: {0}.",
+    "AiUsageKeyFormatUnexpectedFormat": "Довжина або символи ключа неочікувані. Перевірте, чи його скопійовано повністю.",
+    "AiUsageKeyFormatInvalidCharacters": "Ключ містить пробіли або керуючі символи.",
+    "AiUsageAccountShowEmail": "Показати ел. пошту",
+    "AiUsageAccountHideEmail": "Приховати ел. пошту",
     "WidgetShowDesktop": "Показати робочий стіл",
     "WidgetShowDesktopDescription": "Натисніть, щоб перемкнути робочий стіл, затримайте курсор під час перетягування файлів або відпустіть файли, щоб перемістити їх на Робочий стіл.",
     "WidgetShowDesktopShort": "Робочий стіл",
@@ -1514,40 +1529,71 @@
     "GitStatusShowChangesDescription": "Показувати кількість змінених файлів у доці.",
     "GitStatusCommitSubject": "Повідомлення останнього коміту",
     "WidgetGitHubActivity": "Активність GitHub",
-    "WidgetEmail": "Електронна пошта",
-    "WidgetEmailDescription": "Показує кількість непрочитаних повідомлень у папці «Вхідні» Outlook.",
-    "EmailUnread": "Непрочитані повідомлення",
-    "EmailUnreadCount": "Непрочитані: {0}",
-    "EmailConnectedAccounts": "Підключені облікові записи: {0}",
-    "EmailClientId": "Ідентифікатор клієнта Microsoft Entra",
+    "WidgetEmail": "Електронна пошта"
+,
+    "WidgetEmailDescription": "Показує кількість непрочитаних повідомлень у папці «Вхідні» Outlook."
+,
+    "EmailUnread": "Непрочитані повідомлення"
+,
+    "EmailUnreadCount": "Непрочитані: {0}"
+,
+    "EmailConnectedAccounts": "Підключені облікові записи: {0}"
+,
+    "EmailClientId": "Ідентифікатор клієнта Microsoft Entra"
+,
     "EmailClientIdDescription": "Зареєструйте публічний клієнт у Microsoft Entra, увімкніть потоки для мобільних пристроїв і комп’ютерів, додайте http://localhost як URI перенаправлення та введіть тут його GUID.",
-    "EmailClientIdConfigured": "Ідентифікатор клієнта налаштовано.",
-    "EmailClientIdInvalid": "Введіть дійсний GUID ідентифікатора клієнта Microsoft Entra.",
-    "EmailClientIdMissing": "Налаштуйте ідентифікатор клієнта Microsoft Entra, щоб підключити обліковий запис.",
-    "EmailClientIdChanged": "Збережені облікові записи належать іншому ідентифікатору клієнта. Вимкніть їх перед повторним підключенням.",
-    "EmailConnect": "Підключити обліковий запис",
-    "EmailConnecting": "Підключення до Outlook…",
-    "EmailDisconnect": "Від’єднати облікові записи",
-    "EmailNotConnected": "Обліковий запис Outlook не підключено.",
-    "EmailRefreshDescription": "Як часто оновлювати кількість непрочитаних у папці «Вхідні».",
-    "EmailUnreadOnly": "Кількість непрочитаних у папці «Вхідні»",
-    "EmailUnreadOnlyDescription": "Outlook запитує лише кількість непрочитаних у папці «Вхідні».",
-    "EmailPreviewsUnavailable": "Попередній перегляд повідомлень недоступний",
-    "EmailPreviewsUnavailableDescription": "Теми, текст і попередній перегляд повідомлень ніколи не запитуються й не показуються.",
-    "EmailConsentTitle": "Продовжити в Outlook?",
+    "EmailClientIdConfigured": "Ідентифікатор клієнта налаштовано."
+,
+    "EmailClientIdInvalid": "Введіть дійсний GUID ідентифікатора клієнта Microsoft Entra."
+,
+    "EmailClientIdMissing": "Налаштуйте ідентифікатор клієнта Microsoft Entra, щоб підключити обліковий запис."
+,
+    "EmailClientIdChanged": "Збережені облікові записи належать іншому ідентифікатору клієнта. Вимкніть їх перед повторним підключенням."
+,
+    "EmailConnect": "Підключити обліковий запис"
+,
+    "EmailConnecting": "Підключення до Outlook…"
+,
+    "EmailDisconnect": "Від’єднати облікові записи"
+,
+    "EmailNotConnected": "Обліковий запис Outlook не підключено."
+,
+    "EmailRefreshDescription": "Як часто оновлювати кількість непрочитаних у папці «Вхідні»."
+,
+    "EmailUnreadOnly": "Кількість непрочитаних у папці «Вхідні»"
+,
+    "EmailUnreadOnlyDescription": "Outlook запитує лише кількість непрочитаних у папці «Вхідні»."
+,
+    "EmailPreviewsUnavailable": "Попередній перегляд повідомлень недоступний"
+,
+    "EmailPreviewsUnavailableDescription": "Теми, текст і попередній перегляд повідомлень ніколи не запитуються й не показуються."
+,
+    "EmailConsentTitle": "Продовжити в Outlook?"
+,
     "EmailConsentBody": "OpenTaskbar запитує User.Read для визначення підключених облікових записів, Mail.ReadBasic для читання кількості непрочитаних повідомлень і offline_access для оновлення підключення. Отримуються лише ідентифікатори облікових записів і кількість непрочитаних у папці «Вхідні». Списки повідомлень, теми, текст і попередній перегляд не запитуються й не показуються.",
-    "EmailConsentContinue": "Продовжити в Outlook",
-    "EmailAvailable": "Outlook підключено.",
-    "EmailPartial": "Не вдалося оновити деякі підключені облікові записи.",
-    "EmailAuthenticationRequired": "Увійдіть в Outlook знову.",
-    "EmailPermissionDenied": "Microsoft заборонила доступ до кількості непрочитаних у папці «Вхідні».",
-    "EmailRateLimited": "Microsoft Graph обмежив частоту запитів. Дані оновляться пізніше.",
-    "EmailFailed": "Не вдалося завантажити кількість непрочитаних повідомлень Outlook.",
-    "EmailLoading": "Завантаження стану облікового запису Outlook.",
-    "EmailOpenInbox": "Відкрити папку «Вхідні» Outlook",
-    "EmailConfigureClientId": "Налаштувати ідентифікатор клієнта",
+    "EmailConsentContinue": "Продовжити в Outlook"
+,
+    "EmailAvailable": "Outlook підключено."
+,
+    "EmailPartial": "Не вдалося оновити деякі підключені облікові записи."
+,
+    "EmailAuthenticationRequired": "Увійдіть в Outlook знову."
+,
+    "EmailPermissionDenied": "Microsoft заборонила доступ до кількості непрочитаних у папці «Вхідні»."
+,
+    "EmailRateLimited": "Microsoft Graph обмежив частоту запитів. Дані оновляться пізніше."
+,
+    "EmailFailed": "Не вдалося завантажити кількість непрочитаних повідомлень Outlook."
+,
+    "EmailLoading": "Завантаження стану облікового запису Outlook."
+,
+    "EmailOpenInbox": "Відкрити папку «Вхідні» Outlook"
+,
+    "EmailConfigureClientId": "Налаштувати ідентифікатор клієнта"
+,
     "EmailOtherAccounts": "Інші облікові записи: {0}",
-    "EmailBrowserAuthSuccess": "Outlook підключено. Це вікно можна закрити.",
+    "EmailBrowserAuthSuccess": "Outlook підключено. Це вікно можна закрити."
+,
     "EmailBrowserAuthFailure": "Не вдалося підключитися до Outlook. Поверніться до OpenTaskbar і спробуйте ще раз."
   },
   "common": {
@@ -1574,6 +1620,14 @@
     "NoActiveAudioApps": "Зараз немає програм з відтворенням звуку",
     "Ok": "ОК",
     "Cancel": "Скасувати",
+    "DisabledReasonEnableAbove": "Увімкніть «{0}» вище, щоб змінити це.",
+    "DisabledReasonTurnOffAbove": "Вимкніть «{0}» вище, щоб змінити це.",
+    "DisabledReasonSingleDisplay": "Підключіть інший дисплей, щоб змінити це.",
+    "DisabledReasonClosedDisplayFull": "Режим простою — «Повний», тому закритий вигляд не використовується. Виберіть вище «Згорнутий» або «Закритий».",
+    "DisabledReasonIslandNotOnDisplay": "Увімкніть Dynamic Island для цього дисплея вище, щоб змінити це.",
+    "DisabledReasonDockHidden": "Увімкніть док для цього дисплея вище, щоб змінити це.",
+    "DisabledReasonSplitIslands": "Виберіть вище стиль дока «Розділені острови», щоб змінити це.",
+    "DisabledReasonIconContainerNone": "Виберіть вище стиль контейнера значків, щоб змінити це.",
     "OpenRecycleBin": "Відкрити Кошик",
     "AddStack": "Додати папку до док-панелі",
     "RemoveStack": "Видалити папку",
@@ -1727,6 +1781,7 @@
     "BackupReadFailed": "Не вдалося прочитати резервну копію",
     "BackupSummary": "Підсумок резервної копії",
     "BackupValid": "Резервну копію перевірено",
+    "OpenMicrosoftStore": "Відкрити Microsoft Store",
     "OpenRepository": "Відкрити репозиторій",
     "SearchMatchesCount": "Відповідні результати",
     "SearchSectionDockUtilities": "Утиліти панелі",
@@ -1790,7 +1845,8 @@
     "WeatherToday": "Сьогодні",
     "WeatherForecast3Days": "Прогноз на 3 дні",
     "WeatherCity": "Місто для погоди",
-    "WeatherCityHint": "Залиште поле порожнім, щоб використовувати служби визначення розташування Windows.",
+    "WeatherCityHint": "Виберіть місто для прогнозу погоди.",
+    "WeatherDetectLocation": "Визначити місцезнаходження",
     "NetworkDownload": "Завантаження",
     "NetworkUpload": "Відвантаження",
     "NetworkTotalReceived": "Всього завантажено",
@@ -1897,7 +1953,7 @@
     "StatsGpuLoad": "Навантаження GPU",
     "StatsGpuTooltip": "GPU {0}%",
     "StatsGpuTooltipWithTemp": "GPU {0}% · {1}°C",
-    "StatsMemoryChart": "{0} / {1} GiB",
+    "StatsMemoryChart": "RAM · {0} / {1} GiB",
     "StatsTooltip": "ЦП {0}% · сер. {1}% · ОЗП {2}% · {3} · {4} {5}",
     "StorageNoFixedDrives": "Фіксовані диски не знайдено",
     "WeatherGeocodeFailed": "Не вдалося визначити місто",
@@ -1920,6 +1976,7 @@
     "WeatherLocationUsed": "Використовується ваше місцезнаходження",
     "WeatherCompactMode": "Компактний віджет погоди",
     "StorageCompactMode": "Компактний віджет сховища",
+    "NetSpeedCompactMode": "Компактний вигляд",
     "WirelessMultiBrandEnabled": "Розширені протоколи бездротових гарнітур і мишей",
     "WeatherCityWithUnit": "{0} · {1}",
     "StatsCpuRamSummary": "CPU {0} · RAM {1}",
@@ -2072,7 +2129,9 @@
     "DockWidthPixelsLabel": "Ширина панелі (px)",
     "TrayAppNameFallback": "Застосунок",
     "TrayFallbackAppName": "Застосунок",
-    "DockWidthPixelsValue": "{0} ({1}px)"
+    "DockWidthPixelsValue": "{0} ({1}px)",
+    "TaskbarReplacementConsentTitle": "Замінити панель задач Windows?",
+    "TaskbarReplacementConsentMessage": "OpenTaskbar може приховати панель задач Windows і використовувати замість неї док.\n\nПанель задач Windows автоматично повернеться після виходу з OpenTaskbar, а будь-коли її можна повернути кнопкою «Відновити панель задач Windows» у налаштуваннях.\n\nВиберіть «Так», щоб приховати панель задач Windows, або «Ні», щоб залишити її та використовувати док поруч."
   },
   "themes": {
     "Theme": "Тема",

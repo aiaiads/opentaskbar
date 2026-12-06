@@ -1,5 +1,6 @@
 {
   "settings": {
+    "SettingDescReplaceWindowsTaskbar": "Blendet die Windows-Taskleiste aus, während OpenTaskbar läuft. Die Änderung wird nach einem Neustart von OpenTaskbar übernommen.",
     "SettingsPageAnimationsDescription": "Effekte der Dock-Symbole auswählen und anpassen.",
     "SettingDescDynamicIslandReplaceVolumeOsd": "Beim Drücken der Lautstärketasten die Lautstärkeanzeige von Dynamic Island verwenden.",
     "SettingDescTrayPinsInFlyoutOnly": "Angeheftete Hintergrund-Apps erscheinen oben im Menü der Hintergrund-Apps statt in der Taskleiste.",
@@ -165,6 +166,7 @@
     "SettingDescWeatherUnit": "Celsius oder Fahrenheit für Wettertemperaturen auswählen.",
     "SettingDescWeatherCountry": "Land zum Filtern der Wetterstädte auswählen.",
     "SettingDescWeatherCity": "Stadt auswählen, die im Wetter-Widget angezeigt wird.",
+    "SettingDescWeatherDetectLocation": "Verwendet die Windows-Ortungsdienste. Bei Bedarf werden Ihre Koordinaten an api.bigdatacloud.net gesendet, um Ihre Stadt zu ermitteln.",
     "SettingDescWeatherRefreshCities": "Städteliste für das ausgewählte Land neu laden.",
     "SettingDescAiUsageCursorAccount": "Cursor-Konto für die Nutzungsanzeige verbinden oder trennen.",
     "SettingDescAiUsageAccount": "API-Schlüssel oder Anmeldestatus für diesen KI-Anbieter verwalten.",
@@ -178,6 +180,7 @@
     "SettingDescDockScale": "Gesamtgröße des Docks und seiner Symbole anpassen.",
     "SettingDescDockIconScale": "Dock-Symbole vergrößern oder verkleinern, ohne das Dock selbst zu ändern.",
     "SettingDescAiUsageCompact": "KI-Limits als Logo mit dem verbleibenden 5-Stunden-Kontingent anzeigen. Zum Aufklappen mit der Maus darauf zeigen.",
+    "SettingDescMediaCompact": "Zeigt die Wiedergabe als Albumcover mit Klangwelle. Zum Anzeigen von Titel, Künstler und Restzeit mit der Maus darauf zeigen.",
     "SettingDescDockIconPadding": "Horizontalen Abstand zwischen Symbolen im Dock anpassen.",
     "SettingDescResetDockWidth": "Dock-Breite auf die automatische Standardgröße zurücksetzen.",
     "SettingDescLayoutFullWidth": "Dock über die gesamte Breite des Monitors strecken.",
@@ -233,6 +236,7 @@
     "SettingDescRestoreIgnoredDevices": "Zuvor ausgeblendete kabellose Geräte wieder anzeigen.",
     "SettingDescWirelessMultiBrand": "Erweiterte Akkuprotokolle für zusätzliche kabellose Marken aktivieren.",
     "SettingDescStorageCompactMode": "Kürzeren Speicher-Chip mit nur dem primären Laufwerk anzeigen.",
+    "SettingDescNetSpeedCompactMode": "Zeigt einen kleineren Netzgeschwindigkeits-Chip nur mit Download- und Upload-Geschwindigkeit, ohne Diagramm.",
     "SettingDescShowMedia": "Mediensteuerung für die aktuelle Wiedergabe im Dock anzeigen.",
     "SettingDescMediaWaveform": "Animierte Audiowellenform während der Wiedergabe anzeigen.",
     "SettingDescMediaLyrics": "Zeitsynchronisierte Songtexte von LRCLIB abrufen und anzeigen.",
@@ -367,6 +371,7 @@
     "GettingStartedWelcomeHint": "Eingabetaste zum Starten",
     "GettingStartedWelcomePreviewContent": "Deine Apps, Widgets und Schnellsteuerungen",
     "GettingStartedWorkWindow": "Arbeitsfenster",
+"ReplaceWindowsTaskbar": "Windows-Taskleiste ersetzen",
     "TaskViewButtonColor": "Farbe des Taskansicht-Symbols",
     "AnimMagnifySection": "Vergrößerung beim Zeigen",
     "AnimMagnifySize": "Vergrößerte Größe",
@@ -539,6 +544,7 @@
     "PlacementInWidgets": "In den Widgets",
     "WheelVolume": "Lautstärkeregelung per Mausrad",
     "WheelVolumeDescription": "Das Mausrad über dem Ton-Widget ändert die Lautstärke.",
+    "StoreUpdates": "Microsoft Store-Updates",
     "CheckUpdatesSetting": "Automatisch nach Updates suchen",
     "CheckUpdatesSettingDescription": "Benachrichtigen, wenn eine neuere Version von OpenTaskbar verfügbar ist.",
     "Country": "Land",
@@ -596,6 +602,7 @@
     "SourceCode": "Quellcode",
     "Gradient": "Verlauf",
     "Preferences": "Einstellungen",
+    "PrivacyPolicy": "Datenschutzerklärung",
     "About": "Info",
     "Windows": "Windows",
     "Today": "Heute",
@@ -933,6 +940,8 @@
     "DisplayFollowPrimary": "Primärbildschirm folgen",
     "DisplayIslandEnabled": "Dynamic Island auf diesem Bildschirm",
     "DisplayIslandEnabledDesc": "Dynamic Island auf dem ausgewählten Bildschirm unabhängig ein- oder ausblenden.",
+    "DisplayDockScale": "Dockgröße auf diesem Bildschirm",
+    "DisplayDockScaleDesc": "Das Dock auf dem ausgewählten Bildschirm größer oder kleiner als seine native Größe anzeigen.",
     "DisplayIslandPositionDesc": "Ziehen Sie die Dynamic-Island-Vorschau oben oder wählen Sie eine Vorgabe.",
     "DisplayIslandWidgets": "Widgets auf diesem Bildschirm",
     "DisplayIslandWidgetsDesc": "Legen Sie fest, wo aktive Widgets erscheinen, ohne gespeicherte Zuweisungen zu verlieren.",
@@ -943,6 +952,7 @@
   },
   "widgets": {
     "AiUsageCompact": "Kompakte KI-Nutzung",
+    "WidgetMediaCompact": "Kompakte Medienanzeige",
     "WidgetDeviceHeadset": "Kopfhörer",
     "WidgetDeviceGamepad": "Controller",
     "WidgetDeviceSpeaker": "Lautsprecher",
@@ -1174,6 +1184,11 @@
     "AiUsageApiKeySaved": "Gespeichert (••••••••)",
     "AiUsageApiKeySave": "Speichern",
     "AiUsageApiKeyClear": "Löschen",
+    "AiUsageKeyFormatUnexpectedPrefix": "Dieser Schlüssel entspricht nicht dem dokumentierten Format. Erwartetes Präfix: {0}.",
+    "AiUsageKeyFormatUnexpectedFormat": "Der Schlüssel hat eine unerwartete Länge oder Zeichen. Prüfen Sie, ob er vollständig kopiert wurde.",
+    "AiUsageKeyFormatInvalidCharacters": "Der Schlüssel enthält Leerzeichen oder Steuerzeichen.",
+    "AiUsageAccountShowEmail": "E-Mail anzeigen",
+    "AiUsageAccountHideEmail": "E-Mail ausblenden",
     "WidgetShowDesktop": "Desktop anzeigen",
     "WidgetShowDesktopDescription": "Zum Umschalten klicken, beim Ziehen von Dateien kurz verweilen oder Dateien direkt auf den Desktop ablegen.",
     "WidgetShowDesktopShort": "Desktop",
@@ -1514,40 +1529,71 @@
     "GitStatusShowChangesDescription": "Anzahl geänderter Dateien im Dock anzeigen.",
     "GitStatusCommitSubject": "Nachricht des letzten Commits",
     "WidgetGitHubActivity": "GitHub-Aktivität",
-    "WidgetEmail": "E-Mail",
-    "WidgetEmailDescription": "Zeigt die Anzahl ungelesener Outlook-Nachrichten im Posteingang.",
-    "EmailUnread": "Ungelesene Nachrichten",
-    "EmailUnreadCount": "Ungelesen: {0}",
-    "EmailConnectedAccounts": "Verbundene Konten: {0}",
-    "EmailClientId": "Microsoft Entra-Client-ID",
+    "WidgetEmail": "E-Mail"
+,
+    "WidgetEmailDescription": "Zeigt die Anzahl ungelesener Outlook-Nachrichten im Posteingang."
+,
+    "EmailUnread": "Ungelesene Nachrichten"
+,
+    "EmailUnreadCount": "Ungelesen: {0}"
+,
+    "EmailConnectedAccounts": "Verbundene Konten: {0}"
+,
+    "EmailClientId": "Microsoft Entra-Client-ID"
+,
     "EmailClientIdDescription": "Registrieren Sie in Microsoft Entra einen öffentlichen Client, aktivieren Sie mobile und Desktopabläufe, fügen Sie http://localhost als Umleitungs-URI hinzu und geben Sie hier seine GUID ein.",
-    "EmailClientIdConfigured": "Die Client-ID ist eingerichtet.",
-    "EmailClientIdInvalid": "Geben Sie eine gültige GUID für die Microsoft Entra-Client-ID ein.",
-    "EmailClientIdMissing": "Richten Sie die Microsoft Entra-Client-ID ein, um ein Konto zu verbinden.",
-    "EmailClientIdChanged": "Die gespeicherten Konten gehören zu einer anderen Client-ID. Trennen Sie sie, bevor Sie sie erneut verbinden.",
-    "EmailConnect": "Konto verbinden",
-    "EmailConnecting": "Verbindung zu Outlook wird hergestellt…",
-    "EmailDisconnect": "Konten trennen",
-    "EmailNotConnected": "Kein Outlook-Konto verbunden.",
-    "EmailRefreshDescription": "Wie oft die Anzahl ungelesener Elemente im Posteingang aktualisiert wird.",
-    "EmailUnreadOnly": "Ungelesene Elemente im Posteingang",
-    "EmailUnreadOnlyDescription": "Von Outlook wird nur die Anzahl ungelesener Elemente im Posteingang angefordert.",
-    "EmailPreviewsUnavailable": "Nachrichtenvorschauen nicht verfügbar",
-    "EmailPreviewsUnavailableDescription": "Betreffzeilen, Nachrichtentexte und Vorschauen werden weder angefordert noch angezeigt.",
-    "EmailConsentTitle": "Weiter zu Outlook?",
+    "EmailClientIdConfigured": "Die Client-ID ist eingerichtet."
+,
+    "EmailClientIdInvalid": "Geben Sie eine gültige GUID für die Microsoft Entra-Client-ID ein."
+,
+    "EmailClientIdMissing": "Richten Sie die Microsoft Entra-Client-ID ein, um ein Konto zu verbinden."
+,
+    "EmailClientIdChanged": "Die gespeicherten Konten gehören zu einer anderen Client-ID. Trennen Sie sie, bevor Sie sie erneut verbinden."
+,
+    "EmailConnect": "Konto verbinden"
+,
+    "EmailConnecting": "Verbindung zu Outlook wird hergestellt…"
+,
+    "EmailDisconnect": "Konten trennen"
+,
+    "EmailNotConnected": "Kein Outlook-Konto verbunden."
+,
+    "EmailRefreshDescription": "Wie oft die Anzahl ungelesener Elemente im Posteingang aktualisiert wird."
+,
+    "EmailUnreadOnly": "Ungelesene Elemente im Posteingang"
+,
+    "EmailUnreadOnlyDescription": "Von Outlook wird nur die Anzahl ungelesener Elemente im Posteingang angefordert."
+,
+    "EmailPreviewsUnavailable": "Nachrichtenvorschauen nicht verfügbar"
+,
+    "EmailPreviewsUnavailableDescription": "Betreffzeilen, Nachrichtentexte und Vorschauen werden weder angefordert noch angezeigt."
+,
+    "EmailConsentTitle": "Weiter zu Outlook?"
+,
     "EmailConsentBody": "OpenTaskbar fordert User.Read an, um verbundene Konten zu erkennen, Mail.ReadBasic, um die Anzahl ungelesener Posteingangselemente abzurufen, und offline_access, um die Verbindung zu erneuern. Es ruft nur Konto-IDs und die Anzahl ungelesener Elemente im Posteingang ab. Nachrichtenlisten, Betreffzeilen, Nachrichtentexte und Vorschauen werden nie angefordert oder angezeigt.",
-    "EmailConsentContinue": "Weiter zu Outlook",
-    "EmailAvailable": "Outlook ist verbunden.",
-    "EmailPartial": "Einige verbundene Konten konnten nicht aktualisiert werden.",
-    "EmailAuthenticationRequired": "Melden Sie sich erneut bei Outlook an.",
-    "EmailPermissionDenied": "Microsoft hat den Zugriff auf die Anzahl ungelesener Posteingangselemente verweigert.",
-    "EmailRateLimited": "Microsoft Graph ist ausgelastet. Die Daten werden später aktualisiert.",
-    "EmailFailed": "Outlook-Nachrichten konnten nicht geladen werden.",
-    "EmailLoading": "Outlook-Kontostatus wird geladen.",
-    "EmailOpenInbox": "Outlook-Posteingang öffnen",
-    "EmailConfigureClientId": "Client-ID einrichten",
+    "EmailConsentContinue": "Weiter zu Outlook"
+,
+    "EmailAvailable": "Outlook ist verbunden."
+,
+    "EmailPartial": "Einige verbundene Konten konnten nicht aktualisiert werden."
+,
+    "EmailAuthenticationRequired": "Melden Sie sich erneut bei Outlook an."
+,
+    "EmailPermissionDenied": "Microsoft hat den Zugriff auf die Anzahl ungelesener Posteingangselemente verweigert."
+,
+    "EmailRateLimited": "Microsoft Graph ist ausgelastet. Die Daten werden später aktualisiert."
+,
+    "EmailFailed": "Outlook-Nachrichten konnten nicht geladen werden."
+,
+    "EmailLoading": "Outlook-Kontostatus wird geladen."
+,
+    "EmailOpenInbox": "Outlook-Posteingang öffnen"
+,
+    "EmailConfigureClientId": "Client-ID einrichten"
+,
     "EmailOtherAccounts": "Weitere Konten: {0}",
-    "EmailBrowserAuthSuccess": "Outlook ist verbunden. Sie können dieses Fenster schließen.",
+    "EmailBrowserAuthSuccess": "Outlook ist verbunden. Sie können dieses Fenster schließen."
+,
     "EmailBrowserAuthFailure": "Outlook konnte nicht verbunden werden. Kehren Sie zu OpenTaskbar zurück und versuchen Sie es erneut."
   },
   "common": {
@@ -1574,6 +1620,14 @@
     "NoActiveAudioApps": "Derzeit keine aktiven Audio-Apps",
     "Ok": "OK",
     "Cancel": "Abbrechen",
+    "DisabledReasonEnableAbove": "Aktiviere oben „{0}“, um dies zu ändern.",
+    "DisabledReasonTurnOffAbove": "Deaktiviere oben „{0}“, um dies zu ändern.",
+    "DisabledReasonSingleDisplay": "Schließe einen weiteren Bildschirm an, um dies zu ändern.",
+    "DisabledReasonClosedDisplayFull": "Der Leerlaufmodus ist „Voll“, daher wird die geschlossene Anzeige nicht verwendet. Wähle oben „Minimiert“ oder „Geschlossen“.",
+    "DisabledReasonIslandNotOnDisplay": "Aktiviere oben die Dynamic Island für diesen Bildschirm, um dies zu ändern.",
+    "DisabledReasonDockHidden": "Aktiviere oben das Dock für diesen Bildschirm, um dies zu ändern.",
+    "DisabledReasonSplitIslands": "Wähle oben den Dock-Stil „Geteilte Inseln“, um dies zu ändern.",
+    "DisabledReasonIconContainerNone": "Wähle oben einen Symbolcontainerdarstil, um dies zu ändern.",
     "OpenRecycleBin": "Papierkorb öffnen",
     "AddStack": "Ordner-Stapel hinzufügen",
     "RemoveStack": "Stapel entfernen",
@@ -1727,6 +1781,7 @@
     "BackupReadFailed": "Backup konnte nicht gelesen werden",
     "BackupSummary": "Backup-Zusammenfassung",
     "BackupValid": "Backup ist gültig",
+    "OpenMicrosoftStore": "Microsoft Store öffnen",
     "OpenRepository": "Repository öffnen",
     "SearchMatchesCount": "Übereinstimmende Ergebnisse",
     "SearchSectionDockUtilities": "Dock-Hilfsprogramme",
@@ -1790,7 +1845,8 @@
     "WeatherToday": "Heute",
     "WeatherForecast3Days": "3-Tage-Vorhersage",
     "WeatherCity": "Stadt für Wetter",
-    "WeatherCityHint": "Leer lassen, um die Windows-Ortungsdienste zu verwenden.",
+    "WeatherCityHint": "Wählen Sie eine Stadt für die Wetteranzeige.",
+    "WeatherDetectLocation": "Standort ermitteln",
     "NetworkDownload": "Download",
     "NetworkUpload": "Upload",
     "NetworkTotalReceived": "Insgesamt heruntergeladen",
@@ -1897,7 +1953,7 @@
     "StatsGpuLoad": "GPU-Auslastung",
     "StatsGpuTooltip": "GPU-Last {0}%",
     "StatsGpuTooltipWithTemp": "GPU-Last {0}% · {1}°C",
-    "StatsMemoryChart": "{0} / {1} GiB",
+    "StatsMemoryChart": "RAM · {0} / {1} GiB",
     "StatsTooltip": "CPU {0}% · Ø {1}% · RAM {2}% · {3} · {4} {5}",
     "StorageNoFixedDrives": "Keine festen Laufwerke gefunden",
     "WeatherGeocodeFailed": "Stadt konnte nicht aufgelöst werden",
@@ -1920,6 +1976,7 @@
     "WeatherLocationUsed": "Ihr Standort wird verwendet",
     "WeatherCompactMode": "Kompakter Wetter-Chip",
     "StorageCompactMode": "Kompakter Speicher-Chip",
+    "NetSpeedCompactMode": "Kompakte Ansicht",
     "WirelessMultiBrandEnabled": "Erweiterte Protokolle für kabellose Headsets und Mäuse",
     "WeatherCityWithUnit": "{0} · {1}",
     "StatsCpuRamSummary": "CPU {0} · RAM {1}",
@@ -2072,7 +2129,9 @@
     "DockWidthPixelsLabel": "Dock-Breite (px)",
     "TrayAppNameFallback": "App",
     "TrayFallbackAppName": "App",
-    "DockWidthPixelsValue": "{0} ({1}px)"
+    "DockWidthPixelsValue": "{0} ({1}px)",
+    "TaskbarReplacementConsentTitle": "Windows-Taskleiste ersetzen?",
+    "TaskbarReplacementConsentMessage": "OpenTaskbar kann die Windows-Taskleiste ausblenden und stattdessen das Dock verwenden.\n\nDie Windows-Taskleiste wird automatisch wiederhergestellt, wenn OpenTaskbar beendet wird, und Sie können sie jederzeit in den Einstellungen mit „Windows-Taskleiste wiederherstellen“ zurückholen.\n\nWählen Sie „Ja“, um die Windows-Taskleiste auszublenden, oder „Nein“, um sie zu behalten und das Dock daneben auszuführen."
   },
   "themes": {
     "Theme": "Design",

@@ -1,5 +1,6 @@
 {
   "settings": {
+    "SettingDescReplaceWindowsTaskbar": "OpenTaskbar çalışırken Windows görev çubuğunu gizler. Değişiklikler OpenTaskbar yeniden başlatıldığında uygulanır.",
     "SettingsPageAnimationsDescription": "Dock simgelerinin efektlerini seçip ayarlayın.",
     "SettingDescDynamicIslandReplaceVolumeOsd": "Ses tuşlarına bastığınızda Dynamic Island’ın ses düzeyi göstergesini kullan.",
     "SettingDescTrayPinsInFlyoutOnly": "Sabitlenmiş arka plan uygulamaları görev çubuğu yerine arka plan uygulamaları menüsünün en üstünde gösterilir.",
@@ -165,6 +166,7 @@
     "SettingDescWeatherUnit": "Hava durumu sıcaklıkları için Santigrat veya Fahrenhayt seçin.",
     "SettingDescWeatherCountry": "Hava durumu şehirlerini filtrelemek için ülkeyi seçin.",
     "SettingDescWeatherCity": "Hava durumu widget'ında gösterilecek şehri seçin.",
+    "SettingDescWeatherDetectLocation": "Windows konum hizmetlerini kullanır. Gerekirse şehrinizi bulmak için koordinatlarınız api.bigdatacloud.net adresine gönderilir.",
     "SettingDescWeatherRefreshCities": "Seçili ülke için şehir listesini yeniden yükleyin.",
     "SettingDescAiUsageCursorAccount": "Kullanım takibi için Cursor hesabınızı bağlayın veya bağlantıyı kesin.",
     "SettingDescAiUsageAccount": "Bu yapay zeka sağlayıcısı için API anahtarını veya oturum durumunu yönetin.",
@@ -178,6 +180,7 @@
     "SettingDescDockScale": "Dock'un ve simgelerinin genel boyutunu ayarlayın.",
     "SettingDescDockIconScale": "Dock’un boyutunu değiştirmeden dock simgelerini büyütün veya küçültün.",
     "SettingDescAiUsageCompact": "Yapay zekâ sınırlarını logo ve 5 saatlik sınırdan kalan miktar olarak gösterir. Genişletmek için üzerine gelin.",
+    "SettingDescMediaCompact": "Çalan medyayı albüm kapağı ve ses dalgası olarak gösterir. Başlığı, sanatçıyı ve kalan süreyi görmek için üzerine gelin.",
     "SettingDescDockIconPadding": "Dock üzerindeki simgeler arasındaki yatay boşluğu ayarlayın.",
     "SettingDescResetDockWidth": "Dock genişliğini otomatik varsayılan boyutuna sıfırlayın.",
     "SettingDescLayoutFullWidth": "Dock'u ekranın tam genişliği boyunca uzatın.",
@@ -233,6 +236,7 @@
     "SettingDescRestoreIgnoredDevices": "Daha önce gizlediğiniz kablosuz cihazları yeniden görünür yapın.",
     "SettingDescWirelessMultiBrand": "Ek kablosuz kulaklık ve fare markaları için genişletilmiş pil protokollerini açın.",
     "SettingDescStorageCompactMode": "Yalnızca birincil sürücüyü gösteren daha kısa bir depolama çipi kullanın.",
+    "SettingDescNetSpeedCompactMode": "Grafik olmadan yalnızca indirme ve yükleme hızlarını gösteren daha küçük bir internet hızı çipi gösterin.",
     "SettingDescShowMedia": "Dock üzerinde çalan medya denetimlerini gösterin.",
     "SettingDescMediaWaveform": "Medya çalarken hareketli ses dalgası göstergesini gösterin.",
     "SettingDescMediaLyrics": "LRCLIB üzerinden zaman eşzamanlı şarkı sözlerini getirip gösterin.",
@@ -367,6 +371,7 @@
     "GettingStartedWelcomeHint": "Başlamak için Enter",
     "GettingStartedWelcomePreviewContent": "Uygulamaların, widget'ların ve hızlı denetimlerin",
     "GettingStartedWorkWindow": "Çalışma penceresi",
+"ReplaceWindowsTaskbar": "Windows görev çubuğunu değiştir",
     "TaskViewButtonColor": "Görev Görünümü simgesi rengi",
     "AnimMagnifySection": "Üzerine gelince büyütme",
     "AnimMagnifySize": "Büyütülmüş boyut",
@@ -539,6 +544,7 @@
     "PlacementInWidgets": "Widget'ların içinde",
     "WheelVolume": "Tekerlekle ses ayarı",
     "WheelVolumeDescription": "Ses widget'ı üzerinde fare tekerleği ses düzeyini değiştirir.",
+    "StoreUpdates": "Microsoft Store güncellemeleri",
     "CheckUpdatesSetting": "Güncellemeleri otomatik denetle",
     "CheckUpdatesSettingDescription": "Yeni bir OpenTaskbar sürümü çıktığında bildirim gösterir.",
     "Country": "Ülke",
@@ -596,6 +602,7 @@
     "SourceCode": "Kaynak kodu",
     "Gradient": "Gradyan",
     "Preferences": "Tercihler",
+    "PrivacyPolicy": "Gizlilik Politikası",
     "About": "Hakkında",
     "Windows": "Windows",
     "Today": "Bugün",
@@ -933,6 +940,8 @@
     "DisplayFollowPrimary": "Birincil ekranı takip et",
     "DisplayIslandEnabled": "Bu ekranda Dinamik Ada",
     "DisplayIslandEnabledDesc": "Seçili ekranda Dinamik Ada görünürlüğünü bağımsız olarak açın veya kapatın.",
+    "DisplayDockScale": "Bu ekrandaki dock boyutu",
+    "DisplayDockScaleDesc": "Seçili ekrandaki dock'u kendi boyutundan daha büyük veya daha küçük gösterin.",
     "DisplayIslandPositionDesc": "Yukarıdaki Dinamik Ada önizlemesini sürükleyin veya bir konum seçin.",
     "DisplayIslandWidgets": "Bu ekrandaki widget'lar",
     "DisplayIslandWidgetsDesc": "Kayıtlı yerleşimleri kaybetmeden etkin widget'ların hangi ekranda görüneceğini seçin.",
@@ -943,6 +952,7 @@
   },
   "widgets": {
     "AiUsageCompact": "Kompakt yapay zekâ kullanımı",
+    "WidgetMediaCompact": "Kompakt medya",
     "WidgetDeviceHeadset": "Kulaklık",
     "WidgetDeviceGamepad": "Oyun kumandası",
     "WidgetDeviceSpeaker": "Hoparlör",
@@ -1174,6 +1184,11 @@
     "AiUsageApiKeySaved": "Kaydedildi (••••••••)",
     "AiUsageApiKeySave": "Kaydet",
     "AiUsageApiKeyClear": "Temizle",
+    "AiUsageKeyFormatUnexpectedPrefix": "Bu anahtar belgelenen biçimle eşleşmiyor. Beklenen önek: {0}.",
+    "AiUsageKeyFormatUnexpectedFormat": "Anahtarın uzunluğu veya karakterleri beklenmedik. Tamamen kopyalandığını kontrol edin.",
+    "AiUsageKeyFormatInvalidCharacters": "Anahtar boşluk veya denetim karakterleri içeriyor.",
+    "AiUsageAccountShowEmail": "E-postayı göster",
+    "AiUsageAccountHideEmail": "E-postayı gizle",
     "WidgetShowDesktop": "Masaüstünü göster",
     "WidgetShowDesktopDescription": "Masaüstünü açıp kapatmak için tıklayın, dosya sürüklerken üzerinde bekleyip masaüstünü görün veya dosyaları doğrudan Masaüstüne bırakın.",
     "WidgetShowDesktopShort": "Masaüstü",
@@ -1514,40 +1529,71 @@
     "GitStatusShowChangesDescription": "Değişen dosya sayısını dock’ta gösterir.",
     "GitStatusCommitSubject": "Son commit mesajı",
     "WidgetGitHubActivity": "GitHub etkinliği",
-    "WidgetEmail": "E-posta",
-    "WidgetEmailDescription": "Outlook Gelen Kutusu içindeki okunmamış ileti sayısını gösterir.",
-    "EmailUnread": "Okunmamış iletiler",
-    "EmailUnreadCount": "Okunmamış: {0}",
-    "EmailConnectedAccounts": "Bağlı hesaplar: {0}",
-    "EmailClientId": "Microsoft Entra istemci kimliği",
+    "WidgetEmail": "E-posta"
+,
+    "WidgetEmailDescription": "Outlook Gelen Kutusu içindeki okunmamış ileti sayısını gösterir."
+,
+    "EmailUnread": "Okunmamış iletiler"
+,
+    "EmailUnreadCount": "Okunmamış: {0}"
+,
+    "EmailConnectedAccounts": "Bağlı hesaplar: {0}"
+,
+    "EmailClientId": "Microsoft Entra istemci kimliği"
+,
     "EmailClientIdDescription": "Microsoft Entra’da bir genel istemci kaydedin, mobil ve masaüstü akışlarını etkinleştirin, yönlendirme URI’si olarak http://localhost ekleyin ve GUID değerini buraya girin.",
-    "EmailClientIdConfigured": "İstemci kimliği yapılandırıldı.",
-    "EmailClientIdInvalid": "Geçerli bir Microsoft Entra istemci kimliği GUID değeri girin.",
-    "EmailClientIdMissing": "Hesap bağlamak için Microsoft Entra istemci kimliğini yapılandırın.",
-    "EmailClientIdChanged": "Kaydedilen hesaplar farklı bir istemci kimliğine ait. Yeniden bağlamadan önce bağlantılarını kesin.",
-    "EmailConnect": "Hesap bağla",
-    "EmailConnecting": "Outlook bağlantısı kuruluyor…",
-    "EmailDisconnect": "Hesapların bağlantısını kes",
-    "EmailNotConnected": "Bağlı Outlook hesabı yok.",
-    "EmailRefreshDescription": "Gelen Kutusu okunmamış sayısının ne sıklıkla güncelleneceği.",
-    "EmailUnreadOnly": "Gelen Kutusu okunmamış sayısı",
-    "EmailUnreadOnlyDescription": "Outlook adresinden yalnızca Gelen Kutusu okunmamış sayısı istenir.",
-    "EmailPreviewsUnavailable": "İleti önizlemeleri kullanılamıyor",
-    "EmailPreviewsUnavailableDescription": "İleti konuları, gövdeleri ve önizlemeleri hiçbir zaman istenmez veya gösterilmez.",
-    "EmailConsentTitle": "Outlook’a devam edilsin mi?",
+    "EmailClientIdConfigured": "İstemci kimliği yapılandırıldı."
+,
+    "EmailClientIdInvalid": "Geçerli bir Microsoft Entra istemci kimliği GUID değeri girin."
+,
+    "EmailClientIdMissing": "Hesap bağlamak için Microsoft Entra istemci kimliğini yapılandırın."
+,
+    "EmailClientIdChanged": "Kaydedilen hesaplar farklı bir istemci kimliğine ait. Yeniden bağlamadan önce bağlantılarını kesin."
+,
+    "EmailConnect": "Hesap bağla"
+,
+    "EmailConnecting": "Outlook bağlantısı kuruluyor…"
+,
+    "EmailDisconnect": "Hesapların bağlantısını kes"
+,
+    "EmailNotConnected": "Bağlı Outlook hesabı yok."
+,
+    "EmailRefreshDescription": "Gelen Kutusu okunmamış sayısının ne sıklıkla güncelleneceği."
+,
+    "EmailUnreadOnly": "Gelen Kutusu okunmamış sayısı"
+,
+    "EmailUnreadOnlyDescription": "Outlook adresinden yalnızca Gelen Kutusu okunmamış sayısı istenir."
+,
+    "EmailPreviewsUnavailable": "İleti önizlemeleri kullanılamıyor"
+,
+    "EmailPreviewsUnavailableDescription": "İleti konuları, gövdeleri ve önizlemeleri hiçbir zaman istenmez veya gösterilmez."
+,
+    "EmailConsentTitle": "Outlook’a devam edilsin mi?"
+,
     "EmailConsentBody": "OpenTaskbar, bağlı hesapları tanımak için User.Read, Gelen Kutusu okunmamış sayısını okumak için Mail.ReadBasic ve bağlantıyı yenilemek için offline_access iznini ister. Yalnızca hesap tanımlayıcılarını ve Gelen Kutusu okunmamış sayısını alır. İleti listelerini hiçbir zaman istemez; ileti konularını, gövdelerini veya önizlemelerini göstermez.",
-    "EmailConsentContinue": "Outlook’a devam et",
-    "EmailAvailable": "Outlook bağlantısı kuruldu.",
-    "EmailPartial": "Bazı bağlı hesaplar güncellenemedi.",
-    "EmailAuthenticationRequired": "Outlook’ta yeniden oturum açın.",
-    "EmailPermissionDenied": "Microsoft, Gelen Kutusu okunmamış sayısına erişimi reddetti.",
-    "EmailRateLimited": "Microsoft Graph istek sınırına ulaşıldı. Veriler daha sonra yenilenecek.",
-    "EmailFailed": "Outlook okunmamış sayıları yüklenemedi.",
-    "EmailLoading": "Outlook hesap durumu yükleniyor.",
-    "EmailOpenInbox": "Outlook Gelen Kutusu’nu aç",
-    "EmailConfigureClientId": "İstemci kimliğini yapılandır",
+    "EmailConsentContinue": "Outlook’a devam et"
+,
+    "EmailAvailable": "Outlook bağlantısı kuruldu."
+,
+    "EmailPartial": "Bazı bağlı hesaplar güncellenemedi."
+,
+    "EmailAuthenticationRequired": "Outlook’ta yeniden oturum açın."
+,
+    "EmailPermissionDenied": "Microsoft, Gelen Kutusu okunmamış sayısına erişimi reddetti."
+,
+    "EmailRateLimited": "Microsoft Graph istek sınırına ulaşıldı. Veriler daha sonra yenilenecek."
+,
+    "EmailFailed": "Outlook okunmamış sayıları yüklenemedi."
+,
+    "EmailLoading": "Outlook hesap durumu yükleniyor."
+,
+    "EmailOpenInbox": "Outlook Gelen Kutusu’nu aç"
+,
+    "EmailConfigureClientId": "İstemci kimliğini yapılandır"
+,
     "EmailOtherAccounts": "Diğer hesaplar: {0}",
-    "EmailBrowserAuthSuccess": "Outlook bağlantısı kuruldu. Bu pencereyi kapatabilirsiniz.",
+    "EmailBrowserAuthSuccess": "Outlook bağlantısı kuruldu. Bu pencereyi kapatabilirsiniz."
+,
     "EmailBrowserAuthFailure": "Outlook bağlantısı kurulamadı. OpenTaskbar’a dönüp yeniden deneyin."
   },
   "common": {
@@ -1574,6 +1620,14 @@
     "NoActiveAudioApps": "Aktif ses çalan uygulama yok",
     "Ok": "Tamam",
     "Cancel": "Vazgeç",
+    "DisabledReasonEnableAbove": "Bunu değiştirmek için yukarıdan “{0}” seçeneğini açın.",
+    "DisabledReasonTurnOffAbove": "Bunu değiştirmek için yukarıdan “{0}” seçeneğini kapatın.",
+    "DisabledReasonSingleDisplay": "Bunu değiştirmek için başka bir ekran bağlayın.",
+    "DisabledReasonClosedDisplayFull": "Boşta modu Tam olduğundan kapalı görünüm kullanılmaz. Yukarıdan Simge veya Kapalı seçin.",
+    "DisabledReasonIslandNotOnDisplay": "Bunu değiştirmek için yukarıdan bu ekran için Dynamic Island’ı açın.",
+    "DisabledReasonDockHidden": "Bunu değiştirmek için yukarıdan bu ekran için dock’u etkinleştirin.",
+    "DisabledReasonSplitIslands": "Bunu değiştirmek için yukarıdan Ayrık Adalar dock stilini seçin.",
+    "DisabledReasonIconContainerNone": "Bunu değiştirmek için yukarıdan bir simge kapsayıcısı stili seçin.",
     "OpenRecycleBin": "Geri Dönüşüm Kutusu’nu aç",
     "AddStack": "Klasör yığını ekle…",
     "RemoveStack": "Yığını dock’tan kaldır",
@@ -1727,6 +1781,7 @@
     "BackupReadFailed": "Yedek okunamadı",
     "BackupSummary": "Yedek özeti",
     "BackupValid": "Yedek geçerli",
+    "OpenMicrosoftStore": "Microsoft Store’u aç",
     "OpenRepository": "Depoyu aç",
     "SearchMatchesCount": "Eşleşen sonuçlar",
     "SearchSectionDockUtilities": "Dock yardımcıları",
@@ -1790,7 +1845,8 @@
     "WeatherToday": "Bugün",
     "WeatherForecast3Days": "3 Günlük Tahmin",
     "WeatherCity": "Hava durumu şehri",
-    "WeatherCityHint": "Boş bırakılırsa Windows konum hizmeti kullanılır.",
+    "WeatherCityHint": "Hava durumu için bir şehir seçin.",
+    "WeatherDetectLocation": "Konumu algıla",
     "NetworkDownload": "İndirme",
     "NetworkUpload": "Yükleme",
     "NetworkTotalReceived": "Toplam İndirilen",
@@ -1897,7 +1953,7 @@
     "StatsGpuLoad": "GPU yükü",
     "StatsGpuTooltip": "GPU %{0}",
     "StatsGpuTooltipWithTemp": "GPU %{0} · {1}°C",
-    "StatsMemoryChart": "Bellek: {0} / {1} GiB",
+    "StatsMemoryChart": "RAM: {0} / {1} GiB",
     "StatsTooltip": "CPU %{0} · ort. %{1} · RAM %{2} · {3} · {4} {5}",
     "StorageNoFixedDrives": "Sabit sürücü bulunamadı",
     "WeatherGeocodeFailed": "Şehir çözümlenemedi",
@@ -1920,6 +1976,7 @@
     "WeatherLocationUsed": "Konumunuz kullanılıyor",
     "WeatherCompactMode": "Kompakt hava durumu çipi",
     "StorageCompactMode": "Kompakt depolama çipi",
+    "NetSpeedCompactMode": "Kompakt görünüm",
     "WirelessMultiBrandEnabled": "Genişletilmiş kablosuz kulaklık ve fare protokolleri",
     "WeatherCityWithUnit": "{0} · {1}",
     "StatsCpuRamSummary": "CPU {0} · RAM {1}",
@@ -2072,7 +2129,9 @@
     "DockWidthPixelsLabel": "Dock genişliği (px)",
     "TrayAppNameFallback": "Uygulama",
     "TrayFallbackAppName": "Uygulama",
-    "DockWidthPixelsValue": "{0} ({1} px)"
+    "DockWidthPixelsValue": "{0} ({1} px)",
+    "TaskbarReplacementConsentTitle": "Windows görev çubuğu değiştirilsin mi?",
+    "TaskbarReplacementConsentMessage": "OpenTaskbar, Windows görev çubuğunu gizleyip onun yerine dock'u kullanabilir.\n\nOpenTaskbar kapandığında Windows görev çubuğu otomatik olarak geri gelir; ayrıca Ayarlar'daki \"Windows görev çubuğunu geri yükle\" ile istediğiniz zaman geri getirebilirsiniz.\n\nWindows görev çubuğunu gizlemek için Evet'i, korumak ve dock'u yanında kullanmak için Hayır'ı seçin."
   },
   "themes": {
     "Theme": "Tema",

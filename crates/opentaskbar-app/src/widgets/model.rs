@@ -149,6 +149,7 @@ pub struct WidgetRuntime {
     /// Cached dynamic widths updated on `tick` so `widget_width_dips(id)` reflects live settings.
     pub(crate) clock_width: f32,
     pub(crate) weather_width: f32,
+    pub(crate) netspeed_width: f32,
     pub(crate) storage_width: f32,
     pub(crate) bt_width: f32,
     pub(crate) prayer_width: f32,
@@ -226,6 +227,8 @@ pub struct WidgetRuntime {
     /// flyout reads the last successfully fetched spend / breakdown / reset / plan / limit data.
     pub(crate) ai_full: Arc<Mutex<HashMap<String, (Instant, telemetry::AiFullDetail)>>>,
     pub(crate) ai_full_in_flight: Arc<Mutex<HashSet<String>>>,
+    /// Earliest automatic retry after a failed full-detail fetch, keyed by provider id.
+    pub(crate) ai_full_retry_at: Arc<Mutex<HashMap<String, Instant>>>,
     pub(crate) media_session: Arc<Mutex<telemetry::MediaSessionSnapshot>>,
     /// Revision-gated ambient color palette extracted from `media_session.cover_pixels`.
     pub(crate) media_palette: Mutex<media_ambient::AmbientPaletteCache>,
@@ -326,6 +329,7 @@ impl WidgetRuntime {
             stats_col_count: 2,
             clock_width: 148.0,
             weather_width: 196.0,
+            netspeed_width: 156.0,
             storage_width: 124.0,
             bt_width: 78.0,
             prayer_width: 152.0,
@@ -377,6 +381,7 @@ impl WidgetRuntime {
             ai_usage: Arc::new(Mutex::new(telemetry::AiUsageCache::default())),
             ai_full: Arc::new(Mutex::new(HashMap::new())),
             ai_full_in_flight: Arc::new(Mutex::new(HashSet::new())),
+            ai_full_retry_at: Arc::new(Mutex::new(HashMap::new())),
             media_session: Arc::new(Mutex::new(telemetry::MediaSessionSnapshot::default())),
             media_palette: Mutex::new(media_ambient::AmbientPaletteCache::default()),
             media_timeline: MediaTimeline::default(),

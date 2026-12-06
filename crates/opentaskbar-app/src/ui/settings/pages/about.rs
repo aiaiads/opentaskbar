@@ -33,6 +33,25 @@ impl SettingsView {
                         ),
                     )
                     .into_any_element(),
+                    self.target_row(
+                        "PrivacyPolicy",
+                        t,
+                        Some("\u{E72E}"),
+                        loc::t("PrivacyPolicy"),
+                        button(
+                            "btn-privacy-policy",
+                            t,
+                            loc::t("Open"),
+                            ButtonVariant::Secondary,
+                            |_, _, _| {
+                                pins::launch(
+                                    "https://github.com/alztrk/opentaskbar/blob/master/PRIVACY.md"
+                                        .to_owned(),
+                                );
+                            },
+                        ),
+                    )
+                    .into_any_element(),
                 ],
             )
             .into_any_element(),
@@ -77,7 +96,7 @@ impl SettingsView {
                             "btn-restore-tb",
                             t,
                             loc::t("RestoreWindowsTaskbar"),
-                            ButtonVariant::Destructive,
+                            ButtonVariant::Warning,
                             |_, _, _| opentaskbar_shell::taskbar::restore_from_journal(),
                         ),
                     )

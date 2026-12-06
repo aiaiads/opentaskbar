@@ -1751,13 +1751,15 @@ impl DockState {
         rc.is_some_and(|(l, t, r, b)| mx >= l && mx <= r && my >= t && my <= b)
     }
 
-    pub(crate) fn hit_rect_in_vp(
+    pub(crate) fn hit_rect_in_viewport(
         sm: &ScrollMetrics,
-        rc: Option<(f32, f32, f32, f32)>,
+        axis: layout::DockAxis,
+        rc: Option<DipRect>,
         mx: f32,
         my: f32,
     ) -> bool {
-        mx >= sm.vp_left && mx <= sm.vp_right && Self::hit_rect(rc, mx, my)
+        let main = axis.main_coordinate(mx, my);
+        main >= sm.vp_left && main <= sm.vp_right && Self::hit_rect(rc, mx, my)
     }
 
     pub(crate) fn hit_rect_in_dock_viewport(
@@ -1767,9 +1769,13 @@ impl DockState {
         mx: f32,
         my: f32,
     ) -> bool {
-        let axis = layout::axis_for_edge(effective_edge(&self.settings));
-        let main = axis.main_coordinate(mx, my);
-        main >= sm.vp_left && main <= sm.vp_right && Self::hit_rect(rc, mx, my)
+        Self::hit_rect_in_viewport(
+            sm,
+            layout::axis_for_edge(effective_edge(&self.settings)),
+            rc,
+            mx,
+            my,
+        )
     }
 
     pub(crate) fn hit_tray_pin(&self, tray: Option<DipRect>, mx: f32, my: f32) -> Option<usize> {
@@ -1951,6 +1957,18 @@ impl DockState {
             };
             (main - main_center).abs() <= dim * 0.5 && cross_hit
         })
+    }
+
+    /// Whether the pointer should keep magnifying the app strip: over artwork,
+    /// or, while a hover session is running, anywhere on the dock's app strip.
+    pub(crate) fn app_fisheye_continues(&self, mx: f32, my: f32) -> bool {
+        let over_artwork = self.app_fisheye_hit(mx, my);
+        if over_artwork || self.hover_mouse_x.is_none() {
+            return over_artwork;
+        }
+        let sm = self.live_scroll_metrics();
+        let over_app_strip = mx >= sm.vp_left && mx <= sm.vp_right && self.hit_test_dips(mx, my);
+        layout::hover_session_continues(true, over_artwork, over_app_strip)
     }
 
     pub(crate) fn hit_shell_button(&self, mx: f32, my: f32) -> Option<ShellButton> {

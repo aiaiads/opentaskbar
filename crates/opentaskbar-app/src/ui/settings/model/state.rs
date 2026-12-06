@@ -10,6 +10,9 @@ enum SaveMode {
     Replace,
 }
 
+pub(crate) type StepperRead = dyn Fn(&DockSettings) -> i32;
+pub(crate) type StepperWrite = dyn Fn(&mut DockSettings, i32);
+
 fn settings_for_save(
     path: &Path,
     baseline: &DockSettings,
@@ -119,7 +122,6 @@ impl SettingsView {
         let installed_fonts = fonts::installed_fonts().to_vec();
         let (weather_country, weather_cities, weather_city_index) =
             weather_picker_selection(&settings);
-        let detect_weather_location = settings.weather_city.trim().is_empty();
         let accent = crate::design::active_palette(is_dark).accent;
         let brush_color = crate::design::tokens::Rgba::from_rgb(accent.0, accent.1, accent.2);
         let (startup_enabled, startup_error) = startup_registration::read();
@@ -231,11 +233,30 @@ impl SettingsView {
             stock_market_symbol_status: None,
             ai_test_status: HashMap::new(),
             ai_testing: HashSet::new(),
+            ai_revealed_emails: HashSet::new(),
+            ai_identity_cache: HashMap::new(),
+            ai_identity_dirty: widgets::telemetry::AI_PROVIDERS
+                .iter()
+                .map(|meta| meta.id)
+                .collect(),
+            ai_identity_page_visible: false,
             saved_settings: settings.clone(),
             settings,
             widget_runtime,
             custom_widget_errors: HashMap::new(),
             expanded_widget: deep_link_widget,
+            collapsing_widget: None,
+            widget_card_animations: HashMap::new(),
+            widget_card_animation_generation: 0,
+            widget_card_animation_start: HashMap::new(),
+            widget_card_drawer_heights: HashMap::new(),
+            last_rendered_page: if deep_link_widget.is_some() {
+                SettingsPage::Widgets
+            } else {
+                SettingsPage::Dock
+            },
+            page_transition_generation: 0,
+            page_slide_direction: 1.0,
             open_dropdown: None,
             startup_enabled,
             startup_status: startup_error.map(loc::t).unwrap_or_default(),
@@ -255,6 +276,9 @@ impl SettingsView {
             save_pending: false,
             save_generation: 0,
             save_task: None,
+            stepper_repeat_generation: 0,
+            stepper_repeat_task: None,
+            stepper_repeat_dirty: false,
             last_live_save: None,
             update_status: String::new(),
             update_release: None,
@@ -270,13 +294,15 @@ impl SettingsView {
             city_picker: SearchableDropdownState::new(),
             country_picker_focus: cx.focus_handle(),
             city_picker_focus: cx.focus_handle(),
-            weather_auto_applied: false,
+            weather_location_detection: WeatherLocationDetection::Idle,
+            weather_location_generation: 0,
             weather_reload_generation: 0,
             prayer_country_picker: SearchableDropdownState::new(),
             prayer_city_picker: SearchableDropdownState::new(),
             prayer_country_picker_focus: cx.focus_handle(),
             prayer_city_picker_focus: cx.focus_handle(),
             prayer_reload_generation: 0,
+            prayer_default_country: None,
             theme_category: 0,
             token_name: "AccentBrush".to_owned(),
             token_apply_status: loc::t("TokenApplyHint"),
@@ -306,13 +332,12 @@ impl SettingsView {
         if tutorial_start.is_some() {
             view.focus.focus(window);
         }
-        // Populate countries and the selected country's cities in the background; flags are
-        // bundled, so the picker needs no network for images.
+        // Populate countries and the selected (or displayed default) country's
+        // cities in the background; flags are bundled, so the picker needs no
+        // network for images.
         view.refresh_weather_countries(cx);
-        view.refresh_weather_cities(cx);
-        if detect_weather_location {
-            view.auto_detect_location(cx);
-        }
+        view.ensure_weather_cities_loaded(cx);
+        view.ensure_prayer_cities_loaded(cx);
         // A dock context menu can switch profiles while this separate process is inactive.
         cx.observe_window_activation(window, Self::reload_on_activation)
             .detach();
@@ -352,7 +377,16 @@ impl SettingsView {
 
     fn reload_on_activation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !window.is_window_active() {
+            // Focus loss must stop a held stepper so no repeat timer keeps running in the
+            // background; the accumulated value is persisted once here.
+            self.end_stepper_repeat(cx);
             return;
+        }
+        // Returning from an external CLI/OAuth sign-in is the only reliable moment to
+        // re-read local account identity without polling. Refresh once per activation.
+        if self.page == SettingsPage::AiAccounts {
+            self.invalidate_ai_identity_cache();
+            cx.notify();
         }
         // Topology updates are independent of settings.json edits: notify immediately when
         // monitors changed even if saved settings are identical.
@@ -369,11 +403,16 @@ impl SettingsView {
             let weather_changed = self.settings.weather_city != merged.weather_city
                 || self.settings.active_profile != merged.active_profile
                 || self.settings.language != merged.language;
+            let prayer_changed = self.settings.prayer_country != merged.prayer_country
+                || self.settings.active_profile != merged.active_profile;
             self.saved_settings = latest;
             self.settings = merged;
             self.apply_reloaded_settings();
             if weather_changed {
                 self.sync_weather_picker(cx);
+            }
+            if prayer_changed {
+                self.ensure_prayer_cities_loaded(cx);
             }
             cx.notify();
         }
@@ -678,6 +717,79 @@ impl SettingsView {
         }));
     }
 
+    /// Applies one stepper press immediately and starts an accelerated repeat while
+    /// the button stays held. The repeat task is generation-guarded and cancelled by
+    /// [`Self::end_stepper_repeat`]; values are persisted once on release instead of
+    /// writing every repeat tick.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn begin_stepper_repeat(
+        &mut self,
+        min: i32,
+        max: i32,
+        base_step: i32,
+        kind: crate::ui::components::StepKind,
+        direction: i32,
+        read: std::rc::Rc<StepperRead>,
+        write: std::rc::Rc<StepperWrite>,
+        cx: &mut Context<Self>,
+    ) {
+        let delta = crate::ui::components::step_amount(base_step, kind) * direction.signum();
+        // Replacing the generation cancels any prior hold; dropping the task stops its timer.
+        self.stepper_repeat_generation = self.stepper_repeat_generation.wrapping_add(1);
+        self.stepper_repeat_task = None;
+        let generation = self.stepper_repeat_generation;
+        let current = read(&self.settings);
+        let next = current.saturating_add(delta).clamp(min, max);
+        if next != current {
+            write(&mut self.settings, next);
+            self.stepper_repeat_dirty = true;
+            cx.notify();
+        }
+        if next != current {
+            self.stepper_repeat_task = Some(cx.spawn(async move |this, cx| {
+                let mut tick = 0usize;
+                loop {
+                    cx.background_executor()
+                        .timer(crate::ui::components::repeat_delay(tick))
+                        .await;
+                    tick = tick.saturating_add(1);
+                    let keep_going = this
+                        .update(cx, |view, cx| {
+                            // Keep looping only while the generation guard is current and the value
+                            // still changes (stops immediately at a bound).
+
+                            if view.stepper_repeat_generation != generation {
+                                return false;
+                            }
+                            let current = read(&view.settings);
+                            let next = current.saturating_add(delta).clamp(min, max);
+                            if next == current {
+                                return false;
+                            }
+                            write(&mut view.settings, next);
+                            view.stepper_repeat_dirty = true;
+                            cx.notify();
+                            true
+                        })
+                        .unwrap_or(false);
+                    if !keep_going {
+                        break;
+                    }
+                }
+            }));
+        }
+    }
+
+    /// Stops a press-and-hold repeat and flushes one debounced save for the accumulated edits.
+    pub(crate) fn end_stepper_repeat(&mut self, cx: &mut Context<Self>) {
+        self.stepper_repeat_generation = self.stepper_repeat_generation.wrapping_add(1);
+        self.stepper_repeat_task = None;
+        if self.stepper_repeat_dirty {
+            self.stepper_repeat_dirty = false;
+            self.auto_save(cx);
+        }
+    }
+
     /// Save path for the dock sizing sliders. The dock only sees what is on
     /// disk, so a drag writes as it goes: at once, then at most every
     /// `LIVE_SAVE_INTERVAL`, and once more for the final value.
@@ -806,6 +918,8 @@ impl SettingsView {
         let weather_changed = self.settings.weather_city != saved.weather_city
             || self.settings.active_profile != saved.active_profile
             || self.settings.language != saved.language;
+        let prayer_changed = self.settings.prayer_country != saved.prayer_country
+            || self.settings.active_profile != saved.active_profile;
         let settings_changed = self.settings != saved;
         self.saved_settings = saved.clone();
         self.settings = saved;
@@ -816,6 +930,9 @@ impl SettingsView {
         }
         if replaced || weather_changed {
             self.sync_weather_picker(cx);
+        }
+        if replaced || prayer_changed {
+            self.ensure_prayer_cities_loaded(cx);
         }
         self.save_error = None;
         notify_docks_reload();
@@ -949,6 +1066,37 @@ mod tests {
     use settings::DockAppGroup;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
+
+    #[test]
+    fn opening_settings_with_empty_weather_city_does_not_request_location() {
+        assert_eq!(DockSettings::default().weather_city, "");
+
+        // Enforce the consent boundary at the Settings entry point without invoking Windows
+        // location services in a test. Only the explicit weather button owns the probe.
+        let settings = include_str!("state.rs")
+            .split("#[cfg(test)]")
+            .next()
+            .unwrap();
+        for entry in [
+            "detect_weather_location(",
+            "auto_detect_location(",
+            "geolocation_sample(",
+        ] {
+            assert!(!settings.contains(entry));
+        }
+        let weather = include_str!("../pages/weather.rs");
+        assert_eq!(
+            weather
+                .matches("country_city::geolocation_sample()")
+                .count(),
+            1
+        );
+        assert_eq!(
+            weather.matches("this.detect_weather_location(cx)").count(),
+            1
+        );
+        assert!(weather.contains("btn-weather-detect-location"));
+    }
 
     struct TestSettingsPath(PathBuf);
 

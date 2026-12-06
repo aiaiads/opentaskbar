@@ -26,6 +26,10 @@ fn catalogue_has_all_countries_and_81_provinces() {
     }
     assert_eq!(country_code_for("Singapore").as_deref(), Some("SG"));
     assert_eq!(country_code_for("ZA").as_deref(), Some("ZA"));
+    assert_eq!(country_code_for("Türkiye").as_deref(), Some("TR"));
+    assert_eq!(country_code_for("turkiye").as_deref(), Some("TR"));
+    assert_eq!(country_code_for("Åland Islands").as_deref(), Some("AX"));
+    assert_eq!(country_code_for("aland islands").as_deref(), Some("AX"));
     assert_eq!(TURKEY_CITIES.len(), 81);
     assert_eq!(cities("TR").len(), 81);
     assert_eq!(cities("turkiye").len(), 81);
@@ -41,6 +45,9 @@ fn reverse_city_lookup() {
     assert_eq!(find_cached_country_for_city("İstanbul"), Some("TR"));
     assert_eq!(find_cached_country_for_city("Istanbul"), Some("TR"));
     assert_eq!(find_cached_country_for_city("  ankara  "), Some("TR"));
+    assert_eq!(find_cached_country_for_city("İzmir"), Some("TR"));
+    assert_eq!(find_cached_country_for_city("izmir"), Some("TR"));
+    assert_eq!(find_cached_country_for_city("IZMIR"), Some("TR"));
     assert_eq!(find_cached_country_for_city("Atlantis"), None);
 }
 
@@ -90,59 +97,58 @@ fn api_turkish_city_names_are_canonicalised() {
     assert_eq!(canonical_turkish_city("Diyarbakir"), Some("Diyarbakır"));
     assert_eq!(canonical_turkish_city("Adiyaman"), Some("Adıyaman"));
     assert_eq!(canonical_turkish_city("İzmir"), Some("İzmir"));
+    assert_eq!(canonical_turkish_city("izmir"), Some("İzmir"));
+    assert_eq!(canonical_turkish_city("IZMIR"), Some("İzmir"));
     assert!(canonical_turkish_city("Atlantis").is_none());
 }
 
 #[test]
-fn geolocation_decision_table() {
-    assert_eq!(location_access_from_status(1), LocationAccess::Granted);
-    for denied in [2, 3, 4] {
-        assert_eq!(location_access_from_status(denied), LocationAccess::Denied);
-    }
-    for unknown in [0, -1, 99] {
-        assert_eq!(
-            location_access_from_status(unknown),
-            LocationAccess::Unavailable
-        );
-    }
-    // Only an empty saved city with granted access is overwritten.
-    assert!(should_auto_geolocate("", LocationAccess::Granted));
-    assert!(should_auto_geolocate("  ", LocationAccess::Granted));
-    assert!(!should_auto_geolocate(
-        "Izmir, Turkey",
-        LocationAccess::Granted
-    ));
-    assert!(!should_auto_geolocate("", LocationAccess::Denied));
-    assert!(!should_auto_geolocate("", LocationAccess::Unavailable));
-}
-
-#[test]
-fn geolocation_response_and_catalog_resolution() {
-    let sample = parse_geolocation_response("1|İstanbul|Turkey|41.008|28.978\n")
-        .expect("probe line must parse");
-    assert_eq!(sample.access, 1);
-    assert_eq!(sample.city, "İstanbul");
-    assert!(sample.has_coordinates());
+fn geolocation_prefers_civic_address_and_resolves_catalog_hints() {
+    let sample = GeolocationSample {
+        city: "İstanbul".to_owned(),
+        country: "TR".to_owned(),
+        latitude: 41.008,
+        longitude: 28.978,
+    };
     assert_eq!(
-        resolve_location(&sample.country, &sample.city),
+        sample.resolve_with(|_, _, _| panic!("civic address needs no network lookup")),
         Some(("Turkey".to_owned(), "İstanbul".to_owned()))
     );
-    // Denied status still parses, but the decision table blocks the auto-fill.
-    let denied = parse_geolocation_response("2|||0|0").unwrap();
-    assert_eq!(
-        location_access_from_status(denied.access),
-        LocationAccess::Denied
-    );
-    assert!(!denied.has_coordinates());
-    assert!(parse_geolocation_response("nonsense").is_none());
-    // Empty country hints are recovered from the offline city catalogue.
     assert_eq!(
         resolve_location("", "Ankara"),
         Some(("Turkey".to_owned(), "Ankara".to_owned()))
     );
     assert_eq!(country_display_name("TR"), "Turkey");
     assert_eq!(country_display_name("Türkiye"), "Turkey");
+    assert_eq!(country_display_name("turkiye"), "Turkey");
+    // The catalogue keeps its display spelling; folding is comparison-only.
+    assert_eq!(country_display_name("aland islands"), "Åland Islands");
     assert_eq!(resolve_location("TR", ""), None);
+}
+
+#[test]
+fn geolocation_only_reverse_geocodes_valid_coordinates() {
+    let mut sample = GeolocationSample {
+        city: String::new(),
+        country: String::new(),
+        latitude: 41.008,
+        longitude: 28.978,
+    };
+    assert_eq!(
+        sample.resolve_with(|lat, lon, lang| {
+            assert_eq!((lat, lon, lang), (41.008, 28.978, "en"));
+            Some(("TR".to_owned(), "İstanbul".to_owned()))
+        }),
+        Some(("Turkey".to_owned(), "İstanbul".to_owned()))
+    );
+    for (lat, lon) in [(f64::NAN, 0.0), (90.01, 0.0), (0.0, -180.01)] {
+        sample.latitude = lat;
+        sample.longitude = lon;
+        assert_eq!(
+            sample.resolve_with(|_, _, _| panic!("invalid coordinates must stay local")),
+            None
+        );
+    }
 }
 
 #[test]
@@ -156,4 +162,20 @@ fn weather_helpers() {
     let path = forecast_path(41.0, 29.0, "tr", 3);
     assert!(path.contains("forecast_days=3"));
     assert!(path.contains("language=tr"));
+}
+
+#[test]
+fn has_full_city_list_distinguishes_complete_offline_turkey_from_partial_fallbacks() {
+    assert!(has_full_city_list("TR"));
+    assert!(has_full_city_list("Turkey"));
+    assert!(!has_full_city_list(""));
+    // Uncached fallback/remote countries stay false until the API populates CACHE.
+    assert!(!has_full_city_list("ZZ"));
+    // Vietnam/Thailand ship only an 8-city fallback offline so the UI upgrades them via API.
+    if !CACHE.lock().is_ok_and(|m| m.contains_key("VN")) {
+        assert!(!has_full_city_list("VN"));
+    }
+    if !CACHE.lock().is_ok_and(|m| m.contains_key("TH")) {
+        assert!(!has_full_city_list("TH"));
+    }
 }

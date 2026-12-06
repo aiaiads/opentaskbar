@@ -1,5 +1,6 @@
 {
   "settings": {
+    "SettingDescReplaceWindowsTaskbar": "Hide the Windows taskbar while OpenTaskbar runs. Changes take effect after you restart OpenTaskbar.",
     "SettingsPageAnimationsDescription": "Choose and tune the effects of dock icons.",
     "SettingDescDynamicIslandReplaceVolumeOsd": "Use the Dynamic Island volume overlay when you press the volume keys.",
     "SettingDescTrayPinsInFlyoutOnly": "Pinned background apps appear at the top of the background apps menu instead of on the taskbar.",
@@ -165,6 +166,7 @@
     "SettingDescWeatherUnit": "Choose Celsius or Fahrenheit for weather temperatures.",
     "SettingDescWeatherCountry": "Select the country used to filter weather cities.",
     "SettingDescWeatherCity": "Select the city shown in the weather widget.",
+    "SettingDescWeatherDetectLocation": "Uses Windows location services. If needed, your coordinates are sent to api.bigdatacloud.net to find your city.",
     "SettingDescWeatherRefreshCities": "Reload the city list for the selected country.",
     "SettingDescAiUsageCursorAccount": "Connect or disconnect your Cursor account for usage tracking.",
     "SettingDescAiUsageAccount": "Manage the API key or sign-in status for this AI provider.",
@@ -178,6 +180,7 @@
     "SettingDescDockScale": "Adjust the overall size of the dock and its icons.",
     "SettingDescDockIconScale": "Make dock icons larger or smaller without changing the dock itself.",
     "SettingDescAiUsageCompact": "Show AI limits as the logo and what is left of the 5 hour limit. Hover over one to expand it.",
+    "SettingDescMediaCompact": "Show the playing media as its album art and a sound wave. Hover over it to see the title, artist and time left.",
     "SettingDescDockIconPadding": "Adjust horizontal spacing between icons on the dock.",
     "SettingDescResetDockWidth": "Restore the dock width to its automatic default size.",
     "SettingDescLayoutFullWidth": "Stretch the dock across the full width of the monitor.",
@@ -233,6 +236,7 @@
     "SettingDescRestoreIgnoredDevices": "Bring back wireless devices you previously hid from the widget.",
     "SettingDescWirelessMultiBrand": "Enable extended battery protocols for additional wireless brands.",
     "SettingDescStorageCompactMode": "Show a shorter storage chip displaying only the primary drive.",
+    "SettingDescNetSpeedCompactMode": "Show a smaller net speed chip with only the download and upload speeds, without the graph.",
     "SettingDescShowMedia": "Show currently playing media controls on the dock.",
     "SettingDescMediaWaveform": "Show an animated audio level waveform while media is playing.",
     "SettingDescMediaLyrics": "Fetch and display time-synced song lyrics from LRCLIB.",
@@ -367,6 +371,7 @@
     "GettingStartedWelcomeHint": "Enter to start",
     "GettingStartedWelcomePreviewContent": "Your apps, widgets and quick controls",
     "GettingStartedWorkWindow": "Work window",
+"ReplaceWindowsTaskbar": "Replace the Windows taskbar",
     "TaskViewButtonColor": "Task View icon color",
     "AnimMagnifySection": "Hover magnification",
     "AnimMagnifySize": "Magnified size",
@@ -539,6 +544,7 @@
     "PlacementInWidgets": "In Widgets",
     "WheelVolume": "Wheel changes volume",
     "WheelVolumeDescription": "The mouse wheel over the Sound widget changes the volume.",
+    "StoreUpdates": "Microsoft Store updates",
     "CheckUpdatesSetting": "Check for updates automatically",
     "CheckUpdatesSettingDescription": "Notify when a newer release of OpenTaskbar is available.",
     "Country": "Country",
@@ -596,6 +602,7 @@
     "SourceCode": "Source code",
     "Gradient": "Gradient",
     "Preferences": "Preferences",
+    "PrivacyPolicy": "Privacy Policy",
     "About": "About",
     "Windows": "Windows",
     "Today": "Today",
@@ -933,6 +940,8 @@
     "DisplayFollowPrimary": "Follow primary",
     "DisplayIslandEnabled": "Dynamic Island on this display",
     "DisplayIslandEnabledDesc": "Show or hide Dynamic Island independently on the selected display.",
+    "DisplayDockScale": "Dock size on this display",
+    "DisplayDockScaleDesc": "Make the dock on the selected display larger or smaller than its native size.",
     "DisplayIslandPositionDesc": "Drag the Dynamic Island preview above or choose a preset.",
     "DisplayIslandWidgets": "Widgets on this display",
     "DisplayIslandWidgetsDesc": "Choose where active widgets appear without losing saved placements.",
@@ -943,6 +952,7 @@
   },
   "widgets": {
     "AiUsageCompact": "Compact AI usage",
+    "WidgetMediaCompact": "Compact media",
     "WidgetDeviceHeadset": "Headset",
     "WidgetDeviceGamepad": "Gamepad",
     "WidgetDeviceSpeaker": "Speaker",
@@ -1174,6 +1184,11 @@
     "AiUsageApiKeySaved": "Saved (••••••••)",
     "AiUsageApiKeySave": "Save",
     "AiUsageApiKeyClear": "Clear",
+    "AiUsageKeyFormatUnexpectedPrefix": "This key does not match the documented format. Expected prefix: {0}.",
+    "AiUsageKeyFormatUnexpectedFormat": "The key has an unexpected length or characters. Check that it was copied completely.",
+    "AiUsageKeyFormatInvalidCharacters": "The key contains spaces or control characters.",
+    "AiUsageAccountShowEmail": "Show email",
+    "AiUsageAccountHideEmail": "Hide email",
     "WidgetShowDesktop": "Show desktop",
     "WidgetShowDesktopDescription": "Click to toggle the desktop, hover while dragging files to reveal it, or drop files to move them to the Desktop.",
     "WidgetShowDesktopShort": "Desktop",
@@ -1514,40 +1529,71 @@
     "GitStatusShowChangesDescription": "Include the changed file count in the dock.",
     "GitStatusCommitSubject": "Last commit message",
     "WidgetGitHubActivity": "GitHub Activity",
-    "WidgetEmail": "Email",
-    "WidgetEmailDescription": "Shows the unread count for the Outlook Inbox.",
-    "EmailUnread": "Unread messages",
-    "EmailUnreadCount": "Unread: {0}",
-    "EmailConnectedAccounts": "Connected accounts: {0}",
-    "EmailClientId": "Microsoft Entra client ID",
+    "WidgetEmail": "Email"
+,
+    "WidgetEmailDescription": "Shows the unread count for the Outlook Inbox."
+,
+    "EmailUnread": "Unread messages"
+,
+    "EmailUnreadCount": "Unread: {0}"
+,
+    "EmailConnectedAccounts": "Connected accounts: {0}"
+,
+    "EmailClientId": "Microsoft Entra client ID"
+,
     "EmailClientIdDescription": "Register a public client in Microsoft Entra, enable mobile and desktop flows, add http://localhost as a redirect URI, then enter its GUID here.",
-    "EmailClientIdConfigured": "Client ID is configured.",
-    "EmailClientIdInvalid": "Enter a valid Microsoft Entra client ID GUID.",
-    "EmailClientIdMissing": "Configure the Microsoft Entra client ID to connect an account.",
-    "EmailClientIdChanged": "Saved accounts belong to a different client ID. Disconnect them before reconnecting.",
-    "EmailConnect": "Connect account",
-    "EmailConnecting": "Connecting to Outlook…",
-    "EmailDisconnect": "Disconnect accounts",
-    "EmailNotConnected": "No Outlook account is connected.",
-    "EmailRefreshDescription": "How often to update unread Inbox counts.",
-    "EmailUnreadOnly": "Unread Inbox count",
-    "EmailUnreadOnlyDescription": "Only the Inbox unread count is requested from Outlook.",
-    "EmailPreviewsUnavailable": "Message previews unavailable",
-    "EmailPreviewsUnavailableDescription": "Message subjects, bodies, and previews are never requested or shown.",
-    "EmailConsentTitle": "Continue to Outlook?",
+    "EmailClientIdConfigured": "Client ID is configured."
+,
+    "EmailClientIdInvalid": "Enter a valid Microsoft Entra client ID GUID."
+,
+    "EmailClientIdMissing": "Configure the Microsoft Entra client ID to connect an account."
+,
+    "EmailClientIdChanged": "Saved accounts belong to a different client ID. Disconnect them before reconnecting."
+,
+    "EmailConnect": "Connect account"
+,
+    "EmailConnecting": "Connecting to Outlook…"
+,
+    "EmailDisconnect": "Disconnect accounts"
+,
+    "EmailNotConnected": "No Outlook account is connected."
+,
+    "EmailRefreshDescription": "How often to update unread Inbox counts."
+,
+    "EmailUnreadOnly": "Unread Inbox count"
+,
+    "EmailUnreadOnlyDescription": "Only the Inbox unread count is requested from Outlook."
+,
+    "EmailPreviewsUnavailable": "Message previews unavailable"
+,
+    "EmailPreviewsUnavailableDescription": "Message subjects, bodies, and previews are never requested or shown."
+,
+    "EmailConsentTitle": "Continue to Outlook?"
+,
     "EmailConsentBody": "OpenTaskbar requests User.Read to identify connected accounts, Mail.ReadBasic to read unread Inbox counts, and offline_access to keep the connection refreshed. It fetches only account identifiers and the Inbox unread count. It never requests message lists or displays message subjects, bodies, or previews.",
-    "EmailConsentContinue": "Continue to Outlook",
-    "EmailAvailable": "Outlook is connected.",
-    "EmailPartial": "Some connected accounts could not be updated.",
-    "EmailAuthenticationRequired": "Sign in to Outlook again.",
-    "EmailPermissionDenied": "Microsoft denied access to the unread Inbox count.",
-    "EmailRateLimited": "Microsoft Graph is rate limited. Data will refresh later.",
-    "EmailFailed": "Could not load Outlook unread counts.",
-    "EmailLoading": "Loading Outlook account status.",
-    "EmailOpenInbox": "Open Outlook Inbox",
-    "EmailConfigureClientId": "Configure client ID",
+    "EmailConsentContinue": "Continue to Outlook"
+,
+    "EmailAvailable": "Outlook is connected."
+,
+    "EmailPartial": "Some connected accounts could not be updated."
+,
+    "EmailAuthenticationRequired": "Sign in to Outlook again."
+,
+    "EmailPermissionDenied": "Microsoft denied access to the unread Inbox count."
+,
+    "EmailRateLimited": "Microsoft Graph is rate limited. Data will refresh later."
+,
+    "EmailFailed": "Could not load Outlook unread counts."
+,
+    "EmailLoading": "Loading Outlook account status."
+,
+    "EmailOpenInbox": "Open Outlook Inbox"
+,
+    "EmailConfigureClientId": "Configure client ID"
+,
     "EmailOtherAccounts": "Other accounts: {0}",
-    "EmailBrowserAuthSuccess": "Outlook connected. You can close this window.",
+    "EmailBrowserAuthSuccess": "Outlook connected. You can close this window."
+,
     "EmailBrowserAuthFailure": "Outlook could not be connected. Return to OpenTaskbar and try again."
   },
   "common": {
@@ -1574,6 +1620,14 @@
     "NoActiveAudioApps": "No apps currently playing audio",
     "Ok": "OK",
     "Cancel": "Cancel",
+    "DisabledReasonEnableAbove": "Turn on “{0}” above to change this.",
+    "DisabledReasonTurnOffAbove": "Turn off “{0}” above to change this.",
+    "DisabledReasonSingleDisplay": "Connect another display to change this.",
+    "DisabledReasonClosedDisplayFull": "Idle mode is Full, so the closed display is not used. Choose Minimized or Closed above.",
+    "DisabledReasonIslandNotOnDisplay": "Turn on Dynamic Island for this display above to change this.",
+    "DisabledReasonDockHidden": "Enable the dock for this display above to change this.",
+    "DisabledReasonSplitIslands": "Choose the Split Islands dock style above to change this.",
+    "DisabledReasonIconContainerNone": "Choose an icon container style above to change this.",
     "OpenRecycleBin": "Open Recycle Bin",
     "AddStack": "Add folder stack…",
     "RemoveStack": "Remove stack from dock",
@@ -1727,6 +1781,7 @@
     "BackupReadFailed": "Could not read the backup",
     "BackupSummary": "Backup summary",
     "BackupValid": "Backup is valid",
+    "OpenMicrosoftStore": "Open Microsoft Store",
     "OpenRepository": "Open repository",
     "SearchMatchesCount": "Matching results",
     "SearchSectionDockUtilities": "Dock utilities",
@@ -1790,7 +1845,8 @@
     "WeatherToday": "Today",
     "WeatherForecast3Days": "3-Day Forecast",
     "WeatherCity": "Weather city",
-    "WeatherCityHint": "Leave empty to use Windows location services.",
+    "WeatherCityHint": "Select a city for weather.",
+    "WeatherDetectLocation": "Detect location",
     "NetworkDownload": "Download",
     "NetworkUpload": "Upload",
     "NetworkTotalReceived": "Total Downloaded",
@@ -1897,7 +1953,7 @@
     "StatsGpuLoad": "GPU load",
     "StatsGpuTooltip": "GPU {0}%",
     "StatsGpuTooltipWithTemp": "GPU {0}% · {1}°C",
-    "StatsMemoryChart": "{0} / {1} GiB",
+    "StatsMemoryChart": "RAM · {0} / {1} GiB",
     "StatsTooltip": "CPU {0}% · avg {1}% · RAM {2}% · {3} · {4} {5}",
     "StorageNoFixedDrives": "No fixed drives found",
     "WeatherGeocodeFailed": "Could not resolve the city",
@@ -1920,6 +1976,7 @@
     "WeatherLocationUsed": "Using your location",
     "WeatherCompactMode": "Compact weather chip",
     "StorageCompactMode": "Compact storage chip",
+    "NetSpeedCompactMode": "Compact view",
     "WirelessMultiBrandEnabled": "Extended wireless headset & mouse protocols",
     "WeatherCityWithUnit": "{0} · {1}",
     "StatsCpuRamSummary": "CPU {0} · RAM {1}",
@@ -2072,7 +2129,9 @@
     "DockWidthPixelsLabel": "Dock width (px)",
     "TrayAppNameFallback": "App",
     "TrayFallbackAppName": "App",
-    "DockWidthPixelsValue": "{0} ({1}px)"
+    "DockWidthPixelsValue": "{0} ({1}px)",
+    "TaskbarReplacementConsentTitle": "Replace the Windows taskbar?",
+    "TaskbarReplacementConsentMessage": "OpenTaskbar can hide the Windows taskbar and use the dock in its place.\n\nThe Windows taskbar comes back automatically when OpenTaskbar exits, and you can bring it back at any time with \"Restore Windows taskbar\" in Settings.\n\nChoose Yes to hide the Windows taskbar, or No to keep it and run the dock next to it."
   },
   "themes": {
     "Theme": "Theme",

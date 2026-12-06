@@ -730,6 +730,7 @@ impl WidgetRuntime {
                     up: network_speed_text(self.net.tx_bps),
                     down_history,
                     up_history,
+                    compact: netspeed_compact(settings),
                 }
             }
             "battery" => {
@@ -766,7 +767,7 @@ impl WidgetRuntime {
                         g.devices
                             .iter()
                             .filter(|d| !bt_is_ignored(&ignored, d))
-                            .take(3)
+                            .take(BLUETOOTH_MAX_TILES)
                             .map(|d| {
                                 // A retained last-known level never shows the live low-battery
                                 // or charging accent.
@@ -854,12 +855,24 @@ impl WidgetRuntime {
                 } else {
                     (String::new(), String::new())
                 };
+                let time_left = crate::dock::media_compact_enabled(settings).then(|| {
+                    if timeline_ready {
+                        let dur = dur_f64.round().max(0.0) as u64;
+                        let pos = (pos_f64.floor().max(0.0) as u64).min(dur);
+                        crate::dock::media_time_left_text(dur - pos)
+                    } else if has_media && snap.timeline_status.is_live() {
+                        loc::t("MediaLive")
+                    } else {
+                        String::new()
+                    }
+                });
                 WidgetChipSpec::Media {
                     title,
                     artist: snap.artist,
                     position_text,
                     duration_text,
                     progress,
+                    time_left,
                 }
             }
             "audio" => WidgetChipSpec::Audio {
@@ -988,6 +1001,22 @@ impl WidgetRuntime {
             });
         }
         &self.tooltip_text.as_ref().unwrap().text
+    }
+
+    /// Names of the devices the BluetoothBattery chip shows, in tile order.
+    pub(crate) fn shown_bluetooth_device_names(&self, settings: &DockSettings) -> Vec<String> {
+        let ignored = setting_string_list(settings, "IgnoredWirelessDevices");
+        self.bt_battery
+            .lock()
+            .map(|g| {
+                g.devices
+                    .iter()
+                    .filter(|d| !bt_is_ignored(&ignored, d))
+                    .take(BLUETOOTH_MAX_TILES)
+                    .map(|d| d.name.clone())
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     pub(crate) fn build_hover_tooltip(
@@ -1267,7 +1296,14 @@ impl WidgetRuntime {
                     loc::t_fmt("BatteryPercent", &[&b.percent.to_string()])
                 }
             }
-            "bluetoothbattery" => loc::t("BluetoothBattery").to_owned(),
+            // Each tile names its own device; the chip edge falls back to the widget name.
+            "bluetoothbattery" => sub
+                .and_then(|tile| {
+                    self.shown_bluetooth_device_names(settings)
+                        .get(usize::from(tile))
+                        .cloned()
+                })
+                .unwrap_or_else(|| loc::t("BluetoothBattery").to_owned()),
             "prayer" => {
                 if let Some(moment) = self.prayer_moment(settings)
                     && let Some(cache) = self.prayer_cache(settings)

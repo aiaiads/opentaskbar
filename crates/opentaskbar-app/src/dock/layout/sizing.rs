@@ -893,15 +893,23 @@ mod split_island_tests {
             assert!(left > sm.vp_left + clip_left && right < sm.vp_right - clip_right);
             let rect = Some((left, top, right, bottom));
             let mid_y = (top + bottom) * 0.5;
-            assert!(DockState::hit_rect_in_vp(&sm, rect, left, mid_y));
-            assert!(DockState::hit_rect_in_vp(
+            assert!(DockState::hit_rect_in_viewport(
                 &sm,
+                crate::dock::layout::DockAxis::Horizontal,
+                rect,
+                left,
+                mid_y
+            ));
+            assert!(DockState::hit_rect_in_viewport(
+                &sm,
+                crate::dock::layout::DockAxis::Horizontal,
                 rect,
                 right - 1.0 / dpi,
                 mid_y
             ));
-            assert!(!DockState::hit_rect_in_vp(
+            assert!(!DockState::hit_rect_in_viewport(
                 &sm,
+                crate::dock::layout::DockAxis::Horizontal,
                 rect,
                 left - 1.0 / dpi,
                 mid_y

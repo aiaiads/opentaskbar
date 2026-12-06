@@ -8,7 +8,7 @@ use crate::dock::dcomp::*;
 use crate::dock::dynamic_island::SurfaceAtmosphere;
 use crate::widgets::{
     STOPWATCH_TEXT_GAP_DIPS, STOPWATCH_TEXT_LEFT_DIPS, TIMED_CHIP_BUTTON_INSET_DIPS,
-    TIMED_CHIP_BUTTON_MAX_DIPS,
+    TIMED_CHIP_BUTTON_MAX_DIPS, stats_column_layout, stats_row_layout, weather_show_range,
 };
 use windows::Win32::Graphics::Direct2D::{
     D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_LAYER_OPTIONS1_NONE, D2D1_LAYER_PARAMETERS1,
@@ -249,10 +249,13 @@ fn vertical_widget_summary(
             position_text,
             duration_text,
             progress,
+            time_left,
         } => (
             title.clone(),
             if !artist.trim().is_empty() {
                 artist.clone()
+            } else if let Some(remaining) = time_left {
+                remaining.clone()
             } else if !position_text.is_empty() {
                 format!("{position_text} / {duration_text}")
             } else {
@@ -1024,7 +1027,10 @@ impl DcompEngine {
                 drawn
             };
 
-            if let Some(collapse) = collapse {
+            // A collapsed media chip is its card and artwork; the sound wave is
+            // made of compositor nodes and the rest of the chip is not drawn.
+            let media_summary = collapse.is_some() && matches!(spec, WidgetChipSpec::Media { .. });
+            if let Some(collapse) = collapse.filter(|_| !media_summary) {
                 draw_card(border_rgb)?;
                 let full = || draw_ai_body(collapse.full_width_dips);
                 let summary = || -> Result<()> {
@@ -1406,7 +1412,7 @@ impl DcompEngine {
                             &well_b,
                         );
                         draw_glyph(glyph, well_rect, 15.0, weather_col, 0.98)?;
-                        let temp_fmt = if width_dips >= 184.0 {
+                        let temp_fmt = if weather_show_range(width_dips) {
                             &fmt_18_b_l
                         } else {
                             &fmt_15_b_l
@@ -1420,7 +1426,7 @@ impl DcompEngine {
                             &p_brush,
                         );
                         let px = temp_l + temp_w + 5.0;
-                        let show_range = today_range.is_some() && width_dips >= 184.0;
+                        let show_range = today_range.is_some() && weather_show_range(width_dips);
                         let label_w = measure_text_w(place, &fmt_11_b_l).max(measure_text_w(condition, &fmt_10_l));
                         let width_dips = reserve_motif(px + label_w + if show_range { 58.0 } else { 0.0 })?;
                         let pr = if show_range {
@@ -1863,61 +1869,55 @@ impl DcompEngine {
                     if columns.is_empty() {
                         draw_text("—", &fmt_11_b_c, rect(8.0, 0.0, width_dips - 8.0, height_dips), &s_brush);
                     } else {
-                        let count = columns.len().min(4);
-                        let (pad_x, gap) = (10.0_f32, 10.0_f32);
-                        let col_w = ((width_dips - pad_x * 2.0 - gap * (count.saturating_sub(1) as f32))
-                            .max(24.0))
-                            / count as f32;
+                        let shown = columns.len().min(4);
+                        let layout = stats_column_layout(width_dips, shown);
+                        let row =
+                            stats_row_layout(height_dips, design::fonts::scaled_size(1.0));
+                        let label_fmt =
+                            self.cached_text_format(row.label_size.max(1.0), false, 1)?;
+                        let value_fmt =
+                            self.cached_text_format(row.value_size.max(1.0), true, 1)?;
                         let warm_col = if is_dark { pal.warning } else { (0xb4, 0x53, 0x09) };
                         let warm_b = dc.CreateSolidColorBrush(
                             &color_rgba(warm_col.0, warm_col.1, warm_col.2, 0.98),
                             None,
                         )?;
-                        let compact = height_dips < 36.0;
-                        let bar_h = if compact { 2.0_f32 } else { 2.5_f32 };
-                        let bar_y = if compact {
-                            (height_dips - bar_h - 2.0).max(height_dips * 0.80)
-                        } else {
-                            (height_dips - bar_h - 4.5).max(height_dips * 0.76)
-                        };
-                        let label_top = if compact { 2.5_f32 } else { 3.5_f32 };
-                        let label_bottom = (height_dips * 0.40).max(label_top + 9.0);
-                        let value_top = (height_dips * 0.38).max(label_bottom - 0.5);
-                        let value_bottom = (bar_y - 1.5).max(value_top + 10.5);
-                        let label_fmt = if height_dips < 33.0 {
-                            self.cached_text_format(design::fonts::scaled_size(8.5), false, 1)?
-                        } else if compact {
-                            fmt_9_l.clone()
-                        } else {
-                            fmt_10_l.clone()
-                        };
-                        let value_fmt = if height_dips < 33.0 {
-                            self.cached_text_format(design::fonts::scaled_size(10.5), true, 1)?
-                        } else if height_dips < 38.0 {
-                            fmt_11_b_l.clone()
-                        } else {
-                            fmt_12_b_l.clone()
-                        };
                         let vdiv_h = (height_dips - 12.0).clamp(14.0, 20.0);
-                        for (i, col) in columns.iter().take(4).enumerate() {
-                            let cx_l = pad_x + i as f32 * (col_w + gap);
+                        for (i, col) in columns.iter().take(shown).enumerate() {
+                            let cx_l = layout.pad_x
+                                + i as f32 * (layout.column_width + layout.gap);
                             if i > 0 {
-                                draw_vdiv(cx_l - gap * 0.5, vdiv_h);
+                                draw_vdiv(cx_l - layout.gap * 0.5, vdiv_h);
                             }
-                            draw_text(&col.label, &label_fmt, rect(cx_l, label_top, cx_l + col_w, label_bottom), &s_brush);
+                            draw_text(
+                                &col.label,
+                                &label_fmt,
+                                rect(
+                                    cx_l,
+                                    row.label_top,
+                                    cx_l + layout.column_width,
+                                    row.label_bottom,
+                                ),
+                                &s_brush,
+                            );
                             draw_text(
                                 &col.value_text,
                                 &value_fmt,
-                                rect(cx_l, value_top, cx_l + col_w, value_bottom),
+                                rect(
+                                    cx_l,
+                                    row.value_top,
+                                    cx_l + layout.column_width,
+                                    row.value_bottom,
+                                ),
                                 if col.warm_text { &warm_b } else { &p_brush },
                             );
                             draw_bar(
                                 dc,
                                 cx_l,
-                                bar_y,
-                                col_w,
-                                bar_h,
-                                bar_h * 0.5,
+                                row.bar_y,
+                                layout.column_width,
+                                row.bar_h,
+                                row.bar_h * 0.5,
                                 col.ratio,
                                 1.5,
                                 &tr_brush,
@@ -1932,12 +1932,13 @@ impl DcompEngine {
                     up,
                     down_history,
                     up_history,
+                    compact,
                 } => {
                     draw_card(border_rgb)?;
                     // Vibrant emerald green for Download (top lane) and pink for Upload (bottom lane).
                     let down_col: (u8, u8, u8) = (0x22, 0xc5, 0x5e);
                     let up_col: (u8, u8, u8) = (0xec, 0x48, 0x99);
-                    let rx = if width_dips >= 110.0 {
+                    let rx = if !*compact {
                         let sx = 8.0_f32;
                         let sw = (width_dips * 0.30).clamp(32.0, 44.0);
                         let lane_gap = 2.5_f32;
@@ -2344,11 +2345,13 @@ impl DcompEngine {
                         draw_glyph("\u{E702}", rect(sx, cy - 7.5, sx + 14.0, cy + 7.5), 13.5, pal.text_secondary, 0.72)?;
                         draw_text("—", &fmt_11_b_l, rect(sx + 16.0, 0.0, width_dips - 6.0, height_dips), &s_brush);
                     } else {
-                        let tile_w = (width_dips - 12.0) / devices.len().min(3) as f32;
+                        let count = devices.len();
                         let em = if is_dark { (0x34, 0xd3, 0x99) } else { (0x05, 0x96, 0x69) };
                         let bar_y = (height_dips - 6.0).max(height_dips * 0.78);
-                        for (i, (kind, pct, low, charging)) in devices.iter().take(3).enumerate() {
-                            let tx = 6.0 + i as f32 * tile_w;
+                        for (i, (kind, pct, low, charging)) in
+                            devices.iter().take(crate::widgets::BLUETOOTH_MAX_TILES).enumerate()
+                        {
+                            let (tx, tile_w) = crate::widgets::bluetooth_tile_span(width_dips, count, i);
                             if i > 0 {
                                 draw_vdiv(tx - 1.5, 18.0);
                             }
@@ -2423,6 +2426,7 @@ impl DcompEngine {
                     position_text,
                     duration_text,
                     progress,
+                    time_left,
                 } => {
                     let hint = crate::widgets::chip_media_hint();
                     let is_bare = chrome == ChipChrome::Bare;
@@ -2460,6 +2464,7 @@ impl DcompEngine {
                         }
                     }
                     let has_timeline_row = !is_bare
+                        && time_left.is_none()
                         && hint.has_media
                         && (hint.timeline_status.is_ready() || hint.timeline_status.is_live());
                     let bottom_reserve = if has_timeline_row { 14.0_f32 } else { 0.0_f32 };
@@ -2552,6 +2557,10 @@ impl DcompEngine {
                         )?;
                     }
 
+                    if media_summary {
+                        return Ok(());
+                    }
+
                     let info_l = 7.0 + art_sz + 8.0;
                     let bh = 26.0_f32.min(height_dips - 8.0).max(20.0);
                     let by = cy - bh * 0.5;
@@ -2590,6 +2599,15 @@ impl DcompEngine {
                     } else {
                         let controls_l =
                             (width_dips - if is_bare { 98.0 } else { 88.0 }).max(info_l + 24.0);
+                        // The time left sits between the title and the controls.
+                        let time_left_w = time_left
+                            .as_deref()
+                            .map_or(0.0, |text| measure_text_w(text, &fmt_11_b_l));
+                        let text_r = if time_left_w > 0.0 {
+                            controls_l - 12.0 - time_left_w
+                        } else {
+                            controls_l - 6.0
+                        };
                         let mid = top_band_h * 0.50;
                         let show_artist = top_band_h >= 28.0 && !artist.is_empty();
                         let title_bottom = if show_artist { mid + 2.0 } else { top_band_h };
@@ -2597,14 +2615,24 @@ impl DcompEngine {
                         draw_text(
                             title,
                             &fmt_11_b_l,
-                            rect(info_l, title_top, controls_l - 6.0, title_bottom),
+                            rect(info_l, title_top, text_r, title_bottom),
                             &p_brush,
                         );
                         if show_artist {
                             draw_text(
                                 artist,
                                 &fmt_10_l,
-                                rect(info_l, mid + 1.0, controls_l - 6.0, top_band_h),
+                                rect(info_l, mid + 1.0, text_r, top_band_h),
+                                &s_brush,
+                            );
+                        }
+                        if let Some(text) = time_left.as_deref()
+                            && time_left_w > 0.0
+                        {
+                            draw_text(
+                                text,
+                                &fmt_11_b_l,
+                                rect(controls_l - 6.0 - time_left_w, 0.0, controls_l - 4.0, top_band_h),
                                 &s_brush,
                             );
                         }
