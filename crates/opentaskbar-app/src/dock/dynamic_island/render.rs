@@ -169,6 +169,7 @@ impl DynamicIslandWindow {
             position_key: position_key.to_owned(),
             hovered_btn: None,
             hovered_media_bar: false,
+            media_scrub_ratio: None,
             pressed_btn: None,
             hovered_chip: None,
             hovered_widget_sub: None,
@@ -1485,13 +1486,23 @@ impl DynamicIslandWindow {
                 let pos_secs = pos_f64.floor() as u64;
                 let dur_secs = dur_f64.round() as u64;
                 let (position_text, duration_text, progress) = if has_media && dur_f64 > 0.0 {
-                    (
-                        format!("{}:{:02}", pos_secs / 60, pos_secs % 60),
-                        format!("{}:{:02}", dur_secs / 60, dur_secs % 60),
-                        // Fractional ratio: the bar must follow playback sub-second, not step
-                        // once per second.
-                        widgets::media_ext::island_progress_ratio(pos_f64, dur_f64),
-                    )
+                    if let Some(scrub) = self.media_scrub_ratio {
+                        let scrub = scrub.clamp(0.0, 1.0);
+                        let scrub_secs = (f64::from(scrub) * dur_f64).round() as u64;
+                        (
+                            format!("{}:{:02}", scrub_secs / 60, scrub_secs % 60),
+                            format!("{}:{:02}", dur_secs / 60, dur_secs % 60),
+                            Some(scrub),
+                        )
+                    } else {
+                        (
+                            format!("{}:{:02}", pos_secs / 60, pos_secs % 60),
+                            format!("{}:{:02}", dur_secs / 60, dur_secs % 60),
+                            // Fractional ratio: the bar must follow playback sub-second, not step
+                            // once per second.
+                            widgets::media_ext::island_progress_ratio(pos_f64, dur_f64),
+                        )
+                    }
                 } else {
                     ("—".to_owned(), "—".to_owned(), None)
                 };
@@ -1505,7 +1516,7 @@ impl DynamicIslandWindow {
                     duration_text,
                     progress,
                     can_seek: snap.can_seek,
-                    hovered: self.hovered_media_bar,
+                    hovered: self.hovered_media_bar || self.media_scrub_ratio.is_some(),
                     cover_pixels: snap.cover_pixels,
                     cover_path,
                     artwork_revision: snap.artwork_revision,

@@ -506,6 +506,9 @@ pub struct DynamicIslandWindow {
     pub(crate) hovered_btn: Option<IslandButton>,
     /// Pointer over the expanded Media timeline bar (thumb grows on the next repaint).
     pub(crate) hovered_media_bar: bool,
+    /// Active drag-scrub preview ratio (`0.0..=1.0`) on the expanded Media timeline.
+    /// Committed as a single coalesced seek on pointer release; discarded on capture cancel.
+    pub(crate) media_scrub_ratio: Option<f32>,
     pub(crate) pressed_btn: Option<IslandButton>,
     pub(crate) hovered_chip: Option<usize>,
     pub(crate) hovered_widget_sub: Option<u8>,

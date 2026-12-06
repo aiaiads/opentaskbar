@@ -87,6 +87,28 @@ impl DynamicIslandWindow {
             .position(|rect| rect_contains(*rect, mx, my))
     }
 
+    /// Maps a local DIP X coordinate onto the expanded Media timeline bar regardless
+    /// of vertical pointer drift during an active captured drag-scrub.
+    pub(crate) fn media_progress_ratio_at_x(&self, mx: f32) -> Option<f32> {
+        if !self.media_detail_expanded() {
+            return None;
+        }
+        let bar = self.detail_layout.as_ref()?.media.as_ref()?.progress_bar;
+        let width = bar.2 - bar.0;
+        if width <= 1.0 {
+            return None;
+        }
+        let radius = crate::widgets::media_ext::island_slider_thumb_radius(0.0);
+        Some(media_progress_ratio_px(mx - bar.0, width, radius, 1.0))
+    }
+
+    /// True when the active SMTC session supports seeking and has a valid finite duration.
+    pub(crate) fn can_scrub_media(&mut self) -> bool {
+        let snap = self.runtime.get().media_snapshot();
+        let dur = snap.effective_duration_secs_f64();
+        !snap.title.is_empty() && snap.can_seek && dur.is_finite() && dur > 0.0
+    }
+
     /// Click target for the expanded Media card's timeline bar, returning the
     /// normalized seek ratio in `[0.0, 1.0]`.
     pub(crate) fn hit_media_progress_ratio(&self, mx: f32, my: f32) -> Option<f32> {
@@ -384,6 +406,15 @@ impl DynamicIslandWindow {
             Presentation::Full => {}
         }
 
+        if self.media_scrub_ratio.is_some() {
+            if let Some(ratio) = self.media_progress_ratio_at_x(mx) {
+                self.media_scrub_ratio = Some(ratio);
+                self.hovered_media_bar = true;
+                self.render_all();
+            }
+            return;
+        }
+
         if self.is_dragging {
             let dx_px = mx_px - self.drag_start_x;
             let vp_w_px = self.viewport_width_px();
@@ -526,7 +557,11 @@ impl DynamicIslandWindow {
         }
         if let Some(ratio) = self.hit_media_progress_ratio(mx, my) {
             self.drag_start_x = 0.0;
-            self.seek_media_to_ratio(ratio);
+            if self.can_scrub_media() {
+                self.media_scrub_ratio = Some(ratio);
+                self.hovered_media_bar = true;
+                self.render_all();
+            }
             return;
         }
         self.drag_start_x = mx_px;
@@ -539,6 +574,7 @@ impl DynamicIslandWindow {
 
     pub(crate) fn handle_capture_changed(&mut self) {
         let was_dragging = self.is_dragging;
+        let was_scrubbing = self.media_scrub_ratio.take().is_some();
         let had_pressed = self.pressed_btn.is_some()
             || self.pressed_chip.is_some()
             || self.pressed_action.is_some();
@@ -553,7 +589,7 @@ impl DynamicIslandWindow {
             self.slide_offset_px = -(self.current_page as f32) * self.viewport_width_px();
             self.chrome_key.clear();
         }
-        if (was_dragging || had_pressed) && !is_modal_flyout_active() {
+        if (was_dragging || was_scrubbing || had_pressed) && !is_modal_flyout_active() {
             self.render_all();
         }
     }
@@ -587,6 +623,14 @@ impl DynamicIslandWindow {
                 return;
             }
             Presentation::Full => {}
+        }
+
+        if let Some(scrub_ratio) = self.media_scrub_ratio.take() {
+            let final_ratio = self.media_progress_ratio_at_x(mx).unwrap_or(scrub_ratio);
+            self.drag_start_x = 0.0;
+            self.seek_media_to_ratio(final_ratio);
+            self.render_all();
+            return;
         }
 
         if self.is_dragging {
