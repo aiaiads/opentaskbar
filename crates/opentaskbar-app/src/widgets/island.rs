@@ -911,6 +911,9 @@ impl WidgetRuntime {
             stats: None,
         };
 
+        if canonical == "calendar" {
+            return super::calendar::island(settings);
+        }
         if let Some(widget) = telemetry::DeveloperWidget::from_id(id) {
             return super::developer::island(widget, settings);
         }
@@ -2439,6 +2442,15 @@ impl WidgetRuntime {
             ("colorpicker", "pick_color") => {
                 let shared = std::sync::Arc::clone(&*self.colorpicker);
                 let _: bool = colorpicker::start_interactive_pick(shared);
+                true
+            }
+            ("calendar", "join") => super::calendar::launch_primary_meeting(settings),
+            ("calendar", "refresh") => {
+                if super::calendar::is_configured(settings) {
+                    super::calendar::force_refresh(settings);
+                } else {
+                    crate::dock::spawn_settings_for_widget("calendar");
+                }
                 true
             }
             ("prayer", "refresh") => {

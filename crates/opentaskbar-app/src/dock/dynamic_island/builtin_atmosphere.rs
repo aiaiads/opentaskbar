@@ -305,7 +305,8 @@ impl SurfaceAtmosphere {
             | SurfaceAtmosphere::Analytics(_)
             | SurfaceAtmosphere::Market(_)
             | SurfaceAtmosphere::Uptime(_)
-            | SurfaceAtmosphere::ColorSwatch { .. } => return None,
+            | SurfaceAtmosphere::ColorSwatch { .. }
+            | SurfaceAtmosphere::Calendar(_) => return None,
         })
     }
 

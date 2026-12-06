@@ -63,6 +63,7 @@ const EXPECTED_BUILTIN_CATALOG_WIDGETS: &[(&str, &str)] = &[
     ("social_youtube", "Productivity"),
     ("markets", "Finance"),
     ("colorpicker", "Productivity"),
+    ("calendar", "Productivity"),
 ];
 
 #[test]
@@ -1557,6 +1558,55 @@ fn clock_and_weather_atmospheres_reach_chips_and_flyout_specs() {
         runtime.chip_spec("weather", &settings, false).atmosphere(),
         Some(SurfaceAtmosphere::Weather(WeatherKind::Rain, _))
     ));
+}
+
+#[test]
+fn calendar_chip_and_flyout_reflect_mood_atmosphere_and_meeting_join_action() {
+    use crate::dock::dynamic_island::SurfaceAtmosphere;
+    use telemetry::{CalendarEvent, CalendarMood, MeetingLink, MeetingProvider};
+
+    let now = opentaskbar_core::days_from_civil(2026, 12, 7) * 86_400 + 14 * 3600;
+    let meeting = CalendarEvent {
+        uid: "standup".to_owned(),
+        summary: "Design Standup".to_owned(),
+        start_unix: now + 8 * 60,
+        end_unix: now + 38 * 60,
+        all_day: false,
+        location: None,
+        meeting: Some(MeetingLink {
+            provider: MeetingProvider::GoogleMeet,
+            url: "https://meet.google.com/abc-defg-hij".to_owned(),
+        }),
+    };
+    let view = telemetry::evaluate_calendar_view(&[meeting], now, 0, true);
+    assert_eq!(view.mood, CalendarMood::UpcomingSoon);
+
+    let chip = super::calendar::chip_from_view(&view, 0, true);
+    assert_eq!(
+        chip.atmosphere(),
+        Some(SurfaceAtmosphere::Calendar(CalendarMood::UpcomingSoon))
+    );
+
+    let (spec, primary_url, row_urls) =
+        super::calendar::build_flyout_from_view(Some(&view), None, true, now, 0, true, true);
+    assert_eq!(
+        spec.atmosphere,
+        Some(SurfaceAtmosphere::Calendar(CalendarMood::UpcomingSoon))
+    );
+    assert_eq!(
+        primary_url.as_deref(),
+        Some("https://meet.google.com/abc-defg-hij")
+    );
+    assert_eq!(row_urls.len(), 1);
+    assert_eq!(
+        row_urls[0].as_deref(),
+        Some("https://meet.google.com/abc-defg-hij")
+    );
+    assert!(spec.blocks.iter().any(|block| matches!(
+        block,
+        FlyoutBlock::ButtonBar(buttons)
+            if buttons.iter().any(|(id, label, primary)| *id == super::calendar::ACTION_JOIN_PRIMARY && *primary && label.contains("Google Meet"))
+    )));
 }
 
 #[test]

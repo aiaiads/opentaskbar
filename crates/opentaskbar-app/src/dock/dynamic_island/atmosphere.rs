@@ -56,17 +56,24 @@ pub enum AtmosphereScene {
     Caffeine {
         mood: CaffeineMood,
     },
+    /// Static four-mood calendar schedule backdrop: single-draw cached surface with zero idle
+    /// timer ticks or per-frame redraws.
+    Calendar {
+        mood: crate::widgets::telemetry::CalendarMood,
+    },
 }
 
 impl AtmosphereScene {
     /// Whether the scene needs the periodic animation timer and per-frame redraws.
-    /// Weather and Clock keep their existing animation; Prayer is a still sky that is
-    /// drawn once per (period, size, theme) and then reused, so it must never arm the
-    /// atmosphere timer or burn idle GPU/CPU on redraws.
+    /// Weather and Clock keep their existing animation; Prayer and Calendar are static
+    /// scenes drawn once per (state, size, theme) and reused so they never burn idle
+    /// GPU/CPU on redraws.
     pub fn is_animated(&self) -> bool {
         !matches!(
             self,
-            AtmosphereScene::Prayer { .. } | AtmosphereScene::Caffeine { .. }
+            AtmosphereScene::Prayer { .. }
+                | AtmosphereScene::Caffeine { .. }
+                | AtmosphereScene::Calendar { .. }
         )
     }
 }
@@ -219,6 +226,7 @@ pub enum SurfaceAtmosphere {
     ColorSwatch {
         rgb: (u8, u8, u8),
     },
+    Calendar(crate::widgets::telemetry::CalendarMood),
 }
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
@@ -274,6 +282,7 @@ impl SurfaceAtmosphere {
             Self::Developer(kind) => return developer_ambient_palette(kind, dark),
             Self::Finance { brand, mood } => return finance_palette(brand, mood, dark),
             Self::Analytics(kind) => return analytics_ambient_palette(kind, dark),
+            Self::Calendar(mood) => return calendar_ambient_palette(mood, dark),
             Self::Clock(time) => clock_sky_palette(time.minutes()),
             Self::ColorSwatch { rgb } => {
                 // The entire wash morphs to the exact picked color; the derived
@@ -861,6 +870,73 @@ pub fn analytics_ambient_palette(kind: AnalyticsAtmosphereKind, dark: bool) -> A
     }
 }
 
+/// Three-stop sRGB ambient palette and accent for each Calendar urgency mood.
+///
+/// Every stop in both dark and light families maintains WCAG AA (>= 4.5:1) contrast against
+/// [`SurfaceAtmosphere::ink`] directly and when composited over [`SurfaceAtmosphere::glass_base`].
+#[must_use]
+pub fn calendar_ambient_palette(
+    mood: crate::widgets::telemetry::CalendarMood,
+    dark_family: bool,
+) -> AmbientPalette {
+    use crate::widgets::telemetry::CalendarMood;
+    if dark_family {
+        match mood {
+            // Rich executive emerald-teal focus (`#052e26 -> #0d9488 -> #2dd4bf` family).
+            CalendarMood::InMeeting => AmbientPalette {
+                colors: [(0x05, 0x2e, 0x26), (0x0a, 0x5c, 0x53), (0x0d, 0x7a, 0x70)],
+                accent: (0x2d, 0xd4, 0xbf),
+                is_monochrome: false,
+            },
+            // Urgent warm amber-coral alert (`#3b1507 -> #ea580c -> #fbbf24` family).
+            CalendarMood::UpcomingSoon => AmbientPalette {
+                colors: [(0x3b, 0x15, 0x07), (0x8c, 0x30, 0x08), (0xb8, 0x45, 0x0b)],
+                accent: (0xfb, 0xbf, 0x24),
+                is_monochrome: false,
+            },
+            // Crisp editorial cobalt-indigo (`#0e1e40 -> #2563eb -> #60a5fa` family).
+            CalendarMood::UpcomingLater => AmbientPalette {
+                colors: [(0x0e, 0x1e, 0x40), (0x1b, 0x43, 0x99), (0x25, 0x56, 0xc4)],
+                accent: (0x60, 0xa5, 0xfa),
+                is_monochrome: false,
+            },
+            // Calm serene dusk-violet (`#181533 -> #4f46e5 -> #a5b4fc` family).
+            CalendarMood::Free => AmbientPalette {
+                colors: [(0x18, 0x15, 0x33), (0x36, 0x2e, 0x8a), (0x46, 0x3d, 0xb5)],
+                accent: (0xa5, 0xb4, 0xfc),
+                is_monochrome: false,
+            },
+        }
+    } else {
+        match mood {
+            // Clean seafoam paper lift.
+            CalendarMood::InMeeting => AmbientPalette {
+                colors: [(0xd8, 0xf3, 0xed), (0xe6, 0xf8, 0xf4), (0xc7, 0xec, 0xe4)],
+                accent: (0x0f, 0x76, 0x6e),
+                is_monochrome: false,
+            },
+            // Warm sunlit amber lift.
+            CalendarMood::UpcomingSoon => AmbientPalette {
+                colors: [(0xfe, 0xec, 0xd8), (0xfe, 0xf3, 0xe2), (0xfd, 0xe2, 0xc4)],
+                accent: (0xc2, 0x41, 0x0c),
+                is_monochrome: false,
+            },
+            // Clean sky paper lift.
+            CalendarMood::UpcomingLater => AmbientPalette {
+                colors: [(0xdb, 0xea, 0xfe), (0xeb, 0xf3, 0xff), (0xcf, 0xe2, 0xfc)],
+                accent: (0x1d, 0x4e, 0xd8),
+                is_monochrome: false,
+            },
+            // Soft lavender-mist lift.
+            CalendarMood::Free => AmbientPalette {
+                colors: [(0xe8, 0xe6, 0xfd), (0xf1, 0xf0, 0xfe), (0xdd, 0xda, 0xfb)],
+                accent: (0x43, 0x38, 0xca),
+                is_monochrome: false,
+            },
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Particle {
     x: f32,
@@ -1262,9 +1338,11 @@ impl IslandAtmosphereState {
                     self.meteor = None;
                 }
             }
-            // Prayer skies are static: the early `is_animated` return above keeps this
-            // arm unreachable, but it stays explicit so the scene set stays exhaustive.
-            AtmosphereScene::Prayer { .. } | AtmosphereScene::Caffeine { .. } => {}
+            // Prayer, Caffeine and Calendar skies are static: the early `is_animated` return above
+            // keeps these arms unreachable, but they stay explicit so the scene set stays exhaustive.
+            AtmosphereScene::Prayer { .. }
+            | AtmosphereScene::Caffeine { .. }
+            | AtmosphereScene::Calendar { .. } => {}
         }
     }
 
@@ -1414,6 +1492,9 @@ impl IslandAtmosphereState {
                     }
                     AtmosphereScene::Caffeine { mood } => {
                         draw_caffeine_sky(dcomp, &dc, w, h, is_dark, mood)
+                    }
+                    AtmosphereScene::Calendar { mood } => {
+                        draw_calendar_sky(dcomp, &dc, w, h, is_dark, mood)
                     }
                 },
             }
@@ -2750,5 +2831,77 @@ unsafe fn draw_prayer_sky(
             }
         }
         Ok(())
+    }
+}
+
+/// Static cached Dynamic Island backdrop for the Calendar widget (zero idle timer burn).
+unsafe fn draw_calendar_sky(
+    dcomp: &DcompEngine,
+    dc: &ID2D1DeviceContext,
+    w: f32,
+    h: f32,
+    is_dark: bool,
+    mood: crate::widgets::telemetry::CalendarMood,
+) -> Result<()> {
+    let pal = calendar_ambient_palette(mood, is_dark);
+    let compact = h < 64.0;
+    let cx = w - if compact { 24.0 } else { 44.0 };
+    let cy = if compact { h * 0.5 } else { 36.0 };
+    let scale = if compact { 1.15 } else { 1.95 };
+    // SAFETY: `dc` is live between BeginDraw/EndDraw and the transform is restored before exit.
+    unsafe {
+        draw_radial_glow(
+            dc,
+            cx,
+            cy,
+            if compact { 28.0 } else { 62.0 },
+            &[
+                D2D1_GRADIENT_STOP {
+                    position: 0.0,
+                    color: rgba(
+                        pal.accent.0,
+                        pal.accent.1,
+                        pal.accent.2,
+                        if is_dark { 0.24 } else { 0.16 },
+                    ),
+                },
+                D2D1_GRADIENT_STOP {
+                    position: 1.0,
+                    color: rgba(pal.accent.0, pal.accent.1, pal.accent.2, 0.0),
+                },
+            ],
+        )?;
+        let mut previous = Matrix3x2::default();
+        dc.GetTransform(&raw mut previous);
+        let local = Matrix3x2 {
+            M11: scale,
+            M12: 0.0,
+            M21: 0.0,
+            M22: scale,
+            M31: cx,
+            M32: cy,
+        };
+        let combined = Matrix3x2 {
+            M11: local.M11 * previous.M11,
+            M12: 0.0,
+            M21: 0.0,
+            M22: local.M22 * previous.M22,
+            M31: local.M31 * previous.M11 + previous.M31,
+            M32: local.M32 * previous.M22 + previous.M32,
+        };
+        dc.SetTransform(&raw const combined);
+        let rt: windows::Win32::Graphics::Direct2D::ID2D1RenderTarget = dc.clone().into();
+        let res = crate::dock::dcomp::draw_atmosphere_motif(
+            &dcomp.d2d_factory,
+            &rt,
+            0.0,
+            0.0,
+            SurfaceAtmosphere::Calendar(mood),
+            pal,
+            is_dark,
+            0.22,
+        );
+        dc.SetTransform(&raw const previous);
+        res
     }
 }

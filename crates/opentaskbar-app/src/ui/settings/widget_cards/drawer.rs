@@ -164,6 +164,7 @@ impl SettingsView {
             id if let Some(widget) = widgets::telemetry::FinanceWidget::from_id(id) => {
                 self.render_finance_drawer(widget, t, window, cx)
             }
+            "calendar" => self.render_calendar_drawer(t, window, cx),
             "prayer" => self.render_prayer_picker(t, cx),
             "email" => self.render_email_drawer(t, window, cx),
             "worldclock" => self.render_worldclock_watchlist(t, cx),

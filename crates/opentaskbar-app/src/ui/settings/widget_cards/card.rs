@@ -173,6 +173,23 @@ impl SettingsView {
                     "AwakeSystemOnly"
                 })
             )),
+            "calendar" => Some(
+                if widgets::telemetry::has_dpapi_secret(
+                    widgets::telemetry::CALENDAR_ICS_URL_SECRET_KEY,
+                ) {
+                    loc::t("CalendarUrlSaved")
+                } else if !self.settings.calendar_ics_path.trim().is_empty() {
+                    std::path::Path::new(self.settings.calendar_ics_path.trim())
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .map_or_else(
+                            || self.settings.calendar_ics_path.trim().to_owned(),
+                            str::to_owned,
+                        )
+                } else {
+                    loc::t("CalendarConfigure")
+                },
+            ),
             "prayer" => Some(if self.settings.prayer_city.is_empty() {
                 loc::t("PrayerChooseCity")
             } else {

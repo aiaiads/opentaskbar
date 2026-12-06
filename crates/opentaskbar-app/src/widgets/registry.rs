@@ -893,6 +893,17 @@ pub const BUILTINS: &[WidgetDescriptor] = &[
         HardwareNeed::None,
         ShrinkPriority::Early,
     ),
+    catalog_wd(
+        "calendar",
+        "Calendar",
+        "WidgetCalendar",
+        "Productivity",
+        156.0,
+        true,
+        true,
+        HardwareNeed::None,
+        ShrinkPriority::Early,
+    ),
     // Dock-only helpers (no Settings card, but a real dock chip).
     dock_wd(
         "stacks",
@@ -1029,6 +1040,7 @@ pub fn widget_has_inline_settings(id: &str) -> bool {
                 | "social_youtube"
                 | "markets"
                 | "uptime"
+                | "calendar"
         )
 }
 
@@ -1174,6 +1186,11 @@ pub fn prayer_width_dips_for(compact: bool, hours: bool) -> f32 {
     } else {
         152.0
     }
+}
+
+/// Dynamic Calendar chip width (`156` full two-line layout, `104` compact single line).
+pub fn calendar_width_dips(compact: bool) -> f32 {
+    if compact { 104.0 } else { 156.0 }
 }
 
 /// Dynamic Storage chip width from fixed drives only + compact mode (`primary_only`).
@@ -1439,6 +1456,9 @@ impl WidgetOption {
                 "crypto", "btc", "bitcoin", "eth", "ethereum", "fx", "forex", "usd", "eur",
                 "try", "gold", "xau", "dolar", "euro", "altin", "altın", "doviz", "döviz",
                 "kripto", "piyasa", "borsa",
+            ],
+            "calendar" => &[
+                "ics", "ical", "meeting", "zoom", "meet", "teams", "schedule", "takvim",
             ],
             _ => &[],
         };

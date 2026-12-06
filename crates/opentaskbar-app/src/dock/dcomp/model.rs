@@ -535,6 +535,14 @@ pub enum WidgetChipSpec {
         /// Fallback detail lines for Dynamic Island when expanded.
         summary_lines: Vec<(String, String)>,
     },
+    /// Calendar & Next Meeting atmospheric chip.
+    Calendar {
+        available: bool,
+        mood: crate::widgets::telemetry::CalendarMood,
+        primary: String,
+        secondary: String,
+        has_meeting_link: bool,
+    },
 }
 
 pub type AiQuotaRow = (String, Option<f32>, Rgb, String);
@@ -586,6 +594,11 @@ impl WidgetChipSpec {
                 trend,
                 ..
             } => Some(SurfaceAtmosphere::Market(*trend)),
+            Self::Calendar {
+                available: true,
+                mood,
+                ..
+            } => Some(SurfaceAtmosphere::Calendar(*mood)),
             _ => None,
         }
     }
@@ -609,6 +622,7 @@ impl WidgetChipSpec {
                 | Self::Prayer { .. }
                 | Self::Analytics { .. }
                 | Self::Markets { .. }
+                | Self::Calendar { .. }
         ) && let Some(colors) = crate::platform::win32::forced_window_colors()
         {
             let _ = write!(out, "|hc={colors:?}");
@@ -1077,6 +1091,15 @@ impl WidgetChipSpec {
                 out
             }
             Self::Heatmap { summary_lines, .. } => summary_lines.clone(),
+            Self::Calendar {
+                primary, secondary, ..
+            } => {
+                let mut rows = vec![line("WidgetCalendar", primary.clone())];
+                if !secondary.is_empty() {
+                    rows.push(line("WidgetDetailDetail", secondary.clone()));
+                }
+                rows
+            }
         }
     }
 }

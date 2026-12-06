@@ -39,6 +39,7 @@ impl FlyoutState<'_> {
                     | SurfaceAtmosphere::WorldClock { .. }
                     | SurfaceAtmosphere::Caffeine(_)
                     | SurfaceAtmosphere::Market(_)
+                    | SurfaceAtmosphere::Calendar(_)
             )
         );
         let finance = matches!(
@@ -197,7 +198,8 @@ impl FlyoutState<'_> {
                     | SurfaceAtmosphere::Finance { .. }
                     | SurfaceAtmosphere::Analytics(_)
                     | SurfaceAtmosphere::Uptime(_)
-                    | SurfaceAtmosphere::ColorSwatch { .. },
+                    | SurfaceAtmosphere::ColorSwatch { .. }
+                    | SurfaceAtmosphere::Calendar(_),
             )
         ) || (surface_atmosphere && !themed)
         {
@@ -3634,6 +3636,7 @@ unsafe fn paint_atmosphere_header(
                 | SurfaceAtmosphere::Market(_)
                 | SurfaceAtmosphere::Uptime(_)
                 | SurfaceAtmosphere::ColorSwatch { .. }
+                | SurfaceAtmosphere::Calendar(_)
         ) {
             draw_header_motif(
                 d2d,

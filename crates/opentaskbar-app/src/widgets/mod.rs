@@ -150,6 +150,7 @@ pub use registry::{
     BLUETOOTH_MAX_TILES, STATS_MIN_COLUMN_DIPS, StatsColumnLayout, StatsRowLayout, WIDGET_ALIASES,
     WIDGET_CATEGORIES, WidgetDensity, WidgetDescriptor, WidgetLayout, WidgetOption, active_widgets,
     bluetooth_tile_at, bluetooth_tile_span, bluetooth_width_dips, brightness_width_dips,
+    calendar_width_dips,
     canonical_widget_id, catalog_widgets, category_i18n_key, clock_width_dips, descriptor_for,
     descriptor_has_settings, hardware_available, netspeed_compact, netspeed_width_dips,
     prayer_width_dips, prayer_width_dips_for, stats_column_layout, stats_row_layout,
@@ -171,6 +172,7 @@ pub use telemetry::{
 #[allow(unused_imports)]
 pub use widget_snapshot::{POLL_TTL, WidgetPollSnapshot};
 
+pub(crate) mod calendar;
 mod chips;
 mod crypto;
 mod currency;
