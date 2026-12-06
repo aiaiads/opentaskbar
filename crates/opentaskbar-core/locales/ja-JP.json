@@ -961,7 +961,11 @@
     "DisplayOpenSettings": "ディスプレイを管理",
     "DisplaySingleMonitorHint": "接続されているディスプレイは 1 台です。別のモニターを接続するとマルチディスプレイ設定が有効になります。",
     "DisplayDisconnectedNote": "保存済みのメインディスプレイ ({0}) が切断されています。再接続されるまでプライマリ画面を使用します。",
-    "AppGroupDefaultName": "グループ {0}"
+    "AppGroupDefaultName": "グループ {0}",
+    "WorldClockYesterday": "昨日",
+    "WorldClockWatchlist": "登録都市",
+    "WorldClockWatchlistDesc": "世界時計フライアウトとドック切替に表示する都市を選択します",
+    "WorldClockResetDefaults": "既定に戻す"
   },
   "widgets": {
     "AiUsageCompact": "AI 使用状況をコンパクト表示",
@@ -1676,7 +1680,9 @@
     "AnalyticsStatusRateLimited": "レート制限中です (429)。後ほど再試行します",
     "AnalyticsStatusUnavailable": "分析データを取得できません",
     "AnalyticsTestConnection": "接続テスト",
-    "AnalyticsErrorSaveKey": "API キーを保存できませんでした。"
+    "AnalyticsErrorSaveKey": "API キーを保存できませんでした。",
+    "WidgetWorldClock": "世界時計",
+    "WidgetWorldClockDescription": "世界の主要都市の現在時刻をオフラインで確認"
   },
   "common": {
     "SearchButtonColor": "検索アイコンの色",

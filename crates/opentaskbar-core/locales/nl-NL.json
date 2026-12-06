@@ -961,7 +961,11 @@
     "DisplayOpenSettings": "Schermen beheren",
     "DisplaySingleMonitorHint": "Eén scherm aangesloten. Opties voor meerdere schermen worden actief zodra een tweede scherm is verbonden.",
     "DisplayDisconnectedNote": "Opgeslagen hoofdscherm ({0}) is losgekoppeld. Het primaire scherm wordt gebruikt tot het weer verbonden is.",
-    "AppGroupDefaultName": "Groep {0}"
+    "AppGroupDefaultName": "Groep {0}",
+    "WorldClockYesterday": "Gisteren",
+    "WorldClockWatchlist": "Gevolgde steden",
+    "WorldClockWatchlistDesc": "Kies welke steden in de wereldklok-flyout en dock-cyclus verschijnen",
+    "WorldClockResetDefaults": "Standaard herstellen"
   },
   "widgets": {
     "AiUsageCompact": "Compact AI-gebruik",
@@ -1676,7 +1680,9 @@
     "AnalyticsStatusRateLimited": "Verzoeklimiet bereikt (429), later opnieuw proberen",
     "AnalyticsStatusUnavailable": "Statistieken niet beschikbaar",
     "AnalyticsTestConnection": "Verbinding testen",
-    "AnalyticsErrorSaveKey": "Kan de API-sleutel niet opslaan."
+    "AnalyticsErrorSaveKey": "Kan de API-sleutel niet opslaan.",
+    "WidgetWorldClock": "Wereldklok",
+    "WidgetWorldClockDescription": "Volg actuele tijden van wereldsteden offline"
   },
   "common": {
     "SearchButtonColor": "Kleur van het zoekpictogram",

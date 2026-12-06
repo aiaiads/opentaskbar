@@ -961,7 +961,11 @@
     "DisplayOpenSettings": "Zarządzaj ekranami",
     "DisplaySingleMonitorHint": "Podłączono jeden ekran. Opcje wielu ekranów odblokują się po podłączeniu kolejnego monitora.",
     "DisplayDisconnectedNote": "Zapisany główny ekran ({0}) jest odłączony. Do czasu ponownego podłączenia używany jest ekran podstawowy.",
-    "AppGroupDefaultName": "Grupa {0}"
+    "AppGroupDefaultName": "Grupa {0}",
+    "WorldClockYesterday": "Wczoraj",
+    "WorldClockWatchlist": "Śledzone miasta",
+    "WorldClockWatchlistDesc": "Wybierz miasta wyświetlane w panelu Zegara światowego i przełączane na docku",
+    "WorldClockResetDefaults": "Przywróć domyślne"
   },
   "widgets": {
     "AiUsageCompact": "Kompaktowe użycie AI",
@@ -1676,7 +1680,9 @@
     "AnalyticsStatusRateLimited": "Przekroczono limit zapytań (429), ponowienie później",
     "AnalyticsStatusUnavailable": "Statystyki niedostępne",
     "AnalyticsTestConnection": "Testuj połączenie",
-    "AnalyticsErrorSaveKey": "Nie udało się zapisać klucza API."
+    "AnalyticsErrorSaveKey": "Nie udało się zapisać klucza API.",
+    "WidgetWorldClock": "Zegar światowy",
+    "WidgetWorldClockDescription": "Sprawdzaj aktualny czas w miastach świata offline"
   },
   "common": {
     "SearchButtonColor": "Kolor ikony wyszukiwania",

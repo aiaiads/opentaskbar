@@ -1455,3 +1455,51 @@ fn disconnected_dock_display_falls_back_without_rewriting_the_placement() {
         "DISPLAY3"
     ));
 }
+
+#[test]
+fn worldclock_and_notes_surface_atmospheres_meet_wcag_aa_contrast_and_are_distinct() {
+    use crate::widgets::media_ambient::wcag_contrast_ratio;
+
+    // Distinct raw palettes for daytime vs nighttime World Clock and active vs empty Notes.
+    let wc_day = world_clock_ambient_palette(false, 13);
+    let wc_night = world_clock_ambient_palette(true, 23);
+    assert_ne!(wc_day.colors, wc_night.colors);
+    assert_ne!(wc_day.accent, wc_night.accent);
+    assert_ne!(wc_day.colors, clock_sky_palette(13 * 60).colors);
+
+    let over = |(r, g, b): crate::design::Rgb, (br, bg, bb): crate::design::Rgb, alpha: f32| {
+        let channel =
+            |fg: u8, bg: u8| (f32::from(fg) * alpha + f32::from(bg) * (1.0 - alpha)).round() as u8;
+        (channel(r, br), channel(g, bg), channel(b, bb))
+    };
+
+    for (dark, ink) in [(true, (255, 255, 255)), (false, (18, 18, 18))] {
+        let base = SurfaceAtmosphere::glass_base(dark);
+        let scenes: Vec<SurfaceAtmosphere> = (0..24u8)
+            .map(|h| SurfaceAtmosphere::WorldClock {
+                active_is_night: h < 6 || h >= 19,
+                hour_bucket: h,
+            })
+            .collect();
+
+        for scene in scenes {
+            let sky = scene.palette(dark);
+            for stop in sky.colors {
+                assert!(
+                    wcag_contrast_ratio(ink, stop) >= 4.5,
+                    "{scene:?}, dark={dark}, stop={stop:?}"
+                );
+                for wallpaper in [(0, 0, 0), (255, 255, 255)] {
+                    let surface = over(base, wallpaper, SurfaceAtmosphere::GLASS_BASE_ALPHA);
+                    for alpha in [0.0, 0.24, 0.38, 0.42, 0.48] {
+                        let painted = over(stop, surface, alpha);
+                        assert!(
+                            wcag_contrast_ratio(ink, painted) >= 4.5,
+                            "{scene:?} dark={dark} painted={painted:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}

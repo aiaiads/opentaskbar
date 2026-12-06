@@ -75,6 +75,10 @@ pub enum SurfaceAtmosphere {
     Prayer(crate::widgets::telemetry::PrayerPeriod),
     Clock(SkyTime),
     Weather(WeatherKind, SkyTime),
+    WorldClock {
+        active_is_night: bool,
+        hour_bucket: u8,
+    },
 }
 
 impl SurfaceAtmosphere {
@@ -114,6 +118,10 @@ impl SurfaceAtmosphere {
                 }
                 sky
             }
+            Self::WorldClock {
+                active_is_night,
+                hour_bucket,
+            } => world_clock_ambient_palette(active_is_night, hour_bucket),
         };
         // Preserve hue and the optical accent while keeping every stop on the
         // same side of the ink luminance threshold, including bright midday ice.
@@ -266,6 +274,38 @@ pub fn clock_sky_palette(minutes_of_day: u32) -> AmbientPalette {
         ],
         accent: lerp_rgb(pair.0.accent, pair.1.accent, t),
         is_monochrome: false,
+    }
+}
+
+/// Cartographic twilight globe palette for the World Clock widget.
+/// Daytime cities paint a warm horizon azure-gold wash (`#0c4a6e -> #0284c7 -> #f59e0b`);
+/// nighttime cities paint a deep indigo-violet meridian wash (`#13113c -> #312e81 -> #6366f1`),
+/// with subtle hour-bucket progression across morning, midday, dusk, and deep night.
+#[must_use]
+pub fn world_clock_ambient_palette(active_is_night: bool, hour_bucket: u8) -> AmbientPalette {
+    let hour = hour_bucket % 24;
+    if active_is_night {
+        let mut colors = [(0x13, 0x11, 0x3c), (0x31, 0x2e, 0x81), (0x63, 0x66, 0xf1)];
+        if (19..=22).contains(&hour) {
+            colors[2] = lerp_rgb(colors[2], (0x7c, 0x3a, 0xed), 0.14);
+        }
+        AmbientPalette {
+            colors,
+            accent: (0x81, 0x8c, 0xf8),
+            is_monochrome: false,
+        }
+    } else {
+        let mut colors = [(0x0c, 0x4a, 0x6e), (0x02, 0x84, 0xc7), (0xf5, 0x9e, 0x0b)];
+        if (6..=9).contains(&hour) {
+            colors[2] = lerp_rgb(colors[2], (0xfb, 0xbf, 0x24), 0.12);
+        } else if (16..=18).contains(&hour) {
+            colors[1] = lerp_rgb(colors[1], (0x03, 0x69, 0xa1), 0.18);
+        }
+        AmbientPalette {
+            colors,
+            accent: (0xf5, 0x9e, 0x0b),
+            is_monochrome: false,
+        }
     }
 }
 

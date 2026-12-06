@@ -97,6 +97,7 @@ mod seek;
 mod smtc;
 mod stock_market;
 mod weather;
+mod worldclock;
 
 pub use self::ai::*;
 pub use self::ai_key_format::*;
@@ -120,6 +121,7 @@ pub use self::seek::*;
 pub use self::smtc::*;
 pub use self::stock_market::*;
 pub use self::weather::*;
+pub use self::worldclock::*;
 
 #[cfg(test)]
 #[path = "../tests/unit/telemetry_night_light_tests.rs"]
@@ -152,3 +154,6 @@ mod media_snapshot_tests;
 #[cfg(test)]
 #[path = "../tests/unit/analytics_tests.rs"]
 mod analytics_tests;
+#[cfg(test)]
+#[path = "../tests/unit/worldclock_notes_tests.rs"]
+mod worldclock_notes_tests;

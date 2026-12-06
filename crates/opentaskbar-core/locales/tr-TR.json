@@ -961,7 +961,11 @@
     "DisplayOpenSettings": "Ekranları yönet",
     "DisplaySingleMonitorHint": "Tek ekran bağlı. İkinci bir ekran bağlandığında çoklu ekran seçenekleri etkinleşir.",
     "DisplayDisconnectedNote": "Kayıtlı ana ekran ({0}) bağlı değil. Yeniden bağlanana kadar birincil ekran kullanılıyor.",
-    "AppGroupDefaultName": "Grup {0}"
+    "AppGroupDefaultName": "Grup {0}",
+    "WorldClockYesterday": "Dün",
+    "WorldClockWatchlist": "Takip Edilen Şehirler",
+    "WorldClockWatchlistDesc": "Dünya Saatleri açılır penceresinde ve dock döngüsünde görünecek şehirleri seçin",
+    "WorldClockResetDefaults": "Varsayılanlara Sıfırla"
   },
   "widgets": {
     "AiUsageCompact": "Kompakt yapay zekâ kullanımı",
@@ -1676,7 +1680,9 @@
     "AnalyticsStatusRateLimited": "İstek sınırı aşıldı (429), daha sonra yeniden denenecek",
     "AnalyticsStatusUnavailable": "Analitik verisi kullanılamıyor",
     "AnalyticsTestConnection": "Bağlantıyı test et",
-    "AnalyticsErrorSaveKey": "API anahtarı kaydedilemedi."
+    "AnalyticsErrorSaveKey": "API anahtarı kaydedilemedi.",
+    "WidgetWorldClock": "Dünya Saatleri",
+    "WidgetWorldClockDescription": "Dünya şehirlerinin canlı saatlerini çevrimdışı takip edin"
   },
   "common": {
     "SearchButtonColor": "Arama simgesi rengi",

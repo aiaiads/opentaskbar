@@ -520,6 +520,13 @@ const REQUIRED: &[&str] = &[
     "BrightnessLinkAll",
     "BrightnessDdcUnavailable",
     "BrightnessUnison",
+    // World Clock widget.
+    "WidgetWorldClock",
+    "WidgetWorldClockDescription",
+    "WorldClockYesterday",
+    "WorldClockWatchlist",
+    "WorldClockWatchlistDesc",
+    "WorldClockResetDefaults",
 ];
 
 /// High-visibility labels that are already translated everywhere and must
@@ -687,6 +694,9 @@ const HIGH_VISIBILITY: &[&str] = &[
     "BrightnessLinkAll",
     "BrightnessDdcUnavailable",
     "BrightnessUnison",
+    "WidgetWorldClock",
+    "WorldClockYesterday",
+    "WorldClockWatchlist",
 ];
 
 /// Bounded legacy debt: en-US-identical values that are still acceptable in

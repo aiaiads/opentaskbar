@@ -961,7 +961,11 @@
     "DisplayOpenSettings": "Керувати екранами",
     "DisplaySingleMonitorHint": "Підключено один екран. Параметри кількох екранів стануть доступні після підключення іншого монітора.",
     "DisplayDisconnectedNote": "Збережений основний екран ({0}) відключено. До повторного підключення використовується основний екран.",
-    "AppGroupDefaultName": "Група {0}"
+    "AppGroupDefaultName": "Група {0}",
+    "WorldClockYesterday": "Учора",
+    "WorldClockWatchlist": "Відстежувані міста",
+    "WorldClockWatchlistDesc": "Оберіть міста для панелі світового часу та перемикання на доці",
+    "WorldClockResetDefaults": "Скинути типові"
   },
   "widgets": {
     "AiUsageCompact": "Компактне використання ШІ",
@@ -1676,7 +1680,9 @@
     "AnalyticsStatusRateLimited": "Перевищено ліміт запитів (429), повторна спроба пізніше",
     "AnalyticsStatusUnavailable": "Аналітика недоступна",
     "AnalyticsTestConnection": "Перевірити підключення",
-    "AnalyticsErrorSaveKey": "Не вдалося зберегти ключ API."
+    "AnalyticsErrorSaveKey": "Не вдалося зберегти ключ API.",
+    "WidgetWorldClock": "Світовий час",
+    "WidgetWorldClockDescription": "Відстежуйте поточний час у містах світу офлайн"
   },
   "common": {
     "SearchButtonColor": "Колір значка пошуку",

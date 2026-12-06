@@ -162,6 +162,7 @@ impl SettingsView {
             }
             "prayer" => self.render_prayer_picker(t, cx),
             "email" => self.render_email_drawer(t, window, cx),
+            "worldclock" => self.render_worldclock_watchlist(t, cx),
             "clock" => vec![
                 self.target_row(
                     "ClockFormat24Hour",
@@ -1375,6 +1376,79 @@ impl SettingsView {
         };
         rows.extend(self.render_widget_shared_drawer_rows(wid, t, cx));
         rows
+    }
+
+    fn render_worldclock_watchlist(&self, t: &UiTheme, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let tracked = widgets::telemetry::tracked_world_cities(&self.settings);
+        let tracked_ids: Vec<&'static str> = tracked.iter().map(|c| c.id).collect();
+        let reset_btn = button(
+            "btn-worldclock-reset",
+            t,
+            loc::t("WorldClockResetDefaults"),
+            ButtonVariant::Secondary,
+            cx.listener(|this, _, _, cx| {
+                this.settings.worldclock_cities.clear();
+                this.auto_save(cx);
+            }),
+        );
+        let header = self.target_row(
+            "WorldClockWatchlist",
+            t,
+            Some("\u{E774}"),
+            loc::t("WorldClockWatchlist"),
+            reset_btn,
+        );
+        let mut grid = div()
+            .w_full()
+            .flex()
+            .flex_wrap()
+            .gap(px(6.0))
+            .pt(px(2.0))
+            .pb(px(4.0));
+        for city in widgets::telemetry::WORLD_CITIES {
+            let active = tracked_ids.contains(&city.id);
+            let city_id = city.id;
+            let pill = div()
+                .id(SharedString::from(format!("wc-city-{city_id}")))
+                .px(px(9.0))
+                .py(px(4.0))
+                .rounded(px(8.0))
+                .border_1()
+                .border_color(rgba(if active { t.accent } else { t.border }))
+                .bg(rgba(if active {
+                    t.accent_soft
+                } else {
+                    t.surface_muted
+                }))
+                .text_size(px(fonts::scaled_size(11.0)))
+                .font_weight(if active {
+                    gpui::FontWeight::SEMIBOLD
+                } else {
+                    gpui::FontWeight::NORMAL
+                })
+                .text_color(rgba(if active { t.accent } else { t.text_primary }))
+                .cursor_pointer()
+                .hover(|s| s.bg(rgba(t.surface_hover)))
+                .child(format!("{} · {}", city.code, city.name))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let mut list: Vec<String> =
+                        widgets::telemetry::tracked_world_cities(&this.settings)
+                            .into_iter()
+                            .map(|c| c.id.to_owned())
+                            .collect();
+                    if let Some(pos) = list.iter().position(|id| id == city_id) {
+                        if list.len() > 1 {
+                            list.remove(pos);
+                        }
+                    } else {
+                        list.push(city_id.to_owned());
+                    }
+                    this.settings.worldclock_cities = list;
+                    this.auto_save(cx);
+                }));
+            grid = grid.child(pill);
+        }
+        vec![header, grid.into_any_element()]
     }
 }
 

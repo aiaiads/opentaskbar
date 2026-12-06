@@ -17,6 +17,7 @@ impl WidgetRuntime {
             return self.build_analytics_spec(analytics.id, settings, is_dark);
         }
         match id {
+            "worldclock" => self.build_worldclock_spec(settings, is_dark),
             "prayer" => self.prayer_flyout(settings),
             "clock" => {
                 self.tick_timers(settings);

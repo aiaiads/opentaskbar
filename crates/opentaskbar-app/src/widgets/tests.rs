@@ -2,6 +2,7 @@ use super::*;
 
 const EXPECTED_BUILTIN_CATALOG_WIDGETS: &[(&str, &str)] = &[
     ("clock", "Time & Weather"),
+    ("worldclock", "Time & Weather"),
     ("prayer", "Time & Weather"),
     ("weather", "Time & Weather"),
     ("dayprogress", "Time & Weather"),
@@ -34,6 +35,7 @@ const EXPECTED_BUILTIN_CATALOG_WIDGETS: &[(&str, &str)] = &[
     ("quicksettings", "Media & Controls"),
     ("keyboard", "Media & Controls"),
     ("focus", "Productivity"),
+    ("notes", "Productivity"),
     ("screenshot", "Productivity"),
     ("quicknotes", "Productivity"),
     ("todo", "Productivity"),
@@ -1932,6 +1934,93 @@ fn analytics_widgets_render_chips_island_details_and_flyouts_from_cached_data() 
             .blocks
             .iter()
             .any(|b| matches!(b, FlyoutBlock::Chart { .. }))
+    );
+}
+
+#[test]
+fn worldclock_chip_middle_click_cycle_and_flyout_atmosphere_shift() {
+    use crate::dock::dynamic_island::SurfaceAtmosphere;
+
+    let mut runtime = WidgetRuntime::default();
+    let mut settings = DockSettings::default();
+    settings.worldclock_cities = vec![
+        "istanbul".to_owned(),
+        "new_york".to_owned(),
+        "tokyo".to_owned(),
+    ];
+
+    // Registry metadata, category, flyout, inline settings, and search aliases.
+    let wc_opt = WidgetOption::for_id("worldclock").expect("worldclock descriptor");
+    assert_eq!(wc_opt.descriptor.category, "Time & Weather");
+    assert!(widget_has_flyout("worldclock"));
+    assert!(widget_has_inline_settings("worldclock"));
+    assert!(wc_opt.matches_search("timezone"));
+    assert_eq!(canonical_widget_id("WorldClock"), "worldclock");
+
+    // Chip spec starts on first tracked city and exposes SurfaceAtmosphere::WorldClock.
+    let spec = runtime.chip_spec("worldclock", &settings, true);
+    let WidgetChipSpec::WorldClock { code, .. } = &spec else {
+        panic!("expected WorldClock chip spec, got {spec:?}");
+    };
+    assert_eq!(code, "IST");
+    assert!(matches!(
+        spec.atmosphere(),
+        Some(SurfaceAtmosphere::WorldClock { .. })
+    ));
+
+    // Middle-click cycles through pinned cities and wraps around.
+    assert!(runtime.handle_middle_click("worldclock", &settings));
+    assert_eq!(runtime.worldclock_active_city(&settings).id, "new_york");
+    assert!(runtime.handle_middle_click("worldclock", &settings));
+    assert_eq!(runtime.worldclock_active_city(&settings).id, "tokyo");
+    assert!(runtime.handle_middle_click("worldclock", &settings));
+    assert_eq!(runtime.worldclock_active_city(&settings).id, "istanbul");
+
+    // Deterministic flyout spec shifts SurfaceAtmosphere::WorldClock when promoting a night city.
+    let utc = telemetry::unix_days_from_civil(2026, 6, 15) * 86_400 + 12 * 3600;
+    let times = vec![
+        telemetry::city_time_at_utc(
+            telemetry::find_world_city("london").unwrap(),
+            utc,
+            0,
+            0, // 12:00 day
+        ),
+        telemetry::city_time_at_utc(
+            telemetry::find_world_city("tokyo").unwrap(),
+            utc,
+            0,
+            540, // 21:00 night
+        ),
+    ];
+    let day_flyout = WidgetRuntime::worldclock_flyout_spec(&times, "london", true, true);
+    assert_eq!(
+        day_flyout.atmosphere,
+        Some(SurfaceAtmosphere::WorldClock {
+            active_is_night: false,
+            hour_bucket: 12,
+        })
+    );
+    assert!(day_flyout.blocks.iter().any(|b| matches!(
+        b,
+        FlyoutBlock::HeroHeader { title, right_value: Some(rv), .. }
+            if title == "London" && rv == "12:00"
+    )));
+    assert_eq!(
+        day_flyout
+            .blocks
+            .iter()
+            .filter(|b| matches!(b, FlyoutBlock::GlyphActionRow { .. }))
+            .count(),
+        2
+    );
+
+    let night_flyout = WidgetRuntime::worldclock_flyout_spec(&times, "tokyo", true, true);
+    assert_eq!(
+        night_flyout.atmosphere,
+        Some(SurfaceAtmosphere::WorldClock {
+            active_is_night: true,
+            hour_bucket: 21,
+        })
     );
 }
 

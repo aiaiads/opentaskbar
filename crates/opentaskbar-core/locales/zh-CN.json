@@ -961,7 +961,11 @@
     "DisplayOpenSettings": "管理显示器",
     "DisplaySingleMonitorHint": "当前仅连接一台显示器。连接另一台显示器后将启用多显示器选项。",
     "DisplayDisconnectedNote": "已保存的主显示器（{0}）已断开连接。重新连接前将使用主显示器。",
-    "AppGroupDefaultName": "分组 {0}"
+    "AppGroupDefaultName": "分组 {0}",
+    "WorldClockYesterday": "昨天",
+    "WorldClockWatchlist": "关注城市",
+    "WorldClockWatchlistDesc": "选择在世界时钟浮窗和停靠栏切换中显示的城市",
+    "WorldClockResetDefaults": "恢复默认"
   },
   "widgets": {
     "AiUsageCompact": "紧凑显示 AI 用量",
@@ -1676,7 +1680,9 @@
     "AnalyticsStatusRateLimited": "请求受限 (429)，稍后重试",
     "AnalyticsStatusUnavailable": "统计数据不可用",
     "AnalyticsTestConnection": "测试连接",
-    "AnalyticsErrorSaveKey": "无法保存 API 密钥。"
+    "AnalyticsErrorSaveKey": "无法保存 API 密钥。",
+    "WidgetWorldClock": "世界时钟",
+    "WidgetWorldClockDescription": "离线查看全球主要城市的实时时间"
   },
   "common": {
     "SearchButtonColor": "搜索图标颜色",

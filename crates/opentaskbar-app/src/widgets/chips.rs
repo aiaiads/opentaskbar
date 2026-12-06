@@ -421,6 +421,18 @@ impl WidgetRuntime {
         }
 
         match id {
+            "worldclock" => {
+                let city = self.worldclock_active_city(settings);
+                let now = telemetry::live_city_time(city);
+                WidgetChipSpec::WorldClock {
+                    code: now.city.code.to_owned(),
+                    city: now.city.name.to_owned(),
+                    time: now.formatted_time(settings.clock_24_hour),
+                    utc_offset: now.utc_offset_label(),
+                    is_night: now.is_night,
+                    hour_bucket: now.hour,
+                }
+            }
             "clock" => {
                 let info = telemetry::local_clock_info();
                 let (time, date) = telemetry::format_clock(&info, settings);
@@ -1098,6 +1110,17 @@ impl WidgetRuntime {
         }
         match id {
             "clock" => telemetry::local_clock_info().full_date,
+            "worldclock" => {
+                let city = self.worldclock_active_city(settings);
+                let now = telemetry::live_city_time(city);
+                format!(
+                    "{} · {} ({}) · {}",
+                    now.city.name,
+                    now.formatted_time(settings.clock_24_hour),
+                    now.utc_offset_label(),
+                    now.relative_day.localized()
+                )
+            }
             "media" => {
                 let has_media = !self.media_snapshot().title.is_empty();
                 if !has_media {
@@ -1557,7 +1580,7 @@ impl WidgetRuntime {
                 launch("ms-settings:bluetooth");
                 DirectClickOutcome::Handled
             }
-            "clock" | "audio" | "brightness" | "weather" | "currency" | "crypto"
+            "clock" | "worldclock" | "audio" | "brightness" | "weather" | "currency" | "crypto"
             | "stockmarket" | "dayprogress" | "stats" | "netspeed" | "storage" | "keyboard"
             | "stacks" | "groups" | "clipboard" | "clipboardhistory" | "shelf" | "todo"
             | "quicknotes" | "filedrop" | "prayer" | "gitstatus" | "githubactivity" | "email" => {
@@ -1705,6 +1728,10 @@ impl WidgetRuntime {
                 true
             }
             "prayer" => self.request_prayer_manual_refresh(settings),
+            "worldclock" => {
+                let _ = self.cycle_worldclock_city(settings);
+                true
+            }
             _ => false,
         }
     }

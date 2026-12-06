@@ -10,6 +10,9 @@ use crate::widgets::{
     STOPWATCH_TEXT_GAP_DIPS, STOPWATCH_TEXT_LEFT_DIPS, TIMED_CHIP_BUTTON_INSET_DIPS,
     TIMED_CHIP_BUTTON_MAX_DIPS, stats_column_layout, stats_row_layout, weather_show_range,
 };
+use windows::Win32::Graphics::Direct2D::Common::{
+    D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_END_CLOSED,
+};
 use windows::Win32::Graphics::Direct2D::{
     D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_LAYER_OPTIONS1_NONE, D2D1_LAYER_PARAMETERS1,
 };
@@ -305,6 +308,7 @@ fn vertical_widget_summary(
             let ratio = percent.map(|p| f32::from(p) / 100.0);
             (text, loc::t("WidgetBrightness"), ratio)
         }
+        WidgetChipSpec::WorldClock { code, time, .. } => (time.clone(), code.clone(), None),
     };
     (icon, color, primary, secondary, ratio)
 }
@@ -580,6 +584,7 @@ impl DcompEngine {
             WidgetChipSpec::Prayer { .. }
                 | WidgetChipSpec::Clock { .. }
                 | WidgetChipSpec::Weather { .. }
+                | WidgetChipSpec::WorldClock { .. }
         );
         let system_colors = has_sky_chrome
             .then(crate::platform::win32::forced_window_colors)
@@ -1137,6 +1142,44 @@ impl DcompEngine {
                 }
             };
             match spec {
+                WidgetChipSpec::WorldClock {
+                    code,
+                    time,
+                    is_night,
+                    ..
+                } => {
+                    let glyph = if *is_night { "\u{E708}" } else { "\u{E706}" };
+                    let glyph_col = if *is_night {
+                        if dark_sky { (0xa5, 0xb4, 0xfc) } else { (0x43, 0x38, 0xca) }
+                    } else if dark_sky {
+                        (0xfb, 0xbf, 0x24)
+                    } else {
+                        (0xb4, 0x53, 0x09)
+                    };
+                    let content_w = measure_text_w(code, &fmt_10_b_l)
+                        .max(measure_text_w(time, &fmt_13_b_l));
+                    let text_r = reserve_motif(30.0 + content_w)?;
+                    draw_glyph(
+                        glyph,
+                        rect(9.0, cy - 8.0, 24.0, cy + 8.0),
+                        14.0,
+                        glyph_col,
+                        0.96,
+                    )?;
+                    let mid = height_dips * 0.50;
+                    draw_text(
+                        code,
+                        &fmt_10_b_l,
+                        rect(29.0, (mid - 13.5).max(2.0), text_r - 4.0, mid - 0.5),
+                        &s_brush,
+                    );
+                    draw_text(
+                        time,
+                        &fmt_13_b_l,
+                        rect(29.0, mid - 1.5, text_r - 4.0, (mid + 14.0).min(height_dips - 2.0)),
+                        &p_brush,
+                    );
+                }
                 WidgetChipSpec::Clock {
                     time,
                     date,
@@ -3778,6 +3821,135 @@ pub(crate) unsafe fn draw_atmosphere_motif(
                 } else {
                     PrayerPeriod::Dhuhr
                 }
+            }
+            SurfaceAtmosphere::WorldClock {
+                active_is_night, ..
+            } => {
+                // Bespoke cartographic globe wireframe + curved meridian arcs + glowing city pin dot.
+                let wire_col = pal.accent;
+                let wire_outer = dc.CreateSolidColorBrush(
+                    &color_rgba(wire_col.0, wire_col.1, wire_col.2, body_a * 0.92),
+                    None,
+                )?;
+                let wire_inner = dc.CreateSolidColorBrush(
+                    &color_rgba(wire_col.0, wire_col.1, wire_col.2, body_a * 0.62),
+                    None,
+                )?;
+                let r = 6.8_f32;
+                // Outer globe circle.
+                dc.DrawEllipse(
+                    &D2D1_ELLIPSE {
+                        point: Vector2 { X: cx, Y: cy },
+                        radiusX: r,
+                        radiusY: r,
+                    },
+                    &wire_outer,
+                    0.95,
+                    None,
+                );
+                // Curved longitude meridian ellipse + central meridian axis.
+                dc.DrawEllipse(
+                    &D2D1_ELLIPSE {
+                        point: Vector2 { X: cx, Y: cy },
+                        radiusX: 3.1,
+                        radiusY: r,
+                    },
+                    &wire_inner,
+                    0.75,
+                    None,
+                );
+                dc.DrawLine(
+                    Vector2 { X: cx, Y: cy - r },
+                    Vector2 { X: cx, Y: cy + r },
+                    &wire_inner,
+                    0.60,
+                    None,
+                );
+                // Curved equator latitude ellipse + upper/lower parallels.
+                dc.DrawEllipse(
+                    &D2D1_ELLIPSE {
+                        point: Vector2 { X: cx, Y: cy },
+                        radiusX: r,
+                        radiusY: 2.35,
+                    },
+                    &wire_inner,
+                    0.75,
+                    None,
+                );
+                let lat_y = 3.7_f32;
+                let lat_hw = (r * r - lat_y * lat_y).sqrt();
+                for dy in [-lat_y, lat_y] {
+                    dc.DrawLine(
+                        Vector2 {
+                            X: cx - lat_hw,
+                            Y: cy + dy,
+                        },
+                        Vector2 {
+                            X: cx + lat_hw,
+                            Y: cy + dy,
+                        },
+                        &wire_inner,
+                        0.60,
+                        None,
+                    );
+                }
+                // Glowing city pin dot (golden for daytime city, silver-indigo for nighttime).
+                let (pin_x, pin_y) = (cx + 2.9, cy - 2.3);
+                let (glow_rgb, core_rgb) = if active_is_night {
+                    ((0xc7, 0xd2, 0xfe), (0xf8, 0xfa, 0xff))
+                } else {
+                    ((0xfb, 0xbf, 0x24), (0xff, 0xf7, 0xd6))
+                };
+                let pin_stops = dc.CreateGradientStopCollection(
+                    &[
+                        D2D1_GRADIENT_STOP {
+                            position: 0.0,
+                            color: color_rgba(glow_rgb.0, glow_rgb.1, glow_rgb.2, body_a * 1.15),
+                        },
+                        D2D1_GRADIENT_STOP {
+                            position: 1.0,
+                            color: color_rgba(glow_rgb.0, glow_rgb.1, glow_rgb.2, 0.0),
+                        },
+                    ],
+                    windows::Win32::Graphics::Direct2D::D2D1_GAMMA_2_2,
+                    D2D1_EXTEND_MODE_CLAMP,
+                )?;
+                let pin_glow = dc.CreateRadialGradientBrush(
+                    &D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES {
+                        center: Vector2 { X: pin_x, Y: pin_y },
+                        gradientOriginOffset: Vector2 { X: 0.0, Y: 0.0 },
+                        radiusX: 3.4,
+                        radiusY: 3.4,
+                    },
+                    None,
+                    &pin_stops,
+                )?;
+                dc.FillEllipse(
+                    &D2D1_ELLIPSE {
+                        point: Vector2 { X: pin_x, Y: pin_y },
+                        radiusX: 3.4,
+                        radiusY: 3.4,
+                    },
+                    &pin_glow,
+                );
+                let pin_core = dc.CreateSolidColorBrush(
+                    &color_rgba(
+                        core_rgb.0,
+                        core_rgb.1,
+                        core_rgb.2,
+                        (body_a + 0.35).min(0.96),
+                    ),
+                    None,
+                )?;
+                dc.FillEllipse(
+                    &D2D1_ELLIPSE {
+                        point: Vector2 { X: pin_x, Y: pin_y },
+                        radiusX: 1.35,
+                        radiusY: 1.35,
+                    },
+                    &pin_core,
+                );
+                return Ok(());
             }
             SurfaceAtmosphere::Weather(kind, _) => {
                 let ink = dc.CreateSolidColorBrush(

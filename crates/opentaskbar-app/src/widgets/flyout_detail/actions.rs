@@ -1515,6 +1515,23 @@ impl WidgetRuntime {
                     }
                 });
             }
+            "worldclock" => {
+                let init = self.build_worldclock_spec(settings, is_dark);
+                show_live!("worldclock", init, |ev| match ev {
+                    LiveEvent::Click(1) => {
+                        crate::dock::spawn_settings_for_widget("worldclock");
+                        LiveOutcome::Close
+                    }
+                    LiveEvent::Click(id @ 100..200) => {
+                        let tracked = telemetry::tracked_world_cities(settings);
+                        if let Some(city) = tracked.get((id - 100) as usize) {
+                            self.set_worldclock_active_city(city.id);
+                        }
+                        LiveOutcome::Update(self.build_worldclock_spec(settings, is_dark))
+                    }
+                    _ => LiveOutcome::Update(self.build_worldclock_spec(settings, is_dark)),
+                });
+            }
             "prayer" => {
                 let handle = flyout::LiveUpdateHandle::new();
                 if let Ok(mut slot) = self.prayer_live_update.lock() {

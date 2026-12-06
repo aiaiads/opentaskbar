@@ -1376,8 +1376,8 @@ fn canonicalize_placements_preserves_recent_alias_updates() {
 
 #[test]
 fn local_productivity_widgets_are_supported_and_retired_ids_stay_rejected() {
-    assert_eq!(SUPPORTED_WIDGET_IDS.len(), 49);
-    assert_eq!(CATALOG_WIDGET_COUNT, 47);
+    assert_eq!(SUPPORTED_WIDGET_IDS.len(), 50);
+    assert_eq!(CATALOG_WIDGET_COUNT, 48);
 
     for id in [
         "QuickNotes",

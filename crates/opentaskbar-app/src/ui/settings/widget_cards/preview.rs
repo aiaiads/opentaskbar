@@ -450,6 +450,7 @@ impl SettingsView {
         let system_colors = matches!(
             spec,
             WidgetChipSpec::Clock { .. }
+                | WidgetChipSpec::WorldClock { .. }
                 | WidgetChipSpec::Weather { .. }
                 | WidgetChipSpec::Prayer { .. }
         )
@@ -461,6 +462,7 @@ impl SettingsView {
                 matches!(
                     spec,
                     WidgetChipSpec::Clock { .. }
+                        | WidgetChipSpec::WorldClock { .. }
                         | WidgetChipSpec::Weather { .. }
                         | WidgetChipSpec::Prayer { .. }
                 ) && !sample
@@ -651,6 +653,40 @@ impl SettingsView {
             return chip(hrow(7.0).w_full().justify_center().child(art).child(wave));
         }
         match spec {
+            WidgetChipSpec::WorldClock {
+                code,
+                time,
+                is_night,
+                ..
+            } => {
+                let glyph = if is_night { "\u{E708}" } else { "\u{E706}" };
+                let glyph_col = if is_night {
+                    crate::design::gpui_rgba(
+                        if dark_sky {
+                            (0xa5, 0xb4, 0xfc)
+                        } else {
+                            (0x43, 0x38, 0xca)
+                        },
+                        0xff,
+                    )
+                } else {
+                    crate::design::gpui_rgba(
+                        if dark_sky {
+                            (0xfb, 0xbf, 0x24)
+                        } else {
+                            (0xb4, 0x53, 0x09)
+                        },
+                        0xff,
+                    )
+                };
+                chip(
+                    hrow(7.0).child(icon_glyph(glyph, 13.0, glyph_col)).child(
+                        vcol(0.0)
+                            .child(txt_w(9.5, gpui::FontWeight::BOLD, sub, code))
+                            .child(txt_w(13.0, gpui::FontWeight::BOLD, fg, time)),
+                    ),
+                )
+            }
             WidgetChipSpec::Clock {
                 time,
                 date,

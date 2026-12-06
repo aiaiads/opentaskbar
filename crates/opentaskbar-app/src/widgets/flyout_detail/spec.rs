@@ -1395,6 +1395,79 @@ impl WidgetRuntime {
         }
     }
 
+    pub(crate) fn worldclock_flyout_spec(
+        times: &[telemetry::WorldCityTime],
+        active_id: &str,
+        clock_24_hour: bool,
+        is_dark: bool,
+    ) -> FlyoutSpec {
+        let day_col = if is_dark {
+            (0xfb, 0xbf, 0x24)
+        } else {
+            (0xb4, 0x53, 0x09)
+        };
+        let night_col = if is_dark {
+            (0x81, 0x8c, 0xf8)
+        } else {
+            (0x43, 0x38, 0xca)
+        };
+        let active = times
+            .iter()
+            .find(|t| t.city.id.eq_ignore_ascii_case(active_id))
+            .or_else(|| times.first());
+        let atmosphere = active.map(|a| SurfaceAtmosphere::WorldClock {
+            active_is_night: a.is_night,
+            hour_bucket: a.hour,
+        });
+        let mut blocks = Vec::new();
+        if let Some(pinned) = active {
+            let subtitle = format!(
+                "{} · {} · {}",
+                pinned.short_date(),
+                pinned.relative_day.localized(),
+                pinned.utc_offset_label()
+            );
+            blocks.push(FlyoutBlock::HeroHeader {
+                glyph: if pinned.is_night { 0xE708 } else { 0xE706 },
+                glyph_color: if pinned.is_night { night_col } else { day_col },
+                title: pinned.city.name.to_owned(),
+                subtitle: Some(subtitle),
+                right_value: Some(pinned.formatted_time(clock_24_hour)),
+            });
+            blocks.push(FlyoutBlock::Separator);
+        }
+        for (idx, item) in times.iter().enumerate() {
+            let is_active = active.is_some_and(|a| a.city.id == item.city.id);
+            let title = if is_active {
+                format!("{} · {}", item.city.name, item.city.code)
+            } else {
+                item.city.name.to_owned()
+            };
+            let subtitle = format!(
+                "{} · {}",
+                item.utc_offset_label(),
+                item.relative_day.localized()
+            );
+            blocks.push(FlyoutBlock::GlyphActionRow {
+                id: 100 + idx as u32,
+                glyph: if item.is_night { 0xE708 } else { 0xE706 },
+                glyph_color: if item.is_night { night_col } else { day_col },
+                title,
+                subtitle: Some(subtitle),
+                badge: Some(item.formatted_time(clock_24_hour)),
+            });
+        }
+        blocks.push(FlyoutBlock::Separator);
+        blocks.push(FlyoutBlock::ButtonBar(vec![(1, loc::t("Settings"), false)]));
+        FlyoutSpec {
+            atmosphere,
+            title: String::new(),
+            subtitle: None,
+            width_dips: 318.0,
+            blocks,
+        }
+    }
+
     /// Multi-monitor Brightness flyout (`320` DIP): Link-all + Refresh header, per-monitor
     /// `BrightnessSlider` cards (up to 16), and Display Settings footer. Returns both the
     /// rendered spec and the corresponding monitor ID order for race-free slider dispatch.
@@ -1470,6 +1543,16 @@ impl WidgetRuntime {
             },
             monitor_ids,
         )
+    }
+
+    pub(crate) fn build_worldclock_spec(
+        &self,
+        settings: &DockSettings,
+        is_dark: bool,
+    ) -> FlyoutSpec {
+        let times = telemetry::live_tracked_city_times(settings);
+        let active = self.worldclock_active_city(settings);
+        Self::worldclock_flyout_spec(&times, active.id, settings.clock_24_hour, is_dark)
     }
 
     /// WS-1: `open_widget_flyout`'s return value means "persist settings and reload

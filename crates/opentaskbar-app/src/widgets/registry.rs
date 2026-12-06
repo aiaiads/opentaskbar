@@ -173,6 +173,8 @@ const fn shell_wd(
 /// `(alias, canonical_id)` pairs accepted by `DockWidgetService.ResolveId`.
 pub const WIDGET_ALIASES: &[(&str, &str)] = &[
     ("date", "clock"),
+    ("world_clock", "worldclock"),
+    ("quicknotes", "quicknotes"),
     ("show_desktop", "showdesktop"),
     ("sysstats", "stats"),
     ("systemstats", "stats"),
@@ -205,6 +207,17 @@ pub const BUILTINS: &[WidgetDescriptor] = &[
         "WidgetClock",
         "Time & Weather",
         148.0,
+        true,
+        true,
+        HardwareNeed::None,
+        ShrinkPriority::Early,
+    ),
+    catalog_wd(
+        "worldclock",
+        "World Clock",
+        "WidgetWorldClock",
+        "Time & Weather",
+        128.0,
         true,
         true,
         HardwareNeed::None,
@@ -835,6 +848,7 @@ pub fn widget_has_inline_settings(id: &str) -> bool {
         || matches!(
             canonical_widget_id(id),
             "clock"
+                | "worldclock"
                 | "prayer"
                 | "weather"
                 | "stats"
@@ -1243,7 +1257,11 @@ impl WidgetOption {
                     "display",
                 ]
                 .iter()
-                .any(|kw| kw.contains(&q)));
+                .any(|kw| kw.contains(&q)))
+            || (self.descriptor.id == "worldclock"
+                && ["timezone", "utc", "cities", "globe", "saat", "dunya"]
+                    .iter()
+                    .any(|kw| kw.contains(&q)));
         q.is_empty()
             || extra_match
             || self.descriptor.name.to_ascii_lowercase().contains(&q)

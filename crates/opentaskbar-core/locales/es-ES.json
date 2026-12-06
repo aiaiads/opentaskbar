@@ -961,7 +961,11 @@
     "DisplayOpenSettings": "Administrar pantallas",
     "DisplaySingleMonitorHint": "Hay una pantalla conectada. Las opciones multipantalla se activan al conectar otro monitor.",
     "DisplayDisconnectedNote": "La pantalla principal guardada ({0}) está desconectada. Se usa la pantalla principal hasta que se reconecte.",
-    "AppGroupDefaultName": "Grupo {0}"
+    "AppGroupDefaultName": "Grupo {0}",
+    "WorldClockYesterday": "Ayer",
+    "WorldClockWatchlist": "Ciudades seguidas",
+    "WorldClockWatchlistDesc": "Elige qué ciudades aparecen en el panel del reloj mundial y al alternar en el dock",
+    "WorldClockResetDefaults": "Restablecer predeterminados"
   },
   "widgets": {
     "AiUsageCompact": "Uso de IA compacto",
@@ -1676,7 +1680,9 @@
     "AnalyticsStatusRateLimited": "Límite de solicitudes alcanzado (429), reintentando más tarde",
     "AnalyticsStatusUnavailable": "Analítica no disponible",
     "AnalyticsTestConnection": "Probar conexión",
-    "AnalyticsErrorSaveKey": "No se pudo guardar la clave de API."
+    "AnalyticsErrorSaveKey": "No se pudo guardar la clave de API.",
+    "WidgetWorldClock": "Reloj mundial",
+    "WidgetWorldClockDescription": "Consulta la hora actual de ciudades del mundo sin conexión"
   },
   "common": {
     "SearchButtonColor": "Color del icono de búsqueda",

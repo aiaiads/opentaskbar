@@ -961,7 +961,11 @@
     "DisplayOpenSettings": "Manage displays",
     "DisplaySingleMonitorHint": "One display connected. Multi-display options unlock when another monitor is attached.",
     "DisplayDisconnectedNote": "Saved main display ({0}) is disconnected. Using the primary display until it reconnects.",
-    "AppGroupDefaultName": "Group {0}"
+    "AppGroupDefaultName": "Group {0}",
+    "WorldClockYesterday": "Yesterday",
+    "WorldClockWatchlist": "Tracked Cities",
+    "WorldClockWatchlistDesc": "Select which cities appear in the World Clock flyout and dock cycle",
+    "WorldClockResetDefaults": "Reset Defaults"
   },
   "widgets": {
     "AiUsageCompact": "Compact AI usage",
@@ -1676,7 +1680,9 @@
     "AnalyticsStatusRateLimited": "Rate limited (429), retrying later",
     "AnalyticsStatusUnavailable": "Analytics unavailable",
     "AnalyticsTestConnection": "Test connection",
-    "AnalyticsErrorSaveKey": "Could not save API key."
+    "AnalyticsErrorSaveKey": "Could not save API key.",
+    "WidgetWorldClock": "World Clock",
+    "WidgetWorldClockDescription": "Track live times across world cities offline"
   },
   "common": {
     "SearchButtonColor": "Search icon color",

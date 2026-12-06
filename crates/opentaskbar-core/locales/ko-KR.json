@@ -961,7 +961,11 @@
     "DisplayOpenSettings": "디스플레이 관리",
     "DisplaySingleMonitorHint": "디스플레이가 1개 연결되어 있습니다. 다른 모니터를 연결하면 다중 디스플레이 옵션이 활성화됩니다.",
     "DisplayDisconnectedNote": "저장된 기본 디스플레이({0})의 연결이 끊어졌습니다. 다시 연결될 때까지 주 디스플레이를 사용합니다.",
-    "AppGroupDefaultName": "그룹 {0}"
+    "AppGroupDefaultName": "그룹 {0}",
+    "WorldClockYesterday": "어제",
+    "WorldClockWatchlist": "추적할 도시",
+    "WorldClockWatchlistDesc": "세계 시계 플라이아웃과 독 순환에 표시할 도시를 선택합니다",
+    "WorldClockResetDefaults": "기본값 복원"
   },
   "widgets": {
     "AiUsageCompact": "AI 사용량 간단히 보기",
@@ -1676,7 +1680,9 @@
     "AnalyticsStatusRateLimited": "요청 한도 초과 (429), 나중에 다시 시도합니다",
     "AnalyticsStatusUnavailable": "분석 데이터를 사용할 수 없음",
     "AnalyticsTestConnection": "연결 테스트",
-    "AnalyticsErrorSaveKey": "API 키를 저장하지 못했습니다."
+    "AnalyticsErrorSaveKey": "API 키를 저장하지 못했습니다.",
+    "WidgetWorldClock": "세계 시계",
+    "WidgetWorldClockDescription": "전 세계 주요 도시의 현재 시각을 오프라인으로 확인"
   },
   "common": {
     "SearchButtonColor": "검색 아이콘 색",

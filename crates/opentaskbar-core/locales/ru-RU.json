@@ -961,7 +961,11 @@
     "DisplayOpenSettings": "Управление экранами",
     "DisplaySingleMonitorHint": "Подключён один экран. Параметры нескольких экранов станут доступны при подключении второго монитора.",
     "DisplayDisconnectedNote": "Сохранённый основной экран ({0}) отключён. Используется основной экран Windows до повторного подключения.",
-    "AppGroupDefaultName": "Группа {0}"
+    "AppGroupDefaultName": "Группа {0}",
+    "WorldClockYesterday": "Вчера",
+    "WorldClockWatchlist": "Отслеживаемые города",
+    "WorldClockWatchlistDesc": "Выберите города для панели мирового времени и переключения на доке",
+    "WorldClockResetDefaults": "Сбросить по умолчанию"
   },
   "widgets": {
     "AiUsageCompact": "Компактное использование ИИ",
@@ -1676,7 +1680,9 @@
     "AnalyticsStatusRateLimited": "Превышен лимит запросов (429), повтор позже",
     "AnalyticsStatusUnavailable": "Аналитика недоступна",
     "AnalyticsTestConnection": "Проверить подключение",
-    "AnalyticsErrorSaveKey": "Не удалось сохранить ключ API."
+    "AnalyticsErrorSaveKey": "Не удалось сохранить ключ API.",
+    "WidgetWorldClock": "Мировое время",
+    "WidgetWorldClockDescription": "Отслеживайте текущее время в городах мира без сети"
   },
   "common": {
     "SearchButtonColor": "Цвет значка поиска",

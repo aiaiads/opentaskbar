@@ -961,7 +961,11 @@
     "DisplayOpenSettings": "Bildschirme verwalten",
     "DisplaySingleMonitorHint": "Ein Bildschirm verbunden. Mehrmonitor-Optionen werden aktiv, sobald ein weiterer Bildschirm verbunden ist.",
     "DisplayDisconnectedNote": "Gespeicherter Hauptbildschirm ({0}) ist getrennt. Bis zur erneuten Verbindung wird der Primärbildschirm verwendet.",
-    "AppGroupDefaultName": "Gruppe {0}"
+    "AppGroupDefaultName": "Gruppe {0}",
+    "WorldClockYesterday": "Gestern",
+    "WorldClockWatchlist": "Verfolgte Städte",
+    "WorldClockWatchlistDesc": "Wählen Sie die Städte für das Weltuhr-Flyout und den Dock-Wechsel aus",
+    "WorldClockResetDefaults": "Standard wiederherstellen"
   },
   "widgets": {
     "AiUsageCompact": "Kompakte KI-Nutzung",
@@ -1676,7 +1680,9 @@
     "AnalyticsStatusRateLimited": "Ratenlimit erreicht (429), neuer Versuch später",
     "AnalyticsStatusUnavailable": "Analysen nicht verfügbar",
     "AnalyticsTestConnection": "Verbindung testen",
-    "AnalyticsErrorSaveKey": "API-Schlüssel konnte nicht gespeichert werden."
+    "AnalyticsErrorSaveKey": "API-Schlüssel konnte nicht gespeichert werden.",
+    "WidgetWorldClock": "Weltuhr",
+    "WidgetWorldClockDescription": "Aktuelle Uhrzeiten weltweiter Städte offline verfolgen"
   },
   "common": {
     "SearchButtonColor": "Farbe des Suchsymbols",

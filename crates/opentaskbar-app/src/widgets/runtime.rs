@@ -2090,6 +2090,42 @@ impl WidgetRuntime {
         self.last_stats_top = None;
         self.sample_top_processes_async(Instant::now());
     }
+
+    /// Resolves the active pinned city for the offline World Clock chip/flyout.
+    pub(crate) fn worldclock_active_city(&self, settings: &DockSettings) -> telemetry::WorldCity {
+        let tracked = telemetry::tracked_world_cities(settings);
+        if let Some(active_id) = self.worldclock_active_id.as_deref()
+            && let Some(city) = tracked
+                .iter()
+                .find(|c| c.id.eq_ignore_ascii_case(active_id))
+                .copied()
+        {
+            return city;
+        }
+        tracked[0]
+    }
+
+    /// Promotes `city_id` to the active pinned World Clock city.
+    pub(crate) fn set_worldclock_active_city(&mut self, city_id: &str) {
+        if let Some(city) = telemetry::find_world_city(city_id) {
+            self.worldclock_active_id = Some(city.id.to_owned());
+            self.tooltip_text = None;
+        }
+    }
+
+    /// Advances the pinned World Clock city to the next city in the tracked watchlist.
+    pub(crate) fn cycle_worldclock_city(
+        &mut self,
+        settings: &DockSettings,
+    ) -> telemetry::WorldCity {
+        let tracked = telemetry::tracked_world_cities(settings);
+        let current = self.worldclock_active_city(settings);
+        let idx = tracked.iter().position(|c| c.id == current.id).unwrap_or(0);
+        let next = tracked[(idx + 1) % tracked.len()];
+        self.worldclock_active_id = Some(next.id.to_owned());
+        self.tooltip_text = None;
+        next
+    }
 }
 
 #[cfg(test)]

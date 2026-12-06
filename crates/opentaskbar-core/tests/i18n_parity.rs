@@ -96,6 +96,13 @@ const C3_NEW_KEYS: &[&str] = &[
     "PrayerMethodLabel",
     "PrayerMethodAuto",
     "PrayerReminders",
+    // World Clock widget.
+    "WidgetWorldClock",
+    "WidgetWorldClockDescription",
+    "WorldClockYesterday",
+    "WorldClockWatchlist",
+    "WorldClockWatchlistDesc",
+    "WorldClockResetDefaults",
     "PrayerRemindersDesc",
     "PrayerReminderAtTime",
     "PrayerReminderLead5",
