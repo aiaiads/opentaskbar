@@ -2875,6 +2875,29 @@ impl DcompEngine {
                             color_rgba(0x18, 0x18, 0x1b, if hov { 0.82 } else { 0.46 })
                         };
                         let ib = dc.CreateSolidColorBrush(&icon_color, None)?;
+                        let button_rect = rect(center - 13.0, cy - 15.0, center + 13.0, cy + 15.0);
+                        let button_rr = D2D1_ROUNDED_RECT {
+                            rect: button_rect,
+                            radiusX: 7.0,
+                            radiusY: 7.0,
+                        };
+                        if active {
+                            let fill = if is_dark {
+                                color_rgba(0xff, 0xff, 0xff, if hov { 0.22 } else { 0.15 })
+                            } else {
+                                color_rgba(0x18, 0x18, 0x1b, if hov { 0.16 } else { 0.10 })
+                            };
+                            let fb = dc.CreateSolidColorBrush(&fill, None)?;
+                            dc.FillRoundedRectangle(&button_rr, &fb);
+                        } else if hov {
+                            let fill = if is_dark {
+                                color_rgba(0xff, 0xff, 0xff, 0.08)
+                            } else {
+                                color_rgba(0x00, 0x00, 0x00, 0.06)
+                            };
+                            let hb = dc.CreateSolidColorBrush(&fill, None)?;
+                            dc.FillRoundedRectangle(&button_rr, &hb);
+                        }
                         if i == 0 {
                             let oy = cy + 4.8;
                             let (a0, a1) = (
@@ -2935,6 +2958,23 @@ impl DcompEngine {
                             sink.Close()?;
                             dc.DrawGeometry(&path, &ib, 1.55, Some(&stroke));
                         }
+                        // Tiny power badge makes it obvious that each icon is its own toggle.
+                        let power_rgb = if active {
+                            if is_dark {
+                                (0xff, 0xff, 0xff)
+                            } else {
+                                (0x18, 0x18, 0x1b)
+                            }
+                        } else {
+                            pal.text_secondary
+                        };
+                        draw_glyph(
+                            "\u{E7E8}",
+                            rect(center + 7.0, cy + 6.0, center + 15.0, cy + 14.0),
+                            7.0,
+                            power_rgb,
+                            0.82,
+                        )?;
                     }
 
                     let button_rect = rect(

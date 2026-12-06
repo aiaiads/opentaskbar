@@ -1318,7 +1318,7 @@ impl WidgetRuntime {
         if settings.is_widget_enabled("quicksettings")
             && self
                 .last_night_light_check
-                .is_none_or(|t| now.duration_since(t) >= Duration::from_secs(10))
+                .is_none_or(|t| now.duration_since(t) >= Duration::from_secs(2))
         {
             self.last_night_light_check = Some(now);
             self.night_light_on = telemetry::read_night_light().unwrap_or(self.night_light_on);
