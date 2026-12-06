@@ -289,10 +289,12 @@ impl SettingsView {
             WidgetChipSpec::Brightness {
                 percent,
                 monitor_count,
+                mood,
                 ..
             } if percent.is_none() => {
                 sample = true;
                 *percent = Some(75);
+                *mood = crate::dock::dynamic_island::BrightnessMood::Bright;
                 *monitor_count = 2;
             }
             _ => {}
@@ -1207,6 +1209,7 @@ impl SettingsView {
                 monitor_count,
                 linked,
                 show_percent,
+                ..
             } => {
                 let supported = percent.is_some();
                 let icon_col = if !supported {

@@ -1002,7 +1002,7 @@ impl WidgetRuntime {
 
         (
             FlyoutSpec {
-                atmosphere: None,
+                atmosphere: Some(SurfaceAtmosphere::Brightness(self.brightness_mood(&snap))),
                 title: loc::t("WidgetBrightness"),
                 subtitle: None,
                 width_dips: 320.0,

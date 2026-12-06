@@ -4,6 +4,7 @@
 #![allow(clippy::let_underscore_untyped)]
 // Legacy lint debt in this module; new code must satisfy the workspace lints.
 #![allow(clippy::map_unwrap_or)]
+use super::BrightnessHeader;
 use crate::dock::dynamic_island::SurfaceAtmosphere;
 use crate::ui::flyout::*;
 
@@ -31,11 +32,15 @@ impl FlyoutState<'_> {
         let right_pad = pad;
         let card_r = sf(10.0);
         let pill_r = sf(8.0);
-        let clock_or_weather = matches!(
+        let atmospheric_surface = matches!(
             self.spec.atmosphere,
-            Some(SurfaceAtmosphere::Clock(_) | SurfaceAtmosphere::Weather(..))
+            Some(
+                SurfaceAtmosphere::Clock(_)
+                    | SurfaceAtmosphere::Weather(..)
+                    | SurfaceAtmosphere::Brightness(_)
+            )
         );
-        let true_black = clock_or_weather
+        let true_black = atmospheric_surface
             && design::theme::ThemeManager::get_surface(design::theme::SurfaceKind::Widget)
                 .background
                 == opentaskbar_core::settings::SurfaceBackground::TrueBlack;
@@ -58,6 +63,7 @@ impl FlyoutState<'_> {
         let scroll_y = self.scroll_y;
         let max_s = self.max_scroll();
         let spatial_glass = &mut self.spatial_glass;
+        let brightness_header = &mut self.brightness_header;
         let icon_bitmaps = &mut self.icon_bitmaps;
         let _ = self.shadow_rings;
 
@@ -73,7 +79,7 @@ impl FlyoutState<'_> {
             d2d_rgba(base, 1.0)
         } else if true_black {
             d2d_rgba((0, 0, 0), 1.0)
-        } else if clock_or_weather && border.glass_mode {
+        } else if atmospheric_surface && border.glass_mode {
             d2d_rgba(
                 if themed {
                     pal.surface
@@ -160,7 +166,7 @@ impl FlyoutState<'_> {
         let header_ink = system_ink.or_else(|| atmosphere.map(|_| SurfaceAtmosphere::ink(is_dark)));
         // Preserve theme-pack text pairs on calendar cells, tiles and forecast rows.
         let ink = if matches!(spec.atmosphere, Some(SurfaceAtmosphere::Prayer(_)))
-            || (clock_or_weather && !themed)
+            || (atmospheric_surface && !themed)
         {
             header_ink
         } else {
@@ -212,7 +218,20 @@ impl FlyoutState<'_> {
             if let Some((scene, sky)) = atmosphere {
                 // SAFETY: all brushes and the temporary layer belong to the current DC render target.
                 unsafe {
-                    let _painted = paint_atmosphere_header(d2d, wf, dpi, scene, sky, is_dark);
+                    if matches!(scene, SurfaceAtmosphere::Brightness(_)) {
+                        let _painted =
+                            paint_brightness_header(brightness_header, d2d, w, dpi, scene, is_dark);
+                    } else {
+                        let _painted = paint_atmosphere_header(
+                            d2d.factory(),
+                            d2d.target(),
+                            wf,
+                            dpi,
+                            scene,
+                            sky,
+                            is_dark,
+                        );
+                    }
                 }
             }
             // Crisp top specular highlight along the upper flyout rim.
@@ -295,7 +314,8 @@ impl FlyoutState<'_> {
                     && content_wf >= sf(250.0)
                 {
                     let _painted = draw_header_motif(
-                        d2d,
+                        d2d.factory(),
+                        d2d.target(),
                         (right - sf(18.0), center_y),
                         sf(1.4),
                         scene,
@@ -2369,8 +2389,77 @@ impl FlyoutState<'_> {
     }
 }
 
-unsafe fn paint_atmosphere_header(
+unsafe fn paint_brightness_header(
+    cache: &mut Option<BrightnessHeader>,
     d2d: &DcD2d,
+    width: i32,
+    dpi: f32,
+    scene: SurfaceAtmosphere,
+    dark: bool,
+) -> windows::core::Result<()> {
+    use windows::Win32::Graphics::Direct2D::{
+        Common::D2D_SIZE_U, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+        D2D1_COMPATIBLE_RENDER_TARGET_OPTIONS_NONE,
+    };
+    let target = d2d.target();
+    // SAFETY: the compatible bitmap belongs to this render target. EndDraw
+    // completes before the bitmap is published and target changes invalidate it.
+    unsafe {
+        if cache.as_ref().is_none_or(|c| {
+            c.target != *target
+                || c.scene != scene
+                || c.width != width
+                || c.dpi != dpi
+                || c.dark != dark
+        }) {
+            let size = D2D_SIZE_U {
+                width: width as u32,
+                height: (150.0 * dpi).ceil() as u32,
+            };
+            let surface = target.CreateCompatibleRenderTarget(
+                None,
+                Some(&size),
+                None,
+                D2D1_COMPATIBLE_RENDER_TARGET_OPTIONS_NONE,
+            )?;
+            surface.BeginDraw();
+            surface.Clear(Some(&d2d_rgba((0, 0, 0), 0.0)));
+            let painted = paint_atmosphere_header(
+                d2d.factory(),
+                &surface,
+                width as f32,
+                dpi,
+                scene,
+                scene.palette(dark),
+                dark,
+            );
+            surface.EndDraw(None, None)?;
+            painted?;
+            *cache = Some(BrightnessHeader {
+                target: target.clone(),
+                bitmap: surface.GetBitmap()?,
+                scene,
+                width,
+                dpi,
+                dark,
+            });
+        }
+        if let Some(c) = cache {
+            target.DrawBitmap(
+                &c.bitmap,
+                None,
+                1.0,
+                D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+                None,
+            );
+        }
+        Ok(())
+    }
+}
+
+unsafe fn paint_atmosphere_header(
+    factory: &windows::Win32::Graphics::Direct2D::ID2D1Factory1,
+    target: &windows::Win32::Graphics::Direct2D::ID2D1RenderTarget,
     width: f32,
     dpi: f32,
     scene: SurfaceAtmosphere,
@@ -2380,7 +2469,6 @@ unsafe fn paint_atmosphere_header(
     use windows::Win32::Graphics::Direct2D::Common::D2D1_GRADIENT_STOP;
     use windows::Win32::Graphics::Direct2D::*;
     use windows_numerics::{Matrix3x2, Vector2};
-    let target = d2d.target();
     let height = 150.0 * dpi;
     let bounds = d2d_rect(0.0, 0.0, width, height);
     // SAFETY: the render target stays bound for the entire paint callback. All fallible
@@ -2439,10 +2527,21 @@ unsafe fn paint_atmosphere_header(
         target.FillRectangle(&bounds, &wash);
         target.PopLayer();
         std::mem::ManuallyDrop::drop(&mut params.opacityBrush);
-        if matches!(scene, SurfaceAtmosphere::Prayer(_)) {
+        if matches!(
+            scene,
+            SurfaceAtmosphere::Prayer(_) | SurfaceAtmosphere::Brightness(_)
+        ) {
             draw_header_motif(
-                d2d,
-                (width - 48.0 * dpi, 48.0 * dpi),
+                factory,
+                target,
+                (
+                    width - 48.0 * dpi,
+                    if matches!(scene, SurfaceAtmosphere::Brightness(_)) {
+                        26.0 * dpi
+                    } else {
+                        48.0 * dpi
+                    },
+                ),
                 2.0 * dpi,
                 scene,
                 sky,
@@ -2454,7 +2553,8 @@ unsafe fn paint_atmosphere_header(
 }
 
 fn draw_header_motif(
-    d2d: &DcD2d,
+    factory: &windows::Win32::Graphics::Direct2D::ID2D1Factory1,
+    target: &windows::Win32::Graphics::Direct2D::ID2D1RenderTarget,
     (x, y): (f32, f32),
     scale: f32,
     scene: SurfaceAtmosphere,
@@ -2462,7 +2562,6 @@ fn draw_header_motif(
     dark: bool,
 ) -> windows::core::Result<()> {
     use windows_numerics::Matrix3x2;
-    let target = d2d.target();
     // SAFETY: the bound render target outlives its temporary transform, restored even on failure.
     unsafe {
         let mut previous = Matrix3x2::default();
@@ -2476,14 +2575,7 @@ fn draw_header_motif(
             ..Default::default()
         });
         let motif = crate::dock::dcomp::draw_atmosphere_motif(
-            d2d.factory(),
-            target,
-            0.0,
-            0.0,
-            scene,
-            sky,
-            dark,
-            0.26,
+            factory, target, 0.0, 0.0, scene, sky, dark, 0.26,
         );
         target.SetTransform(&previous);
         motif

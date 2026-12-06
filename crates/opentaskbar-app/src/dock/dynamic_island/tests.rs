@@ -1389,3 +1389,33 @@ fn disconnected_dock_display_falls_back_without_rewriting_the_placement() {
         "DISPLAY3"
     ));
 }
+
+#[test]
+fn brightness_levels_and_palettes_cover_both_themes() {
+    use crate::widgets::media_ambient::wcag_contrast_ratio;
+    use BrightnessMood::{Balanced, Bright, Dim, NightWarm};
+    for (level, mood) in [
+        (0, Dim),
+        (30, Dim),
+        (31, Balanced),
+        (74, Balanced),
+        (75, Bright),
+        (100, Bright),
+    ] {
+        assert_eq!(
+            BrightnessMood::from_levels([level].into_iter(), false),
+            mood
+        );
+        assert_eq!(
+            BrightnessMood::from_levels([level].into_iter(), true),
+            NightWarm
+        );
+    }
+    for mood in [Dim, Balanced, Bright, NightWarm] {
+        for dark in [true, false] {
+            for stop in SurfaceAtmosphere::Brightness(mood).palette(dark).colors {
+                assert!(wcag_contrast_ratio(SurfaceAtmosphere::ink(dark), stop) >= 4.5);
+            }
+        }
+    }
+}

@@ -71,7 +71,35 @@ impl SkyTime {
 }
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum BrightnessMood {
+    Dim,
+    Balanced,
+    Bright,
+    NightWarm,
+}
+
+impl BrightnessMood {
+    pub(crate) fn from_levels(levels: impl Iterator<Item = u8>, night_light: bool) -> Self {
+        if night_light {
+            return Self::NightWarm;
+        }
+        let (sum, count) = levels.fold((0_u32, 0_u32), |(sum, count), level| {
+            (sum + u32::from(level), count + 1)
+        });
+        if count == 0 {
+            return Self::Balanced;
+        }
+        match (sum + count / 2) / count {
+            0..=30 => Self::Dim,
+            31..=74 => Self::Balanced,
+            _ => Self::Bright,
+        }
+    }
+}
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum SurfaceAtmosphere {
+    Brightness(BrightnessMood),
     Prayer(crate::widgets::telemetry::PrayerPeriod),
     Clock(SkyTime),
     Weather(WeatherKind, SkyTime),
@@ -103,6 +131,19 @@ impl SurfaceAtmosphere {
     pub fn palette(self, dark: bool) -> AmbientPalette {
         let mut sky = match self {
             Self::Prayer(period) => return prayer_ambient_palette(period, dark),
+            Self::Brightness(mood) => {
+                let colors = match mood {
+                    BrightnessMood::Dim => [(17, 19, 43), (49, 46, 129), (129, 140, 248)],
+                    BrightnessMood::Balanced => [(43, 30, 10), (180, 83, 9), (251, 191, 36)],
+                    BrightnessMood::Bright => [(12, 45, 82), (2, 132, 199), (253, 224, 71)],
+                    BrightnessMood::NightWarm => [(44, 20, 8), (194, 65, 12), (251, 146, 60)],
+                };
+                AmbientPalette {
+                    colors,
+                    accent: colors[2],
+                    is_monochrome: false,
+                }
+            }
             Self::Clock(time) => clock_sky_palette(time.minutes()),
             Self::Weather(kind, time) => {
                 let mut sky = weather_ambient_palette(kind, time.minutes());
@@ -118,7 +159,12 @@ impl SurfaceAtmosphere {
         // Preserve hue and the optical accent while keeping every stop on the
         // same side of the ink luminance threshold, including bright midday ice.
         if dark {
-            sky.colors = sky.colors.map(|rgb| lerp_rgb(rgb, (10, 15, 28), 0.46));
+            let shade = if matches!(self, Self::Brightness(BrightnessMood::Bright)) {
+                0.54
+            } else {
+                0.46
+            };
+            sky.colors = sky.colors.map(|rgb| lerp_rgb(rgb, (10, 15, 28), shade));
         } else {
             sky.colors = sky.colors.map(|rgb| lerp_rgb(rgb, (255, 249, 245), 0.61));
             sky.accent = lerp_rgb(sky.accent, (30, 38, 64), 0.38);

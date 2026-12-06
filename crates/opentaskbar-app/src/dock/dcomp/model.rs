@@ -319,6 +319,7 @@ pub enum WidgetChipSpec {
     Audio { volume: u32, muted: bool },
     /// Monitorian-style brightness chip: `[Sun 15px] [12px SemiBold 75%]` or icon-only sun pill.
     Brightness {
+        mood: crate::dock::dynamic_island::BrightnessMood,
         /// Primary/representative brightness `0..=100`, or `None` when no controllable monitor exists.
         percent: Option<u8>,
         /// Number of detected monitors (used by details/tooltip).
@@ -400,6 +401,7 @@ impl WidgetChipSpec {
     pub fn atmosphere(&self) -> Option<crate::dock::dynamic_island::SurfaceAtmosphere> {
         use crate::dock::dynamic_island::SurfaceAtmosphere;
         match self {
+            Self::Brightness { mood, .. } => Some(SurfaceAtmosphere::Brightness(*mood)),
             Self::Clock { sky_time, .. } => Some(SurfaceAtmosphere::Clock(*sky_time)),
             Self::Weather {
                 available: true,
@@ -428,7 +430,10 @@ impl WidgetChipSpec {
         self.write_cache_key(out);
         if matches!(
             self,
-            Self::Clock { .. } | Self::Weather { .. } | Self::Prayer { .. }
+            Self::Clock { .. }
+                | Self::Weather { .. }
+                | Self::Prayer { .. }
+                | Self::Brightness { .. }
         ) && let Some(colors) = crate::platform::win32::forced_window_colors()
         {
             let _ = write!(out, "|hc={colors:?}");

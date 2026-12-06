@@ -241,6 +241,7 @@ pub fn show_flyout_impl<'a>(
         spatial_glass,
         dcomp_fg,
         buffer: None,
+        brightness_header: None,
         icon_bitmaps: D2dIconBitmapCache::default(),
         content_top_px,
         viewport_h_px,

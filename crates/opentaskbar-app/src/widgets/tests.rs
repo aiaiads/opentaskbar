@@ -1628,12 +1628,31 @@ fn brightness_chip_widths_tooltips_flyout_and_wheel_work_deterministically() {
         "mock brightness scan finished"
     );
 
+    use crate::dock::dynamic_island::{BrightnessMood, SurfaceAtmosphere};
+    runtime.night_light_on = false;
+    assert_eq!(
+        runtime.build_brightness_spec(&settings, true).0.atmosphere,
+        Some(SurfaceAtmosphere::Brightness(BrightnessMood::Balanced))
+    );
+    assert_eq!(
+        runtime
+            .chip_spec("brightness", &settings, true)
+            .atmosphere(),
+        Some(SurfaceAtmosphere::Brightness(BrightnessMood::Balanced))
+    );
+    runtime.night_light_on = true;
+    assert_eq!(
+        runtime.live_spec("brightness", &settings, false).atmosphere,
+        Some(SurfaceAtmosphere::Brightness(BrightnessMood::NightWarm))
+    );
+    runtime.night_light_on = false;
     // Chip spec reflects primary level, monitor count, linked and show_percent
     let WidgetChipSpec::Brightness {
         percent,
         monitor_count,
         linked,
         show_percent,
+        ..
     } = runtime.chip_spec("brightness", &settings, true)
     else {
         panic!("expected Brightness chip spec");
@@ -1654,6 +1673,10 @@ fn brightness_chip_widths_tooltips_flyout_and_wheel_work_deterministically() {
     // Wheel step on Monitor 2 in unison moves both supported monitors together (+5%)
     let pct = runtime.adjust_brightness_wheel(120, Some(r"\\.\DISPLAY2"), &settings);
     assert_eq!(pct, Some(85));
+    assert_eq!(
+        runtime.live_spec("brightness", &settings, false).atmosphere,
+        Some(SurfaceAtmosphere::Brightness(BrightnessMood::Bright))
+    );
     let snap = runtime.brightness_snapshot();
     assert_eq!(snap.monitors[0].level, 65);
     assert_eq!(snap.monitors[1].level, 85);

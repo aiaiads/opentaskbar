@@ -130,6 +130,7 @@ impl DcompEngine {
         let has_sky_chrome = matches!(
             spec,
             WidgetChipSpec::Prayer { .. }
+                | WidgetChipSpec::Brightness { .. }
                 | WidgetChipSpec::Clock { .. }
                 | WidgetChipSpec::Weather { .. }
         );
@@ -2180,8 +2181,8 @@ impl DcompEngine {
                     monitor_count,
                     linked,
                     show_percent,
+                    ..
                 } => {
-                    draw_card(border_rgb)?;
                     let supported = percent.is_some();
                     let icon_col = if !supported {
                         pal.text_secondary
@@ -2190,14 +2191,18 @@ impl DcompEngine {
                     } else {
                         pal.text_primary
                     };
+                    let draw_sun = |bounds: D2D_RECT_F, size| {
+                        if let Some((scene, sky)) = atmosphere {
+                            draw_atmosphere_motif(&self.d2d_factory, dc, (bounds.left+bounds.right)*0.5, cy, scene, sky, dark_sky, 0.26)
+                        } else {
+                            draw_glyph("\u{E706}", bounds, size, surface_ink.unwrap_or(icon_col), 0.96)
+                        }
+                    };
                     if *show_percent {
                         let pad_l = if width_dips < 74.0 { 7.0 } else { 10.0 };
-                        draw_glyph(
-                            "\u{E706}",
+                        draw_sun(
                             rect(pad_l, cy - 9.0, pad_l + 16.0, cy + 7.0),
                             15.0,
-                            icon_col,
-                            0.96,
                         )?;
                         let txt = percent.map_or_else(
                             || "—".to_owned(),
@@ -2210,12 +2215,9 @@ impl DcompEngine {
                             if supported { &p_brush } else { &s_brush },
                         );
                     } else {
-                        draw_glyph(
-                            "\u{E706}",
+                        draw_sun(
                             rect(0.0, cy - 8.5, width_dips, cy + 8.5),
                             16.0,
-                            icon_col,
-                            0.96,
                         )?;
                     }
                 }
@@ -2756,6 +2758,56 @@ pub(crate) unsafe fn draw_atmosphere_motif(
         };
         // Clock and clear weather reuse the six established celestial silhouettes.
         let period = match scene {
+            SurfaceAtmosphere::Brightness(mood) => {
+                use crate::dock::dynamic_island::BrightnessMood::{
+                    Balanced, Bright, Dim, NightWarm,
+                };
+                use windows::Win32::Graphics::Direct2D::Common::{
+                    D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_END_CLOSED,
+                };
+                let radius = match mood {
+                    Dim => 6.5,
+                    NightWarm => 7.5,
+                    Balanced => 8.5,
+                    Bright => 10.0,
+                };
+                let (r, g, b) = pal.accent;
+                let ink = dc.CreateSolidColorBrush(&color_rgba(r, g, b, 0.95), None)?;
+                let point = Vector2 { X: cx, Y: cy };
+                for ring in [radius * 0.45, radius * 0.6] {
+                    dc.DrawEllipse(
+                        &D2D1_ELLIPSE {
+                            point,
+                            radiusX: ring,
+                            radiusY: ring,
+                        },
+                        &ink,
+                        0.55,
+                        None,
+                    );
+                }
+                let path = factory.CreatePathGeometry()?;
+                let sink = path.Open()?;
+                for ray in 0..8 {
+                    let (dy, dx) = (ray as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
+                    let vertex = |length, offset| Vector2 {
+                        X: cx + length * dx - offset * dy,
+                        Y: cy + length * dy + offset * dx,
+                    };
+                    sink.BeginFigure(vertex(radius * 0.7, -0.72), D2D1_FIGURE_BEGIN_FILLED);
+                    sink.AddLine(vertex(radius, 0.0));
+                    sink.AddLine(vertex(radius * 0.7, 0.72));
+                    sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+                }
+                sink.Close()?;
+                dc.FillGeometry(&path, &ink, None);
+                if matches!(mood, Dim | NightWarm) {
+                    draw_chip_crescent(factory, dc, cx, cy, 2.6, pal.accent, 0.95)?;
+                } else {
+                    draw_mini_sun(cx, cy, radius * 0.40, pal.accent)?;
+                }
+                return Ok(());
+            }
             SurfaceAtmosphere::Prayer(period) => period,
             SurfaceAtmosphere::Clock(time) => match time.minutes() {
                 300..390 => PrayerPeriod::Fajr,

@@ -1000,6 +1000,9 @@ impl WidgetRuntime {
                 .is_none_or(|t| now.duration_since(t) >= Duration::from_secs(30))
         {
             self.last_brightness_poll = Some(now);
+            if !settings.is_widget_enabled("quicksettings") {
+                self.night_light_on = telemetry::read_night_light().unwrap_or(self.night_light_on);
+            }
             self.brightness
                 .refresh_async(false, Some(self.brightness_live_notify_cb()));
         }
@@ -1509,6 +1512,19 @@ impl WidgetRuntime {
     #[must_use]
     pub fn brightness_snapshot(&self) -> brightness::BrightnessSnapshot {
         self.brightness.snapshot()
+    }
+
+    pub(crate) fn brightness_mood(
+        &self,
+        snap: &brightness::BrightnessSnapshot,
+    ) -> crate::dock::dynamic_island::BrightnessMood {
+        crate::dock::dynamic_island::BrightnessMood::from_levels(
+            snap.monitors
+                .iter()
+                .filter(|m| m.is_supported())
+                .map(|m| m.level),
+            self.night_light_on,
+        )
     }
 
     /// Representative brightness percentage for dock/island readouts: primary supported display,

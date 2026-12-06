@@ -802,6 +802,7 @@ impl WidgetRuntime {
                 let percent = Self::brightness_primary_percent(&snap);
                 let monitor_count = u8::try_from(snap.monitors.len()).unwrap_or(u8::MAX);
                 WidgetChipSpec::Brightness {
+                    mood: self.brightness_mood(&snap),
                     percent,
                     monitor_count,
                     linked: settings.brightness_unison(),

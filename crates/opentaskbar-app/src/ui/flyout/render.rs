@@ -3,6 +3,15 @@
 #![allow(unused_imports)]
 use crate::ui::flyout::*;
 
+struct BrightnessHeader {
+    target: windows::Win32::Graphics::Direct2D::ID2D1DCRenderTarget,
+    bitmap: windows::Win32::Graphics::Direct2D::ID2D1Bitmap,
+    scene: crate::dock::dynamic_island::SurfaceAtmosphere,
+    width: i32,
+    dpi: f32,
+    dark: bool,
+}
+
 pub struct FlyoutState<'a> {
     pub(crate) hwnd: HWND,
     pub(crate) tag: String,
@@ -50,6 +59,7 @@ pub struct FlyoutState<'a> {
     pub(crate) dcomp_fg: Option<DCompForeground>,
     /// Per-target premultiplied `ID2D1Bitmap` cache for `ActionRow` / `AppRow` icons.
     pub(crate) buffer: Option<DibBuffer>,
+    brightness_header: Option<BrightnessHeader>,
     pub(crate) icon_bitmaps: D2dIconBitmapCache,
     pub(crate) content_top_px: i32,
     pub(crate) viewport_h_px: i32,

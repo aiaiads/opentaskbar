@@ -11,6 +11,7 @@ impl WidgetRuntime {
             return spec;
         }
         match id {
+            "brightness" => self.build_brightness_spec(settings, is_dark).0,
             "prayer" => self.prayer_flyout(settings),
             "clock" => {
                 self.tick_timers(settings);
