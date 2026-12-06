@@ -156,6 +156,15 @@ fn spawn_command_checked(program: &str, path: &Path) -> std::io::Result<()> {
 impl SettingsView {
     pub(crate) fn widget_summary(&self, id: &str) -> Option<String> {
         match id {
+            "awake" => Some(format!(
+                "{} · {}",
+                widgets::awake::duration_label(u64::from(self.settings.awake_default_minutes)),
+                loc::t(if self.settings.awake_keep_display {
+                    "AwakeKeepDisplay"
+                } else {
+                    "AwakeSystemOnly"
+                })
+            )),
             "prayer" => Some(if self.settings.prayer_city.is_empty() {
                 loc::t("PrayerChooseCity")
             } else {

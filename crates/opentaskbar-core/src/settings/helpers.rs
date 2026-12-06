@@ -1324,6 +1324,7 @@ pub fn widget_shrink_priority(id: &str) -> u8 {
             "Clipboard" => 42,
             "Todo" => 46,
             "Focus" => 50,
+            "Awake" => 52,
             "DayProgress" => 60,
             "KeyboardLayout" => 75,
             "Clock" => 80,

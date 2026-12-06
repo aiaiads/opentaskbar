@@ -33,6 +33,7 @@ const EXPECTED_BUILTIN_CATALOG_WIDGETS: &[(&str, &str)] = &[
     ("quicksettings", "Media & Controls"),
     ("keyboard", "Media & Controls"),
     ("focus", "Productivity"),
+    ("awake", "Productivity"),
     ("screenshot", "Productivity"),
 ];
 
@@ -1570,4 +1571,94 @@ fn disconnected_wireless_devices_are_not_shown() {
     assert_eq!(rows.len(), 0);
     assert!(!none_found);
     assert!(connected_wireless_rows(Vec::new()).1);
+}
+
+#[test]
+fn awake_chip_middle_click_toggles_and_reports_the_caffeine_atmosphere() {
+    use crate::dock::dynamic_island::SurfaceAtmosphere;
+
+    // The execution state is thread-affine; a private thread scopes it to this test.
+    std::thread::spawn(|| {
+        let mut runtime = WidgetRuntime::default();
+        let mut settings = DockSettings {
+            awake_default_minutes: 30,
+            ..DockSettings::default()
+        };
+
+        let off = runtime.chip_spec("awake", &settings, true);
+        assert_eq!(
+            off.atmosphere(),
+            Some(SurfaceAtmosphere::Caffeine(CaffeineMood::Off))
+        );
+        assert!(matches!(
+            &off,
+            WidgetChipSpec::Awake {
+                remaining: None,
+                ..
+            }
+        ));
+
+        assert!(runtime.handle_middle_click("Awake", &settings));
+        assert!(runtime.awake.holds_request());
+        let on = runtime.chip_spec("awake", &settings, true);
+        assert_eq!(
+            on.atmosphere(),
+            Some(SurfaceAtmosphere::Caffeine(CaffeineMood::ActiveTimed))
+        );
+        let WidgetChipSpec::Awake { remaining, .. } = &on else {
+            panic!("awake chip spec expected");
+        };
+        assert_eq!(
+            remaining.as_deref(),
+            Some(awake::duration_label(30).as_str())
+        );
+        // Two builds within the same minute share one cache key: no per-second redraws.
+        let (mut first, mut second) = (String::new(), String::new());
+        on.write_cache_key(&mut first);
+        runtime
+            .chip_spec("awake", &settings, true)
+            .write_cache_key(&mut second);
+        assert_eq!(first, second);
+
+        assert!(runtime.handle_middle_click("awake", &settings));
+        assert!(!runtime.awake.is_active());
+        assert!(!runtime.awake.holds_request());
+
+        // Indefinite default shows the infinity label and the overdrive mood.
+        settings.awake_default_minutes = 0;
+        assert!(runtime.handle_middle_click("awake", &settings));
+        let forever = runtime.chip_spec("awake", &settings, false);
+        assert_eq!(
+            forever.atmosphere(),
+            Some(SurfaceAtmosphere::Caffeine(CaffeineMood::ActiveIndefinite))
+        );
+        assert!(
+            matches!(&forever, WidgetChipSpec::Awake { remaining: Some(r), .. } if r == "\u{221E}")
+        );
+
+        // Removing the widget releases a running session instead of leaving it hidden.
+        settings.enabled_widgets.clear();
+        settings.installed_widgets.clear();
+        runtime.release_disabled_widget_state(&settings);
+        assert!(!runtime.awake.is_active());
+        assert!(!runtime.awake.holds_request());
+    })
+    .join()
+    .expect("awake chip test thread");
+}
+
+#[test]
+fn awake_widget_is_a_flyout_catalog_widget_with_inline_settings() {
+    assert!(widget_has_flyout("awake"));
+    assert!(widget_has_flyout("Awake"));
+    assert!(widget_has_inline_settings("awake"));
+    assert_eq!(canonical_widget_id("Awake"), "awake");
+    assert!(WidgetRuntime::flyout_settings_changed("awake", true));
+    assert!(!WidgetRuntime::flyout_settings_changed("awake", false));
+    let mut runtime = WidgetRuntime::default();
+    let mut settings = DockSettings::default();
+    assert_eq!(
+        runtime.handle_direct_click_with_launcher("awake", 10.0, 96.0, &mut settings, |_| {}),
+        DirectClickOutcome::OpenFlyout
+    );
 }

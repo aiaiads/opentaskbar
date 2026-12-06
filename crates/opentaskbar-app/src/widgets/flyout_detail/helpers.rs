@@ -34,6 +34,10 @@ impl WidgetRuntime {
                 self.tick_timers(settings);
                 focus_break::build_focus_flyout(&self.focus.snapshot(), is_dark)
             }
+            "awake" => {
+                self.tick_timers(settings);
+                awake::build_awake_flyout(&self.awake.snapshot(settings, Instant::now()), is_dark)
+            }
             "stopwatch" => {
                 self.tick_timers(settings);
                 self.build_stopwatch_spec()

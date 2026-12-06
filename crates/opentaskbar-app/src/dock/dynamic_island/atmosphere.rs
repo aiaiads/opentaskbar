@@ -26,8 +26,8 @@ use windows_numerics::{Matrix3x2, Vector2};
 
 use crate::design::Rgb;
 use crate::dock::dcomp::DcompEngine;
-use crate::widgets::WeatherKind;
 use crate::widgets::media_ambient::AmbientPalette;
+use crate::widgets::{CaffeineMood, WeatherKind};
 
 /// Active atmospheric scene behind the Dynamic Island Weather, Clock or Prayer page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,6 +44,10 @@ pub enum AtmosphereScene {
     Prayer {
         period: crate::widgets::telemetry::PrayerPeriod,
     },
+    /// Static Keep Awake espresso sky: like Prayer, drawn once per (mood, size, theme).
+    Caffeine {
+        mood: CaffeineMood,
+    },
 }
 
 impl AtmosphereScene {
@@ -52,7 +56,10 @@ impl AtmosphereScene {
     /// drawn once per (period, size, theme) and then reused, so it must never arm the
     /// atmosphere timer or burn idle GPU/CPU on redraws.
     pub fn is_animated(&self) -> bool {
-        !matches!(self, AtmosphereScene::Prayer { .. })
+        !matches!(
+            self,
+            AtmosphereScene::Prayer { .. } | AtmosphereScene::Caffeine { .. }
+        )
     }
 }
 
@@ -75,6 +82,8 @@ pub enum SurfaceAtmosphere {
     Prayer(crate::widgets::telemetry::PrayerPeriod),
     Clock(SkyTime),
     Weather(WeatherKind, SkyTime),
+    /// Keep Awake espresso atmosphere: a static, single-draw cached surface.
+    Caffeine(CaffeineMood),
 }
 
 impl SurfaceAtmosphere {
@@ -103,6 +112,7 @@ impl SurfaceAtmosphere {
     pub fn palette(self, dark: bool) -> AmbientPalette {
         let mut sky = match self {
             Self::Prayer(period) => return prayer_ambient_palette(period, dark),
+            Self::Caffeine(mood) => return caffeine_ambient_palette(mood, dark),
             Self::Clock(time) => clock_sky_palette(time.minutes()),
             Self::Weather(kind, time) => {
                 let mut sky = weather_ambient_palette(kind, time.minutes());
@@ -265,6 +275,48 @@ pub fn clock_sky_palette(minutes_of_day: u32) -> AmbientPalette {
             lerp_rgb(pair.0.colors[2], pair.1.colors[2], t),
         ],
         accent: lerp_rgb(pair.0.accent, pair.1.accent, t),
+        is_monochrome: false,
+    }
+}
+
+/// Espresso atmosphere for the Keep Awake widget, tuned per theme family.
+///
+/// Every stop keeps the surface ink ([`SurfaceAtmosphere::ink`]) at WCAG AA or better, so
+/// the luminous crema tones live in the accent (halo, steam, rim) instead of text plates.
+/// - Off: velvety midnight slate (dark) / cool porcelain (light), quiet slate accent.
+/// - Brewing (timed): dark roast melting into amber crema / sunlit cream-honey paper.
+/// - Overdrive (indefinite): obsidian mahogany into copper / warm apricot-copper paper.
+#[must_use]
+pub fn caffeine_ambient_palette(mood: CaffeineMood, dark_family: bool) -> AmbientPalette {
+    let (colors, accent) = match (mood, dark_family) {
+        (CaffeineMood::Off, true) => (
+            [(0x12, 0x16, 0x22), (0x1e, 0x26, 0x38), (0x33, 0x41, 0x55)],
+            (0x94, 0xa3, 0xb8),
+        ),
+        (CaffeineMood::Off, false) => (
+            [(0xee, 0xf2, 0xf7), (0xdc, 0xe4, 0xef), (0xcb, 0xd5, 0xe1)],
+            (0x47, 0x55, 0x69),
+        ),
+        (CaffeineMood::ActiveTimed, true) => (
+            [(0x22, 0x11, 0x07), (0x7c, 0x38, 0x10), (0xa8, 0x50, 0x0a)],
+            (0xf5, 0x9e, 0x0b),
+        ),
+        (CaffeineMood::ActiveTimed, false) => (
+            [(0xff, 0xf8, 0xeb), (0xfd, 0xe9, 0xc0), (0xf9, 0xcf, 0x7d)],
+            (0xb4, 0x53, 0x09),
+        ),
+        (CaffeineMood::ActiveIndefinite, true) => (
+            [(0x20, 0x0c, 0x08), (0x9a, 0x34, 0x12), (0xb8, 0x3f, 0x0c)],
+            (0xfb, 0x92, 0x3c),
+        ),
+        (CaffeineMood::ActiveIndefinite, false) => (
+            [(0xff, 0xf3, 0xea), (0xfe, 0xdc, 0xbf), (0xfc, 0xbf, 0x8a)],
+            (0xc2, 0x41, 0x0c),
+        ),
+    };
+    AmbientPalette {
+        colors,
+        accent,
         is_monochrome: false,
     }
 }
@@ -611,7 +663,7 @@ impl IslandAtmosphereState {
             }
             // Prayer skies are static: the early `is_animated` return above keeps this
             // arm unreachable, but it stays explicit so the scene set stays exhaustive.
-            AtmosphereScene::Prayer { .. } => {}
+            AtmosphereScene::Prayer { .. } | AtmosphereScene::Caffeine { .. } => {}
         }
     }
 
@@ -629,7 +681,7 @@ impl IslandAtmosphereState {
     ) -> Result<IDCompositionSurface> {
         let w = width_dips.max(1.0);
         let h = height_dips.max(1.0);
-        let is_static = matches!(scene, AtmosphereScene::Prayer { .. });
+        let is_static = !scene.is_animated();
         let dpi = dpi.max(0.5);
         let w_px = (w * dpi).ceil().max(1.0) as u32;
         let h_px = (h * dpi).ceil().max(1.0) as u32;
@@ -735,6 +787,9 @@ impl IslandAtmosphereState {
                 AtmosphereScene::Prayer { period } => {
                     draw_prayer_sky(dcomp, &dc, w, h, is_dark, period)
                 }
+                AtmosphereScene::Caffeine { mood } => {
+                    draw_caffeine_sky(dcomp, &dc, w, h, is_dark, mood)
+                }
             }
         };
         let end_res = unsafe { surface.EndDraw() };
@@ -761,6 +816,77 @@ unsafe fn make_stops(
             D2D1_EXTEND_MODE_CLAMP,
             D2D1_COLOR_INTERPOLATION_MODE_PREMULTIPLIED,
         )
+    }
+}
+
+/// Keep Awake island sky: a warm crema bloom plus the espresso motif enlarged in the
+/// trailing pocket. Static, so it is drawn once per mood/size/theme and then reused.
+unsafe fn draw_caffeine_sky(
+    dcomp: &DcompEngine,
+    dc: &ID2D1DeviceContext,
+    w: f32,
+    h: f32,
+    is_dark: bool,
+    mood: CaffeineMood,
+) -> Result<()> {
+    let pal = caffeine_ambient_palette(mood, is_dark);
+    let compact = h < 80.0;
+    let scale = if compact { 1.35 } else { 2.6 };
+    let cx = w - (if compact { 22.0 } else { 46.0 });
+    let cy = if compact {
+        h * 0.5
+    } else {
+        (h * 0.42).min(64.0)
+    };
+    // SAFETY: drawing happens inside the caller's BeginDraw/EndDraw on `dc`, and the
+    // transform is restored before returning, including on motif failure.
+    unsafe {
+        let bloom = if mood.is_active() {
+            if is_dark { 0.30 } else { 0.24 }
+        } else if is_dark {
+            0.14
+        } else {
+            0.10
+        };
+        draw_radial_glow(
+            dc,
+            cx,
+            cy,
+            11.0 * scale * 1.6,
+            &[
+                D2D1_GRADIENT_STOP {
+                    position: 0.0,
+                    color: rgba(pal.accent.0, pal.accent.1, pal.accent.2, bloom),
+                },
+                D2D1_GRADIENT_STOP {
+                    position: 1.0,
+                    color: rgba(pal.accent.0, pal.accent.1, pal.accent.2, 0.0),
+                },
+            ],
+        )?;
+        let mut previous = Matrix3x2::default();
+        dc.GetTransform(&raw mut previous);
+        // The island transform is a pure scale + translation (DPI and atlas offset).
+        dc.SetTransform(&Matrix3x2 {
+            M11: previous.M11 * scale,
+            M12: 0.0,
+            M21: 0.0,
+            M22: previous.M22 * scale,
+            M31: previous.M31 + cx * previous.M11,
+            M32: previous.M32 + cy * previous.M22,
+        });
+        let motif = crate::dock::dcomp::draw_atmosphere_motif(
+            &dcomp.d2d_factory,
+            dc,
+            0.0,
+            0.0,
+            SurfaceAtmosphere::Caffeine(mood),
+            pal,
+            is_dark,
+            0.26,
+        );
+        dc.SetTransform(&raw const previous);
+        motif
     }
 }
 

@@ -884,6 +884,60 @@ impl WidgetRuntime {
                 let _ = show_primary(spec);
             }
             // `FocusWidget.BuildFocusFlyout` — Break phase + session number + pulse.
+            "awake" => {
+                self.tick_timers(settings);
+                let mut settings_changed = false;
+                let build = |runtime: &Self, settings: &DockSettings| {
+                    awake::build_awake_flyout(
+                        &runtime.awake.snapshot(settings, Instant::now()),
+                        is_dark,
+                    )
+                };
+                let init = build(self, settings);
+                show_live!("awake", init, |ev| {
+                    self.tick_timers(settings);
+                    let now = Instant::now();
+                    match ev {
+                        LiveEvent::Click(awake::AWAKE_ACTION_TOGGLE) => {
+                            self.awake.toggle(settings, now);
+                        }
+                        LiveEvent::Click(awake::AWAKE_ACTION_EXTEND) => {
+                            self.awake.extend(
+                                awake::AWAKE_EXTEND_MINUTES,
+                                settings.awake_keep_display,
+                                now,
+                            );
+                        }
+                        LiveEvent::Click(
+                            id @ (awake::AWAKE_ACTION_KEEP_DISPLAY
+                            | awake::AWAKE_ACTION_SYSTEM_ONLY),
+                        ) => {
+                            let keep = id == awake::AWAKE_ACTION_KEEP_DISPLAY;
+                            if settings.awake_keep_display != keep {
+                                settings.awake_keep_display = keep;
+                                settings_changed = true;
+                                // Apply the new scope to a running session right away.
+                                let _ = self.awake.tick(settings, now);
+                            }
+                        }
+                        LiveEvent::Click(id) => {
+                            if let Some(minutes) = awake::preset_for_action(id) {
+                                // The picked preset also becomes the middle-click default.
+                                if settings.awake_default_minutes != minutes {
+                                    settings.awake_default_minutes = minutes;
+                                    settings_changed = true;
+                                }
+                                self.awake
+                                    .activate(minutes, settings.awake_keep_display, now);
+                            }
+                        }
+                        _ => {}
+                    }
+                    self.tooltip_text = None;
+                    LiveOutcome::Update(build(self, settings))
+                });
+                return Self::flyout_settings_changed("awake", settings_changed);
+            }
             "focus" => {
                 self.tick_timers(settings);
                 self.focus.with_mut(|s| s.sync_from_settings(settings));

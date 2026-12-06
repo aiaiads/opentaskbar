@@ -855,6 +855,51 @@ impl SettingsView {
                     ),
                 ),
             ],
+            "awake" => {
+                let options = opentaskbar_core::settings::AWAKE_DURATION_PRESETS
+                    .iter()
+                    .map(|&minutes| {
+                        let label = if minutes == 0 {
+                            loc::t("AwakeIndefinite")
+                        } else {
+                            widgets::awake::duration_label(u64::from(minutes))
+                        };
+                        (label, minutes)
+                    })
+                    .collect();
+                vec![
+                    self.target_row(
+                        "AwakeKeepDisplay",
+                        t,
+                        Some("\u{E7F4}"),
+                        loc::t("AwakeKeepDisplay"),
+                        self.bool_switch(
+                            "sw-awake-display",
+                            t,
+                            self.settings.awake_keep_display,
+                            |s| &mut s.awake_keep_display,
+                            cx,
+                        ),
+                    ),
+                    self.target_row(
+                        "AwakeDefaultMinutes",
+                        t,
+                        Some(widgets::awake::AWAKE_GLYPH_STR),
+                        loc::t("AwakeDefaultDuration"),
+                        self.enum_dropdown(
+                            "awake-default-minutes",
+                            t,
+                            options,
+                            self.settings.awake_default_minutes,
+                            |view, minutes, cx| {
+                                view.settings.awake_default_minutes = minutes;
+                                view.auto_save(cx);
+                            },
+                            cx,
+                        ),
+                    ),
+                ]
+            }
             "countdown" => vec![self.target_row(
                 "CountdownDefaultMinutes",
                 t,

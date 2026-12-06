@@ -23,7 +23,7 @@ const LANGS: &[&str] = &[
     "ru-RU", "tr-TR", "uk-UA", "zh-CN",
 ];
 
-const EXPECTED_KEY_COUNT: usize = 2118;
+const EXPECTED_KEY_COUNT: usize = 2145;
 
 const C3_NEW_KEYS: &[&str] = &[
     // Window picker and magnification labels.
@@ -112,6 +112,34 @@ const C3_NEW_KEYS: &[&str] = &[
     "PrayerA11yNext",
     "PrayerA11yCurrent",
     "PrayerDismiss",
+    // Keep Awake widget.
+    "WidgetAwake",
+    "WidgetAwakeDescription",
+    "AwakeChipLabel",
+    "AwakeStayAwake",
+    "AwakeTurnOff",
+    "AwakeExtend",
+    "AwakeStatusActive",
+    "AwakeStatusIndefinite",
+    "AwakeStatusSleeping",
+    "AwakeDisplay",
+    "AwakeDisplayKeptOn",
+    "AwakeDisplayMayDim",
+    "AwakeSystemSleep",
+    "AwakeSleepBlocked",
+    "AwakeSleepNormal",
+    "AwakeRemaining",
+    "AwakeRemainingOff",
+    "AwakeDefaultDuration",
+    "AwakeDefaultDurationDesc",
+    "AwakeMinutesShort",
+    "AwakeHoursShort",
+    "AwakeHoursMinutesShort",
+    "AwakeIndefinite",
+    "AwakeKeepDisplay",
+    "AwakeKeepDisplayDesc",
+    "AwakeSystemOnly",
+    "AwakeMiddleClickHint",
     "OpenLocation",
     "GpuEngine",
     // Searchable country/city pickers and opt-in geolocation.
@@ -347,6 +375,11 @@ const TRANSLATED_EVERYWHERE: &[&str] = &[
     "AppGroupDefaultName",
     "HudNumLockOn",
     "HudNumLockOff",
+    // Keep Awake widget.
+    "WidgetAwake",
+    "AwakeStayAwake",
+    "AwakeTurnOff",
+    "AwakeKeepDisplay",
 ];
 
 /// Baseline number of values that are byte-identical to en-US in each catalog. This is a

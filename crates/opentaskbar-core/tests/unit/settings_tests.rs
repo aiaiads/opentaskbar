@@ -1346,12 +1346,60 @@ fn canonicalize_placements_preserves_recent_alias_updates() {
 
 #[test]
 fn retired_agent_monitor_id_is_not_a_supported_widget() {
-    assert_eq!(SUPPORTED_WIDGET_IDS.len(), 35);
-    assert_eq!(CATALOG_WIDGET_COUNT, 33);
+    assert_eq!(SUPPORTED_WIDGET_IDS.len(), 36);
+    assert_eq!(CATALOG_WIDGET_COUNT, 34);
 
     for retired in ["Clipboard", "FileShelf", "Todo", "AiAgents", "agents"] {
         assert!(!is_supported_widget_id(retired), "{retired}");
     }
+}
+
+#[test]
+fn awake_widget_id_and_settings_default_normalize_and_round_trip() {
+    assert!(is_supported_widget_id("Awake"));
+    assert!(is_supported_widget_id("awake"));
+    assert_eq!(canonical_widget_setting_id("awake"), "Awake");
+    assert_eq!(canonical_builtin_widget_id(" AWAKE "), Some("Awake"));
+
+    let defaults = DockSettings::default();
+    assert!(defaults.awake_keep_display);
+    assert_eq!(defaults.awake_default_minutes, AWAKE_DEFAULT_MINUTES);
+    assert_eq!(AWAKE_DEFAULT_MINUTES, 60);
+    assert!(AWAKE_DURATION_PRESETS.contains(&0), "indefinite preset");
+
+    let dir = temp_dir("cfg-awake");
+    let path = dir.join("settings.json");
+    let s = DockSettings {
+        awake_keep_display: false,
+        awake_default_minutes: 0,
+        ..DockSettings::default()
+    };
+    save_to(&path, &s).unwrap();
+    let raw = std::fs::read_to_string(&path).unwrap();
+    assert!(raw.contains("\"AwakeKeepDisplay\": false"), "{raw}");
+    assert!(raw.contains("\"AwakeDefaultMinutes\": 0"), "{raw}");
+    let loaded = load_from(&path);
+    assert!(!loaded.awake_keep_display);
+    assert_eq!(loaded.awake_default_minutes, 0);
+
+    // An unknown imported duration falls back to the default preset instead of
+    // rejecting the whole file.
+    std::fs::write(
+        &path,
+        raw.replace("\"AwakeDefaultMinutes\": 0", "\"AwakeDefaultMinutes\": 7"),
+    )
+    .unwrap();
+    let repaired = load_from(&path);
+    assert_eq!(repaired.awake_default_minutes, AWAKE_DEFAULT_MINUTES);
+    assert!(!repaired.awake_keep_display);
+
+    let mut corrupted = DockSettings {
+        awake_default_minutes: 45,
+        ..DockSettings::default()
+    };
+    corrupted.normalize_awake_fields();
+    assert_eq!(corrupted.awake_default_minutes, AWAKE_DEFAULT_MINUTES);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

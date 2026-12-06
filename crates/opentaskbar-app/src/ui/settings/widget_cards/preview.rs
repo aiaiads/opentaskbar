@@ -295,7 +295,9 @@ impl SettingsView {
         let dark_sky = is_dark || widget_surface.background == SurfaceBackground::TrueBlack;
         let system_colors = matches!(
             spec,
-            WidgetChipSpec::Clock { .. } | WidgetChipSpec::Weather { .. }
+            WidgetChipSpec::Clock { .. }
+                | WidgetChipSpec::Awake { .. }
+                | WidgetChipSpec::Weather { .. }
         )
         .then(crate::platform::win32::forced_window_colors)
         .flatten();
@@ -304,7 +306,9 @@ impl SettingsView {
             .filter(|_| {
                 matches!(
                     spec,
-                    WidgetChipSpec::Clock { .. } | WidgetChipSpec::Weather { .. }
+                    WidgetChipSpec::Clock { .. }
+                        | WidgetChipSpec::Awake { .. }
+                        | WidgetChipSpec::Weather { .. }
                 ) && !sample
                     && widget_surface.background != SurfaceBackground::None
                     && system_colors.is_none()
@@ -424,6 +428,30 @@ impl SettingsView {
         let fg = ink.unwrap_or(t.dock_preview_fg);
         let sub = ink.unwrap_or(t.dock_preview_sub);
         let preview = match spec {
+            WidgetChipSpec::Awake {
+                mood,
+                label,
+                remaining,
+                ..
+            } => {
+                let glyph_col = crate::design::gpui_rgba(
+                    crate::widgets::awake::mood_accent(mood, dark_sky),
+                    0xff,
+                );
+                let (text, size, col) = match remaining {
+                    Some(remaining) => (remaining, 13.0, fg),
+                    None => (label, 11.0, sub),
+                };
+                chip(
+                    hrow(7.0)
+                        .child(icon_glyph(
+                            crate::widgets::awake::AWAKE_GLYPH_STR,
+                            13.5,
+                            glyph_col,
+                        ))
+                        .child(txt_w(size, gpui::FontWeight::BOLD, col, text)),
+                )
+            }
             WidgetChipSpec::Clock {
                 time,
                 date,

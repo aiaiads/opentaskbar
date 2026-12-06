@@ -551,6 +551,17 @@ pub const BUILTINS: &[WidgetDescriptor] = &[
         ShrinkPriority::Normal,
     ),
     catalog_wd(
+        "awake",
+        "Keep Awake",
+        "WidgetAwake",
+        "Productivity",
+        96.0,
+        true,
+        true,
+        HardwareNeed::None,
+        ShrinkPriority::Normal,
+    ),
+    catalog_wd(
         "screenshot",
         "Screenshot",
         "WidgetScreenshot",
@@ -684,7 +695,7 @@ pub fn widget_has_inline_settings(id: &str) -> bool {
     super::telemetry::DeveloperWidget::from_id(canonical_widget_id(id)).is_some()
         || matches!(
             canonical_widget_id(id),
-            "clock" | "prayer" | "weather" | "stats" | "bluetoothbattery" | "focus"
+            "clock" | "prayer" | "weather" | "stats" | "bluetoothbattery" | "focus" | "awake"
         )
 }
 
@@ -1048,10 +1059,19 @@ impl WidgetOption {
         let q = query.trim().to_ascii_lowercase();
         let localized_name = super::widget_name(self.descriptor.id);
         let localized_category = self.localized_category();
-        let extra_match = self.descriptor.id == "prayer"
-            && ["namaz", "adhan", "ezan", "fajr", "imsak"]
-                .iter()
-                .any(|kw| kw.contains(&q));
+        let keywords: &[&str] = match self.descriptor.id {
+            "prayer" => &["namaz", "adhan", "ezan", "fajr", "imsak"],
+            "awake" => &[
+                "caffeine",
+                "coffee",
+                "sleep",
+                "uyku",
+                "insomnia",
+                "amphetamine",
+            ],
+            _ => &[],
+        };
+        let extra_match = !q.is_empty() && keywords.iter().any(|kw| kw.contains(&q));
         q.is_empty()
             || extra_match
             || self.descriptor.name.to_ascii_lowercase().contains(&q)

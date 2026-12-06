@@ -7,7 +7,7 @@
 //!   `aiusage_opencode`, `aiusage_copilot`, `aiusage_deepseek`,
 //!   `aiusage_ollama`, `aiusage_kimi`, `aiusage_openrouter`, `aiusage_cursor`
 //! - `Media & Controls`  (4): `media`, `audio`, `quicksettings`, `keyboard`
-//! - `Productivity`      (2): `focus`, `screenshot`
+//! - `Productivity`      (3): `focus`, `awake`, `screenshot`
 //!
 //! Folder Stacks and App Groups are dock-only helpers; Show Desktop is a shell action.
 //! User-created widgets are loaded dynamically and are not part of these built-in counts.
@@ -24,6 +24,7 @@
 #![allow(unused_imports)]
 
 pub mod ai_flyout;
+pub mod awake;
 pub mod catalog_ops;
 pub mod custom_widgets;
 pub mod focus_break;
@@ -93,6 +94,8 @@ use crate::ui::flyout::{
 use crate::ui::menu::BorderStyle;
 use telemetry::{BluetoothBatteryDevice, BluetoothDeviceKind};
 
+#[allow(unused_imports)]
+pub use awake::CaffeineMood;
 #[allow(unused_imports)]
 pub use catalog_ops::{
     AUDIO_WHEEL_VOLUME_SETTING, MEDIA_HIDE_WHEN_IDLE_SETTING, MEDIA_PLAYER_FLYOUT_SETTING,

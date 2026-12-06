@@ -381,3 +381,24 @@ fn dock_display_placement_keeps_the_widget_on_one_taskbar() {
         r"\\.\DISPLAY2"
     ));
 }
+
+#[test]
+fn awake_widget_places_and_orders_like_other_island_widgets() {
+    let mut placements = HashMap::new();
+    placements.insert("awake".to_owned(), "DISPLAY2".to_owned());
+    assert!(is_assigned_to_display(&placements, "Awake", "display2"));
+    assert!(!is_assigned_to_display(&placements, "Awake", "DISPLAY1"));
+
+    let available = vec!["Clock".to_owned(), "Awake".to_owned(), "Media".to_owned()];
+    let ordered = order_widgets(
+        &available,
+        None,
+        Some(&["awake".to_owned()]),
+        &["Media", "Clock", "Awake"],
+    );
+    assert_eq!(ordered, vec!["Awake", "Media", "Clock"]);
+    assert_eq!(
+        move_widget(&ordered, "Awake", 1),
+        vec!["Media", "Awake", "Clock"]
+    );
+}

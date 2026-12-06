@@ -112,6 +112,8 @@ fn new_runtime_rows_are_searchable() {
         "FocusMinutes",
         "FocusBreakMinutes",
         "FocusSessions",
+        "AwakeKeepDisplay",
+        "AwakeDefaultMinutes",
         "AiUsageRingLabel",
         "WindowPickerTitle",
         "ShowSearchButton",

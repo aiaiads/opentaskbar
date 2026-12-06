@@ -803,6 +803,15 @@ impl WidgetRuntime {
             "keyboard" => WidgetChipSpec::Keyboard {
                 code: self.current_keyboard_code(),
             },
+            "awake" => {
+                let snapshot = self.awake.snapshot(settings, Instant::now());
+                WidgetChipSpec::Awake {
+                    mood: snapshot.mood,
+                    label: loc::t("AwakeChipLabel"),
+                    remaining: awake::remaining_label(&snapshot),
+                    keep_display: snapshot.keep_display,
+                }
+            }
             "screenshot" => WidgetChipSpec::Icon {
                 icon: widget_icons::resolve_widget_icon(
                     id,
@@ -1042,6 +1051,14 @@ impl WidgetRuntime {
                     )
                 }
             }
+            "awake" => {
+                let snapshot = self.awake.snapshot(settings, Instant::now());
+                format!(
+                    "{} · {}",
+                    loc::t("WidgetAwake"),
+                    awake::status_badge(&snapshot)
+                )
+            }
             "keyboard" => loc::t_fmt("KeyboardLayoutTooltip", &[&self.current_keyboard_code()]),
             "storage" => self
                 .poll_snapshot
@@ -1249,9 +1266,8 @@ impl WidgetRuntime {
                 DirectClickOutcome::Handled
             }
             "clock" | "audio" | "weather" | "dayprogress" | "stats" | "netspeed" | "storage"
-            | "keyboard" | "stacks" | "groups" | "clipboard" | "shelf" | "todo" | "prayer" => {
-                DirectClickOutcome::OpenFlyout
-            }
+            | "keyboard" | "stacks" | "groups" | "clipboard" | "shelf" | "todo" | "prayer"
+            | "awake" => DirectClickOutcome::OpenFlyout,
             _ => DirectClickOutcome::Handled,
         }
     }
@@ -1317,6 +1333,11 @@ impl WidgetRuntime {
                 true
             }
             "prayer" => self.request_prayer_manual_refresh(settings),
+            "awake" => {
+                self.awake.toggle(settings, Instant::now());
+                self.tooltip_text = None;
+                true
+            }
             _ => false,
         }
     }

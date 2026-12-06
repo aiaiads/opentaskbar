@@ -568,7 +568,7 @@ pub fn is_retired_ai_provider_widget(id: &str) -> bool {
 }
 
 /// All `DockWidgetService` IDs, including the hidden legacy aliases `Date` and `ShowDesktop`.
-pub const SUPPORTED_WIDGET_IDS: [&str; 35] = [
+pub const SUPPORTED_WIDGET_IDS: [&str; 36] = [
     "Clock",
     "Prayer",
     "Weather",
@@ -594,6 +594,7 @@ pub const SUPPORTED_WIDGET_IDS: [&str; 35] = [
     "QuickSettings",
     "KeyboardLayout",
     "Focus",
+    "Awake",
     "Screenshot",
     "DevResend",
     "DevLinear",
@@ -994,6 +995,11 @@ pub struct DockSettings {
     pub focus_minutes: i32,
     pub focus_break_minutes: i32,
     pub focus_sessions: i32,
+    /// Keep Awake: also hold the display on (`ES_DISPLAY_REQUIRED`) while a session runs.
+    pub awake_keep_display: bool,
+    /// Keep Awake duration used by the chip middle-click and the primary flyout action.
+    /// `0` means indefinite; any other value must be one of [`AWAKE_DURATION_PRESETS`].
+    pub awake_default_minutes: u32,
     pub start_action: StartButtonAction,
     pub start_placement: StartButtonPlacement,
     pub start_widget_index: i32,
@@ -1225,6 +1231,8 @@ impl Default for DockSettings {
             focus_minutes: 25,
             focus_break_minutes: 5,
             focus_sessions: 4,
+            awake_keep_display: true,
+            awake_default_minutes: AWAKE_DEFAULT_MINUTES,
             start_action: StartButtonAction::WindowsStart,
             start_placement: StartButtonPlacement::Start,
             start_widget_index: 0,
