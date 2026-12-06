@@ -37,7 +37,7 @@ use crate::widgets::{
 };
 pub use crate::widgets::telemetry::MarketTrend;
 
-/// Active atmospheric scene behind the Dynamic Island Weather, Clock or Prayer page.
+/// Active atmospheric scene behind the Dynamic Island Weather, Clock, Prayer or Privacy page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AtmosphereScene {
     Weather {
@@ -61,12 +61,17 @@ pub enum AtmosphereScene {
     Calendar {
         mood: crate::widgets::telemetry::CalendarMood,
     },
+    /// Static studio-hardware privacy guard backdrop: drawn once per `(mood, size, theme)`
+    /// and reused with zero idle animation timer burn.
+    Privacy {
+        mood: crate::widgets::telemetry::PrivacyMood,
+    },
 }
 
 impl AtmosphereScene {
     /// Whether the scene needs the periodic animation timer and per-frame redraws.
-    /// Weather and Clock keep their existing animation; Prayer and Calendar are static
-    /// scenes drawn once per (state, size, theme) and reused so they never burn idle
+    /// Weather and Clock keep their existing animation; Prayer, Caffeine, Calendar and Privacy
+    /// are static scenes drawn once per (state, size, theme) and reused so they never burn idle
     /// GPU/CPU on redraws.
     pub fn is_animated(&self) -> bool {
         !matches!(
@@ -74,6 +79,7 @@ impl AtmosphereScene {
             AtmosphereScene::Prayer { .. }
                 | AtmosphereScene::Caffeine { .. }
                 | AtmosphereScene::Calendar { .. }
+                | AtmosphereScene::Privacy { .. }
         )
     }
 }
@@ -187,6 +193,7 @@ impl AnalyticsAtmosphereKind {
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum SurfaceAtmosphere {
     Prayer(crate::widgets::telemetry::PrayerPeriod),
+    Privacy(crate::widgets::telemetry::PrivacyMood),
     Clock(SkyTime),
     Weather(WeatherKind, SkyTime),
     WorldClock {
@@ -227,6 +234,7 @@ pub enum SurfaceAtmosphere {
         rgb: (u8, u8, u8),
     },
     Calendar(crate::widgets::telemetry::CalendarMood),
+    Privacy(crate::widgets::telemetry::PrivacyMood),
 }
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
@@ -283,6 +291,7 @@ impl SurfaceAtmosphere {
             Self::Finance { brand, mood } => return finance_palette(brand, mood, dark),
             Self::Analytics(kind) => return analytics_ambient_palette(kind, dark),
             Self::Calendar(mood) => return calendar_ambient_palette(mood, dark),
+            Self::Privacy(mood) => return privacy_ambient_palette(mood, dark),
             Self::Clock(time) => clock_sky_palette(time.minutes()),
             Self::ColorSwatch { rgb } => {
                 // The entire wash morphs to the exact picked color; the derived
@@ -937,6 +946,61 @@ pub fn calendar_ambient_palette(
     }
 }
 
+/// Studio-hardware three-stop mesh palette and accent for the Mic Mute & Privacy Guard
+/// moods across Dark and Light theme families. Every stop is tuned to maintain WCAG AA
+/// contrast (>= 4.5:1) against [`SurfaceAtmosphere::ink`] both raw and composited over
+/// translucent glass or solid chrome.
+#[must_use]
+pub fn privacy_ambient_palette(
+    mood: crate::widgets::telemetry::PrivacyMood,
+    dark_family: bool,
+) -> AmbientPalette {
+    use crate::widgets::telemetry::PrivacyMood;
+    if dark_family {
+        match mood {
+            // Deep emerald-obsidian studio shield (`#052c22 -> #047857 -> #087f5b`, `#34d399` accent).
+            PrivacyMood::Muted => AmbientPalette {
+                colors: [(0x05, 0x2c, 0x22), (0x04, 0x78, 0x57), (0x08, 0x7f, 0x5b)],
+                accent: (0x34, 0xd3, 0x99),
+                is_monochrome: false,
+            },
+            // Broadcast ON-AIR crimson-scarlet (`#3b0712 -> #be123c -> #d4224b`, `#fb7185` accent).
+            PrivacyMood::LiveActive => AmbientPalette {
+                colors: [(0x3b, 0x07, 0x12), (0xbe, 0x12, 0x3c), (0xd4, 0x22, 0x4b)],
+                accent: (0xfb, 0x71, 0x85),
+                is_monochrome: false,
+            },
+            // Midnight cobalt-steel standby (`#0e1a33 -> #1d4ed8 -> #0369a1`, `#38bdf8` accent).
+            PrivacyMood::ReadyStandby => AmbientPalette {
+                colors: [(0x0e, 0x1a, 0x33), (0x1d, 0x4e, 0xd8), (0x03, 0x69, 0xa1)],
+                accent: (0x38, 0xbd, 0xf8),
+                is_monochrome: false,
+            },
+        }
+    } else {
+        match mood {
+            // Crisp mint-jade paper lift with deep emerald studio rim.
+            PrivacyMood::Muted => AmbientPalette {
+                colors: [(0xd1, 0xfa, 0xe5), (0xa7, 0xf3, 0xd0), (0xec, 0xfd, 0xf5)],
+                accent: (0x04, 0x78, 0x57),
+                is_monochrome: false,
+            },
+            // Rose-blush alert wash with vivid crimson studio rim.
+            PrivacyMood::LiveActive => AmbientPalette {
+                colors: [(0xff, 0xe4, 0xe6), (0xfe, 0xcd, 0xd3), (0xff, 0xf1, 0xf2)],
+                accent: (0xbe, 0x12, 0x3c),
+                is_monochrome: false,
+            },
+            // Cool ice-blue wash with cobalt-steel rim.
+            PrivacyMood::ReadyStandby => AmbientPalette {
+                colors: [(0xe0, 0xf2, 0xfe), (0xba, 0xe6, 0xfd), (0xf0, 0xf9, 0xff)],
+                accent: (0x1d, 0x4e, 0xd8),
+                is_monochrome: false,
+            },
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Particle {
     x: f32,
@@ -1338,11 +1402,13 @@ impl IslandAtmosphereState {
                     self.meteor = None;
                 }
             }
-            // Prayer, Caffeine and Calendar skies are static: the early `is_animated` return above
-            // keeps these arms unreachable, but they stay explicit so the scene set stays exhaustive.
+            // Prayer, Caffeine, Calendar and Privacy skies are static: the early `is_animated`
+            // return above keeps these arms unreachable, but they stay explicit so the scene set
+            // stays exhaustive.
             AtmosphereScene::Prayer { .. }
             | AtmosphereScene::Caffeine { .. }
-            | AtmosphereScene::Calendar { .. } => {}
+            | AtmosphereScene::Calendar { .. }
+            | AtmosphereScene::Privacy { .. } => {}
         }
     }
 
@@ -1495,6 +1561,9 @@ impl IslandAtmosphereState {
                     }
                     AtmosphereScene::Calendar { mood } => {
                         draw_calendar_sky(dcomp, &dc, w, h, is_dark, mood)
+                    }
+                    AtmosphereScene::Privacy { mood } => {
+                        draw_privacy_studio(dcomp, &dc, w, h, is_dark, mood)
                     }
                 },
             }
@@ -2902,6 +2971,112 @@ unsafe fn draw_calendar_sky(
             0.22,
         );
         dc.SetTransform(&raw const previous);
+        res
+    }
+}
+
+/// Static studio-hardware Direct2D backdrop for Dynamic Island's Privacy Guard page.
+/// Drawn once per `(mood, size, theme)` and cached with zero idle animation timer burn.
+unsafe fn draw_privacy_studio(
+    dcomp: &DcompEngine,
+    dc: &ID2D1DeviceContext,
+    w: f32,
+    h: f32,
+    is_dark: bool,
+    mood: crate::widgets::telemetry::PrivacyMood,
+) -> Result<()> {
+    use crate::widgets::telemetry::PrivacyMood;
+    // SAFETY: `dc` is a live BeginDraw context owned by `render_surface`.
+    unsafe {
+        let compact = h < 80.0;
+        let pal = privacy_ambient_palette(mood, is_dark);
+        let cx = if compact { w - 26.0 } else { w - 52.0 };
+        let cy = h * 0.5;
+        let glow_r = if compact { 28.0 } else { 64.0 };
+
+        // Layered studio radial aura behind the hardware silhouette.
+        let peak = match mood {
+            PrivacyMood::LiveActive => {
+                if is_dark {
+                    0.34
+                } else {
+                    0.22
+                }
+            }
+            PrivacyMood::Muted => {
+                if is_dark {
+                    0.26
+                } else {
+                    0.18
+                }
+            }
+            PrivacyMood::ReadyStandby => {
+                if is_dark {
+                    0.22
+                } else {
+                    0.15
+                }
+            }
+        };
+        draw_radial_glow(
+            dc,
+            cx,
+            cy,
+            glow_r,
+            &[
+                D2D1_GRADIENT_STOP {
+                    position: 0.0,
+                    color: rgba(pal.accent.0, pal.accent.1, pal.accent.2, peak),
+                },
+                D2D1_GRADIENT_STOP {
+                    position: 0.55,
+                    color: rgba(pal.accent.0, pal.accent.1, pal.accent.2, peak * 0.35),
+                },
+                D2D1_GRADIENT_STOP {
+                    position: 1.0,
+                    color: rgba(pal.accent.0, pal.accent.1, pal.accent.2, 0.0),
+                },
+            ],
+        )?;
+
+        // Subtle horizontal acoustic horizon rail in expanded island cards.
+        if !compact {
+            draw_tapered_line(
+                dc,
+                w * 0.16,
+                w * 0.88,
+                h - 14.0,
+                1.1,
+                pal.accent,
+                if is_dark { 0.32 } else { 0.24 },
+            )?;
+        }
+
+        // Precision studio condenser mic + camera aperture iris vector motif.
+        let scale = if compact { 1.15 } else { 2.15 };
+        let mut prev = Matrix3x2::default();
+        dc.GetTransform(&raw mut prev);
+        let scaled = Matrix3x2 {
+            M11: prev.M11 * scale,
+            M12: prev.M12 * scale,
+            M21: prev.M21 * scale,
+            M22: prev.M22 * scale,
+            M31: prev.M31 + cx * prev.M11,
+            M32: prev.M32 + cy * prev.M22,
+        };
+        dc.SetTransform(&raw const scaled);
+        let rt: &windows::Win32::Graphics::Direct2D::ID2D1RenderTarget = dc;
+        let res = crate::dock::dcomp::draw_atmosphere_motif(
+            &dcomp.d2d_factory,
+            rt,
+            0.0,
+            0.0,
+            SurfaceAtmosphere::Privacy(mood),
+            pal,
+            is_dark,
+            0.26,
+        );
+        dc.SetTransform(&raw const prev);
         res
     }
 }

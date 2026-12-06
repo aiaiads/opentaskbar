@@ -171,6 +171,11 @@ pub struct WidgetRuntime {
     /// Accumulated mouse-wheel delta for brightness stepping (`120` = one configured step).
     pub(crate) brightness_wheel_remainder: i32,
     pub(crate) last_brightness_poll: Option<Instant>,
+    pub(crate) privacy_width: f32,
+    /// Cached hardware microphone + ConsentStore active mic/cam app snapshot (polled every ~2.5 s
+    /// strictly while the Privacy Guard widget is enabled).
+    pub(crate) privacy: telemetry::PrivacySnapshot,
+    pub(crate) privacy_last_poll: Option<Instant>,
     /// Rolling 10-sample throughput history (bytes/sec) for the NetSpeed sparkline chip.
     pub(crate) net_down_history: VecDeque<u64>,
     pub(crate) net_up_history: VecDeque<u64>,
@@ -397,6 +402,9 @@ impl WidgetRuntime {
             brightness_live_update: Arc::new(Mutex::new(None)),
             brightness_wheel_remainder: 0,
             last_brightness_poll: None,
+            privacy_width: 132.0,
+            privacy: telemetry::PrivacySnapshot::default(),
+            privacy_last_poll: None,
             net_down_history: VecDeque::new(),
             net_up_history: VecDeque::new(),
             net_session_since: None,

@@ -42,6 +42,9 @@ fn preview_width_for_spec(
                 resolve_widget_density(settings, "calendar") == WidgetDensityMode::Compact;
             widgets::calendar_width_dips(compact)
         }
+        WidgetChipSpec::Privacy { .. } => {
+            widgets::privacy_width_dips(widgets::privacy_compact(settings))
+        }
         WidgetChipSpec::SystemStats { columns } => {
             widgets::stats_width_dips(columns.len().clamp(1, 4) as u8)
         }
@@ -513,6 +516,23 @@ impl SettingsView {
                 "14:30 · Google Meet".clone_into(secondary);
                 *has_meeting_link = true;
             }
+            WidgetChipSpec::Privacy {
+                mood,
+                mic_present,
+                mic_muted,
+                mic_volume,
+                primary_label,
+                secondary_label,
+                ..
+            } if !*mic_present => {
+                sample = true;
+                *mood = crate::widgets::telemetry::PrivacyMood::Muted;
+                *mic_present = true;
+                *mic_muted = true;
+                *mic_volume = 78;
+                *primary_label = loc::t("PrivacyGuardStatusMuted");
+                *secondary_label = loc::t("PrivacyGuardChipSafe");
+            }
             _ => {}
         }
         if id == "gitstatus"
@@ -562,27 +582,31 @@ impl SettingsView {
                 | WidgetChipSpec::Prayer { .. }
                 | WidgetChipSpec::Markets { .. }
                 | WidgetChipSpec::Calendar { .. }
+                | WidgetChipSpec::Privacy { .. }
         )
         .then(crate::platform::win32::forced_window_colors)
         .flatten();
         let scene = spec.atmosphere();
         let sky = scene
             .filter(|_| {
-                (matches!(
-                    spec,
-                    WidgetChipSpec::Clock { .. }
-                        | WidgetChipSpec::WorldClock { .. }
-                        | WidgetChipSpec::Awake { .. }
-                        | WidgetChipSpec::Weather { .. }
-                        | WidgetChipSpec::Prayer { .. }
-                        | WidgetChipSpec::Markets { .. }
-                        | WidgetChipSpec::Calendar { .. }
-                ) && (!sample
-                    || matches!(
+                let is_privacy = matches!(spec, WidgetChipSpec::Privacy { .. });
+                let eligible = is_privacy
+                    || (matches!(
                         spec,
-                        WidgetChipSpec::Markets { .. } | WidgetChipSpec::Calendar { .. }
-                    )))
-                    && widget_surface.background != SurfaceBackground::None
+                        WidgetChipSpec::Clock { .. }
+                            | WidgetChipSpec::WorldClock { .. }
+                            | WidgetChipSpec::Awake { .. }
+                            | WidgetChipSpec::Weather { .. }
+                            | WidgetChipSpec::Prayer { .. }
+                            | WidgetChipSpec::Markets { .. }
+                            | WidgetChipSpec::Calendar { .. }
+                    ) && (!sample
+                        || matches!(
+                            spec,
+                            WidgetChipSpec::Markets { .. } | WidgetChipSpec::Calendar { .. }
+                        )));
+                eligible
+                    && (is_privacy || widget_surface.background != SurfaceBackground::None)
                     && system_colors.is_none()
             })
             .map(|scene| scene.palette(dark_sky));
@@ -1212,6 +1236,53 @@ impl SettingsView {
                             ),
                     )
                 }
+            }
+            WidgetChipSpec::Privacy {
+                mood,
+                primary_label,
+                secondary_label,
+                ..
+            } => {
+                let mood_pal =
+                    crate::dock::dynamic_island::SurfaceAtmosphere::Privacy(mood).palette(dark_sky);
+                let accent_rgba = crate::design::gpui_rgba(
+                    system_colors.map_or(mood_pal.accent, |(ink_rgb, _)| ink_rgb),
+                    0xff,
+                );
+                let glyph = match mood {
+                    crate::widgets::telemetry::PrivacyMood::Muted => "\u{EC54}",
+                    crate::widgets::telemetry::PrivacyMood::LiveActive
+                    | crate::widgets::telemetry::PrivacyMood::ReadyStandby => "\u{E720}",
+                };
+                let compact = chip_width < 106.0 || secondary_label.is_empty();
+                let mut row = hrow(7.0)
+                    .min_w_0()
+                    .child(icon_glyph(glyph, 13.0, accent_rgba));
+                if compact {
+                    row = row.child(
+                        txt_w(11.0, gpui::FontWeight::SEMIBOLD, fg, primary_label)
+                            .whitespace_nowrap()
+                            .overflow_hidden(),
+                    );
+                } else {
+                    row = row.child(
+                        vcol(0.0)
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .child(
+                                txt_w(11.0, gpui::FontWeight::SEMIBOLD, fg, primary_label)
+                                    .whitespace_nowrap()
+                                    .overflow_hidden(),
+                            )
+                            .child(
+                                txt(9.0, sub, secondary_label)
+                                    .whitespace_nowrap()
+                                    .overflow_hidden(),
+                            ),
+                    );
+                }
+                chip(row)
             }
             WidgetChipSpec::DayProgress {
                 ratio,

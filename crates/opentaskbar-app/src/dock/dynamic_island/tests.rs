@@ -1871,3 +1871,47 @@ mod finance_tests {
         }
     }
 }
+
+#[test]
+fn privacy_atmosphere_is_static_and_meets_wcag_aa_in_both_themes() {
+    use crate::widgets::{media_ambient::wcag_contrast_ratio, telemetry::PrivacyMood};
+    let over = |(r, g, b): crate::design::Rgb, (br, bg, bb): crate::design::Rgb, alpha: f32| {
+        let channel =
+            |fg: u8, bg: u8| (f32::from(fg) * alpha + f32::from(bg) * (1.0 - alpha)).round() as u8;
+        (channel(r, br), channel(g, bg), channel(b, bb))
+    };
+    for mood in [
+        PrivacyMood::Muted,
+        PrivacyMood::LiveActive,
+        PrivacyMood::ReadyStandby,
+    ] {
+        // Zero idle timer burn: Privacy scenes are static single-draw cached surfaces.
+        assert!(!AtmosphereScene::Privacy { mood }.is_animated());
+
+        for dark in [false, true] {
+            let ink = SurfaceAtmosphere::ink(dark);
+            let sky = SurfaceAtmosphere::Privacy(mood).palette(dark);
+            // Every raw gradient stop meets WCAG AA >= 4.5 against surface ink.
+            for stop in sky.colors {
+                assert!(
+                    wcag_contrast_ratio(ink, stop) >= 4.5,
+                    "raw Privacy({mood:?}) dark={dark} stop={stop:?} failed AA"
+                );
+            }
+            // Every composited glass wash over black/white wallpapers meets WCAG AA >= 4.5.
+            let base = SurfaceAtmosphere::glass_base(dark);
+            for wallpaper in [(0, 0, 0), (255, 255, 255)] {
+                let surface = over(base, wallpaper, SurfaceAtmosphere::GLASS_BASE_ALPHA);
+                for stop in sky.colors {
+                    for alpha in [0.0, 0.24, 0.34, 0.38, 0.42, 0.48] {
+                        let painted = over(stop, surface, alpha);
+                        assert!(
+                            wcag_contrast_ratio(ink, painted) >= 4.5,
+                            "composited Privacy({mood:?}) dark={dark} alpha={alpha} painted={painted:?} failed AA"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}

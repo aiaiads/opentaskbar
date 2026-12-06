@@ -289,6 +289,13 @@ pub unsafe extern "system" fn island_wnd_proc(
             state.handle_lbutton_up(loword_i16(lparam), hiword_i16(lparam));
             0
         }
+        WM_MBUTTONUP => {
+            if is_modal_flyout_active() || state.input_passthrough {
+                return 0;
+            }
+            state.handle_mbutton_up(loword_i16(lparam), hiword_i16(lparam));
+            0
+        }
         WM_RBUTTONUP => {
             if is_modal_flyout_active() {
                 return 0;

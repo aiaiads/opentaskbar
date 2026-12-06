@@ -95,6 +95,7 @@ const RULES: &[(&str, &[&str])] = &[
             "TodoDeleteConfirm",
             "FileDrop",
             "Markets",
+            "PrivacyGuard",
             "Developer",
             "Analytics",
             "Brightness",
@@ -200,6 +201,7 @@ mod tests {
         assert_eq!(path_for("TodoProgress"), "widgets.TodoProgress");
         assert_eq!(path_for("LocalWidgetRetry"), "widgets.LocalWidgetRetry");
         assert_eq!(path_for("EmailConsentTitle"), "widgets.EmailConsentTitle");
+        assert_eq!(category_for("PrivacyGuardHeroMuted"), "widgets");
         assert_eq!(category_for("DeveloperConfigure"), "widgets");
         assert_eq!(category_for("AnalyticsVisitors"), "widgets");
         assert_eq!(path_for("AnalyticsTrend"), "widgets.AnalyticsTrend");

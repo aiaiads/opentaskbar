@@ -204,6 +204,13 @@ impl SettingsView {
                         .into_any_element(),
                 ]
             }
+            "privacy" => vec![self.target_row(
+                "PrivacyGuardCompactMode",
+                t,
+                Some("\u{E720}"),
+                loc::t("PrivacyGuardCompactMode"),
+                self.widget_bool_switch("sw-privacy-compact", t, "PrivacyCompactMode", cx),
+            )],
             "clock" => vec![
                 self.target_row(
                     "ClockFormat24Hour",

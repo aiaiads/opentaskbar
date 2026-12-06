@@ -41,6 +41,7 @@ const EXPECTED_BUILTIN_CATALOG_WIDGETS: &[(&str, &str)] = &[
     ("media", "Media & Controls"),
     ("audio", "Media & Controls"),
     ("brightness", "Media & Controls"),
+    ("privacy", "Media & Controls"),
     ("quicksettings", "Media & Controls"),
     ("keyboard", "Media & Controls"),
     ("focus", "Productivity"),
@@ -2726,4 +2727,107 @@ fn analytics_flyouts_attach_brand_headers_and_structured_blocks() {
         block,
         FlyoutBlock::Hero { .. } | FlyoutBlock::MetricTiles(_) | FlyoutBlock::Chart { .. }
     )));
+}
+
+#[test]
+fn privacy_chip_flyout_and_island_reflect_all_three_studio_moods_and_no_mic() {
+    use crate::dock::dynamic_island::SurfaceAtmosphere;
+
+    let mut runtime = WidgetRuntime::default();
+    let mut settings = DockSettings::default();
+    settings.set_widget_enabled("privacy", true);
+    assert!(widget_has_flyout("privacy"));
+    assert_eq!(canonical_widget_id("Privacy"), "privacy");
+    assert_eq!(canonical_widget_id("micguard"), "privacy");
+    assert_eq!(
+        runtime.handle_direct_click("privacy", 24.0, 132.0, &mut settings),
+        DirectClickOutcome::OpenFlyout
+    );
+
+    // 1. Muted (Emerald Acoustic Lock)
+    runtime.privacy = telemetry::PrivacySnapshot {
+        mic_present: true,
+        mic_muted: true,
+        mic_volume: 85,
+        mic_device_name: Some("Shure MV7".to_owned()),
+        active_apps: Vec::new(),
+        mic_active_count: 0,
+        cam_active_count: 0,
+        mood: telemetry::PrivacyMood::Muted,
+    };
+    let muted_chip = runtime.chip_spec("privacy", &settings, true);
+    assert_eq!(
+        muted_chip.atmosphere(),
+        Some(SurfaceAtmosphere::Privacy(telemetry::PrivacyMood::Muted))
+    );
+    let muted_flyout = runtime.privacy_flyout(true);
+    assert_eq!(
+        muted_flyout.atmosphere,
+        Some(SurfaceAtmosphere::Privacy(telemetry::PrivacyMood::Muted))
+    );
+    assert!(muted_flyout.blocks.iter().any(|b| matches!(
+        b,
+        FlyoutBlock::ButtonBar(btns) if btns.iter().any(|(id, _, primary)| *id == 1 && *primary)
+    )));
+    assert!(muted_flyout.blocks.iter().any(|b| matches!(
+        b,
+        FlyoutBlock::Note(text) if text == &loc::t("PrivacyGuardNoActiveApps")
+    )));
+
+    // 2. LiveActive (ON-AIR Crimson) with deduplicated MIC + CAM app
+    runtime.privacy = telemetry::PrivacySnapshot {
+        mic_present: true,
+        mic_muted: false,
+        mic_volume: 92,
+        mic_device_name: Some("Shure MV7".to_owned()),
+        active_apps: vec![telemetry::PrivacyAppAccess {
+            name: "Discord".to_owned(),
+            key: "discord".to_owned(),
+            uses_mic: true,
+            uses_cam: true,
+            last_used_start: 1000,
+        }],
+        mic_active_count: 1,
+        cam_active_count: 1,
+        mood: telemetry::PrivacyMood::LiveActive,
+    };
+    let live_chip = runtime.chip_spec("privacy", &settings, true);
+    assert_eq!(
+        live_chip.atmosphere(),
+        Some(SurfaceAtmosphere::Privacy(
+            telemetry::PrivacyMood::LiveActive
+        ))
+    );
+    let live_flyout = runtime.privacy_flyout(true);
+    assert!(live_flyout.blocks.iter().any(|b| matches!(
+        b,
+        FlyoutBlock::GlyphStatRow { label, value, .. }
+            if label == "Discord" && value == &loc::t("PrivacyGuardBadgeMicCam")
+    )));
+    let island = runtime.island_detail_spec("privacy", &settings);
+    assert_eq!(island.widget_id, "privacy");
+    assert!(island.actions.iter().any(|a| a.id == "toggle_mic"));
+
+    // 3. NoMic graceful state (no crash, no mute button, Privacy Settings CTA remains)
+    runtime.privacy = telemetry::PrivacySnapshot::default();
+    let no_mic_flyout = runtime.privacy_flyout(false);
+    assert_eq!(
+        no_mic_flyout.atmosphere,
+        Some(SurfaceAtmosphere::Privacy(
+            telemetry::PrivacyMood::ReadyStandby
+        ))
+    );
+    assert!(!no_mic_flyout.blocks.iter().any(|b| matches!(
+        b,
+        FlyoutBlock::ButtonBar(btns) if btns.iter().any(|(id, _, _)| *id == 1)
+    )));
+
+    // 4. Disabling the widget releases cached privacy state cleanly
+    runtime.privacy.mic_present = true;
+    runtime.privacy.mic_muted = true;
+    runtime.release_disabled_widget_state(&settings);
+    settings.set_widget_enabled("privacy", false);
+    runtime.release_disabled_widget_state(&settings);
+    assert!(!runtime.privacy.mic_present);
+    assert_eq!(runtime.privacy.active_apps.len(), 0);
 }

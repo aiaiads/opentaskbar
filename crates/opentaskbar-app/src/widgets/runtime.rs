@@ -252,6 +252,7 @@ const REL_BRIGHTNESS: u64 = 1 << 17;
 const REL_SOCIAL_YOUTUBE: u64 = 1 << 18;
 const REL_MARKETS: u64 = 1 << 19;
 const REL_UPTIME: u64 = 1 << 20;
+const REL_PRIVACY: u64 = 1 << 21;
 
 impl WidgetRuntime {
     /// Monotonic seconds on the media timeline clock.
@@ -620,6 +621,7 @@ impl WidgetRuntime {
             (REL_SOCIAL_YOUTUBE, "social_youtube"),
             (REL_MARKETS, "markets"),
             (REL_UPTIME, "uptime"),
+            (REL_PRIVACY, "privacy"),
         ] {
             if settings.is_widget_enabled(id) {
                 mask |= bit;
@@ -852,6 +854,11 @@ impl WidgetRuntime {
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .reset();
+        }
+        if released & REL_PRIVACY != 0 {
+            self.privacy = telemetry::PrivacySnapshot::default();
+            self.privacy_last_poll = None;
+            self.privacy_width = privacy_width_dips(false);
         }
         if released & REL_AI_USAGE != 0 {
             if let Ok(mut cache) = self.ai_usage.lock() {
@@ -1122,6 +1129,7 @@ impl WidgetRuntime {
         let prayer_hours = setting_bool(settings, telemetry::PRAYER_COUNTDOWN_HOURS_SETTING, false);
         self.prayer_width = prayer_width_dips_for(prayer_compact, prayer_hours);
         self.brightness_width = brightness_width_dips(settings.brightness_show_percent());
+        self.privacy_width = privacy_width_dips(privacy_compact(settings));
         let netspeed_is_compact = netspeed_compact(settings);
         self.netspeed_width = netspeed_width_dips(netspeed_is_compact);
         let storage_primary_only = setting_bool(settings, "StorageCompactMode", false);
@@ -1197,6 +1205,14 @@ impl WidgetRuntime {
             self.last_brightness_poll = Some(now);
             self.brightness
                 .refresh_async(false, Some(self.brightness_live_notify_cb()));
+        }
+        if settings.is_widget_enabled("privacy")
+            && self
+                .privacy_last_poll
+                .is_none_or(|t| now.duration_since(t) >= Duration::from_millis(2500))
+        {
+            self.privacy = telemetry::poll_privacy_snapshot();
+            self.privacy_last_poll = Some(now);
         }
         if need_media {
             telemetry::refresh_media_session(&self.media_session, false);
@@ -1606,6 +1622,7 @@ impl WidgetRuntime {
             "clock" => self.clock_width,
             "weather" => self.weather_width,
             "prayer" => self.prayer_width,
+            "privacy" => self.privacy_width,
             "netspeed" => self.netspeed_width,
             "stats" => stats_width_dips(self.stats_col_count),
             "storage" => self.storage_width,
@@ -1639,6 +1656,7 @@ impl WidgetRuntime {
                         == WidgetDensityMode::Compact;
                 calendar_width_dips(compact)
             }
+            "privacy" => privacy_width_dips(privacy_compact(settings)),
             "netspeed" => netspeed_width_dips(netspeed_compact(settings)),
             "brightness" => brightness_width_dips(settings.brightness_show_percent()),
             "stats" => stats_width_dips(self.stats_col_count),
@@ -1825,6 +1843,38 @@ impl WidgetRuntime {
     /// Triggers a manual refresh of Binance + ER-API quotes, respecting the 15 s cooldown.
     pub fn request_markets_manual_refresh(&self) -> bool {
         telemetry::request_markets_refresh(&self.markets, true, &self.markets_live_update)
+    }
+
+    /// Current cached Privacy Guard mood for Dynamic Island atmospheric scenes.
+    pub fn privacy_mood(&self) -> telemetry::PrivacyMood {
+        self.privacy.mood
+    }
+
+    /// Immediately refreshes hardware microphone state and ConsentStore active apps.
+    pub fn refresh_privacy_now(&mut self) {
+        self.privacy = telemetry::poll_privacy_snapshot();
+        self.privacy_last_poll = Some(Instant::now());
+    }
+
+    /// Instant 1-click capture microphone mute/unmute toggle for the flyout button and
+    /// Dock / Dynamic Island middle-click. Gracefully no-ops when no capture device exists.
+    pub fn toggle_privacy_mic_mute(&mut self) -> bool {
+        if let Some((vol, muted)) = telemetry::toggle_privacy_mic_mute() {
+            self.privacy.mic_present = true;
+            self.privacy.mic_volume = vol;
+            self.privacy.mic_muted = muted;
+            self.privacy.recompute();
+            self.tooltip_text = None;
+            true
+        } else {
+            self.privacy.mic_present = false;
+            self.privacy.mic_muted = false;
+            self.privacy.mic_volume = 0;
+            self.privacy.mic_device_name = None;
+            self.privacy.recompute();
+            self.tooltip_text = None;
+            false
+        }
     }
 
     /// `AudioWidget` wheel handler: 120 delta = ±`step_pct`% with fractional remainder carried

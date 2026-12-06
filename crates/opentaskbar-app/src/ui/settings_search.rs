@@ -595,6 +595,13 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
             "markets finance crypto btc bitcoin eth ethereum fx forex usd try eur gold xau dolar euro altin doviz kripto borsa",
         ),
         (
+            "privacy",
+            "PrivacyGuardCompactMode",
+            "WidgetPrivacy",
+            "",
+            "privacy mic mute microphone camera webcam guard on air compact",
+        ),
+        (
             "stats",
             "Cpu",
             "StatsSettingsHeading",
