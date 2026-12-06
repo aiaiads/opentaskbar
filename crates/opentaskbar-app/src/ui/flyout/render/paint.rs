@@ -248,7 +248,8 @@ impl FlyoutState<'_> {
                         ..
                     } => {
                         let active = hovered_id.or(focused_id);
-                        if active == Some(*pin_id) {
+                        let is_tray_row = stop_id.is_some() || close_id.is_some();
+                        if active == Some(*pin_id) && is_tray_row {
                             Some(loc::t(if *pinned {
                                 "UnpinTrayIcon"
                             } else {
@@ -332,7 +333,7 @@ impl FlyoutState<'_> {
                         } else {
                             TextAlign::Left
                         };
-                        let right_limit = if right_meta.is_some() && !*centered {
+                        let right_limit = if right_meta.is_some() {
                             pad_f + content_wf - sf(68.0)
                         } else {
                             pad_f + content_wf
@@ -1171,7 +1172,7 @@ impl FlyoutState<'_> {
                         let right_edge = if let (Some(id), Some(lbl)) = (*action_id, action_label) {
                             let bw = sf(64.0);
                             let bl = pad_f + content_wf - bw;
-                            let hovered = hovered_id == Some(id);
+                            let hovered = hovered_id == Some(id) || focused_id == Some(id);
                             d2d.fill_rrect_bordered(
                                 bl,
                                 yf + sf(2.0),
@@ -1573,14 +1574,18 @@ impl FlyoutState<'_> {
                             );
                         }
                         if *connected {
+                            let connected_label = loc::t("QuickConnected");
+                            let label_w = d2d.measure_text_width(
+                                &connected_label,
+                                sf(11.0),
+                                DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                                false,
+                            );
+                            let label_l = (pad_f + content_wf - sf(8.0) - label_w - sf(4.0))
+                                .max(pad_f + content_wf * 0.45);
                             d2d.draw_text(
-                                &loc::t("QuickConnected"),
-                                d2d_rect(
-                                    pad_f + content_wf - sf(34.0),
-                                    yf,
-                                    pad_f + content_wf - sf(8.0),
-                                    yf + hf,
-                                ),
+                                &connected_label,
+                                d2d_rect(label_l, yf, pad_f + content_wf - sf(8.0), yf + hf),
                                 sf(11.0),
                                 DWRITE_FONT_WEIGHT_SEMI_BOLD,
                                 TextAlign::Right,
@@ -2415,15 +2420,24 @@ impl FlyoutState<'_> {
                             };
                             let py =
                                 |v: f32| plot_bot - (v / peak).clamp(0.0, 1.0) * (plot_h - sf(3.0));
-                            for i in 1..points.len() {
-                                d2d.draw_line(
-                                    px(i - 1),
-                                    py(points[i - 1]),
-                                    px(i),
-                                    py(points[i]),
+                            if points.len() == 1 {
+                                d2d.fill_circle(
+                                    pad_f + content_wf * 0.5,
+                                    py(points[0]),
+                                    sf(2.4).max(2.0),
                                     col,
-                                    sf(1.6).max(1.2),
                                 );
+                            } else {
+                                for i in 1..points.len() {
+                                    d2d.draw_line(
+                                        px(i - 1),
+                                        py(points[i - 1]),
+                                        px(i),
+                                        py(points[i]),
+                                        col,
+                                        sf(1.6).max(1.2),
+                                    );
+                                }
                             }
                         }
 
@@ -2495,6 +2509,21 @@ impl FlyoutState<'_> {
                             values.iter().copied().reduce(f32::min),
                             values.iter().copied().reduce(f32::max),
                         ) {
+                            let range_txt = format!("{min:.2} - {max:.2}");
+                            d2d.draw_text(
+                                &range_txt,
+                                d2d_rect(
+                                    pad_f + content_wf * 0.42,
+                                    yf,
+                                    pad_f + content_wf,
+                                    yf + sf(16.0),
+                                ),
+                                sf(10.0),
+                                DWRITE_FONT_WEIGHT_NORMAL,
+                                TextAlign::Right,
+                                muted_fg,
+                                true,
+                            );
                             let slot = content_wf / points.len().max(1) as f32;
                             let bar_w = (slot * 0.58).clamp(sf(2.0), sf(8.0));
                             let bars = d2d_rgba(*accent, 0.92);
@@ -2545,6 +2574,21 @@ impl FlyoutState<'_> {
                                 .map(|(_, high, _, _)| *high)
                                 .fold(f32::NEG_INFINITY, f32::max);
                             if min.is_finite() && max.is_finite() {
+                                let range_txt = format!("{min:.2} - {max:.2}");
+                                d2d.draw_text(
+                                    &range_txt,
+                                    d2d_rect(
+                                        pad_f + content_wf * 0.42,
+                                        yf,
+                                        pad_f + content_wf,
+                                        yf + sf(16.0),
+                                    ),
+                                    sf(10.0),
+                                    DWRITE_FONT_WEIGHT_NORMAL,
+                                    TextAlign::Right,
+                                    muted_fg,
+                                    true,
+                                );
                                 let span = (max - min).max(f32::EPSILON);
                                 let y_at = |value: f32| {
                                     plot_bot - ((value - min) / span).clamp(0.0, 1.0) * plot_h

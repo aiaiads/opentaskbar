@@ -875,11 +875,11 @@ impl WidgetRuntime {
                 accent: threshold_color(&pal, self.gpu_pct, pal.success),
             });
             if let Some(temp) = self.gpu_temp_c {
-                // Hysteresis-gated band: warning turns the bar amber, critical red.
+                // Higher GPU temperature is worse (`Usage` turns amber/red at high ratios);
+                // `Level` is for battery-style low-is-critical bars and would invert thermal state.
                 let tone = match self.gpu_thermal_state {
-                    2 => BarTone::Usage,
-                    1 => BarTone::Accent,
-                    _ => BarTone::Level,
+                    2 | 1 => BarTone::Usage,
+                    _ => BarTone::Accent,
                 };
                 blocks.push(FlyoutBlock::ProgressBar {
                     label: loc::t("GpuTemperature"),

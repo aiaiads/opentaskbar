@@ -76,7 +76,9 @@ impl SettingsView {
         let pal = crate::design::active_palette(is_dark);
         let c_rgba = |c: (u8, u8, u8), a: u8| rgba(crate::design::gpui_rgba(c, a));
         let widget_surface = ThemeManager::get_surface(SurfaceKind::Widget);
-        let chip_height = crate::dock::layout::size_profile(&self.settings).cell;
+        let dock_profile = crate::dock::layout::size_profile(&self.settings);
+        let chip_height = dock_profile.cell;
+        let fit_scale = crate::design::widget_fit_scale(dock_profile.shelf);
         let chip_radius = crate::dock::dcomp::preview_chip_radius(chip_height);
         let density = settings::widget_density_for(&self.settings, id).clamp(0.45, 1.35);
         let default_width =
@@ -378,22 +380,17 @@ impl SettingsView {
             "opentaskbar".clone_into(top);
             *bottom = loc::t("GitHubActivityWorkflowPassed");
         }
-        let chip_width = preview_width_for_spec(&spec, default_width, &self.settings, density);
-        let chip_width = if sample {
-            chip_width.max(match &spec {
-                WidgetChipSpec::Weather { .. }
-                | WidgetChipSpec::Storage { .. }
-                | WidgetChipSpec::AiOpenCode { .. } => 200.0,
-                WidgetChipSpec::Media { .. } => 176.0,
-                _ => 136.0,
-            })
-        } else {
-            chip_width
-        };
+        // Keep real compact/full widths and dock height fit scaling even for sample
+        // previews so Settings matches the actual dock chip geometry.
+        let chip_width = (preview_width_for_spec(&spec, default_width, &self.settings, density)
+            * fit_scale)
+            .round();
         let dark_sky = is_dark || widget_surface.background == SurfaceBackground::TrueBlack;
         let system_colors = matches!(
             spec,
-            WidgetChipSpec::Clock { .. } | WidgetChipSpec::Weather { .. }
+            WidgetChipSpec::Clock { .. }
+                | WidgetChipSpec::Weather { .. }
+                | WidgetChipSpec::Prayer { .. }
         )
         .then(crate::platform::win32::forced_window_colors)
         .flatten();
@@ -402,7 +399,9 @@ impl SettingsView {
             .filter(|_| {
                 matches!(
                     spec,
-                    WidgetChipSpec::Clock { .. } | WidgetChipSpec::Weather { .. }
+                    WidgetChipSpec::Clock { .. }
+                        | WidgetChipSpec::Weather { .. }
+                        | WidgetChipSpec::Prayer { .. }
                 ) && !sample
                     && widget_surface.background != SurfaceBackground::None
                     && system_colors.is_none()
@@ -506,6 +505,10 @@ impl SettingsView {
         };
         let txt = |sz: f32, col: u32, text: String| {
             div()
+                .min_w_0()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
                 .text_size(px(fonts::scaled_size(sz)))
                 .text_color(rgba(col))
                 .child(text)
@@ -529,16 +532,47 @@ impl SettingsView {
                 ..
             } => {
                 let show_weekday = !clock_weekday_is_redundant(&date, &weekday);
-                chip(
-                    hrow(7.0)
-                        .child(icon_glyph("\u{E823}", 13.0, sub))
-                        .child(txt_w(14.0, gpui::FontWeight::BOLD, fg, time))
-                        .child(
-                            vcol(0.0)
-                                .child(txt_w(10.0, gpui::FontWeight::SEMIBOLD, fg, date))
-                                .when(show_weekday, |col| col.child(txt(9.0, sub, weekday))),
-                        ),
-                )
+                let stacked = self.settings.clock_date_layout == settings::ClockDateLayout::Below
+                    || chip_width < 126.0;
+                if date.is_empty() {
+                    chip(
+                        hrow(6.0)
+                            .w_full()
+                            .justify_center()
+                            .when(chip_width >= 106.0, |row| {
+                                row.child(icon_glyph("\u{E823}", 13.0, sub))
+                            })
+                            .child(txt_w(14.0, gpui::FontWeight::BOLD, fg, time)),
+                    )
+                } else if stacked {
+                    chip(
+                        hrow(6.0)
+                            .when(chip_width >= 106.0, |row| {
+                                row.child(icon_glyph("\u{E823}", 13.0, sub))
+                            })
+                            .child(
+                                vcol(0.0)
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(txt_w(13.0, gpui::FontWeight::BOLD, fg, time))
+                                    .child(txt(9.5, sub, date)),
+                            ),
+                    )
+                } else {
+                    chip(
+                        hrow(6.0)
+                            .child(icon_glyph("\u{E823}", 13.0, sub))
+                            .child(txt_w(14.0, gpui::FontWeight::BOLD, fg, time))
+                            .child(vdiv())
+                            .child(
+                                vcol(0.0)
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(txt_w(10.0, gpui::FontWeight::SEMIBOLD, fg, date))
+                                    .when(show_weekday, |col| col.child(txt(9.0, sub, weekday))),
+                            ),
+                    )
+                }
             }
             WidgetChipSpec::Weather {
                 available,
@@ -630,25 +664,36 @@ impl SettingsView {
                 change,
                 change_positive,
                 status,
-                stale: _,
+                stale,
             } => {
-                let mut content =
-                    vcol(0.0).child(txt_w(10.0, gpui::FontWeight::SEMIBOLD, sub, pair));
+                let mut content = vcol(0.0).flex_1().min_w_0();
                 if let Some(rate) = rate {
-                    content = content.child(
-                        hrow(5.0)
-                            .child(txt_w(13.0, gpui::FontWeight::BOLD, fg, rate))
-                            .when_some(change, |row, change| {
-                                let color = if change_positive {
-                                    crate::design::gpui_rgba(pal.success, 0xff)
-                                } else {
-                                    crate::design::gpui_rgba(pal.warning, 0xff)
-                                };
-                                row.child(txt(9.0, color, change))
-                            }),
-                    );
+                    if chip_width < 104.0 {
+                        content = content.child(txt_w(13.0, gpui::FontWeight::BOLD, fg, rate));
+                    } else {
+                        let lower_detail = if stale { Some(status) } else { change };
+                        content = content
+                            .child(txt_w(10.0, gpui::FontWeight::SEMIBOLD, sub, pair))
+                            .child(
+                                hrow(5.0)
+                                    .min_w_0()
+                                    .child(txt_w(13.0, gpui::FontWeight::BOLD, fg, rate))
+                                    .when_some(lower_detail, |row, detail| {
+                                        let color = if stale {
+                                            crate::design::gpui_rgba(pal.warning, 0xff)
+                                        } else if change_positive {
+                                            crate::design::gpui_rgba(pal.success, 0xff)
+                                        } else {
+                                            crate::design::gpui_rgba(pal.danger, 0xff)
+                                        };
+                                        row.child(txt(9.0, color, detail))
+                                    }),
+                            );
+                    }
                 } else {
-                    content = content.child(txt(10.0, sub, status));
+                    content = content
+                        .child(txt_w(10.0, gpui::FontWeight::SEMIBOLD, sub, pair))
+                        .child(txt(10.0, sub, status));
                 }
                 chip(content)
             }
@@ -695,23 +740,27 @@ impl SettingsView {
                 let title = price
                     .as_ref()
                     .map_or_else(|| symbol.clone(), |price| format!("{symbol} {price}"));
-                let secondary = freshness.unwrap_or_else(|| status.clone());
-                let secondary_color = if stale {
-                    crate::design::gpui_rgba(pal.warning, 0xff)
-                } else {
-                    sub
-                };
-                let mut content = vcol(0.0)
-                    .child(txt_w(13.0, gpui::FontWeight::BOLD, fg, title))
-                    .child(txt(9.0, secondary_color, secondary));
-                if let Some(change) = change {
+                let (secondary, secondary_color) = if let Some(change) = change.filter(|_| !stale) {
                     let color = if change_positive {
                         crate::design::gpui_rgba(pal.success, 0xff)
                     } else {
                         crate::design::gpui_rgba(pal.danger, 0xff)
                     };
-                    content = content.child(txt(9.0, color, change));
-                }
+                    (change, color)
+                } else {
+                    let color = if stale {
+                        crate::design::gpui_rgba(pal.warning, 0xff)
+                    } else {
+                        sub
+                    };
+                    (freshness.unwrap_or_else(|| status.clone()), color)
+                };
+                // Keep 2 lines (matching native D2D chip) so text never clips vertically.
+                let content = vcol(0.0)
+                    .flex_1()
+                    .min_w_0()
+                    .child(txt_w(13.0, gpui::FontWeight::BOLD, fg, title))
+                    .child(txt(9.0, secondary_color, secondary));
                 chip(content)
             }
             WidgetChipSpec::Prayer {
@@ -725,6 +774,15 @@ impl SettingsView {
             } => {
                 if !available {
                     chip(txt(11.0, sub, status.clone().unwrap_or_default()))
+                } else if chip_width < 120.0 {
+                    // Compact single-line time layout matching native D2D (`paint.rs`).
+                    chip(
+                        hrow(6.0)
+                            .w_full()
+                            .justify_center()
+                            .child(icon_glyph("\u{E708}", 13.0, sub))
+                            .child(txt_w(12.0, gpui::FontWeight::BOLD, fg, next_time)),
+                    )
                 } else {
                     let primary = if next_name.is_empty() {
                         next_time.clone()
@@ -738,16 +796,8 @@ impl SettingsView {
                                 .flex_1()
                                 .min_w_0()
                                 .overflow_hidden()
-                                .child(
-                                    txt_w(11.0, gpui::FontWeight::SEMIBOLD, fg, primary)
-                                        .whitespace_nowrap()
-                                        .overflow_hidden(),
-                                )
-                                .child(
-                                    txt(9.0, sub, secondary)
-                                        .whitespace_nowrap()
-                                        .overflow_hidden(),
-                                ),
+                                .child(txt_w(11.0, gpui::FontWeight::SEMIBOLD, fg, primary))
+                                .child(txt(9.0, sub, secondary)),
                         ),
                     )
                 }
@@ -1047,26 +1097,30 @@ impl SettingsView {
                     .when(devices.is_empty(), |row| {
                         row.child(txt(11.0, sub, "—".to_owned()))
                     })
-                    .children(devices.into_iter().take(2).enumerate().map(
-                        |(i, (kind, pct, low, full))| {
-                            let val_col = if low {
-                                crate::design::gpui_rgba(pal.warning, 0xff)
-                            } else if full {
-                                0x34d399ff
-                            } else {
-                                fg
-                            };
-                            hrow(5.0)
-                                .when(i > 0, |el| el.child(vdiv()))
-                                .child(icon_glyph(kind.fluent_glyph(), 13.0, sub))
-                                .child(txt_w(
-                                    11.0,
-                                    gpui::FontWeight::SEMIBOLD,
-                                    val_col,
-                                    loc::t_fmt("OpacityPercent", &[&pct.to_string()]),
-                                ))
-                        },
-                    )),
+                    .children(
+                        devices
+                            .into_iter()
+                            .take(crate::widgets::BLUETOOTH_MAX_TILES)
+                            .enumerate()
+                            .map(|(i, (kind, pct, low, full))| {
+                                let val_col = if low {
+                                    crate::design::gpui_rgba(pal.warning, 0xff)
+                                } else if full {
+                                    0x34d399ff
+                                } else {
+                                    fg
+                                };
+                                hrow(5.0)
+                                    .when(i > 0, |el| el.child(vdiv()))
+                                    .child(icon_glyph(kind.fluent_glyph(), 13.0, sub))
+                                    .child(txt_w(
+                                        11.0,
+                                        gpui::FontWeight::SEMIBOLD,
+                                        val_col,
+                                        loc::t_fmt("OpacityPercent", &[&pct.to_string()]),
+                                    ))
+                            }),
+                    ),
             ),
             WidgetChipSpec::Storage { drives } => {
                 let shown = drives.len().min(3);
@@ -1078,7 +1132,7 @@ impl SettingsView {
                             .child("—"),
                     )
                 } else {
-                    let gap = 9.0;
+                    let gap = 8.0;
                     let segment_width =
                         ((chip_width - 16.0 - gap * (shown.saturating_sub(1) as f32))
                             / shown as f32)
@@ -1125,7 +1179,9 @@ impl SettingsView {
                                                 pct_label,
                                             )),
                                     )
-                                    .child(txt(9.0, sub, capacity).w_full().overflow_hidden());
+                                    .when(!capacity.is_empty(), |seg| {
+                                        seg.child(txt(9.0, sub, capacity).w_full())
+                                    });
                                 if let Some(ratio) = ratio {
                                     segment = segment.child(storage_bar(
                                         ratio,
@@ -1598,6 +1654,8 @@ impl SettingsView {
                 };
                 chip(
                     div()
+                        .w_full()
+                        .h_full()
                         .flex()
                         .items_center()
                         .justify_center()
