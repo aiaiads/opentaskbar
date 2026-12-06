@@ -985,6 +985,8 @@
     "WidgetFinGumroad": "Gumroad",
     "WidgetFinDodo": "Dodo Payments",
     "WidgetFinShopify": "Shopify",
+    "FinanceSetupNeeded": "Instellen vereist",
+    "FinanceRateLimitStatus": "Aanvraaglimiet bereikt",
     "FinanceConfigure": "Instellen in Instellingen",
     "FinanceAccessDenied": "Controleer je API-sleutel en rechten",
     "FinanceRateLimited": "Limiet bereikt, later opnieuw",

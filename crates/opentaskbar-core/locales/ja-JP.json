@@ -985,6 +985,8 @@
     "WidgetFinGumroad": "Gumroad",
     "WidgetFinDodo": "Dodo Payments",
     "WidgetFinShopify": "Shopify",
+    "FinanceSetupNeeded": "設定が必要",
+    "FinanceRateLimitStatus": "リクエスト制限中",
     "FinanceConfigure": "設定で構成",
     "FinanceAccessDenied": "APIキーと権限を確認してください",
     "FinanceRateLimited": "レート制限中です。後で再試行します",

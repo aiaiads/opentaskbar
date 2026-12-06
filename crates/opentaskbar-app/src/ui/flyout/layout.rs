@@ -451,6 +451,14 @@ pub fn audio_slider_section_height_px(compact: bool, dpi: f32) -> i32 {
     }
 }
 
+pub(crate) fn metric_tile_columns(tile_count: usize, dpi: f32, content_w: i32) -> usize {
+    if tile_count == 3 && content_w >= (310.0 * dpi).round() as i32 {
+        3
+    } else {
+        2
+    }
+}
+
 #[must_use]
 pub fn block_height_px_for_width(block: &FlyoutBlock, dpi: f32, content_w: i32) -> i32 {
     let s = |v: f32| (v * dpi).round() as i32;
@@ -465,7 +473,10 @@ pub fn block_height_px_for_width(block: &FlyoutBlock, dpi: f32, content_w: i32) 
             audio_slider_section_height_px(*compact, dpi)
         }
         FlyoutBlock::MetricTiles(tiles) => {
-            let rows = tiles.len().div_ceil(2) as i32;
+            let rows = tiles
+                .len()
+                .div_ceil(metric_tile_columns(tiles.len(), dpi, content_w))
+                as i32;
             rows * s(48.0) + (rows - 1).max(0) * s(8.0) + s(6.0)
         }
         FlyoutBlock::BadgeRow { .. } => s(38.0) + s(4.0),
@@ -657,11 +668,8 @@ pub fn layout_flyout(spec: &FlyoutSpec, width_px: i32, dpi: f32) -> (i32, i32, V
                     y += audio_slider_section_height_px(false, dpi);
                 }
             }
-            FlyoutBlock::MetricTiles(tiles) => {
-                let rows = tiles.len().div_ceil(2) as i32;
-                let tile_h = s(48.0);
-                let gap = s(8.0);
-                y += rows * tile_h + (rows - 1).max(0) * gap + s(6.0);
+            FlyoutBlock::MetricTiles(_) => {
+                y += block_height_px_for_width(block, dpi, content_w);
             }
             FlyoutBlock::BadgeRow { id, .. } => {
                 let h = s(38.0);

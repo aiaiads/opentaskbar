@@ -5,11 +5,12 @@ use opentaskbar_core::i18n as loc;
 use opentaskbar_core::settings::DockSettings;
 
 use crate::design::{self, Rgb, brand_paths};
+use crate::dock::dynamic_island::{FinanceMomentum, SurfaceAtmosphere};
 use crate::platform::pins;
 use crate::ui::flyout::{BarTone, FlyoutBlock, FlyoutSpec};
 use crate::widgets::telemetry::{
-    self, FINANCE_DAILY_SERIES_DAYS, FinanceError, FinanceProviderMetrics, FinanceProviderSnapshot,
-    FinanceWidget, TotalRevenueSummary,
+    self, FINANCE_DAILY_SERIES_DAYS, FinanceError, FinanceProviderSnapshot, FinanceWidget,
+    TotalRevenueSummary,
 };
 use crate::widgets::{
     IslandDetailAction, IslandDetailRow, IslandDetailSpec, WidgetChipSpec, WidgetIcon,
@@ -504,80 +505,137 @@ fn daily_breakdown_rows(
     rows
 }
 
-fn chart_points(daily: &[f64; FINANCE_DAILY_SERIES_DAYS]) -> Vec<f32> {
-    daily.iter().map(|&v| v.max(0.0) as f32).collect()
+fn finance_momentum(daily: Option<&[f64; FINANCE_DAILY_SERIES_DAYS]>) -> FinanceMomentum {
+    let Some(daily) = daily else {
+        return FinanceMomentum::Setup;
+    };
+    let (prior, recent) = daily.split_at(FINANCE_DAILY_SERIES_DAYS / 2);
+    let delta = recent.iter().sum::<f64>() - prior.iter().sum::<f64>();
+    // Compare adjacent seven-day periods, ignoring sub-cent rounding differences.
+    if delta >= 0.01 {
+        FinanceMomentum::Growing
+    } else if delta <= -0.01 {
+        FinanceMomentum::Declining
+    } else {
+        FinanceMomentum::Steady
+    }
+}
+
+fn finance_flyout(
+    widget: FinanceWidget,
+    mood: FinanceMomentum,
+    status: String,
+    is_dark: bool,
+) -> FlyoutSpec {
+    let glyph = match widget {
+        FinanceWidget::TotalRevenue => 0xE9D9,
+        _ => 0xE8C7,
+    };
+    FlyoutSpec {
+        atmosphere: Some(SurfaceAtmosphere::Finance {
+            brand: widget,
+            mood,
+        }),
+        // HeroHeader owns both pieces of header text.
+        title: String::new(),
+        subtitle: None,
+        width_dips: 360.0,
+        blocks: vec![FlyoutBlock::HeroHeader {
+            glyph,
+            glyph_color: ai_provider_color_for_theme(widget.id(), is_dark),
+            title: widget_name(widget.id()),
+            subtitle: Some(loc::t("WidgetCategoryFinance")),
+            right_value: Some(status),
+        }],
+    }
+}
+
+fn finance_hero(amount: Option<f64>, currency: &str, right_meta: Option<String>) -> FlyoutBlock {
+    FlyoutBlock::Hero {
+        value: amount.map_or_else(
+            || "\u{2014}".to_owned(),
+            |v| format_money_exact(v, currency),
+        ),
+        caption: Some(loc::t("FinanceNet30d")),
+        centered: false,
+        large: true,
+        right_meta,
+    }
+}
+
+fn finance_tile_money(label: &str, amount: Option<f64>, currency: &str) -> (String, String) {
+    (
+        loc::t(label),
+        amount.map_or_else(
+            || "\u{2014}".to_owned(),
+            |v| format_money_exact(v, currency),
+        ),
+    )
+}
+
+fn finance_chart(
+    spec: &FlyoutSpec,
+    daily: &[f64; FINANCE_DAILY_SERIES_DAYS],
+    is_dark: bool,
+) -> FlyoutBlock {
+    FlyoutBlock::Chart {
+        label: loc::t("FinanceTrend14d"),
+        series: vec![(
+            loc::t("FinanceNet14d"),
+            daily.iter().map(|&v| v as f32).collect(),
+        )],
+        accent: spec.atmosphere.map_or_else(
+            || design::active_palette(is_dark).widget_accent,
+            |scene| scene.palette(is_dark).accent,
+        ),
+    }
 }
 
 fn build_total_revenue_flyout(summary: &TotalRevenueSummary, is_dark: bool) -> FlyoutSpec {
-    let pal = design::active_palette(is_dark);
-    let accent = ai_provider_color_for_theme(FinanceWidget::TotalRevenue.id(), is_dark);
-    let title = widget_name(FinanceWidget::TotalRevenue.id());
-
-    let (status_label, status_color) = if summary.configured_count == 0 {
-        (loc::t("FinanceConfigure"), pal.text_secondary)
-    } else if summary.any_loading && summary.connected_count == 0 {
-        (loc::t("AiUsageStatusLoading"), pal.widget_blue)
+    let configured = summary.configured_count > 0;
+    let connected = configured && summary.connected_count > 0;
+    let status_key = if !configured {
+        "FinanceSetupNeeded"
+    } else if summary.all_rate_limited {
+        "FinanceRateLimitStatus"
+    } else if !connected && summary.any_loading {
+        "AiUsageStatusLoading"
+    } else if !connected {
+        "AiUsageStatusUnavailable"
     } else if summary.any_stale {
-        (loc::t("FinanceCached"), pal.warning)
-    } else if summary.connected_count > 0 {
-        (loc::t("FinanceLive"), pal.success)
+        "FinanceCached"
     } else {
-        (loc::t("SystemDataUnavailable"), pal.warning)
+        "FinanceLive"
     };
-
-    let mut blocks = vec![FlyoutBlock::StatusHeader {
-        title: title.clone(),
-        status_label,
-        status_color,
-        action_id: Some(2),
-        action_label: Some(loc::t("FinanceConfigure")),
-    }];
-
-    if summary.configured_count == 0 {
-        blocks.push(FlyoutBlock::Note(loc::t("FinanceNoProvidersConnected")));
-        blocks.push(FlyoutBlock::StatRow {
-            label: loc::t("FinanceMonthlyGoal"),
-            value: format_money_exact(summary.goal_usd, "USD"),
-        });
-        blocks.push(FlyoutBlock::Separator);
-        blocks.push(FlyoutBlock::ButtonBar(vec![(
-            2,
-            loc::t("FinanceConfigure"),
-            true,
-        )]));
-        return FlyoutSpec {
-            atmosphere: None,
-            title,
-            subtitle: None,
-            width_dips: 336.0,
-            blocks,
-        };
-    }
-
-    blocks.push(FlyoutBlock::Hero {
-        value: format_money_exact(summary.total_net_30d, "USD"),
-        caption: Some(loc::t("FinanceNet30d")),
-        centered: false,
-        large: false,
-        right_meta: Some(format_percent(summary.goal_pct.round() as u32)),
-    });
-
-    blocks.push(FlyoutBlock::MetricTiles(vec![
-        (
-            loc::t("FinanceMonthlyGoal"),
-            format_money_exact(summary.goal_usd, "USD"),
-        ),
+    let mood = finance_momentum((connected && !summary.any_stale).then_some(&summary.daily_14d));
+    let mut spec = finance_flyout(
+        FinanceWidget::TotalRevenue,
+        mood,
+        loc::t(status_key),
+        is_dark,
+    );
+    spec.blocks.push(finance_hero(
+        connected.then_some(summary.total_net_30d),
+        "USD",
+        connected.then(|| format_percent(summary.goal_pct.round() as u32)),
+    ));
+    spec.blocks.push(FlyoutBlock::MetricTiles(vec![
+        if connected {
+            finance_tile_money("FinanceNet14d", Some(summary.total_net_14d), "USD")
+        } else {
+            finance_tile_money("FinanceMonthlyGoal", Some(summary.goal_usd), "USD")
+        },
         (
             loc::t("FinanceMonthPace"),
-            format!(
-                "{} ({})",
-                format_percent(summary.month_pace_pct.round() as u32),
-                format_money_compact(summary.projected_month_usd, "USD")
-            ),
-        ),
-        (
-            loc::t("FinanceNet14d"),
-            format_money_exact(summary.total_net_14d, "USD"),
+            if connected {
+                format!(
+                    "{} ({})",
+                    format_percent(summary.month_pace_pct.round() as u32),
+                    format_money_compact(summary.projected_month_usd, "USD"),
+                )
+            } else {
+                "\u{2014}".to_owned()
+            },
         ),
         (
             loc::t("FinanceConnectedProviders"),
@@ -585,177 +643,124 @@ fn build_total_revenue_flyout(summary: &TotalRevenueSummary, is_dark: bool) -> F
         ),
     ]));
 
-    blocks.push(FlyoutBlock::ProgressBar {
-        label: loc::t("FinanceGoalProgress"),
-        value_text: format!(
-            "{} / {}",
-            format_money_compact(summary.total_net_30d, "USD"),
-            format_money_compact(summary.goal_usd, "USD")
-        ),
-        ratio: summary.goal_ratio,
-        tone: BarTone::Level,
-    });
-
-    if !summary.breakdown.is_empty() {
-        blocks.push(FlyoutBlock::Separator);
-        blocks.push(FlyoutBlock::Note(loc::t("FinanceProviderBreakdown")));
-        let denom = summary.total_net_30d.max(0.01);
-        for (prov, amount, _, stale) in &summary.breakdown {
-            let share = (*amount / denom).clamp(0.0, 1.0) as f32;
-            let share_pct = format_percent((share * 100.0).round() as u32);
-            let value_text = if *stale {
-                format!(
-                    "{} · {} ({})",
-                    format_money_exact(*amount, "USD"),
-                    share_pct,
-                    loc::t("FinanceCached")
-                )
-            } else {
-                format!("{} · {share_pct}", format_money_exact(*amount, "USD"))
-            };
-            blocks.push(FlyoutBlock::ProgressBar {
-                label: widget_name(prov.id()),
+    if connected {
+        spec.blocks.push(FlyoutBlock::ProgressBar {
+            label: loc::t("FinanceGoalProgress"),
+            value_text: format!(
+                "{} / {}",
+                format_money_compact(summary.total_net_30d, "USD"),
+                format_money_compact(summary.goal_usd, "USD"),
+            ),
+            ratio: summary.goal_ratio,
+            tone: BarTone::Level,
+        });
+        spec.blocks.push(FlyoutBlock::Separator);
+        spec.blocks
+            .push(FlyoutBlock::Note(loc::t("FinanceProviderBreakdown")));
+        // Divide positive contributions by their subtotal so refund-heavy providers
+        // cannot make the remaining providers' bars add up to more than 100%.
+        let positive_total: f64 = summary.breakdown.iter().map(|row| row.1.max(0.0)).sum();
+        for (provider, amount, _, stale) in &summary.breakdown {
+            let share = (amount.max(0.0) / positive_total.max(0.01)) as f32;
+            let mut value_text = format_money_exact(*amount, "USD");
+            if *stale {
+                value_text.push_str(" · ");
+                value_text.push_str(&loc::t("FinanceCached"));
+            }
+            spec.blocks.push(FlyoutBlock::ProgressBar {
+                label: widget_name(provider.id()),
                 value_text,
                 ratio: share,
                 tone: BarTone::Accent,
             });
         }
+        spec.blocks.push(FlyoutBlock::Separator);
+        spec.blocks
+            .push(finance_chart(&spec, &summary.daily_14d, is_dark));
+    } else if !configured {
+        spec.blocks
+            .push(FlyoutBlock::Note(loc::t("FinanceNoProvidersConnected")));
     }
 
-    blocks.push(FlyoutBlock::Separator);
-    blocks.push(FlyoutBlock::Chart {
-        label: loc::t("FinanceTrend14d"),
-        series: vec![(title.clone(), chart_points(&summary.daily_14d))],
-        accent,
-    });
-
-    blocks.push(FlyoutBlock::Separator);
-    blocks.push(FlyoutBlock::ButtonBar(vec![
-        (1, loc::t("AiUsageRefresh"), true),
-        (2, loc::t("FinanceConfigure"), false),
-    ]));
-
-    FlyoutSpec {
-        atmosphere: None,
-        title,
-        subtitle: None,
-        width_dips: 336.0,
-        blocks,
+    let mut buttons = vec![(2, loc::t("FinanceConfigure"), !configured)];
+    if configured {
+        buttons.insert(0, (1, loc::t("AiUsageRefresh"), true));
     }
+    spec.blocks.push(FlyoutBlock::Separator);
+    spec.blocks.push(FlyoutBlock::ButtonBar(buttons));
+    spec
 }
 
 fn build_provider_flyout(
     widget: FinanceWidget,
     configured: bool,
     snap: &FinanceProviderSnapshot,
-    accent: Rgb,
     is_dark: bool,
 ) -> FlyoutSpec {
-    let pal = design::active_palette(is_dark);
-    let title = widget_name(widget.id());
-
-    let (status_label, status_color) = if !configured {
-        (loc::t("FinanceConfigure"), pal.text_secondary)
-    } else if snap.loading && snap.metrics.is_none() {
-        (loc::t("AiUsageStatusLoading"), pal.widget_blue)
-    } else if let Some(err) = snap.error {
-        let color = if err == FinanceError::Unauthorized {
-            pal.danger
-        } else {
-            pal.warning
-        };
-        (finance_error_label(err), color)
+    let metrics = snap.metrics.as_ref().filter(|_| configured);
+    let status = if !configured {
+        "FinanceSetupNeeded"
+    } else if snap.error == Some(FinanceError::RateLimited) {
+        "FinanceRateLimitStatus"
     } else if snap.stale {
-        (loc::t("FinanceCached"), pal.warning)
-    } else if snap.metrics.is_some() {
-        (loc::t("FinanceLive"), pal.success)
-    } else {
-        (loc::t("SystemDataUnavailable"), pal.warning)
-    };
-
-    let mut blocks = vec![FlyoutBlock::StatusHeader {
-        title: title.clone(),
-        status_label,
-        status_color,
-        action_id: Some(2),
-        action_label: Some(loc::t("AiUsageOpenDashboard")),
-    }];
-
-    if !configured {
-        blocks.push(FlyoutBlock::Note(loc::t("FinancePollingHelp")));
-        blocks.push(FlyoutBlock::Separator);
-        blocks.push(FlyoutBlock::ButtonBar(vec![
-            (3, loc::t("FinanceConfigure"), true),
-            (2, loc::t("AiUsageOpenDashboard"), false),
-        ]));
-        return FlyoutSpec {
-            atmosphere: None,
-            title,
-            subtitle: None,
-            width_dips: 336.0,
-            blocks,
-        };
-    }
-
-    if let Some(m) = &snap.metrics {
-        let avg = m.net_14d / FINANCE_DAILY_SERIES_DAYS as f64;
-        blocks.push(FlyoutBlock::Hero {
-            value: format_money_exact(m.net_30d, &m.currency),
-            caption: Some(loc::t("FinanceNet30d")),
-            centered: false,
-            large: false,
-            right_meta: Some(m.currency.clone()),
-        });
-        blocks.push(FlyoutBlock::MetricTiles(vec![
-            (
-                loc::t("FinanceNet14d"),
-                format_money_exact(m.net_14d, &m.currency),
-            ),
-            (
-                loc::t("FinanceDailyAvg"),
-                format_money_exact(avg, &m.currency),
-            ),
-            (loc::t("FinanceTransactions"), m.tx_count_30d.to_string()),
-            (
-                loc::t("WidgetDetailStatus"),
-                if snap.stale {
-                    loc::t("FinanceCached")
-                } else {
-                    loc::t("FinanceLive")
-                },
-            ),
-        ]));
-        blocks.push(FlyoutBlock::Separator);
-        blocks.push(FlyoutBlock::Chart {
-            label: loc::t("FinanceTrend14d"),
-            series: vec![(title.clone(), chart_points(&m.daily_14d))],
-            accent,
-        });
-        blocks.push(FlyoutBlock::Separator);
-        blocks.push(FlyoutBlock::Note(loc::t("FinanceDailyBreakdown")));
-        blocks.extend(daily_breakdown_rows(&m.daily_14d, &m.currency));
+        "FinanceCached"
     } else if snap.loading {
-        blocks.push(FlyoutBlock::Note(loc::t("AiUsageStatusLoading")));
-    } else if let Some(err) = snap.error {
-        blocks.push(FlyoutBlock::Note(finance_error_label(err)));
+        "AiUsageStatusLoading"
+    } else if metrics.is_some() && snap.error.is_none() {
+        "FinanceLive"
     } else {
-        blocks.push(FlyoutBlock::Note(loc::t("SystemDataUnavailable")));
-    }
-
-    blocks.push(FlyoutBlock::Separator);
-    blocks.push(FlyoutBlock::ButtonBar(vec![
-        (1, loc::t("AiUsageRefresh"), true),
-        (2, loc::t("AiUsageOpenDashboard"), false),
-        (3, loc::t("FinanceConfigure"), false),
+        "AiUsageStatusUnavailable"
+    };
+    let mood = finance_momentum(
+        metrics
+            .filter(|_| snap.error.is_none() && !snap.stale)
+            .map(|m| &m.daily_14d),
+    );
+    let mut spec = finance_flyout(widget, mood, loc::t(status), is_dark);
+    let currency = metrics.map_or("", |m| m.currency.as_str());
+    spec.blocks.push(finance_hero(
+        metrics.map(|m| m.net_30d),
+        currency,
+        metrics.map(|m| m.currency.clone()),
+    ));
+    spec.blocks.push(FlyoutBlock::MetricTiles(vec![
+        finance_tile_money(
+            "FinanceToday",
+            metrics.map(|m| m.daily_14d[FINANCE_DAILY_SERIES_DAYS - 1]),
+            currency,
+        ),
+        finance_tile_money("FinanceNet14d", metrics.map(|m| m.net_14d), currency),
+        (
+            loc::t("FinanceTransactions"),
+            metrics.map_or_else(|| "\u{2014}".to_owned(), |m| m.tx_count_30d.to_string()),
+        ),
     ]));
-
-    FlyoutSpec {
-        atmosphere: None,
-        title,
-        subtitle: None,
-        width_dips: 336.0,
-        blocks,
+    if let Some(err) = snap.error.filter(|_| configured) {
+        spec.blocks
+            .push(FlyoutBlock::Note(finance_error_label(err)));
     }
+    if let Some(m) = metrics {
+        spec.blocks.push(FlyoutBlock::Separator);
+        spec.blocks
+            .push(finance_chart(&spec, &m.daily_14d, is_dark));
+        spec.blocks.push(FlyoutBlock::Separator);
+        spec.blocks
+            .push(FlyoutBlock::Note(loc::t("FinanceDailyBreakdown")));
+        spec.blocks
+            .extend(daily_breakdown_rows(&m.daily_14d, currency));
+    }
+    let mut buttons = vec![
+        (2, loc::t("AiUsageOpenDashboard"), false),
+        (3, loc::t("FinanceConfigure"), !configured),
+    ];
+    if configured {
+        buttons.insert(0, (1, loc::t("AiUsageRefresh"), true));
+    } else {
+        buttons.swap(0, 1);
+    }
+    spec.blocks.push(FlyoutBlock::Separator);
+    spec.blocks.push(FlyoutBlock::ButtonBar(buttons));
+    spec
 }
 
 /// Builds the click-to-open detail flyout spec for any of the 8 Finance widgets.
@@ -767,8 +772,7 @@ pub(crate) fn flyout(widget: FinanceWidget, settings: &DockSettings, is_dark: bo
     }
     let configured = widget.is_configured(settings);
     let snap = telemetry::finance_provider_snapshot(widget);
-    let accent = ai_provider_color_for_theme(widget.id(), is_dark);
-    build_provider_flyout(widget, configured, &snap, accent, is_dark)
+    build_provider_flyout(widget, configured, &snap, is_dark)
 }
 
 /// Handles a click inside a Finance widget flyout (`true` = close flyout, `false` = stay open & update).
@@ -801,6 +805,25 @@ pub(crate) fn handle_flyout_action(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::widgets::telemetry::FinanceProviderMetrics;
+
+    fn assert_hierarchy(spec: &FlyoutSpec, brand: FinanceWidget, mood: FinanceMomentum) {
+        assert_eq!(
+            spec.atmosphere,
+            Some(SurfaceAtmosphere::Finance { brand, mood })
+        );
+        assert!(matches!(
+            spec.blocks.as_slice(),
+            [
+                FlyoutBlock::HeroHeader { right_value: Some(_), .. },
+                FlyoutBlock::Hero { caption: Some(_), large: true, .. },
+                FlyoutBlock::MetricTiles(tiles),
+                ..,
+                FlyoutBlock::ButtonBar(_)
+            ] if tiles.len() == 3
+        ));
+        assert!(!crate::ui::flyout::live_tick_tag(brand.id()));
+    }
 
     #[test]
     fn money_formatting_handles_compact_and_exact_ranges() {
@@ -836,6 +859,7 @@ mod tests {
             ],
             any_loading: false,
             any_stale: false,
+            all_rate_limited: false,
         };
         let chip_spec = total_revenue_chip(&summary, true);
         match chip_spec {
@@ -853,18 +877,62 @@ mod tests {
             other => panic!("expected Custom chip, got {other:?}"),
         }
         let flyout_spec = build_total_revenue_flyout(&summary, true);
+        assert_hierarchy(
+            &flyout_spec,
+            FinanceWidget::TotalRevenue,
+            FinanceMomentum::Growing,
+        );
         assert!(
             flyout_spec
                 .blocks
                 .iter()
                 .any(|b| matches!(b, FlyoutBlock::Chart { series, .. } if series[0].1.len() == 14))
         );
-        assert!(
-            flyout_spec
-                .blocks
-                .iter()
-                .any(|b| matches!(b, FlyoutBlock::ProgressBar { .. }))
-        );
+        let breakdown: Vec<_> = flyout_spec
+            .blocks
+            .iter()
+            .filter_map(|block| match block {
+                FlyoutBlock::ProgressBar {
+                    label,
+                    ratio,
+                    tone: BarTone::Accent,
+                    ..
+                } => Some((label.as_str(), *ratio)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(breakdown, [("Stripe", 2.0 / 3.0), ("Polar", 1.0 / 3.0)]);
+
+        let unavailable = TotalRevenueSummary {
+            connected_count: 0,
+            breakdown: Vec::new(),
+            ..summary
+        };
+        for configured_count in [0, 2] {
+            let unavailable = TotalRevenueSummary {
+                configured_count,
+                all_rate_limited: configured_count > 0,
+                ..unavailable.clone()
+            };
+            let spec = build_total_revenue_flyout(&unavailable, false);
+            assert_hierarchy(&spec, FinanceWidget::TotalRevenue, FinanceMomentum::Setup);
+            let key = if configured_count == 0 {
+                "FinanceSetupNeeded"
+            } else {
+                "FinanceRateLimitStatus"
+            };
+            assert!(
+                matches!(&spec.blocks[0], FlyoutBlock::HeroHeader { right_value: Some(status), .. }
+                if *status == loc::t(key))
+            );
+            assert!(
+                matches!(&spec.blocks[1], FlyoutBlock::Hero { value, .. } if value == "\u{2014}")
+            );
+            assert!(!spec.blocks.iter().any(|block| matches!(
+                block,
+                FlyoutBlock::ProgressBar { .. } | FlyoutBlock::Chart { .. }
+            )));
+        }
     }
 
     #[test]
@@ -880,8 +948,8 @@ mod tests {
             }),
             ..Default::default()
         };
-        let spec =
-            build_provider_flyout(FinanceWidget::Stripe, true, &snap, (0x81, 0x8c, 0xf8), true);
+        let spec = build_provider_flyout(FinanceWidget::Stripe, true, &snap, true);
+        assert_hierarchy(&spec, FinanceWidget::Stripe, FinanceMomentum::Steady);
         assert!(
             spec.blocks
                 .iter()
@@ -893,5 +961,79 @@ mod tests {
             .filter(|b| matches!(b, FlyoutBlock::StatRow { .. }))
             .count();
         assert_eq!(stat_rows, 5);
+    }
+
+    #[test]
+    fn all_providers_react_to_recent_revenue_and_unavailable_snapshots() {
+        let mut daily = [5.0; FINANCE_DAILY_SERIES_DAYS];
+        daily[13] = -3.0;
+        let live = FinanceProviderSnapshot {
+            metrics: Some(FinanceProviderMetrics {
+                daily_14d: daily,
+                ..FinanceProviderMetrics::default()
+            }),
+            ..FinanceProviderSnapshot::default()
+        };
+        for widget in FinanceWidget::PROVIDERS {
+            let spec = build_provider_flyout(widget, true, &live, false);
+            assert_hierarchy(&spec, widget, FinanceMomentum::Declining);
+            assert!(spec.blocks.iter().any(|block|
+                matches!(block, FlyoutBlock::Chart { series, .. } if series[0].1[13] == -3.0)
+            ));
+
+            let unconfigured = build_provider_flyout(widget, false, &live, false);
+            assert_hierarchy(&unconfigured, widget, FinanceMomentum::Setup);
+            assert!(
+                matches!(&unconfigured.blocks[0], FlyoutBlock::HeroHeader { right_value: Some(status), .. }
+                if *status == loc::t("FinanceSetupNeeded"))
+            );
+            assert!(
+                matches!(&unconfigured.blocks[1], FlyoutBlock::Hero { value, .. } if value == "\u{2014}")
+            );
+            assert!(
+                !unconfigured
+                    .blocks
+                    .iter()
+                    .any(|block| matches!(block, FlyoutBlock::Chart { .. }))
+            );
+
+            let rate_limited = FinanceProviderSnapshot {
+                error: Some(FinanceError::RateLimited),
+                stale: true,
+                ..live.clone()
+            };
+            let cached = build_provider_flyout(widget, true, &rate_limited, true);
+            assert_hierarchy(&cached, widget, FinanceMomentum::Setup);
+            assert!(
+                matches!(&cached.blocks[0], FlyoutBlock::HeroHeader { right_value: Some(status), .. }
+                if *status == loc::t("FinanceRateLimitStatus"))
+            );
+            assert!(
+                cached
+                    .blocks
+                    .iter()
+                    .any(|block| matches!(block, FlyoutBlock::Chart { .. }))
+            );
+
+            let failed = FinanceProviderSnapshot {
+                error: Some(FinanceError::Unauthorized),
+                ..FinanceProviderSnapshot::default()
+            };
+            let offline = build_provider_flyout(widget, true, &failed, true);
+            assert_hierarchy(&offline, widget, FinanceMomentum::Setup);
+            assert!(
+                offline
+                    .blocks
+                    .iter()
+                    .any(|block| matches!(block, FlyoutBlock::Note(note)
+                if *note == loc::t("FinanceAccessDenied")))
+            );
+            assert!(
+                !offline
+                    .blocks
+                    .iter()
+                    .any(|block| matches!(block, FlyoutBlock::Chart { .. }))
+            );
+        }
     }
 }

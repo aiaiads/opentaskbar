@@ -241,6 +241,7 @@ pub fn show_flyout_impl<'a>(
         dcomp_fg,
         buffer: None,
         icon_bitmaps: D2dIconBitmapCache::default(),
+        finance_header: None,
         content_top_px,
         viewport_h_px,
         content_h_px,
@@ -357,6 +358,7 @@ pub fn show_flyout_impl<'a>(
     // Release DComp/WinRT/D2D resources explicitly before the window teardown so
     // a closing flyout cannot retain popup handles or bitmaps (RAM leak).
     state.icon_bitmaps.clear();
+    state.finance_header = None;
     state.buffer = None;
     state.dcomp_fg = None;
     state.spatial_glass = None;

@@ -1420,3 +1420,62 @@ fn finance_widgets_participate_in_dynamic_island_order_and_details() {
         settings.set_widget_enabled(id, true);
     }
 }
+
+mod finance_tests {
+    use super::*;
+    use crate::design::tokens::Rgba;
+    use crate::widgets::telemetry::FinanceWidget;
+
+    fn color((r, g, b): Rgb) -> Rgba {
+        Rgba::from_rgb(r, g, b)
+    }
+
+    #[test]
+    fn finance_palettes_distinguish_brands_and_momentum_with_aa_ink() {
+        let moods = [
+            FinanceMomentum::Growing,
+            FinanceMomentum::Steady,
+            FinanceMomentum::Declining,
+            FinanceMomentum::Setup,
+        ];
+        for dark in [false, true] {
+            let ink = color(SurfaceAtmosphere::ink(dark));
+            let mut palettes = Vec::new();
+            for brand in FinanceWidget::ALL {
+                for mood in moods {
+                    let scene = SurfaceAtmosphere::Finance { brand, mood };
+                    let palette = scene.palette(dark);
+                    assert!(
+                        !palettes.contains(&palette),
+                        "{scene:?} has a duplicate palette"
+                    );
+                    assert_ne!(palette, scene.palette(!dark));
+                    palettes.push(palette);
+                    for stop in palette.colors {
+                        let stop = color(stop);
+                        assert!(
+                            ink.contrast_ratio(stop) >= 4.5,
+                            "{scene:?}, dark={dark}, stop={stop:?}"
+                        );
+                        for backdrop in [(0, 0, 0), (255, 255, 255)] {
+                            let base = color(SurfaceAtmosphere::glass_base(dark))
+                                .with_alpha(
+                                    (SurfaceAtmosphere::GLASS_BASE_ALPHA * 255.0).round() as u8
+                                )
+                                .composite_over(color(backdrop));
+                            for alpha in [0, 64, 128, 192, 255] {
+                                let header = stop.with_alpha(alpha).composite_over(base);
+                                let badge =
+                                    color(palette.accent).with_alpha(26).composite_over(header);
+                                assert!(
+                                    ink.contrast_ratio(badge) >= 4.5,
+                                    "{scene:?}, dark={dark}, badge={badge:?}"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -50,6 +50,7 @@ pub struct FlyoutState<'a> {
     /// Per-target premultiplied `ID2D1Bitmap` cache for `ActionRow` / `AppRow` icons.
     pub(crate) buffer: Option<DibBuffer>,
     pub(crate) icon_bitmaps: D2dIconBitmapCache,
+    finance_header: Option<paint::FinanceHeaderBitmap>,
     pub(crate) content_top_px: i32,
     pub(crate) viewport_h_px: i32,
     pub(crate) content_h_px: i32,

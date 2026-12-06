@@ -26,8 +26,8 @@ use windows_numerics::{Matrix3x2, Vector2};
 
 use crate::design::Rgb;
 use crate::dock::dcomp::DcompEngine;
-use crate::widgets::WeatherKind;
 use crate::widgets::media_ambient::AmbientPalette;
+use crate::widgets::{WeatherKind, ai_provider_color_for_theme, telemetry::FinanceWidget};
 
 /// Active atmospheric scene behind the Dynamic Island Weather, Clock or Prayer page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,6 +75,18 @@ pub enum SurfaceAtmosphere {
     Prayer(crate::widgets::telemetry::PrayerPeriod),
     Clock(SkyTime),
     Weather(WeatherKind, SkyTime),
+    Finance {
+        brand: FinanceWidget,
+        mood: FinanceMomentum,
+    },
+}
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum FinanceMomentum {
+    Growing,
+    Steady,
+    Declining,
+    Setup,
 }
 
 impl SurfaceAtmosphere {
@@ -103,6 +115,7 @@ impl SurfaceAtmosphere {
     pub fn palette(self, dark: bool) -> AmbientPalette {
         let mut sky = match self {
             Self::Prayer(period) => return prayer_ambient_palette(period, dark),
+            Self::Finance { brand, mood } => return finance_palette(brand, mood, dark),
             Self::Clock(time) => clock_sky_palette(time.minutes()),
             Self::Weather(kind, time) => {
                 let mut sky = weather_ambient_palette(kind, time.minutes());
@@ -124,6 +137,48 @@ impl SurfaceAtmosphere {
             sky.accent = lerp_rgb(sky.accent, (30, 38, 64), 0.38);
         }
         sky
+    }
+}
+
+fn finance_palette(brand: FinanceWidget, mood: FinanceMomentum, dark: bool) -> AmbientPalette {
+    let brand = ai_provider_color_for_theme(brand.id(), dark);
+    let (base, wash, growing, declining, muted) = if dark {
+        (
+            (16, 20, 29),
+            (31, 36, 48),
+            (112, 239, 182),
+            (255, 155, 122),
+            (155, 166, 186),
+        )
+    } else {
+        (
+            (250, 250, 253),
+            (237, 241, 247),
+            (0, 107, 72),
+            (154, 63, 36),
+            (85, 99, 122),
+        )
+    };
+    let (momentum, weight) = match mood {
+        FinanceMomentum::Growing => (growing, 0.72),
+        FinanceMomentum::Steady => (brand, 0.0),
+        FinanceMomentum::Declining => (declining, 0.78),
+        FinanceMomentum::Setup => (muted, 0.82),
+    };
+    let rim = lerp_rgb(brand, momentum, weight);
+    let intensity = if mood == FinanceMomentum::Setup {
+        0.10
+    } else {
+        0.22
+    };
+    AmbientPalette {
+        colors: [
+            base,
+            lerp_rgb(wash, brand, intensity),
+            lerp_rgb(wash, rim, intensity * 1.4),
+        ],
+        accent: rim,
+        is_monochrome: false,
     }
 }
 

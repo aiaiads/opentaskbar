@@ -985,6 +985,8 @@
     "WidgetFinGumroad": "Gumroad",
     "WidgetFinDodo": "Dodo Payments",
     "WidgetFinShopify": "Shopify",
+    "FinanceSetupNeeded": "Kurulum gerekli",
+    "FinanceRateLimitStatus": "İstek sınırına ulaşıldı",
     "FinanceConfigure": "Ayarlarda yapılandır",
     "FinanceAccessDenied": "API anahtarını ve izinleri denetleyin",
     "FinanceRateLimited": "İstek sınırı aşıldı, sonra denenecek",

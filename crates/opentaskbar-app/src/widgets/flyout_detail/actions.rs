@@ -131,6 +131,13 @@ impl WidgetRuntime {
         };
 
         if let Some(widget) = telemetry::FinanceWidget::from_id(id) {
+            let handle = flyout::LiveUpdateHandle::new();
+            let listener: std::sync::Arc<dyn Fn() + Send + Sync> = {
+                let handle = handle.clone();
+                std::sync::Arc::new(move || handle.notify())
+            };
+            telemetry::subscribe_finance_updates(widget, &listener);
+            flyout::set_next_live_update_handle(Some(handle));
             let init = crate::widgets::finance::flyout(widget, settings, is_dark);
             show_live!(id, init, |ev| match ev {
                 LiveEvent::Click(action_id) => {
