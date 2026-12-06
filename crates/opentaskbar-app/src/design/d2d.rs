@@ -118,9 +118,10 @@ mod dc_renderer {
         DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT,
         DWRITE_FONT_WEIGHT_NORMAL, DWRITE_MEASURING_MODE_NATURAL,
         DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_CENTER,
-        DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_TEXT_RANGE,
-        DWRITE_TRIMMING, DWRITE_TRIMMING_GRANULARITY_CHARACTER, DWRITE_WORD_WRAPPING_NO_WRAP,
-        DWriteCreateFactory, IDWriteFactory, IDWriteTextFormat, IDWriteTypography,
+        DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_TEXT_METRICS,
+        DWRITE_TEXT_RANGE, DWRITE_TRIMMING, DWRITE_TRIMMING_GRANULARITY_CHARACTER,
+        DWRITE_WORD_WRAPPING_NO_WRAP, DWriteCreateFactory, IDWriteFactory, IDWriteTextFormat,
+        IDWriteTypography,
     };
     use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
     use windows::Win32::Graphics::Gdi::HDC as WinHdc;
@@ -505,6 +506,43 @@ mod dc_renderer {
                     );
                 }
             }
+        }
+
+        /// Measures single-line advance width in physical pixels using DirectWrite
+        /// font metrics rather than character-count heuristics.
+        pub fn measure_text_width(
+            &mut self,
+            text: &str,
+            size_px: f32,
+            weight: DWRITE_FONT_WEIGHT,
+            tabular: bool,
+        ) -> f32 {
+            if text.is_empty() {
+                return 0.0;
+            }
+            let Some(fmt) = self.text_format(false, size_px, weight, TextAlign::Left) else {
+                return 0.0;
+            };
+            let wtxt: Vec<u16> = text.encode_utf16().collect();
+            // SAFETY: `dwrite` and `fmt` are valid COM interfaces owned by `self`.
+            unsafe {
+                if let Ok(layout) = self.dwrite.CreateTextLayout(&wtxt, &fmt, 4096.0, 256.0) {
+                    if tabular && let Some(typo) = &self.tabular {
+                        let _ = layout.SetTypography(
+                            typo,
+                            DWRITE_TEXT_RANGE {
+                                startPosition: 0,
+                                length: wtxt.len() as u32,
+                            },
+                        );
+                    }
+                    let mut metrics = DWRITE_TEXT_METRICS::default();
+                    if layout.GetMetrics(&mut metrics).is_ok() {
+                        return metrics.widthIncludingTrailingWhitespace.max(metrics.width);
+                    }
+                }
+            }
+            0.0
         }
 
         pub fn draw_glyph(

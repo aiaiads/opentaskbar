@@ -204,13 +204,12 @@ impl FlyoutState<'_> {
             .keyboard_index
             .and_then(|index| self.targets.get(index))
             .copied();
-        let mut client = RECT::default();
-        unsafe { GetClientRect(self.hwnd, &mut client) };
-        let width_px = client.right.max(self.width_px).max(1);
-        let (ct, ch, targets) = layout_flyout(&next, width_px, self.dpi);
         let s = |v: f32| (v * self.dpi).round() as i32;
         let pad = s(FLYOUT_PAD_DIPS);
         let margin = s(10.0);
+        let work_w = (self.screen.right - self.screen.left - 2 * margin).max(1);
+        let width_px = resolve_flyout_width_px(next.width_dips, work_w, self.dpi);
+        let (ct, ch, targets) = layout_flyout(&next, width_px, self.dpi);
         let available_h = flyout_available_height(
             self.edge,
             self.use_anchor_position,
@@ -226,7 +225,8 @@ impl FlyoutState<'_> {
         self.viewport_h_px = (new_height_px - ct - pad).max(1);
         self.targets = targets;
         self.keyboard_index = focused.and_then(|old| matching_target_index(&self.targets, old));
-        if new_height_px != self.height_px {
+        if width_px != self.width_px || new_height_px != self.height_px {
+            self.width_px = width_px;
             self.height_px = new_height_px;
             if self.use_anchor_position {
                 let (nx, ny) = flyout_origin(
@@ -241,6 +241,9 @@ impl FlyoutState<'_> {
                 self.x_px = nx;
                 self.target_y_px = ny;
             } else {
+                let left = self.screen.left + margin;
+                let max_x = (self.screen.right - width_px - margin).max(left);
+                self.x_px = self.x_px.clamp(left, max_x);
                 let top = self.screen.top + margin;
                 let max_y = (self.screen.bottom - new_height_px - margin).max(top);
                 self.target_y_px = self.target_y_px.clamp(top, max_y);

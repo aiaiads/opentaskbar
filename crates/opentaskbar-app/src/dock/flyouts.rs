@@ -2086,13 +2086,8 @@ impl DockState {
             Some(list) => StackEntriesState::Ready(list),
             None => StackEntriesState::Loading,
         };
-        let initial_spec = build_stack_flyout_spec(
-            &label,
-            &path,
-            initial_state,
-            &resolved_icons,
-            &mut row_ids,
-        );
+        let initial_spec =
+            build_stack_flyout_spec(&label, &path, initial_state, &resolved_icons, &mut row_ids);
 
         let (anchor_x, anchor_y) = self.stack_rects_dips().get(index).copied().map_or_else(
             || self.flyout_anchor_center_px(),

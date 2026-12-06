@@ -62,7 +62,7 @@ pub fn show_flyout_impl<'a>(
     let s = |v: f32| (v * dpi).round() as i32;
     let margin = s(10.0);
     let work_w = (screen.right - screen.left - 2 * margin).max(1);
-    let width_px = s(spec.width_dips.clamp(240.0, 380.0)).min(work_w);
+    let width_px = resolve_flyout_width_px(spec.width_dips, work_w, dpi);
     let pad = s(FLYOUT_PAD_DIPS);
     let (content_top_px, content_h_px, targets) = layout_flyout(&spec, width_px, dpi);
     let available_h = flyout_available_height(

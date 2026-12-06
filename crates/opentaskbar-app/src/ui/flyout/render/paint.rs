@@ -802,8 +802,10 @@ impl FlyoutState<'_> {
                                 m_fg,
                             );
 
-                            let slider_l = mute_l + mute_sz + sf(8.0);
-                            let slider_w = (pad_f + content_wf - sf(10.0) - slider_l).max(sf(40.0));
+                            let (slider_l_px, slider_r_px) =
+                                audio_slider_track_bounds(pad, content_w, s(24.0), dpi);
+                            let slider_l = slider_l_px as f32;
+                            let slider_w = (slider_r_px - slider_l_px) as f32;
                             draw_slider_track(
                                 d2d,
                                 slider_l,
@@ -897,17 +899,20 @@ impl FlyoutState<'_> {
                                 false,
                             );
 
-                            d2d.draw_glyph(
-                                '\u{E70D}',
-                                d2d_rect(
-                                    pad_f + content_wf - sf(26.0),
-                                    card_top_f + sf(7.0),
-                                    pad_f + content_wf - sf(8.0),
-                                    card_top_f + sf(27.0),
-                                ),
-                                sf(11.0),
-                                muted_fg,
-                            );
+                            // The chevron only appears when the header really opens a device picker.
+                            if audio_slider_has_picker(*mute_id) {
+                                d2d.draw_glyph(
+                                    '\u{E70D}',
+                                    d2d_rect(
+                                        pad_f + content_wf - sf(26.0),
+                                        card_top_f + sf(7.0),
+                                        pad_f + content_wf - sf(8.0),
+                                        card_top_f + sf(27.0),
+                                    ),
+                                    sf(11.0),
+                                    muted_fg,
+                                );
+                            }
 
                             let mute_sz = sf(26.0);
                             let row_top_f = card_top_f + sf(32.0);
@@ -929,8 +934,10 @@ impl FlyoutState<'_> {
                                 m_fg,
                             );
 
-                            let slider_l = mute_l + mute_sz + sf(8.0);
-                            let slider_w = (pad_f + content_wf - sf(10.0) - slider_l).max(sf(40.0));
+                            let (slider_l_px, slider_r_px) =
+                                audio_slider_track_bounds(pad, content_w, s(26.0), dpi);
+                            let slider_l = slider_l_px as f32;
+                            let slider_w = (slider_r_px - slider_l_px) as f32;
                             draw_slider_track(
                                 d2d,
                                 slider_l,
@@ -954,11 +961,11 @@ impl FlyoutState<'_> {
                         let tile_h = s(48.0);
                         let tile_hf = tile_h as f32;
                         let gap = s(8.0);
-                        let tw = ((content_w - gap) / 2).max(s(80.0));
+                        let (cols, tw) = toggle_grid_layout(content_w, gap, s(80.0));
                         let twf = tw as f32;
                         for (i, (lbl, val)) in tiles.iter().enumerate() {
-                            let col = (i % 2) as i32;
-                            let row = (i / 2) as i32;
+                            let col = (i % cols) as i32;
+                            let row = (i / cols) as i32;
                             let l = (pad + col * (tw + gap)) as f32;
                             let t = (y + row * (tile_h + gap)) as f32;
                             d2d.fill_rrect_bordered(
@@ -1177,7 +1184,13 @@ impl FlyoutState<'_> {
                             false,
                         );
                         let dot_r = sf(3.2).max(2.5);
-                        let dot_x = right_edge - sf(status_label.len() as f32 * 6.2 + 8.0);
+                        let status_w = d2d.measure_text_width(
+                            status_label,
+                            sf(11.0),
+                            DWRITE_FONT_WEIGHT_NORMAL,
+                            false,
+                        );
+                        let dot_x = right_edge - status_w - sf(8.0);
                         d2d.fill_circle(dot_x, yf + hf * 0.5, dot_r, d2d_rgba(*status_color, 1.0));
                         y += h + s(6.0);
                     }
@@ -1677,6 +1690,18 @@ impl FlyoutState<'_> {
                         let h = s(24.0);
                         let hf = h as f32;
                         let is_section_heading = value.is_empty();
+                        let value_w = if value.is_empty() {
+                            0.0
+                        } else {
+                            d2d.measure_text_width(
+                                value,
+                                sf(12.0),
+                                DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                                true,
+                            )
+                        };
+                        let value_l =
+                            (pad_f + content_wf - value_w - sf(2.0)).max(pad_f + content_wf * 0.35);
                         d2d.draw_text(
                             label,
                             d2d_rect(
@@ -1685,7 +1710,7 @@ impl FlyoutState<'_> {
                                 if is_section_heading {
                                     pad_f + content_wf
                                 } else {
-                                    pad_f + content_wf * 0.62
+                                    (value_l - sf(8.0)).max(pad_f + sf(24.0))
                                 },
                                 yf + hf,
                             ),
@@ -1706,12 +1731,7 @@ impl FlyoutState<'_> {
                         if !value.is_empty() {
                             d2d.draw_text(
                                 value,
-                                d2d_rect(
-                                    pad_f + content_wf * 0.45,
-                                    yf,
-                                    pad_f + content_wf,
-                                    yf + hf,
-                                ),
+                                d2d_rect(value_l, yf, pad_f + content_wf, yf + hf),
                                 sf(12.0),
                                 DWRITE_FONT_WEIGHT_SEMI_BOLD,
                                 TextAlign::Right,
@@ -1885,7 +1905,14 @@ impl FlyoutState<'_> {
                         stop_id,
                         close_id,
                     } => {
-                        let [app, pin, stop, close] = app_row_targets(pad, pad + content_w, y, dpi);
+                        let [app, pin, stop, close] = app_row_targets_for(
+                            pad,
+                            pad + content_w,
+                            y,
+                            dpi,
+                            stop_id.is_some(),
+                            close_id.is_some(),
+                        );
                         let row_hovered = hovered_id == Some(*id)
                             || focused_id == Some(*id)
                             || hovered_id == Some(*pin_id)
@@ -1990,9 +2017,8 @@ impl FlyoutState<'_> {
                     FlyoutBlock::ButtonBar(buttons) => {
                         let h = s(34.0);
                         let hf = h as f32;
-                        let count = buttons.len().max(1) as i32;
                         let gap = s(6.0);
-                        let bw = ((content_w - gap * (count - 1)) / count).max(s(40.0));
+                        let bw = button_bar_item_width(content_w, buttons.len(), gap);
                         let bwf = bw as f32;
                         for (i, (id, label, primary)) in buttons.iter().enumerate() {
                             let left = (pad + (i as i32) * (bw + gap)) as f32;
@@ -2410,7 +2436,7 @@ impl FlyoutState<'_> {
                                 break;
                             }
                         }
-                        y += s(80.0);
+                        y += chart_height_px(series.len(), dpi);
                     }
                     FlyoutBlock::HistoryChart {
                         label,
@@ -2578,7 +2604,7 @@ impl FlyoutState<'_> {
                         if !buttons.is_empty() {
                             let cols = i32::from((*columns).clamp(1, 4));
                             let gap = s(6.0);
-                            let bw = ((content_w - gap * (cols - 1)) / cols).max(s(44.0));
+                            let bw = icon_bar_item_width(content_w, *columns, gap);
                             let bwf = bw as f32;
                             let bh = s(56.0);
                             let bhf = bh as f32;
@@ -2638,7 +2664,7 @@ impl FlyoutState<'_> {
                     }
                     FlyoutBlock::Spacer(height) => y += s(*height),
                     FlyoutBlock::Note(text) => {
-                        let h = s(24.0);
+                        let h = note_height_px(text, dpi, content_w);
                         d2d.draw_text(
                             text,
                             d2d_rect(pad_f, yf, pad_f + content_wf, yf + h as f32),

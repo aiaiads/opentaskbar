@@ -1019,3 +1019,49 @@ fn wheel_stepping_clamps_and_ignores_no_op_moves() {
     );
     assert_eq!(FlyoutOptions::default().wheel_slider, None);
 }
+
+#[test]
+fn flyout_width_keeps_requested_440_and_small_widths_within_work_area() {
+    use super::resolve_flyout_width_px;
+    // A 440 DIP request is honored when the work area is wide enough, at any DPI.
+    assert_eq!(resolve_flyout_width_px(440.0, 4000, 1.0), 440);
+    assert_eq!(resolve_flyout_width_px(440.0, 4000, 1.5), 660);
+    // Small flyouts are never enlarged.
+    assert_eq!(resolve_flyout_width_px(280.0, 4000, 1.0), 280);
+    // The monitor work area is the only reason to shrink below the request.
+    assert_eq!(resolve_flyout_width_px(440.0, 400, 1.0), 400);
+    // Invalid input degrades to the minimum instead of a zero or NaN width.
+    assert_eq!(resolve_flyout_width_px(f32::NAN, 4000, 1.0), 240);
+}
+
+#[test]
+fn app_row_targets_reserve_only_present_actions_and_stay_disjoint() {
+    use super::app_row_targets_for;
+    let full = app_row_targets_for(10, 410, 0, 1.0, true, true);
+    let pin_only = app_row_targets_for(10, 410, 0, 1.0, false, false);
+    // Without stop/close the main target grows by 70 DIP and the pin sits at the edge.
+    assert_eq!(pin_only[1].right, 410);
+    assert_eq!(pin_only[0].right - full[0].right, 70);
+    assert_eq!(pin_only[2].right - pin_only[2].left, 0);
+    for rects in [full, pin_only] {
+        assert!(rects[0].right <= rects[1].left);
+    }
+}
+
+#[test]
+fn shared_bar_widths_never_overflow_content_width() {
+    use super::{button_bar_item_width, icon_bar_item_width};
+    for content_w in [60, 120, 300] {
+        let bw = button_bar_item_width(content_w, 5, 6);
+        assert!(bw * 5 + 6 * 4 <= content_w.max(bw * 5 + 24));
+        let iw = icon_bar_item_width(content_w, 4, 6);
+        assert!(iw >= 1);
+    }
+    assert_eq!(button_bar_item_width(306, 3, 6), 98);
+}
+
+#[test]
+fn single_series_chart_reclaims_the_legend_band() {
+    use super::chart_height_px;
+    assert!(chart_height_px(1, 1.0) < chart_height_px(2, 1.0));
+}

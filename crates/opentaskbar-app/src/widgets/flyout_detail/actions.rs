@@ -2753,66 +2753,66 @@ impl WidgetRuntime {
             "quicksettings" => {
                 let build_qs_spec =
                     |runtime: &Self, _settings: &DockSettings, output_picker_open: bool| {
-                    let mic_muted = telemetry::get_mic_state().is_some_and(|(_, muted)| muted);
-                    let (out_vol, out_muted) = get_audio_state();
-                    let out_name = telemetry::default_audio_device_name(false)
-                        .unwrap_or_else(|| loc::t("Speakers"));
-                    let mut blocks = vec![
-                        FlyoutBlock::IconBar {
-                            // One compact 3x3 grid: each control appears exactly once.
-                            buttons: vec![
-                                (100, loc::t("WiFi"), 0xE701, runtime.wifi_on),
-                                (101, loc::t("Bluetooth"), 0xE702, runtime.bluetooth_on),
-                                (102, loc::t("NightLight"), 0xE708, runtime.night_light_on),
-                                (103, loc::t("QuickAirplaneMode"), 0xF71D, false),
-                                (110, loc::t("Focus"), 0xE7ED, false),
-                                (114, loc::t("QuickMobileHotspot"), 0xE704, false),
-                                (113, loc::t("QuickProject"), 0xEC15, false),
-                                (115, loc::t("QuickAccessibility"), 0xE776, false),
-                                (120, loc::t("Microphone"), 0xE720, mic_muted),
-                            ],
-                            columns: 3,
-                        },
-                        FlyoutBlock::Separator,
-                        FlyoutBlock::AudioSliderSection {
-                            label: loc::t("AudioOutput"),
-                            device_name: out_name.clone(),
-                            value_text: if out_muted {
-                                format_percent(0)
-                            } else {
-                                format_percent(out_vol)
+                        let mic_muted = telemetry::get_mic_state().is_some_and(|(_, muted)| muted);
+                        let (out_vol, out_muted) = get_audio_state();
+                        let out_name = telemetry::default_audio_device_name(false)
+                            .unwrap_or_else(|| loc::t("Speakers"));
+                        let mut blocks = vec![
+                            FlyoutBlock::IconBar {
+                                // One compact 3x3 grid: each control appears exactly once.
+                                buttons: vec![
+                                    (100, loc::t("WiFi"), 0xE701, runtime.wifi_on),
+                                    (101, loc::t("Bluetooth"), 0xE702, runtime.bluetooth_on),
+                                    (102, loc::t("NightLight"), 0xE708, runtime.night_light_on),
+                                    (103, loc::t("QuickAirplaneMode"), 0xF71D, false),
+                                    (110, loc::t("Focus"), 0xE7ED, false),
+                                    (114, loc::t("QuickMobileHotspot"), 0xE704, false),
+                                    (113, loc::t("QuickProject"), 0xEC15, false),
+                                    (115, loc::t("QuickAccessibility"), 0xE776, false),
+                                    (120, loc::t("Microphone"), 0xE720, mic_muted),
+                                ],
+                                columns: 3,
                             },
-                            ratio: out_vol.min(100) as f32 / 100.0,
-                            muted: out_muted,
-                            mute_id: 1,
-                            slider_id: 2,
-                            icon: None,
-                            compact: false,
-                        },
-                    ];
-                    let devices = audio_output_devices();
-                    if output_picker_open && devices.len() > 1 {
-                        blocks.push(FlyoutBlock::StatRow {
-                            label: loc::t("AudioOutputDevices"),
-                            value: String::new(),
-                        });
-                        for (index, (_, name)) in devices.iter().take(6).enumerate() {
-                            blocks.push(FlyoutBlock::BadgeRow {
-                                id: 200 + index as u32,
-                                code: "\u{E7F5}".to_owned(),
-                                title: name.clone(),
-                                active: name.eq_ignore_ascii_case(&out_name),
+                            FlyoutBlock::Separator,
+                            FlyoutBlock::AudioSliderSection {
+                                label: loc::t("AudioOutput"),
+                                device_name: out_name.clone(),
+                                value_text: if out_muted {
+                                    format_percent(0)
+                                } else {
+                                    format_percent(out_vol)
+                                },
+                                ratio: out_vol.min(100) as f32 / 100.0,
+                                muted: out_muted,
+                                mute_id: 1,
+                                slider_id: 2,
+                                icon: None,
+                                compact: false,
+                            },
+                        ];
+                        let devices = audio_output_devices();
+                        if output_picker_open && devices.len() > 1 {
+                            blocks.push(FlyoutBlock::StatRow {
+                                label: loc::t("AudioOutputDevices"),
+                                value: String::new(),
                             });
+                            for (index, (_, name)) in devices.iter().take(6).enumerate() {
+                                blocks.push(FlyoutBlock::BadgeRow {
+                                    id: 200 + index as u32,
+                                    code: "\u{E7F5}".to_owned(),
+                                    title: name.clone(),
+                                    active: name.eq_ignore_ascii_case(&out_name),
+                                });
+                            }
                         }
-                    }
-                    FlyoutSpec {
-                        atmosphere: None,
-                        title: loc::t("WidgetQuickSettings"),
-                        subtitle: runtime.radio_loading.then(|| loc::t("QuickLoading")),
-                        width_dips: 320.0,
-                        blocks,
-                    }
-                };
+                        FlyoutSpec {
+                            atmosphere: None,
+                            title: loc::t("WidgetQuickSettings"),
+                            subtitle: runtime.radio_loading.then(|| loc::t("QuickLoading")),
+                            width_dips: 320.0,
+                            blocks,
+                        }
+                    };
                 let mut output_picker_open = false;
                 let init = build_qs_spec(self, settings, output_picker_open);
                 let qs_options = options.with_wheel_slider(2, 0.05);
