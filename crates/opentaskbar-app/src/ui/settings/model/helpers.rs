@@ -905,6 +905,11 @@ pub struct SettingsView {
     pub save_pending: bool,
     pub save_generation: u64,
     pub save_task: Option<gpui::Task<()>>,
+    /// Generation guard and task for a held +/- stepper. No timer exists while idle.
+    pub stepper_repeat_generation: u64,
+    pub stepper_repeat_task: Option<gpui::Task<()>>,
+    /// True after a held step changed a value; release flushes one debounced save.
+    pub stepper_repeat_dirty: bool,
     /// When `live_save` last wrote, which paces the writes of a dragged slider.
     pub last_live_save: Option<Instant>,
     pub saved_settings: DockSettings,

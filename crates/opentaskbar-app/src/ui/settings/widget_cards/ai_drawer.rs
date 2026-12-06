@@ -448,13 +448,11 @@ impl SettingsView {
                             .child(masked),
                     )
                     .when(is_focused, |line| {
-                        line.child(
-                            div()
-                                .flex_shrink_0()
-                                .w(px(1.0))
-                                .h(px(13.0))
-                                .bg(rgba(t.text_primary)),
-                        )
+                        line.child(crate::ui::text_input::blinking_caret(
+                            SharedString::from(format!("ai-secret-caret-{wid}")),
+                            t.text_primary,
+                            is_focused,
+                        ))
                     })
             } else {
                 let placeholder = if has_dpapi {
@@ -475,39 +473,43 @@ impl SettingsView {
 
             let focus_for_click = focus_handle.clone();
             let focus_for_keys = focus_handle.clone();
-            let secret_inner = div()
-                .id(SharedString::from(format!("ai-secret-input-{wid}")))
-                .track_focus(&focus_handle)
-                .tab_index(0)
-                .w(px(190.0))
-                .min_w(px(140.0))
-                .max_w(px(220.0))
-                .h(px(28.0))
-                .px(px(9.0))
-                .flex()
-                .items_center()
-                .rounded(px(7.0))
-                .bg(rgba(t.surface))
-                .border_1()
-                .border_color(rgba(if is_focused {
-                    t.focus_indicator
-                } else {
-                    t.border
-                }))
-                .cursor_text()
-                .on_click(cx.listener(move |_, _, window, cx| {
-                    focus_for_click.focus(window);
-                    cx.notify();
-                }))
-                .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
-                    if !focus_for_keys.is_focused(window) {
-                        return;
-                    }
-                    if this.handle_text_field_key_down(ActiveTextField::AiSecret(wid), event, cx) {
-                        cx.stop_propagation();
-                    }
-                }))
-                .child(input_display);
+            let secret_inner = apply_focus_ring(
+                div()
+                    .id(SharedString::from(format!("ai-secret-input-{wid}")))
+                    .track_focus(&focus_handle)
+                    .tab_index(0)
+                    .w(px(190.0))
+                    .min_w(px(140.0))
+                    .max_w(px(220.0))
+                    .h(px(28.0))
+                    .px(px(9.0))
+                    .flex()
+                    .items_center()
+                    .rounded(px(7.0))
+                    .bg(rgba(t.surface))
+                    .border_1()
+                    .border_color(rgba(if is_focused {
+                        t.focus_indicator
+                    } else {
+                        t.border
+                    }))
+                    .cursor_text(),
+                t,
+                FocusPolicy::Always,
+            )
+            .on_click(cx.listener(move |_, _, window, cx| {
+                focus_for_click.focus(window);
+                cx.notify();
+            }))
+            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
+                if !focus_for_keys.is_focused(window) {
+                    return;
+                }
+                if this.handle_text_field_key_down(ActiveTextField::AiSecret(wid), event, cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .child(input_display);
 
             let secret_input = TextInput::new(secret_inner, focus_handle, cx.entity());
             let key_controls = div()

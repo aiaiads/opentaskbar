@@ -1,8 +1,8 @@
 use super::{
     DropdownOption, Duration, Instant, SearchDebounce, SearchableDropdownState, SharedString,
-    StepMode, clamp_scroll_top, compute_popover_placement, filter_dropdown_options,
-    fold_search_text, no_results_message, options_fingerprint, scroll_top_for_active,
-    scroll_top_from_wheel, step_index, visible_row_range,
+    StepKind, StepMode, clamp_scroll_top, compute_popover_placement, filter_dropdown_options,
+    fold_search_text, no_results_message, options_fingerprint, repeat_delay, scroll_top_for_active,
+    scroll_top_from_wheel, step_amount, step_index, visible_row_range,
 };
 
 #[test]
@@ -97,20 +97,34 @@ fn filter_is_case_insensitive_and_matches_every_token() {
     assert_eq!(filter_dropdown_options(&opts, "ANKARA"), vec![0]);
     assert_eq!(filter_dropdown_options(&opts, "  an  "), vec![0, 1, 3]);
     assert_eq!(filter_dropdown_options(&opts, "an ar"), vec![0]);
-    assert_eq!(filter_dropdown_options(&opts, "istanbul"), [] as [usize; 0]);
+    assert_eq!(filter_dropdown_options(&opts, "istanbul"), vec![1]);
 }
 
 #[test]
-fn turkish_dotless_and_dotted_i_are_distinct() {
-    let opts = options(&["İstanbul", "Istanbul", "Isparta", "Izmir"]);
-    assert_eq!(fold_search_text("İ"), "İ");
-    assert_eq!(fold_search_text("i\u{307}"), "İ");
-    assert_eq!(fold_search_text("ı"), "ı");
-    assert_eq!(filter_dropdown_options(&opts, "İstanbul"), vec![0]);
-    assert_eq!(filter_dropdown_options(&opts, "i̇stanbul"), vec![0]);
-    assert_eq!(filter_dropdown_options(&opts, "ıstanbul"), [] as [usize; 0]);
-    assert_eq!(filter_dropdown_options(&opts, "istanbul"), vec![1]);
-    assert_eq!(filter_dropdown_options(&opts, "ısparta"), [] as [usize; 0]);
+fn filter_folds_turkish_and_international_case_and_accents() {
+    let opts = options(&[
+        "İstanbul",
+        "İzmir",
+        "Türkiye",
+        "São Paulo",
+        "Zürich",
+        "Łódź",
+    ]);
+    for query in ["Istanbul", "istanbul", "ISTANBUL", "İSTANBUL"] {
+        assert_eq!(filter_dropdown_options(&opts, query), vec![0], "{query}");
+    }
+    for query in ["İzmir", "izmir", "IZMIR"] {
+        assert_eq!(filter_dropdown_options(&opts, query), vec![1], "{query}");
+    }
+    for query in ["Türkiye", "turkiye", "TURKIYE"] {
+        assert_eq!(filter_dropdown_options(&opts, query), vec![2], "{query}");
+    }
+    assert_eq!(filter_dropdown_options(&opts, "sao paulo"), vec![3]);
+    assert_eq!(filter_dropdown_options(&opts, "zurich"), vec![4]);
+    assert_eq!(filter_dropdown_options(&opts, "lodz"), vec![5]);
+    // Display labels stay untouched; only the comparison copy is folded.
+    assert_eq!(opts[0].label.as_ref(), "İstanbul");
+    assert_eq!(fold_search_text("Türkiye"), "turkiye");
 }
 
 #[test]
@@ -158,6 +172,35 @@ fn no_results_uses_the_shared_search_no_results_key() {
     let message = no_results_message();
     assert_eq!(&message[..], super::loc::t("SearchNoResults"));
     assert!(!message.is_empty());
+}
+
+#[test]
+fn stepper_modifiers_select_fine_normal_and_coarse_increments() {
+    assert_eq!(StepKind::from_modifiers(false, false), StepKind::Normal);
+    assert_eq!(StepKind::from_modifiers(true, false), StepKind::Fine);
+    assert_eq!(StepKind::from_modifiers(false, true), StepKind::Coarse);
+    assert_eq!(StepKind::from_modifiers(true, true), StepKind::Coarse);
+    assert_eq!(step_amount(1, StepKind::Normal), 1);
+    assert_eq!(step_amount(1, StepKind::Fine), 1);
+    assert_eq!(step_amount(1, StepKind::Coarse), 10);
+    assert_eq!(step_amount(200, StepKind::Fine), 20);
+    assert_eq!(step_amount(200, StepKind::Normal), 200);
+    assert_eq!(step_amount(200, StepKind::Coarse), 2000);
+    assert_eq!(step_amount(0, StepKind::Normal), 1);
+}
+
+#[test]
+fn stepper_repeat_starts_delayed_then_accelerates() {
+    assert_eq!(repeat_delay(0), Duration::from_millis(350));
+    assert_eq!(repeat_delay(1), Duration::from_millis(110));
+    let mut previous = repeat_delay(1);
+    for tick in 2..=8 {
+        let delay = repeat_delay(tick);
+        assert!(delay <= previous, "repeat must not slow down");
+        assert!(delay >= Duration::from_millis(25));
+        previous = delay;
+    }
+    assert_eq!(repeat_delay(100), Duration::from_millis(25));
 }
 
 #[test]

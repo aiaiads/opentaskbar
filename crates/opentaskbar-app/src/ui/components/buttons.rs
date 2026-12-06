@@ -568,6 +568,71 @@ pub fn stepper(
     on_minus: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
     on_plus: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
 ) -> Div {
+    stepper_shell(
+        theme,
+        value_text,
+        stepper_button(id_minus, theme, "-", on_minus),
+        stepper_button(id_plus, theme, "+", on_plus),
+    )
+}
+
+pub type StepHandler = dyn Fn(&StepKind, &mut gpui::Window, &mut gpui::App);
+pub type StepReleaseHandler = dyn Fn(&mut gpui::Window, &mut gpui::App);
+
+/// Step size requested by the keyboard modifiers held when a stepper button is pressed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StepKind {
+    /// Shift asks for a finer adjustment (`base / 10`, at least 1).
+    Fine,
+    /// No modifier.
+    Normal,
+    /// Ctrl asks for a coarser adjustment (`base * 10`).
+    Coarse,
+}
+
+impl StepKind {
+    #[must_use]
+    pub fn from_modifiers(shift: bool, control: bool) -> Self {
+        if control {
+            Self::Coarse
+        } else if shift {
+            Self::Fine
+        } else {
+            Self::Normal
+        }
+    }
+}
+
+/// Maps the stepper's base increment through the current Shift/Ctrl modifier state.
+#[must_use]
+pub fn step_amount(base: i32, kind: StepKind) -> i32 {
+    let base = base.max(1);
+    match kind {
+        StepKind::Fine => (base / 10).max(1),
+        StepKind::Normal => base,
+        StepKind::Coarse => base.saturating_mul(10),
+    }
+}
+
+/// Delay before the first repeat, then the interval for successive repeats.
+/// The interval shortens steeply so a long hold accelerates without busy-looping.
+#[must_use]
+pub fn repeat_delay(tick: usize) -> std::time::Duration {
+    const INITIAL_MS: u64 = 350;
+    const INTERVALS: [u64; 5] = [110, 75, 50, 35, 25];
+    if tick == 0 {
+        std::time::Duration::from_millis(INITIAL_MS)
+    } else {
+        std::time::Duration::from_millis(INTERVALS[(tick - 1).min(INTERVALS.len() - 1)])
+    }
+}
+
+fn stepper_shell(
+    theme: &UiTheme,
+    value_text: impl Into<SharedString>,
+    minus: impl IntoElement,
+    plus: impl IntoElement,
+) -> Div {
     div()
         .min_w(px(CONTROL_RAIL_WIDTH))
         .h(px(CONTROL_HEIGHT))
@@ -581,7 +646,7 @@ pub fn stepper(
         .border_1()
         .border_color(rgba(theme.border))
         .flex_shrink_0()
-        .child(stepper_button(id_minus, theme, "-", on_minus))
+        .child(minus)
         .child(
             div()
                 .flex_1()
@@ -595,7 +660,108 @@ pub fn stepper(
                 .text_color(rgba(theme.text_primary))
                 .child(value_text.into()),
         )
-        .child(stepper_button(id_plus, theme, "+", on_plus))
+        .child(plus)
+}
+
+/// Stepper whose +/- buttons apply one step on press and then repeat with acceleration
+/// while the mouse button stays down. Shift/Ctrl select the fine/coarse increment and
+/// `on_release` is called on mouse up, mouse out and window focus loss so the owner can
+/// stop its repeat task and persist one debounced save.
+#[allow(clippy::too_many_arguments)]
+pub fn hold_stepper(
+    id_minus: impl Into<gpui::ElementId>,
+    id_plus: impl Into<gpui::ElementId>,
+    theme: &UiTheme,
+    value_text: impl Into<SharedString>,
+    on_minus: impl Fn(&StepKind, &mut gpui::Window, &mut gpui::App) + 'static,
+    on_plus: impl Fn(&StepKind, &mut gpui::Window, &mut gpui::App) + 'static,
+    on_release: impl Fn(&mut gpui::Window, &mut gpui::App) + 'static,
+) -> Div {
+    let on_minus: std::rc::Rc<StepHandler> = std::rc::Rc::new(on_minus);
+    let on_plus: std::rc::Rc<StepHandler> = std::rc::Rc::new(on_plus);
+    let on_release: std::rc::Rc<StepReleaseHandler> = std::rc::Rc::new(on_release);
+    stepper_shell(
+        theme,
+        value_text,
+        hold_stepper_button(
+            id_minus.into(),
+            theme,
+            "-",
+            {
+                let step = on_minus.clone();
+                move |kind, window, app| step(kind, window, app)
+            },
+            on_release.clone(),
+        ),
+        hold_stepper_button(
+            id_plus.into(),
+            theme,
+            "+",
+            move |kind, window, app| on_plus(kind, window, app),
+            on_release,
+        ),
+    )
+}
+
+fn hold_stepper_button(
+    id: gpui::ElementId,
+    theme: &UiTheme,
+    label: &'static str,
+    on_step: impl Fn(&StepKind, &mut gpui::Window, &mut gpui::App) + 'static,
+    on_release: std::rc::Rc<StepReleaseHandler>,
+) -> gpui::Stateful<Div> {
+    let hover = theme.surface_hover;
+    let step = std::rc::Rc::new(on_step);
+    let step_mouse = step.clone();
+    let step_keys = step;
+    let release_mouse = on_release.clone();
+    let release_out = on_release.clone();
+    apply_focus_ring(
+        div()
+            .id(id)
+            .w(px(STEPPER_BUTTON_W))
+            .h(px(26.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(CONTROL_INNER_RADIUS))
+            .border_1()
+            .border_color(rgba(0))
+            .tab_index(0),
+        theme,
+        FocusPolicy::FocusVisible,
+    )
+    .text_size(px(fonts::scaled_size(13.0)))
+    .text_color(rgba(theme.text_primary))
+    .cursor_pointer()
+    .hover(move |s| s.bg(rgba(hover)))
+    .active(|s| s.opacity(0.82))
+    .on_mouse_down(
+        gpui::MouseButton::Left,
+        move |event: &gpui::MouseDownEvent, window, app| {
+            let kind = StepKind::from_modifiers(event.modifiers.shift, event.modifiers.control);
+            step_mouse(&kind, window, app);
+        },
+    )
+    .on_mouse_up(
+        gpui::MouseButton::Left,
+        move |_: &gpui::MouseUpEvent, window, app| release_mouse(window, app),
+    )
+    .on_mouse_up_out(
+        gpui::MouseButton::Left,
+        move |_: &gpui::MouseUpEvent, window, app| release_out(window, app),
+    )
+    .on_key_down(move |event: &gpui::KeyDownEvent, window, app| {
+        if matches!(event.keystroke.key.as_str(), "space" | "enter") {
+            step_keys(&StepKind::Normal, window, app);
+        }
+    })
+    .on_key_up(move |event: &gpui::KeyUpEvent, window, app| {
+        if matches!(event.keystroke.key.as_str(), "space" | "enter") {
+            on_release(window, app);
+        }
+    })
+    .child(label)
 }
 
 pub fn sidebar_nav_item(

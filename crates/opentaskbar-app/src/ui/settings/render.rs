@@ -750,13 +750,11 @@ impl Render for SettingsView {
                         .child(text_before.to_owned()),
                 )
                 .when(search_focused, |line| {
-                    line.child(
-                        div()
-                            .flex_shrink_0()
-                            .w(px(1.0))
-                            .h(px(13.0))
-                            .bg(rgba(t.text_primary)),
-                    )
+                    line.child(blinking_caret(
+                        "settings-search-caret",
+                        t.text_primary,
+                        search_focused,
+                    ))
                 })
                 .child(
                     div()
@@ -1071,6 +1069,7 @@ impl SettingsView {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.end_stepper_repeat(cx);
         if self.scrollbar_drag.take().is_some() {
             cx.notify();
         }
