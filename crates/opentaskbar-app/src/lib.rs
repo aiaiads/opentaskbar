@@ -368,7 +368,6 @@ pub fn run() {
         // hung dock.
         taskbar_consent::resolve_at_startup(&mut settings);
         platform::startup_registration::sync_on_startup(false, false);
-        opentaskbar_shell::watchdog::arm();
         apply_native_flyout_reposition(&settings);
         // UNCLOAKED Start flyout: pin it above the dock Start button. If the
         // reposition thread cannot anchor it, `evaluate_auto_hide` hides the dock.
