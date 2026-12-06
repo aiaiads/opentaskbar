@@ -34,6 +34,7 @@ pub mod reminders;
 pub mod shutdown_timer;
 pub mod speedtest;
 pub mod sticky_notes;
+mod system_info;
 pub mod widget_icons;
 pub mod widget_screenshot;
 

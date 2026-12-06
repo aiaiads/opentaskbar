@@ -205,6 +205,10 @@ pub struct WidgetRuntime {
     pub(crate) pending_alerts: Vec<String>,
     /// Sticky Notes, read once the widget is enabled.
     pub(crate) sticky_notes: super::sticky_notes::NoteService,
+    /// The stats flyout's system info section is unfolded.
+    pub(crate) system_info_open: bool,
+    /// Read the first time the section is unfolded; it does not change while running.
+    pub(crate) system_info: Option<super::system_info::SystemInfo>,
     /// Shared hover intent coordinator (WS-D calls the pub API from its mouse handlers).
     pub hover: WidgetHoverCoordinator,
     pub(crate) night_light_on: bool,
@@ -340,6 +344,8 @@ impl WidgetRuntime {
             reminders: super::reminders::ReminderService::default(),
             pending_alerts: Vec::new(),
             sticky_notes: super::sticky_notes::NoteService::default(),
+            system_info_open: false,
+            system_info: None,
             hover: WidgetHoverCoordinator::new(),
             night_light_on: telemetry::read_night_light().unwrap_or(false),
             wifi_on: false,

@@ -856,6 +856,44 @@ impl WidgetRuntime {
             && self.media_timeline.duration() > 0.0
     }
 
+    /// Samples every System Stats reading and its chart history. Runs on the
+    /// widget poll and on each live tick of the open stats flyout, which keeps
+    /// the poll from running.
+    pub(crate) fn sample_stats(&mut self, settings: &DockSettings, now: Instant) {
+        let show_cpu = settings.stats_meters & 1 != 0;
+        let show_ram = settings.stats_meters & 2 != 0;
+        let show_gpu = settings.stats_meters & 16 != 0;
+        let show_gpu_temp = settings.stats_meters & 32 != 0;
+        (self.cpu_pct, self.ram_pct) = self.stats.sample();
+        self.stats_uptime = telemetry::system_uptime_string();
+        self.sample_top_processes_async(now);
+        if (show_gpu || show_gpu_temp)
+            && let Some((pct, temp)) = telemetry::sample_gpu_temp()
+        {
+            self.gpu_pct = pct;
+            self.gpu_temp_c = temp;
+            self.gpu_engine_name = telemetry::sample_gpu_engine_name().unwrap_or_default();
+            self.stats.gpu_history.push(pct as f32 / 100.0);
+            self.gpu_samples = self.gpu_samples.saturating_add(1);
+            self.gpu_misses = 0;
+        } else if show_gpu || show_gpu_temp {
+            self.gpu_misses = self.gpu_misses.saturating_add(1);
+            if self.gpu_misses >= 5 {
+                self.gpu_samples = 0;
+                self.gpu_temp_c = None;
+                self.gpu_pct = 0;
+                self.stats.gpu_history.push(0.0);
+            }
+        }
+        self.update_gpu_thermal(self.gpu_temp_c);
+        let gpu_ready = gpu_metrics_visible(self.gpu_samples, self.gpu_misses);
+        let cols = u8::from(show_cpu)
+            + u8::from(show_ram)
+            + u8::from(show_gpu && gpu_ready)
+            + u8::from(show_gpu_temp && self.gpu_temp_c.is_some());
+        self.stats_col_count = cols.max(1);
+    }
+
     /// Toasts the reminders that came due and queues them for the dock's alert banner.
     pub(crate) fn show_due_reminders(&mut self, settings: &DockSettings) {
         for due in self
@@ -968,38 +1006,7 @@ impl WidgetRuntime {
         }
 
         if settings.is_widget_enabled("stats") {
-            let show_cpu = settings.stats_meters & 1 != 0;
-            let show_ram = settings.stats_meters & 2 != 0;
-            let show_gpu = settings.stats_meters & 16 != 0;
-            let show_gpu_temp = settings.stats_meters & 32 != 0;
-            (self.cpu_pct, self.ram_pct) = self.stats.sample();
-            self.stats_uptime = telemetry::system_uptime_string();
-            self.sample_top_processes_async(now);
-            if (show_gpu || show_gpu_temp)
-                && let Some((pct, temp)) = telemetry::sample_gpu_temp()
-            {
-                self.gpu_pct = pct;
-                self.gpu_temp_c = temp;
-                self.gpu_engine_name = telemetry::sample_gpu_engine_name().unwrap_or_default();
-                self.stats.gpu_history.push(pct as f32 / 100.0);
-                self.gpu_samples = self.gpu_samples.saturating_add(1);
-                self.gpu_misses = 0;
-            } else if show_gpu || show_gpu_temp {
-                self.gpu_misses = self.gpu_misses.saturating_add(1);
-                if self.gpu_misses >= 5 {
-                    self.gpu_samples = 0;
-                    self.gpu_temp_c = None;
-                    self.gpu_pct = 0;
-                    self.stats.gpu_history.push(0.0);
-                }
-            }
-            self.update_gpu_thermal(self.gpu_temp_c);
-            let gpu_ready = gpu_metrics_visible(self.gpu_samples, self.gpu_misses);
-            let cols = u8::from(show_cpu)
-                + u8::from(show_ram)
-                + u8::from(show_gpu && gpu_ready)
-                + u8::from(show_gpu_temp && self.gpu_temp_c.is_some());
-            self.stats_col_count = cols.max(1);
+            self.sample_stats(settings, now);
         }
         if settings.is_widget_enabled("audio")
             || settings.is_widget_enabled("media")
