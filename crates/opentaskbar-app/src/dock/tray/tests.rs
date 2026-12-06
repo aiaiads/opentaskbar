@@ -11,6 +11,51 @@ fn tray_flyout_options_arm_external_native_menu_retention() {
 }
 
 #[test]
+fn tray_flyout_distinguishes_loading_unavailable_and_empty_results() {
+    let pins = Vec::new();
+    let loading = build_tray_flyout_spec(None, &TrayDiscoveryState::Loading, &pins);
+    assert!(loading.blocks.iter().any(|block| matches!(
+        block,
+        FlyoutBlock::Note(text) if text == &loc::t("AiUsageStatusLoading")
+    )));
+
+    let unavailable = build_tray_flyout_spec(None, &TrayDiscoveryState::Failed, &pins);
+    assert!(unavailable.blocks.iter().any(|block| matches!(
+        block,
+        FlyoutBlock::Note(text) if text == &loc::t("AiUsageStatusUnavailable")
+    )));
+
+    let empty = TrayFlyoutSnapshot {
+        apps: Vec::new(),
+        rows: Vec::new(),
+        icons: HashMap::new(),
+    };
+    let ready = build_tray_flyout_spec(Some(&empty), &TrayDiscoveryState::Loading, &pins);
+    assert!(ready.blocks.iter().any(|block| matches!(
+        block,
+        FlyoutBlock::Note(text) if text == &loc::t("TrayEmpty")
+    )));
+}
+
+#[test]
+fn async_tray_rows_keep_pins_at_the_front_without_reordering_other_apps() {
+    let apps = ["Alpha", "Beta", "Gamma"].map(|name| BackgroundApp {
+        name: name.to_owned(),
+        exe_path: format!(r"C:\Apps\{name}.exe"),
+        ..Default::default()
+    });
+    let rows = build_tray_flyout_rows(&apps, &[r"C:\Apps\Beta.exe".to_owned()], true);
+    assert_eq!(
+        rows.iter().map(|row| row.path.as_str()).collect::<Vec<_>>(),
+        [
+            r"C:\Apps\Beta.exe",
+            r"C:\Apps\Alpha.exe",
+            r"C:\Apps\Gamma.exe"
+        ]
+    );
+}
+
+#[test]
 fn version_name_prefers_description_then_product() {
     assert_eq!(
         select_version_name(|k| Some(k.to_owned())).as_deref(),
