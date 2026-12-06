@@ -496,7 +496,7 @@
     "QuickTurningOn": "Açılıyor…",
     "QuickTurningOff": "Kapanıyor…",
     "QuickNoNetworks": "Wi-Fi ağı bulunamadı.",
-    "QuickWifiLocationRequired": "Wi-Fi ağlarını görmek için Windows Ayarlar'da konum erişimine izin ver.",
+    "QuickWifiLocationRequired": "Konum izni gerekli.",
     "QuickOpenLocationSettings": "Konum ayarlarını aç",
     "QuickUnavailable": "Kullanılamıyor",
     "QuickPermissionDenied": "Windows değişikliğe izin vermedi. Ayarı Windows Hızlı Ayarları'ndan kontrol edin.",

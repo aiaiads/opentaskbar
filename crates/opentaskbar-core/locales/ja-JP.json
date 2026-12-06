@@ -496,7 +496,7 @@
     "QuickTurningOn": "オンにしています…",
     "QuickTurningOff": "オフにしています…",
     "QuickNoNetworks": "Wi-Fi ネットワークが見つかりません。",
-    "QuickWifiLocationRequired": "Windows の設定で位置情報へのアクセスを許可するまで、Wi-Fi ネットワークは表示されません。",
+    "QuickWifiLocationRequired": "位置情報の許可が必要です。",
     "QuickOpenLocationSettings": "位置情報の設定を開く",
     "QuickUnavailable": "利用できません",
     "QuickPermissionDenied": "Windows が変更を拒否しました。Windows のクイック設定を確認してください。",

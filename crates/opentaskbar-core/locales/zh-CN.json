@@ -496,7 +496,7 @@
     "QuickTurningOn": "正在开启…",
     "QuickTurningOff": "正在关闭…",
     "QuickNoNetworks": "未找到 Wi-Fi 网络。",
-    "QuickWifiLocationRequired": "在 Windows 设置中允许位置访问之前，Wi-Fi 网络将被隐藏。",
+    "QuickWifiLocationRequired": "需要位置访问权限。",
     "QuickOpenLocationSettings": "打开位置设置",
     "QuickUnavailable": "不可用",
     "QuickPermissionDenied": "Windows 拒绝了更改。请检查 Windows 快速设置。",

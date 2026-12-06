@@ -191,10 +191,13 @@ impl WidgetRuntime {
             blocks.push(FlyoutBlock::Note(message.clone()));
         }
         drop(state);
-        let mut buttons = vec![(300, loc::t("NetworkSettings"), false)];
-        if location_button {
-            buttons.insert(0, (301, loc::t("QuickOpenLocationSettings"), true));
-        }
+        let buttons = if location_button {
+            // One full-width action: the location page is the actual blocker, and
+            // two half-width buttons truncate even short localizations.
+            vec![(301, loc::t("QuickOpenLocationSettings"), true)]
+        } else {
+            vec![(300, loc::t("NetworkSettings"), false)]
+        };
         blocks.push(FlyoutBlock::ButtonBar(buttons));
         FlyoutSpec {
             atmosphere: None,

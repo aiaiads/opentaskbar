@@ -496,7 +496,7 @@
     "QuickTurningOn": "Bezig met inschakelen…",
     "QuickTurningOff": "Bezig met uitschakelen…",
     "QuickNoNetworks": "Geen Wi-Fi-netwerken gevonden.",
-    "QuickWifiLocationRequired": "Wi-Fi-netwerken blijven verborgen tot je locatietoegang toestaat in Windows Instellingen.",
+    "QuickWifiLocationRequired": "Locatietoegang vereist.",
     "QuickOpenLocationSettings": "Locatie-instellingen openen",
     "QuickUnavailable": "Niet beschikbaar",
     "QuickPermissionDenied": "Windows heeft de wijziging geweigerd. Controleer de snelle instellingen van Windows.",

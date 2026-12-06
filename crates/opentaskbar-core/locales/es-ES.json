@@ -496,7 +496,7 @@
     "QuickTurningOn": "Activando…",
     "QuickTurningOff": "Desactivando…",
     "QuickNoNetworks": "No se encontraron redes Wi-Fi.",
-    "QuickWifiLocationRequired": "Las redes Wi-Fi están ocultas hasta que permitas el acceso a la ubicación en Configuración de Windows.",
+    "QuickWifiLocationRequired": "Se requiere permiso de ubicación.",
     "QuickOpenLocationSettings": "Abrir configuración de ubicación",
     "QuickUnavailable": "No disponible",
     "QuickPermissionDenied": "Windows denegó el cambio. Comprueba los ajustes rápidos de Windows.",

@@ -496,7 +496,7 @@
     "QuickTurningOn": "Включение…",
     "QuickTurningOff": "Выключение…",
     "QuickNoNetworks": "Сети Wi-Fi не найдены.",
-    "QuickWifiLocationRequired": "Сети Wi-Fi скрыты, пока вы не разрешите доступ к геолокации в Параметрах Windows.",
+    "QuickWifiLocationRequired": "Требуется доступ к геолокации.",
     "QuickOpenLocationSettings": "Открыть настройки геолокации",
     "QuickUnavailable": "Недоступно",
     "QuickPermissionDenied": "Windows отклонила изменение. Проверьте быстрые настройки Windows.",

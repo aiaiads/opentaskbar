@@ -496,7 +496,7 @@
     "QuickTurningOn": "Wird eingeschaltet…",
     "QuickTurningOff": "Wird ausgeschaltet…",
     "QuickNoNetworks": "Keine WLAN-Netze gefunden.",
-    "QuickWifiLocationRequired": "WLAN-Netze sind ausgeblendet, bis du in den Windows-Einstellungen den Standortzugriff erlaubst.",
+    "QuickWifiLocationRequired": "Standortberechtigung erforderlich.",
     "QuickOpenLocationSettings": "Standorteinstellungen öffnen",
     "QuickUnavailable": "Nicht verfügbar",
     "QuickPermissionDenied": "Windows hat die Änderung abgelehnt. Prüfen Sie die Windows-Schnelleinstellungen.",
