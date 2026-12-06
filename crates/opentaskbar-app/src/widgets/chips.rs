@@ -1674,7 +1674,6 @@ impl WidgetRuntime {
                     DirectClickOutcome::OpenFlyout
                 }
             }
-            "screenshot" => on_click_screenshot(),
             "battery" => {
                 // Exact reference BatteryWidget.OpenPowerSettingsAction (no flyout).
                 launch("ms-settings:batterysaver");
@@ -1711,6 +1710,7 @@ impl WidgetRuntime {
             | "githubactivity"
             | "email"
             | "social_youtube"
+            | "screenshot"
             | sticky_notes::WIDGET_ID => DirectClickOutcome::OpenFlyout,
             _ => DirectClickOutcome::Handled,
         }
@@ -1763,6 +1763,10 @@ impl WidgetRuntime {
             "focus" => {
                 self.focus.with_mut(|s| s.reset());
                 self.sync_focus_mirrors();
+                true
+            }
+            "screenshot" => {
+                widget_screenshot::spawn_instant_screenshot_capture();
                 true
             }
             "stats" => {

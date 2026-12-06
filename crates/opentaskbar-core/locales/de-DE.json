@@ -1012,7 +1012,14 @@
     "StickyNoteDelete": "Notiz löschen",
     "StickyNotesFull": "Sie können bis zu {0} Notizen behalten.",
     "StickyNoteLinesFull": "Eine Notiz kann bis zu {0} Zeilen haben.",
-    "StickyNotesSaveFailed": "Die Notizen konnten nicht gespeichert werden."
+    "StickyNotesSaveFailed": "Die Notizen konnten nicht gespeichert werden.",
+    "ScreenshotInstantTitle": "Sofort-Screenshot",
+    "ScreenshotInstantSubtitle": "Bildschirm direkt in Zwischenablage & Bilder erfassen",
+    "ScreenshotInstantBadge": "Sofort",
+    "ScreenshotRecordTitle": "Bildschirmaufnahme",
+    "ScreenshotRecordSubtitle": "Windows-Bildschirmaufnahme starten",
+    "ScreenshotSnipTitle": "Bereich ausschneiden",
+    "ScreenshotSnipSubtitle": "Bereich mit Snipping Tool auswählen"
   },
   "widgets": {
     "AiUsageCompact": "Kompakte KI-Nutzung",

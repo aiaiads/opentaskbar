@@ -1012,7 +1012,14 @@
     "StickyNoteDelete": "Notitie verwijderen",
     "StickyNotesFull": "U kunt maximaal {0} notities bewaren.",
     "StickyNoteLinesFull": "Een notitie kan maximaal {0} regels hebben.",
-    "StickyNotesSaveFailed": "De notities konden niet worden opgeslagen."
+    "StickyNotesSaveFailed": "De notities konden niet worden opgeslagen.",
+    "ScreenshotInstantTitle": "Directe schermafbeelding",
+    "ScreenshotInstantSubtitle": "Scherm direct naar klembord en Afbeeldingen vastleggen",
+    "ScreenshotInstantBadge": "Direct",
+    "ScreenshotRecordTitle": "Schermopname",
+    "ScreenshotRecordSubtitle": "Windows-schermopname starten",
+    "ScreenshotSnipTitle": "Gebied knippen",
+    "ScreenshotSnipSubtitle": "Selecteer een gebied met Knipprogramma"
   },
   "widgets": {
     "AiUsageCompact": "Compact AI-gebruik",

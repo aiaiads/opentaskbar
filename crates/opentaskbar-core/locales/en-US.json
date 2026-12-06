@@ -1012,7 +1012,14 @@
     "StickyNoteDelete": "Delete note",
     "StickyNotesFull": "You can keep up to {0} notes.",
     "StickyNoteLinesFull": "A note can have up to {0} lines.",
-    "StickyNotesSaveFailed": "The notes could not be saved."
+    "StickyNotesSaveFailed": "The notes could not be saved.",
+    "ScreenshotInstantTitle": "Instant Screenshot",
+    "ScreenshotInstantSubtitle": "Capture screen directly to clipboard & Pictures",
+    "ScreenshotInstantBadge": "Instant",
+    "ScreenshotRecordTitle": "Screen Record",
+    "ScreenshotRecordSubtitle": "Start Windows screen recording",
+    "ScreenshotSnipTitle": "Area Snip",
+    "ScreenshotSnipSubtitle": "Select a region with Snipping Tool"
   },
   "widgets": {
     "AiUsageCompact": "Compact AI usage",

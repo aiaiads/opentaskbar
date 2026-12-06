@@ -1012,7 +1012,14 @@
     "StickyNoteDelete": "Удалить заметку",
     "StickyNotesFull": "Можно хранить не более {0} заметок.",
     "StickyNoteLinesFull": "В заметке может быть не более {0} строк.",
-    "StickyNotesSaveFailed": "Не удалось сохранить заметки."
+    "StickyNotesSaveFailed": "Не удалось сохранить заметки.",
+    "ScreenshotInstantTitle": "Мгновенный снимок",
+    "ScreenshotInstantSubtitle": "Сохранить экран в буфер обмена и Изображения",
+    "ScreenshotInstantBadge": "Сразу",
+    "ScreenshotRecordTitle": "Запись экрана",
+    "ScreenshotRecordSubtitle": "Запустить запись экрана Windows",
+    "ScreenshotSnipTitle": "Снимок области",
+    "ScreenshotSnipSubtitle": "Выбрать область в Ножницах"
   },
   "widgets": {
     "AiUsageCompact": "Компактное использование ИИ",

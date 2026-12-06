@@ -1012,7 +1012,14 @@
     "StickyNoteDelete": "Видалити нотатку",
     "StickyNotesFull": "Можна зберігати не більше {0} нотаток.",
     "StickyNoteLinesFull": "Нотатка може мати не більше {0} рядків.",
-    "StickyNotesSaveFailed": "Не вдалося зберегти нотатки."
+    "StickyNotesSaveFailed": "Не вдалося зберегти нотатки.",
+    "ScreenshotInstantTitle": "Миттєвий знімок",
+    "ScreenshotInstantSubtitle": "Зберегти екран у буфер обміну та Зображення",
+    "ScreenshotInstantBadge": "Миттєво",
+    "ScreenshotRecordTitle": "Запис екрана",
+    "ScreenshotRecordSubtitle": "Запустити запис екрана Windows",
+    "ScreenshotSnipTitle": "Знімок області",
+    "ScreenshotSnipSubtitle": "Вибрати область у Ножицях"
   },
   "widgets": {
     "AiUsageCompact": "Компактне використання ШІ",

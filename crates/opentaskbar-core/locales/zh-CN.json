@@ -1012,7 +1012,14 @@
     "StickyNoteDelete": "删除便笺",
     "StickyNotesFull": "最多可保存 {0} 条便笺。",
     "StickyNoteLinesFull": "一条便笺最多 {0} 行。",
-    "StickyNotesSaveFailed": "无法保存便笺。"
+    "StickyNotesSaveFailed": "无法保存便笺。",
+    "ScreenshotInstantTitle": "即时截屏",
+    "ScreenshotInstantSubtitle": "直接截取屏幕到剪贴板并保存到图片",
+    "ScreenshotInstantBadge": "即时",
+    "ScreenshotRecordTitle": "屏幕录制",
+    "ScreenshotRecordSubtitle": "启动 Windows 屏幕录制",
+    "ScreenshotSnipTitle": "区域截图",
+    "ScreenshotSnipSubtitle": "使用截图工具选择区域"
   },
   "widgets": {
     "AiUsageCompact": "紧凑显示 AI 用量",

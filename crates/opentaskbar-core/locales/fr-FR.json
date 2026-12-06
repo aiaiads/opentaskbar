@@ -1012,7 +1012,14 @@
     "StickyNoteDelete": "Supprimer la note",
     "StickyNotesFull": "Vous pouvez garder jusqu’à {0} notes.",
     "StickyNoteLinesFull": "Une note peut contenir jusqu’à {0} lignes.",
-    "StickyNotesSaveFailed": "Impossible d’enregistrer les notes."
+    "StickyNotesSaveFailed": "Impossible d’enregistrer les notes.",
+    "ScreenshotInstantTitle": "Capture instantanée",
+    "ScreenshotInstantSubtitle": "Capturer directement vers le presse-papiers et Images",
+    "ScreenshotInstantBadge": "Direct",
+    "ScreenshotRecordTitle": "Enregistrement écran",
+    "ScreenshotRecordSubtitle": "Démarrer l’enregistrement d’écran Windows",
+    "ScreenshotSnipTitle": "Capture de zone",
+    "ScreenshotSnipSubtitle": "Sélectionner une zone avec l’Outil Capture"
   },
   "widgets": {
     "AiUsageCompact": "Utilisation de l’IA compacte",

@@ -1012,7 +1012,14 @@
     "StickyNoteDelete": "Notu sil",
     "StickyNotesFull": "En fazla {0} not tutabilirsiniz.",
     "StickyNoteLinesFull": "Bir not en fazla {0} satır olabilir.",
-    "StickyNotesSaveFailed": "Notlar kaydedilemedi."
+    "StickyNotesSaveFailed": "Notlar kaydedilemedi.",
+    "ScreenshotInstantTitle": "Anlık Ekran Görüntüsü",
+    "ScreenshotInstantSubtitle": "Ekranı doğrudan panoya kopyalar ve kaydeder",
+    "ScreenshotInstantBadge": "Anlık",
+    "ScreenshotRecordTitle": "Ekran Kaydı",
+    "ScreenshotRecordSubtitle": "Windows ekran kaydını başlatır",
+    "ScreenshotSnipTitle": "Alan Seçimi",
+    "ScreenshotSnipSubtitle": "Ekran Alıntısı Aracı ile bölge seç"
   },
   "widgets": {
     "AiUsageCompact": "Kompakt yapay zekâ kullanımı",
