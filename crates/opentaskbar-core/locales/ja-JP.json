@@ -1439,7 +1439,8 @@
     "GitStatusShowBranchDescription": "現在のブランチをドックに表示します。",
     "GitStatusShowChanges": "変更を表示",
     "GitStatusShowChangesDescription": "変更ファイル数をドックに表示します。",
-    "GitStatusCommitSubject": "最新コミットのメッセージ"
+    "GitStatusCommitSubject": "最新コミットのメッセージ",
+    "WidgetGitHubActivity": "GitHub アクティビティ"
   },
   "common": {
     "SearchButtonColor": "検索アイコンの色",
@@ -2259,6 +2260,41 @@
   },
   "shell": {
     "Version": "バージョン",
-    "GitHubRepository": "GitHub リポジトリ"
+    "GitHubRepository": "GitHub リポジトリ",
+    "GitHubActivityLoading": "GitHub アクティビティを読み込み中…",
+    "GitHubActivityAvailable": "GitHub アクティビティは最新です",
+    "GitHubActivityTokenMissing": "アクティビティを表示するには GitHub トークンを接続してください",
+    "GitHubActivityInvalidToken": "GitHub トークンが無効です。設定で置き換えてください。",
+    "GitHubActivityPermissionDenied": "このリポジトリで Actions の読み取り権限が必要です。",
+    "GitHubActivityRepositoryUnavailable": "リポジトリが見つからないか、このトークンではアクセスできません。",
+    "GitHubActivityRateLimited": "GitHub API のレート制限に達しました。データは後で更新されます。",
+    "GitHubActivityFailed": "GitHub アクティビティを読み込めませんでした。",
+    "GitHubActivityPullRequests": "プルリクエスト",
+    "GitHubActivityIssues": "Issue",
+    "GitHubActivityReviews": "レビュー",
+    "GitHubActivityNoWorkflow": "ワークフローの実行はありません。",
+    "GitHubActivityWorkflowPassed": "ワークフロー成功",
+    "GitHubActivityWorkflowFailed": "ワークフロー失敗",
+    "GitHubActivityWorkflowCancelled": "ワークフローキャンセル",
+    "GitHubActivityWorkflowRunning": "ワークフロー実行中",
+    "GitHubActivityWorkflowUnknown": "ワークフローの状態は不明です",
+    "GitHubActivityChooseRepository": "リポジトリを選択",
+    "GitHubActivityRepository": "リポジトリ",
+    "GitHubActivityRepositoryDescription": "owner/repo 形式で GitHub リポジトリを入力してください。",
+    "GitHubActivityRepositorySelected": "選択中のリポジトリ: {0}",
+    "GitHubActivityInvalidRepository": "無効なリポジトリです。owner/repo を指定してください。",
+    "GitHubActivityAccount": "アカウント",
+    "GitHubActivityTokenDescription": "このリポジトリで Actions の読み取り権限を持つ細粒度の個人用アクセストークンを貼り付けてください。トークンはこのデバイスに保存されます。",
+    "GitHubActivityTokenPlaceholder": "GitHub 個人用アクセストークンを貼り付け",
+    "GitHubActivityTokenStored": "トークンをこのデバイスに安全に保存しました。",
+    "GitHubActivityTokenTooLong": "トークンは 4096 バイト以下にしてください。",
+    "GitHubActivityConnectButton": "接続",
+    "GitHubActivityDisconnected": "GitHub トークンを削除しました。",
+    "GitHubActivityRefresh": "更新間隔",
+    "GitHubActivityRefreshDescription": "リポジトリと CI データを更新する頻度です。",
+    "GitHubActivityReviewAlerts": "レビュー通知",
+    "GitHubActivityReviewAlertsDescription": "このリポジトリでレビュー依頼が増えたときに通知します。",
+    "GitHubActivityOpenRepository": "リポジトリを開く",
+    "GitHubActivityReviewAlert": "レビュー待ちのプルリクエスト: {0} 件"
   }
 }

@@ -1439,7 +1439,8 @@
     "GitStatusShowBranchDescription": "Mostra il ramo corrente nel dock.",
     "GitStatusShowChanges": "Mostra modifiche",
     "GitStatusShowChangesDescription": "Includi il numero di file modificati nel dock.",
-    "GitStatusCommitSubject": "Messaggio dell’ultimo commit"
+    "GitStatusCommitSubject": "Messaggio dell’ultimo commit",
+    "WidgetGitHubActivity": "Attività GitHub"
   },
   "common": {
     "SearchButtonColor": "Colore dell’icona di ricerca",
@@ -2259,6 +2260,41 @@
   },
   "shell": {
     "Version": "Versione",
-    "GitHubRepository": "Repository GitHub"
+    "GitHubRepository": "Repository GitHub",
+    "GitHubActivityLoading": "Caricamento attività GitHub…",
+    "GitHubActivityAvailable": "Attività GitHub aggiornata",
+    "GitHubActivityTokenMissing": "Collega un token GitHub per visualizzare l’attività",
+    "GitHubActivityInvalidToken": "Token GitHub non valido. Sostituiscilo in Impostazioni.",
+    "GitHubActivityPermissionDenied": "Il token deve avere accesso Actions in lettura a questo repository.",
+    "GitHubActivityRepositoryUnavailable": "Repository non trovato o non accessibile con questo token.",
+    "GitHubActivityRateLimited": "Limite API GitHub raggiunto. I dati verranno aggiornati più tardi.",
+    "GitHubActivityFailed": "Impossibile caricare l’attività GitHub.",
+    "GitHubActivityPullRequests": "Richieste pull",
+    "GitHubActivityIssues": "Issue",
+    "GitHubActivityReviews": "Revisioni",
+    "GitHubActivityNoWorkflow": "Nessuna esecuzione del workflow trovata.",
+    "GitHubActivityWorkflowPassed": "Workflow riuscito",
+    "GitHubActivityWorkflowFailed": "Workflow non riuscito",
+    "GitHubActivityWorkflowCancelled": "Workflow annullato",
+    "GitHubActivityWorkflowRunning": "Workflow in esecuzione",
+    "GitHubActivityWorkflowUnknown": "Stato del workflow sconosciuto",
+    "GitHubActivityChooseRepository": "Scegli repository",
+    "GitHubActivityRepository": "Repository",
+    "GitHubActivityRepositoryDescription": "Inserisci un repository GitHub nel formato owner/repo.",
+    "GitHubActivityRepositorySelected": "Repository selezionato: {0}",
+    "GitHubActivityInvalidRepository": "Repository non valido. Usa owner/repo.",
+    "GitHubActivityAccount": "Account",
+    "GitHubActivityTokenDescription": "Incolla un token personale con granularità fine e accesso Actions in lettura a questo repository. Viene salvato su questo dispositivo.",
+    "GitHubActivityTokenPlaceholder": "Incolla il token personale GitHub",
+    "GitHubActivityTokenStored": "Token salvato in modo sicuro su questo dispositivo.",
+    "GitHubActivityTokenTooLong": "Il token deve essere di massimo 4096 byte.",
+    "GitHubActivityConnectButton": "Connetti",
+    "GitHubActivityDisconnected": "Token GitHub rimosso.",
+    "GitHubActivityRefresh": "Intervallo di aggiornamento",
+    "GitHubActivityRefreshDescription": "Frequenza di aggiornamento dei dati del repository e CI.",
+    "GitHubActivityReviewAlerts": "Avvisi di revisione",
+    "GitHubActivityReviewAlertsDescription": "Avvisa quando aumentano le richieste di revisione per questo repository.",
+    "GitHubActivityOpenRepository": "Apri repository",
+    "GitHubActivityReviewAlert": "{0} richieste pull attendono la tua revisione."
   }
 }

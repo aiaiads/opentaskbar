@@ -244,6 +244,7 @@ const REL_CURRENCY: u64 = 1 << 10;
 const REL_CRYPTO: u64 = 1 << 11;
 const REL_STOCK_MARKET: u64 = 1 << 12;
 const REL_GIT_STATUS: u64 = 1 << 13;
+const REL_GITHUB_ACTIVITY: u64 = 1 << 14;
 
 impl WidgetRuntime {
     /// Monotonic seconds on the media timeline clock.
@@ -592,6 +593,7 @@ impl WidgetRuntime {
             (REL_CRYPTO, "crypto"),
             (REL_STOCK_MARKET, "stockmarket"),
             (REL_GIT_STATUS, "gitstatus"),
+            (REL_GITHUB_ACTIVITY, "githubactivity"),
         ] {
             if settings.is_widget_enabled(id) {
                 mask |= bit;
@@ -673,6 +675,17 @@ impl WidgetRuntime {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             telemetry::clear_git_status_cache(&mut cache);
+        }
+        if released & REL_GITHUB_ACTIVITY != 0 {
+            let mut cache = self
+                .github_activity
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            telemetry::clear_github_activity_cache(&mut cache);
+            self.github_activity_alert_repository = None;
+            self.github_activity_alert_account = None;
+            self.github_activity_alert_credential_revision = None;
+            self.github_activity_alert_review_count = None;
         }
         if released & REL_BLUETOOTH_BATTERY != 0 {
             *self
@@ -1120,6 +1133,16 @@ impl WidgetRuntime {
                 settings.git_status_refresh_seconds(),
                 false,
             );
+        }
+        if settings.is_widget_enabled("githubactivity") {
+            telemetry::refresh_github_activity(
+                &self.github_activity,
+                &settings.github_activity_repository(),
+                settings.github_activity_credential_revision(),
+                settings.github_activity_refresh_minutes(),
+                false,
+            );
+            self.poll_github_activity_review_alerts(settings);
         }
         if let Some(key) = self.prayer_key(settings)
             && let Some(now_sec) = telemetry::now_unix_sec()

@@ -31,6 +31,9 @@ const EXPECTED_BUILTIN_CATALOG_WIDGETS: &[(&str, &str)] = &[
     ("clipboardhistory", "Productivity"),
     ("currency", "Finance"),
     ("crypto", "Finance"),
+    ("stockmarket", "Finance"),
+    ("gitstatus", "Developer"),
+    ("githubactivity", "Developer"),
 ];
 
 #[test]
@@ -1245,6 +1248,7 @@ fn island_detail_spec_covers_builtin_catalog_widgets_with_localized_titles() {
     assert!(runtime.handle_island_detail_action("stopwatch", "reset", &settings));
     assert!(!runtime.stopwatch_running);
     assert_eq!(runtime.stopwatch_laps, [] as [(u64, u32); 0]);
+    assert!(runtime.handle_island_detail_action("githubactivity", "refresh", &settings));
 
     let prev_cd = runtime.countdown_remaining_secs;
     assert!(runtime.handle_island_detail_action("countdown", "add_1m", &settings));

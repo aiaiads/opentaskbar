@@ -1439,7 +1439,8 @@
     "GitStatusShowBranchDescription": "Показувати поточну гілку в доці.",
     "GitStatusShowChanges": "Показувати зміни",
     "GitStatusShowChangesDescription": "Показувати кількість змінених файлів у доці.",
-    "GitStatusCommitSubject": "Повідомлення останнього коміту"
+    "GitStatusCommitSubject": "Повідомлення останнього коміту",
+    "WidgetGitHubActivity": "Активність GitHub"
   },
   "common": {
     "SearchButtonColor": "Колір значка пошуку",
@@ -2259,6 +2260,41 @@
   },
   "shell": {
     "Version": "Версія",
-    "GitHubRepository": "Репозиторій GitHub"
+    "GitHubRepository": "Репозиторій GitHub",
+    "GitHubActivityLoading": "Завантаження активності GitHub…",
+    "GitHubActivityAvailable": "Активність GitHub оновлено",
+    "GitHubActivityTokenMissing": "Підключіть токен GitHub, щоб переглядати активність",
+    "GitHubActivityInvalidToken": "Недійсний токен GitHub. Замініть його в налаштуваннях.",
+    "GitHubActivityPermissionDenied": "Токену потрібен доступ на читання Actions у цьому репозиторії.",
+    "GitHubActivityRepositoryUnavailable": "Репозиторій не знайдено або токен не дає доступу.",
+    "GitHubActivityRateLimited": "Досягнуто ліміту API GitHub. Дані оновляться пізніше.",
+    "GitHubActivityFailed": "Не вдалося завантажити активність GitHub.",
+    "GitHubActivityPullRequests": "Запити на злиття",
+    "GitHubActivityIssues": "Проблеми",
+    "GitHubActivityReviews": "Перевірки",
+    "GitHubActivityNoWorkflow": "Запусків workflow не знайдено.",
+    "GitHubActivityWorkflowPassed": "Workflow успішний",
+    "GitHubActivityWorkflowFailed": "Помилка workflow",
+    "GitHubActivityWorkflowCancelled": "Workflow скасовано",
+    "GitHubActivityWorkflowRunning": "Workflow виконується",
+    "GitHubActivityWorkflowUnknown": "Стан workflow невідомий",
+    "GitHubActivityChooseRepository": "Вибрати репозиторій",
+    "GitHubActivityRepository": "Репозиторій",
+    "GitHubActivityRepositoryDescription": "Вкажіть репозиторій GitHub у форматі owner/repo.",
+    "GitHubActivityRepositorySelected": "Вибраний репозиторій: {0}",
+    "GitHubActivityInvalidRepository": "Некоректний репозиторій. Використовуйте owner/repo.",
+    "GitHubActivityAccount": "Обліковий запис",
+    "GitHubActivityTokenDescription": "Вставте персональний токен із точковим дозволом на читання Actions у цьому репозиторії. Токен зберігається на цьому пристрої.",
+    "GitHubActivityTokenPlaceholder": "Вставити персональний токен GitHub",
+    "GitHubActivityTokenStored": "Токен безпечно збережено на цьому пристрої.",
+    "GitHubActivityTokenTooLong": "Довжина токена не має перевищувати 4096 байтів.",
+    "GitHubActivityConnectButton": "Підключити",
+    "GitHubActivityDisconnected": "Токен GitHub видалено.",
+    "GitHubActivityRefresh": "Інтервал оновлення",
+    "GitHubActivityRefreshDescription": "Як часто оновлюються дані репозиторію та CI.",
+    "GitHubActivityReviewAlerts": "Сповіщення про перевірку",
+    "GitHubActivityReviewAlertsDescription": "Сповіщати, коли зростає кількість запитів на перевірку в цьому репозиторії.",
+    "GitHubActivityOpenRepository": "Відкрити репозиторій",
+    "GitHubActivityReviewAlert": "Очікують вашої перевірки: {0} запитів на злиття."
   }
 }

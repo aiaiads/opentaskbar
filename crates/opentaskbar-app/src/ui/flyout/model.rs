@@ -514,6 +514,8 @@ pub enum FlyoutBlock {
     },
     /// `WeatherWidget` / `NetSpeedWidget` 2-column metric tiles (`SurfaceSelected`, `r=8`).
     MetricTiles(Vec<(String, String)>),
+    /// Three unboxed dashboard metrics with large values, as used by repository activity.
+    MetricColumns(Vec<(String, String)>),
     /// `KeyboardLayoutWidget` selectable row: short-code badge pill + full display name.
     BadgeRow {
         id: u32,

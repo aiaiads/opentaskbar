@@ -302,6 +302,12 @@ fn default_widget_card_icon(wid: &str) -> WidgetIcon {
             crate::design::brand_paths::SCREENSHOT_CAPTURE_PATH.to_owned(),
         );
     }
+    if wid == "githubactivity" {
+        return crate::design::icons::lucide("IconGitHub")
+            .map_or(WidgetIcon::Glyph(0xE756), |path| {
+                WidgetIcon::PathData(path.to_owned())
+            });
+    }
     let fallback_code = if widgets::custom_widgets::is_custom(wid) {
         0xE81E
     } else {

@@ -976,6 +976,13 @@ impl WidgetRuntime {
                 if let Some(price) = display.previous_close.clone() {
                     rows.push(row(loc::t("StockMarketPreviousClose"), price, None));
                 }
+                if rows.is_empty() {
+                    rows.push(row(
+                        loc::t("WidgetDetailState"),
+                        loc::t(display.status_key),
+                        None,
+                    ));
+                }
                 make_spec(
                     headline,
                     format!(
@@ -1023,12 +1030,71 @@ impl WidgetRuntime {
                 if let Some(subject) = display.last_commit_subject {
                     rows.push(row(loc::t("GitStatusCommitSubject"), subject, None));
                 }
+                if rows.is_empty() {
+                    rows.push(row(
+                        loc::t("WidgetDetailState"),
+                        loc::t(display.state_key),
+                        None,
+                    ));
+                }
                 make_spec(
                     headline,
                     display
                         .repository_name
                         .clone()
                         .unwrap_or_else(|| loc::t(display.state_key)),
+                    rows,
+                    vec![act("refresh", loc::t("AiUsageRefresh"), true)],
+                )
+            }
+            "githubactivity" => {
+                let display = github_activity_display_from_shared(&self.github_activity);
+                let headline = display
+                    .repository
+                    .clone()
+                    .unwrap_or_else(|| loc::t(display.state_key));
+                let mut rows = Vec::new();
+                if let Some(account) = &display.account_login {
+                    rows.push(row(
+                        loc::t("GitHubActivityAccount"),
+                        format!("@{account}"),
+                        None,
+                    ));
+                }
+                if let Some(count) = display.open_pull_requests {
+                    rows.push(row(
+                        loc::t("GitHubActivityPullRequests"),
+                        count.to_string(),
+                        None,
+                    ));
+                }
+                if let Some(count) = display.open_issues {
+                    rows.push(row(loc::t("GitHubActivityIssues"), count.to_string(), None));
+                }
+                if let Some(count) = display.reviews_requested {
+                    rows.push(row(
+                        loc::t("GitHubActivityReviews"),
+                        count.to_string(),
+                        None,
+                    ));
+                }
+                if let Some(workflow) = &display.latest_workflow {
+                    rows.push(row(
+                        workflow.title.clone(),
+                        loc::t(workflow.status_key),
+                        None,
+                    ));
+                }
+                if display.stale || display.open_pull_requests.is_none() {
+                    rows.push(row(
+                        loc::t("WidgetDetailState"),
+                        loc::t(display.state_key),
+                        None,
+                    ));
+                }
+                make_spec(
+                    headline,
+                    loc::t("WidgetGitHubActivity"),
                     rows,
                     vec![act("refresh", loc::t("AiUsageRefresh"), true)],
                 )
@@ -1682,6 +1748,16 @@ impl WidgetRuntime {
             ("weather", "refresh") => {
                 telemetry::refresh_weather(&self.weather, &settings.weather_city, true);
                 self.weather_retry_at = Some(Instant::now() + Duration::from_secs(30 * 60));
+                true
+            }
+            ("githubactivity", "refresh") => {
+                telemetry::refresh_github_activity(
+                    &self.github_activity,
+                    &settings.github_activity_repository(),
+                    settings.github_activity_credential_revision(),
+                    settings.github_activity_refresh_minutes(),
+                    true,
+                );
                 true
             }
             ("stopwatch", "toggle") => {

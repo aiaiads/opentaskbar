@@ -468,6 +468,7 @@ pub fn block_height_px_for_width(block: &FlyoutBlock, dpi: f32, content_w: i32) 
             let rows = tiles.len().div_ceil(2) as i32;
             rows * s(48.0) + (rows - 1).max(0) * s(8.0) + s(6.0)
         }
+        FlyoutBlock::MetricColumns(_) => s(72.0),
         FlyoutBlock::BadgeRow { .. } => s(38.0) + s(4.0),
         FlyoutBlock::StatusHeader { .. } => s(28.0) + s(6.0),
         FlyoutBlock::ToggleGrid(tiles) => {
@@ -715,6 +716,7 @@ pub fn layout_flyout(spec: &FlyoutSpec, width_px: i32, dpi: f32) -> (i32, i32, V
                 let gap = s(8.0);
                 y += rows * tile_h + (rows - 1).max(0) * gap + s(6.0);
             }
+            FlyoutBlock::MetricColumns(_) => y += s(72.0),
             FlyoutBlock::BadgeRow { id, .. } => {
                 let h = s(38.0);
                 targets.push(HitTarget::click(

@@ -119,6 +119,7 @@ impl SettingsView {
             ai_secret_focus.insert(meta.id, cx.focus_handle());
         }
         let stock_market_secret_focus = cx.focus_handle();
+        let github_activity_secret_focus = cx.focus_handle();
         let initial_theme_name = if !settings.theme_pack.trim().is_empty()
             && !theme_packs::is_built_in(&settings.theme_pack)
         {
@@ -158,6 +159,11 @@ impl SettingsView {
             stock_market_secret_selection: 0..0,
             stock_market_secret_focus,
             stock_market_key_status: None,
+            github_activity_secret_buffer: String::new(),
+            github_activity_secret_selection: 0..0,
+            github_activity_secret_focus,
+            github_activity_key_status: None,
+            github_activity_repository_status: None,
             stock_market_symbol_status: None,
             ai_test_status: HashMap::new(),
             ai_testing: HashSet::new(),
@@ -363,6 +369,9 @@ impl SettingsView {
         if self.stock_market_secret_focus.is_focused(window) {
             return ActiveTextField::StockMarketSecret;
         }
+        if self.github_activity_secret_focus.is_focused(window) {
+            return ActiveTextField::GitHubActivitySecret;
+        }
         ActiveTextField::Search
     }
 
@@ -390,6 +399,10 @@ impl SettingsView {
             ActiveTextField::StockMarketSecret => (
                 self.stock_market_secret_buffer.as_str(),
                 self.stock_market_secret_selection.clone(),
+            ),
+            ActiveTextField::GitHubActivitySecret => (
+                self.github_activity_secret_buffer.as_str(),
+                self.github_activity_secret_selection.clone(),
             ),
         }
     }
@@ -421,6 +434,10 @@ impl SettingsView {
                 &mut self.stock_market_secret_buffer,
                 &mut self.stock_market_secret_selection,
             ),
+            ActiveTextField::GitHubActivitySecret => (
+                &mut self.github_activity_secret_buffer,
+                &mut self.github_activity_secret_selection,
+            ),
         };
         let len = buf.encode_utf16().count();
         let start = range.start.min(len);
@@ -437,12 +454,19 @@ impl SettingsView {
             self.stock_market_key_status = Some(loc::t("StockMarketApiKeyTooLong"));
             return;
         }
+        if field == ActiveTextField::GitHubActivitySecret && next.len() > 4096 {
+            self.github_activity_key_status = Some(loc::t("GitHubActivityTokenTooLong"));
+            return;
+        }
 
         let cursor = start + clean.encode_utf16().count();
         *buf = next;
         *sel = cursor..cursor;
         if field == ActiveTextField::StockMarketSecret {
             self.stock_market_key_status = None;
+        }
+        if field == ActiveTextField::GitHubActivitySecret {
+            self.github_activity_key_status = None;
         }
         if field == ActiveTextField::Search {
             // Any edit means the user is searching again; the previous jump marker is stale.
@@ -478,6 +502,9 @@ impl SettingsView {
                     }
                     ActiveTextField::StockMarketSecret => {
                         self.stock_market_secret_selection = 0..len;
+                    }
+                    ActiveTextField::GitHubActivitySecret => {
+                        self.github_activity_secret_selection = 0..len;
                     }
                 }
                 cx.notify();

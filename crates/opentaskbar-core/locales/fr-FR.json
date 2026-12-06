@@ -1439,7 +1439,8 @@
     "GitStatusShowBranchDescription": "Affiche la branche actuelle dans le dock.",
     "GitStatusShowChanges": "Afficher les modifications",
     "GitStatusShowChangesDescription": "Affiche le nombre de fichiers modifiés dans le dock.",
-    "GitStatusCommitSubject": "Message du dernier commit"
+    "GitStatusCommitSubject": "Message du dernier commit",
+    "WidgetGitHubActivity": "Activité GitHub"
   },
   "common": {
     "SearchButtonColor": "Couleur de l’icône de recherche",
@@ -2259,6 +2260,41 @@
   },
   "shell": {
     "Version": "Version",
-    "GitHubRepository": "Dépôt GitHub"
+    "GitHubRepository": "Dépôt GitHub",
+    "GitHubActivityLoading": "Chargement de l’activité GitHub…",
+    "GitHubActivityAvailable": "L’activité GitHub est à jour",
+    "GitHubActivityTokenMissing": "Connectez un jeton GitHub pour afficher l’activité",
+    "GitHubActivityInvalidToken": "Le jeton GitHub est invalide. Remplacez-le dans Paramètres.",
+    "GitHubActivityPermissionDenied": "Le jeton doit disposer d’un accès Actions en lecture à ce dépôt.",
+    "GitHubActivityRepositoryUnavailable": "Dépôt introuvable ou inaccessible avec ce jeton.",
+    "GitHubActivityRateLimited": "Limite de l’API GitHub atteinte. Les données seront actualisées plus tard.",
+    "GitHubActivityFailed": "Impossible de charger l’activité GitHub.",
+    "GitHubActivityPullRequests": "Demandes de fusion",
+    "GitHubActivityIssues": "Issues",
+    "GitHubActivityReviews": "Revues",
+    "GitHubActivityNoWorkflow": "Aucune exécution de workflow trouvée.",
+    "GitHubActivityWorkflowPassed": "Workflow réussi",
+    "GitHubActivityWorkflowFailed": "Workflow en échec",
+    "GitHubActivityWorkflowCancelled": "Workflow annulé",
+    "GitHubActivityWorkflowRunning": "Workflow en cours",
+    "GitHubActivityWorkflowUnknown": "État du workflow inconnu",
+    "GitHubActivityChooseRepository": "Choisir un dépôt",
+    "GitHubActivityRepository": "Dépôt",
+    "GitHubActivityRepositoryDescription": "Saisissez un dépôt GitHub au format owner/repo.",
+    "GitHubActivityRepositorySelected": "Dépôt sélectionné : {0}",
+    "GitHubActivityInvalidRepository": "Dépôt invalide. Utilisez owner/repo.",
+    "GitHubActivityAccount": "Compte",
+    "GitHubActivityTokenDescription": "Collez un jeton personnel à granularité fine avec un accès Actions en lecture à ce dépôt. Il est stocké sur cet appareil.",
+    "GitHubActivityTokenPlaceholder": "Coller un jeton personnel GitHub",
+    "GitHubActivityTokenStored": "Jeton enregistré en sécurité sur cet appareil.",
+    "GitHubActivityTokenTooLong": "Le jeton doit faire 4096 octets ou moins.",
+    "GitHubActivityConnectButton": "Connecter",
+    "GitHubActivityDisconnected": "Jeton GitHub supprimé.",
+    "GitHubActivityRefresh": "Intervalle d’actualisation",
+    "GitHubActivityRefreshDescription": "Fréquence d’actualisation des données du dépôt et de CI.",
+    "GitHubActivityReviewAlerts": "Alertes de revue",
+    "GitHubActivityReviewAlertsDescription": "Avertir lorsque les demandes de revue augmentent pour ce dépôt.",
+    "GitHubActivityOpenRepository": "Ouvrir le dépôt",
+    "GitHubActivityReviewAlert": "{0} demandes de fusion attendent votre revue."
   }
 }

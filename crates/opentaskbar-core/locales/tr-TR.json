@@ -1439,7 +1439,8 @@
     "GitStatusShowBranchDescription": "Geçerli dalı dock’ta gösterir.",
     "GitStatusShowChanges": "Değişiklikleri göster",
     "GitStatusShowChangesDescription": "Değişen dosya sayısını dock’ta gösterir.",
-    "GitStatusCommitSubject": "Son commit mesajı"
+    "GitStatusCommitSubject": "Son commit mesajı",
+    "WidgetGitHubActivity": "GitHub etkinliği"
   },
   "common": {
     "SearchButtonColor": "Arama simgesi rengi",
@@ -2259,6 +2260,41 @@
   },
   "shell": {
     "Version": "Sürüm",
-    "GitHubRepository": "GitHub deposu"
+    "GitHubRepository": "GitHub deposu",
+    "GitHubActivityLoading": "GitHub etkinliği yükleniyor…",
+    "GitHubActivityAvailable": "GitHub etkinliği güncel",
+    "GitHubActivityTokenMissing": "Etkinliği görmek için GitHub belirtecini bağlayın",
+    "GitHubActivityInvalidToken": "GitHub belirteci geçersiz. Ayarlar’dan yenileyin.",
+    "GitHubActivityPermissionDenied": "Belirtecin bu depoda Actions için okuma izni olmalı.",
+    "GitHubActivityRepositoryUnavailable": "Depo bulunamadı veya bu belirteçle erişilemiyor.",
+    "GitHubActivityRateLimited": "GitHub API istek sınırına ulaşıldı. Veriler daha sonra yenilenecek.",
+    "GitHubActivityFailed": "GitHub etkinliği yüklenemedi.",
+    "GitHubActivityPullRequests": "Çekme istekleri",
+    "GitHubActivityIssues": "Sorunlar",
+    "GitHubActivityReviews": "İncelemeler",
+    "GitHubActivityNoWorkflow": "İş akışı çalıştırması bulunamadı.",
+    "GitHubActivityWorkflowPassed": "İş akışı başarılı",
+    "GitHubActivityWorkflowFailed": "İş akışı başarısız",
+    "GitHubActivityWorkflowCancelled": "İş akışı iptal edildi",
+    "GitHubActivityWorkflowRunning": "İş akışı çalışıyor",
+    "GitHubActivityWorkflowUnknown": "İş akışı durumu bilinmiyor",
+    "GitHubActivityChooseRepository": "Depo seç",
+    "GitHubActivityRepository": "Depo",
+    "GitHubActivityRepositoryDescription": "GitHub deposunu owner/repo biçiminde girin.",
+    "GitHubActivityRepositorySelected": "Seçili depo: {0}",
+    "GitHubActivityInvalidRepository": "Depo geçersiz. owner/repo biçimini kullanın.",
+    "GitHubActivityAccount": "Hesap",
+    "GitHubActivityTokenDescription": "Bu depoda Actions okuma izni olan ayrıntılı bir kişisel erişim belirteci yapıştırın. Belirteç bu cihazda saklanır.",
+    "GitHubActivityTokenPlaceholder": "GitHub kişisel erişim belirtecini yapıştırın",
+    "GitHubActivityTokenStored": "Belirteç bu cihazda güvenle saklandı.",
+    "GitHubActivityTokenTooLong": "Belirteç en fazla 4096 bayt olabilir.",
+    "GitHubActivityConnectButton": "Bağlan",
+    "GitHubActivityDisconnected": "GitHub belirteci kaldırıldı.",
+    "GitHubActivityRefresh": "Yenileme aralığı",
+    "GitHubActivityRefreshDescription": "Depo ve CI verilerinin ne sıklıkta yenileneceği.",
+    "GitHubActivityReviewAlerts": "İnceleme uyarıları",
+    "GitHubActivityReviewAlertsDescription": "Bu depodaki inceleme isteği sayısı arttığında bildirim göster.",
+    "GitHubActivityOpenRepository": "Depoyu aç",
+    "GitHubActivityReviewAlert": "{0} çekme isteği incelemenizi bekliyor."
   }
 }
