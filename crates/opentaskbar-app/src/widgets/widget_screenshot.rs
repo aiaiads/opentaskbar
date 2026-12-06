@@ -101,7 +101,9 @@ pub fn handle_screenshot_flyout_action(action_id: u32) -> bool {
         SCREENSHOT_ACTION_SNIP => {
             let launched = launch_windows_snipping();
             if !launched {
-                opentaskbar_core::log::error("Could not launch the Windows screen snipping overlay.");
+                opentaskbar_core::log::error(
+                    "Could not launch the Windows screen snipping overlay.",
+                );
             }
             launched
         }
@@ -133,7 +135,7 @@ pub fn spawn_instant_screenshot_capture() {
         .spawn(|| {
             std::thread::sleep(Duration::from_millis(120));
             if let Err(err) = capture_instant_screenshot() {
-                opentaskbar_core::log::error(&format!("Instant screenshot failed: {err}"));
+                opentaskbar_core::log::error(format!("Instant screenshot failed: {err}"));
             }
         })
         .ok();
@@ -155,8 +157,8 @@ pub fn spawn_screen_recording() {
 /// Sends `Win+Shift+R` via Win32 `SendInput` to open Windows' native screen recorder.
 pub fn launch_windows_screen_record() -> bool {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-        INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VK_LSHIFT,
-        VK_LWIN, VK_R,
+        INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VK_LSHIFT, VK_LWIN,
+        VK_R,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow};
 
@@ -211,12 +213,12 @@ pub fn capture_instant_screenshot() -> Result<Option<PathBuf>, String> {
     let (x, y, width, height) = unsafe {
         let mut pt = POINT { x: 0, y: 0 };
         let mut rect = None;
-        if GetCursorPos(&mut pt) != 0 {
+        if GetCursorPos(&raw mut pt) != 0 {
             let hmon = MonitorFromPoint(pt, MONITOR_DEFAULTTOPRIMARY);
             if !hmon.is_null() {
                 let mut info: MONITORINFO = std::mem::zeroed();
                 info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
-                if GetMonitorInfoW(hmon, &mut info) != 0 {
+                if GetMonitorInfoW(hmon, &raw mut info) != 0 {
                     let w = info.rcMonitor.right - info.rcMonitor.left;
                     let h = info.rcMonitor.bottom - info.rcMonitor.top;
                     if w > 0 && h > 0 {
@@ -294,6 +296,8 @@ pub fn capture_instant_screenshot() -> Result<Option<PathBuf>, String> {
             bmiColors: [std::mem::zeroed(); 1],
         };
 
+        // MSDN contract: the bitmap must be deselected from `mem_dc` before calling `GetDIBits`.
+        SelectObject(mem_dc, prev);
         let dib_ok = blt_ok
             && GetDIBits(
                 mem_dc,
@@ -301,11 +305,10 @@ pub fn capture_instant_screenshot() -> Result<Option<PathBuf>, String> {
                 0,
                 height as u32,
                 bottom_up_bgra.as_mut_ptr().cast(),
-                &mut bmi,
+                &raw mut bmi,
                 DIB_RGB_COLORS,
             ) != 0;
 
-        SelectObject(mem_dc, prev);
         DeleteObject(bitmap);
         DeleteDC(mem_dc);
         ReleaseDC(std::ptr::null_mut(), screen_dc);
@@ -315,16 +318,35 @@ pub fn capture_instant_screenshot() -> Result<Option<PathBuf>, String> {
         }
     }
 
-    copy_dib_to_clipboard(width, height, &bottom_up_bgra)?;
+    // Persist the PNG independently so a momentary clipboard lock from another app
+    // (Clipboard History, Ditto, RDP) never discards the screenshot.
     let saved = save_screenshot_png(width as u32, height as u32, &bottom_up_bgra).ok();
-    opentaskbar_core::log::info(&format!(
-        "Instant screenshot copied to clipboard ({width}x{height}){}",
-        saved
-            .as_ref()
-            .map(|p| format!(" and saved to {}", p.display()))
-            .unwrap_or_default()
-    ));
-    Ok(saved)
+    let clip_res = copy_dib_to_clipboard(width, height, &bottom_up_bgra);
+    match (&clip_res, &saved) {
+        (Ok(()), Some(path)) => {
+            opentaskbar_core::log::info(format!(
+                "Instant screenshot copied to clipboard ({width}x{height}) and saved to {}",
+                path.display()
+            ));
+            Ok(saved)
+        }
+        (Ok(()), None) => {
+            opentaskbar_core::log::info(format!(
+                "Instant screenshot copied to clipboard ({width}x{height})"
+            ));
+            Ok(None)
+        }
+        (Err(clip_err), Some(path)) => {
+            opentaskbar_core::log::warn(format!(
+                "Instant screenshot saved to {}, but clipboard copy failed ({clip_err})",
+                path.display()
+            ));
+            Ok(saved)
+        }
+        (Err(clip_err), None) => Err(format!(
+            "instant screenshot failed: clipboard ({clip_err}) and PNG save both failed"
+        )),
+    }
 }
 
 fn copy_dib_to_clipboard(width: i32, height: i32, bottom_up_bgra: &[u8]) -> Result<(), String> {
@@ -366,11 +388,7 @@ fn copy_dib_to_clipboard(width: i32, height: i32, bottom_up_bgra: &[u8]) -> Resu
             GlobalFree(hmem);
             return Err("GlobalLock failed".to_owned());
         }
-        std::ptr::copy_nonoverlapping(
-            std::ptr::addr_of!(header).cast::<u8>(),
-            ptr,
-            header_size,
-        );
+        std::ptr::copy_nonoverlapping(std::ptr::addr_of!(header).cast::<u8>(), ptr, header_size);
         std::ptr::copy_nonoverlapping(
             bottom_up_bgra.as_ptr(),
             ptr.add(header_size),
@@ -399,11 +417,11 @@ fn save_screenshot_png(width: u32, height: u32, bottom_up_bgra: &[u8]) -> Result
         .ok_or_else(|| "invalid RGBA buffer".to_owned())?;
     let dir = screenshots_directory().ok_or_else(|| "no user profile directory".to_owned())?;
     std::fs::create_dir_all(&dir).map_err(|e| format!("create screenshots dir: {e}"))?;
-    let secs = SystemTime::now()
+    let millis = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
-        .as_secs();
-    let path = dir.join(format_screenshot_filename(secs));
+        .as_millis();
+    let path = unique_screenshot_path(&dir, millis);
     img.save(&path)
         .map_err(|e| format!("save screenshot png: {e}"))?;
     Ok(path)
@@ -414,8 +432,23 @@ fn screenshots_directory() -> Option<PathBuf> {
     Some(PathBuf::from(profile).join("Pictures").join("Screenshots"))
 }
 
-fn format_screenshot_filename(unix_secs: u64) -> String {
-    format!("OpenTaskBar_{unix_secs}.png")
+fn format_screenshot_filename(unix_millis: u128) -> String {
+    format!("OpenTaskBar_{unix_millis}.png")
+}
+
+fn unique_screenshot_path(dir: &std::path::Path, unix_millis: u128) -> PathBuf {
+    let base = dir.join(format_screenshot_filename(unix_millis));
+    if !base.exists() {
+        return base;
+    }
+    let mut suffix = 1u32;
+    loop {
+        let candidate = dir.join(format!("OpenTaskBar_{unix_millis}_{suffix}.png"));
+        if !candidate.exists() {
+            return candidate;
+        }
+        suffix = suffix.saturating_add(1);
+    }
 }
 
 /// Converts a bottom-up 32-bit BGRA DIB buffer into a top-down opaque RGBA buffer for PNG encoding.
@@ -445,7 +478,7 @@ mod tests {
     fn screenshot_widget_descriptor_has_correct_category_and_flyout() {
         assert_eq!(SCREENSHOT_WIDGET_DESC.category, "Productivity");
         assert_eq!(SCREENSHOT_WIDGET_DESC.id, "screenshot");
-        assert!(SCREENSHOT_WIDGET_DESC.has_flyout);
+        const { assert!(SCREENSHOT_WIDGET_DESC.has_flyout) };
     }
 
     #[test]
@@ -494,10 +527,24 @@ mod tests {
     }
 
     #[test]
-    fn screenshot_filename_has_png_extension() {
+    fn screenshot_filename_has_png_extension_and_avoids_collisions() {
         assert_eq!(
-            format_screenshot_filename(1_700_000_000),
-            "OpenTaskBar_1700000000.png"
+            format_screenshot_filename(1_700_000_000_123),
+            "OpenTaskBar_1700000000123.png"
         );
+        let dir = std::env::temp_dir().join(format!("otb-shot-name-test-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let first = unique_screenshot_path(&dir, 1_700_000_000_123);
+        assert_eq!(
+            first.file_name().and_then(|n| n.to_str()),
+            Some("OpenTaskBar_1700000000123.png")
+        );
+        std::fs::write(&first, b"png").expect("create sentinel");
+        let second = unique_screenshot_path(&dir, 1_700_000_000_123);
+        assert_eq!(
+            second.file_name().and_then(|n| n.to_str()),
+            Some("OpenTaskBar_1700000000123_1.png")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
