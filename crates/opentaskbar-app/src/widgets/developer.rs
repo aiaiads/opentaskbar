@@ -161,10 +161,12 @@ pub(crate) fn poll(settings: &DockSettings, reloaded: bool) {
             continue;
         }
         // A saved DPAPI secret always authenticates. Without one, the three GitHub widgets
-        // accept the auto-detected `gh auth token` login instead of demanding a PAT.
+        // accept the auto-detected `gh auth token` login, probed strictly on the background
+        // worker thread (never spawning `gh` synchronously on the dock UI thread).
         let credentials_missing = group.secret_key().is_some()
             && credential_stamp.is_none()
-            && !telemetry::developer_configured(group);
+            && (group != telemetry::DeveloperWidget::GitHubNotifications
+                || telemetry::github_cli_probe_is_fresh_miss());
         if !group.valid_account(identity) || credentials_missing {
             for &widget in &feed.widgets {
                 feed.cached.entry(widget).or_default().error = Some(Error::Unconfigured);
@@ -1185,8 +1187,7 @@ fn build_flyout_blocks(data: &Data, state: DeveloperFlyoutState, blocks: &mut Ve
             region,
         } => {
             let healthy = project_state == "ACTIVE_HEALTHY";
-            let requests_text =
-                requests.map_or_else(|| "—".to_owned(), format::compact_count);
+            let requests_text = requests.map_or_else(|| "—".to_owned(), format::compact_count);
             blocks.push(FlyoutBlock::HeroHeader {
                 glyph: 0xE81E,
                 glyph_color: SUPABASE_GREEN,

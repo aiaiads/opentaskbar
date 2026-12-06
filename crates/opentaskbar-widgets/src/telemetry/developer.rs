@@ -1114,6 +1114,24 @@ fn github_cli_token() -> Option<String> {
     }
 }
 
+/// True when a recent `gh auth token` probe inside [`GH_CLI_TTL`] already confirmed no CLI
+/// login is available, so the UI thread can skip spawning a background refresh until TTL expiry.
+#[must_use]
+pub fn github_cli_probe_is_fresh_miss() -> bool {
+    #[cfg(feature = "store")]
+    {
+        true
+    }
+    #[cfg(not(feature = "store"))]
+    {
+        gh_cli_probe().lock().is_ok_and(|probe| {
+            probe
+                .as_ref()
+                .is_some_and(|p| p.at.elapsed() < GH_CLI_TTL && p.token.is_none())
+        })
+    }
+}
+
 /// True when the GitHub widgets authenticate through the GitHub CLI instead of a saved PAT.
 pub fn github_cli_connected() -> bool {
     github_cli_token_cached().is_some() && !super::has_dpapi_secret("dev_github_token")
