@@ -839,6 +839,17 @@ pub struct SettingsView {
     pub ai_secret_focus: HashMap<&'static str, FocusHandle>,
     pub ai_test_status: HashMap<&'static str, (bool, String)>,
     pub ai_testing: HashSet<&'static str>,
+    /// Providers whose locally stored account e-mail is currently revealed by the user.
+    /// Display-only UI state; never persisted to settings.
+    pub ai_revealed_emails: HashSet<&'static str>,
+    /// Display-only cache of local CLI/OAuth account identity, keyed by a built-in AI
+    /// provider id. It never contains credentials or tokens and is refreshed only on
+    /// explicit UI events, not on every render.
+    pub ai_identity_cache: HashMap<&'static str, widgets::telemetry::AiAccountIdentity>,
+    /// Built-in provider ids whose cached identity must be reloaded on the next render.
+    pub ai_identity_dirty: HashSet<&'static str>,
+    /// True while the AI Accounts page is visible; entering it invalidates the cache once.
+    pub ai_identity_page_visible: bool,
     pub settings: DockSettings,
     pub widget_runtime: widgets::WidgetRuntime,
     /// Localized error message from the last failed custom-widget management action (open/edit/remove),

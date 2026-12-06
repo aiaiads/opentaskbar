@@ -237,6 +237,7 @@ impl Render for SettingsView {
         let page_slide_direction = self.page_slide_direction;
         let maximized = window.is_maximized();
         self.sync_settings_glass(window);
+        self.sync_ai_identity_cache_for_page();
         let t = UiTheme::for_settings_background(is_dark, self.settings.settings_background)
             .with_focus_visible(current_focus_modality(window, cx) == InputModality::Keyboard);
         // Outer chrome: 8 DIP rounded surface on Windows 11 (matching DWMWCP_ROUND and the

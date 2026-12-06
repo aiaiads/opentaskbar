@@ -155,6 +155,13 @@ impl SettingsView {
             ai_secret_focus,
             ai_test_status: HashMap::new(),
             ai_testing: HashSet::new(),
+            ai_revealed_emails: HashSet::new(),
+            ai_identity_cache: HashMap::new(),
+            ai_identity_dirty: widgets::telemetry::AI_PROVIDERS
+                .iter()
+                .map(|meta| meta.id)
+                .collect(),
+            ai_identity_page_visible: false,
             saved_settings: settings.clone(),
             settings,
             widget_runtime,
@@ -293,6 +300,12 @@ impl SettingsView {
             // background; the accumulated value is persisted once here.
             self.end_stepper_repeat(cx);
             return;
+        }
+        // Returning from an external CLI/OAuth sign-in is the only reliable moment to
+        // re-read local account identity without polling. Refresh once per activation.
+        if self.page == SettingsPage::AiAccounts {
+            self.invalidate_ai_identity_cache();
+            cx.notify();
         }
         // Topology updates are independent of settings.json edits: notify immediately when
         // monitors changed even if saved settings are identical.
