@@ -828,6 +828,36 @@ fn save_writes_reference_aliases_next_to_canonical_keys() {
 }
 
 #[test]
+fn density_scope_global_ignores_overrides_and_per_widget_uses_them() {
+    let mut settings = DockSettings {
+        global_widget_density: WidgetDensityMode::Full,
+        widget_density_overrides: BTreeMap::from([(
+            "Clock".to_owned(),
+            WidgetDensityMode::Compact,
+        )]),
+        ..DockSettings::default()
+    };
+    assert!(settings.widget_density_per_widget());
+    assert_eq!(
+        settings.resolve_widget_density("Clock"),
+        WidgetDensityMode::Compact
+    );
+
+    settings.set_widget_density_per_widget(false);
+    assert_eq!(
+        settings.resolve_widget_density("Clock"),
+        WidgetDensityMode::Full
+    );
+
+    settings.set_widget_density_per_widget(true);
+    assert_eq!(
+        settings.resolve_widget_density("Clock"),
+        WidgetDensityMode::Compact
+    );
+    assert!(!DockSettings::default().widget_density_per_widget());
+}
+
+#[test]
 fn save_canonicalizes_repairable_settings_before_validating() {
     let dir = temp_dir("cfg-canonicalize-before-validate");
     let path = dir.join("settings.json");

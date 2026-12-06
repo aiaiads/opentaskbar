@@ -58,6 +58,35 @@ impl SettingsView {
         self.make_dropdown(id, t, place_opts, cx).into_any_element()
     }
 
+    /// Per-widget density control used by the central Widgets page when the density scope is
+    /// per-widget. `Auto` follows the current global density.
+    pub(crate) fn render_widget_density_dropdown(
+        &self,
+        wid: &'static str,
+        t: &UiTheme,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let canonical = settings::canonical_widget_setting_id(wid);
+        let current = read_density_override(&self.settings, &canonical);
+        let canonical_for_write = canonical;
+        self.enum_dropdown(
+            format!("widget-density-{wid}"),
+            t,
+            vec![
+                (loc::t("WidgetDensityFollowGlobal"), WidgetDensityMode::Auto),
+                (loc::t("WidgetDensityCompact"), WidgetDensityMode::Compact),
+                (loc::t("WidgetDensityFull"), WidgetDensityMode::Full),
+            ],
+            current,
+            move |this, value, cx| {
+                write_density_override(&mut this.settings, &canonical_for_write, value);
+                this.auto_save(cx);
+            },
+            cx,
+        )
+        .into_any_element()
+    }
+
     pub(crate) fn render_widget_shared_drawer_rows(
         &self,
         wid: &'static str,
@@ -65,6 +94,9 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let mut rows: Vec<AnyElement> = Vec::new();
+        if !self.settings.widget_density_per_widget() {
+            return rows;
+        }
         let canonical_id = settings::canonical_widget_setting_id(wid);
         let current_density = read_density_override(&self.settings, &canonical_id);
         let canonical_for_write = canonical_id.clone();
@@ -732,51 +764,7 @@ impl SettingsView {
                     ),
                 ]
             }
-            "quicksettings" => vec![
-                self.target_row(
-                    "QuickPowerActionsEnabled",
-                    t,
-                    Some("\u{E7E8}"),
-                    loc::t("QuickPowerActionsEnabled"),
-                    ios_switch(
-                        "sw-quick-power-actions",
-                        t,
-                        self.settings.quick_power_actions_enabled(),
-                        cx.listener(|this, _, _, cx| {
-                            let next = !this.settings.quick_power_actions_enabled();
-                            this.settings.set_quick_power_actions_enabled(next);
-                            this.auto_save(cx);
-                        }),
-                    ),
-                ),
-                setting_row(
-                    t,
-                    Some("\u{E765}"),
-                    loc::t("QuickSettingsKeyboardLayout"),
-                    self.extra_bool_switch(
-                        "sw-quick-keyboard-layout",
-                        t,
-                        widgets::QUICK_SETTINGS_KEYBOARD_LAYOUT_SETTING,
-                        true,
-                        cx,
-                    ),
-                )
-                .into_any_element(),
-                setting_row_desc(
-                    t,
-                    Some("\u{E767}"),
-                    loc::t("QuickSettingsWheelVolume"),
-                    loc::t("QuickSettingsWheelVolumeDescription"),
-                    self.extra_bool_switch(
-                        "sw-quick-wheel-volume",
-                        t,
-                        widgets::QUICK_SETTINGS_WHEEL_VOLUME_SETTING,
-                        false,
-                        cx,
-                    ),
-                )
-                .into_any_element(),
-            ],
+            "quicksettings" => Vec::new(),
             "audio" => vec![
                 setting_row_desc(
                     t,

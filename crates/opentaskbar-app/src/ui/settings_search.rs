@@ -532,13 +532,6 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
             "media lyric line closed island pill music",
         ),
         (
-            "quicksettings",
-            "QuickPowerActionsEnabled",
-            "WidgetQuickSettings",
-            "",
-            "quick settings power lock sleep actions",
-        ),
-        (
             "countdown",
             "CountdownDefaultMinutes",
             "WidgetCountdown",
@@ -1036,7 +1029,6 @@ settings_rows! {
         ("SearchLabelLiveAudioWaveform", "MediaWaveformEnabled", &["media", "waveform", "visualizer", "music"]),
         ("SearchLabelSyncedSongLyrics", "MediaLyricsEnabled", &["media", "lyrics", "lrclib", "music"]),
         ("SearchLabelLyricsPillClosedIsland", "MediaLyricsPillEnabled", &["media", "lyrics", "island", "pill"]),
-        ("SearchLabelQuickPowerActions", "QuickPowerActionsEnabled", &["quicksettings", "lock", "sleep", "power"]),
     ],
     ("DynamicIsland", "DynamicIslandTitle") => [
         ("SearchLabelRestingIslandMode", "DynamicIslandIdleMode", &["island", "idle", "minimal", "closed", "full"]),

@@ -62,8 +62,9 @@ use crate::ui::components::{
     button_with_state, card_button, compact_card_button, current_focus_modality, dialog_button,
     disabled_hint, dropdown, hold_stepper, icon_action_menu, icon_glyph, icon_glyph_owned,
     ios_switch, live_slider, remove_window_focus_modality, searchable_dropdown, section_card,
-    set_window_focus_modality, setting_row_desc, setting_row_stack, setting_row_with_id,
-    setting_row_with_id_desc, sidebar_nav_item, spacing, widget_card, window_id_u64,
+    segmented_item, segmented_track, set_window_focus_modality, setting_row_desc,
+    setting_row_stack, setting_row_with_id, setting_row_with_id_desc, sidebar_nav_item, spacing,
+    widget_card, window_id_u64,
 };
 use crate::ui::hotkey_capture::{self, CaptureEvent};
 use crate::ui::prompt;

@@ -29,7 +29,7 @@ gated against it by `cargo xtask gate version`.
 
 ### Removed features and stale code paths
 
-- Removed the bundled file manager, per-monitor top bar and Wi-Fi panel, including their launch modes, settings toggles, dock menu entries and 50 panel-only locale keys. The Rust catalog gate is now **2405 keys** in each of 14 languages; the frozen reference snapshots are at 1134 keys.
+- Removed the bundled file manager, per-monitor top bar and Wi-Fi panel, including their launch modes, settings toggles, dock menu entries and 50 panel-only locale keys. The Rust catalog gate is now **2407 keys** in each of 14 languages; the frozen reference snapshots are at 1134 keys.
 - Removed the remaining outdated documentation, history and source-path references. Documentation now describes the root workspace first — `Cargo.toml`, `crates/`, `scripts/` — alongside `docs/`, `resources/`, `packaging/`, `tests/` and `tools/`, plus the shared `%LOCALAPPDATA%\OpenTaskbar` data folder.
 
 ### Repository and pipeline
@@ -72,7 +72,7 @@ gated against it by `cargo xtask gate version`.
 
 ### Documentation
 
-- Refreshed `README.md`, `PRIVACY.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `docs/**` and `.github/*.md` against the current Rust implementation: CLI modes, 34 catalog widgets, 14 languages / 2405 keys, theme packs, and journal/watchdog recovery.
+- Refreshed `README.md`, `PRIVACY.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `docs/**` and `.github/*.md` against the current Rust implementation: CLI modes, 34 catalog widgets, 14 languages / 2407 keys, theme packs, and journal/watchdog recovery.
 
 ## 0.3.5 - 2026-11-27
 

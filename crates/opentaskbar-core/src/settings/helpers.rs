@@ -1350,6 +1350,20 @@ impl DockSettings {
         self.set_extra_bool("QuickPowerActionsEnabled", enabled);
     }
 
+    /// Whether each widget keeps its own density instead of inheriting the global mode.
+    /// Existing settings with per-widget overrides default to per-widget so upgrades keep
+    /// their configured layout.
+    pub fn widget_density_per_widget(&self) -> bool {
+        self.extra_bool(
+            "WidgetDensityPerWidget",
+            !self.widget_density_overrides.is_empty(),
+        )
+    }
+
+    pub fn set_widget_density_per_widget(&mut self, enabled: bool) {
+        self.set_extra_bool("WidgetDensityPerWidget", enabled);
+    }
+
     pub fn island_toggle_hotkey(&self) -> String {
         self.extra_string("IslandToggleHotkey")
     }
@@ -1719,7 +1733,12 @@ pub fn effective_bottom_gap_for(settings: &DockSettings, extent: f32) -> i32 {
 }
 
 /// `WidgetCoordinator.ResolveWidgetDensity`: override first, global mode otherwise.
+/// In global-scope mode every widget follows the single global density, while per-widget
+/// overrides remain stored for when the user switches back.
 pub fn resolve_widget_density(settings: &DockSettings, id: &str) -> WidgetDensityMode {
+    if !settings.widget_density_per_widget() {
+        return settings.global_widget_density;
+    }
     let canonical = canonical_widget_setting_id(id);
     settings
         .widget_density_overrides
