@@ -1030,6 +1030,14 @@ fn screen_capture_overlay_detection_matches_snipping_and_topmost_overlays_only()
         r"C:\Windows\SystemApps\MicrosoftWindows.Client.CBS\ScreenClippingHost.exe"
     ));
     assert!(!win32::is_screen_capture_exe(r"C:\Windows\notepad.exe"));
+    // The Snipping Tool editor is not a capture overlay: after a screenshot it
+    // owns the foreground and must not keep menus/flyouts in capture mode.
+    assert!(!win32::is_screen_capture_exe(
+        r"C:\Program Files\WindowsApps\Microsoft.ScreenSketch\SnippingTool.exe"
+    ));
+    assert!(!win32::is_screen_capture_exe(
+        r"C:\Windows\System32\ScreenSketch.exe"
+    ));
 
     // Topmost borderless fullscreen capture overlay (even with WS_EX_TOOLWINDOW) matches.
     assert!(win32::is_topmost_fullscreen_overlay(

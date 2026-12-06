@@ -27,8 +27,14 @@ pub fn restore_app_foreground(hwnd: usize, start_hwnd: usize) {
         if IsWindow(target) == 0 {
             return;
         }
-        // Never steal focus from an active Windows screen-snipping overlay.
-        if crate::platform::privacy_dots::is_screen_capture_window(GetForegroundWindow()) {
+        // Never steal focus from an active Windows screen-snipping overlay
+        // (the overlay host or any third-party topmost fullscreen capture
+        // surface). The Snipping Tool editor is an ordinary window after the
+        // capture, so it does not block a deliberate dock click.
+        let foreground = GetForegroundWindow();
+        if crate::platform::privacy_dots::is_screen_capture_window(foreground)
+            || crate::platform::win32::is_screen_capture_overlay_active_foreground()
+        {
             return;
         }
         AllowSetForegroundWindow(ASFW_ANY);
