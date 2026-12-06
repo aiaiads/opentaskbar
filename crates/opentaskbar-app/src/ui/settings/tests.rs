@@ -455,6 +455,8 @@ fn ai_cli_sign_in_wiring_maps_cli_providers_only() {
     );
     // API-key providers have no CLI sign-in command.
     assert!(ai_cli_sign_in_command("aiusage_deepseek").is_none());
+    assert!(ai_cli_sign_in_command("aiusage_ollama").is_none());
+    assert!(ai_cli_sign_in_command("aiusage_kimi").is_none());
     assert!(ai_cli_sign_in_command("aiusage_cursor").is_none());
 }
 
@@ -838,7 +840,7 @@ fn parse_hex_color_accepts_rgb_and_argb() {
 
 #[test]
 fn widget_has_card_drawer_covers_all_catalog_entries_and_ai_providers() {
-    assert_eq!(crate::widgets::telemetry::AI_PROVIDERS.len(), 7);
+    assert_eq!(crate::widgets::telemetry::AI_PROVIDERS.len(), 9);
     for provider in crate::widgets::telemetry::AI_PROVIDERS {
         assert!(
             super::widget_has_card_drawer(provider.id),

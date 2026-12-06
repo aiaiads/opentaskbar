@@ -744,12 +744,12 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
             (
                 "AiUsageApiKeyLabel",
                 "AiUsageApiKeyPlaceholder",
-                "api key token dpapi claude codex opencode copilot deepseek openrouter cursor ai account",
+                "api key token dpapi claude codex opencode copilot deepseek ollama kimi moonshot openrouter cursor ai account",
             ),
             (
                 "AiUsageAccountLabel",
                 "SettingDescAiUsageAccount",
-                "ai accounts provider connection test claude codex opencode copilot deepseek openrouter cursor",
+                "ai accounts provider connection test claude codex opencode copilot deepseek ollama kimi moonshot openrouter cursor",
             ),
         ],
     );

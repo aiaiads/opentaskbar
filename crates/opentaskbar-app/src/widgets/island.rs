@@ -634,6 +634,13 @@ impl WidgetRuntime {
                 snap.credit_ratio,
             ));
         }
+        if let Some(full) = &full {
+            rows.extend(
+                full.balance_rows.iter().map(|(label, value)| {
+                    Self::island_detail_row(label.clone(), value.clone(), None)
+                }),
+            );
+        }
         if rows.is_empty() {
             rows.push(Self::island_detail_row(
                 loc::t("WidgetDetailStatus"),
