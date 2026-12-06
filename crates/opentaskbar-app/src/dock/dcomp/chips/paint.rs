@@ -12,6 +12,7 @@ use crate::widgets::{
 };
 use windows::Win32::Graphics::Direct2D::{
     D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_LAYER_OPTIONS1_NONE, D2D1_LAYER_PARAMETERS1,
+    D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE,
 };
 
 impl DcompEngine {
@@ -130,6 +131,7 @@ impl DcompEngine {
         let has_sky_chrome = matches!(
             spec,
             WidgetChipSpec::Prayer { .. }
+                | WidgetChipSpec::Privacy { .. }
                 | WidgetChipSpec::Clock { .. }
                 | WidgetChipSpec::Weather { .. }
         );
@@ -142,8 +144,10 @@ impl DcompEngine {
             .filter(|scene| {
                 chrome != ChipChrome::Bare
                     && !forced_colors
-                    && (matches!(scene, SurfaceAtmosphere::Prayer(_))
-                        || card_style.surface.background != SurfaceBackground::None)
+                    && (matches!(
+                        scene,
+                        SurfaceAtmosphere::Prayer(_) | SurfaceAtmosphere::Privacy(_)
+                    ) || card_style.surface.background != SurfaceBackground::None)
             })
             .map(|scene| (scene, scene.palette(dark_sky)));
         let surface_ink = system_colors
@@ -634,7 +638,10 @@ impl DcompEngine {
                     draw_atmospheric_chip_backdrop(dc, (width_dips, height_dips), radius, sky, dark_sky, interaction, border_rgb)?;
                 }
             } else if has_sky_chrome
-                && !matches!(spec, WidgetChipSpec::Prayer { .. })
+                && !matches!(
+                    spec,
+                    WidgetChipSpec::Prayer { .. } | WidgetChipSpec::Privacy { .. }
+                )
                 && width_dips < 180.0
             {
                 draw_card(None)?;
@@ -2175,6 +2182,93 @@ impl DcompEngine {
                     );
                     // The audio chip shows the speaker glyph and percentage only; no meter bar.
                 }
+                WidgetChipSpec::Privacy {
+                    mood,
+                    primary_label,
+                    secondary_label,
+                    ..
+                } => {
+                    let ink = surface_ink.unwrap_or(SurfaceAtmosphere::ink(dark_sky));
+                    let ink_brush =
+                        dc.CreateSolidColorBrush(&color_rgba(ink.0, ink.1, ink.2, 1.0), None)?;
+                    let sub_brush = dc.CreateSolidColorBrush(
+                        &color_rgba(ink.0, ink.1, ink.2, if dark_sky { 0.80 } else { 0.76 }),
+                        None,
+                    )?;
+                    let mood_pal = atmosphere
+                        .map(|(_, sky)| sky)
+                        .unwrap_or_else(|| SurfaceAtmosphere::Privacy(*mood).palette(dark_sky));
+                    let icon_col = if forced_colors {
+                        ink
+                    } else {
+                        mood_pal.accent
+                    };
+                    let has_motif =
+                        atmosphere.is_some() && width_dips >= 116.0 && chrome != ChipChrome::Bare;
+                    let icon_cx = 15.0;
+                    draw_privacy_leading_icon(
+                        &self.d2d_factory,
+                        dc,
+                        icon_cx,
+                        cy,
+                        *mood,
+                        icon_col,
+                        dark_sky,
+                    )?;
+                    let text_l = 27.0;
+                    let text_r = if has_motif {
+                        (width_dips - 26.0).max(40.0)
+                    } else {
+                        (width_dips - 7.0).max(text_l + 10.0)
+                    };
+                    let two_lines_fit =
+                        height_dips >= 28.0 && width_dips >= 106.0 && !secondary_label.is_empty();
+                    if two_lines_fit {
+                        let mid = height_dips * 0.5;
+                        draw_text(
+                            primary_label,
+                            &fmt_11_b_l,
+                            rect(text_l, (mid - 12.0).max(1.0), text_r, mid + 1.5),
+                            &ink_brush,
+                        );
+                        draw_text(
+                            secondary_label,
+                            &fmt_10_l,
+                            rect(
+                                text_l,
+                                mid + 0.5,
+                                text_r,
+                                (mid + 12.5).min(height_dips - 2.0),
+                            ),
+                            &sub_brush,
+                        );
+                    } else {
+                        draw_text(
+                            primary_label,
+                            &fmt_12_b_l,
+                            rect(text_l, 0.0, text_r, height_dips),
+                            &ink_brush,
+                        );
+                    }
+                    if has_motif {
+                        dc.PushAxisAlignedClip(
+                            &rect(0.0, 0.0, width_dips, height_dips),
+                            D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                        );
+                        let motif_res = draw_atmosphere_motif(
+                            &self.d2d_factory,
+                            dc,
+                            width_dips - 17.0,
+                            cy,
+                            SurfaceAtmosphere::Privacy(*mood),
+                            mood_pal,
+                            dark_sky,
+                            0.24,
+                        );
+                        dc.PopAxisAlignedClip();
+                        motif_res?;
+                    }
+                }
                 WidgetChipSpec::QuickSettings { pills } => {
                     draw_card(border_rgb)?;
                     // 3 circular glass toggle pills + 4th compact Control Center chevron pill.
@@ -2712,6 +2806,9 @@ pub(crate) unsafe fn draw_atmosphere_motif(
         };
         // Clock and clear weather reuse the six established celestial silhouettes.
         let period = match scene {
+            SurfaceAtmosphere::Privacy(mood) => {
+                return draw_privacy_studio_motif(factory, dc, cx, cy, mood, pal, is_dark, body_a);
+            }
             SurfaceAtmosphere::Prayer(period) => period,
             SurfaceAtmosphere::Clock(time) => match time.minutes() {
                 300..390 => PrayerPeriod::Fajr,
@@ -2820,6 +2917,435 @@ pub(crate) unsafe fn draw_atmosphere_motif(
                     &star,
                 );
             }
+        }
+        Ok(())
+    }
+}
+
+/// Precision geometric studio-hardware motif (22 DIP design space, scaled 2x in flyout hero
+/// headers and Dynamic Island): studio condenser microphone with grille lines, U-yoke cradle,
+/// stand, minimalist camera aperture iris, and mood-specific acoustic shield / ON-AIR waves.
+#[allow(clippy::too_many_arguments)]
+unsafe fn draw_privacy_studio_motif(
+    factory: &ID2D1Factory1,
+    dc: &windows::Win32::Graphics::Direct2D::ID2D1RenderTarget,
+    cx: f32,
+    cy: f32,
+    mood: crate::widgets::telemetry::PrivacyMood,
+    pal: crate::widgets::media_ambient::AmbientPalette,
+    is_dark: bool,
+    body_a: f32,
+) -> Result<()> {
+    use crate::widgets::telemetry::PrivacyMood;
+    use std::f32::consts::TAU;
+    // SAFETY: all brushes, stroke styles, and geometries are scoped to the live render target.
+    unsafe {
+        let round_props = D2D1_STROKE_STYLE_PROPERTIES1 {
+            startCap: D2D1_CAP_STYLE_ROUND,
+            endCap: D2D1_CAP_STYLE_ROUND,
+            lineJoin: D2D1_LINE_JOIN_ROUND,
+            miterLimit: 10.0,
+            ..Default::default()
+        };
+        let round: ID2D1StrokeStyle = factory.CreateStrokeStyle(&round_props, None)?.into();
+
+        let accent = pal.accent;
+        let stroke_a = (body_a + 0.24).clamp(0.55, 0.92);
+        let soft_a = (body_a * 0.55).clamp(0.20, 0.45);
+        let fill_a = if is_dark { 0.18 } else { 0.14 };
+
+        let stroke_brush =
+            dc.CreateSolidColorBrush(&color_rgba(accent.0, accent.1, accent.2, stroke_a), None)?;
+        let soft_brush =
+            dc.CreateSolidColorBrush(&color_rgba(accent.0, accent.1, accent.2, soft_a), None)?;
+        let fill_brush =
+            dc.CreateSolidColorBrush(&color_rgba(accent.0, accent.1, accent.2, fill_a), None)?;
+
+        let draw_arc = |center_x: f32,
+                        center_y: f32,
+                        rx: f32,
+                        ry: f32,
+                        start_rad: f32,
+                        end_rad: f32,
+                        brush: &windows::Win32::Graphics::Direct2D::ID2D1SolidColorBrush,
+                        width: f32|
+         -> Result<()> {
+            let path: ID2D1PathGeometry = factory.CreatePathGeometry()?.into();
+            let sink = path.Open()?;
+            let sx = center_x + rx * start_rad.cos();
+            let sy = center_y + ry * start_rad.sin();
+            let ex = center_x + rx * end_rad.cos();
+            let ey = center_y + ry * end_rad.sin();
+            sink.BeginFigure(Vector2 { X: sx, Y: sy }, D2D1_FIGURE_BEGIN_HOLLOW);
+            let sweep = (end_rad - start_rad).abs();
+            sink.AddArc(&D2D1_ARC_SEGMENT {
+                point: Vector2 { X: ex, Y: ey },
+                size: windows::Win32::Graphics::Direct2D::Common::D2D_SIZE_F {
+                    width: rx,
+                    height: ry,
+                },
+                rotationAngle: 0.0,
+                sweepDirection: if end_rad >= start_rad {
+                    D2D1_SWEEP_DIRECTION_CLOCKWISE
+                } else {
+                    D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE
+                },
+                arcSize: if sweep > std::f32::consts::PI {
+                    D2D1_ARC_SIZE_LARGE
+                } else {
+                    D2D1_ARC_SIZE_SMALL
+                },
+            });
+            sink.EndFigure(D2D1_FIGURE_END_OPEN);
+            sink.Close()?;
+            dc.DrawGeometry(&path, brush, width, Some(&round));
+            Ok(())
+        };
+
+        // 1. Studio Condenser Microphone (offset slightly left so aperture iris balances right).
+        let mx = cx - 2.4;
+        let my = cy + 0.4;
+        let capsule = rrect(mx - 2.6, my - 6.8, mx + 2.6, my + 0.6, 2.6);
+        dc.FillRoundedRectangle(&capsule, &fill_brush);
+        dc.DrawRoundedRectangle(&capsule, &stroke_brush, 1.05, Some(&round));
+
+        // Precision condenser grille lines across the upper capsule.
+        for gy in [my - 4.7, my - 3.2, my - 1.7] {
+            dc.DrawLine(
+                Vector2 { X: mx - 1.5, Y: gy },
+                Vector2 { X: mx + 1.5, Y: gy },
+                &soft_brush,
+                0.7,
+                Some(&round),
+            );
+        }
+
+        // U-yoke cradle hugging the lower capsule + vertical stand + tapered base.
+        draw_arc(
+            mx,
+            my - 1.2,
+            4.4,
+            4.4,
+            0.08,
+            std::f32::consts::PI - 0.08,
+            &stroke_brush,
+            1.05,
+        )?;
+        dc.DrawLine(
+            Vector2 { X: mx, Y: my + 3.2 },
+            Vector2 { X: mx, Y: my + 6.4 },
+            &stroke_brush,
+            1.05,
+            Some(&round),
+        );
+        dc.DrawLine(
+            Vector2 {
+                X: mx - 2.9,
+                Y: my + 6.4,
+            },
+            Vector2 {
+                X: mx + 2.9,
+                Y: my + 6.4,
+            },
+            &stroke_brush,
+            1.1,
+            Some(&round),
+        );
+
+        // 2. Minimalist Camera Aperture Iris (upper right).
+        let ax = cx + 6.0;
+        let ay = cy - 3.6;
+        let iris_r = 3.1;
+        let iris_brush = if mood == PrivacyMood::LiveActive {
+            &stroke_brush
+        } else {
+            &soft_brush
+        };
+        dc.DrawEllipse(
+            &D2D1_ELLIPSE {
+                point: Vector2 { X: ax, Y: ay },
+                radiusX: iris_r,
+                radiusY: iris_r,
+            },
+            iris_brush,
+            if mood == PrivacyMood::LiveActive {
+                1.0
+            } else {
+                0.8
+            },
+            Some(&round),
+        );
+        dc.FillEllipse(
+            &D2D1_ELLIPSE {
+                point: Vector2 { X: ax, Y: ay },
+                radiusX: 1.05,
+                radiusY: 1.05,
+            },
+            iris_brush,
+        );
+        for blade in 0..6 {
+            let a = (blade as f32 / 6.0) * TAU;
+            let b = a + 0.55;
+            dc.DrawLine(
+                Vector2 {
+                    X: ax + 1.15 * a.cos(),
+                    Y: ay + 1.15 * a.sin(),
+                },
+                Vector2 {
+                    X: ax + (iris_r - 0.25) * b.cos(),
+                    Y: ay + (iris_r - 0.25) * b.sin(),
+                },
+                &soft_brush,
+                0.55,
+                Some(&round),
+            );
+        }
+
+        // 3. Mood-specific signature optics.
+        match mood {
+            PrivacyMood::Muted => {
+                // Protective concentric emerald acoustic shield arcs.
+                draw_arc(
+                    cx,
+                    cy,
+                    9.6,
+                    9.6,
+                    0.35,
+                    std::f32::consts::PI - 0.35,
+                    &soft_brush,
+                    0.95,
+                )?;
+                draw_arc(
+                    cx,
+                    cy,
+                    9.6,
+                    9.6,
+                    -std::f32::consts::PI + 0.45,
+                    -0.55,
+                    &soft_brush,
+                    0.85,
+                )?;
+                // Crisp diagonal mute slash cutting across the condenser capsule.
+                let cut_bg = if is_dark {
+                    color_rgba(0x05, 0x2c, 0x22, 0.82)
+                } else {
+                    color_rgba(0xec, 0xfd, 0xf5, 0.88)
+                };
+                let cut_brush = dc.CreateSolidColorBrush(&cut_bg, None)?;
+                let slash_a = Vector2 {
+                    X: mx - 5.2,
+                    Y: my - 5.6,
+                };
+                let slash_b = Vector2 {
+                    X: mx + 5.2,
+                    Y: my + 4.4,
+                };
+                dc.DrawLine(slash_a, slash_b, &cut_brush, 2.5, Some(&round));
+                dc.DrawLine(slash_a, slash_b, &stroke_brush, 1.25, Some(&round));
+            }
+            PrivacyMood::LiveActive => {
+                // Glowing twin studio broadcast wave arcs radiating from the condenser capsule.
+                for (r, alpha) in [(6.2, stroke_a * 0.85), (8.6, stroke_a * 0.48)] {
+                    let wave = dc.CreateSolidColorBrush(
+                        &color_rgba(accent.0, accent.1, accent.2, alpha),
+                        None,
+                    )?;
+                    draw_arc(mx, my - 2.6, r, r, -0.78, 0.68, &wave, 0.95)?;
+                    draw_arc(
+                        mx,
+                        my - 2.6,
+                        r,
+                        r,
+                        std::f32::consts::PI - 0.68,
+                        std::f32::consts::PI + 0.78,
+                        &wave,
+                        0.95,
+                    )?;
+                }
+                // Vivid ON-AIR crimson beacon dot (luminous halo + crisp core).
+                let bx = cx + 6.0;
+                let by = cy + 4.6;
+                let beacon_col = if is_dark {
+                    (0xfb, 0x71, 0x85)
+                } else {
+                    (0xe1, 0x1d, 0x48)
+                };
+                let glow = dc.CreateSolidColorBrush(
+                    &color_rgba(beacon_col.0, beacon_col.1, beacon_col.2, 0.32),
+                    None,
+                )?;
+                let core = dc.CreateSolidColorBrush(
+                    &color_rgba(beacon_col.0, beacon_col.1, beacon_col.2, 0.96),
+                    None,
+                )?;
+                dc.FillEllipse(
+                    &D2D1_ELLIPSE {
+                        point: Vector2 { X: bx, Y: by },
+                        radiusX: 3.1,
+                        radiusY: 3.1,
+                    },
+                    &glow,
+                );
+                dc.FillEllipse(
+                    &D2D1_ELLIPSE {
+                        point: Vector2 { X: bx, Y: by },
+                        radiusX: 1.55,
+                        radiusY: 1.55,
+                    },
+                    &core,
+                );
+                // Active outer ring around the camera aperture iris.
+                draw_arc(
+                    ax,
+                    ay,
+                    iris_r + 1.5,
+                    iris_r + 1.5,
+                    -2.6,
+                    2.2,
+                    &soft_brush,
+                    0.75,
+                )?;
+            }
+            PrivacyMood::ReadyStandby => {
+                // Calm subtle concentric cobalt standby halo.
+                draw_arc(cx, cy, 9.2, 9.2, -2.5, 2.4, &soft_brush, 0.75)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Crisp 16 DIP leading studio condenser mic icon for the Privacy Guard dock/island chip.
+unsafe fn draw_privacy_leading_icon(
+    factory: &ID2D1Factory1,
+    dc: &ID2D1DeviceContext,
+    cx: f32,
+    cy: f32,
+    mood: crate::widgets::telemetry::PrivacyMood,
+    color: Rgb,
+    is_dark: bool,
+) -> Result<()> {
+    use crate::widgets::telemetry::PrivacyMood;
+    // SAFETY: `dc` is the live chip device context.
+    unsafe {
+        let round_props = D2D1_STROKE_STYLE_PROPERTIES1 {
+            startCap: D2D1_CAP_STYLE_ROUND,
+            endCap: D2D1_CAP_STYLE_ROUND,
+            lineJoin: D2D1_LINE_JOIN_ROUND,
+            miterLimit: 10.0,
+            ..Default::default()
+        };
+        let round: ID2D1StrokeStyle = factory.CreateStrokeStyle(&round_props, None)?.into();
+        let brush = dc.CreateSolidColorBrush(
+            &color_rgba(color.0, color.1, color.2, if is_dark { 0.96 } else { 0.92 }),
+            None,
+        )?;
+        let fill_brush = dc.CreateSolidColorBrush(
+            &color_rgba(color.0, color.1, color.2, if is_dark { 0.22 } else { 0.16 }),
+            None,
+        )?;
+
+        // Rounded condenser capsule.
+        let cap = rrect(cx - 2.3, cy - 6.0, cx + 2.3, cy + 0.6, 2.3);
+        dc.FillRoundedRectangle(&cap, &fill_brush);
+        dc.DrawRoundedRectangle(&cap, &brush, 1.35, Some(&round));
+
+        // U-yoke cradle arc.
+        let yoke: ID2D1PathGeometry = factory.CreatePathGeometry()?.into();
+        let sink = yoke.Open()?;
+        sink.BeginFigure(
+            Vector2 {
+                X: cx - 4.4,
+                Y: cy - 0.8,
+            },
+            D2D1_FIGURE_BEGIN_HOLLOW,
+        );
+        sink.AddArc(&D2D1_ARC_SEGMENT {
+            point: Vector2 {
+                X: cx + 4.4,
+                Y: cy - 0.8,
+            },
+            size: windows::Win32::Graphics::Direct2D::Common::D2D_SIZE_F {
+                width: 4.4,
+                height: 4.4,
+            },
+            rotationAngle: 0.0,
+            sweepDirection: D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE,
+            arcSize: D2D1_ARC_SIZE_SMALL,
+        });
+        sink.EndFigure(D2D1_FIGURE_END_OPEN);
+        sink.Close()?;
+        dc.DrawGeometry(&yoke, &brush, 1.3, Some(&round));
+
+        // Stand stem + base.
+        dc.DrawLine(
+            Vector2 { X: cx, Y: cy + 3.6 },
+            Vector2 { X: cx, Y: cy + 6.2 },
+            &brush,
+            1.3,
+            Some(&round),
+        );
+        dc.DrawLine(
+            Vector2 {
+                X: cx - 2.6,
+                Y: cy + 6.2,
+            },
+            Vector2 {
+                X: cx + 2.6,
+                Y: cy + 6.2,
+            },
+            &brush,
+            1.3,
+            Some(&round),
+        );
+
+        match mood {
+            PrivacyMood::Muted => {
+                // Bold diagonal acoustic-lock slash across the mic.
+                let slash_a = Vector2 {
+                    X: cx - 5.2,
+                    Y: cy - 5.2,
+                };
+                let slash_b = Vector2 {
+                    X: cx + 5.2,
+                    Y: cy + 4.8,
+                };
+                dc.DrawLine(slash_a, slash_b, &brush, 1.65, Some(&round));
+            }
+            PrivacyMood::LiveActive => {
+                // Vivid ON-AIR indicator dot perched at upper-right of the capsule.
+                let dot = if is_dark {
+                    (0xfb, 0x71, 0x85)
+                } else {
+                    (0xe1, 0x1d, 0x48)
+                };
+                let halo =
+                    dc.CreateSolidColorBrush(&color_rgba(dot.0, dot.1, dot.2, 0.34), None)?;
+                let core = dc.CreateSolidColorBrush(&color_rgba(dot.0, dot.1, dot.2, 1.0), None)?;
+                dc.FillEllipse(
+                    &D2D1_ELLIPSE {
+                        point: Vector2 {
+                            X: cx + 5.0,
+                            Y: cy - 4.8,
+                        },
+                        radiusX: 3.1,
+                        radiusY: 3.1,
+                    },
+                    &halo,
+                );
+                dc.FillEllipse(
+                    &D2D1_ELLIPSE {
+                        point: Vector2 {
+                            X: cx + 5.0,
+                            Y: cy - 4.8,
+                        },
+                        radiusX: 1.75,
+                        radiusY: 1.75,
+                    },
+                    &core,
+                );
+            }
+            PrivacyMood::ReadyStandby => {}
         }
         Ok(())
     }

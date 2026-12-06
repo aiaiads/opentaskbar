@@ -779,6 +779,27 @@ impl DynamicIslandWindow {
             WidgetContextAction::Dock(_) | WidgetContextAction::None => {}
         }
     }
+
+    /// Middle-click quick action on a Dynamic Island chip (e.g. instant hardware mic mute on
+    /// Privacy Guard, output mute on Audio, play/pause on Media, manual refresh on Weather/Prayer).
+    pub(crate) fn handle_mbutton_up(&mut self, x_px: f32, y_px: f32) {
+        if self.current_presentation() != Presentation::Full {
+            return;
+        }
+        let (mx, my) = self.to_local_dips(x_px, y_px);
+        let target_wid = self
+            .hit_chip(mx, my)
+            .and_then(|(idx, _)| self.page_ids.get(idx).cloned())
+            .or_else(|| self.current_widget_id().map(str::to_owned));
+        let Some(wid) = target_wid else {
+            return;
+        };
+        if self.runtime.get().handle_middle_click(&wid, &self.settings) {
+            self.render_all();
+            self.sync_media_ambient();
+            self.update_fast_tick();
+        }
+    }
 }
 
 #[cfg(test)]

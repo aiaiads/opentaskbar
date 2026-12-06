@@ -112,6 +112,11 @@ pub struct WidgetRuntime {
     pub(crate) storage_width: f32,
     pub(crate) bt_width: f32,
     pub(crate) prayer_width: f32,
+    pub(crate) privacy_width: f32,
+    /// Cached hardware microphone + ConsentStore active mic/cam app snapshot (polled every ~2.5 s
+    /// strictly while the Privacy Guard widget is enabled).
+    pub(crate) privacy: telemetry::PrivacySnapshot,
+    pub(crate) privacy_last_poll: Option<Instant>,
     /// Rolling 10-sample throughput history (bytes/sec) for the NetSpeed sparkline chip.
     pub(crate) net_down_history: VecDeque<u64>,
     pub(crate) net_up_history: VecDeque<u64>,
@@ -280,6 +285,9 @@ impl WidgetRuntime {
             storage_width: 124.0,
             bt_width: 78.0,
             prayer_width: 152.0,
+            privacy_width: 132.0,
+            privacy: telemetry::PrivacySnapshot::default(),
+            privacy_last_poll: None,
             net_down_history: VecDeque::new(),
             net_up_history: VecDeque::new(),
             audio_vol: 50,

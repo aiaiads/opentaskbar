@@ -271,6 +271,25 @@ impl WidgetRuntime {
                     *slot = None;
                 }
             }
+            "privacy" => {
+                self.refresh_privacy_now();
+                let init = self.privacy_flyout(is_dark);
+                show_live!("privacy", init, |ev| match ev {
+                    LiveEvent::Click(1) => {
+                        self.toggle_privacy_mic_mute();
+                        LiveOutcome::Update(self.privacy_flyout(is_dark))
+                    }
+                    LiveEvent::Click(2) => {
+                        pins::launch("ms-settings:privacy-microphone".to_owned());
+                        LiveOutcome::Close
+                    }
+                    LiveEvent::Click(3) => {
+                        pins::launch("ms-settings:privacy-webcam".to_owned());
+                        LiveOutcome::Close
+                    }
+                    _ => LiveOutcome::Update(self.live_spec("privacy", settings, is_dark)),
+                });
+            }
             // Exact `ClockWidget.BuildCalendar` (live interactive month/year nav & day selection)
             "clock" => {
                 let info = telemetry::local_clock_info();

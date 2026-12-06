@@ -33,7 +33,11 @@ impl FlyoutState<'_> {
         let pill_r = sf(8.0);
         let clock_or_weather = matches!(
             self.spec.atmosphere,
-            Some(SurfaceAtmosphere::Clock(_) | SurfaceAtmosphere::Weather(..))
+            Some(
+                SurfaceAtmosphere::Clock(_)
+                    | SurfaceAtmosphere::Weather(..)
+                    | SurfaceAtmosphere::Privacy(_)
+            )
         );
         let true_black = clock_or_weather
             && design::theme::ThemeManager::get_surface(design::theme::SurfaceKind::Widget)
@@ -159,8 +163,10 @@ impl FlyoutState<'_> {
             .map(|p| (p, p.palette(is_dark)));
         let header_ink = system_ink.or_else(|| atmosphere.map(|_| SurfaceAtmosphere::ink(is_dark)));
         // Preserve theme-pack text pairs on calendar cells, tiles and forecast rows.
-        let ink = if matches!(spec.atmosphere, Some(SurfaceAtmosphere::Prayer(_)))
-            || (clock_or_weather && !themed)
+        let ink = if matches!(
+            spec.atmosphere,
+            Some(SurfaceAtmosphere::Prayer(_) | SurfaceAtmosphere::Privacy(_))
+        ) || (clock_or_weather && !themed)
         {
             header_ink
         } else {
@@ -2275,7 +2281,10 @@ unsafe fn paint_atmosphere_header(
         target.FillRectangle(&bounds, &wash);
         target.PopLayer();
         std::mem::ManuallyDrop::drop(&mut params.opacityBrush);
-        if matches!(scene, SurfaceAtmosphere::Prayer(_)) {
+        if matches!(
+            scene,
+            SurfaceAtmosphere::Prayer(_) | SurfaceAtmosphere::Privacy(_)
+        ) {
             draw_header_motif(
                 d2d,
                 (width - 48.0 * dpi, 48.0 * dpi),

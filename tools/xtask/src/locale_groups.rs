@@ -77,6 +77,7 @@ const RULES: &[(&str, &[&str])] = &[
             "Hud",
             "Notification",
             "Prayer",
+            "PrivacyGuard",
             "Developer",
         ],
     ),
@@ -165,6 +166,7 @@ mod tests {
         assert_eq!(path_for("WeatherCity"), "telemetry.WeatherCity");
         assert_eq!(category_for("PrayerFajr"), "widgets");
         assert_eq!(path_for("PrayerMethodLabel"), "widgets.PrayerMethodLabel");
+        assert_eq!(category_for("PrivacyGuardHeroMuted"), "widgets");
         assert_eq!(category_for("DeveloperConfigure"), "widgets");
         assert_eq!(category_for("MiddleClickClose"), "dock");
         assert_eq!(category_for("ThemeFieldName"), "themes");

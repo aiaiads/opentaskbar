@@ -15,6 +15,10 @@ impl WidgetRuntime {
         }
         match id {
             "prayer" => self.prayer_flyout(settings),
+            "privacy" => {
+                self.refresh_privacy_now();
+                self.privacy_flyout(is_dark)
+            }
             "clock" => {
                 self.tick_timers(settings);
                 let info = telemetry::local_clock_info();

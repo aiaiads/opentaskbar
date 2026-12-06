@@ -189,6 +189,9 @@ pub const WIDGET_ALIASES: &[(&str, &str)] = &[
     ("kimi", "aiusage_kimi"),
     ("openrouter", "aiusage_openrouter"),
     ("cursor", "aiusage_cursor"),
+    ("mic", "privacy"),
+    ("micguard", "privacy"),
+    ("privacyguard", "privacy"),
 ];
 
 /// Every built-in descriptor in one table.
@@ -517,6 +520,17 @@ pub const BUILTINS: &[WidgetDescriptor] = &[
         ShrinkPriority::Normal,
     ),
     catalog_wd(
+        "privacy",
+        "Privacy Guard",
+        "WidgetPrivacy",
+        "Media & Controls",
+        132.0,
+        true,
+        true,
+        HardwareNeed::None,
+        ShrinkPriority::Normal,
+    ),
+    catalog_wd(
         "quicksettings",
         "Quick Settings",
         "WidgetQuickSettings",
@@ -684,7 +698,7 @@ pub fn widget_has_inline_settings(id: &str) -> bool {
     super::telemetry::DeveloperWidget::from_id(canonical_widget_id(id)).is_some()
         || matches!(
             canonical_widget_id(id),
-            "clock" | "prayer" | "weather" | "stats" | "bluetoothbattery" | "focus"
+            "clock" | "prayer" | "weather" | "stats" | "bluetoothbattery" | "focus" | "privacy"
         )
 }
 
@@ -810,6 +824,20 @@ pub fn prayer_width_dips_for(compact: bool, hours: bool) -> f32 {
     } else {
         152.0
     }
+}
+
+/// Whether the Privacy Guard chip uses its compact single-line width.
+#[must_use]
+pub fn privacy_compact(settings: &DockSettings) -> bool {
+    setting_bool(settings, "PrivacyCompactMode", false)
+        || opentaskbar_core::settings::resolve_widget_density(settings, "privacy")
+            == opentaskbar_core::settings::WidgetDensityMode::Compact
+}
+
+/// Dynamic Privacy Guard chip width (`132` full two-line studio layout with trailing motif,
+/// `84` compact single-line badge).
+pub fn privacy_width_dips(compact: bool) -> f32 {
+    if compact { 84.0 } else { 132.0 }
 }
 
 /// Dynamic Storage chip width from fixed drives only + compact mode (`primary_only`).
@@ -1048,10 +1076,24 @@ impl WidgetOption {
         let q = query.trim().to_ascii_lowercase();
         let localized_name = super::widget_name(self.descriptor.id);
         let localized_category = self.localized_category();
-        let extra_match = self.descriptor.id == "prayer"
+        let extra_match = (self.descriptor.id == "prayer"
             && ["namaz", "adhan", "ezan", "fajr", "imsak"]
                 .iter()
-                .any(|kw| kw.contains(&q));
+                .any(|kw| kw.contains(&q)))
+            || (self.descriptor.id == "privacy"
+                && [
+                    "mic",
+                    "mute",
+                    "microphone",
+                    "camera",
+                    "webcam",
+                    "guard",
+                    "on air",
+                    "mikrofon",
+                    "gizlilik",
+                ]
+                .iter()
+                .any(|kw| kw.contains(&q)));
         q.is_empty()
             || extra_match
             || self.descriptor.name.to_ascii_lowercase().contains(&q)

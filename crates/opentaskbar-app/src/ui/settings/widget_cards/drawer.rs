@@ -135,6 +135,13 @@ impl SettingsView {
                 self.render_developer_drawer(widget, t, window, cx)
             }
             "prayer" => self.render_prayer_picker(t, cx),
+            "privacy" => vec![self.target_row(
+                "PrivacyGuardCompactMode",
+                t,
+                Some("\u{E720}"),
+                loc::t("PrivacyGuardCompactMode"),
+                self.widget_bool_switch("sw-privacy-compact", t, "PrivacyCompactMode", cx),
+            )],
             "clock" => vec![
                 self.target_row(
                     "ClockFormat24Hour",

@@ -490,6 +490,13 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
             "prayer namaz reminder notification alert dynamic island lead minutes",
         ),
         (
+            "privacy",
+            "PrivacyGuardCompactMode",
+            "WidgetPrivacy",
+            "",
+            "privacy mic mute microphone camera webcam guard on air compact",
+        ),
+        (
             "stats",
             "Cpu",
             "StatsSettingsHeading",

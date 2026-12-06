@@ -37,6 +37,9 @@ fn preview_width_for_spec(
             );
             widgets::prayer_width_dips_for(compact, hours)
         }
+        WidgetChipSpec::Privacy { .. } => {
+            widgets::privacy_width_dips(widgets::privacy_compact(settings))
+        }
         WidgetChipSpec::SystemStats { columns } => {
             widgets::stats_width_dips(columns.len().clamp(1, 4) as u8)
         }
@@ -289,24 +292,46 @@ impl SettingsView {
                 "Ankara".clone_into(city);
                 *status = None;
             }
+            WidgetChipSpec::Privacy {
+                mood,
+                mic_present,
+                mic_muted,
+                mic_volume,
+                primary_label,
+                secondary_label,
+                ..
+            } if !*mic_present => {
+                sample = true;
+                *mood = crate::widgets::telemetry::PrivacyMood::Muted;
+                *mic_present = true;
+                *mic_muted = true;
+                *mic_volume = 78;
+                *primary_label = loc::t("PrivacyGuardStatusMuted");
+                *secondary_label = loc::t("PrivacyGuardChipSafe");
+            }
             _ => {}
         }
         let chip_width = preview_width_for_spec(&spec, default_width, &self.settings, density);
         let dark_sky = is_dark || widget_surface.background == SurfaceBackground::TrueBlack;
         let system_colors = matches!(
             spec,
-            WidgetChipSpec::Clock { .. } | WidgetChipSpec::Weather { .. }
+            WidgetChipSpec::Clock { .. }
+                | WidgetChipSpec::Weather { .. }
+                | WidgetChipSpec::Privacy { .. }
         )
         .then(crate::platform::win32::forced_window_colors)
         .flatten();
         let scene = spec.atmosphere();
         let sky = scene
             .filter(|_| {
-                matches!(
-                    spec,
-                    WidgetChipSpec::Clock { .. } | WidgetChipSpec::Weather { .. }
-                ) && !sample
-                    && widget_surface.background != SurfaceBackground::None
+                let is_privacy = matches!(spec, WidgetChipSpec::Privacy { .. });
+                let eligible = is_privacy
+                    || (matches!(
+                        spec,
+                        WidgetChipSpec::Clock { .. } | WidgetChipSpec::Weather { .. }
+                    ) && !sample);
+                eligible
+                    && (is_privacy || widget_surface.background != SurfaceBackground::None)
                     && system_colors.is_none()
             })
             .map(|scene| scene.palette(dark_sky));
@@ -563,6 +588,53 @@ impl SettingsView {
                         ),
                     )
                 }
+            }
+            WidgetChipSpec::Privacy {
+                mood,
+                primary_label,
+                secondary_label,
+                ..
+            } => {
+                let mood_pal =
+                    crate::dock::dynamic_island::SurfaceAtmosphere::Privacy(mood).palette(dark_sky);
+                let accent_rgba = crate::design::gpui_rgba(
+                    system_colors.map_or(mood_pal.accent, |(ink_rgb, _)| ink_rgb),
+                    0xff,
+                );
+                let glyph = match mood {
+                    crate::widgets::telemetry::PrivacyMood::Muted => "\u{EC54}",
+                    crate::widgets::telemetry::PrivacyMood::LiveActive
+                    | crate::widgets::telemetry::PrivacyMood::ReadyStandby => "\u{E720}",
+                };
+                let compact = chip_width < 106.0 || secondary_label.is_empty();
+                let mut row = hrow(7.0)
+                    .min_w_0()
+                    .child(icon_glyph(glyph, 13.0, accent_rgba));
+                if compact {
+                    row = row.child(
+                        txt_w(11.0, gpui::FontWeight::SEMIBOLD, fg, primary_label)
+                            .whitespace_nowrap()
+                            .overflow_hidden(),
+                    );
+                } else {
+                    row = row.child(
+                        vcol(0.0)
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .child(
+                                txt_w(11.0, gpui::FontWeight::SEMIBOLD, fg, primary_label)
+                                    .whitespace_nowrap()
+                                    .overflow_hidden(),
+                            )
+                            .child(
+                                txt(9.0, sub, secondary_label)
+                                    .whitespace_nowrap()
+                                    .overflow_hidden(),
+                            ),
+                    );
+                }
+                chip(row)
             }
             WidgetChipSpec::DayProgress {
                 ratio,

@@ -1324,6 +1324,75 @@ impl WidgetRuntime {
                     ],
                 )
             }
+            "privacy" => {
+                let snap = &self.privacy;
+                let headline = match snap.mood {
+                    telemetry::PrivacyMood::Muted => loc::t("PrivacyGuardHeroMuted"),
+                    telemetry::PrivacyMood::LiveActive => loc::t("PrivacyGuardHeroOnAir"),
+                    telemetry::PrivacyMood::ReadyStandby if !snap.mic_present => {
+                        loc::t("PrivacyGuardNoMic")
+                    }
+                    telemetry::PrivacyMood::ReadyStandby => loc::t("PrivacyGuardHeroStandby"),
+                };
+                let subtitle = snap
+                    .mic_device_name
+                    .clone()
+                    .unwrap_or_else(|| loc::t("NoMicDevice"));
+                let mic_val = if !snap.mic_present {
+                    loc::t("PrivacyGuardNoMic")
+                } else if snap.mic_muted {
+                    loc::t("PrivacyGuardStatusMuted")
+                } else if snap.mic_active_count > 0 {
+                    loc::t_fmt(
+                        "PrivacyGuardActiveCount",
+                        &[&snap.mic_active_count.to_string()],
+                    )
+                } else {
+                    loc::t("PrivacyGuardStatusIdle")
+                };
+                let cam_val = if snap.cam_active_count > 0 {
+                    loc::t_fmt(
+                        "PrivacyGuardActiveCount",
+                        &[&snap.cam_active_count.to_string()],
+                    )
+                } else {
+                    loc::t("PrivacyGuardStatusOff")
+                };
+                let mut rows = vec![
+                    row(
+                        loc::t("PrivacyGuardMicrophone"),
+                        mic_val,
+                        snap.mic_present.then(|| snap.mic_volume as f32 / 100.0),
+                    ),
+                    row(loc::t("PrivacyGuardCamera"), cam_val, None),
+                ];
+                for app in snap.active_apps.iter().take(2) {
+                    let tag = match (app.uses_mic, app.uses_cam) {
+                        (true, true) => loc::t("PrivacyGuardBadgeMicCam"),
+                        (false, true) => loc::t("PrivacyGuardBadgeCam"),
+                        _ => loc::t("PrivacyGuardBadgeMic"),
+                    };
+                    rows.push(row(app.name.clone(), tag, None));
+                }
+                let mut actions = Vec::new();
+                if snap.mic_present {
+                    actions.push(act(
+                        "toggle_mic",
+                        loc::t(if snap.mic_muted {
+                            "PrivacyGuardUnmuteMic"
+                        } else {
+                            "PrivacyGuardMuteMic"
+                        }),
+                        true,
+                    ));
+                }
+                actions.push(act(
+                    "mic_settings",
+                    loc::t("PrivacyGuardMicSettings"),
+                    false,
+                ));
+                make_spec(headline, subtitle, rows, actions)
+            }
             "quicksettings" => make_spec(
                 title.clone(),
                 format!(
@@ -1645,6 +1714,18 @@ impl WidgetRuntime {
             }
             ("audio", "sound_settings") => {
                 pins::launch("ms-settings:sound".to_owned());
+                true
+            }
+            ("privacy", "toggle_mic") => {
+                self.toggle_privacy_mic_mute();
+                true
+            }
+            ("privacy", "mic_settings") => {
+                pins::launch("ms-settings:privacy-microphone".to_owned());
+                true
+            }
+            ("privacy", "cam_settings") => {
+                pins::launch("ms-settings:privacy-webcam".to_owned());
                 true
             }
             ("quicksettings", "wifi") => {

@@ -179,11 +179,11 @@ pub(crate) fn build_storage_chip_drives(
 impl WidgetRuntime {
     /// Builds the exact reference 1-to-1 `WidgetChipSpec` rendered onto the dock pill.
     pub fn chip_spec(&self, id: &str, settings: &DockSettings, is_dark: bool) -> WidgetChipSpec {
-        let pal = design::active_palette(is_dark);
         if let Some(widget) = telemetry::DeveloperWidget::from_id(id) {
             return super::developer::chip(widget, settings, is_dark);
         }
         if custom_widgets::is_custom(id) {
+            let pal = design::active_palette(is_dark);
             let details = custom_widgets::details(id);
             let fallback_icon =
                 custom_widgets::icon_for(&custom_widgets::CustomChip::default(), id, settings);
@@ -226,6 +226,7 @@ impl WidgetRuntime {
         }
         let id = canonical_widget_id(id);
         if let Some(ai) = telemetry::ai_provider_meta(id) {
+            let pal = design::active_palette(is_dark);
             let snap = self
                 .ai_usage
                 .lock()
@@ -546,6 +547,7 @@ impl WidgetRuntime {
                 }
             }
             "stats" => {
+                let pal = design::active_palette(is_dark);
                 let show_cpu = settings.stats_meters & 1 != 0;
                 let show_ram = settings.stats_meters & 2 != 0;
                 let show_gpu = settings.stats_meters & 16 != 0;
@@ -785,6 +787,55 @@ impl WidgetRuntime {
                 volume: self.audio_vol,
                 muted: self.audio_muted,
             },
+            "privacy" => {
+                let snap = &self.privacy;
+                let (primary_label, secondary_label) = match snap.mood {
+                    telemetry::PrivacyMood::Muted => (
+                        loc::t("PrivacyGuardStatusMuted"),
+                        loc::t("PrivacyGuardChipSafe"),
+                    ),
+                    telemetry::PrivacyMood::LiveActive => {
+                        let count = snap.active_count().max(1);
+                        let primary = if snap.cam_active_count > 0 && snap.mic_active_count == 0 {
+                            loc::t("PrivacyGuardChipCamLive")
+                        } else {
+                            loc::t("PrivacyGuardChipOnAir")
+                        };
+                        let secondary = if count == 1 {
+                            snap.active_apps.first().map_or_else(
+                                || loc::t_fmt("PrivacyGuardAppsCount", &[&count.to_string()]),
+                                |app| app.name.clone(),
+                            )
+                        } else {
+                            loc::t_fmt("PrivacyGuardAppsCount", &[&count.to_string()])
+                        };
+                        (primary, secondary)
+                    }
+                    telemetry::PrivacyMood::ReadyStandby => {
+                        if !snap.mic_present {
+                            (
+                                loc::t("PrivacyGuardNoMic"),
+                                loc::t("PrivacyGuardChipCamOff"),
+                            )
+                        } else {
+                            (
+                                loc::t("PrivacyGuardChipReady"),
+                                loc::t("PrivacyGuardStatusIdle"),
+                            )
+                        }
+                    }
+                };
+                WidgetChipSpec::Privacy {
+                    mood: snap.mood,
+                    mic_present: snap.mic_present,
+                    mic_muted: snap.mic_muted,
+                    mic_volume: snap.mic_volume,
+                    mic_active_count: snap.mic_active_count,
+                    cam_active_count: snap.cam_active_count,
+                    primary_label,
+                    secondary_label,
+                }
+            }
             "quicksettings" => {
                 // reference QuickSettingsWidget.xaml: Wi-Fi, Bluetooth, Night Light — real radio states.
                 let (wifi, bt) = if self.radio_loading {
@@ -803,30 +854,47 @@ impl WidgetRuntime {
             "keyboard" => WidgetChipSpec::Keyboard {
                 code: self.current_keyboard_code(),
             },
-            "screenshot" => WidgetChipSpec::Icon {
-                icon: widget_icons::resolve_widget_icon(
-                    id,
-                    settings,
-                    WidgetIcon::PathData(
-                        crate::design::brand_paths::SCREENSHOT_CAPTURE_PATH.to_owned(),
+            "screenshot" => {
+                let pal = design::active_palette(is_dark);
+                WidgetChipSpec::Icon {
+                    icon: widget_icons::resolve_widget_icon(
+                        id,
+                        settings,
+                        WidgetIcon::PathData(
+                            crate::design::brand_paths::SCREENSHOT_CAPTURE_PATH.to_owned(),
+                        ),
                     ),
-                ),
-                icon_color: pal.text_primary,
-            },
-            "stacks" => WidgetChipSpec::Simple {
-                // AppIcon::Folder
-                icon: widget_icons::resolve_widget_icon(id, settings, WidgetIcon::Glyph(0xE8B7)),
-                icon_color: pal.accent,
-                top: loc::t("StacksShort"),
-                bottom: loc::t_fmt("FolderCount", &[&settings.stack_folders.len().to_string()]),
-            },
-            "groups" => WidgetChipSpec::Simple {
-                // AppIcon::LayoutGrid
-                icon: widget_icons::resolve_widget_icon(id, settings, WidgetIcon::Glyph(0xF0E2)),
-                icon_color: pal.accent,
-                top: loc::t("GroupsShort"),
-                bottom: loc::t_fmt("GroupCount", &[&settings.app_groups.len().to_string()]),
-            },
+                    icon_color: pal.text_primary,
+                }
+            }
+            "stacks" => {
+                let pal = design::active_palette(is_dark);
+                WidgetChipSpec::Simple {
+                    // AppIcon::Folder
+                    icon: widget_icons::resolve_widget_icon(
+                        id,
+                        settings,
+                        WidgetIcon::Glyph(0xE8B7),
+                    ),
+                    icon_color: pal.accent,
+                    top: loc::t("StacksShort"),
+                    bottom: loc::t_fmt("FolderCount", &[&settings.stack_folders.len().to_string()]),
+                }
+            }
+            "groups" => {
+                let pal = design::active_palette(is_dark);
+                WidgetChipSpec::Simple {
+                    // AppIcon::LayoutGrid
+                    icon: widget_icons::resolve_widget_icon(
+                        id,
+                        settings,
+                        WidgetIcon::Glyph(0xF0E2),
+                    ),
+                    icon_color: pal.accent,
+                    top: loc::t("GroupsShort"),
+                    bottom: loc::t_fmt("GroupCount", &[&settings.app_groups.len().to_string()]),
+                }
+            }
             _ => WidgetChipSpec::Keyboard {
                 code: id.chars().take(3).collect::<String>().to_uppercase(),
             },
@@ -941,6 +1009,29 @@ impl WidgetRuntime {
                     loc::t_fmt("AudioDeviceMuted", &[&dev])
                 } else {
                     loc::t_fmt("AudioDeviceVolume", &[&dev, &self.audio_vol.to_string()])
+                }
+            }
+            "privacy" => {
+                let snap = &self.privacy;
+                let state = match snap.mood {
+                    telemetry::PrivacyMood::Muted => loc::t("PrivacyGuardHeroMuted"),
+                    telemetry::PrivacyMood::LiveActive => loc::t("PrivacyGuardHeroOnAir"),
+                    telemetry::PrivacyMood::ReadyStandby if !snap.mic_present => {
+                        loc::t("PrivacyGuardNoMic")
+                    }
+                    telemetry::PrivacyMood::ReadyStandby => loc::t("PrivacyGuardHeroStandby"),
+                };
+                if snap.active_apps.is_empty() {
+                    format!("{} · {state}", loc::t("WidgetPrivacy"))
+                } else {
+                    let names = snap
+                        .active_apps
+                        .iter()
+                        .take(3)
+                        .map(|app| app.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    format!("{} · {state} · {names}", loc::t("WidgetPrivacy"))
                 }
             }
             "weather" => {
@@ -1248,10 +1339,9 @@ impl WidgetRuntime {
                 launch("ms-settings:bluetooth");
                 DirectClickOutcome::Handled
             }
-            "clock" | "audio" | "weather" | "dayprogress" | "stats" | "netspeed" | "storage"
-            | "keyboard" | "stacks" | "groups" | "clipboard" | "shelf" | "todo" | "prayer" => {
-                DirectClickOutcome::OpenFlyout
-            }
+            "clock" | "audio" | "privacy" | "weather" | "dayprogress" | "stats" | "netspeed"
+            | "storage" | "keyboard" | "stacks" | "groups" | "clipboard" | "shelf" | "todo"
+            | "prayer" => DirectClickOutcome::OpenFlyout,
             _ => DirectClickOutcome::Handled,
         }
     }
@@ -1270,6 +1360,10 @@ impl WidgetRuntime {
                 toggle_audio_mute();
                 (self.audio_vol, self.audio_muted) = get_audio_state();
                 self.tooltip_text = None;
+                true
+            }
+            "privacy" => {
+                self.toggle_privacy_mic_mute();
                 true
             }
             "media" => {

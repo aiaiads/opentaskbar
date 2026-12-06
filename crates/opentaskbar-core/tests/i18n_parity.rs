@@ -23,7 +23,7 @@ const LANGS: &[&str] = &[
     "ru-RU", "tr-TR", "uk-UA", "zh-CN",
 ];
 
-const EXPECTED_KEY_COUNT: usize = 2118;
+const EXPECTED_KEY_COUNT: usize = 2150;
 
 const C3_NEW_KEYS: &[&str] = &[
     // Window picker and magnification labels.
@@ -112,6 +112,24 @@ const C3_NEW_KEYS: &[&str] = &[
     "PrayerA11yNext",
     "PrayerA11yCurrent",
     "PrayerDismiss",
+    // Mic Mute & Privacy Guard widget.
+    "WidgetPrivacy",
+    "WidgetPrivacyDescription",
+    "PrivacyGuardCompactMode",
+    "PrivacyGuardHeroMuted",
+    "PrivacyGuardHeroOnAir",
+    "PrivacyGuardHeroStandby",
+    "PrivacyGuardMuteMic",
+    "PrivacyGuardUnmuteMic",
+    "PrivacyGuardMicrophone",
+    "PrivacyGuardCamera",
+    "PrivacyGuardActiveApps",
+    "PrivacyGuardNoActiveApps",
+    "PrivacyGuardBadgeMic",
+    "PrivacyGuardBadgeCam",
+    "PrivacyGuardBadgeMicCam",
+    "PrivacyGuardMicSettings",
+    "PrivacyGuardCamSettings",
     "OpenLocation",
     "GpuEngine",
     // Searchable country/city pickers and opt-in geolocation.
