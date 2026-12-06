@@ -2326,6 +2326,27 @@ fn shrink_priority_compacts_lowest_priority_widgets_first() {
 }
 
 #[test]
+fn full_density_widgets_are_excluded_from_automatic_overflow_shrinking() {
+    use opentaskbar_core::settings::WidgetDensityMode;
+
+    let widths = [("clock", 120.0), ("media", 314.0), ("weather", 168.0)];
+    let mut settings = DockSettings {
+        global_widget_density: WidgetDensityMode::Full,
+        ..DockSettings::default()
+    };
+    settings
+        .widget_density_overrides
+        .insert("Media".to_owned(), WidgetDensityMode::Compact);
+
+    let candidates = widget_shrink_candidates(&settings, &widths);
+    assert_eq!(candidates, [("media", 314.0)]);
+    let factors = widget_shrink_factors(&candidates, 40.0, 0);
+    assert!(factors.contains_key("media"));
+    assert!(!factors.contains_key("clock"));
+    assert!(!factors.contains_key("weather"));
+}
+
+#[test]
 fn aumid_first_grouping_separates_hosted_uwp_apps_and_upgrades_identity() {
     let settings_aumid =
         "windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel";
