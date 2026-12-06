@@ -1404,6 +1404,12 @@ impl WidgetRuntime {
                                 (20, loc::t("QuickActionLock"), false),
                                 (21, loc::t("QuickActionSleep"), false),
                             ]));
+                            spec.blocks.extend(runtime.shutdown_timer.blocks(
+                                telemetry::local_seconds_of_day(),
+                                Instant::now(),
+                                settings.clock_24_hour,
+                                is_dark,
+                            ));
                         }
                         spec
                     };
@@ -1545,6 +1551,22 @@ impl WidgetRuntime {
                     LiveEvent::Click(21) => {
                         let _ = crate::platform::privacy_dots::sleep_system();
                         LiveOutcome::Close
+                    }
+                    LiveEvent::TextCommit {
+                        id: shutdown_timer::SHUTDOWN_TIME_ID,
+                        text,
+                    } => {
+                        self.shutdown_timer.commit_time(&text);
+                        LiveOutcome::Update(build_qs_spec(self, settings, device_picker))
+                    }
+                    LiveEvent::Click(id) if shutdown_timer::SHUTDOWN_IDS.contains(&id) => {
+                        self.shutdown_timer.click(
+                            id,
+                            telemetry::local_seconds_of_day(),
+                            Instant::now(),
+                            shutdown_timer::run_shutdown_exe,
+                        );
+                        LiveOutcome::Update(build_qs_spec(self, settings, device_picker))
                     }
                     _ => LiveOutcome::Close,
                 });
