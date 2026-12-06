@@ -556,14 +556,28 @@ pub fn save_dpapi_secret(secret_key: &str, value: &str) -> bool {
         .is_ok();
     if !saved {
         let _ = std::fs::remove_file(&tmp);
+    } else {
+        invalidate_dpapi_exists_cache(secret_key);
     }
     saved
+}
+
+fn dpapi_exists_cache() -> &'static Mutex<HashMap<String, (Instant, bool)>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, (Instant, bool)>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn invalidate_dpapi_exists_cache(secret_key: &str) {
+    if let Ok(mut guard) = dpapi_exists_cache().lock() {
+        guard.remove(secret_key);
+    }
 }
 
 pub fn clear_dpapi_secret(secret_key: &str) -> bool {
     let Some(path) = secret_file_path(secret_key) else {
         return false;
     };
+    invalidate_dpapi_exists_cache(secret_key);
     match std::fs::remove_file(path) {
         Ok(()) => true,
         Err(error) => error.kind() == std::io::ErrorKind::NotFound,
@@ -571,8 +585,23 @@ pub fn clear_dpapi_secret(secret_key: &str) -> bool {
 }
 
 pub fn has_dpapi_secret(secret_key: &str) -> bool {
-    secret_file_path(secret_key)
-        .is_some_and(|path| std::fs::metadata(path).is_ok_and(|meta| meta.len() > 0))
+    const TTL: Duration = Duration::from_secs(5);
+    let now = Instant::now();
+    if let Ok(guard) = dpapi_exists_cache().lock()
+        && let Some(&(at, present)) = guard.get(secret_key)
+        && now.saturating_duration_since(at) < TTL
+    {
+        return present;
+    }
+    let present = secret_file_path(secret_key)
+        .is_some_and(|path| std::fs::metadata(path).is_ok_and(|meta| meta.len() > 0));
+    if let Ok(mut guard) = dpapi_exists_cache().lock() {
+        if guard.len() > 64 {
+            guard.clear();
+        }
+        guard.insert(secret_key.to_owned(), (now, present));
+    }
+    present
 }
 
 /// DPAPI-backed API keys are supported by these providers (`AiSecretStore.cs` parity).

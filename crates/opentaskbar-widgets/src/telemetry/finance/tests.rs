@@ -330,6 +330,21 @@ fn total_revenue_aggregation_and_goal_pace_math() {
     assert_eq!(summary.breakdown.len(), 2);
     assert_eq!(summary.breakdown[0].0, FinanceWidget::Stripe);
     assert_eq!(summary.breakdown[1].0, FinanceWidget::Polar);
+
+    // Non-USD providers must never be silently mixed into the USD total.
+    let eur_paddle = FinanceProviderSnapshot {
+        metrics: Some(FinanceProviderMetrics {
+            net_30d: 1_200.0,
+            currency: "EUR".to_owned(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let mixed =
+        aggregate_total_revenue(&[(FinanceWidget::Paddle, true, eur_paddle)], 10_000.0, now);
+    assert_eq!(mixed.connected_count, 1);
+    assert!((mixed.total_net_30d - 0.0).abs() < 0.01);
+    assert_eq!(mixed.breakdown.len(), 0);
 }
 
 #[test]
