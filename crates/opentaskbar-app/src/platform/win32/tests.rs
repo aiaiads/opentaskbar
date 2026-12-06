@@ -5,11 +5,50 @@ use super::{
     STACK_MENU_ADD, STACK_MENU_MANAGE, STACK_MENU_OPEN, STACK_MENU_REMOVE, WS_CAPTION,
     WS_THICKFRAME, WidgetContextAction, build_dock_menu_entries, dock_menu_entries,
     folder_stack_menu_entries, fullscreen_scan_verdict, fullscreen_suppresses_dock,
-    is_borderless_fullscreen_candidate, map_context_action, map_widget_context_action,
-    monitor_from_raw, order_monitors, widget_menu_entries,
+    invalidate_stale_jump_lists, is_borderless_fullscreen_candidate, jump_list_key,
+    map_context_action, map_widget_context_action, monitor_from_raw, order_monitors,
+    widget_menu_entries,
 };
 use opentaskbar_core::i18n as loc;
 use opentaskbar_core::settings::DockSettings;
+
+#[test]
+fn jump_list_cache_keys_use_one_captured_taskbar_generation() {
+    let first_generation = jump_list_key(42, r"C:\Apps\Browser.lnk", 7);
+    let same_generation = jump_list_key(42, r"C:\Apps\Browser.lnk", 7);
+    let after_explorer_restart = jump_list_key(42, r"C:\Apps\Browser.lnk", 8);
+
+    assert_eq!(first_generation, same_generation);
+    assert_ne!(first_generation, after_explorer_restart);
+}
+
+#[test]
+fn jump_list_cache_discards_entries_from_an_old_taskbar_generation() {
+    use super::{CachedJumpList, JumpListCacheEntry};
+    use crate::platform::jumplist::{ApplicationJumpList, JumpListStatus};
+    use std::collections::HashMap;
+    use std::sync::Arc;
+    use std::time::Instant;
+
+    let list = ApplicationJumpList {
+        session_id: i64::MAX,
+        status: JumpListStatus::Empty,
+        groups: Vec::new(),
+    };
+    let mut cache = HashMap::from([(
+        "old-generation".to_owned(),
+        JumpListCacheEntry {
+            list: Arc::new(CachedJumpList { list }),
+            expires_at: Instant::now() + std::time::Duration::from_secs(30),
+            last_used: Instant::now(),
+            taskbar_generation: 7,
+        },
+    )]);
+
+    invalidate_stale_jump_lists(&mut cache, 8);
+
+    assert!(cache.is_empty());
+}
 
 #[test]
 fn enumerate_monitors_seam_handles_negative_origins_and_dpi() {

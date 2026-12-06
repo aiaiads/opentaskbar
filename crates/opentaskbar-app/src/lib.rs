@@ -89,6 +89,15 @@ pub mod testing {
     pub use crate::platform::notification_listener::{
         MAX_BODY_CHARS, MAX_NOTIFICATIONS, NotificationMirror,
     };
+
+    pub fn run_jump_list_worker_for_test(
+        exe: &std::path::Path,
+        window_hwnd: usize,
+        shortcut_path: &str,
+    ) -> Option<Vec<u8>> {
+        crate::platform::win32::run_jump_list_worker_for_test(exe, window_hwnd, shortcut_path)
+    }
+
     pub use crate::platform::theme_packs::{
         self, ThemePack, ThemePackManifest, preview_swatches, save_custom_theme, widgets_override,
     };
@@ -278,6 +287,10 @@ pub fn run() {
         }
         if args.iter().any(|a| a == platform::icon_cache::WORKER_ARG) {
             platform::icon_cache::run_worker();
+            return;
+        }
+        if args.iter().any(|a| a == platform::jumplist::WORKER_ARG) {
+            platform::jumplist::run_worker();
             return;
         }
         if args.iter().any(|a| a == "--restore") {
