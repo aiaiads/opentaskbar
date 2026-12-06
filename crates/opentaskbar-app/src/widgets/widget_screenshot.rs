@@ -6,6 +6,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use opentaskbar_core::i18n as loc;
 
+use crate::design;
 use crate::platform::privacy_dots::launch_windows_snipping;
 use crate::ui::flyout::{FlyoutBlock, FlyoutSpec};
 use crate::widgets::WidgetDescriptor;
@@ -43,36 +44,46 @@ pub const SCREENSHOT_WIDGET_DESC: WidgetDescriptor = {
     }
 };
 
-/// Builds the compact Screenshot widget flyout as a clean 3-icon toolbar
-/// (Instant Capture, Screen Record, Area Snip).
-pub fn build_screenshot_flyout(_is_dark: bool) -> FlyoutSpec {
+/// Builds the quiet native menu flyout for the Screenshot widget
+/// (Instant Screenshot, Screen Record, Area Snip — no subtitles or visual clutter).
+pub fn build_screenshot_flyout(is_dark: bool) -> FlyoutSpec {
+    let pal = design::active_palette(is_dark);
+    let record_color = if is_dark {
+        (0xef, 0x44, 0x44)
+    } else {
+        (0xdc, 0x26, 0x26)
+    };
     FlyoutSpec {
         atmosphere: None,
-        title: loc::t("WidgetScreenshot"),
+        title: String::new(),
         subtitle: None,
-        width_dips: 224.0,
-        blocks: vec![FlyoutBlock::IconBar {
-            buttons: vec![
-                (
-                    SCREENSHOT_ACTION_INSTANT,
-                    loc::t("ScreenshotInstantTitle"),
-                    0xE722, // Camera — direct instant capture
-                    true,
-                ),
-                (
-                    SCREENSHOT_ACTION_RECORD,
-                    loc::t("ScreenshotRecordTitle"),
-                    0xE714, // Video — Windows screen recording
-                    false,
-                ),
-                (
-                    SCREENSHOT_ACTION_SNIP,
-                    loc::t("ScreenshotSnipTitle"),
-                    0xE7A8, // Crop — Windows Snipping Tool
-                    false,
-                ),
-            ],
-        }],
+        width_dips: 256.0,
+        blocks: vec![
+            FlyoutBlock::GlyphActionRow {
+                id: SCREENSHOT_ACTION_INSTANT,
+                glyph: 0xE722, // Camera — direct instant capture
+                glyph_color: pal.text_primary,
+                title: loc::t("ScreenshotInstantTitle"),
+                subtitle: None,
+                badge: Some(loc::t("ScreenshotInstantBadge")),
+            },
+            FlyoutBlock::GlyphActionRow {
+                id: SCREENSHOT_ACTION_RECORD,
+                glyph: 0xEA3B, // Record dot — Windows screen recording
+                glyph_color: record_color,
+                title: loc::t("ScreenshotRecordTitle"),
+                subtitle: None,
+                badge: Some("Win+Shift+R".to_owned()),
+            },
+            FlyoutBlock::GlyphActionRow {
+                id: SCREENSHOT_ACTION_SNIP,
+                glyph: 0xE7A8, // Crop — Windows Snipping Tool
+                glyph_color: pal.text_primary,
+                title: loc::t("ScreenshotSnipTitle"),
+                subtitle: None,
+                badge: Some("Win+Shift+S".to_owned()),
+            },
+        ],
     }
 }
 
@@ -452,11 +463,18 @@ mod tests {
     #[test]
     fn screenshot_flyout_contains_instant_record_and_snip_actions() {
         let spec = build_screenshot_flyout(true);
-        assert_eq!(spec.blocks.len(), 1);
-        let ids: Vec<u32> = match &spec.blocks[0] {
-            FlyoutBlock::IconBar { buttons } => buttons.iter().map(|(id, _, _, _)| *id).collect(),
-            other => panic!("expected compact IconBar flyout block, got {other:?}"),
-        };
+        assert_eq!(spec.blocks.len(), 3);
+        let ids: Vec<u32> = spec
+            .blocks
+            .iter()
+            .filter_map(|b| match b {
+                FlyoutBlock::GlyphActionRow { id, subtitle, .. } => {
+                    assert!(subtitle.is_none());
+                    Some(*id)
+                }
+                _ => None,
+            })
+            .collect();
         assert_eq!(
             ids,
             vec![
