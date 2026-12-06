@@ -485,6 +485,7 @@ pub fn block_height_px_for_width(block: &FlyoutBlock, dpi: f32, content_w: i32) 
         FlyoutBlock::GlyphActionRow { subtitle, .. } => {
             (if subtitle.is_some() { s(44.0) } else { s(38.0) }) + s(5.0)
         }
+        FlyoutBlock::WifiNetworkRow { .. } => s(44.0),
         FlyoutBlock::StatRow { .. } => s(24.0),
         FlyoutBlock::ProgressBar {
             label, value_text, ..
@@ -774,6 +775,14 @@ pub fn layout_flyout(spec: &FlyoutSpec, width_px: i32, dpi: f32) -> (i32, i32, V
                     rect_i32(pad, y, pad + content_w, y + h),
                 ));
                 y += h + s(5.0);
+            }
+            FlyoutBlock::WifiNetworkRow { id, .. } => {
+                let h = s(44.0);
+                targets.push(HitTarget::click(
+                    *id,
+                    rect_i32(pad, y, pad + content_w, y + h),
+                ));
+                y += h;
             }
             FlyoutBlock::StatRow { .. } => y += s(24.0),
             FlyoutBlock::ProgressBar {

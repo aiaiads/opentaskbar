@@ -1473,6 +1473,76 @@ impl FlyoutState<'_> {
                         );
                         y += h + s(5.0);
                     }
+                    FlyoutBlock::WifiNetworkRow {
+                        id,
+                        ssid,
+                        signal_bars,
+                        secured,
+                    } => {
+                        let h = s(44.0);
+                        let hf = h as f32;
+                        let hovered = hovered_id == Some(*id);
+                        if hovered {
+                            d2d.fill_rrect(
+                                pad_f,
+                                yf,
+                                pad_f + content_wf,
+                                yf + hf,
+                                sf(9.0),
+                                hover_bg,
+                            );
+                        }
+                        // Four mini bars rather than a strength label.
+                        let lit = (u32::from(*signal_bars).min(5) * 4).div_ceil(5).max(1) as usize;
+                        let base_y = yf + hf * 0.5 + sf(8.0);
+                        for i in 0..4usize {
+                            let bh = sf(5.0 + i as f32 * 3.0);
+                            let bx = pad_f + sf(9.0) + i as f32 * sf(4.0);
+                            let color = if i < lit {
+                                text_fg
+                            } else {
+                                d2d_rgba(if is_dark { (255, 255, 255) } else { (0, 0, 0) }, 0.22)
+                            };
+                            d2d.fill_rrect(bx, base_y - bh, bx + sf(3.0), base_y, sf(1.0), color);
+                        }
+                        let text_l = pad_f + sf(32.0);
+                        let right_reserve = if *secured { sf(52.0) } else { sf(26.0) };
+                        let text_r = (pad_f + content_wf - right_reserve).max(text_l + sf(40.0));
+                        d2d.draw_text(
+                            ssid,
+                            d2d_rect(text_l, yf, text_r, yf + hf),
+                            sf(12.5),
+                            DWRITE_FONT_WEIGHT_MEDIUM,
+                            TextAlign::Left,
+                            text_fg,
+                            false,
+                        );
+                        if *secured {
+                            d2d.draw_glyph(
+                                '\u{E72E}',
+                                d2d_rect(
+                                    pad_f + content_wf - sf(44.0),
+                                    yf,
+                                    pad_f + content_wf - sf(30.0),
+                                    yf + hf,
+                                ),
+                                sf(11.0),
+                                muted_fg,
+                            );
+                        }
+                        d2d.draw_glyph(
+                            '\u{E76C}',
+                            d2d_rect(
+                                pad_f + content_wf - sf(24.0),
+                                yf,
+                                pad_f + content_wf - sf(8.0),
+                                yf + hf,
+                            ),
+                            sf(10.0),
+                            if hovered { text_fg } else { muted_fg },
+                        );
+                        y += h;
+                    }
                     FlyoutBlock::StatRow { label, value } => {
                         let h = s(24.0);
                         let hf = h as f32;

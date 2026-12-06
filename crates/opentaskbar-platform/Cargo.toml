@@ -33,6 +33,7 @@ windows = { workspace = true, features = [
   "Devices_WiFi",
   "Foundation",
   "Media_Control",
+  "Networking_Connectivity",
   "Storage_Streams",
   "UI_Notifications",
   "UI_Notifications_Management",

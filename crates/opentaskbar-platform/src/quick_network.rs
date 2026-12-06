@@ -12,6 +12,7 @@ use windows::Devices::Enumeration::DeviceInformation;
 use windows::Devices::WiFi::{
     WiFiAccessStatus, WiFiAdapter, WiFiConnectionStatus, WiFiReconnectionKind,
 };
+use windows::Networking::Connectivity::NetworkAuthenticationType;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::core::RuntimeType;
 use windows_future::{AsyncStatus, IAsyncAction, IAsyncOperation};
@@ -24,6 +25,7 @@ const POLL: Duration = Duration::from_millis(8);
 pub struct WifiNetwork {
     pub ssid: String,
     pub signal_bars: u8,
+    pub secured: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -146,7 +148,15 @@ pub fn scan_wifi() -> WifiScan {
             continue;
         }
         let signal_bars = network.SignalBars().unwrap_or(0).min(5);
-        rows.push(WifiNetwork { ssid, signal_bars });
+        let secured = network
+            .SecuritySettings()
+            .and_then(|settings| settings.NetworkAuthenticationType())
+            != Ok(NetworkAuthenticationType::Open80211);
+        rows.push(WifiNetwork {
+            ssid,
+            signal_bars,
+            secured,
+        });
     }
     rows.sort_by(|a, b| {
         b.signal_bars

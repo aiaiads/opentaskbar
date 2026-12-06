@@ -155,13 +155,11 @@ impl WidgetRuntime {
                 }
             } else {
                 for (index, network) in state.wifi.iter().enumerate() {
-                    blocks.push(FlyoutBlock::GlyphActionRow {
+                    blocks.push(FlyoutBlock::WifiNetworkRow {
                         id: 100 + index as u32,
-                        glyph: 0xE701,
-                        glyph_color: pal.accent,
-                        title: network.ssid.clone(),
-                        subtitle: None,
-                        badge: Some(format!("{}/5", network.signal_bars)),
+                        ssid: network.ssid.clone(),
+                        signal_bars: network.signal_bars,
+                        secured: network.secured,
                     });
                 }
             }

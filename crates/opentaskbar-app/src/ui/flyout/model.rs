@@ -553,6 +553,14 @@ pub enum FlyoutBlock {
         subtitle: Option<String>,
         badge: Option<String>,
     },
+    /// Flat Windows 11 style Wi-Fi row: leading signal arcs, SSID, optional lock
+    /// and a trailing chevron. Rows share one list surface instead of cards.
+    WifiNetworkRow {
+        id: u32,
+        ssid: String,
+        signal_bars: u8,
+        secured: bool,
+    },
     StatRow {
         label: String,
         value: String,
