@@ -2380,7 +2380,7 @@ impl FlyoutState<'_> {
                             let gap = s(6.0);
                             let bw = ((content_w - gap * (cols - 1)) / cols).max(s(44.0));
                             let bwf = bw as f32;
-                            let bh = s(48.0);
+                            let bh = s(56.0);
                             let bhf = bh as f32;
                             for (i, (id, label, glyph, active)) in buttons.iter().enumerate() {
                                 let col = (i as i32) % cols;
@@ -2408,19 +2408,19 @@ impl FlyoutState<'_> {
                                 let ch = char::from_u32(u32::from(*glyph)).unwrap_or('\u{E713}');
                                 d2d.draw_glyph(
                                     ch,
-                                    d2d_rect(left, top + sf(4.0), left + bwf, top + sf(28.0)),
-                                    sf(14.5),
+                                    d2d_rect(left, top + sf(5.0), left + bwf, top + sf(33.0)),
+                                    sf(16.0),
                                     icon_fg,
                                 );
                                 d2d.draw_text(
                                     label,
                                     d2d_rect(
                                         left + sf(4.0),
-                                        top + sf(28.0),
+                                        top + sf(33.0),
                                         left + bwf - sf(4.0),
                                         top + bhf - sf(4.0),
                                     ),
-                                    sf(10.0),
+                                    sf(11.0),
                                     DWRITE_FONT_WEIGHT_MEDIUM,
                                     TextAlign::Center,
                                     if hot || *active { text_fg } else { muted_fg },

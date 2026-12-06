@@ -515,7 +515,7 @@ pub fn block_height_px_for_width(block: &FlyoutBlock, dpi: f32, content_w: i32) 
             } else {
                 let cols = buttons.len().min(4) as i32;
                 let rows = buttons.len().div_ceil(cols as usize) as i32;
-                rows * s(48.0) + (rows - 1).max(0) * s(6.0) + s(6.0)
+                rows * s(56.0) + (rows - 1).max(0) * s(6.0) + s(6.0)
             }
         }
         FlyoutBlock::Separator => s(14.0),
@@ -871,7 +871,7 @@ pub fn layout_flyout(spec: &FlyoutSpec, width_px: i32, dpi: f32) -> (i32, i32, V
                     let cols = buttons.len().min(4) as i32;
                     let gap = s(6.0);
                     let bw = ((content_w - gap * (cols - 1)) / cols).max(s(44.0));
-                    let bh = s(48.0);
+                    let bh = s(56.0);
                     for (i, (id, _, _, _)) in buttons.iter().enumerate() {
                         let left = pad + (i as i32 % cols) * (bw + gap);
                         let top = y + (i as i32 / cols) * (bh + gap);

@@ -2335,19 +2335,24 @@ impl WidgetRuntime {
             "quicksettings" => {
                 let build_qs_spec = |runtime: &Self, _settings: &DockSettings| {
                     let blocks = vec![FlyoutBlock::IconBar {
-                        // One compact grid: Wi-Fi, Bluetooth, Night light, Airplane, brightness,
-                        // battery, projection and Focus. The old duplicate toggle grid, volume,
-                        // keyboard-layout, theme switcher and power/desktop rows were removed so
-                        // each control appears exactly once.
+                        // One compact grid: each control appears exactly once. The old
+                        // duplicate toggle grid, volume, keyboard-layout, theme switcher and
+                        // power/desktop rows were removed.
                         buttons: vec![
                             (100, loc::t("WiFi"), 0xE701, runtime.wifi_on),
                             (101, loc::t("Bluetooth"), 0xE702, runtime.bluetooth_on),
                             (102, loc::t("NightLight"), 0xE708, runtime.night_light_on),
                             (103, loc::t("QuickAirplaneMode"), 0xF71D, false),
+                            (104, loc::t("QuickCellular"), 0xE8EA, false),
                             (105, loc::t("QuickBrightness"), 0xE7F3, false),
                             (107, loc::t("Battery"), 0xE7EF, false),
-                            (113, loc::t("QuickProject"), 0xEC15, false),
+                            (108, loc::t("QuickNearbySharing"), 0xE72D, false),
                             (110, loc::t("Focus"), 0xE7ED, false),
+                            (111, loc::t("QuickStudioEffects"), 0xE722, false),
+                            (113, loc::t("QuickProject"), 0xEC15, false),
+                            (114, loc::t("QuickMobileHotspot"), 0xE704, false),
+                            (115, loc::t("QuickAccessibility"), 0xE776, false),
+                            (116, loc::t("WindowsTaskbar"), 0xE7C4, false),
                         ],
                     }];
                     FlyoutSpec {
