@@ -602,6 +602,32 @@ fn merge_live_and_registry_apps_preserves_unobserved_apps_without_duplicating_li
 }
 
 #[test]
+fn merge_background_apps_keeps_unpromoted_registry_apps() {
+    let registry = vec![TrayIconInfo {
+        key: r"path:c:\program files\chatgpt\chatgpt.exe".into(),
+        name: "ChatGPT".into(),
+        executable_path: r"C:\Program Files\ChatGPT\ChatGPT.exe".into(),
+        guid: None,
+        uid: Some(7),
+        is_promoted: false,
+    }];
+
+    let windows = vec![RunningWindow {
+        hwnd: 0x1001,
+        pid: 5320,
+        title: "ChatGPT".into(),
+        exe_path: r"C:\Program Files\ChatGPT\ChatGPT.exe".into(),
+        aumid: String::new(),
+        is_foreground: false,
+    }];
+    let apps = merge_background_apps(registry, windows);
+
+    assert_eq!(apps.len(), 1);
+    assert_eq!(apps[0].name, "ChatGPT");
+    assert_eq!(apps[0].pid, 5320);
+}
+
+#[test]
 #[ignore = "live interactive Windows desktop diagnostic"]
 fn live_background_apps_and_resource_benchmark() {
     use windows_sys::Win32::Foundation::FILETIME;

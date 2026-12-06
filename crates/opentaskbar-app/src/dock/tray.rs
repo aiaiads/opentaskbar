@@ -990,18 +990,15 @@ pub fn enumerate_background_apps() -> Vec<BackgroundApp> {
     // icons, it is the authoritative source of currently registered tray icons
     // (preventing historical `NotifyIconSettings` entries for browsers, shells,
     // or non-tray background processes from appearing as phantom tray icons).
-    // We still merge promoted (`IsPromoted == 1`) interactive-session registry
-    // icons so elevated apps whose `TaskbarCreated` was blocked by UIPI stay visible.
+    // Merge the full interactive-session registry snapshot so running apps that
+    // missed `TaskbarCreated` remain visible even when Windows has not promoted them.
     if !live_apps.is_empty() {
-        let promoted_registry: Vec<TrayIconInfo> = tray_host::enumerate_tray_icons()
-            .into_iter()
-            .filter(|icon| icon.is_promoted)
-            .collect();
-        if promoted_registry.is_empty() {
+        let registry_icons = tray_host::enumerate_tray_icons();
+        if registry_icons.is_empty() {
             return live_apps;
         }
         let mut processes = RunningProcessMap::capture();
-        let mut reg_apps = merge_background_apps(promoted_registry, app_windows);
+        let mut reg_apps = merge_background_apps(registry_icons, app_windows);
         attach_hwnd_fallbacks_with_snapshot(&mut reg_apps, &windows, &mut processes);
         let mut reg_apps =
             filter_and_deduplicate_live_apps(reg_apps, |path| Path::new(path).exists());
