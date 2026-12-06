@@ -73,6 +73,36 @@ pub(crate) const WM_APP_INPUT_REGION: u32 = WM_APP + 0x2B;
 pub(crate) const WM_APP_FULLSCREEN_RECHECK: u32 = WM_APP + 0x2A;
 /// The window picker activated another app; re-read the external foreground.
 pub(crate) const WM_APP_EXTERNAL_FOREGROUND: u32 = WM_APP + 0x2C;
+/// An external Command Palette / CLI invocation delivered a validated command via `WM_COPYDATA`.
+pub(crate) const WM_APP_EXTERNAL_COMMAND: u32 = WM_APP + 0x2D;
+
+const MAX_PENDING_EXTERNAL_COMMANDS: usize = 16;
+
+static PENDING_EXTERNAL_COMMANDS: Mutex<
+    std::collections::VecDeque<opentaskbar_core::external_command::ExternalCommand>,
+> = Mutex::new(std::collections::VecDeque::new());
+
+/// Enqueues a validated external command delivered over `WM_COPYDATA` (bounded to avoid flood).
+pub(crate) fn enqueue_external_command(
+    command: opentaskbar_core::external_command::ExternalCommand,
+) {
+    let mut queue = PENDING_EXTERNAL_COMMANDS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if queue.len() >= MAX_PENDING_EXTERNAL_COMMANDS {
+        queue.pop_front();
+    }
+    queue.push_back(command);
+}
+
+/// Drains queued external commands on the dock UI thread in FIFO order.
+pub(crate) fn drain_external_commands() -> Vec<opentaskbar_core::external_command::ExternalCommand>
+{
+    let mut queue = PENDING_EXTERNAL_COMMANDS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    queue.drain(..).collect()
+}
 pub(crate) const VOLUME_KEY_MUTE: usize = 0;
 pub(crate) const VOLUME_KEY_UP: usize = 1;
 pub(crate) const VOLUME_KEY_DOWN: usize = 2;
@@ -1152,6 +1182,7 @@ pub fn run(mut settings: DockSettings) {
         let startup_t0 = Instant::now();
         super::autohide::reset_hidden_dock_count();
         window_picker::set_picker_enabled(settings.previews_enabled);
+        crate::platform::launcher_compat::set_enabled(settings.command_palette_compat_enabled);
         set_win_key_reveal_gate(&settings);
         sync_replace_volume_osd(&settings);
         if tray::import_promoted_tray_icons(&mut settings) {

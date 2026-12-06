@@ -280,7 +280,15 @@
     "SettingDescGitHubRepository": "Otwórz oficjalne repozytorium OpenTaskbar na GitHubie.",
     "SettingDescDataFolder": "Otwórz folder z ustawieniami i motywami OpenTaskbar.",
     "SettingDescWindowsTaskbar": "Przywróć systemowy pasek zadań Windows, jeśli jest ukryty.",
-    "SettingsPageDisplaysDescription": "Zarządzaj rozmieszczeniem Docka i Dynamic Island na podłączonych monitorach."
+    "SettingsPageDisplaysDescription": "Zarządzaj rozmieszczeniem Docka i Dynamic Island na podłączonych monitorach.",
+    "CommandPaletteCompat": "Zgodność z paletami poleceń",
+    "SettingDescCommandPaletteCompat": "Ustępuje pierwszeństwa na wierzchu, wstrzymuje wysuwanie przy krawędzi i zamyka otwarte okna podręczne, gdy aktywne są PowerToys Command Palette, Flow Launcher, Raycast lub inne programy uruchamiające.",
+    "UriProtocolRegistration": "Zarejestruj protokół URI opentaskbar://",
+    "SettingDescUriProtocolRegistration": "Rejestruje schemat opentaskbar:// dla bieżącego użytkownika, aby programy uruchamiające i okno Uruchamianie w systemie Windows mogły bezpośrednio wywoływać akcje OpenTaskBar.",
+    "UriProtocolRegistered": "Zarejestrowano protokół opentaskbar:// dla bieżącego użytkownika.",
+    "UriProtocolUnregistered": "Usunięto rejestrację protokołu opentaskbar://.",
+    "UriProtocolWriteError": "Nie można zaktualizować rejestracji protokołu opentaskbar://. Sprawdź uprawnienia rejestru użytkownika.",
+    "UriProtocolStoreManaged": "Rejestracją protokołu URI zarządza pakiet Microsoft Store."
   },
   "other": {
     "ReplaceWindowsTaskbar": "Zastąp pasek zadań systemu Windows",

@@ -280,7 +280,15 @@
     "SettingDescGitHubRepository": "Apri il repository GitHub ufficiale di OpenTaskbar nel browser.",
     "SettingDescDataFolder": "Apri la cartella in cui OpenTaskbar salva impostazioni e temi.",
     "SettingDescWindowsTaskbar": "Ripristina la barra delle applicazioni nativa di Windows.",
-    "SettingsPageDisplaysDescription": "Organizza Dock e Dynamic Island sui monitor collegati."
+    "SettingsPageDisplaysDescription": "Organizza Dock e Dynamic Island sui monitor collegati.",
+    "CommandPaletteCompat": "Compatibilità con le palette di comandi",
+    "SettingDescCommandPaletteCompat": "Cede la priorità in primo piano, sopprime la comparsa al passaggio sul bordo e chiude i pannelli aperti mentre PowerToys Command Palette, Flow Launcher, Raycast o altri launcher sono attivi.",
+    "UriProtocolRegistration": "Registra protocollo URI opentaskbar://",
+    "SettingDescUriProtocolRegistration": "Registra lo schema opentaskbar:// per l’utente corrente affinché i launcher ed Esegui di Windows possano avviare direttamente le azioni di OpenTaskBar.",
+    "UriProtocolRegistered": "Protocollo opentaskbar:// registrato per l’utente corrente.",
+    "UriProtocolUnregistered": "Registrazione del protocollo opentaskbar:// rimossa.",
+    "UriProtocolWriteError": "Impossibile aggiornare la registrazione del protocollo opentaskbar://. Controlla le autorizzazioni del registro utente.",
+    "UriProtocolStoreManaged": "La registrazione del protocollo URI è gestita dal pacchetto Microsoft Store."
   },
   "other": {
     "ReplaceWindowsTaskbar": "Sostituisci la barra delle applicazioni di Windows",

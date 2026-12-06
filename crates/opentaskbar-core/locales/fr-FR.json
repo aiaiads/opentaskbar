@@ -280,7 +280,15 @@
     "SettingDescGitHubRepository": "Ouvrez le dépôt GitHub officiel d'OpenTaskbar.",
     "SettingDescDataFolder": "Ouvrez le dossier de données des paramètres et thèmes.",
     "SettingDescWindowsTaskbar": "Restaurez la barre des tâches Windows si elle est masquée.",
-    "SettingsPageDisplaysDescription": "Organisez le Dock et Dynamic Island sur vos écrans connectés."
+    "SettingsPageDisplaysDescription": "Organisez le Dock et Dynamic Island sur vos écrans connectés.",
+    "CommandPaletteCompat": "Compatibilité avec les palettes de commandes",
+    "SettingDescCommandPaletteCompat": "Cède la priorité au premier plan, évite l’affichage au survol du bord et ferme les panneaux ouverts lorsque PowerToys Command Palette, Flow Launcher, Raycast ou d’autres lanceurs sont actifs.",
+    "UriProtocolRegistration": "Enregistrer le protocole URI opentaskbar://",
+    "SettingDescUriProtocolRegistration": "Enregistre le schéma opentaskbar:// pour l’utilisateur actuel afin que les lanceurs et Exécuter de Windows puissent déclencher directement les actions OpenTaskBar.",
+    "UriProtocolRegistered": "Protocole opentaskbar:// enregistré pour l’utilisateur actuel.",
+    "UriProtocolUnregistered": "Enregistrement du protocole opentaskbar:// supprimé.",
+    "UriProtocolWriteError": "Impossible de mettre à jour l’enregistrement du protocole opentaskbar://. Vérifiez les autorisations du registre utilisateur.",
+    "UriProtocolStoreManaged": "L’enregistrement du protocole URI est géré par le package Microsoft Store."
   },
   "other": {
     "ReplaceWindowsTaskbar": "Remplacer la barre des tâches Windows",

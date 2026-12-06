@@ -846,6 +846,11 @@ pub struct DockSettings {
     /// native taskbar visible and runs the dock alongside it.
     #[serde(default = "default_true")]
     pub replace_windows_taskbar: bool,
+    /// Whether OpenTaskBar yields topmost Z-order, avoids aggressive edge/hover
+    /// reveal, and auto-dismisses open flyouts/menus when an external Command
+    /// Palette or launcher window is foreground.
+    #[serde(default = "default_true")]
+    pub command_palette_compat_enabled: bool,
 
     // ---- WIP settings kept from the pre-integration port ----
     /// BCP 47 UI culture. `AppLanguageConverter` values are normalized on load.
@@ -1150,6 +1155,7 @@ impl Default for DockSettings {
             current_desktop_only: false,
             taskbar_replacement_consented: false,
             replace_windows_taskbar: true,
+            command_palette_compat_enabled: true,
 
             language: default_language(),
             ui_font_family: String::new(),

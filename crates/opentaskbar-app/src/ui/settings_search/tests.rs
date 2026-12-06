@@ -114,6 +114,7 @@ fn new_runtime_rows_are_searchable() {
         "FocusSessions",
         "AiUsageRingLabel",
         "WindowPickerTitle",
+        "CommandPaletteCompat",
         "ShowSearchButton",
         "ShowTaskViewButton",
         "LauncherHotkey",

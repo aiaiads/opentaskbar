@@ -29,6 +29,13 @@ fn screen_capture_window(hwnd: HWND) -> bool {
     if target.is_null() {
         return false;
     }
+    if crate::platform::launcher_compat::should_dismiss_popups_on_foreground(
+        crate::platform::launcher_compat::is_enabled(),
+        crate::platform::launcher_compat::is_launcher_hwnd(target)
+            || crate::platform::launcher_compat::is_launcher_foreground(),
+    ) {
+        return false;
+    }
     CAPTURE_WINDOW.with(|cache| {
         let (cached, result) = cache.get();
         if cached == target as usize {
@@ -1018,6 +1025,14 @@ pub unsafe extern "system" fn flyout_wnd_proc(
         }
         WM_KILLFOCUS => {
             state.commit_editing();
+            if crate::platform::launcher_compat::should_dismiss_popups_on_foreground(
+                crate::platform::launcher_compat::is_enabled(),
+                crate::platform::launcher_compat::is_launcher_hwnd(wparam as HWND)
+                    || crate::platform::launcher_compat::is_launcher_foreground(),
+            ) {
+                state.begin_close();
+                return 0;
+            }
             if !state.suppress_blur
                 && !state.stays_open
                 && !external_context_menu_active()
@@ -1034,6 +1049,14 @@ pub unsafe extern "system" fn flyout_wnd_proc(
         }
         WM_ACTIVATE if (wparam & 0xffff) == 0 => {
             state.commit_editing();
+            if crate::platform::launcher_compat::should_dismiss_popups_on_foreground(
+                crate::platform::launcher_compat::is_enabled(),
+                crate::platform::launcher_compat::is_launcher_hwnd(lparam as HWND)
+                    || crate::platform::launcher_compat::is_launcher_foreground(),
+            ) {
+                state.begin_close();
+                return 0;
+            }
             if !state.suppress_blur
                 && !state.stays_open
                 && !external_context_menu_active()

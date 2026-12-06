@@ -280,7 +280,15 @@
     "SettingDescGitHubRepository": "在浏览器中打开 OpenTaskbar 官方 GitHub 仓库。",
     "SettingDescDataFolder": "打开 OpenTaskbar 存储设置和主题的文件夹。",
     "SettingDescWindowsTaskbar": "如果原生 Windows 任务栏已隐藏，则恢复显示。",
-    "SettingsPageDisplaysDescription": "在已连接的显示器上统一管理 Dock 和灵动岛的布局。"
+    "SettingsPageDisplaysDescription": "在已连接的显示器上统一管理 Dock 和灵动岛的布局。",
+    "CommandPaletteCompat": "命令面板兼容性",
+    "SettingDescCommandPaletteCompat": "当 PowerToys Command Palette、Flow Launcher、Raycast 或其他启动器处于前台时，让出最顶层 Z 顺序、抑制边缘悬停呼出并自动关闭已打开的弹出面板。",
+    "UriProtocolRegistration": "注册 opentaskbar:// URI 协议",
+    "SettingDescUriProtocolRegistration": "为当前用户注册 opentaskbar:// 协议方案，使启动器和 Windows“运行”可以直接触发 OpenTaskBar 操作。",
+    "UriProtocolRegistered": "已为当前用户注册 opentaskbar:// 协议。",
+    "UriProtocolUnregistered": "已移除 opentaskbar:// 协议注册。",
+    "UriProtocolWriteError": "无法更新 opentaskbar:// 协议注册。请检查当前用户的注册表权限。",
+    "UriProtocolStoreManaged": "URI 协议注册由 Microsoft Store 程序包管理。"
   },
   "other": {
     "ReplaceWindowsTaskbar": "替换 Windows 任务栏",

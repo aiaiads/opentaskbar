@@ -280,7 +280,15 @@
     "SettingDescGitHubRepository": "Відкрити офіційний репозиторій OpenTaskbar на GitHub.",
     "SettingDescDataFolder": "Відкрити папку з налаштуваннями та темами OpenTaskbar.",
     "SettingDescWindowsTaskbar": "Відновити стандартну панель завдань Windows.",
-    "SettingsPageDisplaysDescription": "Налаштуйте розташування Dock і Dynamic Island на підключених моніторах."
+    "SettingsPageDisplaysDescription": "Налаштуйте розташування Dock і Dynamic Island на підключених моніторах.",
+    "CommandPaletteCompat": "Сумісність із палітрами команд",
+    "SettingDescCommandPaletteCompat": "Поступається верхнім рівнем Z-порядку, пригнічує показ при наведенні на край екрана та закриває відкриті панелі, доки активні PowerToys Command Palette, Flow Launcher, Raycast або інші лаунчери.",
+    "UriProtocolRegistration": "Зареєструвати URI-протокол opentaskbar://",
+    "SettingDescUriProtocolRegistration": "Реєструє схему opentaskbar:// для поточного користувача, щоб лаунчери та вікно «Виконати» Windows могли напряму викликати дії OpenTaskBar.",
+    "UriProtocolRegistered": "Протокол opentaskbar:// зареєстровано для поточного користувача.",
+    "UriProtocolUnregistered": "Реєстрацію протоколу opentaskbar:// видалено.",
+    "UriProtocolWriteError": "Не вдалося оновити реєстрацію протоколу opentaskbar://. Перевірте права доступу до реєстру користувача.",
+    "UriProtocolStoreManaged": "Реєстрацією URI-протоколу керує пакет Microsoft Store."
   },
   "other": {
     "ReplaceWindowsTaskbar": "Замінити панель завдань Windows",

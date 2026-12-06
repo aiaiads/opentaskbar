@@ -14,7 +14,7 @@ const LANGS: [&str; 14] = [
     "ru-RU", "tr-TR", "uk-UA", "zh-CN",
 ];
 const EXPECTED_REFERENCE_KEYS: usize = 1046;
-const EXPECTED_RUST_KEYS: usize = 2118;
+const EXPECTED_RUST_KEYS: usize = 2126;
 
 const REQUIRED: &[&str] = &[
     "HudNumLockOn",
@@ -186,6 +186,15 @@ const REQUIRED: &[&str] = &[
     "IslandGapLabel",
     "ThemePresetLiquidGlass2",
     "ThemePresetSimplyTransparent",
+    // Command Palette / external launcher integration.
+    "CommandPaletteCompat",
+    "SettingDescCommandPaletteCompat",
+    "UriProtocolRegistration",
+    "SettingDescUriProtocolRegistration",
+    "UriProtocolRegistered",
+    "UriProtocolUnregistered",
+    "UriProtocolWriteError",
+    "UriProtocolStoreManaged",
 ];
 
 /// High-visibility labels that are already translated everywhere and must

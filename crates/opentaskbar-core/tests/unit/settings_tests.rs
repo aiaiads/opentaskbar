@@ -110,7 +110,24 @@ fn defaults_match_reference() {
     assert!(!s.oled_auto_on_night_light);
     assert!(!s.ambient_mode_enabled);
     assert_eq!(s.animation_fps_cap, 0);
+    assert!(s.command_palette_compat_enabled);
     assert!(s.validate().is_empty(), "{:?}", s.validate());
+}
+
+#[test]
+fn command_palette_compat_defaults_true_and_round_trips() {
+    let legacy: DockSettings = serde_json::from_str("{}").unwrap();
+    assert!(legacy.command_palette_compat_enabled);
+
+    let disabled: DockSettings =
+        serde_json::from_str(r#"{"CommandPaletteCompatEnabled": false}"#).unwrap();
+    assert!(!disabled.command_palette_compat_enabled);
+
+    let serialized = serde_json::to_value(&disabled).unwrap();
+    assert_eq!(
+        serialized["CommandPaletteCompatEnabled"],
+        serde_json::Value::Bool(false)
+    );
 }
 
 #[test]

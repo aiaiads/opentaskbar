@@ -819,8 +819,25 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
                 "window picker switch previous next page",
             ),
             ("Startup", "", "run at startup boot launch"),
+            (
+                "CommandPaletteCompat",
+                "",
+                "command palette launcher powertoys cmdpal flow raycast fluent search listary ueli keypirinha everything wox topmost focus flyout",
+            ),
         ],
     );
+    #[cfg(not(feature = "store"))]
+    if crate::platform::uri_protocol::is_supported() {
+        add(
+            SettingsPage::Preferences,
+            "SectionSystem",
+            &[(
+                "UriProtocolRegistration",
+                "",
+                "uri protocol deep link opentaskbar scheme command palette powertoys flow launcher raycast cli",
+            )],
+        );
+    }
     add(
         SettingsPage::Preferences,
         "Preferences",
@@ -1109,6 +1126,8 @@ settings_rows! {
     ("Preferences", "SearchSectionSystem") => [
         ("SearchLabelWindowPicker", "WindowPickerEnabled", &["WindowPickerTitle", "WindowPickerPrevious", "WindowPickerNext"]),
         ("Startup", "Startup", &["startup", "run", "registry"]),
+        ("CommandPaletteCompat", "CommandPaletteCompatEnabled", &["command palette", "powertoys", "cmdpal", "flow launcher", "raycast", "launcher", "topmost"]),
+        ("UriProtocolRegistration", "UriProtocolRegistration", &["opentaskbar://", "uri", "protocol", "deep link", "command palette", "cli"]),
     ],
     ("Shortcuts", "SearchSectionHotkeys") => [
         ("SearchLabelLauncherHotkey", "LauncherHotkey", &["capture", "shortcut", "key"]),

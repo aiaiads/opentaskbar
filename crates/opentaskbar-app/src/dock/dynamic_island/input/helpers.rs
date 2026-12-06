@@ -501,7 +501,11 @@ impl DynamicIslandWindow {
             }
             DynamicIslandIdleMode::Closed => self.revealed || self.pinned,
         };
-        if !idle_visible && !is_modal_flyout_active() && self.edge_reveal_requested() {
+        if !idle_visible
+            && !is_modal_flyout_active()
+            && !crate::platform::launcher_compat::should_suppress_foreground_edge_reveal()
+            && self.edge_reveal_requested()
+        {
             self.set_revealed(true);
             idle_visible = true;
         }
@@ -627,9 +631,11 @@ impl DynamicIslandWindow {
         if capture_active {
             self.set_input_passthrough(true);
         }
+        let yield_topmost = capture_active
+            || crate::platform::launcher_compat::should_yield_to_foreground_launcher();
         unsafe {
             ShowWindow(self.hwnd as HWND, SW_SHOWNOACTIVATE);
-            if !capture_active {
+            if !yield_topmost {
                 SetWindowPos(
                     self.hwnd as HWND,
                     HWND_TOPMOST,

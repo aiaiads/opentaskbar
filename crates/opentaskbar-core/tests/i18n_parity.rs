@@ -23,7 +23,7 @@ const LANGS: &[&str] = &[
     "ru-RU", "tr-TR", "uk-UA", "zh-CN",
 ];
 
-const EXPECTED_KEY_COUNT: usize = 2118;
+const EXPECTED_KEY_COUNT: usize = 2126;
 
 const C3_NEW_KEYS: &[&str] = &[
     // Window picker and magnification labels.
@@ -151,6 +151,15 @@ const C3_NEW_KEYS: &[&str] = &[
     "IslandGapLabel",
     "ThemePresetLiquidGlass2",
     "ThemePresetRosePine",
+    // Command Palette / external launcher integration.
+    "CommandPaletteCompat",
+    "SettingDescCommandPaletteCompat",
+    "UriProtocolRegistration",
+    "SettingDescUriProtocolRegistration",
+    "UriProtocolRegistered",
+    "UriProtocolUnregistered",
+    "UriProtocolWriteError",
+    "UriProtocolStoreManaged",
 ];
 
 #[test]

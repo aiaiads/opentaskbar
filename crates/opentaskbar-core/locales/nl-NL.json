@@ -280,7 +280,15 @@
     "SettingDescGitHubRepository": "Open de officiële OpenTaskbar GitHub-repository in je browser.",
     "SettingDescDataFolder": "Open de map waarin OpenTaskbar instellingen en thema's opslaat.",
     "SettingDescWindowsTaskbar": "Herstel de standaard Windows-taakbalk als deze verborgen is.",
-    "SettingsPageDisplaysDescription": "Beheer de indeling van Dock en Dynamic Island op je verbonden schermen."
+    "SettingsPageDisplaysDescription": "Beheer de indeling van Dock en Dynamic Island op je verbonden schermen.",
+    "CommandPaletteCompat": "Compatibiliteit met opdrachtenpaletten",
+    "SettingDescCommandPaletteCompat": "Geeft de bovenste Z-volgorde vrij, onderdrukt tonen bij schermrandzweven en sluit geopende flyouts terwijl PowerToys Command Palette, Flow Launcher, Raycast of andere starters actief zijn.",
+    "UriProtocolRegistration": "URI-protocol opentaskbar:// registreren",
+    "SettingDescUriProtocolRegistration": "Registreert het gebruikersgebonden schema opentaskbar:// zodat starters en Windows Uitvoeren direct OpenTaskBar-acties kunnen uitvoeren.",
+    "UriProtocolRegistered": "Protocol opentaskbar:// geregistreerd voor de huidige gebruiker.",
+    "UriProtocolUnregistered": "Registratie van protocol opentaskbar:// verwijderd.",
+    "UriProtocolWriteError": "Kan de registratie van protocol opentaskbar:// niet bijwerken. Controleer de machtigingen voor het gebruikersregister.",
+    "UriProtocolStoreManaged": "URI-protocolregistratie wordt beheerd door het Microsoft Store-pakket."
   },
   "other": {
     "ReplaceWindowsTaskbar": "De Windows-taakbalk vervangen",

@@ -34,6 +34,8 @@ const RULES: &[(&str, &[&str])] = &[
             "Clock",
             "DateStyle",
             "Language",
+            "CommandPalette",
+            "UriProtocol",
         ],
     ),
     (

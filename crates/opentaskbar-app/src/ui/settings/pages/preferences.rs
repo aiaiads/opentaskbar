@@ -512,7 +512,8 @@ impl SettingsView {
             }
             .into_any_element(),
             section_card(t, loc::t("SectionSystem"), {
-                let rows: Vec<AnyElement> = vec![
+                #[cfg_attr(feature = "store", allow(unused_mut))]
+                let mut rows: Vec<AnyElement> = vec![
                     self.target_row(
                         "Startup",
                         t,
@@ -566,7 +567,67 @@ impl SettingsView {
                             }),
                         ),
                     ),
+                    self.target_row_desc(
+                        "CommandPaletteCompat",
+                        t,
+                        Some("\u{E756}"),
+                        loc::t("CommandPaletteCompat"),
+                        loc::t("SettingDescCommandPaletteCompat"),
+                        self.bool_switch(
+                            "sw-command-palette-compat",
+                            t,
+                            self.settings.command_palette_compat_enabled,
+                            |s| &mut s.command_palette_compat_enabled,
+                            cx,
+                        ),
+                    ),
                 ];
+                #[cfg(not(feature = "store"))]
+                if crate::platform::uri_protocol::is_supported() {
+                    rows.push(self.target_row_desc(
+                        "UriProtocolRegistration",
+                        t,
+                        Some("\u{E71B}"),
+                        loc::t("UriProtocolRegistration"),
+                        loc::t("SettingDescUriProtocolRegistration"),
+                        ios_switch(
+                            "sw-uri-protocol",
+                            t,
+                            self.uri_protocol_registered,
+                            cx.listener(|this, _, _, cx| {
+                                let next = !this.uri_protocol_registered;
+                                let result = if next {
+                                    crate::platform::uri_protocol::register()
+                                } else {
+                                    crate::platform::uri_protocol::unregister()
+                                };
+                                this.uri_protocol_registered =
+                                    crate::platform::uri_protocol::is_registered();
+                                this.uri_protocol_status = match result {
+                                    Ok(()) => loc::t(if next {
+                                        "UriProtocolRegistered"
+                                    } else {
+                                        "UriProtocolUnregistered"
+                                    }),
+                                    Err(err_key) => loc::t(err_key),
+                                };
+                                cx.notify();
+                            }),
+                        ),
+                    ));
+                    if !self.uri_protocol_status.is_empty() {
+                        rows.push(
+                            div()
+                                .w_full()
+                                .px(px(16.0))
+                                .pb(px(8.0))
+                                .text_size(px(fonts::scaled_size(12.0)))
+                                .text_color(rgba(t.text_secondary))
+                                .child(self.uri_protocol_status.clone())
+                                .into_any_element(),
+                        );
+                    }
+                }
                 rows
             })
             .into_any_element(),
