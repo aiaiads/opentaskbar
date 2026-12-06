@@ -859,6 +859,21 @@
     "ReminderTextEmpty": "Введите, о чём напомнить.",
     "ReminderInThePast": "Это время уже прошло.",
     "ReminderSaveFailed": "Не удалось сохранить напоминания.",
+    "StickyNotesNone": "Нет заметок",
+    "StickyNoteCountOne": "1 заметка",
+    "StickyNoteCount": "Заметок: {0}",
+    "StickyNotesEmpty": "Заметок пока нет. Добавьте заметку, чтобы хранить её здесь.",
+    "StickyNoteNew": "Новая заметка",
+    "StickyNoteTitle": "Заголовок",
+    "StickyNoteRename": "Изменить заголовок",
+    "StickyNoteProgress": "Выполнено: {0} из {1}",
+    "StickyNoteAddLine": "Добавить строку",
+    "StickyNoteEditLine": "Изменить строку",
+    "StickyNoteDone": "Готово",
+    "StickyNoteDelete": "Удалить заметку",
+    "StickyNotesFull": "Можно хранить не более {0} заметок.",
+    "StickyNoteLinesFull": "В заметке может быть не более {0} строк.",
+    "StickyNotesSaveFailed": "Не удалось сохранить заметки.",
     "QuickThemeResetHint": "Нажмите выбранную тему ещё раз, чтобы вернуть стандартный вид.",
     "AlertBannerDismissHint": "Нажмите, чтобы закрыть"
   },
@@ -1279,7 +1294,8 @@
     "PrayerStatusCached": "Не в сети · сохранённое время",
     "PrayerA11yNext": "Следующий намаз {0} в {1}",
     "PrayerA11yCurrent": "Текущий период {0} · {1}",
-    "PrayerDismiss": "Закрыть"
+    "PrayerDismiss": "Закрыть",
+    "WidgetStickyNotes": "Заметки"
   },
   "common": {
     "SearchButtonColor": "Цвет значка поиска",

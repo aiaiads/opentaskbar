@@ -859,6 +859,21 @@
     "ReminderTextEmpty": "Typ waar de herinnering over gaat.",
     "ReminderInThePast": "Dat tijdstip is al voorbij.",
     "ReminderSaveFailed": "De herinneringen konden niet worden opgeslagen.",
+    "StickyNotesNone": "Geen notities",
+    "StickyNoteCountOne": "1 notitie",
+    "StickyNoteCount": "{0} notities",
+    "StickyNotesEmpty": "Nog geen notities. Voeg er een toe om die hier te bewaren.",
+    "StickyNoteNew": "Nieuwe notitie",
+    "StickyNoteTitle": "Titel",
+    "StickyNoteRename": "Titel bewerken",
+    "StickyNoteProgress": "{0} van {1} klaar",
+    "StickyNoteAddLine": "Regel toevoegen",
+    "StickyNoteEditLine": "Regel bewerken",
+    "StickyNoteDone": "Gereed",
+    "StickyNoteDelete": "Notitie verwijderen",
+    "StickyNotesFull": "U kunt maximaal {0} notities bewaren.",
+    "StickyNoteLinesFull": "Een notitie kan maximaal {0} regels hebben.",
+    "StickyNotesSaveFailed": "De notities konden niet worden opgeslagen.",
     "QuickThemeResetHint": "Klik nogmaals op het geselecteerde thema om terug te gaan naar het standaarduiterlijk.",
     "AlertBannerDismissHint": "Klik om te sluiten"
   },
@@ -1279,7 +1294,8 @@
     "PrayerStatusCached": "Offline · opgeslagen tijden",
     "PrayerA11yNext": "Volgend gebed {0} om {1}",
     "PrayerA11yCurrent": "Huidige periode {0} · {1}",
-    "PrayerDismiss": "Sluiten"
+    "PrayerDismiss": "Sluiten",
+    "WidgetStickyNotes": "Plaknotities"
   },
   "common": {
     "SearchButtonColor": "Kleur van het zoekpictogram",

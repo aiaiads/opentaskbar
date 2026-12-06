@@ -203,6 +203,8 @@ pub struct WidgetRuntime {
     pub(crate) reminders: super::reminders::ReminderService,
     /// Reminder texts toasted but not yet shown across the dock; see `take_alerts`.
     pub(crate) pending_alerts: Vec<String>,
+    /// Sticky Notes, read once the widget is enabled.
+    pub(crate) sticky_notes: super::sticky_notes::NoteService,
     /// Shared hover intent coordinator (WS-D calls the pub API from its mouse handlers).
     pub hover: WidgetHoverCoordinator,
     pub(crate) night_light_on: bool,
@@ -337,6 +339,7 @@ impl WidgetRuntime {
             shutdown_timer: super::shutdown_timer::ShutdownTimer::default(),
             reminders: super::reminders::ReminderService::default(),
             pending_alerts: Vec::new(),
+            sticky_notes: super::sticky_notes::NoteService::default(),
             hover: WidgetHoverCoordinator::new(),
             night_light_on: telemetry::read_night_light().unwrap_or(false),
             wifi_on: false,

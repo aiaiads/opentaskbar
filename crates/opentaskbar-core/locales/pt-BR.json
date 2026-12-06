@@ -859,6 +859,21 @@
     "ReminderTextEmpty": "Digite sobre o que é o lembrete.",
     "ReminderInThePast": "Esse horário já passou.",
     "ReminderSaveFailed": "Não foi possível salvar os lembretes.",
+    "StickyNotesNone": "Nenhuma nota",
+    "StickyNoteCountOne": "1 nota",
+    "StickyNoteCount": "{0} notas",
+    "StickyNotesEmpty": "Nenhuma nota ainda. Adicione uma para guardá-la aqui.",
+    "StickyNoteNew": "Nova nota",
+    "StickyNoteTitle": "Título",
+    "StickyNoteRename": "Editar título",
+    "StickyNoteProgress": "{0} de {1} concluídos",
+    "StickyNoteAddLine": "Adicionar uma linha",
+    "StickyNoteEditLine": "Editar linha",
+    "StickyNoteDone": "Concluído",
+    "StickyNoteDelete": "Excluir nota",
+    "StickyNotesFull": "Você pode manter até {0} notas.",
+    "StickyNoteLinesFull": "Uma nota pode ter até {0} linhas.",
+    "StickyNotesSaveFailed": "Não foi possível salvar as notas.",
     "QuickThemeResetHint": "Clique novamente no tema selecionado para voltar à aparência padrão.",
     "AlertBannerDismissHint": "Clique para fechar"
   },
@@ -1279,7 +1294,8 @@
     "PrayerStatusCached": "Offline · horários salvos",
     "PrayerA11yNext": "Próxima oração {0} às {1}",
     "PrayerA11yCurrent": "Período atual {0} · {1}",
-    "PrayerDismiss": "Descartar"
+    "PrayerDismiss": "Descartar",
+    "WidgetStickyNotes": "Notas autoadesivas"
   },
   "common": {
     "SearchButtonColor": "Cor do ícone de pesquisa",
