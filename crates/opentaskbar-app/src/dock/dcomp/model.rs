@@ -231,6 +231,17 @@ pub enum WidgetChipSpec {
         date: String,
         weekday: String,
     },
+    /// Offline World Clock atmospheric chip: sun/moon glyph + 3-letter city code + live time.
+    WorldClock {
+        code: String,
+        city: String,
+        time: String,
+        utc_offset: String,
+        is_night: bool,
+        hour_bucket: u8,
+    },
+    /// Offline Quick Notes atmospheric chip: notepad glyph + localized label + note count badge.
+    Notes { label: String, count: usize },
     /// `WeatherWidget.cs`: `[Icon 20px] [18px Bold Temp] [Place / Condition] | [Today / High/Low]` or unavailable text
     Weather {
         sky_time: crate::dock::dynamic_island::SkyTime,
@@ -391,6 +402,17 @@ impl WidgetChipSpec {
         use crate::dock::dynamic_island::SurfaceAtmosphere;
         match self {
             Self::Clock { sky_time, .. } => Some(SurfaceAtmosphere::Clock(*sky_time)),
+            Self::WorldClock {
+                is_night,
+                hour_bucket,
+                ..
+            } => Some(SurfaceAtmosphere::WorldClock {
+                active_is_night: *is_night,
+                hour_bucket: *hour_bucket,
+            }),
+            Self::Notes { count, .. } => Some(SurfaceAtmosphere::Notes {
+                has_notes: *count > 0,
+            }),
             Self::Weather {
                 available: true,
                 kind,
@@ -418,7 +440,11 @@ impl WidgetChipSpec {
         self.write_cache_key(out);
         if matches!(
             self,
-            Self::Clock { .. } | Self::Weather { .. } | Self::Prayer { .. }
+            Self::Clock { .. }
+                | Self::WorldClock { .. }
+                | Self::Notes { .. }
+                | Self::Weather { .. }
+                | Self::Prayer { .. }
         ) && let Some(colors) = crate::platform::win32::forced_window_colors()
         {
             let _ = write!(out, "|hc={colors:?}");
@@ -510,6 +536,24 @@ impl WidgetChipSpec {
                 line("WidgetDate", date.clone()),
                 line("WidgetDetailDay", weekday.clone()),
             ],
+            Self::WorldClock {
+                city,
+                time,
+                utc_offset,
+                ..
+            } => vec![
+                line("WidgetDetailPlace", city.clone()),
+                line("WidgetDetailTime", time.clone()),
+                ("UTC".to_owned(), utc_offset.clone()),
+            ],
+            Self::Notes { label, count } => vec![(
+                label.clone(),
+                if *count == 0 {
+                    loc::t("NotesEmpty")
+                } else {
+                    loc::t_fmt("NotesCount", &[&count.to_string()])
+                },
+            )],
             Self::Weather {
                 available,
                 temp,

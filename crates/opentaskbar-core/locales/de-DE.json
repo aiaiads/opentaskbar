@@ -838,7 +838,11 @@
     "DisplayOpenSettings": "Bildschirme verwalten",
     "DisplaySingleMonitorHint": "Ein Bildschirm verbunden. Mehrmonitor-Optionen werden aktiv, sobald ein weiterer Bildschirm verbunden ist.",
     "DisplayDisconnectedNote": "Gespeicherter Hauptbildschirm ({0}) ist getrennt. Bis zur erneuten Verbindung wird der Primärbildschirm verwendet.",
-    "AppGroupDefaultName": "Gruppe {0}"
+    "AppGroupDefaultName": "Gruppe {0}",
+    "WorldClockYesterday": "Gestern",
+    "WorldClockWatchlist": "Verfolgte Städte",
+    "WorldClockWatchlistDesc": "Wählen Sie die Städte für das Weltuhr-Flyout und den Dock-Wechsel aus",
+    "WorldClockResetDefaults": "Standard wiederherstellen"
   },
   "widgets": {
     "AiUsageCompact": "Kompakte KI-Nutzung",
@@ -1311,7 +1315,11 @@
     "PrayerStatusCached": "Offline · gespeicherte Zeiten",
     "PrayerA11yNext": "Nächstes Gebet {0} um {1}",
     "PrayerA11yCurrent": "Aktueller Zeitraum {0} · {1}",
-    "PrayerDismiss": "Verwerfen"
+    "PrayerDismiss": "Verwerfen",
+    "WidgetWorldClock": "Weltuhr",
+    "WidgetWorldClockDescription": "Aktuelle Uhrzeiten weltweiter Städte offline verfolgen",
+    "WidgetNotes": "Kurznotizen",
+    "WidgetNotesDescription": "Offline-Notizblock mit direktem Kopieren in die Zwischenablage"
   },
   "common": {
     "SearchButtonColor": "Farbe des Suchsymbols",
@@ -1528,7 +1536,15 @@
     "SearchSectionLayoutDimensions": "Layout & Abmessungen",
     "ErrorPinAppUnavailable": "Die App konnte nicht angeheftet werden. Ihre ausführbare Datei oder Verknüpfung ist nicht verfügbar.",
     "ErrorPinBackgroundTargetEmpty": "Die Hintergrund-App konnte nicht angeheftet werden. Das Ziel zum Anheften ist leer.",
-    "ErrorSaveDockPin": "Die Dock-Anheftung konnte nicht gespeichert werden. Prüfe, ob der Einstellungsordner beschreibbar ist, und versuche es erneut."
+    "ErrorSaveDockPin": "Die Dock-Anheftung konnte nicht gespeichert werden. Prüfe, ob der Einstellungsordner beschreibbar ist, und versuche es erneut.",
+    "NotesAddPrompt": "Schnelle Notiz hinzufügen...",
+    "NotesCount": "{0} gespeicherte Notizen",
+    "NotesEmpty": "Noch keine Notizen",
+    "NotesEmptyHint": "Oben tippen und Eingabe drücken, um eine Notiz zu speichern. Zum Kopieren anklicken.",
+    "NotesDeleteLast": "Letzte löschen",
+    "NotesClearAll": "Alle löschen",
+    "NotesCopied": "Kopiert",
+    "NotesCopyHint": "Kopieren"
   },
   "telemetry": {
     "StorageFree": "{0} GiB frei",

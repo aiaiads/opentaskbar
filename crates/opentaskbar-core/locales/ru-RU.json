@@ -838,7 +838,11 @@
     "DisplayOpenSettings": "Управление экранами",
     "DisplaySingleMonitorHint": "Подключён один экран. Параметры нескольких экранов станут доступны при подключении второго монитора.",
     "DisplayDisconnectedNote": "Сохранённый основной экран ({0}) отключён. Используется основной экран Windows до повторного подключения.",
-    "AppGroupDefaultName": "Группа {0}"
+    "AppGroupDefaultName": "Группа {0}",
+    "WorldClockYesterday": "Вчера",
+    "WorldClockWatchlist": "Отслеживаемые города",
+    "WorldClockWatchlistDesc": "Выберите города для панели мирового времени и переключения на доке",
+    "WorldClockResetDefaults": "Сбросить по умолчанию"
   },
   "widgets": {
     "AiUsageCompact": "Компактное использование ИИ",
@@ -1311,7 +1315,11 @@
     "PrayerStatusCached": "Не в сети · сохранённое время",
     "PrayerA11yNext": "Следующий намаз {0} в {1}",
     "PrayerA11yCurrent": "Текущий период {0} · {1}",
-    "PrayerDismiss": "Закрыть"
+    "PrayerDismiss": "Закрыть",
+    "WidgetWorldClock": "Мировое время",
+    "WidgetWorldClockDescription": "Отслеживайте текущее время в городах мира без сети",
+    "WidgetNotes": "Быстрые заметки",
+    "WidgetNotesDescription": "Автономный блокнот с мгновенным копированием в буфер обмена"
   },
   "common": {
     "SearchButtonColor": "Цвет значка поиска",
@@ -1528,7 +1536,15 @@
     "SearchSectionLayoutDimensions": "Макет и размеры",
     "ErrorPinAppUnavailable": "Не удалось закрепить приложение. Его исполняемый файл или ярлык недоступен.",
     "ErrorPinBackgroundTargetEmpty": "Не удалось закрепить фоновое приложение. Цель закрепления пуста.",
-    "ErrorSaveDockPin": "Не удалось сохранить закрепление в доке. Убедитесь, что папка настроек доступна для записи, и повторите попытку."
+    "ErrorSaveDockPin": "Не удалось сохранить закрепление в доке. Убедитесь, что папка настроек доступна для записи, и повторите попытку.",
+    "NotesAddPrompt": "Добавить быструю заметку...",
+    "NotesCount": "Сохранено заметок: {0}",
+    "NotesEmpty": "Заметок пока нет",
+    "NotesEmptyHint": "Введите текст выше и нажмите Enter для сохранения. Нажмите на заметку, чтобы скопировать.",
+    "NotesDeleteLast": "Удалить последнюю",
+    "NotesClearAll": "Очистить всё",
+    "NotesCopied": "Скопировано",
+    "NotesCopyHint": "Копировать"
   },
   "telemetry": {
     "StorageFree": "{0} ГиБ свободно",

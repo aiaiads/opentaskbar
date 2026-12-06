@@ -87,9 +87,11 @@ mod model;
 mod network;
 mod night_light;
 mod prayer;
+mod quick_notes;
 mod seek;
 mod smtc;
 mod weather;
+mod worldclock;
 
 pub use self::ai::*;
 pub use self::ai_key_format::*;
@@ -103,9 +105,11 @@ pub use self::model::*;
 pub use self::network::*;
 pub use self::night_light::*;
 pub use self::prayer::*;
+pub use self::quick_notes::*;
 pub use self::seek::*;
 pub use self::smtc::*;
 pub use self::weather::*;
+pub use self::worldclock::*;
 
 #[cfg(test)]
 #[path = "../tests/unit/telemetry_night_light_tests.rs"]
@@ -126,3 +130,7 @@ mod sweep_parity_tests;
 #[cfg(test)]
 #[path = "../tests/unit/telemetry_media_snapshot_tests.rs"]
 mod media_snapshot_tests;
+
+#[cfg(test)]
+#[path = "../tests/unit/worldclock_notes_tests.rs"]
+mod worldclock_notes_tests;

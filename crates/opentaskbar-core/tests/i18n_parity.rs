@@ -23,7 +23,7 @@ const LANGS: &[&str] = &[
     "ru-RU", "tr-TR", "uk-UA", "zh-CN",
 ];
 
-const EXPECTED_KEY_COUNT: usize = 2118;
+const EXPECTED_KEY_COUNT: usize = 2134;
 
 const C3_NEW_KEYS: &[&str] = &[
     // Window picker and magnification labels.
@@ -98,6 +98,23 @@ const C3_NEW_KEYS: &[&str] = &[
     "PrayerMethodLabel",
     "PrayerMethodAuto",
     "PrayerReminders",
+    // World Clock & Quick Notes widgets.
+    "WidgetWorldClock",
+    "WidgetWorldClockDescription",
+    "WorldClockYesterday",
+    "WorldClockWatchlist",
+    "WorldClockWatchlistDesc",
+    "WorldClockResetDefaults",
+    "WidgetNotes",
+    "WidgetNotesDescription",
+    "NotesAddPrompt",
+    "NotesCount",
+    "NotesEmpty",
+    "NotesEmptyHint",
+    "NotesDeleteLast",
+    "NotesClearAll",
+    "NotesCopied",
+    "NotesCopyHint",
     "PrayerRemindersDesc",
     "PrayerReminderAtTime",
     "PrayerReminderLead5",

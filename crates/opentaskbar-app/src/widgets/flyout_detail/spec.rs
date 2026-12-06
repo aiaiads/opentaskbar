@@ -935,6 +935,172 @@ impl WidgetRuntime {
         }
     }
 
+    pub(crate) fn worldclock_flyout_spec(
+        times: &[telemetry::WorldCityTime],
+        active_id: &str,
+        clock_24_hour: bool,
+        is_dark: bool,
+    ) -> FlyoutSpec {
+        let day_col = if is_dark {
+            (0xfb, 0xbf, 0x24)
+        } else {
+            (0xb4, 0x53, 0x09)
+        };
+        let night_col = if is_dark {
+            (0x81, 0x8c, 0xf8)
+        } else {
+            (0x43, 0x38, 0xca)
+        };
+        let active = times
+            .iter()
+            .find(|t| t.city.id.eq_ignore_ascii_case(active_id))
+            .or_else(|| times.first());
+        let atmosphere = active.map(|a| SurfaceAtmosphere::WorldClock {
+            active_is_night: a.is_night,
+            hour_bucket: a.hour,
+        });
+        let mut blocks = Vec::new();
+        if let Some(pinned) = active {
+            let subtitle = format!(
+                "{} · {} · {}",
+                pinned.short_date(),
+                pinned.relative_day.localized(),
+                pinned.utc_offset_label()
+            );
+            blocks.push(FlyoutBlock::HeroHeader {
+                glyph: if pinned.is_night { 0xE708 } else { 0xE706 },
+                glyph_color: if pinned.is_night { night_col } else { day_col },
+                title: pinned.city.name.to_owned(),
+                subtitle: Some(subtitle),
+                right_value: Some(pinned.formatted_time(clock_24_hour)),
+            });
+            blocks.push(FlyoutBlock::Separator);
+        }
+        for (idx, item) in times.iter().enumerate() {
+            let is_active = active.is_some_and(|a| a.city.id == item.city.id);
+            let title = if is_active {
+                format!("{} · {}", item.city.name, item.city.code)
+            } else {
+                item.city.name.to_owned()
+            };
+            let subtitle = format!(
+                "{} · {}",
+                item.utc_offset_label(),
+                item.relative_day.localized()
+            );
+            blocks.push(FlyoutBlock::GlyphActionRow {
+                id: 100 + idx as u32,
+                glyph: if item.is_night { 0xE708 } else { 0xE706 },
+                glyph_color: if item.is_night { night_col } else { day_col },
+                title,
+                subtitle: Some(subtitle),
+                badge: Some(item.formatted_time(clock_24_hour)),
+            });
+        }
+        blocks.push(FlyoutBlock::Separator);
+        blocks.push(FlyoutBlock::ButtonBar(vec![(1, loc::t("Settings"), false)]));
+        FlyoutSpec {
+            atmosphere,
+            title: String::new(),
+            subtitle: None,
+            width_dips: 318.0,
+            blocks,
+        }
+    }
+
+    pub(crate) fn build_worldclock_spec(
+        &self,
+        settings: &DockSettings,
+        is_dark: bool,
+    ) -> FlyoutSpec {
+        let times = telemetry::live_tracked_city_times(settings);
+        let active = self.worldclock_active_city(settings);
+        Self::worldclock_flyout_spec(&times, active.id, settings.clock_24_hour, is_dark)
+    }
+
+    pub(crate) fn notes_flyout_spec(
+        notes: &[telemetry::QuickNote],
+        copied_note_id: Option<u64>,
+        is_dark: bool,
+    ) -> FlyoutSpec {
+        let has_notes = !notes.is_empty();
+        let glyph_color = if has_notes {
+            if is_dark {
+                (0xe8, 0xb9, 0x73)
+            } else {
+                (0x8a, 0x56, 0x1e)
+            }
+        } else if is_dark {
+            (0xb8, 0xa6, 0x8e)
+        } else {
+            (0x64, 0x5c, 0x52)
+        };
+        let subtitle = if has_notes {
+            loc::t_fmt("NotesCount", &[&notes.len().to_string()])
+        } else {
+            loc::t("NotesEmpty")
+        };
+        let mut blocks = vec![
+            FlyoutBlock::HeroHeader {
+                glyph: 0xE70B,
+                glyph_color,
+                title: loc::t("WidgetNotes"),
+                subtitle: Some(subtitle),
+                right_value: Some(notes.len().to_string()),
+            },
+            FlyoutBlock::TextInput {
+                id: 1,
+                label: loc::t("NotesAddPrompt"),
+                value: String::new(),
+                numeric: false,
+                min: 0.0,
+                max: telemetry::MAX_QUICK_NOTE_CHARS as f64,
+            },
+        ];
+        if has_notes {
+            blocks.push(FlyoutBlock::Separator);
+            // Show newest notes first so newly added items are immediately clickable.
+            for (idx, note) in notes.iter().rev().enumerate() {
+                let badge = if copied_note_id == Some(note.id) {
+                    Some(loc::t("NotesCopied"))
+                } else {
+                    Some(loc::t("NotesCopyHint"))
+                };
+                blocks.push(FlyoutBlock::ActionRow {
+                    id: 100 + idx as u32,
+                    title: note.text.clone(),
+                    subtitle: None,
+                    badge,
+                    icon: None,
+                    destructive: false,
+                });
+            }
+            blocks.push(FlyoutBlock::Separator);
+            blocks.push(FlyoutBlock::ButtonBar(vec![
+                (2, loc::t("NotesDeleteLast"), false),
+                (3, loc::t("NotesClearAll"), false),
+            ]));
+        } else {
+            blocks.push(FlyoutBlock::Note(loc::t("NotesEmptyHint")));
+        }
+        FlyoutSpec {
+            atmosphere: Some(SurfaceAtmosphere::Notes { has_notes }),
+            title: String::new(),
+            subtitle: None,
+            width_dips: 318.0,
+            blocks,
+        }
+    }
+
+    pub(crate) fn build_notes_spec(
+        &self,
+        copied_note_id: Option<u64>,
+        is_dark: bool,
+    ) -> FlyoutSpec {
+        let notes = self.quick_notes_snapshot();
+        Self::notes_flyout_spec(&notes, copied_note_id, is_dark)
+    }
+
     /// WS-1: `open_widget_flyout`'s return value means "persist settings and reload
     /// them live". Only a real `LiveEvent::Click` / `TextCommit` that actually
     /// changed a setting may return `true`; opening a flyout on hover must never

@@ -10,6 +10,9 @@ use crate::widgets::{
     STOPWATCH_TEXT_GAP_DIPS, STOPWATCH_TEXT_LEFT_DIPS, TIMED_CHIP_BUTTON_INSET_DIPS,
     TIMED_CHIP_BUTTON_MAX_DIPS, stats_column_layout, stats_row_layout, weather_show_range,
 };
+use windows::Win32::Graphics::Direct2D::Common::{
+    D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_END_CLOSED,
+};
 use windows::Win32::Graphics::Direct2D::{
     D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_LAYER_OPTIONS1_NONE, D2D1_LAYER_PARAMETERS1,
 };
@@ -132,6 +135,8 @@ impl DcompEngine {
             WidgetChipSpec::Prayer { .. }
                 | WidgetChipSpec::Clock { .. }
                 | WidgetChipSpec::Weather { .. }
+                | WidgetChipSpec::WorldClock { .. }
+                | WidgetChipSpec::Notes { .. }
         );
         let system_colors = has_sky_chrome
             .then(crate::platform::win32::forced_window_colors)
@@ -666,6 +671,107 @@ impl DcompEngine {
                 }
             };
             match spec {
+                WidgetChipSpec::WorldClock {
+                    code,
+                    time,
+                    is_night,
+                    ..
+                } => {
+                    let glyph = if *is_night { "\u{E708}" } else { "\u{E706}" };
+                    let glyph_col = if *is_night {
+                        if dark_sky { (0xa5, 0xb4, 0xfc) } else { (0x43, 0x38, 0xca) }
+                    } else if dark_sky {
+                        (0xfb, 0xbf, 0x24)
+                    } else {
+                        (0xb4, 0x53, 0x09)
+                    };
+                    let content_w = measure_text_w(code, &fmt_10_b_l)
+                        .max(measure_text_w(time, &fmt_13_b_l));
+                    let text_r = reserve_motif(30.0 + content_w)?;
+                    draw_glyph(
+                        glyph,
+                        rect(9.0, cy - 8.0, 24.0, cy + 8.0),
+                        14.0,
+                        glyph_col,
+                        0.96,
+                    )?;
+                    let mid = height_dips * 0.50;
+                    draw_text(
+                        code,
+                        &fmt_10_b_l,
+                        rect(29.0, (mid - 13.5).max(2.0), text_r - 4.0, mid - 0.5),
+                        &s_brush,
+                    );
+                    draw_text(
+                        time,
+                        &fmt_13_b_l,
+                        rect(29.0, mid - 1.5, text_r - 4.0, (mid + 14.0).min(height_dips - 2.0)),
+                        &p_brush,
+                    );
+                }
+                WidgetChipSpec::Notes { label, count } => {
+                    let has_notes = *count > 0;
+                    let glyph_col = if has_notes {
+                        if dark_sky { (0xe8, 0xb9, 0x73) } else { (0x78, 0x4d, 0x1e) }
+                    } else {
+                        surface_ink.unwrap_or(pal.text_secondary)
+                    };
+                    let count_str = count.to_string();
+                    let label_w = measure_text_w(label, &fmt_11_b_l);
+                    let badge_w = (measure_text_w(&count_str, &fmt_10_b_l) + 12.0).max(20.0);
+                    let content_end = 30.0 + label_w.min(54.0) + 6.0 + badge_w;
+                    let text_r = reserve_motif(content_end)?;
+                    draw_glyph(
+                        "\u{E70B}",
+                        rect(9.0, cy - 8.0, 24.0, cy + 8.0),
+                        13.5,
+                        glyph_col,
+                        0.95,
+                    )?;
+                    let badge_r = (text_r - 5.0).max(52.0);
+                    let badge_l = (badge_r - badge_w).max(30.0);
+                    let label_r = (badge_l - 5.0).max(30.0);
+                    if label_r > 34.0 {
+                        draw_text(
+                            label,
+                            &fmt_11_b_l,
+                            rect(29.0, 0.0, label_r, height_dips),
+                            &p_brush,
+                        );
+                    }
+                    let pill_h = 18.0_f32.min(height_dips - 8.0).max(14.0);
+                    let pill_t = cy - pill_h * 0.5;
+                    let pill_col = if has_notes {
+                        if dark_sky { (0xd9, 0xa8, 0x64) } else { (0x78, 0x4d, 0x1e) }
+                    } else if dark_sky {
+                        (0xff, 0xff, 0xff)
+                    } else {
+                        (0x18, 0x18, 0x1b)
+                    };
+                    let pill_fill = dc.CreateSolidColorBrush(
+                        &color_rgba(
+                            pill_col.0,
+                            pill_col.1,
+                            pill_col.2,
+                            if has_notes {
+                                if dark_sky { 0.24 } else { 0.16 }
+                            } else {
+                                0.12
+                            },
+                        ),
+                        None,
+                    )?;
+                    dc.FillRoundedRectangle(
+                        &rrect(badge_l, pill_t, badge_r, pill_t + pill_h, pill_h * 0.5),
+                        &pill_fill,
+                    );
+                    draw_text(
+                        &count_str,
+                        &fmt_10_c,
+                        rect(badge_l, pill_t, badge_r, pill_t + pill_h),
+                        &p_brush,
+                    );
+                }
                 WidgetChipSpec::Clock {
                     time,
                     date,
@@ -2728,6 +2834,280 @@ pub(crate) unsafe fn draw_atmosphere_motif(
                 } else {
                     PrayerPeriod::Dhuhr
                 }
+            }
+            SurfaceAtmosphere::WorldClock {
+                active_is_night, ..
+            } => {
+                // Bespoke cartographic globe wireframe + curved meridian arcs + glowing city pin dot.
+                let wire_col = pal.accent;
+                let wire_outer = dc.CreateSolidColorBrush(
+                    &color_rgba(wire_col.0, wire_col.1, wire_col.2, body_a * 0.92),
+                    None,
+                )?;
+                let wire_inner = dc.CreateSolidColorBrush(
+                    &color_rgba(wire_col.0, wire_col.1, wire_col.2, body_a * 0.62),
+                    None,
+                )?;
+                let r = 6.8_f32;
+                // Outer globe circle.
+                dc.DrawEllipse(
+                    &D2D1_ELLIPSE {
+                        point: Vector2 { X: cx, Y: cy },
+                        radiusX: r,
+                        radiusY: r,
+                    },
+                    &wire_outer,
+                    0.95,
+                    None,
+                );
+                // Curved longitude meridian ellipse + central meridian axis.
+                dc.DrawEllipse(
+                    &D2D1_ELLIPSE {
+                        point: Vector2 { X: cx, Y: cy },
+                        radiusX: 3.1,
+                        radiusY: r,
+                    },
+                    &wire_inner,
+                    0.75,
+                    None,
+                );
+                dc.DrawLine(
+                    Vector2 { X: cx, Y: cy - r },
+                    Vector2 { X: cx, Y: cy + r },
+                    &wire_inner,
+                    0.60,
+                    None,
+                );
+                // Curved equator latitude ellipse + upper/lower parallels.
+                dc.DrawEllipse(
+                    &D2D1_ELLIPSE {
+                        point: Vector2 { X: cx, Y: cy },
+                        radiusX: r,
+                        radiusY: 2.35,
+                    },
+                    &wire_inner,
+                    0.75,
+                    None,
+                );
+                let lat_y = 3.7_f32;
+                let lat_hw = (r * r - lat_y * lat_y).sqrt();
+                for dy in [-lat_y, lat_y] {
+                    dc.DrawLine(
+                        Vector2 {
+                            X: cx - lat_hw,
+                            Y: cy + dy,
+                        },
+                        Vector2 {
+                            X: cx + lat_hw,
+                            Y: cy + dy,
+                        },
+                        &wire_inner,
+                        0.60,
+                        None,
+                    );
+                }
+                // Glowing city pin dot (golden for daytime city, silver-indigo for nighttime).
+                let (pin_x, pin_y) = (cx + 2.9, cy - 2.3);
+                let (glow_rgb, core_rgb) = if active_is_night {
+                    ((0xc7, 0xd2, 0xfe), (0xf8, 0xfa, 0xff))
+                } else {
+                    ((0xfb, 0xbf, 0x24), (0xff, 0xf7, 0xd6))
+                };
+                let pin_stops = dc.CreateGradientStopCollection(
+                    &[
+                        D2D1_GRADIENT_STOP {
+                            position: 0.0,
+                            color: color_rgba(glow_rgb.0, glow_rgb.1, glow_rgb.2, body_a * 1.15),
+                        },
+                        D2D1_GRADIENT_STOP {
+                            position: 1.0,
+                            color: color_rgba(glow_rgb.0, glow_rgb.1, glow_rgb.2, 0.0),
+                        },
+                    ],
+                    windows::Win32::Graphics::Direct2D::D2D1_GAMMA_2_2,
+                    D2D1_EXTEND_MODE_CLAMP,
+                )?;
+                let pin_glow = dc.CreateRadialGradientBrush(
+                    &D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES {
+                        center: Vector2 { X: pin_x, Y: pin_y },
+                        gradientOriginOffset: Vector2 { X: 0.0, Y: 0.0 },
+                        radiusX: 3.4,
+                        radiusY: 3.4,
+                    },
+                    None,
+                    &pin_stops,
+                )?;
+                dc.FillEllipse(
+                    &D2D1_ELLIPSE {
+                        point: Vector2 { X: pin_x, Y: pin_y },
+                        radiusX: 3.4,
+                        radiusY: 3.4,
+                    },
+                    &pin_glow,
+                );
+                let pin_core = dc.CreateSolidColorBrush(
+                    &color_rgba(
+                        core_rgb.0,
+                        core_rgb.1,
+                        core_rgb.2,
+                        (body_a + 0.35).min(0.96),
+                    ),
+                    None,
+                )?;
+                dc.FillEllipse(
+                    &D2D1_ELLIPSE {
+                        point: Vector2 { X: pin_x, Y: pin_y },
+                        radiusX: 1.35,
+                        radiusY: 1.35,
+                    },
+                    &pin_core,
+                );
+                return Ok(());
+            }
+            SurfaceAtmosphere::Notes { has_notes } => {
+                // Bespoke ruled notebook page corner with horizontal ink lines + fountain pen nib accent.
+                let page_fill = dc.CreateSolidColorBrush(
+                    &color_rgba(
+                        pal.accent.0,
+                        pal.accent.1,
+                        pal.accent.2,
+                        if is_dark { 0.14 } else { 0.18 },
+                    ),
+                    None,
+                )?;
+                let page_stroke = dc.CreateSolidColorBrush(
+                    &color_rgba(pal.accent.0, pal.accent.1, pal.accent.2, body_a * 0.90),
+                    None,
+                )?;
+                let ink_line = dc.CreateSolidColorBrush(
+                    &color_rgba(pal.accent.0, pal.accent.1, pal.accent.2, body_a * 0.58),
+                    None,
+                )?;
+                let (pl, pt, pr, pb) = (cx - 6.4, cy - 7.0, cx + 4.2, cy + 7.0);
+                let fold = 3.0_f32;
+                // Page body with dog-ear corner cut out.
+                let page_geo = factory.CreatePathGeometry()?;
+                let sink = page_geo.Open()?;
+                sink.BeginFigure(Vector2 { X: pl, Y: pt }, D2D1_FIGURE_BEGIN_FILLED);
+                sink.AddLine(Vector2 {
+                    X: pr - fold,
+                    Y: pt,
+                });
+                sink.AddLine(Vector2 {
+                    X: pr,
+                    Y: pt + fold,
+                });
+                sink.AddLine(Vector2 { X: pr, Y: pb });
+                sink.AddLine(Vector2 { X: pl, Y: pb });
+                sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+                sink.Close()?;
+                dc.FillGeometry(&page_geo, &page_fill, None);
+                dc.DrawGeometry(&page_geo, &page_stroke, 0.85, None);
+                // Dog-ear fold crease.
+                dc.DrawLine(
+                    Vector2 {
+                        X: pr - fold,
+                        Y: pt,
+                    },
+                    Vector2 {
+                        X: pr - fold,
+                        Y: pt + fold,
+                    },
+                    &page_stroke,
+                    0.70,
+                    None,
+                );
+                dc.DrawLine(
+                    Vector2 {
+                        X: pr - fold,
+                        Y: pt + fold,
+                    },
+                    Vector2 {
+                        X: pr,
+                        Y: pt + fold,
+                    },
+                    &page_stroke,
+                    0.70,
+                    None,
+                );
+                // Ruled horizontal ink lines across the notebook page.
+                let line_specs = [
+                    (cy - 2.3, pr - 1.8),
+                    (cy + 0.2, pr - 1.8),
+                    (cy + 2.7, if has_notes { pr - 2.6 } else { pr - 3.6 }),
+                    (cy + 5.1, pr - 4.2),
+                ];
+                for (ly, rx_end) in line_specs {
+                    dc.DrawLine(
+                        Vector2 { X: pl + 1.8, Y: ly },
+                        Vector2 { X: rx_end, Y: ly },
+                        &ink_line,
+                        0.70,
+                        None,
+                    );
+                }
+                // Angled fountain pen nib accent at bottom-right corner.
+                let nib_rgb = if has_notes {
+                    if is_dark {
+                        (0xf5, 0xbe, 0x6b)
+                    } else {
+                        (0x9a, 0x5b, 0x13)
+                    }
+                } else {
+                    pal.accent
+                };
+                let nib_brush = dc.CreateSolidColorBrush(
+                    &color_rgba(nib_rgb.0, nib_rgb.1, nib_rgb.2, (body_a + 0.22).min(0.92)),
+                    None,
+                )?;
+                let nib_geo = factory.CreatePathGeometry()?;
+                let nib_sink = nib_geo.Open()?;
+                nib_sink.BeginFigure(
+                    Vector2 {
+                        X: cx + 1.4,
+                        Y: cy + 6.8,
+                    },
+                    D2D1_FIGURE_BEGIN_FILLED,
+                );
+                nib_sink.AddLine(Vector2 {
+                    X: cx + 4.4,
+                    Y: cy + 2.4,
+                });
+                nib_sink.AddLine(Vector2 {
+                    X: cx + 7.2,
+                    Y: cy + 1.0,
+                });
+                nib_sink.AddLine(Vector2 {
+                    X: cx + 6.0,
+                    Y: cy + 4.2,
+                });
+                nib_sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+                nib_sink.Close()?;
+                dc.FillGeometry(&nib_geo, &nib_brush, None);
+                // Nib slit hairline.
+                let slit = dc.CreateSolidColorBrush(
+                    &color_rgba(
+                        if is_dark { 0x1a } else { 0xff },
+                        if is_dark { 0x14 } else { 0xf9 },
+                        if is_dark { 0x0e } else { 0xf0 },
+                        0.75,
+                    ),
+                    None,
+                )?;
+                dc.DrawLine(
+                    Vector2 {
+                        X: cx + 1.8,
+                        Y: cy + 6.4,
+                    },
+                    Vector2 {
+                        X: cx + 4.6,
+                        Y: cy + 3.6,
+                    },
+                    &slit,
+                    0.65,
+                    None,
+                );
+                return Ok(());
             }
             SurfaceAtmosphere::Weather(kind, _) => {
                 let ink = dc.CreateSolidColorBrush(

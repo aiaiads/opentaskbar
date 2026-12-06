@@ -332,16 +332,31 @@ impl FlyoutState<'_> {
         let Some(id) = self.editing.as_ref().map(|(id, _)| *id) else {
             return;
         };
-        let numeric = self.spec.blocks.iter().any(|block| {
-            matches!(
-                block,
-                FlyoutBlock::TextInput { id: bid, numeric: true, .. } if *bid == id
-            )
-        });
+        let (numeric, max_chars) = self
+            .spec
+            .blocks
+            .iter()
+            .find_map(|block| match block {
+                FlyoutBlock::TextInput {
+                    id: bid,
+                    numeric,
+                    max,
+                    ..
+                } if *bid == id => {
+                    let limit = if !*numeric && max.is_finite() && *max > 0.0 {
+                        (*max as usize).clamp(1, 500)
+                    } else {
+                        MAX_TEXT_CHARS
+                    };
+                    Some((*numeric, limit))
+                }
+                _ => None,
+            })
+            .unwrap_or((false, MAX_TEXT_CHARS));
         let changed = self
             .editing
             .as_mut()
-            .is_some_and(|(_, buf)| push_char(buf, ch, numeric, MAX_TEXT_CHARS));
+            .is_some_and(|(_, buf)| push_char(buf, ch, numeric, max_chars));
         if changed {
             unsafe { InvalidateRect(self.hwnd, std::ptr::null(), 0) };
         }

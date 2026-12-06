@@ -236,6 +236,10 @@ pub struct WidgetRuntime {
     pub(crate) keyboard_layouts_cache: Option<KeyboardLayoutsCache>,
     /// Lazy N6 Synced Lyrics cache (`None` unless `media_lyrics_enabled` is true).
     pub(crate) lyrics: Option<Box<lyrics::LyricsCache>>,
+    /// Active pinned city ID for the offline World Clock chip/flyout.
+    pub(crate) worldclock_active_id: Option<String>,
+    /// Lazy-loaded offline Quick Notes store (`%LOCALAPPDATA%\OpenTaskbar\quick_notes.json`).
+    pub(crate) quick_notes: Mutex<Option<telemetry::QuickNotesStore>>,
     /// Enable-bitmask of the release-managed widgets seen by the last release pass (`None`
     /// before the first pass). A settings reload that turns a widget off changes this mask and
     /// releases that widget's retained buffers.
@@ -352,6 +356,8 @@ impl WidgetRuntime {
             audio_detail_cache: None,
             keyboard_layouts_cache: None,
             lyrics: None,
+            worldclock_active_id: None,
+            quick_notes: Mutex::new(None),
             release_mask: None,
             release_fingerprint: None,
         }

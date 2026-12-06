@@ -129,6 +129,21 @@ impl DockSettings {
         if !PRAYER_REMINDER_LEADS.contains(&self.prayer_reminder_lead_minutes) {
             self.prayer_reminder_lead_minutes = 0;
         }
+        let mut seen_wc = std::collections::HashSet::new();
+        self.worldclock_cities = self
+            .worldclock_cities
+            .iter()
+            .filter_map(|raw| {
+                let id = raw.trim().to_ascii_lowercase();
+                let valid = !id.is_empty()
+                    && id.len() <= 32
+                    && id
+                        .bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
+                (valid && seen_wc.insert(id.clone())).then_some(id)
+            })
+            .take(32)
+            .collect();
     }
 
     /// The validated Aladhan calculation method, or `None` while auto is selected.

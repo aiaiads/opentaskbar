@@ -838,7 +838,11 @@
     "DisplayOpenSettings": "Gérer les écrans",
     "DisplaySingleMonitorHint": "Un seul écran connecté. Les options multi-écrans s'activent dès qu'un autre écran est branché.",
     "DisplayDisconnectedNote": "L'écran principal enregistré ({0}) est déconnecté. Utilisation de l'écran principal jusqu'à sa reconnexion.",
-    "AppGroupDefaultName": "Groupe {0}"
+    "AppGroupDefaultName": "Groupe {0}",
+    "WorldClockYesterday": "Hier",
+    "WorldClockWatchlist": "Villes suivies",
+    "WorldClockWatchlistDesc": "Choisissez les villes affichées dans le volet Horloge mondiale et le cycle du dock",
+    "WorldClockResetDefaults": "Réinitialiser par défaut"
   },
   "widgets": {
     "AiUsageCompact": "Utilisation de l’IA compacte",
@@ -1311,7 +1315,11 @@
     "PrayerStatusCached": "Hors ligne · horaires enregistrés",
     "PrayerA11yNext": "Prochaine prière {0} à {1}",
     "PrayerA11yCurrent": "Période actuelle {0} · {1}",
-    "PrayerDismiss": "Ignorer"
+    "PrayerDismiss": "Ignorer",
+    "WidgetWorldClock": "Horloge mondiale",
+    "WidgetWorldClockDescription": "Suivez l’heure actuelle des villes du monde hors ligne",
+    "WidgetNotes": "Notes rapides",
+    "WidgetNotesDescription": "Bloc-notes hors ligne avec copie instantanée dans le presse-papiers"
   },
   "common": {
     "SearchButtonColor": "Couleur de l’icône de recherche",
@@ -1528,7 +1536,15 @@
     "SearchSectionLayoutDimensions": "Disposition et dimensions",
     "ErrorPinAppUnavailable": "Impossible d'épingler l'application. Son exécutable ou raccourci est indisponible.",
     "ErrorPinBackgroundTargetEmpty": "Impossible d'épingler l'application en arrière-plan. La cible d'épinglage est vide.",
-    "ErrorSaveDockPin": "Impossible d'enregistrer l'épinglage du dock. Vérifiez que le dossier des paramètres est accessible en écriture et réessayez."
+    "ErrorSaveDockPin": "Impossible d'enregistrer l'épinglage du dock. Vérifiez que le dossier des paramètres est accessible en écriture et réessayez.",
+    "NotesAddPrompt": "Ajouter une note rapide...",
+    "NotesCount": "{0} notes enregistrées",
+    "NotesEmpty": "Aucune note pour le moment",
+    "NotesEmptyHint": "Saisissez ci-dessus et appuyez sur Entrée pour enregistrer. Cliquez sur une note pour la copier.",
+    "NotesDeleteLast": "Supprimer la dernière",
+    "NotesClearAll": "Tout effacer",
+    "NotesCopied": "Copié",
+    "NotesCopyHint": "Copier"
   },
   "telemetry": {
     "StorageFree": "{0} Gio libres",

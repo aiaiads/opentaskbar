@@ -31,11 +31,16 @@ impl FlyoutState<'_> {
         let right_pad = pad;
         let card_r = sf(10.0);
         let pill_r = sf(8.0);
-        let clock_or_weather = matches!(
+        let surface_atmosphere = matches!(
             self.spec.atmosphere,
-            Some(SurfaceAtmosphere::Clock(_) | SurfaceAtmosphere::Weather(..))
+            Some(
+                SurfaceAtmosphere::Clock(_)
+                    | SurfaceAtmosphere::Weather(..)
+                    | SurfaceAtmosphere::WorldClock { .. }
+                    | SurfaceAtmosphere::Notes { .. }
+            )
         );
-        let true_black = clock_or_weather
+        let true_black = surface_atmosphere
             && design::theme::ThemeManager::get_surface(design::theme::SurfaceKind::Widget)
                 .background
                 == opentaskbar_core::settings::SurfaceBackground::TrueBlack;
@@ -73,7 +78,7 @@ impl FlyoutState<'_> {
             d2d_rgba(base, 1.0)
         } else if true_black {
             d2d_rgba((0, 0, 0), 1.0)
-        } else if clock_or_weather && border.glass_mode {
+        } else if surface_atmosphere && border.glass_mode {
             d2d_rgba(
                 if themed {
                     pal.surface
@@ -160,7 +165,7 @@ impl FlyoutState<'_> {
         let header_ink = system_ink.or_else(|| atmosphere.map(|_| SurfaceAtmosphere::ink(is_dark)));
         // Preserve theme-pack text pairs on calendar cells, tiles and forecast rows.
         let ink = if matches!(spec.atmosphere, Some(SurfaceAtmosphere::Prayer(_)))
-            || (clock_or_weather && !themed)
+            || (surface_atmosphere && !themed)
         {
             header_ink
         } else {
@@ -2275,7 +2280,12 @@ unsafe fn paint_atmosphere_header(
         target.FillRectangle(&bounds, &wash);
         target.PopLayer();
         std::mem::ManuallyDrop::drop(&mut params.opacityBrush);
-        if matches!(scene, SurfaceAtmosphere::Prayer(_)) {
+        if matches!(
+            scene,
+            SurfaceAtmosphere::Prayer(_)
+                | SurfaceAtmosphere::WorldClock { .. }
+                | SurfaceAtmosphere::Notes { .. }
+        ) {
             draw_header_motif(
                 d2d,
                 (width - 48.0 * dpi, 48.0 * dpi),

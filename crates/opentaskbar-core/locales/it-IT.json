@@ -838,7 +838,11 @@
     "DisplayOpenSettings": "Gestisci schermi",
     "DisplaySingleMonitorHint": "Uno schermo collegato. Le opzioni multischermo si attivano collegando un altro monitor.",
     "DisplayDisconnectedNote": "Lo schermo principale salvato ({0}) è scollegato. Uso lo schermo principale finché non viene ricollegato.",
-    "AppGroupDefaultName": "Gruppo {0}"
+    "AppGroupDefaultName": "Gruppo {0}",
+    "WorldClockYesterday": "Ieri",
+    "WorldClockWatchlist": "Città monitorate",
+    "WorldClockWatchlistDesc": "Seleziona le città mostrate nel pannello Orologio mondiale e nel ciclo del dock",
+    "WorldClockResetDefaults": "Ripristina predefiniti"
   },
   "widgets": {
     "AiUsageCompact": "Utilizzo IA compatto",
@@ -1311,7 +1315,11 @@
     "PrayerStatusCached": "Offline · orari salvati",
     "PrayerA11yNext": "Prossima preghiera {0} alle {1}",
     "PrayerA11yCurrent": "Periodo attuale {0} · {1}",
-    "PrayerDismiss": "Ignora"
+    "PrayerDismiss": "Ignora",
+    "WidgetWorldClock": "Orologio mondiale",
+    "WidgetWorldClockDescription": "Segui l’ora locale delle città nel mondo offline",
+    "WidgetNotes": "Note rapide",
+    "WidgetNotesDescription": "Blocco appunti offline con copia immediata negli appunti"
   },
   "common": {
     "SearchButtonColor": "Colore dell’icona di ricerca",
@@ -1528,7 +1536,15 @@
     "SearchSectionLayoutDimensions": "Layout e dimensioni",
     "ErrorPinAppUnavailable": "Impossibile bloccare l'app. Il relativo file eseguibile o collegamento non è disponibile.",
     "ErrorPinBackgroundTargetEmpty": "Impossibile bloccare l'app in background. La destinazione da bloccare è vuota.",
-    "ErrorSaveDockPin": "Impossibile salvare l'elemento bloccato nel dock. Verifica che la cartella delle impostazioni sia scrivibile e riprova."
+    "ErrorSaveDockPin": "Impossibile salvare l'elemento bloccato nel dock. Verifica che la cartella delle impostazioni sia scrivibile e riprova.",
+    "NotesAddPrompt": "Aggiungi una nota rapida...",
+    "NotesCount": "{0} note salvate",
+    "NotesEmpty": "Nessuna nota",
+    "NotesEmptyHint": "Scrivi sopra e premi Invio per salvare una nota. Fai clic su una nota per copiarla.",
+    "NotesDeleteLast": "Elimina ultima",
+    "NotesClearAll": "Cancella tutto",
+    "NotesCopied": "Copiato",
+    "NotesCopyHint": "Copia"
   },
   "telemetry": {
     "StorageFree": "{0} GiB disponibili",

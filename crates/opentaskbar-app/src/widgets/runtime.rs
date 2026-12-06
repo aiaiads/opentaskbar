@@ -1737,6 +1737,93 @@ impl WidgetRuntime {
             self.speedtest_started_at = None;
         }
     }
+
+    /// Resolves the active pinned city for the offline World Clock chip/flyout.
+    pub(crate) fn worldclock_active_city(&self, settings: &DockSettings) -> telemetry::WorldCity {
+        let tracked = telemetry::tracked_world_cities(settings);
+        if let Some(active_id) = self.worldclock_active_id.as_deref()
+            && let Some(city) = tracked
+                .iter()
+                .find(|c| c.id.eq_ignore_ascii_case(active_id))
+                .copied()
+        {
+            return city;
+        }
+        tracked[0]
+    }
+
+    /// Promotes `city_id` to the active pinned World Clock city.
+    pub(crate) fn set_worldclock_active_city(&mut self, city_id: &str) {
+        if let Some(city) = telemetry::find_world_city(city_id) {
+            self.worldclock_active_id = Some(city.id.to_owned());
+            self.tooltip_text = None;
+        }
+    }
+
+    /// Advances the pinned World Clock city to the next city in the tracked watchlist.
+    pub(crate) fn cycle_worldclock_city(
+        &mut self,
+        settings: &DockSettings,
+    ) -> telemetry::WorldCity {
+        let tracked = telemetry::tracked_world_cities(settings);
+        let current = self.worldclock_active_city(settings);
+        let idx = tracked.iter().position(|c| c.id == current.id).unwrap_or(0);
+        let next = tracked[(idx + 1) % tracked.len()];
+        self.worldclock_active_id = Some(next.id.to_owned());
+        self.tooltip_text = None;
+        next
+    }
+
+    fn with_quick_notes<R>(&self, f: impl FnOnce(&mut telemetry::QuickNotesStore) -> R) -> R {
+        let mut guard = self
+            .quick_notes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let result = f(guard.get_or_insert_with(|| {
+            telemetry::QuickNotesStore::load_from(&telemetry::quick_notes_path())
+        }));
+        drop(guard);
+        result
+    }
+
+    pub(crate) fn quick_notes_count(&self) -> usize {
+        self.with_quick_notes(|store| store.len())
+    }
+
+    pub(crate) fn quick_notes_snapshot(&self) -> Vec<telemetry::QuickNote> {
+        self.with_quick_notes(|store| store.notes().to_vec())
+    }
+
+    pub(crate) fn quick_notes_add(&self, text: &str) -> Option<u64> {
+        let path = telemetry::quick_notes_path();
+        self.with_quick_notes(|store| {
+            let id = store.add_note(text)?;
+            let _ = store.save_to(&path);
+            Some(id)
+        })
+    }
+
+    pub(crate) fn quick_notes_delete_last(&self) -> bool {
+        let path = telemetry::quick_notes_path();
+        self.with_quick_notes(|store| {
+            if !store.delete_last() {
+                return false;
+            }
+            let _ = store.save_to(&path);
+            true
+        })
+    }
+
+    pub(crate) fn quick_notes_clear(&self) -> bool {
+        let path = telemetry::quick_notes_path();
+        self.with_quick_notes(|store| {
+            if !store.clear() {
+                return false;
+            }
+            let _ = store.save_to(&path);
+            true
+        })
+    }
 }
 
 #[cfg(test)]

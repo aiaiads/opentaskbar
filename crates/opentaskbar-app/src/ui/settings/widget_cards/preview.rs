@@ -295,7 +295,10 @@ impl SettingsView {
         let dark_sky = is_dark || widget_surface.background == SurfaceBackground::TrueBlack;
         let system_colors = matches!(
             spec,
-            WidgetChipSpec::Clock { .. } | WidgetChipSpec::Weather { .. }
+            WidgetChipSpec::Clock { .. }
+                | WidgetChipSpec::WorldClock { .. }
+                | WidgetChipSpec::Notes { .. }
+                | WidgetChipSpec::Weather { .. }
         )
         .then(crate::platform::win32::forced_window_colors)
         .flatten();
@@ -304,7 +307,10 @@ impl SettingsView {
             .filter(|_| {
                 matches!(
                     spec,
-                    WidgetChipSpec::Clock { .. } | WidgetChipSpec::Weather { .. }
+                    WidgetChipSpec::Clock { .. }
+                        | WidgetChipSpec::WorldClock { .. }
+                        | WidgetChipSpec::Notes { .. }
+                        | WidgetChipSpec::Weather { .. }
                 ) && !sample
                     && widget_surface.background != SurfaceBackground::None
                     && system_colors.is_none()
@@ -424,6 +430,80 @@ impl SettingsView {
         let fg = ink.unwrap_or(t.dock_preview_fg);
         let sub = ink.unwrap_or(t.dock_preview_sub);
         let preview = match spec {
+            WidgetChipSpec::WorldClock {
+                code,
+                time,
+                is_night,
+                ..
+            } => {
+                let glyph = if is_night { "\u{E708}" } else { "\u{E706}" };
+                let glyph_col = if is_night {
+                    crate::design::gpui_rgba(
+                        if dark_sky {
+                            (0xa5, 0xb4, 0xfc)
+                        } else {
+                            (0x43, 0x38, 0xca)
+                        },
+                        0xff,
+                    )
+                } else {
+                    crate::design::gpui_rgba(
+                        if dark_sky {
+                            (0xfb, 0xbf, 0x24)
+                        } else {
+                            (0xb4, 0x53, 0x09)
+                        },
+                        0xff,
+                    )
+                };
+                chip(
+                    hrow(7.0).child(icon_glyph(glyph, 13.0, glyph_col)).child(
+                        vcol(0.0)
+                            .child(txt_w(9.5, gpui::FontWeight::BOLD, sub, code))
+                            .child(txt_w(13.0, gpui::FontWeight::BOLD, fg, time)),
+                    ),
+                )
+            }
+            WidgetChipSpec::Notes { label, count } => {
+                let has_notes = count > 0;
+                let glyph_col = if has_notes {
+                    crate::design::gpui_rgba(
+                        if dark_sky {
+                            (0xe8, 0xb9, 0x73)
+                        } else {
+                            (0x78, 0x4d, 0x1e)
+                        },
+                        0xff,
+                    )
+                } else {
+                    sub
+                };
+                let badge_bg = if has_notes {
+                    crate::design::gpui_rgba(
+                        if dark_sky {
+                            (0xd9, 0xa8, 0x64)
+                        } else {
+                            (0x78, 0x4d, 0x1e)
+                        },
+                        if dark_sky { 0x42 } else { 0x2c },
+                    )
+                } else {
+                    track_bg
+                };
+                chip(
+                    hrow(7.0)
+                        .child(icon_glyph("\u{E70B}", 13.0, glyph_col))
+                        .child(txt_w(11.0, gpui::FontWeight::SEMIBOLD, fg, label))
+                        .child(
+                            div()
+                                .px(px(6.0))
+                                .py(px(1.5))
+                                .rounded(px(8.0))
+                                .bg(rgba(badge_bg))
+                                .child(txt_w(10.0, gpui::FontWeight::BOLD, fg, count.to_string())),
+                        ),
+                )
+            }
             WidgetChipSpec::Clock {
                 time,
                 date,

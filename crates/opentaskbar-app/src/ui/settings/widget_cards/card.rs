@@ -156,6 +156,22 @@ fn spawn_command_checked(program: &str, path: &Path) -> std::io::Result<()> {
 impl SettingsView {
     pub(crate) fn widget_summary(&self, id: &str) -> Option<String> {
         match id {
+            "worldclock" => {
+                let codes: Vec<&str> = widgets::telemetry::tracked_world_cities(&self.settings)
+                    .into_iter()
+                    .take(5)
+                    .map(|c| c.code)
+                    .collect();
+                Some(codes.join(" · "))
+            }
+            "notes" => {
+                let count = self.widget_runtime.quick_notes_count();
+                Some(if count == 0 {
+                    loc::t("NotesEmpty")
+                } else {
+                    loc::t_fmt("NotesCount", &[&count.to_string()])
+                })
+            }
             "prayer" => Some(if self.settings.prayer_city.is_empty() {
                 loc::t("PrayerChooseCity")
             } else {

@@ -568,8 +568,9 @@ pub fn is_retired_ai_provider_widget(id: &str) -> bool {
 }
 
 /// All `DockWidgetService` IDs, including the hidden legacy aliases `Date` and `ShowDesktop`.
-pub const SUPPORTED_WIDGET_IDS: [&str; 35] = [
+pub const SUPPORTED_WIDGET_IDS: [&str; 37] = [
     "Clock",
+    "WorldClock",
     "Prayer",
     "Weather",
     "DayProgress",
@@ -594,6 +595,7 @@ pub const SUPPORTED_WIDGET_IDS: [&str; 35] = [
     "QuickSettings",
     "KeyboardLayout",
     "Focus",
+    "Notes",
     "Screenshot",
     "DevResend",
     "DevLinear",
@@ -958,6 +960,14 @@ pub struct DockSettings {
     /// Minutes before the event a reminder fires (`0` = at prayer time).
     #[serde(default)]
     pub prayer_reminder_lead_minutes: u8,
+    /// Tracked World Clock city IDs (empty falls back to the 4 default cities).
+    #[serde(
+        default,
+        alias = "worldclock_cities",
+        deserialize_with = "deserialize_null_default",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub worldclock_cities: Vec<String>,
     #[serde(deserialize_with = "deserialize_null_default")]
     pub stack_folders: Vec<String>,
     #[serde(deserialize_with = "deserialize_null_default")]
@@ -1202,6 +1212,7 @@ impl Default for DockSettings {
             prayer_method: None,
             prayer_reminder_enabled: false,
             prayer_reminder_lead_minutes: 0,
+            worldclock_cities: Vec::new(),
             stack_folders: Vec::new(),
             app_groups: Vec::new(),
             profiles: Vec::new(),

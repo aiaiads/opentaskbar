@@ -838,7 +838,11 @@
     "DisplayOpenSettings": "Manage displays",
     "DisplaySingleMonitorHint": "One display connected. Multi-display options unlock when another monitor is attached.",
     "DisplayDisconnectedNote": "Saved main display ({0}) is disconnected. Using the primary display until it reconnects.",
-    "AppGroupDefaultName": "Group {0}"
+    "AppGroupDefaultName": "Group {0}",
+    "WorldClockYesterday": "Yesterday",
+    "WorldClockWatchlist": "Tracked Cities",
+    "WorldClockWatchlistDesc": "Select which cities appear in the World Clock flyout and dock cycle",
+    "WorldClockResetDefaults": "Reset Defaults"
   },
   "widgets": {
     "AiUsageCompact": "Compact AI usage",
@@ -1311,7 +1315,11 @@
     "PrayerStatusCached": "Offline · saved times",
     "PrayerA11yNext": "Next prayer {0} at {1}",
     "PrayerA11yCurrent": "Current period {0} · {1}",
-    "PrayerDismiss": "Dismiss"
+    "PrayerDismiss": "Dismiss",
+    "WidgetWorldClock": "World Clock",
+    "WidgetWorldClockDescription": "Track live times across world cities offline",
+    "WidgetNotes": "Quick Notes",
+    "WidgetNotesDescription": "Offline scratchpad with instant clipboard copy"
   },
   "common": {
     "SearchButtonColor": "Search icon color",
@@ -1528,7 +1536,15 @@
     "SearchSectionLayoutDimensions": "Layout & Dimensions",
     "ErrorPinAppUnavailable": "Could not pin the app. Its executable or shortcut is unavailable.",
     "ErrorPinBackgroundTargetEmpty": "Could not pin the background app. The pin target is empty.",
-    "ErrorSaveDockPin": "Could not save the dock pin. Check that the settings folder is writable and try again."
+    "ErrorSaveDockPin": "Could not save the dock pin. Check that the settings folder is writable and try again.",
+    "NotesAddPrompt": "Add a quick note...",
+    "NotesCount": "{0} saved notes",
+    "NotesEmpty": "No notes yet",
+    "NotesEmptyHint": "Type above and press Enter to save a quick note. Click any saved note to copy it.",
+    "NotesDeleteLast": "Delete Last",
+    "NotesClearAll": "Clear All",
+    "NotesCopied": "Copied",
+    "NotesCopyHint": "Copy"
   },
   "telemetry": {
     "StorageFree": "{0} GiB free",

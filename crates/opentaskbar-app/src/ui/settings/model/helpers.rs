@@ -342,6 +342,7 @@ pub fn dock_top_gap_stepper_bounds(unit: DockGapUnit) -> (i32, i32, i32) {
 /// field, so the single UI-owned table is the authoritative mapping.
 pub const WIDGET_GLYPHS: &[(&str, &str)] = &[
     ("clock", "\u{E823}"),
+    ("worldclock", "\u{E774}"),
     ("prayer", "\u{E708}"),
     ("weather", "\u{E753}"),
     ("dayprogress", "\u{E706}"),
@@ -357,6 +358,7 @@ pub const WIDGET_GLYPHS: &[(&str, &str)] = &[
     ("quicksettings", "\u{E9E9}"),
     ("keyboard", "\u{E765}"),
     ("focus", "\u{E7C8}"),
+    ("notes", "\u{E70B}"),
     ("screenshot", "\u{E8FE}"),
 ];
 pub const AI_USAGE_GLYPH: &str = "\u{E99A}";
@@ -429,6 +431,7 @@ pub fn setting_description_key(id: &str) -> Option<&'static str> {
         "DateStyleDayShort" => "SettingDescDateStyleDayShort",
         "ClockDateLayout" => "SettingDescClockDateLayout",
         "ClockDateFormat" => "SettingDescClockDateFormat",
+        "WorldClockWatchlist" => "WorldClockWatchlistDesc",
         "PrayerCountryLabel" => "SettingDescWeatherCountry",
         "PrayerCityLabel" => "SettingDescWeatherCity",
         "PrayerMethodLabel" => "WidgetPrayerDescription",

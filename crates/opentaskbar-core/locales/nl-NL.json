@@ -838,7 +838,11 @@
     "DisplayOpenSettings": "Schermen beheren",
     "DisplaySingleMonitorHint": "Eén scherm aangesloten. Opties voor meerdere schermen worden actief zodra een tweede scherm is verbonden.",
     "DisplayDisconnectedNote": "Opgeslagen hoofdscherm ({0}) is losgekoppeld. Het primaire scherm wordt gebruikt tot het weer verbonden is.",
-    "AppGroupDefaultName": "Groep {0}"
+    "AppGroupDefaultName": "Groep {0}",
+    "WorldClockYesterday": "Gisteren",
+    "WorldClockWatchlist": "Gevolgde steden",
+    "WorldClockWatchlistDesc": "Kies welke steden in de wereldklok-flyout en dock-cyclus verschijnen",
+    "WorldClockResetDefaults": "Standaard herstellen"
   },
   "widgets": {
     "AiUsageCompact": "Compact AI-gebruik",
@@ -1311,7 +1315,11 @@
     "PrayerStatusCached": "Offline · opgeslagen tijden",
     "PrayerA11yNext": "Volgend gebed {0} om {1}",
     "PrayerA11yCurrent": "Huidige periode {0} · {1}",
-    "PrayerDismiss": "Sluiten"
+    "PrayerDismiss": "Sluiten",
+    "WidgetWorldClock": "Wereldklok",
+    "WidgetWorldClockDescription": "Volg actuele tijden van wereldsteden offline",
+    "WidgetNotes": "Snelle notities",
+    "WidgetNotesDescription": "Offline kladblok met direct kopiëren naar het klembord"
   },
   "common": {
     "SearchButtonColor": "Kleur van het zoekpictogram",
@@ -1528,7 +1536,15 @@
     "SearchSectionLayoutDimensions": "Indeling en afmetingen",
     "ErrorPinAppUnavailable": "Kan de app niet vastmaken. Het uitvoerbare bestand of de snelkoppeling is niet beschikbaar.",
     "ErrorPinBackgroundTargetEmpty": "Kan de achtergrond-app niet vastmaken. Het vastmaakdoel is leeg.",
-    "ErrorSaveDockPin": "Kan de vastgemaakte dock-app niet opslaan. Controleer of de instellingenmap beschrijfbaar is en probeer het opnieuw."
+    "ErrorSaveDockPin": "Kan de vastgemaakte dock-app niet opslaan. Controleer of de instellingenmap beschrijfbaar is en probeer het opnieuw.",
+    "NotesAddPrompt": "Snelle notitie toevoegen...",
+    "NotesCount": "{0} opgeslagen notities",
+    "NotesEmpty": "Nog geen notities",
+    "NotesEmptyHint": "Typ hierboven en druk op Enter om op te slaan. Klik op een notitie om te kopiëren.",
+    "NotesDeleteLast": "Laatste verwijderen",
+    "NotesClearAll": "Alles wissen",
+    "NotesCopied": "Gekopieerd",
+    "NotesCopyHint": "Kopiëren"
   },
   "telemetry": {
     "StorageFree": "{0} GiB beschikbaar",

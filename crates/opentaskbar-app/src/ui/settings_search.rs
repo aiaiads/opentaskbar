@@ -462,6 +462,13 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
             "date format yyyy mm dd",
         ),
         (
+            "worldclock",
+            "WorldClockWatchlist",
+            "WidgetWorldClock",
+            "",
+            "world clock timezone utc cities istanbul london new york tokyo globe saat",
+        ),
+        (
             "prayer",
             "PrayerCountryLabel",
             "WidgetPrayer",

@@ -838,7 +838,11 @@
     "DisplayOpenSettings": "Керувати екранами",
     "DisplaySingleMonitorHint": "Підключено один екран. Параметри кількох екранів стануть доступні після підключення іншого монітора.",
     "DisplayDisconnectedNote": "Збережений основний екран ({0}) відключено. До повторного підключення використовується основний екран.",
-    "AppGroupDefaultName": "Група {0}"
+    "AppGroupDefaultName": "Група {0}",
+    "WorldClockYesterday": "Учора",
+    "WorldClockWatchlist": "Відстежувані міста",
+    "WorldClockWatchlistDesc": "Оберіть міста для панелі світового часу та перемикання на доці",
+    "WorldClockResetDefaults": "Скинути типові"
   },
   "widgets": {
     "AiUsageCompact": "Компактне використання ШІ",
@@ -1311,7 +1315,11 @@
     "PrayerStatusCached": "Поза мережею · збережені часи",
     "PrayerA11yNext": "Наступна молитва {0} о {1}",
     "PrayerA11yCurrent": "Поточний період {0} · {1}",
-    "PrayerDismiss": "Закрити"
+    "PrayerDismiss": "Закрити",
+    "WidgetWorldClock": "Світовий час",
+    "WidgetWorldClockDescription": "Відстежуйте поточний час у містах світу офлайн",
+    "WidgetNotes": "Швидкі нотатки",
+    "WidgetNotesDescription": "Офлайн-блокнот із миттєвим копіюванням у буфер обміну"
   },
   "common": {
     "SearchButtonColor": "Колір значка пошуку",
@@ -1528,7 +1536,15 @@
     "SearchSectionLayoutDimensions": "Макет і розміри",
     "ErrorPinAppUnavailable": "Не вдалося закріпити програму. Її виконуваний файл або ярлик недоступний.",
     "ErrorPinBackgroundTargetEmpty": "Не вдалося закріпити фонову програму. Ціль закріплення порожня.",
-    "ErrorSaveDockPin": "Не вдалося зберегти закріплення на доку. Перевірте, чи папка налаштувань доступна для запису, і спробуйте ще раз."
+    "ErrorSaveDockPin": "Не вдалося зберегти закріплення на доку. Перевірте, чи папка налаштувань доступна для запису, і спробуйте ще раз.",
+    "NotesAddPrompt": "Додати швидку нотатку...",
+    "NotesCount": "Збережено нотаток: {0}",
+    "NotesEmpty": "Нотаток ще немає",
+    "NotesEmptyHint": "Введіть текст вище та натисніть Enter, щоб зберегти. Натисніть на нотатку, щоб скопіювати.",
+    "NotesDeleteLast": "Видалити останню",
+    "NotesClearAll": "Очистити все",
+    "NotesCopied": "Скопійовано",
+    "NotesCopyHint": "Копіювати"
   },
   "telemetry": {
     "StorageFree": "{0} ГіБ вільно",

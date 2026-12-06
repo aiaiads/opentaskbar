@@ -838,7 +838,11 @@
     "DisplayOpenSettings": "ディスプレイを管理",
     "DisplaySingleMonitorHint": "接続されているディスプレイは 1 台です。別のモニターを接続するとマルチディスプレイ設定が有効になります。",
     "DisplayDisconnectedNote": "保存済みのメインディスプレイ ({0}) が切断されています。再接続されるまでプライマリ画面を使用します。",
-    "AppGroupDefaultName": "グループ {0}"
+    "AppGroupDefaultName": "グループ {0}",
+    "WorldClockYesterday": "昨日",
+    "WorldClockWatchlist": "登録都市",
+    "WorldClockWatchlistDesc": "世界時計フライアウトとドック切替に表示する都市を選択します",
+    "WorldClockResetDefaults": "既定に戻す"
   },
   "widgets": {
     "AiUsageCompact": "AI 使用状況をコンパクト表示",
@@ -1311,7 +1315,11 @@
     "PrayerStatusCached": "オフライン · 保存された時刻",
     "PrayerA11yNext": "次の礼拝 {0} {1}",
     "PrayerA11yCurrent": "現在の期間 {0} · {1}",
-    "PrayerDismiss": "閉じる"
+    "PrayerDismiss": "閉じる",
+    "WidgetWorldClock": "世界時計",
+    "WidgetWorldClockDescription": "世界の主要都市の現在時刻をオフラインで確認",
+    "WidgetNotes": "クイックメモ",
+    "WidgetNotesDescription": "ワンクリックでコピーできるオフラインメモ帳"
   },
   "common": {
     "SearchButtonColor": "検索アイコンの色",
@@ -1528,7 +1536,15 @@
     "SearchSectionLayoutDimensions": "レイアウトとサイズ",
     "ErrorPinAppUnavailable": "アプリをピン留めできませんでした。実行ファイルまたはショートカットが利用できません。",
     "ErrorPinBackgroundTargetEmpty": "バックグラウンドアプリをピン留めできませんでした。ピン留め先が空です。",
-    "ErrorSaveDockPin": "ドックのピン留めを保存できませんでした。設定フォルダーが書き込み可能か確認して、もう一度お試しください。"
+    "ErrorSaveDockPin": "ドックのピン留めを保存できませんでした。設定フォルダーが書き込み可能か確認して、もう一度お試しください。",
+    "NotesAddPrompt": "クイックメモを追加...",
+    "NotesCount": "{0} 件のメモ",
+    "NotesEmpty": "メモはまだありません",
+    "NotesEmptyHint": "上に入力して Enter で保存。保存したメモをクリックするとコピーされます。",
+    "NotesDeleteLast": "最後を削除",
+    "NotesClearAll": "すべて削除",
+    "NotesCopied": "コピー済み",
+    "NotesCopyHint": "コピー"
   },
   "telemetry": {
     "StorageFree": "空き {0} GiB",

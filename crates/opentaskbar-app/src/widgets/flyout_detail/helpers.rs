@@ -14,6 +14,8 @@ impl WidgetRuntime {
             return spec;
         }
         match id {
+            "worldclock" => self.build_worldclock_spec(settings, is_dark),
+            "notes" => self.build_notes_spec(None, is_dark),
             "prayer" => self.prayer_flyout(settings),
             "clock" => {
                 self.tick_timers(settings);

@@ -2,6 +2,7 @@ use super::*;
 
 const EXPECTED_BUILTIN_CATALOG_WIDGETS: &[(&str, &str)] = &[
     ("clock", "Time & Weather"),
+    ("worldclock", "Time & Weather"),
     ("prayer", "Time & Weather"),
     ("weather", "Time & Weather"),
     ("dayprogress", "Time & Weather"),
@@ -33,6 +34,7 @@ const EXPECTED_BUILTIN_CATALOG_WIDGETS: &[(&str, &str)] = &[
     ("quicksettings", "Media & Controls"),
     ("keyboard", "Media & Controls"),
     ("focus", "Productivity"),
+    ("notes", "Productivity"),
     ("screenshot", "Productivity"),
 ];
 
@@ -1570,4 +1572,172 @@ fn disconnected_wireless_devices_are_not_shown() {
     assert_eq!(rows.len(), 0);
     assert!(!none_found);
     assert!(connected_wireless_rows(Vec::new()).1);
+}
+
+#[test]
+fn worldclock_chip_middle_click_cycle_and_flyout_atmosphere_shift() {
+    use crate::dock::dynamic_island::SurfaceAtmosphere;
+
+    let mut runtime = WidgetRuntime::default();
+    let mut settings = DockSettings::default();
+    settings.worldclock_cities = vec![
+        "istanbul".to_owned(),
+        "new_york".to_owned(),
+        "tokyo".to_owned(),
+    ];
+
+    // Registry metadata, category, flyout, inline settings, and search aliases.
+    let wc_opt = WidgetOption::for_id("worldclock").expect("worldclock descriptor");
+    assert_eq!(wc_opt.descriptor.category, "Time & Weather");
+    assert!(widget_has_flyout("worldclock"));
+    assert!(widget_has_inline_settings("worldclock"));
+    assert!(wc_opt.matches_search("timezone"));
+    assert_eq!(canonical_widget_id("WorldClock"), "worldclock");
+
+    // Chip spec starts on first tracked city and exposes SurfaceAtmosphere::WorldClock.
+    let spec = runtime.chip_spec("worldclock", &settings, true);
+    let WidgetChipSpec::WorldClock { code, .. } = &spec else {
+        panic!("expected WorldClock chip spec, got {spec:?}");
+    };
+    assert_eq!(code, "IST");
+    assert!(matches!(
+        spec.atmosphere(),
+        Some(SurfaceAtmosphere::WorldClock { .. })
+    ));
+
+    // Middle-click cycles through pinned cities and wraps around.
+    assert!(runtime.handle_middle_click("worldclock", &settings));
+    assert_eq!(runtime.worldclock_active_city(&settings).id, "new_york");
+    assert!(runtime.handle_middle_click("worldclock", &settings));
+    assert_eq!(runtime.worldclock_active_city(&settings).id, "tokyo");
+    assert!(runtime.handle_middle_click("worldclock", &settings));
+    assert_eq!(runtime.worldclock_active_city(&settings).id, "istanbul");
+
+    // Deterministic flyout spec shifts SurfaceAtmosphere::WorldClock when promoting a night city.
+    let utc = telemetry::unix_days_from_civil(2026, 6, 15) * 86_400 + 12 * 3600;
+    let times = vec![
+        telemetry::city_time_at_utc(
+            telemetry::find_world_city("london").unwrap(),
+            utc,
+            0,
+            0, // 12:00 day
+        ),
+        telemetry::city_time_at_utc(
+            telemetry::find_world_city("tokyo").unwrap(),
+            utc,
+            0,
+            540, // 21:00 night
+        ),
+    ];
+    let day_flyout = WidgetRuntime::worldclock_flyout_spec(&times, "london", true, true);
+    assert_eq!(
+        day_flyout.atmosphere,
+        Some(SurfaceAtmosphere::WorldClock {
+            active_is_night: false,
+            hour_bucket: 12,
+        })
+    );
+    assert!(day_flyout.blocks.iter().any(|b| matches!(
+        b,
+        FlyoutBlock::HeroHeader { title, right_value: Some(rv), .. }
+            if title == "London" && rv == "12:00"
+    )));
+    assert_eq!(
+        day_flyout
+            .blocks
+            .iter()
+            .filter(|b| matches!(b, FlyoutBlock::GlyphActionRow { .. }))
+            .count(),
+        2
+    );
+
+    let night_flyout = WidgetRuntime::worldclock_flyout_spec(&times, "tokyo", true, true);
+    assert_eq!(
+        night_flyout.atmosphere,
+        Some(SurfaceAtmosphere::WorldClock {
+            active_is_night: true,
+            hour_bucket: 21,
+        })
+    );
+}
+
+#[test]
+fn notes_chip_registry_and_flyout_spec_reflect_empty_and_populated_states() {
+    use crate::dock::dynamic_island::SurfaceAtmosphere;
+
+    let notes_opt = WidgetOption::for_id("notes").expect("notes descriptor");
+    assert_eq!(notes_opt.descriptor.category, "Productivity");
+    assert!(widget_has_flyout("notes"));
+    assert!(notes_opt.matches_search("scratchpad"));
+    assert_eq!(canonical_widget_id("Notes"), "notes");
+
+    let empty_chip = WidgetChipSpec::Notes {
+        label: loc::t("WidgetNotes"),
+        count: 0,
+    };
+    assert_eq!(
+        empty_chip.atmosphere(),
+        Some(SurfaceAtmosphere::Notes { has_notes: false })
+    );
+    let active_chip = WidgetChipSpec::Notes {
+        label: loc::t("WidgetNotes"),
+        count: 3,
+    };
+    assert_eq!(
+        active_chip.atmosphere(),
+        Some(SurfaceAtmosphere::Notes { has_notes: true })
+    );
+
+    // Empty flyout: Notes { has_notes: false }, TextInput id=1 max=500, no Delete/Clear bar.
+    let empty_flyout = WidgetRuntime::notes_flyout_spec(&[], None, true);
+    assert_eq!(
+        empty_flyout.atmosphere,
+        Some(SurfaceAtmosphere::Notes { has_notes: false })
+    );
+    assert!(empty_flyout.blocks.iter().any(|b| matches!(
+        b,
+        FlyoutBlock::TextInput { id: 1, numeric: false, max, .. }
+            if (*max - telemetry::MAX_QUICK_NOTE_CHARS as f64).abs() < 0.01
+    )));
+    assert!(
+        !empty_flyout
+            .blocks
+            .iter()
+            .any(|b| matches!(b, FlyoutBlock::ButtonBar(_)))
+    );
+
+    // Populated flyout: newest note first, copied badge reflected, Delete Last / Clear All bar present.
+    let notes = vec![
+        telemetry::QuickNote {
+            id: 1,
+            text: "First note".to_owned(),
+            created_unix: 100,
+        },
+        telemetry::QuickNote {
+            id: 2,
+            text: "Second note".to_owned(),
+            created_unix: 200,
+        },
+    ];
+    let populated = WidgetRuntime::notes_flyout_spec(&notes, Some(2), false);
+    assert_eq!(
+        populated.atmosphere,
+        Some(SurfaceAtmosphere::Notes { has_notes: true })
+    );
+    let rows: Vec<(&str, Option<&str>)> = populated
+        .blocks
+        .iter()
+        .filter_map(|b| match b {
+            FlyoutBlock::ActionRow { title, badge, .. } => Some((title.as_str(), badge.as_deref())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].0, "Second note");
+    assert_eq!(rows[0].1, Some(loc::t("NotesCopied").as_str()));
+    assert_eq!(rows[1].0, "First note");
+    assert!(populated.blocks.iter().any(|b| matches!(
+        b,
+        FlyoutBlock::ButtonBar(btns) if btns.len() == 2 && btns[0].0 == 2 && btns[1].0 == 3
+    )));
 }

@@ -838,7 +838,11 @@
     "DisplayOpenSettings": "Zarządzaj ekranami",
     "DisplaySingleMonitorHint": "Podłączono jeden ekran. Opcje wielu ekranów odblokują się po podłączeniu kolejnego monitora.",
     "DisplayDisconnectedNote": "Zapisany główny ekran ({0}) jest odłączony. Do czasu ponownego podłączenia używany jest ekran podstawowy.",
-    "AppGroupDefaultName": "Grupa {0}"
+    "AppGroupDefaultName": "Grupa {0}",
+    "WorldClockYesterday": "Wczoraj",
+    "WorldClockWatchlist": "Śledzone miasta",
+    "WorldClockWatchlistDesc": "Wybierz miasta wyświetlane w panelu Zegara światowego i przełączane na docku",
+    "WorldClockResetDefaults": "Przywróć domyślne"
   },
   "widgets": {
     "AiUsageCompact": "Kompaktowe użycie AI",
@@ -1311,7 +1315,11 @@
     "PrayerStatusCached": "Offline · zapisane czasy",
     "PrayerA11yNext": "Następna modlitwa {0} o {1}",
     "PrayerA11yCurrent": "Bieżący okres {0} · {1}",
-    "PrayerDismiss": "Odrzuć"
+    "PrayerDismiss": "Odrzuć",
+    "WidgetWorldClock": "Zegar światowy",
+    "WidgetWorldClockDescription": "Sprawdzaj aktualny czas w miastach świata offline",
+    "WidgetNotes": "Szybkie notatki",
+    "WidgetNotesDescription": "Notatnik offline z natychmiastowym kopiowaniem do schowka"
   },
   "common": {
     "SearchButtonColor": "Kolor ikony wyszukiwania",
@@ -1528,7 +1536,15 @@
     "SearchSectionLayoutDimensions": "Układ i wymiary",
     "ErrorPinAppUnavailable": "Nie można przypiąć aplikacji. Jej plik wykonywalny lub skrót jest niedostępny.",
     "ErrorPinBackgroundTargetEmpty": "Nie można przypiąć aplikacji w tle. Cel przypięcia jest pusty.",
-    "ErrorSaveDockPin": "Nie można zapisać przypięcia do doku. Sprawdź, czy folder ustawień ma uprawnienia do zapisu, i spróbuj ponownie."
+    "ErrorSaveDockPin": "Nie można zapisać przypięcia do doku. Sprawdź, czy folder ustawień ma uprawnienia do zapisu, i spróbuj ponownie.",
+    "NotesAddPrompt": "Dodaj szybką notatkę...",
+    "NotesCount": "{0} zapisanych notatek",
+    "NotesEmpty": "Brak notatek",
+    "NotesEmptyHint": "Wpisz powyżej i naciśnij Enter, aby zapisać notatkę. Kliknij notatkę, aby ją skopiować.",
+    "NotesDeleteLast": "Usuń ostatnią",
+    "NotesClearAll": "Wyczyść wszystko",
+    "NotesCopied": "Skopiowano",
+    "NotesCopyHint": "Kopiuj"
   },
   "telemetry": {
     "StorageFree": "Wolne: {0} GiB",

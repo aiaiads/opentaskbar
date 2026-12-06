@@ -173,6 +173,9 @@ const fn shell_wd(
 /// `(alias, canonical_id)` pairs accepted by `DockWidgetService.ResolveId`.
 pub const WIDGET_ALIASES: &[(&str, &str)] = &[
     ("date", "clock"),
+    ("world_clock", "worldclock"),
+    ("quicknotes", "notes"),
+    ("scratchpad", "notes"),
     ("show_desktop", "showdesktop"),
     ("sysstats", "stats"),
     ("systemstats", "stats"),
@@ -200,6 +203,17 @@ pub const BUILTINS: &[WidgetDescriptor] = &[
         "WidgetClock",
         "Time & Weather",
         148.0,
+        true,
+        true,
+        HardwareNeed::None,
+        ShrinkPriority::Early,
+    ),
+    catalog_wd(
+        "worldclock",
+        "World Clock",
+        "WidgetWorldClock",
+        "Time & Weather",
+        128.0,
         true,
         true,
         HardwareNeed::None,
@@ -551,6 +565,17 @@ pub const BUILTINS: &[WidgetDescriptor] = &[
         ShrinkPriority::Normal,
     ),
     catalog_wd(
+        "notes",
+        "Quick Notes",
+        "WidgetNotes",
+        "Productivity",
+        124.0,
+        true,
+        false,
+        HardwareNeed::None,
+        ShrinkPriority::Normal,
+    ),
+    catalog_wd(
         "screenshot",
         "Screenshot",
         "WidgetScreenshot",
@@ -684,7 +709,7 @@ pub fn widget_has_inline_settings(id: &str) -> bool {
     super::telemetry::DeveloperWidget::from_id(canonical_widget_id(id)).is_some()
         || matches!(
             canonical_widget_id(id),
-            "clock" | "prayer" | "weather" | "stats" | "bluetoothbattery" | "focus"
+            "clock" | "worldclock" | "prayer" | "weather" | "stats" | "bluetoothbattery" | "focus"
         )
 }
 
@@ -1048,10 +1073,18 @@ impl WidgetOption {
         let q = query.trim().to_ascii_lowercase();
         let localized_name = super::widget_name(self.descriptor.id);
         let localized_category = self.localized_category();
-        let extra_match = self.descriptor.id == "prayer"
+        let extra_match = (self.descriptor.id == "prayer"
             && ["namaz", "adhan", "ezan", "fajr", "imsak"]
                 .iter()
-                .any(|kw| kw.contains(&q));
+                .any(|kw| kw.contains(&q)))
+            || (self.descriptor.id == "worldclock"
+                && ["timezone", "utc", "cities", "globe", "saat", "dunya"]
+                    .iter()
+                    .any(|kw| kw.contains(&q)))
+            || (self.descriptor.id == "notes"
+                && ["scratchpad", "memo", "notepad", "sticky", "not"]
+                    .iter()
+                    .any(|kw| kw.contains(&q)));
         q.is_empty()
             || extra_match
             || self.descriptor.name.to_ascii_lowercase().contains(&q)

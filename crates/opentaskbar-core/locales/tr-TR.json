@@ -838,7 +838,11 @@
     "DisplayOpenSettings": "Ekranları yönet",
     "DisplaySingleMonitorHint": "Tek ekran bağlı. İkinci bir ekran bağlandığında çoklu ekran seçenekleri etkinleşir.",
     "DisplayDisconnectedNote": "Kayıtlı ana ekran ({0}) bağlı değil. Yeniden bağlanana kadar birincil ekran kullanılıyor.",
-    "AppGroupDefaultName": "Grup {0}"
+    "AppGroupDefaultName": "Grup {0}",
+    "WorldClockYesterday": "Dün",
+    "WorldClockWatchlist": "Takip Edilen Şehirler",
+    "WorldClockWatchlistDesc": "Dünya Saatleri açılır penceresinde ve dock döngüsünde görünecek şehirleri seçin",
+    "WorldClockResetDefaults": "Varsayılanlara Sıfırla"
   },
   "widgets": {
     "AiUsageCompact": "Kompakt yapay zekâ kullanımı",
@@ -1311,7 +1315,11 @@
     "PrayerStatusCached": "Çevrimdışı · kayıtlı vakitler",
     "PrayerA11yNext": "Sıradaki namaz {0} {1}",
     "PrayerA11yCurrent": "Şu anki vakit {0} · {1}",
-    "PrayerDismiss": "Kapat"
+    "PrayerDismiss": "Kapat",
+    "WidgetWorldClock": "Dünya Saatleri",
+    "WidgetWorldClockDescription": "Dünya şehirlerinin canlı saatlerini çevrimdışı takip edin",
+    "WidgetNotes": "Hızlı Notlar",
+    "WidgetNotesDescription": "Tek tıkla panoya kopyalanan çevrimdışı not defteri"
   },
   "common": {
     "SearchButtonColor": "Arama simgesi rengi",
@@ -1528,7 +1536,15 @@
     "SearchSectionLayoutDimensions": "Düzen ve boyutlar",
     "ErrorPinAppUnavailable": "Uygulama sabitlenemedi. Çalıştırılabilir dosyası veya kısayolu kullanılamıyor.",
     "ErrorPinBackgroundTargetEmpty": "Arka plan uygulaması sabitlenemedi. Sabitleme hedefi boş.",
-    "ErrorSaveDockPin": "Dock sabitlemesi kaydedilemedi. Ayarlar klasörünün yazılabilir olduğunu kontrol edip yeniden deneyin."
+    "ErrorSaveDockPin": "Dock sabitlemesi kaydedilemedi. Ayarlar klasörünün yazılabilir olduğunu kontrol edip yeniden deneyin.",
+    "NotesAddPrompt": "Hızlı bir not ekleyin...",
+    "NotesCount": "{0} kayıtlı not",
+    "NotesEmpty": "Henüz not yok",
+    "NotesEmptyHint": "Yukarı yazıp Enter tuşuna basarak not kaydedin. Kopyalamak için nota tıklayın.",
+    "NotesDeleteLast": "Sonuncuyu Sil",
+    "NotesClearAll": "Tümünü Temizle",
+    "NotesCopied": "Kopyalandı",
+    "NotesCopyHint": "Kopyala"
   },
   "telemetry": {
     "StorageFree": "{0} GiB boş",

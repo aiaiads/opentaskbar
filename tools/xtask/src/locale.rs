@@ -14,7 +14,7 @@ const LANGS: [&str; 14] = [
     "ru-RU", "tr-TR", "uk-UA", "zh-CN",
 ];
 const EXPECTED_REFERENCE_KEYS: usize = 1046;
-const EXPECTED_RUST_KEYS: usize = 2118;
+const EXPECTED_RUST_KEYS: usize = 2134;
 
 const REQUIRED: &[&str] = &[
     "HudNumLockOn",
@@ -186,6 +186,23 @@ const REQUIRED: &[&str] = &[
     "IslandGapLabel",
     "ThemePresetLiquidGlass2",
     "ThemePresetSimplyTransparent",
+    // World Clock & Quick Notes widgets.
+    "WidgetWorldClock",
+    "WidgetWorldClockDescription",
+    "WorldClockYesterday",
+    "WorldClockWatchlist",
+    "WorldClockWatchlistDesc",
+    "WorldClockResetDefaults",
+    "WidgetNotes",
+    "WidgetNotesDescription",
+    "NotesAddPrompt",
+    "NotesCount",
+    "NotesEmpty",
+    "NotesEmptyHint",
+    "NotesDeleteLast",
+    "NotesClearAll",
+    "NotesCopied",
+    "NotesCopyHint",
 ];
 
 /// High-visibility labels that are already translated everywhere and must
@@ -281,6 +298,14 @@ const HIGH_VISIBILITY: &[&str] = &[
     "AppGroupDefaultName",
     "HudNumLockOn",
     "HudNumLockOff",
+    "WidgetWorldClock",
+    "WorldClockYesterday",
+    "WorldClockWatchlist",
+    "WidgetNotes",
+    "NotesAddPrompt",
+    "NotesDeleteLast",
+    "NotesClearAll",
+    "NotesCopied",
 ];
 
 /// Bounded legacy debt: en-US-identical values that are still acceptable in

@@ -249,6 +249,55 @@ impl WidgetRuntime {
                     _ => LiveOutcome::Update(self.live_spec("stats", settings, is_dark)),
                 });
             }
+            "worldclock" => {
+                let init = self.build_worldclock_spec(settings, is_dark);
+                show_live!("worldclock", init, |ev| match ev {
+                    LiveEvent::Click(1) => {
+                        crate::dock::spawn_settings_for_widget("worldclock");
+                        LiveOutcome::Close
+                    }
+                    LiveEvent::Click(id @ 100..200) => {
+                        let tracked = telemetry::tracked_world_cities(settings);
+                        if let Some(city) = tracked.get((id - 100) as usize) {
+                            self.set_worldclock_active_city(city.id);
+                        }
+                        LiveOutcome::Update(self.build_worldclock_spec(settings, is_dark))
+                    }
+                    _ => LiveOutcome::Update(self.build_worldclock_spec(settings, is_dark)),
+                });
+            }
+            "notes" => {
+                let mut copied_note_id: Option<u64> = None;
+                let init = self.build_notes_spec(copied_note_id, is_dark);
+                show_live!("notes", init, |ev| match ev {
+                    LiveEvent::TextCommit { id: 1, text } => {
+                        if self.quick_notes_add(&text).is_some() {
+                            copied_note_id = None;
+                        }
+                        LiveOutcome::Update(self.build_notes_spec(copied_note_id, is_dark))
+                    }
+                    LiveEvent::Click(id @ 100..200) => {
+                        let notes = self.quick_notes_snapshot();
+                        let rev_idx = (id - 100) as usize;
+                        if let Some(note) = notes.iter().rev().nth(rev_idx) {
+                            copy_text_to_clipboard_fast(&note.text);
+                            copied_note_id = Some(note.id);
+                        }
+                        LiveOutcome::Update(self.build_notes_spec(copied_note_id, is_dark))
+                    }
+                    LiveEvent::Click(2) => {
+                        let _ = self.quick_notes_delete_last();
+                        copied_note_id = None;
+                        LiveOutcome::Update(self.build_notes_spec(copied_note_id, is_dark))
+                    }
+                    LiveEvent::Click(3) => {
+                        let _ = self.quick_notes_clear();
+                        copied_note_id = None;
+                        LiveOutcome::Update(self.build_notes_spec(copied_note_id, is_dark))
+                    }
+                    _ => LiveOutcome::Update(self.build_notes_spec(copied_note_id, is_dark)),
+                });
+            }
             "prayer" => {
                 let handle = flyout::LiveUpdateHandle::new();
                 if let Ok(mut slot) = self.prayer_live_update.lock() {

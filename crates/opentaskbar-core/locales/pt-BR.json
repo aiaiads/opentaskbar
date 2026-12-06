@@ -838,7 +838,11 @@
     "DisplayOpenSettings": "Gerenciar telas",
     "DisplaySingleMonitorHint": "Uma tela conectada. As opções de várias telas são habilitadas ao conectar outro monitor.",
     "DisplayDisconnectedNote": "A tela principal salva ({0}) está desconectada. Usando a tela primária até reconectar.",
-    "AppGroupDefaultName": "Grupo {0}"
+    "AppGroupDefaultName": "Grupo {0}",
+    "WorldClockYesterday": "Ontem",
+    "WorldClockWatchlist": "Cidades acompanhadas",
+    "WorldClockWatchlistDesc": "Escolha quais cidades aparecem no painel do Relógio mundial e no ciclo do dock",
+    "WorldClockResetDefaults": "Restaurar padrões"
   },
   "widgets": {
     "AiUsageCompact": "Uso de IA compacto",
@@ -1311,7 +1315,11 @@
     "PrayerStatusCached": "Offline · horários salvos",
     "PrayerA11yNext": "Próxima oração {0} às {1}",
     "PrayerA11yCurrent": "Período atual {0} · {1}",
-    "PrayerDismiss": "Descartar"
+    "PrayerDismiss": "Descartar",
+    "WidgetWorldClock": "Relógio mundial",
+    "WidgetWorldClockDescription": "Acompanhe horários de cidades do mundo offline",
+    "WidgetNotes": "Notas rápidas",
+    "WidgetNotesDescription": "Bloco de notas offline com cópia instantânea para a área de transferência"
   },
   "common": {
     "SearchButtonColor": "Cor do ícone de pesquisa",
@@ -1528,7 +1536,15 @@
     "SearchSectionLayoutDimensions": "Layout e dimensões",
     "ErrorPinAppUnavailable": "Não foi possível fixar o aplicativo. O executável ou atalho não está disponível.",
     "ErrorPinBackgroundTargetEmpty": "Não foi possível fixar o aplicativo em segundo plano. O destino de fixação está vazio.",
-    "ErrorSaveDockPin": "Não foi possível salvar a fixação no dock. Verifique se a pasta de configurações permite gravação e tente novamente."
+    "ErrorSaveDockPin": "Não foi possível salvar a fixação no dock. Verifique se a pasta de configurações permite gravação e tente novamente.",
+    "NotesAddPrompt": "Adicionar uma nota rápida...",
+    "NotesCount": "{0} notas salvas",
+    "NotesEmpty": "Nenhuma nota ainda",
+    "NotesEmptyHint": "Digite acima e pressione Enter para salvar. Clique em qualquer nota para copiá-la.",
+    "NotesDeleteLast": "Excluir última",
+    "NotesClearAll": "Limpar tudo",
+    "NotesCopied": "Copiado",
+    "NotesCopyHint": "Copiar"
   },
   "telemetry": {
     "StorageFree": "{0} GiB livres",
