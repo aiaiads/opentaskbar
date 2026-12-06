@@ -92,6 +92,21 @@ impl SettingsView {
                 *change_positive = false;
                 *status = loc::t("CryptoAvailable");
             }
+            WidgetChipSpec::StockMarket {
+                price,
+                change,
+                change_positive,
+                freshness,
+                status,
+                ..
+            } if price.is_none() => {
+                sample = true;
+                *price = Some("$425.18".to_owned());
+                *change = Some("+0.84%".to_owned());
+                *change_positive = true;
+                *freshness = Some(loc::t("WidgetPreviewSampleData"));
+                *status = loc::t("CryptoAvailable");
+            }
             WidgetChipSpec::BatteryLiquid {
                 present,
                 percent,
@@ -216,6 +231,21 @@ impl SettingsView {
             {
                 sample = true;
                 "42".clone_into(value);
+            }
+            WidgetChipSpec::StockMarket {
+                price,
+                change,
+                change_positive,
+                freshness,
+                status,
+                ..
+            } if price.is_none() => {
+                sample = true;
+                *price = Some("$425.18".to_owned());
+                *change = Some("+0.84%".to_owned());
+                *change_positive = true;
+                *freshness = Some(loc::t("WidgetPreviewSampleData"));
+                *status = loc::t("CryptoAvailable");
             }
             WidgetChipSpec::Prayer {
                 available,
@@ -510,6 +540,38 @@ impl SettingsView {
                             |change| format!("{change} · {period}"),
                         ),
                     ));
+                chip(content)
+            }
+            WidgetChipSpec::StockMarket {
+                symbol,
+                price,
+                change,
+                change_positive,
+                freshness,
+                stale,
+                status,
+                ..
+            } => {
+                let title = price
+                    .as_ref()
+                    .map_or_else(|| symbol.clone(), |price| format!("{symbol} {price}"));
+                let secondary = freshness.unwrap_or_else(|| status.clone());
+                let secondary_color = if stale {
+                    crate::design::gpui_rgba(pal.warning, 0xff)
+                } else {
+                    sub
+                };
+                let mut content = vcol(0.0)
+                    .child(txt_w(13.0, gpui::FontWeight::BOLD, fg, title))
+                    .child(txt(9.0, secondary_color, secondary));
+                if let Some(change) = change {
+                    let color = if change_positive {
+                        crate::design::gpui_rgba(pal.success, 0xff)
+                    } else {
+                        crate::design::gpui_rgba(pal.danger, 0xff)
+                    };
+                    content = content.child(txt(9.0, color, change));
+                }
                 chip(content)
             }
             WidgetChipSpec::Prayer {

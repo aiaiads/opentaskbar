@@ -488,6 +488,20 @@ impl WidgetRuntime {
                     status: loc::t(display.status_key),
                 }
             }
+            "stockmarket" => {
+                let display = stock_market_display_from_shared(&self.stock_market, settings);
+                let icon = WidgetIcon::Glyph(0xE9D9);
+                WidgetChipSpec::StockMarket {
+                    icon,
+                    symbol: display.symbol,
+                    price: display.price,
+                    change: display.change,
+                    change_positive: display.change_positive,
+                    freshness: display.freshness,
+                    stale: display.stale,
+                    status: loc::t(display.status_key),
+                }
+            }
             "dayprogress" => {
                 let (day, _, _, left) = day_progress_metrics();
                 let left_suffix = loc::t_fmt("WidgetDurationHour", &[&left.to_string()]);
@@ -1064,6 +1078,16 @@ impl WidgetRuntime {
                     (None, _) => format!("{} · {}", display.pair, loc::t(display.status_key)),
                 }
             }
+            "stockmarket" => {
+                let display = stock_market_display_from_shared(&self.stock_market, settings);
+                match (display.price, display.freshness) {
+                    (Some(price), Some(freshness)) => {
+                        format!("{} · {price} · {freshness}", display.symbol)
+                    }
+                    (Some(price), None) => format!("{} · {price}", display.symbol),
+                    (None, _) => format!("{} · {}", display.symbol, loc::t(display.status_key)),
+                }
+            }
             "stats" => {
                 let history = self.stats.cpu_history.as_vec();
                 let avg = if history.is_empty() {
@@ -1348,11 +1372,10 @@ impl WidgetRuntime {
                 launch("ms-settings:bluetooth");
                 DirectClickOutcome::Handled
             }
-            "clock" | "audio" | "weather" | "currency" | "crypto" | "dayprogress" | "stats"
-            | "netspeed" | "storage" | "keyboard" | "stacks" | "groups" | "clipboard"
-            | "clipboardhistory" | "shelf" | "todo" | "quicknotes" | "filedrop" | "prayer" => {
-                DirectClickOutcome::OpenFlyout
-            }
+            "clock" | "audio" | "weather" | "currency" | "crypto" | "stockmarket"
+            | "dayprogress" | "stats" | "netspeed" | "storage" | "keyboard" | "stacks"
+            | "groups" | "clipboard" | "clipboardhistory" | "shelf" | "todo" | "quicknotes"
+            | "filedrop" | "prayer" => DirectClickOutcome::OpenFlyout,
             _ => DirectClickOutcome::Handled,
         }
     }
@@ -1434,6 +1457,26 @@ impl WidgetRuntime {
                     &settings.crypto_quote(),
                     settings.crypto_refresh_minutes(),
                     settings.crypto_period_hours(),
+                    true,
+                );
+                true
+            }
+            "stockmarket" => {
+                let symbol = settings.stock_market_symbol();
+                let default_period = settings.stock_market_period();
+                let period = self.stock_market.lock().map_or(default_period, |cache| {
+                    if cache.symbol == symbol {
+                        cache.period
+                    } else {
+                        default_period
+                    }
+                });
+                telemetry::refresh_stock_market(
+                    &self.stock_market,
+                    &symbol,
+                    settings.stock_market_credential_revision(),
+                    settings.stock_market_refresh_minutes(),
+                    period,
                     true,
                 );
                 true

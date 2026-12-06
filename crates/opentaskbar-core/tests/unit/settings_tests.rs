@@ -1694,6 +1694,34 @@ fn crypto_settings_validate_watchlist_quote_refresh_and_period() {
 }
 
 #[test]
+fn stock_market_settings_normalize_values_and_track_credential_changes() {
+    let mut settings = DockSettings::default();
+    assert_eq!(settings.stock_market_symbol(), "MSFT");
+    assert_eq!(settings.stock_market_exchange(), "NASDAQ");
+    assert_eq!(settings.stock_market_refresh_minutes(), 15);
+    assert_eq!(settings.stock_market_period(), StockMarketPeriod::Day);
+    assert_eq!(settings.stock_market_credential_revision(), 0);
+
+    settings.set_stock_market_symbol(" brk.b ".to_owned());
+    settings.set_stock_market_exchange("nyse arca".to_owned());
+    settings.set_stock_market_refresh_minutes(30);
+    settings.set_stock_market_period(StockMarketPeriod::Year);
+    settings.mark_stock_market_credentials_changed();
+    assert_eq!(settings.stock_market_symbol(), "BRK.B");
+    assert_eq!(settings.stock_market_exchange(), "NYSE ARCA");
+    assert_eq!(settings.stock_market_refresh_minutes(), 30);
+    assert_eq!(settings.stock_market_period(), StockMarketPeriod::Year);
+    assert_eq!(settings.stock_market_credential_revision(), 1);
+
+    settings.set_stock_market_symbol("BRK/B".to_owned());
+    settings.set_stock_market_exchange("OTC".to_owned());
+    settings.set_stock_market_refresh_minutes(1);
+    assert_eq!(settings.stock_market_symbol(), "BRK.B");
+    assert_eq!(settings.stock_market_exchange(), "NASDAQ");
+    assert_eq!(settings.stock_market_refresh_minutes(), 15);
+}
+
+#[test]
 fn detect_hotkey_conflicts_catches_collisions_across_all_six_slots() {
     let mut settings = DockSettings::default();
     assert_eq!(

@@ -229,6 +229,7 @@ const REL_AI_USAGE: u64 = 1 << 8;
 const REL_PRAYER: u64 = 1 << 9;
 const REL_CURRENCY: u64 = 1 << 10;
 const REL_CRYPTO: u64 = 1 << 11;
+const REL_STOCK_MARKET: u64 = 1 << 12;
 
 impl WidgetRuntime {
     /// Monotonic seconds on the media timeline clock.
@@ -575,6 +576,7 @@ impl WidgetRuntime {
             (REL_PRAYER, "prayer"),
             (REL_CURRENCY, "currency"),
             (REL_CRYPTO, "crypto"),
+            (REL_STOCK_MARKET, "stockmarket"),
         ] {
             if settings.is_widget_enabled(id) {
                 mask |= bit;
@@ -642,6 +644,13 @@ impl WidgetRuntime {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             telemetry::clear_crypto_cache(&mut cache);
+        }
+        if released & REL_STOCK_MARKET != 0 {
+            let mut cache = self
+                .stock_market
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            telemetry::clear_stock_market_cache(&mut cache);
         }
         if released & REL_BLUETOOTH_BATTERY != 0 {
             *self
@@ -1048,6 +1057,25 @@ impl WidgetRuntime {
                 &settings.crypto_quote(),
                 settings.crypto_refresh_minutes(),
                 settings.crypto_period_hours(),
+                false,
+            );
+        }
+        if settings.is_widget_enabled("stockmarket") {
+            let symbol = settings.stock_market_symbol();
+            let default_period = settings.stock_market_period();
+            let period = self.stock_market.lock().map_or(default_period, |cache| {
+                if cache.symbol == symbol {
+                    cache.period
+                } else {
+                    default_period
+                }
+            });
+            telemetry::refresh_stock_market(
+                &self.stock_market,
+                &symbol,
+                settings.stock_market_credential_revision(),
+                settings.stock_market_refresh_minutes(),
+                period,
                 false,
             );
         }

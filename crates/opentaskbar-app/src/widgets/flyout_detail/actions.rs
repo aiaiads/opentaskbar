@@ -1318,6 +1318,62 @@ impl WidgetRuntime {
                     );
                 }
             }
+            "stockmarket" => {
+                let display = stock_market_flyout_display_from_shared(&self.stock_market, settings);
+                let init = Self::stock_market_spec(&display, is_dark);
+                let cache = Arc::clone(&self.stock_market);
+                let mut settings_changed = false;
+                show_live!("stockmarket", init, |event| match event {
+                    LiveEvent::Click(action_id @ 10..=13) => {
+                        let period = match action_id {
+                            10 => opentaskbar_core::settings::StockMarketPeriod::Day,
+                            11 => opentaskbar_core::settings::StockMarketPeriod::Week,
+                            12 => opentaskbar_core::settings::StockMarketPeriod::Month,
+                            _ => opentaskbar_core::settings::StockMarketPeriod::Year,
+                        };
+                        if settings.stock_market_period() != period {
+                            settings.set_stock_market_period(period);
+                            settings_changed = true;
+                        }
+                        telemetry::refresh_stock_market(
+                            &cache,
+                            &settings.stock_market_symbol(),
+                            settings.stock_market_credential_revision(),
+                            settings.stock_market_refresh_minutes(),
+                            period,
+                            true,
+                        );
+                        LiveOutcome::Update(Self::stock_market_spec(
+                            &stock_market_flyout_display_from_shared(&cache, settings),
+                            is_dark,
+                        ))
+                    }
+                    LiveEvent::Click(1) => {
+                        let period = settings.stock_market_period();
+                        telemetry::refresh_stock_market(
+                            &cache,
+                            &settings.stock_market_symbol(),
+                            settings.stock_market_credential_revision(),
+                            settings.stock_market_refresh_minutes(),
+                            period,
+                            true,
+                        );
+                        LiveOutcome::Update(Self::stock_market_spec(
+                            &stock_market_flyout_display_from_shared(&cache, settings),
+                            is_dark,
+                        ))
+                    }
+                    LiveEvent::Update => LiveOutcome::Update(Self::stock_market_spec(
+                        &stock_market_flyout_display_from_shared(&cache, settings),
+                        is_dark,
+                    )),
+                    _ => LiveOutcome::Update(Self::stock_market_spec(
+                        &stock_market_flyout_display_from_shared(&cache, settings),
+                        is_dark,
+                    )),
+                });
+                return Self::flyout_settings_changed("stockmarket", settings_changed);
+            }
             // `NetSpeedWidget`: live throughput + 6-stream speed test with cancel/retry/restart.
             "netspeed" => {
                 let build = |runtime: &Self| {

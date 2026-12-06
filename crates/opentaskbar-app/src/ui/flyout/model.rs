@@ -636,6 +636,11 @@ pub enum FlyoutBlock {
         points: Vec<Option<f32>>,
         accent: Rgb,
     },
+    /// OHLC candle chart. Each point is `(open, high, low, close)`.
+    CandlestickChart {
+        label: String,
+        candles: Vec<(f32, f32, f32, f32)>,
+    },
     /// Cover art / country flag. `pixels` (premultiplied BGRA, e.g. SMTC artwork) wins over
     /// `path`; `glyph` is a Segoe Fluent Icons code point used when neither can be drawn.
     /// `size_dips` is the square size; `centered` places it in the middle of the content width.

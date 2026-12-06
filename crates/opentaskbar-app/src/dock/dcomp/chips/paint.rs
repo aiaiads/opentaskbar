@@ -1144,6 +1144,56 @@ impl DcompEngine {
                         &secondary_brush,
                     );
                 }
+                WidgetChipSpec::StockMarket {
+                    icon,
+                    symbol,
+                    price,
+                    freshness,
+                    stale,
+                    status,
+                    ..
+                } => {
+                    draw_card(border_rgb)?;
+                    draw_chip_icon(
+                        self,
+                        &self.d2d_factory,
+                        dc,
+                        icon,
+                        16.0,
+                        cy,
+                        14.0,
+                        pal.text_primary,
+                    )?;
+                    let primary = price
+                        .as_ref()
+                        .map_or_else(|| symbol.clone(), |price| format!("{symbol} {price}"));
+                    draw_text(
+                        &primary,
+                        &fmt_13_b_l,
+                        rect(31.0, (cy - 13.0).max(1.0), width_dips - 5.0, cy + 1.0),
+                        &p_brush,
+                    );
+                    let secondary = if *stale {
+                        status.clone()
+                    } else {
+                        freshness.clone().unwrap_or_else(|| status.clone())
+                    };
+                    let color = if *stale {
+                        pal.warning
+                    } else {
+                        pal.text_secondary
+                    };
+                    let secondary_brush = dc.CreateSolidColorBrush(
+                        &color_rgba(color.0, color.1, color.2, 0.98),
+                        None,
+                    )?;
+                    draw_text(
+                        &secondary,
+                        &fmt_10_l,
+                        rect(31.0, cy, width_dips - 5.0, height_dips - 2.0),
+                        &secondary_brush,
+                    );
+                }
                 WidgetChipSpec::DayProgress {
                     ratio,
                     percent,

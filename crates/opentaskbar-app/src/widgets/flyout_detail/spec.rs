@@ -4,6 +4,119 @@ use crate::dock::dynamic_island::{SkyTime, SurfaceAtmosphere};
 use crate::widgets::*;
 
 impl WidgetRuntime {
+    pub(crate) fn stock_market_spec(display: &StockMarketDisplay, is_dark: bool) -> FlyoutSpec {
+        let pal = design::palette(is_dark);
+        let mut blocks = vec![
+            FlyoutBlock::HeroHeader {
+                glyph: 0xe9d9,
+                glyph_color: pal.widget_accent,
+                title: loc::t("WidgetStockMarket"),
+                subtitle: Some(format!(
+                    "{} · {} · {}",
+                    display.symbol,
+                    display.exchange,
+                    display
+                        .freshness
+                        .clone()
+                        .unwrap_or_else(|| loc::t(display.status_key))
+                )),
+                right_value: display.price.clone(),
+            },
+            FlyoutBlock::ButtonBar(vec![
+                (
+                    10,
+                    "1D".to_owned(),
+                    display.period == opentaskbar_core::settings::StockMarketPeriod::Day,
+                ),
+                (
+                    11,
+                    "7D".to_owned(),
+                    display.period == opentaskbar_core::settings::StockMarketPeriod::Week,
+                ),
+                (
+                    12,
+                    "1M".to_owned(),
+                    display.period == opentaskbar_core::settings::StockMarketPeriod::Month,
+                ),
+                (
+                    13,
+                    "1Y".to_owned(),
+                    display.period == opentaskbar_core::settings::StockMarketPeriod::Year,
+                ),
+            ]),
+        ];
+        let candles = display
+            .candles
+            .iter()
+            .filter_map(|candle| {
+                let values = (
+                    candle.open as f32,
+                    candle.high as f32,
+                    candle.low as f32,
+                    candle.close as f32,
+                );
+                [values.0, values.1, values.2, values.3]
+                    .into_iter()
+                    .all(f32::is_finite)
+                    .then_some(values)
+            })
+            .collect::<Vec<_>>();
+        if candles.is_empty() {
+            blocks.push(FlyoutBlock::Note(loc::t("CryptoUnavailable")));
+        } else {
+            blocks.push(FlyoutBlock::CandlestickChart {
+                label: loc::t("CryptoHistory"),
+                candles,
+            });
+        }
+        if let Some(price) = &display.price {
+            blocks.push(FlyoutBlock::StatRow {
+                label: loc::t("StockMarketSmartMid"),
+                value: display
+                    .smart_mid_source_time
+                    .as_ref()
+                    .map_or_else(|| price.clone(), |time| format!("{price} · {time}")),
+            });
+        }
+        if let Some(price) = &display.last_trade {
+            blocks.push(FlyoutBlock::StatRow {
+                label: loc::t("StockMarketLastTrade"),
+                value: display
+                    .last_trade_source_time
+                    .as_ref()
+                    .map_or_else(|| price.clone(), |time| format!("{price} · {time}")),
+            });
+        }
+        if let Some(price) = &display.previous_close {
+            blocks.push(FlyoutBlock::StatRow {
+                label: loc::t("StockMarketPreviousClose"),
+                value: price.clone(),
+            });
+        }
+        if let Some(change) = &display.change {
+            blocks.push(FlyoutBlock::StatRow {
+                label: loc::t("CurrencyChange"),
+                value: change.clone(),
+            });
+        }
+        blocks.push(FlyoutBlock::StatRow {
+            label: loc::t("WidgetDetailStatus"),
+            value: loc::t(display.status_key),
+        });
+        blocks.push(FlyoutBlock::ButtonBar(vec![(
+            1,
+            loc::t("AiUsageRefresh"),
+            false,
+        )]));
+        FlyoutSpec {
+            atmosphere: None,
+            title: String::new(),
+            subtitle: None,
+            width_dips: 440.0,
+            blocks,
+        }
+    }
+
     pub(crate) fn crypto_spec(display: &CryptoDisplay, is_dark: bool) -> FlyoutSpec {
         let pal = design::palette(is_dark);
         let trend_color = if display.change_positive {

@@ -2227,6 +2227,66 @@ impl FlyoutState<'_> {
                         }
                         y += s(80.0);
                     }
+                    FlyoutBlock::CandlestickChart { label, candles } => {
+                        d2d.draw_text(
+                            label,
+                            d2d_rect(pad_f, yf, pad_f + content_wf, yf + sf(16.0)),
+                            sf(12.0),
+                            DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                            TextAlign::Left,
+                            text_fg,
+                            false,
+                        );
+                        let plot_top = yf + sf(18.0);
+                        let plot_h = sf(42.0);
+                        let plot_bot = plot_top + plot_h;
+                        d2d.draw_line(pad_f, plot_bot, pad_f + content_wf, plot_bot, sep_col, 1.0);
+                        if !candles.is_empty() {
+                            let min = candles
+                                .iter()
+                                .map(|(_, _, low, _)| *low)
+                                .fold(f32::INFINITY, f32::min);
+                            let max = candles
+                                .iter()
+                                .map(|(_, high, _, _)| *high)
+                                .fold(f32::NEG_INFINITY, f32::max);
+                            if min.is_finite() && max.is_finite() {
+                                let span = (max - min).max(f32::EPSILON);
+                                let y_at = |value: f32| {
+                                    plot_bot - ((value - min) / span).clamp(0.0, 1.0) * plot_h
+                                };
+                                let slot = content_wf / candles.len() as f32;
+                                let body_w = (slot * 0.58).clamp(sf(2.0), sf(8.0));
+                                for (index, (open, high, low, close)) in candles.iter().enumerate()
+                                {
+                                    let rising = close >= open;
+                                    let color = if rising { pal.success } else { pal.danger };
+                                    let brush = d2d_rgba(color, 1.0);
+                                    let center = pad_f + (index as f32 + 0.5) * slot;
+                                    d2d.draw_line(
+                                        center,
+                                        y_at(*high),
+                                        center,
+                                        y_at(*low),
+                                        brush,
+                                        sf(1.0),
+                                    );
+                                    let body_top = y_at((*open).max(*close));
+                                    let body_bottom = y_at((*open).min(*close));
+                                    let body_bottom = body_bottom.max(body_top + sf(1.5));
+                                    d2d.fill_rrect(
+                                        center - body_w * 0.5,
+                                        body_top,
+                                        center + body_w * 0.5,
+                                        body_bottom,
+                                        body_w * 0.22,
+                                        brush,
+                                    );
+                                }
+                            }
+                        }
+                        y += s(80.0);
+                    }
                     FlyoutBlock::Image {
                         glyph,
                         path,
