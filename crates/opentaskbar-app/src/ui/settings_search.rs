@@ -505,6 +505,13 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
         ),
         (
             "netspeed",
+            "NetSpeedPerAppUsage",
+            "WidgetNetSpeed",
+            "",
+            "net speed network internet apps usage per app process bandwidth",
+        ),
+        (
+            "netspeed",
             "NetSpeedTestServer",
             "WidgetNetSpeed",
             "",

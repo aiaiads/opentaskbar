@@ -154,6 +154,7 @@ mod flyout_detail;
 mod format;
 mod island;
 mod model;
+mod net_monitor_client;
 mod runtime;
 
 pub use self::chips::*;
@@ -161,6 +162,7 @@ pub use self::flyout_detail::*;
 pub use self::format::*;
 pub use self::island::*;
 pub use self::model::*;
+pub use self::net_monitor_client::*;
 pub use self::runtime::*;
 pub use self::widget_screenshot::on_click_screenshot;
 

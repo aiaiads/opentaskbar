@@ -427,8 +427,9 @@ impl WidgetRuntime {
                         Some(Instant::now() + std::time::Duration::from_secs(30 * 60));
                 }
             }
-            // `NetSpeedWidget`: live throughput, session totals and the speed test.
+            // `NetSpeedWidget`: live throughput, per-app list and the speed test.
             "netspeed" => {
+                let per_app = setting_bool(settings, NET_SPEED_PER_APP_SETTING, false);
                 // The speed-test section starts folded each time the flyout opens.
                 let panel = std::cell::Cell::new(speedtest::SpeedTestPanel::default());
                 // A test asked for while an automatic choice still ranks the servers
@@ -487,12 +488,28 @@ impl WidgetRuntime {
                         pins::launch("ms-settings:network".to_owned());
                         LiveOutcome::Close
                     }
+                    LiveEvent::Click(id @ (NET_APPS_NOW_ID | NET_APPS_LAST_HOUR_ID)) => {
+                        self.net_monitor.set_window(if id == NET_APPS_NOW_ID {
+                            telemetry::TrafficWindow::Now
+                        } else {
+                            telemetry::TrafficWindow::LastHour
+                        });
+                        LiveOutcome::Update(build(self, settings))
+                    }
+                    LiveEvent::Click(NET_APPS_ENABLE_ID) => {
+                        self.net_monitor.enable(Instant::now());
+                        LiveOutcome::Update(build(self, settings))
+                    }
                     _ => {
+                        let now = Instant::now();
                         // The widget tick waits while this flyout is open.
                         self.sample_net_speed();
                         self.speedtest.poll();
                         if self.speedtest_servers.poll() && waiting.get() {
                             start(self, settings);
+                        }
+                        if per_app {
+                            self.net_monitor.poll(now);
                         }
                         refresh_chip(&self.chip_spec("netspeed", settings, is_dark));
                         LiveOutcome::Update(build(self, settings))

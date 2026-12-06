@@ -212,6 +212,8 @@ pub struct WidgetRuntime {
     pub(crate) system_info_open: bool,
     /// Read the first time the section is unfolded; it does not change while running.
     pub(crate) system_info: Option<super::system_info::SystemInfo>,
+    /// Per-application traffic from the optional elevated network monitor.
+    pub(crate) net_monitor: NetMonitorClient,
     /// Shared hover intent coordinator (WS-D calls the pub API from its mouse handlers).
     pub hover: WidgetHoverCoordinator,
     pub(crate) night_light_on: bool,
@@ -350,6 +352,7 @@ impl WidgetRuntime {
             sticky_notes: super::sticky_notes::NoteService::default(),
             system_info_open: false,
             system_info: None,
+            net_monitor: NetMonitorClient::default(),
             hover: WidgetHoverCoordinator::new(),
             night_light_on: telemetry::read_night_light().unwrap_or(false),
             wifi_on: false,

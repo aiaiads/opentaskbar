@@ -586,6 +586,7 @@ pub fn block_height_px_for_width(block: &FlyoutBlock, dpi: f32, content_w: i32) 
         FlyoutBlock::Separator => s(14.0),
         FlyoutBlock::Note(text) => note_height_px(text, dpi, content_w),
         FlyoutBlock::InfoRow { value, .. } => info_row_height_px(value, dpi, content_w),
+        FlyoutBlock::BlankRows(rows) => s(30.0) * *rows as i32,
     }
 }
 
@@ -1008,6 +1009,7 @@ pub fn layout_flyout(spec: &FlyoutSpec, width_px: i32, dpi: f32) -> (i32, i32, V
             FlyoutBlock::InfoRow { value, .. } => {
                 y += info_row_height_px(value, dpi, content_w);
             }
+            FlyoutBlock::BlankRows(rows) => y += s(30.0) * *rows as i32,
         }
     }
     // A trailing button bar sits on the outer padding, so drop its inter-block gap

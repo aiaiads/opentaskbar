@@ -663,6 +663,9 @@ pub enum FlyoutBlock {
         label: String,
         value: String,
     },
+    /// Empty space as tall as this many `GlyphStatRow`s, so a list whose
+    /// row count changes keeps the blocks below it in place.
+    BlankRows(usize),
 }
 
 #[derive(Clone, Debug, PartialEq)]
