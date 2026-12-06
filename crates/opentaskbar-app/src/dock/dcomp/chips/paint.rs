@@ -4271,6 +4271,282 @@ pub(crate) fn draw_finance_header_motif(
     Ok(())
 }
 
+/// Bespoke radar motif for the Site Uptime Monitor atmosphere, shared by the chip
+/// halo and the flyout hero: concentric ping rings + a steady heartbeat waveform
+/// (`AllUp`), an oscillating warning ring (`Degraded`), an alert beacon with a broken
+/// pulse (`Down`) or a quiet standby ring (`Idle`).
+unsafe fn draw_uptime_radar_motif(
+    dc: &windows::Win32::Graphics::Direct2D::ID2D1RenderTarget,
+    cx: f32,
+    cy: f32,
+    mood: crate::widgets::telemetry::UptimeMood,
+    is_dark: bool,
+    body_a: f32,
+) -> Result<()> {
+    use crate::widgets::telemetry::UptimeMood;
+    // SAFETY: every brush is created from and dies on the caller's live render target.
+    unsafe {
+        let color = mood.status_color(is_dark);
+        let brush =
+            |alpha: f32| -> Result<windows::Win32::Graphics::Direct2D::ID2D1SolidColorBrush> {
+                dc.CreateSolidColorBrush(&color_rgba(color.0, color.1, color.2, alpha), None)
+            };
+        let ring = |r: f32, alpha: f32, width: f32| -> Result<()> {
+            dc.DrawEllipse(
+                &D2D1_ELLIPSE {
+                    point: Vector2 { X: cx, Y: cy - 0.8 },
+                    radiusX: r,
+                    radiusY: r,
+                },
+                &brush(alpha)?,
+                width,
+                None,
+            );
+            Ok(())
+        };
+        let dot = |r: f32, alpha: f32| -> Result<()> {
+            dc.FillEllipse(
+                &D2D1_ELLIPSE {
+                    point: Vector2 { X: cx, Y: cy - 0.8 },
+                    radiusX: r,
+                    radiusY: r,
+                },
+                &brush(alpha)?,
+            );
+            Ok(())
+        };
+        // Heartbeat pulse waveform along the bottom of the 22 DIP motif box.
+        let pulse = |points: &[(f32, f32)], alpha: f32| -> Result<()> {
+            let ink = brush(alpha)?;
+            for pair in points.windows(2) {
+                dc.DrawLine(
+                    Vector2 {
+                        X: cx + pair[0].0,
+                        Y: cy + 6.2 + pair[0].1,
+                    },
+                    Vector2 {
+                        X: cx + pair[1].0,
+                        Y: cy + 6.2 + pair[1].1,
+                    },
+                    &ink,
+                    0.9,
+                    None,
+                );
+            }
+            Ok(())
+        };
+        match mood {
+            UptimeMood::AllUp => {
+                // Concentric radar ping rings, fading outward.
+                ring(2.6, body_a * 0.95, 0.9)?;
+                ring(5.2, body_a * 0.55, 0.8)?;
+                ring(7.8, body_a * 0.30, 0.75)?;
+                dot(1.5, body_a)?;
+                // Steady heartbeat: baseline with a sharp QRS spike.
+                pulse(
+                    &[
+                        (-7.8, 0.0),
+                        (-4.2, 0.0),
+                        (-3.2, -1.2),
+                        (-2.2, 0.0),
+                        (-1.4, 0.0),
+                        (-0.5, -3.4),
+                        (0.6, 2.2),
+                        (1.4, 0.0),
+                        (4.2, 0.0),
+                        (7.8, 0.0),
+                    ],
+                    body_a * 0.85,
+                )?;
+            }
+            UptimeMood::Degraded => {
+                // Oscillating warning radar: two offset rings + a latency spike.
+                ring(7.6, body_a * 0.32, 0.8)?;
+                ring(4.6, body_a * 0.72, 0.9)?;
+                dot(1.4, body_a * 0.95)?;
+                pulse(
+                    &[
+                        (-6.8, 0.0),
+                        (-3.6, 0.0),
+                        (-1.8, -2.6),
+                        (0.2, 1.6),
+                        (2.4, 0.0),
+                        (6.8, 0.0),
+                    ],
+                    body_a * 0.6,
+                )?;
+            }
+            UptimeMood::Down => {
+                // Alert beacon: hollow warning triangle + exclamation mark.
+                let tri = &brush(body_a * 0.9)?;
+                for (ax, ay, bx, by) in [
+                    (0.0, -6.4, 5.6, 3.6),
+                    (5.6, 3.6, -5.6, 3.6),
+                    (-5.6, 3.6, 0.0, -6.4),
+                ] {
+                    dc.DrawLine(
+                        Vector2 {
+                            X: cx + ax,
+                            Y: cy - 0.8 + ay,
+                        },
+                        Vector2 {
+                            X: cx + bx,
+                            Y: cy - 0.8 + by,
+                        },
+                        tri,
+                        1.0,
+                        None,
+                    );
+                }
+                let mark = &brush(body_a)?;
+                dc.DrawLine(
+                    Vector2 { X: cx, Y: cy - 1.6 },
+                    Vector2 { X: cx, Y: cy + 0.9 },
+                    mark,
+                    1.1,
+                    None,
+                );
+                dc.FillEllipse(
+                    &D2D1_ELLIPSE {
+                        point: Vector2 { X: cx, Y: cy + 2.3 },
+                        radiusX: 0.65,
+                        radiusY: 0.65,
+                    },
+                    mark,
+                );
+                // Broken pulse: the waveform splits around the beacon.
+                pulse(
+                    &[(-7.8, 0.0), (-6.0, 0.0), (-4.8, -2.8), (-3.6, 0.8)],
+                    body_a * 0.55,
+                )?;
+                pulse(
+                    &[(3.6, 0.8), (4.8, -2.8), (6.0, 0.0), (7.8, 0.0)],
+                    body_a * 0.55,
+                )?;
+            }
+            UptimeMood::Idle => {
+                // Quiet charcoal-teal standby: dim hollow ring + faint core.
+                ring(4.8, body_a * 0.42, 0.8)?;
+                dot(1.1, body_a * 0.5)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Faceted color droplet / eyedropper prism ring motif for the Color Picker
+/// atmosphere, tinted with the exact picked `rgb`.
+unsafe fn draw_color_swatch_motif(
+    factory: &ID2D1Factory1,
+    dc: &windows::Win32::Graphics::Direct2D::ID2D1RenderTarget,
+    cx: f32,
+    cy: f32,
+    rgb: Rgb,
+    body_a: f32,
+) -> Result<()> {
+    use windows::Win32::Graphics::Direct2D::Common::{
+        D2D1_BEZIER_SEGMENT, D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_END_CLOSED,
+    };
+    // SAFETY: geometry and brushes live only for the duration of this draw call.
+    unsafe {
+        // Prism ring around the droplet, tinted with the exact picked color.
+        let ring_ink =
+            dc.CreateSolidColorBrush(&color_rgba(rgb.0, rgb.1, rgb.2, body_a * 0.55), None)?;
+        dc.DrawEllipse(
+            &D2D1_ELLIPSE {
+                point: Vector2 { X: cx, Y: cy - 0.4 },
+                radiusX: 7.9,
+                radiusY: 7.9,
+            },
+            &ring_ink,
+            0.8,
+            None,
+        );
+        // Faceted droplet silhouette (top tip at cy - 7, bulge centered at cy + 2.4).
+        let pt = |x: f32, y: f32| Vector2 {
+            X: cx + x,
+            Y: cy - 0.4 + y,
+        };
+        let droplet: windows::Win32::Graphics::Direct2D::ID2D1PathGeometry =
+            factory.CreatePathGeometry()?.into();
+        let sink = droplet.Open()?;
+        sink.BeginFigure(pt(0.0, -6.6), D2D1_FIGURE_BEGIN_FILLED);
+        sink.AddBezier(&D2D1_BEZIER_SEGMENT {
+            point1: pt(-3.4, -3.4),
+            point2: pt(-4.7, -0.2),
+            point3: pt(-4.7, 1.8),
+        });
+        sink.AddBezier(&D2D1_BEZIER_SEGMENT {
+            point1: pt(-4.7, 4.9),
+            point2: pt(-2.6, 6.6),
+            point3: pt(0.0, 6.6),
+        });
+        sink.AddBezier(&D2D1_BEZIER_SEGMENT {
+            point1: pt(2.6, 6.6),
+            point2: pt(4.7, 4.9),
+            point3: pt(4.7, 1.8),
+        });
+        sink.AddBezier(&D2D1_BEZIER_SEGMENT {
+            point1: pt(4.7, -0.2),
+            point2: pt(3.4, -3.4),
+            point3: pt(0.0, -6.6),
+        });
+        sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+        sink.Close()?;
+        // Luminous top-lit fill: a lightened picked hue near the droplet's shoulder
+        // deepening toward the exact picked color at the bottom.
+        let shade = |a: Rgb, b: Rgb, t: f32| -> Rgb {
+            (
+                (f32::from(a.0) + (f32::from(b.0) - f32::from(a.0)) * t).round() as u8,
+                (f32::from(a.1) + (f32::from(b.1) - f32::from(a.1)) * t).round() as u8,
+                (f32::from(a.2) + (f32::from(b.2) - f32::from(a.2)) * t).round() as u8,
+            )
+        };
+        let light = shade(rgb, (255, 255, 255), 0.45);
+        let deep = shade(rgb, (0, 0, 0), 0.28);
+        let stops = [
+            windows::Win32::Graphics::Direct2D::Common::D2D1_GRADIENT_STOP {
+                position: 0.0,
+                color: color_rgba(light.0, light.1, light.2, body_a),
+            },
+            windows::Win32::Graphics::Direct2D::Common::D2D1_GRADIENT_STOP {
+                position: 0.62,
+                color: color_rgba(rgb.0, rgb.1, rgb.2, body_a * 0.95),
+            },
+            windows::Win32::Graphics::Direct2D::Common::D2D1_GRADIENT_STOP {
+                position: 1.0,
+                color: color_rgba(deep.0, deep.1, deep.2, body_a * 0.9),
+            },
+        ];
+        let collection = dc.CreateGradientStopCollection(
+            &stops,
+            windows::Win32::Graphics::Direct2D::D2D1_GAMMA_2_2,
+            D2D1_EXTEND_MODE_CLAMP,
+        )?;
+        let fill = dc.CreateLinearGradientBrush(
+            &windows::Win32::Graphics::Direct2D::D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+                startPoint: pt(0.0, -6.6),
+                endPoint: pt(0.0, 6.6),
+            },
+            None,
+            &collection,
+        )?;
+        dc.FillGeometry(&droplet, &fill, None);
+        // Specular facet highlight near the droplet's shoulder.
+        let specular =
+            dc.CreateSolidColorBrush(&color_rgba(0xff, 0xff, 0xff, body_a * 0.55), None)?;
+        dc.FillEllipse(
+            &D2D1_ELLIPSE {
+                point: pt(-1.7, 1.1),
+                radiusX: 1.15,
+                radiusY: 1.55,
+            },
+            &specular,
+        );
+        Ok(())
+    }
+}
+
 /// A static 22 DIP halo and weather, celestial, or reactive built-in silhouette,
 /// shared by chips and flyout heroes.
 #[allow(clippy::too_many_arguments)]
@@ -4432,6 +4708,14 @@ pub(crate) unsafe fn draw_atmosphere_motif_with_progress(
                 );
             }
             SurfaceAtmosphere::Finance { .. } => return Ok(()),
+            SurfaceAtmosphere::Uptime(mood) => {
+                draw_uptime_radar_motif(dc, cx, cy, mood, is_dark, body_a)?;
+                return Ok(());
+            }
+            SurfaceAtmosphere::ColorSwatch { rgb } => {
+                draw_color_swatch_motif(factory, dc, cx, cy, rgb, body_a)?;
+                return Ok(());
+            }
             SurfaceAtmosphere::Prayer(period) => period,
             SurfaceAtmosphere::Developer(kind) => {
                 return draw_developer_motif(dc, cx, cy, kind, pal, is_dark, body_a);

@@ -463,6 +463,8 @@ pub const WIDGET_GLYPHS: &[(&str, &str)] = &[
     ("social_youtube", "\u{E714}"),
     ("stickynotes", "\u{E70F}"),
     ("markets", "\u{EB05}"),
+    ("uptime", "\u{E95E}"),
+    ("colorpicker", "\u{EF3C}"),
 ];
 pub const AI_USAGE_GLYPH: &str = "\u{E99A}";
 pub const DEVELOPER_WIDGET_GLYPH: &str = "\u{E943}";

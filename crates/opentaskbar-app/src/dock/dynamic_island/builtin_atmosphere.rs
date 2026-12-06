@@ -303,7 +303,9 @@ impl SurfaceAtmosphere {
             | SurfaceAtmosphere::Developer(_)
             | SurfaceAtmosphere::Finance { .. }
             | SurfaceAtmosphere::Analytics(_)
-            | SurfaceAtmosphere::Market(_) => return None,
+            | SurfaceAtmosphere::Market(_)
+            | SurfaceAtmosphere::Uptime(_)
+            | SurfaceAtmosphere::ColorSwatch { .. } => return None,
         })
     }
 

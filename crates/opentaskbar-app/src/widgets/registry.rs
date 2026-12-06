@@ -347,6 +347,17 @@ pub const BUILTINS: &[WidgetDescriptor] = &[
         HardwareNeed::None,
         ShrinkPriority::Normal,
     ),
+    catalog_wd(
+        "uptime",
+        "Site Uptime",
+        "WidgetUptime",
+        "System & Hardware",
+        104.0,
+        true,
+        true,
+        HardwareNeed::Network,
+        ShrinkPriority::Normal,
+    ),
     // AI Quotas
     catalog_wd(
         "aiusage_claude",
@@ -703,6 +714,17 @@ pub const BUILTINS: &[WidgetDescriptor] = &[
         HardwareNeed::None,
         ShrinkPriority::Normal,
     ),
+    catalog_wd(
+        "colorpicker",
+        "Color Picker",
+        "WidgetColorPicker",
+        "Productivity",
+        112.0,
+        true,
+        false,
+        HardwareNeed::None,
+        ShrinkPriority::Normal,
+    ),
     super::widget_screenshot::SCREENSHOT_WIDGET_DESC,
     catalog_wd(
         "quicknotes",
@@ -1006,6 +1028,7 @@ pub fn widget_has_inline_settings(id: &str) -> bool {
                 | "crypto"
                 | "social_youtube"
                 | "markets"
+                | "uptime"
         )
 }
 

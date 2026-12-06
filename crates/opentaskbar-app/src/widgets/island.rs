@@ -2291,6 +2291,73 @@ impl WidgetRuntime {
                     )
                 }
             }
+            "uptime" => {
+                let snapshot = self
+                    .uptime
+                    .lock()
+                    .map(|g| g.snapshot.clone())
+                    .unwrap_or_default();
+                let mood = snapshot.mood();
+                let headline = if snapshot.endpoints.is_empty() {
+                    loc::t("UptimeIdleHint")
+                } else {
+                    format!("{}/{}", snapshot.healthy_count(), snapshot.endpoints.len())
+                };
+                let mut rows: Vec<IslandDetailRow> = snapshot
+                    .endpoints
+                    .iter()
+                    .take(4)
+                    .map(|endpoint| {
+                        row(
+                            endpoint.host.clone(),
+                            uptime::uptime_endpoint_latency(endpoint),
+                            None,
+                        )
+                    })
+                    .collect();
+                if rows.is_empty() {
+                    rows.push(row(loc::t("WidgetUptime"), loc::t("UptimeIdleHint"), None));
+                }
+                make_spec(
+                    headline,
+                    uptime::uptime_hero_title(mood, &snapshot),
+                    rows,
+                    vec![act("check_now", loc::t("UptimeCheckNow"), true)],
+                )
+            }
+            "colorpicker" => {
+                let colors = self
+                    .colorpicker
+                    .lock()
+                    .map(|g| g.clone())
+                    .unwrap_or_default();
+                let active = colorpicker::active_color(&colors);
+                let mut rows: Vec<IslandDetailRow> = colors
+                    .iter()
+                    .take(4)
+                    .map(|rgb| {
+                        row(
+                            color_math::format_color_hex(*rgb),
+                            color_math::format_color_rgb(*rgb),
+                            None,
+                        )
+                    })
+                    .collect();
+                if rows.is_empty() {
+                    rows.push(row(
+                        loc::t("WidgetColorPicker"),
+                        loc::t("EyedropperNoColors"),
+                        None,
+                    ));
+                }
+                make_spec(
+                    active
+                        .map_or_else(|| loc::t("WidgetColorPicker"), color_math::format_color_hex),
+                    loc::t("EyedropperRecent"),
+                    rows,
+                    vec![act("pick_color", loc::t("EyedropperPick"), true)],
+                )
+            }
             _ => make_spec(
                 title.clone(),
                 loc::t("WidgetDetails"),
@@ -2364,6 +2431,17 @@ impl WidgetRuntime {
             };
         }
         match (id, action_id) {
+            ("uptime", "check_now") => {
+                let urls = telemetry::sanitize_uptime_urls(&settings.uptime_urls);
+                telemetry::poll_uptime(&self.uptime, &urls, true);
+                true
+            }
+            ("colorpicker", "pick_color") => {
+                if let Some(rgb) = colorpicker::sample_pixel_under_cursor() {
+                    colorpicker::record_picked_color(&self.colorpicker, rgb);
+                }
+                true
+            }
             ("prayer", "refresh") => {
                 if settings.prayer_location().is_some() {
                     self.request_prayer_manual_refresh(settings);

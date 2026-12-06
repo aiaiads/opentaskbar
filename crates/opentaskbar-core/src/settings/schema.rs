@@ -702,6 +702,7 @@ pub fn try_load_from(path: &Path) -> io::Result<DockSettings> {
     settings.normalize_prayer_fields();
     settings.normalize_analytics_fields();
     settings.normalize_markets_fields();
+    settings.normalize_uptime_urls();
     settings.dock_opacity = settings.dock_opacity.clamp(0.0, 1.0);
     settings.dock_scale = settings
         .dock_scale

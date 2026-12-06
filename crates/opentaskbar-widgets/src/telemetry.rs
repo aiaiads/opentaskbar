@@ -100,6 +100,7 @@ mod seek;
 mod smtc;
 mod social;
 mod stock_market;
+mod uptime;
 mod weather;
 mod worldclock;
 
@@ -128,6 +129,7 @@ pub use self::seek::*;
 pub use self::smtc::*;
 pub use self::social::*;
 pub use self::stock_market::*;
+pub use self::uptime::*;
 pub use self::weather::*;
 pub use self::worldclock::*;
 

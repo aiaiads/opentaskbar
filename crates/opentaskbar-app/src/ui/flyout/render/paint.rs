@@ -188,12 +188,16 @@ impl FlyoutState<'_> {
         let header_subtitle_fg =
             builtin_header.map(|_| d2d_rgba(SurfaceAtmosphere::builtin_subtitle_ink(is_dark), 1.0));
         // Preserve theme-pack text pairs on calendar cells, tiles and forecast rows.
+        // The bespoke Uptime / ColorSwatch washes ride the header like Prayer: their
+        // hero and row text uses the atmosphere ink for AA contrast in both themes.
         let ink = if matches!(
             spec.atmosphere,
             Some(
                 SurfaceAtmosphere::Prayer(_)
-                | SurfaceAtmosphere::Finance { .. }
-                | SurfaceAtmosphere::Analytics(_),
+                    | SurfaceAtmosphere::Finance { .. }
+                    | SurfaceAtmosphere::Analytics(_)
+                    | SurfaceAtmosphere::Uptime(_)
+                    | SurfaceAtmosphere::ColorSwatch { .. },
             )
         ) || (surface_atmosphere && !themed)
         {
@@ -336,7 +340,9 @@ impl FlyoutState<'_> {
                 if let Some((
                     scene @ (SurfaceAtmosphere::Clock(_)
                     | SurfaceAtmosphere::Weather(..)
-                    | SurfaceAtmosphere::Caffeine(_)),
+                    | SurfaceAtmosphere::Caffeine(_)
+                    | SurfaceAtmosphere::Uptime(_)
+                    | SurfaceAtmosphere::ColorSwatch { .. }),
                     sky,
                 )) = atmosphere
                     && content_wf >= sf(250.0)
@@ -3626,6 +3632,8 @@ unsafe fn paint_atmosphere_header(
             SurfaceAtmosphere::Prayer(_)
                 | SurfaceAtmosphere::Developer(_)
                 | SurfaceAtmosphere::Market(_)
+                | SurfaceAtmosphere::Uptime(_)
+                | SurfaceAtmosphere::ColorSwatch { .. }
         ) {
             draw_header_motif(
                 d2d,

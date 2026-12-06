@@ -251,6 +251,7 @@ const REL_ANALYTICS: u64 = 1 << 16;
 const REL_BRIGHTNESS: u64 = 1 << 17;
 const REL_SOCIAL_YOUTUBE: u64 = 1 << 18;
 const REL_MARKETS: u64 = 1 << 19;
+const REL_UPTIME: u64 = 1 << 20;
 
 impl WidgetRuntime {
     /// Monotonic seconds on the media timeline clock.
@@ -618,6 +619,7 @@ impl WidgetRuntime {
             (REL_BRIGHTNESS, "brightness"),
             (REL_SOCIAL_YOUTUBE, "social_youtube"),
             (REL_MARKETS, "markets"),
+            (REL_UPTIME, "uptime"),
         ] {
             if settings.is_widget_enabled(id) {
                 mask |= bit;
@@ -842,6 +844,14 @@ impl WidgetRuntime {
             self.markets = std::sync::LazyLock::new(Default::default);
             self.markets_live_update = std::sync::LazyLock::new(Default::default);
             self.markets_selected_symbol = None;
+        }
+        if released & REL_UPTIME != 0 {
+            // A disabled Site Uptime chip must not keep sweep results or histories.
+            *self
+                .uptime
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()) =
+                telemetry::UptimeCache::default();
         }
         if released & REL_AI_USAGE != 0 {
             if let Ok(mut cache) = self.ai_usage.lock() {
@@ -1204,6 +1214,12 @@ impl WidgetRuntime {
                 now,
                 setting_bool(settings, NET_SPEED_PER_APP_SETTING, false),
             );
+        }
+        if settings.is_widget_enabled("uptime") {
+            // Zero traffic until enabled AND configured; the engine throttles
+            // itself to one sweep per minute and coalesces concurrent sweeps.
+            let urls = telemetry::sanitize_uptime_urls(&settings.uptime_urls);
+            telemetry::poll_uptime(&self.uptime, &urls, false);
         }
         if settings.is_widget_enabled("weather") {
             if !self

@@ -2,12 +2,12 @@
 //!
 //! Built-in catalog categories:
 //! - `Time & Weather`    (6): `clock`, `prayer`, `weather`, `dayprogress`, `stopwatch`, `countdown`
-//! - `System & Hardware` (5): `stats`, `netspeed`, `battery`, `bluetoothbattery`, `storage`
+//! - `System & Hardware` (6): `stats`, `netspeed`, `battery`, `bluetoothbattery`, `storage`, `uptime`
 //! - `AI Quotas`         (9): `aiusage_claude`, `aiusage_codex`,
 //!   `aiusage_opencode`, `aiusage_copilot`, `aiusage_deepseek`,
 //!   `aiusage_ollama`, `aiusage_kimi`, `aiusage_openrouter`, `aiusage_cursor`
 //! - `Media & Controls`  (5): `media`, `audio`, `brightness`, `quicksettings`, `keyboard`
-//! - `Productivity`      (8): `focus`, `awake`, `screenshot`, `quicknotes`, `todo`, `filedrop`, `clipboardhistory`, `email`
+//! - `Productivity`      (9): `focus`, `awake`, `screenshot`, `quicknotes`, `todo`, `filedrop`, `clipboardhistory`, `email`, `colorpicker`
 //! - `Finance`           (3): `currency`, `crypto`, `stockmarket`
 //! - `Developer`         (5): `gitstatus`, `githubactivity`, `dev_plausible`, `dev_datafast`, `dev_dub`
 //!
@@ -28,6 +28,7 @@
 pub mod ai_flyout;
 pub mod awake;
 pub mod catalog_ops;
+pub mod colorpicker;
 pub mod custom_widgets;
 pub mod focus_break;
 mod local_store;
@@ -39,11 +40,12 @@ pub mod shutdown_timer;
 pub mod speedtest;
 pub mod sticky_notes;
 mod system_info;
+pub mod uptime;
 pub mod widget_icons;
 pub mod widget_screenshot;
 
 pub use opentaskbar_widgets::{
-    diagnostics, hover, lyrics, media_ambient, uia_raw, widget_snapshot,
+    color_math, diagnostics, hover, lyrics, media_ambient, uia_raw, widget_snapshot,
 };
 
 pub mod media_ext {

@@ -180,6 +180,8 @@ impl SettingsView {
                 .entry(key)
                 .or_insert_with(|| cx.focus_handle());
         }
+        // Site Uptime drawer URL input.
+        widget_input_focus.insert("uptime_url", cx.focus_handle());
         for key in widgets::telemetry::DeveloperWidget::ALL
             .into_iter()
             .filter_map(widgets::telemetry::DeveloperWidget::secret_key)
