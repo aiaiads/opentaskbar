@@ -240,7 +240,7 @@ unsafe extern "system" fn dock_wnd_proc(
                 wparam,
                 HSHELL_WINDOWACTIVATED_CODE | HSHELL_RUDEAPPACTIVATED_CODE
             )
-            && crate::platform::launcher_compat::should_dismiss_popups_on_foreground(
+            && crate::platform::launcher_compat::should_dismiss_popups_now(
                 crate::platform::launcher_compat::is_enabled(),
                 crate::platform::launcher_compat::is_launcher_hwnd(lparam as HWND)
                     || crate::platform::launcher_compat::is_launcher_foreground(),
@@ -1963,6 +1963,7 @@ impl DockState {
                         |(_, rc)| *rc,
                     );
                 crate::ui::flyout::set_next_hover_anchor(None);
+                crate::platform::launcher_compat::note_external_flyout_opened();
                 let changed = self.open_widget_flyout_at(target_id, anchor_rc);
                 if changed {
                     if let Err(error) = self.save_settings_change(&settings::settings_path()) {

@@ -640,10 +640,17 @@ impl DockState {
             anchor_pending,
             self.settings.auto_hide,
         );
-        let should_hide = if self.manual_hidden_override == Some(true) && !win_key_hold {
+        let manual_hide_win_escape = self.manual_hidden_override == Some(true)
+            && (self.win_key_reveal_until.is_some_and(|until| now < until)
+                || start_menu_open_on_own_monitor);
+        let should_hide = if self.manual_hidden_override == Some(true)
+            && !win_key_hold
+            && !manual_hide_win_escape
+        {
             true
         } else {
-            if win_key_hold && self.manual_hidden_override == Some(true) {
+            if (win_key_hold || manual_hide_win_escape) && self.manual_hidden_override == Some(true)
+            {
                 self.manual_hidden_override = None;
             }
             resolve_auto_hide_should_hide(
@@ -876,6 +883,7 @@ impl DockState {
             self.settings.command_palette_compat_enabled,
             crate::platform::launcher_compat::is_launcher_foreground(),
         ) {
+            crate::platform::launcher_compat::note_launcher_yielded();
             return;
         }
         let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;

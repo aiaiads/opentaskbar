@@ -1,13 +1,14 @@
 //! Seamless coexistence with external Command Palette and launcher apps on Windows.
 //!
-//! Identifies foreground Command Palette / launcher windows (PowerToys Command Palette,
-//! PowerToys Run, Flow Launcher, Raycast, Fluent Search, Listary, ueli, Keypirinha,
-//! Wox, Everything) by executable basename and Win32 window-class heuristics, and
+//! Identifies foreground floating Command Palette / launcher windows (PowerToys Command
+//! Palette, PowerToys Run, Flow Launcher, Raycast, Fluent Search, Listary, ueli,
+//! Keypirinha, Wox) by executable basename and Win32 window-class heuristics, and
 //! exposes pure policy functions governing topmost Z-order yielding, edge-reveal
 //! suppression, and automatic popup dismissal.
 
 use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{CloseHandle, HWND};
 use windows_sys::Win32::System::Threading::{
@@ -15,9 +16,16 @@ use windows_sys::Win32::System::Threading::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetClassNameW, GetForegroundWindow, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
+    IsZoomed,
 };
 
-/// Known external Command Palette / launcher process executable basenames (matched case-insensitively).
+/// Grace period after launching a flyout via `ExternalCommand::ToggleFlyout` during which
+/// a still-closing Command Palette foreground window must not auto-dismiss the new flyout.
+const EXTERNAL_FLYOUT_GRACE: Duration = Duration::from_millis(500);
+
+/// Known external floating Command Palette / launcher process executable basenames
+/// (matched case-insensitively). Regular file-browser windows such as Everything are
+/// deliberately excluded so they never suppress dock edge-reveal during normal browsing.
 pub const KNOWN_LAUNCHER_EXES: &[&str] = &[
     "Microsoft.CmdPal.UI.exe",
     "PowerToys.PowerLauncher.exe",
@@ -28,7 +36,6 @@ pub const KNOWN_LAUNCHER_EXES: &[&str] = &[
     "ueli.exe",
     "Keypirinha.exe",
     "Wox.exe",
-    "Everything.exe",
 ];
 
 /// Window class prefixes that unambiguously identify external launcher windows even when
@@ -50,6 +57,50 @@ thread_local! {
     /// Tiny per-thread cache `(hwnd, pid, is_launcher)` to keep repeated foreground checks
     /// on the UI thread O(1) without redundant `OpenProcess` calls.
     static LAST_FOREGROUND_PROBE: Cell<(usize, u32, bool)> = const { Cell::new((0, 0, false)) };
+    /// Deadline until which freshly opened external-command flyouts ignore auto-dismissal
+    /// from a still-closing Command Palette window.
+    static EXTERNAL_FLYOUT_GRACE_UNTIL: Cell<Option<Instant>> = const { Cell::new(None) };
+    /// Set whenever topmost assertion yielded to a foreground launcher so we restore
+    /// normal dock Z-order as soon as focus leaves the launcher.
+    static TOPMOST_YIELDED_TO_LAUNCHER: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Records that an OpenTaskBar flyout was just opened from an external command so a
+/// closing Command Palette does not immediately dismiss the new flyout.
+pub fn note_external_flyout_opened() {
+    EXTERNAL_FLYOUT_GRACE_UNTIL.with(|cell| cell.set(Some(Instant::now() + EXTERNAL_FLYOUT_GRACE)));
+}
+
+/// Returns `true` while the post-external-command flyout grace window is active.
+#[must_use]
+pub fn external_flyout_grace_active() -> bool {
+    EXTERNAL_FLYOUT_GRACE_UNTIL.with(|cell| {
+        let Some(until) = cell.get() else {
+            return false;
+        };
+        if Instant::now() < until {
+            true
+        } else {
+            cell.set(None);
+            false
+        }
+    })
+}
+
+/// Records that the dock or island yielded topmost Z-order to a foreground launcher.
+pub fn note_launcher_yielded() {
+    TOPMOST_YIELDED_TO_LAUNCHER.with(|cell| cell.set(true));
+}
+
+/// Returns `true` once when focus transitions away from a launcher after topmost yielded,
+/// signaling the dock to re-assert its normal topmost band.
+#[must_use]
+pub fn take_pending_topmost_restore(launcher_active: bool) -> bool {
+    if launcher_active {
+        false
+    } else {
+        TOPMOST_YIELDED_TO_LAUNCHER.with(|cell| cell.replace(false))
+    }
 }
 
 /// Updates the global Command Palette compatibility toggle from `DockSettings`.
@@ -91,9 +142,6 @@ pub fn is_known_launcher_class(class_name: &str) -> bool {
     if trimmed.is_empty() {
         return false;
     }
-    if trimmed.eq_ignore_ascii_case("EVERYTHING") {
-        return true;
-    }
     if KNOWN_LAUNCHER_CLASS_PREFIXES.iter().any(|prefix| {
         trimmed
             .get(..prefix.len())
@@ -132,6 +180,27 @@ pub const fn should_dismiss_popups_on_foreground(
     launcher_foreground: bool,
 ) -> bool {
     compat_enabled && launcher_foreground
+}
+
+/// Pure policy: auto-dismiss open popups unless an external-command flyout was just opened
+/// (prevents a closing Command Palette from immediately dismissing the flyout it requested).
+#[must_use]
+pub const fn should_dismiss_popups_with_grace(
+    compat_enabled: bool,
+    launcher_foreground: bool,
+    external_flyout_grace: bool,
+) -> bool {
+    compat_enabled && launcher_foreground && !external_flyout_grace
+}
+
+/// Live policy helper combining the foreground-dismissal rule with the external-flyout grace window.
+#[must_use]
+pub fn should_dismiss_popups_now(compat_enabled: bool, launcher_foreground: bool) -> bool {
+    should_dismiss_popups_with_grace(
+        compat_enabled,
+        launcher_foreground,
+        external_flyout_grace_active(),
+    )
 }
 
 fn query_process_image_path(pid: u32) -> Option<String> {
@@ -182,7 +251,9 @@ pub fn is_launcher_hwnd(hwnd: HWND) -> bool {
     }
     // SAFETY: read-only Win32 window queries.
     let pid = unsafe {
-        if IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 {
+        // Ignore hidden, minimized, or maximized windows (e.g. a launcher's full-screen
+        // Settings window is not a transient floating Command Palette overlay).
+        if IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 || IsZoomed(hwnd) != 0 {
             return false;
         }
         let mut pid = 0u32;
@@ -246,7 +317,6 @@ mod tests {
             r"C:\Users\alice\AppData\Local\Programs\ueli\Ueli.exe",
             r"D:\Tools\Keypirinha\keypirinha.exe",
             r"C:\Users\alice\AppData\Local\Wox\WOX.exe",
-            r"C:\Program Files\Everything\Everything.exe",
             "\"C:\\Program Files\\Raycast\\Raycast.exe\"",
             "C:/Program Files/PowerToys/PowerToys.PowerLauncher.exe",
         ] {
@@ -263,6 +333,7 @@ mod tests {
             r"C:\Windows\System32\notepad.exe",
             r"C:\Program Files\OpenTaskBar\OpenTaskBar.exe",
             r"C:\Program Files\PowerToys\PowerToys.exe",
+            r"C:\Program Files\Everything\Everything.exe",
             "chrome.exe",
             "Code.exe",
             "WindowsTerminal.exe",
@@ -282,8 +353,6 @@ mod tests {
             "Listary_WidgetWin_2",
             "listary_widgetwin_1",
             "KeypirinhaWindow",
-            "EVERYTHING",
-            "Everything",
             "HwndWrapper[Flow.Launcher;;abc-123]",
             "HwndWrapper[PowerToys.PowerLauncher;;xyz]",
             "HwndWrapper[FluentSearch;;123]",
@@ -294,6 +363,8 @@ mod tests {
 
         for cls in [
             "",
+            "EVERYTHING",
+            "Everything",
             "Chrome_WidgetWin_1",
             "ApplicationFrameWindow",
             "CabinetWClass",
@@ -337,5 +408,19 @@ mod tests {
         assert!(should_dismiss_popups_on_foreground(true, true));
         assert!(!should_dismiss_popups_on_foreground(false, true));
         assert!(!should_dismiss_popups_on_foreground(true, false));
+
+        assert!(should_dismiss_popups_with_grace(true, true, false));
+        assert!(!should_dismiss_popups_with_grace(true, true, true));
+        assert!(!should_dismiss_popups_with_grace(false, true, false));
+    }
+
+    #[test]
+    fn topmost_restore_triggers_once_when_leaving_launcher() {
+        let _ = take_pending_topmost_restore(false);
+        assert!(!take_pending_topmost_restore(false));
+        note_launcher_yielded();
+        assert!(!take_pending_topmost_restore(true));
+        assert!(take_pending_topmost_restore(false));
+        assert!(!take_pending_topmost_restore(false));
     }
 }

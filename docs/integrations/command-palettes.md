@@ -15,7 +15,8 @@ When **Settings → Preferences → General → Command Palette compatibility** 
 - **ueli** (`ueli.exe`)
 - **Keypirinha** (`Keypirinha.exe`)
 - **Wox** (`Wox.exe`)
-- **Everything** (`Everything.exe`)
+
+> Note: Maximized windows (such as a launcher's full-screen Settings window) and regular file-search windows like **Everything** are intentionally not auto-suppressed so normal desktop browsing never interferes with dock edge-reveal. You can still invoke `opentaskbar://` URIs or `--command` from Everything or any other tool.
 
 While a supported launcher is in the foreground, OpenTaskBar:
 

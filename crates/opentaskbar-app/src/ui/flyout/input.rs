@@ -1025,7 +1025,7 @@ pub unsafe extern "system" fn flyout_wnd_proc(
         }
         WM_KILLFOCUS => {
             state.commit_editing();
-            if crate::platform::launcher_compat::should_dismiss_popups_on_foreground(
+            if crate::platform::launcher_compat::should_dismiss_popups_now(
                 crate::platform::launcher_compat::is_enabled(),
                 crate::platform::launcher_compat::is_launcher_hwnd(wparam as HWND)
                     || crate::platform::launcher_compat::is_launcher_foreground(),
@@ -1049,7 +1049,7 @@ pub unsafe extern "system" fn flyout_wnd_proc(
         }
         WM_ACTIVATE if (wparam & 0xffff) == 0 => {
             state.commit_editing();
-            if crate::platform::launcher_compat::should_dismiss_popups_on_foreground(
+            if crate::platform::launcher_compat::should_dismiss_popups_now(
                 crate::platform::launcher_compat::is_enabled(),
                 crate::platform::launcher_compat::is_launcher_hwnd(lparam as HWND)
                     || crate::platform::launcher_compat::is_launcher_foreground(),
