@@ -987,6 +987,74 @@ impl WidgetRuntime {
     /// changed a setting may return `true`; opening a flyout on hover must never
     /// do so (on the dock UI thread that chain blocks the WH_MOUSE_LL hook owner).
     pub(crate) fn flyout_settings_changed(id: &str, live_change: bool) -> bool {
-        live_change && matches!(id, "quicksettings" | "bluetoothbattery" | "media")
+        live_change
+            && matches!(
+                id,
+                "quicksettings" | "bluetoothbattery" | "media" | "netspeed"
+            )
+    }
+}
+
+/// NetSpeed flyout click id of the Windows network settings button; the speed
+/// test owns 1, 2, 4 and 6.
+pub(crate) const NETWORK_SETTINGS_ID: u32 = 5;
+
+impl WidgetRuntime {
+    /// The NetSpeed flyout: live throughput and session totals, then the speed test.
+    pub(crate) fn netspeed_flyout(
+        &self,
+        settings: &DockSettings,
+        is_dark: bool,
+        panel: speedtest::SpeedTestPanel,
+        waiting: bool,
+    ) -> FlyoutSpec {
+        let net = &self.net;
+        let mut blocks = vec![FlyoutBlock::MetricTiles(vec![
+            (loc::t("NetworkDownload"), network_speed_text(net.rx_bps)),
+            (loc::t("NetworkUpload"), network_speed_text(net.tx_bps)),
+            (
+                loc::t("NetworkSessionReceived"),
+                network_total_text(net.session_rx, net.rx_bps.is_some()),
+            ),
+            (
+                loc::t("NetworkSessionSent"),
+                network_total_text(net.session_tx, net.tx_bps.is_some()),
+            ),
+        ])];
+        if let Some(since) = self.net_session_since {
+            blocks.push(FlyoutBlock::Note(loc::t_fmt(
+                "NetworkSessionSince",
+                &[&time_of_day_text(since, settings.clock_24_hour)],
+            )));
+        }
+        blocks.push(FlyoutBlock::Separator);
+        let choice = speedtest::SpeedTestChoice::from_setting(
+            setting_value(settings, NET_SPEED_TEST_SERVER_SETTING).as_ref(),
+        );
+        blocks.append(&mut speedtest::speedtest_blocks(
+            self.speedtest.state(),
+            self.speedtest.result(),
+            &speedtest::SpeedTestView {
+                panel,
+                choice: &choice,
+                servers: &self.speedtest_servers,
+                waiting,
+                is_dark,
+            },
+        ));
+        blocks.push(FlyoutBlock::Separator);
+        blocks.push(FlyoutBlock::ButtonBar(vec![(
+            NETWORK_SETTINGS_ID,
+            loc::t("NetworkSettings"),
+            false,
+        )]));
+        FlyoutSpec {
+            atmosphere: None,
+            title: loc::t("NetworkUsageTitle"),
+            subtitle: (!net.adapter_name.is_empty())
+                .then(|| loc::t_fmt("NetworkAdapterLabel", &[&net.adapter_name])),
+            width_dips: 340.0,
+            blocks,
+        }
     }
 }

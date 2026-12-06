@@ -692,7 +692,6 @@ impl WidgetRuntime {
             // Disabling NetSpeed must stop a running six-stream test instead of downloading a
             // measurement window for a chip nobody can see.
             self.speedtest.cancel();
-            self.speedtest_started_at = None;
         }
         if released & REL_STORAGE != 0 {
             set_chip_storage_ratios(HashMap::new());
@@ -1025,20 +1024,8 @@ impl WidgetRuntime {
             }
         }
         if settings.is_widget_enabled("netspeed") {
-            if let Some((rx, tx)) = self.net.sample() {
-                if self.net_down_history.len() >= 10 {
-                    self.net_down_history.pop_front();
-                }
-                self.net_down_history.push_back(rx);
-                if self.net_up_history.len() >= 10 {
-                    self.net_up_history.pop_front();
-                }
-                self.net_up_history.push_back(tx);
-            } else {
-                self.net_down_history.clear();
-                self.net_up_history.clear();
-            }
-            self.poll_speedtest(now);
+            self.sample_net_speed();
+            self.speedtest.poll();
         }
         if settings.is_widget_enabled("weather") {
             if !self
@@ -1594,6 +1581,45 @@ impl WidgetRuntime {
         self.focus.clone()
     }
 
+    /// Samples the adapter throughput into the NetSpeed sparkline history. Runs
+    /// from the widget tick, and from the open NetSpeed flyout while that tick
+    /// is paused behind it.
+    pub(crate) fn sample_net_speed(&mut self) {
+        let sample = self.net.sample();
+        self.net_session_since = match (self.net.session_rx, self.net_session_since) {
+            (None, _) => None,
+            (Some(_), None) => Some(telemetry::local_minutes_of_day()),
+            (Some(_), since) => since,
+        };
+        let Some((rx, tx)) = sample else {
+            self.net_down_history.clear();
+            self.net_up_history.clear();
+            return;
+        };
+        if self.net_down_history.len() >= 10 {
+            self.net_down_history.pop_front();
+        }
+        self.net_down_history.push_back(rx);
+        if self.net_up_history.len() >= 10 {
+            self.net_up_history.pop_front();
+        }
+        self.net_up_history.push_back(tx);
+    }
+
+    /// Starts a speed test outside the flyout (a chip action). An automatic choice
+    /// whose servers are not ranked yet asks for the list for next time and tests
+    /// against Cloudflare now, since nothing here waits for the ranking.
+    pub(crate) fn start_speedtest(&mut self, settings: &DockSettings) {
+        let choice = speedtest::SpeedTestChoice::from_setting(
+            setting_value(settings, speedtest::NET_SPEED_TEST_SERVER_SETTING).as_ref(),
+        );
+        let server = choice.resolve(&self.speedtest_servers).unwrap_or_else(|| {
+            self.speedtest_servers.request();
+            speedtest::SpeedTestServer::cloudflare()
+        });
+        self.speedtest.start(server);
+    }
+
     /// Exposes the NetSpeed speed-test controller to the live flyout.
     pub fn speedtest(&mut self) -> &mut SpeedTestController {
         &mut self.speedtest
@@ -1759,14 +1785,6 @@ impl WidgetRuntime {
     pub fn invalidate_top_processes(&mut self) {
         self.last_stats_top = None;
         self.sample_top_processes_async(Instant::now());
-    }
-
-    /// Polls the speed test from the tick, the live flyout and the flyout buttons alike so
-    /// `speedtest_started_at` is always cleared when the controller reports completion.
-    pub(crate) fn poll_speedtest(&mut self, now: Instant) {
-        if self.speedtest.poll(now, self.speedtest_started_at) {
-            self.speedtest_started_at = None;
-        }
     }
 }
 
