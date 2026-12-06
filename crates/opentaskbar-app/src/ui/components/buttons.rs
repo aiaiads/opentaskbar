@@ -529,53 +529,6 @@ where
         )
 }
 
-fn stepper_button(
-    id: impl Into<gpui::ElementId>,
-    theme: &UiTheme,
-    label: &'static str,
-    on_click: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
-) -> gpui::Stateful<Div> {
-    let hover = theme.surface_hover;
-    apply_focus_ring(
-        div()
-            .id(id)
-            .w(px(STEPPER_BUTTON_W))
-            .h(px(CONTROL_HEIGHT - 4.0))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(px(CONTROL_INNER_RADIUS))
-            .border_1()
-            .border_color(rgba(0))
-            .tab_index(0),
-        theme,
-        FocusPolicy::FocusVisible,
-    )
-    .text_size(px(fonts::scaled_size(13.0)))
-    .text_color(rgba(theme.text_primary))
-    .cursor_pointer()
-    .hover(move |s| s.bg(rgba(hover)))
-    .active(|s| s.opacity(0.82))
-    .on_click(on_click)
-    .child(label)
-}
-
-pub fn stepper(
-    id_minus: impl Into<gpui::ElementId>,
-    id_plus: impl Into<gpui::ElementId>,
-    theme: &UiTheme,
-    value_text: impl Into<SharedString>,
-    on_minus: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
-    on_plus: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
-) -> Div {
-    stepper_shell(
-        theme,
-        value_text,
-        stepper_button(id_minus, theme, "-", on_minus),
-        stepper_button(id_plus, theme, "+", on_plus),
-    )
-}
-
 pub type StepHandler = dyn Fn(&StepKind, &mut gpui::Window, &mut gpui::App);
 pub type StepReleaseHandler = dyn Fn(&mut gpui::Window, &mut gpui::App);
 
