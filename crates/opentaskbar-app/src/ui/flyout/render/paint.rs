@@ -33,7 +33,11 @@ impl FlyoutState<'_> {
         let pill_r = sf(8.0);
         let clock_or_weather = matches!(
             self.spec.atmosphere,
-            Some(SurfaceAtmosphere::Clock(_) | SurfaceAtmosphere::Weather(..))
+            Some(
+                SurfaceAtmosphere::Clock(_)
+                    | SurfaceAtmosphere::Weather(..)
+                    | SurfaceAtmosphere::Calendar(_)
+            )
         );
         let true_black = clock_or_weather
             && design::theme::ThemeManager::get_surface(design::theme::SurfaceKind::Widget)
@@ -2275,7 +2279,10 @@ unsafe fn paint_atmosphere_header(
         target.FillRectangle(&bounds, &wash);
         target.PopLayer();
         std::mem::ManuallyDrop::drop(&mut params.opacityBrush);
-        if matches!(scene, SurfaceAtmosphere::Prayer(_)) {
+        if matches!(
+            scene,
+            SurfaceAtmosphere::Prayer(_) | SurfaceAtmosphere::Calendar(_)
+        ) {
             draw_header_motif(
                 d2d,
                 (width - 48.0 * dpi, 48.0 * dpi),

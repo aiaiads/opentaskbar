@@ -568,7 +568,7 @@ pub fn is_retired_ai_provider_widget(id: &str) -> bool {
 }
 
 /// All `DockWidgetService` IDs, including the hidden legacy aliases `Date` and `ShowDesktop`.
-pub const SUPPORTED_WIDGET_IDS: [&str; 35] = [
+pub const SUPPORTED_WIDGET_IDS: [&str; 36] = [
     "Clock",
     "Prayer",
     "Weather",
@@ -595,6 +595,7 @@ pub const SUPPORTED_WIDGET_IDS: [&str; 35] = [
     "KeyboardLayout",
     "Focus",
     "Screenshot",
+    "Calendar",
     "DevResend",
     "DevLinear",
     "DevSupabase",
@@ -942,6 +943,13 @@ pub struct DockSettings {
     pub supabase_project_ref: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub leetcode_username: String,
+    // ---- Calendar & Next Meeting widget (HTTPS URL stored via DPAPI; local `.ics` path here) ----
+    /// Optional local `.ics` calendar file path (empty when using a DPAPI-stored HTTPS URL or unset).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub calendar_ics_path: String,
+    /// Whether all-day events appear in the Calendar flyout timeline (default `true`).
+    #[serde(default = "default_true")]
+    pub calendar_show_all_day: bool,
     // ---- Prayer Times widget (opt-in; empty location until the user picks one) ----
     /// ISO 3166-1 alpha-2 country code of the prayer location.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -1197,6 +1205,8 @@ impl Default for DockSettings {
             weather_city: String::new(),
             supabase_project_ref: String::new(),
             leetcode_username: String::new(),
+            calendar_ics_path: String::new(),
+            calendar_show_all_day: true,
             prayer_country: String::new(),
             prayer_city: String::new(),
             prayer_method: None,

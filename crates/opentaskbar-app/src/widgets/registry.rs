@@ -561,6 +561,17 @@ pub const BUILTINS: &[WidgetDescriptor] = &[
         HardwareNeed::None,
         ShrinkPriority::Normal,
     ),
+    catalog_wd(
+        "calendar",
+        "Calendar",
+        "WidgetCalendar",
+        "Productivity",
+        156.0,
+        true,
+        true,
+        HardwareNeed::None,
+        ShrinkPriority::Early,
+    ),
     // Dock-only helpers (no Settings card, but a real dock chip).
     dock_wd(
         "stacks",
@@ -684,7 +695,7 @@ pub fn widget_has_inline_settings(id: &str) -> bool {
     super::telemetry::DeveloperWidget::from_id(canonical_widget_id(id)).is_some()
         || matches!(
             canonical_widget_id(id),
-            "clock" | "prayer" | "weather" | "stats" | "bluetoothbattery" | "focus"
+            "clock" | "prayer" | "weather" | "stats" | "bluetoothbattery" | "focus" | "calendar"
         )
 }
 
@@ -810,6 +821,11 @@ pub fn prayer_width_dips_for(compact: bool, hours: bool) -> f32 {
     } else {
         152.0
     }
+}
+
+/// Dynamic Calendar chip width (`156` full two-line layout, `104` compact single line).
+pub fn calendar_width_dips(compact: bool) -> f32 {
+    if compact { 104.0 } else { 156.0 }
 }
 
 /// Dynamic Storage chip width from fixed drives only + compact mode (`primary_only`).
@@ -1048,10 +1064,16 @@ impl WidgetOption {
         let q = query.trim().to_ascii_lowercase();
         let localized_name = super::widget_name(self.descriptor.id);
         let localized_category = self.localized_category();
-        let extra_match = self.descriptor.id == "prayer"
+        let extra_match = (self.descriptor.id == "prayer"
             && ["namaz", "adhan", "ezan", "fajr", "imsak"]
                 .iter()
-                .any(|kw| kw.contains(&q));
+                .any(|kw| kw.contains(&q)))
+            || (self.descriptor.id == "calendar"
+                && [
+                    "ics", "ical", "meeting", "zoom", "meet", "teams", "schedule", "takvim",
+                ]
+                .iter()
+                .any(|kw| kw.contains(&q)));
         q.is_empty()
             || extra_match
             || self.descriptor.name.to_ascii_lowercase().contains(&q)

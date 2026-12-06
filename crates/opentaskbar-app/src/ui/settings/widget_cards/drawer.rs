@@ -134,6 +134,7 @@ impl SettingsView {
             id if let Some(widget) = widgets::telemetry::DeveloperWidget::from_id(id) => {
                 self.render_developer_drawer(widget, t, window, cx)
             }
+            "calendar" => self.render_calendar_drawer(t, window, cx),
             "prayer" => self.render_prayer_picker(t, cx),
             "clock" => vec![
                 self.target_row(

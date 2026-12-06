@@ -180,6 +180,9 @@ impl WidgetRuntime {
     /// Builds the exact reference 1-to-1 `WidgetChipSpec` rendered onto the dock pill.
     pub fn chip_spec(&self, id: &str, settings: &DockSettings, is_dark: bool) -> WidgetChipSpec {
         let pal = design::active_palette(is_dark);
+        if id.eq_ignore_ascii_case("calendar") {
+            return super::calendar::chip(settings);
+        }
         if let Some(widget) = telemetry::DeveloperWidget::from_id(id) {
             return super::developer::chip(widget, settings, is_dark);
         }
@@ -885,6 +888,9 @@ impl WidgetRuntime {
         sub: Option<u8>,
         settings: &DockSettings,
     ) -> String {
+        if id.eq_ignore_ascii_case("calendar") {
+            return super::calendar::tooltip(settings);
+        }
         if let Some(widget) = telemetry::DeveloperWidget::from_id(id) {
             return super::developer::tooltip(widget, settings);
         }

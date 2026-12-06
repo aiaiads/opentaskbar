@@ -723,6 +723,9 @@ impl WidgetRuntime {
             has_full_flyout,
         };
 
+        if canonical == "calendar" {
+            return super::calendar::island(settings);
+        }
         if let Some(widget) = telemetry::DeveloperWidget::from_id(id) {
             return super::developer::island(widget, settings);
         }
@@ -1484,6 +1487,15 @@ impl WidgetRuntime {
             };
         }
         match (id, action_id) {
+            ("calendar", "join") => super::calendar::launch_primary_meeting(settings),
+            ("calendar", "refresh") => {
+                if super::calendar::is_configured(settings) {
+                    super::calendar::force_refresh(settings);
+                } else {
+                    crate::dock::spawn_settings_for_widget("calendar");
+                }
+                true
+            }
             ("prayer", "refresh") => {
                 if settings.prayer_location().is_some() {
                     self.request_prayer_manual_refresh(settings);

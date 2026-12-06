@@ -168,6 +168,56 @@ impl WidgetRuntime {
             }
         };
 
+        if id.eq_ignore_ascii_case("calendar") {
+            let handle = flyout::LiveUpdateHandle::new();
+            crate::widgets::calendar::set_live_update_handle(Some(handle.clone()));
+            flyout::set_next_live_update_handle(Some(handle));
+            let (init, mut primary_url, mut row_urls) =
+                crate::widgets::calendar::flyout_with_links(settings, is_dark);
+            show_live!("calendar", init, |ev| match ev {
+                LiveEvent::Click(crate::widgets::calendar::ACTION_JOIN_PRIMARY) => {
+                    if let Some(ref url) = primary_url {
+                        crate::widgets::calendar::launch_meeting_url(url);
+                    }
+                    LiveOutcome::Close
+                }
+                LiveEvent::Click(crate::widgets::calendar::ACTION_REFRESH) => {
+                    crate::widgets::calendar::force_refresh(settings);
+                    let (spec, next_primary, next_rows) =
+                        crate::widgets::calendar::flyout_with_links(settings, is_dark);
+                    primary_url = next_primary;
+                    row_urls = next_rows;
+                    LiveOutcome::Update(spec)
+                }
+                LiveEvent::Click(crate::widgets::calendar::ACTION_OPEN_SETTINGS) => {
+                    crate::dock::spawn_settings_for_widget("calendar");
+                    LiveOutcome::Close
+                }
+                LiveEvent::Click(btn) if btn >= crate::widgets::calendar::ACTION_TIMELINE_BASE => {
+                    let idx = (btn - crate::widgets::calendar::ACTION_TIMELINE_BASE) as usize;
+                    if let Some(Some(url)) = row_urls.get(idx) {
+                        crate::widgets::calendar::launch_meeting_url(url);
+                        LiveOutcome::Close
+                    } else {
+                        let (spec, next_primary, next_rows) =
+                            crate::widgets::calendar::flyout_with_links(settings, is_dark);
+                        primary_url = next_primary;
+                        row_urls = next_rows;
+                        LiveOutcome::Update(spec)
+                    }
+                }
+                _ => {
+                    let (spec, next_primary, next_rows) =
+                        crate::widgets::calendar::flyout_with_links(settings, is_dark);
+                    primary_url = next_primary;
+                    row_urls = next_rows;
+                    LiveOutcome::Update(spec)
+                }
+            });
+            crate::widgets::calendar::set_live_update_handle(None);
+            return false;
+        }
+
         if let Some(widget) = telemetry::DeveloperWidget::from_id(id) {
             let spec = || crate::widgets::developer::flyout(widget, settings);
             show_live!(id, spec(), |_| LiveOutcome::Update(spec()));

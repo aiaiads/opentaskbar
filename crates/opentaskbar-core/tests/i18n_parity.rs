@@ -23,7 +23,7 @@ const LANGS: &[&str] = &[
     "ru-RU", "tr-TR", "uk-UA", "zh-CN",
 ];
 
-const EXPECTED_KEY_COUNT: usize = 2118;
+const EXPECTED_KEY_COUNT: usize = 2148;
 
 const C3_NEW_KEYS: &[&str] = &[
     // Window picker and magnification labels.
@@ -151,6 +151,18 @@ const C3_NEW_KEYS: &[&str] = &[
     "IslandGapLabel",
     "ThemePresetLiquidGlass2",
     "ThemePresetRosePine",
+    // Calendar & Next Meeting widget.
+    "WidgetCalendar",
+    "WidgetCalendarDescription",
+    "CalendarSourceLabel",
+    "CalendarShowAllDay",
+    "CalendarJoinProvider",
+    "CalendarInCall",
+    "CalendarFree",
+    "CalendarFreeToday",
+    "CalendarNowRemaining",
+    "CalendarInDuration",
+    "CalendarSetupGuide",
 ];
 
 #[test]
@@ -347,6 +359,11 @@ const TRANSLATED_EVERYWHERE: &[&str] = &[
     "AppGroupDefaultName",
     "HudNumLockOn",
     "HudNumLockOff",
+    "WidgetCalendar",
+    "CalendarSourceLabel",
+    "CalendarShowAllDay",
+    "CalendarJoinProvider",
+    "CalendarFreeToday",
 ];
 
 /// Baseline number of values that are byte-identical to en-US in each catalog. This is a

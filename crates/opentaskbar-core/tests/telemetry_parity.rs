@@ -135,9 +135,29 @@ fn prayer_reminder_templates_keep_their_placeholders_replaceable() {
 }
 
 #[test]
+fn calendar_templates_keep_their_placeholders_replaceable() {
+    for tag in LANGS {
+        let join = i18n::tr(tag, "CalendarJoinProvider").replace("{0}", "Google Meet");
+        assert!(
+            join.contains("Google Meet") && !join.contains("{0}"),
+            "{tag}: {join}"
+        );
+        let hm = i18n::tr(tag, "CalendarHoursMinutesShort")
+            .replace("{0}", "1")
+            .replace("{1}", "25");
+        assert!(
+            hm.contains('1') && hm.contains("25") && !hm.contains("{0}") && !hm.contains("{1}"),
+            "{tag}: {hm}"
+        );
+        let rem = i18n::tr(tag, "CalendarNowRemaining").replace("{0}", "18m");
+        assert!(rem.contains("18m") && !rem.contains("{0}"), "{tag}: {rem}");
+    }
+}
+
+#[test]
 fn locale_key_counts_stay_at_the_contract_value() {
     for tag in LANGS {
-        assert_eq!(i18n::key_count(tag), 2118, "{tag} key count drifted");
+        assert_eq!(i18n::key_count(tag), 2148, "{tag} key count drifted");
     }
 }
 

@@ -856,6 +856,7 @@ impl WidgetRuntime {
         let now = self.last_tick;
         self.sync_lazy_subsystems(settings);
         super::developer::poll(settings, false);
+        super::calendar::poll(settings, false);
 
         let need_media = settings.is_widget_enabled("media");
         let need_drives = settings.is_widget_enabled("storage");
@@ -1306,6 +1307,12 @@ impl WidgetRuntime {
                 let hours =
                     setting_bool(settings, telemetry::PRAYER_COUNTDOWN_HOURS_SETTING, false);
                 prayer_width_dips_for(compact, hours)
+            }
+            "calendar" => {
+                let compact =
+                    opentaskbar_core::settings::resolve_widget_density(settings, "calendar")
+                        == WidgetDensityMode::Compact;
+                calendar_width_dips(compact)
             }
             "netspeed" => netspeed_width_dips(netspeed_compact(settings)),
             "stats" => stats_width_dips(self.stats_col_count),

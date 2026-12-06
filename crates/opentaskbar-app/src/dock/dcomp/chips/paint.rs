@@ -132,6 +132,7 @@ impl DcompEngine {
             WidgetChipSpec::Prayer { .. }
                 | WidgetChipSpec::Clock { .. }
                 | WidgetChipSpec::Weather { .. }
+                | WidgetChipSpec::Calendar { .. }
         );
         let system_colors = has_sky_chrome
             .then(crate::platform::win32::forced_window_colors)
@@ -634,7 +635,10 @@ impl DcompEngine {
                     draw_atmospheric_chip_backdrop(dc, (width_dips, height_dips), radius, sky, dark_sky, interaction, border_rgb)?;
                 }
             } else if has_sky_chrome
-                && !matches!(spec, WidgetChipSpec::Prayer { .. })
+                && !matches!(
+                    spec,
+                    WidgetChipSpec::Prayer { .. } | WidgetChipSpec::Calendar { .. }
+                )
                 && width_dips < 180.0
             {
                 draw_card(None)?;
@@ -2532,6 +2536,118 @@ impl DcompEngine {
                     primary_format: &fmt_11_b_l,
                     secondary_format: &fmt_11_l,
                 })?,
+                WidgetChipSpec::Calendar {
+                    available,
+                    mood,
+                    primary,
+                    secondary,
+                    has_meeting_link,
+                } => {
+                    if !*available && atmosphere.is_none() {
+                        draw_card(border_rgb)?;
+                    }
+                    let ink = surface_ink.unwrap_or(if *available {
+                        SurfaceAtmosphere::ink(dark_sky)
+                    } else {
+                        pal.text_primary
+                    });
+                    let ink_brush = dc.CreateSolidColorBrush(
+                        &color_rgba(ink.0, ink.1, ink.2, 1.0),
+                        None,
+                    )?;
+                    let sub_ink_brush = if surface_ink.is_some() {
+                        dc.CreateSolidColorBrush(&color_rgba(ink.0, ink.1, ink.2, 0.88), None)?
+                    } else {
+                        dc.CreateSolidColorBrush(
+                            &color_rgba(
+                                pal.text_secondary.0,
+                                pal.text_secondary.1,
+                                pal.text_secondary.2,
+                                0.90,
+                            ),
+                            None,
+                        )?
+                    };
+                    let glyph_col = if forced_colors {
+                        ink
+                    } else if let Some((_, sky)) = atmosphere {
+                        sky.accent
+                    } else {
+                        pal.text_secondary
+                    };
+                    // Video-call glyph when actively in a joinable call, calendar leaf otherwise.
+                    let leading_glyph = if *has_meeting_link
+                        && *mood == crate::widgets::telemetry::CalendarMood::InMeeting
+                    {
+                        "\u{E714}"
+                    } else {
+                        "\u{E787}"
+                    };
+                    draw_glyph(
+                        leading_glyph,
+                        rect(7.0, 0.0, 24.0, height_dips),
+                        13.0,
+                        glyph_col,
+                        0.96,
+                    )?;
+                    let text_l = 27.0;
+                    let has_motif = *available
+                        && atmosphere.is_some()
+                        && width_dips >= 120.0
+                        && chrome != ChipChrome::Bare;
+                    let text_r = if has_motif {
+                        (width_dips - 28.0).max(text_l + 24.0)
+                    } else {
+                        (width_dips - 8.0).max(text_l + 16.0)
+                    };
+                    let two_lines_fit =
+                        height_dips >= 28.0 && width_dips >= 116.0 && !secondary.is_empty();
+                    if two_lines_fit {
+                        let mid = height_dips * 0.5;
+                        draw_text(
+                            primary,
+                            &fmt_11_b_l,
+                            rect(text_l, (mid - 12.0).max(1.0), text_r, mid + 1.5),
+                            &ink_brush,
+                        );
+                        draw_text(
+                            secondary,
+                            &fmt_10_l,
+                            rect(
+                                text_l,
+                                mid + 0.5,
+                                text_r,
+                                (mid + 12.5).min(height_dips - 2.0),
+                            ),
+                            &sub_ink_brush,
+                        );
+                    } else {
+                        draw_text(
+                            primary,
+                            &fmt_11_b_l,
+                            rect(text_l, 0.0, text_r, height_dips),
+                            &ink_brush,
+                        );
+                    }
+                    if has_motif && let Some((scene, sky)) = atmosphere {
+                        dc.PushAxisAlignedClip(
+                            &rect(0.0, 0.0, width_dips, height_dips),
+                            D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                        );
+                        let motif_res = draw_atmosphere_motif(
+                            &self.d2d_factory,
+                            dc,
+                            width_dips - 16.0,
+                            cy,
+                            scene,
+                            sky,
+                            dark_sky,
+                            0.22,
+                        );
+                        dc.PopAxisAlignedClip();
+                        motif_res?;
+                    }
+                }
             }
             Ok(())
         })
@@ -2712,6 +2828,214 @@ pub(crate) unsafe fn draw_atmosphere_motif(
         };
         // Clock and clear weather reuse the six established celestial silhouettes.
         let period = match scene {
+            SurfaceAtmosphere::Calendar(mood) => {
+                use crate::widgets::telemetry::CalendarMood;
+                use windows::Win32::Graphics::Direct2D::Common::{
+                    D2D_SIZE_F, D2D1_FIGURE_BEGIN_HOLLOW, D2D1_FIGURE_END_OPEN,
+                };
+                use windows::Win32::Graphics::Direct2D::{
+                    D2D1_ARC_SEGMENT, D2D1_ARC_SIZE_LARGE, D2D1_ARC_SIZE_SMALL,
+                    D2D1_SWEEP_DIRECTION_CLOCKWISE,
+                };
+                let stroke_a = if is_dark { 0.72 } else { 0.62 };
+                let soft_a = if is_dark { 0.24 } else { 0.18 };
+                let accent_brush = dc.CreateSolidColorBrush(
+                    &color_rgba(pal.accent.0, pal.accent.1, pal.accent.2, stroke_a),
+                    None,
+                )?;
+                let track_brush = dc.CreateSolidColorBrush(
+                    &color_rgba(pal.accent.0, pal.accent.1, pal.accent.2, soft_a),
+                    None,
+                )?;
+                let fill_brush = dc.CreateSolidColorBrush(
+                    &color_rgba(pal.accent.0, pal.accent.1, pal.accent.2, body_a * 0.48),
+                    None,
+                )?;
+
+                // Orbital countdown ring around the desk calendar leaf.
+                let ring_r = 9.0_f32;
+                dc.DrawEllipse(
+                    &D2D1_ELLIPSE {
+                        point: Vector2 { X: cx, Y: cy },
+                        radiusX: ring_r,
+                        radiusY: ring_r,
+                    },
+                    &track_brush,
+                    1.0,
+                    None,
+                );
+                match mood {
+                    CalendarMood::InMeeting => {
+                        dc.DrawEllipse(
+                            &D2D1_ELLIPSE {
+                                point: Vector2 { X: cx, Y: cy },
+                                radiusX: ring_r,
+                                radiusY: ring_r,
+                            },
+                            &accent_brush,
+                            1.35,
+                            None,
+                        );
+                        // Glowing live beacon at top-right of the orbit.
+                        let beacon_a = if is_dark { 0.95 } else { 0.85 };
+                        let beacon = dc.CreateSolidColorBrush(
+                            &color_rgba(pal.accent.0, pal.accent.1, pal.accent.2, beacon_a),
+                            None,
+                        )?;
+                        dc.FillEllipse(
+                            &D2D1_ELLIPSE {
+                                point: Vector2 {
+                                    X: cx + ring_r * 0.707,
+                                    Y: cy - ring_r * 0.707,
+                                },
+                                radiusX: 1.8,
+                                radiusY: 1.8,
+                            },
+                            &beacon,
+                        );
+                    }
+                    CalendarMood::UpcomingSoon
+                    | CalendarMood::UpcomingLater
+                    | CalendarMood::Free => {
+                        let sweep_deg: f32 = match mood {
+                            CalendarMood::UpcomingSoon => 270.0,
+                            CalendarMood::UpcomingLater => 150.0,
+                            CalendarMood::Free => 95.0,
+                            CalendarMood::InMeeting => 360.0,
+                        };
+                        let start_rad = -std::f32::consts::FRAC_PI_2;
+                        let end_rad = start_rad + sweep_deg.to_radians();
+                        let start_pt = Vector2 {
+                            X: cx + ring_r * start_rad.cos(),
+                            Y: cy + ring_r * start_rad.sin(),
+                        };
+                        let end_pt = Vector2 {
+                            X: cx + ring_r * end_rad.cos(),
+                            Y: cy + ring_r * end_rad.sin(),
+                        };
+                        let geo = factory.CreatePathGeometry()?;
+                        let sink = geo.Open()?;
+                        sink.BeginFigure(start_pt, D2D1_FIGURE_BEGIN_HOLLOW);
+                        sink.AddArc(&D2D1_ARC_SEGMENT {
+                            point: end_pt,
+                            size: D2D_SIZE_F {
+                                width: ring_r,
+                                height: ring_r,
+                            },
+                            rotationAngle: 0.0,
+                            sweepDirection: D2D1_SWEEP_DIRECTION_CLOCKWISE,
+                            arcSize: if sweep_deg > 180.0 {
+                                D2D1_ARC_SIZE_LARGE
+                            } else {
+                                D2D1_ARC_SIZE_SMALL
+                            },
+                        });
+                        sink.EndFigure(D2D1_FIGURE_END_OPEN);
+                        sink.Close()?;
+                        let stroke_w = if mood == CalendarMood::UpcomingSoon {
+                            1.35
+                        } else {
+                            1.1
+                        };
+                        dc.DrawGeometry(&geo, &accent_brush, stroke_w, None);
+                        if mood == CalendarMood::UpcomingSoon {
+                            dc.FillEllipse(
+                                &D2D1_ELLIPSE {
+                                    point: end_pt,
+                                    radiusX: 1.4,
+                                    radiusY: 1.4,
+                                },
+                                &accent_brush,
+                            );
+                        }
+                    }
+                }
+
+                // Minimalist geometric desk calendar leaf inside the orbit:
+                // rounded frame, twin top binding rings, header strip, and grid dots / check.
+                let leaf = rrect(cx - 4.5, cy - 3.3, cx + 4.5, cy + 4.7, 1.5);
+                dc.FillRoundedRectangle(
+                    &rrect(cx - 4.5, cy - 3.3, cx + 4.5, cy - 1.1, 1.2),
+                    &fill_brush,
+                );
+                dc.DrawRoundedRectangle(&leaf, &accent_brush, 0.95, None);
+                dc.DrawLine(
+                    Vector2 {
+                        X: cx - 4.3,
+                        Y: cy - 1.1,
+                    },
+                    Vector2 {
+                        X: cx + 4.3,
+                        Y: cy - 1.1,
+                    },
+                    &accent_brush,
+                    0.75,
+                    None,
+                );
+                // Twin top binding rings.
+                for rx in [-2.1_f32, 2.1_f32] {
+                    dc.DrawLine(
+                        Vector2 {
+                            X: cx + rx,
+                            Y: cy - 4.8,
+                        },
+                        Vector2 {
+                            X: cx + rx,
+                            Y: cy - 2.3,
+                        },
+                        &accent_brush,
+                        1.0,
+                        None,
+                    );
+                }
+                if mood == CalendarMood::Free {
+                    // Calm minimalist checkmark inside the calendar leaf when schedule is clear.
+                    dc.DrawLine(
+                        Vector2 {
+                            X: cx - 2.1,
+                            Y: cy + 1.8,
+                        },
+                        Vector2 {
+                            X: cx - 0.5,
+                            Y: cy + 3.2,
+                        },
+                        &accent_brush,
+                        1.05,
+                        None,
+                    );
+                    dc.DrawLine(
+                        Vector2 {
+                            X: cx - 0.5,
+                            Y: cy + 3.2,
+                        },
+                        Vector2 {
+                            X: cx + 2.3,
+                            Y: cy + 0.4,
+                        },
+                        &accent_brush,
+                        1.05,
+                        None,
+                    );
+                } else {
+                    // Subtle 3x2 grid dots inside the desk calendar body.
+                    for dy in [0.7_f32, 2.7_f32] {
+                        for dx in [-2.2_f32, 0.0_f32, 2.2_f32] {
+                            dc.FillEllipse(
+                                &D2D1_ELLIPSE {
+                                    point: Vector2 {
+                                        X: cx + dx,
+                                        Y: cy + dy,
+                                    },
+                                    radiusX: 0.6,
+                                    radiusY: 0.6,
+                                },
+                                &accent_brush,
+                            );
+                        }
+                    }
+                }
+                return Ok(());
+            }
             SurfaceAtmosphere::Prayer(period) => period,
             SurfaceAtmosphere::Clock(time) => match time.minutes() {
                 300..390 => PrayerPeriod::Fajr,

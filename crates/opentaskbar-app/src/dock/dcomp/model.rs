@@ -371,6 +371,14 @@ pub enum WidgetChipSpec {
         /// Detail rows supplied by the widget for the Dynamic Island panel.
         details: Vec<(String, String)>,
     },
+    /// Calendar & Next Meeting atmospheric chip.
+    Calendar {
+        available: bool,
+        mood: crate::widgets::telemetry::CalendarMood,
+        primary: String,
+        secondary: String,
+        has_meeting_link: bool,
+    },
 }
 
 pub type AiQuotaRow = (String, Option<f32>, Rgb, String);
@@ -402,6 +410,11 @@ impl WidgetChipSpec {
                 period,
                 ..
             } => period.map(SurfaceAtmosphere::Prayer),
+            Self::Calendar {
+                available: true,
+                mood,
+                ..
+            } => Some(SurfaceAtmosphere::Calendar(*mood)),
             _ => None,
         }
     }
@@ -418,7 +431,7 @@ impl WidgetChipSpec {
         self.write_cache_key(out);
         if matches!(
             self,
-            Self::Clock { .. } | Self::Weather { .. } | Self::Prayer { .. }
+            Self::Clock { .. } | Self::Weather { .. } | Self::Prayer { .. } | Self::Calendar { .. }
         ) && let Some(colors) = crate::platform::win32::forced_window_colors()
         {
             let _ = write!(out, "|hc={colors:?}");
@@ -711,6 +724,15 @@ impl WidgetChipSpec {
                 } else {
                     details.clone()
                 }
+            }
+            Self::Calendar {
+                primary, secondary, ..
+            } => {
+                let mut rows = vec![line("WidgetCalendar", primary.clone())];
+                if !secondary.is_empty() {
+                    rows.push(line("WidgetDetailDetail", secondary.clone()));
+                }
+                rows
             }
         }
     }

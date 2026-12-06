@@ -37,6 +37,11 @@ fn preview_width_for_spec(
             );
             widgets::prayer_width_dips_for(compact, hours)
         }
+        WidgetChipSpec::Calendar { .. } => {
+            let compact =
+                resolve_widget_density(settings, "calendar") == WidgetDensityMode::Compact;
+            widgets::calendar_width_dips(compact)
+        }
         WidgetChipSpec::SystemStats { columns } => {
             widgets::stats_width_dips(columns.len().clamp(1, 4) as u8)
         }
@@ -289,23 +294,44 @@ impl SettingsView {
                 "Ankara".clone_into(city);
                 *status = None;
             }
+            WidgetChipSpec::Calendar {
+                available,
+                mood,
+                primary,
+                secondary,
+                has_meeting_link,
+            } if !*available => {
+                sample = true;
+                *available = true;
+                *mood = crate::widgets::telemetry::CalendarMood::UpcomingSoon;
+                *primary = format!(
+                    "{} · {}",
+                    loc::t("CalendarSampleMeeting"),
+                    loc::t_fmt("CalendarMinutesShort", &["8"])
+                );
+                "14:30 · Google Meet".clone_into(secondary);
+                *has_meeting_link = true;
+            }
             _ => {}
         }
         let chip_width = preview_width_for_spec(&spec, default_width, &self.settings, density);
         let dark_sky = is_dark || widget_surface.background == SurfaceBackground::TrueBlack;
         let system_colors = matches!(
             spec,
-            WidgetChipSpec::Clock { .. } | WidgetChipSpec::Weather { .. }
+            WidgetChipSpec::Clock { .. }
+                | WidgetChipSpec::Weather { .. }
+                | WidgetChipSpec::Calendar { .. }
         )
         .then(crate::platform::win32::forced_window_colors)
         .flatten();
         let scene = spec.atmosphere();
         let sky = scene
             .filter(|_| {
-                matches!(
+                (matches!(
                     spec,
                     WidgetChipSpec::Clock { .. } | WidgetChipSpec::Weather { .. }
                 ) && !sample
+                    || matches!(spec, WidgetChipSpec::Calendar { .. }))
                     && widget_surface.background != SurfaceBackground::None
                     && system_colors.is_none()
             })
@@ -1408,6 +1434,27 @@ impl SettingsView {
                     inner = inner.child(mini_bar(ratio, color, 24.0));
                 }
                 chip(inner)
+            }
+            WidgetChipSpec::Calendar {
+                mood,
+                primary,
+                secondary,
+                has_meeting_link,
+                ..
+            } => {
+                let accent = sky.map_or(fg, |s| crate::design::gpui_rgba(s.accent, 0xff));
+                let glyph = if has_meeting_link
+                    && mood == crate::widgets::telemetry::CalendarMood::InMeeting
+                {
+                    "\u{E714}"
+                } else {
+                    "\u{E787}"
+                };
+                let mut col = vcol(0.0).child(txt_w(11.0, gpui::FontWeight::SEMIBOLD, fg, primary));
+                if !secondary.is_empty() && chip_width >= 116.0 {
+                    col = col.child(txt(9.0, sub, secondary));
+                }
+                chip(hrow(7.0).child(icon_glyph(glyph, 13.0, accent)).child(col))
             }
         };
         if sample {

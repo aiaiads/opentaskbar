@@ -122,6 +122,7 @@ impl SettingsView {
             .into_iter()
             .filter_map(widgets::telemetry::DeveloperWidget::secret_key)
             .chain(DEVELOPER_ACCOUNT_FIELDS)
+            .chain([CALENDAR_SOURCE_INPUT_KEY])
         {
             widget_input_focus
                 .entry(key)
