@@ -1374,6 +1374,42 @@ impl WidgetRuntime {
                 });
                 return Self::flyout_settings_changed("stockmarket", settings_changed);
             }
+            "gitstatus" => {
+                let init = self.git_status_spec(
+                    &git_status_display_from_shared(&self.git_status),
+                    settings,
+                    is_dark,
+                );
+                let cache = Arc::clone(&self.git_status);
+                show_live!("gitstatus", init, |event| match event {
+                    LiveEvent::Click(1) => {
+                        let path = settings.git_status_repo_path();
+                        if !path.is_empty() {
+                            pins::launch(path);
+                        }
+                        LiveOutcome::Close
+                    }
+                    LiveEvent::Click(2) => {
+                        telemetry::refresh_git_status(
+                            &cache,
+                            &settings.git_status_repo_path(),
+                            settings.git_status_refresh_seconds(),
+                            true,
+                        );
+                        LiveOutcome::Update(self.git_status_spec(
+                            &git_status_display_from_shared(&cache),
+                            settings,
+                            is_dark,
+                        ))
+                    }
+                    LiveEvent::Update => LiveOutcome::Update(self.git_status_spec(
+                        &git_status_display_from_shared(&cache),
+                        settings,
+                        is_dark,
+                    )),
+                    _ => LiveOutcome::Close,
+                });
+            }
             // `NetSpeedWidget`: live throughput + 6-stream speed test with cancel/retry/restart.
             "netspeed" => {
                 let build = |runtime: &Self| {

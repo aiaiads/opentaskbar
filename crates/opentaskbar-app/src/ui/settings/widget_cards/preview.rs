@@ -12,6 +12,10 @@ fn net_preview_needs_fixture(down: &str, up: &str, history_missing: bool) -> boo
         && up == loc::t("SystemDataUnavailable")
 }
 
+fn git_status_preview_needs_fixture(display: &crate::widgets::GitStatusDisplay) -> bool {
+    display.changed_files.is_none()
+}
+
 impl SettingsView {
     pub(crate) fn render_widget_preview(&self, id: &str, t: &UiTheme, is_dark: bool) -> AnyElement {
         let pal = crate::design::active_palette(is_dark);
@@ -266,6 +270,16 @@ impl SettingsView {
                 *status = None;
             }
             _ => {}
+        }
+        if id == "gitstatus"
+            && git_status_preview_needs_fixture(&crate::widgets::git_status_display_from_shared(
+                &self.widget_runtime.git_status,
+            ))
+            && let WidgetChipSpec::Simple { top, bottom, .. } = &mut spec
+        {
+            sample = true;
+            "master".clone_into(top);
+            *bottom = format!("↑2 · {}", loc::t_fmt("GitStatusChangedFiles", &["3"]));
         }
         let chip_width = if sample {
             chip_width.max(match &spec {
@@ -1459,5 +1473,16 @@ mod tests {
             &unavailable,
             false
         ));
+    }
+
+    #[test]
+    fn git_status_preview_preserves_a_real_clean_repository() {
+        let clean = crate::widgets::GitStatusDisplay {
+            changed_files: Some(0),
+            ..crate::widgets::GitStatusDisplay::default()
+        };
+        let unconfigured = crate::widgets::GitStatusDisplay::default();
+        assert!(!git_status_preview_needs_fixture(&clean));
+        assert!(git_status_preview_needs_fixture(&unconfigured));
     }
 }

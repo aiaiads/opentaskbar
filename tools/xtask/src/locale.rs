@@ -14,7 +14,7 @@ const LANGS: [&str; 14] = [
     "ru-RU", "tr-TR", "uk-UA", "zh-CN",
 ];
 const EXPECTED_REFERENCE_KEYS: usize = 1046;
-const EXPECTED_RUST_KEYS: usize = 2191;
+const EXPECTED_RUST_KEYS: usize = 2218;
 
 const REQUIRED: &[&str] = &[
     "HudNumLockOn",
@@ -272,6 +272,33 @@ const REQUIRED: &[&str] = &[
     "StockMarketTimezoneDescription",
     "StockMarketTimezoneAuto",
     "StockMarketOpenProvider",
+    "WidgetGitStatus",
+    "GitStatusChooseRepository",
+    "GitStatusPickRepository",
+    "GitStatusLoading",
+    "GitStatusAvailable",
+    "GitStatusStale",
+    "GitStatusNotRepository",
+    "GitStatusGitUnavailable",
+    "GitStatusFailed",
+    "GitStatusClean",
+    "GitStatusChangedFiles",
+    "GitStatusBranch",
+    "GitStatusSync",
+    "GitStatusChanges",
+    "GitStatusLastCommit",
+    "GitStatusCommitSubject",
+    "GitStatusOpenRepository",
+    "GitStatusRepository",
+    "GitStatusRepositoryDescription",
+    "GitStatusRepositorySelected",
+    "GitStatusRefresh",
+    "GitStatusRefreshDescription",
+    "GitStatusRefreshSecondsOption",
+    "GitStatusShowBranch",
+    "GitStatusShowBranchDescription",
+    "GitStatusShowChanges",
+    "GitStatusShowChangesDescription",
 ];
 
 /// High-visibility labels that are already translated everywhere and must

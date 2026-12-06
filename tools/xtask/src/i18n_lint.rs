@@ -477,6 +477,18 @@ fn check_language_mix(
                     "it-IT",
                     "themes.ThemePresetLayerMicaUiDesc",
                     "Una barra mica a tutta larghezza a strati con grana fine e vetro vivido."
+                ) | (
+                    "es-ES",
+                    "other.BurnInShiftHelp",
+                    "Mueve la barra uno o dos píxeles de vez en cuando para reducir la retención de imágenes estáticas."
+                ) | (
+                    "pt-BR",
+                    "widgets.WidgetGroupsHint",
+                    "Adicione aplicativos a grupos para vê-los aqui"
+                ) | (
+                    "pt-BR",
+                    "widgets.WidgetStacksHint",
+                    "Adicione aplicativos a pilhas para vê-los aqui"
                 )
             ) {
                 continue;

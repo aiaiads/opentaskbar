@@ -230,6 +230,7 @@ const REL_PRAYER: u64 = 1 << 9;
 const REL_CURRENCY: u64 = 1 << 10;
 const REL_CRYPTO: u64 = 1 << 11;
 const REL_STOCK_MARKET: u64 = 1 << 12;
+const REL_GIT_STATUS: u64 = 1 << 13;
 
 impl WidgetRuntime {
     /// Monotonic seconds on the media timeline clock.
@@ -577,6 +578,7 @@ impl WidgetRuntime {
             (REL_CURRENCY, "currency"),
             (REL_CRYPTO, "crypto"),
             (REL_STOCK_MARKET, "stockmarket"),
+            (REL_GIT_STATUS, "gitstatus"),
         ] {
             if settings.is_widget_enabled(id) {
                 mask |= bit;
@@ -651,6 +653,13 @@ impl WidgetRuntime {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             telemetry::clear_stock_market_cache(&mut cache);
+        }
+        if released & REL_GIT_STATUS != 0 {
+            let mut cache = self
+                .git_status
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            telemetry::clear_git_status_cache(&mut cache);
         }
         if released & REL_BLUETOOTH_BATTERY != 0 {
             *self
@@ -1076,6 +1085,14 @@ impl WidgetRuntime {
                 settings.stock_market_credential_revision(),
                 settings.stock_market_refresh_minutes(),
                 period,
+                false,
+            );
+        }
+        if settings.is_widget_enabled("gitstatus") {
+            telemetry::refresh_git_status(
+                &self.git_status,
+                &settings.git_status_repo_path(),
+                settings.git_status_refresh_seconds(),
                 false,
             );
         }

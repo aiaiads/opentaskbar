@@ -81,6 +81,7 @@ const RULES: &[(&str, &[&str])] = &[
             "Currency",
             "Crypto",
             "StockMarket",
+            "GitStatus",
             "LocalWidget",
             "TodoProgress",
             "TodoEmpty",

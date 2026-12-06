@@ -1213,6 +1213,7 @@ impl SettingsView {
                     .into_any_element(),
                 ]
             }
+            "gitstatus" => self.render_git_status_drawer(t, cx),
             "stockmarket" => self.render_stock_market_drawer(t, window, cx),
             "countdown" => vec![self.target_row(
                 "CountdownDefaultMinutes",
