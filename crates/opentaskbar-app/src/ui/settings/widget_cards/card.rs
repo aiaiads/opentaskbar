@@ -333,6 +333,7 @@ impl SettingsView {
                             this.expanded_widget = None;
                             this.collapsing_widget = None;
                             this.widget_card_animations.remove(wid);
+                            this.widget_card_animation_start.remove(wid);
                             this.widget_card_drawer_heights.remove(wid);
                         }
                         cx.notify();
@@ -627,16 +628,22 @@ impl SettingsView {
                 });
             });
             let measured = self.widget_card_drawer_heights.get(wid).copied();
+            let animation_from = self
+                .widget_card_animation_start
+                .get(wid)
+                .map_or(0.0, |(_, _, from)| *from);
             let drawer = div().w_full().overflow_hidden().child(content);
             let drawer = if let Some(generation) = card_animation {
                 let ms = settings_transition_ms(false);
+                let target = if is_collapsing { 0.0 } else { 1.0 };
                 drawer
                     .with_animation(
                         SharedString::from(format!("wcard-anim-{wid}-{generation}")),
                         Animation::new(Duration::from_millis(u64::from(ms)))
                             .with_easing(gpui::ease_in_out),
                         move |element, delta| {
-                            let progress = settings_drawer_progress(is_collapsing, delta);
+                            let progress =
+                                widget_card_animation_progress(animation_from, target, delta);
                             match measured {
                                 Some(height) => element.h(px(height * progress)).opacity(progress),
                                 None => element.opacity(progress),

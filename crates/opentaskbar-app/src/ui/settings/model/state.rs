@@ -159,6 +159,8 @@ impl SettingsView {
             expanded_widget: deep_link_widget,
             collapsing_widget: None,
             widget_card_animations: HashMap::new(),
+            widget_card_animation_generation: 0,
+            widget_card_animation_start: HashMap::new(),
             widget_card_drawer_heights: HashMap::new(),
             last_rendered_page: if deep_link_widget.is_some() {
                 SettingsPage::Widgets
