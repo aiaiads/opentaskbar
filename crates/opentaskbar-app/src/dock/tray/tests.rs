@@ -628,6 +628,58 @@ fn merge_background_apps_keeps_unpromoted_registry_apps() {
 }
 
 #[test]
+fn external_menu_placement_accepts_only_a_new_popup_from_the_requested_process() {
+    let existing_popup_hwnds = [0x1001, 0x1002];
+
+    assert!(should_place_external_popup(
+        0x1003,
+        5320,
+        5320,
+        &existing_popup_hwnds
+    ));
+    assert!(!should_place_external_popup(
+        0x1001,
+        5320,
+        5320,
+        &existing_popup_hwnds
+    ));
+    assert!(!should_place_external_popup(
+        0x1003,
+        7777,
+        5320,
+        &existing_popup_hwnds
+    ));
+}
+
+#[test]
+fn external_menu_placement_coalesces_pending_requests_to_the_latest_click() {
+    let mut state = ExternalMenuPlacementState::default();
+
+    assert!(queue_external_menu_placement(
+        &mut state,
+        ExternalMenuPlacementRequest {
+            pid: 5320,
+            point: POINT { x: 10, y: 20 },
+            existing_popup_hwnds: vec![0x1001],
+        }
+    ));
+    assert!(!queue_external_menu_placement(
+        &mut state,
+        ExternalMenuPlacementRequest {
+            pid: 7777,
+            point: POINT { x: 30, y: 40 },
+            existing_popup_hwnds: vec![0x2001],
+        }
+    ));
+
+    let latest = state.pending.expect("the latest placement remains queued");
+    assert!(state.worker_running);
+    assert_eq!(latest.pid, 7777);
+    assert_eq!((latest.point.x, latest.point.y), (30, 40));
+    assert_eq!(latest.existing_popup_hwnds, [0x2001]);
+}
+
+#[test]
 #[ignore = "live interactive Windows desktop diagnostic"]
 fn live_background_apps_and_resource_benchmark() {
     use windows_sys::Win32::Foundation::FILETIME;

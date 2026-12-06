@@ -16,6 +16,7 @@ use opentaskbar_core::settings::DockSettings;
 
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::Mutex;
 
 use opentaskbar_shell::tracker::{self, RunningWindow};
 use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, POINT, RECT};
@@ -25,11 +26,12 @@ use windows_sys::Win32::System::Threading::{
     TerminateProcess,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    AllowSetForegroundWindow, EnumWindows, FindWindowExW, FindWindowW, GWL_EXSTYLE, GWLP_USERDATA,
+    AllowSetForegroundWindow, EnumWindows, FindWindowExW, GWL_EXSTYLE, GWLP_USERDATA,
     GetClassNameW, GetCursorPos, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId,
     HWND_MESSAGE, IsIconic, IsWindowVisible, MB_ICONWARNING, MB_OK, MessageBoxW, PostMessageW,
-    SW_RESTORE, SW_SHOW, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow,
-    SetWindowPos, ShowWindow, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_USER, WS_EX_TOOLWINDOW,
+    SW_RESTORE, SW_SHOW, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER,
+    SetForegroundWindow, SetWindowPos, ShowWindow, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_USER,
+    WS_EX_TOOLWINDOW,
 };
 
 use crate::platform::live_tray::{self, LiveTrayIcon, TrayContextMenuResult};
@@ -54,6 +56,87 @@ const APP_ROW_PIN_OFFSET: u32 = 1;
 const APP_ROW_STOP_OFFSET: u32 = 2;
 /// Offset of the graceful-close action within a row's id group.
 const APP_ROW_CLOSE_OFFSET: u32 = 3;
+
+struct ExternalMenuPlacementRequest {
+    pid: u32,
+    point: POINT,
+    existing_popup_hwnds: Vec<usize>,
+}
+
+#[derive(Default)]
+struct ExternalMenuPlacementState {
+    worker_running: bool,
+    pending: Option<ExternalMenuPlacementRequest>,
+}
+
+static EXTERNAL_MENU_PLACEMENT: Mutex<ExternalMenuPlacementState> =
+    Mutex::new(ExternalMenuPlacementState {
+        worker_running: false,
+        pending: None,
+    });
+
+#[must_use]
+fn should_place_external_popup(
+    candidate_hwnd: usize,
+    owner_pid: u32,
+    request_pid: u32,
+    existing_popup_hwnds: &[usize],
+) -> bool {
+    candidate_hwnd != 0
+        && owner_pid == request_pid
+        && !existing_popup_hwnds.contains(&candidate_hwnd)
+}
+
+fn queue_external_menu_placement(
+    state: &mut ExternalMenuPlacementState,
+    request: ExternalMenuPlacementRequest,
+) -> bool {
+    // Coalesce rapid requests to the latest clicked row; the pending slot stays bounded.
+    state.pending = Some(request);
+    if state.worker_running {
+        false
+    } else {
+        state.worker_running = true;
+        true
+    }
+}
+
+fn external_menu_placement_worker() {
+    loop {
+        let mut request = {
+            let mut state = EXTERNAL_MENU_PLACEMENT
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some(request) = state.pending.take() {
+                request
+            } else {
+                state.worker_running = false;
+                drop(state);
+                return;
+            }
+        };
+
+        let mut attempts = 0;
+        while attempts < 40 {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            let next_request = EXTERNAL_MENU_PLACEMENT
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .pending
+                .take();
+            if let Some(next_request) = next_request {
+                request = next_request;
+                attempts = 0;
+                continue;
+            }
+
+            if try_place_external_menu_at(&request) {
+                break;
+            }
+            attempts += 1;
+        }
+    }
+}
 
 /// Pure id → `(row index, action offset)` decode for background-app rows.
 /// `None` for ids outside the row id space (footer buttons, native menu ids).
@@ -1410,8 +1493,8 @@ pub(super) fn show_pinned_app_menu(
     }
 
     // 3) External framework tray menus (Walk/Tailscale, Qt/OBS, Electron/Chromium).
-    if pid != 0 && post_walk_tray_context_menu(pid) {
-        place_external_menu_at(placement.point);
+    if let Some(existing_popup_hwnds) = post_walk_tray_context_menu(pid) {
+        place_external_menu_at(pid, placement.point, existing_popup_hwnds);
         return false;
     }
     if pid != 0 && post_qt_tray_context_menu(pid, placement.point) {
@@ -1587,13 +1670,14 @@ const WALK_SINK_TRAY_MESSAGE: u32 = WM_USER + 3;
 /// older form that stores its `*NotifyIcon` in `GWLP_USERDATA` (ordinary walk
 /// windows leave it zero, so only the real owner is messaged — sending the
 /// message elsewhere would dereference a null NotifyIcon).
-fn post_walk_tray_context_menu(pid: u32) -> bool {
+fn post_walk_tray_context_menu(pid: u32) -> Option<Vec<usize>> {
     if pid == 0 {
-        return false;
+        return None;
     }
     struct Search {
         pid: u32,
-        posted: bool,
+        targets: Vec<(HWND, u32)>,
+        existing_popup_hwnds: Vec<usize>,
     }
     unsafe extern "system" fn visit(hwnd: HWND, lparam: LPARAM) -> windows_sys::core::BOOL {
         // SAFETY: EnumWindows invokes this synchronously while Search is alive;
@@ -1611,6 +1695,10 @@ fn post_walk_tray_context_menu(pid: u32) -> bool {
                 return 1;
             }
             let class = String::from_utf16_lossy(&class[..len as usize]);
+            if class == "#32768" {
+                search.existing_popup_hwnds.push(hwnd as usize);
+                return 1;
+            }
             let message = if class.contains("WalkNotifyIconSink") {
                 WALK_SINK_TRAY_MESSAGE
             } else if (class.contains("Walk_MainWindow_Class")
@@ -1621,47 +1709,115 @@ fn post_walk_tray_context_menu(pid: u32) -> bool {
             } else {
                 return 1;
             };
-            // Walk shows its menu with `SetForegroundWindow` first; grant the
-            // target the right to raise it before posting.
-            AllowSetForegroundWindow(search.pid);
-            if PostMessageW(hwnd, message, 0, WM_CONTEXTMENU as isize) != 0 {
-                search.posted = true;
-                return 0;
-            }
+            search.targets.push((hwnd, message));
             1
         }
     }
-    let mut search = Search { pid, posted: false };
+    let mut search = Search {
+        pid,
+        targets: Vec::new(),
+        existing_popup_hwnds: Vec::new(),
+    };
     // SAFETY: the callback only reads window data and writes to `search`.
     unsafe { EnumWindows(Some(visit), (&raw mut search) as LPARAM) };
-    search.posted
+    for (target, message) in search.targets {
+        let mut current_pid = 0;
+        unsafe { GetWindowThreadProcessId(target, &mut current_pid) };
+        if current_pid != pid {
+            continue;
+        }
+        // Walk shows its menu with `SetForegroundWindow` first; grant the target
+        // the right to raise it before posting.
+        unsafe { AllowSetForegroundWindow(pid) };
+        if unsafe { PostMessageW(target, message, 0, WM_CONTEXTMENU as isize) } != 0 {
+            return Some(search.existing_popup_hwnds);
+        }
+    }
+    None
 }
 
 /// Best-effort reposition of a just-opened external tray menu. Tailscale-style
 /// tray apps anchor their menu to the real tray icon, which OpenTaskBar has
 /// replaced and hidden, so it would otherwise pop up at the hidden tray corner.
 /// Move the shell popup so its bottom-left sits at the row that was clicked.
-fn place_external_menu_at(point: POINT) {
+fn place_external_menu_at(pid: u32, point: POINT, existing_popup_hwnds: Vec<usize>) {
+    let should_spawn = {
+        let mut state = EXTERNAL_MENU_PLACEMENT
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        queue_external_menu_placement(
+            &mut state,
+            ExternalMenuPlacementRequest {
+                pid,
+                point,
+                existing_popup_hwnds,
+            },
+        )
+    };
+    if !should_spawn {
+        return;
+    }
+    if let Err(error) = std::thread::Builder::new()
+        .name("opentaskbar-tray-menu-placement".to_owned())
+        .spawn(external_menu_placement_worker)
+    {
+        {
+            let mut state = EXTERNAL_MENU_PLACEMENT
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            state.worker_running = false;
+            state.pending = None;
+        }
+        opentaskbar_core::log::warn(format!(
+            "Could not start external tray menu placement: {error}"
+        ));
+    }
+}
+
+fn try_place_external_menu_at(request: &ExternalMenuPlacementRequest) -> bool {
     let class: Vec<u16> = "#32768".encode_utf16().chain(Some(0)).collect();
-    for _ in 0..40 {
-        std::thread::sleep(std::time::Duration::from_millis(10));
-        // SAFETY: read-only lookup of the shell popup-menu class.
-        let menu = unsafe { FindWindowW(class.as_ptr(), std::ptr::null()) };
+    let mut after = std::ptr::null_mut();
+    loop {
+        // SAFETY: enumerate top-level shell popup-menu windows by class.
+        let menu = unsafe {
+            FindWindowExW(
+                std::ptr::null_mut(),
+                after,
+                class.as_ptr(),
+                std::ptr::null(),
+            )
+        };
         if menu.is_null() {
+            return false;
+        }
+        after = menu;
+        let mut owner_pid = 0;
+        // SAFETY: the HWND came from FindWindowExW and PID is a valid out parameter.
+        unsafe { GetWindowThreadProcessId(menu, &mut owner_pid) };
+        // SAFETY: `menu` is a live top-level HWND returned by FindWindowExW.
+        if unsafe { IsWindowVisible(menu) } == 0
+            || !should_place_external_popup(
+                menu as usize,
+                owner_pid,
+                request.pid,
+                &request.existing_popup_hwnds,
+            )
+        {
             continue;
         }
         let mut rc = RECT::default();
         // SAFETY: `rc` is a valid out parameter for the menu's live window.
         if unsafe { GetWindowRect(menu, &mut rc) } == 0 {
-            return;
+            return false;
         }
         let width = rc.right - rc.left;
         let height = rc.bottom - rc.top;
-        let monitor = crate::platform::win32::monitor_for_point_px(point.x, point.y);
-        let x = point.x.min(monitor.right - width).max(monitor.left);
-        let y = (point.y - height).max(monitor.top);
-        // SAFETY: moving the target's popup menu keeps its size and z-order.
-        unsafe {
+        let monitor =
+            crate::platform::win32::monitor_for_point_px(request.point.x, request.point.y);
+        let x = request.point.x.min(monitor.right - width).max(monitor.left);
+        let y = (request.point.y - height).max(monitor.top);
+        // SAFETY: moving the newly created target process popup keeps its size and z-order.
+        return unsafe {
             SetWindowPos(
                 menu,
                 std::ptr::null_mut(),
@@ -1669,10 +1825,9 @@ fn place_external_menu_at(point: POINT) {
                 y,
                 0,
                 0,
-                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
-            );
-        }
-        return;
+                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
+            ) != 0
+        };
     }
 }
 
@@ -1935,9 +2090,9 @@ pub(super) fn open_background_apps_flyout(
 
             // 2) Framework fallbacks for apps whose `NIM_ADD` pre-dated the spy
             // and that ignored the startup `TaskbarCreated` broadcast.
-            if app.pid != 0 && post_walk_tray_context_menu(app.pid) {
+            if let Some(existing_popup_hwnds) = post_walk_tray_context_menu(app.pid) {
                 flyout::hold_external_context_menu();
-                place_external_menu_at(click_point);
+                place_external_menu_at(app.pid, click_point, existing_popup_hwnds);
                 return false;
             }
             let posted = (app.pid != 0 && post_qt_tray_context_menu(app.pid, click_point))
