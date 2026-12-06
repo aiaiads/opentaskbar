@@ -266,3 +266,41 @@ fn endpoints_secret_keys_and_aliases_match_contract() {
     assert_eq!(dub_host, "api.dub.co");
     assert_eq!(dub_path, "/analytics?interval=7d&groupBy=timeseries");
 }
+
+#[test]
+fn snapshot_activity_distinguishes_live_idle_and_empty_caches() {
+    // Nothing fetched yet: no data means the calm (idle) header.
+    assert!(!analytics_snapshot_is_active(&AnalyticsSnapshot::default()));
+
+    // Valid zero readings stay idle instead of being mistaken for missing data.
+    let zero = AnalyticsSnapshot {
+        primary_count: Some(0),
+        daily: vec![AnalyticsDailyPoint {
+            date: "12-05".to_owned(),
+            count: 0,
+        }],
+        ..Default::default()
+    };
+    assert!(!analytics_snapshot_is_active(&zero));
+
+    // Any cached visits or clicks light the header.
+    assert!(analytics_snapshot_is_active(&AnalyticsSnapshot {
+        primary_count: Some(1),
+        ..Default::default()
+    }));
+    assert!(analytics_snapshot_is_active(&AnalyticsSnapshot {
+        primary_count: Some(0),
+        daily: vec![AnalyticsDailyPoint {
+            date: "12-06".to_owned(),
+            count: 7,
+        }],
+        ..Default::default()
+    }));
+
+    // A failed refresh keeps the lit state of the last good snapshot.
+    assert!(analytics_snapshot_is_active(&AnalyticsSnapshot {
+        primary_count: Some(42),
+        error: Some(AnalyticsError::Network),
+        ..Default::default()
+    }));
+}

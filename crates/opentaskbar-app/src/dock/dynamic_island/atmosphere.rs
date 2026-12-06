@@ -110,6 +110,72 @@ impl DevAtmosphereKind {
     }
 }
 
+/// Brand family and activity state of one developer analytics widget header.
+///
+/// The `live_active`/`has_clicks` flag selects between the lit brand wash and the
+/// calmer idle wash, so a header reflects cached telemetry without extra polling.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum AnalyticsAtmosphereKind {
+    /// Plausible visitor telemetry: royal indigo-violet while visits are live.
+    Plausible { live_active: bool },
+    /// DataFast conversion telemetry: emerald-cyan funnel.
+    DataFast { live_active: bool },
+    /// Dub link intelligence: obsidian electric violet.
+    Dub { has_clicks: bool },
+}
+
+impl AnalyticsAtmosphereKind {
+    /// Maps a provider id plus its activity flag onto the header state.
+    /// `None` for every widget id that is not one of the three analytics providers.
+    pub fn for_provider(provider_id: &str, active: bool) -> Option<Self> {
+        match crate::widgets::telemetry::canonical_analytics_provider_id(provider_id)? {
+            "dev_plausible" => Some(Self::Plausible {
+                live_active: active,
+            }),
+            "dev_datafast" => Some(Self::DataFast {
+                live_active: active,
+            }),
+            "dev_dub" => Some(Self::Dub { has_clicks: active }),
+            _ => None,
+        }
+    }
+
+    /// Header state for one provider backed by its cached snapshot.
+    pub fn for_snapshot(
+        provider_id: &str,
+        snap: &crate::widgets::telemetry::AnalyticsSnapshot,
+    ) -> Option<Self> {
+        Self::for_provider(
+            provider_id,
+            crate::widgets::telemetry::analytics_snapshot_is_active(snap),
+        )
+    }
+
+    /// Whether the header paints its lit wash instead of the calm idle wash.
+    pub const fn is_active(self) -> bool {
+        match self {
+            Self::Plausible { live_active } | Self::DataFast { live_active } => live_active,
+            Self::Dub { has_clicks } => has_clicks,
+        }
+    }
+
+    /// Brand accent for chip rims, the header specular line, the flyout badge and
+    /// the perimeter of the bespoke geometric motif.
+    pub fn accent(self, dark: bool) -> Rgb {
+        analytics_wash(self, dark).1
+    }
+
+    /// Segoe Fluent Icons badge glyph shown in the header well; one per brand and
+    /// identical to the glyph of the matching Settings widget card.
+    pub const fn glyph(self) -> u16 {
+        match self {
+            Self::Plausible { .. } => 0xE9D2,
+            Self::DataFast { .. } => 0xE945,
+            Self::Dub { .. } => 0xE71B,
+        }
+    }
+}
+
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum SurfaceAtmosphere {
     Prayer(crate::widgets::telemetry::PrayerPeriod),
@@ -141,6 +207,9 @@ pub enum SurfaceAtmosphere {
         brand: FinanceWidget,
         mood: FinanceMomentum,
     },
+    /// Static analytics brand header: a single-draw wash plus a bespoke vector motif,
+    /// with no particles, timer ticks or per-frame redraws.
+    Analytics(AnalyticsAtmosphereKind),
 }
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
@@ -174,12 +243,28 @@ impl SurfaceAtmosphere {
 
     pub const GLASS_BASE_ALPHA: f32 = 0.78;
 
+    /// Opacity of the flyout header wash layer over the surface behind it. Paint and
+    /// the contrast tests composite the same value, so AA ink stays AA in every theme.
+    pub const fn header_wash_alpha(dark: bool) -> f32 {
+        if dark { 0.42 } else { 0.26 }
+    }
+
+    /// Height of the header wash band in DIPs. Analytics bands stop below the title
+    /// rows so the metric blocks sit on the clean flyout surface.
+    pub const fn header_band_dips(self) -> f32 {
+        match self {
+            Self::Analytics(_) => 72.0,
+            _ => 150.0,
+        }
+    }
+
     pub fn palette(self, dark: bool) -> AmbientPalette {
         let mut sky = match self {
             Self::Prayer(period) => return prayer_ambient_palette(period, dark),
             Self::Caffeine(mood) => return caffeine_ambient_palette(mood, dark),
             Self::Developer(kind) => return developer_ambient_palette(kind, dark),
             Self::Finance { brand, mood } => return finance_palette(brand, mood, dark),
+            Self::Analytics(kind) => return analytics_ambient_palette(kind, dark),
             Self::Clock(time) => clock_sky_palette(time.minutes()),
             Self::Weather(kind, time) => {
                 let mut sky = weather_ambient_palette(kind, time.minutes());
@@ -626,6 +711,77 @@ pub fn prayer_ambient_palette(
                 is_monochrome: false,
             },
         }
+    }
+}
+
+/// Three-stop brand wash plus accent for one analytics header state.
+///
+/// Dark stops are the deep brand plates the header name sits on; light stops are the
+/// hue-preserving paper lift that keeps the same family against light surfaces. The
+/// idle plates are the calmer, desaturated variants used while a widget has no cached
+/// activity, so state changes stay visible without changing the brand hue.
+fn analytics_wash(kind: AnalyticsAtmosphereKind, dark: bool) -> ([Rgb; 3], Rgb) {
+    use AnalyticsAtmosphereKind::{DataFast, Dub, Plausible};
+    match (kind, dark) {
+        (Plausible { live_active: true }, true) => (
+            [(0x17, 0x13, 0x3a), (0x4f, 0x46, 0xe5), (0x81, 0x8c, 0xf8)],
+            (0x81, 0x8c, 0xf8),
+        ),
+        (Plausible { live_active: false }, true) => (
+            [(0x16, 0x1a, 0x2e), (0x2b, 0x33, 0x5c), (0x4a, 0x55, 0x8f)],
+            (0x93, 0x9f, 0xdd),
+        ),
+        (Plausible { live_active: true }, false) => (
+            [(0xee, 0xf0, 0xff), (0xdf, 0xe3, 0xff), (0xc7, 0xd2, 0xfe)],
+            (0x4f, 0x46, 0xe5),
+        ),
+        (Plausible { live_active: false }, false) => (
+            [(0xf2, 0xf3, 0xf9), (0xe6, 0xe8, 0xf2), (0xd6, 0xdb, 0xea)],
+            (0x4c, 0x51, 0x7a),
+        ),
+        (DataFast { live_active: true }, true) => (
+            [(0x06, 0x2c, 0x2b), (0x0d, 0x94, 0x88), (0x34, 0xd3, 0x99)],
+            (0x34, 0xd3, 0x99),
+        ),
+        (DataFast { live_active: false }, true) => (
+            [(0x0c, 0x22, 0x22), (0x17, 0x4a, 0x45), (0x24, 0x6b, 0x60)],
+            (0x5c, 0xa8, 0x9b),
+        ),
+        (DataFast { live_active: true }, false) => (
+            [(0xec, 0xfd, 0xf5), (0xcc, 0xfb, 0xe7), (0xa7, 0xf3, 0xd0)],
+            (0x0f, 0x76, 0x6e),
+        ),
+        (DataFast { live_active: false }, false) => (
+            [(0xef, 0xf6, 0xf4), (0xdd, 0xec, 0xe8), (0xc7, 0xdd, 0xd7)],
+            (0x1f, 0x5c, 0x54),
+        ),
+        (Dub { has_clicks: true }, true) => (
+            [(0x1e, 0x10, 0x36), (0x7c, 0x3a, 0xed), (0xc0, 0x84, 0xfc)],
+            (0xc0, 0x84, 0xfc),
+        ),
+        (Dub { has_clicks: false }, true) => (
+            [(0x1b, 0x18, 0x24), (0x35, 0x2d, 0x47), (0x4f, 0x43, 0x66)],
+            (0x9d, 0x8e, 0xbd),
+        ),
+        (Dub { has_clicks: true }, false) => (
+            [(0xf6, 0xf0, 0xff), (0xea, 0xdc, 0xff), (0xd8, 0xc4, 0xfe)],
+            (0x6d, 0x28, 0xd9),
+        ),
+        (Dub { has_clicks: false }, false) => (
+            [(0xf4, 0xf2, 0xf8), (0xe8, 0xe4, 0xf1), (0xd9, 0xd2, 0xe6)],
+            (0x4a, 0x3d, 0x66),
+        ),
+    }
+}
+
+/// Approved three-stop brand wash and accent for one analytics header state.
+#[must_use]
+pub fn analytics_ambient_palette(kind: AnalyticsAtmosphereKind, dark: bool) -> AmbientPalette {
+    let (colors, accent) = analytics_wash(kind, dark);
+    AmbientPalette {
+        colors,
+        accent,
+        is_monochrome: false,
     }
 }
 

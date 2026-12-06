@@ -44,7 +44,9 @@ impl FlyoutState<'_> {
             self.spec.atmosphere,
             Some(SurfaceAtmosphere::Finance { .. })
         );
-        let true_black = surface_atmosphere
+        let analytics_header =
+            matches!(self.spec.atmosphere, Some(SurfaceAtmosphere::Analytics(_)));
+        let true_black = (surface_atmosphere || analytics_header)
             && design::theme::ThemeManager::get_surface(design::theme::SurfaceKind::Widget)
                 .background
                 == opentaskbar_core::settings::SurfaceBackground::TrueBlack;
@@ -187,7 +189,11 @@ impl FlyoutState<'_> {
         // Preserve theme-pack text pairs on calendar cells, tiles and forecast rows.
         let ink = if matches!(
             spec.atmosphere,
-            Some(SurfaceAtmosphere::Prayer(_) | SurfaceAtmosphere::Finance { .. })
+            Some(
+                SurfaceAtmosphere::Prayer(_)
+                | SurfaceAtmosphere::Finance { .. }
+                | SurfaceAtmosphere::Analytics(_),
+            )
         ) || (surface_atmosphere && !themed)
         {
             header_ink
@@ -258,13 +264,14 @@ impl FlyoutState<'_> {
                 1.0,
             );
 
-            // Header title + optional subtitle. Reserve a right-hand pocket for built-in motifs.
-            let header_right = wf
-                - if builtin_header.is_some() {
-                    sf(54.0)
-                } else {
-                    pad_f
-                };
+            // Header title + optional subtitle. Reserve a right-hand pocket for built-in/analytics motifs.
+            let header_right = if analytics_header {
+                (wf - pad_f - sf(72.0)).max(pad_f + sf(80.0))
+            } else if builtin_header.is_some() {
+                wf - sf(54.0)
+            } else {
+                wf - pad_f
+            };
             if !spec.title.is_empty() {
                 d2d.draw_text(
                     &spec.title,
@@ -461,6 +468,9 @@ impl FlyoutState<'_> {
                             d2d_rgba(icon_rgb, 1.0),
                         );
 
+                        // Analytics art painted by the header wash already occupies the
+                        // trailing pocket of this row, so the title never runs under it.
+                        let art_reserve = if analytics_header { sf(56.0) } else { 0.0 };
                         // Size the right-hand value by measurement: the largest face whose
                         // text fits half the row wins, so prices and status strings are
                         // never clipped at a fixed 82 DIP box.
@@ -484,7 +494,8 @@ impl FlyoutState<'_> {
                                 chosen
                             });
                         let text_l = pad_f + well + sf(12.0);
-                        let text_r = (pad_f + content_wf - right_w).max(text_l + sf(40.0));
+                        let text_r =
+                            (pad_f + content_wf - right_w - art_reserve).max(text_l + sf(40.0));
                         let value_l = text_r;
                         let text_r = text_r - hero_motif(d2d, text_r, yf + well * 0.5);
                         if let Some(sub) = subtitle {
@@ -3539,7 +3550,7 @@ unsafe fn paint_atmosphere_header(
     use windows::Win32::Graphics::Direct2D::*;
     use windows_numerics::{Matrix3x2, Vector2};
     let target = d2d.target();
-    let height = 150.0 * dpi;
+    let height = scene.header_band_dips() * dpi;
     let bounds = d2d_rect(0.0, 0.0, width, height);
     // SAFETY: the render target stays bound for the entire paint callback. All fallible
     // layer setup completes before PushLayer and the original transform is restored.
@@ -3588,7 +3599,7 @@ unsafe fn paint_atmosphere_header(
         let layer = target.CreateLayer(None)?;
         let mut params = D2D1_LAYER_PARAMETERS {
             contentBounds: bounds,
-            opacity: if dark { 0.42 } else { 0.26 },
+            opacity: SurfaceAtmosphere::header_wash_alpha(dark),
             maskTransform: Matrix3x2::identity(),
             opacityBrush: std::mem::ManuallyDrop::new(Some(fade.into())),
             ..Default::default()
@@ -3617,6 +3628,15 @@ unsafe fn paint_atmosphere_header(
                 d2d,
                 (width - 48.0 * dpi, 48.0 * dpi),
                 2.0 * dpi,
+                scene,
+                sky,
+                dark,
+            )?;
+        } else if matches!(scene, SurfaceAtmosphere::Analytics(_)) {
+            draw_header_motif(
+                d2d,
+                (width - 34.0 * dpi, 34.0 * dpi),
+                1.5 * dpi,
                 scene,
                 sky,
                 dark,

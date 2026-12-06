@@ -2374,3 +2374,172 @@ fn awake_widget_is_a_flyout_catalog_widget_with_inline_settings() {
         DirectClickOutcome::OpenFlyout
     );
 }
+
+#[test]
+fn analytics_flyouts_attach_brand_headers_and_structured_blocks() {
+    use crate::dock::dynamic_island::{AnalyticsAtmosphereKind, SurfaceAtmosphere};
+
+    let runtime = WidgetRuntime::default();
+    let settings = DockSettings {
+        plausible_site_id: "example.com".to_owned(),
+        ..Default::default()
+    };
+    let daily = |base: u64| {
+        vec![
+            telemetry::AnalyticsDailyPoint {
+                date: "12-05".to_owned(),
+                count: base,
+            },
+            telemetry::AnalyticsDailyPoint {
+                date: "12-06".to_owned(),
+                count: base + 120,
+            },
+        ]
+    };
+    {
+        let mut cache = runtime.analytics.lock().unwrap();
+        cache.providers.insert(
+            "dev_plausible",
+            telemetry::AnalyticsSnapshot {
+                primary_count: Some(8240),
+                secondary_count: Some(19420),
+                trend_pct: Some(16.0),
+                secondary_trend_pct: Some(12.0),
+                daily: daily(290),
+                ..Default::default()
+            },
+        );
+        cache.providers.insert(
+            "dev_datafast",
+            telemetry::AnalyticsSnapshot {
+                primary_count: Some(4012),
+                trend_pct: Some(32.0),
+                daily: daily(410),
+                ..Default::default()
+            },
+        );
+        cache.providers.insert(
+            "dev_dub",
+            telemetry::AnalyticsSnapshot {
+                primary_count: Some(3910),
+                trend_pct: Some(9.0),
+                daily: daily(540),
+                ..Default::default()
+            },
+        );
+    }
+
+    for (id, kind, title) in [
+        (
+            "dev_plausible",
+            AnalyticsAtmosphereKind::Plausible { live_active: true },
+            "example.com".to_owned(),
+        ),
+        (
+            "dev_datafast",
+            AnalyticsAtmosphereKind::DataFast { live_active: true },
+            widget_name("dev_datafast"),
+        ),
+        (
+            "dev_dub",
+            AnalyticsAtmosphereKind::Dub { has_clicks: true },
+            widget_name("dev_dub"),
+        ),
+    ] {
+        let spec = runtime.build_analytics_spec(id, &settings, true);
+        assert_eq!(
+            spec.atmosphere,
+            Some(SurfaceAtmosphere::Analytics(kind)),
+            "{id} must carry its brand header wash"
+        );
+        // The branded HeroHeader row owns the identity, like the Weather flyout.
+        assert!(
+            spec.title.is_empty(),
+            "{id} header title comes from the block"
+        );
+
+        let header = spec
+            .blocks
+            .iter()
+            .find_map(|block| match block {
+                FlyoutBlock::HeroHeader {
+                    glyph,
+                    glyph_color,
+                    title,
+                    subtitle,
+                    right_value,
+                } => Some((*glyph, *glyph_color, title, subtitle, right_value)),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{id} must open with a HeroHeader row"));
+        assert_eq!(header.0, kind.glyph());
+        assert_eq!(header.1, kind.accent(true));
+        assert_eq!(header.2, &title);
+        assert!(header.4.is_none());
+        let status = header.3.as_deref().expect("live status caption");
+        assert!(
+            status.contains(&loc::t("MediaLive")),
+            "{id} live header shows `{status}`"
+        );
+
+        // Hero primary metric keeps the period trend in its status pill.
+        assert!(spec.blocks.iter().any(|block| matches!(
+            block,
+            FlyoutBlock::Hero { right_meta: Some(meta), large: true, .. } if meta.starts_with('+')
+        )));
+        // Structured tiles stay balanced: two to four cells, never an empty grid.
+        let tiles = spec
+            .blocks
+            .iter()
+            .find_map(|block| match block {
+                FlyoutBlock::MetricTiles(tiles) => Some(tiles),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{id} must expose metric tiles"));
+        assert!(
+            (2..=4).contains(&tiles.len()),
+            "{id} tile count {}",
+            tiles.len()
+        );
+        assert!(spec.blocks.iter().any(|block| matches!(
+            block,
+            FlyoutBlock::Chart { accent, .. } if *accent == kind.accent(true)
+        )));
+        // Clean action footer: refresh leads once an API key is saved, and Settings leads
+        // until then; the dashboard sits beside the leading action in both states.
+        let footer = spec
+            .blocks
+            .iter()
+            .find_map(|block| match block {
+                FlyoutBlock::ButtonBar(buttons) => Some(buttons),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{id} must end with an action bar"));
+        assert!(footer.iter().any(|(action, _, _)| *action == 2));
+        let primary = if telemetry::analytics_has_api_key(id) {
+            (1, loc::t("AiUsageRefresh"), true)
+        } else {
+            (3, loc::t("Settings"), true)
+        };
+        assert_eq!(footer.first(), Some(&primary));
+    }
+
+    // Without cached traffic the calm wash stays attached and the status reads Idle.
+    runtime.analytics.lock().unwrap().providers.clear();
+    let calm = runtime.build_analytics_spec("dev_plausible", &settings, false);
+    assert_eq!(
+        calm.atmosphere,
+        Some(SurfaceAtmosphere::Analytics(
+            AnalyticsAtmosphereKind::Plausible { live_active: false }
+        ))
+    );
+    assert!(calm.blocks.iter().any(|block| matches!(
+        block,
+        FlyoutBlock::HeroHeader { subtitle: Some(subtitle), .. }
+            if subtitle.contains(&loc::t("Idle"))
+    )));
+    assert!(!calm.blocks.iter().any(|block| matches!(
+        block,
+        FlyoutBlock::Hero { .. } | FlyoutBlock::MetricTiles(_) | FlyoutBlock::Chart { .. }
+    )));
+}

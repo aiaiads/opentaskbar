@@ -5,7 +5,9 @@
 // Legacy lint debt in this module; new code must satisfy the workspace lints.
 #![allow(clippy::map_unwrap_or)]
 use crate::dock::dcomp::*;
-use crate::dock::dynamic_island::{DevAtmosphereKind, FinanceMomentum, SurfaceAtmosphere};
+use crate::dock::dynamic_island::{
+    AnalyticsAtmosphereKind, DevAtmosphereKind, FinanceMomentum, SurfaceAtmosphere,
+};
 use crate::widgets::{
     STOPWATCH_TEXT_GAP_DIPS, STOPWATCH_TEXT_LEFT_DIPS, TIMED_CHIP_BUTTON_INSET_DIPS,
     TIMED_CHIP_BUTTON_MAX_DIPS, stats_column_layout, stats_row_layout, weather_show_range,
@@ -613,6 +615,7 @@ impl DcompEngine {
                 | WidgetChipSpec::Awake { .. }
                 | WidgetChipSpec::Weather { .. }
                 | WidgetChipSpec::WorldClock { .. }
+                | WidgetChipSpec::Analytics { .. }
         );
         let system_colors = has_sky_chrome
             .then(crate::platform::win32::forced_window_colors)
@@ -3597,8 +3600,13 @@ impl DcompEngine {
                     value_text,
                     trend_text,
                     trend_positive,
+                    ..
                 } => {
-                    draw_card(border_rgb)?;
+                    // Dock cards and the brand wash come from the sky-chrome branch; a
+                    // frameless island chip still paints its own hover/press pill.
+                    if chrome == ChipChrome::Bare {
+                        draw_card(border_rgb)?;
+                    }
                     draw_brand(
                         provider_id,
                         rect(10.0, cy - 8.0, 26.0, cy + 8.0),
@@ -3606,7 +3614,14 @@ impl DcompEngine {
                     )?;
                     draw_vdiv(32.0, 18.0);
                     let tx = 39.0;
-                    let right = width_dips - 8.0;
+                    // Keep a trailing pocket for the bespoke geometric motif whenever
+                    // the chip is wide enough to leave the measured value readable.
+                    let motif_end = width_dips - 40.0;
+                    let right = if chip_motif_fits(width_dips, motif_end, chrome) {
+                        reserve_motif(motif_end)?
+                    } else {
+                        width_dips - 8.0
+                    };
                     let mid = height_dips * 0.49;
                     draw_text(
                         label,
@@ -4268,6 +4283,10 @@ pub(crate) unsafe fn draw_atmosphere_motif_with_progress(
             );
             Ok(())
         };
+        // Analytics headers carry their own bespoke geometric brand motif.
+        if let SurfaceAtmosphere::Analytics(kind) = scene {
+            return draw_analytics_motif(dc, cx, cy, kind, pal, body_a);
+        }
         // Clock and clear weather reuse the six established celestial silhouettes.
         let period = match scene {
             SurfaceAtmosphere::Caffeine(mood) => {
@@ -4476,6 +4495,8 @@ pub(crate) unsafe fn draw_atmosphere_motif_with_progress(
                     progress,
                 );
             }
+            // Analytics headers returned their bespoke motif above; keep the match total.
+            SurfaceAtmosphere::Analytics(_) => return Ok(()),
             _ => return Ok(()),
         };
         match period {
@@ -4870,4 +4891,157 @@ unsafe fn draw_developer_motif(
         }
         Ok(())
     }
+}
+
+/// Bespoke static geometric brand motifs for the three analytics widgets, drawn at the
+/// caller's nominal 22 DIP scale (chips draw them 1x, flyout headers 1.5-2x).
+///
+/// Every motif stays inside a 22 DIP square around `(cx, cy)` so it never collides with
+/// chip text or the flyout header title, and it is a pure one-shot vector draw: no timer,
+/// phase or per-frame state.
+unsafe fn draw_analytics_motif(
+    dc: &windows::Win32::Graphics::Direct2D::ID2D1RenderTarget,
+    cx: f32,
+    cy: f32,
+    kind: AnalyticsAtmosphereKind,
+    pal: crate::widgets::media_ambient::AmbientPalette,
+    body_a: f32,
+) -> Result<()> {
+    // SAFETY: all brushes and shapes are used on the caller's live render target.
+    unsafe {
+        let accent = pal.accent;
+        let active = kind.is_active();
+        let ink = |alpha: f32| -> Result<windows::Win32::Graphics::Direct2D::ID2D1SolidColorBrush> {
+            dc.CreateSolidColorBrush(
+                &color_rgba(accent.0, accent.1, accent.2, alpha.clamp(0.0, 1.0)),
+                None,
+            )
+        };
+        match kind {
+            // Rising stepped telemetry bars plus a glowing live-visitor pulse ring.
+            AnalyticsAtmosphereKind::Plausible { .. } => {
+                let bars = ink(body_a * if active { 0.92 } else { 0.62 })?;
+                for (index, height) in [3.8_f32, 6.1, 8.4, 10.6].into_iter().enumerate() {
+                    let left = cx - 8.8 + index as f32 * 3.5;
+                    let bottom = cy + 6.8;
+                    dc.FillRectangle(&rect(left, bottom - height, left + 2.3, bottom), &bars);
+                }
+                let beacon = Vector2 {
+                    X: cx + 6.6,
+                    Y: cy - 4.8,
+                };
+                let ring = ink(body_a * if active { 1.0 } else { 0.55 })?;
+                dc.FillEllipse(
+                    &D2D1_ELLIPSE {
+                        point: beacon,
+                        radiusX: 1.5,
+                        radiusY: 1.5,
+                    },
+                    &ring,
+                );
+                // The second ring only burns while visits are live.
+                if active {
+                    dc.DrawEllipse(
+                        &D2D1_ELLIPSE {
+                            point: beacon,
+                            radiusX: 4.2,
+                            radiusY: 4.2,
+                        },
+                        &ring,
+                        0.9,
+                        None,
+                    );
+                }
+            }
+            // Crisp conversion funnel layers with an upward spark arrow.
+            AnalyticsAtmosphereKind::DataFast { .. } => {
+                let layer = ink(body_a * if active { 0.9 } else { 0.6 })?;
+                let centre = cx - 2.4;
+                for (index, half_width) in [4.6_f32, 3.1, 1.6].into_iter().enumerate() {
+                    let top = cy - 6.4 + index as f32 * 4.1;
+                    dc.FillRectangle(
+                        &rect(centre - half_width, top, centre + half_width, top + 2.9),
+                        &layer,
+                    );
+                }
+                let spark = ink(body_a)?;
+                dc.DrawLine(
+                    Vector2 {
+                        X: cx + 4.3,
+                        Y: cy + 6.6,
+                    },
+                    Vector2 {
+                        X: cx + 8.0,
+                        Y: cy - 6.2,
+                    },
+                    &spark,
+                    1.2,
+                    None,
+                );
+                // Chevron head keeps the arrow crisp at chip resolution.
+                for (dx, dy) in [(-3.0_f32, 2.6_f32), (0.0, 3.4)] {
+                    dc.DrawLine(
+                        Vector2 {
+                            X: cx + 8.0,
+                            Y: cy - 6.2,
+                        },
+                        Vector2 {
+                            X: cx + 8.0 - dx,
+                            Y: cy - 6.2 + dy,
+                        },
+                        &spark,
+                        1.2,
+                        None,
+                    );
+                }
+            }
+            // Interlocking short-link chain rings plus an orbital click-trajectory node.
+            AnalyticsAtmosphereKind::Dub { .. } => {
+                let ring = ink(body_a * if active { 0.95 } else { 0.62 })?;
+                for (dx, dy) in [(-3.1_f32, 1.7_f32), (1.7, -1.7)] {
+                    dc.DrawEllipse(
+                        &D2D1_ELLIPSE {
+                            point: Vector2 {
+                                X: cx + dx,
+                                Y: cy + dy,
+                            },
+                            radiusX: 3.4,
+                            radiusY: 3.4,
+                        },
+                        &ring,
+                        1.1,
+                        None,
+                    );
+                }
+                // Orbital trajectory out of the link pair towards the clicked node.
+                let trail = ink(body_a * 0.7)?;
+                dc.DrawLine(
+                    Vector2 {
+                        X: cx + 3.6,
+                        Y: cy - 3.4,
+                    },
+                    Vector2 {
+                        X: cx + 7.4,
+                        Y: cy - 6.4,
+                    },
+                    &trail,
+                    0.9,
+                    None,
+                );
+                let node = ink(body_a)?;
+                dc.FillEllipse(
+                    &D2D1_ELLIPSE {
+                        point: Vector2 {
+                            X: cx + 7.6,
+                            Y: cy - 6.6,
+                        },
+                        radiusX: if active { 1.6 } else { 1.2 },
+                        radiusY: if active { 1.6 } else { 1.2 },
+                    },
+                    &node,
+                );
+            }
+        }
+    }
+    Ok(())
 }

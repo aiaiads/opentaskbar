@@ -1,8 +1,8 @@
 // Legacy lint debt in this module; new code must satisfy the workspace lints.
 #![allow(clippy::map_unwrap_or)]
 use crate::dock::dynamic_island::{
-    AudioMood, BluetoothMood, BrightnessMood, CountdownMood, DayArcPhase, NetworkMood, SkyTime,
-    SurfaceAtmosphere, ThermalLoad, TimerMood,
+    AnalyticsAtmosphereKind, AudioMood, BluetoothMood, BrightnessMood, CountdownMood, DayArcPhase,
+    NetworkMood, SkyTime, SurfaceAtmosphere, ThermalLoad, TimerMood,
 };
 use crate::widgets::telemetry::TrafficWindow;
 use crate::widgets::*;
@@ -1382,13 +1382,7 @@ impl WidgetRuntime {
         is_dark: bool,
     ) -> FlyoutSpec {
         let Some(meta) = telemetry::analytics_provider_meta(id) else {
-            return FlyoutSpec {
-                atmosphere: None,
-                title: widget_name(id),
-                subtitle: None,
-                width_dips: 312.0,
-                blocks: vec![FlyoutBlock::Note(loc::t("AnalyticsStatusUnavailable"))],
-            };
+            return Self::analytics_unavailable_spec(id);
         };
         let snap = self
             .analytics
@@ -1397,22 +1391,38 @@ impl WidgetRuntime {
             .map(|cache| cache.snapshot(meta.id))
             .unwrap_or_default();
         let configured = telemetry::analytics_is_configured(meta.id, settings);
+        let Some(kind) = AnalyticsAtmosphereKind::for_snapshot(meta.id, &snap) else {
+            return Self::analytics_unavailable_spec(id);
+        };
         let period = loc::t(meta.period_key);
         let metric = loc::t(meta.primary_metric_key);
-        let brand_color = ai_provider_color_for_theme(meta.id, is_dark);
-
-        let subtitle = if meta.requires_site_id {
+        let accent = kind.accent(is_dark);
+        // The brand header is always attached: an unconfigured or still-empty cache paints
+        // the calm idle wash, and cached traffic alone lights the live wash.
+        let atmosphere = Some(SurfaceAtmosphere::Analytics(kind));
+        let status = loc::t(if kind.is_active() {
+            "MediaLive"
+        } else {
+            "Idle"
+        });
+        let workspace = if meta.requires_site_id {
             let site = telemetry::plausible_site_id(settings);
             if site.is_empty() {
-                Some(loc::t("AnalyticsSiteMissing"))
+                widget_name(meta.id)
             } else {
-                Some(format!("{site} · {period}"))
+                site
             }
         } else {
-            Some(period.clone())
+            widget_name(meta.id)
         };
 
-        let mut blocks = Vec::new();
+        let mut blocks = vec![FlyoutBlock::HeroHeader {
+            glyph: kind.glyph(),
+            glyph_color: accent,
+            title: workspace,
+            subtitle: Some(format!("{status} · {period}")),
+            right_value: None,
+        }];
         if let Some(total) = snap.primary_count {
             let trend_text = snap.trend_pct.and_then(telemetry::format_trend_pct);
             blocks.push(FlyoutBlock::Hero {
@@ -1423,68 +1433,53 @@ impl WidgetRuntime {
                 right_meta: trend_text.clone(),
             });
 
+            // Structured 2-column tiles: the period's primary metric, the trend against
+            // the previous period, plus the daily average and peak day when present.
+            let mut tiles = vec![
+                (metric.clone(), telemetry::format_exact_count(total)),
+                (
+                    loc::t("AnalyticsTrend"),
+                    trend_text.unwrap_or_else(|| "—".to_owned()),
+                ),
+            ];
             if meta.id == "dev_plausible" {
-                let pageviews_val = match snap.secondary_count {
-                    Some(pv) => {
-                        let base = telemetry::format_exact_count(pv);
+                // Plausible reports pageviews beside visitors, each with its own trend.
+                let pageviews = match snap.secondary_count {
+                    Some(pageviews) => {
+                        let base = telemetry::format_exact_count(pageviews);
                         match snap
                             .secondary_trend_pct
                             .and_then(telemetry::format_trend_pct)
                         {
-                            Some(pv_trend) => format!("{base} ({pv_trend})"),
+                            Some(trend) => format!("{base} ({trend})"),
                             None => base,
                         }
                     }
                     None => "—".to_owned(),
                 };
-                let site = telemetry::plausible_site_id(settings);
-                blocks.push(FlyoutBlock::MetricTiles(vec![
-                    (
-                        loc::t("AnalyticsVisitors"),
-                        telemetry::format_exact_count(total),
-                    ),
-                    (loc::t("AnalyticsPageviews"), pageviews_val),
-                    (
-                        loc::t("AnalyticsTrend"),
-                        trend_text.unwrap_or_else(|| "—".to_owned()),
-                    ),
-                    (
-                        loc::t("AnalyticsSiteDomainLabel"),
-                        if site.is_empty() {
-                            "—".to_owned()
-                        } else {
-                            site
-                        },
-                    ),
-                ]));
-            } else {
-                let mut tiles = vec![
-                    (metric.clone(), telemetry::format_exact_count(total)),
-                    (
-                        loc::t("AnalyticsTrend"),
-                        trend_text.unwrap_or_else(|| "—".to_owned()),
-                    ),
-                ];
-                if !snap.daily.is_empty() {
-                    let sum: u64 = snap.daily.iter().map(|p| p.count).sum();
-                    let avg = sum / snap.daily.len() as u64;
-                    tiles.push((
-                        loc::t("AnalyticsDailyAverage"),
-                        telemetry::format_exact_count(avg),
-                    ));
-                    if let Some(peak) = snap.daily.iter().max_by_key(|p| p.count) {
-                        tiles.push((
-                            loc::t("AnalyticsPeakDay"),
-                            format!(
-                                "{} · {}",
-                                peak.date,
-                                telemetry::format_exact_count(peak.count)
-                            ),
-                        ));
-                    }
-                }
-                blocks.push(FlyoutBlock::MetricTiles(tiles));
+                tiles.insert(1, (loc::t("AnalyticsPageviews"), pageviews));
             }
+            if !snap.daily.is_empty() {
+                let sum: u64 = snap.daily.iter().map(|p| p.count).sum();
+                let average = sum / snap.daily.len() as u64;
+                tiles.push((
+                    loc::t("AnalyticsDailyAverage"),
+                    telemetry::format_exact_count(average),
+                ));
+                if tiles.len() < 4
+                    && let Some(peak) = snap.daily.iter().max_by_key(|point| point.count)
+                {
+                    tiles.push((
+                        loc::t("AnalyticsPeakDay"),
+                        format!(
+                            "{} · {}",
+                            peak.date,
+                            telemetry::format_exact_count(peak.count)
+                        ),
+                    ));
+                }
+            }
+            blocks.push(FlyoutBlock::MetricTiles(tiles));
 
             if !snap.daily.is_empty() {
                 blocks.push(FlyoutBlock::Separator);
@@ -1497,7 +1492,7 @@ impl WidgetRuntime {
                 blocks.push(FlyoutBlock::Chart {
                     label: loc::t("AnalyticsDailyBreakdown"),
                     series: vec![(metric, samples)],
-                    accent: brand_color,
+                    accent,
                 });
                 for point in snap.daily.iter().rev().take(7) {
                     blocks.push(FlyoutBlock::StatRow {
@@ -1526,7 +1521,6 @@ impl WidgetRuntime {
             blocks.push(FlyoutBlock::ButtonBar(vec![
                 (1, loc::t("AiUsageRefresh"), true),
                 (2, loc::t("AiUsageOpenDashboard"), false),
-                (3, loc::t("Settings"), false),
             ]));
         } else {
             blocks.push(FlyoutBlock::ButtonBar(vec![
@@ -1536,9 +1530,10 @@ impl WidgetRuntime {
         }
 
         FlyoutSpec {
-            atmosphere: None,
-            title: widget_name(meta.id),
-            subtitle,
+            atmosphere,
+            // The branded HeroHeader row carries the identity, like the Weather flyout.
+            title: String::new(),
+            subtitle: None,
             width_dips: 318.0,
             blocks,
         }
@@ -1711,6 +1706,16 @@ impl WidgetRuntime {
         Self::worldclock_flyout_spec(&times, active.id, settings.clock_24_hour, is_dark)
     }
 
+    /// Placeholder flyout for an analytics widget id that does not resolve to a provider.
+    fn analytics_unavailable_spec(id: &str) -> FlyoutSpec {
+        FlyoutSpec {
+            atmosphere: None,
+            title: widget_name(id),
+            subtitle: None,
+            width_dips: 312.0,
+            blocks: vec![FlyoutBlock::Note(loc::t("AnalyticsStatusUnavailable"))],
+        }
+    }
     /// WS-1: `open_widget_flyout`'s return value means "persist settings and reload
     /// them live". Only a real `LiveEvent::Click` / `TextCommit` that actually
     /// changed a setting may return `true`; opening a flyout on hover must never
