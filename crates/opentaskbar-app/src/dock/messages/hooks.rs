@@ -147,6 +147,9 @@ impl DockState {
                 if self.is_suspended() {
                     return;
                 }
+                // Keep `keyboard_target_hwnd` in sync immediately on Alt+Tab or
+                // external focus changes instead of waiting for `TIMER_POLL`.
+                self.note_external_foreground();
                 let mut changed = self.sync_slots(true);
                 // A queued activation can be stale by the time it is handled.
                 // SAFETY: GetForegroundWindow only reads the live foreground HWND.

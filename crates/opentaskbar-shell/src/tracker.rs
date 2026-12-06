@@ -28,11 +28,12 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, MAPVK_VK_TO_VSC, MapVirtualKeyW, SendInput, VK_ESCAPE,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    ASFW_ANY, AllowSetForegroundWindow, BringWindowToTop, EnumChildWindows, EnumWindows, GW_OWNER,
-    GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetForegroundWindow, GetWindow, GetWindowLongPtrW,
-    GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow,
-    IsWindowVisible, PostMessageW, SW_MINIMIZE, SW_RESTORE, SetForegroundWindow, ShowWindow,
-    SwitchToThisWindow, WM_CLOSE, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_SYSMENU,
+    ASFW_ANY, AllowSetForegroundWindow, BringWindowToTop, EnumChildWindows, EnumWindows,
+    GA_ROOTOWNER, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetAncestor, GetClassNameW,
+    GetForegroundWindow, GetWindow, GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW,
+    GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, PostMessageW, SW_MINIMIZE,
+    SW_RESTORE, SetForegroundWindow, ShowWindow, SwitchToThisWindow, WM_CLOSE, WS_EX_APPWINDOW,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_SYSMENU,
 };
 use windows_sys::core::BOOL;
 
@@ -1050,10 +1051,29 @@ pub fn activate_or_toggle_verified(windows: &[(usize, u32)], last_foreground: us
     if live.is_empty() {
         return false;
     }
-    let fg = toggle_foreground(unsafe { GetForegroundWindow() as usize }, last_foreground);
+    let live_fg = unsafe { GetForegroundWindow() as usize };
+    let external_live_fg = if live_fg != 0 {
+        let mut fg_pid = 0u32;
+        // SAFETY: Win32 validates the handle and writes into a local PID.
+        let thread = unsafe { GetWindowThreadProcessId(live_fg as HWND, &raw mut fg_pid) };
+        if thread != 0 && fg_pid == std::process::id() {
+            0
+        } else {
+            live_fg
+        }
+    } else {
+        0
+    };
+    let fg = toggle_foreground(external_live_fg, last_foreground);
     if live.len() == 1 {
         let hwnd = live[0] as HWND;
-        if fg == live[0] && unsafe { IsIconic(hwnd) } == 0 {
+        let fg_root_owner = if fg != 0 {
+            // SAFETY: Win32 validates the handle and returns a window handle or null.
+            unsafe { GetAncestor(fg as HWND, GA_ROOTOWNER) as usize }
+        } else {
+            0
+        };
+        if (fg == live[0] || fg_root_owner == live[0]) && unsafe { IsIconic(hwnd) } == 0 {
             unsafe { ShowWindow(hwnd, SW_MINIMIZE) };
         } else {
             activate_window(live[0]);

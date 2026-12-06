@@ -24,9 +24,9 @@ use windows_sys::Win32::{
         DwmSetWindowAttribute,
     },
     UI::WindowsAndMessaging::{
-        GetClassNameW, GetForegroundWindow, GetWindowDisplayAffinity, GetWindowPlacement,
-        GetWindowThreadProcessId, IsIconic, SW_MINIMIZE, SW_SHOWMAXIMIZED, ShowWindow, WDA_NONE,
-        WINDOWPLACEMENT, WPF_RESTORETOMAXIMIZED,
+        GA_ROOTOWNER, GetAncestor, GetClassNameW, GetForegroundWindow, GetWindowDisplayAffinity,
+        GetWindowPlacement, GetWindowThreadProcessId, IsIconic, SW_MINIMIZE, SW_SHOWMAXIMIZED,
+        ShowWindow, WDA_NONE, WINDOWPLACEMENT, WPF_RESTORETOMAXIMIZED,
     },
 };
 
@@ -70,6 +70,24 @@ static RENDERER_LAST_ATTEMPT: Mutex<Option<Instant>> = Mutex::new(None);
 fn foreground_hwnd() -> usize {
     // SAFETY: GetForegroundWindow takes no input pointers.
     unsafe { GetForegroundWindow() as usize }
+}
+
+fn is_own_process_window(hwnd: usize) -> bool {
+    if hwnd == 0 {
+        return false;
+    }
+    let mut pid = 0u32;
+    // SAFETY: Win32 validates the handle and writes into a local PID.
+    let thread = unsafe { GetWindowThreadProcessId(hwnd as _, &raw mut pid) };
+    thread != 0 && pid == std::process::id()
+}
+
+fn root_owner_hwnd(hwnd: usize) -> usize {
+    if hwnd == 0 {
+        return 0;
+    }
+    // SAFETY: Win32 validates the handle and returns a window handle or null.
+    unsafe { GetAncestor(hwnd as _, GA_ROOTOWNER) as usize }
 }
 
 enum Renderer {
@@ -292,7 +310,22 @@ impl Window {
     }
 
     fn foreground_for_toggle(self, dock_hwnd: usize, last_foreground: usize) -> bool {
-        is_foreground_for_toggle(foreground_hwnd(), dock_hwnd, last_foreground, self.hwnd)
+        let live_fg = foreground_hwnd();
+        let live_fg_is_own = live_fg != 0 && is_own_process_window(live_fg);
+        let effective = if live_fg == 0 || live_fg == dock_hwnd || live_fg_is_own {
+            last_foreground
+        } else {
+            live_fg
+        };
+        let effective_root_owner = root_owner_hwnd(effective);
+        is_foreground_for_toggle(
+            live_fg,
+            live_fg_is_own,
+            dock_hwnd,
+            last_foreground,
+            self.hwnd,
+            effective_root_owner,
+        )
     }
 
     fn capture_excluded(self) -> bool {
@@ -489,21 +522,24 @@ pub(super) struct CachedImage {
 }
 
 /// Pure foreground check matching `tracker::toggle_foreground`: treats a brief
-/// NULL foreground (right after restore) or the dock HWND as falling back to the
-/// last known external foreground app.
+/// NULL foreground (right after restore), the dock HWND, or any other OpenTaskbar
+/// window as falling back to the last known external foreground app, and matches
+/// owned dialogs/popups via their `GA_ROOTOWNER`.
 #[must_use]
 fn is_foreground_for_toggle(
     live_fg: usize,
+    live_fg_is_own: bool,
     dock_hwnd: usize,
     last_foreground: usize,
     window_hwnd: usize,
+    effective_root_owner: usize,
 ) -> bool {
-    let effective = if live_fg == 0 || live_fg == dock_hwnd {
+    let effective = if live_fg == 0 || live_fg == dock_hwnd || live_fg_is_own {
         last_foreground
     } else {
         live_fg
     };
-    effective == window_hwnd
+    effective != 0 && (effective == window_hwnd || effective_root_owner == window_hwnd)
 }
 
 /// Clamps a window rect onto `monitor`, accepting maximized/snapped/fractional-DPI
@@ -1630,12 +1666,23 @@ mod tests {
     #[test]
     fn foreground_toggle_falls_back_on_null_or_dock_foreground() {
         const DOCK: usize = 0x10;
+        const OWN_FLYOUT: usize = 0x11;
         const APP: usize = 0x20;
+        const APP_DIALOG: usize = 0x21;
         const OTHER: usize = 0x30;
-        assert!(is_foreground_for_toggle(APP, DOCK, OTHER, APP));
-        assert!(is_foreground_for_toggle(0, DOCK, APP, APP));
-        assert!(is_foreground_for_toggle(DOCK, DOCK, APP, APP));
-        assert!(!is_foreground_for_toggle(OTHER, DOCK, APP, APP));
+        assert!(is_foreground_for_toggle(APP, false, DOCK, OTHER, APP, APP));
+        assert!(is_foreground_for_toggle(0, false, DOCK, APP, APP, APP));
+        assert!(is_foreground_for_toggle(DOCK, true, DOCK, APP, APP, APP));
+        assert!(is_foreground_for_toggle(
+            OWN_FLYOUT, true, DOCK, APP, APP, APP
+        ));
+        assert!(is_foreground_for_toggle(
+            APP_DIALOG, false, DOCK, OTHER, APP, APP
+        ));
+        assert!(!is_foreground_for_toggle(
+            OTHER, false, DOCK, APP, APP, OTHER
+        ));
+        assert!(!is_foreground_for_toggle(0, false, DOCK, 0, APP, 0));
     }
 
     #[test]
