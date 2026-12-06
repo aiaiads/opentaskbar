@@ -601,6 +601,7 @@ fn merge_live_and_registry_apps_preserves_unobserved_apps_without_duplicating_li
     assert_eq!(merged[1].pid, 6940);
 }
 
+#[cfg(not(feature = "store"))]
 #[test]
 #[ignore = "live interactive Windows desktop diagnostic"]
 fn live_background_apps_and_resource_benchmark() {

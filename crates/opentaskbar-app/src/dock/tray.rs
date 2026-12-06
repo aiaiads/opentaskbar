@@ -32,6 +32,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SetWindowPos, ShowWindow, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_USER, WS_EX_TOOLWINDOW,
 };
 
+use crate::platform::explorer_tray::{self, ExplorerTrayTarget};
 use crate::platform::live_tray::{self, LiveTrayIcon, TrayContextMenuResult};
 use crate::platform::tray_host::{self, TrayIconInfo};
 use crate::platform::{icon_cache, pins};
@@ -1257,6 +1258,21 @@ fn post_live_tray_context_menu(app: &BackgroundApp, click_point: POINT) -> TrayC
     live_tray::post_tray_context_menu(&live, click_point)
 }
 
+/// Forwards the right-click to the app's button in Explorer's real
+/// notification area through UI Automation, so the app opens its own tray menu.
+/// This is the Store build's tray menu route (no `Shell_TrayWnd` observer) and
+/// a community-build fallback when `live_tray` holds no registration for `app`.
+/// Callers move the app's popup menu next to the Dock click afterwards.
+fn forward_explorer_tray_menu(app: &BackgroundApp) -> bool {
+    explorer_tray::forward_explorer_tray_context_menu(&ExplorerTrayTarget {
+        tooltip: app.tooltip.as_deref(),
+        name: &app.name,
+        exe_path: &app.exe_path,
+        pid: app.pid,
+    })
+    .is_forwarded()
+}
+
 /// Builds the consistent fallback context menu for a flyout row when the app
 /// exposes no native tray/window context menu or native delivery is blocked
 /// (for example by UIPI for an elevated process).
@@ -1358,11 +1374,17 @@ pub(super) fn show_pinned_app_menu(
     let placement = pinned_menu_anchor_point(click_point, anchor);
 
     // 1) Real Windows notification-icon right-click protocol (exact owner HWND,
-    // uID, uCallbackMessage, and version).
-    if let Some(ref live_app) = app
-        && post_live_tray_context_menu(live_app, placement.point) == TrayContextMenuResult::Posted
-    {
-        return false;
+    // uID, uCallbackMessage, and version), then the app's button in Explorer's
+    // own tray via UI Automation (the Store route; a community fallback when
+    // `live_tray` missed the icon).
+    if let Some(ref live_app) = app {
+        if post_live_tray_context_menu(live_app, placement.point) == TrayContextMenuResult::Posted {
+            return false;
+        }
+        if forward_explorer_tray_menu(live_app) {
+            place_external_menu_at(placement.point);
+            return false;
+        }
     }
 
     // 2) App's native Windows Jump List + shell footer (Unpin / Close window).
@@ -1936,7 +1958,15 @@ pub(super) fn open_background_apps_flyout(
                 TrayContextMenuResult::AccessDenied | TrayContextMenuResult::Unavailable => {}
             }
 
-            // 2) Framework fallbacks for apps whose `NIM_ADD` pre-dated the spy
+            // 2) The app's button in Explorer's own tray via UI Automation (the
+            // Store route; a community fallback when `live_tray` missed the icon).
+            if forward_explorer_tray_menu(app) {
+                flyout::hold_external_context_menu();
+                place_external_menu_at(click_point);
+                return false;
+            }
+
+            // 3) Framework fallbacks for apps whose `NIM_ADD` pre-dated the spy
             // and that ignored the startup `TaskbarCreated` broadcast.
             if app.pid != 0 && post_walk_tray_context_menu(app.pid) {
                 flyout::hold_external_context_menu();
@@ -1951,7 +1981,7 @@ pub(super) fn open_background_apps_flyout(
             }
         }
 
-        // 3) Target window's own Win32 menu (`GetMenu` / `GetSystemMenu`).
+        // 4) Target window's own Win32 menu (`GetMenu` / `GetSystemMenu`).
         if let Some(app) = live_app.as_ref() {
             let (native_commands, native_items) =
                 remap_native_menu_entries(menu::native_app_menu_entries(app.hwnd));
@@ -1969,7 +1999,7 @@ pub(super) fn open_background_apps_flyout(
             }
         }
 
-        // 4) Windows Jump List + shell footer (Pin/Unpin, Close window).
+        // 5) Windows Jump List + shell footer (Pin/Unpin, Close window).
         let outcome = crate::platform::win32::show_app_jump_list_menu(
             owner_hwnd,
             (live_hwnd != 0).then_some(live_hwnd),
@@ -1996,7 +2026,7 @@ pub(super) fn open_background_apps_flyout(
             return false;
         }
 
-        // 5) Consistent fallback menu when the app exposes no native tray or
+        // 6) Consistent fallback menu when the app exposes no native tray or
         // window context menu (or native delivery was blocked by UIPI).
         let pid = live_app.as_ref().map_or(0, |a| a.pid);
         let can_terminate = !is_protected_system_process(pid, exe_path) && !exe_path.is_empty();
