@@ -1985,7 +1985,7 @@ impl DockState {
                 }
             }
             ExternalCommand::ShowDock => {
-                self.manual_hidden_override = None;
+                self.manual_hidden_override = Some(false);
                 self.win_key_reveal_until =
                     Some(Instant::now() + Duration::from_millis(layout::WIN_KEY_GRACE_MS));
                 self.set_target_hidden(false);

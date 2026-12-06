@@ -1262,11 +1262,16 @@ pub fn run(mut settings: DockSettings) {
             } else {
                 std::ptr::null()
             };
+            let window_title = if is_main {
+                wide("OpenTaskBar")
+            } else {
+                wide("OpenTaskBar (Secondary)")
+            };
             let hwnd = unsafe {
                 CreateWindowExW(
                     ex_style,
                     class_name.as_ptr(),
-                    wide("OpenTaskBar").as_ptr(),
+                    window_title.as_ptr(),
                     WS_POPUP,
                     rect.0,
                     rect.1,
@@ -1302,6 +1307,14 @@ pub fn run(mut settings: DockSettings) {
                         std::ptr::null_mut(),
                     );
                 }
+                // Allow elevated Command Palettes / launchers to deliver external commands
+                // via `WM_COPYDATA` across UIPI (strictly validated by magic tag + allowlist).
+                ChangeWindowMessageFilterEx(
+                    hwnd,
+                    windows_sys::Win32::UI::WindowsAndMessaging::WM_COPYDATA,
+                    MSGFLT_ALLOW,
+                    std::ptr::null_mut(),
+                );
                 RegisterPowerSettingNotification(
                     hwnd as HANDLE,
                     &GUID_SESSION_DISPLAY_STATUS,

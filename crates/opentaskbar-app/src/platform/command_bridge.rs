@@ -12,9 +12,9 @@ use opentaskbar_core::external_command::{
     parse_external_command,
 };
 use opentaskbar_core::wide;
-use windows_sys::Win32::Foundation::{HANDLE, INVALID_HANDLE_VALUE, LPARAM};
+use windows_sys::Win32::Foundation::{HANDLE, HWND, INVALID_HANDLE_VALUE, LPARAM};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, SMTO_ABORTIFHUNG, SMTO_NORMAL, SendMessageTimeoutW, WM_COPYDATA,
+    FindWindowExW, FindWindowW, SMTO_ABORTIFHUNG, SMTO_NORMAL, SendMessageTimeoutW, WM_COPYDATA,
 };
 
 /// Timeout for delivering a forwarded command to the running dock window.
@@ -36,43 +36,86 @@ pub(crate) struct CopyDataStruct {
     pub(crate) payload: *const c_void,
 }
 
-/// Delivers a validated [`ExternalCommand`] to the running OpenTaskBar dock window via
-/// `WM_COPYDATA` with a 1500 ms timeout. Returns `true` when the running dock accepted it.
-#[must_use]
-pub fn send_command_to_running_dock(command: &ExternalCommand) -> bool {
-    let class = wide(DOCK_COMMAND_WINDOW_CLASS);
-    // SAFETY: `class` is null-terminated UTF-16; a null title matches any window of that class.
-    let hwnd = unsafe { FindWindowW(class.as_ptr(), std::ptr::null()) };
-    if hwnd.is_null() {
-        return false;
-    }
-
-    let payload = command.to_wire_payload();
-    let bytes = payload.as_bytes();
-    if bytes.is_empty() || bytes.len() > MAX_COMMAND_BYTES {
-        return false;
-    }
-
-    let cds = CopyDataStruct {
-        tag: COPYDATA_MAGIC,
-        size: bytes.len() as u32,
-        payload: bytes.as_ptr().cast(),
-    };
+fn send_copydata_to_hwnd(hwnd: HWND, cds: &CopyDataStruct) -> bool {
     let mut result: usize = 0;
-    // SAFETY: `cds` and `payload` remain alive for the entire synchronous `SendMessageTimeoutW`
+    // SAFETY: `cds` and its payload remain alive for the entire synchronous `SendMessageTimeoutW`
     // call; `SMTO_ABORTIFHUNG` + 1500 ms prevents hanging on an unresponsive window.
     let sent = unsafe {
         SendMessageTimeoutW(
             hwnd,
             WM_COPYDATA,
             0,
-            std::ptr::addr_of!(cds) as LPARAM,
+            std::ptr::addr_of!(*cds) as LPARAM,
             SMTO_ABORTIFHUNG | SMTO_NORMAL,
             SEND_TIMEOUT_MS,
             &raw mut result,
         )
     };
     sent != 0 && result != 0
+}
+
+/// Returns `true` when `command` should be delivered to every monitor's dock window so
+/// multi-monitor visibility stays synchronized.
+#[must_use]
+const fn is_all_docks_command(command: &ExternalCommand) -> bool {
+    matches!(
+        command,
+        ExternalCommand::ShowDock | ExternalCommand::HideDock | ExternalCommand::ToggleDock
+    )
+}
+
+/// Delivers a validated [`ExternalCommand`] to the running OpenTaskBar dock window(s) via
+/// `WM_COPYDATA` with a 1500 ms timeout. Returns `true` when at least one running dock accepted it.
+#[must_use]
+pub fn send_command_to_running_dock(command: &ExternalCommand) -> bool {
+    let payload = command.to_wire_payload();
+    let bytes = payload.as_bytes();
+    if bytes.is_empty() || bytes.len() > MAX_COMMAND_BYTES {
+        return false;
+    }
+    let cds = CopyDataStruct {
+        tag: COPYDATA_MAGIC,
+        size: bytes.len() as u32,
+        payload: bytes.as_ptr().cast(),
+    };
+    let class = wide(DOCK_COMMAND_WINDOW_CLASS);
+
+    if is_all_docks_command(command) {
+        let mut any_accepted = false;
+        let mut cursor: HWND = std::ptr::null_mut();
+        for _ in 0..32 {
+            // SAFETY: top-level window enumeration by null-terminated UTF-16 class name.
+            let next = unsafe {
+                FindWindowExW(
+                    std::ptr::null_mut(),
+                    cursor,
+                    class.as_ptr(),
+                    std::ptr::null(),
+                )
+            };
+            if next.is_null() {
+                break;
+            }
+            if send_copydata_to_hwnd(next, &cds) {
+                any_accepted = true;
+            }
+            cursor = next;
+        }
+        return any_accepted;
+    }
+
+    // Prefer the primary monitor's dock window deterministically; fall back to any dock HWND.
+    let primary_title = wide("OpenTaskBar");
+    // SAFETY: both `class` and `primary_title` are null-terminated UTF-16 buffers.
+    let mut hwnd = unsafe { FindWindowW(class.as_ptr(), primary_title.as_ptr()) };
+    if hwnd.is_null() {
+        // SAFETY: `class` is null-terminated UTF-16; a null title matches any window of that class.
+        hwnd = unsafe { FindWindowW(class.as_ptr(), std::ptr::null()) };
+    }
+    if hwnd.is_null() {
+        return false;
+    }
+    send_copydata_to_hwnd(hwnd, &cds)
 }
 
 /// Validates and parses an incoming `WM_COPYDATA` `lParam` carrying an external command.

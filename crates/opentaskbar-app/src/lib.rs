@@ -295,6 +295,12 @@ pub fn run() {
                 } = cmd
                 {
                     ui::settings::spawn_settings_window_for_section(section);
+                } else {
+                    opentaskbar_core::log::init(opentaskbar_core::paths::rust_log_path());
+                    opentaskbar_core::log::warn(format!(
+                        "External command '{}' was not delivered (no responsive dock window found)",
+                        cmd.to_wire_payload()
+                    ));
                 }
                 return;
             }

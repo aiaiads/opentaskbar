@@ -648,6 +648,8 @@ impl DockState {
             && !manual_hide_win_escape
         {
             true
+        } else if self.manual_hidden_override == Some(false) && !self.fullscreen_on_own_monitor {
+            false
         } else {
             if (win_key_hold || manual_hide_win_escape) && self.manual_hidden_override == Some(true)
             {
