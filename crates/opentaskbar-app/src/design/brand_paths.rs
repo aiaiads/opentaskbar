@@ -5,12 +5,13 @@
 
 use windows::Win32::Graphics::Direct2D::Common::{
     D2D_RECT_F, D2D_SIZE_F, D2D1_BEZIER_SEGMENT, D2D1_COLOR_F, D2D1_FIGURE_BEGIN_FILLED,
-    D2D1_FIGURE_END_CLOSED, D2D1_FILL_MODE_ALTERNATE, D2D1_FILL_MODE_WINDING,
+    D2D1_FIGURE_BEGIN_HOLLOW, D2D1_FIGURE_END_CLOSED, D2D1_FIGURE_END_OPEN,
+    D2D1_FILL_MODE_ALTERNATE, D2D1_FILL_MODE_WINDING,
 };
 use windows::Win32::Graphics::Direct2D::{
     D2D1_ARC_SEGMENT, D2D1_ARC_SIZE_LARGE, D2D1_ARC_SIZE_SMALL, D2D1_QUADRATIC_BEZIER_SEGMENT,
     D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE, ID2D1DeviceContext,
-    ID2D1Factory1, ID2D1PathGeometry,
+    ID2D1Factory1, ID2D1PathGeometry, ID2D1StrokeStyle,
 };
 use windows::core::Result;
 use windows_numerics::{Matrix3x2, Vector2};
@@ -420,6 +421,92 @@ unsafe fn build_path_geometry(factory: &ID2D1Factory1, data: &str) -> Result<ID2
     }
 }
 
+unsafe fn build_outline_geometry(factory: &ID2D1Factory1, data: &str) -> Result<ID2D1PathGeometry> {
+    let (_, ops, consumed) = parse_stream_geometry(data);
+    if consumed != data.len() || ops.is_empty() {
+        return Err(windows::Win32::Foundation::E_INVALIDARG.into());
+    }
+    unsafe {
+        let geometry = factory.CreatePathGeometry()?;
+        let sink = geometry.Open()?;
+        let mut figure_open = false;
+        for op in ops {
+            match op {
+                PathOp::MoveTo(x, y) => {
+                    if figure_open {
+                        sink.EndFigure(D2D1_FIGURE_END_OPEN);
+                    }
+                    sink.BeginFigure(Vector2 { X: x, Y: y }, D2D1_FIGURE_BEGIN_HOLLOW);
+                    figure_open = true;
+                }
+                PathOp::LineTo(x, y) => {
+                    if figure_open {
+                        sink.AddLine(Vector2 { X: x, Y: y });
+                    }
+                }
+                PathOp::CubicTo(x1, y1, x2, y2, x, y) => {
+                    if figure_open {
+                        sink.AddBezier(&D2D1_BEZIER_SEGMENT {
+                            point1: Vector2 { X: x1, Y: y1 },
+                            point2: Vector2 { X: x2, Y: y2 },
+                            point3: Vector2 { X: x, Y: y },
+                        });
+                    }
+                }
+                PathOp::QuadTo(x1, y1, x, y) => {
+                    if figure_open {
+                        sink.AddQuadraticBezier(&D2D1_QUADRATIC_BEZIER_SEGMENT {
+                            point1: Vector2 { X: x1, Y: y1 },
+                            point2: Vector2 { X: x, Y: y },
+                        });
+                    }
+                }
+                PathOp::ArcTo {
+                    rx,
+                    ry,
+                    rot,
+                    large,
+                    sweep,
+                    x,
+                    y,
+                } => {
+                    if figure_open {
+                        sink.AddArc(&D2D1_ARC_SEGMENT {
+                            point: Vector2 { X: x, Y: y },
+                            size: D2D_SIZE_F {
+                                width: rx,
+                                height: ry,
+                            },
+                            rotationAngle: rot,
+                            sweepDirection: if sweep {
+                                D2D1_SWEEP_DIRECTION_CLOCKWISE
+                            } else {
+                                D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE
+                            },
+                            arcSize: if large {
+                                D2D1_ARC_SIZE_LARGE
+                            } else {
+                                D2D1_ARC_SIZE_SMALL
+                            },
+                        });
+                    }
+                }
+                PathOp::Close => {
+                    if figure_open {
+                        sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+                        figure_open = false;
+                    }
+                }
+            }
+        }
+        if figure_open {
+            sink.EndFigure(D2D1_FIGURE_END_OPEN);
+        }
+        sink.Close()?;
+        Ok(geometry.into())
+    }
+}
+
 /// Draws the exact `Brand.xaml` vector silhouette uniformly centered inside `dest`.
 pub unsafe fn draw_brand_logo(
     factory: &ID2D1Factory1,
@@ -490,6 +577,99 @@ pub unsafe fn draw_path_data_logo(
         dc.FillGeometry(&geom, &brush, None);
         Ok(())
     }
+}
+
+/// Draws an open Lucide-style outline path with a caller-owned Direct2D stroke style.
+pub unsafe fn draw_path_data_stroke(
+    factory: &ID2D1Factory1,
+    dc: &ID2D1DeviceContext,
+    data: &str,
+    dest: D2D_RECT_F,
+    color: Rgb,
+    stroke_style: &ID2D1StrokeStyle,
+    scale_factor: f32,
+) -> Result<()> {
+    unsafe {
+        let geometry = build_outline_geometry(factory, data)?;
+        let bounds = geometry.GetBounds(None)?;
+        let dw = (dest.right - dest.left).max(1.0);
+        let dh = (dest.bottom - dest.top).max(1.0);
+        // Figma's vertical cards place standard 24-unit Lucide vectors in an 18 DIP slot.
+        let scale = (dw.min(dh) / 18.0) * scale_factor;
+        let tx = (dest.left + dest.right) * 0.5 - (bounds.left + bounds.right) * scale * 0.5;
+        let ty = (dest.top + dest.bottom) * 0.5 - (bounds.top + bounds.bottom) * scale * 0.5;
+
+        let mut prev = Matrix3x2::default();
+        dc.GetTransform(&mut prev);
+        let combined = Matrix3x2 {
+            M11: scale * prev.M11,
+            M12: scale * prev.M12,
+            M21: scale * prev.M21,
+            M22: scale * prev.M22,
+            M31: tx * prev.M11 + ty * prev.M21 + prev.M31,
+            M32: tx * prev.M12 + ty * prev.M22 + prev.M32,
+        };
+        dc.SetTransform(&combined);
+        let _restore =
+            super::d2d::TransformGuard::new(&prev, |matrix: &Matrix3x2| dc.SetTransform(matrix));
+        let brush = dc.CreateSolidColorBrush(
+            &D2D1_COLOR_F {
+                r: f32::from(color.0) / 255.0,
+                g: f32::from(color.1) / 255.0,
+                b: f32::from(color.2) / 255.0,
+                a: 1.0,
+            },
+            None,
+        )?;
+        dc.DrawGeometry(&geometry, &brush, 2.0, Some(stroke_style));
+    }
+    Ok(())
+}
+
+/// Draws a scaled filled Lucide silhouette in an 18 DIP icon slot.
+pub unsafe fn draw_path_data_fill_scaled(
+    factory: &ID2D1Factory1,
+    dc: &ID2D1DeviceContext,
+    data: &str,
+    dest: D2D_RECT_F,
+    color: Rgb,
+    alpha: f32,
+    scale_factor: f32,
+) -> Result<()> {
+    unsafe {
+        let geometry = build_path_geometry(factory, data)?;
+        let bounds = geometry.GetBounds(None)?;
+        let dw = (dest.right - dest.left).max(1.0);
+        let dh = (dest.bottom - dest.top).max(1.0);
+        let scale = (dw.min(dh) / 18.0) * scale_factor;
+        let tx = (dest.left + dest.right) * 0.5 - (bounds.left + bounds.right) * scale * 0.5;
+        let ty = (dest.top + dest.bottom) * 0.5 - (bounds.top + bounds.bottom) * scale * 0.5;
+
+        let mut prev = Matrix3x2::default();
+        dc.GetTransform(&mut prev);
+        let combined = Matrix3x2 {
+            M11: scale * prev.M11,
+            M12: scale * prev.M12,
+            M21: scale * prev.M21,
+            M22: scale * prev.M22,
+            M31: tx * prev.M11 + ty * prev.M21 + prev.M31,
+            M32: tx * prev.M12 + ty * prev.M22 + prev.M32,
+        };
+        dc.SetTransform(&combined);
+        let _restore =
+            super::d2d::TransformGuard::new(&prev, |matrix: &Matrix3x2| dc.SetTransform(matrix));
+        let brush = dc.CreateSolidColorBrush(
+            &D2D1_COLOR_F {
+                r: f32::from(color.0) / 255.0,
+                g: f32::from(color.1) / 255.0,
+                b: f32::from(color.2) / 255.0,
+                a: alpha.clamp(0.0, 1.0),
+            },
+            None,
+        )?;
+        dc.FillGeometry(&geometry, &brush, None);
+    }
+    Ok(())
 }
 
 #[cfg(test)]

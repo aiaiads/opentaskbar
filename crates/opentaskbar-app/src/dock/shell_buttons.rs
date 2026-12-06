@@ -257,3 +257,20 @@ pub fn tray_pin_rect(tray: DipRect, cell: f32, gap: f32, count: usize, index: us
     let right = tray.0 - gap - (count - 1 - index) as f32 * cell;
     (right - cell, tray.1, right, tray.3)
 }
+
+pub(crate) fn tray_pin_rect_for_axis(
+    axis: layout::DockAxis,
+    tray: DipRect,
+    cell: f32,
+    gap: f32,
+    count: usize,
+    index: usize,
+) -> DipRect {
+    if axis == layout::DockAxis::Horizontal {
+        return tray_pin_rect(tray, cell, gap, count, index);
+    }
+    let (main_start, _) = axis.main_span(tray);
+    let (cross_start, cross_end) = axis.cross_span(tray);
+    let main_end = main_start - gap - (count - 1 - index) as f32 * cell;
+    axis.rect(main_end - cell, cross_start, main_end, cross_end)
+}

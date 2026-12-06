@@ -14,7 +14,444 @@ use windows::Win32::Graphics::Direct2D::{
     D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_LAYER_OPTIONS1_NONE, D2D1_LAYER_PARAMETERS1,
 };
 
+const VERTICAL_WIDGET_ICON_CENTER_X_OFFSET_DIPS: f32 = -1.0;
+const VERTICAL_WIDGET_ICON_CENTER_Y_DIPS: f32 = 16.0;
+
+fn vertical_primary_font_size(id: &str) -> f32 {
+    if id == "crypto" { 9.0 } else { 12.0 }
+}
+
+fn vertical_widget_icon(id: &str) -> Option<WidgetIcon> {
+    let (name, scale, style) = match id {
+        "quicknotes" => ("IconEdit", LucideScale::ThreeQuarter, LucideStyle::Outline),
+        "todo" => ("IconCheck", LucideScale::ThreeQuarter, LucideStyle::Outline),
+        "filedrop" => (
+            "IconFolder",
+            LucideScale::ThreeQuarter,
+            LucideStyle::Outline,
+        ),
+        "clipboardhistory" => (
+            "IconDuplicate",
+            LucideScale::ThreeQuarter,
+            LucideStyle::Outline,
+        ),
+        "currency" => (
+            "IconRotate",
+            LucideScale::ThreeQuarter,
+            LucideStyle::Outline,
+        ),
+        "crypto" => ("IconZap", LucideScale::ThreeQuarter, LucideStyle::Outline),
+        "stockmarket" => (
+            "IconStockCandles",
+            LucideScale::ThreeQuarter,
+            LucideStyle::Outline,
+        ),
+        "githubactivity" => ("IconGitHub", LucideScale::ThreeQuarter, LucideStyle::Fill),
+        "gitstatus" => (
+            "IconTerminal",
+            LucideScale::ThreeQuarter,
+            LucideStyle::Outline,
+        ),
+        "email" => ("IconBell", LucideScale::ThreeQuarter, LucideStyle::Outline),
+        _ => return None,
+    };
+    Some(WidgetIcon::Lucide { name, scale, style })
+}
+
+fn vertical_widget_summary(
+    id: &str,
+    spec: &WidgetChipSpec,
+    is_dark: bool,
+) -> (WidgetIcon, Rgb, String, String, Option<f32>) {
+    let pal = design::palette(is_dark);
+    let default_icon = match id {
+        "clock" => WidgetIcon::Glyph(0xE823),
+        "weather" => WidgetIcon::Glyph(0xE753),
+        "currency" => WidgetIcon::Glyph(0xE8D4),
+        "crypto" => WidgetIcon::Glyph(0xE945),
+        "stockmarket" => WidgetIcon::Glyph(0xE9D9),
+        "prayer" => WidgetIcon::Glyph(0xE708),
+        "dayprogress" => WidgetIcon::Glyph(0xE916),
+        "stopwatch" => WidgetIcon::Glyph(0xE916),
+        "countdown" => WidgetIcon::Glyph(0xE823),
+        "focus" => WidgetIcon::Glyph(0xE7C1),
+        "stats" => WidgetIcon::Glyph(0xE9D9),
+        "netspeed" => WidgetIcon::Glyph(0xE968),
+        "battery" => WidgetIcon::Glyph(0xE850),
+        "bluetoothbattery" => WidgetIcon::Glyph(0xE702),
+        "storage" => WidgetIcon::Glyph(0xE7B8),
+        "media" => WidgetIcon::Glyph(0xE768),
+        "audio" => WidgetIcon::Glyph(0xE767),
+        "quicksettings" => WidgetIcon::Glyph(0xE713),
+        "quicknotes" => WidgetIcon::Glyph(0xE70B),
+        "todo" => WidgetIcon::Glyph(0xE8FB),
+        "filedrop" | "stacks" => WidgetIcon::Glyph(0xE8B7),
+        "clipboardhistory" => WidgetIcon::Glyph(0xE8C8),
+        "gitstatus" => WidgetIcon::Glyph(0xE756),
+        "githubactivity" => WidgetIcon::Glyph(0xE77B),
+        "email" => WidgetIcon::Glyph(0xE7F4),
+        "screenshot" => WidgetIcon::Glyph(0xE7C3),
+        "groups" => WidgetIcon::Glyph(0xF0E2),
+        "keyboard" => WidgetIcon::Glyph(0xE765),
+        _ => WidgetIcon::Glyph(0xE8A5),
+    };
+    let (icon, mut color) = match spec {
+        WidgetChipSpec::Crypto { icon, .. }
+        | WidgetChipSpec::StockMarket { icon, .. }
+        | WidgetChipSpec::Simple { icon, .. }
+        | WidgetChipSpec::Custom { icon, .. }
+        | WidgetChipSpec::Icon { icon, .. } => {
+            let color = match spec {
+                WidgetChipSpec::Crypto { .. } | WidgetChipSpec::StockMarket { .. } => {
+                    pal.widget_accent
+                }
+                WidgetChipSpec::Simple { icon_color, .. }
+                | WidgetChipSpec::Icon { icon_color, .. } => *icon_color,
+                WidgetChipSpec::Custom { color, .. } => *color,
+                _ => pal.widget_accent,
+            };
+            (icon.clone(), color)
+        }
+        WidgetChipSpec::Weather { icon_color, .. } => (default_icon.clone(), *icon_color),
+        _ => (default_icon.clone(), pal.widget_accent),
+    };
+    let icon = if let Some(icon) = vertical_widget_icon(id) {
+        color = pal.text_primary;
+        icon
+    } else {
+        icon
+    };
+    let unavailable = || loc::t("SystemDataUnavailable").clone();
+    let (primary, secondary, ratio) = match spec {
+        WidgetChipSpec::Clock { time, date, .. } => (time.clone(), date.clone(), None),
+        WidgetChipSpec::Weather {
+            available,
+            temp,
+            place,
+            condition,
+            ..
+        } => {
+            if *available {
+                (temp.clone(), condition.clone(), None)
+            } else {
+                (condition.clone(), place.clone(), None)
+            }
+        }
+        WidgetChipSpec::Currency { rate, status, .. } => (
+            rate.clone().unwrap_or_else(|| status.clone()),
+            String::new(),
+            None,
+        ),
+        WidgetChipSpec::Crypto { price, status, .. } => (
+            price.clone().unwrap_or_else(|| status.clone()),
+            String::new(),
+            None,
+        ),
+        WidgetChipSpec::StockMarket {
+            price,
+            freshness,
+            status,
+            ..
+        } => (
+            price.clone().unwrap_or_else(|| status.clone()),
+            freshness.clone().unwrap_or_default(),
+            None,
+        ),
+        WidgetChipSpec::Prayer {
+            available,
+            next_name,
+            next_time,
+            countdown,
+            city,
+            status,
+            ..
+        } => {
+            if *available {
+                (
+                    next_time.clone(),
+                    countdown.clone().unwrap_or_else(|| next_name.clone()),
+                    None,
+                )
+            } else {
+                (
+                    status.clone().unwrap_or_else(unavailable),
+                    city.clone(),
+                    None,
+                )
+            }
+        }
+        WidgetChipSpec::DayProgress {
+            ratio,
+            percent,
+            unit,
+        } => (percent.clone(), unit.clone(), Some(*ratio)),
+        WidgetChipSpec::Timed {
+            is_focus,
+            running,
+            text,
+        } => (
+            text.clone(),
+            if *running {
+                loc::t("WidgetDetailRunning").clone()
+            } else if *is_focus {
+                loc::t("WidgetDetailPaused").clone()
+            } else {
+                String::new()
+            },
+            None,
+        ),
+        WidgetChipSpec::SystemStats { columns } => columns.first().map_or_else(
+            || (unavailable(), String::new(), None),
+            |column| {
+                (
+                    column.value_text.clone(),
+                    column.label.clone(),
+                    Some(column.ratio),
+                )
+            },
+        ),
+        WidgetChipSpec::NetSpeed { down, up, .. } => (down.clone(), up.clone(), None),
+        WidgetChipSpec::BatteryLiquid {
+            present,
+            percent,
+            charging,
+            ..
+        } => (
+            if *present {
+                crate::widgets::format_percent(*percent)
+            } else {
+                loc::t("WidgetDetailNoBattery").clone()
+            },
+            if *charging {
+                loc::t("Charging").clone()
+            } else {
+                String::new()
+            },
+            (*present).then_some(*percent as f32 / 100.0),
+        ),
+        WidgetChipSpec::Bluetooth { devices } => devices.first().map_or_else(
+            || (unavailable(), String::new(), None),
+            |(kind, percent, _, _)| {
+                (
+                    crate::widgets::format_percent(*percent),
+                    crate::widgets::telemetry::bluetooth_kind_label(*kind).clone(),
+                    Some(*percent as f32 / 100.0),
+                )
+            },
+        ),
+        WidgetChipSpec::Storage { drives } => drives.first().map_or_else(
+            || (unavailable(), String::new(), None),
+            |(drive, usage)| (usage.clone(), drive.clone(), None),
+        ),
+        WidgetChipSpec::Media {
+            title,
+            artist,
+            position_text,
+            duration_text,
+            progress,
+        } => (
+            title.clone(),
+            if !artist.trim().is_empty() {
+                artist.clone()
+            } else if !position_text.is_empty() {
+                format!("{position_text} / {duration_text}")
+            } else {
+                String::new()
+            },
+            Some(*progress),
+        ),
+        WidgetChipSpec::Audio { volume, muted } => (
+            crate::widgets::format_percent(*volume),
+            if *muted {
+                loc::t("WidgetDetailMuted").clone()
+            } else {
+                String::new()
+            },
+            Some(*volume as f32 / 100.0),
+        ),
+        WidgetChipSpec::QuickSettings { .. } => spec.details_lines().first().map_or_else(
+            || (unavailable(), String::new(), None),
+            |(label, value)| (value.clone(), label.clone(), None),
+        ),
+        WidgetChipSpec::AiDual { .. }
+        | WidgetChipSpec::AiOpenCode { .. }
+        | WidgetChipSpec::AiCopilot { .. }
+        | WidgetChipSpec::AiBalance { .. } => crate::dock::compact_ai_summary(spec).map_or_else(
+            || {
+                spec.details_lines().first().map_or_else(
+                    || (unavailable(), String::new(), None),
+                    |(label, value)| (value.clone(), label.clone(), None),
+                )
+            },
+            |(label, value)| (value, label, None),
+        ),
+        WidgetChipSpec::Simple { top, bottom, .. } => (top.clone(), bottom.clone(), None),
+        WidgetChipSpec::Keyboard { code } => (code.clone(), String::new(), None),
+        WidgetChipSpec::Icon { .. } => (String::new(), String::new(), None),
+        WidgetChipSpec::Custom {
+            label,
+            value,
+            ratio,
+            ..
+        } => (value.clone(), label.clone(), *ratio),
+    };
+    (icon, color, primary, secondary, ratio)
+}
+
 impl DcompEngine {
+    /// Renders the narrow portrait card used by the left and right dock strips.
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_vertical_widget_chip_surface(
+        &self,
+        id: &str,
+        spec: &WidgetChipSpec,
+        settings: &opentaskbar_core::settings::DockSettings,
+        width_dips: f32,
+        height_dips: f32,
+        dpi: f32,
+        is_dark: bool,
+        interaction: WidgetInteraction,
+        border_rgb: Option<Rgb>,
+        border_width_dips: f32,
+        chrome: ChipChrome,
+    ) -> Result<IDCompositionSurface> {
+        let (default_icon, color, primary, secondary, ratio) =
+            vertical_widget_summary(id, spec, is_dark);
+        let has_figma_vertical_icon = matches!(&default_icon, WidgetIcon::Lucide { .. });
+        let icon = crate::widgets::widget_icons::resolve_widget_icon(id, settings, default_icon);
+        let w_px = (width_dips * dpi).ceil().max(1.0) as u32;
+        let h_px = (height_dips * dpi).ceil().max(1.0) as u32;
+        let card_style = ChipCardStyle::resolve_vertical(chrome);
+        let primary_format = self.cached_text_format(
+            design::fonts::scaled_size(vertical_primary_font_size(id)),
+            true,
+            0,
+        )?;
+        let secondary_format =
+            self.cached_text_format(design::fonts::scaled_size(9.0), false, 0)?;
+        let palette = design::palette(is_dark);
+        let text_primary = color_rgba(
+            palette.text_primary.0,
+            palette.text_primary.1,
+            palette.text_primary.2,
+            1.0,
+        );
+        let text_secondary = color_rgba(
+            palette.text_secondary.0,
+            palette.text_secondary.1,
+            palette.text_secondary.2,
+            1.0,
+        );
+        let icon_center_x = if has_figma_vertical_icon {
+            width_dips * 0.5 + VERTICAL_WIDGET_ICON_CENTER_X_OFFSET_DIPS
+        } else {
+            width_dips * 0.5
+        };
+        let icon_center_y = if has_figma_vertical_icon {
+            VERTICAL_WIDGET_ICON_CENTER_Y_DIPS
+        } else {
+            17.0
+        };
+
+        self.draw_surface(w_px, h_px, |dc, _, _| unsafe {
+            let _prev = set_dpi_transform(dc, dpi);
+            draw_chip_card(
+                &card_style,
+                dc,
+                width_dips,
+                height_dips,
+                is_dark,
+                None,
+                interaction,
+                border_rgb,
+                border_width_dips,
+            )?;
+            let icon_size = 15.0_f32.min(width_dips * 0.5);
+            draw_chip_icon(
+                self,
+                &self.d2d_factory,
+                dc,
+                &icon,
+                icon_center_x,
+                icon_center_y,
+                icon_size,
+                color,
+            )?;
+            let primary_brush = dc.CreateSolidColorBrush(&text_primary, None)?;
+            let secondary_brush = dc.CreateSolidColorBrush(&text_secondary, None)?;
+            let draw_line = |text: &str,
+                             format: &IDWriteTextFormat,
+                             brush: &windows::Win32::Graphics::Direct2D::ID2D1SolidColorBrush,
+                             top: f32,
+                             bottom: f32| {
+                if text.is_empty() {
+                    return;
+                }
+                let utf16: Vec<u16> = text.encode_utf16().collect();
+                let line_height = (bottom - top).max(1.0);
+                if let Ok(layout) = self.dwrite_factory.CreateTextLayout(
+                    &utf16,
+                    format,
+                    (width_dips - 2.0).max(1.0),
+                    line_height,
+                ) {
+                    let trimming = DWRITE_TRIMMING {
+                        granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER,
+                        delimiter: 0,
+                        delimiterCount: 0,
+                    };
+                    if let Ok(sign) = self.dwrite_factory.CreateEllipsisTrimmingSign(format) {
+                        let _ = layout.SetTrimming(&trimming, Some(&sign));
+                    }
+                    dc.DrawTextLayout(
+                        Vector2 { X: 0.0, Y: top },
+                        &layout,
+                        brush,
+                        windows::Win32::Graphics::Direct2D::D2D1_DRAW_TEXT_OPTIONS_NONE,
+                    );
+                }
+            };
+            if secondary.is_empty() {
+                draw_line(&primary, &primary_format, &primary_brush, 33.0, 47.0);
+            } else {
+                draw_line(&primary, &primary_format, &primary_brush, 28.0, 44.0);
+                draw_line(&secondary, &secondary_format, &secondary_brush, 44.0, 56.0);
+            }
+            if let Some(ratio) = ratio {
+                let track = dc.CreateSolidColorBrush(
+                    &color_rgba(
+                        palette.text_secondary.0,
+                        palette.text_secondary.1,
+                        palette.text_secondary.2,
+                        0.2,
+                    ),
+                    None,
+                )?;
+                dc.FillRoundedRectangle(
+                    &rrect(
+                        5.0,
+                        height_dips - 3.0,
+                        width_dips - 5.0,
+                        height_dips - 1.0,
+                        1.0,
+                    ),
+                    &track,
+                );
+                let fill =
+                    dc.CreateSolidColorBrush(&color_rgba(color.0, color.1, color.2, 0.95), None)?;
+                let available = (width_dips - 10.0).max(0.0);
+                let end = 5.0 + available * ratio.clamp(0.0, 1.0);
+                if end > 5.0 {
+                    dc.FillRoundedRectangle(
+                        &rrect(5.0, height_dips - 3.0, end, height_dips - 1.0, 1.0),
+                        &fill,
+                    );
+                }
+            }
+            Ok(())
+        })
+    }
+
     /// Renders one of the 1-to-1 reference dock widget modules at automatic `height_dips`
     /// derived from the live dock pill height, using Slate/Aurora tokens and Windows 11 Fluent icons.
     #[allow(clippy::too_many_arguments)]
@@ -2989,5 +3426,136 @@ pub(crate) unsafe fn draw_atmosphere_motif(
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod vertical_icon_tests {
+    use super::*;
+
+    #[test]
+    fn vertical_widget_icons_match_the_figma_catalog() {
+        for (id, expected, scale, style) in [
+            (
+                "quicknotes",
+                "IconEdit",
+                LucideScale::ThreeQuarter,
+                LucideStyle::Outline,
+            ),
+            (
+                "todo",
+                "IconCheck",
+                LucideScale::ThreeQuarter,
+                LucideStyle::Outline,
+            ),
+            (
+                "filedrop",
+                "IconFolder",
+                LucideScale::ThreeQuarter,
+                LucideStyle::Outline,
+            ),
+            (
+                "clipboardhistory",
+                "IconDuplicate",
+                LucideScale::ThreeQuarter,
+                LucideStyle::Outline,
+            ),
+            (
+                "currency",
+                "IconRotate",
+                LucideScale::ThreeQuarter,
+                LucideStyle::Outline,
+            ),
+            (
+                "crypto",
+                "IconZap",
+                LucideScale::ThreeQuarter,
+                LucideStyle::Outline,
+            ),
+            (
+                "stockmarket",
+                "IconStockCandles",
+                LucideScale::ThreeQuarter,
+                LucideStyle::Outline,
+            ),
+            (
+                "githubactivity",
+                "IconGitHub",
+                LucideScale::ThreeQuarter,
+                LucideStyle::Fill,
+            ),
+            (
+                "gitstatus",
+                "IconTerminal",
+                LucideScale::ThreeQuarter,
+                LucideStyle::Outline,
+            ),
+            (
+                "email",
+                "IconBell",
+                LucideScale::ThreeQuarter,
+                LucideStyle::Outline,
+            ),
+        ] {
+            let Some(WidgetIcon::Lucide {
+                name,
+                scale: actual_scale,
+                style: actual_style,
+            }) = vertical_widget_icon(id)
+            else {
+                panic!("missing vertical Figma icon for {id}");
+            };
+            assert_eq!(name, expected);
+            assert_eq!(actual_scale, scale);
+            assert_eq!(actual_style, style);
+            assert!(design::icons::lucide(name).is_some());
+        }
+        assert_eq!(vertical_widget_icon("clock"), None);
+    }
+
+    #[test]
+    fn vertical_market_cards_follow_figma_value_rows() {
+        let currency = WidgetChipSpec::Currency {
+            pair: "EUR/USD".into(),
+            rate: Some("42.5".into()),
+            change: Some("+0.2%".into()),
+            change_positive: true,
+            stale: false,
+            status: "Unavailable".into(),
+        };
+        let (_, _, primary, secondary, _) = vertical_widget_summary("currency", &currency, false);
+        assert_eq!(primary, "42.5");
+        assert!(secondary.is_empty());
+
+        let crypto = WidgetChipSpec::Crypto {
+            icon: WidgetIcon::Glyph(0),
+            symbol: "BTC".into(),
+            pair: "BTC/USD".into(),
+            price: Some("92.5k".into()),
+            change: Some("+1.2%".into()),
+            period: "24h".into(),
+            change_positive: true,
+            stale: false,
+            status: "Unavailable".into(),
+        };
+        let (_, _, primary, secondary, _) = vertical_widget_summary("crypto", &crypto, false);
+        assert_eq!(primary, "92.5k");
+        assert!(secondary.is_empty());
+        assert_eq!(vertical_primary_font_size("crypto"), 9.0);
+
+        let stock = WidgetChipSpec::StockMarket {
+            icon: WidgetIcon::Glyph(0),
+            symbol: "AAPL".into(),
+            price: Some("425".into()),
+            change: Some("+1.2%".into()),
+            change_positive: true,
+            freshness: Some("Del-15".into()),
+            stale: false,
+            status: "Unavailable".into(),
+        };
+        let (_, _, primary, secondary, _) = vertical_widget_summary("stockmarket", &stock, false);
+        assert_eq!(primary, "425");
+        assert_eq!(secondary, "Del-15");
+        assert_eq!(vertical_primary_font_size("stockmarket"), 12.0);
     }
 }

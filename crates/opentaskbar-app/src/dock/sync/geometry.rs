@@ -335,7 +335,7 @@ impl DockState {
             .widget_visuals
             .iter()
             .filter(|wv| wv.compact_dips > 0.0)
-            .map(|wv| (self.widget_open_width_for(wv.id) - wv.width_dips).max(0.0))
+            .map(|wv| (self.widget_open_width_for(wv.id) - self.widget_main_size(wv)).max(0.0))
             .sum();
         let live = self.rest_content_width_at(Instant::now()) + closed_room;
         self.effective.live_rest_content_dips = Some(live);
@@ -374,6 +374,31 @@ impl DockState {
     }
 
     pub(crate) fn window_dips_for_layout(&self) -> (f32, f32) {
+        if layout::is_vertical(effective_edge(&self.settings)) {
+            let profile = self.size_profile();
+            let cross = if magnification_expands_dock(&self.settings) {
+                profile.shelf
+            } else {
+                profile.shelf + layout::HEADROOM_DIPS
+            };
+            let max_main = (self.monitor.height() as f32 / self.dpi - 24.0).max(1.0);
+            let natural_main = self.effective.live_rest_content_dips.unwrap_or_else(|| {
+                layout::side_dock_height_dips(
+                    self.slots.len() + 3,
+                    profile.cell + slot_gap(&self.settings),
+                    22.0,
+                    self.settings.show_desktop_button,
+                    max_main,
+                )
+            });
+            let min_main = (layout::MIN_CELL_SIZE_DIPS * 2.0).min(max_main);
+            let main = self
+                .settings
+                .dock_custom_width_dips
+                .unwrap_or(natural_main)
+                .clamp(min_main, max_main);
+            return (cross, main);
+        }
         let mon_w = self.mon_w_dips();
         let (w, h) = compute_window_dips_with_animations(
             &self.settings,
@@ -417,10 +442,10 @@ impl DockState {
     pub(crate) fn shell_island_spans(
         &self,
         sm: &ScrollMetrics,
-        pill_left: f32,
-        pill_w: f32,
+        pill: DipRect,
         apps_w: f32,
     ) -> ((f32, f32), Option<(f32, f32)>) {
+        let axis = layout::axis_for_edge(effective_edge(&self.settings));
         let separation = self.island_separation(apps_w);
         let apps_end = if separation.is_some() {
             let count = self.slots.len() + self.stack_visuals.len();
@@ -428,12 +453,13 @@ impl DockState {
             let (_, top, _, height) = self.live_pill_geometry_at(now);
             self.content_cells(sm, top, height, now, false)
                 .get(count.wrapping_sub(1))
-                .map_or(sm.apps_start_x + apps_w, |cell| cell.rect.2)
+                .map_or(sm.apps_start_x + apps_w, |cell| axis.main_span(cell.rect).1)
         } else {
             sm.apps_start_x + apps_w
         };
+        let (main_start, main_end) = axis.main_span(pill);
         layout::split_island_spans(
-            (pill_left, pill_left + pill_w),
+            (main_start, main_end),
             (sm.shell_start_x, apps_end, sm.right_anchor_x),
             separation,
         )
@@ -452,7 +478,7 @@ impl DockState {
         let cards_w: f32 = self
             .widget_visuals
             .iter()
-            .map(|wv| wv.width_dips + gap)
+            .map(|wv| self.widget_main_size(wv) + gap)
             .sum();
         gap_before + cards_w
     }
@@ -519,6 +545,23 @@ impl DockState {
     }
 
     pub(crate) fn pill_geometry_impl(&self, now: Instant, resting: bool) -> (f32, f32, f32, f32) {
+        if layout::is_vertical(effective_edge(&self.settings)) {
+            let (win_w, win_h) = self.window_dips_for_layout();
+            let pill_w = self.size_profile().shelf.min(win_w);
+            let natural_h = self.rest_content_width_at(now);
+            let min_h = (layout::MIN_CELL_SIZE_DIPS * 2.0).min(win_h.max(1.0));
+            let pill_h = self
+                .settings
+                .dock_custom_width_dips
+                .unwrap_or(natural_h)
+                .clamp(min_h, win_h.max(1.0));
+            return (
+                (win_w - pill_w) * 0.5,
+                (win_h - pill_h) * 0.5,
+                pill_w,
+                pill_h,
+            );
+        }
         let mon_w = self.mon_w_dips();
         let (win_w, win_h) = self.window_dips_for_layout();
         let max_w = if layout::themed_full_width_active(&self.settings) {
@@ -636,6 +679,9 @@ impl DockState {
     /// *resting* content, so a hover never overflows into scrolling and never
     /// clips the trailing Tray / Recycle Bin.
     pub(crate) fn fisheye_growth_available(&self, now: Instant) -> f32 {
+        if layout::is_vertical(effective_edge(&self.settings)) {
+            return 0.0;
+        }
         let fisheye = fisheye_enabled(&self.settings);
         let expands = magnification_expands_dock(&self.settings);
         if !fisheye || !expands || (self.slots.is_empty() && self.stack_visuals.is_empty()) {
@@ -721,6 +767,9 @@ impl DockState {
 
     /// How far an icon magnified to `scale` rises above the baseline.
     pub(crate) fn icon_lift(&self, scale: f32, max_scale: f32) -> f32 {
+        if layout::is_vertical(effective_edge(&self.settings)) {
+            return 0.0;
+        }
         let profile = self.size_profile();
         let (_, pill_top, _, pill_h) = self.live_pill_geometry();
         let (icon_top, _, _) = app_icon_vertical_metrics(pill_top, pill_h, profile.icon);
@@ -734,30 +783,18 @@ impl DockState {
     }
 
     /// Same as `live_scroll_metrics`, but reuses pill geometry the caller has already computed.
-    pub(crate) fn scroll_metrics_for_pill(&self, pill_left: f32, pill_w: f32) -> ScrollMetrics {
-        self.scroll_metrics_for_pill_at(pill_left, pill_w, Instant::now())
-    }
-
     pub(crate) fn scroll_metrics_for_pill_at(
         &self,
-        pill_left: f32,
-        pill_w: f32,
-        now: Instant,
-    ) -> ScrollMetrics {
-        self.scroll_metrics_impl(pill_left, pill_w, now, false)
-    }
-
-    pub(crate) fn scroll_metrics_impl(
-        &self,
-        pill_left: f32,
-        pill_w: f32,
+        pill: DipRect,
         now: Instant,
         resting: bool,
     ) -> ScrollMetrics {
+        let axis = layout::axis_for_edge(effective_edge(&self.settings));
+        let (main_start, main_end) = axis.main_span(pill);
         // Flush with the outer rounded edges of the dock pill (matching `MainWindow.xaml`).
         let apps_w = self.app_strip_width_at(now, resting);
         compute_scroll_metrics_with_edge_pad(
-            pill_viewport(pill_left, pill_w),
+            pill_viewport(main_start, main_end - main_start),
             apps_w,
             self.live_widgets_section_width(apps_w),
             shell_lead_width(&self.settings),
@@ -768,8 +805,12 @@ impl DockState {
     }
 
     pub(crate) fn live_scroll_metrics(&self) -> ScrollMetrics {
-        let (pill_left, _, pill_w, _) = self.live_pill_geometry();
-        self.scroll_metrics_for_pill(pill_left, pill_w)
+        let (left, top, width, height) = self.live_pill_geometry();
+        self.scroll_metrics_for_pill_at(
+            (left, top, left + width, top + height),
+            Instant::now(),
+            false,
+        )
     }
 
     /// Unmagnified layout (P0-3/P1-5): fisheye targets, hover index, keyboard
@@ -786,8 +827,8 @@ impl DockState {
     }
 
     pub(crate) fn compute_rest_scroll_metrics(&self, now: Instant) -> ScrollMetrics {
-        let (pill_left, _, pill_w, _) = self.rest_pill_geometry_at(now);
-        self.scroll_metrics_impl(pill_left, pill_w, now, true)
+        let (left, top, width, height) = self.rest_pill_geometry_at(now);
+        self.scroll_metrics_for_pill_at((left, top, left + width, top + height), now, true)
     }
 
     /// Freezes the resting layout for the hover session that is starting.
@@ -809,6 +850,10 @@ impl DockState {
     ) -> Vec<layout::ContentCell> {
         use layout::{ContentCell, ContentItem};
 
+        let axis = layout::axis_for_edge(effective_edge(&self.settings));
+        let (pill_left, _, pill_w, _) = self.pill_geometry_impl(now, resting);
+        let pill = (pill_left, pill_top, pill_left + pill_w, pill_top + pill_h);
+        let (cross_start, cross_end) = axis.cross_span(pill);
         let base = self.size_profile().cell;
         let gap = slot_gap(&self.settings);
         let widget_gap = widget_gap(&self.settings);
@@ -829,12 +874,8 @@ impl DockState {
             cells.push(ContentCell {
                 item: ContentItem::App(index),
                 token: slot.key.clone(),
-                rect: (
-                    cursor,
-                    pill_top,
-                    cursor + width * fraction,
-                    pill_top + pill_h,
-                ),
+                rect: axis.rect(cursor, cross_start, cursor + width * fraction, cross_end),
+                axis,
             });
             cursor += (width + gap) * fraction;
         }
@@ -842,24 +883,25 @@ impl DockState {
         if !self.slots.is_empty() {
             cursor += widget_gap;
         }
-        let inset = layout::cell_inset_dips(pill_h);
+        let inset = layout::cell_inset_dips(cross_end - cross_start);
         for (index, (stack, width)) in self.stack_visuals.iter().zip(stack_widths).enumerate() {
             cells.push(ContentCell {
                 item: ContentItem::Stack(index),
                 token: format!("stack:{}", stack.path),
-                rect: (
+                rect: axis.rect(
                     cursor,
-                    pill_top + inset,
+                    cross_start + inset,
                     cursor + width,
-                    pill_top + pill_h - inset,
+                    cross_end - inset,
                 ),
+                axis,
             });
             cursor += width + widget_gap;
         }
         let apps_w = self.app_strip_width_at(now, resting);
         let widgets = self.widget_rects_in(
             sm,
-            (apps_w, pill_top, pill_h),
+            (apps_w, pill),
             self.widget_visuals.iter().map(|wv| wv.width_dips),
         );
         let widget_start = cells.len();
@@ -871,6 +913,7 @@ impl DockState {
                     settings::canonical_widget_setting_id(widget.id)
                 ),
                 rect,
+                axis,
             });
         }
         if layout::start_strip_group(&self.settings) == layout::StartStripGroup::InWidgets
@@ -883,14 +926,15 @@ impl DockState {
                     .widget_visuals
                     .iter()
                     .take(index)
-                    .map(|wv| wv.width_dips + widget_gap)
+                    .map(|wv| self.widget_main_size(wv) + widget_gap)
                     .sum::<f32>();
             cells.insert(
                 widget_start + index,
                 ContentCell {
                     item: ContentItem::Start,
                     token: "start".to_owned(),
-                    rect: (left, pill_top, left + base, pill_top + pill_h),
+                    rect: axis.rect(left, cross_start, left + base, cross_end),
+                    axis,
                 },
             );
         }
@@ -898,17 +942,13 @@ impl DockState {
             let left = cells[widget_start..]
                 .last()
                 .map_or(self.widget_start_x(sm, apps_w), |cell| {
-                    cell.rect.2 + widget_gap
+                    cell.axis.main_span(cell.rect).1 + widget_gap
                 });
             cells.push(ContentCell {
                 item: ContentItem::Tray,
                 token: layout::TRAY_GROUP_TOKEN.to_owned(),
-                rect: (
-                    left,
-                    pill_top,
-                    left + self.tray_group_width(),
-                    pill_top + pill_h,
-                ),
+                rect: axis.rect(left, cross_start, left + self.tray_group_width(), cross_end),
+                axis,
             });
         }
         let order = self
@@ -923,10 +963,20 @@ impl DockState {
             && last.item == ContentItem::Tray
         {
             let right = self.trailing_tray_right(sm);
-            last.rect.0 = right - (last.rect.2 - last.rect.0);
-            last.rect.2 = right;
+            let (main_start, main_end) = axis.main_span(last.rect);
+            let (cross_start, cross_end) = axis.cross_span(last.rect);
+            let main_size = main_end - main_start;
+            last.rect = axis.rect(right - main_size, cross_start, right, cross_end);
         }
         cells
+    }
+
+    pub(crate) fn widget_main_size(&self, widget: &WidgetVisual) -> f32 {
+        if layout::is_vertical(effective_edge(&self.settings)) {
+            60.0
+        } else {
+            widget.width_dips
+        }
     }
 
     /// Width of the background-apps group: the pinned tray icons and the gap
@@ -958,24 +1008,28 @@ impl DockState {
         pill_top: f32,
         pill_h: f32,
     ) -> Option<DipRect> {
+        let axis = layout::axis_for_edge(effective_edge(&self.settings));
+        let (pill_left, _, pill_w, _) = self.live_pill_geometry();
+        let (cross_start, cross_end) =
+            axis.cross_span((pill_left, pill_top, pill_left + pill_w, pill_top + pill_h));
         let right = match self.tray_drag {
             Some(drag) if drag.active => {
                 drag.current_x - drag.grab_offset_x + self.tray_group_width() * 0.5
             }
             _ => {
-                cells
+                let rect = cells
                     .iter()
                     .find(|cell| cell.item == layout::ContentItem::Tray)?
-                    .rect
-                    .2
+                    .rect;
+                axis.main_span(rect).1
             }
         };
-        let inset = layout::cell_inset_dips(pill_h);
-        Some((
+        let inset = layout::cell_inset_dips(cross_end - cross_start);
+        Some(axis.rect(
             right - self.size_profile().cell,
-            pill_top + inset,
+            cross_start + inset,
             right,
-            pill_top + pill_h - inset,
+            cross_end - inset,
         ))
     }
 
@@ -987,15 +1041,17 @@ impl DockState {
         sm: &ScrollMetrics,
     ) -> Option<f32> {
         let gap = widget_gap(&self.settings);
+        let axis = layout::axis_for_edge(effective_edge(&self.settings));
         let left = match cells.last() {
             Some(cell) if cell.item == layout::ContentItem::Tray => {
-                let tray_left = cell.rect.2 - self.size_profile().cell;
+                let (start, end) = axis.main_span(cell.rect);
+                let tray_left = end - self.size_profile().cell;
                 if self.tray_pin_visuals.is_empty() {
                     tray_left - gap
                 } else if self.stack_visuals.is_empty() {
-                    cell.rect.0
+                    start
                 } else {
-                    cell.rect.0 - gap
+                    start - gap
                 }
             }
             _ if self.settings.show_recycle_bin => {
@@ -1056,7 +1112,11 @@ impl DockState {
     pub(crate) fn scroll_content_item_into_view(&mut self, item: layout::ContentItem) {
         let now = Instant::now();
         let (pill_left, pill_top, pill_w, pill_h) = self.rest_pill_geometry_at(now);
-        let sm = self.scroll_metrics_for_pill_at(pill_left, pill_w, now);
+        let sm = self.scroll_metrics_for_pill_at(
+            (pill_left, pill_top, pill_left + pill_w, pill_top + pill_h),
+            now,
+            true,
+        );
         let Some(cell) = self
             .content_cells(&sm, pill_top, pill_h, now, true)
             .into_iter()
@@ -1065,11 +1125,12 @@ impl DockState {
             return;
         };
         let slide_x = self.content_item_slide_x(item);
+        let (main_start, main_end) = cell.axis.main_span(cell.rect);
         let next = layout::scroll_offset_for_visible_rect(
             self.scroll_offset,
             sm.max_scroll,
-            cell.rect.0 + slide_x - layout::KEYBOARD_FOCUS_MARGIN_DIPS,
-            cell.rect.2 + slide_x + layout::KEYBOARD_FOCUS_MARGIN_DIPS,
+            main_start + slide_x - layout::KEYBOARD_FOCUS_MARGIN_DIPS,
+            main_end + slide_x + layout::KEYBOARD_FOCUS_MARGIN_DIPS,
             sm.vp_left,
             sm.vp_right,
         );
@@ -1084,14 +1145,23 @@ impl DockState {
 
     pub(crate) fn hit_scroll_button(&self, mx: f32, my: f32) -> Option<bool> {
         let (pill_left, pill_top, pill_w, pill_h) = self.live_pill_geometry();
-        if my < pill_top || my > pill_top + pill_h {
+        let axis = layout::axis_for_edge(effective_edge(&self.settings));
+        let (cross_start, cross_end) =
+            axis.cross_span((pill_left, pill_top, pill_left + pill_w, pill_top + pill_h));
+        let main = axis.main_coordinate(mx, my);
+        let cross = if axis == layout::DockAxis::Vertical {
+            mx
+        } else {
+            my
+        };
+        if cross < cross_start || cross > cross_end {
             return None;
         }
-        let sm = self.scroll_metrics_for_pill(pill_left, pill_w);
-        if sm.can_scroll_left && mx >= sm.vp_left && mx <= sm.vp_left + SCROLL_EDGE_W_DIPS {
+        let sm = self.live_scroll_metrics();
+        if sm.can_scroll_left && main >= sm.vp_left && main <= sm.vp_left + SCROLL_EDGE_W_DIPS {
             return Some(false);
         }
-        if sm.can_scroll_right && mx >= sm.vp_right - SCROLL_EDGE_W_DIPS && mx <= sm.vp_right {
+        if sm.can_scroll_right && main >= sm.vp_right - SCROLL_EDGE_W_DIPS && main <= sm.vp_right {
             return Some(true);
         }
         None
@@ -1216,7 +1286,7 @@ impl DockState {
     pub(crate) fn widget_rects_in<I>(
         &self,
         sm: &ScrollMetrics,
-        (apps_w, pill_top, pill_h): (f32, f32, f32),
+        (apps_w, pill): (f32, DipRect),
         widths: I,
     ) -> impl Iterator<Item = DipRect> + use<I>
     where
@@ -1232,13 +1302,25 @@ impl DockState {
                 self.size_profile().cell + gap,
             )
         });
-        layout::widget_chip_rects(
-            (self.widget_start_x(sm, apps_w), pill_top, pill_h),
-            self.size_profile().cell,
+        let axis = layout::axis_for_edge(effective_edge(&self.settings));
+        let (cross_start, cross_end) = axis.cross_span(pill);
+        let vertical = axis == layout::DockAxis::Vertical;
+        layout::widget_chip_rects_for_axis(
+            axis,
+            (
+                self.widget_start_x(sm, apps_w),
+                cross_start,
+                cross_end - cross_start,
+            ),
+            if vertical {
+                38.0
+            } else {
+                self.size_profile().cell
+            },
             gap,
             inserted_start,
             self.dpi,
-            widths,
+            widths.map(move |width| if vertical { 60.0 } else { width }),
         )
     }
 
@@ -1251,27 +1333,36 @@ impl DockState {
     ) {
         let now = Instant::now();
         let (pill_left, pill_top, pill_w, pill_h) = self.live_pill_geometry_at(now);
-        let sm = self.scroll_metrics_for_pill_at(pill_left, pill_w, now);
-        let inset = layout::cell_inset_dips(pill_h);
+        let pill = (pill_left, pill_top, pill_left + pill_w, pill_top + pill_h);
+        let axis = layout::axis_for_edge(effective_edge(&self.settings));
+        let sm = self.scroll_metrics_for_pill_at(pill, now, false);
+        let (cross_start, cross_end) = axis.cross_span(pill);
+        let inset = layout::cell_inset_dips(cross_end - cross_start);
         let mut widget_rects = Vec::with_capacity(self.widget_visuals.len());
         let cells = self.content_cells(&sm, pill_top, pill_h, now, false);
         for cell in &cells {
             if let layout::ContentItem::Widget(index) = cell.item {
                 let widget = &self.widget_visuals[index];
-                let (left, top, right, bottom) = cell.rect;
+                let (main_start, main_end) = axis.main_span(cell.rect);
+                let (cross_start, cross_end) = axis.cross_span(cell.rect);
                 widget_rects.push((
                     widget.id,
-                    (left + widget.slide_x, top, right + widget.slide_x, bottom),
+                    axis.rect(
+                        main_start + widget.slide_x,
+                        cross_start,
+                        main_end + widget.slide_x,
+                        cross_end,
+                    ),
                 ));
             }
         }
         let bin = self.settings.show_recycle_bin.then(|| {
             let r = sm.right_anchor_x;
-            (
+            axis.rect(
                 r - self.size_profile().cell,
-                pill_top + inset,
+                cross_start + inset,
                 r,
-                pill_top + pill_h - inset,
+                cross_end - inset,
             )
         });
         let tray = self.tray_button_rect_in(&cells, pill_top, pill_h);
@@ -1286,10 +1377,17 @@ impl DockState {
         }
         let (_, pill_top, _, pill_h) = self.live_pill_geometry();
         let sm = self.live_scroll_metrics();
+        let axis = layout::axis_for_edge(effective_edge(&self.settings));
         let mut rects = self.stack_rects_in(&sm, pill_top, pill_h);
         for (rect, stack) in rects.iter_mut().zip(&self.stack_visuals) {
-            rect.0 += stack.slide_x;
-            rect.2 += stack.slide_x;
+            let (main_start, main_end) = axis.main_span(*rect);
+            let (cross_start, cross_end) = axis.cross_span(*rect);
+            *rect = axis.rect(
+                main_start + stack.slide_x,
+                cross_start,
+                main_end + stack.slide_x,
+                cross_end,
+            );
         }
         rects
     }
@@ -1326,33 +1424,51 @@ impl DockState {
             return None;
         }
         let (pill_left, pill_top, pill_w, pill_h) = self.live_pill_geometry();
-        let sm = self.scroll_metrics_for_pill(pill_left, pill_w);
-        if mx < sm.vp_left || mx > sm.vp_right {
+        let sm = self.live_scroll_metrics();
+        let axis = layout::axis_for_edge(effective_edge(&self.settings));
+        let main = axis.main_coordinate(mx, my);
+        let cross = if axis == layout::DockAxis::Vertical {
+            mx
+        } else {
+            my
+        };
+        if main < sm.vp_left || main > sm.vp_right {
             return None;
         }
-        let in_pill_y = my >= pill_top && my <= pill_top + pill_h;
-        let in_fitts_y =
-            !layout::is_vertical(effective_edge(&self.settings)) && my > pill_top + pill_h;
+        let pill = (pill_left, pill_top, pill_left + pill_w, pill_top + pill_h);
+        let (cross_start, cross_end) = axis.cross_span(pill);
+        let in_pill_cross = cross >= cross_start && cross <= cross_end;
+        let in_fitts_cross = axis == layout::DockAxis::Horizontal && my > pill_top + pill_h;
         let icon_size = self.size_profile().icon;
         let (_, icon_base_bottom, _) = app_icon_vertical_metrics(pill_top, pill_h, icon_size);
+        let icon_cross_center = if axis == layout::DockAxis::Vertical {
+            (cross_start + cross_end) * 0.5
+        } else {
+            icon_base_bottom - icon_size * 0.5
+        };
         let artwork_size = if self.icon_bubble.is_some() {
             icon_container_size_dips(&self.settings)
         } else {
             icon_size
         };
         let rects = self.stack_rects_dips();
-        for (idx, &(l, _, r, _)) in rects.iter().enumerate() {
-            if mx < l || mx > r {
+        for (idx, &rect) in rects.iter().enumerate() {
+            let (main_start, main_end) = axis.main_span(rect);
+            if main < main_start || main > main_end {
                 continue;
             }
-            if in_pill_y || in_fitts_y {
+            if in_pill_cross || in_fitts_cross {
                 return Some(idx);
             }
             if let Some(sv) = self.stack_visuals.get(idx) {
                 let scale = sv.scale.max(1.0);
                 let dim = artwork_size * scale;
-                let top = icon_base_bottom - (icon_size * scale + dim) * 0.5;
-                if my >= top && my <= icon_base_bottom {
+                let cross_center = if axis == layout::DockAxis::Vertical {
+                    icon_cross_center
+                } else {
+                    icon_base_bottom - (icon_size * scale + dim) * 0.5
+                };
+                if (cross - cross_center).abs() <= dim * 0.5 {
                     return Some(idx);
                 }
             }
@@ -1371,15 +1487,18 @@ impl DockState {
         let now = Instant::now();
         let (pill_left, pill_top, pill_w, pill_h) = self.rest_pill_geometry_at(now);
         let rest_sm = self.rest_scroll_metrics();
-        let center_x = self.shell_center_x_with(kind, &rest_sm, true).clamp(
-            pill_left + 1.0,
-            (pill_left + pill_w - 1.0).max(pill_left + 1.0),
-        );
-        Some(centered_shell_rect(
-            center_x,
-            base,
-            pill_top + 4.0,
-            pill_top + pill_h - 4.0,
+        let axis = layout::axis_for_edge(effective_edge(&self.settings));
+        let pill = (pill_left, pill_top, pill_left + pill_w, pill_top + pill_h);
+        let (main_start, main_end) = axis.main_span(pill);
+        let (cross_start, cross_end) = axis.cross_span(pill);
+        let center = self
+            .shell_center_x_with(kind, &rest_sm, true)
+            .clamp(main_start + 1.0, (main_end - 1.0).max(main_start + 1.0));
+        Some(axis.rect(
+            center - base * 0.5,
+            cross_start + 4.0,
+            center + base * 0.5,
+            cross_end - 4.0,
         ))
     }
 
@@ -1396,10 +1515,13 @@ impl DockState {
         let now = Instant::now();
         let (pill_left, pill_top, pill_w, pill_h) = self.live_pill_geometry_at(now);
         let sm = self.live_scroll_metrics();
-        let center_x = self.shell_center_x_with(kind, &sm, false).clamp(
-            pill_left + 1.0,
-            (pill_left + pill_w - 1.0).max(pill_left + 1.0),
-        );
+        let axis = layout::axis_for_edge(effective_edge(&self.settings));
+        let pill = (pill_left, pill_top, pill_left + pill_w, pill_top + pill_h);
+        let (main_start, main_end) = axis.main_span(pill);
+        let (cross_start, cross_end) = axis.cross_span(pill);
+        let center = self
+            .shell_center_x_with(kind, &sm, false)
+            .clamp(main_start + 1.0, (main_end - 1.0).max(main_start + 1.0));
         let pressed = self.pressed_shell == Some(kind);
         let scale = if pressed {
             self.shell_press_scales[kind.index()]
@@ -1407,11 +1529,11 @@ impl DockState {
             1.0
         };
         let half = base * 0.5 * scale;
-        Some((
-            center_x - half,
-            pill_top + 4.0,
-            center_x + half,
-            pill_top + pill_h - 4.0,
+        Some(axis.rect(
+            center - half,
+            cross_start + 4.0,
+            center + half,
+            cross_end - 4.0,
         ))
     }
 
@@ -1638,9 +1760,23 @@ impl DockState {
         mx >= sm.vp_left && mx <= sm.vp_right && Self::hit_rect(rc, mx, my)
     }
 
+    pub(crate) fn hit_rect_in_dock_viewport(
+        &self,
+        sm: &ScrollMetrics,
+        rc: Option<DipRect>,
+        mx: f32,
+        my: f32,
+    ) -> bool {
+        let axis = layout::axis_for_edge(effective_edge(&self.settings));
+        let main = axis.main_coordinate(mx, my);
+        main >= sm.vp_left && main <= sm.vp_right && Self::hit_rect(rc, mx, my)
+    }
+
     pub(crate) fn hit_tray_pin(&self, tray: Option<DipRect>, mx: f32, my: f32) -> Option<usize> {
         let sm = self.live_scroll_metrics();
-        if mx < sm.vp_left || mx > sm.vp_right {
+        let axis = layout::axis_for_edge(effective_edge(&self.settings));
+        let main = axis.main_coordinate(mx, my);
+        if main < sm.vp_left || main > sm.vp_right {
             return None;
         }
         let tray = tray?;
@@ -1648,7 +1784,8 @@ impl DockState {
         let count = self.tray_pin_visuals.len();
         (0..count).find(|&index| {
             Self::hit_rect(
-                Some(tray_pin_rect(
+                Some(tray_pin_rect_for_axis(
+                    axis,
                     tray,
                     cell,
                     widget_gap(&self.settings),
@@ -1679,17 +1816,24 @@ impl DockState {
         }
         let now = Instant::now();
         let (pill_left, pill_top, pill_w, pill_h) = self.live_pill_geometry_at(now);
-        let sm = self.scroll_metrics_for_pill_at(pill_left, pill_w, now);
+        let pill = (pill_left, pill_top, pill_left + pill_w, pill_top + pill_h);
+        let axis = layout::axis_for_edge(effective_edge(&self.settings));
+        let main = axis.main_coordinate(mx, my);
+        let cross = if axis == layout::DockAxis::Vertical {
+            mx
+        } else {
+            my
+        };
+        let sm = self.scroll_metrics_for_pill_at(pill, now, false);
         let apps_w = self.app_strip_width_at(now, false);
-        let (apps, tray) = self.shell_island_spans(&sm, pill_left, pill_w, apps_w);
-        if tray.is_some_and(|tray| mx > apps.1 && mx < tray.0) {
+        let (apps, tray) = self.shell_island_spans(&sm, pill, apps_w);
+        if tray.is_some_and(|tray| main > apps.1 && main < tray.0) {
             return false;
         }
-        if mx >= pill_left && mx <= pill_left + pill_w && my >= pill_top && my <= pill_top + pill_h
-        {
+        if Self::hit_rect(Some(pill), mx, my) {
             return true;
         }
-        if mx < sm.vp_left || mx > sm.vp_right {
+        if main < sm.vp_left || main > sm.vp_right {
             return false;
         }
         // Fitts's law: the strip between the pill and the screen edge (bottom
@@ -1704,8 +1848,8 @@ impl DockState {
                     matches!(
                         cell.item,
                         layout::ContentItem::App(_) | layout::ContentItem::Stack(_)
-                    ) && mx >= cell.rect.0
-                        && mx <= cell.rect.2
+                    ) && main >= axis.main_span(cell.rect).0
+                        && main <= axis.main_span(cell.rect).1
                 })
         {
             return true;
@@ -1717,31 +1861,43 @@ impl DockState {
         } else {
             icon_size
         };
+        let (cross_start, cross_end) = axis.cross_span(pill);
+        let pill_cross_center = (cross_start + cross_end) * 0.5;
         let centers = self.slot_centers(&sm, false);
         for (idx, slot) in self.slots.iter().enumerate() {
             if slot.is_exiting() {
                 continue;
             }
             let dim = artwork_size * slot.scale;
-            let cx = centers[idx] + slot.slide_x;
+            let main_center = centers[idx] + slot.slide_x;
             let lift = self.slot_lift(slot);
-            let top = icon_base_bottom - lift - (icon_size * slot.scale + dim) * 0.5;
-            if mx >= cx - dim * 0.5 && mx <= cx + dim * 0.5 && my >= top && my <= icon_base_bottom {
+            let cross_hit = if axis == layout::DockAxis::Vertical {
+                (cross
+                    - (pill_cross_center + bounce_direction(effective_edge(&self.settings)) * lift))
+                    .abs()
+                    <= dim * 0.5
+            } else {
+                let top = icon_base_bottom - lift - (icon_size * slot.scale + dim) * 0.5;
+                my >= top && my <= icon_base_bottom
+            };
+            if (main - main_center).abs() <= dim * 0.5 && cross_hit {
                 return true;
             }
         }
         if !self.stack_visuals.is_empty() {
             let stack_rects = self.stack_rects_dips();
-            for (sv, &(l, _, r, _)) in self.stack_visuals.iter().zip(stack_rects.iter()) {
+            for (sv, &rect) in self.stack_visuals.iter().zip(stack_rects.iter()) {
                 let scale = sv.scale.max(1.0);
                 let dim = artwork_size * scale;
-                let cx = (l + r) * 0.5;
-                let top = icon_base_bottom - (icon_size * scale + dim) * 0.5;
-                if mx >= cx - dim * 0.5
-                    && mx <= cx + dim * 0.5
-                    && my >= top
-                    && my <= icon_base_bottom
-                {
+                let (main_start, main_end) = axis.main_span(rect);
+                let main_center = (main_start + main_end) * 0.5;
+                let cross_hit = if axis == layout::DockAxis::Vertical {
+                    (cross - pill_cross_center).abs() <= dim * 0.5
+                } else {
+                    let top = icon_base_bottom - (icon_size * scale + dim) * 0.5;
+                    my >= top && my <= icon_base_bottom
+                };
+                if (main - main_center).abs() <= dim * 0.5 && cross_hit {
                     return true;
                 }
             }
@@ -1753,12 +1909,24 @@ impl DockState {
     /// pill padding or the invisible window reserved for the animation.
     pub(crate) fn app_fisheye_hit(&self, mx: f32, my: f32) -> bool {
         let (pill_left, pill_top, pill_w, pill_h) = self.live_pill_geometry();
-        let sm = self.scroll_metrics_for_pill(pill_left, pill_w);
-        if mx < sm.vp_left || mx > sm.vp_right {
+        let sm = self.live_scroll_metrics();
+        let axis = layout::axis_for_edge(effective_edge(&self.settings));
+        let main = axis.main_coordinate(mx, my);
+        let cross = if axis == layout::DockAxis::Vertical {
+            mx
+        } else {
+            my
+        };
+        if main < sm.vp_left || main > sm.vp_right {
             return false;
         }
         let icon_size = self.size_profile().icon;
         let (_, bottom, _) = app_icon_vertical_metrics(pill_top, pill_h, icon_size);
+        let cross_center = if axis == layout::DockAxis::Vertical {
+            pill_left + pill_w * 0.5
+        } else {
+            bottom
+        };
         let artwork = if self.icon_bubble.is_some() {
             icon_container_size_dips(&self.settings)
         } else {
@@ -1770,18 +1938,35 @@ impl DockState {
                 return false;
             }
             let dim = artwork * slot.scale;
-            let icon_bottom = bottom - self.slot_lift(slot);
-            let top = icon_bottom - (icon_size * slot.scale + dim) * 0.5;
-            let center = centers[idx] + slot.slide_x;
-            mx >= center - dim * 0.5 && mx <= center + dim * 0.5 && my >= top && my <= icon_bottom
+            let lift = self.slot_lift(slot);
+            let main_center = centers[idx] + slot.slide_x;
+            let cross_hit = if axis == layout::DockAxis::Vertical {
+                (cross - (cross_center + bounce_direction(effective_edge(&self.settings)) * lift))
+                    .abs()
+                    <= dim * 0.5
+            } else {
+                let icon_bottom = bottom - lift;
+                let top = icon_bottom - (icon_size * slot.scale + dim) * 0.5;
+                my >= top && my <= icon_bottom
+            };
+            (main - main_center).abs() <= dim * 0.5 && cross_hit
         })
     }
 
     pub(crate) fn hit_shell_button(&self, mx: f32, my: f32) -> Option<ShellButton> {
         let base = self.size_profile().cell;
         let (pill_left, pill_top, pill_w, pill_h) = self.live_pill_geometry();
-        let sm = self.scroll_metrics_for_pill(pill_left, pill_w);
-        if my < pill_top || my > pill_top + pill_h {
+        let sm = self.live_scroll_metrics();
+        let axis = layout::axis_for_edge(effective_edge(&self.settings));
+        let main = axis.main_coordinate(mx, my);
+        let cross = if axis == layout::DockAxis::Vertical {
+            mx
+        } else {
+            my
+        };
+        let (cross_start, cross_end) =
+            axis.cross_span((pill_left, pill_top, pill_left + pill_w, pill_top + pill_h));
+        if cross < cross_start || cross > cross_end {
             return None;
         }
         for kind in ShellButton::ALL {
@@ -1789,8 +1974,8 @@ impl DockState {
                 continue;
             }
             let center = self.shell_center_x_in(kind, &sm);
-            let left = center - base * 0.5;
-            if mx >= sm.vp_left.max(left) && mx <= sm.vp_right.min(left + base) {
+            let start = center - base * 0.5;
+            if main >= sm.vp_left.max(start) && main <= sm.vp_right.min(start + base) {
                 return Some(kind);
             }
         }
@@ -1802,9 +1987,9 @@ impl DockState {
     }
 
     /// App slot under the pointer, using live geometry after centered expansion.
-    pub(crate) fn slot_index_at(&self, mx: f32) -> Option<usize> {
+    pub(crate) fn slot_index_at(&self, main: f32) -> Option<usize> {
         let sm = self.live_scroll_metrics();
-        if mx < sm.vp_left || mx > sm.vp_right {
+        if main < sm.vp_left || main > sm.vp_right {
             return None;
         }
         let now = Instant::now();
@@ -1819,7 +2004,8 @@ impl DockState {
                 layout::ContentItem::Start | layout::ContentItem::Tray => 0.0,
                 layout::ContentItem::App(_) => continue,
             };
-            if mx >= cell.rect.0 + offset && mx <= cell.rect.2 + offset {
+            let (start, end) = cell.axis.main_span(cell.rect);
+            if main >= start + offset && main <= end + offset {
                 return None;
             }
         }
@@ -1832,10 +2018,11 @@ impl DockState {
                 };
                 let slot = &self.slots[index];
                 let offset = slot.slide_x;
+                let (start, end) = cell.axis.main_span(cell.rect);
                 (!slot.is_exiting()
-                    && mx >= cell.rect.0 + offset - padding
-                    && mx <= cell.rect.2 + offset + padding)
-                    .then_some((index, (mx - cell.center() - offset).abs()))
+                    && main >= start + offset - padding
+                    && main <= end + offset + padding)
+                    .then_some((index, (main - cell.center() - offset).abs()))
             })
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(index, _)| index)

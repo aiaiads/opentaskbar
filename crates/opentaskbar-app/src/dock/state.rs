@@ -611,14 +611,14 @@ pub struct TrayDragState {
 /// the drag keeps tracking the pointer when it leaves the chip.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MediaScrubState {
-    pub(crate) chip_left: f32,
+    pub(crate) chip_main_start: f32,
     pub(crate) fit: f32,
     pub(crate) bar: crate::widgets::MediaSeekBar,
 }
 
 impl MediaScrubState {
-    pub(crate) fn ratio_at(self, mx: f32) -> f32 {
-        self.bar.ratio_at((mx - self.chip_left) / self.fit)
+    pub(crate) fn ratio_at(self, main: f32) -> f32 {
+        self.bar.ratio_at((main - self.chip_main_start) / self.fit)
     }
 }
 

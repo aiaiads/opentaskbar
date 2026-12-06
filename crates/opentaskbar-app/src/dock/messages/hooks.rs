@@ -460,7 +460,7 @@ impl DockState {
         let sm = self.live_scroll_metrics();
         let (_, _, widget_rects) = self.right_widget_rects_dips();
         if let Some((_, rect)) = widget_rects.iter().find(|(id, _)| *id == "filedrop")
-            && Self::hit_rect_in_vp(&sm, Some(*rect), mx, my)
+            && self.hit_rect_in_dock_viewport(&sm, Some(*rect), mx, my)
         {
             let files = win32::extract_dropped_files_bounded(
                 hdrop,
@@ -522,7 +522,7 @@ impl DockState {
 
         // Dropping files onto the Recycle Bin deletes them (move to bin, not permanent).
         let (_, bin_rc, _) = self.right_widget_rects_dips();
-        if drop_targets_recycle_bin(Self::hit_rect_in_vp(&sm, bin_rc, mx, my), &files)
+        if drop_targets_recycle_bin(self.hit_rect_in_dock_viewport(&sm, bin_rc, mx, my), &files)
             && delete_files_to_recycle_bin(self.hwnd, &files)
         {
             self.sync_recycle_bin_state();

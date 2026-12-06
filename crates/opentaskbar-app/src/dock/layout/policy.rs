@@ -49,11 +49,13 @@ pub(crate) struct ContentCell {
     pub(crate) item: ContentItem,
     pub(crate) token: String,
     pub(crate) rect: crate::dock::DipRect,
+    pub(crate) axis: DockAxis,
 }
 
 impl ContentCell {
     pub(crate) fn center(&self) -> f32 {
-        (self.rect.0 + self.rect.2) * 0.5
+        let (start, end) = self.axis.main_span(self.rect);
+        (start + end) * 0.5
     }
 }
 
@@ -155,10 +157,11 @@ pub(crate) fn ordered_content_cells(
     if cells.len() < 2 || saved.is_empty() {
         return cells;
     }
-    let mut left = cells[0].rect.0;
+    let axis = cells[0].axis;
+    let mut cursor = axis.main_span(cells[0].rect).0;
     let gaps: Vec<f32> = cells
         .windows(2)
-        .map(|pair| pair[1].rect.0 - pair[0].rect.2)
+        .map(|pair| axis.main_span(pair[1].rect).0 - axis.main_span(pair[0].rect).1)
         .collect();
     let start = cells
         .iter()
@@ -169,10 +172,11 @@ pub(crate) fn ordered_content_cells(
         cells.insert(index, cell);
     }
     for (index, cell) in cells.iter_mut().enumerate() {
-        let width = cell.rect.2 - cell.rect.0;
-        cell.rect.0 = left;
-        cell.rect.2 = left + width;
-        left = cell.rect.2 + gaps.get(index).copied().unwrap_or(0.0);
+        let (main_start, main_end) = axis.main_span(cell.rect);
+        let (cross_start, cross_end) = axis.cross_span(cell.rect);
+        let main_size = main_end - main_start;
+        cell.rect = axis.rect(cursor, cross_start, cursor + main_size, cross_end);
+        cursor += main_size + gaps.get(index).copied().unwrap_or(0.0);
     }
     cells
 }

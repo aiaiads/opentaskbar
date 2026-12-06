@@ -2,7 +2,7 @@
 
 mod gpu;
 
-use super::{DockEdge, DockState, effective_edge};
+use super::{DockEdge, DockState, effective_edge, layout};
 use gpu::{Capture, Gpu, Overlay, Snapshot};
 use std::sync::{
     Arc, Mutex,
@@ -453,21 +453,35 @@ impl DockState {
 
     fn genie_target(&self, index: usize) -> Option<((i32, i32), DockEdge)> {
         let slot = self.slots.get(index)?;
-        let (_, pill_top, _, pill_height) = self.live_pill_geometry();
+        let (pill_left, pill_top, pill_width, pill_height) = self.live_pill_geometry();
+        let pill = (
+            pill_left,
+            pill_top,
+            pill_left + pill_width,
+            pill_top + pill_height,
+        );
+        let edge = effective_edge(&self.settings);
+        let axis = layout::axis_for_edge(edge);
         let scroll = self.live_scroll_metrics();
         let center = self.slot_centers(&scroll, false)[index] + slot.slide_x;
         if slot.is_exiting() || center < scroll.vp_left || center > scroll.vp_right {
             return None;
         }
         let icon_size = self.size_profile().icon;
-        let (_, icon_bottom, _) =
-            super::app_icon_vertical_metrics(pill_top, pill_height, icon_size);
-        let icon_center = icon_bottom - self.slot_lift(slot) - icon_size * slot.scale * 0.5;
+        let (cross_start, cross_end) = axis.cross_span(pill);
+        let cross_center = if axis == layout::DockAxis::Vertical {
+            (cross_start + cross_end) * 0.5 + layout::bounce_direction(edge) * self.slot_lift(slot)
+        } else {
+            let (_, icon_bottom, _) =
+                super::app_icon_vertical_metrics(pill_top, pill_height, icon_size);
+            icon_bottom - self.slot_lift(slot) - icon_size * slot.scale * 0.5
+        };
         let (left, top, right, bottom) = self.dock_screen_rect();
+        let (local_x, local_y) = axis.point(center, cross_center);
         let x =
-            left + ((center * self.dpi).round() + self.dcomp.root_x.get().unwrap_or(0.0)) as i32;
-        let y = top
-            + ((icon_center * self.dpi).round() + self.dcomp.root_y.get().unwrap_or(0.0)) as i32;
+            left + ((local_x * self.dpi).round() + self.dcomp.root_x.get().unwrap_or(0.0)) as i32;
+        let y =
+            top + ((local_y * self.dpi).round() + self.dcomp.root_y.get().unwrap_or(0.0)) as i32;
 
         // The native window clips the DirectComposition tree, including on side docks.
         // A slot outside that clip cannot serve as the visible end of the animation.
@@ -476,7 +490,7 @@ impl DockState {
             && x < right.min(monitor.right)
             && top.max(monitor.top) <= y
             && y < bottom.min(monitor.bottom))
-        .then_some(((x, y), effective_edge(&self.settings)))
+        .then_some(((x, y), edge))
     }
 
     pub(super) fn cancel_genie(&mut self, finish_pending: bool) {

@@ -71,6 +71,59 @@ fn side_edges_swap_along_and_cross_axes() {
 }
 
 #[test]
+fn dock_axis_maps_main_and_cross_geometry_to_client_rectangles() {
+    let horizontal = axis_for_edge(DockEdge::Bottom);
+    assert_eq!(horizontal.main_coordinate(12.0, 34.0), 12.0);
+    assert_eq!(
+        horizontal.rect(10.0, 20.0, 30.0, 40.0),
+        (10.0, 20.0, 30.0, 40.0)
+    );
+    assert_eq!(horizontal.main_span((10.0, 20.0, 30.0, 40.0)), (10.0, 30.0));
+    assert_eq!(
+        horizontal.cross_span((10.0, 20.0, 30.0, 40.0)),
+        (20.0, 40.0)
+    );
+
+    for edge in [DockEdge::Left, DockEdge::Right] {
+        let vertical = axis_for_edge(edge);
+        assert_eq!(vertical.main_coordinate(12.0, 34.0), 34.0);
+        assert_eq!(
+            vertical.rect(10.0, 20.0, 30.0, 40.0),
+            (20.0, 10.0, 40.0, 30.0)
+        );
+        assert_eq!(vertical.main_span((20.0, 10.0, 40.0, 30.0)), (10.0, 30.0));
+        assert_eq!(vertical.cross_span((20.0, 10.0, 40.0, 30.0)), (20.0, 40.0));
+    }
+}
+
+#[test]
+fn vertical_widget_cells_keep_the_reference_38_by_60_dip_geometry() {
+    let left = widget_chip_rects_for_axis(
+        DockAxis::Vertical,
+        (24.0, 0.0, 64.0),
+        38.0,
+        6.0,
+        None,
+        1.0,
+        [60.0, 60.0].into_iter(),
+    )
+    .collect::<Vec<_>>();
+    assert_eq!(left, [(13.0, 24.0, 51.0, 84.0), (13.0, 90.0, 51.0, 150.0)]);
+
+    let right = widget_chip_rects_for_axis(
+        DockAxis::Vertical,
+        (24.0, 100.0, 64.0),
+        38.0,
+        6.0,
+        None,
+        1.0,
+        [60.0].into_iter(),
+    )
+    .collect::<Vec<_>>();
+    assert_eq!(right, [(113.0, 24.0, 151.0, 84.0)]);
+}
+
+#[test]
 fn bottom_edge_stays_bottom_and_honours_position() {
     let rect = window_rect_for_edge(
         DockEdge::Bottom,
@@ -1044,6 +1097,7 @@ fn keyboard_content_focus_follows_mixed_order_and_skips_shell_controls() {
         item,
         token: token.to_owned(),
         rect: (0.0, 0.0, 40.0, 40.0),
+        axis: DockAxis::Horizontal,
     };
     let cells = [
         make(ContentItem::Start, "start"),
@@ -1862,6 +1916,7 @@ fn mixed_content_order_preserves_width_and_reserved_start() {
         item,
         token: token.to_owned(),
         rect: (left, 0.0, left + width, 40.0),
+        axis: DockAxis::Horizontal,
     };
     let cells = vec![
         make(ContentItem::App(0), "app:a", 0.0, 40.0),
@@ -1890,6 +1945,7 @@ fn partial_order_places_new_apps_and_folders_before_widgets() {
         item,
         token: token.to_owned(),
         rect: (left, 0.0, left + 40.0, 40.0),
+        axis: DockAxis::Horizontal,
     };
     let cells = vec![
         make(ContentItem::App(0), "exe:a.exe", 0.0),
@@ -1917,6 +1973,7 @@ fn custom_mixed_order_survives_new_items_and_legacy_app_tokens() {
         item,
         token: token.to_owned(),
         rect: (left, 0.0, left + 40.0, 40.0),
+        axis: DockAxis::Horizontal,
     };
     let cells = vec![
         make(ContentItem::App(0), "exe:a.exe", 0.0),
@@ -2428,6 +2485,7 @@ fn tray_group_cell_resolves_between_the_saved_widgets() {
         item,
         token: token.to_owned(),
         rect: (x, 0.0, x + 10.0, 10.0),
+        axis: DockAxis::Horizontal,
     };
     let ordered = |cells, saved: &[&str]| {
         let saved: Vec<String> = saved.iter().map(|token| (*token).to_owned()).collect();

@@ -172,6 +172,83 @@ pub fn path_data_canvas(data: &str, tint: (u8, u8, u8), size_px: f32) -> Option<
     cached_path_logo(data).map(|logo| brand_logo_canvas(logo, tint, size_px))
 }
 
+/// Paints a named Lucide vector using its Figma fill mode and 18 DIP scale.
+pub fn lucide_icon_canvas(
+    name: &str,
+    scale: crate::dock::dcomp::LucideScale,
+    style: crate::dock::dcomp::LucideStyle,
+    tint: (u8, u8, u8),
+    size_px: f32,
+) -> Option<gpui::AnyElement> {
+    let path = crate::design::icons::lucide(name)?;
+    let logo = cached_path_logo(path)?;
+    let scale_factor = size_px * (scale.factor() / 18.0);
+    let stroke_px = (size_px * (2.0 / 18.0) * scale.factor()).max(1.0);
+    Some(
+        gpui::canvas(
+            |_, _, _| {},
+            move |bounds, _, window, _| {
+                let scale = scale_factor;
+                let tx = f32::from(bounds.origin.x) + f32::from(bounds.size.width) * 0.5
+                    - (logo.min_x + logo.width * 0.5) * scale;
+                let ty = f32::from(bounds.origin.y) + f32::from(bounds.size.height) * 0.5
+                    - (logo.min_y + logo.height * 0.5) * scale;
+                let map = |x: f32, y: f32| gpui::point(px(tx + x * scale), px(ty + y * scale));
+
+                use crate::design::brand_paths::PathOp;
+                let mut builder = match style {
+                    crate::dock::dcomp::LucideStyle::Outline => {
+                        gpui::PathBuilder::stroke(px(stroke_px))
+                    }
+                    crate::dock::dcomp::LucideStyle::Fill => {
+                        gpui::PathBuilder::fill().with_style(gpui::PathStyle::Fill(
+                            gpui::FillOptions::default().with_fill_rule(if logo.winding {
+                                gpui::FillRule::NonZero
+                            } else {
+                                gpui::FillRule::EvenOdd
+                            }),
+                        ))
+                    }
+                };
+                for op in &logo.ops {
+                    match *op {
+                        PathOp::MoveTo(x, y) => builder.move_to(map(x, y)),
+                        PathOp::LineTo(x, y) => builder.line_to(map(x, y)),
+                        PathOp::CubicTo(x1, y1, x2, y2, x, y) => {
+                            builder.cubic_bezier_to(map(x, y), map(x1, y1), map(x2, y2));
+                        }
+                        PathOp::QuadTo(x1, y1, x, y) => {
+                            builder.curve_to(map(x, y), map(x1, y1));
+                        }
+                        PathOp::ArcTo {
+                            rx,
+                            ry,
+                            rot,
+                            large,
+                            sweep,
+                            x,
+                            y,
+                        } => builder.arc_to(
+                            gpui::point(px(rx * scale), px(ry * scale)),
+                            px(rot),
+                            large,
+                            sweep,
+                            map(x, y),
+                        ),
+                        PathOp::Close => builder.close(),
+                    }
+                }
+                if let Ok(path) = builder.build() {
+                    window.paint_path(path, rgba(crate::design::gpui_rgba(tint, 0xff)));
+                }
+            },
+        )
+        .size(px(size_px))
+        .flex_shrink_0()
+        .into_any_element(),
+    )
+}
+
 /// Paints one provider silhouette, uniformly scaled and centred inside `size_px` at `tint`.
 fn brand_logo_canvas(
     logo: std::sync::Arc<BrandLogo>,
@@ -290,10 +367,11 @@ fn default_widget_card_icon(wid: &str) -> WidgetIcon {
         );
     }
     if wid == "githubactivity" {
-        return crate::design::icons::lucide("IconGitHub")
-            .map_or(WidgetIcon::Glyph(0xE756), |path| {
-                WidgetIcon::PathData(path.to_owned())
-            });
+        return WidgetIcon::Lucide {
+            name: "IconGitHub",
+            scale: crate::dock::dcomp::LucideScale::ThreeQuarter,
+            style: crate::dock::dcomp::LucideStyle::Fill,
+        };
     }
     let fallback_code = if widgets::custom_widgets::is_custom(wid) {
         0xE81E
@@ -344,6 +422,11 @@ pub fn widget_card_icon(
             || icon_glyph(widget_glyph(wid), 16.0, theme.text_primary).into_any_element(),
             IntoElement::into_any_element,
         ),
+        WidgetIcon::Lucide { name, scale, style } => {
+            lucide_icon_canvas(name, scale, style, tint_rgb, 16.0).unwrap_or_else(|| {
+                icon_glyph(widget_glyph(wid), 16.0, theme.text_primary).into_any_element()
+            })
+        }
         WidgetIcon::Glyph(code) => icon_glyph_owned(
             char::from_u32(u32::from(code))
                 .unwrap_or('\u{F246}')
@@ -495,7 +578,11 @@ mod widget_card_icon_tests {
                     .expect("GitHub Activity has a Lucide logo path");
                 assert!(matches!(
                     &icon,
-                    WidgetIcon::PathData(data) if data == expected
+                    WidgetIcon::Lucide {
+                        name: "IconGitHub",
+                        scale: crate::dock::dcomp::LucideScale::ThreeQuarter,
+                        style: crate::dock::dcomp::LucideStyle::Fill,
+                    } if expected.starts_with("F1 ")
                 ));
             } else {
                 let fallback_code = FALLBACK_WIDGET_GLYPH.chars().next().map_or(0, |c| c as u16);
@@ -509,7 +596,10 @@ mod widget_card_icon_tests {
             let resolved = widgets::widget_icons::resolve_widget_icon(w.id, &settings, icon);
             assert!(matches!(
                 resolved,
-                WidgetIcon::PathData(_) | WidgetIcon::Glyph(_) | WidgetIcon::Asset(_)
+                WidgetIcon::PathData(_)
+                    | WidgetIcon::Lucide { .. }
+                    | WidgetIcon::Glyph(_)
+                    | WidgetIcon::Asset(_)
             ));
         }
     }

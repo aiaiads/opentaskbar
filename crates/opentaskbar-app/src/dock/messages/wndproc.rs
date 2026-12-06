@@ -396,7 +396,8 @@ pub unsafe extern "system" fn wnd_proc(
         }
         WM_MBUTTONDOWN => {
             let mx = loword_i16(lparam) / state.dpi;
-            state.handle_mbutton_down(mx);
+            let my = hiword_i16(lparam) / state.dpi;
+            state.handle_mbutton_down(mx, my);
             0
         }
         WM_MBUTTONUP => {
@@ -1274,7 +1275,7 @@ impl DockState {
             }
             return;
         }
-        if Self::hit_rect_in_vp(&sm, bin_rc, mx, my) {
+        if self.hit_rect_in_dock_viewport(&sm, bin_rc, mx, my) {
             self.hover_flyout_open = true;
             let action = win32::show_recycle_bin_context_menu(
                 self.hwnd,
@@ -1297,7 +1298,7 @@ impl DockState {
         }
         if let Some((wid, _)) = wrects
             .iter()
-            .find(|(_, rc)| Self::hit_rect_in_vp(&sm, Some(*rc), mx, my))
+            .find(|(_, rc)| self.hit_rect_in_dock_viewport(&sm, Some(*rc), mx, my))
         {
             self.widget_runtime.hover.suppress(wid, Instant::now());
             let reset_label = loc::t("Reset");
@@ -2129,8 +2130,23 @@ impl DockState {
                 self.evaluate_auto_hide();
                 self.update_visuals();
             }
-            VK_TAB | VK_LEFT | VK_RIGHT => {
-                let reverse = vk == VK_LEFT || (vk == VK_TAB && win32::is_shift_down());
+            VK_TAB | VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN => {
+                let vertical = layout::is_vertical(effective_edge(&self.settings));
+                let axis_key = if vertical {
+                    vk == VK_UP || vk == VK_DOWN
+                } else {
+                    vk == VK_LEFT || vk == VK_RIGHT
+                };
+                if vk != VK_TAB && !axis_key {
+                    return;
+                }
+                let reverse = if vk == VK_TAB {
+                    win32::is_shift_down()
+                } else if vertical {
+                    vk == VK_UP
+                } else {
+                    vk == VK_LEFT
+                };
                 if self.island.expanded
                     && self.island.pre_process_input(if reverse {
                         IslandInput::Left

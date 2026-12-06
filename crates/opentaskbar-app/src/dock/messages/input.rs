@@ -52,6 +52,8 @@ pub(crate) fn drag_reorder_target(
 
 impl DockState {
     pub(crate) fn handle_mouse_move(&mut self, mx: f32, my: f32) {
+        let axis = layout::axis_for_edge(effective_edge(&self.settings));
+        let main = axis.main_coordinate(mx, my);
         self.keyboard_hovered_app = None;
         self.pointer_over_content = self.hit_test_dips(mx, my);
         self.sync_input_region();
@@ -70,7 +72,7 @@ impl DockState {
         }
 
         if let Some((start_mx, start_off, ref mut moved)) = self.scroll_pan {
-            let delta = start_mx - mx;
+            let delta = start_mx - main;
             if delta.abs() > 3.0 {
                 *moved = true;
             }
@@ -132,7 +134,7 @@ impl DockState {
 
         if self.drag.is_some() {
             self.hide_preview_now();
-            self.update_drag(mx);
+            self.update_drag(main);
             self.cancel_widget_hover();
             self.update_visuals();
             self.ensure_animation();
@@ -140,7 +142,7 @@ impl DockState {
         }
 
         if let Some(scrub) = self.media_scrub {
-            self.widget_runtime.update_media_drag(scrub.ratio_at(mx));
+            self.widget_runtime.update_media_drag(scrub.ratio_at(main));
             self.refresh_widgets();
             self.update_visuals();
             return;
@@ -148,8 +150,8 @@ impl DockState {
 
         if let Some(mut wdrag) = self.widget_drag {
             self.hide_preview_now();
-            wdrag.current_x = mx;
-            if !wdrag.active && (mx - wdrag.origin_x).abs() >= DRAG_THRESHOLD_PX {
+            wdrag.current_x = main;
+            if !wdrag.active && (main - wdrag.origin_x).abs() >= DRAG_THRESHOLD_PX {
                 wdrag.active = true;
                 self.hovered_widget = None;
                 self.hovered_widget_sub = None;
@@ -165,7 +167,7 @@ impl DockState {
             }
             if wdrag.active {
                 self.widget_drag = Some(wdrag);
-                self.update_content_order_drag(mx);
+                self.update_content_order_drag(main);
                 self.update_visuals();
             } else {
                 self.widget_drag = Some(wdrag);
@@ -175,8 +177,8 @@ impl DockState {
 
         if let Some(mut tdrag) = self.tray_drag {
             self.hide_preview_now();
-            tdrag.current_x = mx;
-            if !tdrag.active && (mx - tdrag.origin_x).abs() >= DRAG_THRESHOLD_PX {
+            tdrag.current_x = main;
+            if !tdrag.active && (main - tdrag.origin_x).abs() >= DRAG_THRESHOLD_PX {
                 tdrag.active = true;
                 self.pressed_tray = false;
                 self.pressed_tray_pin = None;
@@ -188,7 +190,7 @@ impl DockState {
             }
             self.tray_drag = Some(tdrag);
             if tdrag.active {
-                self.update_content_order_drag(mx);
+                self.update_content_order_drag(main);
                 self.update_visuals();
             }
             return;
@@ -196,8 +198,8 @@ impl DockState {
 
         if let Some(mut sdrag) = self.stack_drag {
             self.hide_preview_now();
-            sdrag.current_x = mx;
-            if !sdrag.active && (mx - sdrag.origin_x).abs() >= DRAG_THRESHOLD_PX {
+            sdrag.current_x = main;
+            if !sdrag.active && (main - sdrag.origin_x).abs() >= DRAG_THRESHOLD_PX {
                 sdrag.active = true;
                 self.hovered_stack = None;
                 self.pressed_stack = None;
@@ -209,7 +211,7 @@ impl DockState {
             }
             if sdrag.active {
                 self.stack_drag = Some(sdrag);
-                self.update_content_order_drag(mx);
+                self.update_content_order_drag(main);
                 self.update_visuals();
             } else {
                 self.stack_drag = Some(sdrag);
@@ -276,7 +278,7 @@ impl DockState {
             // it must not start (or drag) an app arch (P1-6).
             let magnifies = shell != ShellButton::Start
                 || layout::start_strip_group(&self.settings) == layout::StartStripGroup::Head;
-            let pointer = magnifies.then_some(mx);
+            let pointer = magnifies.then_some(main);
             let changed = self.hovered_shell != Some(shell)
                 || match (self.hover_mouse_x, pointer) {
                     (Some(prev), Some(next)) => (prev - next).abs() >= 0.75,
@@ -303,23 +305,23 @@ impl DockState {
 
         let sm = self.live_scroll_metrics();
         let (tray_rc, bin_rc, wrects) = self.right_widget_rects_dips();
-        let over_tray = Self::hit_rect_in_vp(&sm, tray_rc, mx, my);
+        let over_tray = self.hit_rect_in_dock_viewport(&sm, tray_rc, mx, my);
         let over_tray_pin = self.hit_tray_pin(tray_rc, mx, my);
-        let over_bin = Self::hit_rect_in_vp(&sm, bin_rc, mx, my);
+        let over_bin = self.hit_rect_in_dock_viewport(&sm, bin_rc, mx, my);
         let over_stack = self.hit_stack(mx, my);
         if over_stack != self.hovered_stack
             || (over_stack.is_some()
                 && self
                     .stack_hover_x
-                    .is_none_or(|prev| (prev - mx).abs() >= 0.75))
+                    .is_none_or(|prev| (prev - main).abs() >= 0.75))
         {
             let entered = over_stack != self.hovered_stack;
             self.hovered_stack = over_stack;
-            self.stack_hover_x = over_stack.map(|_| mx);
+            self.stack_hover_x = over_stack.map(|_| main);
             if over_stack.is_some() {
                 self.hovered_shell = None;
                 self.begin_hover_session();
-                self.hover_mouse_x = Some(mx);
+                self.hover_mouse_x = Some(main);
                 self.hovered_idx = None;
                 self.sync_preview_hover();
             }
@@ -352,34 +354,39 @@ impl DockState {
         }
         let over_widget_hit = wrects
             .iter()
-            .find(|(_, rc)| Self::hit_rect_in_vp(&sm, Some(*rc), mx, my))
+            .find(|(_, rc)| self.hit_rect_in_dock_viewport(&sm, Some(*rc), mx, my))
             .copied();
         let over_widget = over_widget_hit.map(|(id, _)| id);
         let fit = self.widget_fit_scale();
-        let over_widget_sub = over_widget_hit.and_then(|(id, rc)| {
-            let rel_x = (mx - rc.0) / fit;
-            let w = ((rc.2 - rc.0) / fit).max(1.0);
-            match id {
-                "media" => {
-                    let controls_l = w - 88.0;
-                    if rel_x < controls_l {
-                        None
-                    } else if rel_x < controls_l + 26.0 {
-                        Some(0)
-                    } else if rel_x < controls_l + 56.0 {
-                        Some(1)
-                    } else if rel_x < controls_l + 82.0 {
-                        Some(2)
-                    } else {
-                        Some(3)
+        let over_widget_sub = (!layout::is_vertical(effective_edge(&self.settings)))
+            .then_some(over_widget_hit)
+            .flatten()
+            .and_then(|(id, rc)| {
+                let rel_x = (mx - rc.0) / fit;
+                let w = ((rc.2 - rc.0) / fit).max(1.0);
+                match id {
+                    "media" => {
+                        let controls_l = w - 88.0;
+                        if rel_x < controls_l {
+                            None
+                        } else if rel_x < controls_l + 26.0 {
+                            Some(0)
+                        } else if rel_x < controls_l + 56.0 {
+                            Some(1)
+                        } else if rel_x < controls_l + 82.0 {
+                            Some(2)
+                        } else {
+                            Some(3)
+                        }
                     }
+                    // Three toggles plus the Control Center chevron (`3`).
+                    "quicksettings" => Some(layout::quick_settings_zone(rel_x, w)),
+                    "focus" | "stopwatch" | "countdown" => {
+                        Some(if rel_x >= w - 36.0 { 1 } else { 0 })
+                    }
+                    _ => None,
                 }
-                // Three toggles plus the Control Center chevron (`3`).
-                "quicksettings" => Some(layout::quick_settings_zone(rel_x, w)),
-                "focus" | "stopwatch" | "countdown" => Some(if rel_x >= w - 36.0 { 1 } else { 0 }),
-                _ => None,
-            }
-        });
+            });
         if over_tray != self.hovered_tray
             || over_tray_pin != self.hovered_tray_pin
             || over_bin != self.hovered_bin
@@ -466,7 +473,8 @@ impl DockState {
         if self.slots.is_empty() {
             return None;
         }
-        app_slot_from_point(self.hit_test_dips(mx, my), self.slot_index_at(mx))
+        let main = layout::axis_for_edge(effective_edge(&self.settings)).main_coordinate(mx, my);
+        app_slot_from_point(self.hit_test_dips(mx, my), self.slot_index_at(main))
     }
 
     /// Widget chip under a click point, using the same viewport-aware rect test
@@ -476,7 +484,7 @@ impl DockState {
         let (_, _, wrects) = self.right_widget_rects_dips();
         wrects
             .into_iter()
-            .find(|(_, rc)| Self::hit_rect_in_vp(&sm, Some(*rc), mx, my))
+            .find(|(_, rc)| self.hit_rect_in_dock_viewport(&sm, Some(*rc), mx, my))
             .map(|(id, _)| id)
     }
 
@@ -661,6 +669,8 @@ impl DockState {
             restore_target_for_press(foreground, 0, self.hwnd).max(self.start_restore_hwnd);
         self.note_external_foreground();
         acquire_capture(self.hwnd as HWND, CAP_LEFT);
+        let axis = layout::axis_for_edge(effective_edge(&self.settings));
+        let main = axis.main_coordinate(mx, my);
         if let Some(edge) = self.hit_resize_edge(mx, my) {
             let mut pt = POINT { x: 0, y: 0 };
             unsafe {
@@ -690,15 +700,16 @@ impl DockState {
         let (tray_rc, bin_rc, wrects) = self.right_widget_rects_dips();
         if let Some(index) = self.hit_stack(mx, my) {
             self.pressed_stack = Some(index);
-            if let Some(&(l, _, r, _)) = self.stack_rects_dips().get(index) {
+            if let Some(&rect) = self.stack_rects_dips().get(index) {
+                let (main_start, main_end) = axis.main_span(rect);
                 self.stack_drag = Some(StackDragState {
-                    origin_x: mx,
-                    current_x: mx,
-                    grab_offset_x: mx - (l + r) * 0.5,
+                    origin_x: main,
+                    current_x: main,
+                    grab_offset_x: main - (main_start + main_end) * 0.5,
                     active: false,
                     from_index: index,
                 });
-                self.begin_content_order_drag(layout::ContentItem::Stack(index), mx);
+                self.begin_content_order_drag(layout::ContentItem::Stack(index), main);
             }
             self.ensure_animation();
             self.update_visuals();
@@ -710,19 +721,19 @@ impl DockState {
                 .user_pinned_background_apps
                 .get(index)
                 .cloned();
-            self.arm_tray_drag(mx, tray_rc);
+            self.arm_tray_drag(main, tray_rc);
             self.ensure_animation();
             self.update_visuals();
             return;
         }
-        if Self::hit_rect_in_vp(&sm, tray_rc, mx, my) {
+        if self.hit_rect_in_dock_viewport(&sm, tray_rc, mx, my) {
             self.pressed_tray = true;
-            self.arm_tray_drag(mx, tray_rc);
+            self.arm_tray_drag(main, tray_rc);
             self.ensure_animation();
             self.update_visuals();
             return;
         }
-        if Self::hit_rect_in_vp(&sm, bin_rc, mx, my) {
+        if self.hit_rect_in_dock_viewport(&sm, bin_rc, mx, my) {
             self.pressed_bin = true;
             self.ensure_animation();
             self.update_visuals();
@@ -730,22 +741,23 @@ impl DockState {
         }
         if let Some((wid, rc)) = wrects
             .iter()
-            .find(|(_, rc)| Self::hit_rect_in_vp(&sm, Some(*rc), mx, my))
+            .find(|(_, rc)| self.hit_rect_in_dock_viewport(&sm, Some(*rc), mx, my))
             .copied()
         {
+            let (main_start, main_end) = axis.main_span(rc);
             if wid == "media" && self.begin_media_scrub(rc, mx, my) {
                 return;
             }
             self.pressed_widget = Some(wid);
             if let Some(from_index) = self.widget_visuals.iter().position(|wv| wv.id == wid) {
                 self.widget_drag = Some(WidgetDragState {
-                    origin_x: mx,
-                    current_x: mx,
-                    grab_offset_x: mx - (rc.0 + rc.2) * 0.5,
+                    origin_x: main,
+                    current_x: main,
+                    grab_offset_x: main - (main_start + main_end) * 0.5,
                     active: false,
                     from_index,
                 });
-                self.begin_content_order_drag(layout::ContentItem::Widget(from_index), mx);
+                self.begin_content_order_drag(layout::ContentItem::Widget(from_index), main);
             }
             // Explicit click wins over the post-flyout suppression window.
             self.widget_runtime.hover.clear_suppression();
@@ -766,14 +778,14 @@ impl DockState {
             self.pressed_idx = Some(idx);
             self.drag = Some(DragState {
                 idx,
-                start_x: mx,
-                current_x: mx,
-                grab_offset_x: mx - center,
+                start_x: main,
+                current_x: main,
+                grab_offset_x: main - center,
                 active: false,
                 merge_candidate: None,
                 merge_target: None,
             });
-            self.begin_content_order_drag(layout::ContentItem::App(idx), mx);
+            self.begin_content_order_drag(layout::ContentItem::App(idx), main);
             self.ensure_animation();
             self.update_visuals();
         }
@@ -781,18 +793,20 @@ impl DockState {
 
     /// Arms a drag of the background-apps group from a press on its tray
     /// button or one of its pinned tray icons.
-    fn arm_tray_drag(&mut self, mx: f32, tray: Option<DipRect>) {
-        let Some((_, _, right, _)) = tray else {
+    fn arm_tray_drag(&mut self, main: f32, tray: Option<DipRect>) {
+        let Some(tray) = tray else {
             return;
         };
-        let group_center = right - self.tray_group_width() * 0.5;
+        let axis = layout::axis_for_edge(effective_edge(&self.settings));
+        let (_, group_end) = axis.main_span(tray);
+        let group_center = group_end - self.tray_group_width() * 0.5;
         self.tray_drag = Some(TrayDragState {
-            origin_x: mx,
-            current_x: mx,
-            grab_offset_x: mx - group_center,
+            origin_x: main,
+            current_x: main,
+            grab_offset_x: main - group_center,
             active: false,
         });
-        self.begin_content_order_drag(layout::ContentItem::Tray, mx);
+        self.begin_content_order_drag(layout::ContentItem::Tray, main);
     }
 
     /// Search button toggle: a press that found Search open dismisses it and
@@ -878,10 +892,11 @@ impl DockState {
     }
 
     pub(crate) fn handle_lbutton_up(&mut self, mx: f32, my: f32) {
+        let main = layout::axis_for_edge(effective_edge(&self.settings)).main_coordinate(mx, my);
         if let Some(scrub) = self.media_scrub.take() {
             release_capture(CAP_LEFT);
             self.widget_runtime
-                .finish_media_drag(Some(scrub.ratio_at(mx)));
+                .finish_media_drag(Some(scrub.ratio_at(main)));
             self.refresh_widgets();
             self.update_visuals();
             return;
@@ -949,10 +964,10 @@ impl DockState {
             || self.widget_drag.is_some_and(|drag| drag.active)
             || self.tray_drag.is_some_and(|drag| drag.active)
         {
-            self.update_content_order_drag(mx);
+            self.update_content_order_drag(main);
         }
         if self.drag.is_some_and(|drag| drag.active) {
-            self.update_drag(mx);
+            self.update_drag(main);
         }
         let sdrag = self.stack_drag.take();
         let pressed_stack = self.pressed_stack.take();
@@ -962,7 +977,7 @@ impl DockState {
         if let Some(sdrag) = sdrag
             && sdrag.active
         {
-            self.finish_content_order_drag(mx - sdrag.grab_offset_x);
+            self.finish_content_order_drag(main - sdrag.grab_offset_x);
             self.update_visuals();
             return;
         }
@@ -985,7 +1000,7 @@ impl DockState {
         }
         if let Some(tdrag) = self.tray_drag.take() {
             if tdrag.active {
-                self.finish_content_order_drag(mx - tdrag.grab_offset_x);
+                self.finish_content_order_drag(main - tdrag.grab_offset_x);
                 self.update_visuals();
                 return;
             }
@@ -1022,7 +1037,7 @@ impl DockState {
             self.update_visuals();
             if !self.hover_flyout_open
                 && let Some(rc) = tray_rc
-                && Self::hit_rect_in_vp(&sm, Some(rc), mx, my)
+                && self.hit_rect_in_dock_viewport(&sm, Some(rc), mx, my)
             {
                 let (ax, ay) = self.flyout_anchor_px(rc);
                 let edge = self.dock_flyout_edge();
@@ -1051,7 +1066,7 @@ impl DockState {
         }
         if self.pressed_bin {
             self.pressed_bin = false;
-            let clicked = Self::hit_rect_in_vp(&sm, bin_rc, mx, my);
+            let clicked = self.hit_rect_in_dock_viewport(&sm, bin_rc, mx, my);
             if self.animations_effective() {
                 let (squish, push) = tap_impulse(self.icon_animations.press_depth);
                 self.bin_press_scale = self.bin_press_scale.min(squish);
@@ -1074,7 +1089,7 @@ impl DockState {
                 wv.set_chip_opacity(1.0);
                 wv.bg.hide();
             }
-            self.finish_content_order_drag(mx - wdrag.grab_offset_x);
+            self.finish_content_order_drag(main - wdrag.grab_offset_x);
             self.update_visuals();
             return;
         }
@@ -1098,10 +1113,9 @@ impl DockState {
                 }
                 return;
             }
-            if let Some((_, rc)) = wrects
-                .iter()
-                .find(|(id, rc)| *id == wid && Self::hit_rect_in_vp(&sm, Some(*rc), mx, my))
-            {
+            if let Some((_, rc)) = wrects.iter().find(|(id, rc)| {
+                *id == wid && self.hit_rect_in_dock_viewport(&sm, Some(*rc), mx, my)
+            }) {
                 let fit = self.widget_fit_scale();
                 let rel_x = (mx - rc.0) / fit;
                 let width = ((rc.2 - rc.0) / fit).max(1.0);
@@ -1231,14 +1245,15 @@ impl DockState {
         }
     }
 
-    pub(crate) fn handle_mbutton_down(&mut self, mx: f32) {
+    pub(crate) fn handle_mbutton_down(&mut self, mx: f32, my: f32) {
         self.hide_preview_now();
         // Capture on every middle press, including a non-scrollable dock: without
         // it a drag that leaves the window loses the matching WM_MBUTTONUP and
         // leaves the dock (or the shell) in a stuck press state.
         acquire_capture(self.hwnd as HWND, CAP_MIDDLE);
+        let main = layout::axis_for_edge(effective_edge(&self.settings)).main_coordinate(mx, my);
         if has_scroll_overflow(self.live_scroll_metrics().max_scroll) {
-            self.scroll_pan = Some((mx, self.scroll_offset, false));
+            self.scroll_pan = Some((main, self.scroll_offset, false));
         }
     }
 
@@ -1302,11 +1317,20 @@ impl DockState {
     /// (no 6 DIP top/bottom dead band like the hover/click rects).
     pub(crate) fn wheel_widget_at(&self, mx: f32, my: f32) -> Option<&'static str> {
         let (pill_left, pill_top, pill_w, pill_h) = self.live_pill_geometry();
-        if my < pill_top || my > pill_top + pill_h {
+        let pill = (pill_left, pill_top, pill_left + pill_w, pill_top + pill_h);
+        let axis = layout::axis_for_edge(effective_edge(&self.settings));
+        let (cross_start, cross_end) = axis.cross_span(pill);
+        let cross = if axis == layout::DockAxis::Vertical {
+            mx
+        } else {
+            my
+        };
+        if cross < cross_start || cross > cross_end {
             return None;
         }
-        let sm = self.scroll_metrics_for_pill(pill_left, pill_w);
-        if mx < sm.vp_left || mx > sm.vp_right {
+        let sm = self.live_scroll_metrics();
+        let main = layout::axis_for_edge(effective_edge(&self.settings)).main_coordinate(mx, my);
+        if main < sm.vp_left || main > sm.vp_right {
             return None;
         }
         let (_, _, rects) = self.right_widget_rects_dips();
@@ -1318,6 +1342,10 @@ impl DockState {
 
     /// Starts a seek drag when a press lands on the Media chip's timeline row of a seekable item.
     fn begin_media_scrub(&mut self, rc: (f32, f32, f32, f32), mx: f32, my: f32) -> bool {
+        let axis = layout::axis_for_edge(effective_edge(&self.settings));
+        if axis == layout::DockAxis::Vertical {
+            return false;
+        }
         let fit = self.widget_fit_scale();
         let (width, height) = ((rc.2 - rc.0) / fit, (rc.3 - rc.1) / fit);
         let snap = self.widget_runtime.media_snapshot();
@@ -1334,11 +1362,14 @@ impl DockState {
             return false;
         };
         let scrub = MediaScrubState {
-            chip_left: rc.0,
+            chip_main_start: axis.main_coordinate(rc.0, rc.1),
             fit,
             bar,
         };
-        if !self.widget_runtime.begin_media_drag(scrub.ratio_at(mx)) {
+        if !self
+            .widget_runtime
+            .begin_media_drag(scrub.ratio_at(axis.main_coordinate(mx, my)))
+        {
             return false;
         }
         self.media_scrub = Some(scrub);
@@ -1542,7 +1573,8 @@ impl DockState {
             self.update_visuals();
             return;
         }
-        let over_slot = self.hovered_idx.or_else(|| self.slot_index_at(mx));
+        let main = layout::axis_for_edge(effective_edge(&self.settings)).main_coordinate(mx, my);
+        let over_slot = self.hovered_idx.or_else(|| self.slot_index_at(main));
         if !horizontal
             && let Some(idx) = over_slot
             && let Some(slot) = self.slots.get(idx)

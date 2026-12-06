@@ -839,11 +839,17 @@ impl DockState {
 
     /// Chip width when fully expanded.
     pub(crate) fn widget_open_width_for(&self, id: &str) -> f32 {
+        if layout::is_vertical(effective_edge(&self.settings)) {
+            return 60.0;
+        }
         self.widget_full_width_for(id) * self.widget_shrink.get(id).copied().unwrap_or(1.0)
     }
 
     /// Collapsed layout width for `id`, or `0.0` when it does not collapse.
     pub(crate) fn widget_compact_dips_for(&self, id: &str) -> f32 {
+        if layout::is_vertical(effective_edge(&self.settings)) {
+            return 0.0;
+        }
         if !compact_ai_enabled(&self.settings) || widgets::telemetry::ai_provider_meta(id).is_none()
         {
             return 0.0;
@@ -863,7 +869,8 @@ impl DockState {
     }
 
     pub(crate) fn has_pending_chip_motion(&self) -> bool {
-        self.content_order_drag.is_none()
+        !layout::is_vertical(effective_edge(&self.settings))
+            && self.content_order_drag.is_none()
             && self.widget_visuals.iter().any(|wv| {
                 wv.compact_dips > 0.0
                     && ((wv.expand - self.chip_expand_target(wv.id)).abs()
@@ -876,6 +883,21 @@ impl DockState {
     /// moved. `None` snaps them to rest (animations disabled).
     pub(crate) fn step_chip_expansion(&mut self, dt: Option<f32>) -> bool {
         if self.content_order_drag.is_some() {
+            return false;
+        }
+        if layout::is_vertical(effective_edge(&self.settings)) {
+            let mut changed = Vec::new();
+            for (index, widget) in self.widget_visuals.iter_mut().enumerate() {
+                if widget.expand != 0.0 || widget.width_dips != 60.0 {
+                    widget.expand = 0.0;
+                    widget.expand_velocity = 0.0;
+                    widget.width_dips = 60.0;
+                    changed.push(index);
+                }
+            }
+            for index in changed {
+                self.paint_dock_widget_chip(index);
+            }
             return false;
         }
         let mut moving = false;
@@ -913,6 +935,7 @@ impl DockState {
     /// its last surface. Returns `true` when it was redrawn.
     pub(crate) fn paint_dock_widget_chip(&mut self, index: usize) -> bool {
         let widget_h = self.size_profile().cell;
+        let vertical = layout::is_vertical(effective_edge(&self.settings));
         let fit = self.widget_fit_scale();
         let chrome = dcomp::ChipChrome::for_dock(&self.settings);
         let Some(wv) = self.widget_visuals.get(index) else {
@@ -930,6 +953,48 @@ impl DockState {
         let spec = self
             .widget_runtime
             .chip_spec(id, &self.settings, self.is_dark);
+        if vertical {
+            let width = widget_h;
+            let height = 60.0;
+            let border_rgb = self
+                .settings
+                .widget_border_color
+                .as_deref()
+                .and_then(design::parse_hex_rgb);
+            let border_width = self.settings.widget_border_thickness.clamp(0.0, 8.0) as f32;
+            let mut key = String::with_capacity(256);
+            spec.write_dock_surface_key(
+                &mut key,
+                (width, height),
+                self.is_dark,
+                (border_rgb, border_width),
+                interaction,
+                chrome,
+            );
+            let _ = write!(key, "|vertical={width:.1}:{height:.1}");
+            if key == self.widget_visuals[index].last_key {
+                return false;
+            }
+            let Ok(surface) = self.dcomp.create_vertical_widget_chip_surface(
+                id,
+                &spec,
+                &self.settings,
+                width,
+                height,
+                self.dpi,
+                self.is_dark,
+                interaction,
+                border_rgb,
+                border_width,
+                chrome,
+            ) else {
+                return false;
+            };
+            self.widget_visuals[index].node.set_content(Some(&surface));
+            self.widget_visuals[index].has_collapsible_surfaces = false;
+            self.widget_visuals[index].last_key = key;
+            return true;
+        }
         // A fully open chip is drawn exactly like one that cannot collapse.
         let summary = (compact > 0.0).then(|| compact_ai_summary(&spec)).flatten();
         let dual_surface = summary.is_some()
@@ -1055,6 +1120,9 @@ impl DockState {
 
     /// Visible pill thickness for this monitor.
     pub(crate) fn effective_pill_height(&self) -> f32 {
+        if layout::is_vertical(effective_edge(&self.settings)) {
+            return self.size_profile().shelf;
+        }
         self.effective
             .height_dips
             .unwrap_or_else(|| pill_height_dips(&self.settings))
@@ -1062,6 +1130,9 @@ impl DockState {
 
     /// See [`design::widget_fit_scale`].
     pub(crate) fn widget_fit_scale(&self) -> f32 {
+        if layout::is_vertical(effective_edge(&self.settings)) {
+            return 1.0;
+        }
         design::widget_fit_scale(self.effective_pill_height())
     }
 
@@ -1069,7 +1140,8 @@ impl DockState {
     /// not fit the available pill width compact lowest-priority first (`ShrinkPriority`
     /// bias), before the dock falls back to scroll chevrons. Returns `true` on change.
     pub(crate) fn update_widget_shrink(&mut self) -> bool {
-        let next = if self.widget_visuals.is_empty()
+        let next = if layout::is_vertical(effective_edge(&self.settings))
+            || self.widget_visuals.is_empty()
             || layout::themed_full_width_active(&self.settings)
             || layout::split_island_capsule(&self.settings)
         {
@@ -1437,10 +1509,7 @@ impl DockState {
         let dpi = self.dpi;
         let is_dark = self.is_dark;
         let base = self.size_profile().cell;
-        let pill_h = self
-            .effective
-            .height_dips
-            .unwrap_or_else(|| pill_height_dips(&self.settings));
+        let pill_h = self.effective_pill_height();
 
         // The DComp dock used to ignore `ThemeManager` entirely: editor/pack changes
         // to DockMaterial, DockBorderMaterial, WidgetCard(Hover/Pressed), DockHighlight

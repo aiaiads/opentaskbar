@@ -14,8 +14,35 @@ pub enum WidgetIcon {
     Glyph(u16),
     /// Lucide-style `StreamGeometry` path data resolved through Direct2D.
     PathData(String),
+    /// Named built-in Lucide outline rendered with the shared round stroke style.
+    Lucide {
+        name: &'static str,
+        scale: LucideScale,
+        style: LucideStyle,
+    },
     /// PNG file path, decoded and cached by `widgets::widget_icons`.
     Asset(std::path::PathBuf),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LucideScale {
+    ThreeQuarter,
+    Native,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LucideStyle {
+    Outline,
+    Fill,
+}
+
+impl LucideScale {
+    pub(crate) const fn factor(self) -> f32 {
+        match self {
+            Self::ThreeQuarter => 0.75,
+            Self::Native => 1.0,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -105,12 +132,27 @@ pub struct ThemedChipCard {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ChipCardStyle {
     pub(crate) chrome: ChipChrome,
+    pub(crate) orientation: ChipCardOrientation,
     pub(crate) themed: Option<ThemedChipCard>,
     pub(crate) surface: design::theme::SurfaceStyle,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ChipCardOrientation {
+    Horizontal,
+    Vertical,
+}
+
 impl ChipCardStyle {
     pub(crate) fn resolve(chrome: ChipChrome) -> Self {
+        Self::resolve_for(chrome, ChipCardOrientation::Horizontal)
+    }
+
+    pub(crate) fn resolve_vertical(chrome: ChipChrome) -> Self {
+        Self::resolve_for(chrome, ChipCardOrientation::Vertical)
+    }
+
+    fn resolve_for(chrome: ChipChrome, orientation: ChipCardOrientation) -> Self {
         let themed = if design::theme::has_active_theme_customization() {
             let card = ThemedChipCard {
                 fill: custom_token_rgba(&["DockWidgetSurface", "WidgetCard"]),
@@ -130,6 +172,7 @@ impl ChipCardStyle {
         };
         Self {
             chrome,
+            orientation,
             themed,
             surface: design::theme::ThemeManager::get_surface(design::theme::SurfaceKind::Widget),
         }
@@ -137,6 +180,14 @@ impl ChipCardStyle {
 
     pub(crate) fn radius(&self, height: f32) -> f32 {
         use opentaskbar_core::settings::SurfaceBackground;
+
+        if self.orientation == ChipCardOrientation::Vertical {
+            return self
+                .themed
+                .and_then(|theme| theme.radius)
+                .unwrap_or(9.0)
+                .min(height * 0.5);
+        }
 
         if matches!(
             self.surface.background,
@@ -1020,6 +1071,36 @@ impl PillNodes {
         self.center
             .set_transform((width - 2.0 * cap).max(1.0), 1.0, x + cap, y);
         self.right.set_transform(scale, 1.0, x + width - cap, y);
+    }
+
+    pub(crate) fn position_vertical(&self, x: f32, y: f32, width: f32, height: f32) {
+        let cap = self.cap_w_px.min((height - 1.0).max(0.0) * 0.5);
+        let cap_scale = cap / self.cap_w_px;
+        let center_height = (height - cap * 2.0).max(1.0);
+        let center_of = |top: f32, main_height: f32| (x + width * 0.5, top + main_height * 0.5);
+        let place_rotated_cap = |node: &VisualNode, top: f32| {
+            let center = center_of(top, cap);
+            node.set_rotated_transform(
+                cap_scale,
+                1.0,
+                center.0 - self.cap_w_px * 0.5,
+                center.1 - width * 0.5,
+                90.0,
+                center,
+            );
+        };
+        place_rotated_cap(&self.left, y);
+        place_rotated_cap(&self.right, y + height - cap);
+
+        let center = center_of(y + cap, center_height);
+        self.center.set_rotated_transform(
+            center_height,
+            1.0,
+            center.0 - 0.5 * center_height,
+            center.1 - width * 0.5,
+            90.0,
+            center,
+        );
     }
 
     pub(crate) fn hide(&self) {

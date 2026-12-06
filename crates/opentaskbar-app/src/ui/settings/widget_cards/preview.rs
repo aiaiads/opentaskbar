@@ -1391,6 +1391,10 @@ impl SettingsView {
                             || icon_glyph(widget_glyph(id), 14.0, tint).into_any_element(),
                             IntoElement::into_any_element,
                         ),
+                    WidgetIcon::Lucide { name, scale, style } => lucide_icon_canvas(
+                        name, scale, style, icon_color, 14.0,
+                    )
+                    .unwrap_or_else(|| icon_glyph(widget_glyph(id), 14.0, tint).into_any_element()),
                 };
                 chip(
                     div()
@@ -1430,6 +1434,11 @@ impl SettingsView {
                     // familiar fallback glyph in the lightweight GPUI preview.
                     WidgetIcon::PathData(_) => {
                         icon_glyph("\u{E81E}", 13.0, tint).into_any_element()
+                    }
+                    WidgetIcon::Lucide { name, scale, style } => {
+                        lucide_icon_canvas(name, scale, style, color, 13.0).unwrap_or_else(|| {
+                            icon_glyph("\u{E81E}", 13.0, tint).into_any_element()
+                        })
                     }
                 };
                 let mut column = vcol(0.0)

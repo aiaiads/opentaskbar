@@ -472,6 +472,54 @@ pub enum DockAxis {
     Vertical,
 }
 
+impl DockAxis {
+    /// Coordinate of the dock strip's main axis in client DIPs.
+    pub(crate) fn main_coordinate(self, x: f32, y: f32) -> f32 {
+        match self {
+            Self::Horizontal => x,
+            Self::Vertical => y,
+        }
+    }
+
+    /// Maps a main/cross point to client x/y coordinates.
+    pub(crate) fn point(self, main: f32, cross: f32) -> (f32, f32) {
+        match self {
+            Self::Horizontal => (main, cross),
+            Self::Vertical => (cross, main),
+        }
+    }
+
+    /// Maps a main/cross-axis rectangle to physical client coordinates.
+    pub(crate) fn rect(
+        self,
+        main_start: f32,
+        cross_start: f32,
+        main_end: f32,
+        cross_end: f32,
+    ) -> crate::dock::DipRect {
+        match self {
+            Self::Horizontal => (main_start, cross_start, main_end, cross_end),
+            Self::Vertical => (cross_start, main_start, cross_end, main_end),
+        }
+    }
+
+    /// Main-axis span of a physical client rectangle.
+    pub(crate) fn main_span(self, rect: crate::dock::DipRect) -> (f32, f32) {
+        match self {
+            Self::Horizontal => (rect.0, rect.2),
+            Self::Vertical => (rect.1, rect.3),
+        }
+    }
+
+    /// Cross-axis span of a physical client rectangle.
+    pub(crate) fn cross_span(self, rect: crate::dock::DipRect) -> (f32, f32) {
+        match self {
+            Self::Horizontal => (rect.1, rect.3),
+            Self::Vertical => (rect.0, rect.2),
+        }
+    }
+}
+
 pub fn axis_for_edge(edge: DockEdge) -> DockAxis {
     match edge {
         DockEdge::Bottom => DockAxis::Horizontal,
