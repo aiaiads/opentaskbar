@@ -6,6 +6,10 @@
 #![allow(clippy::map_unwrap_or)]
 use crate::dock::*;
 
+/// AppBar reason tag for the main dock's own work-area reservation while
+/// Explorer's native taskbar is still enabled.
+pub(crate) const STANDALONE_APPBAR_REASON: &str = "main-standalone-dock";
+
 impl DockState {
     fn replace_settings(&mut self, next: DockSettings) {
         if self.settings != next {
@@ -353,8 +357,11 @@ impl DockState {
         }
         let desired_total_px = self.effective.reserved_strip_px(&self.settings, self.dpi);
         self.sync_monitor_appbar(desired_total_px);
+        let auto_hide = self.settings.auto_hide != AutoHideMode::Disabled;
         if !self.is_secondary {
-            let auto_hide = self.settings.auto_hide != AutoHideMode::Disabled;
+            // With replacement off, Windows still owns the native taskbar, so the
+            // dock has to reserve its own strip or maximized windows overlap it.
+            self.sync_standalone_appbar(desired_total_px);
             opentaskbar_shell::taskbar::update_replacement_settings(
                 self.hwnd,
                 auto_hide,
@@ -364,10 +371,71 @@ impl DockState {
                     0
                 },
             );
-        } else if self.appbar_registered && self.settings.auto_hide != AutoHideMode::Disabled {
+        } else if self.appbar_registered && auto_hide {
             opentaskbar_shell::appbar::unregister(self.hwnd, self.appbar_reason);
             self.appbar_registered = false;
         }
+    }
+
+    /// Owns the work-area reservation of a main dock that runs alongside
+    /// Explorer's native taskbar (taskbar replacement disabled). Registers the
+    /// AppBar on first use, keeps its rectangle in sync with the dock edge and
+    /// thickness, and releases it when auto-hide or replacement makes the
+    /// reservation unnecessary.
+    pub(crate) fn sync_standalone_appbar(&mut self, strip_px: i32) {
+        if !self.monitor.is_primary {
+            // A main dock placed on another display already reserves there
+            // through the `main-target-display` AppBar.
+            return;
+        }
+        let keep = !crate::taskbar_consent::replacement_enabled()
+            && self.settings.auto_hide == AutoHideMode::Disabled;
+        if !keep {
+            if self.appbar_registered && self.appbar_reason == STANDALONE_APPBAR_REASON {
+                opentaskbar_shell::appbar::unregister(self.hwnd, self.appbar_reason);
+                self.appbar_registered = false;
+            }
+            return;
+        }
+        if self.appbar_registered && self.appbar_reason != STANDALONE_APPBAR_REASON {
+            // Another owner (mirror/target display) already reserved this edge.
+            return;
+        }
+        if !self.appbar_registered {
+            if opentaskbar_shell::appbar::register(self.hwnd, 0, STANDALONE_APPBAR_REASON) == 0 {
+                return;
+            }
+            self.appbar_registered = true;
+            self.appbar_reason = STANDALONE_APPBAR_REASON;
+        }
+        let edge = effective_edge(&self.settings);
+        let (_, _, width, _) = self.window_rect_for_layout();
+        let requested = match edge {
+            DockEdge::Left => RECT {
+                left: self.monitor.left,
+                top: self.monitor.top,
+                right: self.monitor.left + width,
+                bottom: self.monitor.bottom,
+            },
+            DockEdge::Right => RECT {
+                left: self.monitor.right - width,
+                top: self.monitor.top,
+                right: self.monitor.right,
+                bottom: self.monitor.bottom,
+            },
+            DockEdge::Bottom => RECT {
+                left: self.monitor.left,
+                top: (self.monitor.bottom - strip_px).max(self.monitor.top),
+                right: self.monitor.right,
+                bottom: self.monitor.bottom,
+            },
+        };
+        opentaskbar_shell::appbar::set_position_pinned(
+            self.hwnd,
+            layout::appbar_position_flags(edge),
+            requested,
+            self.appbar_reason,
+        );
     }
 
     /// Resizes the strip of a bottom dock that holds its own per-monitor

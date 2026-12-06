@@ -1418,6 +1418,9 @@ pub fn run(mut settings: DockSettings, mut getting_started_step: Option<u8>) {
                         })
                         .ok();
                     }
+                    if is_main {
+                        state.sync_standalone_appbar(main_desired_total_px);
+                    }
                     state.sync_window_close_timer();
                     let ptr = Box::into_raw(Box::new(state));
                     unsafe {
