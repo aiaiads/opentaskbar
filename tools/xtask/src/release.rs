@@ -75,6 +75,37 @@ fn execute(root: &Path, program: &Path, args: &[&str]) -> Result<(), String> {
     Ok(())
 }
 
+/// Runs a tool and returns its combined stdout/stderr so callers can inspect
+/// warnings that still exit successfully (WiX ICE diagnostics do this).
+pub(super) fn execute_captured(
+    root: &Path,
+    program: &Path,
+    args: &[&str],
+) -> Result<String, String> {
+    let output = Command::new(program)
+        .args(args)
+        .current_dir(root)
+        .output()
+        .map_err(|error| format!("cannot start {}: {error}", program.display()))?;
+    let mut captured = String::from_utf8_lossy(&output.stdout).into_owned();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    if !stderr.trim().is_empty() {
+        if !captured.is_empty() {
+            captured.push('\n');
+        }
+        captured.push_str(stderr.trim_end());
+    }
+    if !output.status.success() {
+        return Err(format!(
+            "{} failed ({}): {}",
+            program.display(),
+            output.status,
+            captured.trim()
+        ));
+    }
+    Ok(captured)
+}
+
 fn pe_machine(bytes: &[u8]) -> Option<u16> {
     if bytes.get(..2)? != b"MZ" {
         return None;
