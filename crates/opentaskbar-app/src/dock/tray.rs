@@ -668,6 +668,17 @@ fn process_session_id(pid: u32) -> Option<u32> {
 /// or OpenTaskbar itself so the Terminate button and `terminate_pid` never
 /// target them.
 #[must_use]
+fn is_own_process(exe_path: &str) -> bool {
+    matches!(
+        file_lower(exe_path).as_str(),
+        "opentaskbar.exe"
+            | "opentaskbarwatchdog.exe"
+            | "opentaskbarupdater.exe"
+            | "opentaskbarupdater-old.exe"
+    )
+}
+
+#[must_use]
 fn is_protected_system_process(pid: u32, exe_path: &str) -> bool {
     if pid == 0 || pid == 4 || pid == std::process::id() {
         return true;
@@ -701,6 +712,8 @@ fn is_protected_system_process(pid: u32, exe_path: &str) -> bool {
         "msmpeng.exe",
         "nissrv.exe",
         "opentaskbar.exe",
+        "opentaskbarwatchdog.exe",
+        "opentaskbarupdater.exe",
     ];
     PROTECTED.iter().any(|name| file == *name)
 }
@@ -1209,7 +1222,15 @@ pub(crate) fn merge_live_and_registry_apps(
 /// snapshot (exact `Shell_NotifyIcon` registrations) with interactive
 /// `NotifyIconSettings` fallback rows so apps that missed `TaskbarCreated`
 /// are never dropped.
+/// Lists background apps after removing OpenTaskbar's own helper processes.
 pub fn enumerate_background_apps() -> Vec<BackgroundApp> {
+    enumerate_background_apps_unfiltered()
+        .into_iter()
+        .filter(|app| !is_own_process(&app.exe_path))
+        .collect()
+}
+
+fn enumerate_background_apps_unfiltered() -> Vec<BackgroundApp> {
     let windows: Vec<RunningWindow> = tracker::enumerate_windows();
     // Only eligible windows may become app rows, but the unfiltered snapshot is
     // kept for HWND fallback: a tray-only app's menu may live on a hidden HWND.

@@ -904,3 +904,20 @@ fn live_background_apps_and_resource_benchmark() {
     );
     let _ = warm.cpu_100ns;
 }
+
+#[test]
+fn opentaskbar_helper_processes_are_not_background_apps() {
+    assert!(super::is_own_process(
+        r"C:\Program Files\OpenTaskbar\OpenTaskBar.exe"
+    ));
+    assert!(super::is_own_process(
+        r"C:\Program Files\OpenTaskbar\OpenTaskbarWatchdog.exe"
+    ));
+    assert!(super::is_own_process(
+        r"C:\Program Files\OpenTaskbar\OpenTaskbarUpdater.exe"
+    ));
+    assert!(!super::is_own_process(
+        r"C:\Program Files\Other\OpenTaskbarHelper.exe"
+    ));
+    assert!(!super::is_own_process(r"C:\Program Files\Other\notes.exe"));
+}
