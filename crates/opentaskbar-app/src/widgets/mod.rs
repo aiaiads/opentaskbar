@@ -152,6 +152,7 @@ mod format;
 mod island;
 mod model;
 mod runtime;
+mod stock_market;
 
 pub use self::chips::*;
 pub use self::crypto::*;
@@ -161,6 +162,7 @@ pub use self::format::*;
 pub use self::island::*;
 pub use self::model::*;
 pub use self::runtime::*;
+pub use self::stock_market::*;
 pub use self::widget_screenshot::on_click_screenshot;
 
 #[cfg(test)]

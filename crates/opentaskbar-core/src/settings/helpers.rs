@@ -8,6 +8,35 @@ pub const DISPLAY_DOCK_SCALE_RANGE: (f64, f64) = (0.5, 1.5);
 pub const CRYPTO_ASSET_SYMBOLS: &[&str] = &["BTC", "ETH", "SOL", "XRP", "ADA", "DOGE"];
 pub const CRYPTO_QUOTE_SYMBOLS: &[&str] = &["USD", "EUR", "GBP", "USDT"];
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StockMarketPeriod {
+    #[default]
+    Day,
+    Week,
+    Month,
+    Year,
+}
+
+impl StockMarketPeriod {
+    fn setting_value(self) -> &'static str {
+        match self {
+            Self::Day => "1D",
+            Self::Week => "7D",
+            Self::Month => "1M",
+            Self::Year => "1Y",
+        }
+    }
+
+    fn from_setting(value: &str) -> Self {
+        match value {
+            "7D" => Self::Week,
+            "1M" => Self::Month,
+            "1Y" => Self::Year,
+            _ => Self::Day,
+        }
+    }
+}
+
 pub fn null_as_i32<'de, D>(deserializer: D) -> Result<i32, D::Error>
 where
     D: Deserializer<'de>,
@@ -851,6 +880,66 @@ impl DockSettings {
         );
     }
 
+    // ---- Stock Market widget ----
+
+    pub fn stock_market_symbol(&self) -> String {
+        self.extra_str("StockMarketSymbol").map_or_else(
+            || "MSFT".to_owned(),
+            |value| normalized_stock_symbol(value).unwrap_or_default(),
+        )
+    }
+
+    pub fn set_stock_market_symbol(&mut self, symbol: String) {
+        if let Some(symbol) = normalized_stock_symbol(&symbol) {
+            self.set_extra_string("StockMarketSymbol", symbol);
+        }
+    }
+
+    pub fn stock_market_exchange(&self) -> String {
+        self.extra_str("StockMarketExchange").map_or_else(
+            || "NASDAQ".to_owned(),
+            |value| normalized_stock_exchange(value).unwrap_or_else(|| "NASDAQ".to_owned()),
+        )
+    }
+
+    pub fn set_stock_market_exchange(&mut self, exchange: String) {
+        self.set_extra_string(
+            "StockMarketExchange",
+            normalized_stock_exchange(&exchange).unwrap_or_else(|| "NASDAQ".to_owned()),
+        );
+    }
+
+    pub fn stock_market_refresh_minutes(&self) -> u32 {
+        self.extra_u32_clamped("StockMarketRefreshMinutes", 15, 15, 60)
+    }
+
+    pub fn set_stock_market_refresh_minutes(&mut self, minutes: u32) {
+        self.set_extra_u32_clamped("StockMarketRefreshMinutes", minutes, 15, 60);
+    }
+
+    pub fn stock_market_period(&self) -> StockMarketPeriod {
+        self.extra_str("StockMarketPeriod")
+            .map(StockMarketPeriod::from_setting)
+            .unwrap_or_default()
+    }
+
+    pub fn set_stock_market_period(&mut self, period: StockMarketPeriod) {
+        self.set_extra_string("StockMarketPeriod", period.setting_value().to_owned());
+    }
+
+    pub fn stock_market_credential_revision(&self) -> u32 {
+        self.extra_u32_clamped("StockMarketCredentialRevision", 0, 0, u32::MAX)
+    }
+
+    pub fn mark_stock_market_credentials_changed(&mut self) {
+        self.set_extra_u32_clamped(
+            "StockMarketCredentialRevision",
+            self.stock_market_credential_revision().wrapping_add(1),
+            0,
+            u32::MAX,
+        );
+    }
+
     // ---- N3 Clipboard History ----
 
     pub fn clipboard_history_enabled(&self) -> bool {
@@ -1296,6 +1385,23 @@ fn normalized_crypto_quote(value: &str) -> Option<String> {
     CRYPTO_QUOTE_SYMBOLS
         .contains(&quote.as_str())
         .then_some(quote)
+}
+
+pub fn normalized_stock_symbol(value: &str) -> Option<String> {
+    let symbol = value.trim().to_ascii_uppercase();
+    (!symbol.is_empty()
+        && symbol.len() <= 10
+        && symbol
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-')))
+    .then_some(symbol)
+}
+
+fn normalized_stock_exchange(value: &str) -> Option<String> {
+    let exchange = value.trim().to_ascii_uppercase();
+    ["NASDAQ", "NYSE", "NYSE ARCA", "NYSE AMERICAN"]
+        .contains(&exchange.as_str())
+        .then_some(exchange)
 }
 
 fn valid_clipboard_executable_name(name: &str) -> bool {

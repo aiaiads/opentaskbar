@@ -263,6 +263,17 @@ pub enum WidgetChipSpec {
         stale: bool,
         status: String,
     },
+    /// Market Data SmartMid price and its provider age.
+    StockMarket {
+        icon: WidgetIcon,
+        symbol: String,
+        price: Option<String>,
+        change: Option<String>,
+        change_positive: bool,
+        freshness: Option<String>,
+        stale: bool,
+        status: String,
+    },
     /// `PrayerWidget.cs`: atmospheric 6-period dock chip (leading crescent, next prayer
     /// name + local time, muted countdown) or the neutral unconfigured/fetching/failed
     /// state. `period` tints the dock chrome fill/border/motif; Dynamic Island chrome
@@ -586,6 +597,27 @@ impl WidgetChipSpec {
                 }
                 if let Some(change) = change {
                     out.push(line("CryptoChange", format!("{change} · {period}")));
+                }
+                out.push(line("WidgetDetailStatus", status.clone()));
+                out
+            }
+            Self::StockMarket {
+                symbol,
+                price,
+                change,
+                freshness,
+                status,
+                ..
+            } => {
+                let mut out = vec![line("StockMarketTicker", symbol.clone())];
+                if let Some(price) = price {
+                    out.push(line("StockMarketSmartMid", price.clone()));
+                }
+                if let Some(change) = change {
+                    out.push(line("CurrencyChange", change.clone()));
+                }
+                if let Some(freshness) = freshness {
+                    out.push(line("CryptoAsOf", freshness.clone()));
                 }
                 out.push(line("WidgetDetailStatus", status.clone()));
                 out

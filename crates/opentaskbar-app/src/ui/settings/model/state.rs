@@ -118,6 +118,7 @@ impl SettingsView {
         for meta in widgets::telemetry::AI_PROVIDERS {
             ai_secret_focus.insert(meta.id, cx.focus_handle());
         }
+        let stock_market_secret_focus = cx.focus_handle();
         let initial_theme_name = if !settings.theme_pack.trim().is_empty()
             && !theme_packs::is_built_in(&settings.theme_pack)
         {
@@ -153,6 +154,11 @@ impl SettingsView {
             ai_secret_buffers: HashMap::new(),
             ai_secret_selections: HashMap::new(),
             ai_secret_focus,
+            stock_market_secret_buffer: String::new(),
+            stock_market_secret_selection: 0..0,
+            stock_market_secret_focus,
+            stock_market_key_status: None,
+            stock_market_symbol_status: None,
             ai_test_status: HashMap::new(),
             ai_testing: HashSet::new(),
             ai_revealed_emails: HashSet::new(),
@@ -354,6 +360,9 @@ impl SettingsView {
                 return ActiveTextField::AiSecret(provider_id);
             }
         }
+        if self.stock_market_secret_focus.is_focused(window) {
+            return ActiveTextField::StockMarketSecret;
+        }
         ActiveTextField::Search
     }
 
@@ -378,6 +387,10 @@ impl SettingsView {
                     .unwrap_or(len..len);
                 (text, sel)
             }
+            ActiveTextField::StockMarketSecret => (
+                self.stock_market_secret_buffer.as_str(),
+                self.stock_market_secret_selection.clone(),
+            ),
         }
     }
 
@@ -404,6 +417,10 @@ impl SettingsView {
                 let sel = self.ai_secret_selections.entry(pid).or_insert(len..len);
                 (buf, sel)
             }
+            ActiveTextField::StockMarketSecret => (
+                &mut self.stock_market_secret_buffer,
+                &mut self.stock_market_secret_selection,
+            ),
         };
         let len = buf.encode_utf16().count();
         let start = range.start.min(len);
@@ -416,9 +433,17 @@ impl SettingsView {
         next.push_str(&clean);
         next.push_str(&buf[end_byte..]);
 
+        if field == ActiveTextField::StockMarketSecret && next.len() > 4096 {
+            self.stock_market_key_status = Some(loc::t("StockMarketApiKeyTooLong"));
+            return;
+        }
+
         let cursor = start + clean.encode_utf16().count();
         *buf = next;
         *sel = cursor..cursor;
+        if field == ActiveTextField::StockMarketSecret {
+            self.stock_market_key_status = None;
+        }
         if field == ActiveTextField::Search {
             // Any edit means the user is searching again; the previous jump marker is stale.
             self.highlight_row = None;
@@ -450,6 +475,9 @@ impl SettingsView {
                     ActiveTextField::CustomThemeName => self.custom_theme_name_selection = 0..len,
                     ActiveTextField::AiSecret(pid) => {
                         self.ai_secret_selections.insert(pid, 0..len);
+                    }
+                    ActiveTextField::StockMarketSecret => {
+                        self.stock_market_secret_selection = 0..len;
                     }
                 }
                 cx.notify();

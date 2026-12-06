@@ -23,7 +23,7 @@ const LANGS: &[&str] = &[
     "ru-RU", "tr-TR", "uk-UA", "zh-CN",
 ];
 
-const EXPECTED_KEY_COUNT: usize = 2188;
+const EXPECTED_KEY_COUNT: usize = 2219;
 
 const C3_NEW_KEYS: &[&str] = &[
     // Window picker and magnification labels.
@@ -205,6 +205,38 @@ const C3_NEW_KEYS: &[&str] = &[
     "CryptoFailed",
     "CryptoStale",
     "CryptoAssetUnavailable",
+    // Stock Market widget and provider setup.
+    "WidgetStockMarket",
+    "StockMarketNotConfigured",
+    "StockMarketInvalidSymbol",
+    "StockMarketKeyRejected",
+    "StockMarketEntitlementDenied",
+    "StockMarketRateLimited",
+    "StockMarketNoData",
+    "StockMarketFailed",
+    "StockMarketDataAge",
+    "StockMarketSourceTime",
+    "StockMarketSmartMid",
+    "StockMarketLastTrade",
+    "StockMarketPreviousClose",
+    "StockMarketApiKeyDescription",
+    "StockMarketApiKeyPlaceholder",
+    "StockMarketApiKeyStored",
+    "StockMarketApiKeyTooLong",
+    "StockMarketDisconnected",
+    "StockMarketConnectMarketData",
+    "StockMarketAccountDescription",
+    "StockMarketConnectButton",
+    "StockMarketTicker",
+    "StockMarketTickerDescription",
+    "StockMarketTickerChoose",
+    "StockMarketExchange",
+    "StockMarketExchangeDescription",
+    "StockMarketRefreshDescription",
+    "StockMarketTimezone",
+    "StockMarketTimezoneDescription",
+    "StockMarketTimezoneAuto",
+    "StockMarketOpenProvider",
 ];
 
 #[test]

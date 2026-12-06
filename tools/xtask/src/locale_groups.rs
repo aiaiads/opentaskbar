@@ -80,6 +80,7 @@ const RULES: &[(&str, &[&str])] = &[
             "QuickNotes",
             "Currency",
             "Crypto",
+            "StockMarket",
             "LocalWidget",
             "TodoProgress",
             "TodoEmpty",

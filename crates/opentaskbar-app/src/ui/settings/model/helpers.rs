@@ -765,6 +765,7 @@ pub enum ActiveTextField {
     Search,
     CustomThemeName,
     AiSecret(&'static str),
+    StockMarketSecret,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -863,6 +864,12 @@ pub struct SettingsView {
     pub ai_secret_buffers: HashMap<&'static str, String>,
     pub ai_secret_selections: HashMap<&'static str, Range<usize>>,
     pub ai_secret_focus: HashMap<&'static str, FocusHandle>,
+    /// Masked Market Data API key buffer; only the encrypted DPAPI value persists.
+    pub stock_market_secret_buffer: String,
+    pub stock_market_secret_selection: Range<usize>,
+    pub stock_market_secret_focus: FocusHandle,
+    pub stock_market_key_status: Option<String>,
+    pub stock_market_symbol_status: Option<String>,
     pub ai_test_status: HashMap<&'static str, (bool, String)>,
     pub ai_testing: HashSet<&'static str>,
     /// Providers whose locally stored account e-mail is currently revealed by the user.

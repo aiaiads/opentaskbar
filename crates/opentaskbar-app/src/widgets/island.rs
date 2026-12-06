@@ -952,6 +952,42 @@ impl WidgetRuntime {
                     vec![act("refresh", loc::t("AiUsageRefresh"), true)],
                 )
             }
+            "stockmarket" => {
+                let display = stock_market_display_from_shared(&self.stock_market, settings);
+                let headline = display
+                    .price
+                    .clone()
+                    .unwrap_or_else(|| loc::t(display.status_key));
+                let mut rows = Vec::new();
+                if let Some(price) = display.price.clone() {
+                    let value = display
+                        .smart_mid_source_time
+                        .as_ref()
+                        .map_or(price.clone(), |time| format!("{price} · {time}"));
+                    rows.push(row(loc::t("StockMarketSmartMid"), value, None));
+                }
+                if let Some(price) = display.last_trade.clone() {
+                    let value = display
+                        .last_trade_source_time
+                        .as_ref()
+                        .map_or(price.clone(), |time| format!("{price} · {time}"));
+                    rows.push(row(loc::t("StockMarketLastTrade"), value, None));
+                }
+                if let Some(price) = display.previous_close.clone() {
+                    rows.push(row(loc::t("StockMarketPreviousClose"), price, None));
+                }
+                make_spec(
+                    headline,
+                    format!(
+                        "{} · {} · {}",
+                        display.symbol,
+                        display.exchange,
+                        loc::t(display.status_key)
+                    ),
+                    rows,
+                    vec![act("refresh", loc::t("AiUsageRefresh"), true)],
+                )
+            }
             "dayprogress" => {
                 let (day, week, year, left) = day_progress_metrics();
                 make_spec(

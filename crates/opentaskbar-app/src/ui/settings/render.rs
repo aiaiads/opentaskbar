@@ -146,6 +146,9 @@ impl EntityInputHandler for SettingsView {
         if start != range.start || end != range.end {
             *adjusted_range = Some(start..end);
         }
+        if field == ActiveTextField::StockMarketSecret {
+            return Some("•".repeat(end.saturating_sub(start)));
+        }
         let from = Self::byte_index_for_utf16(buf, start);
         let to = Self::byte_index_for_utf16(buf, end);
         Some(buf[from..to].to_owned())

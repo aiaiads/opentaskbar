@@ -1258,6 +1258,7 @@ impl SettingsView {
                     .into_any_element(),
                 ]
             }
+            "stockmarket" => self.render_stock_market_drawer(t, window, cx),
             "countdown" => vec![self.target_row(
                 "CountdownDefaultMinutes",
                 t,
