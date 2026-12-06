@@ -352,8 +352,14 @@ pub fn run() {
             return;
         }
 
-        if opentaskbar_shell::journal::has_pending() {
+        let recovery_pending = opentaskbar_shell::journal::has_pending();
+        if recovery_pending {
             opentaskbar_shell::taskbar::restore_from_journal();
+            // Keep the out-of-process recovery active if Explorer could not yet
+            // verify the restore; ordinary sessions do not need a watchdog.
+            if opentaskbar_shell::journal::has_pending() {
+                opentaskbar_shell::watchdog::arm();
+            }
         }
 
         let loaded = opentaskbar_core::settings::load_with_recovery(
