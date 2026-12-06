@@ -2474,9 +2474,11 @@ impl DcompEngine {
                                 || "—".to_owned(),
                                 |r| crate::widgets::format_percent((r * 100.0).round() as u32),
                             );
-                            let letter_w = measure_text_w(letter, &fmt_11_b_l) + 2.0;
+                            let letter_w = (measure_text_w(letter, &fmt_11_b_l) + 2.0).min(seg_w);
                             let percent_w = measure_text_w(&percent_label, &fmt_11_b_r) + 2.0;
-                            let percent_l = (sx + seg_w - percent_w).max(sx + letter_w + 2.0);
+                            let percent_l = (sx + seg_w - percent_w)
+                                .max(sx + letter_w + 2.0)
+                                .min(sx + seg_w);
                             draw_text(letter, &fmt_11_b_l, rect(sx, 3.0, sx + letter_w, 16.0), &p_brush);
                             draw_text(&percent_label, &fmt_11_b_r, rect(percent_l, 3.0, sx + seg_w, 16.0), &s_brush);
                             draw_text(pair, &fmt_10_l, rect(sx, 15.0, sx + seg_w, bar_y - 1.0), &s_brush);

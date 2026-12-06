@@ -143,7 +143,7 @@ impl SettingsView {
                         .flex()
                         .items_center()
                         .gap(px(6.0)),
-                    &t,
+                    t,
                     FocusPolicy::FocusVisible,
                 )
                 .cursor_pointer()
@@ -216,7 +216,7 @@ impl SettingsView {
                         .bg(rgba(color_u32))
                         .border_2()
                         .border_color(rgba(t.border)),
-                    &t,
+                    t,
                     FocusPolicy::FocusVisible,
                 )
                 .cursor_pointer()

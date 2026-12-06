@@ -1053,9 +1053,10 @@ fn shared_bar_widths_never_overflow_content_width() {
     use super::{button_bar_item_width, icon_bar_item_width};
     for content_w in [60, 120, 300] {
         let bw = button_bar_item_width(content_w, 5, 6);
-        assert!(bw * 5 + 6 * 4 <= content_w.max(bw * 5 + 24));
+        assert!(bw * 5 + 6 * 4 <= content_w);
         let iw = icon_bar_item_width(content_w, 4, 6);
         assert!(iw >= 1);
+        assert!(iw * 4 + 6 * 3 <= content_w);
     }
     assert_eq!(button_bar_item_width(306, 3, 6), 98);
 }

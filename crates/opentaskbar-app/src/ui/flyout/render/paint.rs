@@ -1196,9 +1196,10 @@ impl FlyoutState<'_> {
                         } else {
                             pad_f + content_wf
                         };
+                        let status_l = pad_f + content_wf * 0.33;
                         d2d.draw_text(
                             status_label,
-                            d2d_rect(pad_f + content_wf * 0.33, yf, right_edge, yf + hf),
+                            d2d_rect(status_l, yf, right_edge, yf + hf),
                             sf(11.0),
                             DWRITE_FONT_WEIGHT_NORMAL,
                             TextAlign::Right,
@@ -1206,13 +1207,15 @@ impl FlyoutState<'_> {
                             false,
                         );
                         let dot_r = sf(3.2).max(2.5);
-                        let status_w = d2d.measure_text_width(
-                            status_label,
-                            sf(11.0),
-                            DWRITE_FONT_WEIGHT_NORMAL,
-                            false,
-                        );
-                        let dot_x = right_edge - status_w - sf(8.0);
+                        let status_w = d2d
+                            .measure_text_width(
+                                status_label,
+                                sf(11.0),
+                                DWRITE_FONT_WEIGHT_NORMAL,
+                                false,
+                            )
+                            .min((right_edge - status_l).max(0.0));
+                        let dot_x = (right_edge - status_w - sf(8.0)).max(pad_f + dot_r);
                         d2d.fill_circle(dot_x, yf + hf * 0.5, dot_r, d2d_rgba(*status_color, 1.0));
                         y += h + s(6.0);
                     }
@@ -2486,9 +2489,43 @@ impl FlyoutState<'_> {
                         points,
                         accent,
                     } => {
+                        let values = points
+                            .iter()
+                            .flatten()
+                            .copied()
+                            .filter(|value| value.is_finite())
+                            .collect::<Vec<_>>();
+                        let range = values
+                            .iter()
+                            .copied()
+                            .reduce(f32::min)
+                            .zip(values.iter().copied().reduce(f32::max));
+                        let label_right = if let Some((min, max)) = range {
+                            let range_txt = format!("{min:.2} - {max:.2}");
+                            let range_w = d2d.measure_text_width(
+                                &range_txt,
+                                sf(10.0),
+                                DWRITE_FONT_WEIGHT_NORMAL,
+                                true,
+                            );
+                            let range_l = (pad_f + content_wf - range_w - sf(2.0))
+                                .max(pad_f + content_wf * 0.42);
+                            d2d.draw_text(
+                                &range_txt,
+                                d2d_rect(range_l, yf, pad_f + content_wf, yf + sf(16.0)),
+                                sf(10.0),
+                                DWRITE_FONT_WEIGHT_NORMAL,
+                                TextAlign::Right,
+                                muted_fg,
+                                true,
+                            );
+                            (range_l - sf(8.0)).max(pad_f + sf(24.0))
+                        } else {
+                            pad_f + content_wf
+                        };
                         d2d.draw_text(
                             label,
-                            d2d_rect(pad_f, yf, pad_f + content_wf, yf + sf(16.0)),
+                            d2d_rect(pad_f, yf, label_right, yf + sf(16.0)),
                             sf(12.0),
                             DWRITE_FONT_WEIGHT_SEMI_BOLD,
                             TextAlign::Left,
@@ -2499,31 +2536,7 @@ impl FlyoutState<'_> {
                         let plot_h = sf(42.0);
                         let plot_bot = plot_top + plot_h;
                         d2d.draw_line(pad_f, plot_bot, pad_f + content_wf, plot_bot, sep_col, 1.0);
-                        let values = points
-                            .iter()
-                            .flatten()
-                            .copied()
-                            .filter(|value| value.is_finite())
-                            .collect::<Vec<_>>();
-                        if let (Some(min), Some(max)) = (
-                            values.iter().copied().reduce(f32::min),
-                            values.iter().copied().reduce(f32::max),
-                        ) {
-                            let range_txt = format!("{min:.2} - {max:.2}");
-                            d2d.draw_text(
-                                &range_txt,
-                                d2d_rect(
-                                    pad_f + content_wf * 0.42,
-                                    yf,
-                                    pad_f + content_wf,
-                                    yf + sf(16.0),
-                                ),
-                                sf(10.0),
-                                DWRITE_FONT_WEIGHT_NORMAL,
-                                TextAlign::Right,
-                                muted_fg,
-                                true,
-                            );
+                        if let Some((min, max)) = range {
                             let slot = content_wf / points.len().max(1) as f32;
                             let bar_w = (slot * 0.58).clamp(sf(2.0), sf(8.0));
                             let bars = d2d_rgba(*accent, 0.92);
@@ -2551,9 +2564,45 @@ impl FlyoutState<'_> {
                         y += s(80.0);
                     }
                     FlyoutBlock::CandlestickChart { label, candles } => {
+                        let range = if candles.is_empty() {
+                            None
+                        } else {
+                            let min = candles
+                                .iter()
+                                .map(|(_, _, low, _)| *low)
+                                .fold(f32::INFINITY, f32::min);
+                            let max = candles
+                                .iter()
+                                .map(|(_, high, _, _)| *high)
+                                .fold(f32::NEG_INFINITY, f32::max);
+                            (min.is_finite() && max.is_finite()).then_some((min, max))
+                        };
+                        let label_right = if let Some((min, max)) = range {
+                            let range_txt = format!("{min:.2} - {max:.2}");
+                            let range_w = d2d.measure_text_width(
+                                &range_txt,
+                                sf(10.0),
+                                DWRITE_FONT_WEIGHT_NORMAL,
+                                true,
+                            );
+                            let range_l = (pad_f + content_wf - range_w - sf(2.0))
+                                .max(pad_f + content_wf * 0.42);
+                            d2d.draw_text(
+                                &range_txt,
+                                d2d_rect(range_l, yf, pad_f + content_wf, yf + sf(16.0)),
+                                sf(10.0),
+                                DWRITE_FONT_WEIGHT_NORMAL,
+                                TextAlign::Right,
+                                muted_fg,
+                                true,
+                            );
+                            (range_l - sf(8.0)).max(pad_f + sf(24.0))
+                        } else {
+                            pad_f + content_wf
+                        };
                         d2d.draw_text(
                             label,
-                            d2d_rect(pad_f, yf, pad_f + content_wf, yf + sf(16.0)),
+                            d2d_rect(pad_f, yf, label_right, yf + sf(16.0)),
                             sf(12.0),
                             DWRITE_FONT_WEIGHT_SEMI_BOLD,
                             TextAlign::Left,
@@ -2564,31 +2613,8 @@ impl FlyoutState<'_> {
                         let plot_h = sf(42.0);
                         let plot_bot = plot_top + plot_h;
                         d2d.draw_line(pad_f, plot_bot, pad_f + content_wf, plot_bot, sep_col, 1.0);
-                        if !candles.is_empty() {
-                            let min = candles
-                                .iter()
-                                .map(|(_, _, low, _)| *low)
-                                .fold(f32::INFINITY, f32::min);
-                            let max = candles
-                                .iter()
-                                .map(|(_, high, _, _)| *high)
-                                .fold(f32::NEG_INFINITY, f32::max);
-                            if min.is_finite() && max.is_finite() {
-                                let range_txt = format!("{min:.2} - {max:.2}");
-                                d2d.draw_text(
-                                    &range_txt,
-                                    d2d_rect(
-                                        pad_f + content_wf * 0.42,
-                                        yf,
-                                        pad_f + content_wf,
-                                        yf + sf(16.0),
-                                    ),
-                                    sf(10.0),
-                                    DWRITE_FONT_WEIGHT_NORMAL,
-                                    TextAlign::Right,
-                                    muted_fg,
-                                    true,
-                                );
+                        if let Some((min, max)) = range {
+                            {
                                 let span = (max - min).max(f32::EPSILON);
                                 let y_at = |value: f32| {
                                     plot_bot - ((value - min) / span).clamp(0.0, 1.0) * plot_h
@@ -2738,27 +2764,25 @@ impl FlyoutState<'_> {
                     FlyoutBlock::Spacer(height) => y += s(*height),
                     FlyoutBlock::Note(text) => {
                         let h = note_height_px(text, dpi, content_w);
-                        d2d.draw_text(
+                        d2d.draw_wrapped_text(
                             text,
-                            d2d_rect(pad_f, yf, pad_f + content_wf, yf + h as f32),
+                            d2d_rect(pad_f, yf + sf(2.0), pad_f + content_wf, yf + h as f32),
                             sf(11.5),
                             DWRITE_FONT_WEIGHT_NORMAL,
                             TextAlign::Left,
                             muted_fg,
-                            false,
                         );
                         y += h;
                     }
                     FlyoutBlock::Paragraph(text) => {
                         let paragraph_h = paragraph_height_px(text, dpi, content_w);
-                        d2d.draw_text(
+                        d2d.draw_wrapped_text(
                             text,
                             d2d_rect(pad_f, yf, pad_f + content_wf, yf + paragraph_h as f32),
                             sf(11.5),
                             DWRITE_FONT_WEIGHT_NORMAL,
                             TextAlign::Left,
                             muted_fg,
-                            false,
                         );
                         y += paragraph_h;
                     }
