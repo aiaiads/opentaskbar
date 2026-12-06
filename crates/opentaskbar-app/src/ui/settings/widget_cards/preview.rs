@@ -1381,6 +1381,7 @@ impl SettingsView {
                 let pill = |i: usize| {
                     let (glyph, active) = pills[i].clone();
                     let is_night = i == 2;
+                    let size = if is_night { 30.0 } else { 32.0 };
                     let bg = if !active {
                         0x00000000
                     } else if is_night {
@@ -1398,52 +1399,50 @@ impl SettingsView {
                         fg
                     };
                     div()
-                        .size(px(26.0))
-                        .rounded(px(13.0))
+                        .size(px(size))
+                        .rounded(px(size * 0.5))
                         .bg(rgba(bg))
                         .flex()
                         .items_center()
                         .justify_center()
                         .child(
-                            txt(12.5, pill_fg, glyph)
+                            txt(14.0, pill_fg, glyph)
                                 .font_family(crate::design::icons::icon_font_family())
                                 .font_weight(gpui::FontWeight::NORMAL),
                         )
                         .into_any_element()
                 };
-                let group_bg = if is_dark { 0xffffff12 } else { 0x00000008 };
-                let chevron = |glyph: &'static str| {
+                let group_bg = if is_dark { 0xffffff0f } else { 0x0000000b };
+                let chevron = |glyph: &'static str, width: f32| {
                     div()
-                        .w(px(18.0))
-                        .h(px(26.0))
-                        .rounded(px(7.0))
-                        .bg(rgba(group_bg))
+                        .w(px(width))
+                        .h(px(32.0))
+                        .rounded(px(10.0))
                         .flex()
                         .items_center()
                         .justify_center()
                         .child(
-                            txt(9.0, fg, glyph.to_owned())
+                            txt(9.5, fg, glyph.to_owned())
                                 .font_family(crate::design::icons::icon_font_family()),
                         )
                         .into_any_element()
                 };
-                let group = div()
-                    .flex()
-                    .items_center()
-                    .gap(px(2.0))
-                    .rounded(px(9.0))
-                    .bg(rgba(group_bg))
-                    .px(px(2.0))
-                    .py(px(2.0))
-                    .child(pill(0))
-                    .child(chevron("\u{E76C}"))
-                    .child(pill(1))
-                    .child(chevron("\u{E76C}"));
+                let split = |i: usize| {
+                    div()
+                        .flex()
+                        .items_center()
+                        .rounded(px(10.0))
+                        .bg(rgba(group_bg))
+                        .child(pill(i))
+                        .child(chevron("\u{E76C}", 18.0))
+                        .into_any_element()
+                };
                 chip(
-                    hrow(4.0)
-                        .child(group)
+                    hrow(6.0)
+                        .child(split(0))
+                        .child(split(1))
                         .child(pill(2))
-                        .child(chevron("\u{E70E}")),
+                        .child(chevron("\u{E70E}", 30.0)),
                 )
             }
             WidgetChipSpec::Keyboard { code } => chip(

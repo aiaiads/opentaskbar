@@ -2809,63 +2809,97 @@ impl DcompEngine {
                 }
                 WidgetChipSpec::QuickSettings { pills } => {
                     draw_card(border_rgb)?;
-                    // Each radio has its own icon button and a right-chevron picker button.
-                    // A separate up-chevron at the far right opens the full widget flyout.
-                    let gap = 4.0_f32;
-                    let icon_w = 28.0_f32;
-                    let chevron_w = 18.0_f32;
-                    let pair_gap = 2.0_f32;
-                    let pair_w = icon_w + chevron_w + pair_gap;
-                    let night_w = 26.0_f32;
-                    let up_w = 20.0_f32;
-                    let group_w = pair_w * 2.0 + gap * 2.0;
-                    let total = group_w + gap + night_w + gap + up_w;
+                    // Two split controls (icon + chevron) keep each radio toggle and
+                    // its picker visually together. Night light and the full-flyout
+                    // chevron stay separate, so the chip reads as four groups
+                    // instead of six cramped boxes.
+                    let gap = 6.0_f32;
+                    let icon_w = 32.0_f32;
+                    let chev_w = 18.0_f32;
+                    let split_w = icon_w + chev_w;
+                    let night_w = 30.0_f32;
+                    let up_w = 30.0_f32;
+                    let total = split_w * 2.0 + gap + night_w + gap + up_w;
                     let start_x = ((width_dips - total) * 0.5).max(4.0);
-                    let group_right = start_x + group_w;
-                    let sz = 28.0_f32.min(height_dips - 8.0);
+                    let sz = 32.0_f32.min(height_dips - 10.0);
                     let side = sz * 0.5;
-                    let group_rect = rect(
-                        start_x,
-                        cy - side - 2.0,
-                        group_right,
-                        cy + side + 2.0,
-                    );
-                    let group_rr = D2D1_ROUNDED_RECT {
-                        rect: group_rect,
-                        radiusX: 9.0,
-                        radiusY: 9.0,
-                    };
-                    dc.FillRoundedRectangle(&group_rr, &surf_sel_b);
-                    let divider = start_x + pair_w + gap * 0.5;
-                    let divider_col = if is_dark {
-                        color_rgba(0xff, 0xff, 0xff, 0.10)
-                    } else {
-                        color_rgba(0x00, 0x00, 0x00, 0.08)
-                    };
-                    let divider_brush = dc.CreateSolidColorBrush(&divider_col, None)?;
-                    dc.DrawLine(
-                        Vector2 {
-                            X: divider,
-                            Y: cy - side + 3.0,
-                        },
-                        Vector2 {
-                            X: divider,
-                            Y: cy + side - 3.0,
-                        },
-                        &divider_brush,
-                        1.0,
-                        None,
-                    );
 
                     for i in 0..2usize {
-                        let center = start_x
-                            + if i == 0 {
-                                icon_w * 0.5
-                            } else {
-                                pair_w + gap + icon_w * 0.5
-                            };
-                        let hov = active_sub == Some(if i == 0 { 0 } else { 2 });
+                        let x0 = start_x + i as f32 * (split_w + gap);
+                        let x1 = x0 + split_w;
                         let active = pills.get(i).is_some_and(|(_, active)| *active);
+                        let icon_hover = active_sub == Some(if i == 0 { 0 } else { 2 });
+                        let chev_hover = active_sub == Some(if i == 0 { 1 } else { 3 });
+
+                        let base = if active {
+                            if is_dark {
+                                color_rgba(0xff, 0xff, 0xff, 0.16)
+                            } else {
+                                color_rgba(0x18, 0x18, 0x1b, 0.10)
+                            }
+                        } else if is_dark {
+                            color_rgba(0xff, 0xff, 0xff, 0.06)
+                        } else {
+                            color_rgba(0x00, 0x00, 0x00, 0.045)
+                        };
+                        let bb = dc.CreateSolidColorBrush(&base, None)?;
+                        dc.FillRoundedRectangle(
+                            &D2D1_ROUNDED_RECT {
+                                rect: rect(x0, cy - side, x1, cy + side),
+                                radiusX: 10.0,
+                                radiusY: 10.0,
+                            },
+                            &bb,
+                        );
+                        if icon_hover || chev_hover {
+                            let (hx0, hx1) = if icon_hover {
+                                (x0, x0 + icon_w)
+                            } else {
+                                (x0 + icon_w, x1)
+                            };
+                            let hb = dc.CreateSolidColorBrush(
+                                &if is_dark {
+                                    color_rgba(0xff, 0xff, 0xff, 0.14)
+                                } else {
+                                    color_rgba(0x00, 0x00, 0x00, 0.09)
+                                },
+                                None,
+                            )?;
+                            dc.FillRoundedRectangle(
+                                &D2D1_ROUNDED_RECT {
+                                    rect: rect(
+                                        hx0 + 1.0,
+                                        cy - side + 1.0,
+                                        hx1 - 1.0,
+                                        cy + side - 1.0,
+                                    ),
+                                    radiusX: 9.0,
+                                    radiusY: 9.0,
+                                },
+                                &hb,
+                            );
+                        }
+                        let sep = if is_dark {
+                            color_rgba(0xff, 0xff, 0xff, if active { 0.18 } else { 0.10 })
+                        } else {
+                            color_rgba(0x00, 0x00, 0x00, if active { 0.14 } else { 0.08 })
+                        };
+                        let sep_b = dc.CreateSolidColorBrush(&sep, None)?;
+                        dc.DrawLine(
+                            Vector2 {
+                                X: x0 + icon_w,
+                                Y: cy - side + 6.0,
+                            },
+                            Vector2 {
+                                X: x0 + icon_w,
+                                Y: cy + side - 6.0,
+                            },
+                            &sep_b,
+                            1.0,
+                            None,
+                        );
+
+                        let center = x0 + icon_w * 0.5;
                         let icon_color = if active {
                             if is_dark {
                                 color_rgba(0xff, 0xff, 0xff, 0.98)
@@ -2877,35 +2911,12 @@ impl DcompEngine {
                                 pal.text_primary.0,
                                 pal.text_primary.1,
                                 pal.text_primary.2,
-                                if hov { 0.82 } else { 0.46 },
+                                if icon_hover { 0.82 } else { 0.50 },
                             )
                         } else {
-                            color_rgba(0x18, 0x18, 0x1b, if hov { 0.82 } else { 0.46 })
+                            color_rgba(0x18, 0x18, 0x1b, if icon_hover { 0.82 } else { 0.50 })
                         };
                         let ib = dc.CreateSolidColorBrush(&icon_color, None)?;
-                        let button_rect = rect(center - 13.0, cy - 15.0, center + 13.0, cy + 15.0);
-                        let button_rr = D2D1_ROUNDED_RECT {
-                            rect: button_rect,
-                            radiusX: 7.0,
-                            radiusY: 7.0,
-                        };
-                        if active {
-                            let fill = if is_dark {
-                                color_rgba(0xff, 0xff, 0xff, if hov { 0.22 } else { 0.15 })
-                            } else {
-                                color_rgba(0x18, 0x18, 0x1b, if hov { 0.16 } else { 0.10 })
-                            };
-                            let fb = dc.CreateSolidColorBrush(&fill, None)?;
-                            dc.FillRoundedRectangle(&button_rr, &fb);
-                        } else if hov {
-                            let fill = if is_dark {
-                                color_rgba(0xff, 0xff, 0xff, 0.08)
-                            } else {
-                                color_rgba(0x00, 0x00, 0x00, 0.06)
-                            };
-                            let hb = dc.CreateSolidColorBrush(&fill, None)?;
-                            dc.FillRoundedRectangle(&button_rr, &hb);
-                        }
                         if i == 0 {
                             let oy = cy + 4.8;
                             let (a0, a1) = (
@@ -2966,81 +2977,21 @@ impl DcompEngine {
                             sink.Close()?;
                             dc.DrawGeometry(&path, &ib, 1.55, Some(&stroke));
                         }
-                        // Tiny power badge makes it obvious that each icon is its own toggle.
-                        let power_rgb = if active {
-                            if is_dark {
-                                (0xff, 0xff, 0xff)
-                            } else {
-                                (0x18, 0x18, 0x1b)
-                            }
+                        let chev_color = if chev_hover {
+                            pal.text_primary
                         } else {
                             pal.text_secondary
                         };
                         draw_glyph(
-                            "\u{E7E8}",
-                            rect(center + 7.0, cy + 6.0, center + 15.0, cy + 14.0),
-                            7.0,
-                            power_rgb,
-                            0.82,
+                            "\u{E76C}",
+                            rect(x0 + icon_w, cy - side, x1, cy + side),
+                            9.5,
+                            chev_color,
+                            0.92,
                         )?;
                     }
 
-                    let draw_picker = |center_x: f32,
-                                       width: f32,
-                                       glyph: &str,
-                                       hovered: bool|
-                     -> windows::core::Result<()> {
-                        let r = rect(
-                            center_x - width * 0.5,
-                            cy - side - 2.0,
-                            center_x + width * 0.5,
-                            cy + side + 2.0,
-                        );
-                        let rr = D2D1_ROUNDED_RECT {
-                            rect: r,
-                            radiusX: 7.0,
-                            radiusY: 7.0,
-                        };
-                        if hovered {
-                            let hb = dc.CreateSolidColorBrush(
-                                &if is_dark {
-                                    color_rgba(0xff, 0xff, 0xff, 0.14)
-                                } else {
-                                    color_rgba(0x00, 0x00, 0x00, 0.09)
-                                },
-                                None,
-                            )?;
-                            dc.FillRoundedRectangle(&rr, &hb);
-                        } else {
-                            dc.FillRoundedRectangle(&rr, &surf_sel_b);
-                        }
-                        draw_glyph(
-                            glyph,
-                            r,
-                            9.5,
-                            if hovered {
-                                pal.text_primary
-                            } else {
-                                pal.text_secondary
-                            },
-                            0.92,
-                        )?;
-                        Ok(())
-                    };
-                    draw_picker(
-                        start_x + icon_w + pair_gap + chevron_w * 0.5,
-                        chevron_w,
-                        "\u{E76C}",
-                        active_sub == Some(1),
-                    )?;
-                    draw_picker(
-                        start_x + pair_w + gap + icon_w + pair_gap + chevron_w * 0.5,
-                        chevron_w,
-                        "\u{E76C}",
-                        active_sub == Some(3),
-                    )?;
-
-                    let night_center = group_right + gap + night_w * 0.5;
+                    let night_center = start_x + split_w * 2.0 + gap + night_w * 0.5;
                     let hov = active_sub == Some(4);
                     let active = pills.get(2).is_some_and(|(_, active)| *active);
                     let r = night_w * 0.5;
@@ -3136,13 +3087,46 @@ impl DcompEngine {
                         dc.DrawGeometry(&path, &ib, 1.55, Some(&stroke));
                     }
 
-                    let night_right = group_right + gap + night_w;
-                    let up_center = night_right + gap + up_w * 0.5;
-                    draw_picker(
-                        up_center,
-                        up_w,
+                    let up_center = start_x + split_w * 2.0 + gap + night_w + gap + up_w * 0.5;
+                    let up_hover = active_sub == Some(5);
+                    if up_hover {
+                        let ub = dc.CreateSolidColorBrush(
+                            &if is_dark {
+                                color_rgba(0xff, 0xff, 0xff, 0.12)
+                            } else {
+                                color_rgba(0x00, 0x00, 0x00, 0.07)
+                            },
+                            None,
+                        )?;
+                        dc.FillRoundedRectangle(
+                            &D2D1_ROUNDED_RECT {
+                                rect: rect(
+                                    up_center - up_w * 0.5,
+                                    cy - side,
+                                    up_center + up_w * 0.5,
+                                    cy + side,
+                                ),
+                                radiusX: 10.0,
+                                radiusY: 10.0,
+                            },
+                            &ub,
+                        );
+                    }
+                    draw_glyph(
                         "\u{E70E}",
-                        active_sub == Some(5),
+                        rect(
+                            up_center - up_w * 0.5,
+                            cy - side,
+                            up_center + up_w * 0.5,
+                            cy + side,
+                        ),
+                        9.5,
+                        if up_hover {
+                            pal.text_primary
+                        } else {
+                            pal.text_secondary
+                        },
+                        0.92,
                     )?;
                 }
                 WidgetChipSpec::Prayer {

@@ -750,15 +750,15 @@ fn direct_clicks_open_flyout_for_all_flyout_widgets() {
     // must never mutate the machine they run on. Their hit-testing is covered by
     // `quick_settings_zone` in the layout tests.
     assert_eq!(
-        runtime.handle_direct_click("quicksettings", 45.0, 180.0, &mut settings),
+        runtime.handle_direct_click("quicksettings", 50.0, 196.0, &mut settings),
         DirectClickOutcome::OpenNetworkFlyout(crate::widgets::NetworkPickerFocus::Wifi)
     );
     assert_eq!(
-        runtime.handle_direct_click("quicksettings", 100.0, 180.0, &mut settings),
+        runtime.handle_direct_click("quicksettings", 108.0, 196.0, &mut settings),
         DirectClickOutcome::OpenNetworkFlyout(crate::widgets::NetworkPickerFocus::Bluetooth)
     );
     assert_eq!(
-        runtime.handle_direct_click("quicksettings", 175.0, 180.0, &mut settings),
+        runtime.handle_direct_click("quicksettings", 165.0, 196.0, &mut settings),
         DirectClickOutcome::OpenFlyout
     );
 }
