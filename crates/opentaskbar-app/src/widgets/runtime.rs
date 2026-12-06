@@ -589,7 +589,7 @@ impl WidgetRuntime {
                 mask |= bit;
             }
         }
-        // The seven provider chips share one grouped bit, so the per-provider lookups only run
+        // The provider chips share one grouped bit, so the per-provider lookups only run
         // when at least one provider is enabled.
         if telemetry::AI_PROVIDERS
             .iter()
@@ -855,6 +855,7 @@ impl WidgetRuntime {
         self.tick_timers(settings);
         let now = self.last_tick;
         self.sync_lazy_subsystems(settings);
+        super::developer::poll(settings, false);
 
         let need_media = settings.is_widget_enabled("media");
         let need_drives = settings.is_widget_enabled("storage");
