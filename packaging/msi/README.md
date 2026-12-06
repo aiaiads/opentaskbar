@@ -13,7 +13,8 @@ template. `cargo xtask gate msi` re-validates the finished package.
   administrator cannot turn this package into a per-machine installation.
 - **Major upgrades.** `AllowSameVersionUpgrades` is required because MSI ignores
   the fourth version field: `X.Y.Z.0` (dev) and `X.Y.Z.1` (stable) compare equal.
-  A newer dev or stable build still replaces the other.
+  Any dev or stable build with the same `X.Y.Z` replaces the other; the fourth
+  field does not order builds.
 - **File replacement on upgrades.** `REINSTALLMODE=amus` is set at execution
   time right after `FindRelatedProducts` (before `CostInitialize`), forcing the
   package's own files to be replaced even when MSI's file-version comparison
