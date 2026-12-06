@@ -1053,6 +1053,34 @@ impl DockState {
         centers
     }
 
+    pub(crate) fn scroll_slot_into_view(&mut self, idx: usize) {
+        let now = Instant::now();
+        let (pill_left, pill_top, pill_w, pill_h) = self.rest_pill_geometry_at(now);
+        let sm = self.scroll_metrics_for_pill_at(pill_left, pill_w, now);
+        let Some(cell) = self
+            .content_cells(&sm, pill_top, pill_h, now, true)
+            .into_iter()
+            .find(|cell| cell.item == layout::ContentItem::App(idx))
+        else {
+            return;
+        };
+        let next = layout::scroll_offset_for_visible_rect(
+            self.scroll_offset,
+            sm.max_scroll,
+            cell.rect.0,
+            cell.rect.2,
+            sm.vp_left,
+            sm.vp_right,
+        );
+        if (next - self.scroll_offset).abs() <= 0.5 {
+            return;
+        }
+        self.scroll_offset = next;
+        self.scroll_target = next;
+        self.scroll_pan = None;
+        self.hover_rest_sm = None;
+    }
+
     pub(crate) fn hit_scroll_button(&self, mx: f32, my: f32) -> Option<bool> {
         let (pill_left, pill_top, pill_w, pill_h) = self.live_pill_geometry();
         if my < pill_top || my > pill_top + pill_h {

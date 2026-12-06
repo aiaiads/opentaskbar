@@ -1510,6 +1510,46 @@ fn wheel_direction_and_step_match_reference() {
 }
 
 #[test]
+fn keyboard_scroll_reveals_the_focused_rect_and_clamps_to_the_range() {
+    assert_eq!(
+        scroll_offset_for_visible_rect(30.0, 100.0, 40.0, 60.0, 30.0, 70.0),
+        30.0
+    );
+    assert_eq!(
+        scroll_offset_for_visible_rect(30.0, 100.0, 20.0, 40.0, 30.0, 70.0),
+        20.0
+    );
+    assert_eq!(
+        scroll_offset_for_visible_rect(30.0, 100.0, 60.0, 90.0, 30.0, 70.0),
+        50.0
+    );
+    assert_eq!(
+        scroll_offset_for_visible_rect(5.0, 100.0, 20.0, 40.0, 30.0, 70.0),
+        0.0
+    );
+    assert_eq!(
+        scroll_offset_for_visible_rect(95.0, 100.0, 160.0, 180.0, 30.0, 70.0),
+        100.0
+    );
+}
+
+#[test]
+fn keyboard_scroll_keeps_the_current_offset_for_invalid_or_empty_geometry() {
+    assert_eq!(
+        scroll_offset_for_visible_rect(35.0, 100.0, f32::NAN, 50.0, 0.0, 80.0),
+        35.0
+    );
+    assert_eq!(
+        scroll_offset_for_visible_rect(35.0, 100.0, 20.0, 50.0, 80.0, 80.0),
+        35.0
+    );
+    assert_eq!(
+        scroll_offset_for_visible_rect(35.0, 0.0, 20.0, 50.0, 0.0, 80.0),
+        0.0
+    );
+}
+
+#[test]
 fn content_alignment_and_gesture_toggles_are_decided_by_policy() {
     assert_eq!(
         content_alignment_offset(500.0, 300.0, DockContentAlignment::Left),

@@ -1835,6 +1835,7 @@ impl DockState {
             return;
         };
         self.keyboard_idx = Some(idx);
+        self.scroll_slot_into_view(idx);
         // Resting center (P1-4): a shifted live center could land between two
         // rest cells and make keyboard focus skip an icon.
         self.begin_hover_session();
@@ -2048,6 +2049,7 @@ impl DockState {
                 let next = self.next_visual_app_index(reverse);
                 self.keyboard_idx = next;
                 if let Some(idx) = next {
+                    self.scroll_slot_into_view(idx);
                     self.begin_hover_session();
                     let mx = self.rest_slot_center_x(idx);
                     self.hover_mouse_x = Some(mx);

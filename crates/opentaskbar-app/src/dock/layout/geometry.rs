@@ -356,6 +356,46 @@ pub fn has_scroll_overflow(max_scroll: f32) -> bool {
     max_scroll > OVERFLOW_THRESHOLD_DIPS
 }
 
+/// Returns the scroll offset that reveals an item rect in a shared viewport.
+/// Item and viewport coordinates are measured at `current_offset`.
+pub fn scroll_offset_for_visible_rect(
+    current_offset: f32,
+    max_scroll: f32,
+    item_start: f32,
+    item_end: f32,
+    viewport_start: f32,
+    viewport_end: f32,
+) -> f32 {
+    let max_scroll = if max_scroll.is_finite() {
+        max_scroll.max(0.0)
+    } else {
+        0.0
+    };
+    let current_offset = if current_offset.is_finite() {
+        current_offset.clamp(0.0, max_scroll)
+    } else {
+        0.0
+    };
+    if !item_start.is_finite()
+        || !item_end.is_finite()
+        || !viewport_start.is_finite()
+        || !viewport_end.is_finite()
+        || item_end < item_start
+        || viewport_end <= viewport_start
+    {
+        return current_offset;
+    }
+
+    let offset_delta = if item_start < viewport_start {
+        item_start - viewport_start
+    } else if item_end > viewport_end {
+        item_end - viewport_end
+    } else {
+        0.0
+    };
+    (current_offset + offset_delta).clamp(0.0, max_scroll)
+}
+
 // `DockFisheyeLayout` constants.
 pub const SLOT_EXPANSION_FACTOR: f32 = 0.95;
 pub const MAX_LIFT_DIPS: f32 = 4.0;
