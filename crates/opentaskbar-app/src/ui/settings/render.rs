@@ -199,6 +199,9 @@ impl Render for SettingsView {
         self.sync_settings_glass(window);
         let t = UiTheme::for_settings_background(is_dark, self.settings.settings_background)
             .with_focus_visible(current_focus_modality(window, cx) == InputModality::Keyboard);
+        if self.getting_started.is_some() {
+            return self.render_getting_started(window, cx);
+        }
         // Outer chrome: 8 DIP rounded surface on Windows 11 (matching DWMWCP_ROUND and the
         // SpatialGlassHost clip), square on Windows 10. Exactly one crisp border: the glass
         // host's optical rim when it is active, otherwise a GPUI border on the root.
@@ -1022,6 +1025,7 @@ impl Render for SettingsView {
                 root.child(email_consent_overlay.unwrap())
             })
             .child(FocusModalityObserver)
+            .into_any_element()
     }
 }
 

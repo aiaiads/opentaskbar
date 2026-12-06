@@ -1381,6 +1381,7 @@ fn every_search_entry_maps_to_real_target_row() {
     let settings_src = concat!(
         include_str!("../src/ui/settings.rs"),
         include_str!("../src/ui/settings/backup.rs"),
+        include_str!("../src/ui/settings/getting_started.rs"),
         include_str!("../src/ui/settings/model.rs"),
         include_str!("../src/ui/settings/model/actions.rs"),
         include_str!("../src/ui/settings/model/fields.rs"),

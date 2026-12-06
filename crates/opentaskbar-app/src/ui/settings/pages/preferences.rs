@@ -384,6 +384,27 @@ impl SettingsView {
         let mut out = vec![
             section_card(
                 t,
+                loc::t("GettingStarted"),
+                vec![self.target_row_desc(
+                    "GettingStartedReplay",
+                    t,
+                    Some("\u{E9D9}"),
+                    loc::t("GettingStarted"),
+                    loc::t("GettingStartedDescription"),
+                    button(
+                        "btn-getting-started-replay",
+                        t,
+                        loc::t("GettingStartedReplay"),
+                        ButtonVariant::Secondary,
+                        cx.listener(|this, _, window, cx| {
+                            this.begin_getting_started(true, window, cx);
+                        }),
+                    ),
+                )],
+            )
+            .into_any_element(),
+            section_card(
+                t,
                 loc::t("Language"),
                 vec![self.target_row_desc(
                     "Language",

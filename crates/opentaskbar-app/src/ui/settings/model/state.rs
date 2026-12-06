@@ -41,12 +41,23 @@ fn write_settings_change(
 
 impl SettingsView {
     pub(crate) fn new(settings: DockSettings, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        Self::new_with_recovery(settings, None, window, cx)
+        Self::new_with_recovery(
+            settings,
+            None,
+            None,
+            size(px(WIN_W), px(WIN_H)),
+            size(px(GETTING_STARTED_W), px(GETTING_STARTED_H)),
+            window,
+            cx,
+        )
     }
 
     pub(crate) fn new_with_recovery(
         settings: DockSettings,
         settings_unreadable: Option<opentaskbar_core::settings::UnreadableSettings>,
+        tutorial_start: Option<GettingStartedSession>,
+        settings_window_size: gpui::Size<gpui::Pixels>,
+        getting_started_window_size: gpui::Size<gpui::Pixels>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -118,6 +129,14 @@ impl SettingsView {
         }
         let stock_market_secret_focus = cx.focus_handle();
         let github_activity_secret_focus = cx.focus_handle();
+        let tutorial_target_focus = cx.focus_handle();
+        let tutorial_practice_focus = cx.focus_handle();
+        let tutorial_skip_focus = cx.focus_handle();
+        let tutorial_back_focus = cx.focus_handle();
+        let tutorial_continue_focus = cx.focus_handle();
+        let tutorial_close_focus = cx.focus_handle();
+        let tutorial_keep_focus = cx.focus_handle();
+        let tutorial_confirm_skip_focus = cx.focus_handle();
         let email_credentials_present = widgets::telemetry::outlook_credentials_present();
         let email_client_id = settings.email_client_id();
         let (email_accounts, email_client_id_changed, email_status) = if email_client_id.is_empty()
@@ -155,12 +174,30 @@ impl SettingsView {
         let mut view = Self {
             widget_tree_open: true,
             widget_category: "All",
-            page: if deep_link_widget.is_some() {
+            page: if tutorial_start.is_some_and(|session| session.replay) {
+                SettingsPage::Preferences
+            } else if deep_link_widget.is_some() {
                 SettingsPage::Widgets
             } else {
                 SettingsPage::Dock
             },
             focus,
+            getting_started: tutorial_start,
+            getting_started_preview: tutorial_start
+                .map(|session| preview_for_step(session.step))
+                .unwrap_or_default(),
+            getting_started_skip_confirmation: false,
+            getting_started_drag_active: false,
+            tutorial_target_focus,
+            tutorial_practice_focus,
+            tutorial_skip_focus,
+            tutorial_back_focus,
+            tutorial_continue_focus,
+            tutorial_close_focus,
+            tutorial_keep_focus,
+            tutorial_confirm_skip_focus,
+            settings_window_size,
+            getting_started_window_size,
             search_text: String::new(),
             search_selection: 0..0,
             search_focus: cx.focus_handle(),
@@ -266,6 +303,9 @@ impl SettingsView {
             selected_display: None,
             island_drag_grab_offset: None,
         };
+        if tutorial_start.is_some() {
+            view.focus.focus(window);
+        }
         // Populate countries and the selected country's cities in the background; flags are
         // bundled, so the picker needs no network for images.
         view.refresh_weather_countries(cx);

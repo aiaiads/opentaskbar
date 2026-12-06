@@ -77,6 +77,7 @@ use crate::widgets::telemetry::AiAuthSource;
 use opentaskbar_core::civil_from_days;
 
 mod backup;
+mod getting_started;
 mod model;
 mod pages;
 mod render;
@@ -85,6 +86,7 @@ mod widget_cards;
 pub mod window_chrome;
 
 pub use self::backup::*;
+pub(crate) use self::getting_started::*;
 pub use self::model::*;
 pub use self::theme_editor::*;
 pub use self::widget_cards::*;
@@ -92,14 +94,34 @@ pub use self::widget_cards::*;
 /// Window options for the Settings dialog, kept as a function so the fixed-size/resize contract
 /// can be tested directly instead of by scanning this file's source text.
 fn settings_window_options(window_bounds: Option<WindowBounds>) -> WindowOptions {
+    settings_window_options_for(
+        window_bounds,
+        size(px(WIN_W), px(WIN_H)),
+        loc::t("SettingsTitle"),
+    )
+}
+
+fn getting_started_window_options(window_bounds: Option<WindowBounds>) -> WindowOptions {
+    settings_window_options_for(
+        window_bounds,
+        size(px(GETTING_STARTED_W), px(GETTING_STARTED_H)),
+        loc::t("GettingStarted"),
+    )
+}
+
+fn settings_window_options_for(
+    window_bounds: Option<WindowBounds>,
+    design_size: gpui::Size<gpui::Pixels>,
+    title: String,
+) -> WindowOptions {
     // Fixed dialog: min == initial size. The initial size may have been clamped below
-    // WIN_W×WIN_H to fit a small work area, so the minimum never exceeds it.
+    // the design size to fit a small work area, so the minimum never exceeds it.
     let min_size = match window_bounds {
         Some(WindowBounds::Windowed(bounds)) => size(
-            bounds.size.width.min(px(WIN_W)),
-            bounds.size.height.min(px(WIN_H)),
+            bounds.size.width.min(design_size.width),
+            bounds.size.height.min(design_size.height),
         ),
-        _ => size(px(WIN_W), px(WIN_H)),
+        _ => design_size,
     };
     WindowOptions {
         window_bounds,
@@ -111,7 +133,7 @@ fn settings_window_options(window_bounds: Option<WindowBounds>) -> WindowOptions
         // Resizing (edge/corner handle) stays off.
         is_resizable: false,
         titlebar: Some(TitlebarOptions {
-            title: Some(loc::t("SettingsTitle").into()),
+            title: Some(title.into()),
             appears_transparent: true,
             traffic_light_position: None,
         }),
@@ -128,8 +150,23 @@ pub fn run_settings_window() {
         return;
     };
     let startup = settings::load_with_recovery(&settings::settings_path());
-    let loaded = startup.settings;
+    let mut loaded = startup.settings;
     let settings_unreadable = startup.unreadable;
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let tutorial_start = getting_started_session_from_args(&arguments);
+    if let Some(session) = tutorial_start
+        && !session.replay
+        && settings_unreadable.is_none()
+    {
+        loaded.set_getting_started_state(
+            opentaskbar_core::settings::GettingStartedState::InProgress { step: session.step },
+        );
+        if let Err(error) = settings::save_to(&settings::settings_path(), &loaded) {
+            opentaskbar_core::log::error(format!(
+                "Could not persist Getting started progress: {error}"
+            ));
+        }
+    }
     opentaskbar_core::log::info("Settings: configuration loaded");
     Application::new()
         .with_assets(fonts::EmbeddedAssets)
@@ -146,31 +183,42 @@ pub fn run_settings_window() {
             let work = cx
                 .primary_display()
                 .and_then(|display| window_chrome::primary_work_area(display.bounds()));
-            let win_size = fit_settings_size(work.map(|w| w.size));
+            let settings_window_size = fit_settings_size(work.map(|w| w.size));
+            let getting_started_window_size = fit_getting_started_size(work.map(|w| w.size));
+            let win_size = if tutorial_start.is_some() {
+                getting_started_window_size
+            } else {
+                settings_window_size
+            };
             let bounds = match work {
                 Some(work) => Bounds::centered_at(work.center(), win_size),
                 None => Bounds::centered(None, win_size, cx),
             };
-            let opened = cx.open_window(
-                settings_window_options(Some(WindowBounds::Windowed(bounds))),
-                |window, cx| {
-                    let view = cx.new(|cx| {
-                        SettingsView::new_with_recovery(
-                            loaded.clone(),
-                            settings_unreadable,
-                            window,
-                            cx,
-                        )
-                    });
-                    let weak_view = view.downgrade();
-                    // Native close requests bypass the Settings caption button.
-                    window.on_window_should_close(cx, move |_, cx| {
-                        let _ = weak_view.update(cx, SettingsView::flush_pending_save);
-                        true
-                    });
-                    view
-                },
-            );
+            let window_options = if tutorial_start.is_some() {
+                getting_started_window_options(Some(WindowBounds::Windowed(bounds)))
+            } else {
+                settings_window_options(Some(WindowBounds::Windowed(bounds)))
+            };
+            let opened = cx.open_window(window_options, |window, cx| {
+                let view = cx.new(|cx| {
+                    SettingsView::new_with_recovery(
+                        loaded.clone(),
+                        settings_unreadable,
+                        tutorial_start,
+                        settings_window_size,
+                        getting_started_window_size,
+                        window,
+                        cx,
+                    )
+                });
+                let weak_view = view.downgrade();
+                // Native close requests bypass the Settings caption button.
+                window.on_window_should_close(cx, move |_, cx| {
+                    let _ = weak_view.update(cx, SettingsView::flush_pending_save);
+                    true
+                });
+                view
+            });
             match opened {
                 Ok(_) => {
                     opentaskbar_core::log::info("Settings: window created");
