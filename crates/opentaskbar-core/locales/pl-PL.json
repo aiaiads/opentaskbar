@@ -372,7 +372,7 @@
     "GettingStartedWelcomeHint": "Naciśnij Enter, aby rozpocząć",
     "GettingStartedWelcomePreviewContent": "Twoje aplikacje, widżety i szybkie sterowanie",
     "GettingStartedWorkWindow": "Okno robocze",
-"ReplaceWindowsTaskbar": "Zastąp pasek zadań systemu Windows",
+    "ReplaceWindowsTaskbar": "Zastąp pasek zadań systemu Windows",
     "TaskViewButtonColor": "Kolor ikony widoku zadań",
     "AnimMagnifySection": "Powiększenie po najechaniu",
     "AnimMagnifySize": "Rozmiar po powiększeniu",
@@ -1105,7 +1105,7 @@
     "DeveloperCountK": "{0} tys.",
     "DeveloperCountM": "{0} mln",
     "DeveloperCountB": "{0} mld",
-    "WidgetCategoryDeveloper": "Programowanie",
+    "WidgetCategoryDeveloper": "Deweloper",
     "WidgetDevGitHubActivity": "Wkład GitHub",
     "WidgetDevGitHubOverview": "Przegląd GitHub",
     "WidgetDevLeetCode": "Statystyki LeetCode",
@@ -1596,72 +1596,70 @@
     "GitStatusShowChangesDescription": "Wyświetlaj liczbę zmienionych plików w doku.",
     "GitStatusCommitSubject": "Opis ostatniego commita",
     "WidgetGitHubActivity": "Repozytorium GitHub",
-    "WidgetEmail": "E-mail"
-,
-    "WidgetEmailDescription": "Pokazuje liczbę nieprzeczytanych wiadomości w skrzynce odbiorczej Outlook."
-,
-    "EmailUnread": "Nieprzeczytane wiadomości"
-,
-    "EmailUnreadCount": "Nieprzeczytane: {0}"
-,
-    "EmailConnectedAccounts": "Połączone konta: {0}"
-,
-    "EmailClientId": "Identyfikator klienta Microsoft Entra"
-,
+    "WidgetEmail": "E-mail",
+    "WidgetEmailDescription": "Pokazuje liczbę nieprzeczytanych wiadomości w skrzynce odbiorczej Outlook.",
+    "EmailUnread": "Nieprzeczytane wiadomości",
+    "EmailUnreadCount": "Nieprzeczytane: {0}",
+    "EmailConnectedAccounts": "Połączone konta: {0}",
+    "EmailClientId": "Identyfikator klienta Microsoft Entra",
     "EmailClientIdDescription": "Zarejestruj klienta publicznego w Microsoft Entra, włącz przepływy dla urządzeń mobilnych i komputerów, dodaj http://localhost jako URI przekierowania, a następnie wpisz tutaj jego identyfikator GUID.",
-    "EmailClientIdConfigured": "Identyfikator klienta jest skonfigurowany."
-,
-    "EmailClientIdInvalid": "Wpisz prawidłowy identyfikator GUID klienta Microsoft Entra."
-,
-    "EmailClientIdMissing": "Skonfiguruj identyfikator klienta Microsoft Entra, aby połączyć konto."
-,
-    "EmailClientIdChanged": "Zapisane konta należą do innego identyfikatora klienta. Rozłącz je przed ponownym połączeniem."
-,
-    "EmailConnect": "Połącz konto"
-,
-    "EmailConnecting": "Łączenie z Outlook…"
-,
-    "EmailDisconnect": "Rozłącz konta"
-,
-    "EmailNotConnected": "Nie połączono żadnego konta Outlook."
-,
-    "EmailRefreshDescription": "Jak często aktualizować liczbę nieprzeczytanych w skrzynce odbiorczej."
-,
-    "EmailUnreadOnly": "Liczba nieprzeczytanych w skrzynce odbiorczej"
-,
-    "EmailUnreadOnlyDescription": "Outlook otrzymuje żądanie tylko o liczbę nieprzeczytanych w skrzynce odbiorczej."
-,
-    "EmailPreviewsUnavailable": "Podgląd wiadomości jest niedostępny"
-,
-    "EmailPreviewsUnavailableDescription": "Tematy, treść i podgląd wiadomości nigdy nie są pobierane ani wyświetlane."
-,
-    "EmailConsentTitle": "Kontynuować w Outlook?"
-,
+    "EmailClientIdConfigured": "Identyfikator klienta jest skonfigurowany.",
+    "EmailClientIdInvalid": "Wpisz prawidłowy identyfikator GUID klienta Microsoft Entra.",
+    "EmailClientIdMissing": "Skonfiguruj identyfikator klienta Microsoft Entra, aby połączyć konto.",
+    "EmailClientIdChanged": "Zapisane konta należą do innego identyfikatora klienta. Rozłącz je przed ponownym połączeniem.",
+    "EmailConnect": "Połącz konto",
+    "EmailConnecting": "Łączenie z Outlook…",
+    "EmailDisconnect": "Rozłącz konta",
+    "EmailNotConnected": "Nie połączono żadnego konta Outlook.",
+    "EmailRefreshDescription": "Jak często aktualizować liczbę nieprzeczytanych w skrzynce odbiorczej.",
+    "EmailUnreadOnly": "Liczba nieprzeczytanych w skrzynce odbiorczej",
+    "EmailUnreadOnlyDescription": "Outlook otrzymuje żądanie tylko o liczbę nieprzeczytanych w skrzynce odbiorczej.",
+    "EmailPreviewsUnavailable": "Podgląd wiadomości jest niedostępny",
+    "EmailPreviewsUnavailableDescription": "Tematy, treść i podgląd wiadomości nigdy nie są pobierane ani wyświetlane.",
+    "EmailConsentTitle": "Kontynuować w Outlook?",
     "EmailConsentBody": "OpenTaskbar prosi o User.Read, aby rozpoznać połączone konta, Mail.ReadBasic, aby odczytać liczbę nieprzeczytanych wiadomości, oraz offline_access, aby odświeżać połączenie. Pobiera tylko identyfikatory kont i liczbę nieprzeczytanych w skrzynce odbiorczej. Nie żąda list wiadomości ani nie wyświetla tematów, treści lub podglądu.",
-    "EmailConsentContinue": "Kontynuuj w Outlook"
-,
-    "EmailAvailable": "Outlook jest połączony."
-,
-    "EmailPartial": "Nie udało się zaktualizować niektórych połączonych kont."
-,
-    "EmailAuthenticationRequired": "Zaloguj się ponownie do Outlook."
-,
-    "EmailPermissionDenied": "Microsoft odmówił dostępu do liczby nieprzeczytanych w skrzynce odbiorczej."
-,
-    "EmailRateLimited": "Microsoft Graph ogranicza liczbę żądań. Dane zostaną odświeżone później."
-,
-    "EmailFailed": "Nie można pobrać liczby nieprzeczytanych wiadomości z Outlook."
-,
-    "EmailLoading": "Wczytywanie stanu konta Outlook."
-,
-    "EmailOpenInbox": "Otwórz skrzynkę odbiorczą Outlook"
-,
-    "EmailConfigureClientId": "Skonfiguruj identyfikator klienta"
-,
+    "EmailConsentContinue": "Kontynuuj w Outlook",
+    "EmailAvailable": "Outlook jest połączony.",
+    "EmailPartial": "Nie udało się zaktualizować niektórych połączonych kont.",
+    "EmailAuthenticationRequired": "Zaloguj się ponownie do Outlook.",
+    "EmailPermissionDenied": "Microsoft odmówił dostępu do liczby nieprzeczytanych w skrzynce odbiorczej.",
+    "EmailRateLimited": "Microsoft Graph ogranicza liczbę żądań. Dane zostaną odświeżone później.",
+    "EmailFailed": "Nie można pobrać liczby nieprzeczytanych wiadomości z Outlook.",
+    "EmailLoading": "Wczytywanie stanu konta Outlook.",
+    "EmailOpenInbox": "Otwórz skrzynkę odbiorczą Outlook",
+    "EmailConfigureClientId": "Skonfiguruj identyfikator klienta",
     "EmailOtherAccounts": "Pozostałe konta: {0}",
-    "EmailBrowserAuthSuccess": "Połączono z Outlook. Możesz zamknąć to okno."
-,
-    "EmailBrowserAuthFailure": "Nie udało się połączyć z Outlook. Wróć do OpenTaskbar i spróbuj ponownie."
+    "EmailBrowserAuthSuccess": "Połączono z Outlook. Możesz zamknąć to okno.",
+    "EmailBrowserAuthFailure": "Nie udało się połączyć z Outlook. Wróć do OpenTaskbar i spróbuj ponownie.",
+    "WidgetDevPlausible": "Analityka Plausible",
+    "WidgetDevPlausibleDescription": "Odwiedzający, odsłony i trend z 7 dni w Plausible.",
+    "WidgetDevDataFast": "Analityka DataFast",
+    "WidgetDevDataFastDescription": "Odwiedzający, zmiana procentowa i podsumowanie dzienne z 14 dni w DataFast.",
+    "WidgetDevDub": "Analityka linków Dub",
+    "WidgetDevDubDescription": "Kliknięcia krótkich linków, trend procentowy i rozkład dzienny z 7 dni w Dub.",
+    "AnalyticsVisitors": "Odwiedzający",
+    "AnalyticsPageviews": "Odsłony",
+    "AnalyticsClicks": "Kliknięcia linków",
+    "AnalyticsTrend": "Trend względem poprzedniego okresu",
+    "AnalyticsDailyBreakdown": "Rozkład dzienny",
+    "AnalyticsDailyAverage": "Średnia dzienna",
+    "AnalyticsPeakDay": "Szczytowy dzień",
+    "AnalyticsPeriod7d": "7 dni",
+    "AnalyticsPeriod14d": "14 dni",
+    "AnalyticsSiteDomainLabel": "Domena witryny",
+    "AnalyticsSiteDomainHint": "np. example.org",
+    "AnalyticsSiteDomainDesc": "Identyfikator witryny Plausible (domena), zapisywany lokalnie bez danych poufnych.",
+    "AnalyticsApiKeyLabel": "Klucz API",
+    "AnalyticsApiKeySaved": "Klucz API zapisany (DPAPI)",
+    "AnalyticsApiKeyMissing": "Wymagany klucz API",
+    "AnalyticsSiteMissing": "Wymagana domena witryny",
+    "AnalyticsConfigureHint": "Dodaj klucz API w Ustawieniach, aby pobierać statystyki.",
+    "AnalyticsStatusConnected": "Połączono",
+    "AnalyticsStatusUnauthorized": "Nieprawidłowy klucz API (401)",
+    "AnalyticsStatusRateLimited": "Przekroczono limit zapytań (429), ponowienie później",
+    "AnalyticsStatusUnavailable": "Statystyki niedostępne",
+    "AnalyticsTestConnection": "Testuj połączenie",
+    "AnalyticsErrorSaveKey": "Nie udało się zapisać klucza API."
   },
   "common": {
     "SearchButtonColor": "Kolor ikony wyszukiwania",

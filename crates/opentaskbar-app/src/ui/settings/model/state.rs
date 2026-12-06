@@ -211,6 +211,12 @@ impl SettingsView {
                 ),
             }
         };
+        let mut analytics_secret_focus = HashMap::new();
+        for meta in widgets::telemetry::ANALYTICS_PROVIDERS {
+            analytics_secret_focus.insert(meta.id, cx.focus_handle());
+        }
+        let initial_plausible_site_id = settings.plausible_site_id.clone();
+        let initial_plausible_site_id_len = initial_plausible_site_id.encode_utf16().count();
         let initial_theme_name = if !settings.theme_pack.trim().is_empty()
             && !theme_packs::is_built_in(&settings.theme_pack)
         {
@@ -291,6 +297,15 @@ impl SettingsView {
             stock_market_symbol_status: None,
             ai_test_status: HashMap::new(),
             ai_testing: HashSet::new(),
+            analytics_secret_buffers: HashMap::new(),
+            analytics_secret_selections: HashMap::new(),
+            analytics_secret_focus,
+            analytics_test_status: HashMap::new(),
+            analytics_testing: HashSet::new(),
+            plausible_site_id_buf: initial_plausible_site_id,
+            plausible_site_id_selection: initial_plausible_site_id_len
+                ..initial_plausible_site_id_len,
+            plausible_site_id_focus: cx.focus_handle(),
             ai_revealed_emails: HashSet::new(),
             ai_identity_cache: HashMap::new(),
             ai_auth_probe_cache: widgets::telemetry::AI_PROVIDERS
@@ -509,6 +524,9 @@ impl SettingsView {
         if self.custom_theme_name_focus.is_focused(window) {
             return ActiveTextField::CustomThemeName;
         }
+        if self.plausible_site_id_focus.is_focused(window) {
+            return ActiveTextField::PlausibleSiteId;
+        }
         for (&provider_id, handle) in &self.widget_input_focus {
             if handle.is_focused(window) {
                 return ActiveTextField::WidgetInput(provider_id);
@@ -519,6 +537,11 @@ impl SettingsView {
         }
         if self.github_activity_secret_focus.is_focused(window) {
             return ActiveTextField::GitHubActivitySecret;
+        }
+        for (&provider_id, handle) in &self.analytics_secret_focus {
+            if handle.is_focused(window) {
+                return ActiveTextField::AnalyticsSecret(provider_id);
+            }
         }
         ActiveTextField::Search
     }
@@ -559,6 +582,24 @@ impl SettingsView {
                 .map_or(("", 0..0), |edit| {
                     (edit.value.as_str(), edit.selection.clone())
                 }),
+            ActiveTextField::AnalyticsSecret(pid) => {
+                let text = self
+                    .analytics_secret_buffers
+                    .get(pid)
+                    .map(String::as_str)
+                    .unwrap_or("");
+                let len = text.encode_utf16().count();
+                let sel = self
+                    .analytics_secret_selections
+                    .get(pid)
+                    .cloned()
+                    .unwrap_or(len..len);
+                (text, sel)
+            }
+            ActiveTextField::PlausibleSiteId => (
+                self.plausible_site_id_buf.as_str(),
+                self.plausible_site_id_selection.clone(),
+            ),
         }
     }
 
@@ -614,6 +655,19 @@ impl SettingsView {
                 &mut self.github_activity_secret_selection,
             ),
             ActiveTextField::Stepper(_) => return,
+            ActiveTextField::AnalyticsSecret(pid) => {
+                let buf = self.analytics_secret_buffers.entry(pid).or_default();
+                let len = buf.encode_utf16().count();
+                let sel = self
+                    .analytics_secret_selections
+                    .entry(pid)
+                    .or_insert(len..len);
+                (buf, sel)
+            }
+            ActiveTextField::PlausibleSiteId => (
+                &mut self.plausible_site_id_buf,
+                &mut self.plausible_site_id_selection,
+            ),
         };
         let len = buf.encode_utf16().count();
         let start = range.start.min(len);
@@ -740,6 +794,12 @@ impl SettingsView {
                     }
                     ActiveTextField::GitHubActivitySecret => {
                         self.github_activity_secret_selection = 0..len;
+                    }
+                    ActiveTextField::AnalyticsSecret(pid) => {
+                        self.analytics_secret_selections.insert(pid, 0..len);
+                    }
+                    ActiveTextField::PlausibleSiteId => {
+                        self.plausible_site_id_selection = 0..len;
                     }
                 }
                 cx.notify();

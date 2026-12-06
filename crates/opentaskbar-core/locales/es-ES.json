@@ -372,7 +372,7 @@
     "GettingStartedWelcomeHint": "Pulsa Intro para empezar",
     "GettingStartedWelcomePreviewContent": "Tus aplicaciones, widgets y controles rápidos",
     "GettingStartedWorkWindow": "Ventana de trabajo",
-"ReplaceWindowsTaskbar": "Reemplazar la barra de tareas de Windows",
+    "ReplaceWindowsTaskbar": "Reemplazar la barra de tareas de Windows",
     "TaskViewButtonColor": "Color del icono de Vista de tareas",
     "AnimMagnifySection": "Ampliación al pasar el cursor",
     "AnimMagnifySize": "Tamaño ampliado",
@@ -1596,72 +1596,70 @@
     "GitStatusShowChangesDescription": "Incluye el número de archivos modificados en el dock.",
     "GitStatusCommitSubject": "Mensaje del último commit",
     "WidgetGitHubActivity": "Repositorio de GitHub",
-    "WidgetEmail": "Correo electrónico"
-,
-    "WidgetEmailDescription": "Muestra el recuento de mensajes sin leer de la bandeja de entrada de Outlook."
-,
-    "EmailUnread": "Mensajes sin leer"
-,
-    "EmailUnreadCount": "Sin leer: {0}"
-,
-    "EmailConnectedAccounts": "Cuentas conectadas: {0}"
-,
-    "EmailClientId": "Id. de cliente de Microsoft Entra"
-,
+    "WidgetEmail": "Correo electrónico",
+    "WidgetEmailDescription": "Muestra el recuento de mensajes sin leer de la bandeja de entrada de Outlook.",
+    "EmailUnread": "Mensajes sin leer",
+    "EmailUnreadCount": "Sin leer: {0}",
+    "EmailConnectedAccounts": "Cuentas conectadas: {0}",
+    "EmailClientId": "Id. de cliente de Microsoft Entra",
     "EmailClientIdDescription": "Registra un cliente público en Microsoft Entra, habilita los flujos para móviles y equipos de escritorio, añade http://localhost como URI de redirección e introduce aquí su GUID.",
-    "EmailClientIdConfigured": "El id. de cliente está configurado."
-,
-    "EmailClientIdInvalid": "Introduce un GUID válido para el id. de cliente de Microsoft Entra."
-,
-    "EmailClientIdMissing": "Configura el id. de cliente de Microsoft Entra para conectar una cuenta."
-,
-    "EmailClientIdChanged": "Las cuentas guardadas pertenecen a otro id. de cliente. Desconéctalas antes de volver a conectarlas."
-,
-    "EmailConnect": "Conectar cuenta"
-,
-    "EmailConnecting": "Conectando con Outlook…"
-,
-    "EmailDisconnect": "Desconectar cuentas"
-,
-    "EmailNotConnected": "No hay ninguna cuenta de Outlook conectada."
-,
-    "EmailRefreshDescription": "Cada cuánto se actualiza el recuento de mensajes sin leer de la bandeja de entrada."
-,
-    "EmailUnreadOnly": "Recuento de mensajes sin leer"
-,
-    "EmailUnreadOnlyDescription": "Solo se solicita a Outlook el recuento de mensajes sin leer de la bandeja de entrada."
-,
-    "EmailPreviewsUnavailable": "Vistas previas no disponibles"
-,
-    "EmailPreviewsUnavailableDescription": "Nunca se solicitan ni se muestran los asuntos, los cuerpos ni las vistas previas de los mensajes."
-,
-    "EmailConsentTitle": "¿Continuar a Outlook?"
-,
+    "EmailClientIdConfigured": "El id. de cliente está configurado.",
+    "EmailClientIdInvalid": "Introduce un GUID válido para el id. de cliente de Microsoft Entra.",
+    "EmailClientIdMissing": "Configura el id. de cliente de Microsoft Entra para conectar una cuenta.",
+    "EmailClientIdChanged": "Las cuentas guardadas pertenecen a otro id. de cliente. Desconéctalas antes de volver a conectarlas.",
+    "EmailConnect": "Conectar cuenta",
+    "EmailConnecting": "Conectando con Outlook…",
+    "EmailDisconnect": "Desconectar cuentas",
+    "EmailNotConnected": "No hay ninguna cuenta de Outlook conectada.",
+    "EmailRefreshDescription": "Cada cuánto se actualiza el recuento de mensajes sin leer de la bandeja de entrada.",
+    "EmailUnreadOnly": "Recuento de mensajes sin leer",
+    "EmailUnreadOnlyDescription": "Solo se solicita a Outlook el recuento de mensajes sin leer de la bandeja de entrada.",
+    "EmailPreviewsUnavailable": "Vistas previas no disponibles",
+    "EmailPreviewsUnavailableDescription": "Nunca se solicitan ni se muestran los asuntos, los cuerpos ni las vistas previas de los mensajes.",
+    "EmailConsentTitle": "¿Continuar a Outlook?",
     "EmailConsentBody": "OpenTaskbar solicita User.Read para identificar las cuentas conectadas, Mail.ReadBasic para leer el recuento de mensajes sin leer y offline_access para mantener actualizada la conexión. Solo obtiene los identificadores de cuenta y el recuento de mensajes sin leer de la bandeja de entrada. Nunca solicita listas de mensajes ni muestra asuntos, cuerpos o vistas previas.",
-    "EmailConsentContinue": "Continuar a Outlook"
-,
-    "EmailAvailable": "Outlook está conectado."
-,
-    "EmailPartial": "No se pudieron actualizar algunas cuentas conectadas."
-,
-    "EmailAuthenticationRequired": "Vuelve a iniciar sesión en Outlook."
-,
-    "EmailPermissionDenied": "Microsoft denegó el acceso al recuento de mensajes sin leer de la bandeja de entrada."
-,
-    "EmailRateLimited": "Microsoft Graph tiene un límite de solicitudes. Los datos se actualizarán más tarde."
-,
-    "EmailFailed": "No se pudo cargar el recuento de mensajes sin leer de Outlook."
-,
-    "EmailLoading": "Cargando el estado de la cuenta de Outlook."
-,
-    "EmailOpenInbox": "Abrir bandeja de entrada de Outlook"
-,
-    "EmailConfigureClientId": "Configurar id. de cliente"
-,
+    "EmailConsentContinue": "Continuar a Outlook",
+    "EmailAvailable": "Outlook está conectado.",
+    "EmailPartial": "No se pudieron actualizar algunas cuentas conectadas.",
+    "EmailAuthenticationRequired": "Vuelve a iniciar sesión en Outlook.",
+    "EmailPermissionDenied": "Microsoft denegó el acceso al recuento de mensajes sin leer de la bandeja de entrada.",
+    "EmailRateLimited": "Microsoft Graph tiene un límite de solicitudes. Los datos se actualizarán más tarde.",
+    "EmailFailed": "No se pudo cargar el recuento de mensajes sin leer de Outlook.",
+    "EmailLoading": "Cargando el estado de la cuenta de Outlook.",
+    "EmailOpenInbox": "Abrir bandeja de entrada de Outlook",
+    "EmailConfigureClientId": "Configurar id. de cliente",
     "EmailOtherAccounts": "Otras cuentas: {0}",
-    "EmailBrowserAuthSuccess": "Outlook está conectado. Puedes cerrar esta ventana."
-,
-    "EmailBrowserAuthFailure": "No se pudo conectar Outlook. Vuelve a OpenTaskbar e inténtalo de nuevo."
+    "EmailBrowserAuthSuccess": "Outlook está conectado. Puedes cerrar esta ventana.",
+    "EmailBrowserAuthFailure": "No se pudo conectar Outlook. Vuelve a OpenTaskbar e inténtalo de nuevo.",
+    "WidgetDevPlausible": "Analítica de Plausible",
+    "WidgetDevPlausibleDescription": "Visitantes, páginas vistas y tendencia de 7 días desde Plausible.",
+    "WidgetDevDataFast": "Analítica de DataFast",
+    "WidgetDevDataFastDescription": "Visitantes, porcentaje de tendencia y resumen diario de 14 días desde DataFast.",
+    "WidgetDevDub": "Analítica de enlaces Dub",
+    "WidgetDevDubDescription": "Clics en enlaces cortos, tendencia y desglose diario de 7 días desde Dub.",
+    "AnalyticsVisitors": "Visitantes",
+    "AnalyticsPageviews": "Páginas vistas",
+    "AnalyticsClicks": "Clics en enlaces",
+    "AnalyticsTrend": "Tendencia frente al periodo anterior",
+    "AnalyticsDailyBreakdown": "Desglose diario",
+    "AnalyticsDailyAverage": "Promedio diario",
+    "AnalyticsPeakDay": "Día pico",
+    "AnalyticsPeriod7d": "7 días",
+    "AnalyticsPeriod14d": "14 días",
+    "AnalyticsSiteDomainLabel": "Dominio del sitio",
+    "AnalyticsSiteDomainHint": "p. ej., example.org",
+    "AnalyticsSiteDomainDesc": "ID del sitio de Plausible (nombre de dominio), guardado localmente sin secretos.",
+    "AnalyticsApiKeyLabel": "Clave de API",
+    "AnalyticsApiKeySaved": "Clave de API guardada (DPAPI)",
+    "AnalyticsApiKeyMissing": "Se requiere clave de API",
+    "AnalyticsSiteMissing": "Se requiere dominio del sitio",
+    "AnalyticsConfigureHint": "Agrega tu clave de API en Configuración para consultar la analítica.",
+    "AnalyticsStatusConnected": "Conectado",
+    "AnalyticsStatusUnauthorized": "Clave de API no válida (401)",
+    "AnalyticsStatusRateLimited": "Límite de solicitudes alcanzado (429), reintentando más tarde",
+    "AnalyticsStatusUnavailable": "Analítica no disponible",
+    "AnalyticsTestConnection": "Probar conexión",
+    "AnalyticsErrorSaveKey": "No se pudo guardar la clave de API."
   },
   "common": {
     "SearchButtonColor": "Color del icono de búsqueda",

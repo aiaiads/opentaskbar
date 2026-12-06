@@ -1391,6 +1391,7 @@ fn every_search_entry_maps_to_real_target_row() {
         include_str!("../src/ui/settings/theme_editor.rs"),
         include_str!("../src/ui/settings/widget_cards.rs"),
         include_str!("../src/ui/settings/widget_cards/ai_drawer.rs"),
+        include_str!("../src/ui/settings/widget_cards/analytics_drawer.rs"),
         include_str!("../src/ui/settings/widget_cards/card.rs"),
         include_str!("../src/ui/settings/widget_cards/developer_drawer.rs"),
         include_str!("../src/ui/settings/widget_cards/drawer.rs"),

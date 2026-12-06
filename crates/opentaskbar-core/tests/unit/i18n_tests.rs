@@ -267,6 +267,18 @@ fn contract_keys_resolve_in_every_catalog() {
         "CryptoFailed",
         "CryptoStale",
         "CryptoAssetUnavailable",
+        // Developer analytics widgets (Plausible, DataFast, Dub).
+        "WidgetCategoryDeveloper",
+        "WidgetDevPlausible",
+        "WidgetDevDataFast",
+        "WidgetDevDub",
+        "AnalyticsVisitors",
+        "AnalyticsPageviews",
+        "AnalyticsClicks",
+        "AnalyticsTrend",
+        "AnalyticsDailyBreakdown",
+        "AnalyticsApiKeyLabel",
+        "AnalyticsSiteDomainLabel",
     ];
     for (tag, _) in LANGUAGES {
         for key in NEW_KEYS {

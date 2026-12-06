@@ -157,6 +157,9 @@ impl SettingsView {
             id if let Some(widget) = widgets::telemetry::DeveloperWidget::from_id(id) => {
                 self.render_developer_drawer(widget, t, window, cx)
             }
+            "dev_plausible" | "dev_datafast" | "dev_dub" => {
+                self.render_analytics_provider_drawer(wid, t, window, cx)
+            }
             "prayer" => self.render_prayer_picker(t, cx),
             "email" => self.render_email_drawer(t, window, cx),
             "clock" => vec![

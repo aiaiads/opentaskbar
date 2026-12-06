@@ -372,7 +372,7 @@
     "GettingStartedWelcomeHint": "Eingabetaste zum Starten",
     "GettingStartedWelcomePreviewContent": "Deine Apps, Widgets und Schnellsteuerungen",
     "GettingStartedWorkWindow": "Arbeitsfenster",
-"ReplaceWindowsTaskbar": "Windows-Taskleiste ersetzen",
+    "ReplaceWindowsTaskbar": "Windows-Taskleiste ersetzen",
     "TaskViewButtonColor": "Farbe des Taskansicht-Symbols",
     "AnimMagnifySection": "Vergrößerung beim Zeigen",
     "AnimMagnifySize": "Vergrößerte Größe",
@@ -1105,7 +1105,7 @@
     "DeveloperCountK": "{0} Tsd.",
     "DeveloperCountM": "{0} Mio.",
     "DeveloperCountB": "{0} Mrd.",
-    "WidgetCategoryDeveloper": "Entwicklung",
+    "WidgetCategoryDeveloper": "Entwickler",
     "WidgetDevGitHubActivity": "GitHub-Beiträge",
     "WidgetDevGitHubOverview": "GitHub-Übersicht",
     "WidgetDevLeetCode": "LeetCode-Statistik",
@@ -1596,72 +1596,70 @@
     "GitStatusShowChangesDescription": "Anzahl geänderter Dateien im Dock anzeigen.",
     "GitStatusCommitSubject": "Nachricht des letzten Commits",
     "WidgetGitHubActivity": "GitHub-Repository",
-    "WidgetEmail": "E-Mail"
-,
-    "WidgetEmailDescription": "Zeigt die Anzahl ungelesener Outlook-Nachrichten im Posteingang."
-,
-    "EmailUnread": "Ungelesene Nachrichten"
-,
-    "EmailUnreadCount": "Ungelesen: {0}"
-,
-    "EmailConnectedAccounts": "Verbundene Konten: {0}"
-,
-    "EmailClientId": "Microsoft Entra-Client-ID"
-,
+    "WidgetEmail": "E-Mail",
+    "WidgetEmailDescription": "Zeigt die Anzahl ungelesener Outlook-Nachrichten im Posteingang.",
+    "EmailUnread": "Ungelesene Nachrichten",
+    "EmailUnreadCount": "Ungelesen: {0}",
+    "EmailConnectedAccounts": "Verbundene Konten: {0}",
+    "EmailClientId": "Microsoft Entra-Client-ID",
     "EmailClientIdDescription": "Registrieren Sie in Microsoft Entra einen öffentlichen Client, aktivieren Sie mobile und Desktopabläufe, fügen Sie http://localhost als Umleitungs-URI hinzu und geben Sie hier seine GUID ein.",
-    "EmailClientIdConfigured": "Die Client-ID ist eingerichtet."
-,
-    "EmailClientIdInvalid": "Geben Sie eine gültige GUID für die Microsoft Entra-Client-ID ein."
-,
-    "EmailClientIdMissing": "Richten Sie die Microsoft Entra-Client-ID ein, um ein Konto zu verbinden."
-,
-    "EmailClientIdChanged": "Die gespeicherten Konten gehören zu einer anderen Client-ID. Trennen Sie sie, bevor Sie sie erneut verbinden."
-,
-    "EmailConnect": "Konto verbinden"
-,
-    "EmailConnecting": "Verbindung zu Outlook wird hergestellt…"
-,
-    "EmailDisconnect": "Konten trennen"
-,
-    "EmailNotConnected": "Kein Outlook-Konto verbunden."
-,
-    "EmailRefreshDescription": "Wie oft die Anzahl ungelesener Elemente im Posteingang aktualisiert wird."
-,
-    "EmailUnreadOnly": "Ungelesene Elemente im Posteingang"
-,
-    "EmailUnreadOnlyDescription": "Von Outlook wird nur die Anzahl ungelesener Elemente im Posteingang angefordert."
-,
-    "EmailPreviewsUnavailable": "Nachrichtenvorschauen nicht verfügbar"
-,
-    "EmailPreviewsUnavailableDescription": "Betreffzeilen, Nachrichtentexte und Vorschauen werden weder angefordert noch angezeigt."
-,
-    "EmailConsentTitle": "Weiter zu Outlook?"
-,
+    "EmailClientIdConfigured": "Die Client-ID ist eingerichtet.",
+    "EmailClientIdInvalid": "Geben Sie eine gültige GUID für die Microsoft Entra-Client-ID ein.",
+    "EmailClientIdMissing": "Richten Sie die Microsoft Entra-Client-ID ein, um ein Konto zu verbinden.",
+    "EmailClientIdChanged": "Die gespeicherten Konten gehören zu einer anderen Client-ID. Trennen Sie sie, bevor Sie sie erneut verbinden.",
+    "EmailConnect": "Konto verbinden",
+    "EmailConnecting": "Verbindung zu Outlook wird hergestellt…",
+    "EmailDisconnect": "Konten trennen",
+    "EmailNotConnected": "Kein Outlook-Konto verbunden.",
+    "EmailRefreshDescription": "Wie oft die Anzahl ungelesener Elemente im Posteingang aktualisiert wird.",
+    "EmailUnreadOnly": "Ungelesene Elemente im Posteingang",
+    "EmailUnreadOnlyDescription": "Von Outlook wird nur die Anzahl ungelesener Elemente im Posteingang angefordert.",
+    "EmailPreviewsUnavailable": "Nachrichtenvorschauen nicht verfügbar",
+    "EmailPreviewsUnavailableDescription": "Betreffzeilen, Nachrichtentexte und Vorschauen werden weder angefordert noch angezeigt.",
+    "EmailConsentTitle": "Weiter zu Outlook?",
     "EmailConsentBody": "OpenTaskbar fordert User.Read an, um verbundene Konten zu erkennen, Mail.ReadBasic, um die Anzahl ungelesener Posteingangselemente abzurufen, und offline_access, um die Verbindung zu erneuern. Es ruft nur Konto-IDs und die Anzahl ungelesener Elemente im Posteingang ab. Nachrichtenlisten, Betreffzeilen, Nachrichtentexte und Vorschauen werden nie angefordert oder angezeigt.",
-    "EmailConsentContinue": "Weiter zu Outlook"
-,
-    "EmailAvailable": "Outlook ist verbunden."
-,
-    "EmailPartial": "Einige verbundene Konten konnten nicht aktualisiert werden."
-,
-    "EmailAuthenticationRequired": "Melden Sie sich erneut bei Outlook an."
-,
-    "EmailPermissionDenied": "Microsoft hat den Zugriff auf die Anzahl ungelesener Posteingangselemente verweigert."
-,
-    "EmailRateLimited": "Microsoft Graph ist ausgelastet. Die Daten werden später aktualisiert."
-,
-    "EmailFailed": "Outlook-Nachrichten konnten nicht geladen werden."
-,
-    "EmailLoading": "Outlook-Kontostatus wird geladen."
-,
-    "EmailOpenInbox": "Outlook-Posteingang öffnen"
-,
-    "EmailConfigureClientId": "Client-ID einrichten"
-,
+    "EmailConsentContinue": "Weiter zu Outlook",
+    "EmailAvailable": "Outlook ist verbunden.",
+    "EmailPartial": "Einige verbundene Konten konnten nicht aktualisiert werden.",
+    "EmailAuthenticationRequired": "Melden Sie sich erneut bei Outlook an.",
+    "EmailPermissionDenied": "Microsoft hat den Zugriff auf die Anzahl ungelesener Posteingangselemente verweigert.",
+    "EmailRateLimited": "Microsoft Graph ist ausgelastet. Die Daten werden später aktualisiert.",
+    "EmailFailed": "Outlook-Nachrichten konnten nicht geladen werden.",
+    "EmailLoading": "Outlook-Kontostatus wird geladen.",
+    "EmailOpenInbox": "Outlook-Posteingang öffnen",
+    "EmailConfigureClientId": "Client-ID einrichten",
     "EmailOtherAccounts": "Weitere Konten: {0}",
-    "EmailBrowserAuthSuccess": "Outlook ist verbunden. Sie können dieses Fenster schließen."
-,
-    "EmailBrowserAuthFailure": "Outlook konnte nicht verbunden werden. Kehren Sie zu OpenTaskbar zurück und versuchen Sie es erneut."
+    "EmailBrowserAuthSuccess": "Outlook ist verbunden. Sie können dieses Fenster schließen.",
+    "EmailBrowserAuthFailure": "Outlook konnte nicht verbunden werden. Kehren Sie zu OpenTaskbar zurück und versuchen Sie es erneut.",
+    "WidgetDevPlausible": "Plausible-Analysen",
+    "WidgetDevPlausibleDescription": "Besucher, Seitenaufrufe und Trend der letzten 7 Tage aus Plausible.",
+    "WidgetDevDataFast": "DataFast-Analysen",
+    "WidgetDevDataFastDescription": "Besucher, prozentualer Trend und Tagesübersicht der letzten 14 Tage aus DataFast.",
+    "WidgetDevDub": "Dub-Linkanalysen",
+    "WidgetDevDubDescription": "Link-Klicks, prozentualer Trend und Tagesaufteilung der letzten 7 Tage aus Dub.",
+    "AnalyticsVisitors": "Besucher",
+    "AnalyticsPageviews": "Seitenaufrufe",
+    "AnalyticsClicks": "Link-Klicks",
+    "AnalyticsTrend": "Trend zum Vorzeitraum",
+    "AnalyticsDailyBreakdown": "Tagesaufteilung",
+    "AnalyticsDailyAverage": "Tagesdurchschnitt",
+    "AnalyticsPeakDay": "Spitzentag",
+    "AnalyticsPeriod7d": "7 Tage",
+    "AnalyticsPeriod14d": "14 Tage",
+    "AnalyticsSiteDomainLabel": "Website-Domain",
+    "AnalyticsSiteDomainHint": "z. B. example.org",
+    "AnalyticsSiteDomainDesc": "Plausible-Site-ID (Domainname), lokal ohne Geheimnisse gespeichert.",
+    "AnalyticsApiKeyLabel": "API-Schlüssel",
+    "AnalyticsApiKeySaved": "API-Schlüssel gespeichert (DPAPI)",
+    "AnalyticsApiKeyMissing": "API-Schlüssel erforderlich",
+    "AnalyticsSiteMissing": "Website-Domain erforderlich",
+    "AnalyticsConfigureHint": "API-Schlüssel in den Einstellungen hinzufügen, um Analysen abzurufen.",
+    "AnalyticsStatusConnected": "Verbunden",
+    "AnalyticsStatusUnauthorized": "Ungültiger API-Schlüssel (401)",
+    "AnalyticsStatusRateLimited": "Ratenlimit erreicht (429), neuer Versuch später",
+    "AnalyticsStatusUnavailable": "Analysen nicht verfügbar",
+    "AnalyticsTestConnection": "Verbindung testen",
+    "AnalyticsErrorSaveKey": "API-Schlüssel konnte nicht gespeichert werden."
   },
   "common": {
     "SearchButtonColor": "Farbe des Suchsymbols",

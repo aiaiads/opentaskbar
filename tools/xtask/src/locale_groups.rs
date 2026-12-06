@@ -93,6 +93,7 @@ const RULES: &[(&str, &[&str])] = &[
             "TodoDeleteConfirm",
             "FileDrop",
             "Developer",
+            "Analytics",
         ],
     ),
     (
@@ -187,6 +188,8 @@ mod tests {
         assert_eq!(path_for("LocalWidgetRetry"), "widgets.LocalWidgetRetry");
         assert_eq!(path_for("EmailConsentTitle"), "widgets.EmailConsentTitle");
         assert_eq!(category_for("DeveloperConfigure"), "widgets");
+        assert_eq!(category_for("AnalyticsVisitors"), "widgets");
+        assert_eq!(path_for("AnalyticsTrend"), "widgets.AnalyticsTrend");
         assert_eq!(category_for("MiddleClickClose"), "dock");
         assert_eq!(category_for("ThemeFieldName"), "themes");
         assert_eq!(category_for("CompletelyUnknown"), "other");

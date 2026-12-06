@@ -111,6 +111,18 @@ const FEATURE_KEYS: &[&str] = &[
     "CryptoFailed",
     "CryptoStale",
     "CryptoAssetUnavailable",
+    // Developer analytics widgets (Plausible, DataFast, Dub).
+    "WidgetCategoryDeveloper",
+    "WidgetDevPlausible",
+    "WidgetDevDataFast",
+    "WidgetDevDub",
+    "AnalyticsVisitors",
+    "AnalyticsPageviews",
+    "AnalyticsClicks",
+    "AnalyticsTrend",
+    "AnalyticsDailyBreakdown",
+    "AnalyticsApiKeyLabel",
+    "AnalyticsSiteDomainLabel",
 ];
 
 #[test]

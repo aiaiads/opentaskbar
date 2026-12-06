@@ -372,7 +372,7 @@
     "GettingStartedWelcomeHint": "Нажмите Enter, чтобы начать",
     "GettingStartedWelcomePreviewContent": "Ваши приложения, виджеты и быстрые команды",
     "GettingStartedWorkWindow": "Рабочее окно",
-"ReplaceWindowsTaskbar": "Заменить панель задач Windows",
+    "ReplaceWindowsTaskbar": "Заменить панель задач Windows",
     "TaskViewButtonColor": "Цвет значка представления задач",
     "AnimMagnifySection": "Увеличение при наведении",
     "AnimMagnifySize": "Размер при увеличении",
@@ -1105,7 +1105,7 @@
     "DeveloperCountK": "{0} тыс.",
     "DeveloperCountM": "{0} млн",
     "DeveloperCountB": "{0} млрд",
-    "WidgetCategoryDeveloper": "Разработка",
+    "WidgetCategoryDeveloper": "Разработчик",
     "WidgetDevGitHubActivity": "Вклад в GitHub",
     "WidgetDevGitHubOverview": "Обзор GitHub",
     "WidgetDevLeetCode": "Статистика LeetCode",
@@ -1596,72 +1596,70 @@
     "GitStatusShowChangesDescription": "Показывать число изменённых файлов в доке.",
     "GitStatusCommitSubject": "Сообщение последнего коммита",
     "WidgetGitHubActivity": "Репозиторий GitHub",
-    "WidgetEmail": "Электронная почта"
-,
-    "WidgetEmailDescription": "Показывает количество непрочитанных сообщений во входящих Outlook."
-,
-    "EmailUnread": "Непрочитанные сообщения"
-,
-    "EmailUnreadCount": "Непрочитано: {0}"
-,
-    "EmailConnectedAccounts": "Подключённые учётные записи: {0}"
-,
-    "EmailClientId": "Идентификатор клиента Microsoft Entra"
-,
+    "WidgetEmail": "Электронная почта",
+    "WidgetEmailDescription": "Показывает количество непрочитанных сообщений во входящих Outlook.",
+    "EmailUnread": "Непрочитанные сообщения",
+    "EmailUnreadCount": "Непрочитано: {0}",
+    "EmailConnectedAccounts": "Подключённые учётные записи: {0}",
+    "EmailClientId": "Идентификатор клиента Microsoft Entra",
     "EmailClientIdDescription": "Зарегистрируйте общедоступный клиент в Microsoft Entra, включите потоки для мобильных и настольных приложений, добавьте http://localhost как URI перенаправления и введите здесь его GUID.",
-    "EmailClientIdConfigured": "Идентификатор клиента настроен."
-,
-    "EmailClientIdInvalid": "Введите правильный GUID идентификатора клиента Microsoft Entra."
-,
-    "EmailClientIdMissing": "Настройте идентификатор клиента Microsoft Entra, чтобы подключить учётную запись."
-,
-    "EmailClientIdChanged": "Сохранённые учётные записи относятся к другому идентификатору клиента. Отключите их перед повторным подключением."
-,
-    "EmailConnect": "Подключить учётную запись"
-,
-    "EmailConnecting": "Подключение к Outlook…"
-,
-    "EmailDisconnect": "Отключить учётные записи"
-,
-    "EmailNotConnected": "Учётные записи Outlook не подключены."
-,
-    "EmailRefreshDescription": "Как часто обновлять количество непрочитанных во входящих."
-,
-    "EmailUnreadOnly": "Количество непрочитанных во входящих"
-,
-    "EmailUnreadOnlyDescription": "Outlook запрашивает только количество непрочитанных во входящих."
-,
-    "EmailPreviewsUnavailable": "Предпросмотр сообщений недоступен"
-,
-    "EmailPreviewsUnavailableDescription": "Темы, текст и предпросмотр сообщений не запрашиваются и не показываются."
-,
-    "EmailConsentTitle": "Продолжить в Outlook?"
-,
+    "EmailClientIdConfigured": "Идентификатор клиента настроен.",
+    "EmailClientIdInvalid": "Введите правильный GUID идентификатора клиента Microsoft Entra.",
+    "EmailClientIdMissing": "Настройте идентификатор клиента Microsoft Entra, чтобы подключить учётную запись.",
+    "EmailClientIdChanged": "Сохранённые учётные записи относятся к другому идентификатору клиента. Отключите их перед повторным подключением.",
+    "EmailConnect": "Подключить учётную запись",
+    "EmailConnecting": "Подключение к Outlook…",
+    "EmailDisconnect": "Отключить учётные записи",
+    "EmailNotConnected": "Учётные записи Outlook не подключены.",
+    "EmailRefreshDescription": "Как часто обновлять количество непрочитанных во входящих.",
+    "EmailUnreadOnly": "Количество непрочитанных во входящих",
+    "EmailUnreadOnlyDescription": "Outlook запрашивает только количество непрочитанных во входящих.",
+    "EmailPreviewsUnavailable": "Предпросмотр сообщений недоступен",
+    "EmailPreviewsUnavailableDescription": "Темы, текст и предпросмотр сообщений не запрашиваются и не показываются.",
+    "EmailConsentTitle": "Продолжить в Outlook?",
     "EmailConsentBody": "OpenTaskbar запрашивает User.Read для определения подключённых учётных записей, Mail.ReadBasic для чтения количества непрочитанных сообщений и offline_access для обновления подключения. Получаются только идентификаторы учётных записей и количество непрочитанных во входящих. Списки сообщений, темы, текст и предпросмотр никогда не запрашиваются и не показываются.",
-    "EmailConsentContinue": "Продолжить в Outlook"
-,
-    "EmailAvailable": "Outlook подключён."
-,
-    "EmailPartial": "Не удалось обновить некоторые подключённые учётные записи."
-,
-    "EmailAuthenticationRequired": "Войдите в Outlook снова."
-,
-    "EmailPermissionDenied": "Microsoft запретила доступ к количеству непрочитанных во входящих."
-,
-    "EmailRateLimited": "Microsoft Graph ограничил частоту запросов. Данные обновятся позже."
-,
-    "EmailFailed": "Не удалось загрузить количество непрочитанных сообщений Outlook."
-,
-    "EmailLoading": "Загрузка состояния учётной записи Outlook."
-,
-    "EmailOpenInbox": "Открыть входящие Outlook"
-,
-    "EmailConfigureClientId": "Настроить идентификатор клиента"
-,
+    "EmailConsentContinue": "Продолжить в Outlook",
+    "EmailAvailable": "Outlook подключён.",
+    "EmailPartial": "Не удалось обновить некоторые подключённые учётные записи.",
+    "EmailAuthenticationRequired": "Войдите в Outlook снова.",
+    "EmailPermissionDenied": "Microsoft запретила доступ к количеству непрочитанных во входящих.",
+    "EmailRateLimited": "Microsoft Graph ограничил частоту запросов. Данные обновятся позже.",
+    "EmailFailed": "Не удалось загрузить количество непрочитанных сообщений Outlook.",
+    "EmailLoading": "Загрузка состояния учётной записи Outlook.",
+    "EmailOpenInbox": "Открыть входящие Outlook",
+    "EmailConfigureClientId": "Настроить идентификатор клиента",
     "EmailOtherAccounts": "Другие учётные записи: {0}",
-    "EmailBrowserAuthSuccess": "Outlook подключён. Это окно можно закрыть."
-,
-    "EmailBrowserAuthFailure": "Не удалось подключиться к Outlook. Вернитесь в OpenTaskbar и повторите попытку."
+    "EmailBrowserAuthSuccess": "Outlook подключён. Это окно можно закрыть.",
+    "EmailBrowserAuthFailure": "Не удалось подключиться к Outlook. Вернитесь в OpenTaskbar и повторите попытку.",
+    "WidgetDevPlausible": "Аналитика Plausible",
+    "WidgetDevPlausibleDescription": "Посетители, просмотры страниц и динамика за 7 дней из Plausible.",
+    "WidgetDevDataFast": "Аналитика DataFast",
+    "WidgetDevDataFastDescription": "Посетители, процент изменения и сводка по дням за 14 дней из DataFast.",
+    "WidgetDevDub": "Аналитика ссылок Dub",
+    "WidgetDevDubDescription": "Клики по коротким ссылкам, тренд и разбивка по дням за 7 дней из Dub.",
+    "AnalyticsVisitors": "Посетители",
+    "AnalyticsPageviews": "Просмотры страниц",
+    "AnalyticsClicks": "Клики по ссылкам",
+    "AnalyticsTrend": "Изменение к предыдущему периоду",
+    "AnalyticsDailyBreakdown": "Разбивка по дням",
+    "AnalyticsDailyAverage": "В среднем в день",
+    "AnalyticsPeakDay": "Пиковый день",
+    "AnalyticsPeriod7d": "7 дней",
+    "AnalyticsPeriod14d": "14 дней",
+    "AnalyticsSiteDomainLabel": "Домен сайта",
+    "AnalyticsSiteDomainHint": "напр., example.org",
+    "AnalyticsSiteDomainDesc": "Идентификатор сайта Plausible (домен), хранится локально без секретов.",
+    "AnalyticsApiKeyLabel": "Ключ API",
+    "AnalyticsApiKeySaved": "Ключ API сохранён (DPAPI)",
+    "AnalyticsApiKeyMissing": "Требуется ключ API",
+    "AnalyticsSiteMissing": "Требуется домен сайта",
+    "AnalyticsConfigureHint": "Добавьте ключ API в настройках, чтобы загрузить аналитику.",
+    "AnalyticsStatusConnected": "Подключено",
+    "AnalyticsStatusUnauthorized": "Неверный ключ API (401)",
+    "AnalyticsStatusRateLimited": "Превышен лимит запросов (429), повтор позже",
+    "AnalyticsStatusUnavailable": "Аналитика недоступна",
+    "AnalyticsTestConnection": "Проверить подключение",
+    "AnalyticsErrorSaveKey": "Не удалось сохранить ключ API."
   },
   "common": {
     "SearchButtonColor": "Цвет значка поиска",

@@ -502,6 +502,18 @@ const REQUIRED: &[&str] = &[
     "GettingStartedWelcomeHint",
     "GettingStartedWelcomePreviewContent",
     "GettingStartedWorkWindow",
+    // Developer analytics widgets (Plausible, DataFast, Dub).
+    "WidgetCategoryDeveloper",
+    "WidgetDevPlausible",
+    "WidgetDevDataFast",
+    "WidgetDevDub",
+    "AnalyticsVisitors",
+    "AnalyticsPageviews",
+    "AnalyticsClicks",
+    "AnalyticsTrend",
+    "AnalyticsDailyBreakdown",
+    "AnalyticsApiKeyLabel",
+    "AnalyticsSiteDomainLabel",
 ];
 
 /// High-visibility labels that are already translated everywhere and must
@@ -656,6 +668,13 @@ const HIGH_VISIBILITY: &[&str] = &[
     "StockMarketTimezoneDescription",
     "StockMarketTimezoneAuto",
     "StockMarketOpenProvider",
+    "WidgetCategoryDeveloper",
+    "AnalyticsVisitors",
+    "AnalyticsPageviews",
+    "AnalyticsClicks",
+    "AnalyticsTrend",
+    "AnalyticsDailyBreakdown",
+    "AnalyticsSiteDomainLabel",
 ];
 
 /// Bounded legacy debt: en-US-identical values that are still acceptable in

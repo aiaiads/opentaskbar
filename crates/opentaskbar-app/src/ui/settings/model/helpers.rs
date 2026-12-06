@@ -421,6 +421,9 @@ pub const WIDGET_GLYPHS: &[(&str, &str)] = &[
     ("gitstatus", "\u{E756}"),
     ("githubactivity", "\u{E716}"),
     ("email", "\u{E7F4}"),
+    ("dev_plausible", "\u{E9D2}"),
+    ("dev_datafast", "\u{E945}"),
+    ("dev_dub", "\u{E71B}"),
 ];
 pub const AI_USAGE_GLYPH: &str = "\u{E99A}";
 pub const DEVELOPER_WIDGET_GLYPH: &str = "\u{E943}";
@@ -829,6 +832,8 @@ pub enum ActiveTextField {
     StockMarketSecret,
     GitHubActivitySecret,
     Stepper(&'static str),
+    AnalyticsSecret(&'static str),
+    PlausibleSiteId,
 }
 
 pub(crate) struct StepperEdit {
@@ -981,6 +986,17 @@ pub struct SettingsView {
     pub stock_market_symbol_status: Option<String>,
     pub ai_test_status: HashMap<&'static str, (bool, String)>,
     pub ai_testing: HashSet<&'static str>,
+    /// Per-provider Developer analytics API key input buffers & focus handles (masked in UI,
+    /// written exclusively to Windows DPAPI and cleared immediately on save).
+    pub analytics_secret_buffers: HashMap<&'static str, String>,
+    pub analytics_secret_selections: HashMap<&'static str, Range<usize>>,
+    pub analytics_secret_focus: HashMap<&'static str, FocusHandle>,
+    pub analytics_test_status: HashMap<&'static str, (bool, String)>,
+    pub analytics_testing: HashSet<&'static str>,
+    /// Non-secret Plausible site domain (`plausible_site_id`) text input state.
+    pub plausible_site_id_buf: String,
+    pub plausible_site_id_selection: Range<usize>,
+    pub plausible_site_id_focus: FocusHandle,
     /// Providers whose locally stored account e-mail is currently revealed by the user.
     /// Display-only UI state; never persisted to settings.
     pub ai_revealed_emails: HashSet<&'static str>,

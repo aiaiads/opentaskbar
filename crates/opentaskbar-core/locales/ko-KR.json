@@ -372,7 +372,7 @@
     "GettingStartedWelcomeHint": "Enter 키를 눌러 시작",
     "GettingStartedWelcomePreviewContent": "앱, 위젯 및 빠른 제어",
     "GettingStartedWorkWindow": "작업 창",
-"ReplaceWindowsTaskbar": "Windows 작업 표시줄 바꾸기",
+    "ReplaceWindowsTaskbar": "Windows 작업 표시줄 바꾸기",
     "TaskViewButtonColor": "작업 보기 아이콘 색",
     "AnimMagnifySection": "마우스 오버 확대",
     "AnimMagnifySize": "확대 크기",
@@ -1105,7 +1105,7 @@
     "DeveloperCountK": "{0}K",
     "DeveloperCountM": "{0}M",
     "DeveloperCountB": "{0}B",
-    "WidgetCategoryDeveloper": "개발",
+    "WidgetCategoryDeveloper": "개발자",
     "WidgetDevGitHubActivity": "GitHub 기여도",
     "WidgetDevGitHubOverview": "GitHub 개요",
     "WidgetDevLeetCode": "LeetCode 통계",
@@ -1596,72 +1596,70 @@
     "GitStatusShowChangesDescription": "변경된 파일 수를 도크에 표시합니다.",
     "GitStatusCommitSubject": "마지막 커밋 메시지",
     "WidgetGitHubActivity": "GitHub 저장소",
-    "WidgetEmail": "이메일"
-,
-    "WidgetEmailDescription": "Outlook 받은 편지함의 읽지 않은 메시지 수를 표시합니다."
-,
-    "EmailUnread": "읽지 않은 메시지"
-,
-    "EmailUnreadCount": "읽지 않음: {0}"
-,
-    "EmailConnectedAccounts": "연결된 계정: {0}"
-,
-    "EmailClientId": "Microsoft Entra 클라이언트 ID"
-,
+    "WidgetEmail": "이메일",
+    "WidgetEmailDescription": "Outlook 받은 편지함의 읽지 않은 메시지 수를 표시합니다.",
+    "EmailUnread": "읽지 않은 메시지",
+    "EmailUnreadCount": "읽지 않음: {0}",
+    "EmailConnectedAccounts": "연결된 계정: {0}",
+    "EmailClientId": "Microsoft Entra 클라이언트 ID",
     "EmailClientIdDescription": "Microsoft Entra에 공용 클라이언트를 등록하고 모바일 및 데스크톱 흐름을 사용하도록 설정한 다음 http://localhost를 리디렉션 URI로 추가하고 GUID를 입력하세요.",
-    "EmailClientIdConfigured": "클라이언트 ID가 설정되었습니다."
-,
-    "EmailClientIdInvalid": "올바른 Microsoft Entra 클라이언트 ID GUID를 입력하세요."
-,
-    "EmailClientIdMissing": "계정을 연결하려면 Microsoft Entra 클라이언트 ID를 설정하세요."
-,
-    "EmailClientIdChanged": "저장된 계정이 다른 클라이언트 ID에 연결되어 있습니다. 다시 연결하기 전에 계정 연결을 해제하세요."
-,
-    "EmailConnect": "계정 연결"
-,
-    "EmailConnecting": "Outlook에 연결하는 중…"
-,
-    "EmailDisconnect": "계정 연결 해제"
-,
-    "EmailNotConnected": "연결된 Outlook 계정이 없습니다."
-,
-    "EmailRefreshDescription": "받은 편지함의 읽지 않은 수를 업데이트하는 빈도입니다."
-,
-    "EmailUnreadOnly": "받은 편지함 읽지 않은 수"
-,
-    "EmailUnreadOnlyDescription": "Outlook에서 받은 편지함의 읽지 않은 수만 요청합니다."
-,
-    "EmailPreviewsUnavailable": "메시지 미리 보기를 사용할 수 없음"
-,
-    "EmailPreviewsUnavailableDescription": "메시지 제목, 본문 및 미리 보기를 요청하거나 표시하지 않습니다."
-,
-    "EmailConsentTitle": "Outlook으로 계속할까요?"
-,
+    "EmailClientIdConfigured": "클라이언트 ID가 설정되었습니다.",
+    "EmailClientIdInvalid": "올바른 Microsoft Entra 클라이언트 ID GUID를 입력하세요.",
+    "EmailClientIdMissing": "계정을 연결하려면 Microsoft Entra 클라이언트 ID를 설정하세요.",
+    "EmailClientIdChanged": "저장된 계정이 다른 클라이언트 ID에 연결되어 있습니다. 다시 연결하기 전에 계정 연결을 해제하세요.",
+    "EmailConnect": "계정 연결",
+    "EmailConnecting": "Outlook에 연결하는 중…",
+    "EmailDisconnect": "계정 연결 해제",
+    "EmailNotConnected": "연결된 Outlook 계정이 없습니다.",
+    "EmailRefreshDescription": "받은 편지함의 읽지 않은 수를 업데이트하는 빈도입니다.",
+    "EmailUnreadOnly": "받은 편지함 읽지 않은 수",
+    "EmailUnreadOnlyDescription": "Outlook에서 받은 편지함의 읽지 않은 수만 요청합니다.",
+    "EmailPreviewsUnavailable": "메시지 미리 보기를 사용할 수 없음",
+    "EmailPreviewsUnavailableDescription": "메시지 제목, 본문 및 미리 보기를 요청하거나 표시하지 않습니다.",
+    "EmailConsentTitle": "Outlook으로 계속할까요?",
     "EmailConsentBody": "OpenTaskbar는 연결된 계정을 식별하기 위해 User.Read를, 받은 편지함의 읽지 않은 수를 읽기 위해 Mail.ReadBasic을, 연결을 갱신하기 위해 offline_access를 요청합니다. 계정 식별자와 받은 편지함의 읽지 않은 수만 가져옵니다. 메시지 목록을 요청하지 않으며 제목, 본문 또는 미리 보기를 표시하지 않습니다.",
-    "EmailConsentContinue": "Outlook으로 계속"
-,
-    "EmailAvailable": "Outlook에 연결되었습니다."
-,
-    "EmailPartial": "일부 연결된 계정을 업데이트하지 못했습니다."
-,
-    "EmailAuthenticationRequired": "Outlook에 다시 로그인하세요."
-,
-    "EmailPermissionDenied": "Microsoft가 받은 편지함 읽지 않은 수에 대한 액세스를 거부했습니다."
-,
-    "EmailRateLimited": "Microsoft Graph 요청이 제한되었습니다. 데이터는 나중에 업데이트됩니다."
-,
-    "EmailFailed": "Outlook 읽지 않은 수를 불러오지 못했습니다."
-,
-    "EmailLoading": "Outlook 계정 상태를 불러오는 중입니다."
-,
-    "EmailOpenInbox": "Outlook 받은 편지함 열기"
-,
-    "EmailConfigureClientId": "클라이언트 ID 설정"
-,
+    "EmailConsentContinue": "Outlook으로 계속",
+    "EmailAvailable": "Outlook에 연결되었습니다.",
+    "EmailPartial": "일부 연결된 계정을 업데이트하지 못했습니다.",
+    "EmailAuthenticationRequired": "Outlook에 다시 로그인하세요.",
+    "EmailPermissionDenied": "Microsoft가 받은 편지함 읽지 않은 수에 대한 액세스를 거부했습니다.",
+    "EmailRateLimited": "Microsoft Graph 요청이 제한되었습니다. 데이터는 나중에 업데이트됩니다.",
+    "EmailFailed": "Outlook 읽지 않은 수를 불러오지 못했습니다.",
+    "EmailLoading": "Outlook 계정 상태를 불러오는 중입니다.",
+    "EmailOpenInbox": "Outlook 받은 편지함 열기",
+    "EmailConfigureClientId": "클라이언트 ID 설정",
     "EmailOtherAccounts": "기타 계정: {0}",
-    "EmailBrowserAuthSuccess": "Outlook에 연결되었습니다. 이 창을 닫아도 됩니다."
-,
-    "EmailBrowserAuthFailure": "Outlook에 연결하지 못했습니다. OpenTaskbar로 돌아가 다시 시도하세요."
+    "EmailBrowserAuthSuccess": "Outlook에 연결되었습니다. 이 창을 닫아도 됩니다.",
+    "EmailBrowserAuthFailure": "Outlook에 연결하지 못했습니다. OpenTaskbar로 돌아가 다시 시도하세요.",
+    "WidgetDevPlausible": "Plausible 애널리틱스",
+    "WidgetDevPlausibleDescription": "Plausible의 최근 7일 방문자, 페이지뷰 및 추세를 표시합니다.",
+    "WidgetDevDataFast": "DataFast 애널리틱스",
+    "WidgetDevDataFastDescription": "DataFast의 최근 14일 방문자, 증감률 및 일별 요약을 표시합니다.",
+    "WidgetDevDub": "Dub 링크 분석",
+    "WidgetDevDubDescription": "Dub의 최근 7일 단축 링크 클릭 수, 증감률 및 일별 내역을 표시합니다.",
+    "AnalyticsVisitors": "방문자",
+    "AnalyticsPageviews": "페이지뷰",
+    "AnalyticsClicks": "링크 클릭",
+    "AnalyticsTrend": "이전 기간 대비 추세",
+    "AnalyticsDailyBreakdown": "일별 내역",
+    "AnalyticsDailyAverage": "일일 평균",
+    "AnalyticsPeakDay": "최고 기록일",
+    "AnalyticsPeriod7d": "7일",
+    "AnalyticsPeriod14d": "14일",
+    "AnalyticsSiteDomainLabel": "사이트 도메인",
+    "AnalyticsSiteDomainHint": "예: example.org",
+    "AnalyticsSiteDomainDesc": "Plausible 사이트 ID(도메인 이름)이며 비밀 정보 없이 로컬에 저장됩니다.",
+    "AnalyticsApiKeyLabel": "API 키",
+    "AnalyticsApiKeySaved": "API 키 저장됨 (DPAPI)",
+    "AnalyticsApiKeyMissing": "API 키가 필요합니다",
+    "AnalyticsSiteMissing": "사이트 도메인이 필요합니다",
+    "AnalyticsConfigureHint": "분석 데이터를 가져오려면 설정에서 API 키를 추가하세요.",
+    "AnalyticsStatusConnected": "연결됨",
+    "AnalyticsStatusUnauthorized": "잘못된 API 키입니다 (401)",
+    "AnalyticsStatusRateLimited": "요청 한도 초과 (429), 나중에 다시 시도합니다",
+    "AnalyticsStatusUnavailable": "분석 데이터를 사용할 수 없음",
+    "AnalyticsTestConnection": "연결 테스트",
+    "AnalyticsErrorSaveKey": "API 키를 저장하지 못했습니다."
   },
   "common": {
     "SearchButtonColor": "검색 아이콘 색",

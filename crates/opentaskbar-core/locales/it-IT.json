@@ -372,7 +372,7 @@
     "GettingStartedWelcomeHint": "Invio per iniziare",
     "GettingStartedWelcomePreviewContent": "Le tue app, i widget e i controlli rapidi",
     "GettingStartedWorkWindow": "Finestra di lavoro",
-"ReplaceWindowsTaskbar": "Sostituisci la barra delle applicazioni di Windows",
+    "ReplaceWindowsTaskbar": "Sostituisci la barra delle applicazioni di Windows",
     "TaskViewButtonColor": "Colore dell’icona Visualizzazione attività",
     "AnimMagnifySection": "Ingrandimento al passaggio",
     "AnimMagnifySize": "Dimensione ingrandita",
@@ -1596,72 +1596,70 @@
     "GitStatusShowChangesDescription": "Includi il numero di file modificati nel dock.",
     "GitStatusCommitSubject": "Messaggio dell’ultimo commit",
     "WidgetGitHubActivity": "Repository GitHub",
-    "WidgetEmail": "E-mail"
-,
-    "WidgetEmailDescription": "Mostra il numero di messaggi non letti nella Posta in arrivo di Outlook."
-,
-    "EmailUnread": "Messaggi non letti"
-,
-    "EmailUnreadCount": "Non letti: {0}"
-,
-    "EmailConnectedAccounts": "Account connessi: {0}"
-,
-    "EmailClientId": "ID client Microsoft Entra"
-,
+    "WidgetEmail": "E-mail",
+    "WidgetEmailDescription": "Mostra il numero di messaggi non letti nella Posta in arrivo di Outlook.",
+    "EmailUnread": "Messaggi non letti",
+    "EmailUnreadCount": "Non letti: {0}",
+    "EmailConnectedAccounts": "Account connessi: {0}",
+    "EmailClientId": "ID client Microsoft Entra",
     "EmailClientIdDescription": "Registra un client pubblico in Microsoft Entra, abilita i flussi per dispositivi mobili e desktop, aggiungi http://localhost come URI di reindirizzamento e inserisci qui il relativo GUID.",
-    "EmailClientIdConfigured": "ID client configurato."
-,
-    "EmailClientIdInvalid": "Inserisci un GUID valido per l’ID client Microsoft Entra."
-,
-    "EmailClientIdMissing": "Configura l’ID client Microsoft Entra per connettere un account."
-,
-    "EmailClientIdChanged": "Gli account salvati appartengono a un ID client diverso. Disconnettili prima di riconnetterli."
-,
-    "EmailConnect": "Connetti account"
-,
-    "EmailConnecting": "Connessione a Outlook…"
-,
-    "EmailDisconnect": "Disconnetti account"
-,
-    "EmailNotConnected": "Nessun account Outlook connesso."
-,
-    "EmailRefreshDescription": "Frequenza di aggiornamento del numero di messaggi non letti nella Posta in arrivo."
-,
-    "EmailUnreadOnly": "Numero di messaggi non letti"
-,
-    "EmailUnreadOnlyDescription": "A Outlook viene richiesto solo il numero di messaggi non letti nella Posta in arrivo."
-,
-    "EmailPreviewsUnavailable": "Anteprime dei messaggi non disponibili"
-,
-    "EmailPreviewsUnavailableDescription": "Oggetti, corpi e anteprime dei messaggi non vengono mai richiesti né mostrati."
-,
-    "EmailConsentTitle": "Continuare con Outlook?"
-,
+    "EmailClientIdConfigured": "ID client configurato.",
+    "EmailClientIdInvalid": "Inserisci un GUID valido per l’ID client Microsoft Entra.",
+    "EmailClientIdMissing": "Configura l’ID client Microsoft Entra per connettere un account.",
+    "EmailClientIdChanged": "Gli account salvati appartengono a un ID client diverso. Disconnettili prima di riconnetterli.",
+    "EmailConnect": "Connetti account",
+    "EmailConnecting": "Connessione a Outlook…",
+    "EmailDisconnect": "Disconnetti account",
+    "EmailNotConnected": "Nessun account Outlook connesso.",
+    "EmailRefreshDescription": "Frequenza di aggiornamento del numero di messaggi non letti nella Posta in arrivo.",
+    "EmailUnreadOnly": "Numero di messaggi non letti",
+    "EmailUnreadOnlyDescription": "A Outlook viene richiesto solo il numero di messaggi non letti nella Posta in arrivo.",
+    "EmailPreviewsUnavailable": "Anteprime dei messaggi non disponibili",
+    "EmailPreviewsUnavailableDescription": "Oggetti, corpi e anteprime dei messaggi non vengono mai richiesti né mostrati.",
+    "EmailConsentTitle": "Continuare con Outlook?",
     "EmailConsentBody": "OpenTaskbar richiede User.Read per identificare gli account connessi, Mail.ReadBasic per leggere il numero di messaggi non letti e offline_access per mantenere aggiornata la connessione. Recupera solo gli identificativi degli account e il numero di messaggi non letti nella Posta in arrivo. Non richiede mai elenchi, oggetti, corpi o anteprime dei messaggi e non li mostra.",
-    "EmailConsentContinue": "Continua con Outlook"
-,
-    "EmailAvailable": "Outlook è connesso."
-,
-    "EmailPartial": "Impossibile aggiornare alcuni account connessi."
-,
-    "EmailAuthenticationRequired": "Accedi di nuovo a Outlook."
-,
-    "EmailPermissionDenied": "Microsoft ha negato accesso al numero di messaggi non letti nella Posta in arrivo."
-,
-    "EmailRateLimited": "Microsoft Graph limita le richieste. I dati verranno aggiornati più tardi."
-,
-    "EmailFailed": "Impossibile caricare il numero di messaggi non letti di Outlook."
-,
-    "EmailLoading": "Caricamento dello stato dell’account Outlook."
-,
-    "EmailOpenInbox": "Apri Posta in arrivo di Outlook"
-,
-    "EmailConfigureClientId": "Configura ID client"
-,
+    "EmailConsentContinue": "Continua con Outlook",
+    "EmailAvailable": "Outlook è connesso.",
+    "EmailPartial": "Impossibile aggiornare alcuni account connessi.",
+    "EmailAuthenticationRequired": "Accedi di nuovo a Outlook.",
+    "EmailPermissionDenied": "Microsoft ha negato accesso al numero di messaggi non letti nella Posta in arrivo.",
+    "EmailRateLimited": "Microsoft Graph limita le richieste. I dati verranno aggiornati più tardi.",
+    "EmailFailed": "Impossibile caricare il numero di messaggi non letti di Outlook.",
+    "EmailLoading": "Caricamento dello stato dell’account Outlook.",
+    "EmailOpenInbox": "Apri Posta in arrivo di Outlook",
+    "EmailConfigureClientId": "Configura ID client",
     "EmailOtherAccounts": "Altri account: {0}",
-    "EmailBrowserAuthSuccess": "Outlook è connesso. Puoi chiudere questa finestra."
-,
-    "EmailBrowserAuthFailure": "Impossibile connettere Outlook. Torna a OpenTaskbar e riprova."
+    "EmailBrowserAuthSuccess": "Outlook è connesso. Puoi chiudere questa finestra.",
+    "EmailBrowserAuthFailure": "Impossibile connettere Outlook. Torna a OpenTaskbar e riprova.",
+    "WidgetDevPlausible": "Analisi Plausible",
+    "WidgetDevPlausibleDescription": "Visitatori, pagine visualizzate e andamento negli ultimi 7 giorni da Plausible.",
+    "WidgetDevDataFast": "Analisi DataFast",
+    "WidgetDevDataFastDescription": "Visitatori, variazione percentuale e riepilogo giornaliero degli ultimi 14 giorni da DataFast.",
+    "WidgetDevDub": "Analisi link Dub",
+    "WidgetDevDubDescription": "Clic sui link brevi, variazione percentuale e dettaglio giornaliero degli ultimi 7 giorni da Dub.",
+    "AnalyticsVisitors": "Visitatori",
+    "AnalyticsPageviews": "Pagine visualizzate",
+    "AnalyticsClicks": "Clic sui link",
+    "AnalyticsTrend": "Andamento rispetto al periodo precedente",
+    "AnalyticsDailyBreakdown": "Dettaglio giornaliero",
+    "AnalyticsDailyAverage": "Media giornaliera",
+    "AnalyticsPeakDay": "Giorno di picco",
+    "AnalyticsPeriod7d": "7 giorni",
+    "AnalyticsPeriod14d": "14 giorni",
+    "AnalyticsSiteDomainLabel": "Dominio del sito",
+    "AnalyticsSiteDomainHint": "es. example.org",
+    "AnalyticsSiteDomainDesc": "ID del sito Plausible (nome di dominio), salvato localmente senza credenziali.",
+    "AnalyticsApiKeyLabel": "Chiave API",
+    "AnalyticsApiKeySaved": "Chiave API salvata (DPAPI)",
+    "AnalyticsApiKeyMissing": "Chiave API richiesta",
+    "AnalyticsSiteMissing": "Dominio del sito richiesto",
+    "AnalyticsConfigureHint": "Aggiungi la tua chiave API nelle impostazioni per recuperare i dati analitici.",
+    "AnalyticsStatusConnected": "Connesso",
+    "AnalyticsStatusUnauthorized": "Chiave API non valida (401)",
+    "AnalyticsStatusRateLimited": "Limite di richieste raggiunto (429), nuovo tentativo più tardi",
+    "AnalyticsStatusUnavailable": "Analisi non disponibili",
+    "AnalyticsTestConnection": "Verifica connessione",
+    "AnalyticsErrorSaveKey": "Impossibile salvare la chiave API."
   },
   "common": {
     "SearchButtonColor": "Colore dell’icona di ricerca",

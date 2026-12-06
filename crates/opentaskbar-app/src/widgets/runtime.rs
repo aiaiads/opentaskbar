@@ -246,6 +246,7 @@ const REL_STOCK_MARKET: u64 = 1 << 12;
 const REL_GIT_STATUS: u64 = 1 << 13;
 const REL_GITHUB_ACTIVITY: u64 = 1 << 14;
 const REL_EMAIL: u64 = 1 << 15;
+const REL_ANALYTICS: u64 = 1 << 16;
 
 impl WidgetRuntime {
     /// Monotonic seconds on the media timeline clock.
@@ -609,6 +610,12 @@ impl WidgetRuntime {
         {
             mask |= REL_AI_USAGE;
         }
+        if telemetry::ANALYTICS_PROVIDERS
+            .iter()
+            .any(|provider| settings.is_widget_enabled(provider.id))
+        {
+            mask |= REL_ANALYTICS;
+        }
         mask
     }
 
@@ -804,6 +811,14 @@ impl WidgetRuntime {
             }
             self.ai_detected_cache.clear();
             self.ai_detected_cache.shrink_to_fit();
+        }
+        if released & REL_ANALYTICS != 0 {
+            if let Ok(mut cache) = self.analytics.lock() {
+                cache.release();
+            }
+            if let Ok(mut slot) = self.analytics_live_update.lock() {
+                *slot = None;
+            }
         }
     }
 
@@ -1389,6 +1404,35 @@ impl WidgetRuntime {
                 }
             }
         }
+        for provider in telemetry::ANALYTICS_PROVIDERS {
+            if settings.is_widget_enabled(provider.id) {
+                self.refresh_analytics_provider(provider.id, settings, false);
+            }
+        }
+    }
+
+    /// Triggers an opt-in background refresh for one Developer analytics widget and wakes
+    /// any open live flyout on completion. Sends zero network traffic while unconfigured.
+    pub(crate) fn refresh_analytics_provider(
+        &self,
+        provider_id: &str,
+        settings: &DockSettings,
+        force: bool,
+    ) -> bool {
+        let live_update = Arc::clone(&self.analytics_live_update);
+        telemetry::refresh_analytics_provider_with(
+            &self.analytics,
+            provider_id,
+            settings,
+            force,
+            move || {
+                if let Ok(slot) = live_update.lock()
+                    && let Some(handle) = slot.as_ref()
+                {
+                    handle.notify();
+                }
+            },
+        )
     }
 
     /// Returns `true` when any dock widget needs a 15 FPS animation tick (e.g. reference Battery charging wave).
