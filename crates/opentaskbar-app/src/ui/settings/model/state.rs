@@ -373,6 +373,9 @@ impl SettingsView {
             brush_picker_open: false,
             brush_picker_target: BrushPickerTarget::ThemeToken,
             brush_hex_focus: cx.focus_handle(),
+            widget_panel_focus: cx.focus_handle(),
+            brush_picker_focus: cx.focus_handle(),
+            overlay_return_focus: None,
             brush_mode: BrushMode::Solid,
             brush_hsv: Hsv::from(brush_color),
             brush_alpha: brush_color.a,
@@ -883,11 +886,29 @@ impl SettingsView {
         }
     }
 
+    /// Restores keyboard focus to the control that opened an overlay, falling back
+    /// to the Settings root when no prior handle was captured.
+    pub(crate) fn restore_overlay_focus(&mut self, window: &mut Window) {
+        if let Some(previous) = self.overlay_return_focus.take() {
+            previous.focus(window);
+        } else {
+            self.focus.focus(window);
+        }
+    }
+
+    pub(crate) fn close_brush_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.brush_picker_open {
+            self.brush_picker_open = false;
+            self.restore_overlay_focus(window);
+            cx.notify();
+        }
+    }
+
     /// `WidgetPanelHost`: Escape/focus return plus 300 ms suppress after close.
     pub(crate) fn close_widget_panel(&mut self, window: &mut Window) {
         if self.widget_panel.take().is_some() {
             self.panel_opened_at = Some(Instant::now());
-            self.focus.focus(window);
+            self.restore_overlay_focus(window);
         }
     }
 
@@ -1213,6 +1234,9 @@ impl SettingsView {
                 .bg(rgba(0x9900_0000))
                 .child(
                     div()
+                        .id("widget-panel-card")
+                        .track_focus(&self.widget_panel_focus)
+                        .tab_group()
                         .w(px(460.0))
                         .max_w_full()
                         .p(px(18.0))

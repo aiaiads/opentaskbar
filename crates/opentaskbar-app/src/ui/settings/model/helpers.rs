@@ -1099,6 +1099,10 @@ pub struct SettingsView {
     pub brush_picker_open: bool,
     pub brush_picker_target: BrushPickerTarget,
     pub brush_hex_focus: FocusHandle,
+    pub widget_panel_focus: FocusHandle,
+    pub brush_picker_focus: FocusHandle,
+    /// Focus handle captured before an overlay opens so Escape/Close returns keyboard focus.
+    pub overlay_return_focus: Option<FocusHandle>,
     pub brush_mode: BrushMode,
     pub brush_hsv: Hsv,
     pub brush_alpha: u8,

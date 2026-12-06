@@ -152,6 +152,12 @@ impl SettingsView {
                 .on_click(cx.listener(move |this, _, win, cx| {
                     this.apply_theme_preset(pid, win, cx);
                 }))
+                .on_key_down(cx.listener(move |this, ev: &KeyDownEvent, win, cx| {
+                    if matches!(ev.keystroke.key.as_str(), "enter" | "space") {
+                        this.apply_theme_preset(pid, win, cx);
+                        cx.stop_propagation();
+                    }
+                }))
                 .child(
                     div()
                         .text_size(px(fonts::scaled_size(11.5)))
@@ -204,7 +210,8 @@ impl SettingsView {
             .gap(px(7.0));
         for (slug, hex) in accents {
             let color_u32 = parse_hex_color(hex).unwrap_or(t.accent);
-            let hex_owned = hex.to_owned();
+            let hex_click = hex.to_owned();
+            let hex_key = hex.to_owned();
             swatch_bar = swatch_bar.child(
                 apply_focus_ring(
                     div()
@@ -222,8 +229,16 @@ impl SettingsView {
                 .cursor_pointer()
                 .hover(|s| s.opacity(0.88))
                 .on_click(cx.listener(move |this, _, win, cx| {
-                    this.apply_accent_swatch(&hex_owned, win, cx);
-                })),
+                    this.apply_accent_swatch(&hex_click, win, cx);
+                }))
+                .on_key_down(cx.listener(
+                    move |this, ev: &KeyDownEvent, win, cx| {
+                        if matches!(ev.keystroke.key.as_str(), "enter" | "space") {
+                            this.apply_accent_swatch(&hex_key, win, cx);
+                            cx.stop_propagation();
+                        }
+                    },
+                )),
             );
         }
         body.push(

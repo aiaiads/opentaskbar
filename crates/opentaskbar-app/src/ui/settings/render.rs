@@ -1077,6 +1077,14 @@ impl Render for SettingsView {
         let panel_overlay = self.render_widget_panel_overlay(&t, cx);
         let brush_overlay = self.render_brush_picker_overlay(&t, cx);
         let email_consent_overlay = self.render_email_consent_overlay(&t, window, cx);
+        if (panel_overlay.is_some() || brush_overlay.is_some())
+            && self.overlay_return_focus.is_none()
+            && let Some(focused) = window.focused(cx)
+            && !self.widget_panel_focus.contains_focused(window, cx)
+            && !self.brush_picker_focus.contains_focused(window, cx)
+        {
+            self.overlay_return_focus = Some(focused);
+        }
         div()
             .id("settings")
             .track_focus(&self.focus)
@@ -1091,6 +1099,16 @@ impl Render for SettingsView {
                         this.email_consent_body_focus.focus(window);
                     } else {
                         this.email_consent_cancel_focus.focus(window);
+                    }
+                } else if this.brush_picker_open {
+                    window.focus_next();
+                    if !this.brush_picker_focus.contains_focused(window, cx) {
+                        this.brush_picker_focus.focus(window);
+                    }
+                } else if this.widget_panel.is_some() {
+                    window.focus_next();
+                    if !this.widget_panel_focus.contains_focused(window, cx) {
+                        this.widget_panel_focus.focus(window);
                     }
                 } else {
                     window.focus_next();
@@ -1108,6 +1126,16 @@ impl Render for SettingsView {
                     } else {
                         this.email_consent_cancel_focus.focus(window);
                     }
+                } else if this.brush_picker_open {
+                    window.focus_prev();
+                    if !this.brush_picker_focus.contains_focused(window, cx) {
+                        this.brush_picker_focus.focus(window);
+                    }
+                } else if this.widget_panel.is_some() {
+                    window.focus_prev();
+                    if !this.widget_panel_focus.contains_focused(window, cx) {
+                        this.widget_panel_focus.focus(window);
+                    }
                 } else {
                     window.focus_prev();
                 }
@@ -1122,8 +1150,7 @@ impl Render for SettingsView {
                     return;
                 }
                 if this.brush_picker_open {
-                    this.brush_picker_open = false;
-                    cx.notify();
+                    this.close_brush_picker(window, cx);
                     cx.stop_propagation();
                     return;
                 }
