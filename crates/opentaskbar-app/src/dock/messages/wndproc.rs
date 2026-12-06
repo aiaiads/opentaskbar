@@ -782,6 +782,11 @@ unsafe extern "system" fn dock_wnd_proc(
         windows_sys::Win32::UI::WindowsAndMessaging::WM_DISPLAYCHANGE
         | windows_sys::Win32::UI::WindowsAndMessaging::WM_DPICHANGED => {
             state.cancel_genie(true);
+            // Monitor geometry and per-monitor DPI feed dock placement and AppBar sizing.
+            // Queue one rebuild; default processing applies this message before the loop exits.
+            if !REBUILD_DOCKS.swap(true, Ordering::SeqCst) {
+                unsafe { PostQuitMessage(0) };
+            }
             // SAFETY: forward the original, unchanged window message to default processing.
             unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
         }
