@@ -292,7 +292,7 @@ pub fn wm_close_action(msg: u32, already_closing: bool) -> WmCloseAction {
 pub fn live_tick_tag(tag: &str) -> bool {
     matches!(
         tag,
-        "clock" | "stats" | "focus" | "stopwatch" | "countdown" | "netspeed" | "media"
+        "clock" | "stats" | "focus" | "stopwatch" | "countdown" | "netspeed" | "media" | "awake"
     )
 }
 
