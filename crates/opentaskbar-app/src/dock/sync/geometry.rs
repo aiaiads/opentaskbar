@@ -1053,22 +1053,23 @@ impl DockState {
         centers
     }
 
-    pub(crate) fn scroll_slot_into_view(&mut self, idx: usize) {
+    pub(crate) fn scroll_content_item_into_view(&mut self, item: layout::ContentItem) {
         let now = Instant::now();
         let (pill_left, pill_top, pill_w, pill_h) = self.rest_pill_geometry_at(now);
         let sm = self.scroll_metrics_for_pill_at(pill_left, pill_w, now);
         let Some(cell) = self
             .content_cells(&sm, pill_top, pill_h, now, true)
             .into_iter()
-            .find(|cell| cell.item == layout::ContentItem::App(idx))
+            .find(|cell| cell.item == item)
         else {
             return;
         };
+        let slide_x = self.content_item_slide_x(item);
         let next = layout::scroll_offset_for_visible_rect(
             self.scroll_offset,
             sm.max_scroll,
-            cell.rect.0,
-            cell.rect.2,
+            cell.rect.0 + slide_x - layout::KEYBOARD_FOCUS_MARGIN_DIPS,
+            cell.rect.2 + slide_x + layout::KEYBOARD_FOCUS_MARGIN_DIPS,
             sm.vp_left,
             sm.vp_right,
         );

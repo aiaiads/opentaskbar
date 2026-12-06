@@ -716,9 +716,13 @@ impl DockState {
         }
         self.pill_scroll_container.add_child(&self.tray_bg);
         self.pill_scroll_container.add_child(&self.tray_node);
+        self.pill_scroll_container
+            .add_child(&self.keyboard_focus_pill_node);
         // With the app icons, so magnification can rise above the pill.
         self.scroll_container.add_child(&self.bin_bg);
         self.scroll_container.add_child(&self.bin_node);
+        self.scroll_container
+            .add_child(&self.keyboard_focus_scroll_node);
 
         self.dcomp
             .add_child(&self.dcomp.root, &self.scroll_prev_node);
@@ -1856,5 +1860,103 @@ impl DockState {
             opentaskbar_core::log::error(format!("Could not save dock settings: {error}"));
         }
         self.reload_settings_live();
+    }
+
+    pub(crate) fn sync_keyboard_focus_visual(&mut self, cells: &[layout::ContentCell], dpi: f32) {
+        let Some(token) = self.keyboard_focus.as_deref() else {
+            self.keyboard_focus_scroll_node.hide();
+            self.keyboard_focus_pill_node.hide();
+            return;
+        };
+        let Some(cell) = cells.iter().find(|cell| {
+            cell.token == token
+                && match cell.item {
+                    layout::ContentItem::App(index) => {
+                        self.slots.get(index).is_some_and(|slot| !slot.is_exiting())
+                    }
+                    layout::ContentItem::Stack(index) => index < self.stack_visuals.len(),
+                    layout::ContentItem::Widget(index) => index < self.widget_visuals.len(),
+                    layout::ContentItem::Start | layout::ContentItem::Tray => false,
+                }
+        }) else {
+            self.keyboard_focus = None;
+            self.keyboard_hovered_app = None;
+            self.keyboard_focus_scroll_node.hide();
+            self.keyboard_focus_pill_node.hide();
+            return;
+        };
+        let slide_x = self.content_item_slide_x(cell.item);
+        let (left, top, right, bottom) = cell.rect;
+        let (left, right) = (left + slide_x, right + slide_x);
+        let color = design::active_palette(self.is_dark).selected_stroke;
+        let margin_px = (layout::KEYBOARD_FOCUS_MARGIN_DIPS * dpi).ceil().max(2.0) as u32;
+        let stroke_px = (layout::KEYBOARD_FOCUS_STROKE_DIPS * dpi).round().max(1.0) as u32;
+        let width_px = (((right - left).max(0.0) * dpi).ceil() as u32)
+            .saturating_add(margin_px.saturating_mul(2))
+            .max(1);
+        let height_px = (((bottom - top).max(0.0) * dpi).ceil() as u32)
+            .saturating_add(margin_px.saturating_mul(2))
+            .max(1);
+        let radius_px = ((bottom - top).max(0.0) * dpi * 0.3)
+            .min(12.0 * dpi)
+            .round() as u32;
+        let surface_matches = self.keyboard_focus_surface.as_ref().is_some_and(|surface| {
+            surface.width_px == width_px
+                && surface.height_px == height_px
+                && surface.margin_px == margin_px
+                && surface.stroke_px == stroke_px
+                && surface.radius_px == radius_px
+                && surface.color == color
+        });
+        if !surface_matches {
+            let Ok(surface) = self.dcomp.create_keyboard_focus_surface(
+                width_px,
+                height_px,
+                margin_px as f32,
+                stroke_px as f32,
+                radius_px as f32,
+                color,
+            ) else {
+                self.keyboard_focus_scroll_node.hide();
+                self.keyboard_focus_pill_node.hide();
+                return;
+            };
+            self.keyboard_focus_surface = Some(KeyboardFocusSurface {
+                width_px,
+                height_px,
+                margin_px,
+                stroke_px,
+                radius_px,
+                color,
+                surface,
+            });
+        }
+        let Some(surface) = self.keyboard_focus_surface.as_ref() else {
+            self.keyboard_focus_scroll_node.hide();
+            self.keyboard_focus_pill_node.hide();
+            return;
+        };
+        let x_px = (left * dpi).round() - margin_px as f32;
+        let y_px = (top * dpi).round() - margin_px as f32;
+        match cell.item {
+            layout::ContentItem::App(_) | layout::ContentItem::Stack(_) => {
+                self.keyboard_focus_pill_node.hide();
+                self.keyboard_focus_scroll_node
+                    .set_content(Some(&surface.surface));
+                self.keyboard_focus_scroll_node
+                    .set_transform(1.0, 1.0, x_px, y_px);
+            }
+            layout::ContentItem::Widget(_) => {
+                self.keyboard_focus_scroll_node.hide();
+                self.keyboard_focus_pill_node
+                    .set_content(Some(&surface.surface));
+                self.keyboard_focus_pill_node
+                    .set_transform(1.0, 1.0, x_px, y_px);
+            }
+            layout::ContentItem::Start | layout::ContentItem::Tray => {
+                self.keyboard_focus_scroll_node.hide();
+                self.keyboard_focus_pill_node.hide();
+            }
+        }
     }
 }

@@ -771,6 +771,16 @@ pub type IconBatchQueue = Arc<Mutex<Vec<Vec<IconLoadResult>>>>;
 pub type FolderSnapshotQueue = Arc<Mutex<Vec<FolderSnapshotResult>>>;
 pub type DipRect = (f32, f32, f32, f32);
 
+pub(crate) struct KeyboardFocusSurface {
+    pub(crate) width_px: u32,
+    pub(crate) height_px: u32,
+    pub(crate) margin_px: u32,
+    pub(crate) stroke_px: u32,
+    pub(crate) radius_px: u32,
+    pub(crate) color: crate::design::Rgb,
+    pub(crate) surface: IDCompositionSurface,
+}
+
 pub struct DockState {
     pub(crate) hwnd: usize,
     pub(crate) monitor: MonitorInfo,
@@ -832,10 +842,13 @@ pub struct DockState {
     pub(crate) divider: VisualNode,
     pub(crate) scroll_container: VisualNode,
     pub(crate) scroll_clip: IDCompositionRectangleClip,
+    pub(crate) keyboard_focus_scroll_node: VisualNode,
     /// Rounded capsule clip matching the dock pill inner geometry for widgets and pill-bound
     /// controls so overflowing cards never poke past the pill's rounded corners.
     pub(crate) pill_scroll_container: VisualNode,
     pub(crate) pill_scroll_clip: IDCompositionRectangleClip,
+    pub(crate) keyboard_focus_pill_node: VisualNode,
+    pub(crate) keyboard_focus_surface: Option<KeyboardFocusSurface>,
     pub(crate) scroll_prev_node: VisualNode,
     pub(crate) scroll_next_node: VisualNode,
     pub(crate) scroll_prev_surf: IDCompositionSurface,
@@ -958,8 +971,10 @@ pub struct DockState {
     pub(crate) stack_drag: Option<StackDragState>,
     pub(crate) content_order_drag: Option<ContentOrderDrag>,
     pub(crate) resize_drag: Option<ResizeDragState>,
-    /// Keyboard navigation cursor over dock slots.
-    pub(crate) keyboard_idx: Option<usize>,
+    /// Stable layout token of the current keyboard focus target.
+    pub(crate) keyboard_focus: Option<String>,
+    /// App hover state created by keyboard focus, cleared when focus leaves that app.
+    pub(crate) keyboard_hovered_app: Option<usize>,
     /// Cached peak magnification scale for the current hover session.
     pub(crate) session_max_scale: f32,
     /// Resting scroll metrics frozen when a hover session starts, so the fisheye
@@ -1231,9 +1246,13 @@ impl DockState {
         let scroll_container = dcomp.create_node()?;
         let scroll_clip = dcomp.create_rect_clip()?;
         scroll_container.set_clip(&scroll_clip);
+        let keyboard_focus_scroll_node = dcomp.create_node()?;
+        keyboard_focus_scroll_node.hide();
         let pill_scroll_container = dcomp.create_node()?;
         let pill_scroll_clip = dcomp.create_rect_clip()?;
         pill_scroll_container.set_clip(&pill_scroll_clip);
+        let keyboard_focus_pill_node = dcomp.create_node()?;
+        keyboard_focus_pill_node.hide();
         let se_w_px = (SCROLL_EDGE_W_DIPS * dpi).ceil() as u32;
         let se_h_px = (pill_h * dpi).ceil() as u32;
         let scroll_prev_surf = dcomp.create_scroll_edge_surface(
@@ -1430,8 +1449,11 @@ impl DockState {
             divider,
             scroll_container,
             scroll_clip,
+            keyboard_focus_scroll_node,
             pill_scroll_container,
             pill_scroll_clip,
+            keyboard_focus_pill_node,
+            keyboard_focus_surface: None,
             scroll_prev_node,
             scroll_next_node,
             scroll_prev_surf,
@@ -1520,7 +1542,8 @@ impl DockState {
             stack_drag: None,
             content_order_drag: None,
             resize_drag: None,
-            keyboard_idx: None,
+            keyboard_focus: None,
+            keyboard_hovered_app: None,
             session_max_scale: layout::MAX_FISHEYE_SCALE,
             hover_rest_sm: None,
             wheel_dedup: layout::WheelDedup::default(),

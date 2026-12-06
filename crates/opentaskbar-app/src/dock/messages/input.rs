@@ -52,6 +52,7 @@ pub(crate) fn drag_reorder_target(
 
 impl DockState {
     pub(crate) fn handle_mouse_move(&mut self, mx: f32, my: f32) {
+        self.keyboard_hovered_app = None;
         self.pointer_over_content = self.hit_test_dips(mx, my);
         self.sync_input_region();
         if !self.tracking_mouse {

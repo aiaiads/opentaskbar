@@ -1819,40 +1819,76 @@ impl DockState {
             .collect()
     }
 
-    fn next_visual_app_index(&self, reverse: bool) -> Option<usize> {
-        let indices = self.visual_app_indices();
-        let current = self
-            .keyboard_idx
-            .and_then(|index| indices.iter().position(|&candidate| candidate == index));
-        keyboard_next_index(current, indices.len(), reverse).map(|index| indices[index])
+    fn next_keyboard_focus_cell(&self, reverse: bool) -> Option<layout::ContentCell> {
+        let cells = self.movable_content_cells();
+        let index = layout::next_keyboard_focus_cell_index(
+            &cells,
+            self.keyboard_focus.as_deref(),
+            reverse,
+        )?;
+        cells.get(index).cloned()
     }
 
-    pub(crate) fn start_keyboard_navigation(&mut self) {
-        let Some(idx) = self
-            .next_visual_app_index(false)
-            .or_else(|| self.visual_app_indices().first().copied())
-        else {
-            return;
-        };
-        self.keyboard_idx = Some(idx);
-        self.scroll_slot_into_view(idx);
-        // Resting center (P1-4): a shifted live center could land between two
-        // rest cells and make keyboard focus skip an icon.
-        self.begin_hover_session();
-        let center = self.rest_slot_center_x(idx);
-        self.hover_mouse_x = Some(center);
-        self.hovered_idx = Some(idx);
-        self.sync_preview_hover();
-        self.arm_win_key_reveal();
+    fn current_keyboard_focus_cell(&self) -> Option<layout::ContentCell> {
+        let token = self.keyboard_focus.as_deref()?;
+        self.movable_content_cells()
+            .into_iter()
+            .find(|cell| cell.token == token)
+    }
+
+    fn set_keyboard_focus_cell(&mut self, cell: Option<layout::ContentCell>, reveal: bool) {
+        if let Some(index) = self.keyboard_hovered_app.take()
+            && self.hovered_idx == Some(index)
+        {
+            self.hovered_idx = None;
+            self.hover_mouse_x = None;
+            self.sync_preview_hover();
+        }
+        self.keyboard_focus = cell.as_ref().map(|cell| cell.token.clone());
+        if let Some(cell) = cell {
+            self.scroll_content_item_into_view(cell.item);
+            if let layout::ContentItem::App(index) = cell.item {
+                self.begin_hover_session();
+                let center = self.rest_slot_center_x(index);
+                self.hover_mouse_x = Some(center);
+                self.hovered_idx = Some(index);
+                self.keyboard_hovered_app = Some(index);
+                self.sync_preview_hover();
+                self.session_max_scale = layout::MAX_FISHEYE_SCALE;
+            }
+        }
+        if reveal {
+            self.arm_win_key_reveal();
+        }
         self.ensure_animation();
         self.evaluate_auto_hide();
         self.update_visuals();
     }
 
-    pub(crate) fn activate_keyboard_slot(&mut self) {
-        let Some(idx) = self.keyboard_idx else {
+    pub(crate) fn start_keyboard_navigation(&mut self) {
+        let cells = self.movable_content_cells();
+        let index =
+            layout::next_keyboard_focus_cell_index(&cells, self.keyboard_focus.as_deref(), false)
+                .or_else(|| layout::next_keyboard_focus_cell_index(&cells, None, false));
+        let Some(cell) = index.and_then(|index| cells.get(index).cloned()) else {
             return;
         };
+        self.set_keyboard_focus_cell(Some(cell), true);
+    }
+
+    pub(crate) fn activate_keyboard_slot(&mut self) {
+        let Some(cell) = self.current_keyboard_focus_cell() else {
+            return;
+        };
+        match cell.item {
+            layout::ContentItem::App(index) => self.activate_keyboard_app(index),
+            layout::ContentItem::Stack(index) => self.open_stack_flyout(index),
+            layout::ContentItem::Widget(index) => self.activate_keyboard_widget(index),
+            layout::ContentItem::Start | layout::ContentItem::Tray => {}
+        }
+    }
+
+    fn activate_keyboard_app(&mut self, idx: usize) {
         let animations_on = self.animations_effective();
         let Some(slot) = self.slots.get_mut(idx) else {
             return;
@@ -1881,6 +1917,63 @@ impl DockState {
         let picker_opened = self.show_picker_for_windows(&slot_windows, &launch_path);
         if !picker_opened && !self.activate_dock_windows(idx, &identities) {
             pins::launch_app(launch_path, hwnds.first().copied(), false);
+        }
+    }
+
+    fn activate_keyboard_widget(&mut self, index: usize) {
+        let Some(id) = self.widget_visuals.get(index).map(|widget| widget.id) else {
+            return;
+        };
+        let Some((_, rect)) = self
+            .right_widget_rects_dips()
+            .2
+            .into_iter()
+            .find(|(widget_id, _)| *widget_id == id)
+        else {
+            return;
+        };
+        let fit = self.widget_fit_scale();
+        let width = ((rect.2 - rect.0) / fit).max(1.0);
+        let stopped_blink = self.clear_ai_reset_alert(id);
+        if stopped_blink && widgets::telemetry::chip_click_opens_claude(id, &self.settings) {
+            return;
+        }
+        if id == "screenshot" {
+            crate::ui::flyout::dismiss_active_flyout();
+            self.hide_tooltip_for_flyout();
+            self.flyout_focus_return = 0;
+        }
+        let outcome =
+            self.widget_runtime
+                .handle_direct_click(id, width * 0.5, width, &mut self.settings);
+        match outcome {
+            widgets::DirectClickOutcome::SettingsChanged => {
+                if let Err(error) = self.save_settings_change(&settings::settings_path()) {
+                    opentaskbar_core::log::error(format!(
+                        "Could not save widget settings: {error}"
+                    ));
+                }
+                self.reload_settings_live();
+            }
+            widgets::DirectClickOutcome::Handled => {
+                self.refresh_widgets_throttled();
+                self.update_visuals();
+            }
+            widgets::DirectClickOutcome::Failed => self.update_visuals(),
+            widgets::DirectClickOutcome::OpenFlyout => {
+                crate::ui::flyout::set_next_hover_anchor(None);
+                if self.open_widget_flyout_at(id, rect) {
+                    if let Err(error) = self.save_settings_change(&settings::settings_path()) {
+                        opentaskbar_core::log::error(format!(
+                            "Could not save widget settings: {error}"
+                        ));
+                    }
+                    self.reload_settings_live();
+                } else {
+                    self.refresh_widgets_throttled();
+                    self.update_visuals();
+                }
+            }
         }
     }
 
@@ -2024,7 +2117,8 @@ impl DockState {
                     == InputDisposition::PassThrough
                 {
                     self.hide_preview_now();
-                    self.keyboard_idx = None;
+                    self.keyboard_focus = None;
+                    self.keyboard_hovered_app = None;
                     closed_transient = true;
                 }
                 if closed_transient && self.flyout_focus_return != 0 {
@@ -2046,19 +2140,8 @@ impl DockState {
                 {
                     return;
                 }
-                let next = self.next_visual_app_index(reverse);
-                self.keyboard_idx = next;
-                if let Some(idx) = next {
-                    self.scroll_slot_into_view(idx);
-                    self.begin_hover_session();
-                    let mx = self.rest_slot_center_x(idx);
-                    self.hover_mouse_x = Some(mx);
-                    self.hovered_idx = Some(idx);
-                    self.sync_preview_hover();
-                    self.ensure_animation();
-                    self.session_max_scale = layout::MAX_FISHEYE_SCALE;
-                }
-                self.update_visuals();
+                let next = self.next_keyboard_focus_cell(reverse);
+                self.set_keyboard_focus_cell(next, false);
             }
             VK_RETURN => self.activate_keyboard_slot(),
             _ => {}

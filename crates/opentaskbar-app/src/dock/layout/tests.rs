@@ -1039,6 +1039,44 @@ fn keyboard_navigation_and_hover_panel_policy() {
 }
 
 #[test]
+fn keyboard_content_focus_follows_mixed_order_and_skips_shell_controls() {
+    let make = |item, token: &str| ContentCell {
+        item,
+        token: token.to_owned(),
+        rect: (0.0, 0.0, 40.0, 40.0),
+    };
+    let cells = [
+        make(ContentItem::Start, "start"),
+        make(ContentItem::App(0), "app:one"),
+        make(ContentItem::Widget(0), "widget:clock"),
+        make(ContentItem::Stack(0), "stack:documents"),
+        make(ContentItem::Tray, "tray-group"),
+    ];
+
+    assert_eq!(next_keyboard_focus_cell_index(&cells, None, false), Some(1));
+    assert_eq!(
+        next_keyboard_focus_cell_index(&cells, Some("app:one"), false),
+        Some(2)
+    );
+    assert_eq!(
+        next_keyboard_focus_cell_index(&cells, Some("widget:clock"), false),
+        Some(3)
+    );
+    assert_eq!(
+        next_keyboard_focus_cell_index(&cells, Some("stack:documents"), true),
+        Some(2)
+    );
+    assert_eq!(
+        next_keyboard_focus_cell_index(&cells, Some("stack:documents"), false),
+        None
+    );
+    assert_eq!(
+        next_keyboard_focus_cell_index(&cells, Some("app:removed"), false),
+        Some(1)
+    );
+}
+
+#[test]
 fn overlap_scan_throttle_decision_table() {
     let now = Instant::now();
     // With no prior scan the first request (dirty or the initial periodic
@@ -1531,6 +1569,21 @@ fn keyboard_scroll_reveals_the_focused_rect_and_clamps_to_the_range() {
         scroll_offset_for_visible_rect(95.0, 100.0, 160.0, 180.0, 30.0, 70.0),
         100.0
     );
+}
+
+#[test]
+fn keyboard_focus_uses_the_shared_scroll_range_at_reference_dock_widths() {
+    assert_eq!(
+        scroll_offset_for_visible_rect(0.0, 0.0, 430.0, 490.0, 0.0, 497.0),
+        0.0
+    );
+    assert_eq!(
+        scroll_offset_for_visible_rect(0.0, 0.0, 315.0, 355.0, 0.0, 355.0),
+        0.0
+    );
+    let offset = scroll_offset_for_visible_rect(0.0, 260.0, 450.0, 496.0, 0.0, 236.0);
+    assert_eq!(offset, 260.0);
+    assert_eq!((450.0 - offset, 496.0 - offset), (190.0, 236.0));
 }
 
 #[test]

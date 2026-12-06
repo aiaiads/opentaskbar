@@ -915,6 +915,8 @@ impl DockState {
             self.bin_node.hide();
         }
 
+        self.sync_keyboard_focus_visual(&content, dpi);
+
         // 4b. Scroll edge scrim + chevron overlays (only visible when dock content overflows).
         if sm.can_scroll_left {
             self.scroll_prev_node

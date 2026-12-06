@@ -613,6 +613,23 @@ impl DockState {
             .collect()
     }
 
+    pub(crate) fn content_item_slide_x(&self, item: layout::ContentItem) -> f32 {
+        match item {
+            layout::ContentItem::App(index) => {
+                self.slots.get(index).map_or(0.0, |slot| slot.slide_x)
+            }
+            layout::ContentItem::Stack(index) => self
+                .stack_visuals
+                .get(index)
+                .map_or(0.0, |stack| stack.slide_x),
+            layout::ContentItem::Widget(index) => self
+                .widget_visuals
+                .get(index)
+                .map_or(0.0, |widget| widget.slide_x),
+            layout::ContentItem::Start | layout::ContentItem::Tray => 0.0,
+        }
+    }
+
     fn content_slide_mut(&mut self, item: layout::ContentItem) -> Option<(&mut f32, &mut f32)> {
         match item {
             layout::ContentItem::App(index) => self

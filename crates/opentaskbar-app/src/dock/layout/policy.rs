@@ -20,6 +20,9 @@ pub(crate) enum ContentItem {
     Tray,
 }
 
+pub(crate) const KEYBOARD_FOCUS_MARGIN_DIPS: f32 = 2.0;
+pub(crate) const KEYBOARD_FOCUS_STROKE_DIPS: f32 = 2.0;
+
 /// Saved-order token of [`ContentItem::Tray`]. Distinct from the pinned
 /// `"tray"` shell token, which `apply_pinned_groups` strips and re-appends.
 pub(crate) const TRAY_GROUP_TOKEN: &str = "tray-group";
@@ -52,6 +55,33 @@ impl ContentCell {
     pub(crate) fn center(&self) -> f32 {
         (self.rect.0 + self.rect.2) * 0.5
     }
+}
+
+/// Resolves the next focusable content cell by its stable layout token.
+/// Start and tray controls stay outside the content-strip keyboard sequence.
+pub(crate) fn next_keyboard_focus_cell_index(
+    cells: &[ContentCell],
+    current_token: Option<&str>,
+    reverse: bool,
+) -> Option<usize> {
+    let targets: Vec<usize> = cells
+        .iter()
+        .enumerate()
+        .filter_map(|(index, cell)| {
+            matches!(
+                cell.item,
+                ContentItem::App(_) | ContentItem::Stack(_) | ContentItem::Widget(_)
+            )
+            .then_some(index)
+        })
+        .collect();
+    let current = current_token.and_then(|token| {
+        targets
+            .iter()
+            .position(|&index| cells[index].token == token)
+    });
+    crate::dock::layout::keyboard_next_index(current, targets.len(), reverse)
+        .and_then(|next| targets.get(next).copied())
 }
 
 fn token_payload<'a>(token: &'a str, prefix: &str) -> Option<&'a str> {
