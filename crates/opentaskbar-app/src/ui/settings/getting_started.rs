@@ -236,17 +236,29 @@ impl SettingsView {
             .border_color(rgba(theme.border))
             .child(titlebar)
             .child(content)
+            .child(FocusModalityObserver)
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 this.handle_getting_started_key(event, window, cx);
             }))
             .on_action(cx.listener(|this, _: &TabNext, window, cx| {
                 if this.getting_started.is_some() {
+                    // Keyboard navigation must reveal focus rings in the onboarding window too.
+                    let _ = set_window_focus_modality(
+                        window_id_u64(window),
+                        InputModality::Keyboard,
+                        cx,
+                    );
                     this.focus_getting_started_control(false, window);
                     cx.stop_propagation();
                 }
             }))
             .on_action(cx.listener(|this, _: &TabPrevious, window, cx| {
                 if this.getting_started.is_some() {
+                    let _ = set_window_focus_modality(
+                        window_id_u64(window),
+                        InputModality::Keyboard,
+                        cx,
+                    );
                     this.focus_getting_started_control(true, window);
                     cx.stop_propagation();
                 }
@@ -328,7 +340,7 @@ impl SettingsView {
                     theme,
                     FocusPolicy::FocusVisible,
                 )
-                .child(icon_glyph("\u{E711}", 12.0, theme.text_primary)),
+                .child(render::caption_close_icon(theme.text_primary)),
             )
             .into_any_element()
     }

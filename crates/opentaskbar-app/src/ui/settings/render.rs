@@ -55,7 +55,7 @@ fn caption_restore_icon(color: u32) -> impl IntoElement {
     .h(px(9.0))
 }
 
-fn caption_close_icon(color: u32) -> impl IntoElement {
+pub(crate) fn caption_close_icon(color: u32) -> impl IntoElement {
     gpui::canvas(
         |_, _, _| (),
         move |bounds, (), window, _| {
@@ -419,7 +419,7 @@ impl Render for SettingsView {
                                 .flex()
                                 .items_center()
                                 .pl(px(12.0))
-                                .h(px(32.0))
+                                .min_h(px(32.0))
                                 .child(branch)
                                 .child(
                                     div().flex_1().min_w_0().child(
@@ -1114,8 +1114,19 @@ impl Render for SettingsView {
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &CloseWidgetPanel, window, cx| {
-                this.open_dropdown = None;
-                this.brush_picker_open = false;
+                // Escape dismisses only the top-most layer: dropdown, then brush picker,
+                // then the e-mail consent dialog, and only then the widget panel itself.
+                if this.open_dropdown.take().is_some() {
+                    cx.notify();
+                    cx.stop_propagation();
+                    return;
+                }
+                if this.brush_picker_open {
+                    this.brush_picker_open = false;
+                    cx.notify();
+                    cx.stop_propagation();
+                    return;
+                }
                 if this.email_consent_open {
                     this.email_consent_open = false;
                     this.email_connect_focus.focus(window);
@@ -1123,7 +1134,6 @@ impl Render for SettingsView {
                     cx.stop_propagation();
                     return;
                 }
-                this.email_consent_open = false;
                 this.close_widget_panel(window);
                 cx.notify();
             }))

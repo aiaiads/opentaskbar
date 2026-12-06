@@ -57,6 +57,7 @@ impl DynamicIslandWindow {
                 if vk == VK_TAB {
                     let count = self.overlay_button_count();
                     self.hovered_action = island_key_cycle_index(self.hovered_action, count, shift);
+                    self.hovered_overlay_btn = self.hovered_overlay_button();
                     self.render_all();
                 } else if vk == VK_RETURN || vk == VK_SPACE {
                     if let Some(btn) = self.hovered_overlay_button() {
@@ -237,6 +238,7 @@ pub unsafe extern "system" fn island_wnd_proc(
                 || state.hovered_action.is_some()
                 || state.hovered_chip.is_some()
                 || state.hovered_overlay_btn.is_some()
+                || state.hovered_media_bar
             {
                 unsafe {
                     SetCursor(LoadCursorW(std::ptr::null_mut(), IDC_HAND));

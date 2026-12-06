@@ -11,10 +11,9 @@ use crate::ui::settings::*;
 
 impl SettingsView {
     pub(crate) fn render_shortcuts(&self, t: &UiTheme, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let is_dark = self.resolve_is_dark();
-        let warn_fg = if is_dark { 0xfcd34dff } else { 0xb45309ff };
-        let warn_bg = if is_dark { 0xf59e0b24 } else { 0xf59e0b1f };
-        let warn_bd = if is_dark { 0xf59e0b66 } else { 0xd9770666 };
+        let warn_fg = t.warning_fg;
+        let warn_bg = t.warning_soft;
+        let warn_bd = (t.warning & 0xFFFF_FF00) | 0x66;
         let hotkey_conflicts = self.settings.detect_hotkey_conflicts();
         let conflict_for_slot = |slot: HotkeySlot| -> Option<String> {
             hotkey_conflicts.iter().find_map(|(a, b)| {
@@ -55,7 +54,8 @@ impl SettingsView {
                 .child(label)
         };
 
-        let animations_enabled = self.settings.animations_enabled;
+        // Honours Focus Mode and the OS client-area animation setting, not just the app toggle.
+        let animations_enabled = !self.settings_motion_reduced();
         let hotkey_control = |slot: HotkeySlot,
                               btn_id: &'static str,
                               clear_id: &'static str,

@@ -941,7 +941,9 @@ pub fn sidebar_nav_item(
             }),
     );
 
-    if icon_only {
+    // The full label stays reachable on hover in both layouts: localized names can
+    // be ellipsized in the expanded sidebar just as they are hidden in the icon rail.
+    {
         let tooltip_label = label.clone();
         let background = theme.surface;
         let foreground = theme.text_primary;

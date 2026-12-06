@@ -100,10 +100,11 @@ impl DynamicIslandWindow {
         }
         let hit = (bar.0 - 4.0, bar.1 - 8.0, bar.2 + 4.0, bar.3 + 8.0);
         rect_contains(hit, mx, my).then(|| {
-            // The thumb inset is a DIP value; `mx`/`width` are physical pixels, so
-            // scale it by the pointer DPI to keep the seek aligned with the thumb.
+            // `mx`, `my` and `bar` are all DIPs (see `to_local_dips`), so the DIP thumb
+            // inset is used as-is with a unit scale; scaling by the pointer DPI would
+            // over-inset the thumb and skew the seek target at 150-200% DPI.
             let radius = crate::widgets::media_ext::island_slider_thumb_radius(0.0);
-            media_progress_ratio_px(mx - bar.0, width, radius, self.dpi())
+            media_progress_ratio_px(mx - bar.0, width, radius, 1.0)
         })
     }
 
