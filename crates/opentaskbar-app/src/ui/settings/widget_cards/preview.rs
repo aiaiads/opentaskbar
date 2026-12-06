@@ -163,6 +163,29 @@ impl SettingsView {
                 sample = true;
                 *cells = crate::widgets::developer::sample_heatmap_cells(id);
             }
+            WidgetChipSpec::Custom {
+                label,
+                value,
+                ratio,
+                color,
+                ..
+            } if crate::widgets::telemetry::FinanceWidget::from_id(id).is_some()
+                && matches!(value.as_str(), "—" | "…") =>
+            {
+                sample = true;
+                *value = crate::widgets::finance::sample_value(id);
+                *color = crate::widgets::ai_provider_color_for_theme(id, is_dark);
+                if id.eq_ignore_ascii_case("fin_total_revenue") {
+                    *ratio = Some(0.82);
+                    *label = format!(
+                        "{} · {}",
+                        crate::widgets::format_percent(82),
+                        loc::t_fmt("FinancePaceShort", &[&crate::widgets::format_percent(94)])
+                    );
+                } else if let Some(fw) = crate::widgets::telemetry::FinanceWidget::from_id(id) {
+                    fw.short_name().clone_into(label);
+                }
+            }
             WidgetChipSpec::Weather {
                 available,
                 icon_color,

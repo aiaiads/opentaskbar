@@ -1050,6 +1050,7 @@ impl WidgetRuntime {
         let now = self.last_tick;
         self.sync_lazy_subsystems(settings);
         super::developer::poll(settings, false);
+        super::finance::poll(settings, false);
 
         if settings.is_widget_enabled("quicknotes")
             || settings.is_widget_enabled("todo")

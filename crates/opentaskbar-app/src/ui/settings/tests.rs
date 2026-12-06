@@ -596,6 +596,7 @@ fn dock_hide_toggle_target_rows_match_search_row_ids() {
         include_str!("widget_cards/card.rs"),
         include_str!("widget_cards/developer_drawer.rs"),
         include_str!("widget_cards/drawer.rs"),
+        include_str!("widget_cards/finance_drawer.rs"),
         include_str!("widget_cards/helpers.rs"),
         include_str!("widget_cards/preview.rs"),
         include_str!("widget_cards/git_status.rs"),
@@ -1932,4 +1933,30 @@ fn settings_section_deep_link_maps_every_section_to_its_page() {
         super::settings_page_for_section(SettingsSection::About),
         SettingsPage::About
     );
+}
+
+#[test]
+fn finance_widgets_expose_category_glyph_and_drawer_targets() {
+    let targets = crate::ui::settings::finance_setting_target_ids();
+    assert_eq!(targets.len(), 9);
+    for expected in [
+        "finance_monthly_goal_usd",
+        "shopify_store_domain",
+        "fin_stripe_api_key",
+        "fin_polar_api_key",
+        "fin_lemon_squeezy_api_key",
+        "fin_paddle_api_key",
+        "fin_gumroad_api_key",
+        "fin_dodo_api_key",
+        "fin_shopify_token",
+    ] {
+        assert!(targets.contains(&expected), "missing target {expected}");
+    }
+    for widget in crate::widgets::telemetry::FinanceWidget::ALL {
+        assert_eq!(
+            widget_glyph(widget.id()),
+            crate::ui::settings::FINANCE_WIDGET_GLYPH
+        );
+        assert!(crate::ui::settings::widget_has_card_drawer(widget.id()));
+    }
 }

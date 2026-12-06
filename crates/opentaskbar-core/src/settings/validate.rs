@@ -104,6 +104,60 @@ pub const AWAKE_DURATION_PRESETS: [u32; 5] = [15, 30, 60, 180, 0];
 /// Keep Awake default duration used for fresh settings and unknown imported values.
 pub const AWAKE_DEFAULT_MINUTES: u32 = 60;
 
+/// Normalizes a user-entered Shopify store domain (`https://shop.myshopify.com/` -> `shop.myshopify.com`).
+/// Non-HTTPS schemes are preserved so [`is_valid_shopify_store_domain`] rejects them explicitly.
+pub fn normalize_shopify_store_domain(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let lowered = trimmed.to_ascii_lowercase();
+    let without_scheme = if let Some(rest) = lowered.strip_prefix("https://") {
+        rest
+    } else if lowered.contains("://") {
+        return lowered;
+    } else {
+        lowered.as_str()
+    };
+    without_scheme.trim_end_matches('/').to_owned()
+}
+
+/// Validates a Shopify store hostname: single subdomain `<shop>.myshopify.com` with no
+/// scheme, port, path, credentials, or extra dot segments (HTTPS-only).
+pub fn is_valid_shopify_store_domain(domain: &str) -> bool {
+    let trimmed = domain.trim();
+    if trimmed.is_empty() || trimmed.len() > 128 {
+        return false;
+    }
+    if !trimmed.is_ascii()
+        || trimmed.contains("://")
+        || trimmed.contains('/')
+        || trimmed.contains('\\')
+        || trimmed.contains(':')
+        || trimmed.contains('?')
+        || trimmed.contains('#')
+        || trimmed.contains('@')
+        || trimmed
+            .bytes()
+            .any(|b| b.is_ascii_whitespace() || b.is_ascii_control())
+    {
+        return false;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    let Some(shop) = lower.strip_suffix(".myshopify.com") else {
+        return false;
+    };
+    if shop.is_empty() || shop.len() > 63 {
+        return false;
+    }
+    let bytes = shop.as_bytes();
+    bytes[0].is_ascii_alphanumeric()
+        && bytes[bytes.len() - 1].is_ascii_alphanumeric()
+        && bytes
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || *b == b'-')
+}
+
 impl DockSettings {
     /// Normalizes imported prayer fields: upper-cased two-letter ISO country, trimmed
     /// city, unknown calculation method reset to auto, unknown lead reset to zero.
@@ -569,6 +623,17 @@ impl DockSettings {
         }
         if self.youtube_channel_id.len() > 128 {
             errors.push("YouTubeChannelIdTooLong");
+        }
+        if !is_finite(self.finance_monthly_goal_usd)
+            || !(FINANCE_MONTHLY_GOAL_MIN_USD..=FINANCE_MONTHLY_GOAL_MAX_USD)
+                .contains(&self.finance_monthly_goal_usd)
+        {
+            errors.push("FinanceMonthlyGoalOutOfRange");
+        }
+        if !self.shopify_store_domain.trim().is_empty()
+            && !is_valid_shopify_store_domain(&self.shopify_store_domain)
+        {
+            errors.push("ShopifyStoreDomainInvalid");
         }
         if !(15..=300).contains(&self.wireless_battery_poll_seconds) {
             errors.push("WirelessPollOutOfRange");

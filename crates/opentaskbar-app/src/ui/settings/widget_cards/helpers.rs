@@ -64,7 +64,7 @@ pub fn progress_ring(
 }
 
 /// Brand vector widget ids, in the order the lazy logo cache is indexed by.
-const BRAND_LOGO_IDS: [&str; 20] = [
+const BRAND_LOGO_IDS: [&str; 28] = [
     "aiusage_claude",
     "aiusage_codex",
     "aiusage_opencode",
@@ -85,6 +85,14 @@ const BRAND_LOGO_IDS: [&str; 20] = [
     "dev_datafast",
     "dev_dub",
     "social_youtube",
+    "fin_total_revenue",
+    "fin_stripe",
+    "fin_polar",
+    "fin_lemon_squeezy",
+    "fin_paddle",
+    "fin_gumroad",
+    "fin_dodo",
+    "fin_shopify",
 ];
 
 /// One parsed provider silhouette in its own (screen-independent) path units.
@@ -97,8 +105,8 @@ struct BrandLogo {
     height: f32,
 }
 
-static BRAND_LOGO_CACHE: [std::sync::OnceLock<Option<std::sync::Arc<BrandLogo>>>; 20] =
-    [const { std::sync::OnceLock::new() }; 20];
+static BRAND_LOGO_CACHE: [std::sync::OnceLock<Option<std::sync::Arc<BrandLogo>>>; 28] =
+    [const { std::sync::OnceLock::new() }; 28];
 
 /// Parses `Design/Icons/Brand.xaml` geometry once per provider. `None` when the released
 /// catalog has no vector for the id, so the badge falls back to its monogram.

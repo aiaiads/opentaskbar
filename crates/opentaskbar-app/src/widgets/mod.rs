@@ -157,6 +157,7 @@ mod crypto;
 mod currency;
 pub(crate) mod developer;
 mod email;
+pub(crate) mod finance;
 mod flyout_detail;
 mod format;
 mod git_status;

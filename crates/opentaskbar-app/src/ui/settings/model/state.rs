@@ -175,6 +175,11 @@ impl SettingsView {
         for meta in widgets::telemetry::AI_PROVIDERS {
             widget_input_focus.insert(meta.id, cx.focus_handle());
         }
+        for key in finance_setting_target_ids() {
+            widget_input_focus
+                .entry(key)
+                .or_insert_with(|| cx.focus_handle());
+        }
         for key in widgets::telemetry::DeveloperWidget::ALL
             .into_iter()
             .filter_map(widgets::telemetry::DeveloperWidget::secret_key)
@@ -578,6 +583,11 @@ impl SettingsView {
         for (&widget_id, handle) in &self.social_secret_focus {
             if handle.is_focused(window) {
                 return ActiveTextField::SocialSecret(widget_id);
+            }
+        }
+        for (&provider_id, handle) in &self.widget_input_focus {
+            if handle.is_focused(window) {
+                return ActiveTextField::WidgetInput(provider_id);
             }
         }
         ActiveTextField::Search

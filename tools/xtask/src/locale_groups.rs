@@ -99,6 +99,7 @@ const RULES: &[(&str, &[&str])] = &[
             "Brightness",
             "Social",
             "Awake",
+            "Finance",
         ],
     ),
     (
@@ -201,6 +202,8 @@ mod tests {
             "widgets.SocialYoutubeChannelLabel"
         );
         assert_eq!(path_for("AwakeKeepDisplay"), "widgets.AwakeKeepDisplay");
+        assert_eq!(category_for("FinanceConfigure"), "widgets");
+        assert_eq!(path_for("FinanceNet30d"), "widgets.FinanceNet30d");
         assert_eq!(category_for("MiddleClickClose"), "dock");
         assert_eq!(category_for("ThemeFieldName"), "themes");
         assert_eq!(path_for("BrightnessLinkAll"), "widgets.BrightnessLinkAll");

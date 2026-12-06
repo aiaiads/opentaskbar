@@ -48,6 +48,17 @@ OpenTaskbar only makes outbound HTTPS requests when a relevant feature is enable
 
   For the three GitHub widgets you do not have to enter a token: when no personal access token is saved, OpenTaskbar reads the token of an existing GitHub CLI login by running `gh auth token` in the background, without a console window. That token stays in memory only — it is cached for at most five minutes, never written to a log, a settings file or OpenTaskbar's secret store, and is never sent anywhere except `api.github.com` for the read-only queries above. A saved personal access token always takes precedence, and Microsoft Store builds never start the GitHub CLI. Settings shows whether the widgets are connected through the CLI.
 
+- **Finance widgets — payment and commerce APIs:** all Finance widgets (`Total Revenue`, `Stripe`, `Polar`, `Lemon Squeezy`, `Paddle`, `Gumroad`, `Dodo Payments`, and `Shopify`) are opt-in (disabled by default) and make zero network traffic until enabled and configured. When enabled and configured, OpenTaskbar makes read-only HTTPS GET requests at most once every 10 minutes (respecting HTTP `429` / `Retry-After` backoff) directly to the official provider endpoint:
+  - Stripe: `api.stripe.com/v1/balance_transactions`
+  - Polar: `api.polar.sh/v1/orders/`
+  - Lemon Squeezy: `api.lemonsqueezy.com/v1/orders`
+  - Paddle: `api.paddle.com/transactions`
+  - Gumroad: `api.gumroad.com/v2/sales`
+  - Dodo Payments: `live.dodopayments.com/payments`
+  - Shopify: `<shop>.myshopify.com/admin/api/2025-01/orders.json` (HTTPS-only, validated to end with `.myshopify.com`)
+
+  All Finance API keys and tokens are entered in Settings and stored exclusively in OpenTaskbar's Windows DPAPI secret store (never plaintext in `settings.json`, logs, or backups). Each credential is sent only to its corresponding provider, and aggregated revenue totals stay in memory.
+
 - **Update checks — GitHub Releases API (portable builds only):** the portable build may query `api.github.com/repos/alztrk/opentaskbar/releases/latest` or `api.github.com/repos/alztrk/opentaskbar/releases` for version information. When you install an update, it downloads the matching architecture asset from GitHub Releases over HTTPS, including GitHub's download redirects, and verifies its digest. Disable updates in Settings to stop this check. The updater stages files under `%TEMP%\OpenTaskbar\update`. Microsoft Store builds rely exclusively on the Microsoft Store for updates.
 - **Net Speed test (user-triggered only):** the speed-test button in the Net Speed widget opens parallel HTTPS streams to `speed.cloudflare.com` to measure download throughput and connection latency. No account or credential is used, and the test measures download traffic only.
 - **Developer analytics widgets — Plausible, DataFast, Dub (opt-in):** all three analytics widgets are disabled by default and make zero network requests until enabled and configured. API keys are stored exclusively in OpenTaskbar's Windows DPAPI secret store (`secrets\*.bin`) and are never written to `settings.json`, logs, or backups. When enabled and configured (or when you test the connection in Settings), OpenTaskbar sends an authenticated HTTPS `GET` request directly from your device to the selected provider:

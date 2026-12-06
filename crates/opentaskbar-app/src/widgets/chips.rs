@@ -183,6 +183,9 @@ impl WidgetRuntime {
         if let Some(widget) = telemetry::DeveloperWidget::from_id(id) {
             return super::developer::chip(widget, settings, is_dark);
         }
+        if let Some(widget) = telemetry::FinanceWidget::from_id(id) {
+            return super::finance::chip(widget, settings, is_dark);
+        }
         if custom_widgets::is_custom(id) {
             let details = custom_widgets::details(id);
             let fallback_icon =
@@ -1150,6 +1153,9 @@ impl WidgetRuntime {
                 loc::t("AnalyticsStatusUnavailable")
             };
             return format!("{} · {status}", analytics.name);
+        }
+        if let Some(widget) = telemetry::FinanceWidget::from_id(id) {
+            return super::finance::tooltip(widget, settings);
         }
         if let Some(ai) = telemetry::ai_provider_meta(id) {
             let status = if telemetry::ai_provider_detected(ai.id) {

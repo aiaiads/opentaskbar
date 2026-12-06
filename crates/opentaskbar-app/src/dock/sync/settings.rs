@@ -94,6 +94,7 @@ impl DockState {
         let next = loaded.settings;
         self.settings_baseline = next.clone();
         crate::widgets::developer::poll(&next, true);
+        crate::widgets::finance::poll(&next, true);
         if self.settings != next {
             let _ = self.cancel_widget_or_stack_drag();
         }

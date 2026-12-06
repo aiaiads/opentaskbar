@@ -10,6 +10,9 @@ impl WidgetRuntime {
         if let Some(widget) = telemetry::DeveloperWidget::from_id(id) {
             return crate::widgets::developer::flyout(widget, settings);
         }
+        if let Some(widget) = telemetry::FinanceWidget::from_id(id) {
+            return crate::widgets::finance::flyout(widget, settings, is_dark);
+        }
         if let Some(spec) = custom_widgets::flyout(id) {
             return spec;
         }

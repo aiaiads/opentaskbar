@@ -465,6 +465,7 @@ pub const WIDGET_GLYPHS: &[(&str, &str)] = &[
 ];
 pub const AI_USAGE_GLYPH: &str = "\u{E99A}";
 pub const DEVELOPER_WIDGET_GLYPH: &str = "\u{E943}";
+pub const FINANCE_WIDGET_GLYPH: &str = "\u{E8C7}";
 pub const FALLBACK_WIDGET_GLYPH: &str = "\u{F246}";
 
 /// Maps every Settings `target_row` ID to its localized description key so no setting row
@@ -608,6 +609,9 @@ pub fn widget_glyph(id: &str) -> &'static str {
     }
     if widgets::telemetry::DeveloperWidget::from_id(id).is_some() {
         return DEVELOPER_WIDGET_GLYPH;
+    }
+    if widgets::telemetry::FinanceWidget::from_id(id).is_some() {
+        return FINANCE_WIDGET_GLYPH;
     }
     WIDGET_GLYPHS
         .iter()
@@ -1003,8 +1007,8 @@ pub struct SettingsView {
     pub custom_theme_name_focus: FocusHandle,
     /// Collapsible advanced token inspector in Theme Studio.
     pub advanced_tokens_open: bool,
-    /// Per-provider API key/token input buffers & focus handles (masked in UI, never persisted
-    /// to settings.json — written only to Windows DPAPI and immediately cleared).
+    /// Per-provider API key/token and widget input buffers & focus handles (secrets are masked
+    /// in UI and never persisted to settings.json — written only to Windows DPAPI and cleared).
     pub widget_input_buffers: HashMap<&'static str, String>,
     pub widget_input_selections: HashMap<&'static str, Range<usize>>,
     pub widget_input_focus: HashMap<&'static str, FocusHandle>,

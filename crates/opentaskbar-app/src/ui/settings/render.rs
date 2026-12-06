@@ -386,6 +386,7 @@ impl Render for SettingsView {
                             "System & Hardware" => "\u{E9D9}",
                             "AI Quotas" => "\u{E99A}",
                             "Developer" => "\u{E943}",
+                            "Finance" => "\u{E8C7}",
                             "Media & Controls" => "\u{E995}",
                             "Productivity" => "\u{E7C8}",
                             _ => "\u{F246}",
