@@ -1344,6 +1344,54 @@ impl DockState {
         self.ai_reset_alerts.len() != before
     }
 
+    /// Covers the visible dock with the latest reminder that came due; its toast
+    /// is already shown. A hidden or vertical dock has no room for it.
+    fn show_reminder_alerts(&mut self) {
+        let alerts = self.widget_runtime.take_alerts();
+        let Some(text) = alerts.last() else {
+            return;
+        };
+        if self.target_hidden {
+            return;
+        }
+        let Some(pill) = self.visible_pill_screen_rect() else {
+            return;
+        };
+        let (w, h) = (pill.right - pill.left, pill.bottom - pill.top);
+        if h >= w {
+            return;
+        }
+        let pill_h_dips = h as f32 / self.dpi;
+        let radius_dips =
+            design::shell_style::resolve_dock_corner_radius(&self.settings, pill_h_dips)
+                .min(pill_h_dips * 0.5);
+        let request = crate::ui::alert_banner::BannerRequest {
+            text,
+            rect: RECT {
+                left: pill.left,
+                top: pill.top,
+                right: pill.right,
+                bottom: pill.bottom,
+            },
+            radius_px: radius_dips * self.dpi,
+            dpi: self.dpi,
+            is_dark: self.is_dark,
+            glass: design::spatial_glass::SpatialGlassConfig::from_settings(
+                &self.settings,
+                opentaskbar_core::settings::SurfaceBackground::Glass,
+                self.settings.dock_opacity,
+                self.is_dark,
+                false,
+            ),
+            // The blink is the alert itself, so the dock's own animation switch
+            // does not silence it; only the Windows "show animations" setting does.
+            animate: crate::platform::win32::client_area_animations_enabled(),
+        };
+        if !crate::ui::alert_banner::show(&request) {
+            opentaskbar_core::log::warn("The reminder alert banner could not be shown");
+        }
+    }
+
     pub(crate) fn refresh_widgets(&mut self) -> bool {
         if dynamic_island::is_modal_flyout_active() {
             return false;
@@ -1354,6 +1402,7 @@ impl DockState {
         let ordering = self.content_order_drag.is_some();
         let structure_changed = !ordering && self.sync_widget_visuals();
         self.widget_runtime.tick(&self.settings);
+        self.show_reminder_alerts();
         // The islands share this runtime: they only re-render what changed.
         if let Some(island) = &mut self.dynamic_island {
             island.tick();

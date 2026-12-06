@@ -848,7 +848,19 @@
     "DisplaySingleMonitorHint": "Uma tela conectada. As opções de várias telas são habilitadas ao conectar outro monitor.",
     "DisplayDisconnectedNote": "A tela principal salva ({0}) está desconectada. Usando a tela primária até reconectar.",
     "AppGroupDefaultName": "Grupo {0}",
-    "QuickThemeResetHint": "Clique novamente no tema selecionado para voltar à aparência padrão."
+    "ReminderToast": "Lembrete: {0}",
+    "ReminderMissedToast": "Lembrete perdido ({0}): {1}",
+    "ReminderDayHeading": "Lembretes — {0}",
+    "ReminderCreate": "Criar lembrete",
+    "ReminderText": "Sobre o que é?",
+    "ReminderTime": "Horário",
+    "ReminderSave": "Salvar",
+    "ReminderDelete": "Excluir",
+    "ReminderTextEmpty": "Digite sobre o que é o lembrete.",
+    "ReminderInThePast": "Esse horário já passou.",
+    "ReminderSaveFailed": "Não foi possível salvar os lembretes.",
+    "QuickThemeResetHint": "Clique novamente no tema selecionado para voltar à aparência padrão.",
+    "AlertBannerDismissHint": "Clique para fechar"
   },
   "widgets": {
     "AiUsageCompact": "Uso de IA compacto",
