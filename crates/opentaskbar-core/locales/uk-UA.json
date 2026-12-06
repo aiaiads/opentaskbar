@@ -293,7 +293,8 @@
     "UriProtocolRegistered": "Протокол opentaskbar:// зареєстровано для поточного користувача.",
     "UriProtocolUnregistered": "Реєстрацію протоколу opentaskbar:// видалено.",
     "UriProtocolWriteError": "Не вдалося оновити реєстрацію протоколу opentaskbar://. Перевірте права доступу до реєстру користувача.",
-    "UriProtocolStoreManaged": "Реєстрацією URI-протоколу керує пакет Microsoft Store."
+    "UriProtocolStoreManaged": "Реєстрацією URI-протоколу керує пакет Microsoft Store.",
+    "SettingDescMarketsPrimarySymbol": "Закріплений тикер на чипі «Ринки». Натисніть середньою кнопкою миші, щоб перемикати всі п’ять тикерів."
   },
   "other": {
     "GettingStarted": "Початок роботи",
@@ -1849,7 +1850,18 @@
     "DeveloperSubmissions": "Надсилання",
     "DeveloperRank": "Рейтинг",
     "DeveloperHeatmapLess": "Менше",
-    "DeveloperHeatmapMore": "Більше"
+    "DeveloperHeatmapMore": "Більше",
+    "WidgetMarkets": "Ринки",
+    "WidgetMarketsDescription": "Котирування криптовалют, валют і золота наживо з трендовим оформленням і графіками. Без API-ключа.",
+    "MarketsPrimarySymbol": "Основний тикер",
+    "MarketsRefreshNote": "Оновлюється кожні 5 хвилин із публічних джерел Binance та ExchangeRate-API з автоматичною паузою при ліміті. Без API-ключа.",
+    "MarketsAssetGold": "Золото",
+    "MarketsChartTitle": "{0} · Внутрішньоденний тренд",
+    "MarketsWatchlist": "Список спостереження",
+    "MarketsLoading": "Завантаження котирувань…",
+    "MarketsUnavailable": "Котирування недоступні",
+    "MarketsRateLimited": "Ліміт запитів · повторна спроба незабаром",
+    "MarketsSourcesSubtitle": "Котирування наживо · Binance та ER-API"
   },
   "common": {
     "SearchButtonColor": "Колір значка пошуку",

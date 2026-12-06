@@ -94,6 +94,7 @@ const RULES: &[(&str, &[&str])] = &[
             "TodoMarkIncomplete",
             "TodoDeleteConfirm",
             "FileDrop",
+            "Markets",
             "Developer",
             "Analytics",
             "Brightness",

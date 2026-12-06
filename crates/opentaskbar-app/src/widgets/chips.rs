@@ -638,6 +638,34 @@ impl WidgetRuntime {
                     status,
                 }
             }
+            "markets" => {
+                let symbol = self.active_market_symbol(settings);
+                let snap = self.markets_snapshot();
+                if let Some(quote) = snap.quote(symbol) {
+                    WidgetChipSpec::Markets {
+                        available: true,
+                        trend: quote.trend(),
+                        symbol: symbol.display_ticker().to_owned(),
+                        price: quote.compact_price(),
+                        delta: quote.signed_delta(),
+                        status: None,
+                    }
+                } else {
+                    let status = match snap.status {
+                        telemetry::MarketsStatus::RateLimited => loc::t("MarketsRateLimited"),
+                        telemetry::MarketsStatus::Error => loc::t("MarketsUnavailable"),
+                        _ => loc::t("MarketsLoading"),
+                    };
+                    WidgetChipSpec::Markets {
+                        available: false,
+                        trend: telemetry::MarketTrend::Flat,
+                        symbol: symbol.display_ticker().to_owned(),
+                        price: String::new(),
+                        delta: String::new(),
+                        status: Some(status),
+                    }
+                }
+            }
             "stopwatch" => WidgetChipSpec::Timed {
                 is_focus: false,
                 running: self.stopwatch_running,
@@ -1551,6 +1579,20 @@ impl WidgetRuntime {
                     loc::t("WidgetSocialYouTube")
                 }
             }
+            "markets" => {
+                let symbol = self.active_market_symbol(settings);
+                let snap = self.markets_snapshot();
+                if let Some(quote) = snap.quote(symbol) {
+                    format!(
+                        "{} · {} ({})",
+                        symbol.display_ticker(),
+                        quote.full_price(),
+                        quote.signed_delta()
+                    )
+                } else {
+                    format!("{} · {}", widget_name("markets"), loc::t("MarketsLoading"))
+                }
+            }
             _ => widget_name(id),
         }
     }
@@ -1693,6 +1735,7 @@ impl WidgetRuntime {
             | "currency"
             | "crypto"
             | "stockmarket"
+            | "markets"
             | "dayprogress"
             | "stats"
             | "netspeed"
@@ -1878,6 +1921,12 @@ impl WidgetRuntime {
             }
             "awake" => {
                 self.awake.toggle(settings, Instant::now());
+                self.tooltip_text = None;
+                true
+            }
+            "markets" => {
+                let next = self.active_market_symbol(settings).next();
+                self.markets_selected_symbol = Some(next);
                 self.tooltip_text = None;
                 true
             }

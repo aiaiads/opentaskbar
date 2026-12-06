@@ -107,13 +107,14 @@ pub struct TooltipTextCache {
 
 pub fn tooltip_settings_key(settings: &DockSettings) -> String {
     format!(
-        "{}|{:?}|{}|{}|{}|{}",
+        "{}|{:?}|{}|{}|{}|{}|{}",
         settings.weather_city,
         weather_unit(settings),
         setting_str(settings, "WeatherUnit").unwrap_or_default(),
         setting_str(settings, "AudioOutputDevice").unwrap_or_default(),
         settings.brightness_unison(),
         settings.youtube_channel_id,
+        settings.markets_primary_symbol
     )
 }
 
@@ -227,6 +228,15 @@ pub struct WidgetRuntime {
     /// Earliest automatic prayer transaction retry (back-off while offline); manual
     /// refreshes ignore it.
     pub(crate) prayer_retry_at: Option<Instant>,
+    /// Lazy Markets cache (zero allocation and zero network requests until enabled).
+    pub(crate) markets: std::sync::LazyLock<Arc<Mutex<telemetry::MarketsCache>>>,
+    /// Live-update handle of the open Markets flyout (`is_closed()` once dismissed).
+    pub(crate) markets_live_update:
+        std::sync::LazyLock<Arc<Mutex<Option<flyout::LiveUpdateHandle>>>>,
+    /// Session-local symbol override cycled by middle-click or flyout switcher.
+    pub(crate) markets_selected_symbol: Option<telemetry::MarketSymbol>,
+    /// Last persisted `markets_primary_symbol`; a Settings change resets the session override.
+    pub(crate) markets_last_pinned: String,
     pub(crate) bt_battery: Arc<Mutex<telemetry::BluetoothBatteryCache>>,
     /// Revision-gated cache of the rendered `(name, percent)` Bluetooth HUD rows, so the
     /// 400 ms visibility tick clones the existing Vec instead of re-locking, re-labelling
@@ -422,6 +432,10 @@ impl WidgetRuntime {
             prayer_last_key: None,
             pending_prayer_reminder: None,
             prayer_retry_at: None,
+            markets: std::sync::LazyLock::new(Default::default),
+            markets_live_update: std::sync::LazyLock::new(Default::default),
+            markets_selected_symbol: None,
+            markets_last_pinned: settings.markets_primary_symbol.clone(),
             bt_battery: Arc::new(Mutex::new(telemetry::BluetoothBatteryCache::default())),
             bt_summary_pairs: Mutex::new(None),
             wb_generation: Arc::new(AtomicU64::new(0)),

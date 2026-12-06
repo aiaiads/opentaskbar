@@ -293,7 +293,8 @@
     "UriProtocolRegistered": "Geçerli kullanıcı için opentaskbar:// protokolü kaydedildi.",
     "UriProtocolUnregistered": "opentaskbar:// protokol kaydı kaldırıldı.",
     "UriProtocolWriteError": "opentaskbar:// protokol kaydı güncellenemedi. Kullanıcı kayıt defteri izinlerini kontrol edin.",
-    "UriProtocolStoreManaged": "URI protokol kaydı Microsoft Store paketi tarafından yönetilir."
+    "UriProtocolStoreManaged": "URI protokol kaydı Microsoft Store paketi tarafından yönetilir.",
+    "SettingDescMarketsPrimarySymbol": "Piyasalar araç çubuğunda sabitlenen sembol. Tüm beş sembol arasında geçmek için orta tıklayın."
   },
   "other": {
     "GettingStarted": "Başlarken",
@@ -1849,7 +1850,18 @@
     "DeveloperSubmissions": "Gönderimler",
     "DeveloperRank": "Sıralama",
     "DeveloperHeatmapLess": "Az",
-    "DeveloperHeatmapMore": "Çok"
+    "DeveloperHeatmapMore": "Çok",
+    "WidgetMarkets": "Piyasalar",
+    "WidgetMarketsDescription": "API anahtarı gerektirmeden canlı kripto, döviz ve altın kurları, trend tepkili görünüm ve grafikler.",
+    "MarketsPrimarySymbol": "Birincil sembol",
+    "MarketsRefreshNote": "Herkese açık Binance ve ExchangeRate-API uç noktalarından 5 dakikada bir otomatik hız sınırı beklemesiyle güncellenir. API anahtarı gerekmez.",
+    "MarketsAssetGold": "Altın",
+    "MarketsChartTitle": "{0} · Gün içi trend",
+    "MarketsWatchlist": "İzleme listesi",
+    "MarketsLoading": "Kurlar alınıyor…",
+    "MarketsUnavailable": "Kurlar alınamıyor",
+    "MarketsRateLimited": "İstek sınırı aşıldı · yeniden denenecek",
+    "MarketsSourcesSubtitle": "Canlı kurlar · Binance ve ER-API"
   },
   "common": {
     "SearchButtonColor": "Arama simgesi rengi",

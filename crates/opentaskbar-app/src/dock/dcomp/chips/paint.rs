@@ -338,6 +338,24 @@ fn vertical_widget_summary(
                 || (unavailable(), String::new(), None),
                 |(label, value)| (value.clone(), label.clone(), None),
             ),
+        WidgetChipSpec::Markets {
+            available,
+            symbol,
+            price,
+            delta,
+            status,
+            ..
+        } => {
+            if *available {
+                (price.clone(), format!("{symbol} {delta}"), None)
+            } else {
+                (
+                    status.clone().unwrap_or_else(unavailable),
+                    symbol.clone(),
+                    None,
+                )
+            }
+        }
     };
     (icon, color, primary, secondary, ratio)
 }
@@ -616,6 +634,7 @@ impl DcompEngine {
                 | WidgetChipSpec::Weather { .. }
                 | WidgetChipSpec::WorldClock { .. }
                 | WidgetChipSpec::Analytics { .. }
+                | WidgetChipSpec::Markets { .. }
         );
         let system_colors = has_sky_chrome
             .then(crate::platform::win32::forced_window_colors)
@@ -3567,6 +3586,124 @@ impl DcompEngine {
                         }
                     }
                 }
+                WidgetChipSpec::Markets {
+                    available,
+                    trend,
+                    symbol,
+                    price,
+                    delta,
+                    status,
+                } => {
+                    use crate::widgets::telemetry::MarketTrend;
+                    let ink = surface_ink.unwrap_or(SurfaceAtmosphere::ink(dark_sky));
+                    let ink_brush = dc.CreateSolidColorBrush(&color_rgba(ink.0, ink.1, ink.2, 1.0), None)?;
+                    if !*available {
+                        let line = status.as_deref().unwrap_or(symbol.as_str());
+                        if !line.is_empty() {
+                            let txt_w = measure_text_w(line, &fmt_11_l);
+                            let sx = ((width_dips - txt_w) * 0.5)
+                                .max(8.0)
+                                .min((width_dips - txt_w - 8.0).max(8.0));
+                            draw_text(
+                                line,
+                                &fmt_11_l,
+                                rect(sx, 0.0, width_dips - 6.0, height_dips),
+                                &ink_brush,
+                            );
+                        }
+                    } else {
+                        let trend_col = if forced_colors {
+                            ink
+                        } else {
+                            match trend {
+                                MarketTrend::Bullish => {
+                                    if dark_sky { (0x34, 0xd3, 0x99) } else { (0x04, 0x78, 0x57) }
+                                }
+                                MarketTrend::Bearish => {
+                                    if dark_sky { (0xfb, 0x71, 0x85) } else { (0xbe, 0x12, 0x3c) }
+                                }
+                                MarketTrend::Flat => {
+                                    if dark_sky { (0xea, 0xb3, 0x08) } else { (0xa1, 0x62, 0x07) }
+                                }
+                            }
+                        };
+                        let glyph = match trend {
+                            MarketTrend::Bullish => "\u{E74A}",
+                            MarketTrend::Bearish => "\u{E74B}",
+                            MarketTrend::Flat => "\u{E9D2}",
+                        };
+                        let well_sz = 20.0_f32.min(height_dips - 10.0).max(16.0);
+                        let well_l = 8.0;
+                        let well_t = cy - well_sz * 0.5;
+                        let well_b = dc.CreateSolidColorBrush(
+                            &color_rgba(
+                                trend_col.0,
+                                trend_col.1,
+                                trend_col.2,
+                                if forced_colors {
+                                    0.0
+                                } else if dark_sky {
+                                    0.20
+                                } else {
+                                    0.15
+                                },
+                            ),
+                            None,
+                        )?;
+                        if !forced_colors {
+                            dc.FillRoundedRectangle(
+                                &rrect(well_l, well_t, well_l + well_sz, well_t + well_sz, 6.0),
+                                &well_b,
+                            );
+                        }
+                        draw_glyph(
+                            glyph,
+                            rect(well_l, well_t, well_l + well_sz, well_t + well_sz),
+                            11.0,
+                            trend_col,
+                            0.98,
+                        )?;
+                        let text_l = well_l + well_sz + 7.0;
+                        let quote_line = if delta.is_empty() {
+                            price.clone()
+                        } else {
+                            format!("{price} {delta}")
+                        };
+                        let line_w = measure_text_w(symbol, &fmt_11_b_l)
+                            .max(measure_text_w(&quote_line, &fmt_10_l));
+                        let right = reserve_motif(text_l + line_w)?;
+                        let text_r = (right - 6.0).max(text_l + 24.0);
+                        let mid = height_dips * 0.50;
+                        let two_lines_fit = height_dips >= 28.0;
+                        if two_lines_fit {
+                            draw_text(
+                                symbol,
+                                &fmt_11_b_l,
+                                rect(text_l, (mid - 12.5).max(1.0), text_r, mid + 1.0),
+                                &ink_brush,
+                            );
+                            draw_text(
+                                &quote_line,
+                                &fmt_10_l,
+                                rect(
+                                    text_l,
+                                    mid + 0.5,
+                                    text_r,
+                                    (mid + 12.5).min(height_dips - 2.0),
+                                ),
+                                &ink_brush,
+                            );
+                        } else {
+                            let single = format!("{symbol} {price}");
+                            draw_text(
+                                &single,
+                                &fmt_11_b_l,
+                                rect(text_l, 0.0, text_r, height_dips),
+                                &ink_brush,
+                            );
+                        }
+                    }
+                }
                 WidgetChipSpec::Keyboard { code } => {
                     draw_card(border_rgb)?;
                     draw_text(code, &fmt_11_b_c, rect(0.0, 0.0, width_dips, height_dips), &p_brush);
@@ -4442,6 +4579,134 @@ pub(crate) unsafe fn draw_atmosphere_motif_with_progress(
                     },
                     &pin_core,
                 );
+                return Ok(());
+            }
+            SurfaceAtmosphere::Market(trend) => {
+                use crate::widgets::telemetry::MarketTrend;
+                let body_brush = dc.CreateSolidColorBrush(
+                    &color_rgba(pal.accent.0, pal.accent.1, pal.accent.2, body_a),
+                    None,
+                )?;
+                let line_brush = dc.CreateSolidColorBrush(
+                    &color_rgba(
+                        pal.accent.0,
+                        pal.accent.1,
+                        pal.accent.2,
+                        (body_a * 1.28).min(0.92),
+                    ),
+                    None,
+                )?;
+                let rail_brush = dc.CreateSolidColorBrush(
+                    &color_rgba(pal.accent.0, pal.accent.1, pal.accent.2, body_a * 0.45),
+                    None,
+                )?;
+                let draw_seg = |x1: f32,
+                                y1: f32,
+                                x2: f32,
+                                y2: f32,
+                                w: f32,
+                                brush: &windows::Win32::Graphics::Direct2D::ID2D1SolidColorBrush| {
+                    dc.DrawLine(
+                        Vector2 {
+                            X: cx + x1,
+                            Y: cy + y1,
+                        },
+                        Vector2 {
+                            X: cx + x2,
+                            Y: cy + y2,
+                        },
+                        brush,
+                        w,
+                        None,
+                    );
+                };
+                match trend {
+                    MarketTrend::Bullish => {
+                        // Rising 3-candlestick formation + upward trajectory arrow.
+                        for (x, wick_top, body_top, body_bot, wick_bot) in [
+                            (-5.2_f32, 0.2_f32, 1.4_f32, 4.4_f32, 5.8_f32),
+                            (0.0, -3.2, -1.7, 1.7, 3.3),
+                            (5.2, -6.4, -4.8, -1.2, 0.2),
+                        ] {
+                            draw_seg(x, wick_top, x, wick_bot, 0.9, &body_brush);
+                            dc.FillRoundedRectangle(
+                                &rrect(
+                                    cx + x - 1.35,
+                                    cy + body_top,
+                                    cx + x + 1.35,
+                                    cy + body_bot,
+                                    0.6,
+                                ),
+                                &body_brush,
+                            );
+                        }
+                        for (x1, y1, x2, y2) in [
+                            (-7.4, 5.2, -2.0, 2.0),
+                            (-2.0, 2.0, 2.4, -1.2),
+                            (2.4, -1.2, 7.4, -6.2),
+                            (7.4, -6.2, 4.7, -6.2),
+                            (7.4, -6.2, 7.4, -3.5),
+                        ] {
+                            draw_seg(x1, y1, x2, y2, 1.05, &line_brush);
+                        }
+                    }
+                    MarketTrend::Bearish => {
+                        // Falling 3-candlestick selloff formation + downward trajectory arrow.
+                        for (x, wick_top, body_top, body_bot, wick_bot) in [
+                            (-5.2_f32, -5.8_f32, -4.4_f32, -1.4_f32, -0.2_f32),
+                            (0.0, -3.3, -1.7, 1.7, 3.2),
+                            (5.2, -0.2, 1.2, 4.8, 6.4),
+                        ] {
+                            draw_seg(x, wick_top, x, wick_bot, 0.9, &body_brush);
+                            dc.FillRoundedRectangle(
+                                &rrect(
+                                    cx + x - 1.35,
+                                    cy + body_top,
+                                    cx + x + 1.35,
+                                    cy + body_bot,
+                                    0.6,
+                                ),
+                                &body_brush,
+                            );
+                        }
+                        for (x1, y1, x2, y2) in [
+                            (-7.4, -5.2, -2.0, -2.0),
+                            (-2.0, -2.0, 2.4, 1.2),
+                            (2.4, 1.2, 7.4, 6.2),
+                            (7.4, 6.2, 4.7, 6.2),
+                            (7.4, 6.2, 7.4, 3.5),
+                        ] {
+                            draw_seg(x1, y1, x2, y2, 1.05, &line_brush);
+                        }
+                    }
+                    MarketTrend::Flat => {
+                        // Balanced equilibrium band + upper/lower channel rails + calm wave.
+                        draw_mini_band(cx, cy, 8.6, 2.6)?;
+                        draw_seg(-7.2, -3.5, 7.2, -3.5, 0.75, &rail_brush);
+                        draw_seg(-7.2, 3.5, 7.2, 3.5, 0.75, &rail_brush);
+                        for (x1, y1, x2, y2) in [
+                            (-7.2, 0.0, -3.6, -1.1),
+                            (-3.6, -1.1, 0.0, 0.2),
+                            (0.0, 0.2, 3.6, 1.1),
+                            (3.6, 1.1, 7.2, 0.0),
+                        ] {
+                            draw_seg(x1, y1, x2, y2, 1.05, &line_brush);
+                        }
+                        for (nx, ny) in [(-3.6_f32, -1.1_f32), (0.0, 0.2), (3.6, 1.1)] {
+                            dc.FillEllipse(
+                                &D2D1_ELLIPSE {
+                                    point: Vector2 {
+                                        X: cx + nx,
+                                        Y: cy + ny,
+                                    },
+                                    radiusX: 1.05,
+                                    radiusY: 1.05,
+                                },
+                                &line_brush,
+                            );
+                        }
+                    }
+                }
                 return Ok(());
             }
             SurfaceAtmosphere::Weather(kind, _) => {

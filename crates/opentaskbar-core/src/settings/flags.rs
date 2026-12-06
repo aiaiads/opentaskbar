@@ -25,6 +25,12 @@ pub fn default_burn_in_shift_minutes() -> i32 {
     30
 }
 
+pub const MARKETS_PRIMARY_SYMBOLS: [&str; 5] = ["BTC", "ETH", "USDTRY", "EURTRY", "GOLD"];
+
+pub fn default_markets_primary_symbol() -> String {
+    "BTC".to_owned()
+}
+
 pub fn default_dynamic_island_opacity() -> f64 {
     0.9
 }

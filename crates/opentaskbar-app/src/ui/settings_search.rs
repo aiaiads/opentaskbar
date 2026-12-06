@@ -574,6 +574,13 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
             "youtube social api key dpapi token googleapis",
         ),
         (
+            "markets",
+            "MarketsPrimarySymbol",
+            "WidgetMarkets",
+            "",
+            "markets finance crypto btc bitcoin eth ethereum fx forex usd try eur gold xau dolar euro altin doviz kripto borsa",
+        ),
+        (
             "stats",
             "Cpu",
             "StatsSettingsHeading",

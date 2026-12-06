@@ -38,6 +38,7 @@ impl FlyoutState<'_> {
                     | SurfaceAtmosphere::Weather(..)
                     | SurfaceAtmosphere::WorldClock { .. }
                     | SurfaceAtmosphere::Caffeine(_)
+                    | SurfaceAtmosphere::Market(_)
             )
         );
         let finance = matches!(
@@ -3622,7 +3623,9 @@ unsafe fn paint_atmosphere_header(
             );
         } else if matches!(
             scene,
-            SurfaceAtmosphere::Prayer(_) | SurfaceAtmosphere::Developer(_)
+            SurfaceAtmosphere::Prayer(_)
+                | SurfaceAtmosphere::Developer(_)
+                | SurfaceAtmosphere::Market(_)
         ) {
             draw_header_motif(
                 d2d,

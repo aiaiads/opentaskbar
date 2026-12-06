@@ -293,7 +293,8 @@
     "UriProtocolRegistered": "Protocol opentaskbar:// geregistreerd voor de huidige gebruiker.",
     "UriProtocolUnregistered": "Registratie van protocol opentaskbar:// verwijderd.",
     "UriProtocolWriteError": "Kan de registratie van protocol opentaskbar:// niet bijwerken. Controleer de machtigingen voor het gebruikersregister.",
-    "UriProtocolStoreManaged": "URI-protocolregistratie wordt beheerd door het Microsoft Store-pakket."
+    "UriProtocolStoreManaged": "URI-protocolregistratie wordt beheerd door het Microsoft Store-pakket.",
+    "SettingDescMarketsPrimarySymbol": "Vastgezet symbool op de Markten-chip. Middelklik om door alle vijf symbolen te bladeren."
   },
   "other": {
     "GettingStarted": "Aan de slag",
@@ -1849,7 +1850,18 @@
     "DeveloperSubmissions": "Inzendingen",
     "DeveloperRank": "Ranglijst",
     "DeveloperHeatmapLess": "Minder",
-    "DeveloperHeatmapMore": "Meer"
+    "DeveloperHeatmapMore": "Meer",
+    "WidgetMarkets": "Markten",
+    "WidgetMarketsDescription": "Live koersen voor crypto, valuta en goud met trendreactieve weergave en sparklines. Geen API-sleutel vereist.",
+    "MarketsPrimarySymbol": "Primair symbool",
+    "MarketsRefreshNote": "Ververst elke 5 minuten via openbare Binance- en ExchangeRate-API-eindpunten met automatische wachttijd bij limieten. Geen API-sleutel nodig.",
+    "MarketsAssetGold": "Goud",
+    "MarketsChartTitle": "{0} · Intraday-trend",
+    "MarketsWatchlist": "Volglijst",
+    "MarketsLoading": "Koersen ophalen…",
+    "MarketsUnavailable": "Koersen niet beschikbaar",
+    "MarketsRateLimited": "Limiet bereikt · probeert zo opnieuw",
+    "MarketsSourcesSubtitle": "Live koersen · Binance & ER-API"
   },
   "common": {
     "SearchButtonColor": "Kleur van het zoekpictogram",

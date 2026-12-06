@@ -293,7 +293,8 @@
     "UriProtocolRegistered": "Protocole opentaskbar:// enregistré pour l’utilisateur actuel.",
     "UriProtocolUnregistered": "Enregistrement du protocole opentaskbar:// supprimé.",
     "UriProtocolWriteError": "Impossible de mettre à jour l’enregistrement du protocole opentaskbar://. Vérifiez les autorisations du registre utilisateur.",
-    "UriProtocolStoreManaged": "L’enregistrement du protocole URI est géré par le package Microsoft Store."
+    "UriProtocolStoreManaged": "L’enregistrement du protocole URI est géré par le package Microsoft Store.",
+    "SettingDescMarketsPrimarySymbol": "Symbole épinglé sur la puce Marchés. Faites un clic molette pour parcourir les cinq symboles."
   },
   "other": {
     "GettingStarted": "Premiers pas",
@@ -1849,7 +1850,18 @@
     "DeveloperSubmissions": "Soumissions",
     "DeveloperRank": "Classement",
     "DeveloperHeatmapLess": "Moins",
-    "DeveloperHeatmapMore": "Plus"
+    "DeveloperHeatmapMore": "Plus",
+    "WidgetMarkets": "Marchés",
+    "WidgetMarketsDescription": "Cours en direct des cryptos, devises et de l’or avec visuels réactifs à la tendance et courbes. Sans clé API.",
+    "MarketsPrimarySymbol": "Symbole principal",
+    "MarketsRefreshNote": "Actualisé toutes les 5 minutes via les points de terminaison publics Binance et ExchangeRate-API avec temporisation automatique. Sans clé API.",
+    "MarketsAssetGold": "Or",
+    "MarketsChartTitle": "{0} · Tendance intrajournalière",
+    "MarketsWatchlist": "Liste de suivi",
+    "MarketsLoading": "Chargement des cours…",
+    "MarketsUnavailable": "Cours indisponibles",
+    "MarketsRateLimited": "Limite atteinte · nouvelle tentative bientôt",
+    "MarketsSourcesSubtitle": "Cours en direct · Binance et ER-API"
   },
   "common": {
     "SearchButtonColor": "Couleur de l’icône de recherche",

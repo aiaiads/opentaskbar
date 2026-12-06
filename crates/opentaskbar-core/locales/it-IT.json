@@ -293,7 +293,8 @@
     "UriProtocolRegistered": "Protocollo opentaskbar:// registrato per l’utente corrente.",
     "UriProtocolUnregistered": "Registrazione del protocollo opentaskbar:// rimossa.",
     "UriProtocolWriteError": "Impossibile aggiornare la registrazione del protocollo opentaskbar://. Controlla le autorizzazioni del registro utente.",
-    "UriProtocolStoreManaged": "La registrazione del protocollo URI è gestita dal pacchetto Microsoft Store."
+    "UriProtocolStoreManaged": "La registrazione del protocollo URI è gestita dal pacchetto Microsoft Store.",
+    "SettingDescMarketsPrimarySymbol": "Simbolo fissato sul chip Mercati. Fai clic centrale per scorrere tutti e cinque i simboli."
   },
   "other": {
     "GettingStarted": "Per iniziare",
@@ -1849,7 +1850,18 @@
     "DeveloperSubmissions": "Invii",
     "DeveloperRank": "Posizione",
     "DeveloperHeatmapLess": "Meno",
-    "DeveloperHeatmapMore": "Più"
+    "DeveloperHeatmapMore": "Più",
+    "WidgetMarkets": "Mercati",
+    "WidgetMarketsDescription": "Quotazioni live di cripto, valute e oro con grafica reattiva al trend e sparkline. Nessuna chiave API richiesta.",
+    "MarketsPrimarySymbol": "Simbolo principale",
+    "MarketsRefreshNote": "Si aggiorna ogni 5 minuti dagli endpoint pubblici Binance ed ExchangeRate-API con attesa automatica sui limiti. Nessuna chiave API.",
+    "MarketsAssetGold": "Oro",
+    "MarketsChartTitle": "{0} · Andamento intraday",
+    "MarketsWatchlist": "Lista osservati",
+    "MarketsLoading": "Caricamento quotazioni…",
+    "MarketsUnavailable": "Quotazioni non disponibili",
+    "MarketsRateLimited": "Limite richieste · nuovo tentativo a breve",
+    "MarketsSourcesSubtitle": "Quotazioni live · Binance ed ER-API"
   },
   "common": {
     "SearchButtonColor": "Colore dell’icona di ricerca",

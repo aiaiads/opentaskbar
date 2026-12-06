@@ -23,6 +23,10 @@ impl WidgetRuntime {
             "worldclock" => self.build_worldclock_spec(settings, is_dark),
             "prayer" => self.prayer_flyout(settings),
             "social_youtube" => self.social_youtube_flyout(settings),
+            "markets" => {
+                let snap = self.markets_snapshot();
+                Self::markets_spec(&snap, self.active_market_symbol(settings), is_dark)
+            }
             "clock" => {
                 self.tick_timers(settings);
                 let info = telemetry::local_clock_info();

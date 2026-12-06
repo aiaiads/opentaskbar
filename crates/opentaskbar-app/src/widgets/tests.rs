@@ -60,6 +60,7 @@ const EXPECTED_BUILTIN_CATALOG_WIDGETS: &[(&str, &str)] = &[
     ("dev_datafast", "Developer"),
     ("dev_dub", "Developer"),
     ("social_youtube", "Productivity"),
+    ("markets", "Finance"),
 ];
 
 #[test]
@@ -1797,6 +1798,121 @@ fn configured_prayer_flyout_and_chip_share_the_active_period() {
         runtime.chip_spec("prayer", &settings, true).atmosphere(),
         expected
     );
+}
+
+#[test]
+fn markets_descriptor_middle_click_cycle_and_reactive_flyout_spec() {
+    use crate::dock::dynamic_island::SurfaceAtmosphere;
+    use telemetry::{FxRates, MarketSymbol, MarketTrend, MarketsCache, apply_markets_payload, parse_binance_tickers};
+
+    let opt = WidgetOption::for_id("markets").expect("markets catalog descriptor");
+    assert_eq!(opt.descriptor.category, "Finance");
+    assert_eq!(opt.descriptor.width_dips, 148.0);
+    assert!(opt.has_settings);
+    assert!(widget_has_flyout("markets"));
+    assert!(widget_has_inline_settings("markets"));
+    assert!(opt.matches_search("crypto"));
+    assert!(opt.matches_search("btc"));
+    assert!(opt.matches_search("gold"));
+
+    let mut settings = DockSettings::default();
+    settings.set_widget_enabled("markets", true);
+    let mut runtime = WidgetRuntime::with_settings(&settings);
+
+    // Middle-click cycles through all 5 symbols: BTC -> ETH -> USD/TRY -> EUR/TRY -> GOLD -> BTC.
+    assert_eq!(runtime.active_market_symbol(&settings), MarketSymbol::Btc);
+    for expected in [
+        MarketSymbol::Eth,
+        MarketSymbol::UsdTry,
+        MarketSymbol::EurTry,
+        MarketSymbol::Gold,
+        MarketSymbol::Btc,
+    ] {
+        assert!(runtime.handle_middle_click("markets", &settings));
+        assert_eq!(runtime.active_market_symbol(&settings), expected);
+    }
+
+    // Seed live quotes with distinct Bullish (BTC), Bearish (ETH), and Flat (GOLD) trends.
+    let mut cache = MarketsCache::default();
+    let tickers = parse_binance_tickers(
+        r#"[
+            {"symbol":"BTCUSDT","lastPrice":"96420","priceChangePercent":"2.4","openPrice":"94000","highPrice":"97000","lowPrice":"93800"},
+            {"symbol":"ETHUSDT","lastPrice":"2684.50","priceChangePercent":"-2.1","openPrice":"2740","highPrice":"2760","lowPrice":"2650"},
+            {"symbol":"PAXGUSDT","lastPrice":"2650.00","priceChangePercent":"0.1"},
+            {"symbol":"USDTTRY","lastPrice":"34.85","priceChangePercent":"0.2"}
+        ]"#,
+    )
+    .unwrap();
+    apply_markets_payload(
+        &mut cache,
+        Some(&tickers),
+        Some(FxRates {
+            usd_try: 34.85,
+            eur_try: 36.92,
+        }),
+        false,
+        None,
+        Instant::now(),
+    );
+
+    // Flyout spec shifts atmosphere & chart accent dynamically per selected ticker.
+    let btc_spec = WidgetRuntime::markets_spec(&cache, MarketSymbol::Btc, true);
+    assert_eq!(
+        btc_spec.atmosphere,
+        Some(SurfaceAtmosphere::Market(MarketTrend::Bullish))
+    );
+    assert!(matches!(
+        &btc_spec.blocks[0],
+        FlyoutBlock::HeroHeader { title, right_value: Some(price), subtitle: Some(sub), .. }
+            if title.contains("BTC") && price == "$96,420" && sub.contains("+2.4%")
+    ));
+    assert!(matches!(
+        &btc_spec.blocks[1],
+        FlyoutBlock::ButtonBar(btns) if btns.len() == 5 && btns[0].2 && !btns[1].2
+    ));
+    assert!(matches!(
+        &btc_spec.blocks[2],
+        FlyoutBlock::Chart { accent, .. } if *accent == (0x34, 0xd3, 0x99)
+    ));
+    let watchlist_rows = btc_spec
+        .blocks
+        .iter()
+        .filter(|b| matches!(b, FlyoutBlock::GlyphStatRow { .. }))
+        .count();
+    assert_eq!(watchlist_rows, 5);
+
+    let eth_spec = WidgetRuntime::markets_spec(&cache, MarketSymbol::Eth, true);
+    assert_eq!(
+        eth_spec.atmosphere,
+        Some(SurfaceAtmosphere::Market(MarketTrend::Bearish))
+    );
+    assert!(matches!(
+        &eth_spec.blocks[2],
+        FlyoutBlock::Chart { accent, .. } if *accent == (0xfb, 0x71, 0x85)
+    ));
+
+    let gold_spec = WidgetRuntime::markets_spec(&cache, MarketSymbol::Gold, true);
+    assert_eq!(
+        gold_spec.atmosphere,
+        Some(SurfaceAtmosphere::Market(MarketTrend::Flat))
+    );
+    assert!(matches!(
+        &gold_spec.blocks[2],
+        FlyoutBlock::Chart { accent, .. } if *accent == (0xea, 0xb3, 0x08)
+    ));
+
+    // Chip spec carries the matching Market atmosphere when seeded.
+    *runtime.markets.lock().unwrap() = cache;
+    assert_eq!(
+        runtime.chip_spec("markets", &settings, true).atmosphere(),
+        Some(SurfaceAtmosphere::Market(MarketTrend::Bullish))
+    );
+
+    // Disabling the widget releases its cached quotes immediately.
+    runtime.release_disabled_widget_state(&settings);
+    settings.set_widget_enabled("markets", false);
+    runtime.release_disabled_widget_state(&settings);
+    assert!(!runtime.markets_snapshot().has_any_quote());
 }
 
 #[test]

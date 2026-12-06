@@ -250,6 +250,7 @@ const REL_EMAIL: u64 = 1 << 15;
 const REL_ANALYTICS: u64 = 1 << 16;
 const REL_BRIGHTNESS: u64 = 1 << 17;
 const REL_SOCIAL_YOUTUBE: u64 = 1 << 18;
+const REL_MARKETS: u64 = 1 << 19;
 
 impl WidgetRuntime {
     /// Monotonic seconds on the media timeline clock.
@@ -616,6 +617,7 @@ impl WidgetRuntime {
             (REL_EMAIL, "email"),
             (REL_BRIGHTNESS, "brightness"),
             (REL_SOCIAL_YOUTUBE, "social_youtube"),
+            (REL_MARKETS, "markets"),
         ] {
             if settings.is_widget_enabled(id) {
                 mask |= bit;
@@ -825,6 +827,21 @@ impl WidgetRuntime {
             self.brightness_wheel_remainder = 0;
             self.last_brightness_poll = None;
             self.brightness_width = brightness_width_dips(true);
+        }
+        if released & REL_MARKETS != 0 {
+            {
+                let mut guard = self
+                    .markets
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                guard.release();
+            }
+            if let Ok(mut slot) = self.markets_live_update.lock() {
+                *slot = None;
+            }
+            self.markets = std::sync::LazyLock::new(Default::default);
+            self.markets_live_update = std::sync::LazyLock::new(Default::default);
+            self.markets_selected_symbol = None;
         }
         if released & REL_AI_USAGE != 0 {
             if let Ok(mut cache) = self.ai_usage.lock() {
@@ -1376,6 +1393,16 @@ impl WidgetRuntime {
             self.prayer_last_key = None;
             self.pending_prayer_reminder = None;
         }
+        if settings.is_widget_enabled("markets") {
+            if !self
+                .markets_last_pinned
+                .eq_ignore_ascii_case(&settings.markets_primary_symbol)
+            {
+                self.markets_last_pinned = settings.markets_primary_symbol.clone();
+                self.markets_selected_symbol = None;
+            }
+            telemetry::request_markets_refresh(&self.markets, false, &self.markets_live_update);
+        }
         if settings.is_widget_enabled("bluetoothbattery") {
             // Wireless HID/GATT probes can take up to PROVIDER_TIMEOUT (1.2 s), so keep polling
             // strictly off the UI thread. This tick is the single refresh clock: the worker
@@ -1753,6 +1780,28 @@ impl WidgetRuntime {
     /// `true` when the user configured a prayer country/city (regardless of cache state).
     pub fn prayer_configured(&self, settings: &DockSettings) -> bool {
         settings.prayer_location().is_some()
+    }
+
+    /// Active ticker displayed on the Markets dock chip (session override from middle-click
+    /// or flyout switcher, falling back to the persisted Settings primary symbol).
+    #[must_use]
+    pub fn active_market_symbol(&self, settings: &DockSettings) -> telemetry::MarketSymbol {
+        self.markets_selected_symbol
+            .unwrap_or_else(|| telemetry::MarketSymbol::parse(&settings.markets_primary_symbol))
+    }
+
+    /// Snapshot of the shared in-memory Markets cache without allocating before first use.
+    #[must_use]
+    pub fn markets_snapshot(&self) -> telemetry::MarketsCache {
+        self.markets
+            .lock()
+            .map(|guard| guard.clone())
+            .unwrap_or_default()
+    }
+
+    /// Triggers a manual refresh of Binance + ER-API quotes, respecting the 15 s cooldown.
+    pub fn request_markets_manual_refresh(&self) -> bool {
+        telemetry::request_markets_refresh(&self.markets, true, &self.markets_live_update)
     }
 
     /// `AudioWidget` wheel handler: 120 delta = ±`step_pct`% with fractional remainder carried

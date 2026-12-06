@@ -293,7 +293,8 @@
     "UriProtocolRegistered": "Registered opentaskbar:// protocol for the current user.",
     "UriProtocolUnregistered": "Removed opentaskbar:// protocol registration.",
     "UriProtocolWriteError": "Could not update opentaskbar:// protocol registration. Check user registry permissions.",
-    "UriProtocolStoreManaged": "URI protocol registration is managed by the Microsoft Store package."
+    "UriProtocolStoreManaged": "URI protocol registration is managed by the Microsoft Store package.",
+    "SettingDescMarketsPrimarySymbol": "Pinned ticker shown on the Markets dock chip. Middle-click the chip to cycle through all five symbols."
   },
   "other": {
     "GettingStarted": "Getting started",
@@ -1849,7 +1850,18 @@
     "DeveloperSubmissions": "Submissions",
     "DeveloperRank": "Rank",
     "DeveloperHeatmapLess": "Less",
-    "DeveloperHeatmapMore": "More"
+    "DeveloperHeatmapMore": "More",
+    "WidgetMarkets": "Markets",
+    "WidgetMarketsDescription": "Live crypto, FX, and gold prices with trend-reactive visuals and sparkline charts. No API key required.",
+    "MarketsPrimarySymbol": "Primary ticker",
+    "MarketsRefreshNote": "Updates every 5 minutes from public Binance and ExchangeRate-API endpoints with automatic rate-limit backoff. No API key required.",
+    "MarketsAssetGold": "Gold",
+    "MarketsChartTitle": "{0} · Intraday trend",
+    "MarketsWatchlist": "Watchlist",
+    "MarketsLoading": "Fetching quotes…",
+    "MarketsUnavailable": "Quotes unavailable",
+    "MarketsRateLimited": "Rate limited · retrying shortly",
+    "MarketsSourcesSubtitle": "Live quotes · Binance & ER-API"
   },
   "common": {
     "SearchButtonColor": "Search icon color",

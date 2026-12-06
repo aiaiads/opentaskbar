@@ -207,6 +207,8 @@ pub const WIDGET_ALIASES: &[(&str, &str)] = &[
     ("dodo", "fin_dodo"),
     ("dodopayments", "fin_dodo"),
     ("shopify", "fin_shopify"),
+    ("market", "markets"),
+    ("fx", "markets"),
 ];
 
 /// Every built-in descriptor in one table.
@@ -857,6 +859,18 @@ pub const BUILTINS: &[WidgetDescriptor] = &[
         HardwareNeed::None,
         ShrinkPriority::Normal,
     ),
+    // Finance
+    catalog_wd(
+        "markets",
+        "Markets",
+        "WidgetMarkets",
+        "Finance",
+        148.0,
+        true,
+        true,
+        HardwareNeed::None,
+        ShrinkPriority::Early,
+    ),
     // Dock-only helpers (no Settings card, but a real dock chip).
     dock_wd(
         "stacks",
@@ -991,6 +1005,7 @@ pub fn widget_has_inline_settings(id: &str) -> bool {
                 | "currency"
                 | "crypto"
                 | "social_youtube"
+                | "markets"
         )
 }
 
@@ -1397,6 +1412,11 @@ impl WidgetOption {
                 "display",
             ],
             "worldclock" => &["timezone", "utc", "cities", "globe", "saat", "dunya"],
+            "markets" => &[
+                "crypto", "btc", "bitcoin", "eth", "ethereum", "fx", "forex", "usd", "eur",
+                "try", "gold", "xau", "dolar", "euro", "altin", "altın", "doviz", "döviz",
+                "kripto", "piyasa", "borsa",
+            ],
             _ => &[],
         };
         let extra_match = !q.is_empty() && keywords.iter().any(|kw| kw.contains(&q));

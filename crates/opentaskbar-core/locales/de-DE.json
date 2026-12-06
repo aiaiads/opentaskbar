@@ -293,7 +293,8 @@
     "UriProtocolRegistered": "Das Protokoll opentaskbar:// wurde für den aktuellen Benutzer registriert.",
     "UriProtocolUnregistered": "Die Registrierung des Protokolls opentaskbar:// wurde entfernt.",
     "UriProtocolWriteError": "Die Registrierung des Protokolls opentaskbar:// konnte nicht aktualisiert werden. Prüfen Sie die Benutzerberechtigungen der Registrierung.",
-    "UriProtocolStoreManaged": "Die URI-Protokollregistrierung wird vom Microsoft-Store-Paket verwaltet."
+    "UriProtocolStoreManaged": "Die URI-Protokollregistrierung wird vom Microsoft-Store-Paket verwaltet.",
+    "SettingDescMarketsPrimarySymbol": "Angeheftetes Symbol auf dem Märkte-Chip. Mit Mittelklick durch alle fünf Symbole wechseln."
   },
   "other": {
     "GettingStarted": "Erste Schritte",
@@ -1849,7 +1850,18 @@
     "DeveloperSubmissions": "Einreichungen",
     "DeveloperRank": "Rang",
     "DeveloperHeatmapLess": "Weniger",
-    "DeveloperHeatmapMore": "Mehr"
+    "DeveloperHeatmapMore": "Mehr",
+    "WidgetMarkets": "Märkte",
+    "WidgetMarketsDescription": "Live-Kurse für Krypto, Devisen und Gold mit trendreaktiver Darstellung und Sparklines. Kein API-Schlüssel erforderlich.",
+    "MarketsPrimarySymbol": "Primäres Symbol",
+    "MarketsRefreshNote": "Aktualisiert alle 5 Minuten über öffentliche Binance- und ExchangeRate-API-Endpunkte mit automatischem Backoff. Kein API-Schlüssel nötig.",
+    "MarketsAssetGold": "Feingold",
+    "MarketsChartTitle": "{0} · Intraday-Trend",
+    "MarketsWatchlist": "Beobachtungsliste",
+    "MarketsLoading": "Kurse werden geladen…",
+    "MarketsUnavailable": "Kurse nicht verfügbar",
+    "MarketsRateLimited": "Anfragelimit erreicht · erneuter Versuch folgt",
+    "MarketsSourcesSubtitle": "Live-Kurse · Binance & ER-API"
   },
   "common": {
     "SearchButtonColor": "Farbe des Suchsymbols",

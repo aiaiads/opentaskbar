@@ -617,6 +617,19 @@ const REQUIRED: &[&str] = &[
     "AwakeKeepDisplayDesc",
     "AwakeSystemOnly",
     "AwakeMiddleClickHint",
+    // Markets widget.
+    "WidgetMarkets",
+    "WidgetMarketsDescription",
+    "MarketsPrimarySymbol",
+    "SettingDescMarketsPrimarySymbol",
+    "MarketsRefreshNote",
+    "MarketsAssetGold",
+    "MarketsChartTitle",
+    "MarketsWatchlist",
+    "MarketsLoading",
+    "MarketsUnavailable",
+    "MarketsRateLimited",
+    "MarketsSourcesSubtitle",
 ];
 
 /// High-visibility labels that are already translated everywhere and must

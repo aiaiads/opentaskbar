@@ -568,7 +568,7 @@ pub fn is_retired_ai_provider_widget(id: &str) -> bool {
 }
 
 /// All `DockWidgetService` IDs, including the hidden legacy aliases `Date` and `ShowDesktop`.
-pub const SUPPORTED_WIDGET_IDS: [&str; 61] = [
+pub const SUPPORTED_WIDGET_IDS: [&str; 62] = [
     "Clock",
     "WorldClock",
     "Prayer",
@@ -614,6 +614,7 @@ pub const SUPPORTED_WIDGET_IDS: [&str; 61] = [
     "Currency",
     "Crypto",
     "StockMarket",
+    "Markets",
     "GitStatus",
     "GitHubActivity",
     "Email",
@@ -1020,6 +1021,9 @@ pub struct DockSettings {
     /// Non-secret YouTube channel ID (`UC...`) or `@handle`.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub youtube_channel_id: String,
+    /// Primary pinned ticker for the Markets widget (`"BTC"`, `"ETH"`, `"USDTRY"`, `"EURTRY"`, `"GOLD"`).
+    #[serde(default = "default_markets_primary_symbol")]
+    pub markets_primary_symbol: String,
     #[serde(deserialize_with = "deserialize_null_default")]
     pub stack_folders: Vec<String>,
     #[serde(deserialize_with = "deserialize_null_default")]
@@ -1281,6 +1285,7 @@ impl Default for DockSettings {
             plausible_site_id: String::new(),
             worldclock_cities: Vec::new(),
             youtube_channel_id: String::new(),
+            markets_primary_symbol: default_markets_primary_symbol(),
             stack_folders: Vec::new(),
             app_groups: Vec::new(),
             profiles: Vec::new(),

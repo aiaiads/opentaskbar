@@ -293,7 +293,8 @@
     "UriProtocolRegistered": "Zarejestrowano protokół opentaskbar:// dla bieżącego użytkownika.",
     "UriProtocolUnregistered": "Usunięto rejestrację protokołu opentaskbar://.",
     "UriProtocolWriteError": "Nie można zaktualizować rejestracji protokołu opentaskbar://. Sprawdź uprawnienia rejestru użytkownika.",
-    "UriProtocolStoreManaged": "Rejestracją protokołu URI zarządza pakiet Microsoft Store."
+    "UriProtocolStoreManaged": "Rejestracją protokołu URI zarządza pakiet Microsoft Store.",
+    "SettingDescMarketsPrimarySymbol": "Przypięty symbol na kafelku Rynki. Kliknij środkowym przyciskiem, aby przełączać między pięcioma symbolami."
   },
   "other": {
     "GettingStarted": "Pierwsze kroki",
@@ -1849,7 +1850,18 @@
     "DeveloperSubmissions": "Zgłoszenia rozwiązań",
     "DeveloperRank": "Ranking",
     "DeveloperHeatmapLess": "Mniej",
-    "DeveloperHeatmapMore": "Więcej"
+    "DeveloperHeatmapMore": "Więcej",
+    "WidgetMarkets": "Rynki",
+    "WidgetMarketsDescription": "Kursy krypto, walut i złota na żywo z oprawą reagującą na trend i wykresami. Bez klucza API.",
+    "MarketsPrimarySymbol": "Główny symbol",
+    "MarketsRefreshNote": "Odświeża co 5 minut z publicznych źródeł Binance i ExchangeRate-API z automatycznym opóźnieniem przy limitach. Bez klucza API.",
+    "MarketsAssetGold": "Złoto",
+    "MarketsChartTitle": "{0} · Trend dzienny",
+    "MarketsWatchlist": "Obserwowane",
+    "MarketsLoading": "Pobieranie kursów…",
+    "MarketsUnavailable": "Kursy niedostępne",
+    "MarketsRateLimited": "Limit zapytań · ponowna próba wkrótce",
+    "MarketsSourcesSubtitle": "Kursy na żywo · Binance i ER-API"
   },
   "common": {
     "SearchButtonColor": "Kolor ikony wyszukiwania",

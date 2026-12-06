@@ -1002,6 +1002,40 @@ impl WidgetRuntime {
                 actions,
             );
         }
+        if id == "markets" {
+            let active = self.active_market_symbol(settings);
+            let snap = self.markets_snapshot();
+            let (headline, subtitle) = match snap.quote(active) {
+                Some(q) => (
+                    q.full_price(),
+                    format!("{} · {}", active.display_ticker(), q.signed_delta()),
+                ),
+                None => (
+                    active.display_ticker().to_owned(),
+                    loc::t("MarketsLoading"),
+                ),
+            };
+            let rows = telemetry::MarketSymbol::ALL
+                .into_iter()
+                .filter(|&sym| sym != active)
+                .map(|sym| {
+                    let value = snap.quote(sym).map_or_else(
+                        || "—".to_owned(),
+                        |q| format!("{} ({})", q.compact_price(), q.signed_delta()),
+                    );
+                    row(sym.display_ticker().to_owned(), value, None)
+                })
+                .collect();
+            return make_spec(
+                headline,
+                subtitle,
+                rows,
+                vec![
+                    act("cycle", loc::t("MediaNext"), false),
+                    act("refresh", loc::t("AiUsageRefresh"), true),
+                ],
+            );
+        }
 
         let mut spec = match id {
             "clock" => {
@@ -2336,6 +2370,16 @@ impl WidgetRuntime {
                 } else {
                     crate::dock::spawn_settings_for_widget("prayer");
                 }
+                true
+            }
+            ("markets", "cycle") => {
+                let next = self.active_market_symbol(settings).next();
+                self.markets_selected_symbol = Some(next);
+                self.tooltip_text = None;
+                true
+            }
+            ("markets", "refresh") => {
+                self.request_markets_manual_refresh();
                 true
             }
             ("clock", "open_settings") => {

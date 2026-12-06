@@ -302,7 +302,8 @@ impl SurfaceAtmosphere {
             | SurfaceAtmosphere::Caffeine(_)
             | SurfaceAtmosphere::Developer(_)
             | SurfaceAtmosphere::Finance { .. }
-            | SurfaceAtmosphere::Analytics(_) => return None,
+            | SurfaceAtmosphere::Analytics(_)
+            | SurfaceAtmosphere::Market(_) => return None,
         })
     }
 

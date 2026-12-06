@@ -1645,6 +1645,44 @@ impl WidgetRuntime {
                     LiveOutcome::Update(panel.spec(self.sticky_notes.book(), is_dark))
                 });
             }
+            "markets" => {
+                let handle = flyout::LiveUpdateHandle::new();
+                if let Ok(mut slot) = self.markets_live_update.lock() {
+                    *slot = Some(handle.clone());
+                }
+                flyout::set_next_live_update_handle(Some(handle));
+                if !self.markets_snapshot().has_any_quote() {
+                    telemetry::request_markets_refresh(
+                        &self.markets,
+                        false,
+                        &self.markets_live_update,
+                    );
+                }
+                let mut active = self.active_market_symbol(settings);
+                let build = |runtime: &Self, sym: telemetry::MarketSymbol| {
+                    let snap = runtime.markets_snapshot();
+                    Self::markets_spec(&snap, sym, is_dark)
+                };
+                let init = build(self, active);
+                show_live!("markets", init, |ev| match ev {
+                    LiveEvent::Click(1) => {
+                        self.request_markets_manual_refresh();
+                        LiveOutcome::Update(build(self, active))
+                    }
+                    LiveEvent::Click(id @ 10..=14) => {
+                        if let Some(&sym) = telemetry::MarketSymbol::ALL.get((id - 10) as usize) {
+                            active = sym;
+                            self.markets_selected_symbol = Some(sym);
+                            self.tooltip_text = None;
+                        }
+                        LiveOutcome::Update(build(self, active))
+                    }
+                    _ => LiveOutcome::Update(build(self, active)),
+                });
+                if let Ok(mut slot) = self.markets_live_update.lock() {
+                    *slot = None;
+                }
+            }
             // Exact `ClockWidget.BuildCalendar` (live interactive month/year nav & day selection)
             "clock" => {
                 let info = telemetry::local_clock_info();

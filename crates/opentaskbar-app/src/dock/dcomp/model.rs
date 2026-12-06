@@ -363,6 +363,15 @@ pub enum WidgetChipSpec {
         /// Localized status line while unconfigured, fetching or failed.
         status: Option<String>,
     },
+    /// Zero-API-key Markets (Crypto, FX & Gold) reactive atmospheric chip.
+    Markets {
+        available: bool,
+        trend: crate::widgets::telemetry::MarketTrend,
+        symbol: String,
+        price: String,
+        delta: String,
+        status: Option<String>,
+    },
     /// `DayProgressWidget.cs`: `[22px RingMeter (WidgetBlue)] [13px SemiBold %] [11.5px "day"]`
     DayProgress {
         ratio: f32,
@@ -572,6 +581,11 @@ impl WidgetChipSpec {
                 ..
             } => AnalyticsAtmosphereKind::for_provider(provider_id, *active)
                 .map(SurfaceAtmosphere::Analytics),
+            Self::Markets {
+                available: true,
+                trend,
+                ..
+            } => Some(SurfaceAtmosphere::Market(*trend)),
             _ => None,
         }
     }
@@ -594,6 +608,7 @@ impl WidgetChipSpec {
                 | Self::Weather { .. }
                 | Self::Prayer { .. }
                 | Self::Analytics { .. }
+                | Self::Markets { .. }
         ) && let Some(colors) = crate::platform::win32::forced_window_colors()
         {
             let _ = write!(out, "|hc={colors:?}");
@@ -1013,6 +1028,28 @@ impl WidgetChipSpec {
                 line("WidgetDetailDetail", bottom.clone()),
             ],
             Self::Icon { .. } => Vec::new(),
+            Self::Markets {
+                available,
+                symbol,
+                price,
+                delta,
+                status,
+                ..
+            } => {
+                if *available {
+                    vec![
+                        (symbol.clone(), price.clone()),
+                        (loc::t("WidgetDetailStatus"), delta.clone()),
+                    ]
+                } else {
+                    vec![(
+                        loc::t("WidgetDetailStatus"),
+                        status
+                            .clone()
+                            .unwrap_or_else(|| loc::t("SystemDataUnavailable")),
+                    )]
+                }
+            }
             Self::Custom {
                 label,
                 value,

@@ -167,6 +167,42 @@ impl SettingsView {
             "prayer" => self.render_prayer_picker(t, cx),
             "email" => self.render_email_drawer(t, window, cx),
             "worldclock" => self.render_worldclock_watchlist(t, cx),
+            "markets" => {
+                let current = widgets::telemetry::MarketSymbol::parse(
+                    &self.settings.markets_primary_symbol,
+                );
+                let choices: Vec<(String, widgets::telemetry::MarketSymbol)> =
+                    widgets::telemetry::MarketSymbol::ALL
+                        .into_iter()
+                        .map(|sym| (sym.display_name(), sym))
+                        .collect();
+                vec![
+                    self.target_row(
+                        "MarketsPrimarySymbol",
+                        t,
+                        Some("\u{EB05}"),
+                        loc::t("MarketsPrimarySymbol"),
+                        self.enum_dropdown(
+                            "markets-primary-symbol",
+                            t,
+                            choices,
+                            current,
+                            |this, sym, cx| {
+                                sym.code().clone_into(&mut this.settings.markets_primary_symbol);
+                                this.auto_save(cx);
+                            },
+                            cx,
+                        ),
+                    ),
+                    div()
+                        .px(px(12.0))
+                        .py(px(6.0))
+                        .text_size(px(fonts::scaled_size(11.0)))
+                        .text_color(rgba(t.text_secondary))
+                        .child(loc::t("MarketsRefreshNote"))
+                        .into_any_element(),
+                ]
+            }
             "clock" => vec![
                 self.target_row(
                     "ClockFormat24Hour",
