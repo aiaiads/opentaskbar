@@ -949,17 +949,41 @@ pub fn env_token(names: &[&str]) -> Option<String> {
         .filter(|value| !value.is_empty())
 }
 
-/// Reads a GitHub token from the `gh` CLI keyring when no stored Copilot credential is present.
+/// Reads a GitHub token from the `gh` CLI keyring when no stored credential is present,
+/// bounded by a 4-second timeout so a wedged `gh` shim can never hang the worker thread.
 pub fn gh_cli_token() -> Option<String> {
-    let output = Command::new("gh")
+    use std::io::Read as _;
+    use std::process::Stdio;
+
+    let mut child = Command::new("gh")
         .args(["auth", "token"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
         .creation_flags(CREATE_NO_WINDOW)
-        .output()
+        .spawn()
         .ok()?;
-    if !output.status.success() {
+    let deadline = Instant::now() + Duration::from_secs(4);
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    };
+    if !status.success() {
         return None;
     }
-    let token = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    let mut stdout = child.stdout.take()?;
+    let mut raw = Vec::new();
+    let _ = stdout.by_ref().take(1024).read_to_end(&mut raw);
+    let token = String::from_utf8_lossy(&raw).trim().to_owned();
     (!token.is_empty()).then_some(token)
 }
 
