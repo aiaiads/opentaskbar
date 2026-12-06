@@ -1438,7 +1438,7 @@ impl SettingsView {
                         .into_any_element()
                 };
                 chip(
-                    hrow(6.0)
+                    hrow(10.0)
                         .child(split(0))
                         .child(split(1))
                         .child(pill(2))

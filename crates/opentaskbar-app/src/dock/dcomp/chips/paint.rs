@@ -2813,7 +2813,7 @@ impl DcompEngine {
                     // its picker visually together. Night light and the full-flyout
                     // chevron stay separate, so the chip reads as four groups
                     // instead of six cramped boxes.
-                    let gap = 6.0_f32;
+                    let gap = 10.0_f32;
                     let icon_w = 32.0_f32;
                     let chev_w = 18.0_f32;
                     let split_w = icon_w + chev_w;

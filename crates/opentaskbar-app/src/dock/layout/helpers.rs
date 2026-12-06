@@ -601,7 +601,7 @@ pub fn quick_settings_zone(rel_x: f32, width: f32) -> u8 {
     } else {
         0.0
     };
-    let gap = 6.0_f32;
+    let gap = 10.0_f32;
     let icon_w = 32.0_f32;
     let chev_w = 18.0_f32;
     let split_w = icon_w + chev_w;
