@@ -212,59 +212,22 @@ struct WindowPlacementSnapshot {
     maximized: bool,
 }
 
-/// Reads the target window's current `DWMWA_TRANSITIONS_FORCEDISABLED` value.
-/// Returns `None` when DWM refuses the query (for example an elevated window),
-/// in which case callers must not mutate the target's animation policy.
-fn transitions_forced_disabled(window: Window) -> Option<i32> {
-    let mut disabled: i32 = 0;
-    // SAFETY: `DWMWA_TRANSITIONS_FORCEDISABLED` expects a 4-byte `BOOL`.
-    let hr = unsafe {
-        DwmGetWindowAttribute(
-            window.hwnd().0,
-            DWMWA_TRANSITIONS_FORCEDISABLED as u32,
-            (&raw mut disabled).cast(),
-            std::mem::size_of::<i32>() as u32,
-        )
-    };
-    (hr >= 0).then_some(disabled)
-}
-
 /// Suppresses Windows' native DWM minimize/restore transition animation on a
 /// target HWND while Genie drives the visual transition.
 ///
-/// The previous value is read first so that a window which already disabled its
-/// own DWM transitions keeps that setting, and only the value OpenTaskbar
-/// actually changed is restored on drop.
+/// `DWMWA_TRANSITIONS_FORCEDISABLED` is write-only in DWM (`DwmGetWindowAttribute`
+/// returns `E_INVALIDARG`), so we set `1` via `DwmSetWindowAttribute` and restore
+/// `0` on drop when the target window is still live.
 struct TransitionSuppression {
     window: Window,
-    /// Value to restore, present only when OpenTaskbar changed the attribute.
-    restore: Option<i32>,
-    /// Whether native transitions are known to be disabled for the duration of
-    /// the animation (either by us or by the target application).
+    /// Whether OpenTaskbar disabled native transitions on `window` and must restore `0`.
+    restore: bool,
+    /// Whether native transitions were successfully suppressed for this animation.
     safe: bool,
 }
 
 impl TransitionSuppression {
     fn disable(window: Window) -> Self {
-        let Some(previous) = transitions_forced_disabled(window) else {
-            // Unknown prior state: mutating the attribute could leave the target
-            // permanently without transitions, so fall back to a native
-            // transition instead of animating on top of an unknown policy.
-            return Self {
-                window,
-                restore: None,
-                safe: false,
-            };
-        };
-        if previous != 0 {
-            // The target already suppressed its own transitions; honour it and
-            // do not write anything, so Drop has nothing to restore.
-            return Self {
-                window,
-                restore: None,
-                safe: true,
-            };
-        }
         let disabled: i32 = 1;
         // SAFETY: `DWMWA_TRANSITIONS_FORCEDISABLED` takes a 4-byte `BOOL`.
         let hr = unsafe {
@@ -275,10 +238,11 @@ impl TransitionSuppression {
                 std::mem::size_of::<i32>() as u32,
             )
         };
+        let ok = hr >= 0;
         Self {
             window,
-            restore: (hr >= 0).then_some(previous),
-            safe: hr >= 0,
+            restore: ok,
+            safe: ok,
         }
     }
 
@@ -289,25 +253,21 @@ impl TransitionSuppression {
 
 impl Drop for TransitionSuppression {
     fn drop(&mut self) {
-        let Some(original) = self.restore else {
+        if !self.restore {
             return;
-        };
+        }
         // Revalidate the HWND/PID pair before writing: the window may have been
         // destroyed or its handle reused while the animation owned the guard.
         if !self.window.live() {
             return;
         }
-        // Do not clobber a policy another actor installed while we held the
-        // guard; restore only the value OpenTaskbar itself wrote.
-        if transitions_forced_disabled(self.window) != Some(1) {
-            return;
-        }
+        let enabled: i32 = 0;
         // SAFETY: `DWMWA_TRANSITIONS_FORCEDISABLED` takes a 4-byte `BOOL`.
         unsafe {
             let _ = DwmSetWindowAttribute(
                 self.window.hwnd().0,
                 DWMWA_TRANSITIONS_FORCEDISABLED as u32,
-                (&raw const original).cast(),
+                (&raw const enabled).cast(),
                 std::mem::size_of::<i32>() as u32,
             );
         }
