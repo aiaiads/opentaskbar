@@ -284,6 +284,12 @@ impl SettingsView {
         self.plausible_site_id_buf = self.settings.plausible_site_id.clone();
         let len = self.plausible_site_id_buf.encode_utf16().count();
         self.plausible_site_id_selection = len..len;
+        let yt_id = self.settings.youtube_channel_id.clone();
+        let yt_len = yt_id.encode_utf16().count();
+        self.social_id_buffers
+            .insert(widgets::telemetry::SOCIAL_YOUTUBE_ID, yt_id);
+        self.social_id_selections
+            .insert(widgets::telemetry::SOCIAL_YOUTUBE_ID, yt_len..yt_len);
     }
 
     // ---- Theme brush picker value helpers -----------------------------------

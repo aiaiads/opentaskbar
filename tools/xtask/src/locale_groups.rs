@@ -95,6 +95,7 @@ const RULES: &[(&str, &[&str])] = &[
             "Developer",
             "Analytics",
             "Brightness",
+            "Social",
         ],
     ),
     (
@@ -191,6 +192,11 @@ mod tests {
         assert_eq!(category_for("DeveloperConfigure"), "widgets");
         assert_eq!(category_for("AnalyticsVisitors"), "widgets");
         assert_eq!(path_for("AnalyticsTrend"), "widgets.AnalyticsTrend");
+        assert_eq!(category_for("SocialSubscribers"), "widgets");
+        assert_eq!(
+            path_for("SocialYoutubeChannelLabel"),
+            "widgets.SocialYoutubeChannelLabel"
+        );
         assert_eq!(category_for("MiddleClickClose"), "dock");
         assert_eq!(category_for("ThemeFieldName"), "themes");
         assert_eq!(path_for("BrightnessLinkAll"), "widgets.BrightnessLinkAll");

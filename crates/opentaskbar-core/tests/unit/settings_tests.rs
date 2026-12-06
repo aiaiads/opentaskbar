@@ -1376,8 +1376,8 @@ fn canonicalize_placements_preserves_recent_alias_updates() {
 
 #[test]
 fn local_productivity_widgets_are_supported_and_retired_ids_stay_rejected() {
-    assert_eq!(SUPPORTED_WIDGET_IDS.len(), 50);
-    assert_eq!(CATALOG_WIDGET_COUNT, 48);
+    assert_eq!(SUPPORTED_WIDGET_IDS.len(), 51);
+    assert_eq!(CATALOG_WIDGET_COUNT, 49);
 
     for id in [
         "QuickNotes",
@@ -1541,6 +1541,37 @@ fn brightness_settings_defaults_clamping_and_round_trip() {
     assert!(!reloaded.brightness_show_percent());
     assert!(!reloaded.brightness_wheel_enabled());
     assert_eq!(reloaded.brightness_wheel_step(), 10);
+}
+
+#[test]
+fn social_youtube_widget_settings_default_empty_canonicalize_and_validate() {
+    let mut s = DockSettings::default();
+    assert_eq!(s.youtube_channel_id, "");
+    assert!(!s.is_widget_enabled("social_youtube"));
+    assert_eq!(
+        canonical_widget_setting_id("social_youtube"),
+        "SocialYouTube"
+    );
+    assert_eq!(canonical_widget_setting_id("youtube"), "SocialYouTube");
+    assert!(is_supported_widget_id("SocialYouTube"));
+
+    s.set_widget_enabled("social_youtube", true);
+    s.youtube_channel_id = "@OpenTaskbar".to_owned();
+    assert!(s.validate().is_empty(), "{:?}", s.validate());
+
+    let encoded = serde_json::to_value(&s).unwrap();
+    assert_eq!(encoded["YoutubeChannelId"], "@OpenTaskbar");
+    let decoded: DockSettings = serde_json::from_value(encoded).unwrap();
+    assert_eq!(decoded.youtube_channel_id, "@OpenTaskbar");
+
+    let mut oversized = DockSettings {
+        youtube_channel_id: "a".repeat(129),
+        ..Default::default()
+    };
+    let errs = oversized.validate();
+    assert!(errs.contains(&"YouTubeChannelIdTooLong"), "{errs:?}");
+    oversized.youtube_channel_id.clear();
+    assert_eq!(oversized.validate(), Vec::<&str>::new());
 }
 
 #[test]

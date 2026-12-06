@@ -527,6 +527,18 @@ const REQUIRED: &[&str] = &[
     "WorldClockWatchlist",
     "WorldClockWatchlistDesc",
     "WorldClockResetDefaults",
+    // Social widget (YouTube).
+    "WidgetSocialYouTube",
+    "WidgetSocialYouTubeDescription",
+    "SocialSubscribers",
+    "SocialStatusConnected",
+    "SocialStatusConfigure",
+    "SocialStatusAuthError",
+    "SocialStatusNotFound",
+    "SocialStatusRateLimited",
+    "SocialStatusUnavailable",
+    "SettingDescSocialYoutubeChannel",
+    "SettingDescSocialYoutubeApiKey",
 ];
 
 /// High-visibility labels that are already translated everywhere and must
@@ -711,8 +723,8 @@ const ENGLISH_IDENTICAL_BUDGET: [(&str, usize); 13] = [
     ("nl-NL", 248),
     ("pl-PL", 211),
     ("pt-BR", 222),
-    ("ru-RU", 72),
-    ("tr-TR", 58),
+    ("ru-RU", 73),
+    ("tr-TR", 59),
     ("uk-UA", 188),
     ("zh-CN", 193),
 ];

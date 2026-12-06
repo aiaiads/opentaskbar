@@ -282,7 +282,9 @@
     "SettingDescGitHubRepository": "Open the official OpenTaskbar GitHub repository in your browser.",
     "SettingDescDataFolder": "Open the folder where OpenTaskbar stores settings and themes.",
     "SettingDescWindowsTaskbar": "Restore the native Windows taskbar if it is currently hidden.",
-    "SettingsPageDisplaysDescription": "Arrange Dock and Dynamic Island across your connected monitors."
+    "SettingsPageDisplaysDescription": "Arrange Dock and Dynamic Island across your connected monitors.",
+    "SettingDescSocialYoutubeChannel": "Channel ID (UC...) or @handle queried via YouTube Data API v3.",
+    "SettingDescSocialYoutubeApiKey": "Stored encrypted with Windows DPAPI; never written to settings.json."
   },
   "other": {
     "GettingStarted": "Getting started",
@@ -1682,7 +1684,25 @@
     "AnalyticsTestConnection": "Test connection",
     "AnalyticsErrorSaveKey": "Could not save API key.",
     "WidgetWorldClock": "World Clock",
-    "WidgetWorldClockDescription": "Track live times across world cities offline"
+    "WidgetWorldClockDescription": "Track live times across world cities offline",
+    "WidgetSocialYouTube": "YouTube",
+    "WidgetSocialYouTubeDescription": "Live subscriber count, views, and video totals for a YouTube channel.",
+    "SocialSubscribers": "Subscribers",
+    "SocialTotalViews": "Total views",
+    "SocialVideos": "Videos",
+    "SocialFollowers": "Followers",
+    "SocialFollowing": "Following",
+    "SocialPosts": "Posts",
+    "SocialStatusConnected": "Connected (DPAPI)",
+    "SocialStatusConfigure": "Not configured",
+    "SocialStatusAuthError": "Authentication failed",
+    "SocialStatusNotFound": "Channel or account not found",
+    "SocialStatusRateLimited": "Rate limited — retrying later",
+    "SocialStatusUnavailable": "Metrics unavailable",
+    "SocialYoutubeChannelLabel": "Channel ID or @handle",
+    "SocialYoutubeChannelPlaceholder": "UC... or @handle",
+    "SocialYoutubeApiKeyLabel": "YouTube Data API v3 Key",
+    "SocialYoutubeApiKeyPlaceholder": "Enter YouTube Data API v3 key"
   },
   "common": {
     "SearchButtonColor": "Search icon color",

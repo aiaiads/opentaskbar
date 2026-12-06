@@ -133,6 +133,7 @@ pub fn ai_provider_color_for_theme(id: &str, is_dark: bool) -> Rgb {
             "dev_plausible" => (0x81, 0x8c, 0xf8),
             "dev_datafast" => (0xfb, 0x92, 0x3c),
             "dev_dub" => (0xe4, 0xe4, 0xe7),
+            "social_youtube" => (0xff, 0x3b, 0x3b),
             _ => (0xaa, 0xb2, 0xc0),
         }
     } else {
@@ -154,6 +155,7 @@ pub fn ai_provider_color_for_theme(id: &str, is_dark: bool) -> Rgb {
             "dev_leetcode" => (0xd9, 0x77, 0x06),
             "dev_plausible" => (0x4f, 0x46, 0xe5),
             "dev_datafast" => (0xea, 0x58, 0x0c),
+            "social_youtube" => (0xdc, 0x26, 0x26),
             _ => (0x47, 0x55, 0x69),
         }
     }

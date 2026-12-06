@@ -282,7 +282,9 @@
     "SettingDescGitHubRepository": "在浏览器中打开 OpenTaskbar 官方 GitHub 仓库。",
     "SettingDescDataFolder": "打开 OpenTaskbar 存储设置和主题的文件夹。",
     "SettingDescWindowsTaskbar": "如果原生 Windows 任务栏已隐藏，则恢复显示。",
-    "SettingsPageDisplaysDescription": "在已连接的显示器上统一管理 Dock 和灵动岛的布局。"
+    "SettingsPageDisplaysDescription": "在已连接的显示器上统一管理 Dock 和灵动岛的布局。",
+    "SettingDescSocialYoutubeChannel": "通过 YouTube Data API v3 查询的频道 ID（UC...）或 @句柄。",
+    "SettingDescSocialYoutubeApiKey": "使用 Windows DPAPI 加密存储，绝不写入 settings.json。"
   },
   "other": {
     "GettingStarted": "开始使用",
@@ -1682,7 +1684,25 @@
     "AnalyticsTestConnection": "测试连接",
     "AnalyticsErrorSaveKey": "无法保存 API 密钥。",
     "WidgetWorldClock": "世界时钟",
-    "WidgetWorldClockDescription": "离线查看全球主要城市的实时时间"
+    "WidgetWorldClockDescription": "离线查看全球主要城市的实时时间",
+    "WidgetSocialYouTube": "YouTube",
+    "WidgetSocialYouTubeDescription": "实时显示 YouTube 频道的订阅数、总播放量和视频总数。",
+    "SocialSubscribers": "订阅者",
+    "SocialTotalViews": "总播放量",
+    "SocialVideos": "视频",
+    "SocialFollowers": "粉丝",
+    "SocialFollowing": "正在关注",
+    "SocialPosts": "帖子",
+    "SocialStatusConnected": "已连接 (DPAPI)",
+    "SocialStatusConfigure": "未配置",
+    "SocialStatusAuthError": "身份验证失败",
+    "SocialStatusNotFound": "未找到频道或账号",
+    "SocialStatusRateLimited": "请求受限 — 稍后重试",
+    "SocialStatusUnavailable": "指标不可用",
+    "SocialYoutubeChannelLabel": "频道 ID 或 @句柄",
+    "SocialYoutubeChannelPlaceholder": "UC... 或 @handle",
+    "SocialYoutubeApiKeyLabel": "YouTube Data API v3 密钥",
+    "SocialYoutubeApiKeyPlaceholder": "输入 YouTube Data API v3 密钥"
   },
   "common": {
     "SearchButtonColor": "搜索图标颜色",

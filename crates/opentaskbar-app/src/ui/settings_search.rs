@@ -497,6 +497,20 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
             "prayer namaz reminder notification alert dynamic island lead minutes",
         ),
         (
+            "social_youtube",
+            "SocialYoutubeChannelLabel",
+            "WidgetSocialYouTube",
+            "",
+            "youtube social channel handle subscribers views videos",
+        ),
+        (
+            "social_youtube",
+            "SocialYoutubeApiKeyLabel",
+            "WidgetSocialYouTube",
+            "",
+            "youtube social api key dpapi token googleapis",
+        ),
+        (
             "stats",
             "Cpu",
             "StatsSettingsHeading",

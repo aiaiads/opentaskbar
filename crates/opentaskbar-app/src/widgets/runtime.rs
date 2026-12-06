@@ -248,6 +248,7 @@ const REL_GITHUB_ACTIVITY: u64 = 1 << 14;
 const REL_EMAIL: u64 = 1 << 15;
 const REL_ANALYTICS: u64 = 1 << 16;
 const REL_BRIGHTNESS: u64 = 1 << 17;
+const REL_SOCIAL_YOUTUBE: u64 = 1 << 18;
 
 impl WidgetRuntime {
     /// Monotonic seconds on the media timeline clock.
@@ -599,6 +600,7 @@ impl WidgetRuntime {
             (REL_GITHUB_ACTIVITY, "githubactivity"),
             (REL_EMAIL, "email"),
             (REL_BRIGHTNESS, "brightness"),
+            (REL_SOCIAL_YOUTUBE, "social_youtube"),
         ] {
             if settings.is_widget_enabled(id) {
                 mask |= bit;
@@ -829,6 +831,15 @@ impl WidgetRuntime {
             if let Ok(mut slot) = self.analytics_live_update.lock() {
                 *slot = None;
             }
+        }
+        if released & REL_SOCIAL_YOUTUBE != 0
+            && let Ok(mut guard) = self.social.lock()
+        {
+            let next_gen = guard.youtube.generation.wrapping_add(1);
+            guard.youtube = telemetry::SocialWidgetSnapshot {
+                generation: next_gen,
+                ..Default::default()
+            };
         }
     }
 
@@ -1416,6 +1427,9 @@ impl WidgetRuntime {
             if settings.is_widget_enabled(provider.id) {
                 self.refresh_analytics_provider(provider.id, settings, false);
             }
+        }
+        if settings.is_widget_enabled(telemetry::SOCIAL_YOUTUBE_ID) {
+            telemetry::refresh_youtube(&self.social, &settings.youtube_channel_id, false);
         }
     }
 

@@ -19,6 +19,7 @@ impl WidgetRuntime {
         match id {
             "worldclock" => self.build_worldclock_spec(settings, is_dark),
             "prayer" => self.prayer_flyout(settings),
+            "social_youtube" => self.social_youtube_flyout(settings),
             "clock" => {
                 self.tick_timers(settings);
                 let info = telemetry::local_clock_info();

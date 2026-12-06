@@ -996,6 +996,35 @@ impl WidgetRuntime {
                 ),
                 icon_color: pal.text_primary,
             },
+            "social_youtube" => {
+                let configured = telemetry::social_is_configured(
+                    telemetry::SOCIAL_YOUTUBE_ID,
+                    &settings.youtube_channel_id,
+                );
+                let snap = self
+                    .social
+                    .lock()
+                    .ok()
+                    .map(|g| g.youtube.clone())
+                    .unwrap_or_default();
+                let (label, value_text) = if let Some(stats) = snap.data {
+                    let count = if stats.hidden_subscriber_count {
+                        "—".to_owned()
+                    } else {
+                        telemetry::format_social_compact_count(stats.subscriber_count)
+                    };
+                    (stats.title, count)
+                } else {
+                    (loc::t("WidgetSocialYouTube"), "—".to_owned())
+                };
+                WidgetChipSpec::Social {
+                    widget_id: telemetry::SOCIAL_YOUTUBE_ID,
+                    brand_color: ai_provider_color_for_theme(telemetry::SOCIAL_YOUTUBE_ID, is_dark),
+                    label,
+                    value_text,
+                    configured,
+                }
+            }
             "stacks" => WidgetChipSpec::Simple {
                 // AppIcon::Folder
                 icon: widget_icons::resolve_widget_icon(id, settings, WidgetIcon::Glyph(0xE8B7)),
@@ -1447,6 +1476,39 @@ impl WidgetRuntime {
                     loc::t("PrayerChooseCity").to_owned()
                 }
             }
+            "social_youtube" => {
+                let snap = self
+                    .social
+                    .lock()
+                    .ok()
+                    .map(|g| g.youtube.clone())
+                    .unwrap_or_default();
+                if let Some(stats) = snap.data {
+                    format!(
+                        "{} · {} {}",
+                        stats.title,
+                        telemetry::format_social_compact_count(stats.subscriber_count),
+                        loc::t("SocialSubscribers")
+                    )
+                } else if let Some(err) = snap.error {
+                    format!(
+                        "{} · {}",
+                        loc::t("WidgetSocialYouTube"),
+                        loc::t(err.status_key())
+                    )
+                } else if !telemetry::social_is_configured(
+                    telemetry::SOCIAL_YOUTUBE_ID,
+                    &settings.youtube_channel_id,
+                ) {
+                    format!(
+                        "{} · {}",
+                        loc::t("WidgetSocialYouTube"),
+                        loc::t("SocialStatusConfigure")
+                    )
+                } else {
+                    loc::t("WidgetSocialYouTube")
+                }
+            }
             _ => widget_name(id),
         }
     }
@@ -1583,9 +1645,8 @@ impl WidgetRuntime {
             "clock" | "worldclock" | "audio" | "brightness" | "weather" | "currency" | "crypto"
             | "stockmarket" | "dayprogress" | "stats" | "netspeed" | "storage" | "keyboard"
             | "stacks" | "groups" | "clipboard" | "clipboardhistory" | "shelf" | "todo"
-            | "quicknotes" | "filedrop" | "prayer" | "gitstatus" | "githubactivity" | "email" => {
-                DirectClickOutcome::OpenFlyout
-            }
+            | "quicknotes" | "filedrop" | "prayer" | "gitstatus" | "githubactivity" | "email"
+            | "social_youtube" => DirectClickOutcome::OpenFlyout,
             _ => DirectClickOutcome::Handled,
         }
     }
@@ -1730,6 +1791,10 @@ impl WidgetRuntime {
             "prayer" => self.request_prayer_manual_refresh(settings),
             "worldclock" => {
                 let _ = self.cycle_worldclock_city(settings);
+                true
+            }
+            "social_youtube" => {
+                telemetry::refresh_youtube(&self.social, &settings.youtube_channel_id, true);
                 true
             }
             _ => false,

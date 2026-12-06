@@ -217,6 +217,16 @@ impl SettingsView {
         }
         let initial_plausible_site_id = settings.plausible_site_id.clone();
         let initial_plausible_site_id_len = initial_plausible_site_id.encode_utf16().count();
+        let mut social_id_buffers = HashMap::new();
+        let mut social_id_selections = HashMap::new();
+        let mut social_id_focus = HashMap::new();
+        let mut social_secret_focus = HashMap::new();
+        let yt_initial = settings.youtube_channel_id.clone();
+        let yt_len = yt_initial.encode_utf16().count();
+        social_id_buffers.insert(widgets::telemetry::SOCIAL_YOUTUBE_ID, yt_initial);
+        social_id_selections.insert(widgets::telemetry::SOCIAL_YOUTUBE_ID, yt_len..yt_len);
+        social_id_focus.insert(widgets::telemetry::SOCIAL_YOUTUBE_ID, cx.focus_handle());
+        social_secret_focus.insert(widgets::telemetry::SOCIAL_YOUTUBE_ID, cx.focus_handle());
         let initial_theme_name = if !settings.theme_pack.trim().is_empty()
             && !theme_packs::is_built_in(&settings.theme_pack)
         {
@@ -306,6 +316,14 @@ impl SettingsView {
             plausible_site_id_selection: initial_plausible_site_id_len
                 ..initial_plausible_site_id_len,
             plausible_site_id_focus: cx.focus_handle(),
+            social_id_buffers,
+            social_id_selections,
+            social_id_focus,
+            social_secret_buffers: HashMap::new(),
+            social_secret_selections: HashMap::new(),
+            social_secret_focus,
+            social_test_status: HashMap::new(),
+            social_testing: HashSet::new(),
             ai_revealed_emails: HashSet::new(),
             ai_identity_cache: HashMap::new(),
             ai_auth_probe_cache: widgets::telemetry::AI_PROVIDERS
@@ -545,6 +563,16 @@ impl SettingsView {
                 return ActiveTextField::AnalyticsSecret(provider_id);
             }
         }
+        for (&widget_id, handle) in &self.social_id_focus {
+            if handle.is_focused(window) {
+                return ActiveTextField::SocialId(widget_id);
+            }
+        }
+        for (&widget_id, handle) in &self.social_secret_focus {
+            if handle.is_focused(window) {
+                return ActiveTextField::SocialSecret(widget_id);
+            }
+        }
         ActiveTextField::Search
     }
 
@@ -602,6 +630,34 @@ impl SettingsView {
                 self.plausible_site_id_buf.as_str(),
                 self.plausible_site_id_selection.clone(),
             ),
+            ActiveTextField::SocialId(wid) => {
+                let text = self
+                    .social_id_buffers
+                    .get(wid)
+                    .map(String::as_str)
+                    .unwrap_or("");
+                let len = text.encode_utf16().count();
+                let sel = self
+                    .social_id_selections
+                    .get(wid)
+                    .cloned()
+                    .unwrap_or(len..len);
+                (text, sel)
+            }
+            ActiveTextField::SocialSecret(wid) => {
+                let text = self
+                    .social_secret_buffers
+                    .get(wid)
+                    .map(String::as_str)
+                    .unwrap_or("");
+                let len = text.encode_utf16().count();
+                let sel = self
+                    .social_secret_selections
+                    .get(wid)
+                    .cloned()
+                    .unwrap_or(len..len);
+                (text, sel)
+            }
         }
     }
 
@@ -670,6 +726,18 @@ impl SettingsView {
                 &mut self.plausible_site_id_buf,
                 &mut self.plausible_site_id_selection,
             ),
+            ActiveTextField::SocialId(wid) => {
+                let buf = self.social_id_buffers.entry(wid).or_default();
+                let len = buf.encode_utf16().count();
+                let sel = self.social_id_selections.entry(wid).or_insert(len..len);
+                (buf, sel)
+            }
+            ActiveTextField::SocialSecret(wid) => {
+                let buf = self.social_secret_buffers.entry(wid).or_default();
+                let len = buf.encode_utf16().count();
+                let sel = self.social_secret_selections.entry(wid).or_insert(len..len);
+                (buf, sel)
+            }
         };
         let len = buf.encode_utf16().count();
         let start = range.start.min(len);
@@ -802,6 +870,12 @@ impl SettingsView {
                     }
                     ActiveTextField::PlausibleSiteId => {
                         self.plausible_site_id_selection = 0..len;
+                    }
+                    ActiveTextField::SocialId(wid) => {
+                        self.social_id_selections.insert(wid, 0..len);
+                    }
+                    ActiveTextField::SocialSecret(wid) => {
+                        self.social_secret_selections.insert(wid, 0..len);
                     }
                 }
                 cx.notify();

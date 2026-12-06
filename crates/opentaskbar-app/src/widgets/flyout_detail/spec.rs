@@ -466,6 +466,96 @@ impl WidgetRuntime {
         }
     }
 
+    pub(crate) fn social_youtube_flyout(&self, settings: &DockSettings) -> FlyoutSpec {
+        let configured = telemetry::social_is_configured(
+            telemetry::SOCIAL_YOUTUBE_ID,
+            &settings.youtube_channel_id,
+        );
+        let snap = self
+            .social
+            .lock()
+            .ok()
+            .map(|g| g.youtube.clone())
+            .unwrap_or_default();
+        let mut blocks = Vec::new();
+        let (title, subtitle) = if let Some(stats) = snap.data {
+            let subs_compact = if stats.hidden_subscriber_count {
+                "—".to_owned()
+            } else {
+                telemetry::format_social_compact_count(stats.subscriber_count)
+            };
+            let subs_full = if stats.hidden_subscriber_count {
+                "—".to_owned()
+            } else {
+                telemetry::format_grouped_count(stats.subscriber_count)
+            };
+            blocks.push(FlyoutBlock::Hero {
+                value: subs_compact,
+                caption: Some(loc::t("SocialSubscribers")),
+                right_meta: Some(loc::t("WidgetSocialYouTube")),
+                centered: false,
+                large: true,
+            });
+            blocks.push(FlyoutBlock::MetricTiles(vec![
+                (loc::t("SocialSubscribers"), subs_full),
+                (
+                    loc::t("SocialTotalViews"),
+                    telemetry::format_social_compact_count(stats.view_count),
+                ),
+                (
+                    loc::t("SocialVideos"),
+                    telemetry::format_grouped_count(stats.video_count),
+                ),
+            ]));
+            blocks.push(FlyoutBlock::StatRow {
+                label: loc::t("SocialTotalViews"),
+                value: telemetry::format_grouped_count(stats.view_count),
+            });
+            if let Some(err) = snap.error {
+                blocks.push(FlyoutBlock::Note(loc::t(err.status_key())));
+            }
+            (
+                stats.title,
+                (!settings.youtube_channel_id.trim().is_empty())
+                    .then(|| settings.youtube_channel_id.trim().to_owned()),
+            )
+        } else {
+            let status_key = if !configured {
+                "SocialStatusConfigure"
+            } else if snap.loading {
+                "AiUsageStatusLoading"
+            } else {
+                snap.error.map_or(
+                    "SocialStatusUnavailable",
+                    telemetry::SocialError::status_key,
+                )
+            };
+            blocks.push(FlyoutBlock::Note(loc::t(status_key)));
+            (
+                loc::t("WidgetSocialYouTube"),
+                (!settings.youtube_channel_id.trim().is_empty())
+                    .then(|| settings.youtube_channel_id.trim().to_owned()),
+            )
+        };
+        let buttons = if configured {
+            vec![
+                (1, loc::t("AiUsageRefresh"), true),
+                (2, loc::t("Settings"), false),
+            ]
+        } else {
+            vec![(2, loc::t("Settings"), true)]
+        };
+        blocks.push(FlyoutBlock::Separator);
+        blocks.push(FlyoutBlock::ButtonBar(buttons));
+        FlyoutSpec {
+            atmosphere: None,
+            title,
+            subtitle,
+            width_dips: 312.0,
+            blocks,
+        }
+    }
+
     /// Maps a clicked calendar grid cell (`day_id_base + cell`, `0..42`) to a date.
     /// The leading blanks come from the culture's first day of week, matching the
     /// flyout grid; a hard-coded Monday offset silently shifted every click in

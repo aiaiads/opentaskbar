@@ -187,6 +187,20 @@ fn prayer_descriptor_has_expected_category_inline_settings_and_search() {
 }
 
 #[test]
+fn social_youtube_descriptor_lives_under_productivity_with_flyout_and_inline_settings() {
+    let (id, alias, pascal) = ("social_youtube", "youtube", "SocialYouTube");
+    let opt = WidgetOption::for_id(id).expect("social catalog descriptor");
+    assert_eq!(opt.descriptor.category, "Productivity");
+    assert!(opt.live_preview);
+    assert!(opt.has_settings);
+    assert!(widget_has_inline_settings(id));
+    assert!(widget_has_flyout(id));
+    assert_eq!(canonical_widget_id(alias), id);
+    assert_eq!(canonical_widget_id(pascal), id);
+    assert_eq!(WIDGET_CATEGORIES.len(), 7);
+}
+
+#[test]
 fn prayer_width_grows_for_the_hours_countdown() {
     assert_eq!(prayer_width_dips_for(false, false), 152.0);
     assert_eq!(prayer_width_dips_for(false, true), 176.0);

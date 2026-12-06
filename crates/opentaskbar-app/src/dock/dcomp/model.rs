@@ -465,6 +465,15 @@ pub enum WidgetChipSpec {
         trend_text: Option<String>,
         trend_positive: Option<bool>,
     },
+    /// Social audience counter chip (`YouTube` subscribers) with
+    /// 24x24 `brand_paths` vector icon and compact count (e.g. `12.4K`).
+    Social {
+        widget_id: &'static str,
+        brand_color: Rgb,
+        label: String,
+        value_text: String,
+        configured: bool,
+    },
     /// Clean borderless icon + two-line helper (Stacks, Groups)
     Simple {
         icon: WidgetIcon,
@@ -919,6 +928,12 @@ impl WidgetChipSpec {
                 }
                 out
             }
+            Self::Social {
+                label, value_text, ..
+            } => vec![
+                line("SocialSubscribers", value_text.clone()),
+                line("WidgetDetailInfo", label.clone()),
+            ],
             Self::Simple { top, bottom, .. } => vec![
                 line("WidgetDetailInfo", top.clone()),
                 line("WidgetDetailDetail", bottom.clone()),

@@ -257,6 +257,17 @@ impl SettingsView {
                     })
                 }
             }
+            "social_youtube" => {
+                let channel = self.settings.youtube_channel_id.trim();
+                let has_key = widgets::telemetry::has_dpapi_secret(
+                    widgets::telemetry::SOCIAL_YOUTUBE_SECRET_KEY,
+                );
+                Some(if !channel.is_empty() && has_key {
+                    channel.to_owned()
+                } else {
+                    loc::t("SocialStatusConfigure")
+                })
+            }
             _ => None,
         }
     }

@@ -282,7 +282,9 @@
     "SettingDescGitHubRepository": "브라우저에서 공식 OpenTaskbar GitHub 저장소를 엽니다.",
     "SettingDescDataFolder": "설정과 테마가 저장된 데이터 폴더를 엽니다.",
     "SettingDescWindowsTaskbar": "숨겨진 기본 Windows 작업 표시줄을 복원합니다.",
-    "SettingsPageDisplaysDescription": "연결된 모니터에서 Dock과 Dynamic Island의 배치를 관리합니다."
+    "SettingsPageDisplaysDescription": "연결된 모니터에서 Dock과 Dynamic Island의 배치를 관리합니다.",
+    "SettingDescSocialYoutubeChannel": "YouTube Data API v3로 조회할 채널 ID(UC...) 또는 @핸들입니다.",
+    "SettingDescSocialYoutubeApiKey": "Windows DPAPI로 암호화해 저장하며 settings.json에는 기록하지 않습니다."
   },
   "other": {
     "GettingStarted": "시작하기",
@@ -1682,7 +1684,25 @@
     "AnalyticsTestConnection": "연결 테스트",
     "AnalyticsErrorSaveKey": "API 키를 저장하지 못했습니다.",
     "WidgetWorldClock": "세계 시계",
-    "WidgetWorldClockDescription": "전 세계 주요 도시의 현재 시각을 오프라인으로 확인"
+    "WidgetWorldClockDescription": "전 세계 주요 도시의 현재 시각을 오프라인으로 확인",
+    "WidgetSocialYouTube": "YouTube",
+    "WidgetSocialYouTubeDescription": "YouTube 채널의 구독자 수, 누적 조회수, 동영상 수를 실시간으로 표시합니다.",
+    "SocialSubscribers": "구독자",
+    "SocialTotalViews": "총 조회수",
+    "SocialVideos": "동영상",
+    "SocialFollowers": "팔로워",
+    "SocialFollowing": "팔로잉",
+    "SocialPosts": "게시물",
+    "SocialStatusConnected": "연결됨 (DPAPI)",
+    "SocialStatusConfigure": "설정되지 않음",
+    "SocialStatusAuthError": "인증 실패",
+    "SocialStatusNotFound": "채널 또는 계정을 찾을 수 없음",
+    "SocialStatusRateLimited": "요청 한도 초과 — 나중에 다시 시도",
+    "SocialStatusUnavailable": "지표를 불러올 수 없음",
+    "SocialYoutubeChannelLabel": "채널 ID 또는 @핸들",
+    "SocialYoutubeChannelPlaceholder": "UC... 또는 @handle",
+    "SocialYoutubeApiKeyLabel": "YouTube Data API v3 키",
+    "SocialYoutubeApiKeyPlaceholder": "YouTube Data API v3 키 입력"
   },
   "common": {
     "SearchButtonColor": "검색 아이콘 색",

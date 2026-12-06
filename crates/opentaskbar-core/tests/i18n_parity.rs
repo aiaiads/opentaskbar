@@ -23,6 +23,7 @@ const LANGS: &[&str] = &[
     "ru-RU", "tr-TR", "uk-UA", "zh-CN",
 ];
 
+
 const C3_NEW_KEYS: &[&str] = &[
     // Window picker and magnification labels.
     "WindowPickerTitle",
@@ -345,6 +346,24 @@ const C3_NEW_KEYS: &[&str] = &[
     "BrightnessUnison",
     "BrightnessWheel",
     "BrightnessWheelStep",
+    // Social widget (YouTube).
+    "WidgetSocialYouTube",
+    "WidgetSocialYouTubeDescription",
+    "SocialSubscribers",
+    "SocialTotalViews",
+    "SocialVideos",
+    "SocialStatusConnected",
+    "SocialStatusConfigure",
+    "SocialStatusAuthError",
+    "SocialStatusNotFound",
+    "SocialStatusRateLimited",
+    "SocialStatusUnavailable",
+    "SocialYoutubeChannelLabel",
+    "SocialYoutubeChannelPlaceholder",
+    "SocialYoutubeApiKeyLabel",
+    "SocialYoutubeApiKeyPlaceholder",
+    "SettingDescSocialYoutubeChannel",
+    "SettingDescSocialYoutubeApiKey",
 ];
 
 #[test]
@@ -571,8 +590,8 @@ const ENGLISH_IDENTICAL_BUDGET: &[(&str, usize)] = &[
     ("nl-NL", 248),
     ("pl-PL", 211),
     ("pt-BR", 222),
-    ("ru-RU", 72),
-    ("tr-TR", 58),
+    ("ru-RU", 73),
+    ("tr-TR", 59),
     ("uk-UA", 188),
     ("zh-CN", 193),
 ];

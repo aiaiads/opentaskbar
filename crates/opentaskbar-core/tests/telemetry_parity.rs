@@ -131,6 +131,10 @@ const FEATURE_KEYS: &[&str] = &[
     "BrightnessDetecting",
     "BrightnessNoMonitors",
     "BrightnessDisplayCount",
+    "WidgetSocialYouTube",
+    "SocialSubscribers",
+    "SocialStatusConnected",
+    "SocialStatusConfigure",
 ];
 
 #[test]

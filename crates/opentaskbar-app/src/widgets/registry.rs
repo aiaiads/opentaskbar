@@ -196,6 +196,7 @@ pub const WIDGET_ALIASES: &[(&str, &str)] = &[
     ("dub", "dev_dub"),
     ("screenbrightness", "brightness"),
     ("monitorbrightness", "brightness"),
+    ("youtube", "social_youtube"),
 ];
 
 /// Every built-in descriptor in one table.
@@ -724,6 +725,17 @@ pub const BUILTINS: &[WidgetDescriptor] = &[
         HardwareNeed::None,
         ShrinkPriority::Normal,
     ),
+    catalog_wd(
+        "social_youtube",
+        "YouTube",
+        "WidgetSocialYouTube",
+        "Productivity",
+        112.0,
+        true,
+        true,
+        HardwareNeed::None,
+        ShrinkPriority::Normal,
+    ),
     // Dock-only helpers (no Settings card, but a real dock chip).
     dock_wd(
         "stacks",
@@ -856,6 +868,7 @@ pub fn widget_has_inline_settings(id: &str) -> bool {
                 | "focus"
                 | "currency"
                 | "crypto"
+                | "social_youtube"
         )
 }
 

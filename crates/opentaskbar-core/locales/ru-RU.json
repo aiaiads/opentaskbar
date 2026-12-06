@@ -282,7 +282,9 @@
     "SettingDescGitHubRepository": "Открыть официальный репозиторий OpenTaskbar на GitHub.",
     "SettingDescDataFolder": "Открыть папку с настройками и темами OpenTaskbar.",
     "SettingDescWindowsTaskbar": "Восстановить стандартную панель задач Windows.",
-    "SettingsPageDisplaysDescription": "Настройте расположение Dock и Dynamic Island на подключённых мониторах."
+    "SettingsPageDisplaysDescription": "Настройте расположение Dock и Dynamic Island на подключённых мониторах.",
+    "SettingDescSocialYoutubeChannel": "ID канала (UC...) или @псевдоним для запроса через YouTube Data API v3.",
+    "SettingDescSocialYoutubeApiKey": "Хранится в зашифрованном виде через Windows DPAPI и не записывается в settings.json."
   },
   "other": {
     "GettingStarted": "Начало работы",
@@ -1682,7 +1684,25 @@
     "AnalyticsTestConnection": "Проверить подключение",
     "AnalyticsErrorSaveKey": "Не удалось сохранить ключ API.",
     "WidgetWorldClock": "Мировое время",
-    "WidgetWorldClockDescription": "Отслеживайте текущее время в городах мира без сети"
+    "WidgetWorldClockDescription": "Отслеживайте текущее время в городах мира без сети",
+    "WidgetSocialYouTube": "YouTube",
+    "WidgetSocialYouTubeDescription": "Число подписчиков, просмотров и видео для канала YouTube.",
+    "SocialSubscribers": "Подписчики",
+    "SocialTotalViews": "Всего просмотров",
+    "SocialVideos": "Видео",
+    "SocialFollowers": "Подписчики",
+    "SocialFollowing": "Подписки",
+    "SocialPosts": "Публикации",
+    "SocialStatusConnected": "Подключено (DPAPI)",
+    "SocialStatusConfigure": "Не настроено",
+    "SocialStatusAuthError": "Ошибка авторизации",
+    "SocialStatusNotFound": "Канал или аккаунт не найден",
+    "SocialStatusRateLimited": "Превышен лимит запросов — повтор позже",
+    "SocialStatusUnavailable": "Статистика недоступна",
+    "SocialYoutubeChannelLabel": "ID канала или @псевдоним",
+    "SocialYoutubeChannelPlaceholder": "UC... или @handle",
+    "SocialYoutubeApiKeyLabel": "Ключ YouTube Data API v3",
+    "SocialYoutubeApiKeyPlaceholder": "Введите ключ YouTube Data API v3"
   },
   "common": {
     "SearchButtonColor": "Цвет значка поиска",

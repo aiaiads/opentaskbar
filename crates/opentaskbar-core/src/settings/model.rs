@@ -568,7 +568,7 @@ pub fn is_retired_ai_provider_widget(id: &str) -> bool {
 }
 
 /// All `DockWidgetService` IDs, including the hidden legacy aliases `Date` and `ShowDesktop`.
-pub const SUPPORTED_WIDGET_IDS: [&str; 50] = [
+pub const SUPPORTED_WIDGET_IDS: [&str; 51] = [
     "Clock",
     "WorldClock",
     "Prayer",
@@ -617,6 +617,7 @@ pub const SUPPORTED_WIDGET_IDS: [&str; 50] = [
     "DevPlausible",
     "DevDataFast",
     "DevDub",
+    "SocialYouTube",
     "Date",
     "ShowDesktop",
 ];
@@ -742,6 +743,9 @@ pub fn canonical_builtin_widget_id(id: &str) -> Option<&'static str> {
     }
     if eq_compact_ascii(id, "dub") {
         return Some("DevDub");
+    }
+    if eq_compact_ascii(id, "youtube") {
+        return Some("SocialYouTube");
     }
     None
 }
@@ -997,6 +1001,10 @@ pub struct DockSettings {
         skip_serializing_if = "Vec::is_empty"
     )]
     pub worldclock_cities: Vec<String>,
+    // ---- Social widgets (opt-in; credentials live strictly in the DPAPI secret store) ----
+    /// Non-secret YouTube channel ID (`UC...`) or `@handle`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub youtube_channel_id: String,
     #[serde(deserialize_with = "deserialize_null_default")]
     pub stack_folders: Vec<String>,
     #[serde(deserialize_with = "deserialize_null_default")]
@@ -1243,6 +1251,7 @@ impl Default for DockSettings {
             prayer_reminder_lead_minutes: 0,
             plausible_site_id: String::new(),
             worldclock_cities: Vec::new(),
+            youtube_channel_id: String::new(),
             stack_folders: Vec::new(),
             app_groups: Vec::new(),
             profiles: Vec::new(),

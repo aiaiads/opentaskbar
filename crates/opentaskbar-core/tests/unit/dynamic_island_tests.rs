@@ -216,7 +216,11 @@ fn canonical_widget_matching_covers_aliases_and_all_ai_usage_providers() {
 
 #[test]
 fn canonical_widget_matching_covers_new_catalog_aliases() {
-    let pairs = [("stats", "SystemStats"), ("keyboard", "KeyboardLayout")];
+    let pairs = [
+        ("stats", "SystemStats"),
+        ("keyboard", "KeyboardLayout"),
+        ("social_youtube", "SocialYouTube"),
+    ];
 
     let mut placements = HashMap::new();
     for (alias, canonical) in pairs {
@@ -242,20 +246,24 @@ fn canonical_widget_matching_covers_new_catalog_aliases() {
         );
     }
 
-    let available = vec!["stats".to_owned(), "keyboard".to_owned()];
+    let available = vec![
+        "stats".to_owned(),
+        "keyboard".to_owned(),
+        "social_youtube".to_owned(),
+    ];
     let matched = widgets_for_display(&available, &placements, "DISPLAY1");
-    assert_eq!(matched.len(), 2);
+    assert_eq!(matched.len(), 3);
 
     let ordered = order_widgets(
         &available,
         Some(&["KeyboardLayout".to_owned()]),
-        Some(&["SystemStats".to_owned()]),
+        Some(&["SocialYouTube".to_owned(), "SystemStats".to_owned()]),
         &[],
     );
-    assert_eq!(ordered, vec!["keyboard", "stats"]);
+    assert_eq!(ordered, vec!["keyboard", "social_youtube", "stats"]);
 
     let moved = move_widget(&available, "KeyboardLayout", -1);
-    assert_eq!(moved, vec!["KeyboardLayout", "SystemStats"]);
+    assert_eq!(moved, vec!["KeyboardLayout", "SystemStats", "SocialYouTube"]);
 }
 
 #[test]

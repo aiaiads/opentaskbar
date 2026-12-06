@@ -551,6 +551,9 @@ impl DockSettings {
         {
             errors.push("PlausibleSiteIdInvalid");
         }
+        if self.youtube_channel_id.len() > 128 {
+            errors.push("YouTubeChannelIdTooLong");
+        }
         if !(15..=300).contains(&self.wireless_battery_poll_seconds) {
             errors.push("WirelessPollOutOfRange");
         }

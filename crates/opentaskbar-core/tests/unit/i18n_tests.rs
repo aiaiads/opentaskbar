@@ -279,6 +279,20 @@ fn contract_keys_resolve_in_every_catalog() {
         "AnalyticsDailyBreakdown",
         "AnalyticsApiKeyLabel",
         "AnalyticsSiteDomainLabel",
+        // Social widget (YouTube).
+        "WidgetSocialYouTube",
+        "WidgetSocialYouTubeDescription",
+        "SocialSubscribers",
+        "SocialTotalViews",
+        "SocialVideos",
+        "SocialStatusConnected",
+        "SocialStatusConfigure",
+        "SocialStatusAuthError",
+        "SocialStatusNotFound",
+        "SocialStatusRateLimited",
+        "SocialStatusUnavailable",
+        "SettingDescSocialYoutubeChannel",
+        "SettingDescSocialYoutubeApiKey",
     ];
     for (tag, _) in LANGUAGES {
         for key in NEW_KEYS {

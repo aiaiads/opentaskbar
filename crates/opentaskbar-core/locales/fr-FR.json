@@ -282,7 +282,9 @@
     "SettingDescGitHubRepository": "Ouvrez le dépôt GitHub officiel d'OpenTaskbar.",
     "SettingDescDataFolder": "Ouvrez le dossier de données des paramètres et thèmes.",
     "SettingDescWindowsTaskbar": "Restaurez la barre des tâches Windows si elle est masquée.",
-    "SettingsPageDisplaysDescription": "Organisez le Dock et Dynamic Island sur vos écrans connectés."
+    "SettingsPageDisplaysDescription": "Organisez le Dock et Dynamic Island sur vos écrans connectés.",
+    "SettingDescSocialYoutubeChannel": "Identifiant de chaîne (UC...) ou @identifiant interrogé via YouTube Data API v3.",
+    "SettingDescSocialYoutubeApiKey": "Chiffrée avec Windows DPAPI ; jamais enregistrée dans settings.json."
   },
   "other": {
     "GettingStarted": "Premiers pas",
@@ -1682,7 +1684,25 @@
     "AnalyticsTestConnection": "Tester la connexion",
     "AnalyticsErrorSaveKey": "Impossible d’enregistrer la clé API.",
     "WidgetWorldClock": "Horloge mondiale",
-    "WidgetWorldClockDescription": "Suivez l’heure actuelle des villes du monde hors ligne"
+    "WidgetWorldClockDescription": "Suivez l’heure actuelle des villes du monde hors ligne",
+    "WidgetSocialYouTube": "YouTube",
+    "WidgetSocialYouTubeDescription": "Nombre d’abonnés, de vues et de vidéos en direct pour une chaîne YouTube.",
+    "SocialSubscribers": "Abonnés",
+    "SocialTotalViews": "Vues totales",
+    "SocialVideos": "Vidéos",
+    "SocialFollowers": "Abonnés",
+    "SocialFollowing": "Abonnements",
+    "SocialPosts": "Publications",
+    "SocialStatusConnected": "Connecté (DPAPI)",
+    "SocialStatusConfigure": "Non configuré",
+    "SocialStatusAuthError": "Échec de l’authentification",
+    "SocialStatusNotFound": "Chaîne ou compte introuvable",
+    "SocialStatusRateLimited": "Quota atteint — nouvelle tentative plus tard",
+    "SocialStatusUnavailable": "Statistiques indisponibles",
+    "SocialYoutubeChannelLabel": "ID de chaîne ou @identifiant",
+    "SocialYoutubeChannelPlaceholder": "UC... ou @identifiant",
+    "SocialYoutubeApiKeyLabel": "Clé YouTube Data API v3",
+    "SocialYoutubeApiKeyPlaceholder": "Saisissez la clé YouTube Data API v3"
   },
   "common": {
     "SearchButtonColor": "Couleur de l’icône de recherche",

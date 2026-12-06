@@ -50,6 +50,7 @@ const EXPECTED_BUILTIN_CATALOG_WIDGETS: &[(&str, &str)] = &[
     ("dev_plausible", "Developer"),
     ("dev_datafast", "Developer"),
     ("dev_dub", "Developer"),
+    ("social_youtube", "Productivity"),
 ];
 
 #[test]
@@ -2183,4 +2184,50 @@ fn brightness_chip_widths_tooltips_flyout_and_wheel_work_deterministically() {
     assert_eq!(island.actions[2].id, "toggle_link");
     assert!(runtime.handle_island_detail_action("brightness", "bright_up", &settings));
     assert_eq!(runtime.brightness_snapshot().monitors[0].level, 70);
+}
+
+#[test]
+fn social_youtube_widget_builds_chip_island_detail_and_flyout_from_cached_stats() {
+    let mut runtime = WidgetRuntime::default();
+    let mut settings = DockSettings {
+        youtube_channel_id: "@OpenTaskbar".to_owned(),
+        ..DockSettings::default()
+    };
+    {
+        let mut cache = runtime.social.lock().unwrap();
+        cache.youtube.data = Some(telemetry::YouTubeStats {
+            title: "OpenTaskbar Channel".to_owned(),
+            subscriber_count: 12_400,
+            view_count: 1_200_000,
+            video_count: 88,
+            hidden_subscriber_count: false,
+        });
+    }
+
+    let yt_chip = runtime.chip_spec("social_youtube", &settings, true);
+    assert!(matches!(
+        yt_chip,
+        WidgetChipSpec::Social {
+            widget_id: "social_youtube",
+            ref label,
+            ref value_text,
+            ..
+        } if label == "OpenTaskbar Channel" && value_text == "12.4K"
+    ));
+
+    let yt_flyout = runtime.social_youtube_flyout(&settings);
+    assert_eq!(yt_flyout.title, "OpenTaskbar Channel");
+    assert!(yt_flyout.blocks.iter().any(|b| matches!(
+        b,
+        FlyoutBlock::Hero { value, .. } if value == "12.4K"
+    )));
+
+    let yt_island = runtime.island_detail_spec("social_youtube", &settings);
+    assert_eq!(yt_island.subtitle, "OpenTaskbar Channel");
+    assert_eq!(yt_island.rows.len(), 3);
+
+    assert_eq!(
+        runtime.handle_direct_click("social_youtube", 20.0, 112.0, &mut settings),
+        DirectClickOutcome::OpenFlyout
+    );
 }
