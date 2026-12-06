@@ -1425,7 +1425,42 @@
     "GitStatusShowChanges": "Mostra modifiche",
     "GitStatusShowChangesDescription": "Includi il numero di file modificati nel dock.",
     "GitStatusCommitSubject": "Messaggio dell’ultimo commit",
-    "WidgetGitHubActivity": "Attività GitHub"
+    "WidgetGitHubActivity": "Attività GitHub",
+    "WidgetEmail": "E-mail",
+    "WidgetEmailDescription": "Mostra il numero di messaggi non letti nella Posta in arrivo di Outlook.",
+    "EmailUnread": "Messaggi non letti",
+    "EmailUnreadCount": "Non letti: {0}",
+    "EmailConnectedAccounts": "Account connessi: {0}",
+    "EmailClientId": "ID client Microsoft Entra",
+    "EmailClientIdDescription": "Registra un client pubblico in Microsoft Entra, abilita i flussi per dispositivi mobili e desktop, aggiungi http://localhost come URI di reindirizzamento e inserisci qui il relativo GUID.",
+    "EmailClientIdConfigured": "ID client configurato.",
+    "EmailClientIdInvalid": "Inserisci un GUID valido per l’ID client Microsoft Entra.",
+    "EmailClientIdMissing": "Configura l’ID client Microsoft Entra per connettere un account.",
+    "EmailClientIdChanged": "Gli account salvati appartengono a un ID client diverso. Disconnettili prima di riconnetterli.",
+    "EmailConnect": "Connetti account",
+    "EmailConnecting": "Connessione a Outlook…",
+    "EmailDisconnect": "Disconnetti account",
+    "EmailNotConnected": "Nessun account Outlook connesso.",
+    "EmailRefreshDescription": "Frequenza di aggiornamento del numero di messaggi non letti nella Posta in arrivo.",
+    "EmailUnreadOnly": "Numero di messaggi non letti",
+    "EmailUnreadOnlyDescription": "A Outlook viene richiesto solo il numero di messaggi non letti nella Posta in arrivo.",
+    "EmailPreviewsUnavailable": "Anteprime dei messaggi non disponibili",
+    "EmailPreviewsUnavailableDescription": "Oggetti, corpi e anteprime dei messaggi non vengono mai richiesti né mostrati.",
+    "EmailConsentTitle": "Continuare con Outlook?",
+    "EmailConsentBody": "OpenTaskbar richiede User.Read per identificare gli account connessi, Mail.ReadBasic per leggere il numero di messaggi non letti e offline_access per mantenere aggiornata la connessione. Recupera solo gli identificativi degli account e il numero di messaggi non letti nella Posta in arrivo. Non richiede mai elenchi, oggetti, corpi o anteprime dei messaggi e non li mostra.",
+    "EmailConsentContinue": "Continua con Outlook",
+    "EmailAvailable": "Outlook è connesso.",
+    "EmailPartial": "Impossibile aggiornare alcuni account connessi.",
+    "EmailAuthenticationRequired": "Accedi di nuovo a Outlook.",
+    "EmailPermissionDenied": "Microsoft ha negato accesso al numero di messaggi non letti nella Posta in arrivo.",
+    "EmailRateLimited": "Microsoft Graph limita le richieste. I dati verranno aggiornati più tardi.",
+    "EmailFailed": "Impossibile caricare il numero di messaggi non letti di Outlook.",
+    "EmailLoading": "Caricamento dello stato dell’account Outlook.",
+    "EmailOpenInbox": "Apri Posta in arrivo di Outlook",
+    "EmailConfigureClientId": "Configura ID client",
+    "EmailOtherAccounts": "Altri account: {0}",
+    "EmailBrowserAuthSuccess": "Outlook è connesso. Puoi chiudere questa finestra.",
+    "EmailBrowserAuthFailure": "Impossibile connettere Outlook. Torna a OpenTaskbar e riprova."
   },
   "common": {
     "SearchButtonColor": "Colore dell’icona di ricerca",

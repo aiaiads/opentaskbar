@@ -1425,7 +1425,42 @@
     "GitStatusShowChanges": "Wijzigingen tonen",
     "GitStatusShowChangesDescription": "Toon het aantal gewijzigde bestanden in het dock.",
     "GitStatusCommitSubject": "Bericht van de laatste commit",
-    "WidgetGitHubActivity": "GitHub-activiteit"
+    "WidgetGitHubActivity": "GitHub-activiteit",
+    "WidgetEmail": "E-mail",
+    "WidgetEmailDescription": "Toont het aantal ongelezen berichten in het Postvak IN van Outlook.",
+    "EmailUnread": "Ongelezen berichten",
+    "EmailUnreadCount": "Ongelezen: {0}",
+    "EmailConnectedAccounts": "Verbonden accounts: {0}",
+    "EmailClientId": "Microsoft Entra-client-id",
+    "EmailClientIdDescription": "Registreer een openbare client in Microsoft Entra, schakel mobiele en desktopstromen in, voeg http://localhost toe als omleidings-URI en voer hier de GUID in.",
+    "EmailClientIdConfigured": "Client-id is ingesteld.",
+    "EmailClientIdInvalid": "Voer een geldige GUID voor de Microsoft Entra-client-id in.",
+    "EmailClientIdMissing": "Stel de Microsoft Entra-client-id in om een account te verbinden.",
+    "EmailClientIdChanged": "De opgeslagen accounts horen bij een andere client-id. Verbreek de verbinding voordat je opnieuw verbindt.",
+    "EmailConnect": "Account verbinden",
+    "EmailConnecting": "Verbinden met Outlook…",
+    "EmailDisconnect": "Verbinding met accounts verbreken",
+    "EmailNotConnected": "Er is geen Outlook-account verbonden.",
+    "EmailRefreshDescription": "Hoe vaak het aantal ongelezen berichten in Postvak IN wordt bijgewerkt.",
+    "EmailUnreadOnly": "Aantal ongelezen berichten in Postvak IN",
+    "EmailUnreadOnlyDescription": "Alleen het aantal ongelezen berichten in Postvak IN wordt bij Outlook opgevraagd.",
+    "EmailPreviewsUnavailable": "Berichtvoorbeelden niet beschikbaar",
+    "EmailPreviewsUnavailableDescription": "Onderwerpen, berichtinhoud en voorbeelden worden nooit opgevraagd of getoond.",
+    "EmailConsentTitle": "Doorgaan naar Outlook?",
+    "EmailConsentBody": "OpenTaskbar vraagt User.Read aan om verbonden accounts te herkennen, Mail.ReadBasic om het aantal ongelezen berichten te lezen en offline_access om de verbinding actueel te houden. Alleen account-id’s en het aantal ongelezen berichten in Postvak IN worden opgehaald. Berichtenlijsten, onderwerpen, inhoud en voorbeelden worden nooit opgevraagd of getoond.",
+    "EmailConsentContinue": "Doorgaan naar Outlook",
+    "EmailAvailable": "Outlook is verbonden.",
+    "EmailPartial": "Sommige verbonden accounts konden niet worden bijgewerkt.",
+    "EmailAuthenticationRequired": "Meld je opnieuw aan bij Outlook.",
+    "EmailPermissionDenied": "Microsoft heeft toegang tot het aantal ongelezen berichten in Postvak IN geweigerd.",
+    "EmailRateLimited": "Microsoft Graph beperkt het aantal aanvragen. De gegevens worden later bijgewerkt.",
+    "EmailFailed": "Het aantal ongelezen Outlook-berichten kan niet worden geladen.",
+    "EmailLoading": "Status van Outlook-account laden.",
+    "EmailOpenInbox": "Outlook Postvak IN openen",
+    "EmailConfigureClientId": "Client-id instellen",
+    "EmailOtherAccounts": "Overige accounts: {0}",
+    "EmailBrowserAuthSuccess": "Outlook is verbonden. Je kunt dit venster sluiten.",
+    "EmailBrowserAuthFailure": "Outlook kon niet worden verbonden. Ga terug naar OpenTaskbar en probeer het opnieuw."
   },
   "common": {
     "SearchButtonColor": "Kleur van het zoekpictogram",

@@ -1099,6 +1099,53 @@ impl WidgetRuntime {
                     vec![act("refresh", loc::t("AiUsageRefresh"), true)],
                 )
             }
+            "email" => {
+                let display = email_activity_display_from_shared(&self.email_activity);
+                let headline = display.total_unread.map_or_else(
+                    || loc::t(display.state_key),
+                    |count| loc::t_fmt("EmailUnreadCount", &[&count.to_string()]),
+                );
+                let connected = display.accounts.len();
+                let mut rows = Vec::new();
+                for account in display.accounts.iter().take(3) {
+                    rows.push(row(
+                        account.address.clone(),
+                        email_account_value(account),
+                        None,
+                    ));
+                }
+                if connected > 3 {
+                    rows.push(row(
+                        loc::t("EmailOtherAccounts"),
+                        (connected - 3).to_string(),
+                        None,
+                    ));
+                }
+                if rows.is_empty() {
+                    rows.push(row(
+                        loc::t("WidgetDetailState"),
+                        loc::t(display.state_key),
+                        None,
+                    ));
+                }
+                let mut actions = Vec::new();
+                if settings.email_client_id().is_empty() {
+                    actions.push(act("configure", loc::t("EmailConfigureClientId"), false));
+                } else {
+                    actions.push(act("openinbox", loc::t("EmailOpenInbox"), false));
+                }
+                actions.push(act("refresh", loc::t("AiUsageRefresh"), true));
+                make_spec(
+                    headline,
+                    if connected == 0 {
+                        loc::t(display.state_key)
+                    } else {
+                        loc::t_fmt("EmailConnectedAccounts", &[&connected.to_string()])
+                    },
+                    rows,
+                    actions,
+                )
+            }
             "dayprogress" => {
                 let (day, week, year, left) = day_progress_metrics();
                 make_spec(
@@ -1758,6 +1805,24 @@ impl WidgetRuntime {
                     settings.github_activity_refresh_minutes(),
                     true,
                 );
+                true
+            }
+            ("email", "refresh") => {
+                telemetry::refresh_email_activity(
+                    &self.email_activity,
+                    &settings.email_client_id(),
+                    settings.email_credential_revision(),
+                    settings.email_refresh_minutes(),
+                    true,
+                );
+                true
+            }
+            ("email", "openinbox") => {
+                pins::launch("https://outlook.office.com/mail/inbox".to_owned());
+                true
+            }
+            ("email", "configure") => {
+                crate::dock::spawn_settings_for_widget("email");
                 true
             }
             ("stopwatch", "toggle") => {

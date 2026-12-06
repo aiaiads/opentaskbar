@@ -341,6 +341,7 @@ pub(crate) enum ButtonSize {
     Default,
     Card,
     Compact,
+    Dialog,
 }
 
 /// Geometry and typography metrics for one [`ButtonSize`] tier.
@@ -380,6 +381,14 @@ impl ButtonSize {
                 font_size: 10.5,
                 min_height_base: Some(24.0),
                 min_height_inset: 3.0,
+            },
+            Self::Dialog => ButtonMetrics {
+                px: 12.0,
+                py: 14.0,
+                radius: 10.0,
+                font_size: 12.0,
+                min_height_base: Some(48.0),
+                min_height_inset: 15.0,
             },
         }
     }

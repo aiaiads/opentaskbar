@@ -149,6 +149,7 @@ pub struct WidgetRuntime {
     pub(crate) github_activity_alert_account: Option<String>,
     pub(crate) github_activity_alert_credential_revision: Option<u32>,
     pub(crate) github_activity_alert_review_count: Option<u32>,
+    pub(crate) email_activity: Arc<Mutex<telemetry::EmailActivityCache>>,
     /// Enabled Prayer widget state. The struct itself is tiny; its contents stay
     /// `None`/default until the widget is enabled and configured, so no thread,
     /// timer, cache read or allocation happens before that.
@@ -319,6 +320,7 @@ impl WidgetRuntime {
             github_activity_alert_account: None,
             github_activity_alert_credential_revision: None,
             github_activity_alert_review_count: None,
+            email_activity: Arc::new(Mutex::new(telemetry::EmailActivityCache::default())),
             prayer: std::sync::LazyLock::new(Default::default),
             prayer_live_update: std::sync::LazyLock::new(Default::default),
             prayer_last_key: None,

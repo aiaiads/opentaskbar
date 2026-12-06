@@ -1425,7 +1425,42 @@
     "GitStatusShowChanges": "Değişiklikleri göster",
     "GitStatusShowChangesDescription": "Değişen dosya sayısını dock’ta gösterir.",
     "GitStatusCommitSubject": "Son commit mesajı",
-    "WidgetGitHubActivity": "GitHub etkinliği"
+    "WidgetGitHubActivity": "GitHub etkinliği",
+    "WidgetEmail": "E-posta",
+    "WidgetEmailDescription": "Outlook Gelen Kutusu içindeki okunmamış ileti sayısını gösterir.",
+    "EmailUnread": "Okunmamış iletiler",
+    "EmailUnreadCount": "Okunmamış: {0}",
+    "EmailConnectedAccounts": "Bağlı hesaplar: {0}",
+    "EmailClientId": "Microsoft Entra istemci kimliği",
+    "EmailClientIdDescription": "Microsoft Entra’da bir genel istemci kaydedin, mobil ve masaüstü akışlarını etkinleştirin, yönlendirme URI’si olarak http://localhost ekleyin ve GUID değerini buraya girin.",
+    "EmailClientIdConfigured": "İstemci kimliği yapılandırıldı.",
+    "EmailClientIdInvalid": "Geçerli bir Microsoft Entra istemci kimliği GUID değeri girin.",
+    "EmailClientIdMissing": "Hesap bağlamak için Microsoft Entra istemci kimliğini yapılandırın.",
+    "EmailClientIdChanged": "Kaydedilen hesaplar farklı bir istemci kimliğine ait. Yeniden bağlamadan önce bağlantılarını kesin.",
+    "EmailConnect": "Hesap bağla",
+    "EmailConnecting": "Outlook bağlantısı kuruluyor…",
+    "EmailDisconnect": "Hesapların bağlantısını kes",
+    "EmailNotConnected": "Bağlı Outlook hesabı yok.",
+    "EmailRefreshDescription": "Gelen Kutusu okunmamış sayısının ne sıklıkla güncelleneceği.",
+    "EmailUnreadOnly": "Gelen Kutusu okunmamış sayısı",
+    "EmailUnreadOnlyDescription": "Outlook adresinden yalnızca Gelen Kutusu okunmamış sayısı istenir.",
+    "EmailPreviewsUnavailable": "İleti önizlemeleri kullanılamıyor",
+    "EmailPreviewsUnavailableDescription": "İleti konuları, gövdeleri ve önizlemeleri hiçbir zaman istenmez veya gösterilmez.",
+    "EmailConsentTitle": "Outlook’a devam edilsin mi?",
+    "EmailConsentBody": "OpenTaskbar, bağlı hesapları tanımak için User.Read, Gelen Kutusu okunmamış sayısını okumak için Mail.ReadBasic ve bağlantıyı yenilemek için offline_access iznini ister. Yalnızca hesap tanımlayıcılarını ve Gelen Kutusu okunmamış sayısını alır. İleti listelerini hiçbir zaman istemez; ileti konularını, gövdelerini veya önizlemelerini göstermez.",
+    "EmailConsentContinue": "Outlook’a devam et",
+    "EmailAvailable": "Outlook bağlantısı kuruldu.",
+    "EmailPartial": "Bazı bağlı hesaplar güncellenemedi.",
+    "EmailAuthenticationRequired": "Outlook’ta yeniden oturum açın.",
+    "EmailPermissionDenied": "Microsoft, Gelen Kutusu okunmamış sayısına erişimi reddetti.",
+    "EmailRateLimited": "Microsoft Graph istek sınırına ulaşıldı. Veriler daha sonra yenilenecek.",
+    "EmailFailed": "Outlook okunmamış sayıları yüklenemedi.",
+    "EmailLoading": "Outlook hesap durumu yükleniyor.",
+    "EmailOpenInbox": "Outlook Gelen Kutusu’nu aç",
+    "EmailConfigureClientId": "İstemci kimliğini yapılandır",
+    "EmailOtherAccounts": "Diğer hesaplar: {0}",
+    "EmailBrowserAuthSuccess": "Outlook bağlantısı kuruldu. Bu pencereyi kapatabilirsiniz.",
+    "EmailBrowserAuthFailure": "Outlook bağlantısı kurulamadı. OpenTaskbar’a dönüp yeniden deneyin."
   },
   "common": {
     "SearchButtonColor": "Arama simgesi rengi",

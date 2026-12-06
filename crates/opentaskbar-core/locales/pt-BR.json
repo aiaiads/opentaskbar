@@ -1425,7 +1425,42 @@
     "GitStatusShowChanges": "Mostrar alterações",
     "GitStatusShowChangesDescription": "Inclui a contagem de arquivos alterados no dock.",
     "GitStatusCommitSubject": "Mensagem do último commit",
-    "WidgetGitHubActivity": "Atividade do GitHub"
+    "WidgetGitHubActivity": "Atividade do GitHub",
+    "WidgetEmail": "E-mail",
+    "WidgetEmailDescription": "Mostra a quantidade de mensagens não lidas na caixa de entrada do Outlook.",
+    "EmailUnread": "Mensagens não lidas",
+    "EmailUnreadCount": "Não lidas: {0}",
+    "EmailConnectedAccounts": "Contas conectadas: {0}",
+    "EmailClientId": "ID do cliente do Microsoft Entra",
+    "EmailClientIdDescription": "Registre um cliente público no Microsoft Entra, habilite os fluxos para dispositivos móveis e computadores, adicione http://localhost como URI de redirecionamento e informe o GUID aqui.",
+    "EmailClientIdConfigured": "O ID do cliente está configurado.",
+    "EmailClientIdInvalid": "Informe um GUID válido para o ID do cliente do Microsoft Entra.",
+    "EmailClientIdMissing": "Configure o ID do cliente do Microsoft Entra para conectar uma conta.",
+    "EmailClientIdChanged": "As contas salvas pertencem a outro ID do cliente. Desconecte-as antes de conectar novamente.",
+    "EmailConnect": "Conectar conta",
+    "EmailConnecting": "Conectando ao Outlook…",
+    "EmailDisconnect": "Desconectar contas",
+    "EmailNotConnected": "Nenhuma conta do Outlook está conectada.",
+    "EmailRefreshDescription": "Com que frequência atualizar a quantidade de itens não lidos da caixa de entrada.",
+    "EmailUnreadOnly": "Quantidade de itens não lidos",
+    "EmailUnreadOnlyDescription": "Somente a quantidade de itens não lidos da caixa de entrada é solicitada ao Outlook.",
+    "EmailPreviewsUnavailable": "Prévias de mensagens indisponíveis",
+    "EmailPreviewsUnavailableDescription": "Assuntos, corpos e prévias das mensagens nunca são solicitados nem exibidos.",
+    "EmailConsentTitle": "Continuar para o Outlook?",
+    "EmailConsentBody": "O OpenTaskbar solicita User.Read para identificar as contas conectadas, Mail.ReadBasic para ler a quantidade de mensagens não lidas e offline_access para manter a conexão atualizada. Ele obtém apenas os identificadores das contas e a quantidade de itens não lidos da caixa de entrada. Nunca solicita listas de mensagens nem exibe assuntos, corpos ou prévias.",
+    "EmailConsentContinue": "Continuar para o Outlook",
+    "EmailAvailable": "O Outlook está conectado.",
+    "EmailPartial": "Não foi possível atualizar algumas contas conectadas.",
+    "EmailAuthenticationRequired": "Entre novamente no Outlook.",
+    "EmailPermissionDenied": "A Microsoft negou acesso à quantidade de itens não lidos da caixa de entrada.",
+    "EmailRateLimited": "O Microsoft Graph limitou as solicitações. Os dados serão atualizados mais tarde.",
+    "EmailFailed": "Não foi possível carregar a quantidade de mensagens não lidas do Outlook.",
+    "EmailLoading": "Carregando o estado da conta do Outlook.",
+    "EmailOpenInbox": "Abrir caixa de entrada do Outlook",
+    "EmailConfigureClientId": "Configurar ID do cliente",
+    "EmailOtherAccounts": "Outras contas: {0}",
+    "EmailBrowserAuthSuccess": "O Outlook está conectado. Você pode fechar esta janela.",
+    "EmailBrowserAuthFailure": "Não foi possível conectar ao Outlook. Volte ao OpenTaskbar e tente novamente."
   },
   "common": {
     "SearchButtonColor": "Cor do ícone de pesquisa",

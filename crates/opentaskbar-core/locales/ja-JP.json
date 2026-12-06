@@ -1425,7 +1425,42 @@
     "GitStatusShowChanges": "変更を表示",
     "GitStatusShowChangesDescription": "変更ファイル数をドックに表示します。",
     "GitStatusCommitSubject": "最新コミットのメッセージ",
-    "WidgetGitHubActivity": "GitHub アクティビティ"
+    "WidgetGitHubActivity": "GitHub アクティビティ",
+    "WidgetEmail": "メール",
+    "WidgetEmailDescription": "Outlook の受信トレイにある未読メッセージ数を表示します。",
+    "EmailUnread": "未読メッセージ",
+    "EmailUnreadCount": "未読: {0}",
+    "EmailConnectedAccounts": "接続済みアカウント: {0}",
+    "EmailClientId": "Microsoft Entra クライアント ID",
+    "EmailClientIdDescription": "Microsoft Entra にパブリック クライアントを登録し、モバイルとデスクトップのフローを有効にして、http://localhost をリダイレクト URI に追加し、その GUID をここに入力してください。",
+    "EmailClientIdConfigured": "クライアント ID は設定済みです。",
+    "EmailClientIdInvalid": "有効な Microsoft Entra クライアント ID の GUID を入力してください。",
+    "EmailClientIdMissing": "アカウントを接続するには Microsoft Entra クライアント ID を設定してください。",
+    "EmailClientIdChanged": "保存済みアカウントは別のクライアント ID に属しています。再接続する前に切断してください。",
+    "EmailConnect": "アカウントを接続",
+    "EmailConnecting": "Outlook に接続中…",
+    "EmailDisconnect": "アカウントを切断",
+    "EmailNotConnected": "Outlook アカウントは接続されていません。",
+    "EmailRefreshDescription": "受信トレイの未読数を更新する間隔です。",
+    "EmailUnreadOnly": "受信トレイの未読数",
+    "EmailUnreadOnlyDescription": "Outlook には受信トレイの未読数のみを要求します。",
+    "EmailPreviewsUnavailable": "メッセージのプレビューは利用できません",
+    "EmailPreviewsUnavailableDescription": "メッセージの件名、本文、プレビューは要求も表示もしません。",
+    "EmailConsentTitle": "Outlook に進みますか？",
+    "EmailConsentBody": "OpenTaskbar は接続アカウントの識別に User.Read、受信トレイの未読数の取得に Mail.ReadBasic、接続の更新に offline_access を要求します。取得するのはアカウント識別子と受信トレイの未読数だけです。メッセージ一覧を要求せず、件名、本文、プレビューも表示しません。",
+    "EmailConsentContinue": "Outlook に進む",
+    "EmailAvailable": "Outlook に接続しました。",
+    "EmailPartial": "一部の接続済みアカウントを更新できませんでした。",
+    "EmailAuthenticationRequired": "Outlook にもう一度サインインしてください。",
+    "EmailPermissionDenied": "Microsoft が受信トレイの未読数へのアクセスを拒否しました。",
+    "EmailRateLimited": "Microsoft Graph の要求数が制限されています。データは後で更新されます。",
+    "EmailFailed": "Outlook の未読数を読み込めませんでした。",
+    "EmailLoading": "Outlook アカウントの状態を読み込み中です。",
+    "EmailOpenInbox": "Outlook の受信トレイを開く",
+    "EmailConfigureClientId": "クライアント ID を設定",
+    "EmailOtherAccounts": "その他のアカウント: {0}",
+    "EmailBrowserAuthSuccess": "Outlook に接続しました。このウィンドウは閉じてもかまいません。",
+    "EmailBrowserAuthFailure": "Outlook に接続できませんでした。OpenTaskbar に戻ってもう一度お試しください。"
   },
   "common": {
     "SearchButtonColor": "検索アイコンの色",

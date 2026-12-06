@@ -272,6 +272,15 @@ pub fn set_font_size(size: f32) {
     FONT_SIZE_CENTI.store((size.clamp(9.0, 24.0) * 100.0) as u32, Ordering::Release);
 }
 
+#[cfg(test)]
+/// Serializes tests that mutate the process-global font size.
+pub(crate) fn lock_font_size() -> std::sync::MutexGuard<'static, ()> {
+    static FONT_SIZE_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    FONT_SIZE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 pub fn font_size() -> f32 {
     FONT_SIZE_CENTI.load(Ordering::Acquire) as f32 / 100.0
 }

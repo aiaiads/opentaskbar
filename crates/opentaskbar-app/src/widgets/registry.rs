@@ -561,6 +561,17 @@ pub const BUILTINS: &[WidgetDescriptor] = &[
         HardwareNeed::Network,
         ShrinkPriority::Normal,
     ),
+    catalog_wd(
+        "email",
+        "Email",
+        "WidgetEmail",
+        "Productivity",
+        130.0,
+        true,
+        true,
+        HardwareNeed::Network,
+        ShrinkPriority::Normal,
+    ),
     // Dock-only helpers (no Settings card, but a real dock chip).
     dock_wd(
         "stacks",

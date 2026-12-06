@@ -1425,7 +1425,42 @@
     "GitStatusShowChanges": "Показувати зміни",
     "GitStatusShowChangesDescription": "Показувати кількість змінених файлів у доці.",
     "GitStatusCommitSubject": "Повідомлення останнього коміту",
-    "WidgetGitHubActivity": "Активність GitHub"
+    "WidgetGitHubActivity": "Активність GitHub",
+    "WidgetEmail": "Електронна пошта",
+    "WidgetEmailDescription": "Показує кількість непрочитаних повідомлень у папці «Вхідні» Outlook.",
+    "EmailUnread": "Непрочитані повідомлення",
+    "EmailUnreadCount": "Непрочитані: {0}",
+    "EmailConnectedAccounts": "Підключені облікові записи: {0}",
+    "EmailClientId": "Ідентифікатор клієнта Microsoft Entra",
+    "EmailClientIdDescription": "Зареєструйте публічний клієнт у Microsoft Entra, увімкніть потоки для мобільних пристроїв і комп’ютерів, додайте http://localhost як URI перенаправлення та введіть тут його GUID.",
+    "EmailClientIdConfigured": "Ідентифікатор клієнта налаштовано.",
+    "EmailClientIdInvalid": "Введіть дійсний GUID ідентифікатора клієнта Microsoft Entra.",
+    "EmailClientIdMissing": "Налаштуйте ідентифікатор клієнта Microsoft Entra, щоб підключити обліковий запис.",
+    "EmailClientIdChanged": "Збережені облікові записи належать іншому ідентифікатору клієнта. Вимкніть їх перед повторним підключенням.",
+    "EmailConnect": "Підключити обліковий запис",
+    "EmailConnecting": "Підключення до Outlook…",
+    "EmailDisconnect": "Від’єднати облікові записи",
+    "EmailNotConnected": "Обліковий запис Outlook не підключено.",
+    "EmailRefreshDescription": "Як часто оновлювати кількість непрочитаних у папці «Вхідні».",
+    "EmailUnreadOnly": "Кількість непрочитаних у папці «Вхідні»",
+    "EmailUnreadOnlyDescription": "Outlook запитує лише кількість непрочитаних у папці «Вхідні».",
+    "EmailPreviewsUnavailable": "Попередній перегляд повідомлень недоступний",
+    "EmailPreviewsUnavailableDescription": "Теми, текст і попередній перегляд повідомлень ніколи не запитуються й не показуються.",
+    "EmailConsentTitle": "Продовжити в Outlook?",
+    "EmailConsentBody": "OpenTaskbar запитує User.Read для визначення підключених облікових записів, Mail.ReadBasic для читання кількості непрочитаних повідомлень і offline_access для оновлення підключення. Отримуються лише ідентифікатори облікових записів і кількість непрочитаних у папці «Вхідні». Списки повідомлень, теми, текст і попередній перегляд не запитуються й не показуються.",
+    "EmailConsentContinue": "Продовжити в Outlook",
+    "EmailAvailable": "Outlook підключено.",
+    "EmailPartial": "Не вдалося оновити деякі підключені облікові записи.",
+    "EmailAuthenticationRequired": "Увійдіть в Outlook знову.",
+    "EmailPermissionDenied": "Microsoft заборонила доступ до кількості непрочитаних у папці «Вхідні».",
+    "EmailRateLimited": "Microsoft Graph обмежив частоту запитів. Дані оновляться пізніше.",
+    "EmailFailed": "Не вдалося завантажити кількість непрочитаних повідомлень Outlook.",
+    "EmailLoading": "Завантаження стану облікового запису Outlook.",
+    "EmailOpenInbox": "Відкрити папку «Вхідні» Outlook",
+    "EmailConfigureClientId": "Налаштувати ідентифікатор клієнта",
+    "EmailOtherAccounts": "Інші облікові записи: {0}",
+    "EmailBrowserAuthSuccess": "Outlook підключено. Це вікно можна закрити.",
+    "EmailBrowserAuthFailure": "Не вдалося підключитися до Outlook. Поверніться до OpenTaskbar і спробуйте ще раз."
   },
   "common": {
     "SearchButtonColor": "Колір значка пошуку",

@@ -14,7 +14,7 @@ const LANGS: [&str; 14] = [
     "ru-RU", "tr-TR", "uk-UA", "zh-CN",
 ];
 const EXPECTED_REFERENCE_KEYS: usize = 1046;
-const EXPECTED_RUST_KEYS: usize = 2254;
+const EXPECTED_RUST_KEYS: usize = 2289;
 
 const REQUIRED: &[&str] = &[
     "HudNumLockOn",
@@ -335,11 +335,57 @@ const REQUIRED: &[&str] = &[
     "GitHubActivityReviewAlertsDescription",
     "GitHubActivityOpenRepository",
     "GitHubActivityReviewAlert",
+    "WidgetEmail",
+    "WidgetEmailDescription",
+    "EmailUnread",
+    "EmailUnreadCount",
+    "EmailConnectedAccounts",
+    "EmailClientId",
+    "EmailClientIdDescription",
+    "EmailClientIdConfigured",
+    "EmailClientIdInvalid",
+    "EmailClientIdMissing",
+    "EmailClientIdChanged",
+    "EmailConnect",
+    "EmailConnecting",
+    "EmailDisconnect",
+    "EmailNotConnected",
+    "EmailRefreshDescription",
+    "EmailUnreadOnly",
+    "EmailUnreadOnlyDescription",
+    "EmailPreviewsUnavailable",
+    "EmailPreviewsUnavailableDescription",
+    "EmailConsentTitle",
+    "EmailConsentBody",
+    "EmailConsentContinue",
+    "EmailAvailable",
+    "EmailPartial",
+    "EmailAuthenticationRequired",
+    "EmailPermissionDenied",
+    "EmailRateLimited",
+    "EmailFailed",
+    "EmailLoading",
+    "EmailOpenInbox",
+    "EmailConfigureClientId",
+    "EmailBrowserAuthSuccess",
+    "EmailBrowserAuthFailure",
+    "EmailOtherAccounts",
 ];
 
 /// High-visibility labels that are already translated everywhere and must
 /// never regress to the en-US text.
 const HIGH_VISIBILITY: &[&str] = &[
+    "WidgetEmail",
+    "EmailConnect",
+    "EmailConsentTitle",
+    "EmailConsentBody",
+    "EmailClientId",
+    "EmailClientIdDescription",
+    "EmailRefreshDescription",
+    "EmailUnreadOnly",
+    "EmailPreviewsUnavailable",
+    "EmailOpenInbox",
+    "EmailOtherAccounts",
     "SettingsPageDisplaysDescription",
     "DisplayLayoutHeading",
     "DisplaySelectedHeading",

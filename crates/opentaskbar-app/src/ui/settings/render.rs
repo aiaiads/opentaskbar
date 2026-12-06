@@ -898,25 +898,54 @@ impl Render for SettingsView {
 
         let panel_overlay = self.render_widget_panel_overlay(&t, cx);
         let brush_overlay = self.render_brush_picker_overlay(&t, cx);
+        let email_consent_overlay = self.render_email_consent_overlay(&t, window, cx);
         div()
             .id("settings")
             .track_focus(&self.focus)
             .tab_group()
-            .on_action(cx.listener(|_, _: &TabNext, window, cx| {
+            .on_action(cx.listener(|this, _: &TabNext, window, cx| {
                 let _ =
                     set_window_focus_modality(window_id_u64(window), InputModality::Keyboard, cx);
-                window.focus_next();
+                if this.email_consent_open {
+                    if this.email_consent_cancel_focus.is_focused(window) {
+                        this.email_consent_continue_focus.focus(window);
+                    } else if this.email_consent_continue_focus.is_focused(window) {
+                        this.email_consent_body_focus.focus(window);
+                    } else {
+                        this.email_consent_cancel_focus.focus(window);
+                    }
+                } else {
+                    window.focus_next();
+                }
                 cx.notify();
             }))
-            .on_action(cx.listener(|_, _: &TabPrevious, window, cx| {
+            .on_action(cx.listener(|this, _: &TabPrevious, window, cx| {
                 let _ =
                     set_window_focus_modality(window_id_u64(window), InputModality::Keyboard, cx);
-                window.focus_prev();
+                if this.email_consent_open {
+                    if this.email_consent_cancel_focus.is_focused(window) {
+                        this.email_consent_body_focus.focus(window);
+                    } else if this.email_consent_body_focus.is_focused(window) {
+                        this.email_consent_continue_focus.focus(window);
+                    } else {
+                        this.email_consent_cancel_focus.focus(window);
+                    }
+                } else {
+                    window.focus_prev();
+                }
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &CloseWidgetPanel, window, cx| {
                 this.open_dropdown = None;
                 this.brush_picker_open = false;
+                if this.email_consent_open {
+                    this.email_consent_open = false;
+                    this.email_connect_focus.focus(window);
+                    cx.notify();
+                    cx.stop_propagation();
+                    return;
+                }
+                this.email_consent_open = false;
                 this.close_widget_panel(window);
                 cx.notify();
             }))
@@ -988,6 +1017,9 @@ impl Render for SettingsView {
             })
             .when(brush_overlay.is_some(), |root| {
                 root.child(brush_overlay.unwrap())
+            })
+            .when(email_consent_overlay.is_some(), |root| {
+                root.child(email_consent_overlay.unwrap())
             })
             .child(FocusModalityObserver)
     }

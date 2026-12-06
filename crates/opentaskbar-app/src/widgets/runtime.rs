@@ -232,6 +232,7 @@ const REL_CRYPTO: u64 = 1 << 11;
 const REL_STOCK_MARKET: u64 = 1 << 12;
 const REL_GIT_STATUS: u64 = 1 << 13;
 const REL_GITHUB_ACTIVITY: u64 = 1 << 14;
+const REL_EMAIL: u64 = 1 << 15;
 
 impl WidgetRuntime {
     /// Monotonic seconds on the media timeline clock.
@@ -581,6 +582,7 @@ impl WidgetRuntime {
             (REL_STOCK_MARKET, "stockmarket"),
             (REL_GIT_STATUS, "gitstatus"),
             (REL_GITHUB_ACTIVITY, "githubactivity"),
+            (REL_EMAIL, "email"),
         ] {
             if settings.is_widget_enabled(id) {
                 mask |= bit;
@@ -673,6 +675,13 @@ impl WidgetRuntime {
             self.github_activity_alert_account = None;
             self.github_activity_alert_credential_revision = None;
             self.github_activity_alert_review_count = None;
+        }
+        if released & REL_EMAIL != 0 {
+            let mut cache = self
+                .email_activity
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            telemetry::clear_email_activity_cache(&mut cache);
         }
         if released & REL_BLUETOOTH_BATTERY != 0 {
             *self
@@ -1118,6 +1127,15 @@ impl WidgetRuntime {
                 false,
             );
             self.poll_github_activity_review_alerts(settings);
+        }
+        if settings.is_widget_enabled("email") {
+            telemetry::refresh_email_activity(
+                &self.email_activity,
+                &settings.email_client_id(),
+                settings.email_credential_revision(),
+                settings.email_refresh_minutes(),
+                false,
+            );
         }
         if let Some(key) = self.prayer_key(settings)
             && let Some(now_sec) = telemetry::now_unix_sec()

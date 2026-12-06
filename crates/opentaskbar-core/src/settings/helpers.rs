@@ -966,6 +966,45 @@ impl DockSettings {
         );
     }
 
+    // ---- Email widget ----
+
+    pub fn email_client_id(&self) -> String {
+        self.extra_str("EmailClientId")
+            .and_then(normalized_microsoft_client_id)
+            .unwrap_or_default()
+    }
+
+    pub fn set_email_client_id(&mut self, client_id: String) {
+        if let Some(client_id) = normalized_microsoft_client_id(&client_id) {
+            self.set_extra_string("EmailClientId", client_id);
+        }
+    }
+
+    pub fn clear_email_client_id(&mut self) {
+        self.extra.remove("EmailClientId");
+    }
+
+    pub fn email_refresh_minutes(&self) -> u32 {
+        self.extra_u32_clamped("EmailRefreshMinutes", 5, 5, 60)
+    }
+
+    pub fn set_email_refresh_minutes(&mut self, minutes: u32) {
+        self.set_extra_u32_clamped("EmailRefreshMinutes", minutes, 5, 60);
+    }
+
+    pub fn email_credential_revision(&self) -> u32 {
+        self.extra_u32_clamped("EmailCredentialRevision", 0, 0, u32::MAX)
+    }
+
+    pub fn mark_email_credentials_changed(&mut self) {
+        self.set_extra_u32_clamped(
+            "EmailCredentialRevision",
+            self.email_credential_revision().wrapping_add(1),
+            0,
+            u32::MAX,
+        );
+    }
+
     // ---- N3 Clipboard History ----
 
     pub fn clipboard_history_enabled(&self) -> bool {
@@ -1440,6 +1479,22 @@ pub fn normalized_github_repository(value: &str) -> Option<String> {
         && valid_segment(owner, 39)
         && valid_segment(name, 100))
     .then(|| repository.to_owned())
+}
+
+pub fn normalized_microsoft_client_id(value: &str) -> Option<String> {
+    let id = value.trim();
+    if id.len() != 36
+        || !id.bytes().enumerate().all(|(index, byte)| {
+            if matches!(index, 8 | 13 | 18 | 23) {
+                byte == b'-'
+            } else {
+                byte.is_ascii_hexdigit()
+            }
+        })
+    {
+        return None;
+    }
+    Some(id.to_ascii_lowercase())
 }
 
 fn normalized_stock_exchange(value: &str) -> Option<String> {

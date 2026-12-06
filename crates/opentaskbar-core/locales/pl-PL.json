@@ -1425,7 +1425,42 @@
     "GitStatusShowChanges": "Pokaż zmiany",
     "GitStatusShowChangesDescription": "Wyświetlaj liczbę zmienionych plików w doku.",
     "GitStatusCommitSubject": "Opis ostatniego commita",
-    "WidgetGitHubActivity": "Aktywność GitHub"
+    "WidgetGitHubActivity": "Aktywność GitHub",
+    "WidgetEmail": "E-mail",
+    "WidgetEmailDescription": "Pokazuje liczbę nieprzeczytanych wiadomości w skrzynce odbiorczej Outlook.",
+    "EmailUnread": "Nieprzeczytane wiadomości",
+    "EmailUnreadCount": "Nieprzeczytane: {0}",
+    "EmailConnectedAccounts": "Połączone konta: {0}",
+    "EmailClientId": "Identyfikator klienta Microsoft Entra",
+    "EmailClientIdDescription": "Zarejestruj klienta publicznego w Microsoft Entra, włącz przepływy dla urządzeń mobilnych i komputerów, dodaj http://localhost jako URI przekierowania, a następnie wpisz tutaj jego identyfikator GUID.",
+    "EmailClientIdConfigured": "Identyfikator klienta jest skonfigurowany.",
+    "EmailClientIdInvalid": "Wpisz prawidłowy identyfikator GUID klienta Microsoft Entra.",
+    "EmailClientIdMissing": "Skonfiguruj identyfikator klienta Microsoft Entra, aby połączyć konto.",
+    "EmailClientIdChanged": "Zapisane konta należą do innego identyfikatora klienta. Rozłącz je przed ponownym połączeniem.",
+    "EmailConnect": "Połącz konto",
+    "EmailConnecting": "Łączenie z Outlook…",
+    "EmailDisconnect": "Rozłącz konta",
+    "EmailNotConnected": "Nie połączono żadnego konta Outlook.",
+    "EmailRefreshDescription": "Jak często aktualizować liczbę nieprzeczytanych w skrzynce odbiorczej.",
+    "EmailUnreadOnly": "Liczba nieprzeczytanych w skrzynce odbiorczej",
+    "EmailUnreadOnlyDescription": "Outlook otrzymuje żądanie tylko o liczbę nieprzeczytanych w skrzynce odbiorczej.",
+    "EmailPreviewsUnavailable": "Podgląd wiadomości jest niedostępny",
+    "EmailPreviewsUnavailableDescription": "Tematy, treść i podgląd wiadomości nigdy nie są pobierane ani wyświetlane.",
+    "EmailConsentTitle": "Kontynuować w Outlook?",
+    "EmailConsentBody": "OpenTaskbar prosi o User.Read, aby rozpoznać połączone konta, Mail.ReadBasic, aby odczytać liczbę nieprzeczytanych wiadomości, oraz offline_access, aby odświeżać połączenie. Pobiera tylko identyfikatory kont i liczbę nieprzeczytanych w skrzynce odbiorczej. Nie żąda list wiadomości ani nie wyświetla tematów, treści lub podglądu.",
+    "EmailConsentContinue": "Kontynuuj w Outlook",
+    "EmailAvailable": "Outlook jest połączony.",
+    "EmailPartial": "Nie udało się zaktualizować niektórych połączonych kont.",
+    "EmailAuthenticationRequired": "Zaloguj się ponownie do Outlook.",
+    "EmailPermissionDenied": "Microsoft odmówił dostępu do liczby nieprzeczytanych w skrzynce odbiorczej.",
+    "EmailRateLimited": "Microsoft Graph ogranicza liczbę żądań. Dane zostaną odświeżone później.",
+    "EmailFailed": "Nie można pobrać liczby nieprzeczytanych wiadomości z Outlook.",
+    "EmailLoading": "Wczytywanie stanu konta Outlook.",
+    "EmailOpenInbox": "Otwórz skrzynkę odbiorczą Outlook",
+    "EmailConfigureClientId": "Skonfiguruj identyfikator klienta",
+    "EmailOtherAccounts": "Pozostałe konta: {0}",
+    "EmailBrowserAuthSuccess": "Połączono z Outlook. Możesz zamknąć to okno.",
+    "EmailBrowserAuthFailure": "Nie udało się połączyć z Outlook. Wróć do OpenTaskbar i spróbuj ponownie."
   },
   "common": {
     "SearchButtonColor": "Kolor ikony wyszukiwania",

@@ -1425,7 +1425,42 @@
     "GitStatusShowChanges": "Änderungen anzeigen",
     "GitStatusShowChangesDescription": "Anzahl geänderter Dateien im Dock anzeigen.",
     "GitStatusCommitSubject": "Nachricht des letzten Commits",
-    "WidgetGitHubActivity": "GitHub-Aktivität"
+    "WidgetGitHubActivity": "GitHub-Aktivität",
+    "WidgetEmail": "E-Mail",
+    "WidgetEmailDescription": "Zeigt die Anzahl ungelesener Outlook-Nachrichten im Posteingang.",
+    "EmailUnread": "Ungelesene Nachrichten",
+    "EmailUnreadCount": "Ungelesen: {0}",
+    "EmailConnectedAccounts": "Verbundene Konten: {0}",
+    "EmailClientId": "Microsoft Entra-Client-ID",
+    "EmailClientIdDescription": "Registrieren Sie in Microsoft Entra einen öffentlichen Client, aktivieren Sie mobile und Desktopabläufe, fügen Sie http://localhost als Umleitungs-URI hinzu und geben Sie hier seine GUID ein.",
+    "EmailClientIdConfigured": "Die Client-ID ist eingerichtet.",
+    "EmailClientIdInvalid": "Geben Sie eine gültige GUID für die Microsoft Entra-Client-ID ein.",
+    "EmailClientIdMissing": "Richten Sie die Microsoft Entra-Client-ID ein, um ein Konto zu verbinden.",
+    "EmailClientIdChanged": "Die gespeicherten Konten gehören zu einer anderen Client-ID. Trennen Sie sie, bevor Sie sie erneut verbinden.",
+    "EmailConnect": "Konto verbinden",
+    "EmailConnecting": "Verbindung zu Outlook wird hergestellt…",
+    "EmailDisconnect": "Konten trennen",
+    "EmailNotConnected": "Kein Outlook-Konto verbunden.",
+    "EmailRefreshDescription": "Wie oft die Anzahl ungelesener Elemente im Posteingang aktualisiert wird.",
+    "EmailUnreadOnly": "Ungelesene Elemente im Posteingang",
+    "EmailUnreadOnlyDescription": "Von Outlook wird nur die Anzahl ungelesener Elemente im Posteingang angefordert.",
+    "EmailPreviewsUnavailable": "Nachrichtenvorschauen nicht verfügbar",
+    "EmailPreviewsUnavailableDescription": "Betreffzeilen, Nachrichtentexte und Vorschauen werden weder angefordert noch angezeigt.",
+    "EmailConsentTitle": "Weiter zu Outlook?",
+    "EmailConsentBody": "OpenTaskbar fordert User.Read an, um verbundene Konten zu erkennen, Mail.ReadBasic, um die Anzahl ungelesener Posteingangselemente abzurufen, und offline_access, um die Verbindung zu erneuern. Es ruft nur Konto-IDs und die Anzahl ungelesener Elemente im Posteingang ab. Nachrichtenlisten, Betreffzeilen, Nachrichtentexte und Vorschauen werden nie angefordert oder angezeigt.",
+    "EmailConsentContinue": "Weiter zu Outlook",
+    "EmailAvailable": "Outlook ist verbunden.",
+    "EmailPartial": "Einige verbundene Konten konnten nicht aktualisiert werden.",
+    "EmailAuthenticationRequired": "Melden Sie sich erneut bei Outlook an.",
+    "EmailPermissionDenied": "Microsoft hat den Zugriff auf die Anzahl ungelesener Posteingangselemente verweigert.",
+    "EmailRateLimited": "Microsoft Graph ist ausgelastet. Die Daten werden später aktualisiert.",
+    "EmailFailed": "Outlook-Nachrichten konnten nicht geladen werden.",
+    "EmailLoading": "Outlook-Kontostatus wird geladen.",
+    "EmailOpenInbox": "Outlook-Posteingang öffnen",
+    "EmailConfigureClientId": "Client-ID einrichten",
+    "EmailOtherAccounts": "Weitere Konten: {0}",
+    "EmailBrowserAuthSuccess": "Outlook ist verbunden. Sie können dieses Fenster schließen.",
+    "EmailBrowserAuthFailure": "Outlook konnte nicht verbunden werden. Kehren Sie zu OpenTaskbar zurück und versuchen Sie es erneut."
   },
   "common": {
     "SearchButtonColor": "Farbe des Suchsymbols",

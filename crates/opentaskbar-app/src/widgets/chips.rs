@@ -528,6 +528,19 @@ impl WidgetRuntime {
                     bottom,
                 }
             }
+            "email" => {
+                let display = email_activity_display_from_shared(&self.email_activity);
+                let (top, bottom) = email_chip_text(&display);
+                WidgetChipSpec::Simple {
+                    icon: crate::design::icons::lucide("IconBell")
+                        .map_or(WidgetIcon::Glyph(0xE7F4), |path| {
+                            WidgetIcon::PathData(path.to_owned())
+                        }),
+                    icon_color: pal.widget_accent,
+                    top,
+                    bottom,
+                }
+            }
             "dayprogress" => {
                 let (day, _, _, left) = day_progress_metrics();
                 let left_suffix = loc::t_fmt("WidgetDurationHour", &[&left.to_string()]);
@@ -1124,6 +1137,11 @@ impl WidgetRuntime {
                 let (top, bottom) = github_activity_chip_text(&display);
                 format!("{top} · {bottom}")
             }
+            "email" => {
+                let display = email_activity_display_from_shared(&self.email_activity);
+                let (top, bottom) = email_chip_text(&display);
+                format!("{top} · {bottom}")
+            }
             "stats" => {
                 let history = self.stats.cpu_history.as_vec();
                 let avg = if history.is_empty() {
@@ -1534,6 +1552,16 @@ impl WidgetRuntime {
                     &settings.github_activity_repository(),
                     settings.github_activity_credential_revision(),
                     settings.github_activity_refresh_minutes(),
+                    true,
+                );
+                true
+            }
+            "email" => {
+                telemetry::refresh_email_activity(
+                    &self.email_activity,
+                    &settings.email_client_id(),
+                    settings.email_credential_revision(),
+                    settings.email_refresh_minutes(),
                     true,
                 );
                 true

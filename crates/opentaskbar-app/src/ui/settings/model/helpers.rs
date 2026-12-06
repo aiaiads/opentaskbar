@@ -331,6 +331,7 @@ pub const WIDGET_GLYPHS: &[(&str, &str)] = &[
     ("stockmarket", "\u{E9D9}"),
     ("gitstatus", "\u{E756}"),
     ("githubactivity", "\u{E756}"),
+    ("email", "\u{E7F4}"),
 ];
 pub const AI_USAGE_GLYPH: &str = "\u{E99A}";
 pub const FALLBACK_WIDGET_GLYPH: &str = "\u{F246}";
@@ -812,6 +813,17 @@ pub struct SettingsView {
     pub github_activity_secret_focus: FocusHandle,
     pub github_activity_key_status: Option<String>,
     pub github_activity_repository_status: Option<String>,
+    pub email_accounts: Vec<widgets::telemetry::EmailConnectedAccount>,
+    pub email_credentials_present: bool,
+    pub email_client_id_changed: bool,
+    pub email_status: Option<String>,
+    pub email_connecting: bool,
+    pub email_consent_open: bool,
+    pub email_connect_focus: FocusHandle,
+    pub email_consent_cancel_focus: FocusHandle,
+    pub email_consent_continue_focus: FocusHandle,
+    pub email_consent_body_focus: FocusHandle,
+    pub email_consent_body_scroll: ScrollHandle,
     pub stock_market_symbol_status: Option<String>,
     pub ai_test_status: HashMap<&'static str, (bool, String)>,
     pub ai_testing: HashSet<&'static str>,

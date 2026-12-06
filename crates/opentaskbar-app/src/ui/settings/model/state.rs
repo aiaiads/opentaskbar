@@ -118,6 +118,24 @@ impl SettingsView {
         }
         let stock_market_secret_focus = cx.focus_handle();
         let github_activity_secret_focus = cx.focus_handle();
+        let email_credentials_present = widgets::telemetry::outlook_credentials_present();
+        let email_client_id = settings.email_client_id();
+        let (email_accounts, email_client_id_changed, email_status) = if email_client_id.is_empty()
+        {
+            (Vec::new(), false, Some(loc::t("EmailClientIdMissing")))
+        } else {
+            match widgets::telemetry::outlook_connected_accounts(&email_client_id) {
+                Ok(accounts) => {
+                    let status = accounts.is_empty().then(|| loc::t("EmailNotConnected"));
+                    (accounts, false, status)
+                }
+                Err(state) => (
+                    Vec::new(),
+                    state == widgets::telemetry::EmailActivityState::ClientIdChanged,
+                    Some(loc::t(widgets::email_activity_state_key(state))),
+                ),
+            }
+        };
         let initial_theme_name = if !settings.theme_pack.trim().is_empty()
             && !theme_packs::is_built_in(&settings.theme_pack)
         {
@@ -162,6 +180,17 @@ impl SettingsView {
             github_activity_secret_focus,
             github_activity_key_status: None,
             github_activity_repository_status: None,
+            email_accounts,
+            email_credentials_present,
+            email_client_id_changed,
+            email_status,
+            email_connecting: false,
+            email_consent_open: false,
+            email_connect_focus: cx.focus_handle(),
+            email_consent_cancel_focus: cx.focus_handle(),
+            email_consent_continue_focus: cx.focus_handle(),
+            email_consent_body_focus: cx.focus_handle(),
+            email_consent_body_scroll: ScrollHandle::new(),
             stock_market_symbol_status: None,
             ai_test_status: HashMap::new(),
             ai_testing: HashSet::new(),

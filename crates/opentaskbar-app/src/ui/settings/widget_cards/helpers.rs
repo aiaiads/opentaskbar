@@ -490,6 +490,13 @@ mod widget_card_icon_tests {
                     &icon,
                     WidgetIcon::PathData(data) if data == crate::design::brand_paths::SCREENSHOT_CAPTURE_PATH
                 ));
+            } else if w.id == "githubactivity" {
+                let expected = crate::design::icons::lucide("IconGitHub")
+                    .expect("GitHub Activity has a Lucide logo path");
+                assert!(matches!(
+                    &icon,
+                    WidgetIcon::PathData(data) if data == expected
+                ));
             } else {
                 let fallback_code = FALLBACK_WIDGET_GLYPH.chars().next().map_or(0, |c| c as u16);
                 assert!(

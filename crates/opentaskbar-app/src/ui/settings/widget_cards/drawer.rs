@@ -133,6 +133,7 @@ impl SettingsView {
                 self.render_ai_provider_drawer(wid, t, window, cx)
             }
             "prayer" => self.render_prayer_picker(t, cx),
+            "email" => self.render_email_drawer(t, window, cx),
             "clock" => vec![
                 self.target_row(
                     "ClockFormat24Hour",

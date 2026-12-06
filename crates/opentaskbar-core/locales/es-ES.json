@@ -1425,7 +1425,42 @@
     "GitStatusShowChanges": "Mostrar cambios",
     "GitStatusShowChangesDescription": "Incluye el número de archivos modificados en el dock.",
     "GitStatusCommitSubject": "Mensaje del último commit",
-    "WidgetGitHubActivity": "Actividad de GitHub"
+    "WidgetGitHubActivity": "Actividad de GitHub",
+    "WidgetEmail": "Correo electrónico",
+    "WidgetEmailDescription": "Muestra el recuento de mensajes sin leer de la bandeja de entrada de Outlook.",
+    "EmailUnread": "Mensajes sin leer",
+    "EmailUnreadCount": "Sin leer: {0}",
+    "EmailConnectedAccounts": "Cuentas conectadas: {0}",
+    "EmailClientId": "Id. de cliente de Microsoft Entra",
+    "EmailClientIdDescription": "Registra un cliente público en Microsoft Entra, habilita los flujos para móviles y equipos de escritorio, añade http://localhost como URI de redirección e introduce aquí su GUID.",
+    "EmailClientIdConfigured": "El id. de cliente está configurado.",
+    "EmailClientIdInvalid": "Introduce un GUID válido para el id. de cliente de Microsoft Entra.",
+    "EmailClientIdMissing": "Configura el id. de cliente de Microsoft Entra para conectar una cuenta.",
+    "EmailClientIdChanged": "Las cuentas guardadas pertenecen a otro id. de cliente. Desconéctalas antes de volver a conectarlas.",
+    "EmailConnect": "Conectar cuenta",
+    "EmailConnecting": "Conectando con Outlook…",
+    "EmailDisconnect": "Desconectar cuentas",
+    "EmailNotConnected": "No hay ninguna cuenta de Outlook conectada.",
+    "EmailRefreshDescription": "Cada cuánto se actualiza el recuento de mensajes sin leer de la bandeja de entrada.",
+    "EmailUnreadOnly": "Recuento de mensajes sin leer",
+    "EmailUnreadOnlyDescription": "Solo se solicita a Outlook el recuento de mensajes sin leer de la bandeja de entrada.",
+    "EmailPreviewsUnavailable": "Vistas previas no disponibles",
+    "EmailPreviewsUnavailableDescription": "Nunca se solicitan ni se muestran los asuntos, los cuerpos ni las vistas previas de los mensajes.",
+    "EmailConsentTitle": "¿Continuar a Outlook?",
+    "EmailConsentBody": "OpenTaskbar solicita User.Read para identificar las cuentas conectadas, Mail.ReadBasic para leer el recuento de mensajes sin leer y offline_access para mantener actualizada la conexión. Solo obtiene los identificadores de cuenta y el recuento de mensajes sin leer de la bandeja de entrada. Nunca solicita listas de mensajes ni muestra asuntos, cuerpos o vistas previas.",
+    "EmailConsentContinue": "Continuar a Outlook",
+    "EmailAvailable": "Outlook está conectado.",
+    "EmailPartial": "No se pudieron actualizar algunas cuentas conectadas.",
+    "EmailAuthenticationRequired": "Vuelve a iniciar sesión en Outlook.",
+    "EmailPermissionDenied": "Microsoft denegó el acceso al recuento de mensajes sin leer de la bandeja de entrada.",
+    "EmailRateLimited": "Microsoft Graph tiene un límite de solicitudes. Los datos se actualizarán más tarde.",
+    "EmailFailed": "No se pudo cargar el recuento de mensajes sin leer de Outlook.",
+    "EmailLoading": "Cargando el estado de la cuenta de Outlook.",
+    "EmailOpenInbox": "Abrir bandeja de entrada de Outlook",
+    "EmailConfigureClientId": "Configurar id. de cliente",
+    "EmailOtherAccounts": "Otras cuentas: {0}",
+    "EmailBrowserAuthSuccess": "Outlook está conectado. Puedes cerrar esta ventana.",
+    "EmailBrowserAuthFailure": "No se pudo conectar Outlook. Vuelve a OpenTaskbar e inténtalo de nuevo."
   },
   "common": {
     "SearchButtonColor": "Color del icono de búsqueda",

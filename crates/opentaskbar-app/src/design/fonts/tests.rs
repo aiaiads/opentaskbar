@@ -1,17 +1,6 @@
 // Legacy lint debt in this module; new code must satisfy the workspace lints.
 #![allow(clippy::redundant_closure_for_method_calls)]
 use super::*;
-use std::sync::Mutex;
-
-/// `FONT_SIZE_CENTI` is process-global: tests that overwrite it must not run
-/// concurrently, even though the backing atomic is thread-safe.
-static FONT_SIZE_TEST_LOCK: Mutex<()> = Mutex::new(());
-
-fn lock_font_size() -> std::sync::MutexGuard<'static, ()> {
-    FONT_SIZE_TEST_LOCK
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-}
 
 #[test]
 fn native_face_is_non_empty_and_list_has_fallbacks() {

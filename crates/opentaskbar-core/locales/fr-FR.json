@@ -1425,7 +1425,42 @@
     "GitStatusShowChanges": "Afficher les modifications",
     "GitStatusShowChangesDescription": "Affiche le nombre de fichiers modifiés dans le dock.",
     "GitStatusCommitSubject": "Message du dernier commit",
-    "WidgetGitHubActivity": "Activité GitHub"
+    "WidgetGitHubActivity": "Activité GitHub",
+    "WidgetEmail": "E-mail",
+    "WidgetEmailDescription": "Affiche le nombre de messages non lus dans la boîte de réception Outlook.",
+    "EmailUnread": "Messages non lus",
+    "EmailUnreadCount": "Non lus : {0}",
+    "EmailConnectedAccounts": "Comptes connectés : {0}",
+    "EmailClientId": "ID client Microsoft Entra",
+    "EmailClientIdDescription": "Inscrivez un client public dans Microsoft Entra, activez les flux mobiles et de bureau, ajoutez http://localhost comme URI de redirection, puis saisissez son GUID ici.",
+    "EmailClientIdConfigured": "L’identifiant client est configuré.",
+    "EmailClientIdInvalid": "Saisissez un GUID valide pour l’identifiant client Microsoft Entra.",
+    "EmailClientIdMissing": "Configurez l’identifiant client Microsoft Entra pour connecter un compte.",
+    "EmailClientIdChanged": "Les comptes enregistrés appartiennent à un autre identifiant client. Déconnectez-les avant de les reconnecter.",
+    "EmailConnect": "Connecter un compte",
+    "EmailConnecting": "Connexion à Outlook…",
+    "EmailDisconnect": "Déconnecter les comptes",
+    "EmailNotConnected": "Aucun compte Outlook connecté.",
+    "EmailRefreshDescription": "Fréquence de mise à jour du nombre de messages non lus dans la boîte de réception.",
+    "EmailUnreadOnly": "Nombre de messages non lus",
+    "EmailUnreadOnlyDescription": "Seul le nombre de messages non lus de la boîte de réception est demandé à Outlook.",
+    "EmailPreviewsUnavailable": "Aperçus des messages indisponibles",
+    "EmailPreviewsUnavailableDescription": "Les objets, les corps et les aperçus des messages ne sont jamais demandés ni affichés.",
+    "EmailConsentTitle": "Continuer vers Outlook ?",
+    "EmailConsentBody": "OpenTaskbar demande User.Read pour identifier les comptes connectés, Mail.ReadBasic pour lire le nombre de messages non lus et offline_access pour actualiser la connexion. Seuls les identifiants des comptes et le nombre de messages non lus de la boîte de réception sont récupérés. Les listes de messages, objets, corps et aperçus ne sont jamais demandés ni affichés.",
+    "EmailConsentContinue": "Continuer vers Outlook",
+    "EmailAvailable": "Outlook est connecté.",
+    "EmailPartial": "Certains comptes connectés n’ont pas pu être actualisés.",
+    "EmailAuthenticationRequired": "Reconnectez-vous à Outlook.",
+    "EmailPermissionDenied": "Microsoft a refusé l’accès au nombre de messages non lus de la boîte de réception.",
+    "EmailRateLimited": "Microsoft Graph limite les requêtes. Les données seront actualisées plus tard.",
+    "EmailFailed": "Impossible de charger le nombre de messages non lus d’Outlook.",
+    "EmailLoading": "Chargement de l’état du compte Outlook.",
+    "EmailOpenInbox": "Ouvrir la boîte de réception Outlook",
+    "EmailConfigureClientId": "Configurer l’ID client",
+    "EmailOtherAccounts": "Autres comptes : {0}",
+    "EmailBrowserAuthSuccess": "Outlook est connecté. Vous pouvez fermer cette fenêtre.",
+    "EmailBrowserAuthFailure": "La connexion à Outlook a échoué. Revenez à OpenTaskbar et réessayez."
   },
   "common": {
     "SearchButtonColor": "Couleur de l’icône de recherche",

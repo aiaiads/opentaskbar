@@ -9,6 +9,14 @@ struct SidebarTooltip {
     border: u32,
 }
 
+struct ButtonConfig {
+    variant: ButtonVariant,
+    enabled: bool,
+    size: ButtonSize,
+    focus_handle: Option<gpui::FocusHandle>,
+    focused: bool,
+}
+
 #[derive(Clone, Debug)]
 pub struct SidebarNavState {
     pub count_badge: Option<String>,
@@ -121,8 +129,78 @@ pub fn button_with_state(
     enabled: bool,
     on_click: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
 ) -> impl IntoElement {
-    let metrics = ButtonSize::Default.metrics();
-    let (bg, hover_bg, fg, border) = match variant {
+    button_with_metrics(
+        id,
+        theme,
+        label,
+        ButtonConfig {
+            variant,
+            enabled,
+            size: ButtonSize::Default,
+            focus_handle: None,
+            focused: false,
+        },
+        on_click,
+    )
+}
+
+pub fn button_with_focus(
+    id: impl Into<gpui::ElementId>,
+    theme: &UiTheme,
+    label: impl Into<SharedString>,
+    variant: ButtonVariant,
+    enabled: bool,
+    focus_handle: gpui::FocusHandle,
+    on_click: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
+) -> impl IntoElement {
+    button_with_metrics(
+        id,
+        theme,
+        label,
+        ButtonConfig {
+            variant,
+            enabled,
+            size: ButtonSize::Default,
+            focus_handle: Some(focus_handle),
+            focused: false,
+        },
+        on_click,
+    )
+}
+
+pub fn dialog_button(
+    id: impl Into<gpui::ElementId>,
+    theme: &UiTheme,
+    label: impl Into<SharedString>,
+    variant: ButtonVariant,
+    focus_handle: gpui::FocusHandle,
+    focused: bool,
+    on_click: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
+) -> impl IntoElement {
+    button_with_metrics(
+        id,
+        theme,
+        label,
+        ButtonConfig {
+            variant,
+            enabled: true,
+            size: ButtonSize::Dialog,
+            focus_handle: Some(focus_handle),
+            focused,
+        },
+        on_click,
+    )
+}
+
+fn button_with_metrics(
+    id: impl Into<gpui::ElementId>,
+    theme: &UiTheme,
+    label: impl Into<SharedString>,
+    config: ButtonConfig,
+    on_click: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
+) -> impl IntoElement {
+    let metrics = config.size.metrics();
+    let (bg, hover_bg, fg, border) = match config.variant {
         ButtonVariant::Primary => (
             theme.accent,
             theme.accent_hover,
@@ -145,27 +223,46 @@ pub fn button_with_state(
 
     let theme_copy = *theme;
     let pressed_bg = theme.accent_pressed;
-    div()
-        .id(id)
+    let mut button = div().id(id);
+    if let Some(focus_handle) = config.focus_handle {
+        button = button.track_focus(&focus_handle);
+    }
+    button
         .px(px(metrics.px))
         .py(px(metrics.py))
         .rounded(px(metrics.radius))
         .bg(rgba(bg))
         .border_1()
-        .border_color(rgba(border))
+        .border_color(rgba(if config.focused {
+            theme_copy.focus_indicator
+        } else {
+            border
+        }))
+        .when(
+            config.size == ButtonSize::Dialog && config.focused,
+            gpui::Styled::border_2,
+        )
+        .when_some(metrics.min_height(), |button, height| {
+            button.min_h(px(height))
+        })
         .text_size(px(fonts::scaled_size(metrics.font_size)))
         .font_weight(gpui::FontWeight::MEDIUM)
         .text_color(rgba(fg))
         .flex_shrink_0()
-        .when(!enabled, |b| b.opacity(DISABLED_OPACITY).cursor_default())
-        .when(enabled, move |b| {
+        .when(config.size == ButtonSize::Dialog, |button| {
+            button.w_full().flex().items_center().justify_center()
+        })
+        .when(!config.enabled, |b| {
+            b.opacity(DISABLED_OPACITY).cursor_default()
+        })
+        .when(config.enabled, move |b| {
             apply_focus_ring(
                 b.cursor_pointer().tab_index(0),
                 &theme_copy,
                 FocusPolicy::FocusVisible,
             )
             .hover(move |s| s.bg(rgba(hover_bg)))
-            .active(move |s| match variant {
+            .active(move |s| match config.variant {
                 ButtonVariant::Primary => s.bg(rgba(pressed_bg)),
                 _ => s.opacity(BUTTON_ACTIVE_OPACITY),
             })

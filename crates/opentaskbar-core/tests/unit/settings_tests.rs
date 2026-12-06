@@ -1346,8 +1346,8 @@ fn canonicalize_placements_preserves_recent_alias_updates() {
 
 #[test]
 fn local_productivity_widgets_are_supported_and_retired_ids_stay_rejected() {
-    assert_eq!(SUPPORTED_WIDGET_IDS.len(), 35);
-    assert_eq!(CATALOG_WIDGET_COUNT, 33);
+    assert_eq!(SUPPORTED_WIDGET_IDS.len(), 36);
+    assert_eq!(CATALOG_WIDGET_COUNT, 34);
 
     for id in [
         "QuickNotes",
@@ -1359,6 +1359,7 @@ fn local_productivity_widgets_are_supported_and_retired_ids_stay_rejected() {
         "StockMarket",
         "GitStatus",
         "GitHubActivity",
+        "Email",
     ] {
         assert!(is_supported_widget_id(id), "{id}");
     }
@@ -1373,6 +1374,34 @@ fn local_productivity_widgets_are_supported_and_retired_ids_stay_rejected() {
     for retired in ["Clipboard", "FileShelf", "Tasks", "AiAgents", "agents"] {
         assert!(!is_supported_widget_id(retired), "{retired}");
     }
+}
+
+#[test]
+fn email_settings_normalize_client_id_and_clamp_refresh_interval() {
+    let mut settings = DockSettings::default();
+    assert_eq!(settings.email_client_id(), "");
+    assert_eq!(settings.email_refresh_minutes(), 5);
+    assert_eq!(settings.email_credential_revision(), 0);
+
+    settings.set_email_client_id("A0B1C2D3-E4F5-6789-ABCD-0123456789EF".to_owned());
+    assert_eq!(
+        settings.email_client_id(),
+        "a0b1c2d3-e4f5-6789-abcd-0123456789ef"
+    );
+    settings.set_email_client_id("not-a-guid".to_owned());
+    assert_eq!(
+        settings.email_client_id(),
+        "a0b1c2d3-e4f5-6789-abcd-0123456789ef"
+    );
+
+    settings.set_email_refresh_minutes(1);
+    assert_eq!(settings.email_refresh_minutes(), 5);
+    settings.set_email_refresh_minutes(60);
+    assert_eq!(settings.email_refresh_minutes(), 60);
+    settings.mark_email_credentials_changed();
+    assert_eq!(settings.email_credential_revision(), 1);
+    settings.clear_email_client_id();
+    assert_eq!(settings.email_client_id(), "");
 }
 
 #[test]

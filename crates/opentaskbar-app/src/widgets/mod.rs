@@ -7,8 +7,9 @@
 //!   `aiusage_opencode`, `aiusage_copilot`, `aiusage_deepseek`,
 //!   `aiusage_openrouter`, `aiusage_cursor`
 //! - `Media & Controls`  (4): `media`, `audio`, `quicksettings`, `keyboard`
-//! - `Productivity`      (6): `focus`, `screenshot`, `quicknotes`, `todo`, `filedrop`, `clipboardhistory`
-//! - `Finance`           (1): `currency`
+//! - `Productivity`      (7): `focus`, `screenshot`, `quicknotes`, `todo`, `filedrop`, `clipboardhistory`, `email`
+//! - `Finance`           (3): `currency`, `crypto`, `stockmarket`
+//! - `Developer`         (2): `gitstatus`, `githubactivity`
 //!
 //! Folder Stacks and App Groups are dock-only helpers; Show Desktop is a shell action.
 //! User-created widgets are loaded dynamically and are not part of these built-in counts.
@@ -144,6 +145,7 @@ pub use widget_snapshot::{POLL_TTL, WidgetPollSnapshot};
 mod chips;
 mod crypto;
 mod currency;
+mod email;
 mod flyout_detail;
 mod format;
 mod git_status;
@@ -156,6 +158,7 @@ mod stock_market;
 pub use self::chips::*;
 pub use self::crypto::*;
 pub use self::currency::*;
+pub use self::email::*;
 pub use self::flyout_detail::*;
 pub use self::format::*;
 pub use self::git_status::*;
