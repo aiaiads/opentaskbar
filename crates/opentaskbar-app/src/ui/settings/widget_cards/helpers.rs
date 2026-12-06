@@ -64,12 +64,14 @@ pub fn progress_ring(
 }
 
 /// `Brand.xaml` provider ids, in the order the lazy logo cache is indexed by.
-const BRAND_LOGO_IDS: [&str; 7] = [
+const BRAND_LOGO_IDS: [&str; 9] = [
     "aiusage_claude",
     "aiusage_codex",
     "aiusage_opencode",
     "aiusage_copilot",
     "aiusage_deepseek",
+    "aiusage_ollama",
+    "aiusage_kimi",
     "aiusage_openrouter",
     "aiusage_cursor",
 ];
@@ -84,8 +86,8 @@ struct BrandLogo {
     height: f32,
 }
 
-static BRAND_LOGO_CACHE: [std::sync::OnceLock<Option<std::sync::Arc<BrandLogo>>>; 7] =
-    [const { std::sync::OnceLock::new() }; 7];
+static BRAND_LOGO_CACHE: [std::sync::OnceLock<Option<std::sync::Arc<BrandLogo>>>; 9] =
+    [const { std::sync::OnceLock::new() }; 9];
 
 /// Parses `Design/Icons/Brand.xaml` geometry once per provider. `None` when the released
 /// catalog has no vector for the id, so the badge falls back to its monogram.
@@ -263,6 +265,8 @@ pub fn ai_brand_badge_sized(
         "aiusage_opencode" => "OC",
         "aiusage_copilot" => "Co",
         "aiusage_deepseek" => "DS",
+        "aiusage_ollama" => "Ol",
+        "aiusage_kimi" => "Ki",
         "aiusage_openrouter" => "OR",
         _ => "AI",
     };

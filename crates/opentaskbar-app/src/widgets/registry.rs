@@ -185,11 +185,13 @@ pub const WIDGET_ALIASES: &[(&str, &str)] = &[
     ("opencode", "aiusage_opencode"),
     ("copilot", "aiusage_copilot"),
     ("deepseek", "aiusage_deepseek"),
+    ("ollama", "aiusage_ollama"),
+    ("kimi", "aiusage_kimi"),
     ("openrouter", "aiusage_openrouter"),
     ("cursor", "aiusage_cursor"),
 ];
 
-/// Every built-in descriptor in one table: 23 catalog cards, two dock-only
+/// Every built-in descriptor in one table: 25 catalog cards, two dock-only
 /// helpers and one shell action.
 pub const BUILTINS: &[WidgetDescriptor] = &[
     // Time & Weather
@@ -364,6 +366,28 @@ pub const BUILTINS: &[WidgetDescriptor] = &[
         "aiusage_deepseek",
         "DeepSeek",
         "WidgetAiUsageDeepSeek",
+        "AI Quotas",
+        128.0,
+        false,
+        true,
+        HardwareNeed::None,
+        ShrinkPriority::Normal,
+    ),
+    catalog_wd(
+        "aiusage_ollama",
+        "Ollama",
+        "WidgetAiUsageOllama",
+        "AI Quotas",
+        128.0,
+        false,
+        true,
+        HardwareNeed::None,
+        ShrinkPriority::Normal,
+    ),
+    catalog_wd(
+        "aiusage_kimi",
+        "Kimi",
+        "WidgetAiUsageKimi",
         "AI Quotas",
         128.0,
         false,

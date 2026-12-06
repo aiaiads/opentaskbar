@@ -589,7 +589,7 @@ impl WidgetRuntime {
                 mask |= bit;
             }
         }
-        // The seven provider chips share one grouped bit, so the per-provider lookups only run
+        // The provider chips share one grouped bit, so the per-provider lookups only run
         // when at least one provider is enabled.
         if telemetry::AI_PROVIDERS
             .iter()

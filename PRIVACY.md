@@ -36,6 +36,8 @@ OpenTaskbar only makes outbound HTTPS requests when a relevant feature is enable
   | OpenAI (ChatGPT/Codex) | `chatgpt.com/backend-api/wham/usage` |
   | OpenCode Go | `opencode.ai/zen/go/v1/usage` |
   | GitHub Copilot | `api.github.com/copilot_internal/user` |
+  | Ollama Cloud | `ollama.com/api/balance` and `ollama.com/api/usage?range=24h` (opt-in, bearer API key) |
+  | Kimi | `api.moonshot.ai/v1/users/me/balance` (opt-in, bearer API key) |
   | DeepSeek | `api.deepseek.com/user/balance` |
   | OpenRouter | `openrouter.ai/api/v1/credits` |
   | Cursor | `api2.cursor.sh/aiserver.v1.DashboardService/GetCurrentPeriodUsage` and `/aiserver.v1.DashboardService/GetPlanInfo`. If you choose to sign in, your browser opens `cursor.com/loginDeepControl`, and OpenTaskbar polls `api2.cursor.sh/auth/poll` with the login identifier and PKCE verifier. The resulting tokens are stored locally with DPAPI. |

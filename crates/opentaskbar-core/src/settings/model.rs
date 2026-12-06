@@ -506,29 +506,36 @@ pub mod ai_providers {
     pub const DEEP_SEEK: u32 = 32;
     pub const OPEN_ROUTER: u32 = 64;
     pub const CURSOR: u32 = 128;
-    pub const ALL: u32 = CLAUDE | CODEX | OPEN_CODE | COPILOT | DEEP_SEEK | OPEN_ROUTER | CURSOR;
+    pub const OLLAMA: u32 = 256;
+    pub const KIMI: u32 = 512;
+    pub const ALL: u32 =
+        OLLAMA | KIMI | CLAUDE | CODEX | OPEN_CODE | COPILOT | DEEP_SEEK | OPEN_ROUTER | CURSOR;
     /// Bit retired together with the removed provider; still masked out on load.
     pub const RETIRED_BIT: u32 = 4;
 
     /// Widget IDs in the same order as `DockWidgetService.AiUsageWidgets`.
-    pub const WIDGETS: [(u32, &str); 7] = [
+    pub const WIDGETS: [(u32, &str); 9] = [
         (CLAUDE, "AiUsageClaude"),
         (CODEX, "AiUsageCodex"),
         (OPEN_CODE, "AiUsageOpenCode"),
         (COPILOT, "AiUsageCopilot"),
         (DEEP_SEEK, "AiUsageDeepSeek"),
+        (OLLAMA, "AiUsageOllama"),
+        (KIMI, "AiUsageKimi"),
         (OPEN_ROUTER, "AiUsageOpenRouter"),
         (CURSOR, "AiUsageCursor"),
     ];
 }
 
 /// `AiProviders` flag spellings shared by serde and legacy migration.
-pub const AI_PROVIDER_NAMES: [(u32, &str); 7] = [
+pub const AI_PROVIDER_NAMES: [(u32, &str); 9] = [
     (ai_providers::CLAUDE, "Claude"),
     (ai_providers::CODEX, "Codex"),
     (ai_providers::OPEN_CODE, "OpenCode"),
     (ai_providers::COPILOT, "Copilot"),
     (ai_providers::DEEP_SEEK, "DeepSeek"),
+    (ai_providers::OLLAMA, "Ollama"),
+    (ai_providers::KIMI, "Kimi"),
     (ai_providers::OPEN_ROUTER, "OpenRouter"),
     (ai_providers::CURSOR, "Cursor"),
 ];
@@ -545,7 +552,7 @@ pub fn compact_id(id: &str) -> String {
         .collect()
 }
 
-/// A per-provider widget ID that is not one of the seven catalogued providers is retired data,
+/// A per-provider widget ID that is not one of the catalogued providers is retired data,
 /// even when an old file still lists it. Comparing the compact form also covers aliases written
 /// by earlier port builds (`aiusage_*`, `widget:AiUsage*`).
 pub fn is_retired_ai_provider_widget(id: &str) -> bool {
@@ -561,7 +568,7 @@ pub fn is_retired_ai_provider_widget(id: &str) -> bool {
 }
 
 /// All `DockWidgetService` IDs, including the hidden legacy aliases `Date` and `ShowDesktop`.
-pub const SUPPORTED_WIDGET_IDS: [&str; 26] = [
+pub const SUPPORTED_WIDGET_IDS: [&str; 28] = [
     "Clock",
     "Prayer",
     "Weather",
@@ -578,6 +585,8 @@ pub const SUPPORTED_WIDGET_IDS: [&str; 26] = [
     "AiUsageOpenCode",
     "AiUsageCopilot",
     "AiUsageDeepSeek",
+    "AiUsageOllama",
+    "AiUsageKimi",
     "AiUsageOpenRouter",
     "AiUsageCursor",
     "Media",
