@@ -158,3 +158,21 @@ pub fn ai_provider_color_for_theme(id: &str, is_dark: bool) -> Rgb {
         }
     }
 }
+
+/// Formats a minute-of-day (`0..1440`) as `HH:MM` or `h:MM AM/PM`.
+pub(crate) fn time_of_day_text(minutes: u32, clock_24_hour: bool) -> String {
+    let total = minutes % 1440;
+    let hour = total / 60;
+    let minute = total % 60;
+    if clock_24_hour {
+        format!("{hour:02}:{minute:02}")
+    } else {
+        let (h12, period) = match hour {
+            0 => (12, "AM"),
+            1..=11 => (hour, "AM"),
+            12 => (12, "PM"),
+            _ => (hour - 12, "PM"),
+        };
+        format!("{h12}:{minute:02} {period}")
+    }
+}

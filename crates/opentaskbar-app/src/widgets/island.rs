@@ -1601,10 +1601,7 @@ impl WidgetRuntime {
                 spec
             }
             "netspeed" => {
-                let running = matches!(
-                    self.speedtest.state(),
-                    SpeedTestState::MeasuringPing | SpeedTestState::Downloading
-                );
+                let running = self.speedtest.state().is_running();
                 let down = network_speed_text(self.net.rx_bps);
                 let up = network_speed_text(self.net.tx_bps);
                 make_spec(
@@ -2235,16 +2232,10 @@ impl WidgetRuntime {
                 true
             }
             ("netspeed", "speedtest") => {
-                if matches!(
-                    self.speedtest.state(),
-                    SpeedTestState::MeasuringPing | SpeedTestState::Downloading
-                ) {
+                if self.speedtest.state().is_running() {
                     self.speedtest.cancel();
-                    self.speedtest_started_at = None;
                 } else {
-                    self.speedtest.start();
-                    self.speedtest_started_at = Some(Instant::now());
-                    self.poll_speedtest(Instant::now());
+                    self.start_speedtest(settings);
                 }
                 true
             }

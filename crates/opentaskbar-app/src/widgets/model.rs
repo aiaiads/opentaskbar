@@ -172,6 +172,8 @@ pub struct WidgetRuntime {
     /// Rolling 10-sample throughput history (bytes/sec) for the NetSpeed sparkline chip.
     pub(crate) net_down_history: VecDeque<u64>,
     pub(crate) net_up_history: VecDeque<u64>,
+    /// Local minute of day when the current Received / Sent totals started.
+    pub(crate) net_session_since: Option<u32>,
     pub(crate) audio_vol: u32,
     pub(crate) audio_muted: bool,
     /// Accumulated wheel delta for 120-delta = 5% volume steps.
@@ -270,7 +272,8 @@ pub struct WidgetRuntime {
     pub(crate) local_widget_store: Mutex<super::local_widgets::LocalWidgetStore>,
     /// Multi-stream NetSpeed test controller.
     pub(crate) speedtest: SpeedTestController,
-    pub(crate) speedtest_started_at: Option<Instant>,
+    /// LibreSpeed servers for the NetSpeed flyout's server picker.
+    pub(crate) speedtest_servers: speedtest::SpeedTestServerList,
     /// The stats flyout's system info section is unfolded.
     pub(crate) system_info_open: bool,
     /// Read once on a background thread the first time the section is unfolded.
@@ -365,6 +368,7 @@ impl WidgetRuntime {
             last_brightness_poll: None,
             net_down_history: VecDeque::new(),
             net_up_history: VecDeque::new(),
+            net_session_since: None,
             audio_vol: 50,
             audio_muted: false,
             volume_wheel_remainder: 0,
@@ -424,7 +428,7 @@ impl WidgetRuntime {
             poll_snapshot: WidgetPollSnapshot::default(),
             local_widget_store: Mutex::new(super::local_widgets::LocalWidgetStore::default()),
             speedtest: SpeedTestController::new(),
-            speedtest_started_at: None,
+            speedtest_servers: speedtest::SpeedTestServerList::default(),
             system_info_open: false,
             system_info: Arc::new(Mutex::new(None)),
             system_info_loading: Arc::new(AtomicBool::new(false)),

@@ -1981,85 +1981,78 @@ impl WidgetRuntime {
                     _ => LiveOutcome::Close,
                 });
             }
-            // `NetSpeedWidget`: live throughput + 6-stream speed test with cancel/retry/restart.
+            // `NetSpeedWidget`: live throughput, session totals and the speed test.
             "netspeed" => {
-                let build = |runtime: &Self| {
-                    let mut spec = speedtest::build_speedtest_flyout(
-                        runtime.speedtest.state(),
-                        runtime.speedtest.result(),
-                    );
-                    spec.subtitle = if runtime.net.adapter_name.is_empty() {
-                        None
-                    } else {
-                        Some(loc::t_fmt(
-                            "NetworkAdapterLabel",
-                            &[&runtime.net.adapter_name],
-                        ))
-                    };
-                    // Live throughput + session totals above the test grid.
-                    let mut blocks = vec![
-                        FlyoutBlock::MetricTiles(vec![
-                            (
-                                loc::t_fmt("NetworkDirectionDown", &[&loc::t("NetworkDownload")]),
-                                network_speed_text(runtime.net.rx_bps),
-                            ),
-                            (
-                                loc::t_fmt("NetworkDirectionUp", &[&loc::t("NetworkUpload")]),
-                                network_speed_text(runtime.net.tx_bps),
-                            ),
-                            (
-                                loc::t("NetworkSessionReceived"),
-                                network_total_text(
-                                    runtime.net.session_rx,
-                                    runtime.net.rx_bps.is_some(),
-                                ),
-                            ),
-                            (
-                                loc::t("NetworkSessionSent"),
-                                network_total_text(
-                                    runtime.net.session_tx,
-                                    runtime.net.tx_bps.is_some(),
-                                ),
-                            ),
-                        ]),
-                        FlyoutBlock::Separator,
-                    ];
-                    blocks.append(&mut spec.blocks);
-                    blocks.push(FlyoutBlock::ButtonBar(vec![(
-                        5,
-                        loc::t("NetworkSettings"),
-                        false,
-                    )]));
-                    spec.blocks = blocks;
-                    spec
+                // The speed-test section starts folded each time the flyout opens.
+                let panel = std::cell::Cell::new(speedtest::SpeedTestPanel::default());
+                // A test asked for while an automatic choice still ranks the servers
+                // starts as soon as they are ranked.
+                let waiting = std::cell::Cell::new(false);
+                let choice = |cfg: &DockSettings| {
+                    speedtest::SpeedTestChoice::from_setting(
+                        setting_value(cfg, NET_SPEED_TEST_SERVER_SETTING).as_ref(),
+                    )
                 };
-                let init = build(self);
+                let build = |runtime: &Self, cfg: &DockSettings| {
+                    runtime.netspeed_flyout(cfg, is_dark, panel.get(), waiting.get())
+                };
+                let start = |runtime: &mut Self, cfg: &DockSettings| {
+                    if let Some(server) = choice(cfg).resolve(&runtime.speedtest_servers) {
+                        waiting.set(false);
+                        runtime.speedtest.start(server);
+                    } else {
+                        runtime.speedtest_servers.request();
+                        waiting.set(true);
+                    }
+                };
+                // Rank the servers right away so the section names the server
+                // and its ping without being opened first.
+                self.speedtest_servers.request();
+                let init = build(self, settings);
                 show_live!("netspeed", init, |ev| match ev {
-                    LiveEvent::Click(btn @ (1 | 3 | 4)) => {
-                        match btn {
-                            1 => self.speedtest.start(),
-                            3 => self.speedtest.retry(),
-                            _ => self.speedtest.restart(),
-                        }
-                        let now = Instant::now();
-                        self.speedtest_started_at = Some(now);
-                        self.poll_speedtest(now);
-                        LiveOutcome::Update(build(self))
+                    LiveEvent::Click(
+                        speedtest::SPEEDTEST_START_ID | speedtest::SPEEDTEST_RUN_AGAIN_ID,
+                    ) => {
+                        start(self, settings);
+                        LiveOutcome::Update(build(self, settings))
                     }
-                    LiveEvent::Click(2) => {
+                    LiveEvent::Click(speedtest::SPEEDTEST_CANCEL_ID) => {
+                        waiting.set(false);
                         self.speedtest.cancel();
-                        self.speedtest_started_at = None;
-                        LiveOutcome::Update(build(self))
+                        LiveOutcome::Update(build(self, settings))
                     }
-                    LiveEvent::Click(5) => {
+                    LiveEvent::Click(speedtest::SPEEDTEST_SECTION_ID) => {
+                        let mut next = panel.get();
+                        next.open = !next.open;
+                        panel.set(next);
+                        // Rank the servers early so the section names the one picked.
+                        if choice(settings) == speedtest::SpeedTestChoice::Auto {
+                            self.speedtest_servers.request();
+                        }
+                        LiveOutcome::Update(build(self, settings))
+                    }
+                    LiveEvent::Click(speedtest::SPEEDTEST_DETAILS_ID) => {
+                        let mut next = panel.get();
+                        next.details_open = !next.details_open;
+                        panel.set(next);
+                        LiveOutcome::Update(build(self, settings))
+                    }
+                    LiveEvent::Click(NETWORK_SETTINGS_ID) => {
                         pins::launch("ms-settings:network".to_owned());
                         LiveOutcome::Close
                     }
                     _ => {
-                        self.poll_speedtest(Instant::now());
-                        LiveOutcome::Update(build(self))
+                        // The widget tick waits while this flyout is open.
+                        self.sample_net_speed();
+                        self.speedtest.poll();
+                        if self.speedtest_servers.poll() && waiting.get() {
+                            start(self, settings);
+                        }
+                        refresh_chip(&self.chip_spec("netspeed", settings, is_dark));
+                        LiveOutcome::Update(build(self, settings))
                     }
                 });
+                return Self::flyout_settings_changed("netspeed", false);
             }
             // `BluetoothBatteryWidget.PopulateHoverFlyoutPanel` + device management.
             "bluetoothbattery" => {

@@ -513,6 +513,7 @@ pub fn setting_description_key(id: &str) -> Option<&'static str> {
         "WirelessMultiBrandEnabled" => "SettingDescWirelessMultiBrand",
         "StorageCompactMode" => "SettingDescStorageCompactMode",
         "NetSpeedCompactMode" => "SettingDescNetSpeedCompactMode",
+        "NetSpeedTestServer" => "SettingDescNetSpeedTestServer",
         "ShowMedia" => "SettingDescShowMedia",
         "MediaWaveformEnabled" => "SettingDescMediaWaveform",
         "MediaLyricsEnabled" => "SettingDescMediaLyrics",
@@ -1109,6 +1110,10 @@ pub struct SettingsView {
     /// picker so background country-list refreshes never flip the displayed country
     /// mid-session (never persisted to `settings.prayer_country` without user action).
     pub prayer_default_country: Option<String>,
+    /// LibreSpeed servers offered for the NetSpeed test; fetched the first
+    /// time the server picker opens and again after a failed fetch.
+    pub speedtest_servers: Vec<widgets::speedtest::RankedServer>,
+    pub speedtest_servers_loading: bool,
     pub theme_category: usize,
     pub token_name: String,
     pub token_apply_status: String,
