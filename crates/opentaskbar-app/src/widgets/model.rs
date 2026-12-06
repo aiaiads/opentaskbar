@@ -288,6 +288,7 @@ pub struct WidgetRuntime {
     /// Read once on a background thread the first time the section is unfolded.
     pub(crate) system_info: Arc<Mutex<Option<super::system_info::SystemInfo>>>,
     pub(crate) system_info_loading: Arc<AtomicBool>,
+    pub(crate) shutdown_timer: super::shutdown_timer::ShutdownTimer,
     /// Shared hover intent coordinator (WS-D calls the pub API from its mouse handlers).
     pub hover: WidgetHoverCoordinator,
     pub(crate) night_light_on: bool,
@@ -447,6 +448,7 @@ impl WidgetRuntime {
             system_info_open: false,
             system_info: Arc::new(Mutex::new(None)),
             system_info_loading: Arc::new(AtomicBool::new(false)),
+            shutdown_timer: super::shutdown_timer::ShutdownTimer::default(),
             hover: WidgetHoverCoordinator::new(),
             night_light_on: telemetry::read_night_light().unwrap_or(false),
             wifi_on: false,

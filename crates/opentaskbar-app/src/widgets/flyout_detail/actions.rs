@@ -3079,6 +3079,15 @@ impl WidgetRuntime {
                                 });
                             }
                         }
+                        if qs_settings.quick_power_actions_enabled() {
+                            blocks.push(FlyoutBlock::Separator);
+                            blocks.extend(runtime.shutdown_timer.blocks(
+                                telemetry::local_seconds_of_day(),
+                                Instant::now(),
+                                qs_settings.clock_24_hour,
+                                is_dark,
+                            ));
+                        }
                         FlyoutSpec {
                             atmosphere: Some(
                                 crate::dock::dynamic_island::SurfaceAtmosphere::ControlCenter {
@@ -3159,6 +3168,24 @@ impl WidgetRuntime {
                         LiveEvent::Click(id @ 100..=116) => {
                             pins::launch(shortcut_uri(id).to_owned());
                             LiveOutcome::Close
+                        }
+                        LiveEvent::TextCommit {
+                            id: super::shutdown_timer::SHUTDOWN_TIME_ID,
+                            text,
+                        } => {
+                            self.shutdown_timer.commit_time(&text);
+                            LiveOutcome::Update(build_qs_spec(self, settings, output_picker_open))
+                        }
+                        LiveEvent::Click(id)
+                            if super::shutdown_timer::SHUTDOWN_IDS.contains(&id) =>
+                        {
+                            self.shutdown_timer.click(
+                                id,
+                                telemetry::local_seconds_of_day(),
+                                Instant::now(),
+                                super::shutdown_timer::run_shutdown_exe,
+                            );
+                            LiveOutcome::Update(build_qs_spec(self, settings, output_picker_open))
                         }
                         _ => LiveOutcome::Close,
                     },
