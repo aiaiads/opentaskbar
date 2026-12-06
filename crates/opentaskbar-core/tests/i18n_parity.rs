@@ -329,6 +329,15 @@ const C3_NEW_KEYS: &[&str] = &[
     "AnalyticsStatusUnavailable",
     "AnalyticsTestConnection",
     "AnalyticsErrorSaveKey",
+    // Brightness widget (Monitorian-style multi-monitor brightness).
+    "WidgetBrightness",
+    "WidgetBrightnessDescription",
+    "BrightnessLinkAll",
+    "BrightnessDdcUnavailable",
+    "BrightnessShowPercent",
+    "BrightnessUnison",
+    "BrightnessWheel",
+    "BrightnessWheelStep",
 ];
 
 #[test]
@@ -530,6 +539,15 @@ const TRANSLATED_EVERYWHERE: &[&str] = &[
     "AppGroupDefaultName",
     "HudNumLockOn",
     "HudNumLockOff",
+    // Brightness widget (Monitorian-style multi-monitor brightness).
+    "WidgetBrightness",
+    "WidgetBrightnessDescription",
+    "BrightnessLinkAll",
+    "BrightnessDdcUnavailable",
+    "BrightnessShowPercent",
+    "BrightnessUnison",
+    "BrightnessWheel",
+    "BrightnessWheelStep",
 ];
 
 /// Baseline number of values that are byte-identical to en-US in each catalog. This is a

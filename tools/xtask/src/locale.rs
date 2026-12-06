@@ -514,6 +514,12 @@ const REQUIRED: &[&str] = &[
     "AnalyticsDailyBreakdown",
     "AnalyticsApiKeyLabel",
     "AnalyticsSiteDomainLabel",
+    // Brightness widget (Monitorian-style multi-monitor brightness).
+    "WidgetBrightness",
+    "WidgetBrightnessDescription",
+    "BrightnessLinkAll",
+    "BrightnessDdcUnavailable",
+    "BrightnessUnison",
 ];
 
 /// High-visibility labels that are already translated everywhere and must
@@ -675,6 +681,12 @@ const HIGH_VISIBILITY: &[&str] = &[
     "AnalyticsTrend",
     "AnalyticsDailyBreakdown",
     "AnalyticsSiteDomainLabel",
+    // Brightness widget labels rendered on the dock chip, flyout and island.
+    "WidgetBrightness",
+    "WidgetBrightnessDescription",
+    "BrightnessLinkAll",
+    "BrightnessDdcUnavailable",
+    "BrightnessUnison",
 ];
 
 /// Bounded legacy debt: en-US-identical values that are still acceptable in

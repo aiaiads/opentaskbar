@@ -123,6 +123,14 @@ const FEATURE_KEYS: &[&str] = &[
     "AnalyticsDailyBreakdown",
     "AnalyticsApiKeyLabel",
     "AnalyticsSiteDomainLabel",
+    // Brightness widget labels rendered by the dock chip, flyout and island.
+    "WidgetBrightness",
+    "BrightnessLinkAll",
+    "BrightnessLinked",
+    "BrightnessDdcUnavailable",
+    "BrightnessDetecting",
+    "BrightnessNoMonitors",
+    "BrightnessDisplayCount",
 ];
 
 #[test]

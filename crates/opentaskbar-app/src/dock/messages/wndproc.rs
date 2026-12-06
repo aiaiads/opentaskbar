@@ -783,6 +783,9 @@ unsafe extern "system" fn dock_wnd_proc(
         windows_sys::Win32::UI::WindowsAndMessaging::WM_DISPLAYCHANGE
         | windows_sys::Win32::UI::WindowsAndMessaging::WM_DPICHANGED => {
             state.cancel_genie(true);
+            if msg == windows_sys::Win32::UI::WindowsAndMessaging::WM_DISPLAYCHANGE {
+                state.widget_runtime.on_display_change(&state.settings);
+            }
             // Monitor geometry and per-monitor DPI feed dock placement and AppBar sizing.
             // Queue one rebuild; default processing applies this message before the loop exits.
             if !REBUILD_DOCKS.swap(true, Ordering::SeqCst) {
@@ -1354,10 +1357,12 @@ impl DockState {
             self.widget_runtime.hover.suppress(wid, Instant::now());
             let reset_label = loc::t("Reset");
             let sound_label = loc::t_fmt("RadioSettings", &[&loc::t("LauncherSound")]);
+            let display_label = loc::t("DisplayOpenSettings");
             let focus_label = loc::t("FocusMode");
             let secondary_label = match *wid {
                 "stopwatch" | "countdown" | "focus" => Some(reset_label.as_str()),
                 "audio" => Some(sound_label.as_str()),
+                "brightness" => Some(display_label.as_str()),
                 "quicksettings" => Some(focus_label.as_str()),
                 _ => None,
             };
