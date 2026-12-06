@@ -28,6 +28,15 @@ These rules apply to all automated contributors and all changes in this reposito
 - A worktree is not reset or removed until its commits are cherry-picked and verified on `master`.
 - Uncommitted work is snapshotted (patch in an ignored directory such as `tmp/`) before any ref or worktree operation that could discard it.
 
+## Batch integration and cleanup
+
+- Merge multiple PRs in a dedicated integration worktree, in dependency order, using `git merge --no-ff` on the PR refs. Resolve every conflict semantically and re-run the full combined check suite on the integrated tree before updating `master`.
+- Never merge a draft or aggregate PR that reintroduces deleted files or reverts recently integrated work. Compare `git diff --stat master..pr` with the individually merged result and verify that removed code stays removed.
+- When merged PRs change locale catalogs, derive the single combined key count from the merged catalogs and update all contract tests plus `xtask locale` together. Do not take either side's stale count.
+- After integration, run `git worktree list`, confirm a worktree is clean and `git rev-list --count master..HEAD` is zero (or its commits are verified on master), and check source/index write times. Remove only idle, clean worktrees; never touch dirty or recently active ones.
+- Close a superseded PR only after its unique commits are either merged or proven superseded on master, and state exactly what the PR would revert in the closing comment.
+- A direct push to `master` requires explicit user approval for that push. If branch protection warns that a PR flow or required check was bypassed, stop, report the bypass, and verify the post-push CI run on the pushed SHA. Never hide the warning.
+
 ## Scope and review
 
 - Make minimal, focused changes. Separate unrelated features, bug fixes, design changes, dependency changes and mechanical text cleanup into independently reviewable commits or PRs.
