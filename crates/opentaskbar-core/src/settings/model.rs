@@ -960,6 +960,14 @@ pub struct DockSettings {
     pub prayer_reminder_lead_minutes: u8,
     #[serde(deserialize_with = "deserialize_null_default")]
     pub stack_folders: Vec<String>,
+    /// Site Uptime Monitor endpoints (`http://`/`https://` URLs, at most 8).
+    /// Zero network traffic happens until the widget is enabled and this is non-empty.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_null_default",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub uptime_urls: Vec<String>,
     #[serde(deserialize_with = "deserialize_null_default")]
     pub app_groups: Vec<DockAppGroup>,
     #[serde(deserialize_with = "deserialize_null_default")]
@@ -1203,6 +1211,7 @@ impl Default for DockSettings {
             prayer_reminder_enabled: false,
             prayer_reminder_lead_minutes: 0,
             stack_folders: Vec::new(),
+            uptime_urls: Vec::new(),
             app_groups: Vec::new(),
             profiles: Vec::new(),
             active_profile: None,

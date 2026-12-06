@@ -159,8 +159,16 @@ impl FlyoutState<'_> {
             .map(|p| (p, p.palette(is_dark)));
         let header_ink = system_ink.or_else(|| atmosphere.map(|_| SurfaceAtmosphere::ink(is_dark)));
         // Preserve theme-pack text pairs on calendar cells, tiles and forecast rows.
-        let ink = if matches!(spec.atmosphere, Some(SurfaceAtmosphere::Prayer(_)))
-            || (clock_or_weather && !themed)
+        // The bespoke Uptime / ColorSwatch washes ride the header like Prayer: their
+        // hero and row text uses the atmosphere ink for AA contrast in both themes.
+        let ink = if matches!(
+            spec.atmosphere,
+            Some(
+                SurfaceAtmosphere::Prayer(_)
+                    | SurfaceAtmosphere::Uptime(_)
+                    | SurfaceAtmosphere::ColorSwatch { .. }
+            )
+        ) || (clock_or_weather && !themed)
         {
             header_ink
         } else {
@@ -289,7 +297,10 @@ impl FlyoutState<'_> {
             // Reserve a pocket beside (and scrolling with) the first hero's right-hand value.
             let hero_motif = |d2d: &DcD2d, right: f32, center_y: f32| {
                 if let Some((
-                    scene @ (SurfaceAtmosphere::Clock(_) | SurfaceAtmosphere::Weather(..)),
+                    scene @ (SurfaceAtmosphere::Clock(_)
+                    | SurfaceAtmosphere::Weather(..)
+                    | SurfaceAtmosphere::Uptime(_)
+                    | SurfaceAtmosphere::ColorSwatch { .. }),
                     sky,
                 )) = atmosphere
                     && content_wf >= sf(250.0)
@@ -2275,7 +2286,14 @@ unsafe fn paint_atmosphere_header(
         target.FillRectangle(&bounds, &wash);
         target.PopLayer();
         std::mem::ManuallyDrop::drop(&mut params.opacityBrush);
-        if matches!(scene, SurfaceAtmosphere::Prayer(_)) {
+        // Bespoke static motifs (Prayer sky, Uptime radar, ColorSwatch droplet):
+        // drawn once per paint with no timer, particle state or per-frame burn.
+        if matches!(
+            scene,
+            SurfaceAtmosphere::Prayer(_)
+                | SurfaceAtmosphere::Uptime(_)
+                | SurfaceAtmosphere::ColorSwatch { .. }
+        ) {
             draw_header_motif(
                 d2d,
                 (width - 48.0 * dpi, 48.0 * dpi),

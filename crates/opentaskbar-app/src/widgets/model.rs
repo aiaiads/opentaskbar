@@ -145,6 +145,11 @@ pub struct WidgetRuntime {
     /// `None`/default until the widget is enabled and configured, so no thread,
     /// timer, cache read or allocation happens before that.
     pub(crate) prayer: std::sync::LazyLock<Arc<Mutex<telemetry::PrayerRuntime>>>,
+    /// Site Uptime Monitor sweep cache; stays empty (zero network traffic) until
+    /// the widget is enabled with at least one configured endpoint URL.
+    pub(crate) uptime: std::sync::LazyLock<Arc<Mutex<telemetry::UptimeCache>>>,
+    /// Eyedropper Color Picker picks (newest first), lazily loaded from disk.
+    pub(crate) colorpicker: std::sync::LazyLock<colorpicker::SharedPickedColors>,
     /// Live-update handle of the open Prayer flyout (`is_closed()` once dismissed).
     pub(crate) prayer_live_update:
         std::sync::LazyLock<Arc<Mutex<Option<flyout::LiveUpdateHandle>>>>,
@@ -305,6 +310,10 @@ impl WidgetRuntime {
             weather_retry_at: None,
             prayer: std::sync::LazyLock::new(Default::default),
             prayer_live_update: std::sync::LazyLock::new(Default::default),
+            uptime: std::sync::LazyLock::new(|| {
+                Arc::new(Mutex::new(telemetry::UptimeCache::default()))
+            }),
+            colorpicker: std::sync::LazyLock::new(colorpicker::picked_colors_shared),
             prayer_last_key: None,
             pending_prayer_reminder: None,
             prayer_retry_at: None,

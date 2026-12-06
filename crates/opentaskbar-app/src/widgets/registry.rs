@@ -316,6 +316,17 @@ pub const BUILTINS: &[WidgetDescriptor] = &[
         HardwareNeed::None,
         ShrinkPriority::Normal,
     ),
+    catalog_wd(
+        "uptime",
+        "Site Uptime",
+        "WidgetUptime",
+        "System & Hardware",
+        104.0,
+        true,
+        true,
+        HardwareNeed::Network,
+        ShrinkPriority::Normal,
+    ),
     // AI Quotas
     catalog_wd(
         "aiusage_claude",
@@ -561,6 +572,17 @@ pub const BUILTINS: &[WidgetDescriptor] = &[
         HardwareNeed::None,
         ShrinkPriority::Normal,
     ),
+    catalog_wd(
+        "colorpicker",
+        "Color Picker",
+        "WidgetColorPicker",
+        "Productivity",
+        112.0,
+        true,
+        false,
+        HardwareNeed::None,
+        ShrinkPriority::Normal,
+    ),
     // Dock-only helpers (no Settings card, but a real dock chip).
     dock_wd(
         "stacks",
@@ -684,7 +706,7 @@ pub fn widget_has_inline_settings(id: &str) -> bool {
     super::telemetry::DeveloperWidget::from_id(canonical_widget_id(id)).is_some()
         || matches!(
             canonical_widget_id(id),
-            "clock" | "prayer" | "weather" | "stats" | "bluetoothbattery" | "focus"
+            "clock" | "prayer" | "weather" | "stats" | "bluetoothbattery" | "focus" | "uptime"
         )
 }
 

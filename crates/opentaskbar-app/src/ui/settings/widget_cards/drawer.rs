@@ -419,6 +419,7 @@ impl SettingsView {
                 loc::t("StorageCompactMode"),
                 self.widget_bool_switch("sw-storage-compact", t, "StorageCompactMode", cx),
             )],
+            "uptime" => self.render_uptime_drawer(t, window, cx),
             "media" => {
                 let adaptive_on = self.settings.media_adaptive_background_enabled();
                 let animated_on = self.settings.media_animated_gradient_enabled();
@@ -876,6 +877,125 @@ impl SettingsView {
             _ => Vec::new(),
         };
         rows.extend(self.render_widget_shared_drawer_rows(wid, t, cx));
+        rows
+    }
+
+    /// Site Uptime drawer: URL input + Add, one Remove row per monitored endpoint.
+    /// No URL is stored until it passes the shared `http(s)` endpoint validation,
+    /// and the list is capped at `UPTIME_MAX_URLS` entries.
+    pub(super) fn render_uptime_drawer(
+        &self,
+        t: &UiTheme,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        use crate::ui::components::setting_row_desc;
+        const UPTIME_URL_INPUT: &str = "uptime_url";
+        let draft = self
+            .text_field_ref(ActiveTextField::WidgetInput(UPTIME_URL_INPUT))
+            .0
+            .trim()
+            .to_owned();
+        let valid_draft = opentaskbar_core::settings::is_valid_uptime_url(&draft);
+        let already_configured = self
+            .settings
+            .uptime_urls
+            .iter()
+            .any(|kept| kept.eq_ignore_ascii_case(&draft));
+        let at_capacity =
+            self.settings.uptime_urls.len() >= opentaskbar_core::settings::UPTIME_MAX_URLS;
+        let can_add = valid_draft && !already_configured && !at_capacity;
+        let mut rows = Vec::new();
+        let controls = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_end()
+            .gap(px(6.0))
+            .child(self.render_widget_text_field(
+                UPTIME_URL_INPUT,
+                loc::t("UptimeAddUrl"),
+                false,
+                t,
+                window,
+                cx,
+            ))
+            .child(button_with_state(
+                SharedString::from("uptime-add-url"),
+                t,
+                loc::t("UptimeAddUrl"),
+                ButtonVariant::Primary,
+                can_add,
+                cx.listener(move |this, _, _, cx| {
+                    let value = this
+                        .text_field_ref(ActiveTextField::WidgetInput(UPTIME_URL_INPUT))
+                        .0
+                        .trim()
+                        .to_owned();
+                    if opentaskbar_core::settings::is_valid_uptime_url(&value)
+                        && !this
+                            .settings
+                            .uptime_urls
+                            .iter()
+                            .any(|kept| kept.eq_ignore_ascii_case(&value))
+                        && this.settings.uptime_urls.len()
+                            < opentaskbar_core::settings::UPTIME_MAX_URLS
+                    {
+                        this.settings.uptime_urls.push(value);
+                        this.settings.normalize_uptime_urls();
+                        this.auto_save(cx);
+                    }
+                    this.widget_input_buffers.remove(UPTIME_URL_INPUT);
+                    this.widget_input_selections.remove(UPTIME_URL_INPUT);
+                    cx.notify();
+                }),
+            ));
+        let description = loc::t(if already_configured {
+            "UptimeDuplicateUrl"
+        } else if at_capacity {
+            "UptimeUrlsFull"
+        } else if !draft.is_empty() && !valid_draft {
+            "UptimeInvalidUrl"
+        } else {
+            "UptimeDrawerHelp"
+        });
+        let controls_row = setting_row_desc(
+            t,
+            Some("\u{E774}"),
+            loc::t("UptimeUrlLabel"),
+            description,
+            controls,
+        );
+        rows.push(
+            self.mark_target("UptimeUrlLabel", t, controls_row)
+                .into_any_element(),
+        );
+        for (index, url) in self.settings.uptime_urls.iter().enumerate() {
+            let row = setting_row_desc(
+                t,
+                Some("\u{E7F4}"),
+                url.clone(),
+                loc::t("UptimeRemoveUrl"),
+                button_with_state(
+                    SharedString::from(format!("uptime-remove-{index}")),
+                    t,
+                    loc::t("UptimeRemoveUrl"),
+                    ButtonVariant::DangerSubtle,
+                    true,
+                    cx.listener({
+                        let url = url.clone();
+                        move |this, _, _, cx| {
+                            this.settings
+                                .uptime_urls
+                                .retain(|kept| !kept.eq_ignore_ascii_case(&url));
+                            this.auto_save(cx);
+                            cx.notify();
+                        }
+                    }),
+                ),
+            );
+            rows.push(row.into_any_element());
+        }
         rows
     }
 }

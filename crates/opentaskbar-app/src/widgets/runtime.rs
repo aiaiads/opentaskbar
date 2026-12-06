@@ -240,6 +240,7 @@ const REL_AUDIO: u64 = 1 << 6;
 const REL_KEYBOARD: u64 = 1 << 7;
 const REL_AI_USAGE: u64 = 1 << 8;
 const REL_PRAYER: u64 = 1 << 9;
+const REL_UPTIME: u64 = 1 << 10;
 
 impl WidgetRuntime {
     /// Monotonic seconds on the media timeline clock.
@@ -584,6 +585,7 @@ impl WidgetRuntime {
             (REL_AUDIO, "audio"),
             (REL_KEYBOARD, "keyboard"),
             (REL_PRAYER, "prayer"),
+            (REL_UPTIME, "uptime"),
         ] {
             if settings.is_widget_enabled(id) {
                 mask |= bit;
@@ -727,6 +729,14 @@ impl WidgetRuntime {
             self.pending_prayer_reminder = None;
             self.prayer_retry_at = None;
             self.prayer_width = prayer_width_dips(false);
+        }
+        if released & REL_UPTIME != 0 {
+            // A disabled Site Uptime chip must not keep sweep results or histories.
+            *self
+                .uptime
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()) =
+                telemetry::UptimeCache::default();
         }
         if released & REL_AI_USAGE != 0 {
             if let Ok(mut cache) = self.ai_usage.lock() {
@@ -1008,6 +1018,12 @@ impl WidgetRuntime {
                 self.net_up_history.clear();
             }
             self.poll_speedtest(now);
+        }
+        if settings.is_widget_enabled("uptime") {
+            // Zero traffic until enabled AND configured; the engine throttles
+            // itself to one sweep per minute and coalesces concurrent sweeps.
+            let urls = telemetry::sanitize_uptime_urls(&settings.uptime_urls);
+            telemetry::poll_uptime(&self.uptime, &urls, false);
         }
         if settings.is_widget_enabled("weather") {
             if !self

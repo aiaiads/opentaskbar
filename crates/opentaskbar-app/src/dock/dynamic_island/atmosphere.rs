@@ -75,6 +75,13 @@ pub enum SurfaceAtmosphere {
     Prayer(crate::widgets::telemetry::PrayerPeriod),
     Clock(SkyTime),
     Weather(WeatherKind, SkyTime),
+    /// Site Uptime Monitor wash: radar-emerald (all up), amber warning (degraded),
+    /// crimson incident beacon (down) or a quiet charcoal-teal standby (idle).
+    Uptime(crate::widgets::telemetry::UptimeMood),
+    /// Eyedropper Color Picker wash that morphs to the exact last picked color.
+    ColorSwatch {
+        rgb: (u8, u8, u8),
+    },
 }
 
 impl SurfaceAtmosphere {
@@ -104,6 +111,12 @@ impl SurfaceAtmosphere {
         let mut sky = match self {
             Self::Prayer(period) => return prayer_ambient_palette(period, dark),
             Self::Clock(time) => clock_sky_palette(time.minutes()),
+            Self::ColorSwatch { rgb } => {
+                // The entire wash morphs to the exact picked color; the derived
+                // stops already preserve AA ink contrast in both themes.
+                return crate::widgets::color_math::swatch_ambient_palette(rgb, dark);
+            }
+            Self::Uptime(mood) => uptime_ambient_palette(mood),
             Self::Weather(kind, time) => {
                 let mut sky = weather_ambient_palette(kind, time.minutes());
                 if kind != WeatherKind::Clear {
@@ -192,6 +205,41 @@ pub fn weather_ambient_palette(kind: WeatherKind, minutes_of_day: u32) -> Ambien
         WeatherKind::Snow => AmbientPalette {
             colors: [(0x3b, 0x69, 0x98), (0x7a, 0xa2, 0xc4), (0x1e, 0x2f, 0x44)],
             accent: (0xba, 0xe6, 0xfd),
+            is_monochrome: false,
+        },
+    }
+}
+
+/// Approved three-stop sRGB wash for each `UptimeMood`, per the Site Uptime
+/// Monitor design spec. The shared dark/light normalization in
+/// [`SurfaceAtmosphere::palette`] adapts these to the active theme family while
+/// preserving AA ink contrast.
+#[must_use]
+pub fn uptime_ambient_palette(mood: crate::widgets::telemetry::UptimeMood) -> AmbientPalette {
+    use crate::widgets::telemetry::UptimeMood;
+    match mood {
+        UptimeMood::AllUp => AmbientPalette {
+            // Radar-emerald telemetry wash.
+            colors: [(0x06, 0x36, 0x2c), (0x0d, 0x94, 0x88), (0x34, 0xd3, 0x99)],
+            accent: (0x34, 0xd3, 0x99),
+            is_monochrome: false,
+        },
+        UptimeMood::Degraded => AmbientPalette {
+            // Amber-orange warning radar wash.
+            colors: [(0x4a, 0x28, 0x06), (0xd9, 0x77, 0x06), (0xfb, 0xbf, 0x24)],
+            accent: (0xfb, 0xbf, 0x24),
+            is_monochrome: false,
+        },
+        UptimeMood::Down => AmbientPalette {
+            // Crimson incident beacon wash.
+            colors: [(0x52, 0x0f, 0x19), (0xdc, 0x26, 0x26), (0xf8, 0x71, 0x71)],
+            accent: (0xf8, 0x71, 0x71),
+            is_monochrome: false,
+        },
+        UptimeMood::Idle => AmbientPalette {
+            // Quiet charcoal-teal standby wash.
+            colors: [(0x14, 0x1d, 0x21), (0x23, 0x33, 0x39), (0x2d, 0x44, 0x4c)],
+            accent: (0x5e, 0x84, 0x8f),
             is_monochrome: false,
         },
     }

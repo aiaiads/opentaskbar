@@ -12,6 +12,7 @@ const EXPECTED_BUILTIN_CATALOG_WIDGETS: &[(&str, &str)] = &[
     ("battery", "System & Hardware"),
     ("bluetoothbattery", "System & Hardware"),
     ("storage", "System & Hardware"),
+    ("uptime", "System & Hardware"),
     ("aiusage_claude", "AI Quotas"),
     ("aiusage_codex", "AI Quotas"),
     ("aiusage_opencode", "AI Quotas"),
@@ -34,6 +35,7 @@ const EXPECTED_BUILTIN_CATALOG_WIDGETS: &[(&str, &str)] = &[
     ("keyboard", "Media & Controls"),
     ("focus", "Productivity"),
     ("screenshot", "Productivity"),
+    ("colorpicker", "Productivity"),
 ];
 
 #[test]

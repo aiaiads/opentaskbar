@@ -100,7 +100,58 @@ pub const PRAYER_METHOD_IDS: [u8; 9] = [3, 2, 5, 1, 4, 11, 12, 13, 14];
 /// Reminder lead minutes offered by the drawer selector (`0` = at prayer time).
 pub const PRAYER_REMINDER_LEADS: [u8; 4] = [0, 5, 10, 15];
 
+/// Maximum monitored Site Uptime endpoints (`SiteUptimeWidget.MaxEndpoints`).
+pub const UPTIME_MAX_URLS: usize = 8;
+
+/// `true` for a valid `http://` or `https://` uptime endpoint: non-empty dotted
+/// host, optional explicit port, no userinfo credentials, no whitespace.
+pub fn is_valid_uptime_url(url: &str) -> bool {
+    let trimmed = url.trim();
+    if trimmed.is_empty() || trimmed.len() > 512 {
+        return false;
+    }
+    let rest = trimmed
+        .strip_prefix("https://")
+        .or_else(|| trimmed.strip_prefix("http://"))
+        .unwrap_or_default();
+    if rest.is_empty() {
+        return false;
+    }
+    let authority = rest.split('/').next().unwrap_or_default();
+    if authority.is_empty() || authority.contains('@') {
+        return false;
+    }
+    let (host, port) = match authority.rsplit_once(':') {
+        Some((host, port)) => (host, port.parse::<u16>().is_ok()),
+        None => (authority, true),
+    };
+    port && !host.is_empty()
+        && host.contains('.')
+        && !host.starts_with('.')
+        && !host.ends_with('.')
+        && !trimmed.chars().any(char::is_whitespace)
+}
+
 impl DockSettings {
+    /// Trims, validates, de-duplicates (case-insensitively) and caps the monitored
+    /// uptime URL list, mirroring the reference behaviour where an invalid import
+    /// value never rejects the whole settings file.
+    pub fn normalize_uptime_urls(&mut self) {
+        let mut urls: Vec<String> = Vec::with_capacity(self.uptime_urls.len().min(UPTIME_MAX_URLS));
+        for url in &self.uptime_urls {
+            let trimmed = url.trim();
+            if is_valid_uptime_url(trimmed)
+                && !urls.iter().any(|kept| kept.eq_ignore_ascii_case(trimmed))
+            {
+                urls.push(trimmed.to_owned());
+            }
+            if urls.len() == UPTIME_MAX_URLS {
+                break;
+            }
+        }
+        self.uptime_urls = urls;
+    }
+
     /// Normalizes imported prayer fields: upper-cased two-letter ISO country, trimmed
     /// city, unknown calculation method reset to auto, unknown lead reset to zero.
     /// Matches the reference behaviour where an invalid import value never rejects the

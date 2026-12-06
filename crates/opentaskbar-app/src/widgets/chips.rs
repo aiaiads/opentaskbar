@@ -813,6 +813,49 @@ impl WidgetRuntime {
                 ),
                 icon_color: pal.text_primary,
             },
+            "uptime" => {
+                // Status icon + healthy ratio + average latency (`3/3 · 42 ms`).
+                let snapshot = self
+                    .uptime
+                    .lock()
+                    .map(|g| g.snapshot.clone())
+                    .unwrap_or_default();
+                let mood = snapshot.mood();
+                let glyph = match mood {
+                    telemetry::UptimeMood::AllUp => uptime::UPTIME_GLYPH_ALL_UP,
+                    telemetry::UptimeMood::Degraded => uptime::UPTIME_GLYPH_DEGRADED,
+                    telemetry::UptimeMood::Down => uptime::UPTIME_GLYPH_DOWN,
+                    telemetry::UptimeMood::Idle => uptime::UPTIME_GLYPH_IDLE,
+                };
+                WidgetChipSpec::Simple {
+                    icon: widget_icons::resolve_widget_icon(id, settings, WidgetIcon::Glyph(glyph)),
+                    icon_color: mood.status_color(is_dark),
+                    top: uptime::uptime_chip_ratio(&snapshot),
+                    bottom: uptime::uptime_chip_latency(&snapshot),
+                }
+            }
+            "colorpicker" => {
+                // Eyedropper glyph tinted to the last picked color + `#HEX` value.
+                let colors = self
+                    .colorpicker
+                    .lock()
+                    .map(|g| g.clone())
+                    .unwrap_or_default();
+                let (top, bottom) = colorpicker::colorpicker_chip_lines(&colors);
+                let icon_color = colorpicker::active_color(&colors).map_or(pal.accent, |rgb| {
+                    colorpicker::swatch_chip_color(rgb, is_dark)
+                });
+                WidgetChipSpec::Simple {
+                    icon: widget_icons::resolve_widget_icon(
+                        id,
+                        settings,
+                        WidgetIcon::Glyph(colorpicker::EYEDROPPER_GLYPH),
+                    ),
+                    icon_color,
+                    top,
+                    bottom,
+                }
+            }
             "stacks" => WidgetChipSpec::Simple {
                 // AppIcon::Folder
                 icon: widget_icons::resolve_widget_icon(id, settings, WidgetIcon::Glyph(0xE8B7)),
@@ -1056,6 +1099,35 @@ impl WidgetRuntime {
                 network_speed_text(self.net.rx_bps),
                 network_speed_text(self.net.tx_bps)
             ),
+            "uptime" => {
+                let snapshot = self
+                    .uptime
+                    .lock()
+                    .map(|g| g.snapshot.clone())
+                    .unwrap_or_default();
+                format!(
+                    "{} · {}",
+                    uptime::uptime_chip_ratio(&snapshot),
+                    uptime::uptime_chip_latency(&snapshot)
+                )
+            }
+            "colorpicker" => {
+                let colors = self
+                    .colorpicker
+                    .lock()
+                    .map(|g| g.clone())
+                    .unwrap_or_default();
+                colorpicker::active_color(&colors).map_or_else(
+                    || loc::t("WidgetColorPicker").to_owned(),
+                    |rgb| {
+                        format!(
+                            "{} · {}",
+                            color_math::format_color_hex(rgb),
+                            color_math::format_color_rgb(rgb)
+                        )
+                    },
+                )
+            }
             "battery" => {
                 let b = sample_battery();
                 if !b.has_battery {
@@ -1249,9 +1321,8 @@ impl WidgetRuntime {
                 DirectClickOutcome::Handled
             }
             "clock" | "audio" | "weather" | "dayprogress" | "stats" | "netspeed" | "storage"
-            | "keyboard" | "stacks" | "groups" | "clipboard" | "shelf" | "todo" | "prayer" => {
-                DirectClickOutcome::OpenFlyout
-            }
+            | "keyboard" | "stacks" | "groups" | "clipboard" | "shelf" | "todo" | "prayer"
+            | "uptime" | "colorpicker" => DirectClickOutcome::OpenFlyout,
             _ => DirectClickOutcome::Handled,
         }
     }
@@ -1317,6 +1388,20 @@ impl WidgetRuntime {
                 true
             }
             "prayer" => self.request_prayer_manual_refresh(settings),
+            "uptime" => {
+                // Forced sweep: bypasses the one-minute cadence gate.
+                let urls = telemetry::sanitize_uptime_urls(&settings.uptime_urls);
+                telemetry::poll_uptime(&self.uptime, &urls, true);
+                true
+            }
+            "colorpicker" => {
+                // Immediate sample of the pixel under the cursor.
+                if let Some(rgb) = colorpicker::sample_pixel_under_cursor() {
+                    colorpicker::record_picked_color(&self.colorpicker, rgb);
+                    self.tooltip_text = None;
+                }
+                true
+            }
             _ => false,
         }
     }

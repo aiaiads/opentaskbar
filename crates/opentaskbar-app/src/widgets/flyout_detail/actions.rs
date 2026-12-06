@@ -860,6 +860,93 @@ impl WidgetRuntime {
                     pins::launch("explorer.exe".to_owned());
                 }
             }
+            // Site Uptime Monitor: live mood flyout with an immediate background probe.
+            "uptime" => {
+                let init = self.uptime_flyout(is_dark);
+                show_live!("uptime", init, |ev| match ev {
+                    // `Check now`: immediate forced sweep (coalesced if one runs).
+                    LiveEvent::Click(1) => {
+                        let urls = telemetry::sanitize_uptime_urls(&settings.uptime_urls);
+                        telemetry::poll_uptime(&self.uptime, &urls, true);
+                        LiveOutcome::Update(self.uptime_flyout(is_dark))
+                    }
+                    LiveEvent::Click(2) => {
+                        crate::dock::spawn_settings_for_widget("uptime");
+                        LiveOutcome::Close
+                    }
+                    // WM_TIMER tick: rebuild from the shared cache so the sweep
+                    // results, `Checking…` label and sparkline stay live.
+                    _ => LiveOutcome::Update(self.uptime_flyout(is_dark)),
+                });
+            }
+            // Eyedropper Color Picker: exact-color atmosphere + copy actions + recents.
+            "colorpicker" => {
+                let build = |runtime: &Self| {
+                    let colors = runtime
+                        .colorpicker
+                        .lock()
+                        .map(|g| g.clone())
+                        .unwrap_or_default();
+                    colorpicker::build_colorpicker_flyout(&colors, is_dark)
+                };
+                let init = build(self);
+                show_live!("colorpicker", init, |ev| match ev {
+                    // `Pick color`: dismiss, then sample the pixel under the
+                    // cursor after the flyout has fully closed.
+                    LiveEvent::Click(1) => {
+                        let shared = std::sync::Arc::clone(&*self.colorpicker);
+                        let spawned = std::thread::Builder::new()
+                            .name("otb-eyedropper".to_owned())
+                            .spawn(move || {
+                                std::thread::sleep(std::time::Duration::from_millis(
+                                    colorpicker::PICK_SAMPLE_DELAY_MS,
+                                ));
+                                if let Some(rgb) = colorpicker::sample_pixel_under_cursor() {
+                                    colorpicker::record_picked_color(&shared, rgb);
+                                }
+                            });
+                        let _ = spawned;
+                        LiveOutcome::Close
+                    }
+                    LiveEvent::Click(2) => {
+                        let colors = self
+                            .colorpicker
+                            .lock()
+                            .map(|g| g.clone())
+                            .unwrap_or_default();
+                        if let Some(rgb) = colorpicker::active_color(&colors) {
+                            colorpicker::copy_text_to_clipboard(&color_math::format_color_hex(rgb));
+                        }
+                        LiveOutcome::Update(build(self))
+                    }
+                    LiveEvent::Click(3) => {
+                        let colors = self
+                            .colorpicker
+                            .lock()
+                            .map(|g| g.clone())
+                            .unwrap_or_default();
+                        if let Some(rgb) = colorpicker::active_color(&colors) {
+                            colorpicker::copy_text_to_clipboard(&color_math::format_color_rgb(rgb));
+                        }
+                        LiveOutcome::Update(build(self))
+                    }
+                    // Recent swatch rows: copy the swatch's HEX and make it active.
+                    LiveEvent::Click(id @ 100..=199) => {
+                        let index = (id - 100 + 1) as usize;
+                        let colors = self
+                            .colorpicker
+                            .lock()
+                            .map(|g| g.clone())
+                            .unwrap_or_default();
+                        if let Some(rgb) = colors.get(index).copied() {
+                            colorpicker::copy_text_to_clipboard(&color_math::format_color_hex(rgb));
+                            colorpicker::record_picked_color(&self.colorpicker, rgb);
+                        }
+                        LiveOutcome::Update(build(self))
+                    }
+                    _ => LiveOutcome::Update(build(self)),
+                });
+            }
             // Exact `KeyboardLayoutWidget.BuildFlyoutContent` (`BadgeRow` with code pill + full name)
             "keyboard" => {
                 let layouts = telemetry::installed_keyboard_layouts();

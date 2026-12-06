@@ -497,6 +497,20 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
             "cpu processor meter percentage",
         ),
         (
+            "uptime",
+            "UptimeUrlLabel",
+            "WidgetUptime",
+            "UptimeUrlLabel",
+            "uptime site monitor http https latency availability endpoints down",
+        ),
+        (
+            "colorpicker",
+            "EyedropperPick",
+            "WidgetColorPicker",
+            "",
+            "eyedropper color picker hex rgb hsl swatch pixel sample",
+        ),
+        (
             "stats",
             "Memory",
             "StatsSettingsHeading",

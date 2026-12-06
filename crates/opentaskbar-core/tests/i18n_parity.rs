@@ -23,7 +23,7 @@ const LANGS: &[&str] = &[
     "ru-RU", "tr-TR", "uk-UA", "zh-CN",
 ];
 
-const EXPECTED_KEY_COUNT: usize = 2118;
+const EXPECTED_KEY_COUNT: usize = 2145;
 
 const C3_NEW_KEYS: &[&str] = &[
     // Window picker and magnification labels.
@@ -151,6 +151,31 @@ const C3_NEW_KEYS: &[&str] = &[
     "IslandGapLabel",
     "ThemePresetLiquidGlass2",
     "ThemePresetRosePine",
+    // Site Uptime Monitor and Eyedropper Color Picker widgets.
+    "WidgetUptime",
+    "WidgetColorPicker",
+    "UptimeAllOperational",
+    "UptimeEndpointsDown",
+    "UptimeDegradedLatency",
+    "UptimeIdleHint",
+    "UptimeCheckNow",
+    "UptimeChecking",
+    "UptimeLatencyHistory",
+    "UptimeDownBadge",
+    "UptimeAddUrl",
+    "UptimeUrlLabel",
+    "UptimeRemoveUrl",
+    "UptimeUrlsFull",
+    "UptimeInvalidUrl",
+    "UptimeDuplicateUrl",
+    "UptimeDrawerHelp",
+    "UptimePrivacyNote",
+    "EyedropperPick",
+    "EyedropperPickHint",
+    "EyedropperCopyHex",
+    "EyedropperCopyRgb",
+    "EyedropperRecent",
+    "EyedropperNoColors",
 ];
 
 #[test]
@@ -347,6 +372,31 @@ const TRANSLATED_EVERYWHERE: &[&str] = &[
     "AppGroupDefaultName",
     "HudNumLockOn",
     "HudNumLockOff",
+    // Site Uptime Monitor and Eyedropper Color Picker labels.
+    "WidgetUptime",
+    "WidgetColorPicker",
+    "UptimeAllOperational",
+    "UptimeEndpointsDown",
+    "UptimeDegradedLatency",
+    "UptimeIdleHint",
+    "UptimeCheckNow",
+    "UptimeChecking",
+    "UptimeLatencyHistory",
+    "UptimeDownBadge",
+    "UptimeAddUrl",
+    "UptimeUrlLabel",
+    "UptimeRemoveUrl",
+    "UptimeUrlsFull",
+    "UptimeInvalidUrl",
+    "UptimeDuplicateUrl",
+    "UptimeDrawerHelp",
+    "UptimePrivacyNote",
+    "EyedropperPick",
+    "EyedropperPickHint",
+    "EyedropperCopyHex",
+    "EyedropperCopyRgb",
+    "EyedropperRecent",
+    "EyedropperNoColors",
 ];
 
 /// Baseline number of values that are byte-identical to en-US in each catalog. This is a
