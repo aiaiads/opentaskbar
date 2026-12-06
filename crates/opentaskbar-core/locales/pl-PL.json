@@ -996,7 +996,22 @@
     "ReminderTextEmpty": "Wpisz, czego dotyczy przypomnienie.",
     "ReminderInThePast": "Ta godzina już minęła.",
     "ReminderSaveFailed": "Nie udało się zapisać przypomnień.",
-    "ReminderTimeInvalid": "Wprowadź prawidłową godzinę, np. 09:30 lub 2:15 PM."
+    "ReminderTimeInvalid": "Wprowadź prawidłową godzinę, np. 09:30 lub 2:15 PM.",
+    "StickyNotesNone": "Brak notatek",
+    "StickyNoteCountOne": "1 notatka",
+    "StickyNoteCount": "Notatki: {0}",
+    "StickyNotesEmpty": "Brak notatek. Dodaj notatkę, aby ją tu zachować.",
+    "StickyNoteNew": "Nowa notatka",
+    "StickyNoteTitle": "Tytuł",
+    "StickyNoteRename": "Edytuj tytuł",
+    "StickyNoteProgress": "Ukończono {0} z {1}",
+    "StickyNoteAddLine": "Dodaj wiersz",
+    "StickyNoteEditLine": "Edytuj wiersz",
+    "StickyNoteDone": "Gotowe",
+    "StickyNoteDelete": "Usuń notatkę",
+    "StickyNotesFull": "Możesz przechowywać maksymalnie {0} notatek.",
+    "StickyNoteLinesFull": "Notatka może mieć maksymalnie {0} wierszy.",
+    "StickyNotesSaveFailed": "Nie udało się zapisać notatek."
   },
   "widgets": {
     "AiUsageCompact": "Kompaktowe użycie AI",
@@ -1758,7 +1773,8 @@
     "AwakeKeepDisplay": "Nie wyłączaj ekranu",
     "AwakeKeepDisplayDesc": "Utrzymuje też włączony ekran podczas sesji",
     "AwakeSystemOnly": "Tylko system",
-    "AwakeMiddleClickHint": "Kliknij widżet środkowym przyciskiem, aby włączyć lub wyłączyć Nie usypiaj."
+    "AwakeMiddleClickHint": "Kliknij widżet środkowym przyciskiem, aby włączyć lub wyłączyć Nie usypiaj.",
+    "WidgetStickyNotes": "Karteczki"
   },
   "common": {
     "SearchButtonColor": "Kolor ikony wyszukiwania",

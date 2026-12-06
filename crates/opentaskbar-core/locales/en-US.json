@@ -996,7 +996,22 @@
     "ReminderTextEmpty": "Type what the reminder is about.",
     "ReminderInThePast": "That time has already passed.",
     "ReminderSaveFailed": "The reminders could not be saved.",
-    "ReminderTimeInvalid": "Enter a valid time, such as 09:30 or 2:15 PM."
+    "ReminderTimeInvalid": "Enter a valid time, such as 09:30 or 2:15 PM.",
+    "StickyNotesNone": "No notes",
+    "StickyNoteCountOne": "1 note",
+    "StickyNoteCount": "{0} notes",
+    "StickyNotesEmpty": "No notes yet. Add one to keep it here.",
+    "StickyNoteNew": "New note",
+    "StickyNoteTitle": "Title",
+    "StickyNoteRename": "Edit title",
+    "StickyNoteProgress": "{0} of {1} done",
+    "StickyNoteAddLine": "Add a line",
+    "StickyNoteEditLine": "Edit line",
+    "StickyNoteDone": "Done",
+    "StickyNoteDelete": "Delete note",
+    "StickyNotesFull": "You can keep up to {0} notes.",
+    "StickyNoteLinesFull": "A note can have up to {0} lines.",
+    "StickyNotesSaveFailed": "The notes could not be saved."
   },
   "widgets": {
     "AiUsageCompact": "Compact AI usage",
@@ -1758,7 +1773,8 @@
     "AwakeKeepDisplay": "Keep display awake",
     "AwakeKeepDisplayDesc": "Also keep the screen on while a session is running",
     "AwakeSystemOnly": "System only",
-    "AwakeMiddleClickHint": "Middle-click the widget to turn Keep Awake on or off."
+    "AwakeMiddleClickHint": "Middle-click the widget to turn Keep Awake on or off.",
+    "WidgetStickyNotes": "Sticky Notes"
   },
   "common": {
     "SearchButtonColor": "Search icon color",

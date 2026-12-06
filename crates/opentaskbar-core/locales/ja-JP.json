@@ -996,7 +996,22 @@
     "ReminderTextEmpty": "リマインダーの内容を入力してください。",
     "ReminderInThePast": "その時刻はすでに過ぎています。",
     "ReminderSaveFailed": "リマインダーを保存できませんでした。",
-    "ReminderTimeInvalid": "有効な時刻を入力してください（例: 09:30 または 2:15 PM）。"
+    "ReminderTimeInvalid": "有効な時刻を入力してください（例: 09:30 または 2:15 PM）。",
+    "StickyNotesNone": "メモなし",
+    "StickyNoteCountOne": "メモ 1 件",
+    "StickyNoteCount": "メモ {0} 件",
+    "StickyNotesEmpty": "メモはまだありません。追加するとここに保存されます。",
+    "StickyNoteNew": "新しいメモ",
+    "StickyNoteTitle": "タイトル",
+    "StickyNoteRename": "タイトルを編集",
+    "StickyNoteProgress": "{1} 件中 {0} 件完了",
+    "StickyNoteAddLine": "行を追加",
+    "StickyNoteEditLine": "行を編集",
+    "StickyNoteDone": "完了",
+    "StickyNoteDelete": "メモを削除",
+    "StickyNotesFull": "保存できるメモは {0} 件までです。",
+    "StickyNoteLinesFull": "1 つのメモは {0} 行までです。",
+    "StickyNotesSaveFailed": "メモを保存できませんでした。"
   },
   "widgets": {
     "AiUsageCompact": "AI 使用状況をコンパクト表示",
@@ -1758,7 +1773,8 @@
     "AwakeKeepDisplay": "ディスプレイもオンに保つ",
     "AwakeKeepDisplayDesc": "セッション中は画面もオンのままにします",
     "AwakeSystemOnly": "システムのみ",
-    "AwakeMiddleClickHint": "ウィジェットを中クリックするとスリープ防止をオン/オフできます。"
+    "AwakeMiddleClickHint": "ウィジェットを中クリックするとスリープ防止をオン/オフできます。",
+    "WidgetStickyNotes": "付箋"
   },
   "common": {
     "SearchButtonColor": "検索アイコンの色",

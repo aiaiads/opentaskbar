@@ -996,7 +996,22 @@
     "ReminderTextEmpty": "미리 알림 내용을 입력하세요.",
     "ReminderInThePast": "이미 지난 시간입니다.",
     "ReminderSaveFailed": "미리 알림을 저장하지 못했습니다.",
-    "ReminderTimeInvalid": "유효한 시간을 입력하세요(예: 09:30 또는 2:15 PM)."
+    "ReminderTimeInvalid": "유효한 시간을 입력하세요(예: 09:30 또는 2:15 PM).",
+    "StickyNotesNone": "메모 없음",
+    "StickyNoteCountOne": "메모 1개",
+    "StickyNoteCount": "메모 {0}개",
+    "StickyNotesEmpty": "아직 메모가 없습니다. 메모를 추가하면 여기에 보관됩니다.",
+    "StickyNoteNew": "새 메모",
+    "StickyNoteTitle": "제목",
+    "StickyNoteRename": "제목 편집",
+    "StickyNoteProgress": "{1}개 중 {0}개 완료",
+    "StickyNoteAddLine": "줄 추가",
+    "StickyNoteEditLine": "줄 편집",
+    "StickyNoteDone": "완료",
+    "StickyNoteDelete": "메모 삭제",
+    "StickyNotesFull": "메모는 최대 {0}개까지 보관할 수 있습니다.",
+    "StickyNoteLinesFull": "메모 하나는 최대 {0}줄까지 가능합니다.",
+    "StickyNotesSaveFailed": "메모를 저장하지 못했습니다."
   },
   "widgets": {
     "AiUsageCompact": "AI 사용량 간단히 보기",
@@ -1758,7 +1773,8 @@
     "AwakeKeepDisplay": "디스플레이 켜 두기",
     "AwakeKeepDisplayDesc": "세션 중에는 화면도 켜 둡니다",
     "AwakeSystemOnly": "시스템만",
-    "AwakeMiddleClickHint": "위젯을 가운데 클릭하면 절전 방지를 켜거나 끌 수 있습니다."
+    "AwakeMiddleClickHint": "위젯을 가운데 클릭하면 절전 방지를 켜거나 끌 수 있습니다.",
+    "WidgetStickyNotes": "스티커 메모"
   },
   "common": {
     "SearchButtonColor": "검색 아이콘 색",

@@ -996,7 +996,22 @@
     "ReminderTextEmpty": "Hatırlatıcının ne hakkında olduğunu yazın.",
     "ReminderInThePast": "Bu saat çoktan geçti.",
     "ReminderSaveFailed": "Hatırlatıcılar kaydedilemedi.",
-    "ReminderTimeInvalid": "Geçerli bir saat girin, örneğin 09:30 veya 2:15 PM."
+    "ReminderTimeInvalid": "Geçerli bir saat girin, örneğin 09:30 veya 2:15 PM.",
+    "StickyNotesNone": "Not yok",
+    "StickyNoteCountOne": "1 not",
+    "StickyNoteCount": "{0} not",
+    "StickyNotesEmpty": "Henüz not yok. Burada tutmak için bir not ekleyin.",
+    "StickyNoteNew": "Yeni not",
+    "StickyNoteTitle": "Başlık",
+    "StickyNoteRename": "Başlığı düzenle",
+    "StickyNoteProgress": "{1} maddeden {0} tamamlandı",
+    "StickyNoteAddLine": "Satır ekle",
+    "StickyNoteEditLine": "Satırı düzenle",
+    "StickyNoteDone": "Bitti",
+    "StickyNoteDelete": "Notu sil",
+    "StickyNotesFull": "En fazla {0} not tutabilirsiniz.",
+    "StickyNoteLinesFull": "Bir not en fazla {0} satır olabilir.",
+    "StickyNotesSaveFailed": "Notlar kaydedilemedi."
   },
   "widgets": {
     "AiUsageCompact": "Kompakt yapay zekâ kullanımı",
@@ -1758,7 +1773,8 @@
     "AwakeKeepDisplay": "Ekranı açık tut",
     "AwakeKeepDisplayDesc": "Oturum sürerken ekranı da açık tutar",
     "AwakeSystemOnly": "Yalnızca sistem",
-    "AwakeMiddleClickHint": "Uyanık Tut özelliğini açıp kapatmak için widget’a orta tıklayın."
+    "AwakeMiddleClickHint": "Uyanık Tut özelliğini açıp kapatmak için widget’a orta tıklayın.",
+    "WidgetStickyNotes": "Yapışkan Notlar"
   },
   "common": {
     "SearchButtonColor": "Arama simgesi rengi",

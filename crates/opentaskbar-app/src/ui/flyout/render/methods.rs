@@ -259,6 +259,7 @@ pub fn show_flyout_impl<'a>(
         hover_t: HashMap::new(),
         hover_anim: false,
         hover_frame: Instant::now(),
+        row_drag: None,
         dragging_slider: None,
         editing: None,
         keyboard_index: None,

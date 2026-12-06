@@ -591,6 +591,17 @@ pub const BUILTINS: &[WidgetDescriptor] = &[
         HardwareNeed::None,
         ShrinkPriority::Normal,
     ),
+    catalog_wd(
+        "stickynotes",
+        "Sticky Notes",
+        "WidgetStickyNotes",
+        "Productivity",
+        140.0,
+        true,
+        false,
+        HardwareNeed::None,
+        ShrinkPriority::Normal,
+    ),
     super::widget_screenshot::SCREENSHOT_WIDGET_DESC,
     catalog_wd(
         "quicknotes",

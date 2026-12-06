@@ -996,7 +996,22 @@
     "ReminderTextEmpty": "Введите, о чём напомнить.",
     "ReminderInThePast": "Это время уже прошло.",
     "ReminderSaveFailed": "Не удалось сохранить напоминания.",
-    "ReminderTimeInvalid": "Введите корректное время, например 09:30 или 2:15 PM."
+    "ReminderTimeInvalid": "Введите корректное время, например 09:30 или 2:15 PM.",
+    "StickyNotesNone": "Нет заметок",
+    "StickyNoteCountOne": "1 заметка",
+    "StickyNoteCount": "Заметок: {0}",
+    "StickyNotesEmpty": "Заметок пока нет. Добавьте заметку, чтобы хранить её здесь.",
+    "StickyNoteNew": "Новая заметка",
+    "StickyNoteTitle": "Заголовок",
+    "StickyNoteRename": "Изменить заголовок",
+    "StickyNoteProgress": "Выполнено: {0} из {1}",
+    "StickyNoteAddLine": "Добавить строку",
+    "StickyNoteEditLine": "Изменить строку",
+    "StickyNoteDone": "Готово",
+    "StickyNoteDelete": "Удалить заметку",
+    "StickyNotesFull": "Можно хранить не более {0} заметок.",
+    "StickyNoteLinesFull": "В заметке может быть не более {0} строк.",
+    "StickyNotesSaveFailed": "Не удалось сохранить заметки."
   },
   "widgets": {
     "AiUsageCompact": "Компактное использование ИИ",
@@ -1758,7 +1773,8 @@
     "AwakeKeepDisplay": "Не выключать экран",
     "AwakeKeepDisplayDesc": "Во время сеанса экран тоже остаётся включённым",
     "AwakeSystemOnly": "Только система",
-    "AwakeMiddleClickHint": "Щёлкните виджет средней кнопкой, чтобы включить или выключить режим «Не засыпать»."
+    "AwakeMiddleClickHint": "Щёлкните виджет средней кнопкой, чтобы включить или выключить режим «Не засыпать».",
+    "WidgetStickyNotes": "Заметки"
   },
   "common": {
     "SearchButtonColor": "Цвет значка поиска",

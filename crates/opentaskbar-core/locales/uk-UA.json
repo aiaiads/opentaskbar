@@ -996,7 +996,22 @@
     "ReminderTextEmpty": "Введіть, про що нагадати.",
     "ReminderInThePast": "Цей час уже минув.",
     "ReminderSaveFailed": "Не вдалося зберегти нагадування.",
-    "ReminderTimeInvalid": "Введіть коректний час, наприклад 09:30 або 2:15 PM."
+    "ReminderTimeInvalid": "Введіть коректний час, наприклад 09:30 або 2:15 PM.",
+    "StickyNotesNone": "Немає нотаток",
+    "StickyNoteCountOne": "1 нотатка",
+    "StickyNoteCount": "Нотаток: {0}",
+    "StickyNotesEmpty": "Нотаток поки немає. Додайте нотатку, щоб зберігати її тут.",
+    "StickyNoteNew": "Нова нотатка",
+    "StickyNoteTitle": "Заголовок",
+    "StickyNoteRename": "Змінити заголовок",
+    "StickyNoteProgress": "Виконано: {0} з {1}",
+    "StickyNoteAddLine": "Додати рядок",
+    "StickyNoteEditLine": "Редагувати рядок",
+    "StickyNoteDone": "Готово",
+    "StickyNoteDelete": "Видалити нотатку",
+    "StickyNotesFull": "Можна зберігати не більше {0} нотаток.",
+    "StickyNoteLinesFull": "Нотатка може мати не більше {0} рядків.",
+    "StickyNotesSaveFailed": "Не вдалося зберегти нотатки."
   },
   "widgets": {
     "AiUsageCompact": "Компактне використання ШІ",
@@ -1758,7 +1773,8 @@
     "AwakeKeepDisplay": "Не вимикати екран",
     "AwakeKeepDisplayDesc": "Під час сеансу екран також лишається увімкненим",
     "AwakeSystemOnly": "Лише система",
-    "AwakeMiddleClickHint": "Клацніть віджет середньою кнопкою, щоб увімкнути або вимкнути режим «Не засинати»."
+    "AwakeMiddleClickHint": "Клацніть віджет середньою кнопкою, щоб увімкнути або вимкнути режим «Не засинати».",
+    "WidgetStickyNotes": "Нотатки"
   },
   "common": {
     "SearchButtonColor": "Колір значка пошуку",

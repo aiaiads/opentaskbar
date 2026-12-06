@@ -996,7 +996,22 @@
     "ReminderTextEmpty": "Escribe de qué trata el recordatorio.",
     "ReminderInThePast": "Esa hora ya ha pasado.",
     "ReminderSaveFailed": "No se pudieron guardar los recordatorios.",
-    "ReminderTimeInvalid": "Introduce una hora válida, como 09:30 o 2:15 PM."
+    "ReminderTimeInvalid": "Introduce una hora válida, como 09:30 o 2:15 PM.",
+    "StickyNotesNone": "Sin notas",
+    "StickyNoteCountOne": "1 nota",
+    "StickyNoteCount": "{0} notas",
+    "StickyNotesEmpty": "Aún no hay notas. Añade una para guardarla aquí.",
+    "StickyNoteNew": "Nueva nota",
+    "StickyNoteTitle": "Título",
+    "StickyNoteRename": "Editar título",
+    "StickyNoteProgress": "{0} de {1} hechos",
+    "StickyNoteAddLine": "Añadir una línea",
+    "StickyNoteEditLine": "Editar línea",
+    "StickyNoteDone": "Listo",
+    "StickyNoteDelete": "Eliminar nota",
+    "StickyNotesFull": "Puedes guardar hasta {0} notas.",
+    "StickyNoteLinesFull": "Una nota puede tener hasta {0} líneas.",
+    "StickyNotesSaveFailed": "No se pudieron guardar las notas."
   },
   "widgets": {
     "AiUsageCompact": "Uso de IA compacto",
@@ -1758,7 +1773,8 @@
     "AwakeKeepDisplay": "Mantener la pantalla encendida",
     "AwakeKeepDisplayDesc": "También mantiene la pantalla encendida durante la sesión",
     "AwakeSystemOnly": "Solo el sistema",
-    "AwakeMiddleClickHint": "Haz clic central en el widget para activar o desactivar Mantener activo."
+    "AwakeMiddleClickHint": "Haz clic central en el widget para activar o desactivar Mantener activo.",
+    "WidgetStickyNotes": "Notas rápidas"
   },
   "common": {
     "SearchButtonColor": "Color del icono de búsqueda",

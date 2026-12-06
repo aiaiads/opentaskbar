@@ -52,6 +52,7 @@ impl FlyoutState<'_> {
             .and_then(|index| self.targets.get(index))
             .map(|target| target.id);
         let hovered_id = self.hovered_id;
+        let row_drag = self.row_drag;
         let dragging_slider = self.dragging_slider;
         let editing_state = &self.editing;
         let keyboard_index = self.keyboard_index;
@@ -138,6 +139,15 @@ impl FlyoutState<'_> {
         let sel_fill = d2d_rgba(pal.selected_fill, 1.0);
         let sel_stroke = d2d_rgba(pal.selected_stroke, 1.0);
         let sel_fg = d2d_rgba(pal.selected_fg, 1.0);
+        let success = d2d_rgba(pal.success, 1.0);
+        let on_success = d2d_rgba(
+            if is_dark {
+                (0x10, 0x1a, 0x16)
+            } else {
+                (0xff, 0xff, 0xff)
+            },
+            1.0,
+        );
         let primary_fill = if themed {
             d2d_rgba(pal.accent, if is_dark { 0.30 } else { 1.0 })
         } else if is_dark {
@@ -1363,6 +1373,131 @@ impl FlyoutState<'_> {
                                 accent,
                             );
                         }
+                        y += h + s(4.0);
+                    }
+                    FlyoutBlock::CheckRow {
+                        id,
+                        check_id,
+                        delete_id,
+                        text,
+                        done,
+                        active,
+                        ..
+                    } => {
+                        let h = check_row_height_px(text, dpi, content_w);
+                        let hf = h as f32;
+                        let dragged =
+                            row_drag.is_some_and(|drag| drag.id == *id && drag.to.is_some());
+                        let delete_hot =
+                            hovered_id == Some(*delete_id) || focused_id == Some(*delete_id);
+                        let box_hot =
+                            hovered_id == Some(*check_id) || focused_id == Some(*check_id);
+                        let hovered = hovered_id == Some(*id) || dragged;
+                        let row_hot = hovered || delete_hot || box_hot;
+                        if *done {
+                            // A ticked item turns light green as a whole.
+                            d2d.fill_rrect_bordered(
+                                pad_f,
+                                yf,
+                                pad_f + content_wf,
+                                yf + hf,
+                                pill_r,
+                                d2d_rgba(pal.success, if row_hot { 0.24 } else { 0.16 }),
+                                if *active || dragged {
+                                    sel_stroke
+                                } else {
+                                    d2d_rgba(pal.success, 0.45)
+                                },
+                                1.0,
+                            );
+                        } else if row_hot || *active {
+                            d2d.fill_rrect_bordered(
+                                pad_f,
+                                yf,
+                                pad_f + content_wf,
+                                yf + hf,
+                                pill_r,
+                                if hovered { hover_bg } else { card_bg },
+                                if *active || dragged {
+                                    sel_stroke
+                                } else {
+                                    subtle_border
+                                },
+                                1.0,
+                            );
+                        }
+                        // Drag handle (`GripperBarHorizontal`) on the left.
+                        let handle_w = sf(26.0);
+                        d2d.draw_glyph(
+                            '\u{E76F}',
+                            d2d_rect(pad_f + sf(4.0), yf, pad_f + handle_w, yf + hf),
+                            sf(12.0),
+                            if hovered { text_fg } else { muted_fg },
+                        );
+                        // Tick box on the right: an empty rounded square, or a green
+                        // one with a tick.
+                        let box_sz = sf(18.0);
+                        let box_l = pad_f + content_wf - sf(CHECK_BOX_HIT_DIPS);
+                        let bx = box_l + (sf(CHECK_BOX_HIT_DIPS) - box_sz) * 0.5;
+                        let by = yf + (hf - box_sz) * 0.5;
+                        if *done {
+                            d2d.fill_rrect(bx, by, bx + box_sz, by + box_sz, sf(5.0), success);
+                            d2d.draw_glyph(
+                                '\u{E73E}',
+                                d2d_rect(bx, by, bx + box_sz, by + box_sz),
+                                sf(11.0),
+                                on_success,
+                            );
+                        } else {
+                            d2d.stroke_rrect(
+                                bx,
+                                by,
+                                bx + box_sz,
+                                by + box_sz,
+                                sf(5.0),
+                                if box_hot { success } else { border_col },
+                                if box_hot { 2.0 } else { 1.5 },
+                            );
+                        }
+                        // Delete button (`Cancel`), shown while the row is hovered,
+                        // edited or focused.
+                        let delete_l = box_l - sf(CHECK_DELETE_HIT_DIPS);
+                        if row_hot || *active || focused_id == Some(*delete_id) {
+                            if delete_hot {
+                                d2d.fill_rrect(
+                                    delete_l + sf(3.0),
+                                    yf + sf(6.0),
+                                    box_l - sf(3.0),
+                                    yf + hf - sf(6.0),
+                                    sf(6.0),
+                                    danger_bg,
+                                );
+                            }
+                            d2d.draw_glyph(
+                                '\u{E711}',
+                                d2d_rect(delete_l, yf, box_l, yf + hf),
+                                sf(11.0),
+                                if delete_hot { danger_fg } else { muted_fg },
+                            );
+                        }
+                        // The whole item wraps onto as many lines as the row grew for,
+                        // centered in the row.
+                        let line_h = sf(CHECK_LINE_DIPS);
+                        let text_l = pad_f + sf(CHECK_HANDLE_DIPS);
+                        let lines = check_row_wrapped_lines(text, dpi, content_w);
+                        let text_top = yf + ((hf - lines as f32 * line_h) * 0.5).max(0.0);
+                        d2d.draw_wrapped_text(
+                            text,
+                            d2d_rect(text_l, text_top, delete_l, yf + hf),
+                            sf(CHECK_TEXT_DIPS),
+                            if *active {
+                                DWRITE_FONT_WEIGHT_SEMI_BOLD
+                            } else {
+                                DWRITE_FONT_WEIGHT_NORMAL
+                            },
+                            TextAlign::Left,
+                            text_fg,
+                        );
                         y += h + s(4.0);
                     }
                     FlyoutBlock::StatusHeader {
@@ -3072,6 +3207,22 @@ impl FlyoutState<'_> {
                         y += paragraph_h;
                     }
                 }
+            }
+            // Where a dragged row would land.
+            if let Some(drag) = row_drag
+                && let Some(to) = drag.to
+                && let Some(line_y) =
+                    reorder_line_y(&group_rows(targets, drag.group), drag.from, to, s(4.0))
+            {
+                let ly = (line_y - scroll_y) as f32;
+                d2d.draw_line(
+                    pad_f + sf(4.0),
+                    ly,
+                    pad_f + content_wf - sf(4.0),
+                    ly,
+                    accent,
+                    sf(2.0),
+                );
             }
             if let Some(index) = keyboard_index
                 && let Some(t) = targets.get(index)

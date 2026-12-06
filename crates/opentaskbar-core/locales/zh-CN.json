@@ -996,7 +996,22 @@
     "ReminderTextEmpty": "请输入提醒内容。",
     "ReminderInThePast": "该时间已经过去。",
     "ReminderSaveFailed": "无法保存提醒。",
-    "ReminderTimeInvalid": "请输入有效的时间，例如 09:30 或 2:15 PM。"
+    "ReminderTimeInvalid": "请输入有效的时间，例如 09:30 或 2:15 PM。",
+    "StickyNotesNone": "没有便笺",
+    "StickyNoteCountOne": "1 条便笺",
+    "StickyNoteCount": "{0} 条便笺",
+    "StickyNotesEmpty": "还没有便笺。添加一条即可保存在这里。",
+    "StickyNoteNew": "新建便笺",
+    "StickyNoteTitle": "标题",
+    "StickyNoteRename": "编辑标题",
+    "StickyNoteProgress": "已完成 {0}/{1}",
+    "StickyNoteAddLine": "添加一行",
+    "StickyNoteEditLine": "编辑此行",
+    "StickyNoteDone": "完成",
+    "StickyNoteDelete": "删除便笺",
+    "StickyNotesFull": "最多可保存 {0} 条便笺。",
+    "StickyNoteLinesFull": "一条便笺最多 {0} 行。",
+    "StickyNotesSaveFailed": "无法保存便笺。"
   },
   "widgets": {
     "AiUsageCompact": "紧凑显示 AI 用量",
@@ -1758,7 +1773,8 @@
     "AwakeKeepDisplay": "保持显示器唤醒",
     "AwakeKeepDisplayDesc": "会话进行时也保持屏幕常亮",
     "AwakeSystemOnly": "仅系统",
-    "AwakeMiddleClickHint": "中键单击小组件即可开启或关闭保持唤醒。"
+    "AwakeMiddleClickHint": "中键单击小组件即可开启或关闭保持唤醒。",
+    "WidgetStickyNotes": "便笺"
   },
   "common": {
     "SearchButtonColor": "搜索图标颜色",

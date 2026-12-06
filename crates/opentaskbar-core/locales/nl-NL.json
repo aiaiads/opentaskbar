@@ -996,7 +996,22 @@
     "ReminderTextEmpty": "Typ waar de herinnering over gaat.",
     "ReminderInThePast": "Dat tijdstip is al voorbij.",
     "ReminderSaveFailed": "De herinneringen konden niet worden opgeslagen.",
-    "ReminderTimeInvalid": "Voer een geldige tijd in, zoals 09:30 of 2:15 PM."
+    "ReminderTimeInvalid": "Voer een geldige tijd in, zoals 09:30 of 2:15 PM.",
+    "StickyNotesNone": "Geen notities",
+    "StickyNoteCountOne": "1 notitie",
+    "StickyNoteCount": "{0} notities",
+    "StickyNotesEmpty": "Nog geen notities. Voeg er een toe om die hier te bewaren.",
+    "StickyNoteNew": "Nieuwe notitie",
+    "StickyNoteTitle": "Titel",
+    "StickyNoteRename": "Titel bewerken",
+    "StickyNoteProgress": "{0} van {1} klaar",
+    "StickyNoteAddLine": "Regel toevoegen",
+    "StickyNoteEditLine": "Regel bewerken",
+    "StickyNoteDone": "Gereed",
+    "StickyNoteDelete": "Notitie verwijderen",
+    "StickyNotesFull": "U kunt maximaal {0} notities bewaren.",
+    "StickyNoteLinesFull": "Een notitie kan maximaal {0} regels hebben.",
+    "StickyNotesSaveFailed": "De notities konden niet worden opgeslagen."
   },
   "widgets": {
     "AiUsageCompact": "Compact AI-gebruik",
@@ -1758,7 +1773,8 @@
     "AwakeKeepDisplay": "Beeldscherm wakker houden",
     "AwakeKeepDisplayDesc": "Houdt ook het scherm aan zolang een sessie loopt",
     "AwakeSystemOnly": "Alleen systeem",
-    "AwakeMiddleClickHint": "Middelklik op de widget om Wakker houden aan of uit te zetten."
+    "AwakeMiddleClickHint": "Middelklik op de widget om Wakker houden aan of uit te zetten.",
+    "WidgetStickyNotes": "Plaknotities"
   },
   "common": {
     "SearchButtonColor": "Kleur van het zoekpictogram",

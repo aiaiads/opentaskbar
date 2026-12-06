@@ -996,7 +996,22 @@
     "ReminderTextEmpty": "Geben Sie ein, worum es bei der Erinnerung geht.",
     "ReminderInThePast": "Diese Uhrzeit ist bereits vorbei.",
     "ReminderSaveFailed": "Die Erinnerungen konnten nicht gespeichert werden.",
-    "ReminderTimeInvalid": "Geben Sie eine gültige Uhrzeit ein, z. B. 09:30 oder 2:15 PM."
+    "ReminderTimeInvalid": "Geben Sie eine gültige Uhrzeit ein, z. B. 09:30 oder 2:15 PM.",
+    "StickyNotesNone": "Keine Notizen",
+    "StickyNoteCountOne": "1 Notiz",
+    "StickyNoteCount": "{0} Notizen",
+    "StickyNotesEmpty": "Noch keine Notizen. Fügen Sie eine hinzu, um sie hier zu behalten.",
+    "StickyNoteNew": "Neue Notiz",
+    "StickyNoteTitle": "Titel",
+    "StickyNoteRename": "Titel bearbeiten",
+    "StickyNoteProgress": "{0} von {1} erledigt",
+    "StickyNoteAddLine": "Zeile hinzufügen",
+    "StickyNoteEditLine": "Zeile bearbeiten",
+    "StickyNoteDone": "Fertig",
+    "StickyNoteDelete": "Notiz löschen",
+    "StickyNotesFull": "Sie können bis zu {0} Notizen behalten.",
+    "StickyNoteLinesFull": "Eine Notiz kann bis zu {0} Zeilen haben.",
+    "StickyNotesSaveFailed": "Die Notizen konnten nicht gespeichert werden."
   },
   "widgets": {
     "AiUsageCompact": "Kompakte KI-Nutzung",
@@ -1758,7 +1773,8 @@
     "AwakeKeepDisplay": "Bildschirm wach halten",
     "AwakeKeepDisplayDesc": "Hält auch den Bildschirm an, solange eine Sitzung läuft",
     "AwakeSystemOnly": "Nur System",
-    "AwakeMiddleClickHint": "Mittelklick auf das Widget schaltet „Wach halten“ ein oder aus."
+    "AwakeMiddleClickHint": "Mittelklick auf das Widget schaltet „Wach halten“ ein oder aus.",
+    "WidgetStickyNotes": "Kurznotizen"
   },
   "common": {
     "SearchButtonColor": "Farbe des Suchsymbols",

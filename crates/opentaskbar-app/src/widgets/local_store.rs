@@ -94,6 +94,11 @@ impl<T: JsonDocument> JsonFile<T> {
         }
     }
 
+    /// The document if already loaded, without performing disk I/O.
+    pub(crate) fn loaded(&self) -> Option<&T> {
+        self.doc.as_ref()
+    }
+
     /// The document, read on first use. A file that is not this kind of
     /// document is set aside and the document starts empty.
     pub(crate) fn get(&mut self) -> &mut T {

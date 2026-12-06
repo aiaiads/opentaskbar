@@ -36,6 +36,7 @@ const EXPECTED_BUILTIN_CATALOG_WIDGETS: &[(&str, &str)] = &[
     ("keyboard", "Media & Controls"),
     ("focus", "Productivity"),
     ("awake", "Productivity"),
+    ("stickynotes", "Productivity"),
     ("screenshot", "Productivity"),
     ("quicknotes", "Productivity"),
     ("todo", "Productivity"),

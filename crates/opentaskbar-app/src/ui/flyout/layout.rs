@@ -12,6 +12,9 @@ pub struct HitTarget {
     pub(crate) is_seek: bool,
     /// C2 `TextInput`: click focuses an in-place editor.
     pub(crate) is_text: bool,
+    /// Rows sharing a group can be dragged into a new order (`LiveEvent::Reorder`);
+    /// their order in the target list is their order in the group.
+    pub(crate) drag_group: Option<u32>,
 }
 
 impl HitTarget {
@@ -27,6 +30,7 @@ impl HitTarget {
             is_slider: false,
             is_seek: false,
             is_text: false,
+            drag_group: None,
         }
     }
 
@@ -38,6 +42,7 @@ impl HitTarget {
             is_slider: true,
             is_seek,
             is_text: false,
+            drag_group: None,
         }
     }
 
@@ -49,6 +54,14 @@ impl HitTarget {
             is_slider: false,
             is_seek: false,
             is_text: true,
+            drag_group: None,
+        }
+    }
+
+    pub(crate) const fn reorderable(id: u32, group: u32, rect: RECT) -> Self {
+        Self {
+            drag_group: Some(group),
+            ..Self::click(id, rect)
         }
     }
 }
@@ -160,6 +173,42 @@ pub fn wheel_next_ratio(current: f32, step: f32, wheel_delta: i16) -> Option<f32
     (next.is_finite() && (next - current).abs() > f32::EPSILON).then_some(next)
 }
 
+/// `(top, bottom)` of each row of a drag group, in content pixels.
+pub(crate) fn group_rows(targets: &[HitTarget], group: u32) -> Vec<(i32, i32)> {
+    targets
+        .iter()
+        .filter(|target| target.drag_group == Some(group))
+        .map(|target| (target.rect.top, target.rect.bottom))
+        .collect()
+}
+
+/// Where row `from` lands when dropped at content `y`: the number of other rows
+/// whose middle is above the pointer.
+pub fn reorder_drop_index(rows: &[(i32, i32)], from: usize, y: i32) -> usize {
+    rows.iter()
+        .enumerate()
+        .filter(|&(index, &(top, bottom))| index != from && (top + bottom) / 2 < y)
+        .count()
+}
+
+/// Content y of the line that shows where row `from` would land at index `to`;
+/// `None` when it would not move.
+pub fn reorder_line_y(rows: &[(i32, i32)], from: usize, to: usize, gap: i32) -> Option<i32> {
+    let &(top, bottom) = rows.get(to)?;
+    match to.cmp(&from) {
+        std::cmp::Ordering::Less => Some(top - gap / 2),
+        std::cmp::Ordering::Greater => Some(bottom + gap / 2),
+        std::cmp::Ordering::Equal => None,
+    }
+}
+
+/// How far a pressed row must move before it is dragged rather than clicked.
+pub(crate) const ROW_DRAG_THRESHOLD_DIPS: f32 = 4.0;
+
+/// Width of a `CheckRow`'s tick box hit area, at the row's right edge.
+pub(crate) const CHECK_BOX_HIT_DIPS: f32 = 38.0;
+/// Width of a `CheckRow`'s delete button hit area, just left of the tick box.
+pub(crate) const CHECK_DELETE_HIT_DIPS: f32 = 30.0;
 #[inline]
 pub const fn rect_i32(left: i32, top: i32, right: i32, bottom: i32) -> RECT {
     RECT {
@@ -569,6 +618,7 @@ pub fn block_height_px_for_width(block: &FlyoutBlock, dpi: f32, content_w: i32) 
         }
         FlyoutBlock::MetricColumns(_) => s(72.0),
         FlyoutBlock::BadgeRow { .. } => s(38.0) + s(4.0),
+        FlyoutBlock::CheckRow { text, .. } => check_row_height_px(text, dpi, content_w) + s(4.0),
         FlyoutBlock::StatusHeader { .. } => s(28.0) + s(6.0),
         FlyoutBlock::ToggleGrid(tiles) => {
             let (cols, _) = toggle_grid_layout(content_w, s(8.0), s(80.0));
@@ -676,6 +726,37 @@ fn is_wide_character(character: char) -> bool {
             | 0xFF00..=0xFF60
             | 0xFFE0..=0xFFE6
     )
+}
+
+/// Text size of a `CheckRow`.
+pub const CHECK_TEXT_DIPS: f32 = 12.5;
+/// Line height of a `CheckRow`.
+pub const CHECK_LINE_DIPS: f32 = CHECK_TEXT_DIPS * 1.38;
+/// Room left of a `CheckRow`'s text for its drag handle.
+pub(crate) const CHECK_HANDLE_DIPS: f32 = 30.0;
+
+/// Width of a `CheckRow`'s text column: the row minus the drag handle on the
+/// left and the delete button and tick box on the right.
+#[must_use]
+pub fn check_row_text_width_px(content_w: i32, dpi: f32) -> i32 {
+    let reserved = CHECK_HANDLE_DIPS + CHECK_DELETE_HIT_DIPS + CHECK_BOX_HIT_DIPS;
+    (content_w - (reserved * dpi).round() as i32).max(1)
+}
+
+/// Wrapped line count for a `CheckRow`'s text column.
+#[must_use]
+pub fn check_row_wrapped_lines(text: &str, dpi: f32, content_w: i32) -> i32 {
+    let text_w = check_row_text_width_px(content_w, dpi);
+    wrapped_text_rows_for(text, dpi, text_w, CHECK_TEXT_DIPS, 0.0).max(1)
+}
+
+/// Height of a `CheckRow`: 38 DIPs for one line, growing with each wrapped line
+/// so the whole item stays readable.
+#[must_use]
+pub fn check_row_height_px(text: &str, dpi: f32, content_w: i32) -> i32 {
+    let lines = check_row_wrapped_lines(text, dpi, content_w);
+    let dips = (lines as f32 * CHECK_LINE_DIPS + 18.0).max(38.0);
+    (dips * dpi).round() as i32
 }
 
 /// Returns `true` when a block spanning `[block_top, block_bottom)` overlaps the
@@ -848,6 +929,35 @@ pub fn layout_flyout(spec: &FlyoutSpec, width_px: i32, dpi: f32) -> (i32, i32, V
                 targets.push(HitTarget::click(
                     *id,
                     rect_i32(pad, y, pad + content_w, y + h),
+                ));
+                y += h + s(4.0);
+            }
+            FlyoutBlock::CheckRow {
+                id,
+                check_id,
+                delete_id,
+                group,
+                text,
+                ..
+            } => {
+                let h = check_row_height_px(text, dpi, content_w);
+                // The tick box and delete button come first so they win the hit
+                // test over the row.
+                let right = pad + content_w;
+                let box_l = right - s(CHECK_BOX_HIT_DIPS);
+                let delete_l = box_l - s(CHECK_DELETE_HIT_DIPS);
+                targets.push(HitTarget::click(
+                    *check_id,
+                    rect_i32(box_l, y, right, y + h),
+                ));
+                targets.push(HitTarget::click(
+                    *delete_id,
+                    rect_i32(delete_l, y, box_l, y + h),
+                ));
+                targets.push(HitTarget::reorderable(
+                    *id,
+                    *group,
+                    rect_i32(pad, y, delete_l, y + h),
                 ));
                 y += h + s(4.0);
             }

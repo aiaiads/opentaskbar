@@ -996,7 +996,22 @@
     "ReminderTextEmpty": "Saisissez l’objet du rappel.",
     "ReminderInThePast": "Cette heure est déjà passée.",
     "ReminderSaveFailed": "Impossible d’enregistrer les rappels.",
-    "ReminderTimeInvalid": "Saisissez une heure valide, par exemple 09:30 ou 2:15 PM."
+    "ReminderTimeInvalid": "Saisissez une heure valide, par exemple 09:30 ou 2:15 PM.",
+    "StickyNotesNone": "Aucune note",
+    "StickyNoteCountOne": "1 note",
+    "StickyNoteCount": "{0} notes",
+    "StickyNotesEmpty": "Aucune note pour l’instant. Ajoutez-en une pour la garder ici.",
+    "StickyNoteNew": "Nouvelle note",
+    "StickyNoteTitle": "Titre",
+    "StickyNoteRename": "Modifier le titre",
+    "StickyNoteProgress": "{0} sur {1} terminés",
+    "StickyNoteAddLine": "Ajouter une ligne",
+    "StickyNoteEditLine": "Modifier la ligne",
+    "StickyNoteDone": "Terminé",
+    "StickyNoteDelete": "Supprimer la note",
+    "StickyNotesFull": "Vous pouvez garder jusqu’à {0} notes.",
+    "StickyNoteLinesFull": "Une note peut contenir jusqu’à {0} lignes.",
+    "StickyNotesSaveFailed": "Impossible d’enregistrer les notes."
   },
   "widgets": {
     "AiUsageCompact": "Utilisation de l’IA compacte",
@@ -1758,7 +1773,8 @@
     "AwakeKeepDisplay": "Garder l’écran allumé",
     "AwakeKeepDisplayDesc": "Garde aussi l’écran allumé pendant une session",
     "AwakeSystemOnly": "Système uniquement",
-    "AwakeMiddleClickHint": "Cliquez avec le bouton central sur le widget pour activer ou désactiver Rester éveillé."
+    "AwakeMiddleClickHint": "Cliquez avec le bouton central sur le widget pour activer ou désactiver Rester éveillé.",
+    "WidgetStickyNotes": "Pense-bêtes"
   },
   "common": {
     "SearchButtonColor": "Couleur de l’icône de recherche",

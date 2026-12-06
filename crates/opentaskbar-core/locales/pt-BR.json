@@ -996,7 +996,22 @@
     "ReminderTextEmpty": "Digite sobre o que é o lembrete.",
     "ReminderInThePast": "Esse horário já passou.",
     "ReminderSaveFailed": "Não foi possível salvar os lembretes.",
-    "ReminderTimeInvalid": "Digite um horário válido, como 09:30 ou 2:15 PM."
+    "ReminderTimeInvalid": "Digite um horário válido, como 09:30 ou 2:15 PM.",
+    "StickyNotesNone": "Nenhuma nota",
+    "StickyNoteCountOne": "1 nota",
+    "StickyNoteCount": "{0} notas",
+    "StickyNotesEmpty": "Nenhuma nota ainda. Adicione uma para guardá-la aqui.",
+    "StickyNoteNew": "Nova nota",
+    "StickyNoteTitle": "Título",
+    "StickyNoteRename": "Editar título",
+    "StickyNoteProgress": "{0} de {1} concluídos",
+    "StickyNoteAddLine": "Adicionar uma linha",
+    "StickyNoteEditLine": "Editar linha",
+    "StickyNoteDone": "Concluído",
+    "StickyNoteDelete": "Excluir nota",
+    "StickyNotesFull": "Você pode manter até {0} notas.",
+    "StickyNoteLinesFull": "Uma nota pode ter até {0} linhas.",
+    "StickyNotesSaveFailed": "Não foi possível salvar as notas."
   },
   "widgets": {
     "AiUsageCompact": "Uso de IA compacto",
@@ -1758,7 +1773,8 @@
     "AwakeKeepDisplay": "Manter a tela ligada",
     "AwakeKeepDisplayDesc": "Também mantém a tela ligada durante a sessão",
     "AwakeSystemOnly": "Somente o sistema",
-    "AwakeMiddleClickHint": "Clique com o botão do meio no widget para ativar ou desativar Manter acordado."
+    "AwakeMiddleClickHint": "Clique com o botão do meio no widget para ativar ou desativar Manter acordado.",
+    "WidgetStickyNotes": "Notas autoadesivas"
   },
   "common": {
     "SearchButtonColor": "Cor do ícone de pesquisa",
