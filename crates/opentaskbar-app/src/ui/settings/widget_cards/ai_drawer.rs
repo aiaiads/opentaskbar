@@ -61,8 +61,28 @@ impl SettingsView {
     /// Invalidates every built-in provider's cached display identity.
     pub(crate) fn invalidate_ai_identity_cache(&mut self) {
         self.ai_identity_cache.clear();
+        self.invalidate_ai_auth_probe_cache();
         self.ai_identity_dirty
             .extend(widgets::telemetry::AI_PROVIDERS.iter().map(|meta| meta.id));
+    }
+
+    pub(crate) fn invalidate_ai_auth_probe_cache(&mut self) {
+        self.ai_auth_probe_cache.clear();
+    }
+
+    fn refresh_ai_auth_probe_cache(&mut self) {
+        for meta in widgets::telemetry::AI_PROVIDERS {
+            self.ai_auth_probe_cache
+                .entry(meta.id)
+                .or_insert_with(|| widgets::telemetry::ai_auth_probe(meta.id));
+        }
+    }
+
+    fn cached_ai_auth_probe(&self, provider: &'static str) -> widgets::telemetry::AiAuthProbe {
+        self.ai_auth_probe_cache
+            .get(provider)
+            .cloned()
+            .unwrap_or_else(|| widgets::telemetry::ai_auth_probe(provider))
     }
 
     /// Invalidates one built-in provider. Unknown ids are ignored so the cache stays
@@ -72,6 +92,7 @@ impl SettingsView {
             return;
         }
         self.ai_identity_cache.remove(provider);
+        self.ai_auth_probe_cache.remove(provider);
         self.ai_identity_dirty.insert(provider);
     }
 
@@ -86,7 +107,7 @@ impl SettingsView {
             if !dirty.contains(meta.id) {
                 continue;
             }
-            let probe = widgets::telemetry::ai_auth_probe(meta.id);
+            let probe = self.cached_ai_auth_probe(meta.id);
             let identity = if matches!(
                 probe.source,
                 AiAuthSource::CliFile | AiAuthSource::GhKeyring | AiAuthSource::CursorPkce
@@ -109,9 +130,11 @@ impl SettingsView {
                 self.ai_identity_page_visible = true;
                 self.invalidate_ai_identity_cache();
             }
+            self.refresh_ai_auth_probe_cache();
             self.refresh_ai_identity_cache();
         } else {
             self.ai_identity_page_visible = false;
+            self.refresh_ai_auth_probe_cache();
         }
     }
 
@@ -126,7 +149,7 @@ impl SettingsView {
     ) -> Vec<AnyElement> {
         let mut rows: Vec<AnyElement> = Vec::new();
         let meta = widgets::telemetry::ai_provider_meta(wid);
-        let probe = widgets::telemetry::ai_auth_probe(wid);
+        let probe = self.cached_ai_auth_probe(wid);
         let is_testing = self.ai_testing.contains(wid);
 
         // Only a CLI/OAuth session can carry trustworthy local account identity. Env and
@@ -630,7 +653,7 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let mut rows: Vec<AnyElement> = Vec::new();
-        let probe = widgets::telemetry::ai_auth_probe(wid);
+        let probe = self.cached_ai_auth_probe(wid);
         let status_label = Self::ai_provider_status_label(&probe);
 
         let mut drawer_controls = div()

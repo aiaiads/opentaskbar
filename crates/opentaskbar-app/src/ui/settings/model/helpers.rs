@@ -846,6 +846,9 @@ pub struct SettingsView {
     /// provider id. It never contains credentials or tokens and is refreshed only on
     /// explicit UI events, not on every render.
     pub ai_identity_cache: HashMap<&'static str, widgets::telemetry::AiAccountIdentity>,
+    /// Local credential-source snapshot used by AI Settings rows. Probing may inspect
+    /// provider files and PATH, so render code must use this event-refreshed cache.
+    pub ai_auth_probe_cache: HashMap<&'static str, widgets::telemetry::AiAuthProbe>,
     /// Built-in provider ids whose cached identity must be reloaded on the next render.
     pub ai_identity_dirty: HashSet<&'static str>,
     /// True while the AI Accounts page is visible; entering it invalidates the cache once.

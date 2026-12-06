@@ -157,6 +157,10 @@ impl SettingsView {
             ai_testing: HashSet::new(),
             ai_revealed_emails: HashSet::new(),
             ai_identity_cache: HashMap::new(),
+            ai_auth_probe_cache: widgets::telemetry::AI_PROVIDERS
+                .iter()
+                .map(|meta| (meta.id, widgets::telemetry::ai_auth_probe(meta.id)))
+                .collect(),
             ai_identity_dirty: widgets::telemetry::AI_PROVIDERS
                 .iter()
                 .map(|meta| meta.id)
@@ -303,6 +307,7 @@ impl SettingsView {
         }
         // Returning from an external CLI/OAuth sign-in is the only reliable moment to
         // re-read local account identity without polling. Refresh once per activation.
+        self.invalidate_ai_auth_probe_cache();
         if self.page == SettingsPage::AiAccounts {
             self.invalidate_ai_identity_cache();
             cx.notify();
