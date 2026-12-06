@@ -1099,7 +1099,7 @@
     "DeveloperCountM": "{0} M",
     "DeveloperCountB": "{0} mil M",
     "WidgetCategoryDeveloper": "Desarrollo",
-    "WidgetDevGitHubActivity": "Actividad de GitHub",
+    "WidgetDevGitHubActivity": "Contribuciones de GitHub",
     "WidgetDevGitHubOverview": "Resumen de GitHub",
     "WidgetDevLeetCode": "Estadísticas de LeetCode",
     "DeveloperConfigure": "Configura este widget en Ajustes",
@@ -1588,7 +1588,7 @@
     "GitStatusShowChanges": "Mostrar cambios",
     "GitStatusShowChangesDescription": "Incluye el número de archivos modificados en el dock.",
     "GitStatusCommitSubject": "Mensaje del último commit",
-    "WidgetGitHubActivity": "Actividad de GitHub",
+    "WidgetGitHubActivity": "Repositorio de GitHub",
     "WidgetEmail": "Correo electrónico"
 ,
     "WidgetEmailDescription": "Muestra el recuento de mensajes sin leer de la bandeja de entrada de Outlook."

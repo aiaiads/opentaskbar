@@ -1099,7 +1099,7 @@
     "DeveloperCountM": "{0}M",
     "DeveloperCountB": "{0}B",
     "WidgetCategoryDeveloper": "开发者",
-    "WidgetDevGitHubActivity": "GitHub 活动",
+    "WidgetDevGitHubActivity": "GitHub 贡献",
     "WidgetDevGitHubOverview": "GitHub 概览",
     "WidgetDevLeetCode": "LeetCode 统计",
     "DeveloperConfigure": "在设置中配置此小组件",
@@ -1588,7 +1588,7 @@
     "GitStatusShowChanges": "显示更改",
     "GitStatusShowChangesDescription": "在 Dock 中显示已更改文件数。",
     "GitStatusCommitSubject": "上次提交说明",
-    "WidgetGitHubActivity": "GitHub 活动",
+    "WidgetGitHubActivity": "GitHub 仓库",
     "WidgetEmail": "电子邮件"
 ,
     "WidgetEmailDescription": "显示 Outlook 收件箱中的未读邮件数。"

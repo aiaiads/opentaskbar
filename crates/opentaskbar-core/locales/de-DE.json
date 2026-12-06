@@ -1099,7 +1099,7 @@
     "DeveloperCountM": "{0} Mio.",
     "DeveloperCountB": "{0} Mrd.",
     "WidgetCategoryDeveloper": "Entwicklung",
-    "WidgetDevGitHubActivity": "GitHub-Aktivität",
+    "WidgetDevGitHubActivity": "GitHub-Beiträge",
     "WidgetDevGitHubOverview": "GitHub-Übersicht",
     "WidgetDevLeetCode": "LeetCode-Statistik",
     "DeveloperConfigure": "Widget in den Einstellungen konfigurieren",
@@ -1588,7 +1588,7 @@
     "GitStatusShowChanges": "Änderungen anzeigen",
     "GitStatusShowChangesDescription": "Anzahl geänderter Dateien im Dock anzeigen.",
     "GitStatusCommitSubject": "Nachricht des letzten Commits",
-    "WidgetGitHubActivity": "GitHub-Aktivität",
+    "WidgetGitHubActivity": "GitHub-Repository",
     "WidgetEmail": "E-Mail"
 ,
     "WidgetEmailDescription": "Zeigt die Anzahl ungelesener Outlook-Nachrichten im Posteingang."

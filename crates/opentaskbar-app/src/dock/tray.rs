@@ -2310,8 +2310,8 @@ fn build_tray_flyout_spec(
         }
     } else {
         let note = match state {
-            TrayDiscoveryState::Loading => loc::t("AiUsageStatusLoading"),
-            TrayDiscoveryState::Failed => loc::t("AiUsageStatusUnavailable"),
+            TrayDiscoveryState::Loading => loc::t("QuickLoading"),
+            TrayDiscoveryState::Failed => loc::t("SystemDataUnavailable"),
             TrayDiscoveryState::Ready(_) => loc::t("TrayEmpty"),
         };
         blocks.push(FlyoutBlock::Note(note));

@@ -1099,7 +1099,7 @@
     "DeveloperCountM": "{0} mi",
     "DeveloperCountB": "{0} bi",
     "WidgetCategoryDeveloper": "Desenvolvimento",
-    "WidgetDevGitHubActivity": "Atividade do GitHub",
+    "WidgetDevGitHubActivity": "Contribuições do GitHub",
     "WidgetDevGitHubOverview": "Visão geral do GitHub",
     "WidgetDevLeetCode": "Estatísticas do LeetCode",
     "DeveloperConfigure": "Configure este widget nas configurações",
@@ -1588,7 +1588,7 @@
     "GitStatusShowChanges": "Mostrar alterações",
     "GitStatusShowChangesDescription": "Inclui a contagem de arquivos alterados no dock.",
     "GitStatusCommitSubject": "Mensagem do último commit",
-    "WidgetGitHubActivity": "Atividade do GitHub",
+    "WidgetGitHubActivity": "Repositório do GitHub",
     "WidgetEmail": "E-mail"
 ,
     "WidgetEmailDescription": "Mostra a quantidade de mensagens não lidas na caixa de entrada do Outlook."

@@ -1099,7 +1099,7 @@
     "DeveloperCountM": "{0}M",
     "DeveloperCountB": "{0}B",
     "WidgetCategoryDeveloper": "開発",
-    "WidgetDevGitHubActivity": "GitHub のアクティビティ",
+    "WidgetDevGitHubActivity": "GitHub コントリビューション",
     "WidgetDevGitHubOverview": "GitHub の概要",
     "WidgetDevLeetCode": "LeetCode の統計",
     "DeveloperConfigure": "設定でこのウィジェットを構成してください",
@@ -1588,7 +1588,7 @@
     "GitStatusShowChanges": "変更を表示",
     "GitStatusShowChangesDescription": "変更ファイル数をドックに表示します。",
     "GitStatusCommitSubject": "最新コミットのメッセージ",
-    "WidgetGitHubActivity": "GitHub アクティビティ",
+    "WidgetGitHubActivity": "GitHub リポジトリ",
     "WidgetEmail": "メール"
 ,
     "WidgetEmailDescription": "Outlook の受信トレイにある未読メッセージ数を表示します。"

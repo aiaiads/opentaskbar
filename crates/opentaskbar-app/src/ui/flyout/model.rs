@@ -290,17 +290,23 @@ pub fn wm_close_action(msg: u32, already_closing: bool) -> WmCloseAction {
 /// unknown events with `LiveOutcome::Close`; ticking them would dismiss them.
 #[must_use]
 pub fn live_tick_tag(tag: &str) -> bool {
-    matches!(
-        tag,
-        "clock"
-            | "stats"
-            | "focus"
-            | "stopwatch"
-            | "countdown"
-            | "netspeed"
-            | "media"
-            | "quicknotes"
-    )
+    tag.starts_with("aiusage_")
+        || matches!(
+            tag,
+            "clock"
+                | "stats"
+                | "focus"
+                | "stopwatch"
+                | "countdown"
+                | "netspeed"
+                | "media"
+                | "quicknotes"
+                | "stockmarket"
+                | "currency"
+                | "crypto"
+                | "gitstatus"
+                | "githubactivity"
+        )
 }
 
 /// A live tick must not repaint (or re-layout) a flyout that is already closing,

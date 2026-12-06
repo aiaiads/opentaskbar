@@ -1099,7 +1099,7 @@
     "DeveloperCountM": "{0} mln",
     "DeveloperCountB": "{0} mld",
     "WidgetCategoryDeveloper": "Programowanie",
-    "WidgetDevGitHubActivity": "Aktywność GitHub",
+    "WidgetDevGitHubActivity": "Wkład GitHub",
     "WidgetDevGitHubOverview": "Przegląd GitHub",
     "WidgetDevLeetCode": "Statystyki LeetCode",
     "DeveloperConfigure": "Skonfiguruj widżet w ustawieniach",
@@ -1588,7 +1588,7 @@
     "GitStatusShowChanges": "Pokaż zmiany",
     "GitStatusShowChangesDescription": "Wyświetlaj liczbę zmienionych plików w doku.",
     "GitStatusCommitSubject": "Opis ostatniego commita",
-    "WidgetGitHubActivity": "Aktywność GitHub",
+    "WidgetGitHubActivity": "Repozytorium GitHub",
     "WidgetEmail": "E-mail"
 ,
     "WidgetEmailDescription": "Pokazuje liczbę nieprzeczytanych wiadomości w skrzynce odbiorczej Outlook."

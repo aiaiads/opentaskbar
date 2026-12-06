@@ -18,8 +18,16 @@ fn hover_flyout_gate_accepts_legacy_casing_and_custom_ids() {
     assert!(widget_has_flyout_ci("clock"));
     assert!(widget_has_flyout_ci("Clock"));
     assert!(widget_has_flyout_ci("SystemStats"));
-    assert!(!widget_has_flyout_ci("AiUsageClaude"));
+    assert!(widget_has_hover_flyout_ci("Clock"));
+    assert!(widget_has_hover_flyout_ci("SystemStats"));
+    // AI widgets expose direct-click and Dynamic Island full flyouts,
+    // but must not auto-open on dock hover.
+    assert!(widget_has_flyout_ci("AiUsageClaude"));
+    assert!(!widget_has_hover_flyout_ci("AiUsageClaude"));
+    assert!(!widget_has_flyout_ci("screenshot"));
+    assert!(!widget_has_hover_flyout_ci("screenshot"));
     assert!(!widget_has_flyout_ci("no_such_widget"));
+    assert!(!widget_has_hover_flyout_ci("no_such_widget"));
 }
 
 #[test]

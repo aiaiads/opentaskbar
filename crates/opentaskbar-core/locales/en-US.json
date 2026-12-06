@@ -1099,7 +1099,7 @@
     "DeveloperCountM": "{0}M",
     "DeveloperCountB": "{0}B",
     "WidgetCategoryDeveloper": "Developer",
-    "WidgetDevGitHubActivity": "GitHub Activity",
+    "WidgetDevGitHubActivity": "GitHub Contributions",
     "WidgetDevGitHubOverview": "GitHub Overview",
     "WidgetDevLeetCode": "LeetCode Stats",
     "DeveloperConfigure": "Configure this widget in Settings",
@@ -1588,7 +1588,7 @@
     "GitStatusShowChanges": "Show changes",
     "GitStatusShowChangesDescription": "Include the changed file count in the dock.",
     "GitStatusCommitSubject": "Last commit message",
-    "WidgetGitHubActivity": "GitHub Activity",
+    "WidgetGitHubActivity": "GitHub Repository",
     "WidgetEmail": "Email"
 ,
     "WidgetEmailDescription": "Shows the unread count for the Outlook Inbox."

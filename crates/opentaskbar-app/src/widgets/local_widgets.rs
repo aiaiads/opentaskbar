@@ -543,14 +543,19 @@ pub(crate) fn clipboard_history_spec(
             min: 0.0,
             max: 0.0,
         });
+        let has_entries = !entries.is_empty();
         let filtered = entries
             .into_iter()
             .filter(|entry| clipboard_entry_matches(entry, &view.search))
             .take(12)
             .collect::<Vec<_>>();
         if filtered.is_empty() {
-            blocks.push(FlyoutBlock::Note(loc::t("DetailClipboardNoHistory")));
-            blocks.push(FlyoutBlock::Paragraph(loc::t("DetailClipboardCopyHint")));
+            if has_entries && !view.search.trim().is_empty() {
+                blocks.push(FlyoutBlock::Note(loc::t("SearchNoResults")));
+            } else {
+                blocks.push(FlyoutBlock::Note(loc::t("DetailClipboardNoHistory")));
+                blocks.push(FlyoutBlock::Paragraph(loc::t("DetailClipboardCopyHint")));
+            }
         } else {
             for (index, entry) in filtered.iter().enumerate() {
                 let (title, icon) = match &entry.content {
@@ -575,12 +580,14 @@ pub(crate) fn clipboard_history_spec(
                 });
             }
         }
-        blocks.push(FlyoutBlock::Separator);
-        blocks.push(FlyoutBlock::ButtonBar(vec![(
-            CLIPBOARD_CLEAR_ID,
-            loc::t("ClipboardClear"),
-            false,
-        )]));
+        if has_entries {
+            blocks.push(FlyoutBlock::Separator);
+            blocks.push(FlyoutBlock::ButtonBar(vec![(
+                CLIPBOARD_CLEAR_ID,
+                loc::t("ClipboardClear"),
+                false,
+            )]));
+        }
     }
     if let Some(message) = view.message_key {
         blocks.push(FlyoutBlock::Note(loc::t(message)));

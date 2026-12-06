@@ -62,7 +62,7 @@ impl WidgetRuntime {
             })
             .collect::<Vec<_>>();
         if candles.is_empty() {
-            blocks.push(FlyoutBlock::Note(loc::t("CryptoUnavailable")));
+            blocks.push(FlyoutBlock::Note(loc::t(display.status_key)));
         } else {
             blocks.push(FlyoutBlock::CandlestickChart {
                 label: loc::t("CryptoHistory"),
@@ -616,23 +616,38 @@ impl WidgetRuntime {
             },
         ];
         if let Some(input) = picker {
-            let (devices, base, glyph, active, position) = if input {
-                (audio_input_devices(), 300, "\u{E720}", &in_name, 2)
+            let (devices, base, glyph, active, heading_key) = if input {
+                (
+                    audio_input_devices(),
+                    300,
+                    "\u{E720}",
+                    &in_name,
+                    "AudioInputDevices",
+                )
             } else {
-                (audio_output_devices(), 200, "\u{E7F5}", &out_name, 1)
+                (
+                    audio_output_devices(),
+                    200,
+                    "\u{E7F5}",
+                    &out_name,
+                    "AudioOutputDevices",
+                )
             };
-            let choices =
-                devices
-                    .iter()
-                    .take(100)
-                    .enumerate()
-                    .map(|(i, (_, name))| FlyoutBlock::BadgeRow {
-                        id: base + i as u32,
-                        code: glyph.to_owned(),
-                        title: name.clone(),
-                        active: name.eq_ignore_ascii_case(active),
-                    });
-            blocks.splice(position..position, choices);
+            // Place the picker below both main Output/Input sliders so opening it
+            // never shifts the primary volume controls out from under the cursor.
+            blocks.push(FlyoutBlock::Separator);
+            blocks.push(FlyoutBlock::StatRow {
+                label: loc::t(heading_key),
+                value: String::new(),
+            });
+            blocks.extend(devices.iter().take(100).enumerate().map(|(i, (_, name))| {
+                FlyoutBlock::BadgeRow {
+                    id: base + i as u32,
+                    code: glyph.to_owned(),
+                    title: name.clone(),
+                    active: name.eq_ignore_ascii_case(active),
+                }
+            }));
         }
         // Per-app rows are deduplicated in `diagnostics` and rendered as compact cards with real
         // process icons under a single section header.

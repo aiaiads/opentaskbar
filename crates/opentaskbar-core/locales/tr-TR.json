@@ -1099,7 +1099,7 @@
     "DeveloperCountM": "{0} Mn",
     "DeveloperCountB": "{0} Mr",
     "WidgetCategoryDeveloper": "Geliştirici",
-    "WidgetDevGitHubActivity": "GitHub Etkinliği",
+    "WidgetDevGitHubActivity": "GitHub Katkıları",
     "WidgetDevGitHubOverview": "GitHub Genel Bakış",
     "WidgetDevLeetCode": "LeetCode İstatistikleri",
     "DeveloperConfigure": "Bu bileşeni Ayarlar’da yapılandırın",
@@ -1588,7 +1588,7 @@
     "GitStatusShowChanges": "Değişiklikleri göster",
     "GitStatusShowChangesDescription": "Değişen dosya sayısını dock’ta gösterir.",
     "GitStatusCommitSubject": "Son commit mesajı",
-    "WidgetGitHubActivity": "GitHub etkinliği",
+    "WidgetGitHubActivity": "GitHub Deposu",
     "WidgetEmail": "E-posta"
 ,
     "WidgetEmailDescription": "Outlook Gelen Kutusu içindeki okunmamış ileti sayısını gösterir."

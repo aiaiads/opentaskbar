@@ -113,11 +113,17 @@ fn flyout_gate_covers_every_flyout_widget() {
         assert_eq!(widget_has_flyout(&w.id.to_uppercase()), expected);
     }
     assert!(!widget_has_flyout("media"));
+    assert!(!widget_has_flyout("screenshot"));
     assert!(widget_has_flyout("keyboard"));
     for ai in telemetry::AI_PROVIDERS {
         assert!(
-            !widget_has_flyout(ai.id),
-            "{} should not have a flyout",
+            widget_has_flyout(ai.id),
+            "{} should expose a direct-click / island flyout",
+            ai.id
+        );
+        assert!(
+            !widget_has_hover_flyout(ai.id),
+            "{} must not auto-open on hover",
             ai.id
         );
     }

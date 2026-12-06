@@ -16,13 +16,13 @@ fn tray_flyout_distinguishes_loading_unavailable_and_empty_results() {
     let loading = build_tray_flyout_spec(None, &TrayDiscoveryState::Loading, &pins);
     assert!(loading.blocks.iter().any(|block| matches!(
         block,
-        FlyoutBlock::Note(text) if text == &loc::t("AiUsageStatusLoading")
+        FlyoutBlock::Note(text) if text == &loc::t("QuickLoading")
     )));
 
     let unavailable = build_tray_flyout_spec(None, &TrayDiscoveryState::Failed, &pins);
     assert!(unavailable.blocks.iter().any(|block| matches!(
         block,
-        FlyoutBlock::Note(text) if text == &loc::t("AiUsageStatusUnavailable")
+        FlyoutBlock::Note(text) if text == &loc::t("SystemDataUnavailable")
     )));
 
     let empty = TrayFlyoutSnapshot {

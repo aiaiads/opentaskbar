@@ -1099,7 +1099,7 @@
     "DeveloperCountM": "{0}M",
     "DeveloperCountB": "{0}B",
     "WidgetCategoryDeveloper": "Ontwikkeling",
-    "WidgetDevGitHubActivity": "GitHub-activiteit",
+    "WidgetDevGitHubActivity": "GitHub-bijdragen",
     "WidgetDevGitHubOverview": "GitHub-overzicht",
     "WidgetDevLeetCode": "LeetCode-statistieken",
     "DeveloperConfigure": "Configureer deze widget in Instellingen",
@@ -1588,7 +1588,7 @@
     "GitStatusShowChanges": "Wijzigingen tonen",
     "GitStatusShowChangesDescription": "Toon het aantal gewijzigde bestanden in het dock.",
     "GitStatusCommitSubject": "Bericht van de laatste commit",
-    "WidgetGitHubActivity": "GitHub-activiteit",
+    "WidgetGitHubActivity": "GitHub-repository",
     "WidgetEmail": "E-mail"
 ,
     "WidgetEmailDescription": "Toont het aantal ongelezen berichten in het Postvak IN van Outlook."

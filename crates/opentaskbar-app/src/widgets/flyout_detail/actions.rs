@@ -438,25 +438,39 @@ impl WidgetRuntime {
         // Full `AiUsageWidget.BuildFlyout` — spend / breakdown / reset / plan chip /
         // severity dot / refresh. Full detail is read from the shared AI fetch cache.
         if let Some(ai) = telemetry::ai_provider_meta(id) {
-            let snap = self
-                .ai_usage
-                .lock()
-                .ok()
-                .and_then(|g| g.providers.get(ai.id).cloned())
-                .unwrap_or_default();
-            // Kick off a full fetch when there is no cached payload yet; the returned flyout uses
-            // the cache as soon as the background fetch lands (no `AiFullDetail::default()`).
+            // Kick off a full fetch when there is no cached payload yet; the live flyout
+            // updates as soon as the background fetch lands (no `AiFullDetail::default()`).
             if self.ai_full_detail(ai.id).is_none() {
                 self.refresh_ai_full(ai.id);
             }
-            let detail = self.ai_flyout_detail(ai.id, &snap);
-            let spec = ai_flyout::build_ai_flyout(ai.id, &snap, &detail, settings, is_dark);
-            match show_primary(spec) {
-                Some(1) => pins::launch(ai.dashboard_url.to_owned()),
-                Some(2) => telemetry::refresh_ai_provider(&self.ai_usage, ai.id, true),
-                Some(3) => self.refresh_ai_full(ai.id),
-                _ => {}
-            }
+            let build_ai_spec = |runtime: &WidgetRuntime, cfg: &DockSettings| {
+                let snap = runtime
+                    .ai_usage
+                    .lock()
+                    .ok()
+                    .and_then(|g| g.providers.get(ai.id).cloned())
+                    .unwrap_or_default();
+                let detail = runtime.ai_flyout_detail(ai.id, &snap);
+                ai_flyout::build_ai_flyout(ai.id, &snap, &detail, cfg, is_dark)
+            };
+            let init = build_ai_spec(self, settings);
+            show_live!(ai.id, init, |event| match event {
+                LiveEvent::Click(1) => {
+                    pins::launch(ai.dashboard_url.to_owned());
+                    LiveOutcome::Close
+                }
+                LiveEvent::Click(2) => {
+                    telemetry::refresh_ai_provider(&self.ai_usage, ai.id, true);
+                    LiveOutcome::Update(build_ai_spec(self, settings))
+                }
+                LiveEvent::Click(3) => {
+                    self.refresh_ai_full(ai.id);
+                    LiveOutcome::Update(build_ai_spec(self, settings))
+                }
+                LiveEvent::Update => LiveOutcome::Update(build_ai_spec(self, settings)),
+                _ => LiveOutcome::Close,
+            });
+            return false;
         }
 
         match id {
@@ -1575,31 +1589,59 @@ impl WidgetRuntime {
                 }
             }
             "currency" => {
-                let display = currency_flyout_display_from_shared(&self.currency, settings);
-                let spec = Self::currency_spec(&display, is_dark);
-                if show_primary(spec) == Some(1) {
-                    telemetry::refresh_currency(
-                        &self.currency,
-                        &settings.currency_base(),
-                        &settings.currency_quote(),
-                        settings.currency_refresh_minutes(),
-                        true,
-                    );
-                }
+                let init = Self::currency_spec(
+                    &currency_flyout_display_from_shared(&self.currency, settings),
+                    is_dark,
+                );
+                let cache = Arc::clone(&self.currency);
+                show_live!("currency", init, |event| match event {
+                    LiveEvent::Click(1) => {
+                        telemetry::refresh_currency(
+                            &cache,
+                            &settings.currency_base(),
+                            &settings.currency_quote(),
+                            settings.currency_refresh_minutes(),
+                            true,
+                        );
+                        LiveOutcome::Update(Self::currency_spec(
+                            &currency_flyout_display_from_shared(&cache, settings),
+                            is_dark,
+                        ))
+                    }
+                    LiveEvent::Update => LiveOutcome::Update(Self::currency_spec(
+                        &currency_flyout_display_from_shared(&cache, settings),
+                        is_dark,
+                    )),
+                    _ => LiveOutcome::Close,
+                });
             }
             "crypto" => {
-                let display = crypto_flyout_display_from_shared(&self.crypto, settings);
-                let spec = Self::crypto_spec(&display, is_dark);
-                if show_primary(spec) == Some(1) {
-                    telemetry::refresh_crypto(
-                        &self.crypto,
-                        &settings.crypto_watchlist(),
-                        &settings.crypto_quote(),
-                        settings.crypto_refresh_minutes(),
-                        settings.crypto_period_hours(),
-                        true,
-                    );
-                }
+                let init = Self::crypto_spec(
+                    &crypto_flyout_display_from_shared(&self.crypto, settings),
+                    is_dark,
+                );
+                let cache = Arc::clone(&self.crypto);
+                show_live!("crypto", init, |event| match event {
+                    LiveEvent::Click(1) => {
+                        telemetry::refresh_crypto(
+                            &cache,
+                            &settings.crypto_watchlist(),
+                            &settings.crypto_quote(),
+                            settings.crypto_refresh_minutes(),
+                            settings.crypto_period_hours(),
+                            true,
+                        );
+                        LiveOutcome::Update(Self::crypto_spec(
+                            &crypto_flyout_display_from_shared(&cache, settings),
+                            is_dark,
+                        ))
+                    }
+                    LiveEvent::Update => LiveOutcome::Update(Self::crypto_spec(
+                        &crypto_flyout_display_from_shared(&cache, settings),
+                        is_dark,
+                    )),
+                    _ => LiveOutcome::Close,
+                });
             }
             "stockmarket" => {
                 let display = stock_market_flyout_display_from_shared(&self.stock_market, settings);
@@ -2709,7 +2751,8 @@ impl WidgetRuntime {
                 return false;
             }
             "quicksettings" => {
-                let build_qs_spec = |runtime: &Self, _settings: &DockSettings| {
+                let build_qs_spec =
+                    |runtime: &Self, _settings: &DockSettings, output_picker_open: bool| {
                     let mic_muted = telemetry::get_mic_state().is_some_and(|(_, muted)| muted);
                     let (out_vol, out_muted) = get_audio_state();
                     let out_name = telemetry::default_audio_device_name(false)
@@ -2748,7 +2791,7 @@ impl WidgetRuntime {
                         },
                     ];
                     let devices = audio_output_devices();
-                    if devices.len() > 1 {
+                    if output_picker_open && devices.len() > 1 {
                         blocks.push(FlyoutBlock::StatRow {
                             label: loc::t("AudioOutputDevices"),
                             value: String::new(),
@@ -2770,56 +2813,77 @@ impl WidgetRuntime {
                         blocks,
                     }
                 };
-                let init = build_qs_spec(self, settings);
-                show_live!("quicksettings", init, |ev| match ev {
-                    LiveEvent::Click(1) => {
-                        toggle_audio_mute();
-                        LiveOutcome::Update(build_qs_spec(self, settings))
-                    }
-                    LiveEvent::Slider { id: 2, ratio } => {
-                        set_audio_volume((ratio * 100.0).round() as u32);
-                        LiveOutcome::Update(build_qs_spec(self, settings))
-                    }
-                    LiveEvent::Click(id @ 200..=299) => {
-                        let devices = audio_output_devices();
-                        if let Some((device_id, _)) = devices.get((id - 200) as usize) {
-                            crate::platform::core_audio::set_default_device(device_id);
+                let mut output_picker_open = false;
+                let init = build_qs_spec(self, settings, output_picker_open);
+                let qs_options = options.with_wheel_slider(2, 0.05);
+                flyout::show_flyout_live_with_options(
+                    "quicksettings",
+                    owner_hwnd,
+                    is_dark,
+                    anchor_x,
+                    anchor_y,
+                    init,
+                    border,
+                    qs_options,
+                    |ev| match ev {
+                        LiveEvent::Click(1) => {
+                            toggle_audio_mute();
+                            LiveOutcome::Update(build_qs_spec(self, settings, output_picker_open))
                         }
-                        LiveOutcome::Update(build_qs_spec(self, settings))
-                    }
-                    LiveEvent::SliderEnd { id: 2 } => {
-                        play_volume_feedback();
-                        LiveOutcome::Update(build_qs_spec(self, settings))
-                    }
-                    LiveEvent::Wheel { id: 2, step, delta } => {
-                        let (volume, _) = get_audio_state();
-                        if let Some(next) =
-                            crate::ui::flyout::wheel_next_ratio(volume as f32 / 100.0, step, delta)
-                        {
-                            set_audio_volume((next * 100.0).round() as u32);
+                        LiveEvent::Click(6) => {
+                            if audio_output_devices().len() > 1 {
+                                output_picker_open = !output_picker_open;
+                            }
+                            LiveOutcome::Update(build_qs_spec(self, settings, output_picker_open))
                         }
-                        LiveOutcome::Update(build_qs_spec(self, settings))
-                    }
-                    LiveEvent::Click(102) => {
-                        if telemetry::toggle_night_light() {
-                            self.night_light_on =
-                                telemetry::read_night_light().unwrap_or(!self.night_light_on);
-                            self.last_night_light_check = Some(Instant::now());
-                        } else {
-                            pins::launch("ms-settings:nightlight".to_owned());
+                        LiveEvent::Slider { id: 2, ratio } => {
+                            set_audio_volume((ratio * 100.0).round() as u32);
+                            LiveOutcome::Update(build_qs_spec(self, settings, output_picker_open))
                         }
-                        LiveOutcome::Update(build_qs_spec(self, settings))
-                    }
-                    LiveEvent::Click(120) => {
-                        telemetry::toggle_mic_mute();
-                        LiveOutcome::Update(build_qs_spec(self, settings))
-                    }
-                    LiveEvent::Click(id @ 100..=116) => {
-                        pins::launch(shortcut_uri(id).to_owned());
-                        LiveOutcome::Close
-                    }
-                    _ => LiveOutcome::Close,
-                });
+                        LiveEvent::Click(id @ 200..=299) => {
+                            let devices = audio_output_devices();
+                            if let Some((device_id, _)) = devices.get((id - 200) as usize) {
+                                crate::platform::core_audio::set_default_device(device_id);
+                            }
+                            output_picker_open = false;
+                            LiveOutcome::Update(build_qs_spec(self, settings, output_picker_open))
+                        }
+                        LiveEvent::SliderEnd { id: 2 } => {
+                            play_volume_feedback();
+                            LiveOutcome::Update(build_qs_spec(self, settings, output_picker_open))
+                        }
+                        LiveEvent::Wheel { id: 2, step, delta } => {
+                            let (volume, _) = get_audio_state();
+                            if let Some(next) = crate::ui::flyout::wheel_next_ratio(
+                                volume as f32 / 100.0,
+                                step,
+                                delta,
+                            ) {
+                                set_audio_volume((next * 100.0).round() as u32);
+                            }
+                            LiveOutcome::Update(build_qs_spec(self, settings, output_picker_open))
+                        }
+                        LiveEvent::Click(102) => {
+                            if telemetry::toggle_night_light() {
+                                self.night_light_on =
+                                    telemetry::read_night_light().unwrap_or(!self.night_light_on);
+                                self.last_night_light_check = Some(Instant::now());
+                            } else {
+                                pins::launch("ms-settings:nightlight".to_owned());
+                            }
+                            LiveOutcome::Update(build_qs_spec(self, settings, output_picker_open))
+                        }
+                        LiveEvent::Click(120) => {
+                            telemetry::toggle_mic_mute();
+                            LiveOutcome::Update(build_qs_spec(self, settings, output_picker_open))
+                        }
+                        LiveEvent::Click(id @ 100..=116) => {
+                            pins::launch(shortcut_uri(id).to_owned());
+                            LiveOutcome::Close
+                        }
+                        _ => LiveOutcome::Close,
+                    },
+                );
                 return false;
             }
             "stacks" => {

@@ -323,7 +323,7 @@ pub const BUILTINS: &[WidgetDescriptor] = &[
         "WidgetAiUsageClaude",
         "AI Quotas",
         168.0,
-        false,
+        true,
         true,
         HardwareNeed::None,
         ShrinkPriority::Normal,
@@ -334,7 +334,7 @@ pub const BUILTINS: &[WidgetDescriptor] = &[
         "WidgetAiUsageCodex",
         "AI Quotas",
         168.0,
-        false,
+        true,
         true,
         HardwareNeed::None,
         ShrinkPriority::Normal,
@@ -345,7 +345,7 @@ pub const BUILTINS: &[WidgetDescriptor] = &[
         "WidgetAiUsageOpenCode",
         "AI Quotas",
         216.0,
-        false,
+        true,
         true,
         HardwareNeed::None,
         ShrinkPriority::Normal,
@@ -356,7 +356,7 @@ pub const BUILTINS: &[WidgetDescriptor] = &[
         "WidgetAiUsageCopilot",
         "AI Quotas",
         152.0,
-        false,
+        true,
         true,
         HardwareNeed::None,
         ShrinkPriority::Normal,
@@ -367,7 +367,7 @@ pub const BUILTINS: &[WidgetDescriptor] = &[
         "WidgetAiUsageDeepSeek",
         "AI Quotas",
         128.0,
-        false,
+        true,
         true,
         HardwareNeed::None,
         ShrinkPriority::Normal,
@@ -378,7 +378,7 @@ pub const BUILTINS: &[WidgetDescriptor] = &[
         "WidgetAiUsageOllama",
         "AI Quotas",
         128.0,
-        false,
+        true,
         true,
         HardwareNeed::None,
         ShrinkPriority::Normal,
@@ -389,7 +389,7 @@ pub const BUILTINS: &[WidgetDescriptor] = &[
         "WidgetAiUsageKimi",
         "AI Quotas",
         128.0,
-        false,
+        true,
         true,
         HardwareNeed::None,
         ShrinkPriority::Normal,
@@ -400,7 +400,7 @@ pub const BUILTINS: &[WidgetDescriptor] = &[
         "WidgetAiUsageOpenRouter",
         "AI Quotas",
         128.0,
-        false,
+        true,
         true,
         HardwareNeed::None,
         ShrinkPriority::Normal,
@@ -411,7 +411,7 @@ pub const BUILTINS: &[WidgetDescriptor] = &[
         "WidgetAiUsageCursor",
         "AI Quotas",
         152.0,
-        false,
+        true,
         true,
         HardwareNeed::None,
         ShrinkPriority::Normal,
@@ -462,7 +462,7 @@ pub const BUILTINS: &[WidgetDescriptor] = &[
     ),
     catalog_wd(
         "dev_github_activity",
-        "GitHub Activity",
+        "GitHub Contributions",
         "WidgetDevGitHubActivity",
         "Developer",
         136.0,
@@ -550,17 +550,7 @@ pub const BUILTINS: &[WidgetDescriptor] = &[
         HardwareNeed::None,
         ShrinkPriority::Normal,
     ),
-    catalog_wd(
-        "screenshot",
-        "Screenshot",
-        "WidgetScreenshot",
-        "Productivity",
-        84.0,
-        true,
-        true,
-        HardwareNeed::None,
-        ShrinkPriority::Normal,
-    ),
+    super::widget_screenshot::SCREENSHOT_WIDGET_DESC,
     catalog_wd(
         "quicknotes",
         "Quick Notes",
@@ -652,7 +642,7 @@ pub const BUILTINS: &[WidgetDescriptor] = &[
     ),
     catalog_wd(
         "githubactivity",
-        "GitHub Activity",
+        "GitHub Repository",
         "WidgetGitHubActivity",
         "Developer",
         176.0,
@@ -828,8 +818,8 @@ pub fn widget_name(id: &str) -> String {
     descriptor_for(id).map_or_else(|| id.to_owned(), |w| loc::t(w.name_key))
 }
 
-/// Single source of truth for widgets that open a popup flyout. Used by the
-/// dock hover coordinator and direct-click dispatch.
+/// Single source of truth for widgets that open a popup flyout via direct
+/// click or Dynamic Island full-flyout dispatch.
 pub fn widget_has_flyout(id: &str) -> bool {
     // The Media chip is intentionally flyout-free: clicks on its body are handled
     // directly (transport controls / play-pause), never open a popup. The descriptor
@@ -840,6 +830,19 @@ pub fn widget_has_flyout(id: &str) -> bool {
     // Custom widgets always expose a flyout (see `custom_widgets::descriptor_for`), even
     // before the first folder scan has produced a descriptor.
     super::custom_widgets::is_custom(id) || descriptor_for(id).is_some_and(|w| w.has_flyout)
+}
+
+/// True when hovering the dock chip may automatically open a popup flyout.
+///
+/// AI quota widgets open their detail flyout on direct click (respecting
+/// Claude's app-launch preference) and from Dynamic Island, but must not
+/// auto-pop on hover because hover expands compact AI chips inline.
+pub fn widget_has_hover_flyout(id: &str) -> bool {
+    if !widget_has_flyout(id) {
+        return false;
+    }
+    let canonical = canonical_widget_id(id);
+    super::telemetry::ai_provider_meta(canonical).is_none()
 }
 
 /// Widgets currently rendered on the dock. Reads the effective enabled state

@@ -1099,7 +1099,7 @@
     "DeveloperCountM": "{0} млн",
     "DeveloperCountB": "{0} млрд",
     "WidgetCategoryDeveloper": "Розробка",
-    "WidgetDevGitHubActivity": "Активність GitHub",
+    "WidgetDevGitHubActivity": "Внески GitHub",
     "WidgetDevGitHubOverview": "Огляд GitHub",
     "WidgetDevLeetCode": "Статистика LeetCode",
     "DeveloperConfigure": "Налаштуйте цей віджет у параметрах",
@@ -1588,7 +1588,7 @@
     "GitStatusShowChanges": "Показувати зміни",
     "GitStatusShowChangesDescription": "Показувати кількість змінених файлів у доці.",
     "GitStatusCommitSubject": "Повідомлення останнього коміту",
-    "WidgetGitHubActivity": "Активність GitHub",
+    "WidgetGitHubActivity": "Репозиторій GitHub",
     "WidgetEmail": "Електронна пошта"
 ,
     "WidgetEmailDescription": "Показує кількість непрочитаних повідомлень у папці «Вхідні» Outlook."

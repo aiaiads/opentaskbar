@@ -463,14 +463,15 @@ fn island_flyout_dispatch_matches_the_registry_for_all_builtins() {
         "SystemStats",
         "QuickSettings",
         "KeyboardLayout",
+        "aiusage_claude",
+        "AiUsageClaude",
         "custom:demo",
         "Custom:Other",
     ] {
         assert!(has_real_widget_flyout(id), "{id} must open its flyout");
     }
     for id in [
-        "aiusage_claude",
-        "AiUsageClaude",
+        "screenshot",
         "media",
         "Media",
         "bluetoothbattery",
@@ -478,7 +479,7 @@ fn island_flyout_dispatch_matches_the_registry_for_all_builtins() {
     ] {
         assert!(
             !has_real_widget_flyout(id),
-            "{id} must not open a flyout after inline-only update"
+            "{id} must not expose a full flyout"
         );
     }
     assert!(!has_real_widget_flyout(""));

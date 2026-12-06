@@ -2081,10 +2081,15 @@ impl DockState {
             }
         }
         let mut row_ids = StackRowIds::new();
+        let mut unreadable = false;
+        let initial_state = match current_entries.as_deref() {
+            Some(list) => StackEntriesState::Ready(list),
+            None => StackEntriesState::Loading,
+        };
         let initial_spec = build_stack_flyout_spec(
             &label,
             &path,
-            current_entries.as_deref(),
+            initial_state,
             &resolved_icons,
             &mut row_ids,
         );
@@ -2110,7 +2115,7 @@ impl DockState {
                 let entries = if needs_scan {
                     let scanned =
                         read_stack_entries_bounded(&worker_path, layout::STACK_FLYOUT_MAX_ITEMS);
-                    let (ordered, snap_result) = match scanned {
+                    let (ordered, snap_result, scanned_ok) = match scanned {
                         Some((ordered, total_count)) => {
                             let res = FolderSnapshotResult {
                                 key: worker_key,
@@ -2119,7 +2124,7 @@ impl DockState {
                                 total_count,
                                 refreshed_at: Instant::now(),
                             };
-                            (ordered, res)
+                            (ordered, res, true)
                         }
                         None => (
                             Vec::new(),
@@ -2130,6 +2135,7 @@ impl DockState {
                                 total_count: 0,
                                 refreshed_at: Instant::now(),
                             },
+                            false,
                         ),
                     };
                     if let Ok(mut queue) = pending_snaps.lock() {
@@ -2139,7 +2145,8 @@ impl DockState {
                         let _ = PostMessageW(dock_hwnd as HWND, WM_APP_FOLDER_SNAPSHOT, 0, 0);
                     }
                     if !worker_handle.is_closed() {
-                        let _ = tx.send(StackHydrationMsg::Snapshot(ordered.clone()));
+                        let payload = scanned_ok.then(|| ordered.clone());
+                        let _ = tx.send(StackHydrationMsg::Snapshot(payload));
                         worker_handle.notify();
                     }
                     ordered
@@ -2198,8 +2205,14 @@ impl DockState {
                         let mut changed = false;
                         while let Ok(msg) = rx.try_recv() {
                             match msg {
-                                StackHydrationMsg::Snapshot(entries) => {
+                                StackHydrationMsg::Snapshot(Some(entries)) => {
                                     current_entries = Some(entries);
+                                    unreadable = false;
+                                    changed = true;
+                                }
+                                StackHydrationMsg::Snapshot(None) => {
+                                    current_entries = None;
+                                    unreadable = true;
                                     changed = true;
                                 }
                                 StackHydrationMsg::Icons(batch) => {
@@ -2211,10 +2224,17 @@ impl DockState {
                             }
                         }
                         if changed {
+                            let state = if unreadable {
+                                StackEntriesState::Unreadable
+                            } else if let Some(list) = current_entries.as_deref() {
+                                StackEntriesState::Ready(list)
+                            } else {
+                                StackEntriesState::Loading
+                            };
                             last_spec = build_stack_flyout_spec(
                                 &label,
                                 &path,
-                                current_entries.as_deref(),
+                                state,
                                 &resolved_icons,
                                 &mut row_ids,
                             );
@@ -2375,7 +2395,7 @@ impl DockState {
             self.cancel_widget_hover();
             return;
         };
-        if !widget_has_flyout_ci(id) {
+        if !widget_has_hover_flyout_ci(id) {
             self.cancel_widget_hover();
             return;
         }
@@ -2443,7 +2463,7 @@ impl DockState {
         let Some(id) = self.widget_runtime.hover.expanded_id().map(str::to_owned) else {
             return;
         };
-        if !widget_has_flyout_ci(&id) {
+        if !widget_has_hover_flyout_ci(&id) {
             return;
         }
         if let (Some(rect), Some(cursor)) = (self.widget_phys_rect(&id), self.screen_cursor())

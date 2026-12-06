@@ -1099,7 +1099,7 @@
     "DeveloperCountM": "{0}M",
     "DeveloperCountB": "{0}B",
     "WidgetCategoryDeveloper": "개발",
-    "WidgetDevGitHubActivity": "GitHub 활동",
+    "WidgetDevGitHubActivity": "GitHub 기여도",
     "WidgetDevGitHubOverview": "GitHub 개요",
     "WidgetDevLeetCode": "LeetCode 통계",
     "DeveloperConfigure": "설정에서 이 위젯을 구성하세요",
@@ -1588,7 +1588,7 @@
     "GitStatusShowChanges": "변경 사항 표시",
     "GitStatusShowChangesDescription": "변경된 파일 수를 도크에 표시합니다.",
     "GitStatusCommitSubject": "마지막 커밋 메시지",
-    "WidgetGitHubActivity": "GitHub 활동",
+    "WidgetGitHubActivity": "GitHub 저장소",
     "WidgetEmail": "이메일"
 ,
     "WidgetEmailDescription": "Outlook 받은 편지함의 읽지 않은 메시지 수를 표시합니다."
