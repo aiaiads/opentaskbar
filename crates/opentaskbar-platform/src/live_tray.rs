@@ -27,7 +27,10 @@ use crate::tray_host;
 #[cfg(not(feature = "store"))]
 mod spy;
 #[cfg(not(feature = "store"))]
-pub use spy::{is_running, snapshot, start, stop, taskbar_generation};
+pub use spy::{
+    ReassertBudget, is_reassert_trigger, is_running, snapshot, spy_needs_raise, start, stop,
+    taskbar_generation,
+};
 
 /// Store builds never observe `Shell_NotifyIcon` traffic, so there is no live
 /// registration table: callers fall back to `NotifyIconSettings` rows and the
