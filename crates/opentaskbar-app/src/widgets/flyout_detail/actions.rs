@@ -1129,6 +1129,7 @@ impl WidgetRuntime {
                         media_ext::cycle_media_session();
                         telemetry::schedule_fast_media_refresh(&self.media_session);
                         telemetry::refresh_media_session(&self.media_session, true);
+                        refresh_chip(&self.chip_spec("media", settings, is_dark));
                         LiveOutcome::Update(build(self, settings))
                     }
                     LiveEvent::Click(6) => {
@@ -1142,10 +1143,14 @@ impl WidgetRuntime {
                         let idx = (id - 200) as usize;
                         if let Some(source_id) = rendered_smtc_ids.borrow().get(idx).cloned() {
                             self.cancel_media_drag();
+                            // Show the picked player's listed track before SMTC answers.
+                            telemetry::preview_media_source(&self.media_session, &source_id);
                             media_ext::select_media_source_id(Some(source_id));
                             telemetry::refresh_media_session(&self.media_session, true);
                             telemetry::schedule_fast_media_refresh(&self.media_session);
                         }
+                        // The dock waits while this flyout runs: repaint its chip here.
+                        refresh_chip(&self.chip_spec("media", settings, is_dark));
                         LiveOutcome::Update(build(self, settings))
                     }
                     LiveEvent::Click(60) => {
@@ -1233,6 +1238,9 @@ impl WidgetRuntime {
                         }
                         // Clear a drag whose track/session went away (no seek is sent).
                         self.clear_stale_media_drag();
+                        // Source switches, track changes and play/pause also show on the
+                        // dock chip, which cannot repaint itself while this flyout runs.
+                        refresh_chip(&self.chip_spec("media", settings, is_dark));
                         LiveOutcome::Update(build(self, settings))
                     }
                     _ => LiveOutcome::Close,
