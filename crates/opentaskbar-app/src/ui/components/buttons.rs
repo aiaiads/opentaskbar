@@ -633,6 +633,15 @@ fn stepper_shell(
     minus: impl IntoElement,
     plus: impl IntoElement,
 ) -> Div {
+    stepper_shell_content(theme, div().child(value_text.into()), minus, plus)
+}
+
+fn stepper_shell_content(
+    theme: &UiTheme,
+    value: impl IntoElement,
+    minus: impl IntoElement,
+    plus: impl IntoElement,
+) -> Div {
     div()
         .min_w(px(CONTROL_RAIL_WIDTH))
         .h(px(CONTROL_HEIGHT))
@@ -658,7 +667,7 @@ fn stepper_shell(
                 .text_size(px(fonts::scaled_size(11.5)))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .text_color(rgba(theme.text_primary))
-                .child(value_text.into()),
+                .child(value),
         )
         .child(plus)
 }
@@ -672,7 +681,7 @@ pub fn hold_stepper(
     id_minus: impl Into<gpui::ElementId>,
     id_plus: impl Into<gpui::ElementId>,
     theme: &UiTheme,
-    value_text: impl Into<SharedString>,
+    value_text: impl IntoElement,
     on_minus: impl Fn(&StepKind, &mut gpui::Window, &mut gpui::App) + 'static,
     on_plus: impl Fn(&StepKind, &mut gpui::Window, &mut gpui::App) + 'static,
     on_release: impl Fn(&mut gpui::Window, &mut gpui::App) + 'static,
@@ -680,7 +689,7 @@ pub fn hold_stepper(
     let on_minus: std::rc::Rc<StepHandler> = std::rc::Rc::new(on_minus);
     let on_plus: std::rc::Rc<StepHandler> = std::rc::Rc::new(on_plus);
     let on_release: std::rc::Rc<StepReleaseHandler> = std::rc::Rc::new(on_release);
-    stepper_shell(
+    stepper_shell_content(
         theme,
         value_text,
         hold_stepper_button(

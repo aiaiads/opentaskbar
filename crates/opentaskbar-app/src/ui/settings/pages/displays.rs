@@ -11,7 +11,7 @@ use crate::dock::dynamic_island::{
 use crate::dock::layout::effective_edge;
 use crate::dock::{main_dock_monitor_index, monitor_matches_target, resolve_dock_monitors};
 use crate::platform::win32::MonitorInfo;
-use crate::ui::components::{CONTROL_RADIUS, ROW_INSET};
+use crate::ui::components::{CONTROL_RADIUS, DisabledReasons, ROW_INSET};
 use crate::ui::settings::*;
 
 const PREVIEW_MIN_CANVAS_H: f32 = 156.0;
@@ -1043,17 +1043,24 @@ impl SettingsView {
                     SharedString::from("hint-displays-1"),
                     t,
                     !island_toggle_enabled,
-                    if di_disabled {
-                        loc::t_fmt(
-                            "DisabledReasonEnableAbove",
-                            &[&loc::t("DynamicIslandEnable")],
-                        )
-                    } else {
-                        loc::t_fmt(
-                            "DisabledReasonTurnOffAbove",
-                            &[&loc::t("DynamicIslandFollowMouse")],
-                        )
-                    },
+                    DisabledReasons::from_iter(
+                        [
+                            di_disabled.then(|| {
+                                loc::t_fmt(
+                                    "DisabledReasonEnableAbove",
+                                    &[&loc::t("DynamicIslandEnable")],
+                                )
+                            }),
+                            follow_mouse.then(|| {
+                                loc::t_fmt(
+                                    "DisabledReasonTurnOffAbove",
+                                    &[&loc::t("DynamicIslandFollowMouse")],
+                                )
+                            }),
+                        ]
+                        .into_iter()
+                        .flatten(),
+                    ),
                     setting_row_desc(
                         t,
                         Some("\u{E8A1}"),
@@ -1155,19 +1162,26 @@ impl SettingsView {
                     SharedString::from("hint-displays-2"),
                     t,
                     !pos_enabled,
-                    if follow_mouse {
-                        loc::t_fmt(
-                            "DisabledReasonTurnOffAbove",
-                            &[&loc::t("DynamicIslandFollowMouse")],
-                        )
-                    } else if !sel_island_active {
-                        loc::t("DisabledReasonIslandNotOnDisplay")
-                    } else {
-                        loc::t_fmt(
-                            "DisabledReasonEnableAbove",
-                            &[&loc::t("DynamicIslandEnable")],
-                        )
-                    },
+                    DisabledReasons::from_iter(
+                        [
+                            follow_mouse.then(|| {
+                                loc::t_fmt(
+                                    "DisabledReasonTurnOffAbove",
+                                    &[&loc::t("DynamicIslandFollowMouse")],
+                                )
+                            }),
+                            (!sel_island_active)
+                                .then(|| loc::t("DisabledReasonIslandNotOnDisplay")),
+                            di_disabled.then(|| {
+                                loc::t_fmt(
+                                    "DisabledReasonEnableAbove",
+                                    &[&loc::t("DynamicIslandEnable")],
+                                )
+                            }),
+                        ]
+                        .into_iter()
+                        .flatten(),
+                    ),
                     self.target_row_desc(
                         "DynamicIslandHorizontalPosition",
                         t,
@@ -1354,11 +1368,24 @@ impl SettingsView {
                         SharedString::from("hint-displays-6"),
                         t,
                         !secondary_controls_enabled,
-                        if !multi_dock_enabled {
-                            loc::t_fmt("DisabledReasonEnableAbove", &[&loc::t("AllMonitors")])
-                        } else {
-                            loc::t_fmt("DisabledReasonTurnOffAbove", &[&loc::t("MirrorMainDock")])
-                        },
+                        DisabledReasons::from_iter(
+                            [
+                                (!multi_dock_enabled).then(|| {
+                                    loc::t_fmt(
+                                        "DisabledReasonEnableAbove",
+                                        &[&loc::t("AllMonitors")],
+                                    )
+                                }),
+                                self.settings.mirror_main_dock.then(|| {
+                                    loc::t_fmt(
+                                        "DisabledReasonTurnOffAbove",
+                                        &[&loc::t("MirrorMainDock")],
+                                    )
+                                }),
+                            ]
+                            .into_iter()
+                            .flatten(),
+                        ),
                         self.target_row_desc(
                             "SecondaryApps",
                             t,
@@ -1373,11 +1400,24 @@ impl SettingsView {
                         SharedString::from("hint-displays-7"),
                         t,
                         !secondary_controls_enabled,
-                        if !multi_dock_enabled {
-                            loc::t_fmt("DisabledReasonEnableAbove", &[&loc::t("AllMonitors")])
-                        } else {
-                            loc::t_fmt("DisabledReasonTurnOffAbove", &[&loc::t("MirrorMainDock")])
-                        },
+                        DisabledReasons::from_iter(
+                            [
+                                (!multi_dock_enabled).then(|| {
+                                    loc::t_fmt(
+                                        "DisabledReasonEnableAbove",
+                                        &[&loc::t("AllMonitors")],
+                                    )
+                                }),
+                                self.settings.mirror_main_dock.then(|| {
+                                    loc::t_fmt(
+                                        "DisabledReasonTurnOffAbove",
+                                        &[&loc::t("MirrorMainDock")],
+                                    )
+                                }),
+                            ]
+                            .into_iter()
+                            .flatten(),
+                        ),
                         self.target_row_desc(
                             "SecondaryWidgets",
                             t,
@@ -1416,14 +1456,19 @@ impl SettingsView {
                         SharedString::from("hint-displays-8"),
                         t,
                         !follow_mouse_enabled,
-                        if di_disabled {
-                            loc::t_fmt(
-                                "DisabledReasonEnableAbove",
-                                &[&loc::t("DynamicIslandEnable")],
-                            )
-                        } else {
-                            loc::t("DisabledReasonSingleDisplay")
-                        },
+                        DisabledReasons::from_iter(
+                            [
+                                di_disabled.then(|| {
+                                    loc::t_fmt(
+                                        "DisabledReasonEnableAbove",
+                                        &[&loc::t("DynamicIslandEnable")],
+                                    )
+                                }),
+                                single_monitor.then(|| loc::t("DisabledReasonSingleDisplay")),
+                            ]
+                            .into_iter()
+                            .flatten(),
+                        ),
                         self.target_row(
                             "DynamicIslandFollowMouse",
                             t,

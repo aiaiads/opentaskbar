@@ -2,6 +2,7 @@
 #![allow(clippy::let_underscore_must_use, clippy::let_underscore_untyped)]
 // Legacy lint debt in this module; new code must satisfy the workspace lints.
 #![allow(clippy::map_unwrap_or, clippy::redundant_closure_for_method_calls)]
+use crate::ui::components::DisabledReasons;
 use crate::ui::components::setting_row;
 use crate::ui::settings::*;
 
@@ -508,17 +509,24 @@ impl SettingsView {
                         SharedString::from("hint-drawer-1"),
                         t,
                         !adaptive_on || !animated_on,
-                        if !adaptive_on {
-                            loc::t_fmt(
-                                "DisabledReasonEnableAbove",
-                                &[&loc::t("MediaAdaptiveBackground")],
-                            )
-                        } else {
-                            loc::t_fmt(
-                                "DisabledReasonEnableAbove",
-                                &[&loc::t("MediaAnimatedGradient")],
-                            )
-                        },
+                        DisabledReasons::from_iter(
+                            [
+                                (!adaptive_on).then(|| {
+                                    loc::t_fmt(
+                                        "DisabledReasonEnableAbove",
+                                        &[&loc::t("MediaAdaptiveBackground")],
+                                    )
+                                }),
+                                (!animated_on).then(|| {
+                                    loc::t_fmt(
+                                        "DisabledReasonEnableAbove",
+                                        &[&loc::t("MediaAnimatedGradient")],
+                                    )
+                                }),
+                            ]
+                            .into_iter()
+                            .flatten(),
+                        ),
                         self.target_row_desc(
                             "MediaAnimationSpeed",
                             t,
@@ -589,17 +597,24 @@ impl SettingsView {
                         SharedString::from("hint-drawer-3"),
                         t,
                         !adaptive_on || !animated_on,
-                        if !adaptive_on {
-                            loc::t_fmt(
-                                "DisabledReasonEnableAbove",
-                                &[&loc::t("MediaAdaptiveBackground")],
-                            )
-                        } else {
-                            loc::t_fmt(
-                                "DisabledReasonEnableAbove",
-                                &[&loc::t("MediaAnimatedGradient")],
-                            )
-                        },
+                        DisabledReasons::from_iter(
+                            [
+                                (!adaptive_on).then(|| {
+                                    loc::t_fmt(
+                                        "DisabledReasonEnableAbove",
+                                        &[&loc::t("MediaAdaptiveBackground")],
+                                    )
+                                }),
+                                (!animated_on).then(|| {
+                                    loc::t_fmt(
+                                        "DisabledReasonEnableAbove",
+                                        &[&loc::t("MediaAnimatedGradient")],
+                                    )
+                                }),
+                            ]
+                            .into_iter()
+                            .flatten(),
+                        ),
                         self.target_row_desc(
                             "MediaPauseWhenIdle",
                             t,

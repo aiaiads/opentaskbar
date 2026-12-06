@@ -118,6 +118,36 @@ pub fn dim_when(disabled: bool, element: impl IntoElement) -> Div {
     }
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DisabledReasons(Vec<SharedString>);
+
+impl DisabledReasons {
+    pub fn from_iter<R>(reasons: impl IntoIterator<Item = R>) -> Self
+    where
+        R: Into<SharedString>,
+    {
+        let mut unique = Vec::new();
+        for reason in reasons.into_iter().map(Into::into) {
+            if !reason.is_empty() && !unique.contains(&reason) {
+                unique.push(reason);
+            }
+        }
+        Self(unique)
+    }
+}
+
+impl From<SharedString> for DisabledReasons {
+    fn from(reason: SharedString) -> Self {
+        Self::from_iter([reason])
+    }
+}
+
+impl From<String> for DisabledReasons {
+    fn from(reason: String) -> Self {
+        Self::from(SharedString::from(reason))
+    }
+}
+
 /// Dimmed dependent setting with a focusable `?` affordance to its right.
 ///
 /// `reason` must come from the actual controlling state (for example "Turn on
@@ -128,14 +158,18 @@ pub fn disabled_hint(
     id: impl Into<gpui::ElementId>,
     theme: &UiTheme,
     disabled: bool,
-    reason: impl Into<SharedString>,
+    reasons: impl Into<DisabledReasons>,
     element: impl IntoElement,
 ) -> Div {
     if !disabled {
         return div().w_full().child(element);
     }
-    let reason: SharedString = reason.into();
-    let tooltip_text = reason.clone();
+    let reasons = reasons.into();
+    let dimmed = div().flex_1().min_w_0().opacity(0.46).child(element);
+    if reasons.0.is_empty() {
+        return div().w_full().min_w_0().child(dimmed);
+    }
+    let tooltip_reasons = reasons.clone();
     let tooltip_theme = *theme;
     let hover = theme.surface_hover;
     let badge = div()
@@ -157,7 +191,7 @@ pub fn disabled_hint(
         .hover(move |style| style.bg(rgba(hover)))
         .tooltip(move |_, cx| {
             cx.new(|_| DisabledHintTooltip {
-                text: tooltip_text.clone(),
+                reasons: tooltip_reasons.clone(),
                 theme: tooltip_theme,
             })
             .into()
@@ -169,18 +203,21 @@ pub fn disabled_hint(
         .flex()
         .items_center()
         .gap(px(spacing::MD))
-        .child(div().flex_1().min_w_0().opacity(0.46).child(element))
+        .child(dimmed)
         .child(badge)
 }
 
 struct DisabledHintTooltip {
-    text: SharedString,
+    reasons: DisabledReasons,
     theme: UiTheme,
 }
 
 impl Render for DisabledHintTooltip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div()
+            .flex()
+            .flex_col()
+            .gap(px(4.0))
             .max_w(px(280.0))
             .p(px(8.0))
             .rounded(px(6.0))
@@ -189,7 +226,13 @@ impl Render for DisabledHintTooltip {
             .border_color(rgba(self.theme.border))
             .text_size(px(fonts::scaled_size(11.5)))
             .text_color(rgba(self.theme.text_primary))
-            .child(self.text.clone())
+            .children(
+                self.reasons
+                    .0
+                    .iter()
+                    .cloned()
+                    .map(|reason| div().child(reason)),
+            )
     }
 }
 
@@ -385,4 +428,21 @@ pub fn badge(theme: &UiTheme, text: impl Into<SharedString>, accent: bool) -> Di
         .text_color(rgba(fg))
         .flex_shrink_0()
         .child(text.into())
+}
+
+#[cfg(test)]
+mod disabled_hint_tests {
+    use super::*;
+
+    #[test]
+    fn disabled_reasons_drop_empty_and_duplicate_entries() {
+        let reasons = DisabledReasons::from_iter([
+            SharedString::from("first"),
+            SharedString::from(""),
+            SharedString::from("first"),
+            SharedString::from("second"),
+        ]);
+
+        assert_eq!(reasons.0, ["first", "second"]);
+    }
 }

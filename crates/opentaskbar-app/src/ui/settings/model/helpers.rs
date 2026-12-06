@@ -739,6 +739,18 @@ pub enum ActiveTextField {
     Search,
     CustomThemeName,
     AiSecret(&'static str),
+    Stepper(&'static str),
+}
+
+pub(crate) struct StepperEdit {
+    pub(crate) id: &'static str,
+    pub(crate) value: String,
+    pub(crate) selection: Range<usize>,
+    pub(crate) min: i32,
+    pub(crate) max: i32,
+    pub(crate) suffix: String,
+    pub(crate) read: std::rc::Rc<super::state::StepperRead>,
+    pub(crate) write: std::rc::Rc<super::state::StepperWrite>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -826,6 +838,8 @@ pub struct SettingsView {
     pub search_text: String,
     pub search_selection: Range<usize>,
     pub search_focus: FocusHandle,
+    pub(crate) stepper_edit: Option<StepperEdit>,
+    pub(crate) stepper_edit_focus: FocusHandle,
     /// Custom theme name input inside Theme Studio (routed through `EntityInputHandler`).
     pub custom_theme_name: String,
     pub custom_theme_name_selection: Range<usize>,

@@ -286,6 +286,7 @@ impl Render for SettingsView {
                     this.open_dropdown = None;
                     this.cancel_hotkey_recording(Self::window_hwnd(window) as isize, cx);
                     if this.page != p {
+                        this.finish_stepper_edit(cx);
                         this.page = p;
                         if p == SettingsPage::Displays {
                             this.refresh_display_monitors(cx);
@@ -327,6 +328,7 @@ impl Render for SettingsView {
                             if this.page == SettingsPage::Widgets {
                                 this.widget_tree_open = !this.widget_tree_open;
                             } else {
+                                this.finish_stepper_edit(cx);
                                 this.page = SettingsPage::Widgets;
                                 this.widget_tree_open = true;
                                 this.highlight_row = None;
@@ -415,6 +417,7 @@ impl Render for SettingsView {
                                                 );
                                                 this.clear_search();
                                                 this.open_dropdown = None;
+                                                this.finish_stepper_edit(cx);
                                                 this.page = SettingsPage::Widgets;
                                                 this.widget_category = category;
                                                 this.highlight_row = None;

@@ -671,6 +671,7 @@ impl SettingsView {
             loc::t("AiAccountsHeading"),
             ButtonVariant::Secondary,
             cx.listener(|this, _, _, cx| {
+                this.finish_stepper_edit(cx);
                 this.page = SettingsPage::AiAccounts;
                 this.open_dropdown = None;
                 this.highlight_row = None;
