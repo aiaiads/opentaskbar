@@ -1543,6 +1543,50 @@ impl FlyoutState<'_> {
                         );
                         y += h;
                     }
+                    FlyoutBlock::BluetoothPeerRow { id, name } => {
+                        let h = s(44.0);
+                        let hf = h as f32;
+                        let hovered = hovered_id == Some(*id);
+                        if hovered {
+                            d2d.fill_rrect(
+                                pad_f,
+                                yf,
+                                pad_f + content_wf,
+                                yf + hf,
+                                sf(9.0),
+                                hover_bg,
+                            );
+                        }
+                        d2d.draw_glyph(
+                            '\u{E702}',
+                            d2d_rect(pad_f + sf(9.0), yf, pad_f + sf(31.0), yf + hf),
+                            sf(13.0),
+                            muted_fg,
+                        );
+                        let text_l = pad_f + sf(32.0);
+                        let text_r = (pad_f + content_wf - sf(26.0)).max(text_l + sf(40.0));
+                        d2d.draw_text(
+                            name,
+                            d2d_rect(text_l, yf, text_r, yf + hf),
+                            sf(12.5),
+                            DWRITE_FONT_WEIGHT_MEDIUM,
+                            TextAlign::Left,
+                            text_fg,
+                            false,
+                        );
+                        d2d.draw_glyph(
+                            '\u{E76C}',
+                            d2d_rect(
+                                pad_f + content_wf - sf(24.0),
+                                yf,
+                                pad_f + content_wf - sf(8.0),
+                                yf + hf,
+                            ),
+                            sf(10.0),
+                            if hovered { text_fg } else { muted_fg },
+                        );
+                        y += h;
+                    }
                     FlyoutBlock::StatRow { label, value } => {
                         let h = s(24.0);
                         let hf = h as f32;

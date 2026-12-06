@@ -561,6 +561,11 @@ pub enum FlyoutBlock {
         signal_bars: u8,
         secured: bool,
     },
+    /// Flat paired-Bluetooth row matching the Wi-Fi list.
+    BluetoothPeerRow {
+        id: u32,
+        name: String,
+    },
     StatRow {
         label: String,
         value: String,

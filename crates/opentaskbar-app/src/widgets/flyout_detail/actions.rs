@@ -111,39 +111,14 @@ fn start_quick_wifi_connect(ssid: String, update: flyout::LiveUpdateHandle) {
 
 impl WidgetRuntime {
     fn build_quick_network_spec(&self, is_dark: bool, focus: NetworkPickerFocus) -> FlyoutSpec {
-        let pal = design::palette(is_dark);
+        let _ = is_dark;
         let state = quick_network_snapshot()
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let on_off = |on: bool| loc::t(if on { "QuickOn" } else { "QuickOff" });
         let wifi_focus = focus == NetworkPickerFocus::Wifi;
-        let toggle = if wifi_focus {
-            (
-                1,
-                0xE701,
-                loc::t("WiFi"),
-                on_off(self.wifi_on),
-                self.wifi_on,
-            )
-        } else {
-            (
-                2,
-                0xE702,
-                loc::t("Bluetooth"),
-                on_off(self.bluetooth_on),
-                self.bluetooth_on,
-            )
-        };
-        let mut blocks = vec![
-            FlyoutBlock::IconToggleGrid(vec![toggle]),
-            FlyoutBlock::Separator,
-        ];
+        let mut blocks = Vec::new();
         let mut location_button = false;
         if wifi_focus {
-            blocks.push(FlyoutBlock::StatRow {
-                label: loc::t("QuickAvailableNetworks"),
-                value: String::new(),
-            });
             if state.loading {
                 blocks.push(FlyoutBlock::Note(loc::t("QuickLoading")));
             } else if state.wifi.is_empty() {
@@ -163,26 +138,16 @@ impl WidgetRuntime {
                     });
                 }
             }
+        } else if state.loading {
+            blocks.push(FlyoutBlock::Note(loc::t("QuickLoading")));
+        } else if state.bluetooth.is_empty() {
+            blocks.push(FlyoutBlock::Note(loc::t("BluetoothNoDevices")));
         } else {
-            blocks.push(FlyoutBlock::StatRow {
-                label: loc::t("BluetoothDevices"),
-                value: String::new(),
-            });
-            if state.loading {
-                blocks.push(FlyoutBlock::Note(loc::t("QuickLoading")));
-            } else if state.bluetooth.is_empty() {
-                blocks.push(FlyoutBlock::Note(loc::t("BluetoothNoDevices")));
-            } else {
-                for (index, peer) in state.bluetooth.iter().enumerate() {
-                    blocks.push(FlyoutBlock::GlyphActionRow {
-                        id: 200 + index as u32,
-                        glyph: 0xE702,
-                        glyph_color: pal.text_secondary,
-                        title: peer.name.clone(),
-                        subtitle: None,
-                        badge: Some(loc::t("BluetoothPaired")),
-                    });
-                }
+            for (index, peer) in state.bluetooth.iter().enumerate() {
+                blocks.push(FlyoutBlock::BluetoothPeerRow {
+                    id: 200 + index as u32,
+                    name: peer.name.clone(),
+                });
             }
         }
         if let Some(message) = &state.message {
@@ -193,8 +158,10 @@ impl WidgetRuntime {
             // One full-width action: the location page is the actual blocker, and
             // two half-width buttons truncate even short localizations.
             vec![(301, loc::t("QuickOpenLocationSettings"), true)]
-        } else {
+        } else if wifi_focus {
             vec![(300, loc::t("NetworkSettings"), false)]
+        } else {
+            vec![(302, loc::t("QuickBluetoothSettings"), false)]
         };
         blocks.push(FlyoutBlock::ButtonBar(buttons));
         FlyoutSpec {
@@ -2573,6 +2540,10 @@ impl WidgetRuntime {
                     }
                     LiveEvent::Click(301) => {
                         pins::launch("ms-settings:privacy-location".to_owned());
+                        LiveOutcome::Close
+                    }
+                    LiveEvent::Click(302) => {
+                        pins::launch("ms-settings:bluetooth".to_owned());
                         LiveOutcome::Close
                     }
                     LiveEvent::Update => {
