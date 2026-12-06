@@ -208,8 +208,19 @@ impl SettingsView {
             .flex_wrap()
             .items_center()
             .gap(px(7.0));
+        let active_accent_u32 = t.accent;
         for (slug, hex) in accents {
             let color_u32 = parse_hex_color(hex).unwrap_or(t.accent);
+            let is_selected = (color_u32 & 0xFFFF_FF00) == (active_accent_u32 & 0xFFFF_FF00);
+            let check_ink = if (color_u32 >> 24) as u16 * 3
+                + ((color_u32 >> 16) & 0xFF) as u16 * 6
+                + ((color_u32 >> 8) & 0xFF) as u16
+                > 1500
+            {
+                0x1111_11ff
+            } else {
+                0xffff_ffff
+            };
             let hex_click = hex.to_owned();
             let hex_key = hex.to_owned();
             swatch_bar = swatch_bar.child(
@@ -219,15 +230,25 @@ impl SettingsView {
                         .tab_index(0)
                         .size(px(24.0))
                         .flex_shrink_0()
-                        .rounded(px(3.0))
+                        .rounded(px(6.0))
                         .bg(rgba(color_u32))
                         .border_2()
-                        .border_color(rgba(t.border)),
+                        .border_color(rgba(if is_selected {
+                            t.text_primary
+                        } else {
+                            t.border
+                        }))
+                        .flex()
+                        .items_center()
+                        .justify_center(),
                     t,
                     FocusPolicy::FocusVisible,
                 )
                 .cursor_pointer()
                 .hover(|s| s.opacity(0.88))
+                .when(is_selected, |el| {
+                    el.child(icon_glyph("\u{E73E}", 11.0, check_ink))
+                })
                 .on_click(cx.listener(move |this, _, win, cx| {
                     this.apply_accent_swatch(&hex_click, win, cx);
                 }))

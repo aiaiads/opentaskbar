@@ -979,11 +979,11 @@ impl FlyoutState<'_> {
                         }
                     }
                     FlyoutBlock::MetricTiles(tiles) => {
-                        let rows = tiles.len().div_ceil(2) as i32;
                         let tile_h = s(48.0);
                         let tile_hf = tile_h as f32;
                         let gap = s(8.0);
                         let (cols, tw) = toggle_grid_layout(content_w, gap, s(80.0));
+                        let rows = tiles.len().div_ceil(cols) as i32;
                         let twf = tw as f32;
                         for (i, (lbl, val)) in tiles.iter().enumerate() {
                             let col = (i % cols) as i32;
@@ -1037,20 +1037,45 @@ impl FlyoutState<'_> {
                         let col_w = content_wf / columns.len().max(1) as f32;
                         for (index, (label, value)) in columns.iter().enumerate() {
                             let left = pad_f + index as f32 * col_w;
-                            let right = left + col_w - sf(8.0);
+                            let inset_l = if index > 0 { left + sf(10.0) } else { left };
+                            let right = (left + col_w - sf(8.0)).max(inset_l + sf(20.0));
+                            if index > 0 {
+                                d2d.draw_line(
+                                    left,
+                                    yf + sf(4.0),
+                                    left,
+                                    yf + sf(58.0),
+                                    sep_col,
+                                    1.0,
+                                );
+                            }
                             d2d.draw_text(
                                 label,
-                                d2d_rect(left, yf, right, yf + sf(18.0)),
+                                d2d_rect(inset_l, yf, right, yf + sf(18.0)),
                                 sf(12.0),
                                 DWRITE_FONT_WEIGHT_MEDIUM,
                                 TextAlign::Left,
                                 muted_fg,
                                 false,
                             );
+                            let avail_w = (right - inset_l).max(sf(20.0));
+                            let mut val_size = 30.0_f32;
+                            for candidate in [30.0, 24.0, 20.0, 16.0] {
+                                val_size = candidate;
+                                if d2d.measure_text_width(
+                                    value,
+                                    sf(candidate),
+                                    DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                                    true,
+                                ) <= avail_w
+                                {
+                                    break;
+                                }
+                            }
                             d2d.draw_text(
                                 value,
-                                d2d_rect(left, yf + sf(22.0), right, yf + sf(61.0)),
-                                sf(30.0),
+                                d2d_rect(inset_l, yf + sf(22.0), right, yf + sf(61.0)),
+                                sf(val_size),
                                 DWRITE_FONT_WEIGHT_SEMI_BOLD,
                                 TextAlign::Left,
                                 text_fg,
@@ -1067,7 +1092,7 @@ impl FlyoutState<'_> {
                     } => {
                         let h = s(38.0);
                         let hf = h as f32;
-                        let hovered = hovered_id == Some(*id);
+                        let hovered = hovered_id == Some(*id) || focused_id == Some(*id);
                         if hovered || *active {
                             d2d.fill_rrect_bordered(
                                 pad_f,
@@ -1231,7 +1256,7 @@ impl FlyoutState<'_> {
                             let row = (i / cols) as i32;
                             let left = (pad + col * (tw + gap)) as f32;
                             let top = (y + row * (tile_h + gap)) as f32;
-                            let hovered = hovered_id == Some(*id);
+                            let hovered = hovered_id == Some(*id) || focused_id == Some(*id);
                             let (fill, bd) = if *active {
                                 (sel_fill, sel_stroke)
                             } else if hovered {
@@ -1292,7 +1317,7 @@ impl FlyoutState<'_> {
                             let row = (i / cols) as i32;
                             let left = (pad + col * (tw + gap)) as f32;
                             let top = (y + row * (tile_h + gap)) as f32;
-                            let hovered = hovered_id == Some(*id);
+                            let hovered = hovered_id == Some(*id) || focused_id == Some(*id);
                             let (fill, bd) = if *active {
                                 (sel_fill, sel_stroke)
                             } else if hovered {
@@ -1425,7 +1450,7 @@ impl FlyoutState<'_> {
                     } => {
                         let h = if subtitle.is_some() { s(44.0) } else { s(38.0) };
                         let hf = h as f32;
-                        let hovered = hovered_id == Some(*id);
+                        let hovered = hovered_id == Some(*id) || focused_id == Some(*id);
                         d2d.fill_rrect_bordered(
                             pad_f,
                             yf,
@@ -1520,7 +1545,7 @@ impl FlyoutState<'_> {
                     } => {
                         let h = s(44.0);
                         let hf = h as f32;
-                        let hovered = hovered_id == Some(*id);
+                        let hovered = hovered_id == Some(*id) || focused_id == Some(*id);
                         if hovered {
                             d2d.fill_rrect(
                                 pad_f,
@@ -1618,7 +1643,7 @@ impl FlyoutState<'_> {
                     } => {
                         let h = s(44.0);
                         let hf = h as f32;
-                        let hovered = hovered_id == Some(*id);
+                        let hovered = hovered_id == Some(*id) || focused_id == Some(*id);
                         if hovered {
                             d2d.fill_rrect(
                                 pad_f,
@@ -1851,7 +1876,7 @@ impl FlyoutState<'_> {
                     } => {
                         let h = if subtitle.is_some() { s(42.0) } else { s(34.0) };
                         let hf = h as f32;
-                        let hovered = hovered_id == Some(*id);
+                        let hovered = hovered_id == Some(*id) || focused_id == Some(*id);
                         let (fill, bd) = if hovered {
                             if *destructive {
                                 (danger_bg, danger_stroke)
@@ -2169,7 +2194,7 @@ impl FlyoutState<'_> {
                         let box_top = yf + sf(18.0);
                         let box_h = sf(32.0);
                         let editing = editing_state.as_ref().is_some_and(|(eid, _)| eid == id);
-                        let hovered = hovered_id == Some(*id);
+                        let hovered = hovered_id == Some(*id) || focused_id == Some(*id);
                         d2d.fill_rrect_bordered(
                             pad_f,
                             box_top,
@@ -2229,7 +2254,7 @@ impl FlyoutState<'_> {
                         let box_top = yf + sf(26.0);
                         let box_bottom = yf + area_h as f32;
                         let editing = editing_state.as_ref().is_some_and(|(eid, _)| eid == id);
-                        let hovered = hovered_id == Some(*id);
+                        let hovered = hovered_id == Some(*id) || focused_id == Some(*id);
                         d2d.draw_text(
                             label,
                             d2d_rect(pad_f, yf, pad_f + content_wf, yf + sf(16.0)),
@@ -2397,6 +2422,23 @@ impl FlyoutState<'_> {
                         let plot_top = yf + sf(18.0);
                         let plot_h = sf(42.0);
                         let plot_bot = plot_top + plot_h;
+                        let plot_mid = plot_top + plot_h * 0.5;
+                        d2d.draw_line(
+                            pad_f,
+                            plot_top,
+                            pad_f + content_wf,
+                            plot_top,
+                            subtle_border,
+                            1.0,
+                        );
+                        d2d.draw_line(
+                            pad_f,
+                            plot_mid,
+                            pad_f + content_wf,
+                            plot_mid,
+                            subtle_border,
+                            1.0,
+                        );
                         d2d.draw_line(pad_f, plot_bot, pad_f + content_wf, plot_bot, sep_col, 1.0);
 
                         let palette_colors = [
@@ -2410,7 +2452,14 @@ impl FlyoutState<'_> {
                             if points.is_empty() {
                                 continue;
                             }
-                            let peak = points.iter().copied().fold(0.0f32, f32::max).max(0.01);
+                            let raw_peak = points.iter().copied().fold(0.0f32, f32::max);
+                            // Keep low idle percentages (e.g. 3% CPU) proportional instead of
+                            // stretching a flat 3% line to the top of the chart.
+                            let peak = if raw_peak <= 1.0 {
+                                raw_peak.max(0.25)
+                            } else {
+                                raw_peak.max(0.01)
+                            };
                             let col =
                                 d2d_rgba(palette_colors[series_idx % palette_colors.len()], 1.0);
                             let px = |i: usize| {
@@ -2441,6 +2490,13 @@ impl FlyoutState<'_> {
                                         sf(1.6).max(1.2),
                                     );
                                 }
+                                let last_idx = points.len() - 1;
+                                d2d.fill_circle(
+                                    px(last_idx),
+                                    py(points[last_idx]),
+                                    sf(2.3).max(1.8),
+                                    col,
+                                );
                             }
                         }
 
