@@ -191,6 +191,9 @@ pub struct WidgetRuntime {
     pub(crate) media_last_present: Option<Instant>,
     /// Coalesced media seek queue: at most one WinRT seek in flight, latest target wins.
     pub(crate) media_seek: telemetry::SeekCoalescer,
+    /// Last non-empty media session identity observed in `sync_media_timeline`; used to detect
+    /// real track/session transitions without clearing pending seeks on transient empty samples.
+    pub(crate) last_media_session_identity: String,
     /// Monotonic epoch backing every `MediaTimeline` timestamp.
     pub(crate) timeline_epoch: Instant,
     /// 1 s TTL cache for disk / keyboard reads made by chip renderers on every VSync.
@@ -325,6 +328,7 @@ impl WidgetRuntime {
             media_drag: None,
             media_last_present: None,
             media_seek: telemetry::SeekCoalescer::default(),
+            last_media_session_identity: String::new(),
             timeline_epoch: Instant::now(),
             poll_snapshot: WidgetPollSnapshot::default(),
             speedtest: SpeedTestController::new(),

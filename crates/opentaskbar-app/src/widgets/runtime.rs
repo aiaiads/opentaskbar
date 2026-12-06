@@ -270,10 +270,13 @@ impl WidgetRuntime {
             playing = guard.playing;
             if !guard.title.is_empty() {
                 self.media_last_present = Some(Instant::now());
-            }
-            let identity = guard.session_identity();
-            if !self.media_timeline.matches_identity(&identity) {
-                self.media_seek.reset();
+                let identity = guard.session_identity();
+                if !self.last_media_session_identity.is_empty()
+                    && self.last_media_session_identity != identity
+                {
+                    self.media_seek.reset();
+                }
+                self.last_media_session_identity = identity;
             }
             let now = self.now_secs();
             let sample = media_ext::timeline_from_snapshot(&guard, self.timeline_epoch);
@@ -870,6 +873,7 @@ impl WidgetRuntime {
             telemetry::clear_media_session(&self.media_session);
             self.media_timeline = MediaTimeline::default();
             self.media_seek.reset();
+            self.last_media_session_identity.clear();
             self.cancel_media_drag();
         }
         if !need_media || !settings.media_waveform_enabled() {

@@ -791,15 +791,15 @@ impl MediaSessionSnapshot {
 
 pub fn clear_media_session(cache: &Mutex<MediaSessionSnapshot>) {
     unsubscribe_smtc_events();
+    let mut snapshot = cache.lock().unwrap_or_else(|e| e.into_inner());
+    if !snapshot.in_flight && snapshot.fetched_at.is_none() && snapshot.cover_pixels.is_none() {
+        return;
+    }
     crate::artwork::clear_artwork_cache();
     if let Ok(mut sticky) = ACTIVE_SESSION_STICKY.lock() {
         *sticky = None;
     }
     TIMELINE_RETRY_GEN.fetch_add(1, Ordering::AcqRel);
-    let mut snapshot = cache.lock().unwrap_or_else(|e| e.into_inner());
-    if !snapshot.in_flight && snapshot.fetched_at.is_none() && snapshot.cover_pixels.is_none() {
-        return;
-    }
     let empty = MediaSessionSnapshot {
         artwork_revision: snapshot
             .artwork_revision
@@ -1120,10 +1120,12 @@ struct CollectedSmtcSession {
         Option<windows::Media::Control::GlobalSystemMediaTransportControlsSessionMediaProperties>,
 }
 
-/// Collects all SMTC sessions once per poll with playback status and media properties so both
-/// ranked selection and the multi-session switcher list share one consistent WinRT pass.
+/// Collects all SMTC sessions once per poll with playback status and optional media properties.
+/// Transport control selection passes `want_props = false` to avoid blocking WinRT IPC per
+/// session before Play/Pause/Next/Prev/Seek, while snapshot refreshes pass `true`.
 fn collect_smtc_sessions(
     manager: &windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager,
+    want_props: bool,
 ) -> Vec<CollectedSmtcSession> {
     let current = manager.GetCurrentSession().ok();
     let current_aumid = current
@@ -1154,7 +1156,7 @@ fn collect_smtc_sessions(
                             .as_deref()
                             .is_some_and(|id| id.eq_ignore_ascii_case(&source_app_id)))
             });
-            let props = if status.is_alive() || is_windows_current {
+            let props = if want_props && (status.is_alive() || is_windows_current) {
                 session
                     .TryGetMediaPropertiesAsync()
                     .ok()
@@ -1196,10 +1198,14 @@ fn collect_smtc_sessions(
             .ok()
             .and_then(|info| info.PlaybackStatus().ok())
             .map_or(SmtcPlaybackStatus::Unknown, map_winrt_playback_status);
-        let props = session
-            .TryGetMediaPropertiesAsync()
-            .ok()
-            .and_then(|op| op.join().ok());
+        let props = if want_props {
+            session
+                .TryGetMediaPropertiesAsync()
+                .ok()
+                .and_then(|op| op.join().ok())
+        } else {
+            None
+        };
         let (title, artist) = props
             .as_ref()
             .map(|p| {
@@ -1281,7 +1287,7 @@ fn record_sticky_session(candidate: &SessionCandidate, now: Instant) {
 pub fn select_smtc_session(
     manager: &windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager,
 ) -> Option<SmtcSession> {
-    let collected = collect_smtc_sessions(manager);
+    let collected = collect_smtc_sessions(manager, false);
     let candidates: Vec<SessionCandidate> = collected.iter().map(|c| c.candidate.clone()).collect();
     let selected_id = crate::media_ext::selected_media_source_id();
     let sticky = current_sticky_session();
@@ -1360,7 +1366,7 @@ pub fn refresh_media_session(cache: &Arc<Mutex<MediaSessionSnapshot>>, force: bo
                 GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
                     .and_then(|op| op.join())
             {
-                let mut collected = collect_smtc_sessions(&manager);
+                let mut collected = collect_smtc_sessions(&manager, true);
                 let candidates: Vec<SessionCandidate> =
                     collected.iter().map(|c| c.candidate.clone()).collect();
                 let active_sessions = build_session_summaries(&candidates);
