@@ -4,8 +4,11 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use super::{
-    DockSettings, FlyoutBlock, FlyoutSpec, WidgetChipSpec, WidgetIcon, design, format, loc,
-    telemetry::{self, DeveloperData as Data, DeveloperError as Error, DeveloperWidget as Widget},
+    DockSettings, FlyoutBlock, FlyoutSpec, Rgb, WidgetChipSpec, WidgetIcon, design, format, loc,
+    telemetry::{
+        self, DeveloperData as Data, DeveloperError as Error, DeveloperWidget as Widget,
+        HEATMAP_DOCK_DAYS,
+    },
     widget_name,
 };
 
@@ -18,6 +21,55 @@ const GROUPS: [Widget; 5] = [
     Widget::GitHubNotifications,
     Widget::LeetCode,
 ];
+
+const STAR_GOLD: Rgb = (251, 191, 36);
+const PR_GREEN: Rgb = (0x3f, 0xb9, 0x50);
+const ISSUE_BLUE: Rgb = (0x58, 0xa6, 0xff);
+const LEETCODE_AMBER: Rgb = (0xff, 0xb8, 0x30);
+
+/// Selected time window in the GitHub Stars flyout.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum StarPeriod {
+    Day,
+    Week,
+    #[default]
+    Month,
+    Year,
+}
+
+impl StarPeriod {
+    fn from_button_id(id: u32) -> Option<Self> {
+        match id {
+            1 => Some(Self::Day),
+            2 => Some(Self::Week),
+            3 => Some(Self::Month),
+            4 => Some(Self::Year),
+            _ => None,
+        }
+    }
+
+    fn label_key(self) -> &'static str {
+        match self {
+            Self::Day => "DeveloperDay",
+            Self::Week => "DeveloperWeekShort",
+            Self::Month => "DeveloperMonthShort",
+            Self::Year => "DeveloperYearShort",
+        }
+    }
+}
+
+/// Interactive state held by an open developer flyout session.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct DeveloperFlyoutState {
+    pub star_period: StarPeriod,
+}
+
+/// Result of clicking a row or period button in a developer widget flyout.
+pub(crate) enum DeveloperClickOutcome {
+    None,
+    Refresh,
+    OpenUrl(String),
+}
 
 #[derive(Default)]
 struct Feed {
@@ -169,8 +221,8 @@ pub(crate) fn sample_value(id: &str) -> String {
         Some(Widget::Resend) => format::compact_count(124),
         Some(Widget::Linear) => format::compact_count(12),
         Some(Widget::Supabase) => format::compact_count(41_800),
-        Some(Widget::GitHubNotifications) => format::compact_count(7),
-        Some(Widget::GitHubOverview) => "7 / 3".to_owned(),
+        Some(Widget::GitHubNotifications) => "4 / 7".to_owned(),
+        Some(Widget::GitHubOverview) => format!("{} +14", format::compact_count(1_240)),
         Some(Widget::GitHubActivity | Widget::LeetCode) => {
             let count = if id == Widget::GitHubActivity.id() {
                 6
@@ -180,6 +232,26 @@ pub(crate) fn sample_value(id: &str) -> String {
             format!("{count} · {}", loc::t_fmt("DeveloperDays", &["14"]))
         }
         None => String::new(),
+    }
+}
+
+/// Deterministic sample star count for Settings widget card preview.
+pub(crate) fn sample_stars_value() -> String {
+    format::compact_count(1_240)
+}
+
+/// Deterministic sample 3x10 heatmap cells for Settings widget card previews.
+pub(crate) fn sample_heatmap_cells(id: &str) -> [u8; HEATMAP_DOCK_DAYS] {
+    if id == Widget::LeetCode.id() {
+        [
+            0, 1, 2, 1, 0, 3, 2, 1, 0, 2, 4, 3, 1, 2, 0, 1, 3, 2, 0, 1, 2, 4, 3, 1, 2, 3, 4, 2, 3,
+            4,
+        ]
+    } else {
+        [
+            1, 0, 2, 3, 1, 2, 0, 1, 4, 2, 1, 3, 2, 4, 1, 0, 2, 3, 1, 2, 3, 4, 2, 1, 3, 2, 4, 3, 2,
+            4,
+        ]
     }
 }
 
@@ -234,6 +306,41 @@ fn project_status(provider_status: &str) -> String {
     }
 }
 
+fn format_delta(growth: u64) -> String {
+    format!("+{}", format::compact_count(growth))
+}
+
+fn format_rank(ranking: Option<u64>) -> String {
+    ranking.map_or_else(|| "—".to_owned(), |r| format!("#{r}"))
+}
+
+fn short_date(iso: &str) -> Option<String> {
+    let date = iso.split('T').next()?.trim();
+    if date.len() >= 10 {
+        Some(date[5..10].to_owned())
+    } else {
+        None
+    }
+}
+
+fn normalize_sparkline(series: &[u64]) -> Vec<f32> {
+    if series.is_empty() {
+        return Vec::new();
+    }
+    let peak = series.iter().copied().max().unwrap_or(0);
+    if peak == 0 {
+        return vec![0.14; series.len().clamp(2, 12)];
+    }
+    series
+        .iter()
+        .map(|&v| (v as f32 / peak as f32).clamp(0.08, 1.0))
+        .collect()
+}
+
+fn is_safe_github_url(url: &str) -> bool {
+    url.starts_with("https://github.com/")
+}
+
 fn summary(data: &Data) -> String {
     let count = format::compact_count;
     let with_streak = |n, streak: u64| {
@@ -249,10 +356,22 @@ fn summary(data: &Data) -> String {
         Data::Supabase {
             requests, status, ..
         } => requests.map_or_else(|| project_status(status), count),
-        Data::GitHubNotifications { unread, .. } => count(*unread),
+        Data::GitHubNotifications {
+            open_prs,
+            open_issues,
+            ..
+        } => format!("{} / {}", count(*open_prs), count(*open_issues)),
         Data::GitHubActivity { today, streak, .. } => with_streak(*today, *streak),
-        Data::GitHubOverview { unread, pulls, .. } => {
-            format!("{} / {}", count(*unread), count(*pulls))
+        Data::GitHubOverview {
+            stars,
+            month_growth,
+            ..
+        } => {
+            if *month_growth > 0 {
+                format!("{} {}", count(*stars), format_delta(*month_growth))
+            } else {
+                count(*stars)
+            }
         }
         Data::LeetCode { solved, streak, .. } => with_streak(*solved, *streak),
     }
@@ -263,8 +382,8 @@ fn subtitle(data: &Data) -> Option<String> {
         Data::Linear { name, .. } | Data::Supabase { name, .. } => Some(name.clone()),
         Data::GitHubNotifications { login, .. }
         | Data::GitHubActivity { login, .. }
-        | Data::GitHubOverview { login, .. } => Some(login.clone()),
-        Data::LeetCode { username, .. } => Some(username.clone()),
+        | Data::GitHubOverview { login, .. } => Some(format!("@{login}")),
+        Data::LeetCode { username, .. } => Some(format!("@{username}")),
         Data::Resend { .. } => None,
     }
 }
@@ -309,26 +428,44 @@ fn metrics(data: &Data) -> Vec<(String, String)> {
                 requests.map_or_else(|| "—".to_owned(), |n| n.to_string()),
             ),
         ],
-        Data::GitHubNotifications { unread, .. } => vec![metric("DeveloperUnread", *unread)],
+        Data::GitHubNotifications {
+            open_prs,
+            open_issues,
+            ..
+        } => vec![
+            metric("DeveloperOpenPulls", *open_prs),
+            metric("DeveloperOpenIssues", *open_issues),
+        ],
         Data::GitHubActivity {
             today,
             week,
+            month,
+            year,
             streak,
             ..
         } => vec![
             metric("Today", *today),
             metric("DeveloperWeek", *week),
-            metric("DeveloperStreak", *streak),
+            metric("DeveloperMonth", *month),
+            metric("DeveloperYear", *year),
+            (
+                loc::t("DeveloperStreak"),
+                loc::t_fmt("DeveloperDays", &[&streak.to_string()]),
+            ),
         ],
         Data::GitHubOverview {
-            unread,
-            pulls,
             stars,
+            day_growth,
+            week_growth,
+            month_growth,
+            year_growth,
             ..
         } => vec![
-            metric("DeveloperUnread", *unread),
-            metric("DeveloperOpenPulls", *pulls),
-            metric("DeveloperStars", *stars),
+            metric("DeveloperTotalStars", *stars),
+            (loc::t("DeveloperDay"), format_delta(*day_growth)),
+            (loc::t("DeveloperWeek"), format_delta(*week_growth)),
+            (loc::t("DeveloperMonth"), format_delta(*month_growth)),
+            (loc::t("DeveloperYear"), format_delta(*year_growth)),
         ],
         Data::LeetCode {
             solved,
@@ -336,15 +473,18 @@ fn metrics(data: &Data) -> Vec<(String, String)> {
             medium,
             hard,
             streak,
-            active,
+            ranking,
             ..
         } => vec![
             metric("DeveloperSolved", *solved),
+            (
+                loc::t("DeveloperStreak"),
+                loc::t_fmt("DeveloperDays", &[&streak.to_string()]),
+            ),
+            (loc::t("DeveloperRank"), format_rank(*ranking)),
             metric("DeveloperEasy", *easy),
             metric("DeveloperMedium", *medium),
             metric("DeveloperHard", *hard),
-            metric("DeveloperStreak", *streak),
-            metric("DeveloperActiveDays", *active),
         ],
     }
 }
@@ -365,59 +505,124 @@ fn recent_rows(data: &Data) -> Vec<(String, String)> {
                 )
             })
             .collect(),
-        Data::GitHubNotifications { recent, .. } => recent
-            .iter()
-            .map(|notice| {
-                (
-                    notice.subject.title.clone(),
-                    format!("{} · {}", notice.repository.full_name, notice.reason),
-                )
-            })
-            .collect(),
-        Data::GitHubActivity { recent, .. } => recent
-            .iter()
-            .map(|(day, count)| (day.clone(), count.to_string()))
-            .collect(),
         _ => Vec::new(),
     }
 }
 
 pub(super) fn chip(widget: Widget, settings: &DockSettings, is_dark: bool) -> WidgetChipSpec {
     let (data, error) = snapshot(widget, settings);
-    let palette = design::active_palette(is_dark);
-    let label = if let Some(Data::Linear { started, .. }) = data.as_deref()
-        && opentaskbar_core::settings::resolve_widget_density(settings, widget.id())
-            != opentaskbar_core::settings::WidgetDensityMode::Compact
-    {
-        format!(
-            "{} · {}",
-            loc::t("DeveloperInProgress"),
-            format::compact_count(*started)
-        )
-    } else {
-        widget_name(widget.id())
+    let placeholder = || {
+        if error.is_none() {
+            "…".to_owned()
+        } else {
+            "—".to_owned()
+        }
     };
-    let value = data.as_deref().map_or_else(
-        || {
-            if error.is_none() {
-                "…".to_owned()
+    match widget {
+        Widget::GitHubNotifications => {
+            if let Some(Data::GitHubNotifications {
+                open_prs,
+                open_issues,
+                ..
+            }) = data.as_deref()
+            {
+                WidgetChipSpec::GitHubPrIssues {
+                    prs: format::compact_count(*open_prs),
+                    issues: format::compact_count(*open_issues),
+                    available: true,
+                }
             } else {
-                "—".to_owned()
+                WidgetChipSpec::GitHubPrIssues {
+                    prs: placeholder(),
+                    issues: placeholder(),
+                    available: false,
+                }
             }
-        },
-        summary,
-    );
-    let icon = design::brand_paths::brand_path_data(widget.id())
-        .map_or(WidgetIcon::Glyph(0xe943), |path| {
-            WidgetIcon::PathData(path.to_owned())
-        });
-    WidgetChipSpec::Custom {
-        label,
-        value,
-        ratio: None,
-        icon,
-        color: palette.text_primary,
-        details: Vec::new(),
+        }
+        Widget::GitHubOverview => {
+            if let Some(Data::GitHubOverview {
+                stars,
+                month_growth,
+                month_series,
+                ..
+            }) = data.as_deref()
+            {
+                WidgetChipSpec::GitHubStars {
+                    stars: format::compact_count(*stars),
+                    delta: Some(format_delta(*month_growth)),
+                    sparkline: normalize_sparkline(month_series),
+                    available: true,
+                }
+            } else {
+                WidgetChipSpec::GitHubStars {
+                    stars: placeholder(),
+                    delta: None,
+                    sparkline: Vec::new(),
+                    available: false,
+                }
+            }
+        }
+        Widget::GitHubActivity => {
+            let (cells, summary_lines) = if let Some(d @ Data::GitHubActivity { dock_cells, .. }) =
+                data.as_deref()
+            {
+                (*dock_cells, metrics(d))
+            } else {
+                (
+                    [0u8; HEATMAP_DOCK_DAYS],
+                    vec![(loc::t("WidgetDetailStatus"), status(error, false))],
+                )
+            };
+            WidgetChipSpec::Heatmap {
+                palette: design::HeatmapPalette::GitHubGreen,
+                cells,
+                summary_lines,
+            }
+        }
+        Widget::LeetCode => {
+            let (cells, summary_lines) =
+                if let Some(d @ Data::LeetCode { dock_cells, .. }) = data.as_deref() {
+                    (*dock_cells, metrics(d))
+                } else {
+                    (
+                        [0u8; HEATMAP_DOCK_DAYS],
+                        vec![(loc::t("WidgetDetailStatus"), status(error, false))],
+                    )
+                };
+            WidgetChipSpec::Heatmap {
+                palette: design::HeatmapPalette::LeetCodeAmber,
+                cells,
+                summary_lines,
+            }
+        }
+        Widget::Resend | Widget::Linear | Widget::Supabase => {
+            let palette = design::active_palette(is_dark);
+            let label = if let Some(Data::Linear { started, .. }) = data.as_deref()
+                && opentaskbar_core::settings::resolve_widget_density(settings, widget.id())
+                    != opentaskbar_core::settings::WidgetDensityMode::Compact
+            {
+                format!(
+                    "{} · {}",
+                    loc::t("DeveloperInProgress"),
+                    format::compact_count(*started)
+                )
+            } else {
+                widget_name(widget.id())
+            };
+            let value = data.as_deref().map_or_else(placeholder, summary);
+            let icon = design::brand_paths::brand_path_data(widget.id())
+                .map_or(WidgetIcon::Glyph(0xe943), |path| {
+                    WidgetIcon::PathData(path.to_owned())
+                });
+            WidgetChipSpec::Custom {
+                label,
+                value,
+                ratio: None,
+                icon,
+                color: palette.text_primary,
+                details: Vec::new(),
+            }
+        }
     }
 }
 
@@ -438,19 +643,18 @@ pub(super) fn tooltip(widget: Widget, settings: &DockSettings) -> String {
 }
 
 pub(crate) fn flyout(widget: Widget, settings: &DockSettings) -> FlyoutSpec {
+    flyout_with_state(widget, settings, DeveloperFlyoutState::default())
+}
+
+pub(crate) fn flyout_with_state(
+    widget: Widget,
+    settings: &DockSettings,
+    state: DeveloperFlyoutState,
+) -> FlyoutSpec {
     let (data, error) = snapshot(widget, settings);
     let mut blocks = Vec::new();
     if let Some(data) = data.as_deref() {
-        blocks.push(FlyoutBlock::MetricTiles(metrics(data)));
-        let recent = recent_rows(data);
-        if !recent.is_empty() {
-            blocks.push(FlyoutBlock::Separator);
-            blocks.extend(
-                recent
-                    .into_iter()
-                    .map(|(label, value)| FlyoutBlock::StatRow { label, value }),
-            );
-        }
+        build_flyout_blocks(data, state, &mut blocks);
     }
     if data.is_none() || error.is_some() {
         blocks.push(FlyoutBlock::Note(status(error, data.is_some())));
@@ -461,6 +665,352 @@ pub(crate) fn flyout(widget: Widget, settings: &DockSettings) -> FlyoutSpec {
         subtitle: data.as_deref().and_then(subtitle),
         width_dips: 360.0,
         blocks,
+    }
+}
+
+fn build_flyout_blocks(
+    data: &Data,
+    state: DeveloperFlyoutState,
+    blocks: &mut Vec<FlyoutBlock>,
+) {
+    match data {
+        Data::GitHubNotifications {
+            open_prs,
+            open_issues,
+            prs,
+            issues,
+            ..
+        } => {
+            blocks.push(FlyoutBlock::IconMetricTiles(vec![
+                (
+                    0xE8AB,
+                    PR_GREEN,
+                    loc::t("DeveloperOpenPulls"),
+                    open_prs.to_string(),
+                ),
+                (
+                    0xE946,
+                    ISSUE_BLUE,
+                    loc::t("DeveloperOpenIssues"),
+                    open_issues.to_string(),
+                ),
+            ]));
+            blocks.push(FlyoutBlock::StatusHeader {
+                title: loc::t("DeveloperOpenPulls"),
+                status_label: open_prs.to_string(),
+                status_color: PR_GREEN,
+                action_id: None,
+                action_label: None,
+            });
+            if prs.is_empty() {
+                blocks.push(FlyoutBlock::Note(loc::t("DeveloperNoOpenPrs")));
+            } else {
+                for (i, item) in prs.iter().enumerate() {
+                    blocks.push(FlyoutBlock::GlyphActionRow {
+                        id: 100 + i as u32,
+                        glyph: 0xE8AB,
+                        glyph_color: PR_GREEN,
+                        title: item.title.clone(),
+                        subtitle: Some(format!("{} #{}", item.repo, item.number)),
+                        badge: short_date(&item.updated_at),
+                    });
+                }
+            }
+            blocks.push(FlyoutBlock::Separator);
+            blocks.push(FlyoutBlock::StatusHeader {
+                title: loc::t("DeveloperOpenIssues"),
+                status_label: open_issues.to_string(),
+                status_color: ISSUE_BLUE,
+                action_id: None,
+                action_label: None,
+            });
+            if issues.is_empty() {
+                blocks.push(FlyoutBlock::Note(loc::t("DeveloperNoOpenIssues")));
+            } else {
+                for (i, item) in issues.iter().enumerate() {
+                    blocks.push(FlyoutBlock::GlyphActionRow {
+                        id: 200 + i as u32,
+                        glyph: 0xE946,
+                        glyph_color: ISSUE_BLUE,
+                        title: item.title.clone(),
+                        subtitle: Some(format!("{} #{}", item.repo, item.number)),
+                        badge: short_date(&item.updated_at),
+                    });
+                }
+            }
+        }
+        Data::GitHubOverview {
+            stars,
+            day_growth,
+            week_growth,
+            month_growth,
+            year_growth,
+            day_series,
+            week_series,
+            month_series,
+            year_series,
+            top_repos,
+            ..
+        } => {
+            let (selected_growth, raw_series) = match state.star_period {
+                StarPeriod::Day => (*day_growth, day_series.as_slice()),
+                StarPeriod::Week => (*week_growth, week_series.as_slice()),
+                StarPeriod::Month => (*month_growth, month_series.as_slice()),
+                StarPeriod::Year => (*year_growth, year_series.as_slice()),
+            };
+            blocks.push(FlyoutBlock::HeroHeader {
+                glyph: 0xE735,
+                glyph_color: STAR_GOLD,
+                title: stars.to_string(),
+                subtitle: Some(loc::t("DeveloperTotalStars")),
+                right_value: Some(format_delta(selected_growth)),
+            });
+            blocks.push(FlyoutBlock::ButtonBar(vec![
+                (1, loc::t("DeveloperDay"), state.star_period == StarPeriod::Day),
+                (
+                    2,
+                    loc::t("DeveloperWeekShort"),
+                    state.star_period == StarPeriod::Week,
+                ),
+                (
+                    3,
+                    loc::t("DeveloperMonthShort"),
+                    state.star_period == StarPeriod::Month,
+                ),
+                (
+                    4,
+                    loc::t("DeveloperYearShort"),
+                    state.star_period == StarPeriod::Year,
+                ),
+            ]));
+            let period_label = loc::t(state.star_period.label_key());
+            let chart_points: Vec<f32> = raw_series.iter().map(|&v| v as f32).collect();
+            blocks.push(FlyoutBlock::Chart {
+                label: loc::t_fmt("DeveloperStarGrowthPeriod", &[&period_label]),
+                series: vec![(loc::t("DeveloperStars"), chart_points)],
+                accent: STAR_GOLD,
+            });
+            blocks.push(FlyoutBlock::IconMetricTiles(vec![
+                (
+                    0xEC92,
+                    STAR_GOLD,
+                    loc::t("DeveloperDay"),
+                    format_delta(*day_growth),
+                ),
+                (
+                    0xE8BF,
+                    (0x38, 0xbd, 0xf8),
+                    loc::t("DeveloperWeek"),
+                    format_delta(*week_growth),
+                ),
+                (
+                    0xE787,
+                    PR_GREEN,
+                    loc::t("DeveloperMonth"),
+                    format_delta(*month_growth),
+                ),
+                (
+                    0xE9D2,
+                    (0xa7, 0x8b, 0xfa),
+                    loc::t("DeveloperYear"),
+                    format_delta(*year_growth),
+                ),
+            ]));
+            if !top_repos.is_empty() {
+                blocks.push(FlyoutBlock::Separator);
+                blocks.push(FlyoutBlock::StatusHeader {
+                    title: loc::t("DeveloperTopRepos"),
+                    status_label: top_repos.len().to_string(),
+                    status_color: STAR_GOLD,
+                    action_id: None,
+                    action_label: None,
+                });
+                for (i, repo) in top_repos.iter().enumerate() {
+                    let sub = (repo.recent_growth > 0).then(|| {
+                        loc::t_fmt(
+                            "DeveloperStarsRecent",
+                            &[&format_delta(repo.recent_growth)],
+                        )
+                    });
+                    blocks.push(FlyoutBlock::GlyphActionRow {
+                        id: 100 + i as u32,
+                        glyph: 0xE735,
+                        glyph_color: STAR_GOLD,
+                        title: repo.name.clone(),
+                        subtitle: sub,
+                        badge: Some(format!("★ {}", format::compact_count(repo.stars))),
+                    });
+                }
+            }
+        }
+        Data::GitHubActivity {
+            today,
+            week,
+            month,
+            year,
+            streak,
+            flyout_cells,
+            ..
+        } => {
+            blocks.push(FlyoutBlock::IconMetricTiles(vec![
+                (0xEC92, (0x39, 0xd3, 0x53), loc::t("Today"), today.to_string()),
+                (
+                    0xE8BF,
+                    (0x26, 0xa6, 0x41),
+                    loc::t("DeveloperWeek"),
+                    week.to_string(),
+                ),
+                (
+                    0xE787,
+                    (0x38, 0xbd, 0xf8),
+                    loc::t("DeveloperMonth"),
+                    month.to_string(),
+                ),
+                (
+                    0xE9D2,
+                    (0xa7, 0x8b, 0xfa),
+                    loc::t("DeveloperYear"),
+                    year.to_string(),
+                ),
+                (
+                    0xE945,
+                    STAR_GOLD,
+                    loc::t("DeveloperStreak"),
+                    loc::t_fmt("DeveloperDays", &[&streak.to_string()]),
+                ),
+            ]));
+            blocks.push(FlyoutBlock::HeatmapGrid {
+                label: loc::t("DeveloperContributions"),
+                palette: design::HeatmapPalette::GitHubGreen,
+                rows: 7,
+                cols: 16,
+                cells: flyout_cells.clone(),
+                less_label: loc::t("DeveloperHeatmapLess"),
+                more_label: loc::t("DeveloperHeatmapMore"),
+            });
+        }
+        Data::LeetCode {
+            solved,
+            easy,
+            medium,
+            hard,
+            streak,
+            active,
+            ranking,
+            flyout_cells,
+            ..
+        } => {
+            blocks.push(FlyoutBlock::IconMetricTiles(vec![
+                (
+                    0xE930,
+                    LEETCODE_AMBER,
+                    loc::t("DeveloperSolved"),
+                    solved.to_string(),
+                ),
+                (
+                    0xE945,
+                    (0xf5, 0x9e, 0x0b),
+                    loc::t("DeveloperStreak"),
+                    loc::t_fmt("DeveloperDays", &[&streak.to_string()]),
+                ),
+                (
+                    0xE735,
+                    STAR_GOLD,
+                    loc::t("DeveloperRank"),
+                    format_rank(*ranking),
+                ),
+                (
+                    0xE787,
+                    (0x38, 0xbd, 0xf8),
+                    loc::t("DeveloperActiveDays"),
+                    active.to_string(),
+                ),
+            ]));
+            blocks.push(FlyoutBlock::IconMetricTiles(vec![
+                (
+                    0xE930,
+                    (0x22, 0xc5, 0x5e),
+                    loc::t("DeveloperEasy"),
+                    easy.to_string(),
+                ),
+                (
+                    0xE945,
+                    (0xf5, 0x9e, 0x0b),
+                    loc::t("DeveloperMedium"),
+                    medium.to_string(),
+                ),
+                (
+                    0xE7BA,
+                    (0xef, 0x44, 0x44),
+                    loc::t("DeveloperHard"),
+                    hard.to_string(),
+                ),
+            ]));
+            blocks.push(FlyoutBlock::HeatmapGrid {
+                label: loc::t("DeveloperSubmissions"),
+                palette: design::HeatmapPalette::LeetCodeAmber,
+                rows: 7,
+                cols: 16,
+                cells: flyout_cells.clone(),
+                less_label: loc::t("DeveloperHeatmapLess"),
+                more_label: loc::t("DeveloperHeatmapMore"),
+            });
+        }
+        Data::Resend { .. } | Data::Linear { .. } | Data::Supabase { .. } => {
+            blocks.push(FlyoutBlock::MetricTiles(metrics(data)));
+            let recent = recent_rows(data);
+            if !recent.is_empty() {
+                blocks.push(FlyoutBlock::Separator);
+                blocks.extend(
+                    recent
+                        .into_iter()
+                        .map(|(label, value)| FlyoutBlock::StatRow { label, value }),
+                );
+            }
+        }
+    }
+}
+
+pub(crate) fn handle_flyout_click(
+    widget: Widget,
+    settings: &DockSettings,
+    state: &mut DeveloperFlyoutState,
+    action_id: u32,
+) -> DeveloperClickOutcome {
+    let (data, _) = snapshot(widget, settings);
+    let Some(data) = data.as_deref() else {
+        return DeveloperClickOutcome::None;
+    };
+    match data {
+        Data::GitHubNotifications { prs, issues, .. } => {
+            let item = if (100..200).contains(&action_id) {
+                prs.get((action_id - 100) as usize)
+            } else if (200..300).contains(&action_id) {
+                issues.get((action_id - 200) as usize)
+            } else {
+                None
+            };
+            if let Some(item) = item
+                && is_safe_github_url(&item.url)
+            {
+                return DeveloperClickOutcome::OpenUrl(item.url.clone());
+            }
+            DeveloperClickOutcome::None
+        }
+        Data::GitHubOverview { top_repos, .. } => {
+            if let Some(period) = StarPeriod::from_button_id(action_id) {
+                state.star_period = period;
+                return DeveloperClickOutcome::Refresh;
+            }
+            if (100..200).contains(&action_id)
+                && let Some(repo) = top_repos.get((action_id - 100) as usize)
+                && is_safe_github_url(&repo.url)
+            {
+                return DeveloperClickOutcome::OpenUrl(repo.url.clone());
+            }
+            DeveloperClickOutcome::None
+        }
+        _ => DeveloperClickOutcome::None,
     }
 }
 
@@ -475,7 +1025,7 @@ pub(super) fn island(widget: Widget, settings: &DockSettings) -> super::IslandDe
                 medium,
                 hard,
                 streak,
-                active,
+                ranking,
                 ..
             } => vec![
                 (loc::t("DeveloperSolved"), solved.to_string()),
@@ -488,8 +1038,11 @@ pub(super) fn island(widget: Widget, settings: &DockSettings) -> super::IslandDe
                     ),
                     format!("{easy} / {medium} / {hard}"),
                 ),
-                (loc::t("DeveloperStreak"), streak.to_string()),
-                (loc::t("DeveloperActiveDays"), active.to_string()),
+                (
+                    loc::t("DeveloperStreak"),
+                    loc::t_fmt("DeveloperDays", &[&streak.to_string()]),
+                ),
+                (loc::t("DeveloperRank"), format_rank(*ranking)),
             ],
             _ => metrics(data),
         })
@@ -517,5 +1070,119 @@ pub(super) fn island(widget: Widget, settings: &DockSettings) -> super::IslandDe
         rows,
         actions: Vec::new(),
         has_full_flyout: true,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::widgets::telemetry::{GitHubItem, HEATMAP_FLYOUT_DAYS, StarredRepo};
+
+    #[test]
+    fn github_pr_issues_flyout_renders_clickable_rows() {
+        let data = Data::GitHubNotifications {
+            login: "octocat".to_owned(),
+            open_prs: 2,
+            open_issues: 1,
+            prs: vec![GitHubItem {
+                number: 365,
+                title: "Redesign widgets".to_owned(),
+                repo: "org/repo".to_owned(),
+                url: "https://github.com/org/repo/pull/365".to_owned(),
+                updated_at: "2026-12-06T12:00:00Z".to_owned(),
+            }],
+            issues: vec![GitHubItem {
+                number: 42,
+                title: "Track stars".to_owned(),
+                repo: "org/repo".to_owned(),
+                url: "https://github.com/org/repo/issues/42".to_owned(),
+                updated_at: "2026-12-05T09:00:00Z".to_owned(),
+            }],
+        };
+        let mut blocks = Vec::new();
+        build_flyout_blocks(&data, DeveloperFlyoutState::default(), &mut blocks);
+        assert!(blocks.iter().any(|b| matches!(b, FlyoutBlock::IconMetricTiles(t) if t.len() == 2)));
+        assert!(blocks.iter().any(|b| matches!(b, FlyoutBlock::GlyphActionRow { id: 100, .. })));
+        assert!(blocks.iter().any(|b| matches!(b, FlyoutBlock::GlyphActionRow { id: 200, .. })));
+    }
+
+    #[test]
+    fn github_stars_flyout_includes_amber_chart_period_buttons_and_top_repos() {
+        let data = Data::GitHubOverview {
+            login: "octocat".to_owned(),
+            stars: 1_240,
+            day_growth: 2,
+            week_growth: 8,
+            month_growth: 14,
+            year_growth: 210,
+            day_series: vec![0, 1, 2],
+            week_series: vec![1, 3, 8],
+            month_series: vec![0, 4, 9, 14],
+            year_series: vec![20, 80, 150, 210],
+            top_repos: vec![StarredRepo {
+                name: "octocat/opentaskbar".to_owned(),
+                url: "https://github.com/octocat/opentaskbar".to_owned(),
+                stars: 1_200,
+                recent_growth: 14,
+            }],
+        };
+        let mut blocks = Vec::new();
+        build_flyout_blocks(&data, DeveloperFlyoutState { star_period: StarPeriod::Week }, &mut blocks);
+        assert!(blocks.iter().any(|b| matches!(b, FlyoutBlock::HeroHeader { glyph: 0xE735, .. })));
+        assert!(blocks.iter().any(|b| matches!(b, FlyoutBlock::ButtonBar(btns) if btns.len() == 4 && btns[1].2)));
+        assert!(blocks.iter().any(|b| matches!(b, FlyoutBlock::Chart { accent, .. } if *accent == STAR_GOLD)));
+        assert!(blocks.iter().any(|b| matches!(b, FlyoutBlock::GlyphActionRow { id: 100, .. })));
+    }
+
+    #[test]
+    fn github_activity_and_leetcode_flyouts_render_icon_tiles_and_heatmaps() {
+        let gh = Data::GitHubActivity {
+            login: "octocat".to_owned(),
+            today: 4,
+            week: 22,
+            month: 85,
+            year: 912,
+            streak: 14,
+            dock_cells: [1; HEATMAP_DOCK_DAYS],
+            flyout_cells: vec![2; HEATMAP_FLYOUT_DAYS],
+        };
+        let mut gh_blocks = Vec::new();
+        build_flyout_blocks(&gh, DeveloperFlyoutState::default(), &mut gh_blocks);
+        assert!(gh_blocks.iter().any(|b| matches!(b, FlyoutBlock::IconMetricTiles(t) if t.len() == 5)));
+        assert!(gh_blocks.iter().any(|b| matches!(
+            b,
+            FlyoutBlock::HeatmapGrid {
+                palette: design::HeatmapPalette::GitHubGreen,
+                rows: 7,
+                cols: 16,
+                ..
+            }
+        )));
+
+        let lc = Data::LeetCode {
+            username: "coder".to_owned(),
+            solved: 412,
+            easy: 150,
+            medium: 210,
+            hard: 52,
+            streak: 19,
+            active: 140,
+            ranking: Some(14_280),
+            dock_cells: [2; HEATMAP_DOCK_DAYS],
+            flyout_cells: vec![3; HEATMAP_FLYOUT_DAYS],
+        };
+        let mut lc_blocks = Vec::new();
+        build_flyout_blocks(&lc, DeveloperFlyoutState::default(), &mut lc_blocks);
+        assert!(lc_blocks.iter().any(|b| matches!(b, FlyoutBlock::IconMetricTiles(t) if t.len() == 4)));
+        assert!(lc_blocks.iter().any(|b| matches!(b, FlyoutBlock::IconMetricTiles(t) if t.len() == 3)));
+        assert!(lc_blocks.iter().any(|b| matches!(
+            b,
+            FlyoutBlock::HeatmapGrid {
+                palette: design::HeatmapPalette::LeetCodeAmber,
+                rows: 7,
+                cols: 16,
+                ..
+            }
+        )));
     }
 }

@@ -1,4 +1,6 @@
-use super::{brand_path_data, parse_stream_geometry};
+use super::{
+    GITHUB_ISSUE_PATH, GITHUB_PR_PATH, GITHUB_STAR_PATH, brand_path_data, parse_stream_geometry,
+};
 
 #[test]
 fn all_reference_brand_logos_parse_cleanly() {
@@ -16,6 +18,11 @@ fn all_reference_brand_logos_parse_cleanly() {
         "dev_datafast",
         "dev_dub",
         "social_youtube",
+        "dev_resend",
+        "dev_linear",
+        "dev_supabase",
+        "dev_github_notifications",
+        "dev_leetcode",
     ];
     for id in ids {
         let raw = brand_path_data(id).expect("missing brand path");
@@ -31,6 +38,20 @@ fn all_reference_brand_logos_parse_cleanly() {
             "expected non-trivial path ops for {id}, got {}",
             ops.len()
         );
+    }
+    for (name, raw) in [
+        ("GITHUB_PR_PATH", GITHUB_PR_PATH),
+        ("GITHUB_ISSUE_PATH", GITHUB_ISSUE_PATH),
+        ("GITHUB_STAR_PATH", GITHUB_STAR_PATH),
+    ] {
+        let (_, ops, consumed) = parse_stream_geometry(raw);
+        assert_eq!(
+            consumed,
+            raw.len(),
+            "parser stopped early for {name} at {consumed}/{}",
+            raw.len()
+        );
+        assert!(ops.len() >= 5);
     }
 }
 

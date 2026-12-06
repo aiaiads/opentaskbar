@@ -417,7 +417,7 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
             "DeveloperGitHubToken",
             "WidgetDevGitHub",
             "dev_github_token",
-            "github notifications api key pat token",
+            "github pr pull requests issues stars activity api key pat token",
         ),
         (
             "dev_leetcode",
