@@ -19,9 +19,29 @@ pub const RELOAD_MSG_NAME: &str = "OpenTaskBarReloadSettings";
 /// and `WindowOptions::is_resizable` is false, so no resize handle is rendered.
 pub const WIN_W: f32 = 1040.0;
 pub const WIN_H: f32 = 740.0;
-pub const SIDEBAR_BREAKPOINT: f32 = 680.0;
+pub const SIDEBAR_BREAKPOINT: f32 = 900.0;
+pub const SETTINGS_COMPACT_CONTENT_BREAKPOINT: f32 = 720.0;
 pub const SIDEBAR_WIDTH: f32 = 244.0;
+pub const SIDEBAR_ICON_RAIL_WIDTH: f32 = 56.0;
 pub const WIDGET_COLUMNS_BREAKPOINT: f32 = 520.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SettingsLayoutMode {
+    FullSidebar,
+    IconRail,
+    CompactIconRail,
+}
+
+pub(crate) fn settings_layout_mode(width: f32) -> SettingsLayoutMode {
+    if !width.is_finite() || width >= SIDEBAR_BREAKPOINT {
+        SettingsLayoutMode::FullSidebar
+    } else if width >= SETTINGS_COMPACT_CONTENT_BREAKPOINT {
+        SettingsLayoutMode::IconRail
+    } else {
+        SettingsLayoutMode::CompactIconRail
+    }
+}
+
 /// Focus timer bounds exposed for the Widgets page steppers and their regression tests.
 pub const FOCUS_MINUTES_MAX: i32 = 90;
 pub const FOCUS_BREAK_MINUTES_MAX: i32 = 30;
@@ -358,6 +378,15 @@ pub const WIDGET_GLYPHS: &[(&str, &str)] = &[
     ("keyboard", "\u{E765}"),
     ("focus", "\u{E7C8}"),
     ("screenshot", "\u{E8FE}"),
+    ("quicknotes", "\u{E70B}"),
+    ("todo", "\u{E8FB}"),
+    ("filedrop", "\u{E8B7}"),
+    ("clipboardhistory", "\u{E8C8}"),
+    ("currency", "\u{E8C7}"),
+    ("crypto", "\u{E945}"),
+    ("stockmarket", "\u{E9D2}"),
+    ("gitstatus", "\u{E756}"),
+    ("githubactivity", "\u{E943}"),
 ];
 pub const AI_USAGE_GLYPH: &str = "\u{E99A}";
 pub const FALLBACK_WIDGET_GLYPH: &str = "\u{F246}";
@@ -739,6 +768,8 @@ pub enum ActiveTextField {
     Search,
     CustomThemeName,
     AiSecret(&'static str),
+    StockMarketSecret,
+    GitHubActivitySecret,
     Stepper(&'static str),
 }
 
@@ -853,6 +884,18 @@ pub struct SettingsView {
     pub ai_secret_buffers: HashMap<&'static str, String>,
     pub ai_secret_selections: HashMap<&'static str, Range<usize>>,
     pub ai_secret_focus: HashMap<&'static str, FocusHandle>,
+    /// Masked Market Data API key buffer; only the encrypted DPAPI value persists.
+    pub stock_market_secret_buffer: String,
+    pub stock_market_secret_selection: Range<usize>,
+    pub stock_market_secret_focus: FocusHandle,
+    pub stock_market_key_status: Option<String>,
+    /// Masked GitHub personal access token buffer. Only the encrypted DPAPI value persists.
+    pub github_activity_secret_buffer: String,
+    pub github_activity_secret_selection: Range<usize>,
+    pub github_activity_secret_focus: FocusHandle,
+    pub github_activity_key_status: Option<String>,
+    pub github_activity_repository_status: Option<String>,
+    pub stock_market_symbol_status: Option<String>,
     pub ai_test_status: HashMap<&'static str, (bool, String)>,
     pub ai_testing: HashSet<&'static str>,
     /// Providers whose locally stored account e-mail is currently revealed by the user.

@@ -866,6 +866,414 @@ impl SettingsView {
                     ),
                 ),
             ],
+            "quicknotes" => vec![
+                setting_row_desc(
+                    t,
+                    Some("\u{E8A5}"),
+                    loc::t("QuickNotesShowTitle"),
+                    loc::t("QuickNotesShowTitleDescription"),
+                    self.extra_bool_switch(
+                        "sw-quicknotes-show-title",
+                        t,
+                        "QuickNotesShowTitle",
+                        true,
+                        cx,
+                    ),
+                )
+                .into_any_element(),
+            ],
+            "filedrop" => vec![
+                setting_row_desc(
+                    t,
+                    Some("\u{E9E9}"),
+                    loc::t("ShelfMaxItems"),
+                    loc::t("FileDropMaxItemsDescription"),
+                    self.number_stepper(
+                        "filedrop-max-items",
+                        t,
+                        self.settings.shelf_max_items() as i32,
+                        4,
+                        32,
+                        |s| s.shelf_max_items() as i32,
+                        |s, value| s.set_shelf_max_items(value.clamp(4, 32) as usize),
+                        cx,
+                    ),
+                )
+                .into_any_element(),
+                setting_row_desc(
+                    t,
+                    Some("\u{E73A}"),
+                    loc::t("FileDropConfirmClear"),
+                    loc::t("FileDropConfirmClearDescription"),
+                    self.extra_bool_switch(
+                        "sw-filedrop-confirm-clear",
+                        t,
+                        "ShelfConfirmClear",
+                        true,
+                        cx,
+                    ),
+                )
+                .into_any_element(),
+            ],
+            "clipboardhistory" => {
+                let excluded_apps = self.settings.clipboard_excluded_apps();
+                let excluded_summary = if excluded_apps.is_empty() {
+                    loc::t("ClipboardExcludedAppsDescription")
+                } else {
+                    format!(
+                        "{}: {}",
+                        loc::t("ClipboardExcludedAppsDescription"),
+                        excluded_apps.join(", ")
+                    )
+                };
+                vec![
+                    setting_row_desc(
+                        t,
+                        Some("\u{E8C8}"),
+                        loc::t("ClipboardCollection"),
+                        loc::t("ClipboardConsentBody"),
+                        self.extra_bool_switch(
+                            "sw-clipboard-history-collection",
+                            t,
+                            "ClipboardHistoryEnabled",
+                            false,
+                            cx,
+                        ),
+                    )
+                    .into_any_element(),
+                    setting_row_desc(
+                        t,
+                        Some("\u{E8D7}"),
+                        loc::t("ClipboardRetention"),
+                        loc::t("ClipboardRetentionDescription"),
+                        self.number_stepper_with_suffix(
+                            "clipboard-retention-days",
+                            t,
+                            self.settings.clipboard_retention_days() as i32,
+                            &loc::t("ClipboardDaysSuffix"),
+                            1,
+                            30,
+                            1,
+                            |s| s.clipboard_retention_days() as i32,
+                            |s, value| s.set_clipboard_retention_days(value.clamp(1, 30) as u32),
+                            cx,
+                        ),
+                    )
+                    .into_any_element(),
+                    setting_row_desc(
+                        t,
+                        Some("\u{E9D2}"),
+                        loc::t("ClipboardMaxItems"),
+                        loc::t("ClipboardMaxItemsDescription"),
+                        self.number_stepper(
+                            "clipboard-max-items",
+                            t,
+                            self.settings.clipboard_max_items() as i32,
+                            5,
+                            50,
+                            |s| s.clipboard_max_items() as i32,
+                            |s, value| s.set_clipboard_max_items(value.clamp(5, 50) as usize),
+                            cx,
+                        ),
+                    )
+                    .into_any_element(),
+                    setting_row_desc(
+                        t,
+                        Some("\u{E8D7}"),
+                        loc::t("ClipboardExcludedApps"),
+                        excluded_summary,
+                        button(
+                            "clipboard-excluded-apps-manage",
+                            t,
+                            loc::t("ClipboardManageExcludedApps"),
+                            ButtonVariant::Secondary,
+                            cx.listener(|_this, _, _, cx| {
+                                let title = loc::t("ClipboardSelectExcludedApp");
+                                let filter_name = loc::t("Application");
+                                run_modal_then(
+                                    cx,
+                                    move || prompt::open_file(&title, &filter_name, "*.exe"),
+                                    |this, picked, cx| {
+                                        let Some(name) = picked
+                                            .and_then(|path| {
+                                                path.file_name().map(|name| name.to_owned())
+                                            })
+                                            .and_then(|name| name.to_str().map(str::to_owned))
+                                        else {
+                                            return;
+                                        };
+                                        let mut excluded = this.settings.clipboard_excluded_apps();
+                                        if let Some(index) = excluded
+                                            .iter()
+                                            .position(|app| app.eq_ignore_ascii_case(&name))
+                                        {
+                                            excluded.remove(index);
+                                        } else {
+                                            excluded.push(name);
+                                        }
+                                        this.settings.set_clipboard_excluded_apps(excluded);
+                                        this.auto_save(cx);
+                                    },
+                                );
+                            }),
+                        ),
+                    )
+                    .into_any_element(),
+                ]
+            }
+            "currency" => {
+                let currencies = widgets::telemetry::ECB_REFERENCE_CURRENCIES;
+                let base = self.settings.currency_base();
+                let quote = self.settings.currency_quote();
+                let base_index = currencies
+                    .iter()
+                    .position(|code| *code == base && *code != quote)
+                    .or_else(|| currencies.iter().position(|code| *code != quote))
+                    .unwrap_or(0);
+                let quote_index = currencies
+                    .iter()
+                    .position(|code| *code == quote && *code != base)
+                    .or_else(|| currencies.iter().position(|code| *code != base))
+                    .unwrap_or(0);
+                let currency_options = |except: &str| {
+                    currencies
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, code)| **code != except)
+                        .map(|(index, code)| ((*code).to_owned(), index))
+                        .collect::<Vec<_>>()
+                };
+                vec![
+                    setting_row_desc(
+                        t,
+                        Some("\u{E8C7}"),
+                        loc::t("CurrencyBase"),
+                        loc::t("CurrencyPairDescription"),
+                        self.enum_dropdown(
+                            "currency-base",
+                            t,
+                            currency_options(&quote),
+                            base_index,
+                            move |this, index, cx| {
+                                if let Some(code) = currencies.get(index) {
+                                    this.settings.set_currency_base((*code).to_owned());
+                                    this.auto_save(cx);
+                                }
+                            },
+                            cx,
+                        ),
+                    )
+                    .into_any_element(),
+                    setting_row_desc(
+                        t,
+                        Some("\u{E8C7}"),
+                        loc::t("CurrencyQuote"),
+                        loc::t("CurrencyPairDescription"),
+                        self.enum_dropdown(
+                            "currency-quote",
+                            t,
+                            currency_options(&base),
+                            quote_index,
+                            move |this, index, cx| {
+                                if let Some(code) = currencies.get(index) {
+                                    this.settings.set_currency_quote((*code).to_owned());
+                                    this.auto_save(cx);
+                                }
+                            },
+                            cx,
+                        ),
+                    )
+                    .into_any_element(),
+                    setting_row_desc(
+                        t,
+                        Some("\u{E895}"),
+                        loc::t("CurrencyRefresh"),
+                        loc::t("CurrencyRefreshDescription"),
+                        self.enum_dropdown(
+                            "currency-refresh",
+                            t,
+                            [15_u32, 30, 60, 120]
+                                .into_iter()
+                                .map(|minutes| {
+                                    (
+                                        loc::t_fmt("CurrencyRefreshEvery", &[&minutes.to_string()]),
+                                        minutes,
+                                    )
+                                })
+                                .collect(),
+                            self.settings.currency_refresh_minutes(),
+                            |this, minutes, cx| {
+                                this.settings.set_currency_refresh_minutes(minutes);
+                                this.auto_save(cx);
+                            },
+                            cx,
+                        ),
+                    )
+                    .into_any_element(),
+                    setting_row_desc(
+                        t,
+                        Some("\u{E73E}"),
+                        loc::t("CurrencyShowChange"),
+                        loc::t("CurrencyShowChangeDescription"),
+                        self.extra_bool_switch(
+                            "sw-currency-show-change",
+                            t,
+                            "CurrencyShowChange",
+                            true,
+                            cx,
+                        ),
+                    )
+                    .into_any_element(),
+                ]
+            }
+            "crypto" => {
+                let watchlist = self.settings.crypto_watchlist();
+                let watchlist_summary = if watchlist.len() > 2 {
+                    loc::t_fmt("CryptoWatchlistSelected", &[&watchlist.len().to_string()])
+                } else {
+                    watchlist.join(", ")
+                };
+                let entity = cx.entity().downgrade();
+                let watchlist_options = opentaskbar_core::settings::CRYPTO_ASSET_SYMBOLS
+                    .iter()
+                    .map(|symbol| {
+                        let symbol = (*symbol).to_owned();
+                        let selected = watchlist.iter().any(|item| item == &symbol);
+                        let entity = entity.clone();
+                        let selected_symbol = symbol.clone();
+                        DropdownOption {
+                            label: SharedString::from(symbol),
+                            flag_path: None,
+                            glyph: None,
+                            selected,
+                            on_select: std::rc::Rc::new(move |_win, app| {
+                                let selected_symbol = selected_symbol.clone();
+                                let _ = entity.update(app, |this, cx| {
+                                    this.open_dropdown = None;
+                                    let mut watchlist = this.settings.crypto_watchlist();
+                                    let changed = if let Some(index) =
+                                        watchlist.iter().position(|item| item == &selected_symbol)
+                                    {
+                                        if watchlist.len() > 1 {
+                                            watchlist.remove(index);
+                                            true
+                                        } else {
+                                            false
+                                        }
+                                    } else {
+                                        watchlist.push(selected_symbol);
+                                        true
+                                    };
+                                    if changed {
+                                        this.settings.set_crypto_watchlist(watchlist);
+                                        this.auto_save(cx);
+                                    }
+                                    cx.notify();
+                                });
+                            }),
+                        }
+                    })
+                    .collect();
+                let quotes: Vec<String> = opentaskbar_core::settings::CRYPTO_QUOTE_SYMBOLS
+                    .iter()
+                    .map(|quote| (*quote).to_owned())
+                    .collect();
+                let quote = self.settings.crypto_quote();
+                let quote_index = quotes
+                    .iter()
+                    .position(|option| option == &quote)
+                    .unwrap_or(0);
+                vec![
+                    setting_row_desc(
+                        t,
+                        Some("\u{E945}"),
+                        loc::t("CryptoWatchlist"),
+                        loc::t("CryptoWatchlistDescription"),
+                        self.make_dropdown_labeled(
+                            "crypto-watchlist",
+                            SharedString::from(watchlist_summary),
+                            t,
+                            watchlist_options,
+                            cx,
+                        ),
+                    )
+                    .into_any_element(),
+                    setting_row_desc(
+                        t,
+                        Some("\u{E8C7}"),
+                        loc::t("CryptoQuote"),
+                        loc::t("CryptoQuoteDescription"),
+                        self.enum_dropdown(
+                            "crypto-quote",
+                            t,
+                            quotes
+                                .iter()
+                                .cloned()
+                                .enumerate()
+                                .map(|(index, value)| (value, index))
+                                .collect(),
+                            quote_index,
+                            move |this, index, cx| {
+                                if let Some(quote) = quotes.get(index) {
+                                    this.settings.set_crypto_quote(quote.clone());
+                                    this.auto_save(cx);
+                                }
+                            },
+                            cx,
+                        ),
+                    )
+                    .into_any_element(),
+                    setting_row_desc(
+                        t,
+                        Some("\u{E895}"),
+                        loc::t("CryptoRefresh"),
+                        loc::t("CryptoRefreshDescription"),
+                        self.enum_dropdown(
+                            "crypto-refresh",
+                            t,
+                            [5_u32, 15, 30, 60]
+                                .into_iter()
+                                .map(|minutes| {
+                                    (loc::t_fmt("MinutesShort", &[&minutes.to_string()]), minutes)
+                                })
+                                .collect(),
+                            self.settings.crypto_refresh_minutes(),
+                            |this, minutes, cx| {
+                                this.settings.set_crypto_refresh_minutes(minutes);
+                                this.auto_save(cx);
+                            },
+                            cx,
+                        ),
+                    )
+                    .into_any_element(),
+                    setting_row_desc(
+                        t,
+                        Some("\u{E823}"),
+                        loc::t("CryptoPeriod"),
+                        loc::t("CryptoPeriodDescription"),
+                        self.enum_dropdown(
+                            "crypto-period",
+                            t,
+                            [
+                                (loc::t("CryptoPeriodHour"), 1_u32),
+                                (loc::t("CryptoPeriodDay"), 24),
+                                (loc::t("CryptoPeriodWeek"), 168),
+                            ]
+                            .to_vec(),
+                            self.settings.crypto_period_hours(),
+                            |this, period, cx| {
+                                this.settings.set_crypto_period_hours(period);
+                                this.auto_save(cx);
+                            },
+                            cx,
+                        ),
+                    )
+                    .into_any_element(),
+                ]
+            }
+            "gitstatus" => self.render_git_status_drawer(t, cx),
+            "githubactivity" => self.render_github_activity_drawer(t, window, cx),
+            "stockmarket" => self.render_stock_market_drawer(t, window, cx),
             "countdown" => vec![self.target_row(
                 "CountdownDefaultMinutes",
                 t,

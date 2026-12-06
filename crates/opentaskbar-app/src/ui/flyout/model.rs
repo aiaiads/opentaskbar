@@ -292,7 +292,14 @@ pub fn wm_close_action(msg: u32, already_closing: bool) -> WmCloseAction {
 pub fn live_tick_tag(tag: &str) -> bool {
     matches!(
         tag,
-        "clock" | "stats" | "focus" | "stopwatch" | "countdown" | "netspeed" | "media"
+        "clock"
+            | "stats"
+            | "focus"
+            | "stopwatch"
+            | "countdown"
+            | "netspeed"
+            | "media"
+            | "quicknotes"
     )
 }
 
@@ -402,6 +409,16 @@ pub enum LiveEvent {
         id: u32,
         text: String,
     },
+    /// An in-place edit changed. Text areas use this for bounded draft recovery.
+    TextChange {
+        id: u32,
+        text: String,
+    },
+    /// Files dropped onto a widget's explicit drop target.
+    DropFiles {
+        id: u32,
+        paths: Vec<String>,
+    },
 }
 
 /// Result of handling a `LiveEvent`: either replace the flyout spec in place or close cleanly.
@@ -497,6 +514,8 @@ pub enum FlyoutBlock {
     },
     /// `WeatherWidget` / `NetSpeedWidget` 2-column metric tiles (`SurfaceSelected`, `r=8`).
     MetricTiles(Vec<(String, String)>),
+    /// Three unboxed dashboard metrics with large values, as used by repository activity.
+    MetricColumns(Vec<(String, String)>),
     /// `KeyboardLayoutWidget` selectable row: short-code badge pill + full display name.
     BadgeRow {
         id: u32,
@@ -589,11 +608,40 @@ pub enum FlyoutBlock {
         min: f64,
         max: f64,
     },
+    /// Multiline editor. Enter inserts a line break; Ctrl+Enter commits the value.
+    TextArea {
+        id: u32,
+        label: String,
+        value: String,
+        max_chars: usize,
+    },
+    /// Native file reference drop target. The handler stores paths, never file contents.
+    DropZone {
+        id: u32,
+        label: String,
+    },
+    /// File Drop entry with a separate remove target on the trailing edge.
+    FileReferenceRow {
+        id: u32,
+        remove_id: u32,
+        title: String,
+    },
     /// Multi-series sparkline/area chart: `(series_name, samples)` with an accent color.
     Chart {
         label: String,
         series: Vec<(String, Vec<f32>)>,
         accent: Rgb,
+    },
+    /// Single series with fixed-position gaps, used when dates without a publication must remain visible.
+    HistoryChart {
+        label: String,
+        points: Vec<Option<f32>>,
+        accent: Rgb,
+    },
+    /// OHLC candle chart. Each point is `(open, high, low, close)`.
+    CandlestickChart {
+        label: String,
+        candles: Vec<(f32, f32, f32, f32)>,
     },
     /// Cover art / country flag. `pixels` (premultiplied BGRA, e.g. SMTC artwork) wins over
     /// `path`; `glyph` is a Segoe Fluent Icons code point used when neither can be drawn.
@@ -612,6 +660,7 @@ pub enum FlyoutBlock {
 
     Separator,
     Note(String),
+    Paragraph(String),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -697,5 +746,11 @@ mod live_tick_tests {
             ],
         };
         assert_eq!(live_tick_ms_for_spec(&countdown), LIVE_TICK_MS);
+    }
+
+    #[test]
+    fn only_quick_notes_uses_a_live_tick_for_draft_recovery() {
+        assert!(live_tick_tag("quicknotes"));
+        assert!(!live_tick_tag("todo"));
     }
 }

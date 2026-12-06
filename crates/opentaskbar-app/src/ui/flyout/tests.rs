@@ -7,12 +7,13 @@ use super::{
     FLYOUT_CLASS_STYLE, FlyoutBlock, FlyoutEdge, FlyoutOptions, FlyoutSpec, Instant, LiveEvent,
     LiveOutcome, MENU_CLASS_CACHE_TTL, MENU_CLASS_PROBE, MenuClassProbe, POINT, RECT,
     REOPEN_SUPPRESSION_WINDOW, WM_APP_MENU_CANDIDATE, WmCloseAction, anim_interval_for_fps,
-    app_row_targets, blend_rgb, calendar_leading_blanks, calendar_weekday_order, draw_gdi_text,
-    flyout_available_height, flyout_origin, format_clock, is_native_menu_class, layout_flyout,
-    live_tick_allowed, live_tick_tag, pack_point, post_menu_candidate,
-    preserve_calendar_navigation, pt_in_rect, record_closed, resolve_live_outcome,
-    should_suppress_reopen, stays_open_for_external_menu, suppression_window_hit, unpack_point,
-    weekday_short_label, wm_close_action,
+    app_row_targets, blend_rgb, block_height_px_for_width, calendar_leading_blanks,
+    calendar_weekday_order, draw_gdi_text, flyout_available_height, flyout_origin, format_clock,
+    is_native_menu_class, layout_flyout, live_tick_allowed, live_tick_tag, pack_point,
+    post_menu_candidate, preserve_calendar_navigation, pt_in_rect, record_closed,
+    resolve_live_outcome, should_suppress_reopen, stays_open_for_external_menu,
+    suppression_window_hit, text_area_height_px, unpack_point, weekday_short_label,
+    wm_close_action,
 };
 use windows_sys::Win32::Graphics::Gdi::{CreateCompatibleDC, DeleteDC};
 use windows_sys::Win32::UI::WindowsAndMessaging::{WM_CLOSE, WM_KEYDOWN, WM_PAINT};
@@ -212,6 +213,13 @@ fn c2_blocks_have_the_agreed_field_signatures() {
             min: 1.0,
             max: 1440.0,
         },
+        FlyoutBlock::TextArea {
+            id: 14,
+            label: "Note body".to_owned(),
+            value: "First line\nSecond line".to_owned(),
+            max_chars: 10_000,
+        },
+        FlyoutBlock::Paragraph("A wrapped note preview.".to_owned()),
         FlyoutBlock::Chart {
             label: "Network".to_owned(),
             series: vec![("Down".to_owned(), vec![0.2, 0.7, 0.4])],
@@ -244,6 +252,7 @@ fn c2_blocks_have_the_agreed_field_signatures() {
             .any(|t| t.id == 11 && t.is_slider && t.is_seek)
     );
     assert!(targets.iter().any(|t| t.id == 12 && t.is_text));
+    assert!(targets.iter().any(|t| t.id == 14 && t.is_text));
     assert!(
         targets
             .iter()
@@ -263,6 +272,17 @@ fn c2_blocks_have_the_agreed_field_signatures() {
         _ => panic!("wrong event"),
     }
     assert_eq!(format_clock(125), "2:05");
+}
+
+#[test]
+fn multiline_blocks_reserve_wrapped_content_and_editor_targets() {
+    let short = FlyoutBlock::Paragraph("Short".to_owned());
+    let long =
+        FlyoutBlock::Paragraph("A longer note preview that wraps across several lines.".repeat(8));
+    assert!(
+        block_height_px_for_width(&long, 1.0, 250) > block_height_px_for_width(&short, 1.0, 250)
+    );
+    assert!(text_area_height_px("line one\nline two", 1.0, 250) >= 102);
 }
 
 #[test]

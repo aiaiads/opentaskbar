@@ -302,6 +302,12 @@ fn default_widget_card_icon(wid: &str) -> WidgetIcon {
             crate::design::brand_paths::SCREENSHOT_CAPTURE_PATH.to_owned(),
         );
     }
+    if wid == "githubactivity" {
+        return crate::design::icons::lucide("IconGitHub")
+            .map_or(WidgetIcon::Glyph(0xE756), |path| {
+                WidgetIcon::PathData(path.to_owned())
+            });
+    }
     let fallback_code = if widgets::custom_widgets::is_custom(wid) {
         0xE81E
     } else {
@@ -489,6 +495,11 @@ mod widget_card_icon_tests {
                     &icon,
                     WidgetIcon::PathData(data) if data == crate::design::brand_paths::SCREENSHOT_CAPTURE_PATH
                 ));
+            } else if w.id == "githubactivity" {
+                assert!(
+                    matches!(&icon, WidgetIcon::PathData(_)),
+                    "GitHub Activity must use its GitHub mark"
+                );
             } else {
                 let fallback_code = FALLBACK_WIDGET_GLYPH.chars().next().map_or(0, |c| c as u16);
                 assert!(

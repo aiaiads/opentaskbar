@@ -1025,6 +1025,178 @@ impl DcompEngine {
                         }
                     }
                 }
+                WidgetChipSpec::Currency {
+                    pair,
+                    rate,
+                    change,
+                    change_positive,
+                    stale,
+                    status,
+                } => {
+                    let mid = height_dips * 0.5;
+                    let left = 8.0;
+                    let right = width_dips - 8.0;
+                    if let Some(rate) = rate {
+                        if width_dips >= 104.0 {
+                            draw_text(
+                                pair,
+                                &fmt_10_b_l,
+                                rect(left, (mid - 13.0).max(2.0), right, mid),
+                                &s_brush,
+                            );
+                            let lower_detail = if *stale {
+                                Some(status.as_str())
+                            } else {
+                                change.as_deref()
+                            };
+                            let rate_right = if lower_detail.is_some() {
+                                (width_dips * 0.60).max(left + 32.0)
+                            } else {
+                                right
+                            };
+                            draw_text(
+                                rate,
+                                &fmt_13_b_l,
+                                rect(
+                                    left,
+                                    mid - 0.5,
+                                    rate_right,
+                                    (mid + 14.0).min(height_dips - 2.0),
+                                ),
+                                &p_brush,
+                            );
+                            if let Some(detail) = lower_detail {
+                                let color = if *stale {
+                                    pal.warning
+                                } else if *change_positive {
+                                    pal.success
+                                } else {
+                                    pal.danger
+                                };
+                                let change_color = color_rgba(color.0, color.1, color.2, 0.98);
+                                let change_brush = dc.CreateSolidColorBrush(&change_color, None)?;
+                                draw_text(
+                                    detail,
+                                    &fmt_9_l,
+                                    rect(rate_right + 2.0, mid - 0.5, right, height_dips - 2.0),
+                                    &change_brush,
+                                );
+                            }
+                        } else {
+                            draw_text(rate, &fmt_12_b_l, rect(left, 0.0, right, height_dips), &p_brush);
+                        }
+                    } else {
+                        let line = if width_dips < 100.0 { status } else { pair };
+                        draw_text(line, &fmt_10_b_l, rect(left, (mid - 13.0).max(2.0), right, mid), &s_brush);
+                        draw_text(status, &fmt_10_l, rect(left, mid - 0.5, right, height_dips - 2.0), &s_brush);
+                    }
+                }
+                WidgetChipSpec::Crypto {
+                    icon,
+                    symbol,
+                    pair,
+                    price,
+                    change,
+                    period,
+                    change_positive,
+                    stale,
+                    status,
+                } => {
+                    draw_card(border_rgb)?;
+                    draw_chip_icon(
+                        self,
+                        &self.d2d_factory,
+                        dc,
+                        icon,
+                        16.0,
+                        cy,
+                        14.0,
+                        pal.text_primary,
+                    )?;
+                    let primary = price
+                        .as_ref()
+                        .map_or_else(|| pair.clone(), |price| format!("{symbol} {price}"));
+                    draw_text(
+                        &primary,
+                        &fmt_13_b_l,
+                        rect(31.0, (cy - 13.0).max(1.0), width_dips - 5.0, cy + 1.0),
+                        &p_brush,
+                    );
+                    let secondary = if *stale {
+                        status.clone()
+                    } else if let Some(change) = change {
+                        format!("{change} · {period}")
+                    } else {
+                        status.clone()
+                    };
+                    let color = if *stale {
+                        pal.warning
+                    } else if change.is_some() && !change_positive {
+                        pal.danger
+                    } else if change.is_some() {
+                        pal.success
+                    } else {
+                        pal.text_secondary
+                    };
+                    let secondary_color = color_rgba(color.0, color.1, color.2, 0.98);
+                    let secondary_brush = dc.CreateSolidColorBrush(&secondary_color, None)?;
+                    draw_text(
+                        &secondary,
+                        &fmt_10_l,
+                        rect(31.0, cy, width_dips - 5.0, height_dips - 2.0),
+                        &secondary_brush,
+                    );
+                }
+                WidgetChipSpec::StockMarket {
+                    icon,
+                    symbol,
+                    price,
+                    freshness,
+                    stale,
+                    status,
+                    ..
+                } => {
+                    draw_card(border_rgb)?;
+                    draw_chip_icon(
+                        self,
+                        &self.d2d_factory,
+                        dc,
+                        icon,
+                        16.0,
+                        cy,
+                        14.0,
+                        pal.text_primary,
+                    )?;
+                    let primary = price
+                        .as_ref()
+                        .map_or_else(|| symbol.clone(), |price| format!("{symbol} {price}"));
+                    draw_text(
+                        &primary,
+                        &fmt_13_b_l,
+                        rect(31.0, (cy - 13.0).max(1.0), width_dips - 5.0, cy + 1.0),
+                        &p_brush,
+                    );
+                    let secondary = if *stale {
+                        status.clone()
+                    } else {
+                        freshness.clone().unwrap_or_else(|| status.clone())
+                    };
+                    let color = if *stale {
+                        pal.warning
+                    } else {
+                        pal.text_secondary
+                    };
+                    let secondary_brush = dc.CreateSolidColorBrush(
+                        &color_rgba(color.0, color.1, color.2, 0.98),
+                        None,
+                    )?;
+                    draw_text(
+                        &secondary,
+                        &fmt_10_l,
+                        rect(31.0, cy, width_dips - 5.0, height_dips - 2.0),
+                        &secondary_brush,
+                    );
+                }
                 WidgetChipSpec::DayProgress {
                     ratio,
                     percent,

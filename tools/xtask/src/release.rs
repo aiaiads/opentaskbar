@@ -134,6 +134,15 @@ fn target_for_arch(arch: &str) -> (&'static str, u16) {
     }
 }
 
+/// Release production starts from a clean checkout. The commit is kept in
+/// `release-manifest.json`; no separate provenance file is written.
+pub(super) fn source_commit(root: &Path) -> Result<String, String> {
+    if !crate::git::run(root, &["status", "--porcelain", "--untracked-files=normal"])?.is_empty() {
+        return Err("release production requires a clean Git checkout".to_owned());
+    }
+    crate::git::head(root)
+}
+
 fn build(options: &Options, tag: &str) -> Result<(), String> {
     let (target, machine) = target_for_arch(&options.arch);
     if !options.skip_target_install {
@@ -148,7 +157,7 @@ fn build(options: &Options, tag: &str) -> Result<(), String> {
     }
     crate::version::run(Some(tag)).map_err(|errors| errors.join("\n"))?;
     let root = crate::repo_root();
-    let commit = provenance::commit(&root)?;
+    let commit = source_commit(&root)?;
     if !options.skip_target_install {
         execute(&root, Path::new("rustup"), &["target", "add", target])?;
     }
@@ -203,10 +212,9 @@ fn build(options: &Options, tag: &str) -> Result<(), String> {
         let _ = std::fs::remove_file(&staging);
     }
     result?;
-    if provenance::commit(&root)? != commit {
+    if source_commit(&root)? != commit {
         return Err("source changed during portable build".to_owned());
     }
-    provenance::record(&root, &destination, &commit, tag, None)?;
     println!("Portable executable: {}", destination.display());
     Ok(())
 }
@@ -217,7 +225,6 @@ mod descriptors;
 mod doctor;
 pub(crate) mod installer;
 mod pipeline;
-mod provenance;
 mod store;
 mod workspace;
 

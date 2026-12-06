@@ -459,6 +459,75 @@ impl WidgetRuntime {
                     today_range: (!formatted_range.is_empty()).then_some(formatted_range),
                 }
             }
+            "currency" => {
+                let display = currency_display_from_shared(&self.currency, settings);
+                WidgetChipSpec::Currency {
+                    pair: display.pair,
+                    rate: display.rate,
+                    change: display.change,
+                    change_positive: display.change_positive,
+                    stale: display.stale,
+                    status: loc::t(display.status_key),
+                }
+            }
+            "crypto" => {
+                let display = crypto_display_from_shared(&self.crypto, settings);
+                let icon = crate::design::icons::lucide("IconZap")
+                    .map_or(WidgetIcon::Glyph(0xE945), |path| {
+                        WidgetIcon::PathData(path.to_owned())
+                    });
+                WidgetChipSpec::Crypto {
+                    icon,
+                    symbol: display.symbol,
+                    pair: display.pair,
+                    price: display.price,
+                    change: display.change,
+                    period: display.period_label,
+                    change_positive: display.change_positive,
+                    stale: display.stale,
+                    status: loc::t(display.status_key),
+                }
+            }
+            "stockmarket" => {
+                let display = stock_market_display_from_shared(&self.stock_market, settings);
+                let icon = WidgetIcon::Glyph(0xE9D9);
+                WidgetChipSpec::StockMarket {
+                    icon,
+                    symbol: display.symbol,
+                    price: display.price,
+                    change: display.change,
+                    change_positive: display.change_positive,
+                    freshness: display.freshness,
+                    stale: display.stale,
+                    status: loc::t(display.status_key),
+                }
+            }
+            "gitstatus" => {
+                let display = git_status_display_from_shared(&self.git_status);
+                let (top, bottom) = git_status_chip_text(&display, settings);
+                WidgetChipSpec::Simple {
+                    icon: crate::design::icons::lucide("IconTerminal")
+                        .map_or(WidgetIcon::Glyph(0xE756), |path| {
+                            WidgetIcon::PathData(path.to_owned())
+                        }),
+                    icon_color: pal.widget_accent,
+                    top,
+                    bottom,
+                }
+            }
+            "githubactivity" => {
+                let display = github_activity_display_from_shared(&self.github_activity);
+                let (top, bottom) = github_activity_chip_text(&display);
+                WidgetChipSpec::Simple {
+                    icon: crate::design::icons::lucide("IconGitHub")
+                        .map_or(WidgetIcon::Glyph(0xE77B), |path| {
+                            WidgetIcon::PathData(path.to_owned())
+                        }),
+                    icon_color: pal.widget_accent,
+                    top,
+                    bottom,
+                }
+            }
             "dayprogress" => {
                 let (day, _, _, left) = day_progress_metrics();
                 let left_suffix = loc::t_fmt("WidgetDurationHour", &[&left.to_string()]);
@@ -812,6 +881,53 @@ impl WidgetRuntime {
                     ],
                 }
             }
+            "quicknotes" | "todo" | "filedrop" => {
+                let summary = self.local_widget_store.lock().map_or_else(
+                    |_| ("!".to_owned(), loc::t("LocalWidgetDataError"), true),
+                    |store| {
+                        local_widgets::local_widget_chip_text(
+                            &store,
+                            id,
+                            setting_bool(settings, "QuickNotesShowTitle", true),
+                        )
+                    },
+                );
+                WidgetChipSpec::Simple {
+                    icon: WidgetIcon::Glyph(match id {
+                        "quicknotes" => 0xE70B,
+                        "todo" => 0xE8FB,
+                        _ => 0xE8B7,
+                    }),
+                    icon_color: if summary.2 {
+                        pal.danger
+                    } else {
+                        pal.widget_accent
+                    },
+                    top: summary.0,
+                    bottom: summary.1,
+                }
+            }
+            "clipboardhistory" => {
+                let summary = self.local_widget_store.lock().map_or_else(
+                    |_| ("!".to_owned(), loc::t("LocalWidgetDataError"), true),
+                    |store| {
+                        local_widgets::clipboard_history_chip_text(
+                            &store,
+                            settings.clipboard_history_enabled(),
+                        )
+                    },
+                );
+                WidgetChipSpec::Simple {
+                    icon: WidgetIcon::Glyph(0xE8C8),
+                    icon_color: if summary.2 {
+                        pal.danger
+                    } else {
+                        pal.widget_accent
+                    },
+                    top: summary.0,
+                    bottom: summary.1,
+                }
+            }
             "keyboard" => WidgetChipSpec::Keyboard {
                 code: self.current_keyboard_code(),
             },
@@ -844,7 +960,6 @@ impl WidgetRuntime {
             },
         }
     }
-
     /// Concise reference-style tooltip above each hovered widget.
     /// Per-frame accessor. The expensive path (COM device name, disk queries, file checks)
     /// runs at most twice per second for the same sub-button instead of on every VSync.
@@ -943,6 +1058,27 @@ impl WidgetRuntime {
                 Some(3) => loc::t("QuickSettingsPanel"),
                 _ => loc::t("WidgetQuickSettings").to_owned(),
             },
+            "quicknotes" | "todo" | "filedrop" => self.local_widget_store.lock().map_or_else(
+                |_| loc::t("LocalWidgetDataError"),
+                |store| {
+                    let (value, label, _) = local_widgets::local_widget_chip_text(
+                        &store,
+                        id,
+                        setting_bool(settings, "QuickNotesShowTitle", true),
+                    );
+                    format!("{label} · {value}")
+                },
+            ),
+            "clipboardhistory" => self.local_widget_store.lock().map_or_else(
+                |_| loc::t("LocalWidgetDataError"),
+                |store| {
+                    let (count, summary, _) = local_widgets::clipboard_history_chip_text(
+                        &store,
+                        settings.clipboard_history_enabled(),
+                    );
+                    format!("{summary} · {count}")
+                },
+            ),
             "audio" => {
                 let dev = telemetry::default_audio_device_name(false)
                     .unwrap_or_else(|| loc::t("AudioOutput").to_owned());
@@ -965,6 +1101,57 @@ impl WidgetRuntime {
                 } else {
                     loc::t_fmt("WeatherTooltip", &[&settings.weather_city])
                 }
+            }
+            "currency" => {
+                let display = currency_display_from_shared(&self.currency, settings);
+                let freshness = if display.stale {
+                    format!(" · {}", loc::t(display.status_key))
+                } else {
+                    String::new()
+                };
+                match (display.rate, display.change) {
+                    (Some(rate), Some(change)) => {
+                        format!("{} · {rate} · {change}{freshness}", display.pair)
+                    }
+                    (Some(rate), None) => format!("{} · {rate}{freshness}", display.pair),
+                    (None, _) => format!("{} · {}", display.pair, loc::t(display.status_key)),
+                }
+            }
+            "crypto" => {
+                let display = crypto_display_from_shared(&self.crypto, settings);
+                let freshness = if display.stale {
+                    format!(" · {}", loc::t(display.status_key))
+                } else {
+                    String::new()
+                };
+                match (display.price, display.change) {
+                    (Some(price), Some(change)) => format!(
+                        "{} · {price} · {change} · {}{freshness}",
+                        display.pair, display.period_label
+                    ),
+                    (Some(price), None) => format!("{} · {price}{freshness}", display.pair),
+                    (None, _) => format!("{} · {}", display.pair, loc::t(display.status_key)),
+                }
+            }
+            "stockmarket" => {
+                let display = stock_market_display_from_shared(&self.stock_market, settings);
+                match (display.price, display.freshness) {
+                    (Some(price), Some(freshness)) => {
+                        format!("{} · {price} · {freshness}", display.symbol)
+                    }
+                    (Some(price), None) => format!("{} · {price}", display.symbol),
+                    (None, _) => format!("{} · {}", display.symbol, loc::t(display.status_key)),
+                }
+            }
+            "gitstatus" => {
+                let display = git_status_display_from_shared(&self.git_status);
+                let (top, bottom) = git_status_chip_text(&display, settings);
+                format!("{top} · {bottom}")
+            }
+            "githubactivity" => {
+                let display = github_activity_display_from_shared(&self.github_activity);
+                let (top, bottom) = github_activity_chip_text(&display);
+                format!("{top} · {bottom}")
             }
             "stats" => {
                 let history = self.stats.cpu_history.as_vec();
@@ -1257,8 +1444,10 @@ impl WidgetRuntime {
                 launch("ms-settings:bluetooth");
                 DirectClickOutcome::Handled
             }
-            "clock" | "audio" | "weather" | "dayprogress" | "stats" | "netspeed" | "storage"
-            | "keyboard" | "stacks" | "groups" | "clipboard" | "shelf" | "todo" | "prayer" => {
+            "clock" | "audio" | "weather" | "currency" | "crypto" | "stockmarket"
+            | "dayprogress" | "stats" | "netspeed" | "storage" | "keyboard" | "stacks"
+            | "groups" | "clipboard" | "clipboardhistory" | "shelf" | "todo" | "quicknotes"
+            | "filedrop" | "prayer" | "gitstatus" | "githubactivity" | "email" => {
                 DirectClickOutcome::OpenFlyout
             }
             _ => DirectClickOutcome::Handled,
@@ -1323,6 +1512,66 @@ impl WidgetRuntime {
                 telemetry::refresh_weather(&self.weather, &settings.weather_city, true);
                 self.weather_retry_at =
                     Some(Instant::now() + std::time::Duration::from_secs(30 * 60));
+                true
+            }
+            "currency" => {
+                telemetry::refresh_currency(
+                    &self.currency,
+                    &settings.currency_base(),
+                    &settings.currency_quote(),
+                    settings.currency_refresh_minutes(),
+                    true,
+                );
+                true
+            }
+            "crypto" => {
+                telemetry::refresh_crypto(
+                    &self.crypto,
+                    &settings.crypto_watchlist(),
+                    &settings.crypto_quote(),
+                    settings.crypto_refresh_minutes(),
+                    settings.crypto_period_hours(),
+                    true,
+                );
+                true
+            }
+            "stockmarket" => {
+                let symbol = settings.stock_market_symbol();
+                let default_period = settings.stock_market_period();
+                let period = self.stock_market.lock().map_or(default_period, |cache| {
+                    if cache.symbol == symbol {
+                        cache.period
+                    } else {
+                        default_period
+                    }
+                });
+                telemetry::refresh_stock_market(
+                    &self.stock_market,
+                    &symbol,
+                    settings.stock_market_credential_revision(),
+                    settings.stock_market_refresh_minutes(),
+                    period,
+                    true,
+                );
+                true
+            }
+            "gitstatus" => {
+                telemetry::refresh_git_status(
+                    &self.git_status,
+                    &settings.git_status_repo_path(),
+                    settings.git_status_refresh_seconds(),
+                    true,
+                );
+                true
+            }
+            "githubactivity" => {
+                telemetry::refresh_github_activity(
+                    &self.github_activity,
+                    &settings.github_activity_repository(),
+                    settings.github_activity_credential_revision(),
+                    settings.github_activity_refresh_minutes(),
+                    true,
+                );
                 true
             }
             "prayer" => self.request_prayer_manual_refresh(settings),

@@ -293,6 +293,7 @@ fn every_shell_flyout_open_path_posts_the_anchor_request() {
     // the anchor lookup and worker spawn belong to the UI-thread handler.
     let dock_src = concat!(
         include_str!("metrics.rs"),
+        include_str!("clipboard_history.rs"),
         include_str!("stacks.rs"),
         include_str!("monitors.rs"),
         include_str!("shell_buttons.rs"),

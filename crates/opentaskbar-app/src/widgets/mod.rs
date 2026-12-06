@@ -1,13 +1,14 @@
 //! Unified widget registry, runtime state, and reference parity `DockFlyout` builders.
 //!
 //! Built-in catalog categories:
-//! - `Time & Weather`    (5): `clock`, `weather`, `dayprogress`, `stopwatch`, `countdown`
+//! - `Time & Weather`    (6): `clock`, `prayer`, `weather`, `dayprogress`, `stopwatch`, `countdown`
 //! - `System & Hardware` (5): `stats`, `netspeed`, `battery`, `bluetoothbattery`, `storage`
 //! - `AI Quotas`         (7): `aiusage_claude`, `aiusage_codex`,
 //!   `aiusage_opencode`, `aiusage_copilot`, `aiusage_deepseek`,
 //!   `aiusage_openrouter`, `aiusage_cursor`
 //! - `Media & Controls`  (4): `media`, `audio`, `quicksettings`, `keyboard`
-//! - `Productivity`      (2): `focus`, `screenshot`
+//! - `Productivity`      (6): `focus`, `screenshot`, `quicknotes`, `todo`, `filedrop`, `clipboardhistory`
+//! - `Finance`           (1): `currency`
 //!
 //! Folder Stacks and App Groups are dock-only helpers; Show Desktop is a shell action.
 //! User-created widgets are loaded dynamically and are not part of these built-in counts.
@@ -27,6 +28,7 @@ pub mod ai_flyout;
 pub mod catalog_ops;
 pub mod custom_widgets;
 pub mod focus_break;
+pub(crate) mod local_widgets;
 mod media_flyout;
 pub mod registry;
 pub mod speedtest;
@@ -143,18 +145,28 @@ pub use telemetry::{
 pub use widget_snapshot::{POLL_TTL, WidgetPollSnapshot};
 
 mod chips;
+mod crypto;
+mod currency;
 mod flyout_detail;
 mod format;
+mod git_status;
+mod github_activity;
 mod island;
 mod model;
 mod runtime;
+mod stock_market;
 
 pub use self::chips::*;
+pub use self::crypto::*;
+pub use self::currency::*;
 pub use self::flyout_detail::*;
 pub use self::format::*;
+pub use self::git_status::*;
+pub use self::github_activity::*;
 pub use self::island::*;
 pub use self::model::*;
 pub use self::runtime::*;
+pub use self::stock_market::*;
 pub use self::widget_screenshot::on_click_screenshot;
 
 #[cfg(test)]

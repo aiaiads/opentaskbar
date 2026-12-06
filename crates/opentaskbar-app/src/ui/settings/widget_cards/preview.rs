@@ -60,6 +60,17 @@ fn preview_width_for_spec(
     base * density
 }
 
+fn git_status_preview_needs_fixture(display: &crate::widgets::GitStatusDisplay) -> bool {
+    display.changed_files.is_none()
+}
+
+fn github_activity_preview_needs_fixture(display: &crate::widgets::GitHubActivityDisplay) -> bool {
+    display.open_pull_requests.is_none()
+        && display.open_issues.is_none()
+        && display.reviews_requested.is_none()
+        && display.latest_workflow.is_none()
+}
+
 impl SettingsView {
     pub(crate) fn render_widget_preview(&self, id: &str, t: &UiTheme, is_dark: bool) -> AnyElement {
         let pal = crate::design::active_palette(is_dark);
@@ -110,6 +121,49 @@ impl SettingsView {
                 }
                 *condition = loc::t("WeatherClear");
                 *today_range = Some("18° / 24°".to_owned());
+            }
+            WidgetChipSpec::Currency {
+                rate,
+                change,
+                change_positive,
+                status,
+                ..
+            } if rate.is_none() => {
+                sample = true;
+                *rate = Some("42.50".to_owned());
+                if self.settings.currency_show_change() {
+                    *change = Some("+0.32%".to_owned());
+                    *change_positive = true;
+                }
+                *status = loc::t("CurrencyAvailable");
+            }
+            WidgetChipSpec::Crypto {
+                price,
+                change,
+                change_positive,
+                status,
+                ..
+            } if price.is_none() => {
+                sample = true;
+                *price = Some("$92,480".to_owned());
+                *change = Some("−1.24%".to_owned());
+                *change_positive = false;
+                *status = loc::t("CryptoAvailable");
+            }
+            WidgetChipSpec::StockMarket {
+                price,
+                change,
+                change_positive,
+                freshness,
+                status,
+                ..
+            } if price.is_none() => {
+                sample = true;
+                *price = Some("$425.18".to_owned());
+                *change = Some("+0.84%".to_owned());
+                *change_positive = true;
+                *freshness = Some(loc::t("WidgetPreviewSampleData"));
+                *status = loc::t("CryptoAvailable");
             }
             WidgetChipSpec::BatteryLiquid {
                 present,
@@ -264,6 +318,21 @@ impl SettingsView {
                 sample = true;
                 "42".clone_into(value);
             }
+            WidgetChipSpec::StockMarket {
+                price,
+                change,
+                change_positive,
+                freshness,
+                status,
+                ..
+            } if price.is_none() => {
+                sample = true;
+                *price = Some("$425.18".to_owned());
+                *change = Some("+0.84%".to_owned());
+                *change_positive = true;
+                *freshness = Some(loc::t("WidgetPreviewSampleData"));
+                *status = loc::t("CryptoAvailable");
+            }
             WidgetChipSpec::Prayer {
                 available,
                 period,
@@ -284,7 +353,40 @@ impl SettingsView {
             }
             _ => {}
         }
+        if id == "gitstatus"
+            && git_status_preview_needs_fixture(&crate::widgets::git_status_display_from_shared(
+                &self.widget_runtime.git_status,
+            ))
+            && let WidgetChipSpec::Simple { top, bottom, .. } = &mut spec
+        {
+            sample = true;
+            "master".clone_into(top);
+            *bottom = format!("↑2 · {}", loc::t_fmt("GitStatusChangedFiles", &["3"]));
+        }
+        if id == "githubactivity"
+            && github_activity_preview_needs_fixture(
+                &crate::widgets::github_activity_display_from_shared(
+                    &self.widget_runtime.github_activity,
+                ),
+            )
+            && let WidgetChipSpec::Simple { top, bottom, .. } = &mut spec
+        {
+            sample = true;
+            "opentaskbar".clone_into(top);
+            *bottom = loc::t("GitHubActivityWorkflowPassed");
+        }
         let chip_width = preview_width_for_spec(&spec, default_width, &self.settings, density);
+        let chip_width = if sample {
+            chip_width.max(match &spec {
+                WidgetChipSpec::Weather { .. }
+                | WidgetChipSpec::Storage { .. }
+                | WidgetChipSpec::AiOpenCode { .. } => 200.0,
+                WidgetChipSpec::Media { .. } => 176.0,
+                _ => 136.0,
+            })
+        } else {
+            chip_width
+        };
         let dark_sky = is_dark || widget_surface.background == SurfaceBackground::TrueBlack;
         let system_colors = matches!(
             spec,
@@ -518,6 +620,96 @@ impl SettingsView {
                     }
                     chip(row)
                 }
+            }
+            WidgetChipSpec::Currency {
+                pair,
+                rate,
+                change,
+                change_positive,
+                status,
+                stale: _,
+            } => {
+                let mut content =
+                    vcol(0.0).child(txt_w(10.0, gpui::FontWeight::SEMIBOLD, sub, pair));
+                if let Some(rate) = rate {
+                    content = content.child(
+                        hrow(5.0)
+                            .child(txt_w(13.0, gpui::FontWeight::BOLD, fg, rate))
+                            .when_some(change, |row, change| {
+                                let color = if change_positive {
+                                    crate::design::gpui_rgba(pal.success, 0xff)
+                                } else {
+                                    crate::design::gpui_rgba(pal.warning, 0xff)
+                                };
+                                row.child(txt(9.0, color, change))
+                            }),
+                    );
+                } else {
+                    content = content.child(txt(10.0, sub, status));
+                }
+                chip(content)
+            }
+            WidgetChipSpec::Crypto {
+                symbol,
+                pair,
+                price,
+                change,
+                change_positive,
+                period,
+                status,
+                ..
+            } => {
+                let title = price
+                    .as_ref()
+                    .map_or_else(|| pair.clone(), |price| format!("{symbol} {price}"));
+                let color = if change_positive {
+                    crate::design::gpui_rgba(pal.success, 0xff)
+                } else {
+                    crate::design::gpui_rgba(pal.danger, 0xff)
+                };
+                let content = vcol(0.0)
+                    .child(txt_w(13.0, gpui::FontWeight::BOLD, fg, title))
+                    .child(txt(
+                        9.0,
+                        color,
+                        change.as_ref().map_or_else(
+                            || status.clone(),
+                            |change| format!("{change} · {period}"),
+                        ),
+                    ));
+                chip(content)
+            }
+            WidgetChipSpec::StockMarket {
+                symbol,
+                price,
+                change,
+                change_positive,
+                freshness,
+                stale,
+                status,
+                ..
+            } => {
+                let title = price
+                    .as_ref()
+                    .map_or_else(|| symbol.clone(), |price| format!("{symbol} {price}"));
+                let secondary = freshness.unwrap_or_else(|| status.clone());
+                let secondary_color = if stale {
+                    crate::design::gpui_rgba(pal.warning, 0xff)
+                } else {
+                    sub
+                };
+                let mut content = vcol(0.0)
+                    .child(txt_w(13.0, gpui::FontWeight::BOLD, fg, title))
+                    .child(txt(9.0, secondary_color, secondary));
+                if let Some(change) = change {
+                    let color = if change_positive {
+                        crate::design::gpui_rgba(pal.success, 0xff)
+                    } else {
+                        crate::design::gpui_rgba(pal.danger, 0xff)
+                    };
+                    content = content.child(txt(9.0, color, change));
+                }
+                chip(content)
             }
             WidgetChipSpec::Prayer {
                 available,
@@ -1518,5 +1710,30 @@ mod tests {
         let width = preview_width_for_spec(&spec, 196.0, &settings, 1.0);
         assert_eq!(width, widgets::weather_width_dips(true));
         assert!(!widgets::weather_show_range(width));
+    }
+
+    #[test]
+    fn git_status_preview_preserves_a_real_clean_repository() {
+        let clean = crate::widgets::GitStatusDisplay {
+            changed_files: Some(0),
+            ..crate::widgets::GitStatusDisplay::default()
+        };
+        let unconfigured = crate::widgets::GitStatusDisplay::default();
+        assert!(!git_status_preview_needs_fixture(&clean));
+        assert!(git_status_preview_needs_fixture(&unconfigured));
+    }
+
+    #[test]
+    fn github_activity_preview_preserves_real_zero_counts() {
+        let clean = crate::widgets::GitHubActivityDisplay {
+            open_pull_requests: Some(0),
+            open_issues: Some(0),
+            reviews_requested: Some(0),
+            ..crate::widgets::GitHubActivityDisplay::default()
+        };
+        assert!(!github_activity_preview_needs_fixture(&clean));
+        assert!(github_activity_preview_needs_fixture(
+            &crate::widgets::GitHubActivityDisplay::default()
+        ));
     }
 }

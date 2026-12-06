@@ -1345,11 +1345,32 @@ fn canonicalize_placements_preserves_recent_alias_updates() {
 }
 
 #[test]
-fn retired_agent_monitor_id_is_not_a_supported_widget() {
-    assert_eq!(SUPPORTED_WIDGET_IDS.len(), 26);
-    assert_eq!(CATALOG_WIDGET_COUNT, 24);
+fn local_productivity_widgets_are_supported_and_retired_ids_stay_rejected() {
+    assert_eq!(SUPPORTED_WIDGET_IDS.len(), 35);
+    assert_eq!(CATALOG_WIDGET_COUNT, 33);
 
-    for retired in ["Clipboard", "FileShelf", "Todo", "AiAgents", "agents"] {
+    for id in [
+        "QuickNotes",
+        "Todo",
+        "FileDrop",
+        "ClipboardHistory",
+        "Currency",
+        "Crypto",
+        "StockMarket",
+        "GitStatus",
+        "GitHubActivity",
+    ] {
+        assert!(is_supported_widget_id(id), "{id}");
+    }
+    assert_eq!(
+        canonical_builtin_widget_id("quicknotes"),
+        Some("QuickNotes")
+    );
+    assert_eq!(canonical_builtin_widget_id("todo"), Some("Todo"));
+    assert_eq!(canonical_builtin_widget_id("filedrop"), Some("FileDrop"));
+    assert_eq!(canonical_builtin_widget_id("currency"), Some("Currency"));
+
+    for retired in ["Clipboard", "FileShelf", "Tasks", "AiAgents", "agents"] {
         assert!(!is_supported_widget_id(retired), "{retired}");
     }
 }
@@ -1393,10 +1414,42 @@ fn extra_backed_feature_settings_defaults_clamping_and_round_trip() {
 
     assert!(s.shelf_enabled());
     assert_eq!(s.shelf_max_items(), 16);
+    assert!(s.shelf_confirm_clear());
+
+    assert_eq!(s.currency_base(), "USD");
+    assert_eq!(s.currency_quote(), "TRY");
+    assert_eq!(s.currency_refresh_minutes(), 30);
+    assert!(s.currency_show_change());
+    s.set_currency_base(" eur ".to_owned());
+    s.set_currency_quote("gbp".to_owned());
+    s.set_currency_refresh_minutes(5);
+    s.set_currency_show_change(false);
+    assert_eq!(s.currency_base(), "EUR");
+    assert_eq!(s.currency_quote(), "GBP");
+    assert_eq!(s.currency_refresh_minutes(), 15);
+    assert!(!s.currency_show_change());
+    s.set_currency_base("U$D".to_owned());
+    assert_eq!(s.currency_base(), "USD");
+    s.set_currency_refresh_minutes(1000);
+    assert_eq!(s.currency_refresh_minutes(), 120);
 
     assert!(!s.clipboard_history_enabled());
-    assert_eq!(s.clipboard_max_items(), 15);
+    assert_eq!(s.clipboard_max_items(), 50);
     assert!(s.clipboard_ignore_sensitive());
+    assert_eq!(s.clipboard_retention_days(), 7);
+    assert!(s.clipboard_excluded_apps().is_empty());
+
+    s.set_clipboard_max_items(500);
+    assert_eq!(s.clipboard_max_items(), 50);
+    s.set_clipboard_retention_days(0);
+    assert_eq!(s.clipboard_retention_days(), 1);
+    s.set_clipboard_excluded_apps(vec![
+        "chrome.exe".to_owned(),
+        "Chrome.exe".to_owned(),
+        r"C:\\Apps\\browser.exe".to_owned(),
+        "editor.exe".to_owned(),
+    ]);
+    assert_eq!(s.clipboard_excluded_apps(), ["chrome.exe", "editor.exe"]);
 
     assert!(s.smart_ocr_enabled());
     assert!(s.quick_screenshot_enabled());
@@ -1500,6 +1553,7 @@ fn extra_backed_feature_settings_defaults_clamping_and_round_trip() {
 
     s.set_shelf_enabled(false);
     s.set_shelf_max_items(24);
+    s.set_shelf_confirm_clear(false);
 
     s.set_clipboard_history_enabled(true);
     s.set_clipboard_max_items(30);
@@ -1571,6 +1625,7 @@ fn extra_backed_feature_settings_defaults_clamping_and_round_trip() {
 
     assert!(!reloaded.shelf_enabled());
     assert_eq!(reloaded.shelf_max_items(), 24);
+    assert!(!reloaded.shelf_confirm_clear());
 
     assert!(reloaded.clipboard_history_enabled());
     assert_eq!(reloaded.clipboard_max_items(), 30);
@@ -1608,6 +1663,111 @@ fn extra_backed_feature_settings_defaults_clamping_and_round_trip() {
     );
 
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn crypto_settings_validate_watchlist_quote_refresh_and_period() {
+    let mut settings = DockSettings::default();
+    assert_eq!(settings.crypto_watchlist(), ["BTC", "ETH"]);
+    assert_eq!(settings.crypto_quote(), "USD");
+    assert_eq!(settings.crypto_refresh_minutes(), 5);
+    assert_eq!(settings.crypto_period_hours(), 24);
+
+    settings.set_crypto_watchlist(vec![
+        " btc ".to_owned(),
+        "eth".to_owned(),
+        "BTC".to_owned(),
+        "not-a-coin".to_owned(),
+    ]);
+    settings.set_crypto_quote(" eur ".to_owned());
+    settings.set_crypto_refresh_minutes(1);
+    settings.set_crypto_period_hours(168);
+    assert_eq!(settings.crypto_watchlist(), ["BTC", "ETH"]);
+    assert_eq!(settings.crypto_quote(), "EUR");
+    assert_eq!(settings.crypto_refresh_minutes(), 5);
+    assert_eq!(settings.crypto_period_hours(), 168);
+
+    settings.set_crypto_watchlist(Vec::new());
+    settings.set_crypto_quote("unsupported".to_owned());
+    settings.set_crypto_refresh_minutes(1_000);
+    settings.set_crypto_period_hours(48);
+    assert_eq!(settings.crypto_watchlist(), ["BTC", "ETH"]);
+    assert_eq!(settings.crypto_quote(), "USD");
+    assert_eq!(settings.crypto_refresh_minutes(), 60);
+    assert_eq!(settings.crypto_period_hours(), 24);
+}
+
+#[test]
+fn stock_market_settings_normalize_values_and_track_credential_changes() {
+    let mut settings = DockSettings::default();
+    assert_eq!(settings.stock_market_symbol(), "MSFT");
+    assert_eq!(settings.stock_market_exchange(), "NASDAQ");
+    assert_eq!(settings.stock_market_refresh_minutes(), 15);
+    assert_eq!(settings.stock_market_period(), StockMarketPeriod::Day);
+    assert_eq!(settings.stock_market_credential_revision(), 0);
+
+    settings.set_stock_market_symbol(" brk.b ".to_owned());
+    settings.set_stock_market_exchange("nyse arca".to_owned());
+    settings.set_stock_market_refresh_minutes(30);
+    settings.set_stock_market_period(StockMarketPeriod::Year);
+    settings.mark_stock_market_credentials_changed();
+    assert_eq!(settings.stock_market_symbol(), "BRK.B");
+    assert_eq!(settings.stock_market_exchange(), "NYSE ARCA");
+    assert_eq!(settings.stock_market_refresh_minutes(), 30);
+    assert_eq!(settings.stock_market_period(), StockMarketPeriod::Year);
+    assert_eq!(settings.stock_market_credential_revision(), 1);
+
+    settings.set_stock_market_symbol("BRK/B".to_owned());
+    settings.set_stock_market_exchange("OTC".to_owned());
+    settings.set_stock_market_refresh_minutes(1);
+    assert_eq!(settings.stock_market_symbol(), "BRK.B");
+    assert_eq!(settings.stock_market_exchange(), "NASDAQ");
+    assert_eq!(settings.stock_market_refresh_minutes(), 15);
+}
+
+#[test]
+fn git_status_settings_normalize_refresh_and_keep_local_repository_path() {
+    let mut settings = DockSettings::default();
+    assert_eq!(settings.git_status_repo_path(), "");
+    assert_eq!(settings.git_status_refresh_seconds(), 30);
+    assert!(settings.git_status_show_branch());
+    assert!(settings.git_status_show_changes());
+
+    settings.set_git_status_repo_path(" C:\\repos\\OpenTaskbar ".to_owned());
+    settings.set_git_status_refresh_seconds(120);
+    settings.set_git_status_show_branch(false);
+    settings.set_git_status_show_changes(false);
+    assert_eq!(settings.git_status_repo_path(), "C:\\repos\\OpenTaskbar");
+    assert_eq!(settings.git_status_refresh_seconds(), 120);
+    assert!(!settings.git_status_show_branch());
+    assert!(!settings.git_status_show_changes());
+
+    settings.set_git_status_refresh_seconds(1);
+    assert_eq!(settings.git_status_refresh_seconds(), 15);
+}
+
+#[test]
+fn github_activity_settings_validate_repository_and_track_credentials() {
+    let mut settings = DockSettings::default();
+    assert_eq!(settings.github_activity_repository(), "");
+    assert_eq!(settings.github_activity_refresh_minutes(), 5);
+    assert!(settings.github_activity_review_alerts());
+    assert_eq!(settings.github_activity_credential_revision(), 0);
+
+    settings.set_github_activity_repository(" alztrk/OpenTaskbar ".to_owned());
+    settings.set_github_activity_refresh_minutes(15);
+    settings.set_github_activity_review_alerts(false);
+    settings.mark_github_activity_credentials_changed();
+    assert_eq!(settings.github_activity_repository(), "alztrk/OpenTaskbar");
+    assert_eq!(settings.github_activity_refresh_minutes(), 15);
+    assert!(!settings.github_activity_review_alerts());
+    assert_eq!(settings.github_activity_credential_revision(), 1);
+
+    settings.set_github_activity_repository("owner/../repo?state=all".to_owned());
+    settings.set_github_activity_refresh_minutes(1);
+    assert_eq!(settings.github_activity_repository(), "alztrk/OpenTaskbar");
+    assert_eq!(settings.github_activity_refresh_minutes(), 5);
+    assert!(normalized_github_repository("owner/repo+filter").is_none());
 }
 
 #[test]

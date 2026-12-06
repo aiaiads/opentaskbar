@@ -79,7 +79,11 @@ mod ai;
 mod ai_key_format;
 mod audio;
 mod bluetooth;
+mod crypto;
+mod currency;
 mod detail;
+mod git_status;
+mod github_activity;
 mod gpu;
 mod http;
 mod model;
@@ -88,13 +92,18 @@ mod night_light;
 mod prayer;
 mod seek;
 mod smtc;
+mod stock_market;
 mod weather;
 
 pub use self::ai::*;
 pub use self::ai_key_format::*;
 pub use self::audio::*;
 pub use self::bluetooth::*;
+pub use self::crypto::*;
+pub use self::currency::*;
 pub use self::detail::*;
+pub use self::git_status::*;
+pub use self::github_activity::*;
 pub use self::gpu::*;
 pub use self::http::*;
 pub use self::model::*;
@@ -103,6 +112,7 @@ pub use self::night_light::*;
 pub use self::prayer::*;
 pub use self::seek::*;
 pub use self::smtc::*;
+pub use self::stock_market::*;
 pub use self::weather::*;
 
 #[cfg(test)]
@@ -116,6 +126,14 @@ mod tests;
 #[cfg(test)]
 #[path = "../tests/unit/telemetry_full_detail_tests.rs"]
 mod full_detail_tests;
+
+#[cfg(test)]
+#[path = "../tests/unit/telemetry_currency_tests.rs"]
+mod currency_tests;
+
+#[cfg(test)]
+#[path = "../tests/unit/telemetry_crypto_tests.rs"]
+mod crypto_tests;
 
 #[cfg(test)]
 #[path = "../tests/unit/telemetry_sweep_parity_tests.rs"]

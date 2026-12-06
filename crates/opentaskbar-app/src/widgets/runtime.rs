@@ -240,6 +240,11 @@ const REL_AUDIO: u64 = 1 << 6;
 const REL_KEYBOARD: u64 = 1 << 7;
 const REL_AI_USAGE: u64 = 1 << 8;
 const REL_PRAYER: u64 = 1 << 9;
+const REL_CURRENCY: u64 = 1 << 10;
+const REL_CRYPTO: u64 = 1 << 11;
+const REL_STOCK_MARKET: u64 = 1 << 12;
+const REL_GIT_STATUS: u64 = 1 << 13;
+const REL_GITHUB_ACTIVITY: u64 = 1 << 14;
 
 impl WidgetRuntime {
     /// Monotonic seconds on the media timeline clock.
@@ -584,6 +589,11 @@ impl WidgetRuntime {
             (REL_AUDIO, "audio"),
             (REL_KEYBOARD, "keyboard"),
             (REL_PRAYER, "prayer"),
+            (REL_CURRENCY, "currency"),
+            (REL_CRYPTO, "crypto"),
+            (REL_STOCK_MARKET, "stockmarket"),
+            (REL_GIT_STATUS, "gitstatus"),
+            (REL_GITHUB_ACTIVITY, "githubactivity"),
         ] {
             if settings.is_widget_enabled(id) {
                 mask |= bit;
@@ -637,6 +647,45 @@ impl WidgetRuntime {
             self.weather_fail_count = 0;
             self.weather_retry_at = None;
             self.weather_width = weather_width_dips(false);
+        }
+        if released & REL_CURRENCY != 0 {
+            let mut cache = self
+                .currency
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            telemetry::clear_currency_cache(&mut cache);
+        }
+        if released & REL_CRYPTO != 0 {
+            let mut cache = self
+                .crypto
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            telemetry::clear_crypto_cache(&mut cache);
+        }
+        if released & REL_STOCK_MARKET != 0 {
+            let mut cache = self
+                .stock_market
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            telemetry::clear_stock_market_cache(&mut cache);
+        }
+        if released & REL_GIT_STATUS != 0 {
+            let mut cache = self
+                .git_status
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            telemetry::clear_git_status_cache(&mut cache);
+        }
+        if released & REL_GITHUB_ACTIVITY != 0 {
+            let mut cache = self
+                .github_activity
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            telemetry::clear_github_activity_cache(&mut cache);
+            self.github_activity_alert_repository = None;
+            self.github_activity_alert_account = None;
+            self.github_activity_alert_credential_revision = None;
+            self.github_activity_alert_review_count = None;
         }
         if released & REL_BLUETOOTH_BATTERY != 0 {
             *self
@@ -856,6 +905,17 @@ impl WidgetRuntime {
         let now = self.last_tick;
         self.sync_lazy_subsystems(settings);
 
+        if settings.is_widget_enabled("quicknotes")
+            || settings.is_widget_enabled("todo")
+            || settings.is_widget_enabled("filedrop")
+        {
+            if let Ok(mut store) = self.local_widget_store.lock() {
+                store.ensure_loaded();
+            }
+        } else if let Ok(mut store) = self.local_widget_store.lock() {
+            store.unload();
+        }
+
         let need_media = settings.is_widget_enabled("media");
         let need_drives = settings.is_widget_enabled("storage");
         let need_keyboard = settings.is_widget_enabled("keyboard");
@@ -1027,6 +1087,62 @@ impl WidgetRuntime {
                     Some(now + std::time::Duration::from_secs(120))
                 };
             }
+        }
+        if settings.is_widget_enabled("currency") {
+            telemetry::refresh_currency(
+                &self.currency,
+                &settings.currency_base(),
+                &settings.currency_quote(),
+                settings.currency_refresh_minutes(),
+                false,
+            );
+        }
+        if settings.is_widget_enabled("crypto") {
+            telemetry::refresh_crypto(
+                &self.crypto,
+                &settings.crypto_watchlist(),
+                &settings.crypto_quote(),
+                settings.crypto_refresh_minutes(),
+                settings.crypto_period_hours(),
+                false,
+            );
+        }
+        if settings.is_widget_enabled("stockmarket") {
+            let symbol = settings.stock_market_symbol();
+            let default_period = settings.stock_market_period();
+            let period = self.stock_market.lock().map_or(default_period, |cache| {
+                if cache.symbol == symbol {
+                    cache.period
+                } else {
+                    default_period
+                }
+            });
+            telemetry::refresh_stock_market(
+                &self.stock_market,
+                &symbol,
+                settings.stock_market_credential_revision(),
+                settings.stock_market_refresh_minutes(),
+                period,
+                false,
+            );
+        }
+        if settings.is_widget_enabled("gitstatus") {
+            telemetry::refresh_git_status(
+                &self.git_status,
+                &settings.git_status_repo_path(),
+                settings.git_status_refresh_seconds(),
+                false,
+            );
+        }
+        if settings.is_widget_enabled("githubactivity") {
+            telemetry::refresh_github_activity(
+                &self.github_activity,
+                &settings.github_activity_repository(),
+                settings.github_activity_credential_revision(),
+                settings.github_activity_refresh_minutes(),
+                false,
+            );
+            self.poll_github_activity_review_alerts(settings);
         }
         if let Some(key) = self.prayer_key(settings)
             && let Some(now_sec) = telemetry::now_unix_sec()

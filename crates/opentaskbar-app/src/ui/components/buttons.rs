@@ -2,6 +2,35 @@
 #![allow(clippy::unreadable_literal)]
 use crate::ui::components::*;
 
+struct SidebarTooltip {
+    label: SharedString,
+    background: u32,
+    foreground: u32,
+    border: u32,
+}
+
+#[derive(Clone, Debug)]
+pub struct SidebarNavState {
+    pub count_badge: Option<String>,
+    pub active: bool,
+    pub icon_only: bool,
+}
+
+impl Render for SidebarTooltip {
+    fn render(&mut self, _window: &mut gpui::Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .px(px(8.0))
+            .py(px(6.0))
+            .rounded(px(6.0))
+            .border_1()
+            .border_color(rgba(self.border))
+            .bg(rgba(self.background))
+            .text_size(px(fonts::scaled_size(12.0)))
+            .text_color(rgba(self.foreground))
+            .child(self.label.clone())
+    }
+}
+
 /// Desktop toggle with a 36x20 track and a larger interactive target.
 pub fn ios_switch(
     id: impl Into<gpui::ElementId>,
@@ -529,53 +558,6 @@ where
         )
 }
 
-fn stepper_button(
-    id: impl Into<gpui::ElementId>,
-    theme: &UiTheme,
-    label: &'static str,
-    on_click: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
-) -> gpui::Stateful<Div> {
-    let hover = theme.surface_hover;
-    apply_focus_ring(
-        div()
-            .id(id)
-            .w(px(STEPPER_BUTTON_W))
-            .h(px(CONTROL_HEIGHT - 4.0))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(px(CONTROL_INNER_RADIUS))
-            .border_1()
-            .border_color(rgba(0))
-            .tab_index(0),
-        theme,
-        FocusPolicy::FocusVisible,
-    )
-    .text_size(px(fonts::scaled_size(13.0)))
-    .text_color(rgba(theme.text_primary))
-    .cursor_pointer()
-    .hover(move |s| s.bg(rgba(hover)))
-    .active(|s| s.opacity(0.82))
-    .on_click(on_click)
-    .child(label)
-}
-
-pub fn stepper(
-    id_minus: impl Into<gpui::ElementId>,
-    id_plus: impl Into<gpui::ElementId>,
-    theme: &UiTheme,
-    value_text: impl Into<SharedString>,
-    on_minus: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
-    on_plus: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
-) -> Div {
-    stepper_shell(
-        theme,
-        value_text,
-        stepper_button(id_minus, theme, "-", on_minus),
-        stepper_button(id_plus, theme, "+", on_plus),
-    )
-}
-
 pub type StepHandler = dyn Fn(&StepKind, &mut gpui::Window, &mut gpui::App);
 pub type StepReleaseHandler = dyn Fn(&mut gpui::Window, &mut gpui::App);
 
@@ -776,12 +758,17 @@ fn hold_stepper_button(
 pub fn sidebar_nav_item(
     id: impl Into<gpui::ElementId>,
     theme: &UiTheme,
-    _glyph: &'static str,
+    glyph: &'static str,
     label: impl Into<SharedString>,
-    count_badge: Option<String>,
-    active: bool,
+    state: SidebarNavState,
     on_click: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
 ) -> gpui::Stateful<Div> {
+    let label = label.into();
+    let SidebarNavState {
+        count_badge,
+        active,
+        icon_only,
+    } = state;
     let bg = if active {
         theme.surface_muted
     } else {
@@ -812,6 +799,13 @@ pub fn sidebar_nav_item(
             .border_1()
             .border_color(rgba(0))
             .bg(rgba(bg))
+            .when(icon_only, |item| {
+                item.w(px(40.0))
+                    .h(px(40.0))
+                    .min_h(px(40.0))
+                    .px(px(0.0))
+                    .justify_center()
+            })
             .tab_index(0),
         theme,
         FocusPolicy::FocusVisible,
@@ -824,29 +818,48 @@ pub fn sidebar_nav_item(
         div()
             .flex()
             .items_center()
-            .gap(px(9.0))
+            .gap(px(if icon_only { 0.0 } else { 9.0 }))
             .flex_1()
             .min_w_0()
             .overflow_hidden()
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .text_size(px(fonts::scaled_size(13.0)))
-                    .font_weight(if active {
-                        gpui::FontWeight::SEMIBOLD
-                    } else {
-                        gpui::FontWeight::MEDIUM
-                    })
-                    .text_color(rgba(fg))
-                    .child(label.into()),
-            ),
+            .child(icon_glyph(glyph, 16.0, fg))
+            .when(!icon_only, |item| {
+                item.child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .text_size(px(fonts::scaled_size(13.0)))
+                        .font_weight(if active {
+                            gpui::FontWeight::SEMIBOLD
+                        } else {
+                            gpui::FontWeight::MEDIUM
+                        })
+                        .text_color(rgba(fg))
+                        .child(label.clone()),
+                )
+            }),
     );
 
-    if let Some(cnt) = count_badge {
+    if icon_only {
+        let tooltip_label = label.clone();
+        let background = theme.surface;
+        let foreground = theme.text_primary;
+        let border = theme.border;
+        row = row.tooltip(move |_, cx| {
+            cx.new(|_| SidebarTooltip {
+                label: tooltip_label.clone(),
+                background,
+                foreground,
+                border,
+            })
+            .into()
+        });
+    }
+
+    if let Some(cnt) = count_badge.filter(|_| !icon_only) {
         row = row.child(badge(theme, cnt, active));
     }
     row

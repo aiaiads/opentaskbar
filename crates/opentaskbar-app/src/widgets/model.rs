@@ -141,6 +141,15 @@ pub struct WidgetRuntime {
     pub(crate) weather_last_city: String,
     pub(crate) weather_fail_count: u32,
     pub(crate) weather_retry_at: Option<Instant>,
+    pub(crate) currency: Arc<Mutex<telemetry::CurrencyCache>>,
+    pub(crate) crypto: Arc<Mutex<telemetry::CryptoCache>>,
+    pub(crate) stock_market: Arc<Mutex<telemetry::StockMarketCache>>,
+    pub(crate) git_status: Arc<Mutex<telemetry::GitStatusCache>>,
+    pub(crate) github_activity: Arc<Mutex<telemetry::GitHubActivityCache>>,
+    pub(crate) github_activity_alert_repository: Option<String>,
+    pub(crate) github_activity_alert_account: Option<String>,
+    pub(crate) github_activity_alert_credential_revision: Option<u32>,
+    pub(crate) github_activity_alert_review_count: Option<u32>,
     /// Enabled Prayer widget state. The struct itself is tiny; its contents stay
     /// `None`/default until the widget is enabled and configured, so no thread,
     /// timer, cache read or allocation happens before that.
@@ -195,6 +204,8 @@ pub struct WidgetRuntime {
     pub(crate) timeline_epoch: Instant,
     /// 1 s TTL cache for disk / keyboard reads made by chip renderers on every VSync.
     pub(crate) poll_snapshot: WidgetPollSnapshot,
+    /// User-owned note and task records. Loading and writes happen outside render callbacks.
+    pub(crate) local_widget_store: Mutex<super::local_widgets::LocalWidgetStore>,
     /// Multi-stream NetSpeed test controller.
     pub(crate) speedtest: SpeedTestController,
     pub(crate) speedtest_started_at: Option<Instant>,
@@ -303,6 +314,15 @@ impl WidgetRuntime {
             weather_last_city: String::new(),
             weather_fail_count: 0,
             weather_retry_at: None,
+            currency: Arc::new(Mutex::new(telemetry::CurrencyCache::default())),
+            crypto: Arc::new(Mutex::new(telemetry::CryptoCache::default())),
+            stock_market: Arc::new(Mutex::new(telemetry::StockMarketCache::default())),
+            git_status: Arc::new(Mutex::new(telemetry::GitStatusCache::default())),
+            github_activity: Arc::new(Mutex::new(telemetry::GitHubActivityCache::default())),
+            github_activity_alert_repository: None,
+            github_activity_alert_account: None,
+            github_activity_alert_credential_revision: None,
+            github_activity_alert_review_count: None,
             prayer: std::sync::LazyLock::new(Default::default),
             prayer_live_update: std::sync::LazyLock::new(Default::default),
             prayer_last_key: None,
@@ -327,6 +347,7 @@ impl WidgetRuntime {
             media_seek: telemetry::SeekCoalescer::default(),
             timeline_epoch: Instant::now(),
             poll_snapshot: WidgetPollSnapshot::default(),
+            local_widget_store: Mutex::new(super::local_widgets::LocalWidgetStore::default()),
             speedtest: SpeedTestController::new(),
             speedtest_started_at: None,
             hover: WidgetHoverCoordinator::new(),

@@ -149,6 +149,13 @@ impl WidgetRuntime {
             return false;
         }
 
+        let id = canonical_widget_id(id);
+        if matches!(id, "quicknotes" | "todo" | "filedrop" | "clipboardhistory")
+            && let Ok(mut store) = self.local_widget_store.lock()
+        {
+            store.ensure_loaded();
+        }
+
         // Full `AiUsageWidget.BuildFlyout` — spend / breakdown / reset / plan chip /
         // severity dot / refresh. Full detail is read from the shared AI fetch cache.
         if let Some(ai) = telemetry::ai_provider_meta(id) {
@@ -174,6 +181,942 @@ impl WidgetRuntime {
         }
 
         match id {
+            "quicknotes" => {
+                let mut view = local_widgets::QuickNotesView::default();
+                let init = if let Ok(store) = self.local_widget_store.lock() {
+                    local_widgets::restore_note_draft(&store, &mut view);
+                    local_widgets::quick_notes_spec(&store, &view, is_dark)
+                } else {
+                    FlyoutSpec {
+                        atmosphere: None,
+                        title: loc::t("WidgetQuickNotes"),
+                        subtitle: None,
+                        width_dips: 320.0,
+                        blocks: vec![FlyoutBlock::Note(loc::t("LocalWidgetDataError"))],
+                    }
+                };
+                show_live!("quicknotes", init.clone(), |ev| match ev {
+                    LiveEvent::TextChange { id, text } => {
+                        match id {
+                            local_widgets::NOTE_TITLE_ID => view.title = text,
+                            local_widgets::NOTE_BODY_ID => view.body = text,
+                            _ => {}
+                        }
+                        view.dirty = true;
+                        view.message_key = None;
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::quick_notes_spec(&store, &view, is_dark)
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Update => {
+                        if view.dirty {
+                            let saved = self
+                                .local_widget_store
+                                .lock()
+                                .map_err(|_| {
+                                    std::io::Error::other("local widget data lock poisoned")
+                                })
+                                .and_then(|mut store| {
+                                    local_widgets::persist_note_draft(&mut store, &view)
+                                });
+                            if let Err(error) = saved {
+                                view.message_key = Some(local_widgets::error_key(&error));
+                            }
+                        }
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::quick_notes_spec(&store, &view, is_dark)
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(local_widgets::NOTE_NEW_ID) => {
+                        if view.dirty {
+                            view.message_key = Some("QuickNotesDraftUnsaved");
+                        } else {
+                            view.selected_id = None;
+                            view.creating = true;
+                            view.title.clear();
+                            view.body.clear();
+                            view.confirm_delete_id = None;
+                            view.confirm_discard = false;
+                            view.message_key = None;
+                        }
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::quick_notes_spec(&store, &view, is_dark)
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::TextCommit {
+                        id: local_widgets::NOTE_TITLE_ID,
+                        text,
+                    } => {
+                        view.title = text;
+                        view.dirty = true;
+                        view.message_key = None;
+                        let saved = self
+                            .local_widget_store
+                            .lock()
+                            .map_err(|_| std::io::Error::other("local widget data lock poisoned"))
+                            .and_then(|mut store| {
+                                local_widgets::persist_note_draft(&mut store, &view)
+                            });
+                        if let Err(error) = saved {
+                            view.message_key = Some(local_widgets::error_key(&error));
+                        }
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::quick_notes_spec(&store, &view, is_dark)
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::TextCommit {
+                        id: local_widgets::NOTE_BODY_ID,
+                        text,
+                    } => {
+                        view.body = text;
+                        view.dirty = true;
+                        view.message_key = None;
+                        let saved = self
+                            .local_widget_store
+                            .lock()
+                            .map_err(|_| std::io::Error::other("local widget data lock poisoned"))
+                            .and_then(|mut store| {
+                                local_widgets::persist_note_draft(&mut store, &view)
+                            });
+                        if let Err(error) = saved {
+                            view.message_key = Some(local_widgets::error_key(&error));
+                        }
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::quick_notes_spec(&store, &view, is_dark)
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(local_widgets::NOTE_SAVE_ID) => {
+                        let save_result = self
+                            .local_widget_store
+                            .lock()
+                            .map_err(|_| std::io::Error::other("local widget data lock poisoned"))
+                            .and_then(|mut store| {
+                                store.transact(|data| {
+                                    let note_id = if let Some(note_id) = view.selected_id {
+                                        data.update_note(
+                                            note_id,
+                                            view.title.clone(),
+                                            view.body.clone(),
+                                            local_widgets::current_unix_millis(),
+                                        )?;
+                                        note_id
+                                    } else {
+                                        data.add_note(
+                                            view.title.clone(),
+                                            view.body.clone(),
+                                            local_widgets::current_unix_millis(),
+                                        )?
+                                    };
+                                    data.clear_quick_note_draft();
+                                    Ok(note_id)
+                                })
+                            });
+                        match save_result {
+                            Ok(note_id) => {
+                                view.selected_id = Some(note_id);
+                                view.creating = false;
+                                view.dirty = false;
+                                view.confirm_discard = false;
+                                view.confirm_delete_id = None;
+                                view.message_key = None;
+                            }
+                            Err(error) => view.message_key = Some(local_widgets::error_key(&error)),
+                        }
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::quick_notes_spec(&store, &view, is_dark)
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(local_widgets::NOTE_PIN_ID) => {
+                        let result = view.selected_id.map_or_else(
+                            || Err(std::io::Error::other("no note selected")),
+                            |note_id| {
+                                self.local_widget_store
+                                    .lock()
+                                    .map_err(|_| {
+                                        std::io::Error::other("local widget data lock poisoned")
+                                    })
+                                    .and_then(|mut store| {
+                                        let pin = store
+                                            .data()
+                                            .and_then(|data| {
+                                                data.notes().iter().find(|note| note.id == note_id)
+                                            })
+                                            .is_some_and(|note| !note.pinned);
+                                        store.transact(|data| data.set_note_pinned(note_id, pin))
+                                    })
+                            },
+                        );
+                        if let Err(error) = result {
+                            view.message_key = Some(local_widgets::error_key(&error));
+                        }
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::quick_notes_spec(&store, &view, is_dark)
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(local_widgets::NOTE_DELETE_ID) => {
+                        view.confirm_delete_id = view.selected_id;
+                        view.confirm_discard = false;
+                        view.message_key = None;
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::quick_notes_spec(&store, &view, is_dark)
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(local_widgets::NOTE_CONFIRM_DELETE_ID) => {
+                        let result = view.selected_id.map_or_else(
+                            || Err(std::io::Error::other("no note selected")),
+                            |note_id| {
+                                self.local_widget_store
+                                    .lock()
+                                    .map_err(|_| {
+                                        std::io::Error::other("local widget data lock poisoned")
+                                    })
+                                    .and_then(|mut store| {
+                                        store.transact(|data| data.delete_note(note_id))
+                                    })
+                            },
+                        );
+                        match result {
+                            Ok(()) => {
+                                view = local_widgets::QuickNotesView::default();
+                                if let Ok(store) = self.local_widget_store.lock()
+                                    && let Some(note_id) = local_widgets::default_note_id(&store)
+                                {
+                                    local_widgets::select_note(&store, &mut view, note_id);
+                                }
+                            }
+                            Err(error) => view.message_key = Some(local_widgets::error_key(&error)),
+                        }
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::quick_notes_spec(&store, &view, is_dark)
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(local_widgets::NOTE_CANCEL_DELETE_ID) => {
+                        view.confirm_delete_id = None;
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::quick_notes_spec(&store, &view, is_dark)
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(local_widgets::NOTE_DISCARD_ID) => {
+                        view.confirm_discard = true;
+                        view.confirm_delete_id = None;
+                        view.message_key = None;
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::quick_notes_spec(&store, &view, is_dark)
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(local_widgets::NOTE_CONFIRM_DISCARD_ID) => {
+                        let result = self
+                            .local_widget_store
+                            .lock()
+                            .map_err(|_| std::io::Error::other("local widget data lock poisoned"))
+                            .and_then(|mut store| {
+                                store.transact(|data| {
+                                    data.clear_quick_note_draft();
+                                    Ok(())
+                                })
+                            });
+                        match result {
+                            Ok(()) => {
+                                let selected_id = view.selected_id;
+                                view = local_widgets::QuickNotesView::default();
+                                if let Some(selected_id) = selected_id
+                                    && let Ok(store) = self.local_widget_store.lock()
+                                {
+                                    local_widgets::select_note(&store, &mut view, selected_id);
+                                }
+                            }
+                            Err(error) => view.message_key = Some(local_widgets::error_key(&error)),
+                        }
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::quick_notes_spec(&store, &view, is_dark)
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(local_widgets::NOTE_CANCEL_DISCARD_ID) => {
+                        view.confirm_discard = false;
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::quick_notes_spec(&store, &view, is_dark)
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(id)
+                        if (local_widgets::NOTE_ROW_BASE..local_widgets::NOTE_ROW_BASE + 200)
+                            .contains(&id) =>
+                    {
+                        if view.dirty {
+                            view.message_key = Some("QuickNotesDraftUnsaved");
+                        } else if let Ok(store) = self.local_widget_store.lock() {
+                            let index = (id - local_widgets::NOTE_ROW_BASE) as usize;
+                            let note_id = store
+                                .data()
+                                .and_then(|data| {
+                                    local_widgets::ordered_notes(data).get(index).copied()
+                                })
+                                .map(|note| note.id);
+                            if let Some(note_id) = note_id {
+                                local_widgets::select_note(&store, &mut view, note_id);
+                            }
+                        }
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::quick_notes_spec(&store, &view, is_dark)
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(local_widgets::NOTE_RETRY_ID) => {
+                        if let Ok(mut store) = self.local_widget_store.lock() {
+                            store.retry();
+                            local_widgets::restore_note_draft(&store, &mut view);
+                            LiveOutcome::Update(local_widgets::quick_notes_spec(
+                                &store, &view, is_dark,
+                            ))
+                        } else {
+                            LiveOutcome::Update(init.clone())
+                        }
+                    }
+                    _ => LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                        local_widgets::quick_notes_spec(&store, &view, is_dark)
+                    } else {
+                        init.clone()
+                    }),
+                });
+            }
+            "todo" => {
+                let mut view = local_widgets::TodoView::default();
+                let init = if let Ok(store) = self.local_widget_store.lock() {
+                    view.selected_id = local_widgets::default_task_id(&store);
+                    local_widgets::todo_spec(&store, &view, is_dark)
+                } else {
+                    FlyoutSpec {
+                        atmosphere: None,
+                        title: loc::t("WidgetTodo"),
+                        subtitle: None,
+                        width_dips: 320.0,
+                        blocks: vec![FlyoutBlock::Note(loc::t("LocalWidgetDataError"))],
+                    }
+                };
+                show_live!("todo", init.clone(), |ev| match ev {
+                    LiveEvent::TextCommit {
+                        id: local_widgets::TASK_ADD_ID,
+                        text,
+                    } => {
+                        let result = self
+                            .local_widget_store
+                            .lock()
+                            .map_err(|_| std::io::Error::other("local widget data lock poisoned"))
+                            .and_then(|mut store| {
+                                store.transact(|data| {
+                                    data.add_task(text, local_widgets::current_unix_millis())
+                                })
+                            });
+                        match result {
+                            Ok(task_id) => {
+                                view.selected_id = Some(task_id);
+                                view.message_key = None;
+                            }
+                            Err(error) => view.message_key = Some(local_widgets::error_key(&error)),
+                        }
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::todo_spec(&store, &view, is_dark)
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(local_widgets::TASK_COMPLETE_ID) => {
+                        let result = view.selected_id.map_or_else(
+                            || Err(std::io::Error::other("no task selected")),
+                            |task_id| {
+                                self.local_widget_store
+                                    .lock()
+                                    .map_err(|_| {
+                                        std::io::Error::other("local widget data lock poisoned")
+                                    })
+                                    .and_then(|mut store| {
+                                        let completed = store
+                                            .data()
+                                            .and_then(|data| {
+                                                data.tasks().iter().find(|task| task.id == task_id)
+                                            })
+                                            .is_some_and(|task| !task.completed);
+                                        store.transact(|data| {
+                                            data.set_task_completed(task_id, completed)
+                                        })
+                                    })
+                            },
+                        );
+                        if let Err(error) = result {
+                            view.message_key = Some(local_widgets::error_key(&error));
+                        } else {
+                            view.message_key = None;
+                        }
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::todo_spec(&store, &view, is_dark)
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(local_widgets::TASK_DELETE_ID) => {
+                        view.confirm_delete_id = view.selected_id;
+                        view.message_key = None;
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::todo_spec(&store, &view, is_dark)
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(local_widgets::TASK_CONFIRM_DELETE_ID) => {
+                        let result = view.selected_id.map_or_else(
+                            || Err(std::io::Error::other("no task selected")),
+                            |task_id| {
+                                self.local_widget_store
+                                    .lock()
+                                    .map_err(|_| {
+                                        std::io::Error::other("local widget data lock poisoned")
+                                    })
+                                    .and_then(|mut store| {
+                                        store.transact(|data| data.delete_task(task_id))
+                                    })
+                            },
+                        );
+                        match result {
+                            Ok(()) => {
+                                view.confirm_delete_id = None;
+                                view.message_key = None;
+                                if let Ok(store) = self.local_widget_store.lock() {
+                                    view.selected_id = local_widgets::default_task_id(&store);
+                                }
+                            }
+                            Err(error) => view.message_key = Some(local_widgets::error_key(&error)),
+                        }
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::todo_spec(&store, &view, is_dark)
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(local_widgets::TASK_CANCEL_DELETE_ID) => {
+                        view.confirm_delete_id = None;
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::todo_spec(&store, &view, is_dark)
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(id)
+                        if (local_widgets::TASK_ROW_BASE..local_widgets::TASK_ROW_BASE + 500)
+                            .contains(&id) =>
+                    {
+                        let index = (id - local_widgets::TASK_ROW_BASE) as usize;
+                        if let Ok(store) = self.local_widget_store.lock() {
+                            view.selected_id = store
+                                .data()
+                                .and_then(|data| {
+                                    local_widgets::ordered_tasks(data).get(index).copied()
+                                })
+                                .map(|task| task.id);
+                            view.confirm_delete_id = None;
+                            view.message_key = None;
+                        }
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::todo_spec(&store, &view, is_dark)
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(local_widgets::TASK_RETRY_ID) => {
+                        if let Ok(mut store) = self.local_widget_store.lock() {
+                            store.retry();
+                            view.selected_id = local_widgets::default_task_id(&store);
+                            LiveOutcome::Update(local_widgets::todo_spec(&store, &view, is_dark))
+                        } else {
+                            LiveOutcome::Update(init.clone())
+                        }
+                    }
+                    _ => LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                        local_widgets::todo_spec(&store, &view, is_dark)
+                    } else {
+                        init.clone()
+                    }),
+                });
+            }
+            "clipboardhistory" => {
+                let mut settings_changed = false;
+                let mut view = local_widgets::ClipboardHistoryView::default();
+                let init = if let Ok(mut store) = self.local_widget_store.lock() {
+                    local_widgets::open_clipboard_history_spec(
+                        &mut store,
+                        &view,
+                        settings.clipboard_history_enabled(),
+                        settings.clipboard_retention_days(),
+                        is_dark,
+                    )
+                } else {
+                    FlyoutSpec {
+                        atmosphere: None,
+                        title: loc::t("WidgetClipboard"),
+                        subtitle: None,
+                        width_dips: 440.0,
+                        blocks: vec![FlyoutBlock::Note(loc::t("LocalWidgetDataError"))],
+                    }
+                };
+                show_live!("clipboardhistory", init.clone(), |ev| match ev {
+                    LiveEvent::TextChange { id, text }
+                        if id == local_widgets::CLIPBOARD_SEARCH_ID =>
+                    {
+                        view.search = text.chars().take(120).collect();
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::clipboard_history_spec(
+                                &store,
+                                &view,
+                                settings.clipboard_history_enabled(),
+                                is_dark,
+                            )
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::TextCommit { id, text }
+                        if id == local_widgets::CLIPBOARD_SEARCH_ID =>
+                    {
+                        view.search = text.chars().take(120).collect();
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::clipboard_history_spec(
+                                &store,
+                                &view,
+                                settings.clipboard_history_enabled(),
+                                is_dark,
+                            )
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(local_widgets::CLIPBOARD_ENABLE_ID) => {
+                        if !settings.clipboard_history_enabled() {
+                            settings.set_clipboard_history_enabled(true);
+                            settings_changed = true;
+                        }
+                        LiveOutcome::Close
+                    }
+                    LiveEvent::Click(local_widgets::CLIPBOARD_CANCEL_CLEAR_ID)
+                        if !settings.clipboard_history_enabled() =>
+                        LiveOutcome::Close,
+                    LiveEvent::Click(local_widgets::CLIPBOARD_CANCEL_CLEAR_ID) => {
+                        view.confirm_clear = false;
+                        view.message_key = None;
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::clipboard_history_spec(
+                                &store,
+                                &view,
+                                settings.clipboard_history_enabled(),
+                                is_dark,
+                            )
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(local_widgets::CLIPBOARD_CLEAR_ID) => {
+                        view.confirm_clear = true;
+                        view.message_key = None;
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::clipboard_history_spec(
+                                &store,
+                                &view,
+                                settings.clipboard_history_enabled(),
+                                is_dark,
+                            )
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(local_widgets::CLIPBOARD_CONFIRM_CLEAR_ID) => {
+                        let result = self
+                            .local_widget_store
+                            .lock()
+                            .map_err(|_| std::io::Error::other("local widget data lock poisoned"))
+                            .and_then(|mut store| {
+                                store.transact(|data| {
+                                    data.clear_clipboard_history();
+                                    Ok(())
+                                })
+                            });
+                        view.confirm_clear = false;
+                        view.message_key = Some(if result.is_ok() {
+                            "ClipboardCleared"
+                        } else {
+                            "LocalWidgetDataError"
+                        });
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::clipboard_history_spec(
+                                &store,
+                                &view,
+                                settings.clipboard_history_enabled(),
+                                is_dark,
+                            )
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(id)
+                        if (local_widgets::CLIPBOARD_PIN_BASE
+                            ..local_widgets::CLIPBOARD_PIN_BASE + 10)
+                            .contains(&id) =>
+                    {
+                        let index = (id - local_widgets::CLIPBOARD_PIN_BASE) as usize;
+                        let result = self
+                            .local_widget_store
+                            .lock()
+                            .map_err(|_| std::io::Error::other("local widget data lock poisoned"))
+                            .and_then(|mut store| {
+                                let (entry_id, _, pinned) =
+                                    local_widgets::clipboard_entry_at(&store, index, &view.search)?;
+                                store.transact(|data| {
+                                    data.set_clipboard_entry_pinned(entry_id, !pinned)
+                                })
+                            });
+                        view.message_key = result.is_err().then_some("LocalWidgetDataError");
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::clipboard_history_spec(
+                                &store,
+                                &view,
+                                settings.clipboard_history_enabled(),
+                                is_dark,
+                            )
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(id)
+                        if (local_widgets::CLIPBOARD_COPY_BASE
+                            ..local_widgets::CLIPBOARD_COPY_BASE + 10)
+                            .contains(&id) =>
+                    {
+                        let index = (id - local_widgets::CLIPBOARD_COPY_BASE) as usize;
+                        let content = self
+                            .local_widget_store
+                            .lock()
+                            .map_err(|_| std::io::Error::other("local widget data lock poisoned"))
+                            .and_then(|store| {
+                                local_widgets::clipboard_entry_at(&store, index, &view.search)
+                                    .map(|(_, content, _)| content)
+                            });
+                        let owner = owner_hwnd as _;
+                        if content.is_ok_and(|content| {
+                            crate::dock::clipboard_history::write_clipboard_entry(owner, &content)
+                        }) {
+                            LiveOutcome::Close
+                        } else {
+                            view.message_key = Some("ErrorClipboardCopy");
+                            LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                                local_widgets::clipboard_history_spec(
+                                    &store,
+                                    &view,
+                                    settings.clipboard_history_enabled(),
+                                    is_dark,
+                                )
+                            } else {
+                                init.clone()
+                            })
+                        }
+                    }
+                    LiveEvent::Click(local_widgets::CLIPBOARD_RETRY_ID) => {
+                        if let Ok(mut store) = self.local_widget_store.lock() {
+                            store.retry();
+                            LiveOutcome::Update(local_widgets::open_clipboard_history_spec(
+                                &mut store,
+                                &view,
+                                settings.clipboard_history_enabled(),
+                                settings.clipboard_retention_days(),
+                                is_dark,
+                            ))
+                        } else {
+                            LiveOutcome::Update(init.clone())
+                        }
+                    }
+                    _ => LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                        local_widgets::clipboard_history_spec(
+                            &store,
+                            &view,
+                            settings.clipboard_history_enabled(),
+                            is_dark,
+                        )
+                    } else {
+                        init.clone()
+                    }),
+                });
+                return Self::flyout_settings_changed("clipboardhistory", settings_changed);
+            }
+            "filedrop" => {
+                let mut view = local_widgets::FileDropView::default();
+                let init = if let Ok(store) = self.local_widget_store.lock() {
+                    local_widgets::file_drop_spec(&store, &view, is_dark)
+                } else {
+                    FlyoutSpec {
+                        atmosphere: None,
+                        title: loc::t("WidgetFileDrop"),
+                        subtitle: None,
+                        width_dips: 320.0,
+                        blocks: vec![FlyoutBlock::Note(loc::t("LocalWidgetDataError"))],
+                    }
+                };
+                show_live!("filedrop", init.clone(), |ev| match ev {
+                    LiveEvent::DropFiles {
+                        id: local_widgets::FILE_DROP_ZONE_ID,
+                        paths,
+                    } => {
+                        let result = self
+                            .local_widget_store
+                            .lock()
+                            .map_err(|_| std::io::Error::other("local widget data lock poisoned"))
+                            .and_then(|mut store| {
+                                local_widgets::add_file_drop_references(
+                                    &mut store,
+                                    &paths,
+                                    settings.shelf_max_items(),
+                                )
+                            });
+                        view.message = match result {
+                            Ok(summary) if summary.limit_reached => {
+                                Some(loc::t("FileDropLimitReached"))
+                            }
+                            Ok(summary) if summary.added > 0 => {
+                                Some(loc::t_fmt("FileDropAdded", &[&summary.added.to_string()]))
+                            }
+                            Ok(summary) if summary.duplicates > 0 => {
+                                Some(loc::t("FileDropAlreadyPresent"))
+                            }
+                            Ok(_) => Some(loc::t("FileDropNothingToAdd")),
+                            Err(error) => {
+                                Some(loc::t(local_widgets::file_drop_data_error_key(&error)))
+                            }
+                        };
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::file_drop_spec(&store, &view, is_dark)
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(local_widgets::FILE_DROP_CLEAR_ID) => {
+                        if settings.shelf_confirm_clear() {
+                            view.confirm_clear = true;
+                            view.message = None;
+                        } else {
+                            let result = self
+                                .local_widget_store
+                                .lock()
+                                .map_err(|_| {
+                                    std::io::Error::other("local widget data lock poisoned")
+                                })
+                                .and_then(|mut store| {
+                                    store.transact(|data| {
+                                        data.clear_file_references();
+                                        Ok(())
+                                    })
+                                });
+                            view.message = result.map_or_else(
+                                |error| Some(loc::t(local_widgets::error_key(&error))),
+                                |()| Some(loc::t("FileDropCleared")),
+                            );
+                        }
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::file_drop_spec(&store, &view, is_dark)
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(local_widgets::FILE_DROP_CONFIRM_CLEAR_ID) => {
+                        let result = self
+                            .local_widget_store
+                            .lock()
+                            .map_err(|_| std::io::Error::other("local widget data lock poisoned"))
+                            .and_then(|mut store| {
+                                store.transact(|data| {
+                                    data.clear_file_references();
+                                    Ok(())
+                                })
+                            });
+                        view.confirm_clear = false;
+                        view.message = result.map_or_else(
+                            |error| Some(loc::t(local_widgets::error_key(&error))),
+                            |()| Some(loc::t("FileDropCleared")),
+                        );
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::file_drop_spec(&store, &view, is_dark)
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(local_widgets::FILE_DROP_CANCEL_CLEAR_ID) => {
+                        view.confirm_clear = false;
+                        view.message = None;
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::file_drop_spec(&store, &view, is_dark)
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(local_widgets::FILE_DROP_OPEN_FOLDER_ID) => {
+                        let folder = self
+                            .local_widget_store
+                            .lock()
+                            .map_err(|_| std::io::Error::other("local widget data lock poisoned"))
+                            .and_then(|store| local_widgets::file_drop_path_at(&store, 0))
+                            .and_then(|path| {
+                                let item_path = std::path::Path::new(&path);
+                                let folder = match std::fs::metadata(item_path) {
+                                    Ok(metadata) if metadata.is_dir() => item_path.to_path_buf(),
+                                    Ok(_) => item_path
+                                        .parent()
+                                        .map(std::path::Path::to_path_buf)
+                                        .ok_or_else(|| {
+                                        std::io::Error::new(
+                                            std::io::ErrorKind::NotFound,
+                                            "file parent not found",
+                                        )
+                                    })?,
+                                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                                        item_path
+                                            .parent()
+                                            .map(std::path::Path::to_path_buf)
+                                            .ok_or(error)?
+                                    }
+                                    Err(error) => return Err(error),
+                                };
+                                if folder.try_exists()? {
+                                    Ok(folder)
+                                } else {
+                                    Err(std::io::Error::new(
+                                        std::io::ErrorKind::NotFound,
+                                        "containing folder not found",
+                                    ))
+                                }
+                            });
+                        match folder {
+                            Ok(path) => {
+                                pins::launch_with_args(
+                                    "explorer.exe".to_owned(),
+                                    format!("\"{}\"", path.display()),
+                                );
+                                LiveOutcome::Close
+                            }
+                            Err(error) => {
+                                view.message =
+                                    Some(loc::t(local_widgets::file_drop_path_error_key(&error)));
+                                LiveOutcome::Update(
+                                    if let Ok(store) = self.local_widget_store.lock() {
+                                        local_widgets::file_drop_spec(&store, &view, is_dark)
+                                    } else {
+                                        init.clone()
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    LiveEvent::Click(id)
+                        if (local_widgets::FILE_DROP_REMOVE_BASE
+                            ..local_widgets::FILE_DROP_REMOVE_BASE + 32)
+                            .contains(&id) =>
+                    {
+                        let index = (id - local_widgets::FILE_DROP_REMOVE_BASE) as usize;
+                        let result = self
+                            .local_widget_store
+                            .lock()
+                            .map_err(|_| std::io::Error::other("local widget data lock poisoned"))
+                            .and_then(|mut store| {
+                                let file_id = store
+                                    .data()
+                                    .and_then(|data| {
+                                        local_widgets::ordered_file_drop_entries(data)
+                                            .get(index)
+                                            .map(|entry| entry.id)
+                                    })
+                                    .ok_or_else(|| {
+                                        std::io::Error::new(
+                                            std::io::ErrorKind::NotFound,
+                                            "file reference not found",
+                                        )
+                                    })?;
+                                store.transact(|data| data.delete_file_reference(file_id))
+                            });
+                        view.message = result.map_or_else(
+                            |error| Some(loc::t(local_widgets::error_key(&error))),
+                            |()| Some(loc::t("FileDropRemoved")),
+                        );
+                        LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                            local_widgets::file_drop_spec(&store, &view, is_dark)
+                        } else {
+                            init.clone()
+                        })
+                    }
+                    LiveEvent::Click(id)
+                        if (local_widgets::FILE_DROP_ROW_BASE
+                            ..local_widgets::FILE_DROP_ROW_BASE + 32)
+                            .contains(&id) =>
+                    {
+                        let index = (id - local_widgets::FILE_DROP_ROW_BASE) as usize;
+                        let path = self
+                            .local_widget_store
+                            .lock()
+                            .map_err(|_| std::io::Error::other("local widget data lock poisoned"))
+                            .and_then(|store| local_widgets::file_drop_path_at(&store, index));
+                        match path.and_then(|path| std::fs::metadata(&path).map(|_| path)) {
+                            Ok(path) => {
+                                pins::launch(path);
+                                LiveOutcome::Close
+                            }
+                            Err(error) => {
+                                view.message =
+                                    Some(loc::t(local_widgets::file_drop_path_error_key(&error)));
+                                LiveOutcome::Update(
+                                    if let Ok(store) = self.local_widget_store.lock() {
+                                        local_widgets::file_drop_spec(&store, &view, is_dark)
+                                    } else {
+                                        init.clone()
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    LiveEvent::Click(local_widgets::FILE_DROP_RETRY_ID) => {
+                        if let Ok(mut store) = self.local_widget_store.lock() {
+                            store.retry();
+                            LiveOutcome::Update(local_widgets::file_drop_spec(
+                                &store, &view, is_dark,
+                            ))
+                        } else {
+                            LiveOutcome::Update(init.clone())
+                        }
+                    }
+                    _ => LiveOutcome::Update(if let Ok(store) = self.local_widget_store.lock() {
+                        local_widgets::file_drop_spec(&store, &view, is_dark)
+                    } else {
+                        init.clone()
+                    }),
+                });
+            }
             // System stats flyout: uptime, memory, GPU, charts and top processes (union).
             "stats" => {
                 // Opening the flyout refreshes the top-process rows immediately and arms the
@@ -347,6 +1290,165 @@ impl WidgetRuntime {
                     self.weather_retry_at =
                         Some(Instant::now() + std::time::Duration::from_secs(30 * 60));
                 }
+            }
+            "currency" => {
+                let display = currency_flyout_display_from_shared(&self.currency, settings);
+                let spec = Self::currency_spec(&display, is_dark);
+                if show_primary(spec) == Some(1) {
+                    telemetry::refresh_currency(
+                        &self.currency,
+                        &settings.currency_base(),
+                        &settings.currency_quote(),
+                        settings.currency_refresh_minutes(),
+                        true,
+                    );
+                }
+            }
+            "crypto" => {
+                let display = crypto_flyout_display_from_shared(&self.crypto, settings);
+                let spec = Self::crypto_spec(&display, is_dark);
+                if show_primary(spec) == Some(1) {
+                    telemetry::refresh_crypto(
+                        &self.crypto,
+                        &settings.crypto_watchlist(),
+                        &settings.crypto_quote(),
+                        settings.crypto_refresh_minutes(),
+                        settings.crypto_period_hours(),
+                        true,
+                    );
+                }
+            }
+            "stockmarket" => {
+                let display = stock_market_flyout_display_from_shared(&self.stock_market, settings);
+                let init = Self::stock_market_spec(&display, is_dark);
+                let cache = Arc::clone(&self.stock_market);
+                let mut settings_changed = false;
+                show_live!("stockmarket", init, |event| match event {
+                    LiveEvent::Click(action_id @ 10..=13) => {
+                        let period = match action_id {
+                            10 => opentaskbar_core::settings::StockMarketPeriod::Day,
+                            11 => opentaskbar_core::settings::StockMarketPeriod::Week,
+                            12 => opentaskbar_core::settings::StockMarketPeriod::Month,
+                            _ => opentaskbar_core::settings::StockMarketPeriod::Year,
+                        };
+                        if settings.stock_market_period() != period {
+                            settings.set_stock_market_period(period);
+                            settings_changed = true;
+                        }
+                        telemetry::refresh_stock_market(
+                            &cache,
+                            &settings.stock_market_symbol(),
+                            settings.stock_market_credential_revision(),
+                            settings.stock_market_refresh_minutes(),
+                            period,
+                            true,
+                        );
+                        LiveOutcome::Update(Self::stock_market_spec(
+                            &stock_market_flyout_display_from_shared(&cache, settings),
+                            is_dark,
+                        ))
+                    }
+                    LiveEvent::Click(1) => {
+                        let period = settings.stock_market_period();
+                        telemetry::refresh_stock_market(
+                            &cache,
+                            &settings.stock_market_symbol(),
+                            settings.stock_market_credential_revision(),
+                            settings.stock_market_refresh_minutes(),
+                            period,
+                            true,
+                        );
+                        LiveOutcome::Update(Self::stock_market_spec(
+                            &stock_market_flyout_display_from_shared(&cache, settings),
+                            is_dark,
+                        ))
+                    }
+                    LiveEvent::Update => LiveOutcome::Update(Self::stock_market_spec(
+                        &stock_market_flyout_display_from_shared(&cache, settings),
+                        is_dark,
+                    )),
+                    _ => LiveOutcome::Update(Self::stock_market_spec(
+                        &stock_market_flyout_display_from_shared(&cache, settings),
+                        is_dark,
+                    )),
+                });
+                return Self::flyout_settings_changed("stockmarket", settings_changed);
+            }
+            "gitstatus" => {
+                let init = self.git_status_spec(
+                    &git_status_display_from_shared(&self.git_status),
+                    settings,
+                    is_dark,
+                );
+                let cache = Arc::clone(&self.git_status);
+                show_live!("gitstatus", init, |event| match event {
+                    LiveEvent::Click(1) => {
+                        let path = settings.git_status_repo_path();
+                        if !path.is_empty() {
+                            pins::launch(path);
+                        }
+                        LiveOutcome::Close
+                    }
+                    LiveEvent::Click(2) => {
+                        telemetry::refresh_git_status(
+                            &cache,
+                            &settings.git_status_repo_path(),
+                            settings.git_status_refresh_seconds(),
+                            true,
+                        );
+                        LiveOutcome::Update(self.git_status_spec(
+                            &git_status_display_from_shared(&cache),
+                            settings,
+                            is_dark,
+                        ))
+                    }
+                    LiveEvent::Update => LiveOutcome::Update(self.git_status_spec(
+                        &git_status_display_from_shared(&cache),
+                        settings,
+                        is_dark,
+                    )),
+                    _ => LiveOutcome::Close,
+                });
+            }
+            "githubactivity" => {
+                let init = self.github_activity_spec(
+                    &github_activity_display_from_shared(&self.github_activity),
+                    settings,
+                    is_dark,
+                );
+                let cache = Arc::clone(&self.github_activity);
+                show_live!("githubactivity", init, |event| match event {
+                    LiveEvent::Click(1) => {
+                        if let Some(repository) =
+                            opentaskbar_core::settings::normalized_github_repository(
+                                &settings.github_activity_repository(),
+                            )
+                        {
+                            pins::launch(format!("https://github.com/{repository}"));
+                        }
+                        LiveOutcome::Close
+                    }
+                    LiveEvent::Click(2) => {
+                        telemetry::refresh_github_activity(
+                            &cache,
+                            &settings.github_activity_repository(),
+                            settings.github_activity_credential_revision(),
+                            settings.github_activity_refresh_minutes(),
+                            true,
+                        );
+                        LiveOutcome::Update(self.github_activity_spec(
+                            &github_activity_display_from_shared(&cache),
+                            settings,
+                            is_dark,
+                        ))
+                    }
+                    LiveEvent::Update => LiveOutcome::Update(self.github_activity_spec(
+                        &github_activity_display_from_shared(&cache),
+                        settings,
+                        is_dark,
+                    )),
+                    _ => LiveOutcome::Close,
+                });
             }
             // `NetSpeedWidget`: live throughput + 6-stream speed test with cancel/retry/restart.
             "netspeed" => {

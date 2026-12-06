@@ -1594,6 +1594,11 @@ pub fn is_ctrl_down() -> bool {
 
 /// Extracts all file paths from a `WM_DROPFILES` `HDROP` handle and releases it.
 pub fn extract_dropped_files(hdrop_val: usize) -> Vec<String> {
+    extract_dropped_files_bounded(hdrop_val, usize::MAX)
+}
+
+/// Extracts at most `max_files` paths from a `WM_DROPFILES` handle and releases it.
+pub fn extract_dropped_files_bounded(hdrop_val: usize, max_files: usize) -> Vec<String> {
     let hdrop = hdrop_val as HDROP;
     if hdrop.is_null() {
         return Vec::new();
@@ -1602,9 +1607,10 @@ pub fn extract_dropped_files(hdrop_val: usize) -> Vec<String> {
     // SAFETY: querying dropped file count and paths before calling `DragFinish`.
     unsafe {
         let count = DragQueryFileW(hdrop, u32::MAX, std::ptr::null_mut(), 0);
-        for i in 0..count {
+        let count_limit = max_files.min(u32::MAX as usize) as u32;
+        for i in 0..count.min(count_limit) {
             let len = DragQueryFileW(hdrop, i, std::ptr::null_mut(), 0);
-            if len > 0 {
+            if len > 0 && len as usize <= opentaskbar_core::local_widget_data::MAX_FILE_PATH_CHARS {
                 let mut buf = vec![0u16; (len + 1) as usize];
                 let copied = DragQueryFileW(hdrop, i, buf.as_mut_ptr(), buf.len() as u32);
                 if copied > 0 {

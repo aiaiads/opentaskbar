@@ -879,6 +879,226 @@ impl WidgetRuntime {
                     vec![act("refresh", loc::t("AiUsageRefresh"), true)],
                 )
             }
+            "currency" => {
+                let display = currency_display_from_shared(&self.currency, settings);
+                let headline = display
+                    .rate
+                    .clone()
+                    .unwrap_or_else(|| loc::t(display.status_key));
+                let mut rows = vec![
+                    row(loc::t("CurrencyPair"), display.pair.clone(), None),
+                    row(loc::t("CurrencyProvider"), "ECB", None),
+                    row(
+                        loc::t("CurrencyAsOf"),
+                        display
+                            .published_on
+                            .clone()
+                            .unwrap_or_else(|| loc::t(display.status_key)),
+                        None,
+                    ),
+                ];
+                if let Some(change) = display.change.clone() {
+                    rows.push(row(loc::t("CurrencyChange"), change, None));
+                }
+                make_spec(
+                    headline,
+                    format!("{} · {}", display.pair, loc::t(display.status_key)),
+                    rows,
+                    vec![act("refresh", loc::t("AiUsageRefresh"), true)],
+                )
+            }
+            "crypto" => {
+                let display = crypto_display_from_shared(&self.crypto, settings);
+                let headline = display
+                    .price
+                    .clone()
+                    .unwrap_or_else(|| loc::t(display.status_key));
+                let mut rows = vec![
+                    row(loc::t("CryptoSource"), "Kraken Spot", None),
+                    row(
+                        loc::t("CryptoAsOf"),
+                        display
+                            .as_of
+                            .clone()
+                            .unwrap_or_else(|| loc::t(display.status_key)),
+                        None,
+                    ),
+                ];
+                if let Some(change) = display.change.clone() {
+                    rows.push(row(
+                        loc::t("CryptoChange"),
+                        format!("{change} · {}", display.period_label),
+                        None,
+                    ));
+                }
+                if let Some(asset) = display
+                    .watchlist
+                    .iter()
+                    .find(|asset| asset.symbol != display.symbol)
+                {
+                    rows.push(row(
+                        asset.pair.clone(),
+                        asset
+                            .price
+                            .clone()
+                            .unwrap_or_else(|| loc::t(asset.status_key)),
+                        None,
+                    ));
+                }
+                make_spec(
+                    headline,
+                    format!("{} · {}", display.pair, loc::t(display.status_key)),
+                    rows,
+                    vec![act("refresh", loc::t("AiUsageRefresh"), true)],
+                )
+            }
+            "stockmarket" => {
+                let display = stock_market_display_from_shared(&self.stock_market, settings);
+                let headline = display
+                    .price
+                    .clone()
+                    .unwrap_or_else(|| loc::t(display.status_key));
+                let mut rows = Vec::new();
+                if let Some(price) = display.price.clone() {
+                    let value = display
+                        .smart_mid_source_time
+                        .as_ref()
+                        .map_or(price.clone(), |time| format!("{price} · {time}"));
+                    rows.push(row(loc::t("StockMarketSmartMid"), value, None));
+                }
+                if let Some(price) = display.last_trade.clone() {
+                    let value = display
+                        .last_trade_source_time
+                        .as_ref()
+                        .map_or(price.clone(), |time| format!("{price} · {time}"));
+                    rows.push(row(loc::t("StockMarketLastTrade"), value, None));
+                }
+                if let Some(price) = display.previous_close.clone() {
+                    rows.push(row(loc::t("StockMarketPreviousClose"), price, None));
+                }
+                if rows.is_empty() {
+                    rows.push(row(
+                        loc::t("WidgetDetailState"),
+                        loc::t(display.status_key),
+                        None,
+                    ));
+                }
+                make_spec(
+                    headline,
+                    format!(
+                        "{} · {} · {}",
+                        display.symbol,
+                        display.exchange,
+                        loc::t(display.status_key)
+                    ),
+                    rows,
+                    vec![act("refresh", loc::t("AiUsageRefresh"), true)],
+                )
+            }
+            "gitstatus" => {
+                let display = git_status_display_from_shared(&self.git_status);
+                let headline = display
+                    .branch
+                    .clone()
+                    .or_else(|| display.repository_name.clone())
+                    .unwrap_or_else(|| loc::t(display.state_key));
+                let mut rows = Vec::new();
+                if let Some(branch) = &display.branch {
+                    rows.push(row(loc::t("GitStatusBranch"), branch.clone(), None));
+                }
+                if let (Some(ahead), Some(behind)) = (display.ahead, display.behind) {
+                    rows.push(row(
+                        loc::t("GitStatusSync"),
+                        format!("↑{ahead} · ↓{behind}"),
+                        None,
+                    ));
+                }
+                if let Some(changed_files) = display.changed_files {
+                    rows.push(row(
+                        loc::t("GitStatusChanges"),
+                        if changed_files == 0 {
+                            loc::t("GitStatusClean")
+                        } else {
+                            loc::t_fmt("GitStatusChangedFiles", &[&changed_files.to_string()])
+                        },
+                        None,
+                    ));
+                }
+                if let Some(commit_sha) = display.last_commit_sha {
+                    rows.push(row(loc::t("GitStatusLastCommit"), commit_sha, None));
+                }
+                if let Some(subject) = display.last_commit_subject {
+                    rows.push(row(loc::t("GitStatusCommitSubject"), subject, None));
+                }
+                if rows.is_empty() {
+                    rows.push(row(
+                        loc::t("WidgetDetailState"),
+                        loc::t(display.state_key),
+                        None,
+                    ));
+                }
+                make_spec(
+                    headline,
+                    display
+                        .repository_name
+                        .clone()
+                        .unwrap_or_else(|| loc::t(display.state_key)),
+                    rows,
+                    vec![act("refresh", loc::t("AiUsageRefresh"), true)],
+                )
+            }
+            "githubactivity" => {
+                let display = github_activity_display_from_shared(&self.github_activity);
+                let headline = display
+                    .repository
+                    .clone()
+                    .unwrap_or_else(|| loc::t(display.state_key));
+                let mut rows = Vec::new();
+                if let Some(account) = &display.account_login {
+                    rows.push(row(
+                        loc::t("GitHubActivityAccount"),
+                        format!("@{account}"),
+                        None,
+                    ));
+                }
+                if let Some(count) = display.open_pull_requests {
+                    rows.push(row(
+                        loc::t("GitHubActivityPullRequests"),
+                        count.to_string(),
+                        None,
+                    ));
+                }
+                if let Some(count) = display.open_issues {
+                    rows.push(row(loc::t("GitHubActivityIssues"), count.to_string(), None));
+                }
+                if let Some(count) = display.reviews_requested {
+                    rows.push(row(
+                        loc::t("GitHubActivityReviews"),
+                        count.to_string(),
+                        None,
+                    ));
+                }
+                if let Some(workflow) = &display.latest_workflow {
+                    rows.push(row(
+                        workflow.title.clone(),
+                        loc::t(workflow.status_key),
+                        None,
+                    ));
+                }
+                if display.stale || display.open_pull_requests.is_none() {
+                    rows.push(row(
+                        loc::t("WidgetDetailState"),
+                        loc::t(display.state_key),
+                        None,
+                    ));
+                }
+                make_spec(
+                    headline,
+                    loc::t("WidgetGitHubActivity"),
+                    rows,
+                    vec![act("refresh", loc::t("AiUsageRefresh"), true)],
+                )
+            }
             "dayprogress" => {
                 let (day, week, year, left) = day_progress_metrics();
                 make_spec(
@@ -1013,6 +1233,41 @@ impl WidgetRuntime {
                         act("skip", loc::t("FocusSkip"), false),
                         act("reset", loc::t("FocusReset"), false),
                     ],
+                )
+            }
+            "quicknotes" | "todo" | "filedrop" => {
+                let summary = self.local_widget_store.lock().map_or_else(
+                    |_| ("—".to_owned(), loc::t("LocalWidgetDataError"), true),
+                    |store| {
+                        local_widgets::local_widget_chip_text(
+                            &store,
+                            id,
+                            setting_bool(settings, "QuickNotesShowTitle", true),
+                        )
+                    },
+                );
+                make_spec(
+                    summary.0.clone(),
+                    summary.1.clone(),
+                    vec![row(loc::t("WidgetDetailStatus"), summary.1, None)],
+                    vec![act("open_settings", loc::t("Settings"), false)],
+                )
+            }
+            "clipboardhistory" => {
+                let summary = self.local_widget_store.lock().map_or_else(
+                    |_| ("—".to_owned(), loc::t("LocalWidgetDataError"), true),
+                    |store| {
+                        local_widgets::clipboard_history_chip_text(
+                            &store,
+                            settings.clipboard_history_enabled(),
+                        )
+                    },
+                );
+                make_spec(
+                    summary.0.clone(),
+                    summary.1.clone(),
+                    vec![row(loc::t("WidgetDetailStatus"), summary.1, None)],
+                    vec![act("open_settings", loc::t("Settings"), false)],
                 )
             }
             "stats" => {
@@ -1486,9 +1741,23 @@ impl WidgetRuntime {
                 pins::launch("ms-settings:dateandtime".to_owned());
                 true
             }
+            ("quicknotes" | "todo" | "filedrop" | "clipboardhistory", "open_settings") => {
+                crate::dock::spawn_settings_for_widget(id);
+                true
+            }
             ("weather", "refresh") => {
                 telemetry::refresh_weather(&self.weather, &settings.weather_city, true);
                 self.weather_retry_at = Some(Instant::now() + Duration::from_secs(30 * 60));
+                true
+            }
+            ("githubactivity", "refresh") => {
+                telemetry::refresh_github_activity(
+                    &self.github_activity,
+                    &settings.github_activity_repository(),
+                    settings.github_activity_credential_revision(),
+                    settings.github_activity_refresh_minutes(),
+                    true,
+                );
                 true
             }
             ("stopwatch", "toggle") => {
