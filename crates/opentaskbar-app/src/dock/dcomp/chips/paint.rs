@@ -5,7 +5,7 @@
 // Legacy lint debt in this module; new code must satisfy the workspace lints.
 #![allow(clippy::map_unwrap_or)]
 use crate::dock::dcomp::*;
-use crate::dock::dynamic_island::{DevAtmosphereKind, SurfaceAtmosphere};
+use crate::dock::dynamic_island::{DevAtmosphereKind, FinanceMomentum, SurfaceAtmosphere};
 use crate::widgets::{
     STOPWATCH_TEXT_GAP_DIPS, STOPWATCH_TEXT_LEFT_DIPS, TIMED_CHIP_BUTTON_INSET_DIPS,
     TIMED_CHIP_BUTTON_MAX_DIPS, stats_column_layout, stats_row_layout, weather_show_range,
@@ -4040,6 +4040,85 @@ fn draw_atmospheric_chip_backdrop(
     Ok(())
 }
 
+/// Draws a compact ledger motif in a 64 × 22 DIP pocket on the finance header.
+pub(crate) fn draw_finance_header_motif(
+    factory: &ID2D1Factory1,
+    dc: &windows::Win32::Graphics::Direct2D::ID2D1RenderTarget,
+    origin: Vector2,
+    scale: f32,
+    mood: FinanceMomentum,
+    accent: Rgb,
+) -> Result<()> {
+    use windows::Win32::Graphics::Direct2D::Common::D2D1_BEZIER_SEGMENT;
+    let heights = match mood {
+        FinanceMomentum::Growing => [4.0, 6.0, 9.0, 12.0],
+        FinanceMomentum::Steady => [7.0, 7.0, 7.0, 7.0],
+        FinanceMomentum::Declining => [12.0, 9.0, 6.0, 4.0],
+        FinanceMomentum::Setup => [3.0, 3.0, 3.0, 3.0],
+    };
+    let point = |x: f32, y: f32| Vector2 {
+        X: origin.X + x * scale,
+        Y: origin.Y + y * scale,
+    };
+    let (r, g, b) = accent;
+    let opacity = if mood == FinanceMomentum::Setup {
+        0.60
+    } else {
+        1.0
+    };
+    // SAFETY: the caller has begun drawing on dc. All target-bound brushes and
+    // the path geometry are used only during this draw.
+    unsafe {
+        let bars = dc.CreateSolidColorBrush(&color_rgba(r, g, b, 0.28 * opacity), None)?;
+        let line = dc.CreateSolidColorBrush(&color_rgba(r, g, b, 0.72 * opacity), None)?;
+        for (i, &height) in heights.iter().enumerate() {
+            let x = 3.0 + i as f32 * 9.0;
+            let top = point(x, 19.0 - height);
+            let bottom = point(x + 5.0, 19.0);
+            dc.FillRoundedRectangle(
+                &D2D1_ROUNDED_RECT {
+                    rect: D2D_RECT_F {
+                        left: top.X,
+                        top: top.Y,
+                        right: bottom.X,
+                        bottom: bottom.Y,
+                    },
+                    radiusX: 1.2 * scale,
+                    radiusY: 1.2 * scale,
+                },
+                &bars,
+            );
+        }
+        let curve = factory.CreatePathGeometry()?;
+        let sink = curve.Open()?;
+        sink.BeginFigure(point(5.5, 16.0 - heights[0]), D2D1_FIGURE_BEGIN_HOLLOW);
+        for (i, pair) in heights.windows(2).enumerate() {
+            let x = 5.5 + i as f32 * 9.0;
+            let start = 16.0 - pair[0];
+            let end = 16.0 - pair[1];
+            sink.AddBezier(&D2D1_BEZIER_SEGMENT {
+                point1: point(x + 3.0, start),
+                point2: point(x + 6.0, end),
+                point3: point(x + 9.0, end),
+            });
+        }
+        sink.EndFigure(D2D1_FIGURE_END_OPEN);
+        sink.Close()?;
+        dc.DrawGeometry(&curve, &line, 1.25 * scale, None);
+
+        let coin = |radius: f32| D2D1_ELLIPSE {
+            point: point(50.0, 11.0),
+            radiusX: radius * scale,
+            radiusY: radius * scale,
+        };
+        dc.FillEllipse(&coin(8.0), &bars);
+        dc.DrawEllipse(&coin(10.0), &bars, scale, None);
+        dc.DrawEllipse(&coin(6.0), &line, scale, None);
+        dc.DrawLine(point(50.0, 8.0), point(50.0, 14.0), &line, scale, None);
+    }
+    Ok(())
+}
+
 /// A static 22 DIP halo and weather, celestial, or reactive built-in silhouette,
 /// shared by chips and flyout heroes.
 #[allow(clippy::too_many_arguments)]
@@ -4196,6 +4275,7 @@ pub(crate) unsafe fn draw_atmosphere_motif_with_progress(
                     factory, dc, cx, cy, mood, pal, is_dark, halo_alpha,
                 );
             }
+            SurfaceAtmosphere::Finance { .. } => return Ok(()),
             SurfaceAtmosphere::Prayer(period) => period,
             SurfaceAtmosphere::Developer(kind) => {
                 return draw_developer_motif(dc, cx, cy, kind, pal, is_dark, body_a);

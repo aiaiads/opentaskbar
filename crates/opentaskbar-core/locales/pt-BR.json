@@ -1226,6 +1226,8 @@
     "WidgetFinGumroad": "Gumroad",
     "WidgetFinDodo": "Dodo Payments",
     "WidgetFinShopify": "Shopify",
+    "FinanceSetupNeeded": "Configuração necessária",
+    "FinanceRateLimitStatus": "Limite de solicitações",
     "FinanceConfigure": "Ajustar nas Configurações",
     "FinanceAccessDenied": "Verifique a chave de API e permissões",
     "FinanceRateLimited": "Limite atingido, tentando depois",

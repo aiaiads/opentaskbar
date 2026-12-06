@@ -4,8 +4,24 @@
 #![allow(clippy::let_underscore_untyped)]
 // Legacy lint debt in this module; new code must satisfy the workspace lints.
 #![allow(clippy::map_unwrap_or)]
+use crate::dock::dcomp::draw_header_motif;
 use crate::dock::dynamic_island::SurfaceAtmosphere;
 use crate::ui::flyout::*;
+use windows::Win32::Graphics::Direct2D::ID2D1Bitmap;
+
+#[derive(Clone, Copy, PartialEq)]
+struct FinanceHeaderKey {
+    target_generation: u64,
+    width: f32,
+    dpi: f32,
+    scene: SurfaceAtmosphere,
+    dark: bool,
+}
+
+pub(super) struct FinanceHeaderBitmap {
+    key: FinanceHeaderKey,
+    bitmap: ID2D1Bitmap,
+}
 
 impl FlyoutState<'_> {
     pub(crate) fn paint(&mut self) {
@@ -65,6 +81,7 @@ impl FlyoutState<'_> {
         let max_s = self.max_scroll();
         let spatial_glass = &mut self.spatial_glass;
         let icon_bitmaps = &mut self.icon_bitmaps;
+        let finance_header = &mut self.finance_header;
         let _ = self.shadow_rings;
 
         let pal = design::active_palette_with_border(is_dark, Some(border.rgb));
@@ -108,6 +125,8 @@ impl FlyoutState<'_> {
         };
         let card_bg = if let Some((_, base)) = system_colors {
             d2d_rgba(base, 1.0)
+        } else if finance {
+            d2d_rgba(SurfaceAtmosphere::glass_base(is_dark), 0.74)
         } else if border.glass_mode {
             if themed {
                 d2d_rgba(pal.elevated, if is_dark { 0.42 } else { 0.62 })
@@ -179,8 +198,10 @@ impl FlyoutState<'_> {
         let header_subtitle_fg =
             builtin_header.map(|_| d2d_rgba(SurfaceAtmosphere::builtin_subtitle_ink(is_dark), 1.0));
         // Preserve theme-pack text pairs on calendar cells, tiles and forecast rows.
-        let ink = if matches!(spec.atmosphere, Some(SurfaceAtmosphere::Prayer(_)))
-            || (surface_atmosphere && !themed)
+        let ink = if matches!(
+            spec.atmosphere,
+            Some(SurfaceAtmosphere::Prayer(_) | SurfaceAtmosphere::Finance { .. })
+        ) || (surface_atmosphere && !themed)
         {
             header_ink
         } else {
@@ -326,7 +347,8 @@ impl FlyoutState<'_> {
                     && content_wf >= sf(250.0)
                 {
                     let _painted = draw_header_motif(
-                        d2d,
+                        d2d.factory(),
+                        d2d.target(),
                         (right - sf(18.0), center_y),
                         sf(1.4),
                         scene,
@@ -509,7 +531,34 @@ impl FlyoutState<'_> {
                                 false,
                             );
                         }
-                        if let Some(rv) = right_value {
+                        if let Some(rv) = right_value
+                            && finance
+                        {
+                            let right = pad_f + content_wf;
+                            let left = value_l + sf(6.0);
+                            let rim = system_ink
+                                .or_else(|| atmosphere.map(|(_, sky)| sky.accent))
+                                .unwrap_or(*glyph_color);
+                            d2d.fill_rrect_bordered(
+                                left,
+                                yf,
+                                right,
+                                yf + sf(20.0),
+                                sf(10.0),
+                                d2d_rgba(rim, 0.10),
+                                d2d_rgba(rim, 0.35),
+                                1.0,
+                            );
+                            d2d.draw_text(
+                                rv,
+                                d2d_rect(left + sf(6.0), yf, right - sf(6.0), yf + sf(20.0)),
+                                sf(10.5),
+                                DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                                TextAlign::Center,
+                                hero_fg,
+                                false,
+                            );
+                        } else if let Some(rv) = right_value {
                             d2d.draw_text(
                                 rv,
                                 d2d_rect(value_l, yf, pad_f + content_wf, yf + well),
@@ -1178,10 +1227,11 @@ impl FlyoutState<'_> {
                         y += brightness_slider_height_px(*supported, dpi);
                     }
                     FlyoutBlock::MetricTiles(tiles) => {
+                        let cols = metric_tile_columns(tiles.len(), dpi, content_w);
                         let tile_h = s(48.0);
                         let tile_hf = tile_h as f32;
                         let gap = s(8.0);
-                        let (cols, tw) = toggle_grid_layout(content_w, gap, s(80.0));
+                        let tw = ((content_w - gap * (cols as i32 - 1)) / cols as i32).max(s(80.0));
                         let rows = tiles.len().div_ceil(cols) as i32;
                         let twf = tw as f32;
                         for (i, (lbl, val)) in tiles.iter().enumerate() {
@@ -1189,6 +1239,11 @@ impl FlyoutState<'_> {
                             let row = (i / cols) as i32;
                             let l = (pad + col * (tw + gap)) as f32;
                             let t = (y + row * (tile_h + gap)) as f32;
+                            let twf = if finance && cols == 2 && i == 2 && tiles.len() == 3 {
+                                content_wf
+                            } else {
+                                tw as f32
+                            };
                             d2d.fill_rrect_bordered(
                                 l,
                                 t,
@@ -1230,7 +1285,7 @@ impl FlyoutState<'_> {
                                 true,
                             );
                         }
-                        y += rows * tile_h + (rows - 1).max(0) * gap + s(6.0);
+                        y += block_h;
                     }
                     FlyoutBlock::MetricColumns(columns) => {
                         let col_w = content_wf / columns.len().max(1) as f32;
@@ -2987,13 +3042,18 @@ impl FlyoutState<'_> {
                             if points.is_empty() {
                                 continue;
                             }
-                            let raw_peak = points.iter().copied().fold(0.0f32, f32::max);
+                            let (low, raw_peak) = points
+                                .iter()
+                                .copied()
+                                .fold((0.0f32, 0.0f32), |(lo, hi), point| {
+                                    (lo.min(point), hi.max(point))
+                                });
                             // Keep low idle percentages (e.g. 3% CPU) proportional instead of
                             // stretching a flat 3% line to the top of the chart.
-                            let peak = if raw_peak <= 1.0 {
+                            let high = if low >= 0.0 && raw_peak <= 1.0 {
                                 raw_peak.max(0.25)
                             } else {
-                                raw_peak.max(0.01)
+                                raw_peak.max(low + 0.01)
                             };
                             let col =
                                 d2d_rgba(palette_colors[series_idx % palette_colors.len()], 1.0);
@@ -3006,7 +3066,21 @@ impl FlyoutState<'_> {
                                     }
                             };
                             let py =
-                                |v: f32| plot_bot - (v / peak).clamp(0.0, 1.0) * (plot_h - sf(3.0));
+                                |v: f32| {
+                                    plot_bot
+                                        - ((v - low) / (high - low)).clamp(0.0, 1.0)
+                                            * (plot_h - sf(3.0))
+                                };
+                            if low < 0.0 {
+                                d2d.draw_line(
+                                    pad_f,
+                                    py(0.0),
+                                    pad_f + content_wf,
+                                    py(0.0),
+                                    sep_col,
+                                    1.0,
+                                );
+                            }
                             if points.len() == 1 {
                                 d2d.fill_circle(
                                     pad_f + content_wf * 0.5,
@@ -3470,8 +3544,8 @@ fn builtin_motif_progress(spec: &FlyoutSpec) -> f32 {
 
 unsafe fn paint_atmosphere_header(
     d2d: &DcD2d,
-    width: f32,
-    dpi: f32,
+    (width, dpi): (f32, f32),
+    scroll_y: f32,
     scene: SurfaceAtmosphere,
     sky: crate::widgets::media_ambient::AmbientPalette,
     dark: bool,
@@ -3482,6 +3556,41 @@ unsafe fn paint_atmosphere_header(
     use windows_numerics::{Matrix3x2, Vector2};
     let target = d2d.target();
     let height = 150.0 * dpi;
+    if matches!(scene, SurfaceAtmosphere::Finance { .. }) {
+        if scroll_y >= height {
+            return Ok(());
+        }
+        let key = FinanceHeaderKey {
+            target_generation: d2d.target_generation(),
+            width,
+            dpi,
+            scene,
+            dark,
+        };
+        if finance_header
+            .as_ref()
+            .is_none_or(|cached| cached.key != key)
+        {
+            *finance_header = Some(FinanceHeaderBitmap {
+                key,
+                bitmap: rasterize_finance_header(d2d, key, sky, height)?,
+            });
+        }
+        if let Some(cached) = finance_header {
+            let bounds = d2d_rect(0.0, -scroll_y, width, height - scroll_y);
+            // SAFETY: the bitmap was created by a compatible target for this generation.
+            unsafe {
+                target.DrawBitmap(
+                    &cached.bitmap,
+                    Some(&bounds),
+                    1.0,
+                    D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+                    None,
+                );
+            }
+        }
+        return Ok(());
+    }
     let bounds = d2d_rect(0.0, 0.0, width, height);
     // SAFETY: the render target stays bound for the entire paint callback. All fallible
     // layer setup completes before PushLayer and the original transform is restored.
@@ -3539,7 +3648,19 @@ unsafe fn paint_atmosphere_header(
         target.FillRectangle(&bounds, &wash);
         target.PopLayer();
         std::mem::ManuallyDrop::drop(&mut params.opacityBrush);
-        if matches!(
+        if let SurfaceAtmosphere::Finance { mood, .. } = scene {
+            let _ = crate::dock::dcomp::draw_finance_header_motif(
+                d2d.factory(),
+                target,
+                Vector2 {
+                    X: width - (FLYOUT_PAD_DIPS + 64.0) * dpi,
+                    Y: (FLYOUT_PAD_DIPS + 22.0) * dpi,
+                },
+                dpi,
+                mood,
+                sky.accent,
+            );
+        } else if matches!(
             scene,
             SurfaceAtmosphere::Prayer(_) | SurfaceAtmosphere::Developer(_)
         ) {

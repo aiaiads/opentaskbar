@@ -6,6 +6,62 @@ fn ref_now() -> i64 {
 }
 
 #[test]
+fn aggregate_reports_rate_limit_only_when_all_configured_providers_are_limited() {
+    let limited = FinanceProviderSnapshot {
+        error: Some(FinanceError::RateLimited),
+        ..Default::default()
+    };
+    let mut providers = [
+        (FinanceWidget::Stripe, true, limited),
+        (
+            FinanceWidget::Polar,
+            false,
+            FinanceProviderSnapshot::default(),
+        ),
+    ];
+    assert!(aggregate_total_revenue(&providers, 1_000.0, ref_now()).all_rate_limited);
+    providers[1].1 = true;
+    assert!(!aggregate_total_revenue(&providers, 1_000.0, ref_now()).all_rate_limited);
+    assert!(!aggregate_total_revenue(&[], 1_000.0, ref_now()).all_rate_limited);
+}
+
+#[test]
+fn finance_updates_wake_matching_flyouts_until_the_listener_is_dropped() {
+    fn listener() -> (Arc<FinanceListener>, std::sync::mpsc::Receiver<()>) {
+        let (send, recv) = std::sync::mpsc::channel();
+        (
+            Arc::new(move || {
+                let _sent = send.send(());
+            }),
+            recv,
+        )
+    }
+    let (stripe, stripe_updates) = listener();
+    let (total, total_updates) = listener();
+    subscribe_finance_updates(FinanceWidget::Stripe, &stripe);
+    subscribe_finance_updates(FinanceWidget::TotalRevenue, &total);
+
+    notify_finance_update(FinanceWidget::Polar);
+    assert_eq!(total_updates.try_recv(), Ok(()));
+    assert_eq!(
+        stripe_updates.try_recv(),
+        Err(std::sync::mpsc::TryRecvError::Empty)
+    );
+
+    notify_finance_update(FinanceWidget::Stripe);
+    assert_eq!(stripe_updates.try_recv(), Ok(()));
+    assert_eq!(total_updates.try_recv(), Ok(()));
+
+    drop(stripe);
+    notify_finance_update(FinanceWidget::Stripe);
+    assert_eq!(
+        stripe_updates.try_recv(),
+        Err(std::sync::mpsc::TryRecvError::Disconnected)
+    );
+    assert_eq!(total_updates.try_recv(), Ok(()));
+}
+
+#[test]
 fn stripe_fixture_sums_30d_net_excludes_payouts_and_buckets_14d() {
     let now = ref_now();
     let today = now - 3_600;

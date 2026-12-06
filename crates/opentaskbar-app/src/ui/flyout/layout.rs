@@ -616,6 +616,14 @@ pub fn heatmap_grid_metrics_px(
     (cell, gap, card_h, total_h)
 }
 
+pub(crate) fn metric_tile_columns(tile_count: usize, dpi: f32, content_w: i32) -> usize {
+    let s = |v: f32| (v * dpi).round() as i32;
+    if tile_count == 3 && content_w >= s(310.0) {
+        3
+    } else {
+        toggle_grid_layout(content_w, s(8.0), s(80.0)).0
+    }
+}
 #[must_use]
 pub fn block_height_px_for_width(block: &FlyoutBlock, dpi: f32, content_w: i32) -> i32 {
     let s = |v: f32| (v * dpi).round() as i32;
@@ -633,7 +641,7 @@ pub fn block_height_px_for_width(block: &FlyoutBlock, dpi: f32, content_w: i32) 
             brightness_slider_height_px(*supported, dpi)
         }
         FlyoutBlock::MetricTiles(tiles) => {
-            let (cols, _) = toggle_grid_layout(content_w, s(8.0), s(80.0));
+            let cols = metric_tile_columns(tiles.len(), dpi, content_w);
             let rows = tiles.len().div_ceil(cols) as i32;
             rows * s(48.0) + (rows - 1).max(0) * s(8.0) + s(6.0)
         }
@@ -945,12 +953,8 @@ pub fn layout_flyout(spec: &FlyoutSpec, width_px: i32, dpi: f32) -> (i32, i32, V
                 }
                 y += brightness_slider_height_px(*supported, dpi);
             }
-            FlyoutBlock::MetricTiles(tiles) => {
-                let (cols, _) = toggle_grid_layout(content_w, s(8.0), s(80.0));
-                let rows = tiles.len().div_ceil(cols) as i32;
-                let tile_h = s(48.0);
-                let gap = s(8.0);
-                y += rows * tile_h + (rows - 1).max(0) * gap + s(6.0);
+            FlyoutBlock::MetricTiles(_) => {
+                y += block_height_px_for_width(block, dpi, content_w);
             }
             FlyoutBlock::MetricColumns(_) => y += s(72.0),
             FlyoutBlock::IconMetricTiles(tiles) => {

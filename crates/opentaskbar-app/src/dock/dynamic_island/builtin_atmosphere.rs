@@ -300,7 +300,8 @@ impl SurfaceAtmosphere {
             | Weather(..)
             | WorldClock { .. }
             | SurfaceAtmosphere::Caffeine(_)
-            | SurfaceAtmosphere::Developer(_) => return None,
+            | SurfaceAtmosphere::Developer(_)
+            | SurfaceAtmosphere::Finance { .. } => return None,
         })
     }
 

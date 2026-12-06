@@ -1226,6 +1226,8 @@
     "WidgetFinGumroad": "Gumroad",
     "WidgetFinDodo": "Dodo Payments",
     "WidgetFinShopify": "Shopify",
+    "FinanceSetupNeeded": "설정 필요",
+    "FinanceRateLimitStatus": "요청 한도 도달",
     "FinanceConfigure": "설정에서 구성",
     "FinanceAccessDenied": "API 키와 권한을 확인하세요",
     "FinanceRateLimited": "요청 한도 초과, 잠시 후 재시도",

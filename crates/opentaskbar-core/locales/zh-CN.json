@@ -1226,6 +1226,8 @@
     "WidgetFinGumroad": "Gumroad",
     "WidgetFinDodo": "Dodo Payments",
     "WidgetFinShopify": "Shopify",
+    "FinanceSetupNeeded": "需要设置",
+    "FinanceRateLimitStatus": "请求受限",
     "FinanceConfigure": "在设置中配置",
     "FinanceAccessDenied": "请检查 API 密钥和权限",
     "FinanceRateLimited": "请求受限，稍后重试",

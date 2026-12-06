@@ -7,7 +7,7 @@
 //! traffic occurs until a widget is enabled and configured.
 
 use std::collections::HashMap;
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, Weak};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use opentaskbar_core::settings::{
@@ -314,6 +314,8 @@ pub struct TotalRevenueSummary {
     pub any_loading: bool,
     /// True if any contributing provider is showing stale cached data.
     pub any_stale: bool,
+    /// True if every configured provider's last request was rate limited.
+    pub all_rate_limited: bool,
 }
 
 /// Classifies a non-2xx HTTP status into a `FinanceError` and backoff duration.
@@ -351,6 +353,7 @@ pub fn aggregate_total_revenue(
     let mut connected_count = 0usize;
     let mut any_loading = false;
     let mut any_stale = false;
+    let mut rate_limited_count = 0usize;
     let mut breakdown: Vec<(FinanceWidget, f64, u32, bool)> = Vec::new();
 
     for (widget, configured, snap) in providers {
@@ -358,6 +361,7 @@ pub fn aggregate_total_revenue(
             continue;
         }
         configured_count += 1;
+        rate_limited_count += usize::from(snap.error == Some(FinanceError::RateLimited));
         if snap.loading {
             any_loading = true;
         }
@@ -399,6 +403,7 @@ pub fn aggregate_total_revenue(
         breakdown,
         any_loading,
         any_stale,
+        all_rate_limited: configured_count > 0 && rate_limited_count == configured_count,
     }
 }
 
@@ -1190,6 +1195,35 @@ struct ProviderCacheEntry {
 static FINANCE_CACHE: LazyLock<Mutex<HashMap<FinanceWidget, ProviderCacheEntry>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
+type FinanceListener = dyn Fn() + Send + Sync;
+static FINANCE_LISTENERS: Mutex<Vec<(FinanceWidget, Weak<FinanceListener>)>> =
+    Mutex::new(Vec::new());
+
+/// Registers a flyout update callback while the caller holds its strong reference.
+pub fn subscribe_finance_updates(widget: FinanceWidget, listener: &Arc<FinanceListener>) {
+    if let Ok(mut listeners) = FINANCE_LISTENERS.lock() {
+        listeners.retain(|(_, listener)| listener.strong_count() > 0);
+        listeners.push((widget, Arc::downgrade(listener)));
+    }
+}
+
+fn notify_finance_update(provider: FinanceWidget) {
+    let listeners = FINANCE_LISTENERS.lock().map_or_else(
+        |_| Vec::new(),
+        |mut listeners| {
+            listeners.retain(|(_, listener)| listener.strong_count() > 0);
+            listeners
+                .iter()
+                .filter(|(widget, _)| *widget == provider || *widget == FinanceWidget::TotalRevenue)
+                .filter_map(|(_, listener)| listener.upgrade())
+                .collect()
+        },
+    );
+    for listener in listeners {
+        listener();
+    }
+}
+
 fn provider_fingerprint(provider: FinanceWidget, settings: &DockSettings) -> String {
     match provider {
         FinanceWidget::Shopify => normalize_shopify_store_domain(&settings.shopify_store_domain),
@@ -1299,6 +1333,7 @@ fn poll_single_finance_provider(provider: FinanceWidget, settings: &DockSettings
         entry.snapshot.loading = true;
     }
 
+    notify_finance_update(provider);
     let shopify_domain = settings.shopify_store_domain.clone();
     let spawned = std::thread::Builder::new()
         .name(format!("otb-{}", provider.id()))
@@ -1335,6 +1370,7 @@ fn poll_single_finance_provider(provider: FinanceWidget, settings: &DockSettings
                     }
                 }
             }
+            notify_finance_update(provider);
         })
         .is_ok();
 
@@ -1344,6 +1380,9 @@ fn poll_single_finance_provider(provider: FinanceWidget, settings: &DockSettings
     {
         entry.in_flight = false;
         entry.snapshot.loading = false;
+    }
+    if !spawned {
+        notify_finance_update(provider);
     }
 }
 
