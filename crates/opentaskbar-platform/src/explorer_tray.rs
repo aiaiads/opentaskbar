@@ -399,11 +399,11 @@ fn discover_explorer_tray() -> Option<ExplorerTray> {
         });
         collect_toolbars(notify, &mut tray.toolbars);
     }
-    for (class, kind) in [
-        (XAML_OVERFLOW_CLASS, TrayHostKind::Xaml),
-        (CLASSIC_OVERFLOW_CLASS, TrayHostKind::Classic),
+    for (class, kind, require_visible) in [
+        (XAML_OVERFLOW_CLASS, TrayHostKind::Xaml, false),
+        (CLASSIC_OVERFLOW_CLASS, TrayHostKind::Classic, true),
     ] {
-        if let Some(hwnd) = find_owned_window(std::ptr::null_mut(), class, pid, true) {
+        if let Some(hwnd) = find_owned_window(std::ptr::null_mut(), class, pid, require_visible) {
             tray.hosts.push(TrayHost {
                 hwnd: hwnd as usize,
                 kind,
@@ -541,6 +541,36 @@ fn post_toolbar_right_click(toolbars: &[usize], center: POINT) -> ExplorerTrayFo
     ExplorerTrayForward::Unavailable
 }
 
+/// Picks a unique best-ranked button, preferring Windows 11 XAML buttons over
+/// legacy Classic toolbar buttons so a duplicate hidden `ToolbarWindow32` entry
+/// cannot tie with and suppress the live XAML button.
+fn select_preferred_button<'a>(
+    buttons: impl IntoIterator<Item = &'a TrayButton>,
+    keys: &MatchKeys,
+) -> Option<usize> {
+    let items: Vec<&TrayButton> = buttons.into_iter().collect();
+    let xaml_ranks: Vec<_> = items
+        .iter()
+        .map(|button| {
+            (button.kind == TrayHostKind::Xaml)
+                .then(|| keys.rank(&button.label))
+                .flatten()
+        })
+        .collect();
+    if let Some(index) = select_unique_match(&xaml_ranks) {
+        return Some(index);
+    }
+    let classic_ranks: Vec<_> = items
+        .iter()
+        .map(|button| {
+            (button.kind == TrayHostKind::Classic)
+                .then(|| keys.rank(&button.label))
+                .flatten()
+        })
+        .collect();
+    select_unique_match(&classic_ranks)
+}
+
 fn find_and_forward(
     tray: &ExplorerTray,
     keys: &MatchKeys,
@@ -567,19 +597,27 @@ fn find_and_forward(
     let Some(buttons) = collect_buttons(&automation, &tray.hosts) else {
         return ExplorerTrayForward::Unavailable;
     };
-    let ranks: Vec<_> = buttons
-        .iter()
-        .map(|(_, button)| keys.rank(&button.label))
-        .collect();
-    let Some((element, button)) = select_unique_match(&ranks).and_then(|index| buttons.get(index))
+    let Some((element, button)) =
+        select_preferred_button(buttons.iter().map(|(_, button)| button), keys)
+            .and_then(|index| buttons.get(index))
     else {
         return ExplorerTrayForward::NotFound;
     };
-    let Some(center) = button
-        .visible_center()
-        .filter(|point| is_on_a_monitor(*point))
-    else {
-        return ExplorerTrayForward::NotFound;
+    // XAML buttons invoke `IUIAutomationElement3::ShowContextMenu` directly and
+    // do not need an on-screen click point (important when `Shell_TrayWnd` is
+    // hidden via `SW_HIDE` and UIA marks its buttons as offscreen). Only
+    // Classic `ToolbarWindow32` hosts require screen-to-client coordinates.
+    let classic_center = match button.kind {
+        TrayHostKind::Xaml => None,
+        TrayHostKind::Classic => {
+            let Some(center) = button
+                .visible_center()
+                .filter(|point| is_on_a_monitor(*point))
+            else {
+                return ExplorerTrayForward::NotFound;
+            };
+            Some(center)
+        }
     };
     if cancelled.load(Ordering::Acquire) {
         return ExplorerTrayForward::Unavailable;
@@ -596,7 +634,12 @@ fn find_and_forward(
     }
     match button.kind {
         TrayHostKind::Xaml => request_context_menu(element),
-        TrayHostKind::Classic => post_toolbar_right_click(&tray.toolbars, center),
+        TrayHostKind::Classic => {
+            let Some(center) = classic_center else {
+                return ExplorerTrayForward::NotFound;
+            };
+            post_toolbar_right_click(&tray.toolbars, center)
+        }
     }
 }
 
