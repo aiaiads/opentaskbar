@@ -1239,19 +1239,9 @@ impl WidgetRuntime {
                 }
             }
             "screenshot" => on_click_screenshot(),
-            "battery" => {
-                // Exact reference BatteryWidget.OpenPowerSettingsAction (no flyout).
-                launch("ms-settings:batterysaver");
-                DirectClickOutcome::Handled
-            }
-            "bluetoothbattery" => {
-                launch("ms-settings:bluetooth");
-                DirectClickOutcome::Handled
-            }
-            "clock" | "audio" | "weather" | "dayprogress" | "stats" | "netspeed" | "storage"
-            | "keyboard" | "stacks" | "groups" | "clipboard" | "shelf" | "todo" | "prayer" => {
-                DirectClickOutcome::OpenFlyout
-            }
+            "battery" | "bluetoothbattery" | "clock" | "audio" | "weather" | "dayprogress"
+            | "stats" | "netspeed" | "storage" | "keyboard" | "stacks" | "groups" | "clipboard"
+            | "shelf" | "todo" | "prayer" => DirectClickOutcome::OpenFlyout,
             _ => DirectClickOutcome::Handled,
         }
     }
@@ -1406,12 +1396,13 @@ mod chip_behavior_tests {
     }
 
     #[test]
-    fn media_and_bluetooth_are_flyout_free_while_dayprogress_opens_flyout() {
+    fn media_is_flyout_free_while_battery_bluetooth_and_dayprogress_open_flyouts() {
         let mut runtime = WidgetRuntime::default();
         let mut settings = DockSettings::default();
-        // Media and Bluetooth are deliberately flyout-free.
+        // Media is deliberately flyout-free by default; battery, bluetoothbattery, and dayprogress open flyouts.
         assert!(!widget_has_flyout("media"));
-        assert!(!widget_has_flyout("bluetoothbattery"));
+        assert!(widget_has_flyout("battery"));
+        assert!(widget_has_flyout("bluetoothbattery"));
         assert!(widget_has_flyout("dayprogress"));
 
         // Media body clicks are handled in place (no flyout); transport controls execute directly.
@@ -1426,8 +1417,17 @@ mod chip_behavior_tests {
             DirectClickOutcome::OpenFlyout
         );
         set_setting(&mut settings, MEDIA_PLAYER_FLYOUT_SETTING, false.into());
-        // Capture the URI without opening Windows Settings during tests.
         let launched = std::cell::RefCell::new(Vec::new());
+        assert_eq!(
+            runtime.handle_direct_click_with_launcher(
+                "battery",
+                20.0,
+                96.0,
+                &mut settings,
+                |uri| launched.borrow_mut().push(uri.to_owned()),
+            ),
+            DirectClickOutcome::OpenFlyout
+        );
         assert_eq!(
             runtime.handle_direct_click_with_launcher(
                 "bluetoothbattery",
@@ -1436,9 +1436,9 @@ mod chip_behavior_tests {
                 &mut settings,
                 |uri| launched.borrow_mut().push(uri.to_owned()),
             ),
-            DirectClickOutcome::Handled
+            DirectClickOutcome::OpenFlyout
         );
-        assert_eq!(*launched.borrow(), vec!["ms-settings:bluetooth".to_owned()]);
+        assert!(launched.borrow().is_empty());
         // The Claude chip opens its usage flyout unless "open Claude" is on.
         launched.borrow_mut().clear();
         let mut click_claude = |settings: &mut DockSettings| {

@@ -1699,7 +1699,19 @@
     "StatsCpuRamSummary": "CPU {0} · RAM {1}",
     "StatsCpuShort": "CPU",
     "StatsRamShort": "RAM",
-    "StatsGpuShort": "GPU"
+    "StatsGpuShort": "GPU",
+    "BatteryPowerSource": "Источник питания",
+    "BatteryPowerSourceAc": "От сети",
+    "BatteryRemainingTime": "Оставшееся время",
+    "BatteryChargeStatus": "Состояние заряда",
+    "BatteryStatusPluggedIn": "Подключено к сети",
+    "BatteryStatusFull": "Полностью заряжена",
+    "BatteryStatusDischarging": "Разрядка",
+    "BatteryStatusLow": "Низкий заряд",
+    "BatteryStatusCritical": "Критический",
+    "BatteryPowerSettings": "Параметры питания",
+    "BatteryTimeLeft": "Осталось {0}",
+    "WirelessBatteryConnectedCount": "Подключено: {0}"
   },
   "dock": {
     "TrayPinsInFlyoutOnly": "Закреплённые фоновые приложения только в меню",

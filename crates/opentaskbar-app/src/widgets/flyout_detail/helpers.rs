@@ -14,6 +14,7 @@ impl WidgetRuntime {
             return spec;
         }
         match id {
+            "battery" => Self::build_battery_spec(&sample_battery(), is_dark),
             "prayer" => self.prayer_flyout(settings),
             "clock" => {
                 self.tick_timers(settings);

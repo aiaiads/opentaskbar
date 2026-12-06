@@ -2596,6 +2596,7 @@ pub(crate) unsafe fn draw_atmosphere_motif(
     is_dark: bool,
     halo_alpha: f32,
 ) -> Result<()> {
+    use crate::dock::dynamic_island::{BatteryMood, BluetoothMood, ThermalLoad};
     use crate::widgets::{WeatherKind, telemetry::PrayerPeriod};
     // SAFETY: all brushes and geometry are used on the caller's live render target.
     unsafe {
@@ -2728,6 +2729,398 @@ pub(crate) unsafe fn draw_atmosphere_motif(
                 } else {
                     PrayerPeriod::Dhuhr
                 }
+            }
+            SurfaceAtmosphere::Battery(mood) => {
+                let ink = dc.CreateSolidColorBrush(
+                    &color_rgba(pal.accent.0, pal.accent.1, pal.accent.2, body_a),
+                    None,
+                )?;
+                let soft = dc.CreateSolidColorBrush(
+                    &color_rgba(pal.accent.0, pal.accent.1, pal.accent.2, body_a * 0.42),
+                    None,
+                )?;
+                // Crisp horizontal battery cell silhouette + right-side terminal nub.
+                let body = rrect(cx - 7.4, cy - 4.4, cx + 5.8, cy + 4.4, 1.8);
+                dc.DrawRoundedRectangle(&body, &ink, 1.15, None);
+                dc.FillRoundedRectangle(&rrect(cx + 6.3, cy - 1.9, cx + 8.0, cy + 1.9, 0.7), &ink);
+                match mood {
+                    BatteryMood::Charging => {
+                        // Crisp lightning bolt centered inside the cell.
+                        let bolt = dc.CreateSolidColorBrush(
+                            &color_rgba(0xff, 0xfd, 0xf2, (body_a * 1.35).min(0.90)),
+                            None,
+                        )?;
+                        let path = factory.CreatePathGeometry()?;
+                        let sink = path.Open()?;
+                        sink.BeginFigure(
+                            Vector2 {
+                                X: cx + 0.1,
+                                Y: cy - 3.0,
+                            },
+                            windows::Win32::Graphics::Direct2D::Common::D2D1_FIGURE_BEGIN_FILLED,
+                        );
+                        sink.AddLine(Vector2 {
+                            X: cx - 2.6,
+                            Y: cy + 0.3,
+                        });
+                        sink.AddLine(Vector2 {
+                            X: cx - 0.5,
+                            Y: cy + 0.3,
+                        });
+                        sink.AddLine(Vector2 {
+                            X: cx - 1.5,
+                            Y: cy + 3.0,
+                        });
+                        sink.AddLine(Vector2 {
+                            X: cx + 1.3,
+                            Y: cy - 0.3,
+                        });
+                        sink.AddLine(Vector2 {
+                            X: cx - 0.7,
+                            Y: cy - 0.3,
+                        });
+                        sink.EndFigure(
+                            windows::Win32::Graphics::Direct2D::Common::D2D1_FIGURE_END_CLOSED,
+                        );
+                        sink.Close()?;
+                        let geom: windows::Win32::Graphics::Direct2D::ID2D1Geometry = path.into();
+                        dc.FillGeometry(&geom, &bolt, None);
+                    }
+                    BatteryMood::Healthy => {
+                        // Three filled charge segments.
+                        for x in [-5.3_f32, -2.1, 1.1] {
+                            dc.FillRoundedRectangle(
+                                &rrect(cx + x, cy - 2.5, cx + x + 2.3, cy + 2.5, 0.6),
+                                &ink,
+                            );
+                        }
+                    }
+                    BatteryMood::Low => {
+                        // One filled segment + one dimmed caution segment.
+                        dc.FillRoundedRectangle(
+                            &rrect(cx - 5.3, cy - 2.5, cx - 3.0, cy + 2.5, 0.6),
+                            &ink,
+                        );
+                        dc.FillRoundedRectangle(
+                            &rrect(cx - 2.1, cy - 2.5, cx + 0.2, cy + 2.5, 0.6),
+                            &soft,
+                        );
+                    }
+                    BatteryMood::Critical => {
+                        // Narrow danger sliver + outer urgency pulse ring.
+                        dc.FillRoundedRectangle(
+                            &rrect(cx - 5.4, cy - 2.5, cx - 3.7, cy + 2.5, 0.5),
+                            &ink,
+                        );
+                        dc.DrawEllipse(
+                            &D2D1_ELLIPSE {
+                                point: Vector2 { X: cx, Y: cy },
+                                radiusX: 9.8,
+                                radiusY: 7.4,
+                            },
+                            &soft,
+                            0.95,
+                            None,
+                        );
+                        // Small exclamation accent inside right half of cell.
+                        dc.DrawLine(
+                            Vector2 {
+                                X: cx + 1.4,
+                                Y: cy - 2.1,
+                            },
+                            Vector2 {
+                                X: cx + 1.4,
+                                Y: cy + 0.6,
+                            },
+                            &ink,
+                            1.1,
+                            None,
+                        );
+                        dc.FillEllipse(
+                            &D2D1_ELLIPSE {
+                                point: Vector2 {
+                                    X: cx + 1.4,
+                                    Y: cy + 2.1,
+                                },
+                                radiusX: 0.65,
+                                radiusY: 0.65,
+                            },
+                            &ink,
+                        );
+                    }
+                    BatteryMood::PowerSaver => {
+                        // Graceful curved eco leaf arc inside the cell.
+                        let path = factory.CreatePathGeometry()?;
+                        let sink = path.Open()?;
+                        sink.BeginFigure(
+                            Vector2 {
+                                X: cx - 3.6,
+                                Y: cy + 2.2,
+                            },
+                            D2D1_FIGURE_BEGIN_HOLLOW,
+                        );
+                        sink.AddBezier(
+                            &windows::Win32::Graphics::Direct2D::Common::D2D1_BEZIER_SEGMENT {
+                                point1: Vector2 {
+                                    X: cx - 3.2,
+                                    Y: cy - 2.2,
+                                },
+                                point2: Vector2 {
+                                    X: cx + 0.4,
+                                    Y: cy - 2.8,
+                                },
+                                point3: Vector2 {
+                                    X: cx + 2.8,
+                                    Y: cy - 2.2,
+                                },
+                            },
+                        );
+                        sink.AddBezier(
+                            &windows::Win32::Graphics::Direct2D::Common::D2D1_BEZIER_SEGMENT {
+                                point1: Vector2 {
+                                    X: cx + 2.2,
+                                    Y: cy + 1.4,
+                                },
+                                point2: Vector2 {
+                                    X: cx - 0.6,
+                                    Y: cy + 2.6,
+                                },
+                                point3: Vector2 {
+                                    X: cx - 3.6,
+                                    Y: cy + 2.2,
+                                },
+                            },
+                        );
+                        sink.EndFigure(D2D1_FIGURE_END_OPEN);
+                        sink.Close()?;
+                        let geom: windows::Win32::Graphics::Direct2D::ID2D1Geometry = path.into();
+                        dc.DrawGeometry(&geom, &ink, 1.0, None);
+                        // Subtle central leaf vein.
+                        dc.DrawLine(
+                            Vector2 {
+                                X: cx - 3.3,
+                                Y: cy + 2.0,
+                            },
+                            Vector2 {
+                                X: cx + 1.6,
+                                Y: cy - 1.3,
+                            },
+                            &soft,
+                            0.85,
+                            None,
+                        );
+                    }
+                }
+                return Ok(());
+            }
+            SurfaceAtmosphere::Bluetooth(mood) => {
+                let ink = dc.CreateSolidColorBrush(
+                    &color_rgba(pal.accent.0, pal.accent.1, pal.accent.2, body_a),
+                    None,
+                )?;
+                let outer_a = if mood == BluetoothMood::Idle {
+                    body_a * 0.36
+                } else {
+                    body_a * 0.70
+                };
+                let outer = dc.CreateSolidColorBrush(
+                    &color_rgba(pal.accent.0, pal.accent.1, pal.accent.2, outer_a),
+                    None,
+                )?;
+                // Central Bluetooth beacon dot.
+                dc.FillEllipse(
+                    &D2D1_ELLIPSE {
+                        point: Vector2 { X: cx, Y: cy },
+                        radiusX: 2.0,
+                        radiusY: 2.0,
+                    },
+                    &ink,
+                );
+                // Symmetrical concentric RF radio arcs radiating left and right.
+                let draw_rf_pair =
+                    |radius: f32,
+                     stroke_w: f32,
+                     brush: &windows::Win32::Graphics::Direct2D::ID2D1SolidColorBrush|
+                     -> Result<()> {
+                        let spread_y = radius * 0.72;
+                        let start_x = radius * 0.68;
+                        let ctrl_x = radius * 1.12;
+                        for dir in [-1.0_f32, 1.0_f32] {
+                            let path = factory.CreatePathGeometry()?;
+                            let sink = path.Open()?;
+                            sink.BeginFigure(
+                                Vector2 {
+                                    X: cx + dir * start_x,
+                                    Y: cy - spread_y,
+                                },
+                                D2D1_FIGURE_BEGIN_HOLLOW,
+                            );
+                            sink.AddBezier(
+                                &windows::Win32::Graphics::Direct2D::Common::D2D1_BEZIER_SEGMENT {
+                                    point1: Vector2 {
+                                        X: cx + dir * ctrl_x,
+                                        Y: cy - spread_y * 0.42,
+                                    },
+                                    point2: Vector2 {
+                                        X: cx + dir * ctrl_x,
+                                        Y: cy + spread_y * 0.42,
+                                    },
+                                    point3: Vector2 {
+                                        X: cx + dir * start_x,
+                                        Y: cy + spread_y,
+                                    },
+                                },
+                            );
+                            sink.EndFigure(D2D1_FIGURE_END_OPEN);
+                            sink.Close()?;
+                            let geom: windows::Win32::Graphics::Direct2D::ID2D1Geometry =
+                                path.into();
+                            dc.DrawGeometry(&geom, brush, stroke_w, None);
+                        }
+                        Ok(())
+                    };
+                draw_rf_pair(4.8, 1.05, &ink)?;
+                draw_rf_pair(7.9, 0.95, &outer)?;
+                if mood == BluetoothMood::LowDevice {
+                    // Warm coral alert ring + indicator dot for low-battery connected device.
+                    let alert = dc.CreateSolidColorBrush(
+                        &color_rgba(0xfb, 0x71, 0x85, (body_a * 1.15).min(0.85)),
+                        None,
+                    )?;
+                    dc.DrawEllipse(
+                        &D2D1_ELLIPSE {
+                            point: Vector2 { X: cx, Y: cy },
+                            radiusX: 9.8,
+                            radiusY: 9.8,
+                        },
+                        &alert,
+                        0.95,
+                        None,
+                    );
+                    dc.FillEllipse(
+                        &D2D1_ELLIPSE {
+                            point: Vector2 {
+                                X: cx + 6.9,
+                                Y: cy - 6.9,
+                            },
+                            radiusX: 1.4,
+                            radiusY: 1.4,
+                        },
+                        &alert,
+                    );
+                }
+                return Ok(());
+            }
+            SurfaceAtmosphere::Thermal(load) => {
+                let ink = dc.CreateSolidColorBrush(
+                    &color_rgba(pal.accent.0, pal.accent.1, pal.accent.2, body_a),
+                    None,
+                )?;
+                let core_a = match load {
+                    ThermalLoad::Cool => body_a * 0.35,
+                    ThermalLoad::Active => body_a * 0.58,
+                    ThermalLoad::Hot => (body_a * 0.85).min(0.80),
+                };
+                let core_brush = dc.CreateSolidColorBrush(
+                    &color_rgba(pal.accent.0, pal.accent.1, pal.accent.2, core_a),
+                    None,
+                )?;
+                // Crisp microchip package outline + inner silicon die core.
+                dc.DrawRoundedRectangle(
+                    &rrect(cx - 4.4, cy - 4.4, cx + 4.4, cy + 4.4, 1.3),
+                    &ink,
+                    1.1,
+                    None,
+                );
+                dc.FillRoundedRectangle(
+                    &rrect(cx - 2.1, cy - 2.1, cx + 2.1, cy + 2.1, 0.6),
+                    &core_brush,
+                );
+                // 8 micro-pins around the die perimeter.
+                for offset in [-1.7_f32, 1.7] {
+                    // Top & bottom pins.
+                    dc.DrawLine(
+                        Vector2 {
+                            X: cx + offset,
+                            Y: cy - 4.4,
+                        },
+                        Vector2 {
+                            X: cx + offset,
+                            Y: cy - 6.1,
+                        },
+                        &ink,
+                        0.9,
+                        None,
+                    );
+                    dc.DrawLine(
+                        Vector2 {
+                            X: cx + offset,
+                            Y: cy + 4.4,
+                        },
+                        Vector2 {
+                            X: cx + offset,
+                            Y: cy + 6.1,
+                        },
+                        &ink,
+                        0.9,
+                        None,
+                    );
+                    // Left & right pins.
+                    dc.DrawLine(
+                        Vector2 {
+                            X: cx - 4.4,
+                            Y: cy + offset,
+                        },
+                        Vector2 {
+                            X: cx - 6.1,
+                            Y: cy + offset,
+                        },
+                        &ink,
+                        0.9,
+                        None,
+                    );
+                    dc.DrawLine(
+                        Vector2 {
+                            X: cx + 4.4,
+                            Y: cy + offset,
+                        },
+                        Vector2 {
+                            X: cx + 6.1,
+                            Y: cy + offset,
+                        },
+                        &ink,
+                        0.9,
+                        None,
+                    );
+                }
+                // Concentric heat/compute rings scaled by thermal load.
+                let rings: &[(f32, f32)] = match load {
+                    ThermalLoad::Cool => &[(7.9, 0.36)],
+                    ThermalLoad::Active => &[(7.5, 0.56), (9.8, 0.32)],
+                    ThermalLoad::Hot => &[(7.2, 0.76), (9.0, 0.50), (10.7, 0.28)],
+                };
+                for &(radius, factor) in rings {
+                    let ring_brush = dc.CreateSolidColorBrush(
+                        &color_rgba(
+                            pal.accent.0,
+                            pal.accent.1,
+                            pal.accent.2,
+                            (body_a * factor).min(0.85),
+                        ),
+                        None,
+                    )?;
+                    dc.DrawEllipse(
+                        &D2D1_ELLIPSE {
+                            point: Vector2 { X: cx, Y: cy },
+                            radiusX: radius,
+                            radiusY: radius,
+                        },
+                        &ring_brush,
+                        0.9,
+                        None,
+                    );
+                }
+                return Ok(());
             }
             SurfaceAtmosphere::Weather(kind, _) => {
                 let ink = dc.CreateSolidColorBrush(

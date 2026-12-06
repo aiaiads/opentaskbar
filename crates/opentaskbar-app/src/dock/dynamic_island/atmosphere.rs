@@ -70,11 +70,104 @@ impl SkyTime {
     }
 }
 
+/// Semantic atmosphere mood for the Battery flyout & motif.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum BatteryMood {
+    Charging,
+    Healthy,
+    Low,
+    Critical,
+    PowerSaver,
+}
+
+impl BatteryMood {
+    pub const ALL: [Self; 5] = [
+        Self::Charging,
+        Self::Healthy,
+        Self::Low,
+        Self::Critical,
+        Self::PowerSaver,
+    ];
+
+    /// Classify live battery telemetry into its reactive mood.
+    #[must_use]
+    pub const fn from_telemetry(percent: u32, charging: bool, power_saver: bool) -> Self {
+        if charging {
+            Self::Charging
+        } else if power_saver {
+            Self::PowerSaver
+        } else if percent < 20 {
+            Self::Critical
+        } else if percent < 50 {
+            Self::Low
+        } else {
+            Self::Healthy
+        }
+    }
+}
+
+/// Semantic atmosphere mood for the Bluetooth Battery flyout & motif.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum BluetoothMood {
+    Connected,
+    LowDevice,
+    Idle,
+}
+
+impl BluetoothMood {
+    pub const ALL: [Self; 3] = [Self::Connected, Self::LowDevice, Self::Idle];
+
+    /// Classify connected Bluetooth battery percentages into an RF atmosphere mood.
+    #[must_use]
+    pub fn from_percents(percents: &[u32]) -> Self {
+        if percents.is_empty() {
+            Self::Idle
+        } else if percents.iter().any(|&pct| pct < 20) {
+            Self::LowDevice
+        } else {
+            Self::Connected
+        }
+    }
+}
+
+/// Semantic thermal/compute load atmosphere for the System Stats flyout & motif.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum ThermalLoad {
+    Cool,
+    Active,
+    Hot,
+}
+
+impl ThermalLoad {
+    pub const ALL: [Self; 3] = [Self::Cool, Self::Active, Self::Hot];
+
+    /// Classify live CPU/GPU load (%) and optional GPU temperature (°C):
+    /// - `Hot`: peak load > 80% or GPU temperature >= 80°C
+    /// - `Active`: peak load 50..=80% or GPU temperature 65..=79°C
+    /// - `Cool`: peak load < 50% and GPU temperature < 65°C (or unavailable)
+    #[must_use]
+    pub const fn from_metrics(cpu_pct: u32, gpu_pct: u32, gpu_temp_c: Option<u32>) -> Self {
+        let peak_load = if cpu_pct >= gpu_pct { cpu_pct } else { gpu_pct };
+        let temp_hot = matches!(gpu_temp_c, Some(t) if t >= 80);
+        let temp_active = matches!(gpu_temp_c, Some(t) if t >= 65);
+        if peak_load > 80 || temp_hot {
+            Self::Hot
+        } else if peak_load >= 50 || temp_active {
+            Self::Active
+        } else {
+            Self::Cool
+        }
+    }
+}
+
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum SurfaceAtmosphere {
     Prayer(crate::widgets::telemetry::PrayerPeriod),
     Clock(SkyTime),
     Weather(WeatherKind, SkyTime),
+    Battery(BatteryMood),
+    Bluetooth(BluetoothMood),
+    Thermal(ThermalLoad),
 }
 
 impl SurfaceAtmosphere {
@@ -103,6 +196,9 @@ impl SurfaceAtmosphere {
     pub fn palette(self, dark: bool) -> AmbientPalette {
         let mut sky = match self {
             Self::Prayer(period) => return prayer_ambient_palette(period, dark),
+            Self::Battery(mood) => return battery_ambient_palette(mood, dark),
+            Self::Bluetooth(mood) => return bluetooth_ambient_palette(mood, dark),
+            Self::Thermal(load) => return thermal_ambient_palette(load, dark),
             Self::Clock(time) => clock_sky_palette(time.minutes()),
             Self::Weather(kind, time) => {
                 let mut sky = weather_ambient_palette(kind, time.minutes());
@@ -348,6 +444,103 @@ pub fn prayer_ambient_palette(
             },
         }
     }
+}
+
+/// Tunes a bespoke 3-stop system atmosphere palette for dark or light surfaces while
+/// preserving its chromatic identity and ensuring AA ink contrast (>= 4.5:1) on every stop.
+fn tone_system_atmosphere(colors: [Rgb; 3], accent: Rgb, dark_family: bool) -> AmbientPalette {
+    if dark_family {
+        AmbientPalette {
+            colors: colors.map(|rgb| lerp_rgb(rgb, (10, 15, 28), 0.50)),
+            accent,
+            is_monochrome: false,
+        }
+    } else {
+        AmbientPalette {
+            colors: colors.map(|rgb| lerp_rgb(rgb, (255, 249, 245), 0.62)),
+            accent: lerp_rgb(accent, (24, 32, 54), 0.38),
+            is_monochrome: false,
+        }
+    }
+}
+
+/// Three-stop state-reactive wash and accent for the Battery flyout & motif.
+#[must_use]
+pub fn battery_ambient_palette(mood: BatteryMood, dark_family: bool) -> AmbientPalette {
+    let (colors, accent) = match mood {
+        // Electric cyan-emerald energy wash (#084c41 -> #0d9488 -> #2dd4bf).
+        BatteryMood::Charging => (
+            [(0x08, 0x4c, 0x41), (0x0d, 0x94, 0x88), (0x2d, 0xd4, 0xbf)],
+            (0x2d, 0xd4, 0xbf),
+        ),
+        // Calm sage-emerald wash (#0b3b2c -> #15803d -> #4ade80).
+        BatteryMood::Healthy => (
+            [(0x0b, 0x3b, 0x2c), (0x15, 0x80, 0x3d), (0x4a, 0xde, 0x80)],
+            (0x4a, 0xde, 0x80),
+        ),
+        // Warm amber caution wash (#5c3108 -> #b45309 -> #fbbf24).
+        BatteryMood::Low => (
+            [(0x5c, 0x31, 0x08), (0xb4, 0x53, 0x09), (0xfb, 0xbf, 0x24)],
+            (0xfb, 0xbf, 0x24),
+        ),
+        // Deep crimson urgency wash (#5c121a -> #be123c -> #fb7185).
+        BatteryMood::Critical => (
+            [(0x5c, 0x12, 0x1a), (0xbe, 0x12, 0x3c), (0xfb, 0x71, 0x85)],
+            (0xfb, 0x71, 0x85),
+        ),
+        // Cool leaf-teal eco wash (#0f3b3e -> #0f766e -> #5eead4).
+        BatteryMood::PowerSaver => (
+            [(0x0f, 0x3b, 0x3e), (0x0f, 0x76, 0x6e), (0x5e, 0xea, 0xd4)],
+            (0x5e, 0xea, 0xd4),
+        ),
+    };
+    tone_system_atmosphere(colors, accent, dark_family)
+}
+
+/// Three-stop RF state-reactive wash and accent for the Bluetooth Battery flyout & motif.
+#[must_use]
+pub fn bluetooth_ambient_palette(mood: BluetoothMood, dark_family: bool) -> AmbientPalette {
+    let (colors, accent) = match mood {
+        // Cobalt-sapphire RF wash (#0c2a5c -> #1d4ed8 -> #60a5fa).
+        BluetoothMood::Connected => (
+            [(0x0c, 0x2a, 0x5c), (0x1d, 0x4e, 0xd8), (0x60, 0xa5, 0xfa)],
+            (0x60, 0xa5, 0xfa),
+        ),
+        // Indigo-to-coral dual alert wash (#1e1b4b -> #9f1239 -> #fb7185).
+        BluetoothMood::LowDevice => (
+            [(0x1e, 0x1b, 0x4b), (0x9f, 0x12, 0x39), (0xfb, 0x71, 0x85)],
+            (0xfb, 0x71, 0x85),
+        ),
+        // Quiet slate-blue wash (#1e293b -> #334155 -> #64748b).
+        BluetoothMood::Idle => (
+            [(0x1e, 0x29, 0x3b), (0x33, 0x41, 0x55), (0x64, 0x74, 0x8b)],
+            (0x94, 0xa3, 0xb8),
+        ),
+    };
+    tone_system_atmosphere(colors, accent, dark_family)
+}
+
+/// Three-stop thermal/compute load wash and accent for the System Stats flyout & motif.
+#[must_use]
+pub fn thermal_ambient_palette(load: ThermalLoad, dark_family: bool) -> AmbientPalette {
+    let (colors, accent) = match load {
+        // Arctic cyan-mint wash (#0b2e3d -> #0e7490 -> #38bdf8).
+        ThermalLoad::Cool => (
+            [(0x0b, 0x2e, 0x3d), (0x0e, 0x74, 0x90), (0x38, 0xbd, 0xf8)],
+            (0x38, 0xbd, 0xf8),
+        ),
+        // Violet-amber compute wash (#3b1d5e -> #7c3aed -> #f59e0b).
+        ThermalLoad::Active => (
+            [(0x3b, 0x1d, 0x5e), (0x7c, 0x3a, 0xed), (0xf5, 0x9e, 0x0b)],
+            (0xf5, 0x9e, 0x0b),
+        ),
+        // Volcanic crimson-orange wash (#5a1219 -> #c2410c -> #fb923c).
+        ThermalLoad::Hot => (
+            [(0x5a, 0x12, 0x19), (0xc2, 0x41, 0x0c), (0xfb, 0x92, 0x3c)],
+            (0xfb, 0x92, 0x3c),
+        ),
+    };
+    tone_system_atmosphere(colors, accent, dark_family)
 }
 
 #[derive(Clone, Copy)]

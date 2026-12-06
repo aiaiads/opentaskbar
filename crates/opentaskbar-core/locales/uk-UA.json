@@ -1699,7 +1699,19 @@
     "StatsCpuRamSummary": "CPU {0} · RAM {1}",
     "StatsCpuShort": "CPU",
     "StatsRamShort": "RAM",
-    "StatsGpuShort": "GPU"
+    "StatsGpuShort": "GPU",
+    "BatteryPowerSource": "Джерело живлення",
+    "BatteryPowerSourceAc": "Від мережі",
+    "BatteryRemainingTime": "Залишок часу",
+    "BatteryChargeStatus": "Стан заряду",
+    "BatteryStatusPluggedIn": "Підключено до мережі",
+    "BatteryStatusFull": "Повністю заряджено",
+    "BatteryStatusDischarging": "Розряджання",
+    "BatteryStatusLow": "Низький заряд",
+    "BatteryStatusCritical": "Критичний",
+    "BatteryPowerSettings": "Параметри живлення",
+    "BatteryTimeLeft": "Залишилось {0}",
+    "WirelessBatteryConnectedCount": "Підключено: {0}"
   },
   "dock": {
     "TrayPinsInFlyoutOnly": "Закріплені фонові програми лише в меню",

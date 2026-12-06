@@ -454,6 +454,9 @@ fn island_flyout_dispatch_matches_the_registry_for_all_builtins() {
     }
     for id in [
         "stats",
+        "battery",
+        "bluetoothbattery",
+        "btbattery",
         "quicksettings",
         "clock",
         "weather",
@@ -468,14 +471,7 @@ fn island_flyout_dispatch_matches_the_registry_for_all_builtins() {
     ] {
         assert!(has_real_widget_flyout(id), "{id} must open its flyout");
     }
-    for id in [
-        "aiusage_claude",
-        "AiUsageClaude",
-        "media",
-        "Media",
-        "bluetoothbattery",
-        "btbattery",
-    ] {
+    for id in ["aiusage_claude", "AiUsageClaude", "media", "Media"] {
         assert!(
             !has_real_widget_flyout(id),
             "{id} must not open a flyout after inline-only update"
@@ -1388,4 +1384,156 @@ fn disconnected_dock_display_falls_back_without_rewriting_the_placement() {
         &reconnected,
         "DISPLAY3"
     ));
+}
+
+#[test]
+fn system_atmosphere_palettes_are_distinct_and_meet_aa_in_both_themes() {
+    use crate::widgets::media_ambient::wcag_contrast_ratio;
+
+    let over = |(r, g, b): crate::design::Rgb, (br, bg, bb): crate::design::Rgb, alpha: f32| {
+        let ch =
+            |fg: u8, bg: u8| (f32::from(fg) * alpha + f32::from(bg) * (1.0 - alpha)).round() as u8;
+        (ch(r, br), ch(g, bg), ch(b, bb))
+    };
+
+    let scenes: Vec<SurfaceAtmosphere> = BatteryMood::ALL
+        .into_iter()
+        .map(SurfaceAtmosphere::Battery)
+        .chain(
+            BluetoothMood::ALL
+                .into_iter()
+                .map(SurfaceAtmosphere::Bluetooth),
+        )
+        .chain(ThermalLoad::ALL.into_iter().map(SurfaceAtmosphere::Thermal))
+        .collect();
+
+    for scene in &scenes {
+        let dark_pal = scene.palette(true);
+        let light_pal = scene.palette(false);
+        assert_ne!(
+            dark_pal.colors, light_pal.colors,
+            "{scene:?} must have distinct dark and light palettes"
+        );
+        for (dark, pal) in [(true, dark_pal), (false, light_pal)] {
+            let ink = SurfaceAtmosphere::ink(dark);
+            let base = SurfaceAtmosphere::glass_base(dark);
+            for stop in pal.colors {
+                assert!(
+                    wcag_contrast_ratio(ink, stop) >= 4.5,
+                    "{scene:?} dark={dark} raw stop {stop:?} fails WCAG AA"
+                );
+                for wallpaper in [(0, 0, 0), (255, 255, 255)] {
+                    let surface = over(base, wallpaper, SurfaceAtmosphere::GLASS_BASE_ALPHA);
+                    for alpha in [0.0, 0.24, 0.26, 0.38, 0.42, 0.48] {
+                        let painted = over(stop, surface, alpha);
+                        assert!(
+                            wcag_contrast_ratio(ink, painted) >= 4.5,
+                            "{scene:?} dark={dark} wallpaper={wallpaper:?} alpha={alpha} painted={painted:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    // Every mood/load within each family has its own distinct color stops.
+    let battery_dark: std::collections::HashSet<_> = BatteryMood::ALL
+        .into_iter()
+        .map(|m| battery_ambient_palette(m, true).colors)
+        .collect();
+    assert_eq!(battery_dark.len(), BatteryMood::ALL.len());
+
+    let bt_dark: std::collections::HashSet<_> = BluetoothMood::ALL
+        .into_iter()
+        .map(|m| bluetooth_ambient_palette(m, true).colors)
+        .collect();
+    assert_eq!(bt_dark.len(), BluetoothMood::ALL.len());
+
+    let thermal_dark: std::collections::HashSet<_> = ThermalLoad::ALL
+        .into_iter()
+        .map(|l| thermal_ambient_palette(l, true).colors)
+        .collect();
+    assert_eq!(thermal_dark.len(), ThermalLoad::ALL.len());
+}
+
+#[test]
+fn system_atmosphere_classifiers_respect_thresholds() {
+    // Battery moods.
+    assert_eq!(
+        BatteryMood::from_telemetry(12, true, true),
+        BatteryMood::Charging
+    );
+    assert_eq!(
+        BatteryMood::from_telemetry(80, false, true),
+        BatteryMood::PowerSaver
+    );
+    assert_eq!(
+        BatteryMood::from_telemetry(19, false, false),
+        BatteryMood::Critical
+    );
+    assert_eq!(
+        BatteryMood::from_telemetry(20, false, false),
+        BatteryMood::Low
+    );
+    assert_eq!(
+        BatteryMood::from_telemetry(49, false, false),
+        BatteryMood::Low
+    );
+    assert_eq!(
+        BatteryMood::from_telemetry(50, false, false),
+        BatteryMood::Healthy
+    );
+    assert_eq!(
+        BatteryMood::from_telemetry(100, false, false),
+        BatteryMood::Healthy
+    );
+
+    // Bluetooth moods.
+    assert_eq!(BluetoothMood::from_percents(&[]), BluetoothMood::Idle);
+    assert_eq!(
+        BluetoothMood::from_percents(&[85, 60]),
+        BluetoothMood::Connected
+    );
+    assert_eq!(
+        BluetoothMood::from_percents(&[85, 20]),
+        BluetoothMood::Connected
+    );
+    assert_eq!(
+        BluetoothMood::from_percents(&[85, 19]),
+        BluetoothMood::LowDevice
+    );
+
+    // Thermal loads.
+    assert_eq!(
+        ThermalLoad::from_metrics(20, 30, Some(51)),
+        ThermalLoad::Cool
+    );
+    assert_eq!(
+        ThermalLoad::from_metrics(49, 49, Some(64)),
+        ThermalLoad::Cool
+    );
+    assert_eq!(
+        ThermalLoad::from_metrics(50, 10, Some(45)),
+        ThermalLoad::Active
+    );
+    assert_eq!(
+        ThermalLoad::from_metrics(20, 10, Some(65)),
+        ThermalLoad::Active
+    );
+    assert_eq!(
+        ThermalLoad::from_metrics(80, 75, Some(79)),
+        ThermalLoad::Active
+    );
+    assert_eq!(
+        ThermalLoad::from_metrics(81, 10, Some(50)),
+        ThermalLoad::Hot
+    );
+    assert_eq!(
+        ThermalLoad::from_metrics(15, 85, Some(55)),
+        ThermalLoad::Hot
+    );
+    assert_eq!(
+        ThermalLoad::from_metrics(10, 10, Some(80)),
+        ThermalLoad::Hot
+    );
 }

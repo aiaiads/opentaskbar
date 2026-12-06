@@ -476,19 +476,17 @@ impl WidgetRuntime {
                     }
                 });
             }
-            // `BluetoothBatteryWidget.PopulateHoverFlyoutPanel` + device management.
+            // Reactive Battery flyout: state-reactive atmosphere, charge bar, 2×2 tiles, Power Settings.
+            "battery" => {
+                let info = sample_battery();
+                let spec = Self::build_battery_spec(&info, is_dark);
+                if show_primary(spec) == Some(1) {
+                    pins::launch("ms-settings:batterysaver".to_owned());
+                }
+            }
+            // Reactive Bluetooth Battery flyout: RF atmosphere, per-device charge bars, Refresh & Settings.
             "bluetoothbattery" => {
-                // WS-1: only a real live-event click/commit may request a settings save.
-                // Hover-generated flyouts must leave this `false`.
-                let mut settings_changed = false;
-                // Selection, rename and hide bind to the stable physical device id: a list
-                // that re-sorts between clicks never retargets the action to another device.
-                let mut selected_id: Option<String> = None;
                 let mut feedback: Option<String> = None;
-                // Snapshot of rendered ActionRow ids (100 + idx) so a background re-sort
-                // between render and click still resolves the exact row the user clicked.
-                let rendered_row_ids: std::cell::RefCell<Vec<String>> =
-                    std::cell::RefCell::new(Vec::new());
                 let visible = |cfg: &DockSettings| -> Vec<BluetoothBatteryDevice> {
                     let ignored = setting_string_list(cfg, "IgnoredWirelessDevices");
                     self.bt_battery
@@ -502,299 +500,25 @@ impl WidgetRuntime {
                         })
                         .unwrap_or_default()
                 };
-                let selected_device = |cfg: &DockSettings, id: Option<&str>| {
+                let build = |cfg: &DockSettings, feedback: Option<&str>| {
                     let devices = visible(cfg);
-                    id.and_then(|id| devices.iter().find(|d| d.id == id).cloned())
-                        .or_else(|| devices.first().cloned())
+                    self.build_bluetooth_battery_spec(cfg, &devices, feedback, is_dark)
                 };
-                // Aliases are keyed by device id (legacy name keys are still honoured).
-                let alias_for = |cfg: &DockSettings, d: &BluetoothBatteryDevice| -> String {
-                    setting_value(cfg, "WirelessDeviceAliases")
-                        .and_then(|v| {
-                            let map = v.as_object()?.clone();
-                            map.iter()
-                                .find(|(key, _)| key.eq_ignore_ascii_case(&d.id))
-                                .or_else(|| map.iter().find(|(key, _)| key.as_str() == d.name))
-                                .and_then(|(_, alias)| alias.as_str().map(str::to_owned))
-                        })
-                        .unwrap_or_else(|| d.name.clone())
-                };
-                let prefill_for = |cfg: &DockSettings, id: Option<&str>| -> String {
-                    selected_device(cfg, id)
-                        .map(|d| alias_for(cfg, &d))
-                        .unwrap_or_default()
-                };
-                let build = |cfg: &DockSettings,
-                             selected: Option<&str>,
-                             rename_value: String,
-                             feedback: Option<&str>| {
-                    let devices = visible(cfg);
-                    *rendered_row_ids.borrow_mut() = devices.iter().map(|d| d.id.clone()).collect();
-                    self.build_bluetooth_battery_spec(
-                        cfg,
-                        &devices,
-                        selected,
-                        rename_value,
-                        feedback,
-                        is_dark,
-                    )
-                };
-                let init = build(settings, None, prefill_for(settings, None), None);
+                let init = build(settings, None);
                 let live_handle = flyout::LiveUpdateHandle::new();
                 if let Ok(mut slot) = self.wb_live_update.lock() {
                     *slot = Some(live_handle.clone());
                 }
                 flyout::set_next_live_update_handle(Some(live_handle.clone()));
                 show_live!("bluetoothbattery", init, |ev| match ev {
-                    // Per-device kind cycle button (Auto / Mouse / Headset) persisted in
-                    // `WirelessBatteryKindOverrides`, also selecting the row for rename/hide.
-                    LiveEvent::Click(id @ 200..=299) => {
-                        let idx = (id - 200) as usize;
-                        let clicked_id = rendered_row_ids.borrow().get(idx).cloned();
-                        if let Some(target_id) = clicked_id
-                            && let Some(d) =
-                                visible(settings).into_iter().find(|d| d.id == target_id)
-                        {
-                            let overrides = telemetry::parse_bluetooth_kind_overrides(
-                                setting_value(settings, "WirelessBatteryKindOverrides").as_ref(),
-                            );
-                            let current = telemetry::lookup_bluetooth_kind_override(&d, &overrides);
-                            let next = telemetry::next_bluetooth_kind_override(current);
-                            let mut map: serde_json::Map<String, serde_json::Value> = overrides
-                                .into_iter()
-                                .map(|(k, v)| {
-                                    (
-                                        k,
-                                        serde_json::json!(
-                                            telemetry::bluetooth_kind_override_token(v)
-                                        ),
-                                    )
-                                })
-                                .collect();
-                            let id_lower = d.id.trim().to_ascii_lowercase();
-                            let name_lower = d.name.trim().to_ascii_lowercase();
-                            map.remove(&name_lower);
-                            if let Some(canon) = telemetry::canonical_bt_id(&d.id) {
-                                map.remove(&canon.to_ascii_lowercase());
-                            }
-                            if let Some(kind) = next {
-                                map.insert(
-                                    id_lower,
-                                    serde_json::json!(telemetry::bluetooth_kind_override_token(
-                                        kind
-                                    )),
-                                );
-                            } else {
-                                map.remove(&id_lower);
-                            }
-                            set_setting(
-                                settings,
-                                "WirelessBatteryKindOverrides",
-                                serde_json::Value::Object(map),
-                            );
-                            settings_changed = true;
-                            selected_id = Some(d.id.clone());
-                            feedback = None;
-                            LiveOutcome::Update(build(
-                                settings,
-                                selected_id.as_deref(),
-                                alias_for(settings, &d),
-                                feedback.as_deref(),
-                            ))
-                        } else {
-                            LiveOutcome::Update(build(
-                                settings,
-                                selected_id.as_deref(),
-                                prefill_for(settings, selected_id.as_deref()),
-                                feedback.as_deref(),
-                            ))
-                        }
-                    }
-                    // Device row selection: resolve via the rendered row snapshot so live
-                    // re-sorts never select the wrong device or abruptly close the flyout.
-                    LiveEvent::Click(id @ 100..=199) => {
-                        let idx = (id - 100) as usize;
-                        let clicked_id = rendered_row_ids.borrow().get(idx).cloned();
-                        if let Some(target_id) = clicked_id
-                            && let Some(d) =
-                                visible(settings).into_iter().find(|d| d.id == target_id)
-                        {
-                            selected_id = Some(d.id.clone());
-                            feedback = None;
-                            LiveOutcome::Update(build(
-                                settings,
-                                selected_id.as_deref(),
-                                alias_for(settings, &d),
-                                feedback.as_deref(),
-                            ))
-                        } else {
-                            LiveOutcome::Update(build(
-                                settings,
-                                selected_id.as_deref(),
-                                prefill_for(settings, selected_id.as_deref()),
-                                feedback.as_deref(),
-                            ))
-                        }
-                    }
                     LiveEvent::Click(1) => {
-                        // Forced: bypasses the poll-interval reuse; queued if a poll is running.
-                        // Listen-only devices are still refreshed passively by the provider.
                         self.refresh_bluetooth_devices_forced(settings);
                         feedback = Some(loc::t("WirelessBatteryRefresh"));
-                        LiveOutcome::Update(build(
-                            settings,
-                            selected_id.as_deref(),
-                            prefill_for(settings, selected_id.as_deref()),
-                            feedback.as_deref(),
-                        ))
-                    }
-                    LiveEvent::Click(2) => {
-                        // Hide the *selected* device by its stable id (not the first row and
-                        // not every device that happens to share its name).
-                        if let Some(d) = selected_device(settings, selected_id.as_deref()) {
-                            let mut list = setting_string_list(settings, "IgnoredWirelessDevices");
-                            if !list.iter().any(|n| n.eq_ignore_ascii_case(&d.id)) {
-                                list.push(d.id.clone());
-                                set_setting(
-                                    settings,
-                                    "IgnoredWirelessDevices",
-                                    serde_json::json!(list),
-                                );
-                                settings_changed = true;
-                            }
-                            selected_id = None;
-                        }
-                        LiveOutcome::Update(build(
-                            settings,
-                            selected_id.as_deref(),
-                            prefill_for(settings, selected_id.as_deref()),
-                            feedback.as_deref(),
-                        ))
-                    }
-                    LiveEvent::Click(3) => {
-                        set_setting(settings, "IgnoredWirelessDevices", serde_json::json!([]));
-                        settings_changed = true;
-                        selected_id = None;
-                        LiveOutcome::Update(build(
-                            settings,
-                            None,
-                            prefill_for(settings, None),
-                            feedback.as_deref(),
-                        ))
-                    }
-                    LiveEvent::Click(4) => {
-                        const STEPS: [i64; 5] = [15, 30, 60, 120, 300];
-                        let cur = setting_i64(settings, "WirelessBatteryPollSeconds", 60);
-                        let next = STEPS
-                            .iter()
-                            .find(|&&s| s > cur)
-                            .copied()
-                            .unwrap_or(STEPS[0]);
-                        set_setting(
-                            settings,
-                            "WirelessBatteryPollSeconds",
-                            serde_json::json!(next),
-                        );
-                        settings_changed = true;
-                        LiveOutcome::Update(build(
-                            settings,
-                            selected_id.as_deref(),
-                            prefill_for(settings, selected_id.as_deref()),
-                            feedback.as_deref(),
-                        ))
-                    }
-                    LiveEvent::Click(5) => {
-                        // reference cycles 0 / 10 / 20 / 30 percent (0 disables the low alert).
-                        let cur = setting_i64(settings, "WirelessBatteryLowThreshold", 20);
-                        set_setting(
-                            settings,
-                            "WirelessBatteryLowThreshold",
-                            serde_json::json!(bt_next_threshold(cur)),
-                        );
-                        settings_changed = true;
-                        LiveOutcome::Update(build(
-                            settings,
-                            selected_id.as_deref(),
-                            prefill_for(settings, selected_id.as_deref()),
-                            feedback.as_deref(),
-                        ))
-                    }
-                    LiveEvent::Click(6) => {
-                        let diag = self
-                            .bt_battery
-                            .lock()
-                            .map(|g| {
-                                g.devices
-                                    .iter()
-                                    .map(|d| {
-                                        format!(
-                                            "{}|{}|{}%|{}|{}|{}",
-                                            d.name,
-                                            d.id,
-                                            d.percent,
-                                            d.source_label,
-                                            if d.charging {
-                                                "charging"
-                                            } else {
-                                                "discharging"
-                                            },
-                                            if d.is_live() { "live" } else { "cached" }
-                                        )
-                                    })
-                                    .collect::<Vec<_>>()
-                                    .join("\n")
-                            })
-                            .unwrap_or_default();
-                        copy_to_clipboard(&diag);
-                        // Visible feedback instead of a silent clipboard write.
-                        feedback = Some(loc::t("WirelessBatteryDiagnosticsCopied"));
-                        LiveOutcome::Update(build(
-                            settings,
-                            selected_id.as_deref(),
-                            prefill_for(settings, selected_id.as_deref()),
-                            feedback.as_deref(),
-                        ))
-                    }
-                    LiveEvent::Click(7) => {
-                        let next = !setting_bool(settings, "WirelessBatteryListenOnly", false);
-                        set_setting(
-                            settings,
-                            "WirelessBatteryListenOnly",
-                            serde_json::json!(next),
-                        );
-                        settings_changed = true;
-                        self.refresh_bluetooth_devices_forced(settings);
-                        LiveOutcome::Update(build(
-                            settings,
-                            selected_id.as_deref(),
-                            prefill_for(settings, selected_id.as_deref()),
-                            feedback.as_deref(),
-                        ))
+                        LiveOutcome::Update(build(settings, feedback.as_deref()))
                     }
                     LiveEvent::Click(8) => {
                         pins::launch("ms-settings:bluetooth".to_owned());
                         LiveOutcome::Close
-                    }
-                    LiveEvent::TextCommit { id: 50, text } => {
-                        if (1..=64).contains(&text.len())
-                            && let Some(d) = selected_device(settings, selected_id.as_deref())
-                        {
-                            let mut map = setting_value(settings, "WirelessDeviceAliases")
-                                .and_then(|v| v.as_object().cloned())
-                                .unwrap_or_default();
-                            // Re-key a legacy name alias onto the stable id.
-                            map.remove(&d.name);
-                            map.insert(d.id.clone(), serde_json::json!(text));
-                            set_setting(settings, "WirelessDeviceAliases", serde_json::json!(map));
-                            settings_changed = true;
-                            selected_id = Some(d.id.clone());
-                        }
-                        LiveOutcome::Update(build(
-                            settings,
-                            selected_id.as_deref(),
-                            text,
-                            feedback.as_deref(),
-                        ))
                     }
                     LiveEvent::Update => {
                         let still_loading = self.bt_battery.lock().is_ok_and(|g| g.loading);
@@ -804,12 +528,7 @@ impl WidgetRuntime {
                         {
                             feedback = None;
                         }
-                        LiveOutcome::Update(build(
-                            settings,
-                            selected_id.as_deref(),
-                            prefill_for(settings, selected_id.as_deref()),
-                            feedback.as_deref(),
-                        ))
+                        LiveOutcome::Update(build(settings, feedback.as_deref()))
                     }
                     _ => LiveOutcome::Close,
                 });
@@ -817,9 +536,7 @@ impl WidgetRuntime {
                 if let Ok(mut slot) = self.wb_live_update.lock() {
                     *slot = None;
                 }
-                // WS-1: no unconditional `true` — a hover-opened flyout must not
-                // trigger settings save + live reload on the hook-owning UI thread.
-                return Self::flyout_settings_changed("bluetoothbattery", settings_changed);
+                return Self::flyout_settings_changed("bluetoothbattery", false);
             }
             // `StorageWidget` expanded drives flyout (DriveType.Fixed && IsReady).
             "storage" => {

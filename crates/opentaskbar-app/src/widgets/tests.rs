@@ -112,7 +112,9 @@ fn flyout_gate_covers_every_flyout_widget() {
         );
     }
     assert!(widget_has_flyout("CUSTOM:demo"));
-    for disabled in ["battery", "unknown"] {
+    assert!(widget_has_flyout("battery"));
+    assert!(widget_has_flyout("bluetoothbattery"));
+    for disabled in ["showdesktop", "unknown"] {
         assert!(
             !widget_has_flyout(disabled),
             "{disabled} should not have a flyout"
@@ -740,6 +742,8 @@ fn direct_clicks_open_flyout_for_all_flyout_widgets() {
         "weather",
         "dayprogress",
         "stats",
+        "battery",
+        "bluetoothbattery",
         "netspeed",
         "storage",
         "audio",
@@ -753,17 +757,8 @@ fn direct_clicks_open_flyout_for_all_flyout_widgets() {
             "{id} should open its flyout on direct click"
         );
     }
-    assert!(!widget_has_flyout("bluetoothbattery"));
-    assert_eq!(
-        runtime.handle_direct_click_with_launcher(
-            "bluetoothbattery",
-            20.0,
-            244.0,
-            &mut settings,
-            |uri| assert_eq!(uri, "ms-settings:bluetooth"),
-        ),
-        DirectClickOutcome::Handled
-    );
+    assert!(widget_has_flyout("battery"));
+    assert!(widget_has_flyout("bluetoothbattery"));
     // Media is flyout-free: a body click is handled in place.
     assert!(!widget_has_flyout("media"));
     assert_eq!(
@@ -1570,4 +1565,312 @@ fn disconnected_wireless_devices_are_not_shown() {
     assert_eq!(rows.len(), 0);
     assert!(!none_found);
     assert!(connected_wireless_rows(Vec::new()).1);
+}
+
+#[test]
+fn battery_flyout_reacts_to_charge_mood_and_builds_expected_blocks() {
+    use crate::dock::dynamic_island::{BatteryMood, SurfaceAtmosphere};
+
+    let charging = telemetry::BatteryInfo {
+        has_battery: true,
+        percent: 84,
+        on_ac: true,
+        charging: true,
+        power_saver: false,
+        life_secs: Some(48 * 60),
+    };
+    let spec = WidgetRuntime::build_battery_spec(&charging, true);
+    assert_eq!(
+        spec.atmosphere,
+        Some(SurfaceAtmosphere::Battery(BatteryMood::Charging))
+    );
+    assert!(matches!(
+        &spec.blocks[0],
+        FlyoutBlock::HeroHeader {
+            subtitle: Some(sub),
+            right_value: Some(rv),
+            ..
+        } if sub.contains("48") && rv.contains("84")
+    ));
+    assert!(matches!(
+        &spec.blocks[1],
+        FlyoutBlock::ProgressBar {
+            tone: BarTone::Normal,
+            ..
+        }
+    ));
+    assert!(matches!(
+        &spec.blocks[2],
+        FlyoutBlock::MetricTiles(tiles) if tiles.len() == 4
+    ));
+    assert!(spec.blocks.iter().any(|b| matches!(
+        b,
+        FlyoutBlock::ButtonBar(btns) if btns.iter().any(|(id, _, _)| *id == 1)
+    )));
+
+    // Low battery -> Warn bar tone + Low mood.
+    let low = telemetry::BatteryInfo {
+        has_battery: true,
+        percent: 32,
+        on_ac: false,
+        charging: false,
+        power_saver: false,
+        life_secs: Some(4 * 3600 + 12 * 60),
+    };
+    let low_spec = WidgetRuntime::build_battery_spec(&low, false);
+    assert_eq!(
+        low_spec.atmosphere,
+        Some(SurfaceAtmosphere::Battery(BatteryMood::Low))
+    );
+    assert!(matches!(
+        &low_spec.blocks[0],
+        FlyoutBlock::HeroHeader {
+            subtitle: Some(sub),
+            right_value: Some(rv),
+            ..
+        } if sub.contains('4') && sub.contains("12") && rv.contains("32")
+    ));
+    assert!(matches!(
+        &low_spec.blocks[1],
+        FlyoutBlock::ProgressBar {
+            tone: BarTone::Warn,
+            ..
+        }
+    ));
+
+    // Critical battery -> Danger bar tone + Critical mood.
+    let critical = telemetry::BatteryInfo {
+        has_battery: true,
+        percent: 12,
+        on_ac: false,
+        charging: false,
+        power_saver: false,
+        life_secs: Some(25 * 60),
+    };
+    let crit_spec = WidgetRuntime::build_battery_spec(&critical, true);
+    assert_eq!(
+        crit_spec.atmosphere,
+        Some(SurfaceAtmosphere::Battery(BatteryMood::Critical))
+    );
+    assert!(matches!(
+        &crit_spec.blocks[1],
+        FlyoutBlock::ProgressBar {
+            tone: BarTone::Danger,
+            ..
+        }
+    ));
+
+    // Power saver -> PowerSaver mood + Normal bar tone + Power Saver tile On.
+    let saver = telemetry::BatteryInfo {
+        has_battery: true,
+        percent: 65,
+        on_ac: false,
+        charging: false,
+        power_saver: true,
+        life_secs: Some(5 * 3600),
+    };
+    let saver_spec = WidgetRuntime::build_battery_spec(&saver, true);
+    assert_eq!(
+        saver_spec.atmosphere,
+        Some(SurfaceAtmosphere::Battery(BatteryMood::PowerSaver))
+    );
+    assert!(matches!(
+        &saver_spec.blocks[2],
+        FlyoutBlock::MetricTiles(tiles) if tiles[2].1 == loc::t("RadioOn")
+    ));
+}
+
+#[test]
+fn bluetooth_flyout_builds_rf_atmosphere_device_bars_and_empty_state() {
+    use crate::dock::dynamic_island::{BluetoothMood, SurfaceAtmosphere};
+
+    let runtime = WidgetRuntime::default();
+    let settings = DockSettings::default();
+
+    // Empty state -> Idle atmosphere, Bluetooth glyph HeroHeader, clean empty Note, Refresh + Settings.
+    let empty_spec = runtime.build_bluetooth_battery_spec(&settings, &[], None, true);
+    assert_eq!(
+        empty_spec.atmosphere,
+        Some(SurfaceAtmosphere::Bluetooth(BluetoothMood::Idle))
+    );
+    assert!(matches!(
+        &empty_spec.blocks[0],
+        FlyoutBlock::HeroHeader {
+            glyph: 0xE702,
+            subtitle: Some(_),
+            right_value: None,
+            ..
+        }
+    ));
+    assert!(
+        empty_spec
+            .blocks
+            .iter()
+            .any(|b| matches!(b, FlyoutBlock::Note(t) if *t == loc::t("WirelessBatteryNoDevices")))
+    );
+    assert!(
+        !empty_spec
+            .blocks
+            .iter()
+            .any(|b| matches!(b, FlyoutBlock::ProgressBar { .. }))
+    );
+    assert!(empty_spec.blocks.iter().any(|b| matches!(
+        b,
+        FlyoutBlock::ButtonBar(btns)
+            if btns.iter().any(|(id, _, _)| *id == 1) && btns.iter().any(|(id, _, _)| *id == 8)
+    )));
+
+    // Healthy connected devices -> Connected mood, Normal/Warn tones, device type labels.
+    let healthy_devices = vec![
+        BluetoothBatteryDevice::new(
+            "dev-1".to_owned(),
+            "MX Master 3S".to_owned(),
+            85,
+            BluetoothDeviceKind::Mouse,
+        ),
+        BluetoothBatteryDevice::new(
+            "dev-2".to_owned(),
+            "WH-1000XM5".to_owned(),
+            35,
+            BluetoothDeviceKind::Headphones,
+        ),
+    ];
+    let connected_spec =
+        runtime.build_bluetooth_battery_spec(&settings, &healthy_devices, None, true);
+    assert_eq!(
+        connected_spec.atmosphere,
+        Some(SurfaceAtmosphere::Bluetooth(BluetoothMood::Connected))
+    );
+    let bars: Vec<_> = connected_spec
+        .blocks
+        .iter()
+        .filter_map(|b| match b {
+            FlyoutBlock::ProgressBar { label, tone, .. } => Some((label.as_str(), *tone)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(bars.len(), 2);
+    assert_eq!(bars[0].1, BarTone::Normal);
+    assert!(bars[0].0.contains("MX Master 3S"));
+    assert!(
+        bars[0]
+            .0
+            .contains(&telemetry::bluetooth_kind_label(BluetoothDeviceKind::Mouse))
+    );
+    assert_eq!(bars[1].1, BarTone::Warn);
+    assert!(bars[1].0.contains("WH-1000XM5"));
+    assert!(bars[1].0.contains(&telemetry::bluetooth_kind_label(
+        BluetoothDeviceKind::Headphones
+    )));
+
+    // Any device < 20% -> LowDevice mood + Danger bar tone.
+    let low_devices = vec![
+        BluetoothBatteryDevice::new(
+            "dev-1".to_owned(),
+            "MX Master 3S".to_owned(),
+            85,
+            BluetoothDeviceKind::Mouse,
+        ),
+        BluetoothBatteryDevice::new(
+            "dev-3".to_owned(),
+            "AirPods".to_owned(),
+            15,
+            BluetoothDeviceKind::Headphones,
+        ),
+    ];
+    let low_spec = runtime.build_bluetooth_battery_spec(&settings, &low_devices, None, false);
+    assert_eq!(
+        low_spec.atmosphere,
+        Some(SurfaceAtmosphere::Bluetooth(BluetoothMood::LowDevice))
+    );
+    assert!(low_spec.blocks.iter().any(|b| matches!(
+        b,
+        FlyoutBlock::ProgressBar {
+            label,
+            tone: BarTone::Danger,
+            ..
+        } if label.contains("AirPods")
+    )));
+}
+
+#[test]
+fn stats_flyout_uses_thermal_atmosphere_metric_cards_and_no_gpu_temp_progress_bar() {
+    use crate::dock::dynamic_island::{SurfaceAtmosphere, ThermalLoad};
+
+    let mut runtime = WidgetRuntime::default();
+    let settings = DockSettings::default();
+    runtime.cpu_pct = 24;
+    runtime.ram_pct = 48;
+    runtime.gpu_samples = 3;
+    runtime.gpu_misses = 0;
+    runtime.gpu_pct = 18;
+    runtime.gpu_temp_c = Some(51);
+
+    let cool_spec = runtime.build_stats_spec(&settings, true);
+    assert_eq!(
+        cool_spec.atmosphere,
+        Some(SurfaceAtmosphere::Thermal(ThermalLoad::Cool))
+    );
+    // GPU temperature must NOT render as a ProgressBar anywhere in the stats flyout.
+    assert!(
+        !cool_spec
+            .blocks
+            .iter()
+            .any(|b| matches!(b, FlyoutBlock::ProgressBar { .. })),
+        "stats flyout must not contain any ProgressBar for GPU temperature"
+    );
+    // Card-based CPU / RAM / GPU / numeric GPU temperature MetricTiles.
+    let tiles = cool_spec
+        .blocks
+        .iter()
+        .find_map(|b| match b {
+            FlyoutBlock::MetricTiles(t) => Some(t),
+            _ => None,
+        })
+        .expect("stats flyout must render card-based MetricTiles");
+    assert_eq!(tiles.len(), 4);
+    assert_eq!(tiles[0].0, loc::t("StatsCpuShort"));
+    assert_eq!(tiles[1].0, loc::t("StatsRamShort"));
+    assert_eq!(tiles[2].0, loc::t("StatsGpuShort"));
+    assert_eq!(tiles[3].0, loc::t("GpuTemperature"));
+    assert!(
+        tiles[3].1.contains("51"),
+        "GPU temperature tile must display numeric temperature, got {}",
+        tiles[3].1
+    );
+    // Live performance charts and Task Manager button remain intact.
+    assert!(
+        cool_spec
+            .blocks
+            .iter()
+            .any(|b| matches!(b, FlyoutBlock::Chart { .. }))
+    );
+    assert!(cool_spec.blocks.iter().any(|b| matches!(
+        b,
+        FlyoutBlock::ButtonBar(btns) if btns.iter().any(|(id, label, _)| *id == 1 && *label == loc::t("TaskManager"))
+    )));
+
+    // Active thermal state (65..79°C or 50..80% load).
+    runtime.cpu_pct = 62;
+    runtime.gpu_temp_c = Some(72);
+    let active_spec = runtime.build_stats_spec(&settings, true);
+    assert_eq!(
+        active_spec.atmosphere,
+        Some(SurfaceAtmosphere::Thermal(ThermalLoad::Active))
+    );
+
+    // Hot thermal state (>80% load or >=80°C).
+    runtime.cpu_pct = 40;
+    runtime.gpu_temp_c = Some(84);
+    let hot_spec = runtime.build_stats_spec(&settings, false);
+    assert_eq!(
+        hot_spec.atmosphere,
+        Some(SurfaceAtmosphere::Thermal(ThermalLoad::Hot))
+    );
+    assert!(
+        !hot_spec
+            .blocks
+            .iter()
+            .any(|b| matches!(b, FlyoutBlock::ProgressBar { .. }))
+    );
 }

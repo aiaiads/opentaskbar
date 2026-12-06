@@ -1699,7 +1699,19 @@
     "StatsCpuRamSummary": "CPU {0} · RAM {1}",
     "StatsCpuShort": "CPU",
     "StatsRamShort": "RAM",
-    "StatsGpuShort": "GPU"
+    "StatsGpuShort": "GPU",
+    "BatteryPowerSource": "电源",
+    "BatteryPowerSourceAc": "交流电源",
+    "BatteryRemainingTime": "剩余时间",
+    "BatteryChargeStatus": "充电状态",
+    "BatteryStatusPluggedIn": "已接通电源",
+    "BatteryStatusFull": "已充满",
+    "BatteryStatusDischarging": "正在放电",
+    "BatteryStatusLow": "电量不足",
+    "BatteryStatusCritical": "电量严重不足",
+    "BatteryPowerSettings": "电源设置",
+    "BatteryTimeLeft": "剩余 {0}",
+    "WirelessBatteryConnectedCount": "已连接 {0} 台"
   },
   "dock": {
     "TrayPinsInFlyoutOnly": "固定的后台应用仅显示在菜单中",

@@ -1699,7 +1699,19 @@
     "StatsCpuRamSummary": "CPU {0} · RAM {1}",
     "StatsCpuShort": "CPU",
     "StatsRamShort": "RAM",
-    "StatsGpuShort": "GPU"
+    "StatsGpuShort": "GPU",
+    "BatteryPowerSource": "Fuente de energía",
+    "BatteryPowerSourceAc": "Corriente alterna",
+    "BatteryRemainingTime": "Tiempo restante",
+    "BatteryChargeStatus": "Estado de carga",
+    "BatteryStatusPluggedIn": "Conectado",
+    "BatteryStatusFull": "Carga completa",
+    "BatteryStatusDischarging": "Descargando",
+    "BatteryStatusLow": "Batería baja",
+    "BatteryStatusCritical": "Crítico",
+    "BatteryPowerSettings": "Configuración de energía",
+    "BatteryTimeLeft": "{0} restantes",
+    "WirelessBatteryConnectedCount": "{0} conectados"
   },
   "dock": {
     "TrayPinsInFlyoutOnly": "Apps en segundo plano ancladas solo en el menú",

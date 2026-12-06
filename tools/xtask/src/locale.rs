@@ -14,7 +14,7 @@ const LANGS: [&str; 14] = [
     "ru-RU", "tr-TR", "uk-UA", "zh-CN",
 ];
 const EXPECTED_REFERENCE_KEYS: usize = 1046;
-const EXPECTED_RUST_KEYS: usize = 2118;
+const EXPECTED_RUST_KEYS: usize = 2130;
 
 const REQUIRED: &[&str] = &[
     "HudNumLockOn",
@@ -186,6 +186,19 @@ const REQUIRED: &[&str] = &[
     "IslandGapLabel",
     "ThemePresetLiquidGlass2",
     "ThemePresetSimplyTransparent",
+    // Reactive Battery & Bluetooth flyouts.
+    "BatteryPowerSource",
+    "BatteryPowerSourceAc",
+    "BatteryRemainingTime",
+    "BatteryChargeStatus",
+    "BatteryStatusPluggedIn",
+    "BatteryStatusFull",
+    "BatteryStatusDischarging",
+    "BatteryStatusLow",
+    "BatteryStatusCritical",
+    "BatteryPowerSettings",
+    "BatteryTimeLeft",
+    "WirelessBatteryConnectedCount",
 ];
 
 /// High-visibility labels that are already translated everywhere and must
@@ -281,6 +294,18 @@ const HIGH_VISIBILITY: &[&str] = &[
     "AppGroupDefaultName",
     "HudNumLockOn",
     "HudNumLockOff",
+    "BatteryPowerSource",
+    "BatteryPowerSourceAc",
+    "BatteryRemainingTime",
+    "BatteryChargeStatus",
+    "BatteryStatusPluggedIn",
+    "BatteryStatusFull",
+    "BatteryStatusDischarging",
+    "BatteryStatusLow",
+    "BatteryStatusCritical",
+    "BatteryPowerSettings",
+    "BatteryTimeLeft",
+    "WirelessBatteryConnectedCount",
 ];
 
 /// Bounded legacy debt: en-US-identical values that are still acceptable in

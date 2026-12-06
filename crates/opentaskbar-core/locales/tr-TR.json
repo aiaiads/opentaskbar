@@ -1699,7 +1699,19 @@
     "StatsCpuRamSummary": "CPU {0} · RAM {1}",
     "StatsCpuShort": "CPU",
     "StatsRamShort": "RAM",
-    "StatsGpuShort": "GPU"
+    "StatsGpuShort": "GPU",
+    "BatteryPowerSource": "Güç kaynağı",
+    "BatteryPowerSourceAc": "AC güç",
+    "BatteryRemainingTime": "Kalan süre",
+    "BatteryChargeStatus": "Şarj durumu",
+    "BatteryStatusPluggedIn": "Prize takılı",
+    "BatteryStatusFull": "Tam dolu",
+    "BatteryStatusDischarging": "Pilde kullanılıyor",
+    "BatteryStatusLow": "Düşük pil",
+    "BatteryStatusCritical": "Kritik",
+    "BatteryPowerSettings": "Güç ayarları",
+    "BatteryTimeLeft": "{0} kaldı",
+    "WirelessBatteryConnectedCount": "{0} bağlı"
   },
   "dock": {
     "TrayPinsInFlyoutOnly": "Sabitlenmiş arka plan uygulamalarını yalnızca menüde göster",

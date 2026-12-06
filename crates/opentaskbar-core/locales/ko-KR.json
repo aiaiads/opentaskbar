@@ -1699,7 +1699,19 @@
     "StatsCpuRamSummary": "CPU {0} · RAM {1}",
     "StatsCpuShort": "CPU",
     "StatsRamShort": "RAM",
-    "StatsGpuShort": "GPU"
+    "StatsGpuShort": "GPU",
+    "BatteryPowerSource": "전원",
+    "BatteryPowerSourceAc": "AC 전원",
+    "BatteryRemainingTime": "남은 시간",
+    "BatteryChargeStatus": "충전 상태",
+    "BatteryStatusPluggedIn": "전원 연결됨",
+    "BatteryStatusFull": "완전 충전됨",
+    "BatteryStatusDischarging": "방전 중",
+    "BatteryStatusLow": "배터리 부족",
+    "BatteryStatusCritical": "위험",
+    "BatteryPowerSettings": "전원 설정",
+    "BatteryTimeLeft": "{0} 남음",
+    "WirelessBatteryConnectedCount": "{0}대 연결됨"
   },
   "dock": {
     "TrayPinsInFlyoutOnly": "고정한 백그라운드 앱을 메뉴에만 표시",

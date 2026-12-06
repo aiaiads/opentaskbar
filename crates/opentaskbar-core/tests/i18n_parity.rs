@@ -23,7 +23,7 @@ const LANGS: &[&str] = &[
     "ru-RU", "tr-TR", "uk-UA", "zh-CN",
 ];
 
-const EXPECTED_KEY_COUNT: usize = 2118;
+const EXPECTED_KEY_COUNT: usize = 2130;
 
 const C3_NEW_KEYS: &[&str] = &[
     // Window picker and magnification labels.
@@ -151,6 +151,19 @@ const C3_NEW_KEYS: &[&str] = &[
     "IslandGapLabel",
     "ThemePresetLiquidGlass2",
     "ThemePresetRosePine",
+    // Reactive Battery & Bluetooth flyouts.
+    "BatteryPowerSource",
+    "BatteryPowerSourceAc",
+    "BatteryRemainingTime",
+    "BatteryChargeStatus",
+    "BatteryStatusPluggedIn",
+    "BatteryStatusFull",
+    "BatteryStatusDischarging",
+    "BatteryStatusLow",
+    "BatteryStatusCritical",
+    "BatteryPowerSettings",
+    "BatteryTimeLeft",
+    "WirelessBatteryConnectedCount",
 ];
 
 #[test]
@@ -347,6 +360,18 @@ const TRANSLATED_EVERYWHERE: &[&str] = &[
     "AppGroupDefaultName",
     "HudNumLockOn",
     "HudNumLockOff",
+    "BatteryPowerSource",
+    "BatteryPowerSourceAc",
+    "BatteryRemainingTime",
+    "BatteryChargeStatus",
+    "BatteryStatusPluggedIn",
+    "BatteryStatusFull",
+    "BatteryStatusDischarging",
+    "BatteryStatusLow",
+    "BatteryStatusCritical",
+    "BatteryPowerSettings",
+    "BatteryTimeLeft",
+    "WirelessBatteryConnectedCount",
 ];
 
 /// Baseline number of values that are byte-identical to en-US in each catalog. This is a

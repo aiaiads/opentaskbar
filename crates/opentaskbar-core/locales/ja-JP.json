@@ -1699,7 +1699,19 @@
     "StatsCpuRamSummary": "CPU {0} · RAM {1}",
     "StatsCpuShort": "CPU",
     "StatsRamShort": "RAM",
-    "StatsGpuShort": "GPU"
+    "StatsGpuShort": "GPU",
+    "BatteryPowerSource": "電源",
+    "BatteryPowerSourceAc": "AC 電源",
+    "BatteryRemainingTime": "残り時間",
+    "BatteryChargeStatus": "充電状態",
+    "BatteryStatusPluggedIn": "電源に接続済み",
+    "BatteryStatusFull": "フル充電",
+    "BatteryStatusDischarging": "放電中",
+    "BatteryStatusLow": "バッテリー残量低下",
+    "BatteryStatusCritical": "危険",
+    "BatteryPowerSettings": "電源設定",
+    "BatteryTimeLeft": "残り {0}",
+    "WirelessBatteryConnectedCount": "{0} 台接続済み"
   },
   "dock": {
     "TrayPinsInFlyoutOnly": "ピン留めしたバックグラウンド アプリをメニューにのみ表示",

@@ -1,7 +1,37 @@
 // Legacy lint debt in this module; new code must satisfy the workspace lints.
 #![allow(clippy::map_unwrap_or)]
-use crate::dock::dynamic_island::{SkyTime, SurfaceAtmosphere};
+use crate::dock::dynamic_island::{
+    BatteryMood, BluetoothMood, SkyTime, SurfaceAtmosphere, ThermalLoad,
+};
 use crate::widgets::*;
+
+fn battery_fluent_glyph(info: &telemetry::BatteryInfo) -> u16 {
+    if !info.has_battery {
+        return 0xE83E;
+    }
+    let step = (info.percent.min(100) / 10) as u16;
+    if info.charging {
+        if step >= 8 { 0xE83E } else { 0xE85B + step }
+    } else if info.power_saver {
+        0xE863 + step.min(8)
+    } else {
+        0xE850 + step.min(10)
+    }
+}
+
+fn format_battery_remaining(life_secs: Option<u32>) -> Option<String> {
+    let secs = life_secs.filter(|&s| s >= 60)?;
+    let hours = secs / 3600;
+    let mins = (secs % 3600) / 60;
+    if hours > 0 {
+        Some(loc::t_fmt(
+            "StatsUptimeHoursFormat",
+            &[&hours.to_string(), &format!("{mins:02}")],
+        ))
+    } else {
+        Some(loc::t_fmt("StatsUptimeMinutesFormat", &[&mins.to_string()]))
+    }
+}
 
 impl WidgetRuntime {
     pub(crate) fn weather_spec(
@@ -523,8 +553,124 @@ impl WidgetRuntime {
         }
     }
 
-    /// Unified `SystemStatsWidget` flyout: localized metrics, hysteresis-gated GPU meters,
-    /// `Chart`/`Sparkline` series and cached top processes (sampled off the UI thread).
+    /// Reactive Battery flyout: state-reactive atmosphere, hero charge header,
+    /// mood-toned charge bar, 2×2 power metric tiles, and Windows Power Settings action.
+    pub(crate) fn build_battery_spec(info: &telemetry::BatteryInfo, is_dark: bool) -> FlyoutSpec {
+        let mood = if info.has_battery {
+            BatteryMood::from_telemetry(info.percent, info.charging, info.power_saver)
+        } else {
+            BatteryMood::Healthy
+        };
+        let atmosphere = SurfaceAtmosphere::Battery(mood);
+        let accent = atmosphere.palette(is_dark).accent;
+        let remaining_duration = if info.has_battery {
+            format_battery_remaining(info.life_secs)
+        } else {
+            None
+        };
+        let hero_subtitle = if !info.has_battery {
+            loc::t("WidgetDetailNoBattery")
+        } else if info.charging {
+            if let Some(dur) = &remaining_duration {
+                format!(
+                    "{} · {}",
+                    loc::t("WirelessBatteryCharging"),
+                    loc::t_fmt("BatteryTimeLeft", &[dur])
+                )
+            } else {
+                loc::t("WirelessBatteryCharging")
+            }
+        } else if info.on_ac {
+            loc::t("BatteryStatusPluggedIn")
+        } else if let Some(dur) = &remaining_duration {
+            format!("{} · {dur}", loc::t("WidgetDetailOnBattery"))
+        } else {
+            loc::t("WidgetDetailOnBattery")
+        };
+        let bar_tone = match mood {
+            BatteryMood::Critical => BarTone::Danger,
+            BatteryMood::Low => BarTone::Warn,
+            BatteryMood::Charging | BatteryMood::Healthy | BatteryMood::PowerSaver => {
+                BarTone::Normal
+            }
+        };
+        let power_source = if !info.has_battery || info.on_ac {
+            loc::t("BatteryPowerSourceAc")
+        } else {
+            loc::t("WidgetBattery")
+        };
+        let charge_status = if !info.has_battery {
+            loc::t("WidgetDetailNoBattery")
+        } else if info.charging {
+            loc::t("WirelessBatteryCharging")
+        } else if info.on_ac && info.percent >= 99 {
+            loc::t("BatteryStatusFull")
+        } else if info.on_ac {
+            loc::t("BatteryStatusPluggedIn")
+        } else if info.percent < 20 {
+            loc::t("BatteryStatusCritical")
+        } else if info.percent < 50 {
+            loc::t("BatteryStatusLow")
+        } else {
+            loc::t("BatteryStatusDischarging")
+        };
+
+        FlyoutSpec {
+            atmosphere: Some(atmosphere),
+            title: String::new(),
+            subtitle: None,
+            width_dips: 312.0,
+            blocks: vec![
+                FlyoutBlock::HeroHeader {
+                    glyph: battery_fluent_glyph(info),
+                    glyph_color: accent,
+                    title: loc::t("WidgetBattery"),
+                    subtitle: Some(hero_subtitle),
+                    right_value: Some(if info.has_battery {
+                        format_percent(info.percent)
+                    } else {
+                        "AC".to_owned()
+                    }),
+                },
+                FlyoutBlock::ProgressBar {
+                    label: loc::t("WidgetDetailCharge"),
+                    value_text: if info.has_battery {
+                        format_percent(info.percent)
+                    } else {
+                        "—".to_owned()
+                    },
+                    ratio: if info.has_battery {
+                        (info.percent.min(100) as f32) / 100.0
+                    } else {
+                        1.0
+                    },
+                    tone: bar_tone,
+                },
+                FlyoutBlock::MetricTiles(vec![
+                    (loc::t("BatteryPowerSource"), power_source),
+                    (
+                        loc::t("BatteryRemainingTime"),
+                        remaining_duration.unwrap_or_else(|| "—".to_owned()),
+                    ),
+                    (
+                        loc::t("BatterySaver"),
+                        loc::t(if info.power_saver {
+                            "RadioOn"
+                        } else {
+                            "RadioOff"
+                        }),
+                    ),
+                    (loc::t("BatteryChargeStatus"), charge_status),
+                ]),
+                FlyoutBlock::Separator,
+                FlyoutBlock::ButtonBar(vec![(1, loc::t("BatteryPowerSettings"), false)]),
+            ],
+        }
+    }
+
+    /// Unified `SystemStatsWidget` flyout: reactive thermal atmosphere, card-based
+    /// CPU / RAM / GPU metrics (GPU temperature shown numerically without a progress bar),
+    /// live performance charts, cached top processes, and Task Manager actions.
     pub(crate) fn build_stats_spec(&self, settings: &DockSettings, is_dark: bool) -> FlyoutSpec {
         let pal = design::palette(is_dark);
         let top = self
@@ -536,8 +682,41 @@ impl WidgetRuntime {
         let cores = std::thread::available_parallelism()
             .map(|n| n.get() as u64)
             .unwrap_or(1);
+        let gpu_visible = gpu_metrics_visible(self.gpu_samples, self.gpu_misses);
+        let thermal_load = ThermalLoad::from_metrics(self.cpu_pct, self.gpu_pct, self.gpu_temp_c);
         let cpu_col = threshold_color(&pal, self.cpu_pct, pal.widget_blue);
         let ram_col = threshold_color(&pal, self.ram_pct, pal.widget_accent);
+        let temp_unit = weather_unit(settings);
+
+        let mut metric_tiles = vec![
+            (
+                loc::t("StatsCpuShort"),
+                format!(
+                    "{} · {}",
+                    format_percent(self.cpu_pct),
+                    loc::t_fmt("StatsLogicalCores", &[&cores.to_string()])
+                ),
+            ),
+            (
+                loc::t("StatsRamShort"),
+                format!(
+                    "{} · {used_gib:.1}/{total_gib:.0} GiB",
+                    format_percent(self.ram_pct)
+                ),
+            ),
+        ];
+        if gpu_visible {
+            metric_tiles.push((loc::t("StatsGpuShort"), format_percent(self.gpu_pct)));
+        }
+        if let Some(temp) = self.gpu_temp_c {
+            metric_tiles.push((
+                loc::t("GpuTemperature"),
+                telemetry::format_temperature(f64::from(temp), temp_unit),
+            ));
+        } else if gpu_visible && !self.gpu_engine_name.is_empty() {
+            metric_tiles.push((loc::t("GpuEngine"), self.gpu_engine_name.clone()));
+        }
+
         let mut blocks = vec![
             FlyoutBlock::Hero {
                 value: self.stats_uptime.clone(),
@@ -546,34 +725,8 @@ impl WidgetRuntime {
                 large: false,
                 right_meta: None,
             },
-            FlyoutBlock::StatRow {
-                label: loc::t("StatsCpuShort"),
-                value: format!(
-                    "{} · {}",
-                    format_percent(self.cpu_pct),
-                    loc::t_fmt("StatsLogicalCores", &[&cores.to_string()])
-                ),
-            },
-            FlyoutBlock::StatRow {
-                label: loc::t("StatsRamShort"),
-                value: format!(
-                    "{} · {} · {}",
-                    format_percent(self.ram_pct),
-                    loc::t_fmt(
-                        "StatsMemoryUsed",
-                        &[&telemetry::format_bytes(
-                            (used_gib * 1_073_741_824.0) as u64
-                        )]
-                    ),
-                    loc::t_fmt(
-                        "StatsMemoryAvailable",
-                        &[&telemetry::format_bytes(
-                            ((total_gib - used_gib).max(0.0) * 1_073_741_824.0) as u64
-                        )]
-                    )
-                ),
-            },
-            // C2 `Chart` blocks with named CPU / RAM series (WS-C contract).
+            FlyoutBlock::MetricTiles(metric_tiles),
+            // Live CPU / RAM performance charts.
             FlyoutBlock::Chart {
                 label: loc::t("StatsCpuShort"),
                 series: vec![(loc::t("StatsCpuShort"), self.stats.cpu_history.as_vec())],
@@ -588,8 +741,7 @@ impl WidgetRuntime {
                 accent: ram_col,
             },
         ];
-        let temp_unit = weather_unit(settings);
-        if gpu_metrics_visible(self.gpu_samples, self.gpu_misses) {
+        if gpu_visible {
             let gpu_history = if self.stats.gpu_history.as_vec().is_empty() {
                 vec![self.gpu_pct as f32 / 100.0; 45]
             } else {
@@ -600,56 +752,6 @@ impl WidgetRuntime {
                 series: vec![(loc::t("StatsGpuShort"), gpu_history)],
                 accent: threshold_color(&pal, self.gpu_pct, pal.success),
             });
-            if let Some(temp) = self.gpu_temp_c {
-                // Hysteresis-gated band: warning turns the bar amber, critical red.
-                let tone = match self.gpu_thermal_state {
-                    2 => BarTone::Usage,
-                    1 => BarTone::Accent,
-                    _ => BarTone::Level,
-                };
-                blocks.push(FlyoutBlock::ProgressBar {
-                    label: loc::t("GpuTemperature"),
-                    value_text: telemetry::format_temperature(f64::from(temp), temp_unit),
-                    ratio: (temp as f32 / 100.0).clamp(0.0, 1.0),
-                    tone,
-                });
-            }
-        }
-        // Flyout values come from the 1 Hz cache sampled by `tick`, not a second UI-thread
-        // probe — chip and flyout now always agree.
-        if settings.stats_meters & 16 != 0 && gpu_metrics_visible(self.gpu_samples, self.gpu_misses)
-        {
-            let value = if let Some(temp) = self.gpu_temp_c {
-                format!(
-                    "{} · {} · {}",
-                    format_percent(self.gpu_pct),
-                    telemetry::format_temperature(f64::from(temp), temp_unit),
-                    self.gpu_engine_name
-                )
-            } else {
-                format!(
-                    "{} · {}",
-                    format_percent(self.gpu_pct),
-                    self.gpu_engine_name
-                )
-            };
-            blocks.insert(
-                3,
-                FlyoutBlock::StatRow {
-                    label: loc::t("Gpu"),
-                    value,
-                },
-            );
-        } else if settings.stats_meters & 32 != 0
-            && let Some(temp) = self.gpu_temp_c
-        {
-            blocks.insert(
-                3,
-                FlyoutBlock::StatRow {
-                    label: loc::t("GpuTemperature"),
-                    value: telemetry::format_temperature(f64::from(temp), temp_unit),
-                },
-            );
         }
         blocks.push(FlyoutBlock::Separator);
         if top.is_empty() {
@@ -687,7 +789,7 @@ impl WidgetRuntime {
         ]));
         blocks.push(FlyoutBlock::Note(loc::t("StatsAvailabilityNote")));
         FlyoutSpec {
-            atmosphere: None,
+            atmosphere: Some(SurfaceAtmosphere::Thermal(thermal_load)),
             title: loc::t("WidgetSystemStats"),
             subtitle: None,
             width_dips: 320.0,
@@ -787,27 +889,25 @@ impl WidgetRuntime {
         }
     }
 
-    /// Compact Bluetooth Battery flyout: per-device battery bar + icon-kind cycle button
-    /// (Auto / Mouse / Headset) persisted in `WirelessBatteryKindOverrides`, plus device
-    /// management controls and Windows Bluetooth Settings footer.
-    #[allow(clippy::too_many_arguments)]
+    /// Reactive Bluetooth Battery flyout: RF atmosphere, Bluetooth hero header,
+    /// per-device color-coded battery progress bars with device type labels,
+    /// empty state note, and Refresh + Bluetooth Settings actions.
     pub(crate) fn build_bluetooth_battery_spec(
         &self,
         cfg: &DockSettings,
         devices: &[BluetoothBatteryDevice],
-        selected: Option<&str>,
-        rename_value: String,
         feedback: Option<&str>,
         is_dark: bool,
     ) -> FlyoutSpec {
-        let pal = design::palette(is_dark);
-        let low = setting_i64(cfg, "WirelessBatteryLowThreshold", 20) as u32;
         let interval = wireless_poll_secs(cfg);
-        let listen_only = setting_bool(cfg, "WirelessBatteryListenOnly", false);
         let loading = self.bt_battery.lock().is_ok_and(|g| g.loading);
         let kind_overrides = telemetry::parse_bluetooth_kind_overrides(
             setting_value(cfg, "WirelessBatteryKindOverrides").as_ref(),
         );
+        let percents: Vec<u32> = devices.iter().map(|d| d.percent).collect();
+        let mood = BluetoothMood::from_percents(&percents);
+        let atmosphere = SurfaceAtmosphere::Bluetooth(mood);
+        let accent = atmosphere.palette(is_dark).accent;
         let alias_for = |d: &BluetoothBatteryDevice| -> String {
             setting_value(cfg, "WirelessDeviceAliases")
                 .and_then(|v| {
@@ -820,58 +920,53 @@ impl WidgetRuntime {
                 .unwrap_or_else(|| d.name.clone())
         };
 
-        let mut blocks: Vec<FlyoutBlock> = Vec::new();
-        for (i, d) in devices.iter().enumerate() {
-            let shown = alias_for(d);
-            let stale = !d.is_live()
-                || d.sampled_at
-                    .is_none_or(|t| t.elapsed().as_secs() > interval * 2);
-            let charging = d.charging && !stale;
-            let pct_str = format_percent(d.percent);
-            let manual_kind = telemetry::lookup_bluetooth_kind_override(d, &kind_overrides);
-            let effective_kind = manual_kind.unwrap_or(d.kind);
-            let kind_badge = telemetry::bluetooth_kind_override_label(manual_kind);
+        let subtitle = if devices.is_empty() {
+            loc::t("BluetoothNoDevices")
+        } else {
+            loc::t_fmt(
+                "WirelessBatteryConnectedCount",
+                &[&devices.len().to_string()],
+            )
+        };
+        let mut blocks: Vec<FlyoutBlock> = vec![FlyoutBlock::HeroHeader {
+            glyph: 0xE702,
+            glyph_color: accent,
+            title: loc::t("BluetoothBattery"),
+            subtitle: Some(subtitle),
+            right_value: (!devices.is_empty()).then(|| devices.len().to_string()),
+        }];
 
-            let mut detail = if stale {
-                loc::t_fmt("WirelessBatteryStale", &[&pct_str])
-            } else if charging {
-                format!("{} · {}", d.source_label, loc::t("WirelessBatteryCharging"))
-            } else {
-                d.source_label.clone()
-            };
-            if let Some(spare) = d.secondary_level {
-                let spare_text = loc::t_fmt("WirelessBatterySpareDock", &[&spare.to_string()]);
-                detail = format!("{detail} · {spare_text}");
-            }
-
-            let is_selected = selected.map_or(i == 0, |id| id == d.id);
-            let glyph_color = if is_selected {
-                pal.accent
-            } else {
-                pal.text_secondary
-            };
-
-            blocks.push(FlyoutBlock::ProgressBar {
-                label: format!("{shown}{}", if charging { " ⚡" } else { "" }),
-                value_text: if stale {
-                    loc::t_fmt("WirelessBatteryStale", &[&pct_str])
-                } else {
-                    format!("{pct_str}{}", if charging { " ⚡" } else { "" })
-                },
-                ratio: (d.percent.min(100) as f32) / 100.0,
-                tone: BarTone::Level,
-            });
-            blocks.push(FlyoutBlock::GlyphActionRow {
-                id: 200 + i as u32,
-                glyph: effective_kind.fluent_glyph_u16(),
-                glyph_color,
-                title: shown,
-                subtitle: Some(detail),
-                badge: Some(kind_badge),
-            });
-        }
-        if blocks.is_empty() {
+        if devices.is_empty() {
             blocks.push(FlyoutBlock::Note(loc::t("WirelessBatteryNoDevices")));
+        } else {
+            for d in devices {
+                let shown = alias_for(d);
+                let stale = !d.is_live()
+                    || d.sampled_at
+                        .is_none_or(|t| t.elapsed().as_secs() > interval * 2);
+                let charging = d.charging && !stale;
+                let pct_str = format_percent(d.percent);
+                let manual_kind = telemetry::lookup_bluetooth_kind_override(d, &kind_overrides);
+                let effective_kind = manual_kind.unwrap_or(d.kind);
+                let type_label = telemetry::bluetooth_kind_label(effective_kind);
+                let tone = if d.percent < 20 {
+                    BarTone::Danger
+                } else if d.percent < 40 {
+                    BarTone::Warn
+                } else {
+                    BarTone::Normal
+                };
+                blocks.push(FlyoutBlock::ProgressBar {
+                    label: format!("{shown} · {type_label}"),
+                    value_text: if stale {
+                        loc::t_fmt("WirelessBatteryStale", &[&pct_str])
+                    } else {
+                        format!("{pct_str}{}", if charging { " ⚡" } else { "" })
+                    },
+                    ratio: (d.percent.min(100) as f32) / 100.0,
+                    tone,
+                });
+            }
         }
         if let Some(note) = feedback {
             blocks.push(FlyoutBlock::Note(note.to_owned()));
@@ -879,57 +974,14 @@ impl WidgetRuntime {
             blocks.push(FlyoutBlock::Note(loc::t("WirelessBatteryRefresh")));
         }
         blocks.push(FlyoutBlock::Separator);
-        // C2 TextInput — device rename (1-64 chars).
-        blocks.push(FlyoutBlock::TextInput {
-            id: 50,
-            label: loc::t("WirelessBatteryRename"),
-            value: rename_value,
-            numeric: false,
-            min: 0.0,
-            max: 0.0,
-        });
-        blocks.push(FlyoutBlock::ToggleGrid(vec![(
-            7,
-            loc::t("WirelessBatteryListenOnlyLabel"),
-            loc::t(if listen_only {
-                "WirelessBatteryListenOnlyOn"
-            } else {
-                "WirelessBatteryListenOnlyOff"
-            }),
-            listen_only,
-        )]));
         blocks.push(FlyoutBlock::ButtonBar(vec![
             (1, loc::t("WirelessBatteryRefresh"), false),
-            (2, loc::t("WirelessBatteryHideDevice"), false),
-            (3, loc::t("WirelessBatteryRestoreIgnored"), false),
-        ]));
-        blocks.push(FlyoutBlock::ButtonBar(vec![
-            (
-                4,
-                format!("{} ({interval}s)", loc::t("WirelessBatteryIntervalButton")),
-                false,
-            ),
-            (
-                5,
-                format!(
-                    "{} ({})",
-                    loc::t("WirelessBatteryThresholdButton"),
-                    format_percent(low)
-                ),
-                false,
-            ),
-        ]));
-        blocks.push(FlyoutBlock::ButtonBar(vec![
-            (6, loc::t("WirelessBatteryCopyDiagnostics"), false),
             (8, loc::t("QuickBluetoothSettings"), true),
         ]));
         FlyoutSpec {
-            atmosphere: None,
-            title: loc::t("BluetoothBattery"),
-            subtitle: Some(loc::t_fmt(
-                "WirelessBatterySubtitle",
-                &[&interval.to_string(), &low.to_string()],
-            )),
+            atmosphere: Some(atmosphere),
+            title: String::new(),
+            subtitle: None,
             width_dips: 312.0,
             blocks,
         }

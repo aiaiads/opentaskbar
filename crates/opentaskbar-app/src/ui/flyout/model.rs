@@ -451,6 +451,12 @@ pub enum BarTone {
     Usage,
     /// Low-is-critical remaining level (`<=15%` red, `<=30%` amber, `>30%` green).
     Level,
+    /// Explicit healthy/normal tone (`success`).
+    Normal,
+    /// Explicit caution/warning tone (`warning`).
+    Warn,
+    /// Explicit critical/danger tone (`danger`).
+    Danger,
 }
 
 /// Declarative content block rendered inside the shared reference parity `DockFlyout`.

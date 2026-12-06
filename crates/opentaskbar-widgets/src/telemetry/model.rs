@@ -665,11 +665,15 @@ pub fn empty_recycle_bin(owner_hwnd: usize, refresh_message: u32) {
 
 // --- Core Audio (Output & Microphone Input) ---
 
+/// Snapshot of Win32 `SYSTEM_POWER_STATUS` (four orthogonal hardware/power flags).
+#[allow(clippy::struct_excessive_bools)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BatteryInfo {
     pub has_battery: bool,
     pub percent: u32,
     pub on_ac: bool,
     pub charging: bool,
+    pub power_saver: bool,
     pub life_secs: Option<u32>,
 }
 
@@ -681,6 +685,7 @@ pub fn sample_battery() -> BatteryInfo {
             percent: 100,
             on_ac: true,
             charging: false,
+            power_saver: false,
             life_secs: None,
         };
     }
@@ -694,6 +699,7 @@ pub fn sample_battery() -> BatteryInfo {
         },
         on_ac: st.ACLineStatus == 1,
         charging: (st.BatteryFlag & 8) != 0,
+        power_saver: st.SystemStatusFlag != 0,
         life_secs: (st.BatteryLifeTime != u32::MAX).then_some(st.BatteryLifeTime),
     }
 }
