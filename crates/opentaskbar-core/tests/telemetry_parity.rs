@@ -31,6 +31,8 @@ const AI_KEYS: &[&str] = &[
     "WidgetAiUsageDeepSeek",
     "WidgetAiUsageOpenCode",
     "WidgetAiUsageOpenRouter",
+    "WidgetAiUsageOllama",
+    "WidgetAiUsageKimi",
     "AiUsageMonthly",
     "AiUsageRefresh",
     "AiUsageSettingsHeading",

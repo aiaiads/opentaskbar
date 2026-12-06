@@ -423,6 +423,7 @@ pub const WIDGET_GLYPHS: &[(&str, &str)] = &[
     ("email", "\u{E7F4}"),
 ];
 pub const AI_USAGE_GLYPH: &str = "\u{E99A}";
+pub const DEVELOPER_WIDGET_GLYPH: &str = "\u{E943}";
 pub const FALLBACK_WIDGET_GLYPH: &str = "\u{F246}";
 
 /// Maps every Settings `target_row` ID to its localized description key so no setting row
@@ -556,6 +557,9 @@ pub fn setting_description_key(id: &str) -> Option<&'static str> {
 pub fn widget_glyph(id: &str) -> &'static str {
     if id.starts_with("aiusage_") {
         return AI_USAGE_GLYPH;
+    }
+    if widgets::telemetry::DeveloperWidget::from_id(id).is_some() {
+        return DEVELOPER_WIDGET_GLYPH;
     }
     WIDGET_GLYPHS
         .iter()
@@ -821,7 +825,7 @@ pub fn notify_docks_reload() {
 pub enum ActiveTextField {
     Search,
     CustomThemeName,
-    AiSecret(&'static str),
+    WidgetInput(&'static str),
     StockMarketSecret,
     GitHubActivitySecret,
     Stepper(&'static str),
@@ -949,9 +953,9 @@ pub struct SettingsView {
     pub advanced_tokens_open: bool,
     /// Per-provider API key/token input buffers & focus handles (masked in UI, never persisted
     /// to settings.json — written only to Windows DPAPI and immediately cleared).
-    pub ai_secret_buffers: HashMap<&'static str, String>,
-    pub ai_secret_selections: HashMap<&'static str, Range<usize>>,
-    pub ai_secret_focus: HashMap<&'static str, FocusHandle>,
+    pub widget_input_buffers: HashMap<&'static str, String>,
+    pub widget_input_selections: HashMap<&'static str, Range<usize>>,
+    pub widget_input_focus: HashMap<&'static str, FocusHandle>,
     /// Masked Market Data API key buffer; only the encrypted DPAPI value persists.
     pub stock_market_secret_buffer: String,
     pub stock_market_secret_selection: Range<usize>,
@@ -1021,6 +1025,7 @@ pub struct SettingsView {
     /// Localized error key from the last startup write/read (empty when both succeeded).
     pub startup_status: String,
     pub scroll_handle: ScrollHandle,
+    pub sidebar_scroll_handle: ScrollHandle,
     pub(crate) scrollbar_drag: Option<(f32, f32)>,
     /// Row targeted by the most recent Settings search result. Rendered with a transient
     /// highlight and used to select which row receives the scroll anchor.

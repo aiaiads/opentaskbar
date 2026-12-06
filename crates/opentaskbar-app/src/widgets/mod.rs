@@ -3,9 +3,9 @@
 //! Built-in catalog categories:
 //! - `Time & Weather`    (6): `clock`, `prayer`, `weather`, `dayprogress`, `stopwatch`, `countdown`
 //! - `System & Hardware` (5): `stats`, `netspeed`, `battery`, `bluetoothbattery`, `storage`
-//! - `AI Quotas`         (7): `aiusage_claude`, `aiusage_codex`,
+//! - `AI Quotas`         (9): `aiusage_claude`, `aiusage_codex`,
 //!   `aiusage_opencode`, `aiusage_copilot`, `aiusage_deepseek`,
-//!   `aiusage_openrouter`, `aiusage_cursor`
+//!   `aiusage_ollama`, `aiusage_kimi`, `aiusage_openrouter`, `aiusage_cursor`
 //! - `Media & Controls`  (4): `media`, `audio`, `quicksettings`, `keyboard`
 //! - `Productivity`      (7): `focus`, `screenshot`, `quicknotes`, `todo`, `filedrop`, `clipboardhistory`, `email`
 //! - `Finance`           (3): `currency`, `crypto`, `stockmarket`
@@ -145,6 +145,7 @@ pub use widget_snapshot::{POLL_TTL, WidgetPollSnapshot};
 mod chips;
 mod crypto;
 mod currency;
+pub(crate) mod developer;
 mod email;
 mod flyout_detail;
 mod format;

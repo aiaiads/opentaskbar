@@ -385,6 +385,7 @@ impl Render for SettingsView {
                             "Time & Weather" => "\u{E823}",
                             "System & Hardware" => "\u{E9D9}",
                             "AI Quotas" => "\u{E99A}",
+                            "Developer" => "\u{E943}",
                             "Media & Controls" => "\u{E995}",
                             "Productivity" => "\u{E7C8}",
                             _ => "\u{F246}",
@@ -591,18 +592,28 @@ impl Render for SettingsView {
             .p(px(if icon_rail { 8.0 } else { 14.0 }))
             .bg(rgba(t.sidebar_bg))
             .border_color(rgba(t.border))
+            .min_h_0()
             .border_r_1()
             .rounded_bl(px(corner_radius))
             .child(
                 div()
+                    .id("settings-sidebar-scroll")
                     .w_full()
                     .flex()
                     .gap(px(4.0))
+                    .flex_1()
+                    .min_h_0()
                     .flex_col()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.sidebar_scroll_handle)
+                    .on_scroll_wheel(cx.listener(|_, _, _, cx| {
+                        cx.notify();
+                    }))
                     .children(top_nav),
             )
             .child(
                 div()
+                    .flex_shrink_0()
                     .w_full()
                     .pt(px(10.0))
                     .border_t_1()

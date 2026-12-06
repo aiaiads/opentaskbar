@@ -101,6 +101,13 @@ impl SettingsView {
         // provider authentication state, and preserve real values when available.
         let mut sample = false;
         match &mut spec {
+            WidgetChipSpec::Custom { value, .. }
+                if crate::widgets::telemetry::DeveloperWidget::from_id(id).is_some()
+                    && matches!(value.as_str(), "—" | "…") =>
+            {
+                sample = true;
+                *value = crate::widgets::developer::sample_value(id);
+            }
             WidgetChipSpec::Weather {
                 available,
                 icon_color,
@@ -1623,11 +1630,10 @@ impl SettingsView {
                             .flex_shrink_0()
                             .into_any_element()
                     }
-                    // PathData is rendered by the native D2D chip; keep the
-                    // familiar fallback glyph in the lightweight GPUI preview.
-                    WidgetIcon::PathData(_) => {
-                        icon_glyph("\u{E81E}", 13.0, tint).into_any_element()
-                    }
+                    WidgetIcon::PathData(data) => path_data_canvas(&data, color, 13.0).map_or_else(
+                        || icon_glyph("\u{E81E}", 13.0, tint).into_any_element(),
+                        IntoElement::into_any_element,
+                    ),
                     WidgetIcon::Lucide { name, scale, style } => {
                         lucide_icon_canvas(name, scale, style, color, 13.0).unwrap_or_else(|| {
                             icon_glyph("\u{E81E}", 13.0, tint).into_any_element()

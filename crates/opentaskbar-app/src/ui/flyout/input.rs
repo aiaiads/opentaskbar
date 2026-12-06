@@ -967,6 +967,8 @@ pub unsafe extern "system" fn flyout_wnd_proc(
                         id,
                         ratio: Some(ratio),
                     });
+                } else {
+                    state.dispatch_live(LiveEvent::SliderEnd { id });
                 }
                 return 0;
             }
