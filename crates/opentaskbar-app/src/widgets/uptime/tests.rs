@@ -96,7 +96,7 @@ fn chart_series_normalize_against_the_degraded_threshold() {
     // Peaks above the threshold clamp to 1.0 at the peak sample.
     let series = uptime_chart_series(&[500, 750]);
     assert_eq!(series, vec![500.0 / 750.0, 1.0]);
-    assert!(uptime_chart_series(&[]).is_empty());
+    assert_eq!(uptime_chart_series(&[]), Vec::<f32>::new());
 }
 
 #[test]

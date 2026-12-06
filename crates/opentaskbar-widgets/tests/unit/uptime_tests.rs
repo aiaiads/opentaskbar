@@ -67,8 +67,11 @@ fn sanitize_trims_dedupes_and_caps_the_endpoint_list() {
             .iter()
             .any(|url| url.eq_ignore_ascii_case("https://i.com"))
     );
-    assert!(sanitize_uptime_urls(&[]).is_empty());
-    assert!(sanitize_uptime_urls(&["".to_owned(), "x".to_owned()]).is_empty());
+    assert_eq!(sanitize_uptime_urls(&[]), Vec::<String>::new());
+    assert_eq!(
+        sanitize_uptime_urls(&[String::new(), "x".to_owned()]),
+        Vec::<String>::new()
+    );
 }
 
 #[test]
@@ -101,16 +104,16 @@ fn mood_classification_covers_idle_degraded_down_and_all_up() {
 
     // Unreachable or 5xx endpoints: down, even when others answer fast.
     assert_eq!(
-        classify_uptime_mood(&vec![endpoint("https://a.com", None, None)]),
+        classify_uptime_mood(&[endpoint("https://a.com", None, None)]),
         UptimeMood::Down
     );
     assert_eq!(
-        classify_uptime_mood(&vec![endpoint("https://a.com", Some(503), Some(30))]),
+        classify_uptime_mood(&[endpoint("https://a.com", Some(503), Some(30))]),
         UptimeMood::Down
     );
     // A 404 is a reachable-but-broken path: not an outage, but also not healthy.
     assert_eq!(
-        classify_uptime_mood(&vec![endpoint("https://a.com", Some(404), Some(30))]),
+        classify_uptime_mood(&[endpoint("https://a.com", Some(404), Some(30))]),
         UptimeMood::AllUp
     );
 }
@@ -138,7 +141,7 @@ fn average_latency_only_counts_endpoints_that_answered() {
     assert_eq!(uptime_avg_latency(&endpoints), Some(40));
     assert_eq!(uptime_avg_latency(&[]), None);
     assert_eq!(
-        uptime_avg_latency(&vec![endpoint("https://a.com", None, None)]),
+        uptime_avg_latency(&[endpoint("https://a.com", None, None)]),
         None
     );
 }
@@ -181,7 +184,7 @@ fn cache_keeps_a_rolling_history_per_endpoint() {
 
     // Removing the endpoint from the sweep drops its history entirely.
     cache.record(vec![endpoint("https://b.com", Some(200), Some(20))]);
-    assert!(cache.history_for(url).is_empty());
+    assert_eq!(cache.history_for(url), Vec::<u32>::new());
     assert_eq!(cache.history_for("https://b.com"), vec![20]);
     assert!(!cache.in_flight());
 }
@@ -206,10 +209,17 @@ fn poll_throttle_waits_for_the_interval_or_a_config_change() {
 fn poll_uptime_spawns_nothing_without_configured_urls() {
     let cache = Arc::new(Mutex::new(UptimeCache::default()));
     poll_uptime(&cache, &[], true);
-    let guard = cache.lock().unwrap();
-    assert!(!guard.in_flight());
-    assert!(!guard.snapshot.checking);
-    assert!(guard.snapshot.endpoints.is_empty());
+    let (in_flight, checking, endpoints) = {
+        let guard = cache.lock().unwrap();
+        (
+            guard.in_flight(),
+            guard.snapshot.checking,
+            guard.snapshot.endpoints.clone(),
+        )
+    };
+    assert!(!in_flight);
+    assert!(!checking);
+    assert_eq!(endpoints, Vec::<UptimeEndpoint>::new());
 }
 
 #[test]
@@ -222,17 +232,18 @@ fn poll_uptime_publishes_the_sweep_once_the_worker_finishes() {
         seen.lock().unwrap().push(url.to_owned());
         endpoint(url, Some(200), Some(42))
     });
-    {
-        let mut guard = cache.lock().unwrap();
-        assert!(guard.in_flight());
-        assert!(guard.snapshot.checking);
-    }
+    let (in_flight, checking) = {
+        let guard = cache.lock().unwrap();
+        (guard.in_flight(), guard.snapshot.checking)
+    };
+    assert!(in_flight);
+    assert!(checking);
     // The sweep finishes quickly with the injected probe.
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         std::thread::sleep(Duration::from_millis(25));
-        let guard = cache.lock().unwrap();
-        if !guard.in_flight() {
+        let still_running = cache.lock().unwrap().in_flight();
+        if !still_running {
             break;
         }
         assert!(Instant::now() < deadline, "uptime sweep did not finish");
@@ -255,6 +266,55 @@ fn poll_uptime_publishes_the_sweep_once_the_worker_finishes() {
         endpoint("https://a.com", None, None)
     });
     assert!(cache.lock().unwrap().in_flight());
+}
+
+#[test]
+fn forced_poll_coalesces_while_in_flight_and_reset_discards_stale_worker() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::mpsc;
+
+    let cache = Arc::new(Mutex::new(UptimeCache::default()));
+    let urls = vec!["https://a.com".to_owned()];
+    let calls = Arc::new(AtomicUsize::new(0));
+    let (started_tx, started_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+
+    let calls_worker = Arc::clone(&calls);
+    poll_uptime_with(&cache, &urls, true, move |url| {
+        calls_worker.fetch_add(1, Ordering::SeqCst);
+        let _ = started_tx.send(());
+        let _ = release_rx.recv();
+        endpoint(url, Some(200), Some(33))
+    });
+    started_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("worker started");
+
+    // Forced poll while already in flight must coalesce instead of spawning a second worker.
+    let calls_dup = Arc::clone(&calls);
+    poll_uptime_with(&cache, &urls, true, move |url| {
+        calls_dup.fetch_add(1, Ordering::SeqCst);
+        endpoint(url, Some(200), Some(11))
+    });
+
+    // Resetting the cache while the worker is in flight must discard its result on completion.
+    cache.lock().unwrap().reset();
+    let _ = release_tx.send(());
+
+    // Give the worker thread a moment to finish and hit the generation guard.
+    std::thread::sleep(Duration::from_millis(80));
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    let (in_flight, endpoints, history) = {
+        let guard = cache.lock().unwrap();
+        (
+            guard.in_flight(),
+            guard.snapshot.endpoints.clone(),
+            guard.history_for("https://a.com"),
+        )
+    };
+    assert!(!in_flight);
+    assert_eq!(endpoints, Vec::<UptimeEndpoint>::new());
+    assert_eq!(history, Vec::<u32>::new());
 }
 
 #[test]
