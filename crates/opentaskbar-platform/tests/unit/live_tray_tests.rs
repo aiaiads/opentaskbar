@@ -209,6 +209,7 @@ fn context_menu_messages_follow_legacy_and_v4_protocols() {
     );
 }
 
+#[cfg(not(feature = "store"))]
 #[test]
 fn rapid_start_and_immediate_stop_never_deadlocks() {
     for _ in 0..3 {
@@ -218,6 +219,7 @@ fn rapid_start_and_immediate_stop_never_deadlocks() {
     }
 }
 
+#[cfg(not(feature = "store"))]
 #[test]
 #[ignore = "live interactive Windows desktop diagnostic"]
 fn live_windows_tray_discovery_diagnostic() {
@@ -241,4 +243,30 @@ fn live_windows_tray_discovery_diagnostic() {
     }
     stop();
     assert!(!is_running(), "live_tray spy must stop cleanly");
+}
+
+/// Store builds compile the `Shell_TrayWnd` spy out entirely: the live table is
+/// always empty and this process never registers a `Shell_TrayWnd` class.
+#[cfg(feature = "store")]
+#[test]
+fn store_build_never_registers_a_shell_tray_wnd_class() {
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetClassInfoExW, WNDCLASSEXW};
+
+    assert_eq!(snapshot(), Vec::new());
+    let class = crate::win32_helpers::wide("Shell_TrayWnd");
+    let mut info = WNDCLASSEXW {
+        cbSize: size_of::<WNDCLASSEXW>() as u32,
+        // SAFETY: plain-old-data Win32 struct; zero is a valid bit pattern.
+        ..unsafe { std::mem::zeroed() }
+    };
+    // SAFETY: `class` is NUL-terminated and `info` is a valid out parameter.
+    let registered = unsafe {
+        GetClassInfoExW(
+            GetModuleHandleW(std::ptr::null()),
+            class.as_ptr(),
+            &raw mut info,
+        )
+    };
+    assert_eq!(registered, 0, "store build must not register Shell_TrayWnd");
 }
