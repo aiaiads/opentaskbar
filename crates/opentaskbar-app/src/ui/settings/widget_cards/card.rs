@@ -40,6 +40,13 @@ impl CustomWidgetAction {
         }
     }
 
+    fn button_variant(self) -> ButtonVariant {
+        match self {
+            Self::OpenFolder | Self::Edit => ButtonVariant::Secondary,
+            Self::Remove => ButtonVariant::DangerSubtle,
+        }
+    }
+
     fn error_message(self) -> String {
         match self {
             Self::OpenFolder => loc::t("ErrorWidgetOpenFolder"),
@@ -291,7 +298,7 @@ impl SettingsView {
                     SharedString::from(format!("wapprove-{wid}")),
                     t,
                     loc::t("WidgetApprove"),
-                    true,
+                    ButtonVariant::Primary,
                     cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
                         widgets::custom_widgets::approve(&mut this.settings, wid);
@@ -305,7 +312,7 @@ impl SettingsView {
                     SharedString::from(format!("{suffix}-{wid}")),
                     t,
                     action.label(),
-                    false,
+                    action.button_variant(),
                     cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
                         let succeeded = run_custom_widget_action_with(

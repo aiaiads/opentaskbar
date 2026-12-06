@@ -369,7 +369,7 @@ impl SettingsView {
             .tab_index(0)
             .flex_1()
             .min_w(px(160.0))
-            .h(px(30.0))
+            .h(px(INPUT_HEIGHT))
             .px(px(10.0))
             .rounded(px(4.0))
             .bg(rgba(t.surface_muted))
@@ -565,7 +565,7 @@ impl SettingsView {
             let pick_token = selected_token.clone();
             let brush_trigger = div()
                 .id("btn-open-brush-picker")
-                .h(px(32.0))
+                .h(px(CONTROL_HEIGHT))
                 .px(px(10.0))
                 .rounded(px(4.0))
                 .bg(rgba(t.surface_muted))
@@ -678,7 +678,7 @@ impl SettingsView {
                                 SharedString::from(format!("tok-clear-{name}")),
                                 t,
                                 "×",
-                                false,
+                                ButtonVariant::DangerSubtle,
                                 cx.listener(move |this, _, win, cx| {
                                     let mut map = this
                                         .settings

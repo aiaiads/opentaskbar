@@ -230,7 +230,7 @@ impl SettingsView {
                             "btn-radius-auto",
                             t,
                             loc::t("Automatic"),
-                            false,
+                            ButtonVariant::Secondary,
                             cx.listener(|this, _, _, cx| {
                                 this.settings.dock_corner_radius = None;
                                 this.auto_save(cx);
@@ -790,7 +790,7 @@ impl SettingsView {
                                 "di-bg-color-clear",
                                 t,
                                 "×",
-                                false,
+                                ButtonVariant::DangerSubtle,
                                 cx.listener(|this, _, win, cx| {
                                     this.settings.dynamic_island_background_color = None;
                                     this.settings.dynamic_island_use_theme = true;
@@ -918,7 +918,7 @@ impl SettingsView {
                                 SharedString::from(format!("{id}-color-clear")),
                                 t,
                                 "×",
-                                false,
+                                ButtonVariant::DangerSubtle,
                                 cx.listener(move |this, _, win, cx| {
                                     this.reset_border_picker_color(index, win, cx);
                                 }),

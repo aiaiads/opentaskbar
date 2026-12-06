@@ -489,7 +489,7 @@ impl SettingsView {
                     self.target_row(
                         "AnimGenieEffect",
                         t,
-                        None,
+                        Some("\u{E945}"),
                         loc::t("AnimGenieEffect"),
                         self.bool_switch(
                             "sw-anim-genie",

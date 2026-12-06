@@ -136,13 +136,13 @@ pub fn setting_row_inner(
     if let Some(g) = icon {
         left = left.child(
             div()
-                .size(px(28.0))
+                .size(px(SETTING_ICON_SLOT))
                 .rounded(px(CONTROL_RADIUS))
                 .bg(rgba(theme.accent_soft))
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(icon_glyph(g, 13.0, theme.accent)),
+                .child(icon_glyph(g, SETTING_ICON_GLYPH, theme.accent)),
         );
     }
 
@@ -168,6 +168,7 @@ pub fn setting_row_inner(
             div()
                 .w_full()
                 .min_w_0()
+                .max_w(px(SETTING_DESCRIPTION_MAX_WIDTH))
                 .text_size(px(fonts::scaled_size(11.0)))
                 .text_color(rgba(theme.text_secondary))
                 .child(desc),
@@ -238,14 +239,14 @@ pub fn setting_row_stack_inner(
     if let Some(g) = icon {
         header = header.child(
             div()
-                .size(px(28.0))
+                .size(px(SETTING_ICON_SLOT))
                 .rounded(px(CONTROL_RADIUS))
                 .bg(rgba(theme.accent_soft))
                 .flex_shrink_0()
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(icon_glyph(g, 13.0, theme.accent)),
+                .child(icon_glyph(g, SETTING_ICON_GLYPH, theme.accent)),
         );
     }
 
@@ -271,6 +272,7 @@ pub fn setting_row_stack_inner(
             div()
                 .w_full()
                 .min_w_0()
+                .max_w(px(SETTING_DESCRIPTION_MAX_WIDTH))
                 .text_size(px(fonts::scaled_size(11.0)))
                 .text_color(rgba(theme.text_secondary))
                 .child(desc),
