@@ -1476,14 +1476,30 @@ impl WidgetRuntime {
     }
 
     /// Width before monitor-dependent overflow compaction.
+    ///
+    /// Widgets with a dedicated semantic compact base width (`weather`, `prayer`,
+    /// `netspeed`, `storage`) already return their compact layout width from
+    /// [`Self::widget_width_dips_with_settings`] when `WidgetDensityMode::Compact`
+    /// is active; applying the `0.82` density multiplier a second time would
+    /// double-compact them below their designed compact layout widths.
     pub fn widget_width_dips_for_density(
         &self,
         id: &str,
         settings: &DockSettings,
         density: f32,
     ) -> f32 {
-        let width = self.widget_width_dips_with_settings(id, settings) * density;
-        if canonical_widget_id(id) == "stopwatch" {
+        let canonical = canonical_widget_id(id);
+        let has_semantic_compact_width =
+            matches!(canonical, "weather" | "prayer" | "netspeed" | "storage")
+                && opentaskbar_core::settings::resolve_widget_density(settings, canonical)
+                    == WidgetDensityMode::Compact;
+        let effective_density = if has_semantic_compact_width && density < 1.0 {
+            1.0
+        } else {
+            density
+        };
+        let width = self.widget_width_dips_with_settings(id, settings) * effective_density;
+        if canonical == "stopwatch" {
             width.max(STOPWATCH_MIN_WIDTH_DIPS)
         } else {
             width

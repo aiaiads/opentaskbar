@@ -1265,6 +1265,33 @@ fn widget_width_applies_density_without_preview_floor() {
 }
 
 #[test]
+fn semantic_compact_widgets_do_not_double_compact_under_compact_density() {
+    let runtime = WidgetRuntime::default();
+    let mut settings = DockSettings::default();
+    settings.global_widget_density = WidgetDensityMode::Compact;
+
+    for (id, expected) in [
+        ("weather", 152.0_f32),
+        ("prayer", 90.0_f32),
+        ("netspeed", 96.0_f32),
+    ] {
+        let density = opentaskbar_core::settings::widget_density_for(&settings, id);
+        let width = runtime.widget_width_dips_for_density(id, &settings, density);
+        assert!(
+            (width - expected).abs() < 0.001,
+            "{id} should keep semantic compact width {expected}, got {width}"
+        );
+    }
+
+    // Storage returns its semantic compact width without multiplying by 0.82 again.
+    let storage_base = runtime.widget_width_dips_with_settings("storage", &settings);
+    let storage_density = opentaskbar_core::settings::widget_density_for(&settings, "storage");
+    let storage_width =
+        runtime.widget_width_dips_for_density("storage", &settings, storage_density);
+    assert!((storage_width - storage_base).abs() < 0.001);
+}
+
+#[test]
 fn island_detail_spec_covers_builtin_catalog_widgets_with_localized_titles() {
     let mut runtime = WidgetRuntime::default();
     let settings = DockSettings::default();
