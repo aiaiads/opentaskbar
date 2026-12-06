@@ -63,8 +63,8 @@ pub fn progress_ring(
     .flex_shrink_0()
 }
 
-/// `Brand.xaml` provider ids, in the order the lazy logo cache is indexed by.
-const BRAND_LOGO_IDS: [&str; 9] = [
+/// Brand vector widget ids, in the order the lazy logo cache is indexed by.
+const BRAND_LOGO_IDS: [&str; 16] = [
     "aiusage_claude",
     "aiusage_codex",
     "aiusage_opencode",
@@ -74,6 +74,13 @@ const BRAND_LOGO_IDS: [&str; 9] = [
     "aiusage_kimi",
     "aiusage_openrouter",
     "aiusage_cursor",
+    "dev_resend",
+    "dev_linear",
+    "dev_supabase",
+    "dev_github_notifications",
+    "dev_github_activity",
+    "dev_github_overview",
+    "dev_leetcode",
 ];
 
 /// One parsed provider silhouette in its own (screen-independent) path units.
@@ -86,8 +93,8 @@ struct BrandLogo {
     height: f32,
 }
 
-static BRAND_LOGO_CACHE: [std::sync::OnceLock<Option<std::sync::Arc<BrandLogo>>>; 9] =
-    [const { std::sync::OnceLock::new() }; 9];
+static BRAND_LOGO_CACHE: [std::sync::OnceLock<Option<std::sync::Arc<BrandLogo>>>; 16] =
+    [const { std::sync::OnceLock::new() }; 16];
 
 /// Parses `Design/Icons/Brand.xaml` geometry once per provider. `None` when the released
 /// catalog has no vector for the id, so the badge falls back to its monogram.
@@ -268,6 +275,11 @@ pub fn ai_brand_badge_sized(
         "aiusage_ollama" => "Ol",
         "aiusage_kimi" => "Ki",
         "aiusage_openrouter" => "OR",
+        "dev_resend" => "R",
+        "dev_linear" => "Ln",
+        "dev_supabase" => "SB",
+        "dev_github_notifications" | "dev_github_activity" | "dev_github_overview" => "GH",
+        "dev_leetcode" => "LC",
         _ => "AI",
     };
     let tint = if !is_dark && brand_color == (0xf3, 0xf4, 0xf6) {
@@ -543,11 +555,20 @@ mod widget_card_icon_tests {
     fn every_provider_logo_parses_with_distinct_readable_geometry() {
         use std::collections::HashSet;
 
+        let shared_github = |id: &str| matches!(id, "dev_github_activity" | "dev_github_overview");
         let mut paths = HashSet::new();
         for id in BRAND_LOGO_IDS {
             let data = crate::design::brand_paths::brand_path_data(id)
                 .unwrap_or_else(|| panic!("missing brand path for `{id}`"));
-            assert!(paths.insert(data), "duplicate brand path for `{id}`");
+            if shared_github(id) {
+                assert_eq!(
+                    Some(data),
+                    crate::design::brand_paths::brand_path_data("dev_github_notifications"),
+                    "GitHub widget `{id}` should share the GitHub brand path"
+                );
+            } else {
+                assert!(paths.insert(data), "duplicate brand path for `{id}`");
+            }
             let logo = brand_logo(id).unwrap_or_else(|| panic!("failed to parse `{id}`"));
             assert!(
                 logo.width.is_finite()
@@ -560,7 +581,13 @@ mod widget_card_icon_tests {
             );
             assert!(!logo.ops.is_empty(), "provider `{id}` has no draw ops");
         }
-        assert_eq!(paths.len(), BRAND_LOGO_IDS.len());
+        assert_eq!(
+            paths.len(),
+            BRAND_LOGO_IDS
+                .iter()
+                .filter(|id| !shared_github(id))
+                .count()
+        );
     }
 
     #[test]
