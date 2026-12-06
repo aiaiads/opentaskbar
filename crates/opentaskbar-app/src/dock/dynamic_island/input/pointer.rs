@@ -693,8 +693,11 @@ impl DynamicIslandWindow {
             widgets::DirectClickOutcome::OpenFlyout => {
                 self.open_flyout_for(&wid);
             }
-            widgets::DirectClickOutcome::OpenNetworkFlyout => {
-                self.open_flyout_for("quicknetwork");
+            widgets::DirectClickOutcome::OpenNetworkFlyout(focus) => {
+                self.open_flyout_for(match focus {
+                    widgets::NetworkPickerFocus::Wifi => "quicknetworkwifi",
+                    widgets::NetworkPickerFocus::Bluetooth => "quicknetworkbt",
+                });
             }
         }
     }

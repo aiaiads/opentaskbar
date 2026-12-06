@@ -586,9 +586,9 @@ pub fn move_widget_in_order(
     Some(out)
 }
 
-/// Quick Settings chip has four equal hover/click zones: three toggles plus the
-/// Control Center chevron (`3`).
-pub const QUICK_SETTINGS_ZONES: u8 = 4;
+/// Quick Settings chip has six hover/click zones: Wi-Fi toggle, Wi-Fi picker,
+/// Bluetooth toggle, Bluetooth picker, Night light, and the full-flyout chevron.
+pub const QUICK_SETTINGS_ZONES: u8 = 6;
 
 pub fn quick_settings_zone(rel_x: f32, width: f32) -> u8 {
     let w = if width.is_finite() && width > 1.0 {
@@ -601,7 +601,28 @@ pub fn quick_settings_zone(rel_x: f32, width: f32) -> u8 {
     } else {
         0.0
     };
-    ((x / (w / f32::from(QUICK_SETTINGS_ZONES))).floor() as u8).min(QUICK_SETTINGS_ZONES - 1)
+    let gap = 4.0_f32;
+    let icon_w = 28.0_f32;
+    let chevron_w = 18.0_f32;
+    let pair_w = icon_w + chevron_w + 2.0;
+    let group_w = pair_w * 2.0 + gap * 2.0;
+    let night_w = 26.0_f32;
+    let up_w = 20.0_f32;
+    let total = group_w + gap + night_w + gap + up_w;
+    let start = ((w - total) * 0.5).max(4.0);
+    if x < start + icon_w {
+        0
+    } else if x < start + pair_w {
+        1
+    } else if x < start + pair_w + gap + icon_w {
+        2
+    } else if x < start + group_w {
+        3
+    } else if x < start + group_w + gap + night_w {
+        4
+    } else {
+        5
+    }
 }
 
 // ---------------------------------------------------------------------------

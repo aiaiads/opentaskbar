@@ -1412,6 +1412,21 @@ impl SettingsView {
                         .into_any_element()
                 };
                 let group_bg = if is_dark { 0xffffff12 } else { 0x00000008 };
+                let chevron = |glyph: &'static str| {
+                    div()
+                        .w(px(18.0))
+                        .h(px(26.0))
+                        .rounded(px(7.0))
+                        .bg(rgba(group_bg))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            txt(9.0, fg, glyph.to_owned())
+                                .font_family(crate::design::icons::icon_font_family()),
+                        )
+                        .into_any_element()
+                };
                 let group = div()
                     .flex()
                     .items_center()
@@ -1421,22 +1436,15 @@ impl SettingsView {
                     .px(px(2.0))
                     .py(px(2.0))
                     .child(pill(0))
+                    .child(chevron("\u{E76C}"))
                     .child(pill(1))
-                    .child(
-                        div()
-                            .size(px(20.0))
-                            .h(px(26.0))
-                            .rounded(px(7.0))
-                            .bg(rgba(group_bg))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(
-                                txt(9.5, fg, "\u{E70E}".to_owned())
-                                    .font_family(crate::design::icons::icon_font_family()),
-                            ),
-                    );
-                chip(hrow(5.0).child(group).child(pill(2)))
+                    .child(chevron("\u{E76C}"));
+                chip(
+                    hrow(4.0)
+                        .child(group)
+                        .child(pill(2))
+                        .child(chevron("\u{E70E}")),
+                )
             }
             WidgetChipSpec::Keyboard { code } => chip(
                 div()

@@ -2809,16 +2809,19 @@ impl DcompEngine {
                 }
                 WidgetChipSpec::QuickSettings { pills } => {
                     draw_card(border_rgb)?;
-                    // Wi-Fi and Bluetooth share one inset group; the attached chevron opens
-                    // the dedicated network picker. Night light stays a separate circular pill.
+                    // Each radio has its own icon button and a right-chevron picker button.
+                    // A separate up-chevron at the far right opens the full widget flyout.
                     let gap = 4.0_f32;
-                    let button_w = 22.0_f32;
-                    let night_w = 28.0_f32;
-                    let group_w = (width_dips * 0.58).clamp(40.0, (width_dips - 52.0).max(40.0));
-                    let total = group_w + button_w + gap + night_w;
+                    let icon_w = 28.0_f32;
+                    let chevron_w = 18.0_f32;
+                    let pair_gap = 2.0_f32;
+                    let pair_w = icon_w + chevron_w + pair_gap;
+                    let night_w = 26.0_f32;
+                    let up_w = 20.0_f32;
+                    let group_w = pair_w * 2.0 + gap * 2.0;
+                    let total = group_w + gap + night_w + gap + up_w;
                     let start_x = ((width_dips - total) * 0.5).max(4.0);
                     let group_right = start_x + group_w;
-                    let button_right = group_right + button_w;
                     let sz = 28.0_f32.min(height_dips - 8.0);
                     let side = sz * 0.5;
                     let group_rect = rect(
@@ -2833,7 +2836,7 @@ impl DcompEngine {
                         radiusY: 9.0,
                     };
                     dc.FillRoundedRectangle(&group_rr, &surf_sel_b);
-                    let divider = start_x + group_w * 0.5;
+                    let divider = start_x + pair_w + gap * 0.5;
                     let divider_col = if is_dark {
                         color_rgba(0xff, 0xff, 0xff, 0.10)
                     } else {
@@ -2855,8 +2858,13 @@ impl DcompEngine {
                     );
 
                     for i in 0..2usize {
-                        let center = start_x + group_w * if i == 0 { 0.25 } else { 0.75 };
-                        let hov = active_sub == Some(i as u8);
+                        let center = start_x
+                            + if i == 0 {
+                                icon_w * 0.5
+                            } else {
+                                pair_w + gap + icon_w * 0.5
+                            };
+                        let hov = active_sub == Some(if i == 0 { 0 } else { 2 });
                         let active = pills.get(i).is_some_and(|(_, active)| *active);
                         let icon_color = if active {
                             if is_dark {
@@ -2977,45 +2985,63 @@ impl DcompEngine {
                         )?;
                     }
 
-                    let button_rect = rect(
-                        group_right,
-                        cy - side - 2.0,
-                        button_right,
-                        cy + side + 2.0,
-                    );
-                    let button_hov = active_sub == Some(3);
-                    let button_rr = D2D1_ROUNDED_RECT {
-                        rect: button_rect,
-                        radiusX: 9.0,
-                        radiusY: 9.0,
-                    };
-                    if button_hov {
-                        let hb = dc.CreateSolidColorBrush(
-                            &if is_dark {
-                                color_rgba(0xff, 0xff, 0xff, 0.14)
-                            } else {
-                                color_rgba(0x00, 0x00, 0x00, 0.09)
-                            },
-                            None,
-                        )?;
-                        dc.FillRoundedRectangle(&button_rr, &hb);
-                    } else {
-                        dc.FillRoundedRectangle(&button_rr, &surf_sel_b);
-                    }
-                    draw_glyph(
-                        "\u{E70E}",
-                        button_rect,
-                        9.5,
-                        if button_hov {
-                            pal.text_primary
+                    let draw_picker = |center_x: f32,
+                                       width: f32,
+                                       glyph: &str,
+                                       hovered: bool|
+                     -> windows::core::Result<()> {
+                        let r = rect(
+                            center_x - width * 0.5,
+                            cy - side - 2.0,
+                            center_x + width * 0.5,
+                            cy + side + 2.0,
+                        );
+                        let rr = D2D1_ROUNDED_RECT {
+                            rect: r,
+                            radiusX: 7.0,
+                            radiusY: 7.0,
+                        };
+                        if hovered {
+                            let hb = dc.CreateSolidColorBrush(
+                                &if is_dark {
+                                    color_rgba(0xff, 0xff, 0xff, 0.14)
+                                } else {
+                                    color_rgba(0x00, 0x00, 0x00, 0.09)
+                                },
+                                None,
+                            )?;
+                            dc.FillRoundedRectangle(&rr, &hb);
                         } else {
-                            pal.text_secondary
-                        },
-                        0.92,
+                            dc.FillRoundedRectangle(&rr, &surf_sel_b);
+                        }
+                        draw_glyph(
+                            glyph,
+                            r,
+                            9.5,
+                            if hovered {
+                                pal.text_primary
+                            } else {
+                                pal.text_secondary
+                            },
+                            0.92,
+                        )?;
+                        Ok(())
+                    };
+                    draw_picker(
+                        start_x + icon_w + pair_gap + chevron_w * 0.5,
+                        chevron_w,
+                        "\u{E76C}",
+                        active_sub == Some(1),
+                    )?;
+                    draw_picker(
+                        start_x + pair_w + gap + icon_w + pair_gap + chevron_w * 0.5,
+                        chevron_w,
+                        "\u{E76C}",
+                        active_sub == Some(3),
                     )?;
 
-                    let night_center = button_right + gap + night_w * 0.5;
-                    let hov = active_sub == Some(2);
+                    let night_center = group_right + gap + night_w * 0.5;
+                    let hov = active_sub == Some(4);
                     let active = pills.get(2).is_some_and(|(_, active)| *active);
                     let r = night_w * 0.5;
                     let ell = D2D1_ELLIPSE {
@@ -3109,6 +3135,15 @@ impl DcompEngine {
                     } else {
                         dc.DrawGeometry(&path, &ib, 1.55, Some(&stroke));
                     }
+
+                    let night_right = group_right + gap + night_w;
+                    let up_center = night_right + gap + up_w * 0.5;
+                    draw_picker(
+                        up_center,
+                        up_w,
+                        "\u{E70E}",
+                        active_sub == Some(5),
+                    )?;
                 }
                 WidgetChipSpec::Prayer {
                     available,

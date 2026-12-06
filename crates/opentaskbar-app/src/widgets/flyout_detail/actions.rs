@@ -107,68 +107,75 @@ fn start_quick_wifi_connect(ssid: String, update: flyout::LiveUpdateHandle) {
 }
 
 impl WidgetRuntime {
-    fn build_quick_network_spec(&self, is_dark: bool) -> FlyoutSpec {
+    fn build_quick_network_spec(&self, is_dark: bool, focus: NetworkPickerFocus) -> FlyoutSpec {
         let pal = design::palette(is_dark);
         let state = quick_network_snapshot()
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let on_off = |on: bool| loc::t(if on { "QuickOn" } else { "QuickOff" });
+        let wifi_focus = focus == NetworkPickerFocus::Wifi;
+        let toggle = if wifi_focus {
+            (
+                1,
+                0xE701,
+                loc::t("WiFi"),
+                on_off(self.wifi_on),
+                self.wifi_on,
+            )
+        } else {
+            (
+                2,
+                0xE702,
+                loc::t("Bluetooth"),
+                on_off(self.bluetooth_on),
+                self.bluetooth_on,
+            )
+        };
         let mut blocks = vec![
-            FlyoutBlock::IconToggleGrid(vec![
-                (
-                    1,
-                    0xE701,
-                    loc::t("WiFi"),
-                    on_off(self.wifi_on),
-                    self.wifi_on,
-                ),
-                (
-                    2,
-                    0xE702,
-                    loc::t("Bluetooth"),
-                    on_off(self.bluetooth_on),
-                    self.bluetooth_on,
-                ),
-            ]),
+            FlyoutBlock::IconToggleGrid(vec![toggle]),
             FlyoutBlock::Separator,
-            FlyoutBlock::StatRow {
+        ];
+        if wifi_focus {
+            blocks.push(FlyoutBlock::StatRow {
                 label: loc::t("QuickAvailableNetworks"),
                 value: String::new(),
-            },
-        ];
-        if state.loading {
-            blocks.push(FlyoutBlock::Note(loc::t("QuickLoading")));
-        } else if state.wifi.is_empty() {
-            blocks.push(FlyoutBlock::Note(loc::t("QuickUnavailable")));
-        } else {
-            for (index, network) in state.wifi.iter().enumerate() {
-                blocks.push(FlyoutBlock::GlyphActionRow {
-                    id: 100 + index as u32,
-                    glyph: 0xE701,
-                    glyph_color: pal.accent,
-                    title: network.ssid.clone(),
-                    subtitle: None,
-                    badge: Some(format!("{}/5", network.signal_bars)),
-                });
+            });
+            if state.loading {
+                blocks.push(FlyoutBlock::Note(loc::t("QuickLoading")));
+            } else if state.wifi.is_empty() {
+                blocks.push(FlyoutBlock::Note(loc::t("QuickUnavailable")));
+            } else {
+                for (index, network) in state.wifi.iter().enumerate() {
+                    blocks.push(FlyoutBlock::GlyphActionRow {
+                        id: 100 + index as u32,
+                        glyph: 0xE701,
+                        glyph_color: pal.accent,
+                        title: network.ssid.clone(),
+                        subtitle: None,
+                        badge: Some(format!("{}/5", network.signal_bars)),
+                    });
+                }
             }
-        }
-        blocks.push(FlyoutBlock::Separator);
-        blocks.push(FlyoutBlock::StatRow {
-            label: loc::t("BluetoothDevices"),
-            value: String::new(),
-        });
-        if state.bluetooth.is_empty() {
-            blocks.push(FlyoutBlock::Note(loc::t("BluetoothNoDevices")));
         } else {
-            for (index, peer) in state.bluetooth.iter().enumerate() {
-                blocks.push(FlyoutBlock::GlyphActionRow {
-                    id: 200 + index as u32,
-                    glyph: 0xE702,
-                    glyph_color: pal.text_secondary,
-                    title: peer.name.clone(),
-                    subtitle: None,
-                    badge: Some(loc::t("BluetoothPaired")),
-                });
+            blocks.push(FlyoutBlock::StatRow {
+                label: loc::t("BluetoothDevices"),
+                value: String::new(),
+            });
+            if state.loading {
+                blocks.push(FlyoutBlock::Note(loc::t("QuickLoading")));
+            } else if state.bluetooth.is_empty() {
+                blocks.push(FlyoutBlock::Note(loc::t("BluetoothNoDevices")));
+            } else {
+                for (index, peer) in state.bluetooth.iter().enumerate() {
+                    blocks.push(FlyoutBlock::GlyphActionRow {
+                        id: 200 + index as u32,
+                        glyph: 0xE702,
+                        glyph_color: pal.text_secondary,
+                        title: peer.name.clone(),
+                        subtitle: None,
+                        badge: Some(loc::t("BluetoothPaired")),
+                    });
+                }
             }
         }
         if let Some(message) = &state.message {
@@ -182,7 +189,11 @@ impl WidgetRuntime {
         )]));
         FlyoutSpec {
             atmosphere: None,
-            title: loc::t("DynamicIslandShortNetwork"),
+            title: if wifi_focus {
+                loc::t("WiFi")
+            } else {
+                loc::t("Bluetooth")
+            },
             subtitle: None,
             width_dips: 320.0,
             blocks,
@@ -262,7 +273,7 @@ impl WidgetRuntime {
         settings: &mut DockSettings,
     ) -> bool {
         // Media is flyout-free unless its opt-in player flyout is enabled.
-        let has_flyout = id == "quicknetwork"
+        let has_flyout = matches!(id, "quicknetwork" | "quicknetworkwifi" | "quicknetworkbt")
             || widget_has_flyout(id)
             || (id == "media" && media_player_flyout_enabled(settings));
         if !has_flyout {
@@ -2510,20 +2521,25 @@ impl WidgetRuntime {
                 });
                 return Self::flyout_settings_changed("media", settings_changed);
             }
-            "quicknetwork" => {
+            "quicknetwork" | "quicknetworkwifi" | "quicknetworkbt" => {
+                let focus = if id == "quicknetworkbt" {
+                    NetworkPickerFocus::Bluetooth
+                } else {
+                    NetworkPickerFocus::Wifi
+                };
                 let update = flyout::LiveUpdateHandle::new();
                 flyout::set_next_live_update_handle(Some(update.clone()));
                 start_quick_network_scan(update.clone());
-                let init = self.build_quick_network_spec(is_dark);
+                let init = self.build_quick_network_spec(is_dark, focus);
                 let connect_update = update.clone();
-                show_live!("quicknetwork", init, |ev| match ev {
+                show_live!(id, init, |ev| match ev {
                     LiveEvent::Click(1) => {
                         self.toggle_radio("wifi");
-                        LiveOutcome::Update(self.build_quick_network_spec(is_dark))
+                        LiveOutcome::Update(self.build_quick_network_spec(is_dark, focus))
                     }
                     LiveEvent::Click(2) => {
                         self.toggle_radio("bluetooth");
-                        LiveOutcome::Update(self.build_quick_network_spec(is_dark))
+                        LiveOutcome::Update(self.build_quick_network_spec(is_dark, focus))
                     }
                     LiveEvent::Click(id @ 100..=199) => {
                         let ssid = quick_network_snapshot()
@@ -2535,7 +2551,7 @@ impl WidgetRuntime {
                         if let Some(ssid) = ssid {
                             start_quick_wifi_connect(ssid, connect_update.clone());
                         }
-                        LiveOutcome::Update(self.build_quick_network_spec(is_dark))
+                        LiveOutcome::Update(self.build_quick_network_spec(is_dark, focus))
                     }
                     LiveEvent::Click(200..=299) => {
                         pins::launch("ms-settings:bluetooth".to_owned());
@@ -2546,7 +2562,7 @@ impl WidgetRuntime {
                         LiveOutcome::Close
                     }
                     LiveEvent::Update => {
-                        LiveOutcome::Update(self.build_quick_network_spec(is_dark))
+                        LiveOutcome::Update(self.build_quick_network_spec(is_dark, focus))
                     }
                     _ => LiveOutcome::Close,
                 });

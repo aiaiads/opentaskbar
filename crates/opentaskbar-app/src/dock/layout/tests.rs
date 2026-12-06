@@ -2233,12 +2233,15 @@ fn widget_order_is_canonical_and_case_insensitive() {
 
 #[test]
 fn quick_settings_has_four_equal_zones_with_the_chevron_last() {
-    assert_eq!(quick_settings_zone(0.0, 120.0), 0);
-    assert_eq!(quick_settings_zone(31.0, 120.0), 1);
-    assert_eq!(quick_settings_zone(61.0, 120.0), 2);
-    assert_eq!(quick_settings_zone(91.0, 120.0), 3);
-    assert_eq!(quick_settings_zone(500.0, 120.0), 3);
-    assert_eq!(quick_settings_zone(-5.0, 120.0), 0);
+    assert_eq!(quick_settings_zone(0.0, 180.0), 0);
+    assert_eq!(quick_settings_zone(20.0, 180.0), 0);
+    assert_eq!(quick_settings_zone(45.0, 180.0), 1);
+    assert_eq!(quick_settings_zone(70.0, 180.0), 2);
+    assert_eq!(quick_settings_zone(100.0, 180.0), 3);
+    assert_eq!(quick_settings_zone(125.0, 180.0), 4);
+    assert_eq!(quick_settings_zone(160.0, 180.0), 5);
+    assert_eq!(quick_settings_zone(500.0, 180.0), 5);
+    assert_eq!(quick_settings_zone(-5.0, 180.0), 0);
 }
 
 #[test]

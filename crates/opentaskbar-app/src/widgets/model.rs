@@ -2,6 +2,12 @@
 #![allow(clippy::struct_excessive_bools)]
 use crate::widgets::*;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NetworkPickerFocus {
+    Wifi,
+    Bluetooth,
+}
+
 /// Result of a direct left-click on a dock widget.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DirectClickOutcome {
@@ -9,7 +15,7 @@ pub enum DirectClickOutcome {
     Failed,
     SettingsChanged,
     OpenFlyout,
-    OpenNetworkFlyout,
+    OpenNetworkFlyout(NetworkPickerFocus),
 }
 
 #[derive(Debug, Clone, PartialEq)]

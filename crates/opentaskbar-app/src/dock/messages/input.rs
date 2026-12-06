@@ -1174,13 +1174,16 @@ impl DockState {
                         self.update_visuals();
                     }
                     widgets::DirectClickOutcome::OpenFlyout
-                    | widgets::DirectClickOutcome::OpenNetworkFlyout => {
+                    | widgets::DirectClickOutcome::OpenNetworkFlyout(_) => {
                         crate::ui::flyout::set_next_hover_anchor(None);
-                        let flyout_id = if outcome == widgets::DirectClickOutcome::OpenNetworkFlyout
-                        {
-                            "quicknetwork"
-                        } else {
-                            wid
+                        let flyout_id = match outcome {
+                            widgets::DirectClickOutcome::OpenNetworkFlyout(
+                                widgets::NetworkPickerFocus::Wifi,
+                            ) => "quicknetworkwifi",
+                            widgets::DirectClickOutcome::OpenNetworkFlyout(
+                                widgets::NetworkPickerFocus::Bluetooth,
+                            ) => "quicknetworkbt",
+                            _ => wid,
                         };
                         let changed = self.open_widget_flyout_at(flyout_id, *rc);
                         if changed {
