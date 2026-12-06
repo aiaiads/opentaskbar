@@ -9,10 +9,14 @@ use crate::widgets::*;
 use opentaskbar_platform::quick_network;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// Flyout click ID of the first row in the Keyboard Layout widget flyout.
 const KEYBOARD_ROW_BASE: u32 = 100;
+
+/// Cached Wi-Fi/Bluetooth lists are reused for this long before a silent
+/// background refresh. Reopening the picker inside the window is instant.
+const QUICK_NETWORK_CACHE_TTL: Duration = Duration::from_secs(60);
 
 #[derive(Default)]
 struct QuickNetworkSnapshot {
@@ -22,6 +26,10 @@ struct QuickNetworkSnapshot {
     loading: bool,
     message: Option<String>,
     update: Option<flyout::LiveUpdateHandle>,
+    scanned: bool,
+    refreshed: Option<Instant>,
+    /// Radio state when the cached list was produced; a toggle invalidates it.
+    radios: (bool, bool),
 }
 
 fn quick_network_snapshot() -> &'static Mutex<QuickNetworkSnapshot> {
@@ -31,35 +39,55 @@ fn quick_network_snapshot() -> &'static Mutex<QuickNetworkSnapshot> {
 
 static QUICK_NETWORK_SCANNING: AtomicBool = AtomicBool::new(false);
 
-fn start_quick_network_scan(update: flyout::LiveUpdateHandle) {
-    {
+fn start_quick_network_scan(update: flyout::LiveUpdateHandle, wifi_on: bool, bluetooth_on: bool) {
+    let silent = {
         let mut state = quick_network_snapshot()
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        state.loading = true;
-        state.message = None;
+        let radios_changed = state.radios != (wifi_on, bluetooth_on);
+        let stale = state
+            .refreshed
+            .is_none_or(|at| at.elapsed() >= QUICK_NETWORK_CACHE_TTL);
+        if state.scanned && !radios_changed && !stale {
+            return;
+        }
         state.update = Some(update);
-    }
+        state.message = None;
+        let silent = state.scanned;
+        if !silent {
+            state.loading = true;
+        }
+        silent
+    };
     if QUICK_NETWORK_SCANNING.swap(true, Ordering::SeqCst) {
         return;
     }
     let spawned = std::thread::Builder::new()
         .name("opentaskbar-quick-network".to_owned())
-        .spawn(|| {
+        .spawn(move || {
             let scan = quick_network::scan_wifi();
             let bluetooth = quick_network::bluetooth_peers();
-            let update = {
+            let (update, changed) = {
                 let mut state = quick_network_snapshot()
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
+                let changed = state.wifi != scan.networks
+                    || state.bluetooth != bluetooth
+                    || state.wifi_access_denied
+                        != (scan.access == quick_network::WifiAccess::Denied);
                 state.wifi = scan.networks;
                 state.wifi_access_denied = scan.access == quick_network::WifiAccess::Denied;
                 state.bluetooth = bluetooth;
                 state.loading = false;
-                state.update.take()
+                state.scanned = true;
+                state.refreshed = Some(Instant::now());
+                state.radios = (wifi_on, bluetooth_on);
+                (state.update.take(), changed)
             };
             QUICK_NETWORK_SCANNING.store(false, Ordering::SeqCst);
-            if let Some(update) = update {
+            if let Some(update) = update
+                && (changed || !silent)
+            {
                 update.notify();
             }
         });
@@ -69,11 +97,18 @@ fn start_quick_network_scan(update: flyout::LiveUpdateHandle) {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         state.loading = false;
-        state.message = Some(loc::t("QuickUnavailable"));
+        if !silent {
+            state.message = Some(loc::t("QuickUnavailable"));
+        }
     }
 }
 
-fn start_quick_wifi_connect(ssid: String, update: flyout::LiveUpdateHandle) {
+fn start_quick_wifi_connect(
+    ssid: String,
+    update: flyout::LiveUpdateHandle,
+    wifi_on: bool,
+    bluetooth_on: bool,
+) {
     {
         let mut state = quick_network_snapshot()
             .lock()
@@ -97,6 +132,9 @@ fn start_quick_wifi_connect(ssid: String, update: flyout::LiveUpdateHandle) {
                 state.wifi = scan.networks;
                 state.wifi_access_denied = scan.access == quick_network::WifiAccess::Denied;
                 state.loading = false;
+                state.scanned = true;
+                state.refreshed = Some(Instant::now());
+                state.radios = (wifi_on, bluetooth_on);
                 if !connected {
                     state.message = Some(loc::t("QuickChangeFailed"));
                 }
@@ -2507,7 +2545,7 @@ impl WidgetRuntime {
                 };
                 let update = flyout::LiveUpdateHandle::new();
                 flyout::set_next_live_update_handle(Some(update.clone()));
-                start_quick_network_scan(update.clone());
+                start_quick_network_scan(update.clone(), self.wifi_on, self.bluetooth_on);
                 let init = self.build_quick_network_spec(is_dark, focus);
                 let connect_update = update.clone();
                 show_live!(id, init, |ev| match ev {
@@ -2527,7 +2565,12 @@ impl WidgetRuntime {
                             .get((id - 100) as usize)
                             .map(|network| network.ssid.clone());
                         if let Some(ssid) = ssid {
-                            start_quick_wifi_connect(ssid, connect_update.clone());
+                            start_quick_wifi_connect(
+                                ssid,
+                                connect_update.clone(),
+                                self.wifi_on,
+                                self.bluetooth_on,
+                            );
                         }
                         LiveOutcome::Update(self.build_quick_network_spec(is_dark, focus))
                     }
