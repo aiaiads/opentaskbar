@@ -234,7 +234,6 @@ pub enum SurfaceAtmosphere {
         rgb: (u8, u8, u8),
     },
     Calendar(crate::widgets::telemetry::CalendarMood),
-    Privacy(crate::widgets::telemetry::PrivacyMood),
 }
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]

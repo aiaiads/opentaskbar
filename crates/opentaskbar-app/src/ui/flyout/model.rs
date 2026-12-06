@@ -321,6 +321,7 @@ pub fn live_tick_tag(tag: &str) -> bool {
                 | "githubactivity"
                 | "uptime"
                 | "colorpicker"
+                | "privacy"
         )
 }
 

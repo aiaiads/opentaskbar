@@ -276,7 +276,7 @@
     "SettingDescAgentApprovalBanners": "Mostre banners interativos de aprovação na Dynamic Island.",
     "SettingDescAgentInstallHook": "Instale o script hook local para agentes de codificação.",
     "SettingDescDynamicIslandWidgetToggle": "Atribua ou remova este widget da Dynamic Island.",
-    "SettingDescHotkeyIslandToggle": "Defina um atalho global para mostrar ou ocultar a ilha.",
+    "SettingDescHotkeyIslandToggle": "Defina um atalho global para exibir ou ocultar a Dynamic Island.",
     "SettingDescSettingsBackup": "Exporte ajustes para JSON ou importe um arquivo salvo.",
     "SettingDescResetDefaults": "Restaure todas as configurações do OpenTaskbar ao padrão.",
     "SettingDescVersion": "Versão instalada do aplicativo OpenTaskbar.",
