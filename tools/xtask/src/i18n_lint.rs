@@ -482,14 +482,35 @@ fn check_language_mix(
                     "other.BurnInShiftHelp",
                     "Mueve la barra uno o dos píxeles de vez en cuando para reducir la retención de imágenes estáticas."
                 ) | (
-                    "pt-BR",
-                    "widgets.WidgetGroupsHint",
-                    "Adicione aplicativos a grupos para vê-los aqui"
+                    "es-ES",
+                    "widgets.DynamicIslandUseTheme",
+                    "Usar color del tema"
                 ) | (
-                    "pt-BR",
-                    "widgets.WidgetStacksHint",
-                    "Adicione aplicativos a pilhas para vê-los aqui"
-                )
+                    "es-ES",
+                    "common.SearchSectionThemeSurfaces",
+                    "Superficies del tema"
+                ) | ("es-ES", "themes.ThemeInformation", "Información del tema")
+                    | (
+                        "es-ES",
+                        "themes.ThemeNameInvalid",
+                        "El nombre del tema debe tener entre 1 y 120 caracteres."
+                    )
+                    | ("es-ES", "themes.ThemeSystem", "Tema del sistema")
+                    | (
+                        "es-ES",
+                        "themes.ThemeGalleryHint",
+                        "Apariencias curadas del dock. Aplicar un tema solo cambia el estilo del dock; tus anclajes, widgets y atajos no se tocan."
+                    )
+                    | (
+                        "pt-BR",
+                        "widgets.WidgetGroupsHint",
+                        "Adicione aplicativos a grupos para vê-los aqui"
+                    )
+                    | (
+                        "pt-BR",
+                        "widgets.WidgetStacksHint",
+                        "Adicione aplicativos a pilhas para vê-los aqui"
+                    )
             ) {
                 continue;
             }

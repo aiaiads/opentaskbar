@@ -14,7 +14,6 @@ const LANGS: [&str; 14] = [
     "ru-RU", "tr-TR", "uk-UA", "zh-CN",
 ];
 const EXPECTED_REFERENCE_KEYS: usize = 1134;
-const EXPECTED_RUST_KEYS: usize = 2407;
 
 const REQUIRED: &[&str] = &[
     "HudNumLockOn",
@@ -911,6 +910,13 @@ pub fn run() -> Result<String, Vec<String>> {
         failures.push("Rust en-US catalog is unavailable".to_owned());
         return Err(failures);
     };
+    // The Rust catalog key count is not pinned to a literal: deriving it from
+    // en-US keeps adding a locale key a one-file change, while the key-set
+    // equality checks below still catch drift between languages.
+    let rust_key_count = catalog_paths(rust_en).len();
+    if rust_key_count == 0 {
+        failures.push("Rust en-US catalog is empty".to_owned());
+    }
 
     validate_schema(&root, &reference, &mut failures);
     validate_schema(&root, &rust, &mut failures);
@@ -919,12 +925,6 @@ pub fn run() -> Result<String, Vec<String>> {
         failures.push(format!(
             "Reference en-US has {} keys; expected {EXPECTED_REFERENCE_KEYS}",
             catalog_paths(reference_en).len()
-        ));
-    }
-    if catalog_paths(rust_en).len() != EXPECTED_RUST_KEYS {
-        failures.push(format!(
-            "Rust en-US has {} keys; expected {EXPECTED_RUST_KEYS}",
-            catalog_paths(rust_en).len()
         ));
     }
 
@@ -939,12 +939,6 @@ pub fn run() -> Result<String, Vec<String>> {
             failures.push(format!(
                 "Frozen reference catalog {lang} has {} keys; expected {EXPECTED_REFERENCE_KEYS}",
                 catalog_paths(reference_catalog).len()
-            ));
-        }
-        if catalog_paths(catalog).len() != EXPECTED_RUST_KEYS {
-            failures.push(format!(
-                "Rust catalog {lang} has {} keys; expected {EXPECTED_RUST_KEYS}",
-                catalog_paths(catalog).len()
             ));
         }
         let ref_paths: Vec<String> = catalog_paths(reference_catalog)
@@ -1012,7 +1006,7 @@ pub fn run() -> Result<String, Vec<String>> {
         return Err(failures);
     }
     Ok(format!(
-        "Locale parity OK: {} frozen reference catalogs x {EXPECTED_REFERENCE_KEYS} keys; {} Rust catalogs x {EXPECTED_RUST_KEYS} keys; {} required keys present everywhere; {} high-visibility labels translated.",
+        "Locale parity OK: {} frozen reference catalogs x {EXPECTED_REFERENCE_KEYS} keys; {} Rust catalogs x {rust_key_count} keys; {} required keys present everywhere; {} high-visibility labels translated.",
         LANGS.len(),
         LANGS.len(),
         REQUIRED.len(),

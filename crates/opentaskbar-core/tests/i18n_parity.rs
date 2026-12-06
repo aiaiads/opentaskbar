@@ -23,8 +23,6 @@ const LANGS: &[&str] = &[
     "ru-RU", "tr-TR", "uk-UA", "zh-CN",
 ];
 
-const EXPECTED_KEY_COUNT: usize = 2407;
-
 const C3_NEW_KEYS: &[&str] = &[
     // Window picker and magnification labels.
     "WindowPickerTitle",
@@ -314,11 +312,13 @@ fn fourteen_languages_are_supported() {
 
 #[test]
 fn every_catalog_has_the_same_key_count() {
+    let reference = i18n::key_count(DEFAULT_LANGUAGE);
+    assert!(reference > 0, "{DEFAULT_LANGUAGE} has an empty catalog");
     for tag in LANGS {
         assert_eq!(
             i18n::key_count(tag),
-            EXPECTED_KEY_COUNT,
-            "{tag} key count drifted",
+            reference,
+            "{tag} key count drifted from {DEFAULT_LANGUAGE}",
         );
     }
 }
@@ -326,7 +326,10 @@ fn every_catalog_has_the_same_key_count() {
 #[test]
 fn every_catalog_has_the_identical_key_set() {
     let reference = i18n::keys(DEFAULT_LANGUAGE);
-    assert_eq!(reference.len(), EXPECTED_KEY_COUNT);
+    assert!(
+        !reference.is_empty(),
+        "{DEFAULT_LANGUAGE} has an empty catalog"
+    );
     for tag in LANGS {
         assert_eq!(
             i18n::keys(tag),

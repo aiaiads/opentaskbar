@@ -31,6 +31,24 @@ pub struct BluetoothPeer {
     pub name: String,
 }
 
+/// Result of the WinRT Wi-Fi access request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WifiAccess {
+    /// The app may scan for nearby networks.
+    Allowed,
+    /// Windows location/Wi-Fi access consent is denied, so SSIDs are hidden.
+    Denied,
+    /// No adapter, or the access request could not complete.
+    Unavailable,
+}
+
+/// One Wi-Fi scan together with the access decision that produced it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WifiScan {
+    pub access: WifiAccess,
+    pub networks: Vec<WifiNetwork>,
+}
+
 fn com_ready() -> bool {
     // RPC_E_CHANGED_MODE means another thread already initialized COM differently;
     // the WinRT calls below still work, so treat it as ready.
@@ -65,32 +83,57 @@ fn wait_action(operation: IAsyncAction, timeout: Duration) -> bool {
     operation.GetResults().is_ok()
 }
 
-fn first_wifi_adapter() -> Option<WiFiAdapter> {
-    let access = wait_operation(WiFiAdapter::RequestAccessAsync().ok()?, BLUETOOTH_TIMEOUT)?;
+fn wifi_adapter() -> Result<WiFiAdapter, WifiAccess> {
+    let Some(operation) = WiFiAdapter::RequestAccessAsync().ok() else {
+        return Err(WifiAccess::Unavailable);
+    };
+    let Some(access) = wait_operation(operation, BLUETOOTH_TIMEOUT) else {
+        return Err(WifiAccess::Unavailable);
+    };
     if access != WiFiAccessStatus::Allowed {
-        return None;
+        return Err(WifiAccess::Denied);
     }
-    let adapters = wait_operation(WiFiAdapter::FindAllAdaptersAsync().ok()?, BLUETOOTH_TIMEOUT)?;
-    adapters.GetAt(0).ok()
+    let Some(operation) = WiFiAdapter::FindAllAdaptersAsync().ok() else {
+        return Err(WifiAccess::Unavailable);
+    };
+    let Some(adapters) = wait_operation(operation, BLUETOOTH_TIMEOUT) else {
+        return Err(WifiAccess::Unavailable);
+    };
+    adapters.GetAt(0).map_err(|_| WifiAccess::Unavailable)
 }
 
 /// Scans every available Wi-Fi network once. Hidden/empty SSIDs are ignored.
 #[must_use]
-pub fn wifi_networks() -> Vec<WifiNetwork> {
+pub fn scan_wifi() -> WifiScan {
     if !com_ready() {
-        return Vec::new();
+        return WifiScan {
+            access: WifiAccess::Unavailable,
+            networks: Vec::new(),
+        };
     }
-    let Some(adapter) = first_wifi_adapter() else {
-        return Vec::new();
+    let adapter = match wifi_adapter() {
+        Ok(adapter) => adapter,
+        Err(access) => {
+            return WifiScan {
+                access,
+                networks: Vec::new(),
+            };
+        }
     };
     if let Ok(scan) = adapter.ScanAsync() {
         let _ = wait_action(scan, WIFI_TIMEOUT);
     }
     let Ok(report) = adapter.NetworkReport() else {
-        return Vec::new();
+        return WifiScan {
+            access: WifiAccess::Allowed,
+            networks: Vec::new(),
+        };
     };
     let Ok(networks) = report.AvailableNetworks() else {
-        return Vec::new();
+        return WifiScan {
+            access: WifiAccess::Allowed,
+            networks: Vec::new(),
+        };
     };
     let mut seen = HashSet::new();
     let mut rows = Vec::new();
@@ -110,7 +153,16 @@ pub fn wifi_networks() -> Vec<WifiNetwork> {
             .cmp(&a.signal_bars)
             .then_with(|| a.ssid.to_lowercase().cmp(&b.ssid.to_lowercase()))
     });
-    rows
+    WifiScan {
+        access: WifiAccess::Allowed,
+        networks: rows,
+    }
+}
+
+/// Scans every available Wi-Fi network once, discarding the access status.
+#[must_use]
+pub fn wifi_networks() -> Vec<WifiNetwork> {
+    scan_wifi().networks
 }
 
 /// Attempts to join one visible network. Secured networks have no credential here and
@@ -120,7 +172,7 @@ pub fn connect_wifi(ssid: &str) -> bool {
     if !com_ready() {
         return false;
     }
-    let Some(adapter) = first_wifi_adapter() else {
+    let Some(adapter) = wifi_adapter().ok() else {
         return false;
     };
     if let Ok(scan) = adapter.ScanAsync() {

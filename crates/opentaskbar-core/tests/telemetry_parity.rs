@@ -161,8 +161,19 @@ fn prayer_reminder_templates_keep_their_placeholders_replaceable() {
 
 #[test]
 fn locale_key_counts_stay_at_the_contract_value() {
+    let reference = i18n::key_count(i18n::DEFAULT_LANGUAGE);
+    assert!(
+        reference > 0,
+        "{} has an empty catalog",
+        i18n::DEFAULT_LANGUAGE
+    );
     for tag in LANGS {
-        assert_eq!(i18n::key_count(tag), 2407, "{tag} key count drifted");
+        assert_eq!(
+            i18n::key_count(tag),
+            reference,
+            "{tag} key count drifted from {}",
+            i18n::DEFAULT_LANGUAGE
+        );
     }
 }
 

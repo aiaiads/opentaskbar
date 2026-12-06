@@ -18,6 +18,7 @@ const KEYBOARD_ROW_BASE: u32 = 100;
 struct QuickNetworkSnapshot {
     wifi: Vec<quick_network::WifiNetwork>,
     bluetooth: Vec<quick_network::BluetoothPeer>,
+    wifi_access_denied: bool,
     loading: bool,
     message: Option<String>,
     update: Option<flyout::LiveUpdateHandle>,
@@ -45,13 +46,14 @@ fn start_quick_network_scan(update: flyout::LiveUpdateHandle) {
     let spawned = std::thread::Builder::new()
         .name("opentaskbar-quick-network".to_owned())
         .spawn(|| {
-            let wifi = quick_network::wifi_networks();
+            let scan = quick_network::scan_wifi();
             let bluetooth = quick_network::bluetooth_peers();
             let update = {
                 let mut state = quick_network_snapshot()
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
-                state.wifi = wifi;
+                state.wifi = scan.networks;
+                state.wifi_access_denied = scan.access == quick_network::WifiAccess::Denied;
                 state.bluetooth = bluetooth;
                 state.loading = false;
                 state.update.take()
@@ -87,12 +89,13 @@ fn start_quick_wifi_connect(ssid: String, update: flyout::LiveUpdateHandle) {
             if !connected {
                 pins::launch("ms-settings:network-wifi".to_owned());
             }
-            let wifi = quick_network::wifi_networks();
+            let scan = quick_network::scan_wifi();
             let update = {
                 let mut state = quick_network_snapshot()
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
-                state.wifi = wifi;
+                state.wifi = scan.networks;
+                state.wifi_access_denied = scan.access == quick_network::WifiAccess::Denied;
                 state.loading = false;
                 if !connected {
                     state.message = Some(loc::t("QuickChangeFailed"));
@@ -135,6 +138,7 @@ impl WidgetRuntime {
             FlyoutBlock::IconToggleGrid(vec![toggle]),
             FlyoutBlock::Separator,
         ];
+        let mut location_button = false;
         if wifi_focus {
             blocks.push(FlyoutBlock::StatRow {
                 label: loc::t("QuickAvailableNetworks"),
@@ -143,7 +147,12 @@ impl WidgetRuntime {
             if state.loading {
                 blocks.push(FlyoutBlock::Note(loc::t("QuickLoading")));
             } else if state.wifi.is_empty() {
-                blocks.push(FlyoutBlock::Note(loc::t("QuickUnavailable")));
+                if state.wifi_access_denied {
+                    blocks.push(FlyoutBlock::Note(loc::t("QuickWifiLocationRequired")));
+                    location_button = true;
+                } else {
+                    blocks.push(FlyoutBlock::Note(loc::t("QuickNoNetworks")));
+                }
             } else {
                 for (index, network) in state.wifi.iter().enumerate() {
                     blocks.push(FlyoutBlock::GlyphActionRow {
@@ -182,11 +191,11 @@ impl WidgetRuntime {
             blocks.push(FlyoutBlock::Note(message.clone()));
         }
         drop(state);
-        blocks.push(FlyoutBlock::ButtonBar(vec![(
-            300,
-            loc::t("NetworkSettings"),
-            false,
-        )]));
+        let mut buttons = vec![(300, loc::t("NetworkSettings"), false)];
+        if location_button {
+            buttons.insert(0, (301, loc::t("QuickOpenLocationSettings"), true));
+        }
+        blocks.push(FlyoutBlock::ButtonBar(buttons));
         FlyoutSpec {
             atmosphere: None,
             title: if wifi_focus {
@@ -2559,6 +2568,10 @@ impl WidgetRuntime {
                     }
                     LiveEvent::Click(300) => {
                         pins::launch("ms-settings:network".to_owned());
+                        LiveOutcome::Close
+                    }
+                    LiveEvent::Click(301) => {
+                        pins::launch("ms-settings:privacy-location".to_owned());
                         LiveOutcome::Close
                     }
                     LiveEvent::Update => {
