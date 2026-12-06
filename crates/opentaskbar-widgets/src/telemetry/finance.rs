@@ -370,6 +370,10 @@ pub fn aggregate_total_revenue(
         }
         if let Some(m) = &snap.metrics {
             connected_count += 1;
+            // Without an FX conversion layer, never silently sum non-USD currencies into a USD total.
+            if !m.currency.is_empty() && !m.currency.eq_ignore_ascii_case("USD") {
+                continue;
+            }
             total_net_30d += m.net_30d;
             for (acc, v) in daily_14d.iter_mut().zip(m.daily_14d.iter()) {
                 *acc += *v;
