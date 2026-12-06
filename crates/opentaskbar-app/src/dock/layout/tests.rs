@@ -2435,13 +2435,14 @@ fn tray_group_cell_resolves_between_the_saved_widgets() {
         ["widget:Clock", "tray-group", "widget:Audio"]
     );
 
-    // Without the token the group joins the end of the resolved order.
+    // Without a saved group position, an unlisted widget joins before the tray.
     let cells = vec![
         cell(ContentItem::Widget(0), "widget:Clock", 0.0),
         cell(ContentItem::Tray, TRAY_GROUP_TOKEN, 10.0),
+        cell(ContentItem::Widget(1), "widget:Audio", 20.0),
     ];
     assert_eq!(
         ordered(cells, &["widget:Clock"]),
-        ["widget:Clock", "tray-group"]
+        ["widget:Clock", "widget:Audio", "tray-group"]
     );
 }
