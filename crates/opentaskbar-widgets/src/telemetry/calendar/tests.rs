@@ -338,3 +338,31 @@ fn evaluates_in_meeting_upcoming_soon_later_and_free_states() {
     assert!(free.current.is_none());
     assert_eq!(free.next.as_ref().unwrap().uid, "tomorrow");
 }
+
+#[test]
+fn parse_ics_rejects_malformed_multibyte_dates_without_panicking() {
+    let ics = "\
+BEGIN:VCALENDAR\r\n\
+BEGIN:VEVENT\r\n\
+UID:bad-all-day\r\n\
+SUMMARY:Corrupt all-day\r\n\
+DTSTART;VALUE=DATE:1234\u{4F60}a\r\n\
+END:VEVENT\r\n\
+BEGIN:VEVENT\r\n\
+UID:bad-dt\r\n\
+SUMMARY:Corrupt datetime\r\n\
+DTSTART:abc\u{4F60}deT123456\r\n\
+END:VEVENT\r\n\
+BEGIN:VEVENT\r\n\
+UID:valid-event\r\n\
+SUMMARY:Valid Sync\r\n\
+DTSTART:20261207T140000Z\r\n\
+DTEND:20261207T143000Z\r\n\
+END:VEVENT\r\n\
+END:VCALENDAR\r\n";
+
+    let now = utc(2026, 12, 7, 13, 0, 0);
+    let events = parse_ics_window(ics, now, 0);
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].uid, "valid-event");
+}

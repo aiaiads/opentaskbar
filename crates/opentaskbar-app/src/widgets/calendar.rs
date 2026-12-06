@@ -133,7 +133,18 @@ fn poll_inner(settings: &DockSettings, reloaded: bool, force: bool) {
     }
 }
 
+struct BusyResetGuard;
+
+impl Drop for BusyResetGuard {
+    fn drop(&mut self) {
+        if let Ok(mut feed) = FEED.lock() {
+            feed.busy = false;
+        }
+    }
+}
+
 fn refresh_worker(generation: u64, local_path: &str, etag: Option<&str>) {
+    let _busy_guard = BusyResetGuard;
     let now_unix = telemetry::now_unix_secs();
     let result = telemetry::fetch_calendar_source(local_path, etag, now_unix);
     let handle_to_notify = {
