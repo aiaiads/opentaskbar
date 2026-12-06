@@ -5,6 +5,17 @@
 use crate::ui::components::setting_row;
 use crate::ui::settings::*;
 
+fn ai_auth_probe_or_probe(
+    cache: &HashMap<&'static str, widgets::telemetry::AiAuthProbe>,
+    provider: &str,
+    probe: impl FnOnce(&str) -> widgets::telemetry::AiAuthProbe,
+) -> widgets::telemetry::AiAuthProbe {
+    cache
+        .get(provider)
+        .cloned()
+        .unwrap_or_else(|| probe(provider))
+}
+
 impl SettingsView {
     fn ai_provider_status_label(probe: &widgets::telemetry::AiAuthProbe) -> String {
         if probe.env_override {
@@ -78,11 +89,10 @@ impl SettingsView {
         }
     }
 
-    fn cached_ai_auth_probe(&self, provider: &'static str) -> widgets::telemetry::AiAuthProbe {
-        self.ai_auth_probe_cache
-            .get(provider)
-            .cloned()
-            .unwrap_or_else(|| widgets::telemetry::ai_auth_probe(provider))
+    pub(super) fn cached_ai_auth_probe(&self, provider: &str) -> widgets::telemetry::AiAuthProbe {
+        ai_auth_probe_or_probe(&self.ai_auth_probe_cache, provider, |id| {
+            widgets::telemetry::ai_auth_probe(id)
+        })
     }
 
     /// Invalidates one built-in provider. Unknown ids are ignored so the cache stays
@@ -842,5 +852,54 @@ impl SettingsView {
             );
         }
         rows
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cached_ai_auth_probe_does_not_repeat_credential_discovery() {
+        let expected = widgets::telemetry::AiAuthProbe {
+            source: AiAuthSource::CliFile,
+            cli_installed: true,
+            has_token: true,
+            env_override: false,
+            secret_key: "",
+            env_var_hint: "",
+        };
+        let cache = HashMap::from([("aiusage_codex", expected.clone())]);
+        let mut discovery_called = false;
+
+        let actual = ai_auth_probe_or_probe(&cache, "aiusage_codex", |_| {
+            discovery_called = true;
+            expected.clone()
+        });
+
+        assert_eq!(actual, expected);
+        assert!(!discovery_called);
+    }
+
+    #[test]
+    fn uncached_ai_auth_probe_uses_one_explicit_discovery_call() {
+        let cache = HashMap::new();
+        let expected = widgets::telemetry::AiAuthProbe {
+            source: AiAuthSource::None,
+            cli_installed: false,
+            has_token: false,
+            env_override: false,
+            secret_key: "",
+            env_var_hint: "",
+        };
+        let mut discovery_count = 0;
+
+        let actual = ai_auth_probe_or_probe(&cache, "aiusage_codex", |_| {
+            discovery_count += 1;
+            expected.clone()
+        });
+
+        assert_eq!(actual, expected);
+        assert_eq!(discovery_count, 1);
     }
 }
