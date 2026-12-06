@@ -503,6 +503,8 @@ impl SettingsView {
                                 }),
                             ),
                         ),
+                        self.disabled_hint_state(),
+                        cx,
                     )
                     .into_any_element(),
                     disabled_hint(
@@ -555,6 +557,8 @@ impl SettingsView {
                                 cx,
                             ),
                         ),
+                        self.disabled_hint_state(),
+                        cx,
                     )
                     .into_any_element(),
                     disabled_hint(
@@ -591,6 +595,8 @@ impl SettingsView {
                                 cx,
                             ),
                         ),
+                        self.disabled_hint_state(),
+                        cx,
                     )
                     .into_any_element(),
                     disabled_hint(
@@ -637,6 +643,8 @@ impl SettingsView {
                                 }),
                             ),
                         ),
+                        self.disabled_hint_state(),
+                        cx,
                     )
                     .into_any_element(),
                     self.target_row(

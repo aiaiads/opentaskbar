@@ -833,6 +833,8 @@ pub struct SettingsView {
     pub(crate) widget_tree_open: bool,
     pub(crate) widget_category: &'static str,
     pub focus: FocusHandle,
+    pub(crate) disabled_hint_focus: HashMap<String, FocusHandle>,
+    pub(crate) active_disabled_hint: Option<String>,
     /// Header search field. UTF-16 offsets keep the GPUI platform input handler and the
     /// rendered caret in agreement even for non-ASCII (e.g. Turkish) text.
     pub search_text: String,
@@ -988,6 +990,11 @@ pub struct SettingsView {
     pub selected_display: Option<String>,
     /// Grab offset inside the Dynamic Island preview capsule, preserved across rerenders during drag.
     pub island_drag_grab_offset: Option<(String, f32)>,
+}
+
+pub(crate) struct DisabledHintState<'a> {
+    pub(crate) focus_handles: &'a HashMap<String, FocusHandle>,
+    pub(crate) active_hint: Option<&'a str>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1250,6 +1257,13 @@ mod deep_link_tests {
 }
 
 impl SettingsView {
+    pub(crate) fn disabled_hint_state(&self) -> DisabledHintState<'_> {
+        DisabledHintState {
+            focus_handles: &self.disabled_hint_focus,
+            active_hint: self.active_disabled_hint.as_deref(),
+        }
+    }
+
     /// App animations, Focus Mode and the OS reduced-motion preference in one gate.
     pub(crate) fn settings_motion_reduced(&self) -> bool {
         !crate::dock::layout::effective_decorative_motion_enabled(

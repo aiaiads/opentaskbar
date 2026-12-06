@@ -396,6 +396,8 @@ impl SettingsView {
                         cx,
                     ),
                 ),
+                self.disabled_hint_state(),
+                cx,
             )
             .into_any_element(),
             crate::ui::components::setting_row(
@@ -431,6 +433,8 @@ impl SettingsView {
                         cx,
                     ),
                 ),
+                self.disabled_hint_state(),
+                cx,
             )
             .into_any_element(),
             crate::ui::components::setting_row(
@@ -1108,6 +1112,8 @@ impl SettingsView {
                                 cx,
                             ),
                         ),
+                        self.disabled_hint_state(),
+                        cx,
                     )
                     .into_any_element(),
                     disabled_hint(
@@ -1129,6 +1135,8 @@ impl SettingsView {
                                 cx,
                             ),
                         ),
+                        self.disabled_hint_state(),
+                        cx,
                     )
                     .into_any_element(),
                     disabled_hint(
@@ -1175,6 +1183,8 @@ impl SettingsView {
                                 cx,
                             ),
                         ),
+                        self.disabled_hint_state(),
+                        cx,
                     )
                     .into_any_element(),
                     {
@@ -1224,6 +1234,8 @@ impl SettingsView {
                                     cx,
                                 ),
                             ),
+                            self.disabled_hint_state(),
+                            cx,
                         )
                         .into_any_element()
                     },
@@ -1334,6 +1346,8 @@ impl SettingsView {
                                 cx,
                             ),
                         ),
+                        self.disabled_hint_state(),
+                        cx,
                     )
                     .into_any_element(),
                     setting_row_desc(
@@ -1372,6 +1386,8 @@ impl SettingsView {
                                 cx,
                             ),
                         ),
+                        self.disabled_hint_state(),
+                        cx,
                     )
                     .into_any_element(),
                     setting_row_desc(

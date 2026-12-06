@@ -71,6 +71,37 @@ impl SettingsView {
         sync_from_settings(&settings);
         let focus = cx.focus_handle();
         focus.focus(window);
+        let mut disabled_hint_focus = HashMap::new();
+        let mut hint_ids = Vec::new();
+        for (prefix, count) in [
+            ("hint-displays-", 9),
+            ("hint-island-", 25),
+            ("hint-page-", 8),
+            ("hint-drawer-", 4),
+            ("hint-animations-mag-", 4),
+            ("hint-animations-card-", 8),
+        ] {
+            hint_ids.extend((0..count).map(|index| format!("{prefix}{index}")));
+        }
+        hint_ids.push("hint-animations-1".to_owned());
+        for id in hint_ids {
+            let hint_focus = cx.focus_handle();
+            let focused_id = id.clone();
+            cx.on_focus(&hint_focus, window, move |view, _, cx| {
+                view.active_disabled_hint = Some(focused_id.clone());
+                cx.notify();
+            })
+            .detach();
+            let blurred_id = id.clone();
+            cx.on_blur(&hint_focus, window, move |view, _, cx| {
+                if view.active_disabled_hint.as_deref() == Some(blurred_id.as_str()) {
+                    view.active_disabled_hint = None;
+                    cx.notify();
+                }
+            })
+            .detach();
+            disabled_hint_focus.insert(id, hint_focus);
+        }
         let window_id = window_id_u64(window);
         let _ = set_window_focus_modality(window_id, InputModality::Pointer, cx);
         cx.on_window_closed(move |app| {
@@ -157,6 +188,8 @@ impl SettingsView {
                 SettingsPage::Dock
             },
             focus,
+            disabled_hint_focus,
+            active_disabled_hint: None,
             search_text: String::new(),
             search_selection: 0..0,
             search_focus: cx.focus_handle(),

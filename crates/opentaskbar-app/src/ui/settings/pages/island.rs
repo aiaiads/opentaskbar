@@ -84,6 +84,8 @@ impl SettingsView {
                                 cx,
                             ),
                         ),
+                        self.disabled_hint_state(),
+                        cx,
                     )
                     .into_any_element(),
                     disabled_hint(
@@ -130,6 +132,8 @@ impl SettingsView {
                                 cx,
                             ),
                         ),
+                        self.disabled_hint_state(),
+                        cx,
                     )
                     .into_any_element(),
                     disabled_hint(
@@ -156,6 +160,8 @@ impl SettingsView {
                                 }),
                             ),
                         ),
+                        self.disabled_hint_state(),
+                        cx,
                     )
                     .into_any_element(),
                     disabled_hint(
@@ -211,6 +217,8 @@ impl SettingsView {
                                 end_repeat,
                             ),
                         ),
+                        self.disabled_hint_state(),
+                        cx,
                     )
                     .into_any_element(),
                     disabled_hint(
@@ -243,6 +251,8 @@ impl SettingsView {
                                 }),
                             ),
                         ),
+                        self.disabled_hint_state(),
+                        cx,
                     )
                     .into_any_element(),
                     disabled_hint(
@@ -280,6 +290,8 @@ impl SettingsView {
                                 },
                             ),
                         ),
+                        self.disabled_hint_state(),
+                        cx,
                     )
                     .into_any_element(),
                     disabled_hint(
@@ -306,6 +318,8 @@ impl SettingsView {
                                 }),
                             ),
                         ),
+                        self.disabled_hint_state(),
+                        cx,
                     )
                     .into_any_element(),
                     disabled_hint(
@@ -339,6 +353,8 @@ impl SettingsView {
                                 cx,
                             ),
                         ),
+                        self.disabled_hint_state(),
+                        cx,
                     )
                     .into_any_element(),
                     disabled_hint(
@@ -375,6 +391,8 @@ impl SettingsView {
                                 cx,
                             ),
                         ),
+                        self.disabled_hint_state(),
+                        cx,
                     )
                     .into_any_element(),
                     disabled_hint(
@@ -401,6 +419,8 @@ impl SettingsView {
                                 }),
                             ),
                         ),
+                        self.disabled_hint_state(),
+                        cx,
                     )
                     .into_any_element(),
                     disabled_hint(
@@ -438,6 +458,8 @@ impl SettingsView {
                                 cx,
                             ),
                         ),
+                        self.disabled_hint_state(),
+                        cx,
                     )
                     .into_any_element(),
                     disabled_hint(
@@ -462,6 +484,8 @@ impl SettingsView {
                                 cx,
                             ),
                         ),
+                        self.disabled_hint_state(),
+                        cx,
                     )
                     .into_any_element(),
                     disabled_hint(
@@ -486,6 +510,8 @@ impl SettingsView {
                                 cx,
                             ),
                         ),
+                        self.disabled_hint_state(),
+                        cx,
                     )
                     .into_any_element(),
                 ],
@@ -519,6 +545,8 @@ impl SettingsView {
                                 }),
                             ),
                         ),
+                        self.disabled_hint_state(),
+                        cx,
                     )
                     .into_any_element(),
                     // Windows draws its own square volume OSD; with this ON the island's smooth
@@ -559,6 +587,8 @@ impl SettingsView {
                                 cx,
                             ),
                         ),
+                        self.disabled_hint_state(),
+                        cx,
                     )
                     .into_any_element(),
                     disabled_hint(
@@ -585,6 +615,8 @@ impl SettingsView {
                                 }),
                             ),
                         ),
+                        self.disabled_hint_state(),
+                        cx,
                     )
                     .into_any_element(),
                     disabled_hint(
@@ -611,6 +643,8 @@ impl SettingsView {
                                 }),
                             ),
                         ),
+                        self.disabled_hint_state(),
+                        cx,
                     )
                     .into_any_element(),
                     disabled_hint(
@@ -637,6 +671,8 @@ impl SettingsView {
                                 }),
                             ),
                         ),
+                        self.disabled_hint_state(),
+                        cx,
                     )
                     .into_any_element(),
                     disabled_hint(
@@ -663,6 +699,8 @@ impl SettingsView {
                                 }),
                             ),
                         ),
+                        self.disabled_hint_state(),
+                        cx,
                     )
                     .into_any_element(),
                     disabled_hint(
@@ -689,6 +727,8 @@ impl SettingsView {
                                 }),
                             ),
                         ),
+                        self.disabled_hint_state(),
+                        cx,
                     )
                     .into_any_element(),
                     disabled_hint(
@@ -715,6 +755,8 @@ impl SettingsView {
                                 }),
                             ),
                         ),
+                        self.disabled_hint_state(),
+                        cx,
                     )
                     .into_any_element(),
                     disabled_hint(
@@ -743,6 +785,8 @@ impl SettingsView {
                                 cx,
                             ),
                         ),
+                        self.disabled_hint_state(),
+                        cx,
                     )
                     .into_any_element(),
                     disabled_hint(
@@ -770,6 +814,8 @@ impl SettingsView {
                                 }),
                             ),
                         ),
+                        self.disabled_hint_state(),
+                        cx,
                     )
                     .into_any_element(),
                     disabled_hint(
@@ -816,6 +862,8 @@ impl SettingsView {
                                 cx,
                             ),
                         ),
+                        self.disabled_hint_state(),
+                        cx,
                     )
                     .into_any_element(),
                     disabled_hint(
@@ -856,6 +904,8 @@ impl SettingsView {
                                 }),
                             ),
                         ),
+                        self.disabled_hint_state(),
+                        cx,
                     )
                     .into_any_element(),
                 ],

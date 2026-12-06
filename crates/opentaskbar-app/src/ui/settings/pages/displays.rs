@@ -993,6 +993,8 @@ impl SettingsView {
                         loc::t("DisplayDockScaleDesc"),
                         scale_controls,
                     ),
+                    self.disabled_hint_state(),
+                    cx,
                 )
                 .into_any_element(),
             );
@@ -1068,6 +1070,8 @@ impl SettingsView {
                         loc::t("DisplayIslandEnabledDesc"),
                         island_toggle_controls,
                     ),
+                    self.disabled_hint_state(),
+                    cx,
                 )
                 .into_any_element(),
             );
@@ -1194,6 +1198,8 @@ impl SettingsView {
                         },
                         pos_controls,
                     ),
+                    self.disabled_hint_state(),
+                    cx,
                 )
                 .into_any_element(),
             );
@@ -1271,6 +1277,8 @@ impl SettingsView {
                             &[&loc::t("DynamicIslandEnable")],
                         ),
                         widget_rows,
+                        self.disabled_hint_state(),
+                        cx,
                     )
                     .into_any_element(),
                 );
@@ -1335,6 +1343,8 @@ impl SettingsView {
                                 }),
                             ),
                         ),
+                        self.disabled_hint_state(),
+                        cx,
                     )
                     .into_any_element(),
                     disabled_hint(
@@ -1362,6 +1372,8 @@ impl SettingsView {
                                 }),
                             ),
                         ),
+                        self.disabled_hint_state(),
+                        cx,
                     )
                     .into_any_element(),
                     disabled_hint(
@@ -1394,6 +1406,8 @@ impl SettingsView {
                             loc::t("SecondaryAppsDescription"),
                             secondary_apps_dd,
                         ),
+                        self.disabled_hint_state(),
+                        cx,
                     )
                     .into_any_element(),
                     disabled_hint(
@@ -1438,6 +1452,8 @@ impl SettingsView {
                                 }),
                             ),
                         ),
+                        self.disabled_hint_state(),
+                        cx,
                     )
                     .into_any_element(),
                 ],
@@ -1488,6 +1504,8 @@ impl SettingsView {
                                 }),
                             ),
                         ),
+                        self.disabled_hint_state(),
+                        cx,
                     )
                     .into_any_element(),
                 ],
