@@ -262,6 +262,7 @@ impl WidgetRuntime {
                 value_text,
                 trend_text,
                 trend_positive,
+                active: telemetry::analytics_snapshot_is_active(&snap),
             };
         }
         if let Some(ai) = telemetry::ai_provider_meta(id) {

@@ -1333,6 +1333,7 @@ impl SettingsView {
                 value_text,
                 trend_text,
                 trend_positive,
+                ..
             } => {
                 let trend_col = match trend_positive {
                     Some(true) => crate::design::gpui_rgba(pal.success, 0xff),

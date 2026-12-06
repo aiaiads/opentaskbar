@@ -35,7 +35,12 @@ impl FlyoutState<'_> {
             self.spec.atmosphere,
             Some(SurfaceAtmosphere::Clock(_) | SurfaceAtmosphere::Weather(..))
         );
-        let true_black = clock_or_weather
+        // Analytics headers paint brand ink on a brand wash, so they follow the same
+        // dark-family and true-black rules as the sky widgets.
+        let analytics_header =
+            matches!(self.spec.atmosphere, Some(SurfaceAtmosphere::Analytics(_)));
+        let tune_to_surface = clock_or_weather || analytics_header;
+        let true_black = tune_to_surface
             && design::theme::ThemeManager::get_surface(design::theme::SurfaceKind::Widget)
                 .background
                 == opentaskbar_core::settings::SurfaceBackground::TrueBlack;
@@ -159,8 +164,10 @@ impl FlyoutState<'_> {
             .map(|p| (p, p.palette(is_dark)));
         let header_ink = system_ink.or_else(|| atmosphere.map(|_| SurfaceAtmosphere::ink(is_dark)));
         // Preserve theme-pack text pairs on calendar cells, tiles and forecast rows.
-        let ink = if matches!(spec.atmosphere, Some(SurfaceAtmosphere::Prayer(_)))
-            || (clock_or_weather && !themed)
+        let ink = if matches!(
+            spec.atmosphere,
+            Some(SurfaceAtmosphere::Prayer(_) | SurfaceAtmosphere::Analytics(_))
+        ) || (clock_or_weather && !themed)
         {
             header_ink
         } else {
@@ -228,11 +235,17 @@ impl FlyoutState<'_> {
                 1.0,
             );
 
-            // Header title + optional subtitle.
+            // Header title + optional subtitle. Analytics headers keep the trailing
+            // pocket clear for their bespoke brand motif.
+            let header_text_r = if analytics_header {
+                (wf - pad_f - sf(72.0)).max(pad_f + sf(80.0))
+            } else {
+                wf - pad_f
+            };
             if !spec.title.is_empty() {
                 d2d.draw_text(
                     &spec.title,
-                    d2d_rect(pad_f, pad_f, wf - pad_f, pad_f + sf(22.0)),
+                    d2d_rect(pad_f, pad_f, header_text_r, pad_f + sf(22.0)),
                     sf(14.5),
                     DWRITE_FONT_WEIGHT_SEMI_BOLD,
                     TextAlign::Left,
@@ -267,7 +280,7 @@ impl FlyoutState<'_> {
                 if let Some(sub) = action_label.as_deref().or(spec.subtitle.as_deref()) {
                     d2d.draw_text(
                         sub,
-                        d2d_rect(pad_f, pad_f + sf(23.0), wf - pad_f, pad_f + sf(41.0)),
+                        d2d_rect(pad_f, pad_f + sf(23.0), header_text_r, pad_f + sf(41.0)),
                         sf(11.5),
                         DWRITE_FONT_WEIGHT_NORMAL,
                         TextAlign::Left,
@@ -422,9 +435,13 @@ impl FlyoutState<'_> {
                             d2d_rgba(icon_rgb, 1.0),
                         );
 
+                        // Analytics art painted by the header wash already occupies the
+                        // trailing pocket of this row, so the title never runs under it.
+                        let art_reserve = if analytics_header { sf(56.0) } else { 0.0 };
                         let right_w = if right_value.is_some() { sf(82.0) } else { 0.0 };
                         let text_l = pad_f + well + sf(12.0);
-                        let text_r = (pad_f + content_wf - right_w).max(text_l + sf(40.0));
+                        let text_r =
+                            (pad_f + content_wf - right_w - art_reserve).max(text_l + sf(40.0));
                         let value_l = text_r;
                         let text_r = text_r - hero_motif(d2d, text_r, yf + well * 0.5);
                         if let Some(sub) = subtitle {
@@ -2217,7 +2234,7 @@ unsafe fn paint_atmosphere_header(
     use windows::Win32::Graphics::Direct2D::*;
     use windows_numerics::{Matrix3x2, Vector2};
     let target = d2d.target();
-    let height = 150.0 * dpi;
+    let height = scene.header_band_dips() * dpi;
     let bounds = d2d_rect(0.0, 0.0, width, height);
     // SAFETY: the render target stays bound for the entire paint callback. All fallible
     // layer setup completes before PushLayer and the original transform is restored.
@@ -2266,7 +2283,7 @@ unsafe fn paint_atmosphere_header(
         let layer = target.CreateLayer(None)?;
         let mut params = D2D1_LAYER_PARAMETERS {
             contentBounds: bounds,
-            opacity: if dark { 0.42 } else { 0.26 },
+            opacity: SurfaceAtmosphere::header_wash_alpha(dark),
             maskTransform: Matrix3x2::identity(),
             opacityBrush: std::mem::ManuallyDrop::new(Some(fade.into())),
             ..Default::default()
@@ -2275,15 +2292,15 @@ unsafe fn paint_atmosphere_header(
         target.FillRectangle(&bounds, &wash);
         target.PopLayer();
         std::mem::ManuallyDrop::drop(&mut params.opacityBrush);
-        if matches!(scene, SurfaceAtmosphere::Prayer(_)) {
-            draw_header_motif(
-                d2d,
-                (width - 48.0 * dpi, 48.0 * dpi),
-                2.0 * dpi,
-                scene,
-                sky,
-                dark,
-            )?;
+        // Motif placement per scene: the prayer plate keeps its tall sky art, while an
+        // analytics header carries its bespoke geometric motif in the title-row pocket.
+        let motif = match scene {
+            SurfaceAtmosphere::Prayer(_) => Some(((width - 48.0 * dpi, 48.0 * dpi), 2.0 * dpi)),
+            SurfaceAtmosphere::Analytics(_) => Some(((width - 34.0 * dpi, 34.0 * dpi), 1.5 * dpi)),
+            SurfaceAtmosphere::Clock(_) | SurfaceAtmosphere::Weather(..) => None,
+        };
+        if let Some((at, scale)) = motif {
+            draw_header_motif(d2d, at, scale, scene, sky, dark)?;
         }
         Ok(())
     }

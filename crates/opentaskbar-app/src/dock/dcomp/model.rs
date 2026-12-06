@@ -360,6 +360,8 @@ pub enum WidgetChipSpec {
         value_text: String,
         trend_text: Option<String>,
         trend_positive: Option<bool>,
+        /// Cached visits/clicks exist, so the brand header wash stays lit.
+        active: bool,
     },
     /// Clean borderless icon + two-line helper (Stacks, Groups)
     Simple {
@@ -397,7 +399,7 @@ pub struct ChipCollapse<'a> {
 
 impl WidgetChipSpec {
     pub fn atmosphere(&self) -> Option<crate::dock::dynamic_island::SurfaceAtmosphere> {
-        use crate::dock::dynamic_island::SurfaceAtmosphere;
+        use crate::dock::dynamic_island::{AnalyticsAtmosphereKind, SurfaceAtmosphere};
         match self {
             Self::Clock { sky_time, .. } => Some(SurfaceAtmosphere::Clock(*sky_time)),
             Self::Weather {
@@ -411,6 +413,12 @@ impl WidgetChipSpec {
                 period,
                 ..
             } => period.map(SurfaceAtmosphere::Prayer),
+            Self::Analytics {
+                provider_id,
+                active,
+                ..
+            } => AnalyticsAtmosphereKind::for_provider(provider_id, *active)
+                .map(SurfaceAtmosphere::Analytics),
             _ => None,
         }
     }
@@ -427,7 +435,10 @@ impl WidgetChipSpec {
         self.write_cache_key(out);
         if matches!(
             self,
-            Self::Clock { .. } | Self::Weather { .. } | Self::Prayer { .. }
+            Self::Clock { .. }
+                | Self::Weather { .. }
+                | Self::Prayer { .. }
+                | Self::Analytics { .. }
         ) && let Some(colors) = crate::platform::win32::forced_window_colors()
         {
             let _ = write!(out, "|hc={colors:?}");

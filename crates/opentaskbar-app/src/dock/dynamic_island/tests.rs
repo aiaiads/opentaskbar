@@ -1389,3 +1389,154 @@ fn disconnected_dock_display_falls_back_without_rewriting_the_placement() {
         "DISPLAY3"
     ));
 }
+
+/// Activity flag combinations used by the analytics header tests.
+const ANALYTICS_KINDS: [AnalyticsAtmosphereKind; 6] = [
+    AnalyticsAtmosphereKind::Plausible { live_active: true },
+    AnalyticsAtmosphereKind::Plausible { live_active: false },
+    AnalyticsAtmosphereKind::DataFast { live_active: true },
+    AnalyticsAtmosphereKind::DataFast { live_active: false },
+    AnalyticsAtmosphereKind::Dub { has_clicks: true },
+    AnalyticsAtmosphereKind::Dub { has_clicks: false },
+];
+
+#[test]
+fn analytics_atmosphere_kind_follows_provider_alias_and_cached_activity() {
+    for (alias, live, idle) in [
+        (
+            "dev_plausible",
+            AnalyticsAtmosphereKind::Plausible { live_active: true },
+            AnalyticsAtmosphereKind::Plausible { live_active: false },
+        ),
+        (
+            "DataFast",
+            AnalyticsAtmosphereKind::DataFast { live_active: true },
+            AnalyticsAtmosphereKind::DataFast { live_active: false },
+        ),
+        (
+            "dub",
+            AnalyticsAtmosphereKind::Dub { has_clicks: true },
+            AnalyticsAtmosphereKind::Dub { has_clicks: false },
+        ),
+    ] {
+        assert_eq!(
+            AnalyticsAtmosphereKind::for_provider(alias, true),
+            Some(live)
+        );
+        assert_eq!(
+            AnalyticsAtmosphereKind::for_provider(alias, false),
+            Some(idle)
+        );
+        assert!(live.is_active());
+        assert!(!idle.is_active());
+        assert_eq!(live.glyph(), idle.glyph());
+        assert_ne!(live.accent(true), idle.accent(true));
+    }
+    // Brand glyphs are distinct so each header badge reads as its own product.
+    let glyphs = [
+        AnalyticsAtmosphereKind::Plausible { live_active: true }.glyph(),
+        AnalyticsAtmosphereKind::DataFast { live_active: true }.glyph(),
+        AnalyticsAtmosphereKind::Dub { has_clicks: true }.glyph(),
+    ];
+    assert_ne!(glyphs[0], glyphs[1]);
+    assert_ne!(glyphs[1], glyphs[2]);
+    assert_ne!(glyphs[0], glyphs[2]);
+    // Other widgets never resolve an analytics header.
+    assert_eq!(AnalyticsAtmosphereKind::for_provider("clock", true), None);
+    assert_eq!(
+        AnalyticsAtmosphereKind::for_provider("aiusage_claude", true),
+        None
+    );
+
+    // The snapshot selector reads the cached counts, including a valid zero reading.
+    let live_snapshot = crate::widgets::telemetry::AnalyticsSnapshot {
+        primary_count: Some(8240),
+        ..Default::default()
+    };
+    let idle_snapshot = crate::widgets::telemetry::AnalyticsSnapshot {
+        primary_count: Some(0),
+        ..Default::default()
+    };
+    assert_eq!(
+        AnalyticsAtmosphereKind::for_snapshot("dev_dub", &live_snapshot),
+        Some(AnalyticsAtmosphereKind::Dub { has_clicks: true })
+    );
+    assert_eq!(
+        AnalyticsAtmosphereKind::for_snapshot("dev_dub", &idle_snapshot),
+        Some(AnalyticsAtmosphereKind::Dub { has_clicks: false })
+    );
+}
+
+#[test]
+fn analytics_atmosphere_stays_static_and_state_reactive() {
+    // Brand plates differ per state but never require the animation timer: the header is
+    // drawn once per (state, size, theme) exactly like the prayer sky.
+    assert!(
+        !AtmosphereScene::Prayer {
+            period: crate::widgets::telemetry::PrayerPeriod::Asr
+        }
+        .is_animated()
+    );
+    for kind in ANALYTICS_KINDS {
+        for dark in [true, false] {
+            let pal = SurfaceAtmosphere::Analytics(kind).palette(dark);
+            assert!(!pal.is_monochrome);
+            assert_eq!(pal.accent, kind.accent(dark));
+        }
+    }
+    let live =
+        SurfaceAtmosphere::Analytics(AnalyticsAtmosphereKind::DataFast { live_active: true })
+            .palette(true);
+    let idle =
+        SurfaceAtmosphere::Analytics(AnalyticsAtmosphereKind::DataFast { live_active: false })
+            .palette(true);
+    assert_ne!(live.colors, idle.colors);
+    assert_ne!(live.accent, idle.accent);
+
+    // Analytics headers keep the short title-row band, far below the prayer plate.
+    assert!(
+        SurfaceAtmosphere::Analytics(AnalyticsAtmosphereKind::Dub { has_clicks: true })
+            .header_band_dips()
+            < 100.0
+    );
+    assert_eq!(
+        SurfaceAtmosphere::Prayer(crate::widgets::telemetry::PrayerPeriod::Asr).header_band_dips(),
+        150.0
+    );
+}
+
+#[test]
+fn analytics_headers_meet_wcag_aa_ink_contrast_in_both_themes() {
+    use crate::design::tokens::Rgba;
+    use crate::widgets::media_ambient::composite_over;
+
+    /// sRGB triple as the opaque contrast token used by the design tests.
+    fn opaque((r, g, b): (u8, u8, u8)) -> Rgba {
+        Rgba::from_rgb(r, g, b)
+    }
+
+    for kind in ANALYTICS_KINDS {
+        for dark in [true, false] {
+            let pal = analytics_ambient_palette(kind, dark);
+            // The header layer composites the wash over the flyout surface at exactly
+            // `header_wash_alpha`, so that is the background the header text sits on.
+            let surface = crate::design::palette(dark).surface;
+            let alpha = SurfaceAtmosphere::header_wash_alpha(dark);
+            let ink = opaque(SurfaceAtmosphere::ink(dark));
+            for stop in pal.colors {
+                let effective = composite_over(stop, alpha, surface);
+                let ratio = opaque(effective).contrast_ratio(ink);
+                assert!(
+                    ratio >= 4.5,
+                    "{kind:?} dark={dark} stop={stop:?} header ink contrast {ratio:.2} < 4.5"
+                );
+            }
+            // The tinted badge glyph keeps AA contrast on the flyout surface itself.
+            let accent_ratio = opaque(pal.accent).contrast_ratio(opaque(surface));
+            assert!(
+                accent_ratio >= 4.5,
+                "{kind:?} dark={dark} badge contrast {accent_ratio:.2} < 4.5"
+            );
+        }
+    }
+}

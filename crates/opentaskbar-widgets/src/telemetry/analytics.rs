@@ -286,6 +286,15 @@ pub fn trend_is_positive(pct: Option<f64>) -> Option<bool> {
     }
 }
 
+/// Whether a cached snapshot carries recent visitor/click activity.
+///
+/// Drives the lit versus calm analytics header wash, so it must stay a pure read of
+/// already-cached data: no extra request, worker or timer.
+pub fn analytics_snapshot_is_active(snap: &AnalyticsSnapshot) -> bool {
+    snap.primary_count.is_some_and(|count| count > 0)
+        || snap.daily.iter().any(|point| point.count > 0)
+}
+
 /// RFC 3986 percent-encoding for URL query parameter values (such as Plausible `site_id`).
 pub fn percent_encode_query_value(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
