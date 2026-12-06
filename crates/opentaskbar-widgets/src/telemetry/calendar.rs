@@ -1024,12 +1024,13 @@ fn parse_ics_datetime_value(
     if s.len() == 8 && s.bytes().all(|b| b.is_ascii_digit())
         || value_param.is_some_and(|v| v.eq_ignore_ascii_case("DATE"))
     {
-        if s.len() < 8 {
+        let date_part = s.get(0..8)?;
+        if !date_part.bytes().all(|b| b.is_ascii_digit()) {
             return None;
         }
-        let year: i64 = s[0..4].parse().ok()?;
-        let month: u32 = s[4..6].parse().ok()?;
-        let day: u32 = s[6..8].parse().ok()?;
+        let year: i64 = date_part.get(0..4)?.parse().ok()?;
+        let month: u32 = date_part.get(4..6)?.parse().ok()?;
+        let day: u32 = date_part.get(6..8)?.parse().ok()?;
         if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
             return None;
         }
@@ -1053,15 +1054,20 @@ fn parse_ics_datetime_value(
     }
 
     // YYYYMMDDTHHMMSS[Z]
-    if s.len() < 15 || !s.as_bytes().get(8).is_some_and(|&b| b == b'T' || b == b't') {
+    let dt_part = s.get(0..15)?;
+    let bytes = dt_part.as_bytes();
+    if !(bytes[8] == b'T' || bytes[8] == b't')
+        || !bytes[0..8].iter().all(u8::is_ascii_digit)
+        || !bytes[9..15].iter().all(u8::is_ascii_digit)
+    {
         return None;
     }
-    let year: i64 = s[0..4].parse().ok()?;
-    let month: u32 = s[4..6].parse().ok()?;
-    let day: u32 = s[6..8].parse().ok()?;
-    let hour: u32 = s[9..11].parse().ok()?;
-    let minute: u32 = s[11..13].parse().ok()?;
-    let second: u32 = s[13..15].parse().ok()?;
+    let year: i64 = dt_part.get(0..4)?.parse().ok()?;
+    let month: u32 = dt_part.get(4..6)?.parse().ok()?;
+    let day: u32 = dt_part.get(6..8)?.parse().ok()?;
+    let hour: u32 = dt_part.get(9..11)?.parse().ok()?;
+    let minute: u32 = dt_part.get(11..13)?.parse().ok()?;
+    let second: u32 = dt_part.get(13..15)?.parse().ok()?;
     if !(1..=12).contains(&month)
         || !(1..=31).contains(&day)
         || hour > 23
