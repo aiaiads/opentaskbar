@@ -22,8 +22,8 @@ fn worldclock_catalog_has_at_least_24_unique_cities_and_defaults() {
             "city code {} must be 3 chars",
             city.code
         );
-        assert!(!city.name.is_empty());
-        assert!(!city.windows_tz_id.is_empty());
+        assert_ne!(city.name, "");
+        assert_ne!(city.windows_tz_id, "");
     }
     for default_id in DEFAULT_WORLDCLOCK_CITIES {
         assert!(
@@ -132,4 +132,46 @@ fn world_clock_day_night_and_time_formatting_boundaries() {
     assert_eq!(format_utc_offset(180), "UTC+3");
     assert_eq!(format_utc_offset(-300), "UTC-5");
     assert_eq!(format_utc_offset(330), "UTC+5:30");
+}
+
+#[test]
+fn local_utc_offset_handles_zones_above_utc_plus_12_and_minute_skew() {
+    use windows_sys::Win32::Foundation::SYSTEMTIME;
+
+    let st = |y, m, d, h, min| SYSTEMTIME {
+        wYear: y,
+        wMonth: m,
+        wDayOfWeek: 0,
+        wDay: d,
+        wHour: h,
+        wMinute: min,
+        wSecond: 0,
+        wMilliseconds: 0,
+    };
+
+    // Auckland NZDT (+13:00 = +780m): local next day 01:30 vs UTC 12:30.
+    assert_eq!(
+        utc_offset_minutes_from_system_times(st(2026, 12, 8, 1, 30), st(2026, 12, 7, 12, 30)),
+        780
+    );
+    // Chatham Islands (+12:45 = +765m).
+    assert_eq!(
+        utc_offset_minutes_from_system_times(st(2026, 12, 8, 1, 15), st(2026, 12, 7, 12, 30)),
+        765
+    );
+    // Kiritimati (+14:00 = +840m).
+    assert_eq!(
+        utc_offset_minutes_from_system_times(st(2026, 12, 8, 2, 0), st(2026, 12, 7, 12, 0)),
+        840
+    );
+    // Pago Pago (-11:00 = -660m): local previous day 13:00 vs UTC 00:00.
+    assert_eq!(
+        utc_offset_minutes_from_system_times(st(2026, 12, 6, 13, 0), st(2026, 12, 7, 0, 0)),
+        -660
+    );
+    // 1-minute boundary skew between consecutive GetLocalTime/GetSystemTime calls rounds cleanly.
+    assert_eq!(
+        utc_offset_minutes_from_system_times(st(2026, 12, 8, 1, 29), st(2026, 12, 7, 12, 30)),
+        780
+    );
 }
