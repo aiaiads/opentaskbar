@@ -25,7 +25,7 @@ test = false
 workspace = true
 
 [features]
-store = ["opentaskbar-platform/store", "opentaskbar-shell/store"]
+store = ["opentaskbar-platform/store", "opentaskbar-shell/store", "opentaskbar-widgets/store"]
 
 [dependencies]
 gpui.workspace = true

@@ -5,7 +5,7 @@
 // Legacy lint debt in this module; new code must satisfy the workspace lints.
 #![allow(clippy::map_unwrap_or)]
 use crate::dock::dcomp::*;
-use crate::dock::dynamic_island::SurfaceAtmosphere;
+use crate::dock::dynamic_island::{DevAtmosphereKind, SurfaceAtmosphere};
 use crate::widgets::{
     STOPWATCH_TEXT_GAP_DIPS, STOPWATCH_TEXT_LEFT_DIPS, TIMED_CHIP_BUTTON_INSET_DIPS,
     TIMED_CHIP_BUTTON_MAX_DIPS, stats_column_layout, stats_row_layout, weather_show_range,
@@ -2974,6 +2974,9 @@ pub(crate) unsafe fn draw_atmosphere_motif(
         // Clock and clear weather reuse the six established celestial silhouettes.
         let period = match scene {
             SurfaceAtmosphere::Prayer(period) => period,
+            SurfaceAtmosphere::Developer(kind) => {
+                return draw_developer_motif(dc, cx, cy, kind, pal, is_dark, body_a);
+            }
             SurfaceAtmosphere::Clock(time) => match time.minutes() {
                 300..390 => PrayerPeriod::Fajr,
                 390..495 => PrayerPeriod::Sunrise,
@@ -3079,6 +3082,215 @@ pub(crate) unsafe fn draw_atmosphere_motif(
                         radiusY: 0.9,
                     },
                     &star,
+                );
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Bespoke Developer-widget micro-motif drawn inside the shared 22 DIP halo: a
+/// contribution matrix, a star with an orbital arc, a git fork, code brackets, a
+/// precision ring, an envelope flight arc or a stacked database cylinder.
+///
+/// Every shape stays inside the halo box so the chip and flyout hero pockets can host it
+/// at any scale. The accent carries the brand hue and a low-alpha ink contour keeps the
+/// silhouette legible on the light paper tint, where the accent alone can wash out.
+#[allow(clippy::too_many_arguments)]
+unsafe fn draw_developer_motif(
+    dc: &windows::Win32::Graphics::Direct2D::ID2D1RenderTarget,
+    cx: f32,
+    cy: f32,
+    kind: DevAtmosphereKind,
+    pal: crate::widgets::media_ambient::AmbientPalette,
+    is_dark: bool,
+    body_a: f32,
+) -> Result<()> {
+    use windows::Win32::Graphics::Direct2D::{D2D1_ELLIPSE, ID2D1SolidColorBrush};
+    // SAFETY: every brush is created and consumed on the caller's live render target.
+    unsafe {
+        let a = if kind.is_active() {
+            body_a
+        } else {
+            body_a * 0.6
+        };
+        let accent = color_rgba(pal.accent.0, pal.accent.1, pal.accent.2, a);
+        let ink = crate::dock::dynamic_island::SurfaceAtmosphere::ink(is_dark);
+        let contour = color_rgba(ink.0, ink.1, ink.2, a * 0.45);
+        let accent_brush = dc.CreateSolidColorBrush(&accent, None)?;
+        let contour_brush = dc.CreateSolidColorBrush(&contour, None)?;
+        // Polyline arc: the render target has no arc primitive, and a ten-segment chord
+        // approximation is indistinguishable at 22 DIP with per-primitive antialiasing.
+        let arc = |radius: f32, from: f32, to: f32, brush: &ID2D1SolidColorBrush, width: f32| {
+            let steps = 10;
+            let mut previous = (cx + radius * from.cos(), cy + radius * from.sin());
+            for step in 1..=steps {
+                let angle = from + (to - from) * step as f32 / steps as f32;
+                let point = (cx + radius * angle.cos(), cy + radius * angle.sin());
+                dc.DrawLine(
+                    Vector2 {
+                        X: previous.0,
+                        Y: previous.1,
+                    },
+                    Vector2 {
+                        X: point.0,
+                        Y: point.1,
+                    },
+                    brush,
+                    width,
+                    None,
+                );
+                previous = point;
+            }
+        };
+        let dot = |x: f32, y: f32, r: f32, brush: &ID2D1SolidColorBrush| -> Result<()> {
+            dc.FillEllipse(
+                &D2D1_ELLIPSE {
+                    point: Vector2 { X: x, Y: y },
+                    radiusX: r,
+                    radiusY: r,
+                },
+                brush,
+            );
+            Ok(())
+        };
+        let line = |x: f32, y: f32, x2: f32, y2: f32, brush: &ID2D1SolidColorBrush, w: f32| {
+            dc.DrawLine(
+                Vector2 {
+                    X: cx + x,
+                    Y: cy + y,
+                },
+                Vector2 {
+                    X: cx + x2,
+                    Y: cy + y2,
+                },
+                brush,
+                w,
+                None,
+            );
+        };
+        match kind {
+            // 3x3 contribution matrix, brightest at the newest cell.
+            DevAtmosphereKind::GitHubActivity { .. } => {
+                let cell = 3.4;
+                let gap = 1.5;
+                let span = cell * 3.0 + gap * 2.0;
+                for (col, row, level) in [
+                    (0, 0, 0.30),
+                    (1, 0, 0.55),
+                    (2, 0, 0.42),
+                    (0, 1, 0.62),
+                    (1, 1, 0.92),
+                    (2, 1, 0.48),
+                    (0, 2, 0.38),
+                    (1, 2, 0.70),
+                    (2, 2, 1.0),
+                ] {
+                    let left = cx - span * 0.5 + col as f32 * (cell + gap);
+                    let top = cy - span * 0.5 + row as f32 * (cell + gap);
+                    let cell_brush = dc.CreateSolidColorBrush(
+                        &color_rgba(pal.accent.0, pal.accent.1, pal.accent.2, a * level),
+                        None,
+                    )?;
+                    dc.FillRoundedRectangle(
+                        &rrect(left, top, left + cell, top + cell, 0.9),
+                        &cell_brush,
+                    );
+                }
+            }
+            // Four-point starburst inside a rising orbital arc.
+            DevAtmosphereKind::GitHubStars { .. } => {
+                for (dx, dy) in [(0.0, -4.6), (3.0, 0.0), (0.0, 4.6), (-3.0, 0.0)] {
+                    line(0.0, 0.0, dx, dy, &accent_brush, 1.1);
+                }
+                for (dx, dy) in [(2.0, -2.0), (2.0, 2.0), (-2.0, 2.0), (-2.0, -2.0)] {
+                    line(dx * 0.4, dy * 0.4, dx, dy, &accent_brush, 0.8);
+                }
+                dot(0.0, 0.0, 1.5, &accent_brush)?;
+                arc(7.4, -2.6, 0.55, &contour_brush, 0.9);
+                dot(7.4 * 0.55f32.cos(), 7.4 * 0.55f32.sin(), 1.0, &accent_brush)?;
+            }
+            // Git graph: trunk with a forked, merged branch and three commit nodes.
+            DevAtmosphereKind::GitHubPrIssues { .. } => {
+                line(-4.2, -5.6, -4.2, 5.6, &accent_brush, 1.2);
+                let curve = [
+                    (-4.2, 1.4, -1.2, 4.2),
+                    (-1.2, 4.2, 3.6, 4.2),
+                    (3.6, 4.2, 3.6, -1.2),
+                    (3.6, -1.2, 0.4, -4.4),
+                    (0.4, -4.4, -4.2, -4.4),
+                ];
+                for (x, y, x2, y2) in curve {
+                    line(x, y, x2, y2, &contour_brush, 1.0);
+                }
+                dot(-4.2, -4.4, 1.4, &accent_brush)?;
+                dot(-4.2, 1.4, 1.4, &accent_brush)?;
+                dot(3.6, 1.4, 1.4, &contour_brush)?;
+                dot(-4.2, 5.2, 1.1, &accent_brush)?;
+            }
+            // Angled code brackets with an amber spark.
+            DevAtmosphereKind::LeetCode { .. } => {
+                line(-3.6, -4.4, -7.0, 0.0, &accent_brush, 1.3);
+                line(-7.0, 0.0, -3.6, 4.4, &accent_brush, 1.3);
+                line(3.6, -4.4, 7.0, 0.0, &accent_brush, 1.3);
+                line(7.0, 0.0, 3.6, 4.4, &accent_brush, 1.3);
+                line(1.2, -1.0, -1.2, 1.4, &contour_brush, 1.0);
+                dot(0.6, 0.0, 1.5, &accent_brush)?;
+                line(1.9, -1.3, 3.4, -2.8, &accent_brush, 0.8);
+                line(-1.9, 1.3, -3.4, 2.8, &accent_brush, 0.8);
+            }
+            // Precision cycle ring with a leading node on the diagonal.
+            DevAtmosphereKind::Linear => {
+                arc(5.8, 0.55, 2.45, &accent_brush, 1.4);
+                arc(5.8, 2.85, 3.55, &contour_brush, 1.0);
+                dot(5.8 * 0.55f32.cos(), 5.8 * 0.55f32.sin(), 1.3, &accent_brush)?;
+                line(-2.6, 2.6, 1.4, -1.4, &contour_brush, 1.0);
+            }
+            // Envelope on a flight arc.
+            DevAtmosphereKind::Resend => {
+                arc(7.0, -2.9, -0.35, &contour_brush, 0.9);
+                dot(
+                    7.0 * -0.35f32.cos(),
+                    7.0 * -0.35f32.sin(),
+                    1.0,
+                    &accent_brush,
+                )?;
+                let (left, top, right, bottom) = (cx - 3.2, cy - 0.6, cx + 4.4, cy + 4.6);
+                dc.DrawRoundedRectangle(
+                    &rrect(left, top, right, bottom, 0.8),
+                    &accent_brush,
+                    1.1,
+                    None,
+                );
+                line(-3.2, 0.0, 0.6, 2.6, &accent_brush, 1.0);
+                line(0.6, 2.6, 4.4, 0.0, &accent_brush, 1.0);
+            }
+            // Stacked database cylinder.
+            DevAtmosphereKind::Supabase => {
+                for offset in [-3.6f32, 0.2, 4.0] {
+                    dc.DrawEllipse(
+                        &D2D1_ELLIPSE {
+                            point: Vector2 {
+                                X: cx,
+                                Y: cy + offset,
+                            },
+                            radiusX: 5.0,
+                            radiusY: 1.8,
+                        },
+                        &accent_brush,
+                        1.1,
+                        None,
+                    );
+                }
+                line(-5.0, -3.6, -5.0, 4.0, &accent_brush, 1.1);
+                line(5.0, -3.6, 5.0, 4.0, &accent_brush, 1.1);
+                dc.FillEllipse(
+                    &D2D1_ELLIPSE {
+                        point: Vector2 { X: cx, Y: cy - 3.6 },
+                        radiusX: 5.0,
+                        radiusY: 1.8,
+                    },
+                    &contour_brush,
                 );
             }
         }

@@ -136,14 +136,17 @@ impl WidgetRuntime {
             show_live!(id, init, |ev| match ev {
                 LiveEvent::Click(action_id) => {
                     match crate::widgets::developer::handle_flyout_click(
-                        widget,
-                        settings,
-                        &mut state,
-                        action_id,
+                        widget, settings, &mut state, action_id,
                     ) {
                         crate::widgets::developer::DeveloperClickOutcome::OpenUrl(url) => {
                             pins::launch(url);
                             LiveOutcome::Close
+                        }
+                        crate::widgets::developer::DeveloperClickOutcome::RefreshFeed => {
+                            crate::widgets::developer::request_refresh(widget);
+                            LiveOutcome::Update(crate::widgets::developer::flyout_with_state(
+                                widget, settings, state,
+                            ))
                         }
                         crate::widgets::developer::DeveloperClickOutcome::Refresh
                         | crate::widgets::developer::DeveloperClickOutcome::None => {

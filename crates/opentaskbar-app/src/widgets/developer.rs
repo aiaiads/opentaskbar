@@ -11,6 +11,7 @@ use super::{
     },
     widget_name,
 };
+use crate::dock::dynamic_island::{DevAtmosphereKind, SurfaceAtmosphere};
 
 const POLL_INTERVAL: Duration = Duration::from_mins(5);
 const MAX_CACHE_AGE: Duration = Duration::from_mins(30);
@@ -26,6 +27,17 @@ const STAR_GOLD: Rgb = (251, 191, 36);
 const PR_GREEN: Rgb = (0x3f, 0xb9, 0x50);
 const ISSUE_BLUE: Rgb = (0x58, 0xa6, 0xff);
 const LEETCODE_AMBER: Rgb = (0xff, 0xb8, 0x30);
+const LINEAR_INDIGO: Rgb = (0x81, 0x8c, 0xf8);
+const RESEND_TEAL: Rgb = (0x2d, 0xd4, 0xbf);
+const SUPABASE_GREEN: Rgb = (0x3e, 0xcf, 0x8e);
+const PUSH_GREEN: Rgb = (0x22, 0xc5, 0x5e);
+const SKY_BLUE: Rgb = (0x38, 0xbd, 0xf8);
+const WARN_AMBER: Rgb = (0xf5, 0x9e, 0x0b);
+const VIOLET: Rgb = (0xa7, 0x8b, 0xfa);
+
+/// Flyout action ids for the Linear, Resend and Supabase button bars.
+const ACTION_REFRESH: u32 = 1;
+const ACTION_OPEN_DASHBOARD: u32 = 2;
 
 /// Selected time window in the GitHub Stars flyout.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -67,7 +79,10 @@ pub(crate) struct DeveloperFlyoutState {
 /// Result of clicking a row or period button in a developer widget flyout.
 pub(crate) enum DeveloperClickOutcome {
     None,
+    /// Rebuild the flyout from cached readings only.
     Refresh,
+    /// Drop the poll deadline so the next dock tick refetches from the provider.
+    RefreshFeed,
     OpenUrl(String),
 }
 
@@ -145,9 +160,12 @@ pub(crate) fn poll(settings: &DockSettings, reloaded: bool) {
         {
             continue;
         }
-        if !group.valid_account(identity)
-            || (group.secret_key().is_some() && credential_stamp.is_none())
-        {
+        // A saved DPAPI secret always authenticates. Without one, the three GitHub widgets
+        // accept the auto-detected `gh auth token` login instead of demanding a PAT.
+        let credentials_missing = group.secret_key().is_some()
+            && credential_stamp.is_none()
+            && !telemetry::developer_configured(group);
+        if !group.valid_account(identity) || credentials_missing {
             for &widget in &feed.widgets {
                 feed.cached.entry(widget).or_default().error = Some(Error::Unconfigured);
             }
@@ -169,6 +187,15 @@ pub(crate) fn poll(settings: &DockSettings, reloaded: bool) {
                 feed.cached.entry(widget).or_default().error = Some(Error::Unavailable);
             }
         }
+    }
+}
+
+/// Drops the next-poll deadline so the following dock tick refetches immediately. Backs the
+/// flyout Refresh button; a provider cooldown still wins, so refresh cannot bypass rate limits.
+pub(crate) fn request_refresh(widget: Widget) {
+    let Ok(mut feeds) = FEEDS.lock() else { return };
+    if let Some(feed) = feeds.get_mut(&widget.group()) {
+        feed.next_poll = None;
     }
 }
 
@@ -310,6 +337,43 @@ fn format_delta(growth: u64) -> String {
     format!("+{}", format::compact_count(growth))
 }
 
+/// Delivered share of the emails sent in the rolling seven-day window.
+fn delivery_rate(sent: u64, delivered: u64) -> String {
+    if sent == 0 {
+        return "—".to_owned();
+    }
+    let percent = (delivered.saturating_mul(100) + sent / 2)
+        .checked_div(sent)
+        .unwrap_or(0) as u32;
+    format::format_percent(percent)
+}
+
+/// Capitalizes provider-supplied delivery statuses for display. These are external content,
+/// so they are never translation keys.
+fn status_label(status: &str) -> String {
+    let mut chars = status.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
+fn delivery_status_tint(status: &str) -> Rgb {
+    match status {
+        "delivered" | "opened" | "clicked" | "sent" => PUSH_GREEN,
+        "bounced" | "complained" | "failed" => WARN_AMBER,
+        _ => RESEND_TEAL,
+    }
+}
+
+fn delivery_status_glyph(status: &str) -> u16 {
+    match status {
+        "delivered" | "opened" | "clicked" | "sent" => 0xE73E,
+        "bounced" | "complained" | "failed" => 0xE7BA,
+        _ => 0xE724,
+    }
+}
+
 fn format_rank(ranking: Option<u64>) -> String {
     ranking.map_or_else(|| "—".to_owned(), |r| format!("#{r}"))
 }
@@ -393,22 +457,14 @@ fn metrics(data: &Data) -> Vec<(String, String)> {
     match data {
         Data::Resend {
             sent, delivered, ..
-        } => {
-            let rate = if *sent == 0 {
-                "—".to_owned()
-            } else {
-                format::format_percent(
-                    (delivered.saturating_mul(100) + sent / 2)
-                        .checked_div(*sent)
-                        .unwrap_or(0) as u32,
-                )
-            };
-            vec![
-                metric("DeveloperSentWeek", *sent),
-                metric("DeveloperDelivered", *delivered),
-                (loc::t("DeveloperDeliveryRate"), rate),
-            ]
-        }
+        } => vec![
+            metric("DeveloperSentWeek", *sent),
+            metric("DeveloperDelivered", *delivered),
+            (
+                loc::t("DeveloperDeliveryRate"),
+                delivery_rate(*sent, *delivered),
+            ),
+        ],
         Data::Linear {
             assigned, started, ..
         } => vec![
@@ -489,26 +545,6 @@ fn metrics(data: &Data) -> Vec<(String, String)> {
     }
 }
 
-fn recent_rows(data: &Data) -> Vec<(String, String)> {
-    match data {
-        Data::Resend { statuses, .. } => statuses
-            .iter()
-            .take(7)
-            .map(|(status, count)| (status.clone(), count.to_string()))
-            .collect(),
-        Data::Linear { issues, .. } => issues
-            .iter()
-            .map(|issue| {
-                (
-                    format!("{} · {}", issue.identifier, issue.title),
-                    issue.state.name.clone(),
-                )
-            })
-            .collect(),
-        _ => Vec::new(),
-    }
-}
-
 pub(super) fn chip(widget: Widget, settings: &DockSettings, is_dark: bool) -> WidgetChipSpec {
     let (data, error) = snapshot(widget, settings);
     let placeholder = || {
@@ -563,16 +599,15 @@ pub(super) fn chip(widget: Widget, settings: &DockSettings, is_dark: bool) -> Wi
             }
         }
         Widget::GitHubActivity => {
-            let (cells, summary_lines) = if let Some(d @ Data::GitHubActivity { dock_cells, .. }) =
-                data.as_deref()
-            {
-                (*dock_cells, metrics(d))
-            } else {
-                (
-                    [0u8; HEATMAP_DOCK_DAYS],
-                    vec![(loc::t("WidgetDetailStatus"), status(error, false))],
-                )
-            };
+            let (cells, summary_lines) =
+                if let Some(d @ Data::GitHubActivity { dock_cells, .. }) = data.as_deref() {
+                    (*dock_cells, metrics(d))
+                } else {
+                    (
+                        [0u8; HEATMAP_DOCK_DAYS],
+                        vec![(loc::t("WidgetDetailStatus"), status(error, false))],
+                    )
+                };
             WidgetChipSpec::Heatmap {
                 palette: design::HeatmapPalette::GitHubGreen,
                 cells,
@@ -642,6 +677,51 @@ pub(super) fn tooltip(widget: Widget, settings: &DockSettings) -> String {
     lines.join("\n")
 }
 
+/// State-reactive flyout atmosphere for one developer widget. A widget without a reading
+/// keeps its dim scene instead of dropping the wash, so every Developer flyout shares the
+/// same header treatment.
+fn atmosphere(widget: Widget, data: Option<&Data>) -> SurfaceAtmosphere {
+    let kind = match data {
+        Some(Data::GitHubActivity { today, .. }) => DevAtmosphereKind::GitHubActivity {
+            active_today: *today > 0,
+        },
+        Some(Data::GitHubOverview {
+            day_growth,
+            week_growth,
+            ..
+        }) => DevAtmosphereKind::GitHubStars {
+            rising: *day_growth > 0 || *week_growth > 0,
+        },
+        Some(Data::GitHubNotifications {
+            open_prs,
+            open_issues,
+            ..
+        }) => DevAtmosphereKind::GitHubPrIssues {
+            has_open: *open_prs > 0 || *open_issues > 0,
+        },
+        Some(Data::LeetCode { flyout_cells, .. }) => DevAtmosphereKind::LeetCode {
+            active_today: flyout_cells.last().is_some_and(|&level| level > 0),
+        },
+        Some(Data::Linear { .. }) => DevAtmosphereKind::Linear,
+        Some(Data::Resend { .. }) => DevAtmosphereKind::Resend,
+        Some(Data::Supabase { .. }) => DevAtmosphereKind::Supabase,
+        None => match widget {
+            Widget::GitHubActivity => DevAtmosphereKind::GitHubActivity {
+                active_today: false,
+            },
+            Widget::GitHubOverview => DevAtmosphereKind::GitHubStars { rising: false },
+            Widget::GitHubNotifications => DevAtmosphereKind::GitHubPrIssues { has_open: false },
+            Widget::LeetCode => DevAtmosphereKind::LeetCode {
+                active_today: false,
+            },
+            Widget::Linear => DevAtmosphereKind::Linear,
+            Widget::Resend => DevAtmosphereKind::Resend,
+            Widget::Supabase => DevAtmosphereKind::Supabase,
+        },
+    };
+    SurfaceAtmosphere::Developer(kind)
+}
+
 pub(crate) fn flyout(widget: Widget, settings: &DockSettings) -> FlyoutSpec {
     flyout_with_state(widget, settings, DeveloperFlyoutState::default())
 }
@@ -660,7 +740,7 @@ pub(crate) fn flyout_with_state(
         blocks.push(FlyoutBlock::Note(status(error, data.is_some())));
     }
     FlyoutSpec {
-        atmosphere: None,
+        atmosphere: Some(atmosphere(widget, data.as_deref())),
         title: widget_name(widget.id()),
         subtitle: data.as_deref().and_then(subtitle),
         width_dips: 360.0,
@@ -668,11 +748,7 @@ pub(crate) fn flyout_with_state(
     }
 }
 
-fn build_flyout_blocks(
-    data: &Data,
-    state: DeveloperFlyoutState,
-    blocks: &mut Vec<FlyoutBlock>,
-) {
+fn build_flyout_blocks(data: &Data, state: DeveloperFlyoutState, blocks: &mut Vec<FlyoutBlock>) {
     match data {
         Data::GitHubNotifications {
             open_prs,
@@ -766,7 +842,11 @@ fn build_flyout_blocks(
                 right_value: Some(format_delta(selected_growth)),
             });
             blocks.push(FlyoutBlock::ButtonBar(vec![
-                (1, loc::t("DeveloperDay"), state.star_period == StarPeriod::Day),
+                (
+                    1,
+                    loc::t("DeveloperDay"),
+                    state.star_period == StarPeriod::Day,
+                ),
                 (
                     2,
                     loc::t("DeveloperWeekShort"),
@@ -827,10 +907,7 @@ fn build_flyout_blocks(
                 });
                 for (i, repo) in top_repos.iter().enumerate() {
                     let sub = (repo.recent_growth > 0).then(|| {
-                        loc::t_fmt(
-                            "DeveloperStarsRecent",
-                            &[&format_delta(repo.recent_growth)],
-                        )
+                        loc::t_fmt("DeveloperStarsRecent", &[&format_delta(repo.recent_growth)])
                     });
                     blocks.push(FlyoutBlock::GlyphActionRow {
                         id: 100 + i as u32,
@@ -853,7 +930,12 @@ fn build_flyout_blocks(
             ..
         } => {
             blocks.push(FlyoutBlock::IconMetricTiles(vec![
-                (0xEC92, (0x39, 0xd3, 0x53), loc::t("Today"), today.to_string()),
+                (
+                    0xEC92,
+                    (0x39, 0xd3, 0x53),
+                    loc::t("Today"),
+                    today.to_string(),
+                ),
                 (
                     0xE8BF,
                     (0x26, 0xa6, 0x41),
@@ -956,17 +1038,192 @@ fn build_flyout_blocks(
                 more_label: loc::t("DeveloperHeatmapMore"),
             });
         }
-        Data::Resend { .. } | Data::Linear { .. } | Data::Supabase { .. } => {
-            blocks.push(FlyoutBlock::MetricTiles(metrics(data)));
-            let recent = recent_rows(data);
-            if !recent.is_empty() {
+        Data::Linear {
+            name,
+            assigned,
+            started,
+            high_priority,
+            issues,
+        } => {
+            blocks.push(FlyoutBlock::HeroHeader {
+                glyph: 0xE9D9,
+                glyph_color: LINEAR_INDIGO,
+                title: format::compact_count(*assigned),
+                subtitle: Some(name.clone()),
+                right_value: Some(format!("{started}/{assigned}")),
+            });
+            blocks.push(FlyoutBlock::IconMetricTiles(vec![
+                (
+                    0xE9D9,
+                    LINEAR_INDIGO,
+                    loc::t("DeveloperOpen"),
+                    assigned.to_string(),
+                ),
+                (
+                    0xE768,
+                    SKY_BLUE,
+                    loc::t("DeveloperInProgress"),
+                    started.to_string(),
+                ),
+                (
+                    0xE7BA,
+                    WARN_AMBER,
+                    loc::t("DeveloperHighPriority"),
+                    high_priority.to_string(),
+                ),
+                (
+                    0xE81E,
+                    VIOLET,
+                    loc::t("DeveloperNotStarted"),
+                    assigned.saturating_sub(*started).to_string(),
+                ),
+            ]));
+            if !issues.is_empty() {
                 blocks.push(FlyoutBlock::Separator);
-                blocks.extend(
-                    recent
-                        .into_iter()
-                        .map(|(label, value)| FlyoutBlock::StatRow { label, value }),
-                );
+                blocks.push(FlyoutBlock::StatusHeader {
+                    title: loc::t("DeveloperAssigned"),
+                    status_label: issues.len().to_string(),
+                    status_color: LINEAR_INDIGO,
+                    action_id: None,
+                    action_label: None,
+                });
+                for issue in issues {
+                    blocks.push(FlyoutBlock::GlyphStatRow {
+                        glyph: 0xE9D9,
+                        glyph_color: if issue.is_high_priority() {
+                            WARN_AMBER
+                        } else {
+                            LINEAR_INDIGO
+                        },
+                        icon: None,
+                        label: issue.title.clone(),
+                        detail: Some(issue.identifier.clone()),
+                        value: issue.state.name.clone(),
+                    });
+                }
             }
+            blocks.push(FlyoutBlock::ButtonBar(vec![
+                (ACTION_REFRESH, loc::t("AiUsageRefresh"), false),
+                (ACTION_OPEN_DASHBOARD, loc::t("AiUsageOpenDashboard"), false),
+            ]));
+        }
+        Data::Resend {
+            sent,
+            delivered,
+            statuses,
+            domains,
+        } => {
+            let rate = delivery_rate(*sent, *delivered);
+            let bounced: u64 = statuses
+                .iter()
+                .filter(|(status, _)| matches!(status.as_str(), "bounced" | "complained"))
+                .map(|(_, count)| *count)
+                .sum();
+            blocks.push(FlyoutBlock::HeroHeader {
+                glyph: 0xE715,
+                glyph_color: RESEND_TEAL,
+                title: format::compact_count(*sent),
+                subtitle: Some(loc::t("DeveloperSentWeek")),
+                right_value: Some(rate.clone()),
+            });
+            blocks.push(FlyoutBlock::IconMetricTiles(vec![
+                (
+                    0xE724,
+                    RESEND_TEAL,
+                    loc::t("DeveloperSentWeek"),
+                    sent.to_string(),
+                ),
+                (
+                    0xE73E,
+                    PUSH_GREEN,
+                    loc::t("DeveloperDelivered"),
+                    delivered.to_string(),
+                ),
+                (
+                    0xE7BA,
+                    WARN_AMBER,
+                    loc::t("DeveloperBounced"),
+                    bounced.to_string(),
+                ),
+                (
+                    0xE774,
+                    SKY_BLUE,
+                    loc::t("DeveloperDomains"),
+                    domains.map_or_else(|| "—".to_owned(), |domains| domains.to_string()),
+                ),
+            ]));
+            if !statuses.is_empty() {
+                blocks.push(FlyoutBlock::Separator);
+                blocks.push(FlyoutBlock::StatusHeader {
+                    title: loc::t("DeveloperDeliveryRate"),
+                    status_label: rate,
+                    status_color: PUSH_GREEN,
+                    action_id: None,
+                    action_label: None,
+                });
+                for (status, count) in statuses {
+                    blocks.push(FlyoutBlock::GlyphStatRow {
+                        glyph: delivery_status_glyph(status),
+                        glyph_color: delivery_status_tint(status),
+                        icon: None,
+                        label: status_label(status),
+                        detail: None,
+                        value: count.to_string(),
+                    });
+                }
+            }
+            blocks.push(FlyoutBlock::ButtonBar(vec![
+                (ACTION_REFRESH, loc::t("AiUsageRefresh"), false),
+                (ACTION_OPEN_DASHBOARD, loc::t("AiUsageOpenDashboard"), false),
+            ]));
+        }
+        Data::Supabase {
+            name,
+            status: project_state,
+            project_ref,
+            requests,
+            region,
+        } => {
+            let healthy = project_state == "ACTIVE_HEALTHY";
+            let requests_text =
+                requests.map_or_else(|| "—".to_owned(), format::compact_count);
+            blocks.push(FlyoutBlock::HeroHeader {
+                glyph: 0xE81E,
+                glyph_color: SUPABASE_GREEN,
+                title: project_status(project_state),
+                subtitle: Some(name.clone()),
+                right_value: Some(requests_text.clone()),
+            });
+            blocks.push(FlyoutBlock::IconMetricTiles(vec![
+                (
+                    0xE9D9,
+                    SUPABASE_GREEN,
+                    loc::t("DeveloperRequests"),
+                    requests_text,
+                ),
+                (
+                    0xE73E,
+                    if healthy { PUSH_GREEN } else { WARN_AMBER },
+                    loc::t("WidgetDetailStatus"),
+                    project_status(project_state),
+                ),
+                (
+                    0xE774,
+                    SKY_BLUE,
+                    loc::t("DeveloperRegion"),
+                    region.clone().unwrap_or_else(|| "—".to_owned()),
+                ),
+                (
+                    0xE8B7,
+                    VIOLET,
+                    loc::t("DeveloperProjectRef"),
+                    project_ref.clone(),
+                ),
+            ]));
+            blocks.push(FlyoutBlock::ButtonBar(vec![
+                (ACTION_REFRESH, loc::t("AiUsageRefresh"), false),
+                (ACTION_OPEN_DASHBOARD, loc::t("AiUsageOpenDashboard"), false),
+            ]));
         }
     }
 }
@@ -1010,6 +1267,26 @@ pub(crate) fn handle_flyout_click(
             }
             DeveloperClickOutcome::None
         }
+        Data::Linear { .. } | Data::Resend { .. } => match action_id {
+            ACTION_REFRESH => DeveloperClickOutcome::RefreshFeed,
+            ACTION_OPEN_DASHBOARD => DeveloperClickOutcome::OpenUrl(
+                match widget {
+                    Widget::Linear => "https://linear.app",
+                    _ => "https://resend.com/emails",
+                }
+                .to_owned(),
+            ),
+            _ => DeveloperClickOutcome::None,
+        },
+        Data::Supabase { project_ref, .. } => match action_id {
+            ACTION_REFRESH => DeveloperClickOutcome::RefreshFeed,
+            ACTION_OPEN_DASHBOARD if Widget::Supabase.valid_account(project_ref) => {
+                DeveloperClickOutcome::OpenUrl(format!(
+                    "https://supabase.com/dashboard/project/{project_ref}"
+                ))
+            }
+            _ => DeveloperClickOutcome::None,
+        },
         _ => DeveloperClickOutcome::None,
     }
 }
@@ -1077,6 +1354,202 @@ mod tests {
     use super::*;
     use crate::widgets::telemetry::{GitHubItem, HEATMAP_FLYOUT_DAYS, StarredRepo};
 
+    fn activity(today: u64) -> Data {
+        Data::GitHubActivity {
+            login: "octocat".to_owned(),
+            today,
+            week: 22,
+            month: 85,
+            year: 912,
+            streak: 14,
+            dock_cells: [1; HEATMAP_DOCK_DAYS],
+            flyout_cells: vec![u8::from(today > 0); HEATMAP_FLYOUT_DAYS],
+        }
+    }
+
+    #[test]
+    fn every_developer_flyout_carries_its_bespoke_atmosphere() {
+        // An unconfigured widget keeps its dim scene instead of dropping the wash.
+        let settings = DockSettings::default();
+        for (widget, kind) in [
+            (
+                Widget::GitHubNotifications,
+                DevAtmosphereKind::GitHubPrIssues { has_open: false },
+            ),
+            (
+                Widget::GitHubActivity,
+                DevAtmosphereKind::GitHubActivity {
+                    active_today: false,
+                },
+            ),
+            (
+                Widget::GitHubOverview,
+                DevAtmosphereKind::GitHubStars { rising: false },
+            ),
+            (
+                Widget::LeetCode,
+                DevAtmosphereKind::LeetCode {
+                    active_today: false,
+                },
+            ),
+            (Widget::Linear, DevAtmosphereKind::Linear),
+            (Widget::Resend, DevAtmosphereKind::Resend),
+            (Widget::Supabase, DevAtmosphereKind::Supabase),
+        ] {
+            assert_eq!(
+                flyout(widget, &settings).atmosphere,
+                Some(SurfaceAtmosphere::Developer(kind)),
+                "{widget:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn developer_atmospheres_follow_live_state() {
+        let idle = activity(0);
+        let busy = activity(3);
+        assert_eq!(
+            atmosphere(Widget::GitHubActivity, Some(&idle)),
+            SurfaceAtmosphere::Developer(DevAtmosphereKind::GitHubActivity {
+                active_today: false,
+            })
+        );
+        assert_eq!(
+            atmosphere(Widget::GitHubActivity, Some(&busy)),
+            SurfaceAtmosphere::Developer(DevAtmosphereKind::GitHubActivity { active_today: true })
+        );
+
+        let overview = |day_growth, week_growth| Data::GitHubOverview {
+            login: "octocat".to_owned(),
+            stars: 1_240,
+            day_growth,
+            week_growth,
+            month_growth: 14,
+            year_growth: 210,
+            day_series: vec![0, 1, 2],
+            week_series: vec![1, 3, 8],
+            month_series: vec![0, 4, 9, 14],
+            year_series: vec![20, 80, 150, 210],
+            top_repos: Vec::new(),
+        };
+        assert_eq!(
+            atmosphere(Widget::GitHubOverview, Some(&overview(0, 0))),
+            SurfaceAtmosphere::Developer(DevAtmosphereKind::GitHubStars { rising: false })
+        );
+        assert_eq!(
+            atmosphere(Widget::GitHubOverview, Some(&overview(0, 4))),
+            SurfaceAtmosphere::Developer(DevAtmosphereKind::GitHubStars { rising: true })
+        );
+
+        let notifications = |open_prs, open_issues| Data::GitHubNotifications {
+            login: "octocat".to_owned(),
+            open_prs,
+            open_issues,
+            prs: Vec::new(),
+            issues: Vec::new(),
+        };
+        assert_eq!(
+            atmosphere(Widget::GitHubNotifications, Some(&notifications(0, 0))),
+            SurfaceAtmosphere::Developer(DevAtmosphereKind::GitHubPrIssues { has_open: false })
+        );
+        assert_eq!(
+            atmosphere(Widget::GitHubNotifications, Some(&notifications(2, 0))),
+            SurfaceAtmosphere::Developer(DevAtmosphereKind::GitHubPrIssues { has_open: true })
+        );
+
+        let leetcode = |dock_level: u8| Data::LeetCode {
+            username: "coder".to_owned(),
+            solved: 412,
+            easy: 150,
+            medium: 210,
+            hard: 52,
+            streak: 19,
+            active: 140,
+            ranking: Some(14_280),
+            dock_cells: [dock_level; HEATMAP_DOCK_DAYS],
+            flyout_cells: vec![dock_level; HEATMAP_FLYOUT_DAYS],
+        };
+        assert_eq!(
+            atmosphere(Widget::LeetCode, Some(&leetcode(0))),
+            SurfaceAtmosphere::Developer(DevAtmosphereKind::LeetCode {
+                active_today: false,
+            })
+        );
+        assert_eq!(
+            atmosphere(Widget::LeetCode, Some(&leetcode(2))),
+            SurfaceAtmosphere::Developer(DevAtmosphereKind::LeetCode { active_today: true })
+        );
+    }
+
+    #[test]
+    fn linear_resend_and_supabase_flyouts_use_hero_tiles_and_button_bar() {
+        let linear = Data::Linear {
+            name: "Ada".to_owned(),
+            assigned: 12,
+            started: 5,
+            high_priority: 3,
+            issues: Vec::new(),
+        };
+        let mut blocks = Vec::new();
+        build_flyout_blocks(&linear, DeveloperFlyoutState::default(), &mut blocks);
+        assert!(blocks.iter().any(|b| matches!(
+            b,
+            FlyoutBlock::HeroHeader { glyph: 0xE9D9, right_value: Some(right), .. } if right == "5/12"
+        )));
+        assert!(
+            blocks
+                .iter()
+                .any(|b| matches!(b, FlyoutBlock::IconMetricTiles(t) if t.len() == 4))
+        );
+        assert!(blocks.iter().any(|b| matches!(
+            b,
+            FlyoutBlock::ButtonBar(buttons)
+                if buttons.len() == 2 && buttons[0].0 == ACTION_REFRESH
+                    && buttons[1].0 == ACTION_OPEN_DASHBOARD
+        )));
+
+        let resend = Data::Resend {
+            sent: 200,
+            delivered: 196,
+            statuses: [("bounced".to_owned(), 4u64)].into_iter().collect(),
+            domains: Some(2),
+        };
+        let mut blocks = Vec::new();
+        build_flyout_blocks(&resend, DeveloperFlyoutState::default(), &mut blocks);
+        assert!(blocks.iter().any(|b| matches!(
+            b,
+            FlyoutBlock::HeroHeader { glyph: 0xE715, right_value: Some(right), .. } if right == "98%"
+        )));
+        assert!(blocks.iter().any(|b| matches!(
+            b,
+            FlyoutBlock::GlyphStatRow { label, value, .. } if label == "Bounced" && value == "4"
+        )));
+        assert!(
+            blocks
+                .iter()
+                .any(|b| matches!(b, FlyoutBlock::IconMetricTiles(t) if t.len() == 4))
+        );
+
+        let supabase = Data::Supabase {
+            name: "Project".to_owned(),
+            status: "ACTIVE_HEALTHY".to_owned(),
+            project_ref: "abcdefghijklmnopqrst".to_owned(),
+            requests: Some(42_000),
+            region: Some("eu-central-1".to_owned()),
+        };
+        let mut blocks = Vec::new();
+        build_flyout_blocks(&supabase, DeveloperFlyoutState::default(), &mut blocks);
+        assert!(blocks.iter().any(|b| matches!(
+            b,
+            FlyoutBlock::HeroHeader { glyph: 0xE81E, right_value: Some(right), .. } if right == "42K"
+        )));
+        assert!(
+            blocks
+                .iter()
+                .any(|b| matches!(b, FlyoutBlock::IconMetricTiles(t) if t.len() == 4))
+        );
+    }
+
     #[test]
     fn github_pr_issues_flyout_renders_clickable_rows() {
         let data = Data::GitHubNotifications {
@@ -1100,9 +1573,21 @@ mod tests {
         };
         let mut blocks = Vec::new();
         build_flyout_blocks(&data, DeveloperFlyoutState::default(), &mut blocks);
-        assert!(blocks.iter().any(|b| matches!(b, FlyoutBlock::IconMetricTiles(t) if t.len() == 2)));
-        assert!(blocks.iter().any(|b| matches!(b, FlyoutBlock::GlyphActionRow { id: 100, .. })));
-        assert!(blocks.iter().any(|b| matches!(b, FlyoutBlock::GlyphActionRow { id: 200, .. })));
+        assert!(
+            blocks
+                .iter()
+                .any(|b| matches!(b, FlyoutBlock::IconMetricTiles(t) if t.len() == 2))
+        );
+        assert!(
+            blocks
+                .iter()
+                .any(|b| matches!(b, FlyoutBlock::GlyphActionRow { id: 100, .. }))
+        );
+        assert!(
+            blocks
+                .iter()
+                .any(|b| matches!(b, FlyoutBlock::GlyphActionRow { id: 200, .. }))
+        );
     }
 
     #[test]
@@ -1126,11 +1611,33 @@ mod tests {
             }],
         };
         let mut blocks = Vec::new();
-        build_flyout_blocks(&data, DeveloperFlyoutState { star_period: StarPeriod::Week }, &mut blocks);
-        assert!(blocks.iter().any(|b| matches!(b, FlyoutBlock::HeroHeader { glyph: 0xE735, .. })));
-        assert!(blocks.iter().any(|b| matches!(b, FlyoutBlock::ButtonBar(btns) if btns.len() == 4 && btns[1].2)));
-        assert!(blocks.iter().any(|b| matches!(b, FlyoutBlock::Chart { accent, .. } if *accent == STAR_GOLD)));
-        assert!(blocks.iter().any(|b| matches!(b, FlyoutBlock::GlyphActionRow { id: 100, .. })));
+        build_flyout_blocks(
+            &data,
+            DeveloperFlyoutState {
+                star_period: StarPeriod::Week,
+            },
+            &mut blocks,
+        );
+        assert!(
+            blocks
+                .iter()
+                .any(|b| matches!(b, FlyoutBlock::HeroHeader { glyph: 0xE735, .. }))
+        );
+        assert!(
+            blocks
+                .iter()
+                .any(|b| matches!(b, FlyoutBlock::ButtonBar(btns) if btns.len() == 4 && btns[1].2))
+        );
+        assert!(
+            blocks
+                .iter()
+                .any(|b| matches!(b, FlyoutBlock::Chart { accent, .. } if *accent == STAR_GOLD))
+        );
+        assert!(
+            blocks
+                .iter()
+                .any(|b| matches!(b, FlyoutBlock::GlyphActionRow { id: 100, .. }))
+        );
     }
 
     #[test]
@@ -1147,7 +1654,11 @@ mod tests {
         };
         let mut gh_blocks = Vec::new();
         build_flyout_blocks(&gh, DeveloperFlyoutState::default(), &mut gh_blocks);
-        assert!(gh_blocks.iter().any(|b| matches!(b, FlyoutBlock::IconMetricTiles(t) if t.len() == 5)));
+        assert!(
+            gh_blocks
+                .iter()
+                .any(|b| matches!(b, FlyoutBlock::IconMetricTiles(t) if t.len() == 5))
+        );
         assert!(gh_blocks.iter().any(|b| matches!(
             b,
             FlyoutBlock::HeatmapGrid {
@@ -1172,8 +1683,16 @@ mod tests {
         };
         let mut lc_blocks = Vec::new();
         build_flyout_blocks(&lc, DeveloperFlyoutState::default(), &mut lc_blocks);
-        assert!(lc_blocks.iter().any(|b| matches!(b, FlyoutBlock::IconMetricTiles(t) if t.len() == 4)));
-        assert!(lc_blocks.iter().any(|b| matches!(b, FlyoutBlock::IconMetricTiles(t) if t.len() == 3)));
+        assert!(
+            lc_blocks
+                .iter()
+                .any(|b| matches!(b, FlyoutBlock::IconMetricTiles(t) if t.len() == 4))
+        );
+        assert!(
+            lc_blocks
+                .iter()
+                .any(|b| matches!(b, FlyoutBlock::IconMetricTiles(t) if t.len() == 3))
+        );
         assert!(lc_blocks.iter().any(|b| matches!(
             b,
             FlyoutBlock::HeatmapGrid {

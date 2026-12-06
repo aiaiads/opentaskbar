@@ -1389,3 +1389,100 @@ fn disconnected_dock_display_falls_back_without_rewriting_the_placement() {
         "DISPLAY3"
     ));
 }
+
+#[test]
+fn developer_atmospheres_keep_bespoke_hues_and_legible_ink_in_both_themes() {
+    use crate::dock::dynamic_island::{DevAtmosphereKind, developer_ambient_palette};
+    use crate::widgets::media_ambient::wcag_contrast_ratio;
+    let kinds = [
+        DevAtmosphereKind::GitHubActivity { active_today: true },
+        DevAtmosphereKind::GitHubActivity {
+            active_today: false,
+        },
+        DevAtmosphereKind::GitHubStars { rising: true },
+        DevAtmosphereKind::GitHubStars { rising: false },
+        DevAtmosphereKind::GitHubPrIssues { has_open: true },
+        DevAtmosphereKind::GitHubPrIssues { has_open: false },
+        DevAtmosphereKind::LeetCode { active_today: true },
+        DevAtmosphereKind::LeetCode {
+            active_today: false,
+        },
+        DevAtmosphereKind::Linear,
+        DevAtmosphereKind::Resend,
+        DevAtmosphereKind::Supabase,
+    ];
+    let over = |(r, g, b): crate::design::Rgb, (br, bg, bb): crate::design::Rgb, alpha: f32| {
+        let channel =
+            |fg: u8, bg: u8| (f32::from(fg) * alpha + f32::from(bg) * (1.0 - alpha)).round() as u8;
+        (channel(r, br), channel(g, bg), channel(b, bb))
+    };
+    let mut signatures = Vec::new();
+    for kind in kinds {
+        let scene = SurfaceAtmosphere::Developer(kind);
+        for dark in [false, true] {
+            let sky = scene.palette(dark);
+            // The scene must use its reviewed palette verbatim, not the generic theme nudge.
+            let expected = developer_ambient_palette(kind, dark);
+            assert_eq!(sky.colors, expected.colors);
+            assert_eq!(sky.accent, expected.accent);
+            // The header wash composites over the glass base at these alphas; every stop must
+            // keep the theme ink at AA even on the brightest stop.
+            let alpha = if dark { 0.42 } else { 0.26 };
+            let base = SurfaceAtmosphere::glass_base(dark);
+            let ink = SurfaceAtmosphere::ink(dark);
+            for stop in sky.colors {
+                let painted = over(stop, base, alpha);
+                assert!(
+                    wcag_contrast_ratio(ink, painted) >= 4.5,
+                    "{kind:?}, dark={dark}, painted={painted:?}"
+                );
+            }
+            if dark {
+                signatures.push(sky.colors[0]);
+            }
+        }
+        // The light family lifts the same hue toward paper instead of inverting it.
+        let dark_stop = scene.palette(true).colors[0];
+        let light_stop = scene.palette(false).colors[0];
+        assert!(light_stop.0 >= dark_stop.0);
+        assert!(light_stop.1 >= dark_stop.1);
+        assert!(light_stop.2 >= dark_stop.2);
+    }
+    // Every scene owns a distinct brand wash; a copy-paste palette would collapse these.
+    for (index, signature) in signatures.iter().enumerate() {
+        assert!(
+            !signatures[..index].contains(signature),
+            "duplicate developer wash {signature:?}"
+        );
+    }
+}
+
+#[test]
+fn developer_atmosphere_activity_state_controls_strength() {
+    use crate::dock::dynamic_island::DevAtmosphereKind;
+    let active = [
+        DevAtmosphereKind::GitHubActivity { active_today: true },
+        DevAtmosphereKind::GitHubStars { rising: true },
+        DevAtmosphereKind::GitHubPrIssues { has_open: true },
+        DevAtmosphereKind::LeetCode { active_today: true },
+        DevAtmosphereKind::Linear,
+        DevAtmosphereKind::Resend,
+        DevAtmosphereKind::Supabase,
+    ];
+    let idle = [
+        DevAtmosphereKind::GitHubActivity {
+            active_today: false,
+        },
+        DevAtmosphereKind::GitHubStars { rising: false },
+        DevAtmosphereKind::GitHubPrIssues { has_open: false },
+        DevAtmosphereKind::LeetCode {
+            active_today: false,
+        },
+    ];
+    for kind in active {
+        assert!(kind.is_active(), "{kind:?}");
+    }
+    for kind in idle {
+        assert!(!kind.is_active(), "{kind:?}");
+    }
+}

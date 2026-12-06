@@ -28,7 +28,7 @@ fn resend_uses_rolling_seven_days_and_delivery_events() {
 fn linear_counts_past_the_first_page_and_limits_detail_rows() {
     let node = json!({"identifier": "OT-1", "title": "Fix task", "priority": 2,
         "state": {"name": "Underway", "type": "started"}});
-    let (mut total, mut started, mut details) = (0, 0, Vec::new());
+    let (mut total, mut started, mut high, mut details) = (0, 0, 0, Vec::new());
     let first = json!({"nodes": vec![node; 50], "pageInfo": {
         "hasNextPage": true, "endCursor": "cursor"
     }});
@@ -39,6 +39,7 @@ fn linear_counts_past_the_first_page_and_limits_detail_rows() {
             parse(&first).unwrap(),
             &mut total,
             &mut started,
+            &mut high,
             &mut details
         )
         .unwrap()
@@ -50,23 +51,28 @@ fn linear_counts_past_the_first_page_and_limits_detail_rows() {
             parse(&second).unwrap(),
             &mut total,
             &mut started,
+            &mut high,
             &mut details
         ),
         Ok(None)
     );
-    assert_eq!((total, started, details.len()), (51, 50, DETAILS_LIMIT));
+    assert_eq!(
+        (total, started, high, details.len()),
+        (51, 50, 50, DETAILS_LIMIT)
+    );
     let empty = json!({"nodes": [], "pageInfo": page_info()});
-    let (mut total, mut started, mut details) = (0, 0, Vec::new());
+    let (mut total, mut started, mut high, mut details) = (0, 0, 0, Vec::new());
     assert_eq!(
         add_linear_page(
             parse(&empty).unwrap(),
             &mut total,
             &mut started,
+            &mut high,
             &mut details
         ),
         Ok(None)
     );
-    assert_eq!((total, started), (0, 0));
+    assert_eq!((total, started, high), (0, 0, 0));
     assert!(parse::<Connection<LinearIssue>>(&json!({"nodes": null})).is_err());
 }
 
@@ -285,7 +291,10 @@ fn github_stars_computes_growth_windows_series_and_top_repos() {
     };
     assert_eq!(login, "octocat");
     assert_eq!(stars, 90);
-    assert_eq!((day_growth, week_growth, month_growth, year_growth), (2, 3, 4, 5));
+    assert_eq!(
+        (day_growth, week_growth, month_growth, year_growth),
+        (2, 3, 4, 5)
+    );
     assert_eq!(day_series.last().copied(), Some(2));
     assert_eq!(week_series.last().copied(), Some(3));
     assert_eq!(month_series.last().copied(), Some(4));
@@ -337,7 +346,10 @@ fn leetcode_extracts_stats_ranking_and_submission_heatmap() {
         panic!("Wrong variant");
     };
     assert_eq!(username, "coder");
-    assert_eq!((solved, easy, medium, hard, streak, active), (12, 4, 5, 3, 3, 84));
+    assert_eq!(
+        (solved, easy, medium, hard, streak, active),
+        (12, 4, 5, 3, 3, 84)
+    );
     assert_eq!(ranking, Some(14_280));
     assert_eq!(flyout_cells.len(), HEATMAP_FLYOUT_DAYS);
     assert_eq!(dock_cells[28], 1); // 2 out of max 8 -> level 1
@@ -345,7 +357,8 @@ fn leetcode_extracts_stats_ranking_and_submission_heatmap() {
 
     data["matchedUser"]["submitStatsGlobal"]["acSubmissionNum"] = json!([]);
     data["matchedUser"]["profile"] = json!({"ranking": 0});
-    data["matchedUser"]["userCalendar"] = json!({"streak":0,"totalActiveDays":0,"submissionCalendar":"{}"});
+    data["matchedUser"]["userCalendar"] =
+        json!({"streak":0,"totalActiveDays":0,"submissionCalendar":"{}"});
     assert!(matches!(
         leetcode(&data, today),
         Ok(DeveloperData::LeetCode {
@@ -404,4 +417,83 @@ fn github_credentials_are_shared_and_inputs_cannot_inject_headers_or_paths() {
     assert!(!DeveloperWidget::Supabase.valid_account("../projects"));
     assert!(DeveloperWidget::LeetCode.valid_account("coder_42"));
     assert!(!DeveloperWidget::LeetCode.valid_account(""));
+}
+
+#[test]
+fn linear_flags_only_urgent_and_high_priority_issues() {
+    let issues: Connection<LinearIssue> = parse(&json!({ "nodes": [
+        {"identifier":"OT-1","title":"Urgent","priority":1,"state":{"name":"Todo","type":"unstarted"}},
+        {"identifier":"OT-2","title":"High","priority":2,"state":{"name":"Todo","type":"unstarted"}},
+        {"identifier":"OT-3","title":"Normal","priority":3,"state":{"name":"Todo","type":"unstarted"}},
+        {"identifier":"OT-4","title":"None","state":{"name":"Todo","type":"unstarted"}}
+    ], "pageInfo": page_info() }))
+    .unwrap();
+    let (mut total, mut started, mut high, mut details) = (0, 0, 0, Vec::new());
+    assert_eq!(
+        add_linear_page(issues, &mut total, &mut started, &mut high, &mut details),
+        Ok(None)
+    );
+    assert_eq!((total, started, high), (4, 0, 2));
+    assert_eq!(details[3].priority, None);
+}
+
+#[test]
+fn supabase_project_keeps_the_region_and_resend_domains_stay_optional() {
+    let project = json!({
+        "name": "Project",
+        "status": "ACTIVE_HEALTHY",
+        "region": "eu-central-1"
+    });
+    assert!(matches!(
+        supabase_project(&project, "abcdefghijklmnopqrst", None),
+        Ok(DeveloperData::Supabase { region: Some(region), .. }) if region == "eu-central-1"
+    ));
+    let paused = json!({"name": "Project", "status": "INACTIVE", "region": ""});
+    assert!(matches!(
+        supabase_project(&paused, "abcdefghijklmnopqrst", None),
+        Ok(DeveloperData::Supabase { region: None, .. })
+    ));
+    assert_eq!(
+        optional_domains(Ok(json!({"data": [{"name": "a.dev"}, {"name": "b.dev"}]}))),
+        Some(2)
+    );
+    assert_eq!(optional_domains(Ok(json!({"data": []}))), Some(0));
+    assert_eq!(optional_domains(Ok(json!({"message": "no"}))), None);
+    assert_eq!(optional_domains(Err(Error::Forbidden)), None);
+}
+
+#[test]
+fn saved_pat_wins_over_the_github_cli_token() {
+    let credential = pick_developer_credential(Some("ghp_saved".to_owned()), || {
+        Some("gho_from_cli".to_owned())
+    })
+    .expect("a saved PAT is always accepted");
+    assert_eq!(credential.token(), "ghp_saved");
+    assert_eq!(credential.source(), DeveloperAuthSource::SavedSecret);
+    assert!(!credential.via_github_cli());
+}
+
+#[test]
+fn github_cli_token_is_used_when_no_pat_is_saved() {
+    let credential = pick_developer_credential(None, || Some("gho_from_cli".to_owned()))
+        .expect("the CLI login covers the GitHub widgets");
+    assert_eq!(credential.token(), "gho_from_cli");
+    assert_eq!(credential.source(), DeveloperAuthSource::GitHubCli);
+    assert!(credential.via_github_cli());
+    // An invalid saved value never wins over a usable CLI login.
+    let credential = pick_developer_credential(Some("bad\r\ntoken".to_owned()), || {
+        Some("gho_from_cli".to_owned())
+    });
+    assert!(credential.is_some_and(|credential| credential.via_github_cli()));
+}
+
+#[test]
+fn missing_empty_or_malformed_tokens_stay_unconfigured() {
+    // `DeveloperCredential` deliberately has no `Debug`, so assert on presence only.
+    // No saved PAT and no CLI login: the widget keeps asking for configuration.
+    assert!(pick_developer_credential(None, || None).is_none());
+    // A blank CLI stdout (signed out) and an invalid value are both rejected.
+    assert!(pick_developer_credential(None, || Some(String::new())).is_none());
+    assert!(pick_developer_credential(None, || Some("bad token".to_owned())).is_none());
+    assert!(pick_developer_credential(Some("bad\ntoken".to_owned()), || None).is_none());
 }

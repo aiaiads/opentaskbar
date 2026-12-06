@@ -1,6 +1,7 @@
 //! Read-only developer API clients. Provider payloads and credentials stay out of logs.
 use std::collections::BTreeMap;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -98,11 +99,15 @@ pub enum DeveloperData {
         sent: u64,
         delivered: u64,
         statuses: BTreeMap<String, u64>,
+        /// Domains on the account when the key may list them.
+        domains: Option<u64>,
     },
     Linear {
         name: String,
         assigned: u64,
         started: u64,
+        /// Assigned issues at urgent or high priority (`priority` 1 or 2).
+        high_priority: u64,
         issues: Vec<LinearIssue>,
     },
     Supabase {
@@ -110,6 +115,7 @@ pub enum DeveloperData {
         status: String,
         project_ref: String,
         requests: Option<u64>,
+        region: Option<String>,
     },
     GitHubNotifications {
         login: String,
@@ -163,7 +169,18 @@ pub enum DeveloperData {
 pub struct LinearIssue {
     pub identifier: String,
     pub title: String,
+    /// Linear priority: 0 none, 1 urgent, 2 high, 3 normal, 4 low.
+    #[serde(default)]
+    pub priority: Option<u8>,
     pub state: IssueState,
+}
+
+impl LinearIssue {
+    /// True for urgent and high priority issues, the ones the flyout flags first.
+    pub fn is_high_priority(&self) -> bool {
+        self.priority
+            .is_some_and(|priority| matches!(priority, 1 | 2))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -465,8 +482,7 @@ impl EmailMetrics {
         let cutoff = now - 7 * SECONDS_PER_DAY;
         let mut reached_cutoff = false;
         for email in &page.data {
-            let timestamp =
-                parse_utc_timestamp(&email.created_at).ok_or(Error::InvalidResponse)?;
+            let timestamp = parse_utc_timestamp(&email.created_at).ok_or(Error::InvalidResponse)?;
             if timestamp < cutoff {
                 reached_cutoff = true;
             } else if timestamp <= now
@@ -488,6 +504,9 @@ impl EmailMetrics {
 }
 
 fn fetch_resend(client: &Client<'_>, now: i64) -> Result<DeveloperData> {
+    // Listing domains is a one-off, best-effort call: restricted keys skip it silently
+    // instead of failing the whole email sweep.
+    let domains = optional_domains(client.request("api.resend.com", "/domains?limit=20", None));
     let mut metrics = EmailMetrics::default();
     let mut path = "/emails?limit=100".to_owned();
     for _ in 0..MAX_PAGES {
@@ -497,6 +516,7 @@ fn fetch_resend(client: &Client<'_>, now: i64) -> Result<DeveloperData> {
                 sent: metrics.sent,
                 delivered: metrics.delivered,
                 statuses: metrics.statuses,
+                domains,
             });
         }
         let id = &page.data.last().ok_or(Error::InvalidResponse)?.id;
@@ -541,6 +561,7 @@ fn add_linear_page(
     page: Connection<LinearIssue>,
     assigned: &mut u64,
     started: &mut u64,
+    high_priority: &mut u64,
     issues: &mut Vec<LinearIssue>,
 ) -> Result<Option<String>> {
     *assigned += page.nodes.len() as u64;
@@ -548,6 +569,11 @@ fn add_linear_page(
         .nodes
         .iter()
         .filter(|issue| issue.state.kind == "started")
+        .count() as u64;
+    *high_priority += page
+        .nodes
+        .iter()
+        .filter(|issue| issue.is_high_priority())
         .count() as u64;
     issues.extend(
         page.nodes
@@ -558,7 +584,7 @@ fn add_linear_page(
 }
 
 fn fetch_linear(client: &Client<'_>) -> Result<DeveloperData> {
-    let (mut assigned, mut started, mut issues) = (0, 0, Vec::new());
+    let (mut assigned, mut started, mut high_priority, mut issues) = (0, 0, 0, Vec::new());
     let mut after = None;
     for _ in 0..MAX_PAGES {
         let data = client.graphql(LINEAR, LINEAR_QUERY, json!({ "after": after }))?;
@@ -567,6 +593,7 @@ fn fetch_linear(client: &Client<'_>) -> Result<DeveloperData> {
             parse(&viewer["assignedIssues"])?,
             &mut assigned,
             &mut started,
+            &mut high_priority,
             &mut issues,
         )?;
         if after.is_none() {
@@ -574,6 +601,7 @@ fn fetch_linear(client: &Client<'_>) -> Result<DeveloperData> {
                 name: parse(&viewer["name"])?,
                 assigned,
                 started,
+                high_priority,
                 issues,
             });
         }
@@ -610,7 +638,19 @@ fn supabase_project(
         status: parse(&project["status"])?,
         project_ref: project_ref.to_owned(),
         requests,
+        region: project["region"]
+            .as_str()
+            .map(str::trim)
+            .filter(|region| !region.is_empty())
+            .map(str::to_owned),
     })
+}
+
+/// Number of domains on the Resend account, when the API key may list them.
+fn optional_domains(response: Result<Value>) -> Option<u64> {
+    response
+        .ok()
+        .and_then(|value| value["data"].as_array().map(|rows| rows.len() as u64))
 }
 
 fn optional_analytics(response: Result<Value>) -> Result<Option<u64>> {
@@ -693,9 +733,7 @@ fn activity(data: &Value, current_day: i64) -> Result<DeveloperData> {
     let calendar = viewer
         .pointer("/contributionsCollection/contributionCalendar")
         .ok_or(Error::InvalidResponse)?;
-    let weeks = calendar["weeks"]
-        .as_array()
-        .ok_or(Error::InvalidResponse)?;
+    let weeks = calendar["weeks"].as_array().ok_or(Error::InvalidResponse)?;
     let mut days: BTreeMap<i64, (u64, Option<u8>)> = BTreeMap::new();
     for week in weeks {
         for day in week["contributionDays"]
@@ -809,8 +847,8 @@ fn cumulative_growth_series(
         if ts > start && ts <= now {
             total += 1;
             let elapsed = (ts - start - 1).max(0);
-            let idx = ((elapsed * buckets as i64) / window_secs)
-                .clamp(0, buckets as i64 - 1) as usize;
+            let idx =
+                ((elapsed * buckets as i64) / window_secs).clamp(0, buckets as i64 - 1) as usize;
             per_bucket[idx] += 1;
         }
     }
@@ -975,7 +1013,12 @@ fn leetcode(data: &Value, current_day: i64) -> Result<DeveloperData> {
     let submissions = parse_submission_calendar(&calendar["submissionCalendar"]);
     let window_start = current_day - (HEATMAP_FLYOUT_DAYS as i64 - 1);
     let daily_counts: Vec<u64> = (0..HEATMAP_FLYOUT_DAYS as i64)
-        .map(|offset| submissions.get(&(window_start + offset)).copied().unwrap_or(0))
+        .map(|offset| {
+            submissions
+                .get(&(window_start + offset))
+                .copied()
+                .unwrap_or(0)
+        })
         .collect();
     let flyout_cells = quantize_heatmap_levels(&daily_counts);
     let dock_cells = slice_dock_cells(&flyout_cells);
@@ -994,6 +1037,123 @@ fn leetcode(data: &Value, current_day: i64) -> Result<DeveloperData> {
     })
 }
 
+/// Where a provider group's credential came from, for the Settings status line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeveloperAuthSource {
+    /// A user-saved DPAPI secret (personal access token or API key).
+    SavedSecret,
+    /// Auto-detected GitHub CLI login (`gh auth token`).
+    GitHubCli,
+}
+
+/// A resolved developer credential. Never formatted: the token must not reach a log.
+#[derive(Clone, PartialEq, Eq)]
+pub struct DeveloperCredential {
+    token: String,
+    source: DeveloperAuthSource,
+}
+
+impl DeveloperCredential {
+    pub fn token(&self) -> &str {
+        &self.token
+    }
+
+    pub const fn source(&self) -> DeveloperAuthSource {
+        self.source
+    }
+
+    pub const fn via_github_cli(&self) -> bool {
+        matches!(self.source, DeveloperAuthSource::GitHubCli)
+    }
+}
+
+/// A `gh auth token` probe is cached this long so UI ticks and polls never spawn `gh` in a
+/// loop: at most one short-lived child process per window, independent of repaint rate.
+const GH_CLI_TTL: Duration = Duration::from_mins(5);
+
+struct GhCliProbe {
+    at: Instant,
+    token: Option<String>,
+}
+
+fn gh_cli_probe() -> &'static Mutex<Option<GhCliProbe>> {
+    static PROBE: OnceLock<Mutex<Option<GhCliProbe>>> = OnceLock::new();
+    PROBE.get_or_init(|| Mutex::new(None))
+}
+
+/// Last `gh auth token` result while it is still inside [`GH_CLI_TTL`]. Never spawns a
+/// process, so Settings may call it from a render pass.
+pub fn github_cli_token_cached() -> Option<String> {
+    let probe = gh_cli_probe().lock().ok()?;
+    probe
+        .as_ref()
+        .filter(|probe| probe.at.elapsed() < GH_CLI_TTL)
+        .and_then(|probe| probe.token.clone())
+}
+
+/// Fresh GitHub CLI token, or `None` when no CLI login is available. Store builds never
+/// spawn the CLI.
+fn github_cli_token() -> Option<String> {
+    if let Some(cached) = github_cli_token_cached() {
+        return Some(cached);
+    }
+    #[cfg(feature = "store")]
+    {
+        None
+    }
+    #[cfg(not(feature = "store"))]
+    {
+        let token = super::ai::gh_cli_token();
+        if let Ok(mut probe) = gh_cli_probe().lock() {
+            *probe = Some(GhCliProbe {
+                at: Instant::now(),
+                token: token.clone(),
+            });
+        }
+        token
+    }
+}
+
+/// True when the GitHub widgets authenticate through the GitHub CLI instead of a saved PAT.
+pub fn github_cli_connected() -> bool {
+    github_cli_token_cached().is_some() && !super::has_dpapi_secret("dev_github_token")
+}
+
+/// Credential for one provider group: a saved secret always wins, then the GitHub CLI
+/// fallback for the three GitHub widgets. `None` means the group needs configuration.
+pub fn resolve_developer_credential(widget: DeveloperWidget) -> Option<DeveloperCredential> {
+    // LeetCode needs no credential; every other group has a secret key.
+    widget.secret_key()?;
+    let saved = widget.secret_key().and_then(super::read_dpapi_secret);
+    let github = widget.group() == DeveloperWidget::GitHubNotifications;
+    pick_developer_credential(saved, || github.then(github_cli_token).flatten())
+}
+
+/// Applies the precedence rule: a valid saved secret wins, then the CLI fallback.
+fn pick_developer_credential(
+    saved: Option<String>,
+    cli: impl FnOnce() -> Option<String>,
+) -> Option<DeveloperCredential> {
+    if let Some(token) = saved.filter(|token| valid_developer_secret(token)) {
+        return Some(DeveloperCredential {
+            token,
+            source: DeveloperAuthSource::SavedSecret,
+        });
+    }
+    cli()
+        .filter(|token| valid_developer_secret(token))
+        .map(|token| DeveloperCredential {
+            token,
+            source: DeveloperAuthSource::GitHubCli,
+        })
+}
+
+/// True when the group can authenticate without user input, so the dock keeps polling
+/// GitHub widgets that rely on the GitHub CLI.
+pub fn developer_configured(widget: DeveloperWidget) -> bool {
+    resolve_developer_credential(widget).is_some()
+}
+
 /// Fetches one provider group, respecting a provider-wide cooldown after any rate-limited
 /// response. The caller can cancel between HTTPS requests.
 pub fn fetch_developer_group(
@@ -1005,16 +1165,16 @@ pub fn fetch_developer_group(
     let Some(&first) = widgets.first() else {
         return Vec::new();
     };
-    let secret = first.secret_key().and_then(super::read_dpapi_secret);
-    if !first.valid_account(account)
-        || (first.secret_key().is_some() && !secret.as_deref().is_some_and(valid_developer_secret))
-    {
+    let credential = resolve_developer_credential(first);
+    if !first.valid_account(account) || (first.secret_key().is_some() && credential.is_none()) {
         return widgets
             .iter()
             .map(|&widget| (widget, Err(Error::Unconfigured)))
             .collect();
     }
-    let token = secret.as_deref().unwrap_or_default();
+    let token = credential
+        .as_ref()
+        .map_or("", |credential| credential.token());
     let authorization = match first {
         Widget::LeetCode => String::new(),
         Widget::Linear => token.to_owned(),
