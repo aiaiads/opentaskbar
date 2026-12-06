@@ -14,7 +14,7 @@ const LANGS: [&str; 14] = [
     "ru-RU", "tr-TR", "uk-UA", "zh-CN",
 ];
 const EXPECTED_REFERENCE_KEYS: usize = 1046;
-const EXPECTED_RUST_KEYS: usize = 2106;
+const EXPECTED_RUST_KEYS: usize = 2124;
 
 const REQUIRED: &[&str] = &[
     "HudNumLockOn",
@@ -152,6 +152,24 @@ const REQUIRED: &[&str] = &[
     "DeveloperCountM",
     "DeveloperCountB",
     "DeveloperDecimal",
+    "DeveloperOpenIssues",
+    "DeveloperNoOpenPrs",
+    "DeveloperNoOpenIssues",
+    "DeveloperDay",
+    "DeveloperWeekShort",
+    "DeveloperMonthShort",
+    "DeveloperYearShort",
+    "DeveloperMonth",
+    "DeveloperYear",
+    "DeveloperTotalStars",
+    "DeveloperStarGrowthPeriod",
+    "DeveloperTopRepos",
+    "DeveloperStarsRecent",
+    "DeveloperContributions",
+    "DeveloperSubmissions",
+    "DeveloperRank",
+    "DeveloperHeatmapLess",
+    "DeveloperHeatmapMore",
     // Prayer Times widget.
     "WidgetPrayer",
     "PrayerChooseCity",

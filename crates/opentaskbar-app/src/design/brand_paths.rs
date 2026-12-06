@@ -24,6 +24,24 @@ M15.5 3H18.5C19.88 3 21 4.12 21 5.5V8.5H19V5.5C19 5.22 18.78 5 18.5 5H15.5V3Z \
 M21 15.5V18.5C21 19.88 19.88 21 18.5 21H15.5V19H18.5C18.78 19 19 18.78 19 18.5V15.5H21Z \
 M8.5 21H5.5C4.12 21 3 19.88 3 18.5V15.5H5V18.5C5 18.78 5.22 19 5.5 19H8.5V21Z";
 
+/// GitHub Octicon `git-pull-request` (16x16 viewBox, alternate fill for hollow nodes).
+pub const GITHUB_PR_PATH: &str = "F0 \
+M 1.5 3.25 a 2.25 2.25 0 1 1 3 2.122 v 5.256 a 2.251 2.251 0 1 1 -1.5 0 V 5.372 A 2.25 2.25 0 0 1 1.5 3.25 Z \
+m 5.677 -0.177 L 9.573 0.677 A 0.25 0.25 0 0 1 10 0.854 V 2.5 h 1 A 2.5 2.5 0 0 1 13.5 5 v 5.628 a 2.251 2.251 0 1 1 -1.5 0 V 5 a 1 1 0 0 0 -1 -1 h -1 v 1.646 a 0.25 0.25 0 0 1 -0.427 0.177 L 7.177 3.427 a 0.25 0.25 0 0 1 0 -0.354 Z \
+M 3.75 2.5 a 0.75 0.75 0 1 0 0 1.5 a 0.75 0.75 0 0 0 0 -1.5 Z \
+m 0 9.5 a 0.75 0.75 0 1 0 0 1.5 a 0.75 0.75 0 0 0 0 -1.5 Z \
+m 8.25 0.75 a 0.75 0.75 0 1 0 1.5 0 a 0.75 0.75 0 0 0 -1.5 0 Z";
+
+/// GitHub Octicon `issue-opened` (16x16 viewBox, ring with center dot).
+pub const GITHUB_ISSUE_PATH: &str = "F0 \
+M 8 9.5 a 1.5 1.5 0 1 0 0 -3 a 1.5 1.5 0 0 0 0 3 Z \
+M 8 0 a 8 8 0 1 1 0 16 A 8 8 0 0 1 8 0 Z \
+M 1.5 8 a 6.5 6.5 0 1 0 13 0 a 6.5 6.5 0 0 0 -13 0 Z";
+
+/// GitHub Octicon `star-fill` (16x16 viewBox).
+pub const GITHUB_STAR_PATH: &str = "F1 \
+M 8 0.25 a 0.75 0.75 0 0 1 0.673 0.418 l 1.882 3.815 l 4.21 0.612 a 0.75 0.75 0 0 1 0.416 1.279 l -3.046 2.97 l 0.719 4.192 a 0.751 0.751 0 0 1 -1.088 0.791 L 8 12.347 l -3.766 1.98 a 0.75 0.75 0 0 1 -1.088 -0.79 l 0.72 -4.194 L 0.818 6.374 a 0.75 0.75 0 0 1 0.416 -1.28 l 4.21 -0.611 L 7.327 0.668 A 0.75 0.75 0 0 1 8 0.25 Z";
+
 /// Exact `StreamGeometry` path data from `Design/Icons/Brand.xaml`.
 pub fn brand_path_data(provider_id: &str) -> Option<&'static str> {
     match provider_id {
