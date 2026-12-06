@@ -300,8 +300,8 @@ static RELOAD_MSG: AtomicU32 = AtomicU32::new(0);
 static HOTKEY_CAPTURE_MSG: AtomicU32 = AtomicU32::new(0);
 /// Registered Win32 `"SHELLHOOK"` message for `HSHELL_FLASH` / `HSHELL_WINDOWACTIVATED`.
 static SHELLHOOK_MSG: AtomicU32 = AtomicU32::new(0);
-/// Set when monitor topology settings change live so `dock::run()` tears down
-/// and recreates dock windows on the new display set without restarting.
+/// Set when monitor topology settings or native display/DPI notifications require
+/// `dock::run()` to recreate dock windows without restarting.
 static REBUILD_DOCKS: AtomicBool = AtomicBool::new(false);
 thread_local! {
     /// HWND currently owning the global hotkeys (only the primary dock registers).

@@ -293,6 +293,7 @@ fn every_shell_flyout_open_path_posts_the_anchor_request() {
     // the anchor lookup and worker spawn belong to the UI-thread handler.
     let dock_src = concat!(
         include_str!("metrics.rs"),
+        include_str!("clipboard_history.rs"),
         include_str!("stacks.rs"),
         include_str!("monitors.rs"),
         include_str!("shell_buttons.rs"),
@@ -2324,6 +2325,27 @@ fn shrink_priority_compacts_lowest_priority_widgets_first() {
     let gentle = widget_shrink_factors(&widths, 10_000.0, -3);
     assert!(gentle.values().all(|scale| *scale > 0.84));
     assert!(!gentle.contains_key("clock"), "priority 80 > ceiling 76");
+}
+
+#[test]
+fn full_density_widgets_are_excluded_from_automatic_overflow_shrinking() {
+    use opentaskbar_core::settings::WidgetDensityMode;
+
+    let widths = [("clock", 120.0), ("media", 314.0), ("weather", 168.0)];
+    let mut settings = DockSettings {
+        global_widget_density: WidgetDensityMode::Full,
+        ..DockSettings::default()
+    };
+    settings
+        .widget_density_overrides
+        .insert("Media".to_owned(), WidgetDensityMode::Compact);
+
+    let candidates = widget_shrink_candidates(&settings, &widths);
+    assert_eq!(candidates, [("media", 314.0)]);
+    let factors = widget_shrink_factors(&candidates, 40.0, 0);
+    assert!(factors.contains_key("media"));
+    assert!(!factors.contains_key("clock"));
+    assert!(!factors.contains_key("weather"));
 }
 
 #[test]

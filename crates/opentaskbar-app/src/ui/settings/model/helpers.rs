@@ -824,6 +824,18 @@ pub enum ActiveTextField {
     AiSecret(&'static str),
     StockMarketSecret,
     GitHubActivitySecret,
+    Stepper(&'static str),
+}
+
+pub(crate) struct StepperEdit {
+    pub(crate) id: &'static str,
+    pub(crate) value: String,
+    pub(crate) selection: Range<usize>,
+    pub(crate) min: i32,
+    pub(crate) max: i32,
+    pub(crate) suffix: String,
+    pub(crate) read: std::rc::Rc<super::state::StepperRead>,
+    pub(crate) write: std::rc::Rc<super::state::StepperWrite>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -920,11 +932,15 @@ pub struct SettingsView {
     pub(crate) tutorial_confirm_skip_focus: FocusHandle,
     pub(crate) settings_window_size: gpui::Size<gpui::Pixels>,
     pub(crate) getting_started_window_size: gpui::Size<gpui::Pixels>,
+    pub(crate) disabled_hint_focus: HashMap<String, FocusHandle>,
+    pub(crate) active_disabled_hint: Option<String>,
     /// Header search field. UTF-16 offsets keep the GPUI platform input handler and the
     /// rendered caret in agreement even for non-ASCII (e.g. Turkish) text.
     pub search_text: String,
     pub search_selection: Range<usize>,
     pub search_focus: FocusHandle,
+    pub(crate) stepper_edit: Option<StepperEdit>,
+    pub(crate) stepper_edit_focus: FocusHandle,
     /// Custom theme name input inside Theme Studio (routed through `EntityInputHandler`).
     pub custom_theme_name: String,
     pub custom_theme_name_selection: Range<usize>,
@@ -968,6 +984,9 @@ pub struct SettingsView {
     /// provider id. It never contains credentials or tokens and is refreshed only on
     /// explicit UI events, not on every render.
     pub ai_identity_cache: HashMap<&'static str, widgets::telemetry::AiAccountIdentity>,
+    /// Local credential-source snapshot used by AI Settings rows. Probing may inspect
+    /// provider files and PATH, so render code must use this event-refreshed cache.
+    pub ai_auth_probe_cache: HashMap<&'static str, widgets::telemetry::AiAuthProbe>,
     /// Built-in provider ids whose cached identity must be reloaded on the next render.
     pub ai_identity_dirty: HashSet<&'static str>,
     /// True while the AI Accounts page is visible; entering it invalidates the cache once.
@@ -1095,6 +1114,11 @@ pub struct SettingsView {
     pub island_drag_grab_offset: Option<(String, f32)>,
 }
 
+pub(crate) struct DisabledHintState<'a> {
+    pub(crate) focus_handles: &'a HashMap<String, FocusHandle>,
+    pub(crate) active_hint: Option<&'a str>,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum BrushMode {
     Solid,
@@ -1177,6 +1201,57 @@ pub(crate) fn widget_placement_choices(
     choices
 }
 
+pub(crate) fn unavailable_widget_placement_label(current: &str) -> String {
+    let (scope, device) = if let Some((prefix, device)) = current.split_once(':')
+        && prefix.eq_ignore_ascii_case("dock")
+    {
+        (loc::t("DynamicIslandDock"), device)
+    } else if let Some((prefix, device)) = current.split_once(':')
+        && prefix.eq_ignore_ascii_case("both")
+    {
+        (
+            format!(
+                "{} + {}",
+                loc::t("DynamicIslandDock"),
+                loc::t("DynamicIslandTitle")
+            ),
+            device,
+        )
+    } else {
+        (loc::t("DynamicIslandTitle"), current)
+    };
+    format!(
+        "{scope} — {device} ({})",
+        loc::t("DynamicIslandDisplayDisconnected")
+    )
+}
+
+pub(crate) fn widget_placement_matches(current: &str, choice: &str) -> bool {
+    current.eq_ignore_ascii_case(choice)
+        || (current.eq_ignore_ascii_case("all")
+            && choice.eq_ignore_ascii_case(settings::DYNAMIC_ISLAND_ALL_DISPLAYS))
+}
+
+pub(crate) fn preserve_unavailable_widget_placement(
+    choices: &mut Vec<(Option<String>, String)>,
+    current: Option<&str>,
+) {
+    let Some(current) = current else {
+        return;
+    };
+    if choices.iter().any(|(target, _)| {
+        target
+            .as_deref()
+            .is_some_and(|target| widget_placement_matches(current, target))
+    }) {
+        return;
+    }
+    choices.push((
+        Some(current.to_owned()),
+        unavailable_widget_placement_label(current),
+    ));
+}
+
 /// Disambiguated monitor label for placement pickers so identical EDID monitor models
 /// stay distinguishable by display number and GDI device label without changing stored IDs.
 pub(crate) fn monitor_option_label(
@@ -1222,8 +1297,7 @@ pub(crate) fn apply_display_snapshot(
     changed
 }
 
-/// Shared single-source mutation for assigning (or clearing) a widget's Dynamic Island
-/// placement. Used by both the widget drawer and the Displays page so both stay in sync.
+/// Shared mutation for assigning or clearing a widget's placement from the Widgets page.
 pub(crate) fn apply_widget_island_placement(
     settings: &mut DockSettings,
     wid: &str,
@@ -1355,6 +1429,13 @@ mod deep_link_tests {
 }
 
 impl SettingsView {
+    pub(crate) fn disabled_hint_state(&self) -> DisabledHintState<'_> {
+        DisabledHintState {
+            focus_handles: &self.disabled_hint_focus,
+            active_hint: self.active_disabled_hint.as_deref(),
+        }
+    }
+
     /// App animations, Focus Mode and the OS reduced-motion preference in one gate.
     pub(crate) fn settings_motion_reduced(&self) -> bool {
         !crate::dock::layout::effective_decorative_motion_enabled(

@@ -13,6 +13,20 @@ enum SaveMode {
 pub(crate) type StepperRead = dyn Fn(&DockSettings) -> i32;
 pub(crate) type StepperWrite = dyn Fn(&mut DockSettings, i32);
 
+fn valid_stepper_buffer(value: &str, negative_allowed: bool) -> bool {
+    value.len() <= 11
+        && value
+            .chars()
+            .enumerate()
+            .all(|(index, ch)| ch.is_ascii_digit() || (negative_allowed && ch == '-' && index == 0))
+        && (value.is_empty() || value == "-" || value.parse::<i32>().is_ok())
+}
+
+fn parse_stepper_value(value: &str, min: i32, max: i32) -> Option<i32> {
+    let value = value.parse::<i32>().ok()?;
+    Some(value.clamp(min.min(max), min.max(max)))
+}
+
 fn settings_for_save(
     path: &Path,
     baseline: &DockSettings,
@@ -68,6 +82,37 @@ impl SettingsView {
         sync_from_settings(&settings);
         let focus = cx.focus_handle();
         focus.focus(window);
+        let mut disabled_hint_focus = HashMap::new();
+        let mut hint_ids = Vec::new();
+        for (prefix, count) in [
+            ("hint-displays-", 8),
+            ("hint-island-", 25),
+            ("hint-page-", 8),
+            ("hint-drawer-", 4),
+            ("hint-animations-mag-", 4),
+            ("hint-animations-card-", 8),
+        ] {
+            hint_ids.extend((0..count).map(|index| format!("{prefix}{index}")));
+        }
+        hint_ids.push("hint-animations-1".to_owned());
+        for id in hint_ids {
+            let hint_focus = cx.focus_handle();
+            let focused_id = id.clone();
+            cx.on_focus(&hint_focus, window, move |view, _, cx| {
+                view.active_disabled_hint = Some(focused_id.clone());
+                cx.notify();
+            })
+            .detach();
+            let blurred_id = id.clone();
+            cx.on_blur(&hint_focus, window, move |view, _, cx| {
+                if view.active_disabled_hint.as_deref() == Some(blurred_id.as_str()) {
+                    view.active_disabled_hint = None;
+                    cx.notify();
+                }
+            })
+            .detach();
+            disabled_hint_focus.insert(id, hint_focus);
+        }
         let window_id = window_id_u64(window);
         let _ = set_window_focus_modality(window_id, InputModality::Pointer, cx);
         cx.on_window_closed(move |app| {
@@ -200,9 +245,13 @@ impl SettingsView {
             tutorial_confirm_skip_focus,
             settings_window_size,
             getting_started_window_size,
+            disabled_hint_focus,
+            active_disabled_hint: None,
             search_text: String::new(),
             search_selection: 0..0,
             search_focus: cx.focus_handle(),
+            stepper_edit: None,
+            stepper_edit_focus: cx.focus_handle(),
             custom_theme_name: initial_theme_name,
             custom_theme_name_selection: initial_theme_name_len..initial_theme_name_len,
             custom_theme_name_focus: cx.focus_handle(),
@@ -235,6 +284,10 @@ impl SettingsView {
             ai_testing: HashSet::new(),
             ai_revealed_emails: HashSet::new(),
             ai_identity_cache: HashMap::new(),
+            ai_auth_probe_cache: widgets::telemetry::AI_PROVIDERS
+                .iter()
+                .map(|meta| (meta.id, widgets::telemetry::ai_auth_probe(meta.id)))
+                .collect(),
             ai_identity_dirty: widgets::telemetry::AI_PROVIDERS
                 .iter()
                 .map(|meta| meta.id)
@@ -338,6 +391,12 @@ impl SettingsView {
         view.refresh_weather_countries(cx);
         view.ensure_weather_cities_loaded(cx);
         view.ensure_prayer_cities_loaded(cx);
+        cx.on_blur(&view.stepper_edit_focus, window, |view, _, cx| {
+            if !view.commit_stepper_edit(cx) {
+                view.cancel_stepper_edit(cx);
+            }
+        })
+        .detach();
         // A dock context menu can switch profiles while this separate process is inactive.
         cx.observe_window_activation(window, Self::reload_on_activation)
             .detach();
@@ -384,6 +443,7 @@ impl SettingsView {
         }
         // Returning from an external CLI/OAuth sign-in is the only reliable moment to
         // re-read local account identity without polling. Refresh once per activation.
+        self.invalidate_ai_auth_probe_cache();
         if self.page == SettingsPage::AiAccounts {
             self.invalidate_ai_identity_cache();
             cx.notify();
@@ -427,6 +487,11 @@ impl SettingsView {
     }
 
     pub(crate) fn focused_text_field(&self, window: &Window) -> ActiveTextField {
+        if self.stepper_edit_focus.is_focused(window)
+            && let Some(edit) = self.stepper_edit.as_ref()
+        {
+            return ActiveTextField::Stepper(edit.id);
+        }
         if self.custom_theme_name_focus.is_focused(window) {
             return ActiveTextField::CustomThemeName;
         }
@@ -473,6 +538,13 @@ impl SettingsView {
                 self.github_activity_secret_buffer.as_str(),
                 self.github_activity_secret_selection.clone(),
             ),
+            ActiveTextField::Stepper(id) => self
+                .stepper_edit
+                .as_ref()
+                .filter(|edit| edit.id == id)
+                .map_or(("", 0..0), |edit| {
+                    (edit.value.as_str(), edit.selection.clone())
+                }),
         }
     }
 
@@ -487,6 +559,26 @@ impl SettingsView {
             .chars()
             .filter(|ch| !matches!(ch, '\r' | '\n'))
             .collect();
+        if let ActiveTextField::Stepper(id) = field {
+            let Some(edit) = self.stepper_edit.as_mut().filter(|edit| edit.id == id) else {
+                return;
+            };
+            let len = edit.value.encode_utf16().count();
+            let start = range.start.min(len);
+            let end = range.end.clamp(start, len);
+            let start_byte = Self::byte_index_for_utf16(&edit.value, start);
+            let end_byte = Self::byte_index_for_utf16(&edit.value, end);
+            let mut next = String::with_capacity(edit.value.len() + clean.len());
+            next.push_str(&edit.value[..start_byte]);
+            next.push_str(&clean);
+            next.push_str(&edit.value[end_byte..]);
+            if valid_stepper_buffer(&next, edit.min < 0) {
+                let cursor = start + clean.encode_utf16().count();
+                edit.value = next;
+                edit.selection = cursor..cursor;
+            }
+            return;
+        }
         let (buf, sel) = match field {
             ActiveTextField::Search => (&mut self.search_text, &mut self.search_selection),
             ActiveTextField::CustomThemeName => (
@@ -507,6 +599,7 @@ impl SettingsView {
                 &mut self.github_activity_secret_buffer,
                 &mut self.github_activity_secret_selection,
             ),
+            ActiveTextField::Stepper(_) => return,
         };
         let len = buf.encode_utf16().count();
         let start = range.start.min(len);
@@ -544,6 +637,59 @@ impl SettingsView {
         }
     }
 
+    pub(crate) fn begin_stepper_edit(
+        &mut self,
+        mut edit: StepperEdit,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.stepper_edit.is_some() && !self.commit_stepper_edit(cx) {
+            return;
+        }
+        let bounds = (edit.min.min(edit.max), edit.min.max(edit.max));
+        let len = edit.value.encode_utf16().count();
+        edit.selection = 0..len;
+        edit.min = bounds.0;
+        edit.max = bounds.1;
+        self.stepper_edit = Some(edit);
+        self.end_stepper_repeat(cx);
+        self.stepper_edit_focus.focus(window);
+        cx.notify();
+    }
+
+    pub(crate) fn commit_stepper_edit(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(edit) = self.stepper_edit.take() else {
+            return true;
+        };
+        if edit.value.is_empty() || edit.value == "-" {
+            cx.notify();
+            return true;
+        }
+        let Some(value) = parse_stepper_value(&edit.value, edit.min, edit.max) else {
+            self.stepper_edit = Some(edit);
+            cx.notify();
+            return false;
+        };
+        let current = (edit.read)(&self.settings);
+        (edit.write)(&mut self.settings, value);
+        if value != current {
+            self.auto_save(cx);
+        }
+        cx.notify();
+        true
+    }
+
+    pub(crate) fn cancel_stepper_edit(&mut self, cx: &mut Context<Self>) {
+        self.stepper_edit = None;
+        cx.notify();
+    }
+
+    pub(crate) fn finish_stepper_edit(&mut self, cx: &mut Context<Self>) {
+        if !self.commit_stepper_edit(cx) {
+            self.cancel_stepper_edit(cx);
+        }
+    }
+
     pub(crate) fn handle_text_field_key_down(
         &mut self,
         field: ActiveTextField,
@@ -569,6 +715,12 @@ impl SettingsView {
                     ActiveTextField::AiSecret(pid) => {
                         self.ai_secret_selections.insert(pid, 0..len);
                     }
+                    ActiveTextField::Stepper(id) => {
+                        if let Some(edit) = self.stepper_edit.as_mut().filter(|edit| edit.id == id)
+                        {
+                            edit.selection = 0..len;
+                        }
+                    }
                     ActiveTextField::StockMarketSecret => {
                         self.stock_market_secret_selection = 0..len;
                     }
@@ -579,6 +731,37 @@ impl SettingsView {
                 cx.notify();
                 return true;
             }
+        }
+        if let ActiveTextField::Stepper(id) = field
+            && matches!(key, "left" | "right" | "home" | "end")
+        {
+            if let Some(edit) = self.stepper_edit.as_mut().filter(|edit| edit.id == id) {
+                let len = edit.value.encode_utf16().count();
+                let selection = edit.selection.clone();
+                let cursor = match key {
+                    "left" if selection.start != selection.end => selection.start,
+                    "left" => selection.start.saturating_sub(1),
+                    "right" if selection.start != selection.end => selection.end,
+                    "right" => selection.end.saturating_add(1).min(len),
+                    "home" => 0,
+                    "end" => len,
+                    _ => selection.end,
+                };
+                edit.selection = if event.keystroke.modifiers.shift {
+                    let anchor = if selection.start == selection.end {
+                        selection.start
+                    } else if cursor < selection.start {
+                        selection.end
+                    } else {
+                        selection.start
+                    };
+                    anchor.min(cursor)..anchor.max(cursor)
+                } else {
+                    cursor..cursor
+                };
+            }
+            cx.notify();
+            return true;
         }
         match key {
             "backspace" => {
@@ -733,6 +916,9 @@ impl SettingsView {
         write: std::rc::Rc<StepperWrite>,
         cx: &mut Context<Self>,
     ) {
+        if self.stepper_edit.is_some() && !self.commit_stepper_edit(cx) {
+            return;
+        }
         let delta = crate::ui::components::step_amount(base_step, kind) * direction.signum();
         // Replacing the generation cancels any prior hold; dropping the task stops its timer.
         self.stepper_repeat_generation = self.stepper_repeat_generation.wrapping_add(1);
@@ -1066,6 +1252,21 @@ mod tests {
     use settings::DockAppGroup;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
+
+    #[test]
+    fn stepper_editor_accepts_integer_input_and_clamps_on_commit() {
+        assert!(valid_stepper_buffer("", false));
+        assert!(valid_stepper_buffer("-", true));
+        assert!(valid_stepper_buffer("-2147483648", true));
+        assert!(!valid_stepper_buffer("-1", false));
+        assert!(!valid_stepper_buffer("1.5", false));
+        assert!(!valid_stepper_buffer("--1", true));
+        assert!(!valid_stepper_buffer("2147483648", false));
+        assert_eq!(parse_stepper_value("25", 1, 10), Some(10));
+        assert_eq!(parse_stepper_value("-5", 0, 10), Some(0));
+        assert_eq!(parse_stepper_value("-", 0, 10), None);
+        assert_eq!(parse_stepper_value("", 0, 10), None);
+    }
 
     #[test]
     fn opening_settings_with_empty_weather_city_does_not_request_location() {

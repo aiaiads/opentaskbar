@@ -1467,6 +1467,91 @@ fn per_monitor_dynamic_island_toggle_preserves_widget_placements_and_orders() {
 }
 
 #[test]
+fn widget_placement_targets_persist_with_canonical_widget_ids() {
+    use std::collections::HashMap;
+
+    let targets = [
+        None,
+        Some("dock:\\\\.\\DISPLAY2"),
+        Some(opentaskbar_core::settings::DYNAMIC_ISLAND_ALL_DISPLAYS),
+        Some("\\\\.\\DISPLAY2"),
+        Some("both"),
+        Some("both:\\\\.\\DISPLAY2"),
+    ];
+    for target in targets {
+        let mut settings = DockSettings::default();
+        settings.set_widget_enabled("clock", true);
+        assert!(super::apply_widget_island_placement(
+            &mut settings,
+            "clock",
+            target,
+        ));
+        let canonical = opentaskbar_core::settings::canonical_widget_setting_id("clock");
+        let saved: DockSettings =
+            serde_json::from_str(&serde_json::to_string(&settings).unwrap()).unwrap();
+        assert_eq!(
+            saved
+                .dynamic_island_placements
+                .get(&canonical)
+                .map(String::as_str),
+            target
+        );
+    }
+
+    let unavailable = super::unavailable_widget_placement_label("both:\\\\.\\DISPLAY2");
+    assert!(unavailable.contains("DISPLAY2"));
+    assert!(unavailable.contains(&loc::t("DynamicIslandDisplayDisconnected")));
+    let uppercase_prefix = super::unavailable_widget_placement_label("BOTH:\\\\.\\DISPLAY2");
+    assert_eq!(uppercase_prefix, unavailable);
+    assert!(super::widget_placement_matches("all", "*"));
+
+    let monitor1 = crate::platform::win32::MonitorInfo {
+        handle: 1,
+        device_name: r"\\.\DISPLAY1".to_owned(),
+        left: 0,
+        top: 0,
+        right: 1920,
+        bottom: 1080,
+        dpi_scale: 1.0,
+        is_primary: true,
+    };
+    let monitors = vec![monitor1.clone()];
+    let mut choices = super::widget_placement_choices(&monitors, &HashMap::new());
+    super::preserve_unavailable_widget_placement(&mut choices, Some("all"));
+    assert!(!choices.iter().any(|(value, label)| {
+        value.as_deref() == Some("all")
+            && label.contains(&loc::t("DynamicIslandDisplayDisconnected"))
+    }));
+    super::preserve_unavailable_widget_placement(&mut choices, Some(r"both:\\.\DISPLAY2"));
+    assert!(choices.iter().any(|(value, label)| {
+        value.as_deref() == Some(r"both:\\.\DISPLAY2") && label == &unavailable
+    }));
+
+    let reconnected = vec![
+        monitor1,
+        crate::platform::win32::MonitorInfo {
+            handle: 2,
+            device_name: r"\\.\DISPLAY2".to_owned(),
+            left: 1920,
+            top: 0,
+            right: 3840,
+            bottom: 1080,
+            dpi_scale: 1.0,
+            is_primary: false,
+        },
+    ];
+    let mut choices = super::widget_placement_choices(&reconnected, &HashMap::new());
+    super::preserve_unavailable_widget_placement(&mut choices, Some(r"both:\\.\DISPLAY2"));
+    assert_eq!(
+        choices
+            .iter()
+            .filter(|(value, _)| value.as_deref() == Some(r"both:\\.\DISPLAY2"))
+            .count(),
+        1
+    );
+}
+
+#[test]
 fn display_snapshot_updates_independently_and_prefers_friendly_names() {
     use std::collections::HashMap;
 
@@ -1595,6 +1680,15 @@ fn final_review_fixes_drag_persistence_async_signal_disambiguation_full_width_an
     same_edid.insert(r"\\.\display1".to_owned(), "DELL U2723QE".to_owned());
     same_edid.insert(r"\\.\display2".to_owned(), "DELL U2723QE".to_owned());
     let choices = super::widget_placement_choices(&monitors, &same_edid);
+    assert!(choices.iter().any(|(value, _)| value.is_none()));
+    assert!(choices.iter().any(|(value, _)| {
+        value.as_deref() == Some(opentaskbar_core::settings::DYNAMIC_ISLAND_ALL_DISPLAYS)
+    }));
+    assert!(
+        choices
+            .iter()
+            .any(|(value, _)| value.as_deref() == Some("both"))
+    );
     let m1_label = choices
         .iter()
         .find(|(val, _)| val.as_deref() == Some(r"\\.\DISPLAY1"))
@@ -1621,6 +1715,13 @@ fn final_review_fixes_drag_persistence_async_signal_disambiguation_full_width_an
             .map(|(_, lbl)| lbl.clone())
             .expect("per-dock placement choice must exist");
         assert!(dock_choice.contains(&monitor.display_label()));
+
+        let both_id = format!("both:{}", monitor.device_name);
+        assert!(
+            choices
+                .iter()
+                .any(|(value, _)| value.as_deref() == Some(both_id.as_str()))
+        );
     }
 
     // (4) Dock preview bar reflects DockShellStyle::FullWidthBar and shared effective_width.

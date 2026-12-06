@@ -224,6 +224,34 @@ pub fn show_flyout_interactive_with_options(
     )
 }
 
+/// Interactive flyout with live updates and explicit lifecycle options.
+#[allow(clippy::too_many_arguments)]
+pub fn show_flyout_interactive_live_with_options<'a>(
+    tag: &str,
+    owner_hwnd: usize,
+    is_dark: bool,
+    anchor_center_x_px: i32,
+    anchor_bottom_y_px: i32,
+    spec: FlyoutSpec,
+    on_secondary: Option<&'a mut dyn FnMut(u32) -> bool>,
+    border: BorderStyle,
+    options: FlyoutOptions,
+    on_live: &'a mut dyn FnMut(LiveEvent) -> LiveOutcome,
+) -> Option<FlyoutAction> {
+    show_flyout_impl(
+        tag,
+        owner_hwnd,
+        is_dark,
+        anchor_center_x_px,
+        anchor_bottom_y_px,
+        spec,
+        on_secondary,
+        Some(on_live),
+        border,
+        options,
+    )
+}
+
 /// Live-updating flyout with explicit lifecycle options (stacks / widget ticks).
 #[allow(clippy::too_many_arguments)]
 pub fn show_flyout_live_with_options(

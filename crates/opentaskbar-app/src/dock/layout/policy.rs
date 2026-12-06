@@ -141,7 +141,11 @@ fn resolve_content_order(mut cells: Vec<ContentCell>, saved: &[String]) -> Vec<C
                         .rposition(|cell| matches!(cell.item, ContentItem::App(_)))
                 })
                 .map_or(0, |index| index + 1),
-            ContentItem::Widget(_) | ContentItem::Start | ContentItem::Tray => ordered.len(),
+            ContentItem::Widget(_) => ordered
+                .iter()
+                .position(|cell| cell.item == ContentItem::Tray)
+                .unwrap_or(ordered.len()),
+            ContentItem::Start | ContentItem::Tray => ordered.len(),
         };
         ordered.insert(position, cell);
     }

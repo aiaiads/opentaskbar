@@ -561,6 +561,7 @@ pub fn post_tray_context_menu(icon: &LiveTrayIcon, click_point: POINT) -> TrayCo
 // ---------------------------------------------------------------------------
 
 static STORE: OnceLock<Mutex<LiveTrayStore>> = OnceLock::new();
+static TASKBAR_GENERATION: AtomicUsize = AtomicUsize::new(0);
 static SPY_RUNNING: AtomicBool = AtomicBool::new(false);
 static STOP_REQUESTED: AtomicBool = AtomicBool::new(false);
 static SPY_HWND: AtomicUsize = AtomicUsize::new(0);
@@ -569,6 +570,11 @@ static SPY_THREAD: OnceLock<Mutex<Option<JoinHandle<()>>>> = OnceLock::new();
 
 fn store() -> &'static Mutex<LiveTrayStore> {
     STORE.get_or_init(|| Mutex::new(LiveTrayStore::default()))
+}
+
+/// Returns the observed Explorer taskbar generation for cache invalidation.
+pub fn taskbar_generation() -> usize {
+    TASKBAR_GENERATION.load(Ordering::Acquire)
 }
 
 fn mirror_explorer_rect(spy_hwnd: HWND) {
@@ -678,6 +684,7 @@ unsafe extern "system" fn spy_wnd_proc(
     if taskbar_created != 0 && msg == taskbar_created {
         // Explorer restarted when `wParam == 0` (not our own startup broadcast).
         if wparam == 0 {
+            TASKBAR_GENERATION.fetch_add(1, Ordering::AcqRel);
             store()
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)

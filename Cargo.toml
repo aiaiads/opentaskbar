@@ -40,6 +40,7 @@ windows = "0.62"
 windows-core = "0.62"
 windows-numerics = "0.3"
 windows-sys = "0.61"
+unicode-normalization = "0.1.25"
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

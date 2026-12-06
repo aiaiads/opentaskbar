@@ -1197,8 +1197,9 @@ impl DockState {
                 .width_dips
                 .map_or(mon_w - 16.0, |w| w.min(mon_w - 16.0))
                 .max(200.0);
+            let shrinkable = widget_shrink_candidates(&self.settings, &full);
             widget_shrink_factors(
-                &full,
+                &shrinkable,
                 natural - available,
                 self.settings.shrink_priority_bias(),
             )

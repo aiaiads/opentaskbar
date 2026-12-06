@@ -218,7 +218,7 @@ impl SettingsView {
                 format!("≤ {}%", self.settings.wireless_battery_low_threshold)
             }),
             id if id.starts_with("aiusage_") => {
-                let probe = widgets::telemetry::ai_auth_probe(id);
+                let probe = self.cached_ai_auth_probe(id);
                 Some(if probe.env_override {
                     loc::t("AiUsageEnvActive")
                 } else if probe.has_token {
