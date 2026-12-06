@@ -288,6 +288,47 @@ impl DynamicIslandWindow {
         }
     }
 
+    pub(crate) fn handle_wheel_at_screen_point(
+        &mut self,
+        delta: i16,
+        horizontal: bool,
+        shift: bool,
+        screen_x: i32,
+        screen_y: i32,
+    ) {
+        if delta == 0 {
+            return;
+        }
+        if !horizontal
+            && !shift
+            && self.notch_stats_expanded()
+            && let Some((window_x, window_y, _, _)) = self.window_bounds
+            && let Some(stats_layout) = self
+                .detail_layout
+                .as_ref()
+                .and_then(|layout| layout.notch_stats.as_ref())
+        {
+            let dpi = self.dpi();
+            let (origin_x, origin_y) = self.origin_dips();
+            let x = (screen_x - window_x) as f32 / dpi - origin_x;
+            let y = (screen_y - window_y) as f32 / dpi - origin_y;
+            if rect_contains(stats_layout.viewport, x, y) {
+                let scroll_delta = -(f32::from(delta) / 120.0) * NOTCH_STATS_WHEEL_STEP_DIPS;
+                let next = island_detail_scroll_offset(
+                    self.detail_scroll_offset,
+                    stats_layout.max_scroll,
+                    scroll_delta,
+                );
+                if (next - self.detail_scroll_offset).abs() > 0.1 {
+                    self.detail_scroll_offset = next;
+                    self.render_all();
+                }
+                return;
+            }
+        }
+        self.handle_wheel(delta, horizontal, shift);
+    }
+
     pub(crate) fn save_and_broadcast(&self) {
         if let Err(err) = settings::save_to(&settings::settings_path(), &self.settings) {
             opentaskbar_core::log::error(format!("DynamicIsland settings save failed: {err}"));

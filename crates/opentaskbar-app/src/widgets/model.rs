@@ -25,6 +25,46 @@ pub struct IslandDetailAction {
     pub primary: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IslandStatsMetricKind {
+    Cpu,
+    Memory,
+    Gpu,
+    GpuTemperature,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct IslandStatsMetric {
+    pub kind: IslandStatsMetricKind,
+    pub label: String,
+    pub value: String,
+    pub ratio: Option<f32>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct IslandStatsProcessMemory {
+    pub name: String,
+    pub value: String,
+    pub ratio: Option<f32>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum IslandStatsProcesses {
+    Ready(Vec<IslandStatsProcessMemory>),
+    Loading,
+    Empty,
+    Unavailable,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct IslandStatsDetail {
+    pub metrics: Vec<IslandStatsMetric>,
+    pub processes_title: String,
+    pub process_memory_label: String,
+    pub processes: IslandStatsProcesses,
+    pub process_status_message: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct IslandDetailSpec {
     pub widget_id: String,
@@ -34,6 +74,7 @@ pub struct IslandDetailSpec {
     pub rows: Vec<IslandDetailRow>,
     pub actions: Vec<IslandDetailAction>,
     pub has_full_flyout: bool,
+    pub stats: Option<IslandStatsDetail>,
 }
 
 pub struct AudioDetailCache {

@@ -130,6 +130,7 @@ impl DynamicIslandWindow {
         let prev_slide_offset = self.slide_offset_px;
         self.current_page = target;
         self.focus_slot = 0;
+        self.detail_scroll_offset = 0.0;
         self.island.page_index = target.min(self.page_ids.len().saturating_sub(1));
         self.hovered_chip = None;
         self.hovered_widget_sub = None;
@@ -264,6 +265,12 @@ impl DynamicIslandWindow {
         if !self.island.set_expanded(expanded) {
             return;
         }
+        if expanded {
+            self.expanded_focus_id = self.current_widget_id().map(str::to_owned);
+            self.detail_scroll_offset = 0.0;
+        } else {
+            self.restore_expanded_focus();
+        }
         self.hovered_action = None;
         self.pressed_action = None;
         self.detail_key.clear();
@@ -275,6 +282,20 @@ impl DynamicIslandWindow {
         self.start_morph_animation(expanded);
         self.update_fast_tick();
         self.start_entrance();
+    }
+
+    pub(crate) fn restore_expanded_focus(&mut self) {
+        self.detail_scroll_offset = 0.0;
+        self.hovered_chip = None;
+        self.hovered_widget_sub = None;
+        if let Some(widget_id) = self.expanded_focus_id.take()
+            && let Some((page, slot)) =
+                widget_focus_position(&self.page_ids, &self.groups, &widget_id)
+        {
+            self.current_page = page;
+            self.focus_slot = slot;
+            self.island.page_index = page.min(self.page_ids.len().saturating_sub(1));
+        }
     }
 
     pub(crate) fn tick(&mut self) {

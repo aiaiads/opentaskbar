@@ -489,6 +489,10 @@ pub struct DynamicIslandWindow {
     pub(crate) current_page: usize,
     /// Widget (index inside the current page) whose details the expanded card shows.
     pub(crate) focus_slot: usize,
+    /// Stable widget id selected when expanded details were opened.
+    pub(crate) expanded_focus_id: Option<String>,
+    /// Scroll position for the Notch System Stats body only.
+    pub(crate) detail_scroll_offset: f32,
     pub(crate) width_dips: f32,
     pub(crate) slide_offset_px: f32,
     pub(crate) slide_anim: Option<SlideAnim>,

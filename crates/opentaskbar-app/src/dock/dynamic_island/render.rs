@@ -157,6 +157,8 @@ impl DynamicIslandWindow {
             groups: Vec::new(),
             current_page: 0,
             focus_slot: 0,
+            expanded_focus_id: None,
+            detail_scroll_offset: 0.0,
             width_dips: FIXED_WIDTH_DIPS,
             slide_offset_px: 0.0,
             slide_anim: None,
@@ -497,11 +499,16 @@ impl DynamicIslandWindow {
         match self.current_presentation() {
             Presentation::Full => {
                 if self.island.expanded {
-                    match self.current_widget_id().map(registry::canonical_widget_id) {
-                        Some("media") => MEDIA_EXPANDED_HEIGHT_DIPS,
-                        Some("clock" | "prayer") => CLOCK_EXPANDED_HEIGHT_DIPS,
-                        Some("weather") => WEATHER_EXPANDED_HEIGHT_DIPS,
-                        _ => policy::island_height_dips(true),
+                    if self.notch_stats_expanded() {
+                        let available = self.monitor.height() as f32 / self.dpi();
+                        NOTCH_STATS_EXPANDED_HEIGHT_DIPS.min(available.max(NOTCH_STATS_HEADER_DIPS))
+                    } else {
+                        match self.current_widget_id().map(registry::canonical_widget_id) {
+                            Some("media") => MEDIA_EXPANDED_HEIGHT_DIPS,
+                            Some("clock" | "prayer") => CLOCK_EXPANDED_HEIGHT_DIPS,
+                            Some("weather") => WEATHER_EXPANDED_HEIGHT_DIPS,
+                            _ => policy::island_height_dips(true),
+                        }
                     }
                 } else {
                     policy::island_height_dips(false)
@@ -668,7 +675,9 @@ impl DynamicIslandWindow {
     }
 
     pub(crate) fn header_layout(&self) -> IslandHeaderLayout {
-        let header_h = if self.unified_detail_expanded() {
+        let header_h = if self.notch_stats_expanded() {
+            NOTCH_STATS_HEADER_DIPS
+        } else if self.unified_detail_expanded() {
             MEDIA_EXPANDED_HEADER_DIPS
         } else {
             COMPACT_HEIGHT_DIPS
@@ -689,6 +698,24 @@ impl DynamicIslandWindow {
             header.content_left = (header.content_left + 24.0).min(header.content_right - 1.0);
         }
         header
+    }
+
+    pub(crate) fn notch_stats_expanded(&self) -> bool {
+        self.top_flush()
+            && self.island.expanded
+            && self
+                .current_widget_id()
+                .is_some_and(|id| registry::canonical_widget_id(id) == "stats")
+    }
+
+    pub(crate) fn header_height_dips(&self) -> f32 {
+        if self.notch_stats_expanded() {
+            NOTCH_STATS_HEADER_DIPS
+        } else if self.unified_detail_expanded() {
+            MEDIA_EXPANDED_HEADER_DIPS
+        } else {
+            COMPACT_HEIGHT_DIPS
+        }
     }
 
     pub(crate) fn viewport_width_dips(&self) -> f32 {
@@ -759,7 +786,7 @@ impl DynamicIslandWindow {
             header.content_left * dpi,
             0.0,
             header.content_right * dpi,
-            COMPACT_HEIGHT_DIPS * dpi,
+            self.header_height_dips() * dpi,
             0.0,
             0.0,
         );
@@ -1445,6 +1472,11 @@ impl DynamicIslandWindow {
             let is_clock = canonical_id == "clock";
             let is_prayer = canonical_id == "prayer";
             let is_weather = canonical_id == "weather";
+            let stats_detail = if self.notch_stats_expanded() {
+                spec.stats.as_ref()
+            } else {
+                None
+            };
             let media_detail = if is_media {
                 let snap = self.runtime.get().media_snapshot();
                 let has_media = !snap.title.is_empty();
@@ -1679,7 +1711,22 @@ impl DynamicIslandWindow {
             } else {
                 None
             };
-            let layout = if is_media {
+            let layout = if let Some(stats) = stats_detail {
+                let process_count = match &stats.processes {
+                    widgets::IslandStatsProcesses::Ready(rows) => rows.len(),
+                    widgets::IslandStatsProcesses::Loading
+                    | widgets::IslandStatsProcesses::Empty
+                    | widgets::IslandStatsProcesses::Unavailable => 0,
+                };
+                island_notch_stats_detail_layout(
+                    self.width_dips,
+                    self.height_dips(),
+                    stats.metrics.len(),
+                    process_count,
+                    process_count == 0,
+                    self.detail_scroll_offset,
+                )
+            } else if is_media {
                 island_media_detail_layout(
                     self.width_dips,
                     MEDIA_EXPANDED_HEADER_DIPS,
@@ -1704,13 +1751,18 @@ impl DynamicIslandWindow {
             } else {
                 island_detail_layout_with_bottom_inset(
                     self.width_dips,
-                    COMPACT_HEIGHT_DIPS,
-                    EXPANDED_HEIGHT_DIPS,
+                    self.header_height_dips(),
+                    self.height_dips(),
                     bottom_inset,
                     spec.rows.len(),
                     spec.actions.len().min(3) + usize::from(open_full),
                 )
             };
+            if let Some(scroll_offset) =
+                layout.notch_stats.as_ref().map(|stats| stats.scroll_offset)
+            {
+                self.detail_scroll_offset = scroll_offset;
+            }
             let mut key = String::with_capacity(512);
             let _ = write!(
                 key,
@@ -1784,6 +1836,7 @@ impl DynamicIslandWindow {
                     prayer: prayer_detail.as_ref(),
                     clock: clock_detail.as_ref(),
                     weather: weather_detail.as_ref(),
+                    stats: stats_detail,
                 };
                 match self.dcomp.create_island_detail_surface(&render) {
                     Ok(surf) => {

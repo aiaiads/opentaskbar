@@ -580,6 +580,26 @@ fn strip_regrouping_retains_selected_widget_position() {
 }
 
 #[test]
+fn expanded_focus_anchor_restores_the_same_widget_after_page_regrouping() {
+    let page_ids = ["clock", "stats", "weather", "audio"]
+        .map(str::to_owned)
+        .to_vec();
+    let regrouped = vec![vec![0], vec![1, 2], vec![3]];
+    assert_eq!(
+        widget_focus_position(&page_ids, &regrouped, "stats"),
+        Some((1, 0))
+    );
+    assert_eq!(
+        widget_focus_position(&page_ids, &regrouped, "audio"),
+        Some((2, 0))
+    );
+    assert_eq!(
+        widget_focus_position(&page_ids, &regrouped, "removed"),
+        None
+    );
+}
+
+#[test]
 fn strip_layout_packs_widgets_side_by_side_within_budget() {
     let widths = [120.0, 168.0, 314.0, 96.0, 184.0];
     let budget = 500.0;
@@ -738,6 +758,43 @@ fn detail_layout_fits_the_expanded_island() {
     );
     let narrow = island_detail_layout(f32::NAN, COMPACT_HEIGHT_DIPS, EXPANDED_HEIGHT_DIPS, 1, 0);
     assert!(narrow.panel.2.is_finite() && narrow.rows.len() == 1);
+}
+
+#[test]
+fn notch_stats_layout_pins_header_and_clamps_the_scrolled_body() {
+    let initial = island_notch_stats_detail_layout(328.0, 226.0, 4, 5, false, 0.0);
+    let stats = initial.notch_stats.as_ref().unwrap();
+    assert_eq!(stats.viewport, (0.0, 44.0, 328.0, 226.0));
+    assert_eq!(stats.metrics.len(), 4);
+    assert_eq!(stats.metrics[0].tile, (18.0, 56.0, 152.0, 120.0));
+    assert_eq!(stats.metrics[1].tile, (164.0, 56.0, 298.0, 120.0));
+    assert!(stats.max_scroll > 0.0);
+    assert!(stats.scroll_thumb.is_some());
+
+    let scrolled =
+        island_notch_stats_detail_layout(328.0, 226.0, 4, 5, false, stats.max_scroll + 40.0);
+    let scrolled_stats = scrolled.notch_stats.as_ref().unwrap();
+    assert_eq!(scrolled_stats.scroll_offset, stats.max_scroll);
+    assert_eq!(scrolled_stats.viewport, stats.viewport);
+    assert!(scrolled_stats.metrics[0].tile.1 < stats.metrics[0].tile.1);
+    assert_eq!(island_detail_scroll_offset(50.0, 100.0, f32::NAN), 50.0);
+    assert_eq!(island_detail_scroll_offset(50.0, 100.0, 80.0), 100.0);
+    assert_eq!(island_detail_scroll_offset(50.0, 100.0, -80.0), 0.0);
+}
+
+#[test]
+fn notch_stats_layout_handles_short_screens_and_invalid_scroll_offsets() {
+    let layout = island_notch_stats_detail_layout(150.0, 150.0, 4, 8, false, f32::NAN);
+    let stats = layout.notch_stats.as_ref().unwrap();
+    assert_eq!(stats.metrics.len(), 4);
+    assert!(stats.max_scroll > 0.0);
+    assert_eq!(stats.scroll_offset, 0.0);
+    assert!(stats.metrics.iter().all(|metric| {
+        [metric.tile, metric.label, metric.value]
+            .into_iter()
+            .flat_map(|rect| [rect.0, rect.1, rect.2, rect.3])
+            .all(f32::is_finite)
+    }));
 }
 
 #[test]

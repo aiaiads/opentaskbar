@@ -144,6 +144,7 @@ impl DynamicIslandWindow {
         }
         // Escape collapses the in-place details panel (shared state machine).
         if self.island.pre_process_input(IslandInput::Escape) == InputDisposition::Consumed {
+            self.restore_expanded_focus();
             self.hovered_action = None;
             self.pressed_action = None;
             self.apply_glass_config();
@@ -302,7 +303,8 @@ pub unsafe extern "system" fn island_wnd_proc(
                 .wheel_dedup
                 .accept(WheelSource::Window, delta, horizontal, Instant::now())
             {
-                state.handle_wheel(delta, horizontal, shift);
+                let (x, y) = crate::dock::layout::unpack_cursor_point(lparam);
+                state.handle_wheel_at_screen_point(delta, horizontal, shift, x, y);
             }
             0
         }
@@ -324,7 +326,7 @@ pub unsafe extern "system" fn island_wnd_proc(
                     .accept(WheelSource::Hook, delta, horizontal, Instant::now())
             {
                 let shift = unsafe { GetKeyState(i32::from(VK_SHIFT)) } < 0;
-                state.handle_wheel(delta, horizontal, shift);
+                state.handle_wheel_at_screen_point(delta, horizontal, shift, x, y);
             }
             0
         }

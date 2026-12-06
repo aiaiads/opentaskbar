@@ -658,6 +658,7 @@ impl WidgetRuntime {
                 Self::island_detail_action("open_dashboard", loc::t("AiUsageOpenDashboard"), false),
             ],
             has_full_flyout: widget_has_flyout(ai.id),
+            stats: None,
         }
     }
 
@@ -714,6 +715,7 @@ impl WidgetRuntime {
             rows,
             actions,
             has_full_flyout,
+            stats: None,
         };
 
         if custom_widgets::is_custom(id) {
@@ -1348,7 +1350,7 @@ impl WidgetRuntime {
                         Some(c as f32 / 100.0),
                     ));
                 }
-                make_spec(
+                let mut spec = make_spec(
                     loc::t_fmt(
                         "StatsCpuRamSummary",
                         &[&format_percent(self.cpu_pct), &format_percent(self.ram_pct)],
@@ -1359,7 +1361,100 @@ impl WidgetRuntime {
                         act("refresh", loc::t("AiUsageRefresh"), false),
                         act("taskmgr", loc::t("TaskManager"), false),
                     ],
-                )
+                );
+
+                let mut metrics = Vec::with_capacity(4);
+                if settings.stats_meters & 1 != 0 {
+                    metrics.push(IslandStatsMetric {
+                        kind: IslandStatsMetricKind::Cpu,
+                        label: loc::t("StatsCpuShort"),
+                        value: format_percent(self.cpu_pct),
+                        ratio: Some(self.cpu_pct as f32 / 100.0),
+                    });
+                }
+                if settings.stats_meters & 16 != 0
+                    && gpu_metrics_visible(self.gpu_samples, self.gpu_misses)
+                {
+                    metrics.push(IslandStatsMetric {
+                        kind: IslandStatsMetricKind::Gpu,
+                        label: loc::t("StatsGpuShort"),
+                        value: format_percent(self.gpu_pct),
+                        ratio: Some(self.gpu_pct as f32 / 100.0),
+                    });
+                }
+                if settings.stats_meters & 2 != 0 {
+                    metrics.push(IslandStatsMetric {
+                        kind: IslandStatsMetricKind::Memory,
+                        label: loc::t("StatsRamShort"),
+                        value: format_percent(self.ram_pct),
+                        ratio: Some(self.ram_pct as f32 / 100.0),
+                    });
+                }
+                if settings.stats_meters & 32 != 0
+                    && let Some(temp) = self.gpu_temp_c
+                {
+                    metrics.push(IslandStatsMetric {
+                        kind: IslandStatsMetricKind::GpuTemperature,
+                        label: loc::t("GpuTemperature"),
+                        value: telemetry::format_temperature(
+                            f64::from(temp),
+                            weather_unit(settings),
+                        ),
+                        ratio: Some(temp as f32 / 100.0),
+                    });
+                }
+
+                let total_memory_bytes = f64::from(total_gib) * 1_073_741_824.0;
+                let processes = {
+                    let sampled_processes = self.stats_top.lock().map(|top| {
+                        top.iter()
+                            .take(8)
+                            .map(|(name, _, bytes)| (name.clone(), *bytes))
+                            .collect::<Vec<_>>()
+                    });
+                    match sampled_processes {
+                        Ok(rows) if !rows.is_empty() => IslandStatsProcesses::Ready(
+                            rows.into_iter()
+                                .map(|(name, bytes)| IslandStatsProcessMemory {
+                                    name,
+                                    value: telemetry::format_bytes(bytes),
+                                    ratio: (total_memory_bytes.is_finite()
+                                        && total_memory_bytes > 0.0)
+                                        .then(|| {
+                                            (bytes as f64 / total_memory_bytes).clamp(0.0, 1.0)
+                                                as f32
+                                        }),
+                                })
+                                .collect(),
+                        ),
+                        Ok(_) => {
+                            let sampling = self.stats_top_in_flight.load(Ordering::Acquire)
+                                || self.last_stats_top.is_some_and(|checked| {
+                                    checked.elapsed() < std::time::Duration::from_secs(10)
+                                });
+                            if sampling {
+                                IslandStatsProcesses::Loading
+                            } else {
+                                IslandStatsProcesses::Empty
+                            }
+                        }
+                        Err(_) => IslandStatsProcesses::Unavailable,
+                    }
+                };
+                let process_status_message = match &processes {
+                    IslandStatsProcesses::Ready(_) => None,
+                    IslandStatsProcesses::Loading => Some(loc::t("StatsSamplingProcesses")),
+                    IslandStatsProcesses::Empty => Some(loc::t("StatsTopProcessesEmpty")),
+                    IslandStatsProcesses::Unavailable => Some(loc::t("SystemDataUnavailable")),
+                };
+                spec.stats = Some(IslandStatsDetail {
+                    metrics,
+                    processes_title: loc::t("StatsTopProcesses"),
+                    process_memory_label: loc::t("StatsRamShort"),
+                    processes,
+                    process_status_message,
+                });
+                spec
             }
             "netspeed" => {
                 let running = matches!(
