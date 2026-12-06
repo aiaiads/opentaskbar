@@ -413,12 +413,93 @@ fn process_session_id(pid: u32) -> Option<u32> {
     (ok != 0).then_some(session)
 }
 
+/// Returns `true` for known OpenTaskbar executables so they never appear in the
+/// Background Apps list or become termination targets.
+#[must_use]
+fn is_own_process_name(exe_path: &str) -> bool {
+    matches!(
+        file_lower(exe_path).as_str(),
+        "opentaskbar.exe"
+            | "opentaskbar-x64.exe"
+            | "opentaskbar-arm64.exe"
+            | "opentaskbar-app.exe"
+            | "opentaskbarwatchdog.exe"
+            | "opentaskbar-watchdog.exe"
+            | "opentaskbarupdater.exe"
+            | "opentaskbarupdater-old.exe"
+            | "opentaskbar-netmonitor.exe"
+    )
+}
+
+fn current_exe_lower() -> Option<&'static str> {
+    static CURRENT_EXE: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    CURRENT_EXE
+        .get_or_init(|| {
+            std::env::current_exe()
+                .ok()
+                .map(|path| exe_lower(&path.to_string_lossy()))
+                .filter(|path| !path.is_empty())
+        })
+        .as_deref()
+}
+
+/// Walks the process parent map (bounded to guard against reused-PID cycles) to
+/// detect helper or script processes spawned by `ancestor_pid`.
+#[must_use]
+fn is_descendant_of(pid: u32, ancestor_pid: u32, parent_by_pid: &HashMap<u32, u32>) -> bool {
+    if pid == 0 || ancestor_pid == 0 || pid == ancestor_pid {
+        return false;
+    }
+    let mut current = pid;
+    for _ in 0..16 {
+        let Some(&parent) = parent_by_pid.get(&current) else {
+            return false;
+        };
+        if parent == 0 || parent == current {
+            return false;
+        }
+        if parent == ancestor_pid {
+            return true;
+        }
+        current = parent;
+    }
+    false
+}
+
+/// Returns `true` when `exe_path` belongs to OpenTaskbar itself (either a known
+/// OpenTaskbar binary name or the currently running executable path).
+#[must_use]
+fn is_own_process(exe_path: &str) -> bool {
+    is_own_process_name(exe_path)
+        || current_exe_lower().is_some_and(|current| exe_lower(exe_path) == current)
+}
+
+/// Returns `true` when a background-app candidate belongs to OpenTaskbar:
+/// the current process, any of its descendant processes, the current executable
+/// path, or a known OpenTaskbar binary name.
+#[must_use]
+fn is_own_process_entry(
+    pid: u32,
+    exe_path: &str,
+    self_pid: u32,
+    self_exe_lower: Option<&str>,
+    parent_by_pid: &HashMap<u32, u32>,
+) -> bool {
+    if pid != 0 && (pid == self_pid || is_descendant_of(pid, self_pid, parent_by_pid)) {
+        return true;
+    }
+    if self_exe_lower.is_some_and(|current| !current.is_empty() && exe_lower(exe_path) == current) {
+        return true;
+    }
+    is_own_process_name(exe_path)
+}
+
 /// Returns `true` for critical Windows system processes, Session 0 services,
 /// or OpenTaskbar itself so the Terminate button and `terminate_pid` never
 /// target them.
 #[must_use]
 fn is_protected_system_process(pid: u32, exe_path: &str) -> bool {
-    if pid == 0 || pid == 4 || pid == std::process::id() {
+    if pid == 0 || pid == 4 || pid == std::process::id() || is_own_process(exe_path) {
         return true;
     }
     if process_session_id(pid) == Some(0) {
@@ -449,7 +530,6 @@ fn is_protected_system_process(pid: u32, exe_path: &str) -> bool {
         "securityhealthservice.exe",
         "msmpeng.exe",
         "nissrv.exe",
-        "opentaskbar.exe",
     ];
     PROTECTED.iter().any(|name| file == *name)
 }
@@ -459,6 +539,8 @@ fn is_protected_system_process(pid: u32, exe_path: &str) -> bool {
 struct RunningProcessMap {
     /// Lowercased executable filename (`"discord.exe"`) -> live PIDs.
     by_file: HashMap<String, Vec<u32>>,
+    /// Live `pid -> parent_pid` map from the same Toolhelp snapshot.
+    parent_by_pid: HashMap<u32, u32>,
     /// Lazily resolved `pid -> Option<full_image_path_lower>` cache so `OpenProcess`
     /// only runs for processes matching a tray candidate filename.
     full_paths: HashMap<u32, Option<String>>,
@@ -467,6 +549,7 @@ struct RunningProcessMap {
 impl RunningProcessMap {
     fn capture() -> Self {
         let mut by_file: HashMap<String, Vec<u32>> = HashMap::new();
+        let mut parent_by_pid: HashMap<u32, u32> = HashMap::new();
         // SAFETY: TH32CS_SNAPPROCESS takes no process id and returns a snapshot handle.
         let snapshot = unsafe { CreateToolhelp32Snapshot(0x0000_0002, 0) };
         if snapshot != (-1isize) as HWND && !snapshot.is_null() {
@@ -476,6 +559,9 @@ impl RunningProcessMap {
             unsafe {
                 if Process32FirstW(snapshot, &mut entry) != 0 {
                     loop {
+                        if entry.process_id != 0 {
+                            parent_by_pid.insert(entry.process_id, entry.parent_process_id);
+                        }
                         let end = entry
                             .exe_file
                             .iter()
@@ -495,6 +581,7 @@ impl RunningProcessMap {
         }
         Self {
             by_file,
+            parent_by_pid,
             full_paths: HashMap::new(),
         }
     }
@@ -954,11 +1041,26 @@ pub(crate) fn merge_live_and_registry_apps(
     out
 }
 
-/// Enumerates live background apps by merging the event-driven `live_tray`
-/// snapshot (exact `Shell_NotifyIcon` registrations) with interactive
-/// `NotifyIconSettings` fallback rows so apps that missed `TaskbarCreated`
-/// are never dropped.
+/// Lists background apps after removing OpenTaskbar's own processes and descendants.
 pub fn enumerate_background_apps() -> Vec<BackgroundApp> {
+    let mut processes = RunningProcessMap::capture();
+    let self_pid = std::process::id();
+    let self_exe = current_exe_lower();
+    enumerate_background_apps_unfiltered(&mut processes)
+        .into_iter()
+        .filter(|app| {
+            !is_own_process_entry(
+                app.pid,
+                &app.exe_path,
+                self_pid,
+                self_exe,
+                &processes.parent_by_pid,
+            )
+        })
+        .collect()
+}
+
+fn enumerate_background_apps_unfiltered(processes: &mut RunningProcessMap) -> Vec<BackgroundApp> {
     let windows: Vec<RunningWindow> = tracker::enumerate_windows();
     // Only eligible windows may become app rows, but the unfiltered snapshot is
     // kept for HWND fallback: a tray-only app's menu may live on a hidden HWND.
@@ -1001,9 +1103,8 @@ pub fn enumerate_background_apps() -> Vec<BackgroundApp> {
         if promoted_registry.is_empty() {
             return live_apps;
         }
-        let mut processes = RunningProcessMap::capture();
         let mut reg_apps = merge_background_apps(promoted_registry, app_windows);
-        attach_hwnd_fallbacks_with_snapshot(&mut reg_apps, &windows, &mut processes);
+        attach_hwnd_fallbacks_with_snapshot(&mut reg_apps, &windows, processes);
         let mut reg_apps =
             filter_and_deduplicate_live_apps(reg_apps, |path| Path::new(path).exists());
         for app in &mut reg_apps {
@@ -1012,9 +1113,8 @@ pub fn enumerate_background_apps() -> Vec<BackgroundApp> {
         return merge_live_and_registry_apps(live_apps, reg_apps);
     }
 
-    let mut processes = RunningProcessMap::capture();
     let mut registry_apps = merge_background_apps(tray_host::enumerate_tray_icons(), app_windows);
-    attach_hwnd_fallbacks_with_snapshot(&mut registry_apps, &windows, &mut processes);
+    attach_hwnd_fallbacks_with_snapshot(&mut registry_apps, &windows, processes);
     let mut registry_apps =
         filter_and_deduplicate_live_apps(registry_apps, |path| Path::new(path).exists());
     for app in &mut registry_apps {
@@ -1845,6 +1945,9 @@ pub(super) fn open_background_apps_flyout(
         });
         if !already_listed && !pin.trim().is_empty() {
             let path = tray_host::resolve_pin_path(pin).unwrap_or_else(|| pin.trim().to_owned());
+            if is_own_process(&path) {
+                continue;
+            }
             rows.push((path, None, Some(pin.clone())));
         }
     }
