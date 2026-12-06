@@ -672,6 +672,8 @@ pub enum FlyoutBlock {
     },
 
     Separator,
+    /// Pure vertical breathing room, in DIP.
+    Spacer(f32),
     Note(String),
     Paragraph(String),
 }

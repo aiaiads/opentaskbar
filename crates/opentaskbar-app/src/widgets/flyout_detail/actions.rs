@@ -163,6 +163,7 @@ impl WidgetRuntime {
         } else {
             vec![(302, loc::t("QuickBluetoothSettings"), false)]
         };
+        blocks.push(FlyoutBlock::Spacer(10.0));
         blocks.push(FlyoutBlock::ButtonBar(buttons));
         FlyoutSpec {
             atmosphere: None,

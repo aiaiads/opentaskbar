@@ -521,6 +521,7 @@ pub fn block_height_px_for_width(block: &FlyoutBlock, dpi: f32, content_w: i32) 
             }
         }
         FlyoutBlock::Separator => s(14.0),
+        FlyoutBlock::Spacer(height) => s(*height),
         FlyoutBlock::Note(_) => s(24.0),
         FlyoutBlock::Paragraph(text) => paragraph_height_px(text, dpi, content_w),
     }
@@ -903,6 +904,7 @@ pub fn layout_flyout(spec: &FlyoutSpec, width_px: i32, dpi: f32) -> (i32, i32, V
                 }
             }
             FlyoutBlock::Separator => y += s(14.0),
+            FlyoutBlock::Spacer(height) => y += s(*height),
             FlyoutBlock::Note(_) => y += s(24.0),
             FlyoutBlock::Paragraph(text) => y += paragraph_height_px(text, dpi, content_w),
         }

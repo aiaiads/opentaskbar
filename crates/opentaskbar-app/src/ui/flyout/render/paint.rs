@@ -2550,6 +2550,7 @@ impl FlyoutState<'_> {
                         d2d.draw_line(pad_f, sy, pad_f + content_wf, sy, sep_col, 1.0);
                         y += s(14.0);
                     }
+                    FlyoutBlock::Spacer(height) => y += s(*height),
                     FlyoutBlock::Note(text) => {
                         let h = s(24.0);
                         d2d.draw_text(

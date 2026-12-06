@@ -2812,15 +2812,13 @@ impl DcompEngine {
                     // One segmented surface groups both split radio controls with the
                     // Night light and flyout buttons, matching the Quick Toggles card.
                     let gap = 10.0_f32;
-                    let night_gap = 16.0_f32;
                     let pad = 4.0_f32;
                     let icon_w = 32.0_f32;
                     let chev_w = 18.0_f32;
                     let split_w = icon_w + chev_w;
                     let night_w = 30.0_f32;
                     let up_w = 30.0_f32;
-                    let total =
-                        split_w * 2.0 + gap * 2.0 + night_gap + night_w + up_w;
+                    let total = split_w * 2.0 + gap * 3.0 + night_w + up_w;
                     let start_x = ((width_dips - total) * 0.5).max(4.0 + pad);
                     let sz = 32.0_f32.min(height_dips - 10.0);
                     let side = sz * 0.5;
@@ -3016,8 +3014,7 @@ impl DcompEngine {
                         )?;
                     }
 
-                    let night_center =
-                        start_x + split_w * 2.0 + gap + night_gap + night_w * 0.5;
+                    let night_center = start_x + split_w * 2.0 + gap + night_w * 0.5;
                     let hov = active_sub == Some(4);
                     let active = pills.get(2).is_some_and(|(_, active)| *active);
                     let r = night_w * 0.5;
@@ -3119,13 +3116,7 @@ impl DcompEngine {
                         dc.DrawGeometry(&path, &ib, 1.55, Some(&stroke));
                     }
 
-                    let up_center = start_x
-                        + split_w * 2.0
-                        + gap
-                        + night_gap
-                        + night_w
-                        + gap
-                        + up_w * 0.5;
+                    let up_center = start_x + split_w * 2.0 + gap + night_w + gap + up_w * 0.5;
                     let up_hover = active_sub == Some(5);
                     let up_ell = D2D1_ELLIPSE {
                         point: Vector2 {

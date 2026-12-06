@@ -1452,7 +1452,6 @@ impl SettingsView {
                         .py(px(4.0))
                         .child(split(wifi_glyph, wifi_on))
                         .child(split(bt_glyph, bt_on))
-                        .child(div().w(px(6.0)).flex_shrink_0())
                         .child(circle(night_glyph, night_on, true))
                         .child(circle("\u{E70E}".to_owned(), false, false)),
                 )
