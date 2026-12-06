@@ -7,15 +7,17 @@ use crate::widgets::*;
 
 fn battery_fluent_glyph(info: &telemetry::BatteryInfo) -> u16 {
     if !info.has_battery {
-        return 0xE83E;
+        return 0xE83F;
     }
     let step = (info.percent.min(100) / 10) as u16;
     if info.charging {
-        if step >= 8 { 0xE83E } else { 0xE85B + step }
+        if step >= 8 { 0xE83E } else { 0xE85A + step }
     } else if info.power_saver {
         0xE863 + step.min(8)
+    } else if step >= 10 {
+        0xE83F
     } else {
-        0xE850 + step.min(10)
+        0xE850 + step
     }
 }
 
