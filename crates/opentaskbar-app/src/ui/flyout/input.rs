@@ -289,7 +289,7 @@ impl FlyoutState<'_> {
             if interval != self.live_tick_ms {
                 self.live_tick_ms = interval;
                 unsafe {
-                    SetTimer(self.hwnd, TIMER_LIVE, interval, None);
+                    SetTimer(self.hwnd, TIMER_LIVE, live_tick_delay_now(interval), None);
                 }
             }
         }
@@ -806,6 +806,12 @@ pub unsafe extern "system" fn flyout_wnd_proc(
             0
         }
         WM_TIMER if wparam == TIMER_LIVE => {
+            // Re-arm first so the next 1 s tick lands on the next second boundary.
+            if state.live_tick_ms == LIVE_TICK_MS {
+                unsafe {
+                    SetTimer(hwnd, TIMER_LIVE, live_tick_delay_now(LIVE_TICK_MS), None);
+                }
+            }
             state.dispatch_live_tick();
             0
         }

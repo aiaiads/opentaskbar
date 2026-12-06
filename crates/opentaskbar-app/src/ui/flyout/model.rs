@@ -344,6 +344,32 @@ fn spec_timer_is_running(spec: &FlyoutSpec) -> bool {
     })
 }
 
+/// Delay until the next live tick. The 1 s cadence lands just after each
+/// wall-clock second (`subsec_ms` into the current one on `GetLocalTime`), so
+/// clocks drawn on it never show a second twice or skip one; faster cadences
+/// run as they are.
+#[must_use]
+pub const fn live_tick_delay_ms(interval: u32, subsec_ms: u32) -> u32 {
+    if interval == LIVE_TICK_MS {
+        LIVE_TICK_MS - (subsec_ms % 1000) + 30
+    } else {
+        interval
+    }
+}
+
+/// [`live_tick_delay_ms`] for the current `GetLocalTime` moment, matching the
+/// dock's seconds clock so flyout and dock tick on the same second boundary.
+#[must_use]
+pub fn live_tick_delay_now(interval: u32) -> u32 {
+    if interval != LIVE_TICK_MS {
+        return interval;
+    }
+    let mut now = windows_sys::Win32::Foundation::SYSTEMTIME::default();
+    // SAFETY: GetLocalTime fills the SYSTEMTIME on the stack.
+    unsafe { windows_sys::Win32::System::SystemInformation::GetLocalTime(&raw mut now) };
+    live_tick_delay_ms(interval, u32::from(now.wMilliseconds))
+}
+
 /// Live tick interval for a live flyout showing `spec`: a running centisecond
 /// display (active stopwatch) repaints at [`LIVE_FAST_TICK_MS`] so the
 /// hundredths stay live; every other live flyout keeps the 1 s cadence.
@@ -738,6 +764,13 @@ mod live_tick_tests {
             LIVE_FAST_TICK_MS
         );
         assert_eq!(live_tick_ms_for_spec(&stopwatch_spec(false)), LIVE_TICK_MS);
+        // The 1 s cadence lands 30 ms past the next second; fast ticks are untouched.
+        assert_eq!(live_tick_delay_ms(LIVE_TICK_MS, 0), 1030);
+        assert_eq!(live_tick_delay_ms(LIVE_TICK_MS, 990), 40);
+        assert_eq!(
+            live_tick_delay_ms(LIVE_FAST_TICK_MS, 500),
+            LIVE_FAST_TICK_MS
+        );
     }
 
     #[test]
