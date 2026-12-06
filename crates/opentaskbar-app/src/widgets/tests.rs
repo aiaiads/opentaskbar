@@ -1403,6 +1403,130 @@ fn app_groups_flyout_handles_empty_groups_cleanly() {
 }
 
 #[test]
+fn reactive_builtin_moods_follow_flyout_spec_state() {
+    use crate::dock::dynamic_island::{
+        AudioMood, CountdownMood, FocusMood, NetworkMood, StorageMood, SurfaceAtmosphere, TimerMood,
+    };
+    let mut runtime = WidgetRuntime::default();
+    let mut settings = DockSettings::default();
+
+    for (output, mood) in [
+        ((80, true), AudioMood::Muted),
+        ((35, false), AudioMood::Quiet),
+        ((36, false), AudioMood::Balanced),
+        ((76, false), AudioMood::Loud),
+    ] {
+        assert_eq!(
+            runtime
+                .build_audio_mixer_spec_for_output(None, output)
+                .atmosphere,
+            Some(SurfaceAtmosphere::Audio(mood)),
+        );
+    }
+
+    assert_eq!(
+        runtime.build_network_spec().atmosphere,
+        Some(SurfaceAtmosphere::Network(NetworkMood::Offline))
+    );
+    runtime.net.rx_bps = Some(1_000_000);
+    assert_eq!(
+        runtime.build_network_spec().atmosphere,
+        Some(SurfaceAtmosphere::Network(NetworkMood::Active))
+    );
+
+    let mut drives = vec![
+        telemetry::DriveSpace {
+            letter: 'C',
+            total_gb: 400.0,
+            free_gb: 100.0
+        };
+        6
+    ];
+    assert_eq!(
+        WidgetRuntime::build_storage_spec(&drives).atmosphere,
+        Some(SurfaceAtmosphere::Storage(StorageMood::Filling))
+    );
+    drives.push(telemetry::DriveSpace {
+        letter: 'D',
+        total_gb: 400.0,
+        free_gb: 40.0,
+    });
+    // The seventh drive is outside the displayed rows and still determines the mood.
+    assert_eq!(
+        WidgetRuntime::build_storage_spec(&drives).atmosphere,
+        Some(SurfaceAtmosphere::Storage(StorageMood::Critical))
+    );
+
+    let mut focus = focus_break::FocusSession::default();
+    for mood in [
+        FocusMood::Idle,
+        FocusMood::Focusing,
+        FocusMood::Break,
+        FocusMood::Paused,
+    ] {
+        match mood {
+            FocusMood::Idle => {}
+            FocusMood::Focusing | FocusMood::Paused => focus.toggle(),
+            FocusMood::Break => {
+                focus.tick(focus.remaining_secs);
+            }
+        }
+        assert_eq!(
+            focus_break::build_focus_flyout(&focus, true).atmosphere,
+            Some(SurfaceAtmosphere::Focus(mood))
+        );
+    }
+    focus.reset();
+    assert_eq!(
+        focus_break::build_focus_flyout(&focus, false).atmosphere,
+        Some(SurfaceAtmosphere::Focus(FocusMood::Idle))
+    );
+
+    for (running, centiseconds, mood) in [
+        (false, 0, TimerMood::Idle),
+        (true, 0, TimerMood::Running),
+        (false, 1, TimerMood::Paused),
+        (false, 0, TimerMood::Idle),
+    ] {
+        runtime.stopwatch_running = running;
+        runtime.stopwatch_cs = centiseconds;
+        assert_eq!(
+            runtime.build_stopwatch_spec().atmosphere,
+            Some(SurfaceAtmosphere::Stopwatch(mood))
+        );
+    }
+    runtime.countdown_total_secs = 300;
+    for (running, remaining, mood) in [
+        (false, 300, CountdownMood::Idle),
+        (true, 61, CountdownMood::Running),
+        (true, 60, CountdownMood::FinalMinute),
+        (false, 0, CountdownMood::Finished),
+    ] {
+        runtime.countdown_running = running;
+        runtime.countdown_remaining_secs = remaining;
+        assert_eq!(
+            runtime.build_countdown_spec().atmosphere,
+            Some(SurfaceAtmosphere::Countdown(mood))
+        );
+    }
+
+    assert!(matches!(
+        runtime.live_spec("dayprogress", &settings, true).atmosphere,
+        Some(SurfaceAtmosphere::DayProgress(_))
+    ));
+    for (night_light, focus) in [(false, false), (true, false), (true, true), (false, true)] {
+        runtime.night_light_on = night_light;
+        settings.focus_mode = focus;
+        assert_eq!(
+            runtime
+                .live_spec("quicksettings", &settings, false)
+                .atmosphere,
+            Some(SurfaceAtmosphere::ControlCenter { night_light, focus }),
+        );
+    }
+}
+
+#[test]
 fn clock_and_weather_atmospheres_reach_chips_and_flyout_specs() {
     use crate::dock::dynamic_island::SurfaceAtmosphere;
     let runtime = WidgetRuntime::default();

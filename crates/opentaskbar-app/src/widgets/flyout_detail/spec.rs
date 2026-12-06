@@ -1,6 +1,8 @@
 // Legacy lint debt in this module; new code must satisfy the workspace lints.
 #![allow(clippy::map_unwrap_or)]
-use crate::dock::dynamic_island::{SkyTime, SurfaceAtmosphere};
+use crate::dock::dynamic_island::{
+    AudioMood, CountdownMood, DayArcPhase, SkyTime, StorageMood, SurfaceAtmosphere, TimerMood,
+};
 use crate::widgets::*;
 
 impl WidgetRuntime {
@@ -310,7 +312,14 @@ impl WidgetRuntime {
     }
 
     pub(crate) fn build_audio_mixer_spec_with_picker(&self, picker: Option<bool>) -> FlyoutSpec {
-        let (out_vol, out_muted) = get_audio_state();
+        self.build_audio_mixer_spec_for_output(picker, get_audio_state())
+    }
+
+    pub(crate) fn build_audio_mixer_spec_for_output(
+        &self,
+        picker: Option<bool>,
+        (out_vol, out_muted): (u32, bool),
+    ) -> FlyoutSpec {
         let out_name =
             telemetry::default_audio_device_name(false).unwrap_or_else(|| loc::t("Speakers"));
         let mic = telemetry::get_mic_state();
@@ -410,7 +419,9 @@ impl WidgetRuntime {
             }
         }
         FlyoutSpec {
-            atmosphere: None,
+            atmosphere: Some(SurfaceAtmosphere::Audio(AudioMood::from_output(
+                out_vol, out_muted,
+            ))),
             title: loc::t("WidgetAudio"),
             subtitle: None,
             width_dips: 314.0,
@@ -454,7 +465,13 @@ impl WidgetRuntime {
             (2, loc::t("Reset"), false),
         ]));
         FlyoutSpec {
-            atmosphere: None,
+            atmosphere: Some(SurfaceAtmosphere::Stopwatch(TimerMood::from_stopwatch(
+                self.stopwatch_running,
+                self.stopwatch_secs != 0
+                    || self.stopwatch_cs != 0
+                    || self.stopwatch_debt_secs > 0.0
+                    || !self.stopwatch_laps.is_empty(),
+            ))),
             title: loc::t("WidgetStopwatch"),
             subtitle: None,
             width_dips: 300.0,
@@ -471,7 +488,11 @@ impl WidgetRuntime {
         };
         let mins = self.countdown_total_secs / 60;
         FlyoutSpec {
-            atmosphere: None,
+            atmosphere: Some(SurfaceAtmosphere::Countdown(CountdownMood::from_remaining(
+                self.countdown_running,
+                self.countdown_remaining_secs,
+                self.countdown_total_secs,
+            ))),
             title: loc::t("WidgetCountdown"),
             subtitle: None,
             width_dips: 300.0,
@@ -697,6 +718,46 @@ impl WidgetRuntime {
 
     /// Compact Day Progress flyout: current date, elapsed/remaining breakdown, and
     /// Day / Week / Month / Year progress bars.
+    pub(crate) fn build_storage_spec(drives: &[telemetry::DriveSpace]) -> FlyoutSpec {
+        let usage = |d: &telemetry::DriveSpace| {
+            if d.total_gb > 0.0 {
+                (1.0 - d.free_gb / d.total_gb).clamp(0.0, 1.0)
+            } else {
+                0.0
+            }
+        };
+        let worst = drives.iter().map(usage).fold(0.0, f64::max);
+        let mut blocks: Vec<_> = drives
+            .iter()
+            .take(6)
+            .map(|d| FlyoutBlock::ProgressBar {
+                label: format!("{}:", d.letter),
+                value_text: d.format_capacity_pair(),
+                ratio: usage(d) as f32,
+                tone: BarTone::Usage,
+            })
+            .collect();
+        if drives.len() > 6 {
+            blocks.push(FlyoutBlock::Note(format!("+{}", drives.len() - 6)));
+        }
+        if blocks.is_empty() {
+            blocks.push(FlyoutBlock::Note(loc::t("StorageNoFixedDrives")));
+        }
+        blocks.push(FlyoutBlock::Separator);
+        blocks.push(FlyoutBlock::ButtonBar(vec![(
+            1,
+            loc::t("OpenFileExplorer"),
+            false,
+        )]));
+        FlyoutSpec {
+            atmosphere: Some(SurfaceAtmosphere::Storage(StorageMood::from_usage(worst))),
+            title: loc::t("WidgetStorage"),
+            subtitle: None,
+            width_dips: 286.0,
+            blocks,
+        }
+    }
+
     pub(crate) fn build_day_progress_spec() -> FlyoutSpec {
         let info = telemetry::local_clock_info();
         let detail = telemetry::day_progress_detail();
@@ -711,7 +772,9 @@ impl WidgetRuntime {
         let month_name = telemetry::month_name(info.month);
         let year_label = info.year.to_string();
         FlyoutSpec {
-            atmosphere: None,
+            atmosphere: Some(SurfaceAtmosphere::DayProgress(DayArcPhase::from_hour(
+                detail.elapsed_hours,
+            ))),
             title: loc::t("WidgetDayProgress"),
             subtitle: Some(info.full_date.clone()),
             width_dips: 292.0,

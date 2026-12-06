@@ -4,6 +4,8 @@
 #![allow(clippy::let_underscore_untyped)]
 // Legacy lint debt in this module; new code must satisfy the workspace lints.
 #![allow(clippy::map_unwrap_or)]
+use windows::Win32::Graphics::Direct2D::{ID2D1Bitmap, ID2D1RenderTarget};
+
 use crate::dock::dynamic_island::SurfaceAtmosphere;
 use crate::ui::flyout::*;
 
@@ -59,6 +61,7 @@ impl FlyoutState<'_> {
         let max_s = self.max_scroll();
         let spatial_glass = &mut self.spatial_glass;
         let icon_bitmaps = &mut self.icon_bitmaps;
+        let atmosphere_header = &mut self.atmosphere_header;
         let _ = self.shadow_rings;
 
         let pal = design::active_palette_with_border(is_dark, Some(border.rgb));
@@ -158,6 +161,11 @@ impl FlyoutState<'_> {
             .filter(|_| system_ink.is_none())
             .map(|p| (p, p.palette(is_dark)));
         let header_ink = system_ink.or_else(|| atmosphere.map(|_| SurfaceAtmosphere::ink(is_dark)));
+        let builtin_header = atmosphere.filter(|(scene, _)| scene.has_builtin_header());
+        let header_title_fg =
+            builtin_header.map(|_| d2d_rgba(SurfaceAtmosphere::ink(is_dark), 1.0));
+        let header_subtitle_fg =
+            builtin_header.map(|_| d2d_rgba(SurfaceAtmosphere::builtin_subtitle_ink(is_dark), 1.0));
         // Preserve theme-pack text pairs on calendar cells, tiles and forecast rows.
         let ink = if matches!(spec.atmosphere, Some(SurfaceAtmosphere::Prayer(_)))
             || (clock_or_weather && !themed)
@@ -212,7 +220,21 @@ impl FlyoutState<'_> {
             if let Some((scene, sky)) = atmosphere {
                 // SAFETY: all brushes and the temporary layer belong to the current DC render target.
                 unsafe {
-                    let _painted = paint_atmosphere_header(d2d, wf, dpi, scene, sky, is_dark);
+                    let cache = builtin_header.map(|_| {
+                        (
+                            atmosphere_header,
+                            BuiltinHeaderKey {
+                                scene,
+                                width: w,
+                                height: content_top_px.min(h),
+                                dpi,
+                                dark: is_dark,
+                                progress: builtin_motif_progress(spec),
+                            },
+                        )
+                    });
+                    let _painted =
+                        paint_atmosphere_header(d2d, wf, dpi, scene, sky, is_dark, cache);
                 }
             }
             // Crisp top specular highlight along the upper flyout rim.
@@ -228,15 +250,21 @@ impl FlyoutState<'_> {
                 1.0,
             );
 
-            // Header title + optional subtitle.
+            // The right-hand motif owns a dedicated pocket in the title and subtitle rows.
+            let header_right = wf
+                - if builtin_header.is_some() {
+                    sf(54.0)
+                } else {
+                    pad_f
+                };
             if !spec.title.is_empty() {
                 d2d.draw_text(
                     &spec.title,
-                    d2d_rect(pad_f, pad_f, wf - pad_f, pad_f + sf(22.0)),
+                    d2d_rect(pad_f, pad_f, header_right, pad_f + sf(22.0)),
                     sf(14.5),
                     DWRITE_FONT_WEIGHT_SEMI_BOLD,
                     TextAlign::Left,
-                    text_fg,
+                    header_title_fg.unwrap_or(text_fg),
                     false,
                 );
                 let action_label = spec.blocks.iter().find_map(|block| match block {
@@ -267,11 +295,11 @@ impl FlyoutState<'_> {
                 if let Some(sub) = action_label.as_deref().or(spec.subtitle.as_deref()) {
                     d2d.draw_text(
                         sub,
-                        d2d_rect(pad_f, pad_f + sf(23.0), wf - pad_f, pad_f + sf(41.0)),
+                        d2d_rect(pad_f, pad_f + sf(23.0), header_right, pad_f + sf(41.0)),
                         sf(11.5),
                         DWRITE_FONT_WEIGHT_NORMAL,
                         TextAlign::Left,
-                        muted_fg,
+                        header_subtitle_fg.unwrap_or(muted_fg),
                         false,
                     );
                 }
@@ -296,11 +324,12 @@ impl FlyoutState<'_> {
                 {
                     let _painted = draw_header_motif(
                         d2d,
-                        (right - sf(18.0), center_y),
-                        sf(1.4),
+                        d2d.target(),
+                        (right - sf(18.0), center_y, sf(1.4)),
                         scene,
                         sky,
                         is_dark,
+                        0.0,
                     );
                     sf(36.0)
                 } else {
@@ -2205,6 +2234,148 @@ impl FlyoutState<'_> {
     }
 }
 
+const MOTIF_PROGRESS_STEPS: u8 = 24;
+
+fn builtin_motif_progress(spec: &FlyoutSpec) -> u8 {
+    if !matches!(
+        spec.atmosphere,
+        Some(SurfaceAtmosphere::Countdown(_) | SurfaceAtmosphere::DayProgress(_))
+    ) {
+        return 0;
+    }
+    spec.blocks
+        .iter()
+        .find_map(|block| match block {
+            FlyoutBlock::ProgressBar { ratio, .. } => {
+                Some((ratio.clamp(0.0, 1.0) * f32::from(MOTIF_PROGRESS_STEPS)).round() as u8)
+            }
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct BuiltinHeaderKey {
+    scene: SurfaceAtmosphere,
+    width: i32,
+    height: i32,
+    dpi: f32,
+    dark: bool,
+    progress: u8,
+}
+
+#[derive(Default)]
+pub(crate) struct AtmosphereHeaderCache(Option<(BuiltinHeaderKey, u64, ID2D1Bitmap)>);
+
+impl AtmosphereHeaderCache {
+    fn paint(
+        &mut self,
+        d2d: &DcD2d,
+        key: BuiltinHeaderKey,
+        sky: crate::widgets::media_ambient::AmbientPalette,
+    ) -> windows::core::Result<()> {
+        use windows::Win32::Graphics::Direct2D::Common::D2D_SIZE_F;
+        use windows::Win32::Graphics::Direct2D::{
+            D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
+            D2D1_COMPATIBLE_RENDER_TARGET_OPTIONS_NONE,
+        };
+
+        let target = d2d.target();
+        let target_generation = d2d.target_generation();
+        // SAFETY: the surface is built and finished on a compatible target first,
+        // and only ever blitted back into the parent target that created it.
+        unsafe {
+            if !self
+                .0
+                .as_ref()
+                .is_some_and(|(old, generation, _)| *old == key && *generation == target_generation)
+            {
+                self.0 = None;
+                let size = D2D_SIZE_F {
+                    width: key.width as f32,
+                    height: key.height as f32,
+                };
+                let bitmap = (|| {
+                    let surface = target.CreateCompatibleRenderTarget(
+                        Some(&size),
+                        None,
+                        None,
+                        D2D1_COMPATIBLE_RENDER_TARGET_OPTIONS_NONE,
+                    )?;
+                    surface.BeginDraw();
+                    let drawn = draw_builtin_header(d2d, &surface, key, sky);
+                    surface.EndDraw(None, None)?;
+                    drawn?;
+                    surface.GetBitmap()
+                })();
+                match bitmap {
+                    Ok(bitmap) => self.0 = Some((key, target_generation, bitmap)),
+                    Err(_) => return draw_builtin_header(d2d, target, key, sky),
+                }
+            }
+            if let Some((_, _, bitmap)) = &self.0 {
+                target.DrawBitmap(
+                    bitmap,
+                    Some(&d2d_rect(0.0, 0.0, key.width as f32, key.height as f32)),
+                    1.0,
+                    D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
+                    None,
+                );
+            }
+        }
+        Ok(())
+    }
+}
+
+fn draw_builtin_header(
+    d2d: &DcD2d,
+    target: &ID2D1RenderTarget,
+    key: BuiltinHeaderKey,
+    sky: crate::widgets::media_ambient::AmbientPalette,
+) -> windows::core::Result<()> {
+    use windows::Win32::Graphics::Direct2D::Common::D2D1_GRADIENT_STOP;
+    use windows::Win32::Graphics::Direct2D::{
+        D2D1_EXTEND_MODE_CLAMP, D2D1_GAMMA_2_2, D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES,
+    };
+    use windows_numerics::Vector2;
+
+    let width = key.width as f32;
+    let height = key.height as f32;
+    let stops = std::array::from_fn::<_, 3, _>(|i| D2D1_GRADIENT_STOP {
+        position: [0.0, 0.55, 1.0][i],
+        color: d2d_rgba(sky.colors[i], 1.0),
+    });
+    // SAFETY: all resources are created for the live parent or its compatible target.
+    unsafe {
+        let collection =
+            target.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
+        let brush = target.CreateLinearGradientBrush(
+            &D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+                startPoint: Vector2::default(),
+                endPoint: Vector2 {
+                    X: width,
+                    Y: height,
+                },
+            },
+            None,
+            &collection,
+        )?;
+        target.FillRectangle(&d2d_rect(0.0, 0.0, width, height), &brush);
+
+        let edge = target.CreateSolidColorBrush(&d2d_rgba(sky.accent, 0.35), None)?;
+        target.FillRectangle(&d2d_rect(0.0, height - 1.0, width, height), &edge);
+    }
+    draw_header_motif(
+        d2d,
+        target,
+        (width - 31.0 * key.dpi, height * 0.53, 1.35 * key.dpi),
+        key.scene,
+        sky,
+        key.dark,
+        f32::from(key.progress) / f32::from(MOTIF_PROGRESS_STEPS),
+    )
+}
+
 unsafe fn paint_atmosphere_header(
     d2d: &DcD2d,
     width: f32,
@@ -2212,7 +2383,11 @@ unsafe fn paint_atmosphere_header(
     scene: SurfaceAtmosphere,
     sky: crate::widgets::media_ambient::AmbientPalette,
     dark: bool,
+    builtin: Option<(&mut AtmosphereHeaderCache, BuiltinHeaderKey)>,
 ) -> windows::core::Result<()> {
+    if let Some((cache, key)) = builtin {
+        return cache.paint(d2d, key, sky);
+    }
     use windows::Win32::Graphics::Direct2D::Common::D2D1_GRADIENT_STOP;
     use windows::Win32::Graphics::Direct2D::*;
     use windows_numerics::{Matrix3x2, Vector2};
@@ -2278,11 +2453,12 @@ unsafe fn paint_atmosphere_header(
         if matches!(scene, SurfaceAtmosphere::Prayer(_)) {
             draw_header_motif(
                 d2d,
-                (width - 48.0 * dpi, 48.0 * dpi),
-                2.0 * dpi,
+                target,
+                (width - 48.0 * dpi, 48.0 * dpi, 2.0 * dpi),
                 scene,
                 sky,
                 dark,
+                0.0,
             )?;
         }
         Ok(())
@@ -2291,14 +2467,14 @@ unsafe fn paint_atmosphere_header(
 
 fn draw_header_motif(
     d2d: &DcD2d,
-    (x, y): (f32, f32),
-    scale: f32,
+    target: &ID2D1RenderTarget,
+    (x, y, scale): (f32, f32, f32),
     scene: SurfaceAtmosphere,
     sky: crate::widgets::media_ambient::AmbientPalette,
     dark: bool,
+    progress: f32,
 ) -> windows::core::Result<()> {
     use windows_numerics::Matrix3x2;
-    let target = d2d.target();
     // SAFETY: the bound render target outlives its temporary transform, restored even on failure.
     unsafe {
         let mut previous = Matrix3x2::default();
@@ -2320,6 +2496,7 @@ fn draw_header_motif(
             sky,
             dark,
             0.26,
+            progress,
         );
         target.SetTransform(&previous);
         motif

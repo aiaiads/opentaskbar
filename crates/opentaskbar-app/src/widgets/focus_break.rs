@@ -15,6 +15,7 @@ use opentaskbar_core::i18n as loc;
 use opentaskbar_core::settings::DockSettings;
 
 use crate::design;
+use crate::dock::dynamic_island::{FocusMood, SurfaceAtmosphere};
 use crate::ui::flyout::{BarTone, FlyoutBlock, FlyoutSpec};
 
 /// `FocusWidget.Phase`.
@@ -147,6 +148,16 @@ impl FocusSession {
             FocusPhase::Break => self.break_minutes.saturating_mul(60),
         }
         .max(1)
+    }
+
+    pub(crate) fn atmosphere(&self) -> SurfaceAtmosphere {
+        let mood = match (self.running, self.phase) {
+            (true, FocusPhase::Focus) => FocusMood::Focusing,
+            (true, FocusPhase::Break) => FocusMood::Break,
+            (false, _) if self.last_transition.is_some() => FocusMood::Paused,
+            (false, _) => FocusMood::Idle,
+        };
+        SurfaceAtmosphere::Focus(mood)
     }
 
     pub fn progress_ratio(&self) -> f32 {
@@ -319,7 +330,7 @@ pub fn build_focus_flyout(session: &FocusSession, is_dark: bool) -> FlyoutSpec {
     let phase_glyph = if is_break { 0xE708 } else { 0xE7C8 };
 
     FlyoutSpec {
-        atmosphere: None,
+        atmosphere: Some(session.atmosphere()),
         title: String::new(),
         subtitle: None,
         width_dips: 316.0,

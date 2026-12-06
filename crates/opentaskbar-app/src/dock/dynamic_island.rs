@@ -95,6 +95,7 @@ thread_local! {
 }
 
 mod atmosphere;
+mod builtin_atmosphere;
 mod geometry;
 mod input;
 mod model;
@@ -102,6 +103,7 @@ mod render;
 mod strip;
 
 pub use self::atmosphere::*;
+pub use self::builtin_atmosphere::*;
 pub use self::geometry::*;
 pub use self::input::*;
 pub use self::model::*;

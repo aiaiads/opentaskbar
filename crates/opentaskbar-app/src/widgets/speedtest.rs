@@ -302,7 +302,14 @@ pub fn format_ping(ping_ms: Option<u32>) -> String {
 pub fn build_speedtest_flyout(
     state: SpeedTestState,
     result: Option<&SpeedTestResult>,
+    net: &crate::widgets::telemetry::NetSpeedSampler,
 ) -> FlyoutSpec {
+    use crate::dock::dynamic_island::{NetworkMood, SurfaceAtmosphere};
+    let testing = matches!(
+        state,
+        SpeedTestState::MeasuringPing | SpeedTestState::Downloading
+    );
+    let mood = NetworkMood::from_sample(net.rx_bps, net.tx_bps, testing);
     let mut blocks = vec![
         FlyoutBlock::StatRow {
             label: loc::t("SpeedTestStatus"),
@@ -368,7 +375,7 @@ pub fn build_speedtest_flyout(
     };
     blocks.push(FlyoutBlock::ButtonBar(buttons));
     FlyoutSpec {
-        atmosphere: None,
+        atmosphere: Some(SurfaceAtmosphere::Network(mood)),
         title: loc::t("SpeedTestTitle"),
         subtitle: Some(loc::t_fmt(
             "SpeedTestParallelStreams",

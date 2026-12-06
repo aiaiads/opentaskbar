@@ -241,6 +241,7 @@ pub fn show_flyout_impl<'a>(
         dcomp_fg,
         buffer: None,
         icon_bitmaps: D2dIconBitmapCache::default(),
+        atmosphere_header: AtmosphereHeaderCache::default(),
         content_top_px,
         viewport_h_px,
         content_h_px,

@@ -83,13 +83,19 @@ fn panicked_worker_marks_the_state_failed() {
 
 #[test]
 fn flyout_buttons_match_state_and_scale_bars_by_max() {
-    let idle = build_speedtest_flyout(SpeedTestState::Idle, None);
+    let net = crate::widgets::telemetry::NetSpeedSampler::default();
+    let idle = build_speedtest_flyout(SpeedTestState::Idle, None, &net);
     assert!(
         idle.blocks
             .iter()
             .any(|b| matches!(b, FlyoutBlock::ButtonBar(v) if v.len() == 1 && v[0].0 == 1))
     );
-    let running = build_speedtest_flyout(SpeedTestState::Downloading, None);
+    use crate::dock::dynamic_island::{NetworkMood, SurfaceAtmosphere};
+    let running = build_speedtest_flyout(SpeedTestState::Downloading, None, &net);
+    assert_eq!(
+        running.atmosphere,
+        Some(SurfaceAtmosphere::Network(NetworkMood::HighThroughput))
+    );
     assert!(
         running
             .blocks
@@ -100,7 +106,7 @@ fn flyout_buttons_match_state_and_scale_bars_by_max() {
         per_stream_bps: vec![1_000_000, 2_000_000, 4_000_000],
         ..Default::default()
     };
-    let done = build_speedtest_flyout(SpeedTestState::Finished, Some(&res));
+    let done = build_speedtest_flyout(SpeedTestState::Finished, Some(&res), &net);
     let ratios: Vec<f32> = done
         .blocks
         .iter()

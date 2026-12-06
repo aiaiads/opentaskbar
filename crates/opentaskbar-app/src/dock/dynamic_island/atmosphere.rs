@@ -24,6 +24,10 @@ use windows::Win32::Graphics::DirectComposition::IDCompositionSurface;
 use windows::core::Result;
 use windows_numerics::{Matrix3x2, Vector2};
 
+use super::builtin_atmosphere::{
+    AudioMood, CountdownMood, DayArcPhase, FocusMood, NetworkMood, StorageMood, TimerMood,
+    builtin_palette,
+};
 use crate::design::Rgb;
 use crate::dock::dcomp::DcompEngine;
 use crate::widgets::WeatherKind;
@@ -75,6 +79,14 @@ pub enum SurfaceAtmosphere {
     Prayer(crate::widgets::telemetry::PrayerPeriod),
     Clock(SkyTime),
     Weather(WeatherKind, SkyTime),
+    Audio(AudioMood),
+    Network(NetworkMood),
+    Storage(StorageMood),
+    Focus(FocusMood),
+    Stopwatch(TimerMood),
+    Countdown(CountdownMood),
+    DayProgress(DayArcPhase),
+    ControlCenter { night_light: bool, focus: bool },
 }
 
 impl SurfaceAtmosphere {
@@ -114,6 +126,12 @@ impl SurfaceAtmosphere {
                 }
                 sky
             }
+            builtin => {
+                if let Some(colors) = builtin.builtin_colors() {
+                    return builtin_palette(colors, dark);
+                }
+                clock_sky_palette(0)
+            }
         };
         // Preserve hue and the optical accent while keeping every stop on the
         // same side of the ink luminance threshold, including bright midday ice.
@@ -131,7 +149,7 @@ fn lerp(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
 }
 
-fn lerp_rgb(a: Rgb, b: Rgb, t: f32) -> Rgb {
+pub(super) fn lerp_rgb(a: Rgb, b: Rgb, t: f32) -> Rgb {
     (
         lerp(f32::from(a.0), f32::from(b.0), t)
             .round()

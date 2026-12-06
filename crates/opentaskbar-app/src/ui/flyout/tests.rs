@@ -609,12 +609,13 @@ fn live_timer_is_separate_from_animation_and_dismiss() {
         "countdown",
         "netspeed",
         "media",
+        "audio",
+        "storage",
+        "dayprogress",
     ] {
         assert!(live_tick_tag(tag), "{tag} must tick");
     }
-    // Audio/quick-settings callbacks close on unknown events: ticking
-    // them would dismiss the flyout after one second.
-    for tag in ["audio", "quicksettings", "bluetoothbattery", "tray"] {
+    for tag in ["quicksettings", "bluetoothbattery", "tray"] {
         assert!(!live_tick_tag(tag), "{tag} must not tick");
     }
 

@@ -15,6 +15,16 @@ impl WidgetRuntime {
         }
         match id {
             "prayer" => self.prayer_flyout(settings),
+            "audio" => self.build_audio_mixer_spec(),
+            "quicksettings" => self.build_quick_settings_spec(settings),
+            "dayprogress" => Self::build_day_progress_spec(),
+            "storage" => {
+                if !self.poll_snapshot.is_fresh(Instant::now()) {
+                    self.poll_snapshot
+                        .refresh_for(true, settings.is_widget_enabled("keyboard"));
+                }
+                Self::build_storage_spec(self.poll_snapshot.fixed_drives())
+            }
             "clock" => {
                 self.tick_timers(settings);
                 let info = telemetry::local_clock_info();
@@ -43,22 +53,9 @@ impl WidgetRuntime {
                 self.build_countdown_spec()
             }
             "netspeed" => {
+                self.net.sample();
                 self.poll_speedtest(Instant::now());
-                let mut spec = speedtest::build_speedtest_flyout(
-                    self.speedtest.state(),
-                    self.speedtest.result(),
-                );
-                spec.blocks.insert(
-                    0,
-                    FlyoutBlock::MetricTiles(vec![
-                        (
-                            loc::t("NetworkDownload"),
-                            network_speed_text(self.net.rx_bps),
-                        ),
-                        (loc::t("NetworkUpload"), network_speed_text(self.net.tx_bps)),
-                    ]),
-                );
-                spec
+                self.build_network_spec()
             }
             _ => FlyoutSpec {
                 atmosphere: None,

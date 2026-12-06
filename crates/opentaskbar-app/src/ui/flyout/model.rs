@@ -285,14 +285,21 @@ pub fn wm_close_action(msg: u32, already_closing: bool) -> WmCloseAction {
     }
 }
 
-/// Only widgets with time-varying state accept a periodic tick. Other live
-/// flyouts (audio, quick settings, device lists) deliberately answer
-/// unknown events with `LiveOutcome::Close`; ticking them would dismiss them.
+/// Content refreshes run only for flyouts with a periodic data source.
 #[must_use]
 pub fn live_tick_tag(tag: &str) -> bool {
     matches!(
         tag,
-        "clock" | "stats" | "focus" | "stopwatch" | "countdown" | "netspeed" | "media"
+        "clock"
+            | "stats"
+            | "focus"
+            | "stopwatch"
+            | "countdown"
+            | "netspeed"
+            | "media"
+            | "audio"
+            | "storage"
+            | "dayprogress"
     )
 }
 

@@ -657,6 +657,7 @@ impl DcompEngine {
                         sky,
                         dark_sky,
                         0.22,
+                        0.0,
                     );
                     dc.PopAxisAlignedClip();
                     motif?;
@@ -2470,6 +2471,7 @@ impl DcompEngine {
                                 *pal6,
                                 dark_sky,
                                 0.22,
+                                0.0,
                             );
                             dc.PopAxisAlignedClip();
                             motif_res?;
@@ -2584,7 +2586,7 @@ fn draw_atmospheric_chip_backdrop(
     Ok(())
 }
 
-/// A static 22 DIP halo and weather or celestial silhouette, shared by chips and flyout heroes.
+/// A static 22 DIP halo and vector motif, shared by chips and flyout headers.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn draw_atmosphere_motif(
     factory: &ID2D1Factory1,
@@ -2595,6 +2597,7 @@ pub(crate) unsafe fn draw_atmosphere_motif(
     pal: crate::widgets::media_ambient::AmbientPalette,
     is_dark: bool,
     halo_alpha: f32,
+    progress: f32,
 ) -> Result<()> {
     use crate::widgets::{WeatherKind, telemetry::PrayerPeriod};
     // SAFETY: all brushes and geometry are used on the caller's live render target.
@@ -2633,6 +2636,16 @@ pub(crate) unsafe fn draw_atmosphere_motif(
             },
             &halo_brush,
         );
+        if scene.has_builtin_header() {
+            return super::builtin_motif::draw_builtin_motif(
+                factory,
+                dc,
+                (cx, cy),
+                scene,
+                pal,
+                progress,
+            );
+        }
         // Miniature photometric solar core (limb-darkened radial gradient).
         let draw_mini_sun = |cx: f32, cy: f32, r: f32, limb: (u8, u8, u8)| -> Result<()> {
             let stops = [
@@ -2770,6 +2783,7 @@ pub(crate) unsafe fn draw_atmosphere_motif(
                 }
                 return Ok(());
             }
+            _ => return Ok(()),
         };
         match period {
             PrayerPeriod::Fajr => {
