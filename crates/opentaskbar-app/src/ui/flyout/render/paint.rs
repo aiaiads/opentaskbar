@@ -2218,20 +2218,60 @@ impl FlyoutState<'_> {
                         } else {
                             value.clone()
                         };
-                        d2d.draw_text(
-                            &shown,
-                            d2d_rect(
-                                pad_f + sf(10.0),
-                                box_top,
-                                pad_f + content_wf - sf(28.0),
-                                box_top + box_h,
-                            ),
-                            sf(12.5),
-                            DWRITE_FONT_WEIGHT_MEDIUM,
-                            TextAlign::Left,
-                            if editing { text_fg } else { muted_fg },
-                            *numeric,
+                        let text_rect = d2d_rect(
+                            pad_f + sf(10.0),
+                            box_top,
+                            pad_f + content_wf - if *numeric { sf(28.0) } else { sf(10.0) },
+                            box_top + box_h,
                         );
+                        let input_fg = if editing { text_fg } else { muted_fg };
+                        // While typing, a value wider than the box scrolls so its end
+                        // (where the caret is) stays visible instead of being cut off.
+                        let overflow = if editing {
+                            d2d.measure_text_width(
+                                &shown,
+                                sf(12.5),
+                                DWRITE_FONT_WEIGHT_MEDIUM,
+                                *numeric,
+                            ) - (text_rect.right - text_rect.left)
+                        } else {
+                            0.0
+                        };
+                        if overflow > 0.0 {
+                            unsafe {
+                                d2d.target().PushAxisAlignedClip(
+                                    &text_rect,
+                                    D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                                );
+                            }
+                            d2d.draw_text(
+                                &shown,
+                                d2d_rect(
+                                    text_rect.left - overflow - sf(1.0),
+                                    text_rect.top,
+                                    text_rect.right,
+                                    text_rect.bottom,
+                                ),
+                                sf(12.5),
+                                DWRITE_FONT_WEIGHT_MEDIUM,
+                                TextAlign::Left,
+                                input_fg,
+                                *numeric,
+                            );
+                            unsafe {
+                                d2d.target().PopAxisAlignedClip();
+                            }
+                        } else {
+                            d2d.draw_text(
+                                &shown,
+                                text_rect,
+                                sf(12.5),
+                                DWRITE_FONT_WEIGHT_MEDIUM,
+                                TextAlign::Left,
+                                input_fg,
+                                *numeric,
+                            );
+                        }
                         if *numeric {
                             d2d.draw_glyph(
                                 '\u{E916}',
