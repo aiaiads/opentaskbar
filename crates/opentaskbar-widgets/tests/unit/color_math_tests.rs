@@ -63,9 +63,9 @@ fn hsl_conversions_match_reference_values() {
 #[test]
 fn colorref_byte_order_is_blue_green_red() {
     // COLORREF layout is 0x00BBGGRR.
-    assert_eq!(colorref_to_rgb(0x00F8BD38), (0x38, 0xBD, 0xF8));
-    assert_eq!(colorref_to_rgb(0x0000FF00), (0x00, 0xFF, 0x00));
-    assert_eq!(colorref_to_rgb(0x00FFFFFF), (255, 255, 255));
+    assert_eq!(colorref_to_rgb(0x00F8_BD38), (0x38, 0xBD, 0xF8));
+    assert_eq!(colorref_to_rgb(0x0000_FF00), (0x00, 0xFF, 0x00));
+    assert_eq!(colorref_to_rgb(0x00FF_FFFF), (255, 255, 255));
     assert_eq!(colorref_to_rgb(0), (0, 0, 0));
 }
 

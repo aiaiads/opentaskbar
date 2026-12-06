@@ -151,6 +151,7 @@ pub struct UptimeCache {
     urls: Vec<String>,
     in_flight: bool,
     last_completed: Option<Instant>,
+    generation: u64,
 }
 
 impl UptimeCache {
@@ -162,6 +163,17 @@ impl UptimeCache {
     /// URL list of the current/last sweep (used to detect config changes).
     pub fn urls(&self) -> &[String] {
         &self.urls
+    }
+
+    /// Clears all cached sweep results and bumps the generation so any in-flight
+    /// worker from before the reset cannot repopulate the cache after disable.
+    pub fn reset(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
+        self.snapshot = UptimeSnapshot::default();
+        self.history.clear();
+        self.urls.clear();
+        self.in_flight = false;
+        self.last_completed = None;
     }
 
     /// Publishes a finished sweep, advancing the per-endpoint latency history.
@@ -347,7 +359,7 @@ pub fn probe_uptime_endpoint(url: &str) -> UptimeEndpoint {
         url: url.trim().to_owned(),
         host,
         status,
-        latency_ms: Some(latency_ms),
+        latency_ms: status.map(|_| latency_ms),
     }
 }
 
@@ -376,32 +388,61 @@ pub fn poll_uptime_with(
         Err(_) => return,
     };
     let urls_changed = guard.urls() != urls;
-    let due = force
-        || uptime_poll_due(
-            guard.in_flight(),
-            guard.last_completed.map(|at| at.elapsed()),
-            urls_changed,
-        );
+    let due = !guard.in_flight()
+        && (force
+            || uptime_poll_due(
+                guard.in_flight(),
+                guard.last_completed.map(|at| at.elapsed()),
+                urls_changed,
+            ));
     if !due {
         return;
     }
     guard.snapshot.checking = true;
     guard.in_flight = true;
     guard.urls = urls.to_vec();
+    let generation = guard.generation;
     let worker = Arc::clone(cache);
     let urls = urls.to_vec();
     let spawned = std::thread::Builder::new()
         .name("otb-uptime".to_owned())
         .spawn(move || {
+            struct InFlightGuard {
+                cache: Arc<Mutex<UptimeCache>>,
+                generation: u64,
+                published: bool,
+            }
+            impl Drop for InFlightGuard {
+                fn drop(&mut self) {
+                    if !self.published
+                        && let Ok(mut guard) = self.cache.lock()
+                        && guard.generation == self.generation
+                    {
+                        guard.in_flight = false;
+                        guard.snapshot.checking = false;
+                    }
+                }
+            }
+            let mut flight = InFlightGuard {
+                cache: Arc::clone(&worker),
+                generation,
+                published: false,
+            };
             let endpoints: Vec<UptimeEndpoint> = urls.iter().map(|url| probe(url)).collect();
-            if let Ok(mut guard) = worker.lock() {
+            if let Ok(mut guard) = worker.lock()
+                && guard.generation == generation
+            {
                 guard.record(endpoints);
+                flight.published = true;
             }
         })
         .is_ok();
     // Drop the sweep lock before the rollback path so a failed spawn can re-lock it.
     drop(guard);
-    if !spawned && let Ok(mut guard) = cache.lock() {
+    if !spawned
+        && let Ok(mut guard) = cache.lock()
+        && guard.generation == generation
+    {
         // Roll the in-flight state back so a later tick can retry the sweep.
         guard.in_flight = false;
         guard.snapshot.checking = false;

@@ -731,12 +731,12 @@ impl WidgetRuntime {
             self.prayer_width = prayer_width_dips(false);
         }
         if released & REL_UPTIME != 0 {
-            // A disabled Site Uptime chip must not keep sweep results or histories.
-            *self
-                .uptime
+            // A disabled Site Uptime chip must not keep sweep results or histories,
+            // and any in-flight worker must discard its result via the generation bump.
+            self.uptime
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner()) =
-                telemetry::UptimeCache::default();
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .reset();
         }
         if released & REL_AI_USAGE != 0 {
             if let Ok(mut cache) = self.ai_usage.lock() {
