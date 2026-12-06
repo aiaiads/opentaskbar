@@ -419,7 +419,7 @@ fn weather_geocode_selection_prefers_matching_country_hint() {
 }
 
 #[test]
-fn ai_auth_probe_covers_all_seven_providers_with_secret_keys_and_env_hints() {
+fn ai_auth_probe_covers_all_providers_with_secret_keys_and_env_hints() {
     let expected = [
         ("aiusage_claude", "api-key:claude", "ANTHROPIC_API_KEY"),
         ("aiusage_codex", "api-key:codex", "CODEX_API_KEY"),
@@ -430,6 +430,8 @@ fn ai_auth_probe_covers_all_seven_providers_with_secret_keys_and_env_hints() {
         ),
         ("aiusage_copilot", "api-key:copilot", "GITHUB_TOKEN"),
         ("aiusage_deepseek", "api-key:deepseek", "DEEPSEEK_API_KEY"),
+        ("aiusage_ollama", "api-key:ollama", "OLLAMA_API_KEY"),
+        ("aiusage_kimi", "api-key:kimi", "MOONSHOT_API_KEY"),
         (
             "aiusage_openrouter",
             "api-key:openrouter",
@@ -454,4 +456,22 @@ fn ai_auth_probe_covers_all_seven_providers_with_secret_keys_and_env_hints() {
     assert!(!unknown.cli_installed);
     assert_eq!(unknown.secret_key, "");
     assert!(ai_secret_key_for_provider("unknown_ai_provider").is_none());
+}
+
+#[test]
+fn claude_reads_the_account_of_the_current_config_dir_first() {
+    let home = std::path::Path::new(r"C:\Users\someone");
+    let main = home.join(".claude-main");
+    let spare = home.join(".claude-spare");
+    // The user's current setting wins over the process's stale copy and the default.
+    assert_eq!(
+        claude_config_dirs(Some(main.clone()), Some(spare.clone()), home),
+        [main.clone(), spare, home.join(".claude")]
+    );
+    // Without the variable only the default folder is read; duplicates collapse.
+    assert_eq!(claude_config_dirs(None, None, home), [home.join(".claude")]);
+    assert_eq!(
+        claude_config_dirs(Some(main.clone()), Some(main.clone()), home),
+        [main, home.join(".claude")]
+    );
 }
