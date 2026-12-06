@@ -609,13 +609,12 @@ fn live_timer_is_separate_from_animation_and_dismiss() {
         "countdown",
         "netspeed",
         "media",
-        "audio",
         "storage",
         "dayprogress",
     ] {
         assert!(live_tick_tag(tag), "{tag} must tick");
     }
-    for tag in ["quicksettings", "bluetoothbattery", "tray"] {
+    for tag in ["audio", "quicksettings", "bluetoothbattery", "tray"] {
         assert!(!live_tick_tag(tag), "{tag} must not tick");
     }
 
