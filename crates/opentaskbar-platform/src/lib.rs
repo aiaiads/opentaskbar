@@ -46,6 +46,7 @@ pub mod notification_listener;
 pub mod outlook_auth;
 pub mod pins;
 pub mod privacy_dots;
+pub mod quick_network;
 pub mod radio;
 pub mod render_mode;
 pub mod shell_files;

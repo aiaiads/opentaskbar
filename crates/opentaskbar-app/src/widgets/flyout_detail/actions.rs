@@ -6,12 +6,189 @@
     clippy::redundant_closure_for_method_calls
 )]
 use crate::widgets::*;
+use opentaskbar_platform::quick_network;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
 /// Flyout click ID of the first row in the Keyboard Layout widget flyout.
 const KEYBOARD_ROW_BASE: u32 = 100;
 
+#[derive(Default)]
+struct QuickNetworkSnapshot {
+    wifi: Vec<quick_network::WifiNetwork>,
+    bluetooth: Vec<quick_network::BluetoothPeer>,
+    loading: bool,
+    message: Option<String>,
+    update: Option<flyout::LiveUpdateHandle>,
+}
+
+fn quick_network_snapshot() -> &'static Mutex<QuickNetworkSnapshot> {
+    static SNAPSHOT: OnceLock<Mutex<QuickNetworkSnapshot>> = OnceLock::new();
+    SNAPSHOT.get_or_init(|| Mutex::new(QuickNetworkSnapshot::default()))
+}
+
+static QUICK_NETWORK_SCANNING: AtomicBool = AtomicBool::new(false);
+
+fn start_quick_network_scan(update: flyout::LiveUpdateHandle) {
+    {
+        let mut state = quick_network_snapshot()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state.loading = true;
+        state.message = None;
+        state.update = Some(update);
+    }
+    if QUICK_NETWORK_SCANNING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let spawned = std::thread::Builder::new()
+        .name("opentaskbar-quick-network".to_owned())
+        .spawn(|| {
+            let wifi = quick_network::wifi_networks();
+            let bluetooth = quick_network::bluetooth_peers();
+            let update = {
+                let mut state = quick_network_snapshot()
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                state.wifi = wifi;
+                state.bluetooth = bluetooth;
+                state.loading = false;
+                state.update.take()
+            };
+            QUICK_NETWORK_SCANNING.store(false, Ordering::SeqCst);
+            if let Some(update) = update {
+                update.notify();
+            }
+        });
+    if spawned.is_err() {
+        QUICK_NETWORK_SCANNING.store(false, Ordering::SeqCst);
+        let mut state = quick_network_snapshot()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state.loading = false;
+        state.message = Some(loc::t("QuickUnavailable"));
+    }
+}
+
+fn start_quick_wifi_connect(ssid: String, update: flyout::LiveUpdateHandle) {
+    {
+        let mut state = quick_network_snapshot()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state.loading = true;
+        state.message = None;
+        state.update = Some(update);
+    }
+    std::thread::Builder::new()
+        .name("opentaskbar-quick-wifi".to_owned())
+        .spawn(move || {
+            let connected = quick_network::connect_wifi(&ssid);
+            if !connected {
+                pins::launch("ms-settings:network-wifi".to_owned());
+            }
+            let wifi = quick_network::wifi_networks();
+            let update = {
+                let mut state = quick_network_snapshot()
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                state.wifi = wifi;
+                state.loading = false;
+                if !connected {
+                    state.message = Some(loc::t("QuickChangeFailed"));
+                }
+                state.update.take()
+            };
+            if let Some(update) = update {
+                update.notify();
+            }
+        })
+        .ok();
+}
+
 impl WidgetRuntime {
+    fn build_quick_network_spec(&self, is_dark: bool) -> FlyoutSpec {
+        let pal = design::palette(is_dark);
+        let state = quick_network_snapshot()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let on_off = |on: bool| loc::t(if on { "QuickOn" } else { "QuickOff" });
+        let mut blocks = vec![
+            FlyoutBlock::IconToggleGrid(vec![
+                (
+                    1,
+                    0xE701,
+                    loc::t("WiFi"),
+                    on_off(self.wifi_on),
+                    self.wifi_on,
+                ),
+                (
+                    2,
+                    0xE702,
+                    loc::t("Bluetooth"),
+                    on_off(self.bluetooth_on),
+                    self.bluetooth_on,
+                ),
+            ]),
+            FlyoutBlock::Separator,
+            FlyoutBlock::StatRow {
+                label: loc::t("QuickAvailableNetworks"),
+                value: String::new(),
+            },
+        ];
+        if state.loading {
+            blocks.push(FlyoutBlock::Note(loc::t("QuickLoading")));
+        } else if state.wifi.is_empty() {
+            blocks.push(FlyoutBlock::Note(loc::t("QuickUnavailable")));
+        } else {
+            for (index, network) in state.wifi.iter().enumerate() {
+                blocks.push(FlyoutBlock::GlyphActionRow {
+                    id: 100 + index as u32,
+                    glyph: 0xE701,
+                    glyph_color: pal.accent,
+                    title: network.ssid.clone(),
+                    subtitle: None,
+                    badge: Some(format!("{}/5", network.signal_bars)),
+                });
+            }
+        }
+        blocks.push(FlyoutBlock::Separator);
+        blocks.push(FlyoutBlock::StatRow {
+            label: loc::t("BluetoothDevices"),
+            value: String::new(),
+        });
+        if state.bluetooth.is_empty() {
+            blocks.push(FlyoutBlock::Note(loc::t("BluetoothNoDevices")));
+        } else {
+            for (index, peer) in state.bluetooth.iter().enumerate() {
+                blocks.push(FlyoutBlock::GlyphActionRow {
+                    id: 200 + index as u32,
+                    glyph: 0xE702,
+                    glyph_color: pal.text_secondary,
+                    title: peer.name.clone(),
+                    subtitle: None,
+                    badge: Some(loc::t("BluetoothPaired")),
+                });
+            }
+        }
+        if let Some(message) = &state.message {
+            blocks.push(FlyoutBlock::Note(message.clone()));
+        }
+        drop(state);
+        blocks.push(FlyoutBlock::ButtonBar(vec![(
+            300,
+            loc::t("NetworkSettings"),
+            false,
+        )]));
+        FlyoutSpec {
+            atmosphere: None,
+            title: loc::t("DynamicIslandShortNetwork"),
+            subtitle: None,
+            width_dips: 320.0,
+            blocks,
+        }
+    }
+
     /// One selectable row per installed keyboard layout, the active one highlighted.
     fn keyboard_layout_rows(
         &self,
@@ -85,8 +262,9 @@ impl WidgetRuntime {
         settings: &mut DockSettings,
     ) -> bool {
         // Media is flyout-free unless its opt-in player flyout is enabled.
-        let has_flyout =
-            widget_has_flyout(id) || (id == "media" && media_player_flyout_enabled(settings));
+        let has_flyout = id == "quicknetwork"
+            || widget_has_flyout(id)
+            || (id == "media" && media_player_flyout_enabled(settings));
         if !has_flyout {
             return false;
         }
@@ -2331,6 +2509,48 @@ impl WidgetRuntime {
                     _ => LiveOutcome::Close,
                 });
                 return Self::flyout_settings_changed("media", settings_changed);
+            }
+            "quicknetwork" => {
+                let update = flyout::LiveUpdateHandle::new();
+                flyout::set_next_live_update_handle(Some(update.clone()));
+                start_quick_network_scan(update.clone());
+                let init = self.build_quick_network_spec(is_dark);
+                let connect_update = update.clone();
+                show_live!("quicknetwork", init, |ev| match ev {
+                    LiveEvent::Click(1) => {
+                        self.toggle_radio("wifi");
+                        LiveOutcome::Update(self.build_quick_network_spec(is_dark))
+                    }
+                    LiveEvent::Click(2) => {
+                        self.toggle_radio("bluetooth");
+                        LiveOutcome::Update(self.build_quick_network_spec(is_dark))
+                    }
+                    LiveEvent::Click(id @ 100..=199) => {
+                        let ssid = quick_network_snapshot()
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .wifi
+                            .get((id - 100) as usize)
+                            .map(|network| network.ssid.clone());
+                        if let Some(ssid) = ssid {
+                            start_quick_wifi_connect(ssid, connect_update.clone());
+                        }
+                        LiveOutcome::Update(self.build_quick_network_spec(is_dark))
+                    }
+                    LiveEvent::Click(200..=299) => {
+                        pins::launch("ms-settings:bluetooth".to_owned());
+                        LiveOutcome::Close
+                    }
+                    LiveEvent::Click(300) => {
+                        pins::launch("ms-settings:network".to_owned());
+                        LiveOutcome::Close
+                    }
+                    LiveEvent::Update => {
+                        LiveOutcome::Update(self.build_quick_network_spec(is_dark))
+                    }
+                    _ => LiveOutcome::Close,
+                });
+                return false;
             }
             "quicksettings" => {
                 let build_qs_spec = |runtime: &Self, _settings: &DockSettings| {

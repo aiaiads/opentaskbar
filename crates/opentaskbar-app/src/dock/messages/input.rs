@@ -1173,9 +1173,16 @@ impl DockState {
                     widgets::DirectClickOutcome::Failed => {
                         self.update_visuals();
                     }
-                    widgets::DirectClickOutcome::OpenFlyout => {
+                    widgets::DirectClickOutcome::OpenFlyout
+                    | widgets::DirectClickOutcome::OpenNetworkFlyout => {
                         crate::ui::flyout::set_next_hover_anchor(None);
-                        let changed = self.open_widget_flyout_at(wid, *rc);
+                        let flyout_id = if outcome == widgets::DirectClickOutcome::OpenNetworkFlyout
+                        {
+                            "quicknetwork"
+                        } else {
+                            wid
+                        };
+                        let changed = self.open_widget_flyout_at(flyout_id, *rc);
                         if changed {
                             if let Err(error) =
                                 self.save_settings_change(&settings::settings_path())

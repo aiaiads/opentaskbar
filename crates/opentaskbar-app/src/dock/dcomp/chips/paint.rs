@@ -2809,139 +2809,266 @@ impl DcompEngine {
                 }
                 WidgetChipSpec::QuickSettings { pills } => {
                     draw_card(border_rgb)?;
-                    // 3 circular glass toggle pills + 4th compact Control Center chevron pill.
-                    let (gap, panel_w) = (4.0_f32, 22.0_f32);
-                    let max_sz = ((width_dips - 14.0 - panel_w - gap * 3.0) / 3.0).max(20.0);
-                    let sz = 28.0_f32.min(height_dips - 8.0).min(max_sz);
-                    let r = sz * 0.5;
-                    let start_x = ((width_dips - (sz * 3.0 + gap * 3.0 + panel_w)) * 0.5).max(6.0);
-                    for (i, (_glyph, active)) in pills.iter().enumerate() {
-                        let cx_btn = start_x + i as f32 * (sz + gap) + r;
-                        let ell = D2D1_ELLIPSE { point: Vector2 { X: cx_btn, Y: cy }, radiusX: r, radiusY: r };
-                        let hov = active_sub == Some(i as u8);
-                        let is_night = i == 2;
-                        if *active {
-                            let fill = if is_night {
-                                color_rgba(pal.warning.0, pal.warning.1, pal.warning.2, if is_dark { 0.18 } else { 0.15 })
-                            } else if is_dark {
-                                color_rgba(0xff, 0xff, 0xff, if hov { 0.20 } else { 0.14 })
-                            } else {
-                                color_rgba(0x18, 0x18, 0x1b, if hov { 0.15 } else { 0.10 })
-                            };
-                            let fb = dc.CreateSolidColorBrush(&fill, None)?;
-                            dc.FillEllipse(&ell, &fb);
-                        } else if hov {
-                            let fill = if is_dark { color_rgba(0xff, 0xff, 0xff, 0.08) } else { color_rgba(0x00, 0x00, 0x00, 0.06) };
-                            let hb = dc.CreateSolidColorBrush(&fill, None)?;
-                            dc.FillEllipse(&ell, &hb);
-                        }
+                    // Wi-Fi and Bluetooth share one inset group; the attached chevron opens
+                    // the dedicated network picker. Night light stays a separate circular pill.
+                    let gap = 4.0_f32;
+                    let button_w = 22.0_f32;
+                    let night_w = 28.0_f32;
+                    let group_w = (width_dips * 0.58).clamp(40.0, (width_dips - 52.0).max(40.0));
+                    let total = group_w + button_w + gap + night_w;
+                    let start_x = ((width_dips - total) * 0.5).max(4.0);
+                    let group_right = start_x + group_w;
+                    let button_right = group_right + button_w;
+                    let sz = 28.0_f32.min(height_dips - 8.0);
+                    let side = sz * 0.5;
+                    let group_rect = rect(
+                        start_x,
+                        cy - side - 2.0,
+                        group_right,
+                        cy + side + 2.0,
+                    );
+                    let group_rr = D2D1_ROUNDED_RECT {
+                        rect: group_rect,
+                        radiusX: 9.0,
+                        radiusY: 9.0,
+                    };
+                    dc.FillRoundedRectangle(&group_rr, &surf_sel_b);
+                    let divider = start_x + group_w * 0.5;
+                    let divider_col = if is_dark {
+                        color_rgba(0xff, 0xff, 0xff, 0.10)
+                    } else {
+                        color_rgba(0x00, 0x00, 0x00, 0.08)
+                    };
+                    let divider_brush = dc.CreateSolidColorBrush(&divider_col, None)?;
+                    dc.DrawLine(
+                        Vector2 {
+                            X: divider,
+                            Y: cy - side + 3.0,
+                        },
+                        Vector2 {
+                            X: divider,
+                            Y: cy + side - 3.0,
+                        },
+                        &divider_brush,
+                        1.0,
+                        None,
+                    );
 
-                        let icon_color = if *active {
-                            if is_night {
-                                if is_dark { color_rgba(0xfc, 0xd3, 0x4d, 0.98) } else { color_rgba(0xb4, 0x53, 0x09, 0.98) }
-                            } else if is_dark {
+                    for i in 0..2usize {
+                        let center = start_x + group_w * if i == 0 { 0.25 } else { 0.75 };
+                        let hov = active_sub == Some(i as u8);
+                        let active = pills.get(i).is_some_and(|(_, active)| *active);
+                        let icon_color = if active {
+                            if is_dark {
                                 color_rgba(0xff, 0xff, 0xff, 0.98)
                             } else {
                                 color_rgba(0x18, 0x18, 0x1b, 0.98)
                             }
                         } else if is_dark {
-                            color_rgba(pal.text_primary.0, pal.text_primary.1, pal.text_primary.2, if hov { 0.78 } else { 0.36 })
+                            color_rgba(
+                                pal.text_primary.0,
+                                pal.text_primary.1,
+                                pal.text_primary.2,
+                                if hov { 0.82 } else { 0.46 },
+                            )
                         } else {
-                            color_rgba(0x18, 0x18, 0x1b, if hov { 0.78 } else { 0.36 })
+                            color_rgba(0x18, 0x18, 0x1b, if hov { 0.82 } else { 0.46 })
                         };
                         let ib = dc.CreateSolidColorBrush(&icon_color, None)?;
-
-                        match i {
-                            0 => {
-                                let oy = cy + 4.8;
-                                let (a0, a1) = (-std::f32::consts::FRAC_PI_4 * 3.0, -std::f32::consts::FRAC_PI_4);
-                                for rad in [3.5_f32, 6.5_f32, 9.5_f32] {
-                                    let path = self.d2d_factory.CreatePathGeometry()?;
-                                    let sink = path.Open()?;
-                                    sink.BeginFigure(Vector2 { X: cx_btn + a0.cos() * rad, Y: oy + a0.sin() * rad }, D2D1_FIGURE_BEGIN_HOLLOW);
-                                    sink.AddArc(&D2D1_ARC_SEGMENT {
-                                        point: Vector2 { X: cx_btn + a1.cos() * rad, Y: oy + a1.sin() * rad },
-                                        size: D2D_SIZE_F { width: rad, height: rad },
-                                        rotationAngle: 0.0,
-                                        sweepDirection: D2D1_SWEEP_DIRECTION_CLOCKWISE,
-                                        arcSize: D2D1_ARC_SIZE_SMALL,
-                                    });
-                                    sink.EndFigure(D2D1_FIGURE_END_OPEN);
-                                    sink.Close()?;
-                                    dc.DrawGeometry(&path, &ib, 1.55, Some(&stroke));
-                                }
-                                dc.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { X: cx_btn, Y: oy }, radiusX: 1.05, radiusY: 1.05 }, &ib);
-                            }
-                            1 => {
-                                let pt = |x: f32, y: f32| Vector2 { X: cx_btn + (x - 12.0) * 0.58, Y: cy + (y - 12.0) * 0.58 };
-                                let path = self.d2d_factory.CreatePathGeometry()?;
-                                let sink = path.Open()?;
-                                sink.BeginFigure(pt(7.0, 7.0), D2D1_FIGURE_BEGIN_HOLLOW);
-                                for (px, py) in [(17.0, 17.0), (12.0, 22.0), (12.0, 2.0), (17.0, 7.0), (7.0, 17.0)] {
-                                    sink.AddLine(pt(px, py));
-                                }
-                                sink.EndFigure(D2D1_FIGURE_END_OPEN);
-                                sink.Close()?;
-                                dc.DrawGeometry(&path, &ib, 1.55, Some(&stroke));
-                            }
-                            _ => {
-                                let sc = 0.60_f32;
-                                let pt = |x: f32, y: f32| Vector2 { X: cx_btn + (x - 12.0) * sc, Y: cy + (y - 12.0) * sc };
-                                let rad = 8.5 * sc;
+                        if i == 0 {
+                            let oy = cy + 4.8;
+                            let (a0, a1) = (
+                                -std::f32::consts::FRAC_PI_4 * 3.0,
+                                -std::f32::consts::FRAC_PI_4,
+                            );
+                            for rad in [3.5_f32, 6.5_f32, 9.5_f32] {
                                 let path = self.d2d_factory.CreatePathGeometry()?;
                                 let sink = path.Open()?;
                                 sink.BeginFigure(
-                                    pt(20.2, 14.4),
-                                    if *active {
-                                        windows::Win32::Graphics::Direct2D::Common::D2D1_FIGURE_BEGIN_FILLED
-                                    } else {
-                                        D2D1_FIGURE_BEGIN_HOLLOW
+                                    Vector2 {
+                                        X: center + a0.cos() * rad,
+                                        Y: oy + a0.sin() * rad,
                                     },
+                                    D2D1_FIGURE_BEGIN_HOLLOW,
                                 );
                                 sink.AddArc(&D2D1_ARC_SEGMENT {
-                                    point: pt(9.6, 3.8),
-                                    size: D2D_SIZE_F { width: rad, height: rad },
+                                    point: Vector2 {
+                                        X: center + a1.cos() * rad,
+                                        Y: oy + a1.sin() * rad,
+                                    },
+                                    size: D2D_SIZE_F {
+                                        width: rad,
+                                        height: rad,
+                                    },
                                     rotationAngle: 0.0,
                                     sweepDirection: D2D1_SWEEP_DIRECTION_CLOCKWISE,
                                     arcSize: D2D1_ARC_SIZE_SMALL,
                                 });
-                                sink.AddArc(&D2D1_ARC_SEGMENT {
-                                    point: pt(20.2, 14.4),
-                                    size: D2D_SIZE_F { width: rad, height: rad },
-                                    rotationAngle: 0.0,
-                                    sweepDirection: windows::Win32::Graphics::Direct2D::D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE,
-                                    arcSize: D2D1_ARC_SIZE_LARGE,
-                                });
-                                sink.EndFigure(windows::Win32::Graphics::Direct2D::Common::D2D1_FIGURE_END_CLOSED);
+                                sink.EndFigure(D2D1_FIGURE_END_OPEN);
                                 sink.Close()?;
-                                if *active {
-                                    dc.FillGeometry(&path, &ib, None);
-                                } else {
-                                    dc.DrawGeometry(&path, &ib, 1.55, Some(&stroke));
-                                }
+                                dc.DrawGeometry(&path, &ib, 1.55, Some(&stroke));
                             }
+                            dc.FillEllipse(
+                                &D2D1_ELLIPSE {
+                                    point: Vector2 { X: center, Y: oy },
+                                    radiusX: 1.05,
+                                    radiusY: 1.05,
+                                },
+                                &ib,
+                            );
+                        } else {
+                            let pt = |x: f32, y: f32| {
+                                Vector2 {
+                                    X: center + (x - 12.0) * 0.58,
+                                    Y: cy + (y - 12.0) * 0.58,
+                                }
+                            };
+                            let path = self.d2d_factory.CreatePathGeometry()?;
+                            let sink = path.Open()?;
+                            sink.BeginFigure(pt(7.0, 7.0), D2D1_FIGURE_BEGIN_HOLLOW);
+                            for (px, py) in
+                                [(17.0, 17.0), (12.0, 22.0), (12.0, 2.0), (17.0, 7.0), (7.0, 17.0)]
+                            {
+                                sink.AddLine(pt(px, py));
+                            }
+                            sink.EndFigure(D2D1_FIGURE_END_OPEN);
+                            sink.Close()?;
+                            dc.DrawGeometry(&path, &ib, 1.55, Some(&stroke));
                         }
                     }
-                    let panel_l = start_x + 3.0 * (sz + gap);
-                    let panel_rect = rect(panel_l, cy - sz * 0.5, (panel_l + panel_w).min(width_dips - 5.0), cy + sz * 0.5);
-                    let panel_hov = active_sub == Some(3);
-                    let panel_rr = D2D1_ROUNDED_RECT { rect: panel_rect, radiusX: 7.0, radiusY: 7.0 };
-                    if panel_hov {
+
+                    let button_rect = rect(
+                        group_right,
+                        cy - side - 2.0,
+                        button_right,
+                        cy + side + 2.0,
+                    );
+                    let button_hov = active_sub == Some(3);
+                    let button_rr = D2D1_ROUNDED_RECT {
+                        rect: button_rect,
+                        radiusX: 9.0,
+                        radiusY: 9.0,
+                    };
+                    if button_hov {
                         let hb = dc.CreateSolidColorBrush(
-                            &if is_dark { color_rgba(0xff, 0xff, 0xff, 0.14) } else { color_rgba(0x00, 0x00, 0x00, 0.09) },
+                            &if is_dark {
+                                color_rgba(0xff, 0xff, 0xff, 0.14)
+                            } else {
+                                color_rgba(0x00, 0x00, 0x00, 0.09)
+                            },
                             None,
                         )?;
-                        dc.FillRoundedRectangle(&panel_rr, &hb);
+                        dc.FillRoundedRectangle(&button_rr, &hb);
                     } else {
-                        dc.FillRoundedRectangle(&panel_rr, &surf_sel_b);
+                        dc.FillRoundedRectangle(&button_rr, &surf_sel_b);
                     }
                     draw_glyph(
                         "\u{E70E}",
-                        panel_rect,
+                        button_rect,
                         9.5,
-                        if panel_hov { pal.text_primary } else { pal.text_secondary },
+                        if button_hov {
+                            pal.text_primary
+                        } else {
+                            pal.text_secondary
+                        },
                         0.92,
                     )?;
+
+                    let night_center = button_right + gap + night_w * 0.5;
+                    let hov = active_sub == Some(2);
+                    let active = pills.get(2).is_some_and(|(_, active)| *active);
+                    let r = night_w * 0.5;
+                    let ell = D2D1_ELLIPSE {
+                        point: Vector2 {
+                            X: night_center,
+                            Y: cy,
+                        },
+                        radiusX: r,
+                        radiusY: r,
+                    };
+                    if active {
+                        let fill = color_rgba(
+                            pal.warning.0,
+                            pal.warning.1,
+                            pal.warning.2,
+                            if is_dark { 0.18 } else { 0.15 },
+                        );
+                        let fb = dc.CreateSolidColorBrush(&fill, None)?;
+                        dc.FillEllipse(&ell, &fb);
+                    } else if hov {
+                        let fill = if is_dark {
+                            color_rgba(0xff, 0xff, 0xff, 0.08)
+                        } else {
+                            color_rgba(0x00, 0x00, 0x00, 0.06)
+                        };
+                        let hb = dc.CreateSolidColorBrush(&fill, None)?;
+                        dc.FillEllipse(&ell, &hb);
+                    }
+                    let moon_color = if active {
+                        if is_dark {
+                            color_rgba(0xfc, 0xd3, 0x4d, 0.98)
+                        } else {
+                            color_rgba(0xb4, 0x53, 0x09, 0.98)
+                        }
+                    } else if is_dark {
+                        color_rgba(
+                            pal.text_primary.0,
+                            pal.text_primary.1,
+                            pal.text_primary.2,
+                            if hov { 0.78 } else { 0.36 },
+                        )
+                    } else {
+                        color_rgba(0x18, 0x18, 0x1b, if hov { 0.78 } else { 0.36 })
+                    };
+                    let ib = dc.CreateSolidColorBrush(&moon_color, None)?;
+                    let sc = 0.60_f32;
+                    let pt = |x: f32, y: f32| {
+                        Vector2 {
+                            X: night_center + (x - 12.0) * sc,
+                            Y: cy + (y - 12.0) * sc,
+                        }
+                    };
+                    let rad = 8.5 * sc;
+                    let path = self.d2d_factory.CreatePathGeometry()?;
+                    let sink = path.Open()?;
+                    sink.BeginFigure(
+                        pt(20.2, 14.4),
+                        if active {
+                            windows::Win32::Graphics::Direct2D::Common::D2D1_FIGURE_BEGIN_FILLED
+                        } else {
+                            D2D1_FIGURE_BEGIN_HOLLOW
+                        },
+                    );
+                    sink.AddArc(&D2D1_ARC_SEGMENT {
+                        point: pt(9.6, 3.8),
+                        size: D2D_SIZE_F {
+                            width: rad,
+                            height: rad,
+                        },
+                        rotationAngle: 0.0,
+                        sweepDirection: D2D1_SWEEP_DIRECTION_CLOCKWISE,
+                        arcSize: D2D1_ARC_SIZE_SMALL,
+                    });
+                    sink.AddArc(&D2D1_ARC_SEGMENT {
+                        point: pt(20.2, 14.4),
+                        size: D2D_SIZE_F {
+                            width: rad,
+                            height: rad,
+                        },
+                        rotationAngle: 0.0,
+                        sweepDirection:
+                            windows::Win32::Graphics::Direct2D::D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE,
+                        arcSize: D2D1_ARC_SIZE_LARGE,
+                    });
+                    sink.EndFigure(
+                        windows::Win32::Graphics::Direct2D::Common::D2D1_FIGURE_END_CLOSED,
+                    );
+                    sink.Close()?;
+                    if active {
+                        dc.FillGeometry(&path, &ib, None);
+                    } else {
+                        dc.DrawGeometry(&path, &ib, 1.55, Some(&stroke));
+                    }
                 }
                 WidgetChipSpec::Prayer {
                     available,

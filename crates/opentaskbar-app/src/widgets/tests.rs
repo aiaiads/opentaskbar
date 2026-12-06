@@ -746,7 +746,15 @@ fn direct_clicks_open_flyout_for_all_flyout_widgets() {
         "media body click must not open a flyout"
     );
     assert_eq!(
+        runtime.handle_direct_click("quicksettings", 90.0, 138.0, &mut settings),
+        DirectClickOutcome::OpenNetworkFlyout
+    );
+    assert_eq!(
         runtime.handle_direct_click("quicksettings", 120.0, 138.0, &mut settings),
+        DirectClickOutcome::Handled
+    );
+    assert_eq!(
+        runtime.handle_direct_click("quicksettings", 138.0, 138.0, &mut settings),
         DirectClickOutcome::OpenFlyout
     );
 }

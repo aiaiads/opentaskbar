@@ -1400,15 +1400,26 @@ impl WidgetRuntime {
                 }
             }
             "quicksettings" => {
-                // 4 interactive zones: Wi-Fi, Bluetooth, Night Light, and Control Center chevron.
-                let fourth = (width_dips / 4.0).max(1.0);
-                if rel_x_dips < fourth {
+                // Wi-Fi and Bluetooth share one grouped card; the attached chevron opens the
+                // dedicated network picker. Night light remains a separate pill.
+                let gap = 4.0_f32;
+                let button_w = 22.0_f32;
+                let night_w = 28.0_f32;
+                let group_w = (width_dips * 0.58).clamp(40.0, (width_dips - 52.0).max(40.0));
+                let total = group_w + button_w + gap + night_w;
+                let start = ((width_dips - total) * 0.5).max(4.0);
+                let group_right = start + group_w;
+                let button_right = group_right + button_w;
+                let night_right = (button_right + gap + night_w).min(width_dips);
+                if rel_x_dips < start + group_w * 0.5 {
                     self.toggle_radio("wifi");
                     DirectClickOutcome::Handled
-                } else if rel_x_dips < fourth * 2.0 {
+                } else if rel_x_dips < group_right {
                     self.toggle_radio("bluetooth");
                     DirectClickOutcome::Handled
-                } else if rel_x_dips < fourth * 3.0 {
+                } else if rel_x_dips < button_right {
+                    DirectClickOutcome::OpenNetworkFlyout
+                } else if rel_x_dips < night_right {
                     if telemetry::toggle_night_light() {
                         self.night_light_on =
                             telemetry::read_night_light().unwrap_or(!self.night_light_on);

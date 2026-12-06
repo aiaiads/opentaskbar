@@ -1377,8 +1377,9 @@ impl SettingsView {
                     loc::t_fmt("OpacityPercent", &[&display_pct.to_string()]),
                 )))
             }
-            WidgetChipSpec::QuickSettings { pills } => chip(hrow(4.0).children(
-                pills.into_iter().enumerate().map(|(i, (glyph, active))| {
+            WidgetChipSpec::QuickSettings { pills } => {
+                let pill = |i: usize| {
+                    let (glyph, active) = pills[i].clone();
                     let is_night = i == 2;
                     let bg = if !active {
                         0x00000000
@@ -1397,19 +1398,46 @@ impl SettingsView {
                         fg
                     };
                     div()
-                        .size(px(30.0))
-                        .rounded(px(15.0))
+                        .size(px(26.0))
+                        .rounded(px(13.0))
                         .bg(rgba(bg))
                         .flex()
                         .items_center()
                         .justify_center()
                         .child(
-                            txt(13.5, pill_fg, glyph)
+                            txt(12.5, pill_fg, glyph)
                                 .font_family(crate::design::icons::icon_font_family())
                                 .font_weight(gpui::FontWeight::NORMAL),
                         )
-                }),
-            )),
+                        .into_any_element()
+                };
+                let group_bg = if is_dark { 0xffffff12 } else { 0x00000008 };
+                let group = div()
+                    .flex()
+                    .items_center()
+                    .gap(px(2.0))
+                    .rounded(px(9.0))
+                    .bg(rgba(group_bg))
+                    .px(px(2.0))
+                    .py(px(2.0))
+                    .child(pill(0))
+                    .child(pill(1))
+                    .child(
+                        div()
+                            .size(px(20.0))
+                            .h(px(26.0))
+                            .rounded(px(7.0))
+                            .bg(rgba(group_bg))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(
+                                txt(9.5, fg, "\u{E70E}".to_owned())
+                                    .font_family(crate::design::icons::icon_font_family()),
+                            ),
+                    );
+                chip(hrow(5.0).child(group).child(pill(2)))
+            }
             WidgetChipSpec::Keyboard { code } => chip(
                 div()
                     .w_full()

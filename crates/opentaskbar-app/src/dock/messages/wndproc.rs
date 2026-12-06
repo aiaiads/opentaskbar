@@ -1503,7 +1503,8 @@ impl DockState {
                             }
                             widgets::DirectClickOutcome::Handled
                             | widgets::DirectClickOutcome::Failed
-                            | widgets::DirectClickOutcome::OpenFlyout => {
+                            | widgets::DirectClickOutcome::OpenFlyout
+                            | widgets::DirectClickOutcome::OpenNetworkFlyout => {
                                 self.refresh_widgets_throttled();
                                 self.update_visuals();
                             }
@@ -2015,9 +2016,15 @@ impl DockState {
                 self.update_visuals();
             }
             widgets::DirectClickOutcome::Failed => self.update_visuals(),
-            widgets::DirectClickOutcome::OpenFlyout => {
+            widgets::DirectClickOutcome::OpenFlyout
+            | widgets::DirectClickOutcome::OpenNetworkFlyout => {
                 crate::ui::flyout::set_next_hover_anchor(None);
-                if self.open_widget_flyout_at(id, rect) {
+                let flyout_id = if outcome == widgets::DirectClickOutcome::OpenNetworkFlyout {
+                    "quicknetwork"
+                } else {
+                    id
+                };
+                if self.open_widget_flyout_at(flyout_id, rect) {
                     if let Err(error) = self.save_settings_change(&settings::settings_path()) {
                         opentaskbar_core::log::error(format!(
                             "Could not save widget settings: {error}"

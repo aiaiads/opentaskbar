@@ -9,6 +9,7 @@ pub enum DirectClickOutcome {
     Failed,
     SettingsChanged,
     OpenFlyout,
+    OpenNetworkFlyout,
 }
 
 #[derive(Debug, Clone, PartialEq)]
