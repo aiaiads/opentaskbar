@@ -1458,14 +1458,24 @@ impl WidgetRuntime {
                         pins::launch("perfmon.exe".to_owned());
                         LiveOutcome::Close
                     }
+                    LiveEvent::Click(STATS_SYSTEM_INFO_ID) => {
+                        self.system_info_open = !self.system_info_open;
+                        if self.system_info_open {
+                            self.ensure_system_info_async();
+                        }
+                        LiveOutcome::Update(self.build_stats_spec(settings, is_dark))
+                    }
                     LiveEvent::Click(3) => {
-                        (self.cpu_pct, self.ram_pct) = self.stats.sample();
-                        self.stats_uptime = telemetry::system_uptime_string();
+                        self.sample_stats(settings, Instant::now());
                         self.invalidate_top_processes();
                         LiveOutcome::Update(self.build_stats_spec(settings, is_dark))
                     }
                     // WM_TIMER-driven LiveEvent::Update (WS-7) refreshes live values.
-                    _ => LiveOutcome::Update(self.live_spec("stats", settings, is_dark)),
+                    _ => {
+                        let spec = self.live_spec("stats", settings, is_dark);
+                        refresh_chip(&self.chip_spec("stats", settings, is_dark));
+                        LiveOutcome::Update(spec)
+                    }
                 });
             }
             "prayer" => {

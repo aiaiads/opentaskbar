@@ -1000,7 +1000,7 @@ unsafe extern "system" fn dock_wnd_proc(
                 return 0;
             }
             if dynamic_island::is_modal_flyout_active() {
-                if state.tick_and_repaint_running_timer_chips() {
+                if state.tick_and_repaint_live_chips() {
                     state.update_visuals();
                 }
                 return 0;
@@ -1058,7 +1058,7 @@ unsafe extern "system" fn dock_wnd_proc(
                 return 0;
             }
             if dynamic_island::is_modal_flyout_active() {
-                if state.tick_and_repaint_running_timer_chips() {
+                if state.tick_and_repaint_live_chips() {
                     state.update_visuals();
                 }
                 return 0;

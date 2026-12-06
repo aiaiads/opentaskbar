@@ -33,6 +33,7 @@ pub(crate) mod local_widgets;
 mod media_flyout;
 pub mod registry;
 pub mod speedtest;
+mod system_info;
 pub mod widget_icons;
 pub mod widget_screenshot;
 
