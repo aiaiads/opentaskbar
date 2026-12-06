@@ -422,7 +422,28 @@ impl FlyoutState<'_> {
                             d2d_rgba(icon_rgb, 1.0),
                         );
 
-                        let right_w = if right_value.is_some() { sf(82.0) } else { 0.0 };
+                        // Size the right-hand value by measurement: the largest face whose
+                        // text fits half the row wins, so prices and status strings are
+                        // never clipped at a fixed 82 DIP box.
+                        let right_cap = content_wf * 0.5;
+                        let (rv_size, right_w) =
+                            right_value.as_deref().map_or((sf(26.0), 0.0), |rv| {
+                                let sizes = [26.0, 20.0, 16.0, 13.0];
+                                let mut chosen = (sf(sizes[sizes.len() - 1]), right_cap);
+                                for size in sizes {
+                                    let width = d2d.measure_text_width(
+                                        rv,
+                                        sf(size),
+                                        DWRITE_FONT_WEIGHT_BOLD,
+                                        true,
+                                    ) + sf(8.0);
+                                    if width <= right_cap {
+                                        chosen = (sf(size), width.max(sf(40.0)));
+                                        break;
+                                    }
+                                }
+                                chosen
+                            });
                         let text_l = pad_f + well + sf(12.0);
                         let text_r = (pad_f + content_wf - right_w).max(text_l + sf(40.0));
                         let value_l = text_r;
@@ -461,7 +482,7 @@ impl FlyoutState<'_> {
                             d2d.draw_text(
                                 rv,
                                 d2d_rect(value_l, yf, pad_f + content_wf, yf + well),
-                                sf(26.0),
+                                rv_size,
                                 DWRITE_FONT_WEIGHT_BOLD,
                                 TextAlign::Right,
                                 hero_fg,
@@ -1751,9 +1772,22 @@ impl FlyoutState<'_> {
                         let bar_top = if compact {
                             yf + sf(4.0)
                         } else {
+                            let value_w = d2d.measure_text_width(
+                                value_text,
+                                sf(11.5),
+                                DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                                true,
+                            );
+                            let value_l = (pad_f + content_wf - value_w - sf(2.0))
+                                .max(pad_f + content_wf * 0.35);
                             d2d.draw_text(
                                 label,
-                                d2d_rect(pad_f, yf, pad_f + content_wf * 0.65, yf + sf(16.0)),
+                                d2d_rect(
+                                    pad_f,
+                                    yf,
+                                    (value_l - sf(8.0)).max(pad_f + sf(24.0)),
+                                    yf + sf(16.0),
+                                ),
                                 sf(11.5),
                                 DWRITE_FONT_WEIGHT_MEDIUM,
                                 TextAlign::Left,
@@ -1762,12 +1796,7 @@ impl FlyoutState<'_> {
                             );
                             d2d.draw_text(
                                 value_text,
-                                d2d_rect(
-                                    pad_f + content_wf * 0.5,
-                                    yf,
-                                    pad_f + content_wf,
-                                    yf + sf(16.0),
-                                ),
+                                d2d_rect(value_l, yf, pad_f + content_wf, yf + sf(16.0)),
                                 sf(11.5),
                                 DWRITE_FONT_WEIGHT_SEMI_BOLD,
                                 TextAlign::Right,

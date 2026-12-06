@@ -714,7 +714,9 @@ impl DcompEngine {
                         return m.widthIncludingTrailingWhitespace.ceil();
                     }
                 }
-                text.len() as f32 * 7.5
+                // Fallback only when DirectWrite cannot build a layout: count scalar
+                // values, not UTF-8 bytes, so non-ASCII text is not overestimated.
+                text.chars().count() as f32 * 7.5
             };
             let draw_text =
                 |text: &str,
@@ -858,13 +860,11 @@ impl DcompEngine {
                     draw_vdiv(32.0, 18.0);
                     let rx = 38.0;
                     let (lbl_r, bl, bw, reset_span) = {
-                        // Reserve room for the longest measured localised label.
-                        let label_font = design::fonts::scaled_size(10.0);
+                        // Reserve room for the longest label, measured with the exact
+                        // DirectWrite format the label is drawn with.
                         let label_w = rows
                             .iter()
-                            .map(|(lbl, _, _, _)| {
-                                crate::ui::menu::estimate_text_width_dips(lbl, label_font)
-                            })
+                            .map(|(lbl, _, _, _)| measure_text_w(lbl, &fmt_10_b_l))
                             .fold(0.0_f32, f32::max)
                             + 2.0;
                         ai_dual_row_geometry_with_label(width_dips, label_w)
@@ -915,8 +915,11 @@ impl DcompEngine {
                     let top_y = cy - 28.0_f32.min(height_dips - 6.0) * 0.5;
                     for (ci, (lbl, pct_txt, used, bar_col, reset_txt)) in columns.iter().take(3).enumerate() {
                         let cx_l = start_x + ci as f32 * (col_w + col_gap);
-                        let lbl_r = cx_l + col_w * 0.45;
-                        let pct_l = (lbl_r + 1.0).min(cx_l + col_w);
+                        // Value first: the percentage keeps its measured width, the label
+                        // gets what is left instead of a fixed 45% split.
+                        let pct_w = measure_text_w(pct_txt, &fmt_11_b_r) + 2.0;
+                        let pct_l = (cx_l + col_w - pct_w).max(cx_l + 12.0).min(cx_l + col_w);
+                        let lbl_r = (pct_l - 1.0).max(cx_l);
                         draw_text(lbl, &fmt_10_l, rect(cx_l, top_y, lbl_r, top_y + 12.0), &s_brush);
                         draw_text(pct_txt, &fmt_11_b_r, rect(pct_l, top_y, cx_l + col_w, top_y + 12.0), &p_brush);
                         let by = top_y + 13.5;
@@ -1238,13 +1241,15 @@ impl DcompEngine {
                             clock_icon_col,
                             0.90,
                         )?;
-                        let time_fmt = if time.len() > 6 && width_dips < 168.0 {
-                            &fmt_13_b_l
-                        } else {
+                        // Prefer the larger face whenever the measured time still fits the
+                        // space left for the date column.
+                        let time_room = (width_dips - 86.0).max(46.0);
+                        let time_fmt = if measure_text_w(time, &fmt_15_b_l) <= time_room {
                             &fmt_15_b_l
+                        } else {
+                            &fmt_13_b_l
                         };
-                        let measured = measure_text_w(time, time_fmt)
-                            .clamp(40.0, (width_dips - 86.0).max(46.0));
+                        let measured = measure_text_w(time, time_fmt).clamp(40.0, time_room);
                         let time_r = 28.0 + measured + 2.0;
                         draw_text(time, time_fmt, rect(28.0, 0.0, time_r, height_dips), &p_brush);
                         let div_x = time_r + 5.0;
@@ -1510,8 +1515,12 @@ impl DcompEngine {
                             } else {
                                 change.as_deref()
                             };
+                            // The rate is the critical value: give it its measured width and
+                            // leave the remainder to the change/status detail.
                             let rate_right = if lower_detail.is_some() {
-                                (width_dips * 0.60).max(left + 32.0)
+                                (left + measure_text_w(rate, &fmt_13_b_l) + 4.0)
+                                    .max(left + 32.0)
+                                    .min(right - 24.0)
                             } else {
                                 right
                             };
@@ -1784,7 +1793,11 @@ impl DcompEngine {
                             if *running { ring_col } else { pal.text_secondary },
                             0.96,
                         )?;
-                        let time_fmt = if text.len() > 5 { &fmt_11_b_l } else { &fmt_13_b_l };
+                        let time_fmt = if measure_text_w(text, &fmt_13_b_l) <= btn_l - 4.0 - 34.0 {
+                            &fmt_13_b_l
+                        } else {
+                            &fmt_11_b_l
+                        };
                         draw_text(text, time_fmt, rect(34.0, 0.0, btn_l - 4.0, height_dips), &p_brush);
                         (ring_col, ring_col)
                     } else if is_stopwatch {
@@ -1860,7 +1873,11 @@ impl DcompEngine {
                             if *running { bar_col } else { pal.text_secondary },
                             0.95,
                         )?;
-                        let time_fmt = if text.len() > 5 { &fmt_11_b_l } else { &fmt_13_b_l };
+                        let time_fmt = if measure_text_w(text, &fmt_13_b_l) <= btn_l - 4.0 - 30.0 {
+                            &fmt_13_b_l
+                        } else {
+                            &fmt_11_b_l
+                        };
                         draw_text(text, time_fmt, rect(30.0, 0.0, btn_l - 4.0, height_dips - 2.0), &p_brush);
                         if is_countdown {
                             draw_chip_ratio(cd_ratio, bar_col)?;
@@ -2089,7 +2106,13 @@ impl DcompEngine {
                     };
 
                     let mid = height_dips * 0.5;
-                    let unit_x = (width_dips - 34.0).max(rx + 36.0);
+                    // The unit column is as wide as the widest measured unit (localised
+                    // unit strings differ), never a fixed 34 DIP.
+                    let unit_w = [down.as_str(), up.as_str()]
+                        .iter()
+                        .map(|t| t.rsplit_once(' ').map_or(0.0, |(_, unit)| measure_text_w(unit, &fmt_10_l)))
+                        .fold(0.0_f32, f32::max);
+                    let unit_x = (width_dips - 7.0 - unit_w).max(rx + 36.0);
                     for (glyph, col, text, y_top, y_bot, num_top, num_bot) in [
                         ("\u{E74B}", down_col, down.as_str(), (mid - 14.0).max(2.0), mid, (mid - 15.0).max(2.0), mid + 1.0),
                         ("\u{E74A}", up_col, up.as_str(), mid, (mid + 14.0).min(height_dips - 2.0), mid - 1.0, (mid + 15.0).min(height_dips - 2.0)),
@@ -2451,8 +2474,11 @@ impl DcompEngine {
                                 || "—".to_owned(),
                                 |r| crate::widgets::format_percent((r * 100.0).round() as u32),
                             );
-                            draw_text(letter, &fmt_11_b_l, rect(sx, 3.0, sx + (seg_w * 0.55), 16.0), &p_brush);
-                            draw_text(&percent_label, &fmt_11_b_r, rect(sx + (seg_w * 0.45), 3.0, sx + seg_w, 16.0), &s_brush);
+                            let letter_w = measure_text_w(letter, &fmt_11_b_l) + 2.0;
+                            let percent_w = measure_text_w(&percent_label, &fmt_11_b_r) + 2.0;
+                            let percent_l = (sx + seg_w - percent_w).max(sx + letter_w + 2.0);
+                            draw_text(letter, &fmt_11_b_l, rect(sx, 3.0, sx + letter_w, 16.0), &p_brush);
+                            draw_text(&percent_label, &fmt_11_b_r, rect(percent_l, 3.0, sx + seg_w, 16.0), &s_brush);
                             draw_text(pair, &fmt_10_l, rect(sx, 15.0, sx + seg_w, bar_y - 1.0), &s_brush);
                             if let Some(ratio) = used_ratio {
                                 draw_bar(dc, sx, bar_y, seg_w, 2.0, 1.0, ratio, 1.5, &tr_brush, bar_col, 0.95)?;
