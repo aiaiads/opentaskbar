@@ -37,6 +37,19 @@ fn font_size_is_clamped_and_scales() {
 }
 
 #[test]
+fn scaled_role_size_and_line_height_follow_the_user_font_scale() {
+    let _font_lock = lock_font_size();
+    set_font_size(13.0);
+    assert_eq!(scaled_role_size(TypeRole::PageTitle), 24.0);
+    assert_eq!(scaled_role_line_height(TypeRole::PageTitle), 32.0);
+
+    set_font_size(19.5);
+    assert_eq!(scaled_role_size(TypeRole::PageTitle), 36.0);
+    assert_eq!(scaled_role_line_height(TypeRole::PageTitle), 48.0);
+    set_font_size(13.0);
+}
+
+#[test]
 fn control_min_height_grows_with_font_scale_without_shrinking_below_base() {
     let _font_lock = lock_font_size();
     for size in [9.0_f32, 13.0, 18.0, 24.0] {

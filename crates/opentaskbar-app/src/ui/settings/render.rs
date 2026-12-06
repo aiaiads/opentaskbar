@@ -5,6 +5,7 @@
     clippy::cloned_instead_of_copied,
     clippy::redundant_closure_for_method_calls
 )]
+use crate::design::tokens::TypeRole;
 use crate::ui::components::SidebarNavState;
 use crate::ui::settings::*;
 
@@ -631,7 +632,8 @@ impl Render for SettingsView {
                     })
                     .child(
                         div()
-                            .text_size(px(fonts::scaled_size(22.0)))
+                            .text_size(px(fonts::scaled_role_size(TypeRole::PageTitle)))
+                            .line_height(px(fonts::scaled_role_line_height(TypeRole::PageTitle)))
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .child(header_title),
                     )

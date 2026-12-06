@@ -175,14 +175,34 @@ impl DcompEngine {
         // Formats come from the engine cache; a redraw only AddRefs them.
         let fmt_18_b_l = self.cached_text_format(design::fonts::scaled_size(18.0), true, 1)?;
         let fmt_15_b_l = self.cached_text_format(design::fonts::scaled_size(15.0), true, 1)?;
-        let fmt_14_b_c = self.cached_text_format(design::fonts::scaled_size(14.0), true, 0)?;
-        let fmt_14_b_l = self.cached_text_format(design::fonts::scaled_size(14.0), true, 1)?;
-        let fmt_13_b_c = self.cached_text_format(design::fonts::scaled_size(13.0), true, 0)?;
-        let fmt_13_b_l = self.cached_text_format(design::fonts::scaled_size(13.0), true, 1)?;
+        let fmt_14_b_c = self.cached_text_format(
+            design::fonts::scaled_role_size(design::tokens::TypeRole::ChipNumeric),
+            true,
+            0,
+        )?;
+        let fmt_14_b_l = self.cached_text_format(
+            design::fonts::scaled_role_size(design::tokens::TypeRole::ChipNumeric),
+            true,
+            1,
+        )?;
+        let fmt_13_b_c = self.cached_text_format(
+            design::fonts::scaled_role_size(design::tokens::TypeRole::ChipPrimary),
+            true,
+            0,
+        )?;
+        let fmt_13_b_l = self.cached_text_format(
+            design::fonts::scaled_role_size(design::tokens::TypeRole::ChipPrimary),
+            true,
+            1,
+        )?;
         let fmt_12_b_l = self.cached_text_format(design::fonts::scaled_size(12.0), true, 1)?;
         let fmt_11_b_l = self.cached_text_format(design::fonts::scaled_size(11.0), true, 1)?;
         let fmt_11_b_c = self.cached_text_format(design::fonts::scaled_size(11.0), true, 0)?;
-        let fmt_11_l = self.cached_text_format(design::fonts::scaled_size(11.0), false, 1)?;
+        let fmt_11_l = self.cached_text_format(
+            design::fonts::scaled_role_size(design::tokens::TypeRole::ChipSecondary),
+            false,
+            1,
+        )?;
         let fmt_11_b_r = self.cached_text_format(design::fonts::scaled_size(11.0), true, 2)?;
         let fmt_10_b_l = self.cached_text_format(design::fonts::scaled_size(10.0), true, 1)?;
         let fmt_10_l = self.cached_text_format(design::fonts::scaled_size(10.0), false, 1)?;

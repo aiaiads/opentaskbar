@@ -73,7 +73,7 @@ pub(crate) mod widget_card {
 }
 /// Base font size for standard GPUI controls (buttons, dropdown triggers/options,
 /// segmented items, slider readouts) authored for the 13 px reference scale.
-const CONTROL_FONT_SIZE: f32 = 12.0;
+const CONTROL_FONT_SIZE: f32 = design::tokens::TypeRole::Control.spec().size_dip;
 /// Shared press-state opacity for non-primary buttons, card pills, and segmented items.
 const BUTTON_ACTIVE_OPACITY: f32 = 0.84;
 /// Shared width of right-column controls (dropdown triggers, steppers) so a card's

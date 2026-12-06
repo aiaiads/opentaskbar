@@ -545,7 +545,9 @@ impl FlyoutState<'_> {
                         d2d.draw_text(
                             &title_str,
                             d2d_rect(tl, yf, tr, yf + nav_hf),
-                            sf(13.0),
+                            sf(design::fonts::scaled_role_size(
+                                design::tokens::TypeRole::ChipPrimary,
+                            )),
                             DWRITE_FONT_WEIGHT_SEMI_BOLD,
                             TextAlign::Center,
                             text_fg,
@@ -991,7 +993,9 @@ impl FlyoutState<'_> {
                                     l + twf - sf(10.0),
                                     t + tile_hf - sf(6.0),
                                 ),
-                                sf(13.0),
+                                sf(design::fonts::scaled_role_size(
+                                    design::tokens::TypeRole::ChipPrimary,
+                                )),
                                 DWRITE_FONT_WEIGHT_SEMI_BOLD,
                                 TextAlign::Left,
                                 text_fg,
@@ -2045,7 +2049,9 @@ impl FlyoutState<'_> {
                                 pad_f + content_wf - sf(8.0),
                                 zone_bottom - sf(4.0),
                             ),
-                            sf(13.0),
+                            sf(design::fonts::scaled_role_size(
+                                design::tokens::TypeRole::Control,
+                            )),
                             DWRITE_FONT_WEIGHT_MEDIUM,
                             TextAlign::Center,
                             text_fg,

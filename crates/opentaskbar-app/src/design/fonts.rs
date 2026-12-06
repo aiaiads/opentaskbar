@@ -20,6 +20,7 @@ use std::sync::OnceLock;
 use std::sync::RwLock;
 use std::sync::atomic::{AtomicU32, Ordering};
 
+use super::tokens::TypeRole;
 use opentaskbar_core::settings::DockSettings;
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FACTORY_TYPE_SHARED, DWriteCreateFactory, IDWriteFactory,
@@ -288,6 +289,14 @@ pub fn font_size() -> f32 {
 /// Scales a design base size (authored for 13 px) by the user's font size choice.
 pub fn scaled_size(base: f32) -> f32 {
     base * font_size() / DEFAULT_FONT_SIZE
+}
+
+pub fn scaled_role_size(role: TypeRole) -> f32 {
+    scaled_size(role.spec().size_dip)
+}
+
+pub fn scaled_role_line_height(role: TypeRole) -> f32 {
+    scaled_size(role.spec().line_dip)
 }
 
 /// Minimum control height in logical DIPs so text scaled to the user's font size (9..=24 DIP)
