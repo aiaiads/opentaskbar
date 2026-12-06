@@ -1790,15 +1790,13 @@ impl BrightnessController {
         }
         self.inner.wake.notify_all();
 
-        let handle = {
+        // Detach rather than joining on the caller (dock UI) thread: slow DDC/CI I2C calls
+        // or sleeping displays can take seconds, and the bumped `worker_gen` ensures the old
+        // worker exits cleanly at its next checkpoint without publishing stale state.
+        let _detached = {
             let mut worker_guard = self.worker.lock().unwrap_or_else(PoisonError::into_inner);
             worker_guard.take()
         };
-        if let Some(handle) = handle
-            && handle.thread().id() != thread::current().id()
-        {
-            let _ = handle.join();
-        }
     }
 
     fn ensure_worker(&self) {
