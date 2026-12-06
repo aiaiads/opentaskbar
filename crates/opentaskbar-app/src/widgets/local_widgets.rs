@@ -150,11 +150,28 @@ pub(crate) struct FileDropView {
     pub message: Option<String>,
 }
 
+const MAX_CLIPBOARD_B64_BYTES: usize = 11 * 1024 * 1024;
+const MAX_CLIPBOARD_PNG_BYTES: usize = 8 * 1024 * 1024;
+const MAX_CLIPBOARD_IMAGE_DIM: u32 = 4096;
+const MAX_CLIPBOARD_IMAGE_PIXELS: u64 = 16_777_216;
+const CLIPBOARD_PREVIEW_CACHE_CAP: usize = 8;
+const CLIPBOARD_PREVIEW_MAX_EDGE: u32 = 144;
+
+#[derive(Clone)]
+struct ClipboardDecodedImage {
+    icon: crate::ui::flyout::FlyoutIcon,
+    preview: Option<std::sync::Arc<(u32, u32, Vec<u8>)>>,
+    orig_w: u32,
+    orig_h: u32,
+}
+
 #[derive(Default)]
 pub(crate) struct ClipboardHistoryView {
     pub search: String,
     pub confirm_clear: bool,
     pub message_key: Option<&'static str>,
+    /// Bounded per-flyout-session decoded image cache; dropped automatically on flyout close.
+    image_cache: std::cell::RefCell<std::collections::HashMap<u64, Option<ClipboardDecodedImage>>>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -467,31 +484,91 @@ fn clean_source_app_label(source_app: Option<&str>) -> String {
         .to_owned()
 }
 
-fn decode_clipboard_thumbnail(b64: &str) -> Option<(crate::ui::flyout::FlyoutIcon, u32, u32)> {
+fn decode_clipboard_image_bounded(
+    b64: &str,
+    include_preview: bool,
+) -> Option<ClipboardDecodedImage> {
     use base64::Engine as _;
+    use std::io::Cursor;
+
+    if b64.is_empty() || b64.len() > MAX_CLIPBOARD_B64_BYTES {
+        return None;
+    }
     let bytes = base64::engine::general_purpose::STANDARD.decode(b64).ok()?;
+    if bytes.len() > MAX_CLIPBOARD_PNG_BYTES {
+        return None;
+    }
+    // Validate PNG header dimensions before allocating any full pixel buffer.
+    let (orig_w, orig_h) =
+        image::ImageReader::with_format(Cursor::new(&bytes), image::ImageFormat::Png)
+            .into_dimensions()
+            .ok()?;
+    if orig_w == 0
+        || orig_h == 0
+        || orig_w > MAX_CLIPBOARD_IMAGE_DIM
+        || orig_h > MAX_CLIPBOARD_IMAGE_DIM
+        || u64::from(orig_w) * u64::from(orig_h) > MAX_CLIPBOARD_IMAGE_PIXELS
+    {
+        return None;
+    }
     let img = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).ok()?;
-    let orig_w = img.width();
-    let orig_h = img.height();
     let thumb = img
         .resize_to_fill(24, 24, image::imageops::FilterType::Triangle)
         .to_rgba8();
-    let mut bgra = Vec::with_capacity(thumb.as_raw().len());
+    let mut icon_bgra = Vec::with_capacity(thumb.as_raw().len());
     for px in thumb.as_raw().chunks_exact(4) {
-        bgra.push(px[2]);
-        bgra.push(px[1]);
-        bgra.push(px[0]);
-        bgra.push(px[3]);
+        icon_bgra.push(px[2]);
+        icon_bgra.push(px[1]);
+        icon_bgra.push(px[0]);
+        icon_bgra.push(px[3]);
     }
-    Some((
-        crate::ui::flyout::FlyoutIcon {
+    let preview = include_preview.then(|| {
+        let scaled = img
+            .thumbnail(CLIPBOARD_PREVIEW_MAX_EDGE, CLIPBOARD_PREVIEW_MAX_EDGE)
+            .to_rgba8();
+        let mut premul_bgra = Vec::with_capacity(scaled.as_raw().len());
+        for px in scaled.as_raw().chunks_exact(4) {
+            let a = u16::from(px[3]);
+            let r = ((u16::from(px[0]) * a + 127) / 255) as u8;
+            let g = ((u16::from(px[1]) * a + 127) / 255) as u8;
+            let b = ((u16::from(px[2]) * a + 127) / 255) as u8;
+            premul_bgra.push(b);
+            premul_bgra.push(g);
+            premul_bgra.push(r);
+            premul_bgra.push(px[3]);
+        }
+        std::sync::Arc::new((scaled.width(), scaled.height(), premul_bgra))
+    });
+    Some(ClipboardDecodedImage {
+        icon: crate::ui::flyout::FlyoutIcon {
             width: thumb.width(),
             height: thumb.height(),
-            bgra,
+            bgra: icon_bgra,
         },
+        preview,
         orig_w,
         orig_h,
-    ))
+    })
+}
+
+fn cached_clipboard_image(
+    view: &ClipboardHistoryView,
+    entry_id: u64,
+    b64: &str,
+    include_preview: bool,
+) -> Option<ClipboardDecodedImage> {
+    if let Some(hit) = view.image_cache.borrow().get(&entry_id) {
+        if !include_preview || hit.as_ref().is_none_or(|d| d.preview.is_some()) {
+            return hit.clone();
+        }
+    }
+    let decoded = decode_clipboard_image_bounded(b64, include_preview);
+    let mut cache = view.image_cache.borrow_mut();
+    if cache.len() >= CLIPBOARD_PREVIEW_CACHE_CAP && !cache.contains_key(&entry_id) {
+        cache.clear();
+    }
+    cache.insert(entry_id, decoded.clone());
+    decoded
 }
 
 pub(crate) fn clipboard_history_spec(
@@ -557,19 +634,30 @@ pub(crate) fn clipboard_history_spec(
                 blocks.push(FlyoutBlock::Paragraph(loc::t("DetailClipboardCopyHint")));
             }
         } else {
+            let mut featured_preview: Option<std::sync::Arc<(u32, u32, Vec<u8>)>> = None;
+            let mut row_blocks = Vec::with_capacity(filtered.len());
             for (index, entry) in filtered.iter().enumerate() {
                 let (title, icon) = match &entry.content {
                     ClipboardEntryContent::PngBase64(b64) => {
                         let source = clean_source_app_label(entry.source_app.as_deref());
-                        if let Some((thumb, w, h)) = decode_clipboard_thumbnail(b64) {
-                            (format!("{source} · {w}×{h}"), Some(thumb))
+                        let want_preview = featured_preview.is_none();
+                        if let Some(decoded) =
+                            cached_clipboard_image(view, entry.id, b64, want_preview)
+                        {
+                            if featured_preview.is_none() {
+                                featured_preview = decoded.preview;
+                            }
+                            (
+                                format!("{source} · {}×{}", decoded.orig_w, decoded.orig_h),
+                                Some(decoded.icon),
+                            )
                         } else {
                             (format!("{source} · {}", loc::t("ClipboardImage")), None)
                         }
                     }
                     ClipboardEntryContent::Text(_) => (clipboard_entry_preview(entry), None),
                 };
-                blocks.push(FlyoutBlock::AppRow {
+                row_blocks.push(FlyoutBlock::AppRow {
                     id: CLIPBOARD_COPY_BASE + index as u32,
                     title,
                     icon,
@@ -579,6 +667,16 @@ pub(crate) fn clipboard_history_spec(
                     close_id: None,
                 });
             }
+            if let Some(preview_pixels) = featured_preview {
+                blocks.push(FlyoutBlock::Image {
+                    glyph: 0xE91B,
+                    path: None,
+                    pixels: Some(preview_pixels),
+                    size_dips: 112.0,
+                    centered: true,
+                });
+            }
+            blocks.extend(row_blocks);
         }
         if has_entries {
             blocks.push(FlyoutBlock::Separator);

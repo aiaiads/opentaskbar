@@ -238,3 +238,29 @@ fn clipboard_history_requires_consent_and_filters_saved_entries() {
         path.parent().expect("temporary directory"),
     ));
 }
+
+#[test]
+fn clipboard_image_preview_is_bounded_and_rejects_oversized_payloads() {
+    use base64::Engine as _;
+    use std::io::Cursor;
+
+    // Oversized or invalid payloads are rejected before full decode.
+    assert!(decode_clipboard_image_bounded("", true).is_none());
+    assert!(decode_clipboard_image_bounded("not-valid-base64!!!", true).is_none());
+    let oversized = "A".repeat(MAX_CLIPBOARD_B64_BYTES + 4);
+    assert!(decode_clipboard_image_bounded(&oversized, true).is_none());
+
+    // Valid small PNG produces both a 24x24 icon and a bounded premultiplied preview.
+    let mut png_bytes = Vec::new();
+    let img = image::RgbaImage::from_pixel(32, 16, image::Rgba([0x20, 0x80, 0xf0, 0xff]));
+    image::DynamicImage::ImageRgba8(img)
+        .write_to(&mut Cursor::new(&mut png_bytes), image::ImageFormat::Png)
+        .expect("encode test PNG");
+    let b64 = base64::engine::general_purpose::STANDARD.encode(&png_bytes);
+    let decoded = decode_clipboard_image_bounded(&b64, true).expect("valid PNG must decode");
+    assert_eq!((decoded.orig_w, decoded.orig_h), (32, 16));
+    assert_eq!((decoded.icon.width, decoded.icon.height), (24, 24));
+    let (pw, ph, pixels) = decoded.preview.as_deref().expect("preview must be present");
+    assert!(*pw <= CLIPBOARD_PREVIEW_MAX_EDGE && *ph <= CLIPBOARD_PREVIEW_MAX_EDGE);
+    assert_eq!(pixels.len(), (*pw * *ph * 4) as usize);
+}
