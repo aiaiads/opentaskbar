@@ -21,7 +21,7 @@
 #![allow(clippy::fn_params_excessive_bools)]
 
 use super::win32_helpers::set_window_long_ptr;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
 use std::os::windows::io::AsRawHandle;
@@ -1404,19 +1404,18 @@ pub fn is_any_fullscreen_on_monitor(monitor: &MonitorInfo) -> bool {
     fullscreen_suppresses_dock(scan.found_pid, foreground_pid)
 }
 
-/// True when `exe_path` belongs to a Windows screen-capture overlay host
-/// (`ScreenClippingHost.exe` for `Win+Shift+S`, the Snipping Tool surface, or
-/// the legacy ScreenSketch app).
+/// True when `exe_path` belongs to the Windows screen-capture **overlay** host
+/// (`ScreenClippingHost.exe` for `Win+Shift+S`).
+///
+/// `SnippingTool.exe` and `ScreenSketch.exe` are the capture applications, not
+/// their overlay surface. After a capture their editor window stays in the
+/// foreground; matching the process name would keep Dock menus, flyouts and
+/// island input in capture mode after the screenshot is finished. Their
+/// overlays continue to match through [`is_topmost_fullscreen_overlay`].
 #[must_use]
 pub fn is_screen_capture_exe(exe_path: &str) -> bool {
     let file = exe_path.rsplit(['\\', '/']).next().unwrap_or(exe_path);
-    [
-        "ScreenClippingHost.exe",
-        "SnippingTool.exe",
-        "ScreenSketch.exe",
-    ]
-    .iter()
-    .any(|known| file.eq_ignore_ascii_case(known))
+    file.eq_ignore_ascii_case("ScreenClippingHost.exe")
 }
 
 /// True when a foreground window is a topmost borderless overlay covering `monitor`
@@ -1478,6 +1477,18 @@ fn pid_is_screen_capture_exe(pid: u32) -> bool {
     is_cap
 }
 
+thread_local! {
+    /// `(foreground HWND, monitor handle, result)` of the last capture probe.
+    ///
+    /// The island polls `is_screen_capture_overlay_active` on every visibility
+    /// tick and `WM_NCHITTEST`. Both the process query and `DwmGetWindowAttribute`
+    /// are synchronous cross-process calls; while Windows is busy compositing a
+    /// capture overlay they can stall the dock UI thread. The probe is pure for
+    /// an unchanged foreground window on the same monitor, so cache the answer
+    /// and recompute only when either key changes.
+    static CAPTURE_OVERLAY_CACHE: Cell<(usize, usize, bool)> = const { Cell::new((0, 0, false)) };
+}
+
 /// True while a screen-capture overlay (`Win+Shift+S` / Snipping Tool or a topmost
 /// borderless fullscreen capture overlay) owns the foreground on `monitor`.
 /// Dynamic Island uses this to enable `WS_EX_TRANSPARENT` click-through while
@@ -1486,10 +1497,27 @@ pub fn is_screen_capture_overlay_active(monitor: &MonitorInfo) -> bool {
     if monitor.handle == 0 {
         return false;
     }
+    // SAFETY: read-only foreground query.
+    let hwnd = unsafe { GetForegroundWindow() } as usize;
+    CAPTURE_OVERLAY_CACHE.with(|cache| {
+        let (cached_hwnd, cached_monitor, cached_result) = cache.get();
+        if cached_hwnd == hwnd && cached_monitor == monitor.handle {
+            return cached_result;
+        }
+        let result = capture_overlay_active(hwnd, monitor);
+        cache.set((hwnd, monitor.handle, result));
+        result
+    })
+}
+
+fn capture_overlay_active(hwnd_val: usize, monitor: &MonitorInfo) -> bool {
+    if hwnd_val == 0 {
+        return false;
+    }
+    let hwnd = hwnd_val as HWND;
     // SAFETY: read-only Win32 queries on the current foreground HWND.
     unsafe {
-        let hwnd = GetForegroundWindow();
-        if hwnd.is_null() || IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 {
+        if IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 {
             return false;
         }
         let mut pid = 0u32;

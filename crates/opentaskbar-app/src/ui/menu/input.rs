@@ -534,6 +534,7 @@ unsafe extern "system" fn menu_wnd_proc(
                 unsafe {
                     (*session_ptr).selected_id = None;
                     (*session_ptr).done.store(true, Ordering::Release);
+                    KillTimer(hwnd, TIMER_CAPTURE_RECHECK);
                 }
             }
             0
@@ -902,13 +903,34 @@ unsafe extern "system" fn menu_wnd_proc(
             }
             0
         }
+        WM_TIMER if wparam == TIMER_CAPTURE_RECHECK => {
+            if !session_ptr.is_null()
+                && !screen_capture_keeps_menu_open(unsafe { GetForegroundWindow() })
+            {
+                // SAFETY: the session outlives this window procedure while the
+                // modal loop runs; ending it destroys the timer with the pane.
+                unsafe {
+                    (*session_ptr).done.store(true, Ordering::Release);
+                }
+            }
+            0
+        }
         WM_ACTIVATE if (wparam & 0xffff) == 0 && unsafe { !(*pane_ptr).is_submenu() } => {
             let other = lparam as HWND;
             if !session_ptr.is_null() {
                 let is_own = unsafe { (*session_ptr).is_own_pane(other) };
-                if !is_own && !screen_capture_keeps_menu_open(other) {
-                    unsafe {
-                        (*session_ptr).done.store(true, Ordering::Release);
+                if !is_own {
+                    if screen_capture_keeps_menu_open(other) {
+                        // The overlay owns the foreground only for the duration
+                        // of the capture; poll until it releases so the menu can
+                        // close even though it receives no second focus message.
+                        unsafe {
+                            SetTimer(hwnd, TIMER_CAPTURE_RECHECK, CAPTURE_RECHECK_MS, None);
+                        }
+                    } else {
+                        unsafe {
+                            (*session_ptr).done.store(true, Ordering::Release);
+                        }
                     }
                 }
             }
@@ -918,9 +940,15 @@ unsafe extern "system" fn menu_wnd_proc(
             let other = wparam as HWND;
             if !session_ptr.is_null() {
                 let is_own = unsafe { (*session_ptr).is_own_pane(other) };
-                if !is_own && !screen_capture_keeps_menu_open(other) {
-                    unsafe {
-                        (*session_ptr).done.store(true, Ordering::Release);
+                if !is_own {
+                    if screen_capture_keeps_menu_open(other) {
+                        unsafe {
+                            SetTimer(hwnd, TIMER_CAPTURE_RECHECK, CAPTURE_RECHECK_MS, None);
+                        }
+                    } else {
+                        unsafe {
+                            (*session_ptr).done.store(true, Ordering::Release);
+                        }
                     }
                 }
             }
