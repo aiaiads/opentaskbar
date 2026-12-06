@@ -1607,13 +1607,17 @@ impl WidgetRuntime {
                 }
             }
             "social_youtube" => {
+                let live_handle = flyout::LiveUpdateHandle::new();
+                flyout::set_next_live_update_handle(Some(live_handle.clone()));
                 let init = self.social_youtube_flyout(settings);
                 show_live!("social_youtube", init, |ev| match ev {
                     LiveEvent::Click(1) => {
-                        telemetry::refresh_youtube(
+                        let notify_handle = live_handle.clone();
+                        telemetry::refresh_youtube_with_notify(
                             &self.social,
                             &settings.youtube_channel_id,
                             true,
+                            Some(Box::new(move || notify_handle.notify())),
                         );
                         LiveOutcome::Update(self.social_youtube_flyout(settings))
                     }

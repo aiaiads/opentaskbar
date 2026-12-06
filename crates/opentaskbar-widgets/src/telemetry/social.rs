@@ -340,6 +340,12 @@ fn prepare_refresh<T>(
     if slot.loading {
         return None;
     }
+    // Strictly respect active 429 rate-limit backoff even on forced Refresh clicks.
+    if matches!(slot.error, Some(SocialError::RateLimited { .. }))
+        && slot.retry_at.is_some_and(|at| now < at)
+    {
+        return None;
+    }
     if !force {
         if slot.retry_at.is_some_and(|at| now < at) {
             return None;
@@ -387,6 +393,16 @@ fn apply_refresh_result<T>(
 
 /// Refreshes the cached YouTube channel metrics off the UI thread (10-minute cadence).
 pub fn refresh_youtube(cache: &Arc<Mutex<SocialCache>>, channel_id: &str, force: bool) {
+    refresh_youtube_with_notify(cache, channel_id, force, None);
+}
+
+/// Refreshes cached YouTube metrics off the UI thread and invokes `on_complete` when done.
+pub fn refresh_youtube_with_notify(
+    cache: &Arc<Mutex<SocialCache>>,
+    channel_id: &str,
+    force: bool,
+    on_complete: Option<Box<dyn FnOnce() + Send>>,
+) {
     let has_secret = has_dpapi_secret(SOCIAL_YOUTUBE_SECRET_KEY);
     let now = Instant::now();
     let generation = {
@@ -400,6 +416,8 @@ pub fn refresh_youtube(cache: &Arc<Mutex<SocialCache>>, channel_id: &str, force:
     };
     let target = channel_id.trim().to_owned();
     let cache_ref = Arc::clone(cache);
+    let mut on_complete = on_complete;
+    let notify_cb = on_complete.take();
     let spawned = std::thread::Builder::new()
         .name("otb-social-youtube".to_owned())
         .spawn(move || {
@@ -409,6 +427,9 @@ pub fn refresh_youtube(cache: &Arc<Mutex<SocialCache>>, channel_id: &str, force:
             };
             if let Ok(mut guard) = cache_ref.lock() {
                 apply_refresh_result(&mut guard.youtube, generation, result, Instant::now());
+            }
+            if let Some(cb) = notify_cb {
+                cb();
             }
         })
         .is_ok();
