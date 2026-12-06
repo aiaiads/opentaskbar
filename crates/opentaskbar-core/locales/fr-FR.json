@@ -280,7 +280,8 @@
     "SettingDescGitHubRepository": "Ouvrez le dépôt GitHub officiel d'OpenTaskbar.",
     "SettingDescDataFolder": "Ouvrez le dossier de données des paramètres et thèmes.",
     "SettingDescWindowsTaskbar": "Restaurez la barre des tâches Windows si elle est masquée.",
-    "SettingsPageDisplaysDescription": "Organisez le Dock et Dynamic Island sur vos écrans connectés."
+    "SettingsPageDisplaysDescription": "Organisez le Dock et Dynamic Island sur vos écrans connectés.",
+    "SettingDescMarketsPrimarySymbol": "Symbole épinglé sur la puce Marchés. Faites un clic molette pour parcourir les cinq symboles."
   },
   "other": {
     "ReplaceWindowsTaskbar": "Remplacer la barre des tâches Windows",
@@ -1311,7 +1312,19 @@
     "PrayerStatusCached": "Hors ligne · horaires enregistrés",
     "PrayerA11yNext": "Prochaine prière {0} à {1}",
     "PrayerA11yCurrent": "Période actuelle {0} · {1}",
-    "PrayerDismiss": "Ignorer"
+    "PrayerDismiss": "Ignorer",
+    "WidgetCategoryFinance": "Finances",
+    "WidgetMarkets": "Marchés",
+    "WidgetMarketsDescription": "Cours en direct des cryptos, devises et de l’or avec visuels réactifs à la tendance et courbes. Sans clé API.",
+    "MarketsPrimarySymbol": "Symbole principal",
+    "MarketsRefreshNote": "Actualisé toutes les 5 minutes via les points de terminaison publics Binance et ExchangeRate-API avec temporisation automatique. Sans clé API.",
+    "MarketsAssetGold": "Or",
+    "MarketsChartTitle": "{0} · Tendance intrajournalière",
+    "MarketsWatchlist": "Liste de suivi",
+    "MarketsLoading": "Chargement des cours…",
+    "MarketsUnavailable": "Cours indisponibles",
+    "MarketsRateLimited": "Limite atteinte · nouvelle tentative bientôt",
+    "MarketsSourcesSubtitle": "Cours en direct · Binance et ER-API"
   },
   "common": {
     "SearchButtonColor": "Couleur de l’icône de recherche",

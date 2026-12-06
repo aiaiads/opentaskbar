@@ -280,7 +280,8 @@
     "SettingDescGitHubRepository": "Відкрити офіційний репозиторій OpenTaskbar на GitHub.",
     "SettingDescDataFolder": "Відкрити папку з налаштуваннями та темами OpenTaskbar.",
     "SettingDescWindowsTaskbar": "Відновити стандартну панель завдань Windows.",
-    "SettingsPageDisplaysDescription": "Налаштуйте розташування Dock і Dynamic Island на підключених моніторах."
+    "SettingsPageDisplaysDescription": "Налаштуйте розташування Dock і Dynamic Island на підключених моніторах.",
+    "SettingDescMarketsPrimarySymbol": "Закріплений тикер на чипі «Ринки». Натисніть середньою кнопкою миші, щоб перемикати всі п’ять тикерів."
   },
   "other": {
     "ReplaceWindowsTaskbar": "Замінити панель завдань Windows",
@@ -1311,7 +1312,19 @@
     "PrayerStatusCached": "Поза мережею · збережені часи",
     "PrayerA11yNext": "Наступна молитва {0} о {1}",
     "PrayerA11yCurrent": "Поточний період {0} · {1}",
-    "PrayerDismiss": "Закрити"
+    "PrayerDismiss": "Закрити",
+    "WidgetCategoryFinance": "Фінанси",
+    "WidgetMarkets": "Ринки",
+    "WidgetMarketsDescription": "Котирування криптовалют, валют і золота наживо з трендовим оформленням і графіками. Без API-ключа.",
+    "MarketsPrimarySymbol": "Основний тикер",
+    "MarketsRefreshNote": "Оновлюється кожні 5 хвилин із публічних джерел Binance та ExchangeRate-API з автоматичною паузою при ліміті. Без API-ключа.",
+    "MarketsAssetGold": "Золото",
+    "MarketsChartTitle": "{0} · Внутрішньоденний тренд",
+    "MarketsWatchlist": "Список спостереження",
+    "MarketsLoading": "Завантаження котирувань…",
+    "MarketsUnavailable": "Котирування недоступні",
+    "MarketsRateLimited": "Ліміт запитів · повторна спроба незабаром",
+    "MarketsSourcesSubtitle": "Котирування наживо · Binance та ER-API"
   },
   "common": {
     "SearchButtonColor": "Колір значка пошуку",

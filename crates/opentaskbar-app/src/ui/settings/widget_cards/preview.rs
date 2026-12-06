@@ -289,13 +289,41 @@ impl SettingsView {
                 "Ankara".clone_into(city);
                 *status = None;
             }
+            WidgetChipSpec::Markets {
+                available,
+                trend,
+                symbol,
+                price,
+                delta,
+                status,
+            } if !*available => {
+                sample = true;
+                *available = true;
+                let sym = widgets::telemetry::MarketSymbol::parse(
+                    &self.settings.markets_primary_symbol,
+                );
+                *trend = widgets::telemetry::MarketTrend::Bullish;
+                sym.display_ticker().clone_into(symbol);
+                let sample_price = match sym {
+                    widgets::telemetry::MarketSymbol::Btc => "$96.4k",
+                    widgets::telemetry::MarketSymbol::Eth => "$2.68k",
+                    widgets::telemetry::MarketSymbol::UsdTry => "₺34.85",
+                    widgets::telemetry::MarketSymbol::EurTry => "₺36.92",
+                    widgets::telemetry::MarketSymbol::Gold => "$2.65k",
+                };
+                sample_price.clone_into(price);
+                "+2.4%".clone_into(delta);
+                *status = None;
+            }
             _ => {}
         }
         let chip_width = preview_width_for_spec(&spec, default_width, &self.settings, density);
         let dark_sky = is_dark || widget_surface.background == SurfaceBackground::TrueBlack;
         let system_colors = matches!(
             spec,
-            WidgetChipSpec::Clock { .. } | WidgetChipSpec::Weather { .. }
+            WidgetChipSpec::Clock { .. }
+                | WidgetChipSpec::Weather { .. }
+                | WidgetChipSpec::Markets { .. }
         )
         .then(crate::platform::win32::forced_window_colors)
         .flatten();
@@ -304,8 +332,10 @@ impl SettingsView {
             .filter(|_| {
                 matches!(
                     spec,
-                    WidgetChipSpec::Clock { .. } | WidgetChipSpec::Weather { .. }
-                ) && !sample
+                    WidgetChipSpec::Clock { .. }
+                        | WidgetChipSpec::Weather { .. }
+                        | WidgetChipSpec::Markets { .. }
+                ) && (!sample || matches!(spec, WidgetChipSpec::Markets { .. }))
                     && widget_surface.background != SurfaceBackground::None
                     && system_colors.is_none()
             })
@@ -561,6 +591,65 @@ impl SettingsView {
                                         .overflow_hidden(),
                                 ),
                         ),
+                    )
+                }
+            }
+            WidgetChipSpec::Markets {
+                available,
+                trend,
+                symbol,
+                price,
+                delta,
+                status,
+            } => {
+                use widgets::telemetry::MarketTrend;
+                if !available {
+                    chip(txt(11.0, sub, status.unwrap_or(symbol)))
+                } else {
+                    let glyph = match trend {
+                        MarketTrend::Bullish => "\u{E74A}",
+                        MarketTrend::Bearish => "\u{E74B}",
+                        MarketTrend::Flat => "\u{E9D2}",
+                    };
+                    let tint = match trend {
+                        MarketTrend::Bullish => {
+                            if dark_sky { (0x34, 0xd3, 0x99) } else { (0x04, 0x78, 0x57) }
+                        }
+                        MarketTrend::Bearish => {
+                            if dark_sky { (0xfb, 0x71, 0x85) } else { (0xbe, 0x12, 0x3c) }
+                        }
+                        MarketTrend::Flat => {
+                            if dark_sky { (0xea, 0xb3, 0x08) } else { (0xa1, 0x62, 0x07) }
+                        }
+                    };
+                    let quote_line = if delta.is_empty() {
+                        price
+                    } else {
+                        format!("{price} {delta}")
+                    };
+                    chip(
+                        hrow(7.0)
+                            .child(icon_glyph(
+                                glyph,
+                                12.0,
+                                crate::design::gpui_rgba(tint, 0xff),
+                            ))
+                            .child(
+                                vcol(0.0)
+                                    .flex_1()
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .child(
+                                        txt_w(11.0, gpui::FontWeight::SEMIBOLD, fg, symbol)
+                                            .whitespace_nowrap()
+                                            .overflow_hidden(),
+                                    )
+                                    .child(
+                                        txt(9.5, sub, quote_line)
+                                            .whitespace_nowrap()
+                                            .overflow_hidden(),
+                                    ),
+                            ),
                     )
                 }
             }

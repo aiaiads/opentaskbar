@@ -1275,6 +1275,54 @@ fn prayer_surface_preserves_all_six_reviewed_palettes() {
 }
 
 #[test]
+fn market_atmosphere_palettes_match_spec_and_meet_aa_contrast() {
+    use crate::widgets::media_ambient::wcag_contrast_ratio;
+
+    assert_eq!(
+        market_ambient_palette(MarketTrend::Bullish).colors,
+        [(0x06, 0x3b, 0x2a), (0x05, 0x96, 0x69), (0x34, 0xd3, 0x99)]
+    );
+    assert_eq!(
+        market_ambient_palette(MarketTrend::Bearish).colors,
+        [(0x4c, 0x0d, 0x1c), (0xbe, 0x12, 0x3c), (0xfb, 0x71, 0x85)]
+    );
+    assert_eq!(
+        market_ambient_palette(MarketTrend::Flat).colors,
+        [(0x1e, 0x29, 0x3b), (0x47, 0x55, 0x69), (0xea, 0xb3, 0x08)]
+    );
+
+    let over = |(r, g, b): crate::design::Rgb, (br, bg, bb): crate::design::Rgb, alpha: f32| {
+        let ch =
+            |fg: u8, bg: u8| (f32::from(fg) * alpha + f32::from(bg) * (1.0 - alpha)).round() as u8;
+        (ch(r, br), ch(g, bg), ch(b, bb))
+    };
+    for trend in [MarketTrend::Bullish, MarketTrend::Bearish, MarketTrend::Flat] {
+        let scene = SurfaceAtmosphere::Market(trend);
+        for dark in [false, true] {
+            let ink = SurfaceAtmosphere::ink(dark);
+            let base = SurfaceAtmosphere::glass_base(dark);
+            let pal = scene.palette(dark);
+            for stop in pal.colors {
+                assert!(
+                    wcag_contrast_ratio(ink, stop) >= 4.5,
+                    "Market({trend:?}) dark={dark} direct stop={stop:?}"
+                );
+                for wallpaper in [(0, 0, 0), (255, 255, 255)] {
+                    let surface = over(base, wallpaper, SurfaceAtmosphere::GLASS_BASE_ALPHA);
+                    for alpha in [0.0, 0.24, 0.34, 0.38, 0.42, 0.48] {
+                        let painted = over(stop, surface, alpha);
+                        assert!(
+                            wcag_contrast_ratio(ink, painted) >= 4.5,
+                            "Market({trend:?}) dark={dark} alpha={alpha} painted={painted:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn glass_keeps_clock_and_weather_ink_legible_over_black_and_white_wallpapers() {
     use crate::widgets::WeatherKind;
     use crate::widgets::media_ambient::wcag_contrast_ratio;

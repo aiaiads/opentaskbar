@@ -67,6 +67,23 @@ pub mod telemetry {
             },
         );
     }
+
+    /// Spawns the single background Markets fetch (Binance + ER-API) and wakes `live_update`
+    /// when the refresh finishes.
+    pub fn request_markets_refresh(
+        state: &std::sync::Arc<std::sync::Mutex<MarketsCache>>,
+        manual: bool,
+        live_update: &std::sync::Arc<std::sync::Mutex<Option<crate::ui::flyout::LiveUpdateHandle>>>,
+    ) -> bool {
+        let live_update = std::sync::Arc::clone(live_update);
+        opentaskbar_widgets::telemetry::request_markets_refresh_with(state, manual, move || {
+            if let Ok(slot) = live_update.lock()
+                && let Some(handle) = slot.as_ref()
+            {
+                handle.notify();
+            }
+        })
+    }
 }
 
 use std::collections::{HashMap, HashSet, VecDeque};

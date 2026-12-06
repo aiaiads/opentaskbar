@@ -280,7 +280,8 @@
     "SettingDescGitHubRepository": "Offizielles OpenTaskbar-GitHub-Repository im Browser öffnen.",
     "SettingDescDataFolder": "Ordner öffnen, in dem OpenTaskbar Einstellungen und Designs speichert.",
     "SettingDescWindowsTaskbar": "Ursprüngliche Windows-Taskleiste wiederherstellen, falls sie ausgeblendet ist.",
-    "SettingsPageDisplaysDescription": "Dock und Dynamic Island auf Ihren verbundenen Monitoren anordnen."
+    "SettingsPageDisplaysDescription": "Dock und Dynamic Island auf Ihren verbundenen Monitoren anordnen.",
+    "SettingDescMarketsPrimarySymbol": "Angeheftetes Symbol auf dem Märkte-Chip. Mit Mittelklick durch alle fünf Symbole wechseln."
   },
   "other": {
     "ReplaceWindowsTaskbar": "Windows-Taskleiste ersetzen",
@@ -1311,7 +1312,19 @@
     "PrayerStatusCached": "Offline · gespeicherte Zeiten",
     "PrayerA11yNext": "Nächstes Gebet {0} um {1}",
     "PrayerA11yCurrent": "Aktueller Zeitraum {0} · {1}",
-    "PrayerDismiss": "Verwerfen"
+    "PrayerDismiss": "Verwerfen",
+    "WidgetCategoryFinance": "Finanzen",
+    "WidgetMarkets": "Märkte",
+    "WidgetMarketsDescription": "Live-Kurse für Krypto, Devisen und Gold mit trendreaktiver Darstellung und Sparklines. Kein API-Schlüssel erforderlich.",
+    "MarketsPrimarySymbol": "Primäres Symbol",
+    "MarketsRefreshNote": "Aktualisiert alle 5 Minuten über öffentliche Binance- und ExchangeRate-API-Endpunkte mit automatischem Backoff. Kein API-Schlüssel nötig.",
+    "MarketsAssetGold": "Feingold",
+    "MarketsChartTitle": "{0} · Intraday-Trend",
+    "MarketsWatchlist": "Beobachtungsliste",
+    "MarketsLoading": "Kurse werden geladen…",
+    "MarketsUnavailable": "Kurse nicht verfügbar",
+    "MarketsRateLimited": "Anfragelimit erreicht · erneuter Versuch folgt",
+    "MarketsSourcesSubtitle": "Live-Kurse · Binance & ER-API"
   },
   "common": {
     "SearchButtonColor": "Farbe des Suchsymbols",

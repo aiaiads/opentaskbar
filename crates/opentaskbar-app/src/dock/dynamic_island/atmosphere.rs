@@ -28,6 +28,7 @@ use crate::design::Rgb;
 use crate::dock::dcomp::DcompEngine;
 use crate::widgets::WeatherKind;
 use crate::widgets::media_ambient::AmbientPalette;
+pub use crate::widgets::telemetry::MarketTrend;
 
 /// Active atmospheric scene behind the Dynamic Island Weather, Clock or Prayer page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,6 +76,7 @@ pub enum SurfaceAtmosphere {
     Prayer(crate::widgets::telemetry::PrayerPeriod),
     Clock(SkyTime),
     Weather(WeatherKind, SkyTime),
+    Market(MarketTrend),
 }
 
 impl SurfaceAtmosphere {
@@ -114,6 +116,7 @@ impl SurfaceAtmosphere {
                 }
                 sky
             }
+            Self::Market(trend) => market_ambient_palette(trend),
         };
         // Preserve hue and the optical accent while keeping every stop on the
         // same side of the ink luminance threshold, including bright midday ice.
@@ -156,6 +159,31 @@ fn rgba(r: u8, g: u8, b: u8, a: f32) -> D2D1_COLOR_F {
 
 pub(crate) fn clear_weather_is_night(minutes_of_day: u32) -> bool {
     !(324..1212).contains(&(minutes_of_day % 1440))
+}
+
+/// Three-stop trading-floor mesh gradient palette for the Markets widget:
+/// - `Bullish`: deep emerald wash (`#063b2a -> #059669 -> #34d399`)
+/// - `Bearish`: deep burgundy-rose selloff wash (`#4c0d1c -> #be123c -> #fb7185`)
+/// - `Flat`: calm slate-gold equilibrium wash (`#1e293b -> #475569 -> #eab308`)
+#[must_use]
+pub fn market_ambient_palette(trend: MarketTrend) -> AmbientPalette {
+    match trend {
+        MarketTrend::Bullish => AmbientPalette {
+            colors: [(0x06, 0x3b, 0x2a), (0x05, 0x96, 0x69), (0x34, 0xd3, 0x99)],
+            accent: (0x34, 0xd3, 0x99),
+            is_monochrome: false,
+        },
+        MarketTrend::Bearish => AmbientPalette {
+            colors: [(0x4c, 0x0d, 0x1c), (0xbe, 0x12, 0x3c), (0xfb, 0x71, 0x85)],
+            accent: (0xfb, 0x71, 0x85),
+            is_monochrome: false,
+        },
+        MarketTrend::Flat => AmbientPalette {
+            colors: [(0x1e, 0x29, 0x3b), (0x47, 0x55, 0x69), (0xea, 0xb3, 0x08)],
+            accent: (0xea, 0xb3, 0x08),
+            is_monochrome: false,
+        },
+    }
 }
 
 /// Returns the 3-layer GPU mesh gradient palette for the Weather widget, adapting

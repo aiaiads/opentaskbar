@@ -280,7 +280,8 @@
     "SettingDescGitHubRepository": "Otwórz oficjalne repozytorium OpenTaskbar na GitHubie.",
     "SettingDescDataFolder": "Otwórz folder z ustawieniami i motywami OpenTaskbar.",
     "SettingDescWindowsTaskbar": "Przywróć systemowy pasek zadań Windows, jeśli jest ukryty.",
-    "SettingsPageDisplaysDescription": "Zarządzaj rozmieszczeniem Docka i Dynamic Island na podłączonych monitorach."
+    "SettingsPageDisplaysDescription": "Zarządzaj rozmieszczeniem Docka i Dynamic Island na podłączonych monitorach.",
+    "SettingDescMarketsPrimarySymbol": "Przypięty symbol na kafelku Rynki. Kliknij środkowym przyciskiem, aby przełączać między pięcioma symbolami."
   },
   "other": {
     "ReplaceWindowsTaskbar": "Zastąp pasek zadań systemu Windows",
@@ -1311,7 +1312,19 @@
     "PrayerStatusCached": "Offline · zapisane czasy",
     "PrayerA11yNext": "Następna modlitwa {0} o {1}",
     "PrayerA11yCurrent": "Bieżący okres {0} · {1}",
-    "PrayerDismiss": "Odrzuć"
+    "PrayerDismiss": "Odrzuć",
+    "WidgetCategoryFinance": "Finanse",
+    "WidgetMarkets": "Rynki",
+    "WidgetMarketsDescription": "Kursy krypto, walut i złota na żywo z oprawą reagującą na trend i wykresami. Bez klucza API.",
+    "MarketsPrimarySymbol": "Główny symbol",
+    "MarketsRefreshNote": "Odświeża co 5 minut z publicznych źródeł Binance i ExchangeRate-API z automatycznym opóźnieniem przy limitach. Bez klucza API.",
+    "MarketsAssetGold": "Złoto",
+    "MarketsChartTitle": "{0} · Trend dzienny",
+    "MarketsWatchlist": "Obserwowane",
+    "MarketsLoading": "Pobieranie kursów…",
+    "MarketsUnavailable": "Kursy niedostępne",
+    "MarketsRateLimited": "Limit zapytań · ponowna próba wkrótce",
+    "MarketsSourcesSubtitle": "Kursy na żywo · Binance i ER-API"
   },
   "common": {
     "SearchButtonColor": "Kolor ikony wyszukiwania",

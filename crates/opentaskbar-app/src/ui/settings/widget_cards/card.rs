@@ -161,6 +161,12 @@ impl SettingsView {
             } else {
                 self.settings.prayer_city.clone()
             }),
+            "markets" => {
+                let sym = widgets::telemetry::MarketSymbol::parse(
+                    &self.settings.markets_primary_symbol,
+                );
+                Some(sym.display_ticker().to_owned())
+            }
             "clock" => Some(format!(
                 "{} · {}",
                 short_clock_format_label(&loc::t(if self.settings.clock_24_hour {

@@ -280,7 +280,8 @@
     "SettingDescGitHubRepository": "브라우저에서 공식 OpenTaskbar GitHub 저장소를 엽니다.",
     "SettingDescDataFolder": "설정과 테마가 저장된 데이터 폴더를 엽니다.",
     "SettingDescWindowsTaskbar": "숨겨진 기본 Windows 작업 표시줄을 복원합니다.",
-    "SettingsPageDisplaysDescription": "연결된 모니터에서 Dock과 Dynamic Island의 배치를 관리합니다."
+    "SettingsPageDisplaysDescription": "연결된 모니터에서 Dock과 Dynamic Island의 배치를 관리합니다.",
+    "SettingDescMarketsPrimarySymbol": "마켓 칩에 고정할 종목입니다. 가운데 클릭으로 다섯 종목을 순환 전환할 수 있습니다."
   },
   "other": {
     "ReplaceWindowsTaskbar": "Windows 작업 표시줄 바꾸기",
@@ -1311,7 +1312,19 @@
     "PrayerStatusCached": "오프라인 · 저장된 시간",
     "PrayerA11yNext": "다음 기도 {0} {1}",
     "PrayerA11yCurrent": "현재 구간 {0} · {1}",
-    "PrayerDismiss": "닫기"
+    "PrayerDismiss": "닫기",
+    "WidgetCategoryFinance": "금융",
+    "WidgetMarkets": "마켓",
+    "WidgetMarketsDescription": "암호화폐, 환율, 금 시세를 추세 반응형 비주얼과 스파크라인 차트로 표시합니다. API 키가 필요 없습니다.",
+    "MarketsPrimarySymbol": "기본 종목",
+    "MarketsRefreshNote": "공개 Binance 및 ExchangeRate-API 엔드포인트에서 5분마다 자동 갱신하며 요청 제한 시 자동 대기합니다. API 키 불필요.",
+    "MarketsAssetGold": "금",
+    "MarketsChartTitle": "{0} · 장중 추세",
+    "MarketsWatchlist": "관심 목록",
+    "MarketsLoading": "시세를 불러오는 중…",
+    "MarketsUnavailable": "시세를 불러올 수 없음",
+    "MarketsRateLimited": "요청 제한됨 · 잠시 후 다시 시도",
+    "MarketsSourcesSubtitle": "실시간 시세 · Binance 및 ER-API"
   },
   "common": {
     "SearchButtonColor": "검색 아이콘 색",

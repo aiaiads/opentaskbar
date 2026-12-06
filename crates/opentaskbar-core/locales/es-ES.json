@@ -280,7 +280,8 @@
     "SettingDescGitHubRepository": "Abre el repositorio oficial de OpenTaskbar en GitHub.",
     "SettingDescDataFolder": "Abre la carpeta donde OpenTaskbar guarda ajustes y temas.",
     "SettingDescWindowsTaskbar": "Restaura la barra de tareas nativa de Windows si está oculta.",
-    "SettingsPageDisplaysDescription": "Organiza el Dock y Dynamic Island en tus monitores conectados."
+    "SettingsPageDisplaysDescription": "Organiza el Dock y Dynamic Island en tus monitores conectados.",
+    "SettingDescMarketsPrimarySymbol": "Símbolo fijado en el chip de Mercados. Haz clic central para alternar entre los cinco símbolos."
   },
   "other": {
     "ReplaceWindowsTaskbar": "Reemplazar la barra de tareas de Windows",
@@ -1311,7 +1312,19 @@
     "PrayerStatusCached": "Sin conexión · horarios guardados",
     "PrayerA11yNext": "Próxima oración {0} a las {1}",
     "PrayerA11yCurrent": "Período actual {0} · {1}",
-    "PrayerDismiss": "Descartar"
+    "PrayerDismiss": "Descartar",
+    "WidgetCategoryFinance": "Finanzas",
+    "WidgetMarkets": "Mercados",
+    "WidgetMarketsDescription": "Cotizaciones en vivo de cripto, divisas y oro con gráficos de tendencia y visuales reactivos. Sin clave de API.",
+    "MarketsPrimarySymbol": "Símbolo principal",
+    "MarketsRefreshNote": "Se actualiza cada 5 minutos desde los endpoints públicos de Binance y ExchangeRate-API con espera automática ante límites. Sin clave de API.",
+    "MarketsAssetGold": "Oro",
+    "MarketsChartTitle": "{0} · Tendencia intradía",
+    "MarketsWatchlist": "Lista de seguimiento",
+    "MarketsLoading": "Obteniendo cotizaciones…",
+    "MarketsUnavailable": "Cotizaciones no disponibles",
+    "MarketsRateLimited": "Límite de solicitudes · reintentando pronto",
+    "MarketsSourcesSubtitle": "Cotizaciones en vivo · Binance y ER-API"
   },
   "common": {
     "SearchButtonColor": "Color del icono de búsqueda",

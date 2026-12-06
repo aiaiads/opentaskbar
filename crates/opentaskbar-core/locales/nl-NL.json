@@ -280,7 +280,8 @@
     "SettingDescGitHubRepository": "Open de officiële OpenTaskbar GitHub-repository in je browser.",
     "SettingDescDataFolder": "Open de map waarin OpenTaskbar instellingen en thema's opslaat.",
     "SettingDescWindowsTaskbar": "Herstel de standaard Windows-taakbalk als deze verborgen is.",
-    "SettingsPageDisplaysDescription": "Beheer de indeling van Dock en Dynamic Island op je verbonden schermen."
+    "SettingsPageDisplaysDescription": "Beheer de indeling van Dock en Dynamic Island op je verbonden schermen.",
+    "SettingDescMarketsPrimarySymbol": "Vastgezet symbool op de Markten-chip. Middelklik om door alle vijf symbolen te bladeren."
   },
   "other": {
     "ReplaceWindowsTaskbar": "De Windows-taakbalk vervangen",
@@ -1311,7 +1312,19 @@
     "PrayerStatusCached": "Offline · opgeslagen tijden",
     "PrayerA11yNext": "Volgend gebed {0} om {1}",
     "PrayerA11yCurrent": "Huidige periode {0} · {1}",
-    "PrayerDismiss": "Sluiten"
+    "PrayerDismiss": "Sluiten",
+    "WidgetCategoryFinance": "Financiën",
+    "WidgetMarkets": "Markten",
+    "WidgetMarketsDescription": "Live koersen voor crypto, valuta en goud met trendreactieve weergave en sparklines. Geen API-sleutel vereist.",
+    "MarketsPrimarySymbol": "Primair symbool",
+    "MarketsRefreshNote": "Ververst elke 5 minuten via openbare Binance- en ExchangeRate-API-eindpunten met automatische wachttijd bij limieten. Geen API-sleutel nodig.",
+    "MarketsAssetGold": "Goud",
+    "MarketsChartTitle": "{0} · Intraday-trend",
+    "MarketsWatchlist": "Volglijst",
+    "MarketsLoading": "Koersen ophalen…",
+    "MarketsUnavailable": "Koersen niet beschikbaar",
+    "MarketsRateLimited": "Limiet bereikt · probeert zo opnieuw",
+    "MarketsSourcesSubtitle": "Live koersen · Binance & ER-API"
   },
   "common": {
     "SearchButtonColor": "Kleur van het zoekpictogram",

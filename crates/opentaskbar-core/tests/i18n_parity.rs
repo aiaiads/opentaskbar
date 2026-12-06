@@ -23,7 +23,7 @@ const LANGS: &[&str] = &[
     "ru-RU", "tr-TR", "uk-UA", "zh-CN",
 ];
 
-const EXPECTED_KEY_COUNT: usize = 2118;
+const EXPECTED_KEY_COUNT: usize = 2131;
 
 const C3_NEW_KEYS: &[&str] = &[
     // Window picker and magnification labels.
@@ -151,6 +151,20 @@ const C3_NEW_KEYS: &[&str] = &[
     "IslandGapLabel",
     "ThemePresetLiquidGlass2",
     "ThemePresetRosePine",
+    // Markets widget.
+    "WidgetCategoryFinance",
+    "WidgetMarkets",
+    "WidgetMarketsDescription",
+    "MarketsPrimarySymbol",
+    "SettingDescMarketsPrimarySymbol",
+    "MarketsRefreshNote",
+    "MarketsAssetGold",
+    "MarketsChartTitle",
+    "MarketsWatchlist",
+    "MarketsLoading",
+    "MarketsUnavailable",
+    "MarketsRateLimited",
+    "MarketsSourcesSubtitle",
 ];
 
 #[test]

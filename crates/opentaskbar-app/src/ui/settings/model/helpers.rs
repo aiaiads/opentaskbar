@@ -358,6 +358,7 @@ pub const WIDGET_GLYPHS: &[(&str, &str)] = &[
     ("keyboard", "\u{E765}"),
     ("focus", "\u{E7C8}"),
     ("screenshot", "\u{E8FE}"),
+    ("markets", "\u{E9D2}"),
 ];
 pub const AI_USAGE_GLYPH: &str = "\u{E99A}";
 pub const DEVELOPER_WIDGET_GLYPH: &str = "\u{E943}";
@@ -434,6 +435,7 @@ pub fn setting_description_key(id: &str) -> Option<&'static str> {
         "PrayerMethodLabel" => "WidgetPrayerDescription",
         "PrayerReminders" => "PrayerRemindersDesc",
         "PrayerReminderAtTime" => "PrayerRemindersDesc",
+        "MarketsPrimarySymbol" => "SettingDescMarketsPrimarySymbol",
         "WeatherUnit" => "SettingDescWeatherUnit",
         "WeatherCompactMode" => "SettingDescWeatherCompactMode",
         "Cpu" => "SettingDescCpu",

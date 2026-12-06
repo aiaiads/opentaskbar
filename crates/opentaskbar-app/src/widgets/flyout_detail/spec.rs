@@ -204,6 +204,142 @@ impl WidgetRuntime {
         }
     }
 
+    /// Trading-desk Markets flyout: reactive `SurfaceAtmosphere::Market(trend)`, HeroHeader,
+    /// 5-ticker live switcher, trend-accented sparkline Chart, 5-row watchlist, and Refresh.
+    #[must_use]
+    pub fn markets_spec(
+        snap: &telemetry::MarketsCache,
+        active: telemetry::MarketSymbol,
+        is_dark: bool,
+    ) -> FlyoutSpec {
+        use telemetry::{MarketSymbol, MarketTrend, MarketsStatus};
+
+        let trend_color = |trend: MarketTrend| -> Rgb {
+            match trend {
+                MarketTrend::Bullish => {
+                    if is_dark {
+                        (0x34, 0xd3, 0x99)
+                    } else {
+                        (0x05, 0x96, 0x69)
+                    }
+                }
+                MarketTrend::Bearish => {
+                    if is_dark {
+                        (0xfb, 0x71, 0x85)
+                    } else {
+                        (0xe1, 0x1d, 0x48)
+                    }
+                }
+                MarketTrend::Flat => {
+                    if is_dark {
+                        (0xea, 0xb3, 0x08)
+                    } else {
+                        (0xb4, 0x53, 0x09)
+                    }
+                }
+            }
+        };
+        let trend_glyph = |trend: MarketTrend| -> u16 {
+            match trend {
+                MarketTrend::Bullish => 0xE74A,
+                MarketTrend::Bearish => 0xE74B,
+                MarketTrend::Flat => 0xE9D2,
+            }
+        };
+
+        let active_quote = snap.quote(active);
+        let active_trend = active_quote.map_or(MarketTrend::Flat, telemetry::MarketQuote::trend);
+        let active_color = trend_color(active_trend);
+
+        let hero_subtitle = match active_quote {
+            Some(q) => format!("{} · 24h", q.signed_delta()),
+            None => match snap.status {
+                MarketsStatus::RateLimited => loc::t("MarketsRateLimited"),
+                MarketsStatus::Error => loc::t("MarketsUnavailable"),
+                _ => loc::t("MarketsLoading"),
+            },
+        };
+        let hero_price = active_quote.map_or_else(|| "—".to_owned(), telemetry::MarketQuote::full_price);
+
+        let switcher: Vec<(u32, String, bool)> = MarketSymbol::ALL
+            .into_iter()
+            .enumerate()
+            .map(|(i, sym)| (10 + i as u32, sym.display_ticker().to_owned(), sym == active))
+            .collect();
+
+        let chart_points = active_quote
+            .map(telemetry::MarketQuote::normalized_sparkline)
+            .filter(|pts| pts.len() >= 2)
+            .unwrap_or_else(|| vec![0.55, 0.55]);
+
+        let mut blocks = vec![
+            FlyoutBlock::HeroHeader {
+                glyph: trend_glyph(active_trend),
+                glyph_color: active_color,
+                title: active.display_name(),
+                subtitle: Some(hero_subtitle),
+                right_value: Some(hero_price),
+            },
+            FlyoutBlock::ButtonBar(switcher),
+            FlyoutBlock::Chart {
+                label: loc::t_fmt("MarketsChartTitle", &[active.display_ticker()]),
+                series: vec![(active.display_ticker().to_owned(), chart_points)],
+                accent: active_color,
+            },
+            FlyoutBlock::Separator,
+            FlyoutBlock::StatRow {
+                label: loc::t("MarketsWatchlist"),
+                value: String::new(),
+            },
+        ];
+
+        for sym in MarketSymbol::ALL {
+            if let Some(q) = snap.quote(sym) {
+                let t = q.trend();
+                blocks.push(FlyoutBlock::GlyphStatRow {
+                    glyph: trend_glyph(t),
+                    glyph_color: trend_color(t),
+                    icon: None,
+                    label: sym.display_ticker().to_owned(),
+                    detail: Some(q.signed_delta()),
+                    value: q.full_price(),
+                });
+            } else {
+                blocks.push(FlyoutBlock::GlyphStatRow {
+                    glyph: 0xE9D2,
+                    glyph_color: trend_color(MarketTrend::Flat),
+                    icon: None,
+                    label: sym.display_ticker().to_owned(),
+                    detail: Some("—".to_owned()),
+                    value: "—".to_owned(),
+                });
+            }
+        }
+
+        if snap.loading {
+            blocks.push(FlyoutBlock::Note(loc::t("MarketsLoading")));
+        } else if snap.status == MarketsStatus::RateLimited {
+            blocks.push(FlyoutBlock::Note(loc::t("MarketsRateLimited")));
+        } else if snap.status == MarketsStatus::Error && !snap.has_any_quote() {
+            blocks.push(FlyoutBlock::Note(loc::t("MarketsUnavailable")));
+        }
+
+        blocks.push(FlyoutBlock::Separator);
+        blocks.push(FlyoutBlock::ButtonBar(vec![(
+            1,
+            loc::t("AiUsageRefresh"),
+            false,
+        )]));
+
+        FlyoutSpec {
+            atmosphere: Some(SurfaceAtmosphere::Market(active_trend)),
+            title: widget_name("markets"),
+            subtitle: Some(loc::t("MarketsSourcesSubtitle")),
+            width_dips: 376.0,
+            blocks,
+        }
+    }
+
     /// Maps a clicked calendar grid cell (`day_id_base + cell`, `0..42`) to a date.
     /// The leading blanks come from the culture's first day of week, matching the
     /// flyout grid; a hard-coded Monday offset silently shifted every click in

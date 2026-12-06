@@ -490,6 +490,13 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
             "prayer namaz reminder notification alert dynamic island lead minutes",
         ),
         (
+            "markets",
+            "MarketsPrimarySymbol",
+            "WidgetMarkets",
+            "",
+            "markets finance crypto btc bitcoin eth ethereum fx forex usd try eur gold xau dolar euro altin doviz kripto borsa",
+        ),
+        (
             "stats",
             "Cpu",
             "StatsSettingsHeading",

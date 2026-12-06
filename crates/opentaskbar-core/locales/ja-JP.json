@@ -280,7 +280,8 @@
     "SettingDescGitHubRepository": "公式OpenTaskbar GitHubリポジトリをブラウザで開きます。",
     "SettingDescDataFolder": "設定とテーマを保存するデータフォルダを開きます。",
     "SettingDescWindowsTaskbar": "非表示になっているWindowsタスクバーを復元します。",
-    "SettingsPageDisplaysDescription": "接続されたモニター全体で Dock と Dynamic Island の配置を管理します。"
+    "SettingsPageDisplaysDescription": "接続されたモニター全体で Dock と Dynamic Island の配置を管理します。",
+    "SettingDescMarketsPrimarySymbol": "マーケットチップに固定する銘柄。中クリックで5銘柄を順番に切り替えられます。"
   },
   "other": {
     "ReplaceWindowsTaskbar": "Windows タスクバーを置き換える",
@@ -1311,7 +1312,19 @@
     "PrayerStatusCached": "オフライン · 保存された時刻",
     "PrayerA11yNext": "次の礼拝 {0} {1}",
     "PrayerA11yCurrent": "現在の期間 {0} · {1}",
-    "PrayerDismiss": "閉じる"
+    "PrayerDismiss": "閉じる",
+    "WidgetCategoryFinance": "金融",
+    "WidgetMarkets": "マーケット",
+    "WidgetMarketsDescription": "暗号資産・為替・金のライブ価格をトレンド連動ビジュアルとスパークラインで表示。APIキー不要。",
+    "MarketsPrimarySymbol": "メイン銘柄",
+    "MarketsRefreshNote": "公開の Binance および ExchangeRate-API から5分ごとに自動更新（レート制限時は自動待機）。APIキーは不要です。",
+    "MarketsAssetGold": "金",
+    "MarketsChartTitle": "{0} · 日中トレンド",
+    "MarketsWatchlist": "ウォッチリスト",
+    "MarketsLoading": "価格を取得中…",
+    "MarketsUnavailable": "価格を取得できません",
+    "MarketsRateLimited": "レート制限中 · まもなく再試行します",
+    "MarketsSourcesSubtitle": "ライブ相場 · Binance・ER-API"
   },
   "common": {
     "SearchButtonColor": "検索アイコンの色",

@@ -280,7 +280,8 @@
     "SettingDescGitHubRepository": "Open the official OpenTaskbar GitHub repository in your browser.",
     "SettingDescDataFolder": "Open the folder where OpenTaskbar stores settings and themes.",
     "SettingDescWindowsTaskbar": "Restore the native Windows taskbar if it is currently hidden.",
-    "SettingsPageDisplaysDescription": "Arrange Dock and Dynamic Island across your connected monitors."
+    "SettingsPageDisplaysDescription": "Arrange Dock and Dynamic Island across your connected monitors.",
+    "SettingDescMarketsPrimarySymbol": "Pinned ticker shown on the Markets dock chip. Middle-click the chip to cycle through all five symbols."
   },
   "other": {
     "ReplaceWindowsTaskbar": "Replace the Windows taskbar",
@@ -1311,7 +1312,19 @@
     "PrayerStatusCached": "Offline · saved times",
     "PrayerA11yNext": "Next prayer {0} at {1}",
     "PrayerA11yCurrent": "Current period {0} · {1}",
-    "PrayerDismiss": "Dismiss"
+    "PrayerDismiss": "Dismiss",
+    "WidgetCategoryFinance": "Finance",
+    "WidgetMarkets": "Markets",
+    "WidgetMarketsDescription": "Live crypto, FX, and gold prices with trend-reactive visuals and sparkline charts. No API key required.",
+    "MarketsPrimarySymbol": "Primary ticker",
+    "MarketsRefreshNote": "Updates every 5 minutes from public Binance and ExchangeRate-API endpoints with automatic rate-limit backoff. No API key required.",
+    "MarketsAssetGold": "Gold",
+    "MarketsChartTitle": "{0} · Intraday trend",
+    "MarketsWatchlist": "Watchlist",
+    "MarketsLoading": "Fetching quotes…",
+    "MarketsUnavailable": "Quotes unavailable",
+    "MarketsRateLimited": "Rate limited · retrying shortly",
+    "MarketsSourcesSubtitle": "Live quotes · Binance & ER-API"
   },
   "common": {
     "SearchButtonColor": "Search icon color",

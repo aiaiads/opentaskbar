@@ -131,6 +131,21 @@ impl DockSettings {
         }
     }
 
+    /// Normalizes `markets_primary_symbol` to one of the five supported canonical tickers.
+    pub fn normalize_markets_fields(&mut self) {
+        let compact: String = self
+            .markets_primary_symbol
+            .chars()
+            .filter(char::is_ascii_alphanumeric)
+            .map(|c| c.to_ascii_uppercase())
+            .collect();
+        self.markets_primary_symbol = if MARKETS_PRIMARY_SYMBOLS.contains(&compact.as_str()) {
+            compact
+        } else {
+            default_markets_primary_symbol()
+        };
+    }
+
     /// The validated Aladhan calculation method, or `None` while auto is selected.
     pub fn prayer_method_id(&self) -> Option<u8> {
         self.prayer_method.filter(|m| PRAYER_METHOD_IDS.contains(m))

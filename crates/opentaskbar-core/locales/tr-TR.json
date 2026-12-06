@@ -280,7 +280,8 @@
     "SettingDescGitHubRepository": "Resmi OpenTaskbar GitHub deposunu tarayıcınızda açın.",
     "SettingDescDataFolder": "OpenTaskbar'ın ayar ve temaları sakladığı klasörü açın.",
     "SettingDescWindowsTaskbar": "Gizliyse yerel Windows görev çubuğunu yeniden görünür yapın.",
-    "SettingsPageDisplaysDescription": "Dock ve Dinamik Ada yerleşimini bağlı ekranlarınızda yönetin."
+    "SettingsPageDisplaysDescription": "Dock ve Dinamik Ada yerleşimini bağlı ekranlarınızda yönetin.",
+    "SettingDescMarketsPrimarySymbol": "Piyasalar araç çubuğunda sabitlenen sembol. Tüm beş sembol arasında geçmek için orta tıklayın."
   },
   "other": {
     "ReplaceWindowsTaskbar": "Windows görev çubuğunu değiştir",
@@ -1311,7 +1312,19 @@
     "PrayerStatusCached": "Çevrimdışı · kayıtlı vakitler",
     "PrayerA11yNext": "Sıradaki namaz {0} {1}",
     "PrayerA11yCurrent": "Şu anki vakit {0} · {1}",
-    "PrayerDismiss": "Kapat"
+    "PrayerDismiss": "Kapat",
+    "WidgetCategoryFinance": "Finans",
+    "WidgetMarkets": "Piyasalar",
+    "WidgetMarketsDescription": "API anahtarı gerektirmeden canlı kripto, döviz ve altın kurları, trend tepkili görünüm ve grafikler.",
+    "MarketsPrimarySymbol": "Birincil sembol",
+    "MarketsRefreshNote": "Herkese açık Binance ve ExchangeRate-API uç noktalarından 5 dakikada bir otomatik hız sınırı beklemesiyle güncellenir. API anahtarı gerekmez.",
+    "MarketsAssetGold": "Altın",
+    "MarketsChartTitle": "{0} · Gün içi trend",
+    "MarketsWatchlist": "İzleme listesi",
+    "MarketsLoading": "Kurlar alınıyor…",
+    "MarketsUnavailable": "Kurlar alınamıyor",
+    "MarketsRateLimited": "İstek sınırı aşıldı · yeniden denenecek",
+    "MarketsSourcesSubtitle": "Canlı kurlar · Binance ve ER-API"
   },
   "common": {
     "SearchButtonColor": "Arama simgesi rengi",
