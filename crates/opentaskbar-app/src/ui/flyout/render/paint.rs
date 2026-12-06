@@ -1596,7 +1596,7 @@ impl FlyoutState<'_> {
                         );
                         let text_l = pad_f + sf(32.0);
                         let right_reserve = if battery.is_some() {
-                            sf(78.0)
+                            sf(84.0)
                         } else {
                             sf(26.0)
                         };
@@ -1615,9 +1615,9 @@ impl FlyoutState<'_> {
                             d2d.draw_text(
                                 &format!("{percent}%"),
                                 d2d_rect(
-                                    pad_f + content_wf - sf(72.0),
+                                    pad_f + content_wf - sf(82.0),
                                     yf,
-                                    pad_f + content_wf - sf(48.0),
+                                    pad_f + content_wf - sf(52.0),
                                     yf + hf,
                                 ),
                                 sf(11.0),
