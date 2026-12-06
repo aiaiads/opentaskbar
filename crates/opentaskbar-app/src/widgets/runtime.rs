@@ -1798,7 +1798,11 @@ impl WidgetRuntime {
         let path = telemetry::quick_notes_path();
         self.with_quick_notes(|store| {
             let id = store.add_note(text)?;
-            let _ = store.save_to(&path);
+            if let Err(err) = store.save_to(&path) {
+                opentaskbar_core::log::error(format!(
+                    "quick_notes.json write failed after add: {err}"
+                ));
+            }
             Some(id)
         })
     }
@@ -1809,7 +1813,11 @@ impl WidgetRuntime {
             if !store.delete_last() {
                 return false;
             }
-            let _ = store.save_to(&path);
+            if let Err(err) = store.save_to(&path) {
+                opentaskbar_core::log::error(format!(
+                    "quick_notes.json write failed after delete: {err}"
+                ));
+            }
             true
         })
     }
@@ -1820,7 +1828,11 @@ impl WidgetRuntime {
             if !store.clear() {
                 return false;
             }
-            let _ = store.save_to(&path);
+            if let Err(err) = store.save_to(&path) {
+                opentaskbar_core::log::error(format!(
+                    "quick_notes.json write failed after clear: {err}"
+                ));
+            }
             true
         })
     }

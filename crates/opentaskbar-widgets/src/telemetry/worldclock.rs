@@ -442,6 +442,34 @@ pub fn current_utc_unix_secs() -> i64 {
         .map_or(0, |d| d.as_secs() as i64)
 }
 
+/// Computes the signed UTC offset in minutes from a `(local, utc)` `SYSTEMTIME` pair,
+/// using the full civil date so offsets above UTC+12 (e.g. NZDT +13:00, Chatham +12:45,
+/// Kiritimati +14:00) never wrap around to negative offsets.
+#[must_use]
+pub fn utc_offset_minutes_from_system_times(local: SYSTEMTIME, utc: SYSTEMTIME) -> i32 {
+    let local_days = unix_days_from_civil(
+        i32::from(local.wYear),
+        u32::from(local.wMonth),
+        u32::from(local.wDay),
+    );
+    let utc_days = unix_days_from_civil(
+        i32::from(utc.wYear),
+        u32::from(utc.wMonth),
+        u32::from(utc.wDay),
+    );
+    let local_mins = i64::from(local.wHour) * 60 + i64::from(local.wMinute);
+    let utc_mins = i64::from(utc.wHour) * 60 + i64::from(utc.wMinute);
+    let raw_diff = ((local_days - utc_days) * 1440 + (local_mins - utc_mins)).clamp(-900, 900);
+    // Every real Windows/IANA timezone offset is a 15-minute multiple; rounding absorbs a
+    // rare 1-minute tick boundary skew between consecutive `GetLocalTime` / `GetSystemTime` calls.
+    let rounded = if raw_diff >= 0 {
+        ((raw_diff + 7) / 15) * 15
+    } else {
+        ((raw_diff - 7) / 15) * 15
+    };
+    rounded as i32
+}
+
 /// Machine's current UTC offset in minutes derived from `GetLocalTime` vs `GetSystemTime`.
 #[must_use]
 pub fn local_utc_offset_minutes() -> i32 {
@@ -452,15 +480,7 @@ pub fn local_utc_offset_minutes() -> i32 {
         GetLocalTime(&raw mut lt);
         GetSystemTime(&raw mut ut);
     }
-    let l_mins = i32::from(lt.wHour) * 60 + i32::from(lt.wMinute);
-    let u_mins = i32::from(ut.wHour) * 60 + i32::from(ut.wMinute);
-    let mut diff = l_mins - u_mins;
-    if diff > 720 {
-        diff -= 1440;
-    } else if diff < -720 {
-        diff += 1440;
-    }
-    diff
+    utc_offset_minutes_from_system_times(lt, ut)
 }
 
 /// Binary layout of Windows `REG_TZI_FORMAT` (44 bytes).

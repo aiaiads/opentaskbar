@@ -1579,12 +1579,14 @@ fn worldclock_chip_middle_click_cycle_and_flyout_atmosphere_shift() {
     use crate::dock::dynamic_island::SurfaceAtmosphere;
 
     let mut runtime = WidgetRuntime::default();
-    let mut settings = DockSettings::default();
-    settings.worldclock_cities = vec![
-        "istanbul".to_owned(),
-        "new_york".to_owned(),
-        "tokyo".to_owned(),
-    ];
+    let settings = DockSettings {
+        worldclock_cities: vec![
+            "istanbul".to_owned(),
+            "new_york".to_owned(),
+            "tokyo".to_owned(),
+        ],
+        ..DockSettings::default()
+    };
 
     // Registry metadata, category, flyout, inline settings, and search aliases.
     let wc_opt = WidgetOption::for_id("worldclock").expect("worldclock descriptor");
