@@ -154,7 +154,6 @@ impl SettingsView {
                 price,
                 change,
                 change_positive,
-                freshness,
                 status,
                 ..
             } if price.is_none() => {
@@ -162,7 +161,6 @@ impl SettingsView {
                 *price = Some("$425.18".to_owned());
                 *change = Some("+0.84%".to_owned());
                 *change_positive = true;
-                *freshness = Some(loc::t("WidgetPreviewSampleData"));
                 *status = loc::t("CryptoAvailable");
             }
             WidgetChipSpec::BatteryLiquid {
@@ -322,7 +320,6 @@ impl SettingsView {
                 price,
                 change,
                 change_positive,
-                freshness,
                 status,
                 ..
             } if price.is_none() => {
@@ -330,7 +327,6 @@ impl SettingsView {
                 *price = Some("$425.18".to_owned());
                 *change = Some("+0.84%".to_owned());
                 *change_positive = true;
-                *freshness = Some(loc::t("WidgetPreviewSampleData"));
                 *status = loc::t("CryptoAvailable");
             }
             WidgetChipSpec::Prayer {
@@ -518,7 +514,7 @@ impl SettingsView {
             .map(|rgb| crate::design::gpui_rgba(rgb, 255));
         let fg = ink.unwrap_or(t.dock_preview_fg);
         let sub = ink.unwrap_or(t.dock_preview_sub);
-        let preview = match spec {
+        match spec {
             WidgetChipSpec::Clock {
                 time,
                 date,
@@ -1604,23 +1600,6 @@ impl SettingsView {
                 }
                 chip(inner)
             }
-        };
-        if sample {
-            div()
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap(px(3.0))
-                .child(preview)
-                .child(
-                    div()
-                        .text_size(px(fonts::scaled_size(9.0)))
-                        .text_color(rgba(t.dock_preview_sub))
-                        .child(loc::t("WidgetPreviewSampleData")),
-                )
-                .into_any_element()
-        } else {
-            preview
         }
     }
 }
