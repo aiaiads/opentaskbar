@@ -276,6 +276,21 @@ struct TraySnapshotWorker {
     ready: Condvar,
 }
 
+impl TraySnapshotWorker {
+    /// Stores `request` as the single pending item, replacing any request that
+    /// has not started yet. Returns whether this call is responsible for
+    /// spawning the worker and the request it superseded (if any).
+    fn enqueue(&self, request: TraySnapshotRequest) -> (bool, Option<TraySnapshotRequest>) {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let spawn = !state.running;
+        state.running = true;
+        (spawn, state.pending.replace(request))
+    }
+}
+
 static TRAY_SNAPSHOT_WORKER: OnceLock<TraySnapshotWorker> = OnceLock::new();
 
 fn tray_snapshot_worker() -> &'static TraySnapshotWorker {
@@ -359,20 +374,15 @@ fn tray_snapshot_worker_main(worker: &'static TraySnapshotWorker) {
 
 fn request_tray_snapshot(request: TraySnapshotRequest) -> bool {
     let worker = tray_snapshot_worker();
-    let mut state = worker
-        .state
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if state.running {
-        if let Some(superseded) = state.pending.replace(request) {
-            mark_tray_request_failed(superseded);
-        }
+    let (spawn, superseded) = worker.enqueue(request);
+    if let Some(superseded) = superseded {
+        mark_tray_request_failed(superseded);
+    }
+    if !spawn {
         worker.ready.notify_one();
         return true;
     }
 
-    state.pending = Some(request);
-    state.running = true;
     let started = std::thread::Builder::new()
         .name("opentaskbar-tray-snapshot".into())
         .spawn(move || tray_snapshot_worker_main(worker));
@@ -382,10 +392,15 @@ fn request_tray_snapshot(request: TraySnapshotRequest) -> bool {
             true
         }
         Err(error) => {
-            state.running = false;
-            let failed = state.pending.take();
+            let failed = {
+                let mut state = worker
+                    .state
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                state.running = false;
+                state.pending.take()
+            };
             opentaskbar_core::log::warn(format!("Tray discovery worker failed to start: {error}"));
-            drop(state);
             if let Some(request) = failed {
                 mark_tray_request_failed(request);
             }

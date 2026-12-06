@@ -56,6 +56,71 @@ fn async_tray_rows_keep_pins_at_the_front_without_reordering_other_apps() {
 }
 
 #[test]
+fn tray_snapshot_queue_keeps_only_the_latest_pending_request() {
+    let worker = TraySnapshotWorker {
+        state: Mutex::new(TraySnapshotWorkerState {
+            running: false,
+            pending: None,
+        }),
+        ready: Condvar::new(),
+    };
+    let request = |pin: &str| TraySnapshotRequest {
+        pinned_paths: vec![pin.to_owned()],
+        pins_in_flyout_only: false,
+        state: Arc::new(Mutex::new(TrayDiscoveryState::Loading)),
+        update: flyout::LiveUpdateHandle::new(),
+    };
+
+    let first = request("first");
+    let first_state = first.state.clone();
+    let (spawn, superseded) = worker.enqueue(first);
+    assert!(spawn, "the first request must start the worker");
+    assert!(superseded.is_none());
+
+    let second = request("second");
+    let (spawn, superseded) = worker.enqueue(second);
+    assert!(!spawn, "the running worker must not be spawned twice");
+    assert_eq!(
+        superseded
+            .expect("second request supersedes the first")
+            .pinned_paths,
+        ["first"]
+    );
+    assert!(matches!(
+        *first_state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+        TrayDiscoveryState::Loading
+    ));
+
+    let third = request("third");
+    let (spawn, superseded) = worker.enqueue(third);
+    assert!(!spawn);
+    assert_eq!(
+        superseded
+            .expect("third request supersedes the second")
+            .pinned_paths,
+        ["second"]
+    );
+
+    let state = worker
+        .state
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let pending_count = state.pending.iter().count();
+    let pending_pins = state
+        .pending
+        .as_ref()
+        .map(|request| request.pinned_paths.clone());
+    drop(state);
+    assert_eq!(pending_count, 1, "only one request may wait for the worker");
+    assert_eq!(
+        pending_pins.as_deref(),
+        Some(["third".to_owned()].as_slice())
+    );
+}
+
+#[test]
 fn version_name_prefers_description_then_product() {
     assert_eq!(
         select_version_name(|k| Some(k.to_owned())).as_deref(),
