@@ -1441,46 +1441,68 @@ impl SettingsView {
                 available,
             } => {
                 let pr_col = if available {
-                    if is_dark { (0x3f, 0xb9, 0x50) } else { (0x1a, 0x7f, 0x37) }
+                    if is_dark {
+                        (0x3f, 0xb9, 0x50)
+                    } else {
+                        (0x1a, 0x7f, 0x37)
+                    }
                 } else {
                     pal.text_secondary
                 };
                 let issue_col = if available {
-                    if is_dark { (0x58, 0xa6, 0xff) } else { (0x09, 0x69, 0xda) }
+                    if is_dark {
+                        (0x58, 0xa6, 0xff)
+                    } else {
+                        (0x09, 0x69, 0xda)
+                    }
                 } else {
                     pal.text_secondary
                 };
-                let gh_logo: AnyElement = crate::design::brand_paths::brand_path_data("dev_github_notifications")
-                    .and_then(|data| path_data_canvas(data, pal.text_primary, 13.0))
-                    .map_or_else(
-                        || icon_glyph("\u{E943}", 13.0, fg).into_any_element(),
-                        IntoElement::into_any_element,
-                    );
-                let pr_icon: AnyElement = path_data_canvas(crate::design::brand_paths::GITHUB_PR_PATH, pr_col, 11.0)
-                    .map_or_else(
-                        || icon_glyph("\u{E8AB}", 11.0, crate::design::gpui_rgba(pr_col, 0xff)).into_any_element(),
-                        IntoElement::into_any_element,
-                    );
-                let issue_icon: AnyElement = path_data_canvas(crate::design::brand_paths::GITHUB_ISSUE_PATH, issue_col, 11.0)
-                    .map_or_else(
-                        || icon_glyph("\u{E946}", 11.0, crate::design::gpui_rgba(issue_col, 0xff)).into_any_element(),
-                        IntoElement::into_any_element,
-                    );
+                let gh_logo: AnyElement =
+                    crate::design::brand_paths::brand_path_data("dev_github_notifications")
+                        .and_then(|data| path_data_canvas(data, pal.text_primary, 13.0))
+                        .map_or_else(
+                            || icon_glyph("\u{E943}", 13.0, fg).into_any_element(),
+                            IntoElement::into_any_element,
+                        );
+                let pr_icon: AnyElement =
+                    path_data_canvas(crate::design::brand_paths::GITHUB_PR_PATH, pr_col, 11.0)
+                        .map_or_else(
+                            || {
+                                icon_glyph("\u{E8AB}", 11.0, crate::design::gpui_rgba(pr_col, 0xff))
+                                    .into_any_element()
+                            },
+                            IntoElement::into_any_element,
+                        );
+                let issue_icon: AnyElement = path_data_canvas(
+                    crate::design::brand_paths::GITHUB_ISSUE_PATH,
+                    issue_col,
+                    11.0,
+                )
+                .map_or_else(
+                    || {
+                        icon_glyph("\u{E946}", 11.0, crate::design::gpui_rgba(issue_col, 0xff))
+                            .into_any_element()
+                    },
+                    IntoElement::into_any_element,
+                );
                 let val_fg = if available { fg } else { sub };
                 chip(
                     hrow(6.0)
                         .child(gh_logo)
-                        .child(
-                            hrow(3.0)
-                                .child(pr_icon)
-                                .child(txt_w(11.5, gpui::FontWeight::SEMIBOLD, val_fg, prs)),
-                        )
+                        .child(hrow(3.0).child(pr_icon).child(txt_w(
+                            11.5,
+                            gpui::FontWeight::SEMIBOLD,
+                            val_fg,
+                            prs,
+                        )))
                         .child(vdiv())
-                        .child(
-                            hrow(3.0)
-                                .child(issue_icon)
-                                .child(txt_w(11.5, gpui::FontWeight::SEMIBOLD, val_fg, issues)),
-                        ),
+                        .child(hrow(3.0).child(issue_icon).child(txt_w(
+                            11.5,
+                            gpui::FontWeight::SEMIBOLD,
+                            val_fg,
+                            issues,
+                        ))),
                 )
             }
             WidgetChipSpec::GitHubStars {
@@ -1501,15 +1523,23 @@ impl SettingsView {
                 };
                 let star_icon: AnyElement = path_data_canvas(
                     crate::design::brand_paths::GITHUB_STAR_PATH,
-                    if available { star_col } else { pal.text_secondary },
+                    if available {
+                        star_col
+                    } else {
+                        pal.text_secondary
+                    },
                     13.0,
                 )
                 .map_or_else(
-                    || icon_glyph("\u{E735}", 13.0, crate::design::gpui_rgba(star_col, 0xff)).into_any_element(),
+                    || {
+                        icon_glyph("\u{E735}", 13.0, crate::design::gpui_rgba(star_col, 0xff))
+                            .into_any_element()
+                    },
                     IntoElement::into_any_element,
                 );
                 let val_fg = if available { fg } else { sub };
-                let mut col_text = vcol(0.0).child(txt_w(11.5, gpui::FontWeight::SEMIBOLD, val_fg, stars));
+                let mut col_text =
+                    vcol(0.0).child(txt_w(11.5, gpui::FontWeight::SEMIBOLD, val_fg, stars));
                 if let Some(delta_text) = delta {
                     let positive = delta_text.starts_with('+') && delta_text != "+0";
                     let d_fg = if positive {
@@ -1517,7 +1547,8 @@ impl SettingsView {
                     } else {
                         sub
                     };
-                    col_text = col_text.child(txt_w(9.5, gpui::FontWeight::SEMIBOLD, d_fg, delta_text));
+                    col_text =
+                        col_text.child(txt_w(9.5, gpui::FontWeight::SEMIBOLD, d_fg, delta_text));
                 }
                 let lane_bg = if is_dark { 0xffff_ff0c } else { 0x0000_000a };
                 let spark = div()
