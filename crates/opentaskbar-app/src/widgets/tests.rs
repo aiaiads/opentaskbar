@@ -1267,8 +1267,10 @@ fn widget_width_applies_density_without_preview_floor() {
 #[test]
 fn semantic_compact_widgets_do_not_double_compact_under_compact_density() {
     let runtime = WidgetRuntime::default();
-    let mut settings = DockSettings::default();
-    settings.global_widget_density = WidgetDensityMode::Compact;
+    let settings = DockSettings {
+        global_widget_density: WidgetDensityMode::Compact,
+        ..Default::default()
+    };
 
     for (id, expected) in [
         ("weather", 152.0_f32),

@@ -557,10 +557,10 @@ fn cached_clipboard_image(
     b64: &str,
     include_preview: bool,
 ) -> Option<ClipboardDecodedImage> {
-    if let Some(hit) = view.image_cache.borrow().get(&entry_id) {
-        if !include_preview || hit.as_ref().is_none_or(|d| d.preview.is_some()) {
-            return hit.clone();
-        }
+    if let Some(hit) = view.image_cache.borrow().get(&entry_id)
+        && (!include_preview || hit.as_ref().is_none_or(|d| d.preview.is_some()))
+    {
+        return hit.clone();
     }
     let decoded = decode_clipboard_image_bounded(b64, include_preview);
     let mut cache = view.image_cache.borrow_mut();

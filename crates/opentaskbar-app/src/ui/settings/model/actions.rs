@@ -452,7 +452,9 @@ impl SettingsView {
                     t,
                     "\u{00D7}",
                     ButtonVariant::DangerSubtle,
-                    cx.listener(move |this, _, _, cx| this.reset_shell_button_color(kind, cx)),
+                    cx.listener(move |this, _, window, cx| {
+                        this.reset_shell_button_color(kind, window, cx);
+                    }),
                 ))
             })
     }

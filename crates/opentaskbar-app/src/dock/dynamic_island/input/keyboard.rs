@@ -148,6 +148,8 @@ impl DynamicIslandWindow {
             self.restore_expanded_focus();
             self.hovered_action = None;
             self.pressed_action = None;
+            self.media_scrub_ratio = None;
+            self.hovered_media_bar = false;
             self.apply_glass_config();
             self.relayout();
             self.position_window();

@@ -589,6 +589,9 @@ impl DynamicIslandWindow {
             self.slide_offset_px = -(self.current_page as f32) * self.viewport_width_px();
             self.chrome_key.clear();
         }
+        if was_scrubbing {
+            self.hovered_media_bar = false;
+        }
         if (was_dragging || was_scrubbing || had_pressed) && !is_modal_flyout_active() {
             self.render_all();
         }
@@ -627,6 +630,7 @@ impl DynamicIslandWindow {
 
         if let Some(scrub_ratio) = self.media_scrub_ratio.take() {
             let final_ratio = self.media_progress_ratio_at_x(mx).unwrap_or(scrub_ratio);
+            self.hovered_media_bar = self.hit_media_progress_ratio(mx, my).is_some();
             self.drag_start_x = 0.0;
             self.seek_media_to_ratio(final_ratio);
             self.render_all();

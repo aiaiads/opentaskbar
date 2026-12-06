@@ -570,7 +570,11 @@ impl SettingsView {
         cx.notify();
     }
 
-    pub(crate) fn apply_brush_picker_selection(&mut self, window: &Window, cx: &mut Context<Self>) {
+    pub(crate) fn apply_brush_picker_selection(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         match self.brush_picker_target {
             BrushPickerTarget::ShellButton(kind) => {
                 let color = self.brush_active_color();
@@ -583,9 +587,8 @@ impl SettingsView {
                     )
                 };
                 *shell_color_slot(&mut self.settings, kind) = Some(hex);
-                self.brush_picker_open = false;
+                self.close_brush_picker(window, cx);
                 self.auto_save(cx);
-                cx.notify();
             }
             BrushPickerTarget::BorderSurface(index) => {
                 let color = self.brush_active_color();
@@ -600,7 +603,7 @@ impl SettingsView {
                     _ => &mut self.settings.settings_border_color,
                 };
                 *slot = Some(hex);
-                self.brush_picker_open = false;
+                self.close_brush_picker(window, cx);
                 self.apply_theme_change(Some(window), false, cx);
             }
             BrushPickerTarget::DynamicIslandBackground => {
@@ -608,7 +611,7 @@ impl SettingsView {
                 let hex = format!("#{:02X}{:02X}{:02X}", color.r, color.g, color.b);
                 self.settings.dynamic_island_background_color = Some(hex);
                 self.settings.dynamic_island_use_theme = false;
-                self.brush_picker_open = false;
+                self.close_brush_picker(window, cx);
                 self.apply_theme_change(Some(window), false, cx);
             }
             BrushPickerTarget::ThemeToken => {
@@ -634,8 +637,7 @@ impl SettingsView {
                     self.sync_settings_glass(window);
                     self.auto_save(cx);
                 }
-                self.brush_picker_open = false;
-                cx.notify();
+                self.close_brush_picker(window, cx);
             }
         }
     }
@@ -644,18 +646,18 @@ impl SettingsView {
     pub(crate) fn reset_shell_button_color(
         &mut self,
         kind: crate::dock::ShellButton,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         *shell_color_slot(&mut self.settings, kind) = None;
-        self.brush_picker_open = false;
+        self.close_brush_picker(window, cx);
         self.auto_save(cx);
-        cx.notify();
     }
 
     pub(crate) fn reset_border_picker_color(
         &mut self,
         index: usize,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let slot = match index {
@@ -665,7 +667,7 @@ impl SettingsView {
             _ => &mut self.settings.settings_border_color,
         };
         *slot = None;
-        self.brush_picker_open = false;
+        self.close_brush_picker(window, cx);
         self.apply_theme_change(Some(window), false, cx);
     }
 

@@ -624,7 +624,9 @@ impl SettingsView {
                     t,
                     loc::t("Reset"),
                     ButtonVariant::Secondary,
-                    cx.listener(move |this, _, _, cx| this.reset_shell_button_color(kind, cx)),
+                    cx.listener(move |this, _, window, cx| {
+                        this.reset_shell_button_color(kind, window, cx);
+                    }),
                 ));
             }
             BrushPickerTarget::DynamicIslandBackground => {

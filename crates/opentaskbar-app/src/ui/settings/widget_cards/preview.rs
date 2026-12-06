@@ -57,7 +57,27 @@ fn preview_width_for_spec(
         }
         _ => return default_width,
     };
-    base * density
+    let semantic_compact = match spec {
+        WidgetChipSpec::Weather { .. } => {
+            resolve_widget_density(settings, "weather") == WidgetDensityMode::Compact
+        }
+        WidgetChipSpec::Prayer { .. } => {
+            resolve_widget_density(settings, "prayer") == WidgetDensityMode::Compact
+        }
+        WidgetChipSpec::NetSpeed { .. } => {
+            resolve_widget_density(settings, "netspeed") == WidgetDensityMode::Compact
+        }
+        WidgetChipSpec::Storage { .. } => {
+            resolve_widget_density(settings, "storage") == WidgetDensityMode::Compact
+        }
+        _ => false,
+    };
+    let effective_density = if semantic_compact && density < 1.0 {
+        1.0
+    } else {
+        density
+    };
+    base * effective_density
 }
 
 fn git_status_preview_needs_fixture(display: &crate::widgets::GitStatusDisplay) -> bool {
@@ -549,12 +569,13 @@ impl SettingsView {
                 .justify_center()
                 .child(icon_node)
         };
-        if let Some((provider_id, compact_val)) = compact_ai_summary {
-            let brand_col = widgets::ai_provider_color_for_theme(&provider_id, is_dark);
+        if let Some((_, compact_val)) = compact_ai_summary {
+            let provider_id = widgets::canonical_widget_id(id);
+            let brand_col = widgets::ai_provider_color_for_theme(provider_id, is_dark);
             return chip(
                 hrow(6.0)
                     .w_full()
-                    .child(ai_brand_badge(&provider_id, brand_col, is_dark))
+                    .child(ai_brand_badge(provider_id, brand_col, is_dark))
                     .child(vdiv())
                     .child(txt_w(11.0, gpui::FontWeight::BOLD, fg, compact_val).flex_1()),
             );
