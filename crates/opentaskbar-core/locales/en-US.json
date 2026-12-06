@@ -283,8 +283,8 @@
     "SettingsPageDisplaysDescription": "Arrange Dock and Dynamic Island across your connected monitors.",
     "SettingDescSocialYoutubeChannel": "Channel ID (UC...) or @handle queried via YouTube Data API v3.",
     "SettingDescSocialYoutubeApiKey": "Stored encrypted with Windows DPAPI; never written to settings.json.",
-    "SettingDescSocialInstagramAccount": "Numeric Instagram Business or Creator Account ID for Meta Graph API v21.0.",
-    "SettingDescSocialInstagramToken": "Stored encrypted with Windows DPAPI and sent via Authorization: Bearer."
+    "SettingDescSocialInstagramAccount": "Enter a public @username (no token required) or a numeric Business/Creator Account ID for Meta Graph API v21.0.",
+    "SettingDescSocialInstagramToken": "Optional. Only needed with a numeric Business/Creator Account ID; stored encrypted with Windows DPAPI and sent via Authorization: Bearer."
   },
   "other": {
     "ReplaceWindowsTaskbar": "Replace the Windows taskbar",
@@ -1265,7 +1265,7 @@
     "WidgetSocialYouTube": "YouTube",
     "WidgetSocialYouTubeDescription": "Live subscriber count, views, and video totals for a YouTube channel.",
     "WidgetSocialInstagram": "Instagram",
-    "WidgetSocialInstagramDescription": "Live follower count, following, and post totals for an Instagram Business or Creator account.",
+    "WidgetSocialInstagramDescription": "Live follower count, following, and post totals for any public Instagram @username or Business/Creator account.",
     "SocialSubscribers": "Subscribers",
     "SocialTotalViews": "Total views",
     "SocialVideos": "Videos",
@@ -1273,6 +1273,7 @@
     "SocialFollowing": "Following",
     "SocialPosts": "Posts",
     "SocialStatusConnected": "Connected (DPAPI)",
+    "SocialStatusPublic": "Public profile",
     "SocialStatusConfigure": "Not configured",
     "SocialStatusAuthError": "Authentication failed",
     "SocialStatusNotFound": "Channel or account not found",
@@ -1282,10 +1283,10 @@
     "SocialYoutubeChannelPlaceholder": "UC... or @handle",
     "SocialYoutubeApiKeyLabel": "YouTube Data API v3 Key",
     "SocialYoutubeApiKeyPlaceholder": "Enter YouTube Data API v3 key",
-    "SocialInstagramAccountLabel": "Business / Creator Account ID",
-    "SocialInstagramAccountPlaceholder": "Enter Instagram Account ID",
-    "SocialInstagramTokenLabel": "Meta Graph API Access Token",
-    "SocialInstagramTokenPlaceholder": "Enter Meta Graph API token"
+    "SocialInstagramAccountLabel": "@username or Account ID",
+    "SocialInstagramAccountPlaceholder": "@username or numeric Account ID",
+    "SocialInstagramTokenLabel": "Meta Graph API Token (optional)",
+    "SocialInstagramTokenPlaceholder": "Optional — only for numeric Account ID"
   },
   "common": {
     "SearchButtonColor": "Search icon color",

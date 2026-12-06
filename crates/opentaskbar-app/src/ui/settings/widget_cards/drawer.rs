@@ -911,15 +911,34 @@ impl SettingsView {
             self.settings.instagram_account_id.trim()
         };
         let has_secret = widgets::telemetry::has_dpapi_secret(secret_key);
-        let configured = !saved_target.is_empty() && has_secret;
+        let instagram_mode = (!is_youtube)
+            .then(|| widgets::telemetry::resolve_instagram_fetch_mode(saved_target, has_secret))
+            .flatten();
+        let configured = if is_youtube {
+            !saved_target.is_empty() && has_secret
+        } else {
+            instagram_mode.is_some()
+        };
         let is_testing = self.social_testing.contains(wid);
 
         let mut rows: Vec<AnyElement> = Vec::new();
 
-        let status_label = if configured {
-            loc::t("SocialStatusConnected")
+        let status_label = if is_youtube {
+            if configured {
+                loc::t("SocialStatusConnected")
+            } else {
+                loc::t("SocialStatusConfigure")
+            }
         } else {
-            loc::t("SocialStatusConfigure")
+            match instagram_mode {
+                Some(widgets::telemetry::InstagramFetchMode::GraphApi { .. }) => {
+                    loc::t("SocialStatusConnected")
+                }
+                Some(widgets::telemetry::InstagramFetchMode::PublicProfile { .. }) => {
+                    loc::t("SocialStatusPublic")
+                }
+                None => loc::t("SocialStatusConfigure"),
+            }
         };
         let status_controls = div()
             .flex()

@@ -1577,18 +1577,50 @@ fn social_widgets_build_chips_island_details_and_flyouts_from_cached_stats() {
         } if label == "@opentaskbar" && value_text == "21.7K"
     ));
 
-    let yt_flyout = runtime.social_youtube_flyout(&settings);
-    assert_eq!(yt_flyout.title, "OpenTaskbar Channel");
+    let yt_flyout = runtime.social_youtube_flyout(&settings, true);
+    assert!(yt_flyout.title.is_empty());
     assert!(yt_flyout.blocks.iter().any(|b| matches!(
         b,
-        FlyoutBlock::Hero { value, .. } if value == "12.4K"
+        FlyoutBlock::HeroHeader {
+            title,
+            subtitle: Some(sub),
+            glyph_color,
+            ..
+        } if title == "OpenTaskbar Channel"
+            && sub.contains("API v3")
+            && *glyph_color == ai_provider_color_for_theme("social_youtube", true)
+    )));
+    assert!(yt_flyout.blocks.iter().any(|b| matches!(
+        b,
+        FlyoutBlock::Hero { value, right_meta: Some(meta), .. }
+            if value == "12.4K" && meta == "API v3"
+    )));
+    assert!(yt_flyout.blocks.iter().any(|b| matches!(
+        b,
+        FlyoutBlock::MetricTiles(tiles) if tiles.len() == 3
     )));
 
-    let ig_flyout = runtime.social_instagram_flyout(&settings);
-    assert_eq!(ig_flyout.title, "@opentaskbar");
+    let ig_flyout = runtime.social_instagram_flyout(&settings, false);
+    assert!(ig_flyout.title.is_empty());
     assert!(ig_flyout.blocks.iter().any(|b| matches!(
         b,
-        FlyoutBlock::Hero { value, .. } if value == "21.7K"
+        FlyoutBlock::HeroHeader {
+            title,
+            subtitle: Some(sub),
+            glyph_color,
+            ..
+        } if title == "@opentaskbar"
+            && (sub.contains("Public") || sub.contains("Graph API"))
+            && *glyph_color == ai_provider_color_for_theme("social_instagram", false)
+    )));
+    assert!(ig_flyout.blocks.iter().any(|b| matches!(
+        b,
+        FlyoutBlock::Hero { value, right_meta: Some(meta), .. }
+            if value == "21.7K" && (meta == "Public" || meta == "Graph API")
+    )));
+    assert!(ig_flyout.blocks.iter().any(|b| matches!(
+        b,
+        FlyoutBlock::MetricTiles(tiles) if tiles.len() == 3
     )));
 
     let yt_island = runtime.island_detail_spec("social_youtube", &settings);

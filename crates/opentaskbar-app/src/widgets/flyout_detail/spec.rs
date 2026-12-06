@@ -204,11 +204,17 @@ impl WidgetRuntime {
         }
     }
 
-    pub(crate) fn social_youtube_flyout(&self, settings: &DockSettings) -> FlyoutSpec {
+    pub(crate) fn social_youtube_flyout(
+        &self,
+        settings: &DockSettings,
+        is_dark: bool,
+    ) -> FlyoutSpec {
         let configured = telemetry::social_is_configured(
             telemetry::SOCIAL_YOUTUBE_ID,
             &settings.youtube_channel_id,
         );
+        let brand_color = ai_provider_color_for_theme(telemetry::SOCIAL_YOUTUBE_ID, is_dark);
+        let channel_input = settings.youtube_channel_id.trim();
         let snap = self
             .social
             .lock()
@@ -216,7 +222,7 @@ impl WidgetRuntime {
             .map(|g| g.youtube.clone())
             .unwrap_or_default();
         let mut blocks = Vec::new();
-        let (title, subtitle) = if let Some(stats) = snap.data {
+        if let Some(stats) = snap.data {
             let subs_compact = if stats.hidden_subscriber_count {
                 "—".to_owned()
             } else {
@@ -227,10 +233,22 @@ impl WidgetRuntime {
             } else {
                 telemetry::format_grouped_count(stats.subscriber_count)
             };
+            let header_subtitle = if channel_input.is_empty() {
+                format!("{} · API v3", loc::t("WidgetSocialYouTube"))
+            } else {
+                format!("{channel_input} · API v3")
+            };
+            blocks.push(FlyoutBlock::HeroHeader {
+                glyph: 0xE714,
+                glyph_color: brand_color,
+                title: stats.title,
+                subtitle: Some(header_subtitle),
+                right_value: None,
+            });
             blocks.push(FlyoutBlock::Hero {
                 value: subs_compact,
                 caption: Some(loc::t("SocialSubscribers")),
-                right_meta: Some(loc::t("WidgetSocialYouTube")),
+                right_meta: Some("API v3".to_owned()),
                 centered: false,
                 large: true,
             });
@@ -252,11 +270,6 @@ impl WidgetRuntime {
             if let Some(err) = snap.error {
                 blocks.push(FlyoutBlock::Note(loc::t(err.status_key())));
             }
-            (
-                stats.title,
-                (!settings.youtube_channel_id.trim().is_empty())
-                    .then(|| settings.youtube_channel_id.trim().to_owned()),
-            )
         } else {
             let status_key = if !configured {
                 "SocialStatusConfigure"
@@ -268,13 +281,20 @@ impl WidgetRuntime {
                     telemetry::SocialError::status_key,
                 )
             };
+            let header_subtitle = if channel_input.is_empty() {
+                loc::t(status_key)
+            } else {
+                format!("{channel_input} · API v3")
+            };
+            blocks.push(FlyoutBlock::HeroHeader {
+                glyph: 0xE714,
+                glyph_color: brand_color,
+                title: loc::t("WidgetSocialYouTube"),
+                subtitle: Some(header_subtitle),
+                right_value: None,
+            });
             blocks.push(FlyoutBlock::Note(loc::t(status_key)));
-            (
-                loc::t("WidgetSocialYouTube"),
-                (!settings.youtube_channel_id.trim().is_empty())
-                    .then(|| settings.youtube_channel_id.trim().to_owned()),
-            )
-        };
+        }
         let buttons = if configured {
             vec![
                 (1, loc::t("AiUsageRefresh"), true),
@@ -287,18 +307,27 @@ impl WidgetRuntime {
         blocks.push(FlyoutBlock::ButtonBar(buttons));
         FlyoutSpec {
             atmosphere: None,
-            title,
-            subtitle,
+            title: String::new(),
+            subtitle: None,
             width_dips: 312.0,
             blocks,
         }
     }
 
-    pub(crate) fn social_instagram_flyout(&self, settings: &DockSettings) -> FlyoutSpec {
-        let configured = telemetry::social_is_configured(
-            telemetry::SOCIAL_INSTAGRAM_ID,
-            &settings.instagram_account_id,
-        );
+    pub(crate) fn social_instagram_flyout(
+        &self,
+        settings: &DockSettings,
+        is_dark: bool,
+    ) -> FlyoutSpec {
+        let has_token = telemetry::has_dpapi_secret(telemetry::SOCIAL_INSTAGRAM_SECRET_KEY);
+        let mode =
+            telemetry::resolve_instagram_fetch_mode(&settings.instagram_account_id, has_token);
+        let configured = mode.is_some();
+        let mode_badge = match mode {
+            Some(telemetry::InstagramFetchMode::GraphApi { .. }) => "Graph API",
+            _ => "Public",
+        };
+        let brand_color = ai_provider_color_for_theme(telemetry::SOCIAL_INSTAGRAM_ID, is_dark);
         let snap = self
             .social
             .lock()
@@ -306,12 +335,19 @@ impl WidgetRuntime {
             .map(|g| g.instagram.clone())
             .unwrap_or_default();
         let mut blocks = Vec::new();
-        let (title, subtitle) = if let Some(stats) = snap.data {
+        if let Some(stats) = snap.data {
             let handle = format!("@{}", stats.username);
+            blocks.push(FlyoutBlock::HeroHeader {
+                glyph: 0xE722,
+                glyph_color: brand_color,
+                title: handle,
+                subtitle: Some(format!("{} · {mode_badge}", loc::t("WidgetSocialInstagram"))),
+                right_value: None,
+            });
             blocks.push(FlyoutBlock::Hero {
                 value: telemetry::format_compact_count(stats.followers_count),
                 caption: Some(loc::t("SocialFollowers")),
-                right_meta: Some(loc::t("WidgetSocialInstagram")),
+                right_meta: Some(mode_badge.to_owned()),
                 centered: false,
                 large: true,
             });
@@ -332,7 +368,6 @@ impl WidgetRuntime {
             if let Some(err) = snap.error {
                 blocks.push(FlyoutBlock::Note(loc::t(err.status_key())));
             }
-            (handle, Some(loc::t("WidgetSocialInstagram")))
         } else {
             let status_key = if !configured {
                 "SocialStatusConfigure"
@@ -344,13 +379,26 @@ impl WidgetRuntime {
                     telemetry::SocialError::status_key,
                 )
             };
+            let header_title = match &mode {
+                Some(telemetry::InstagramFetchMode::PublicProfile { username }) => {
+                    format!("@{username}")
+                }
+                _ => loc::t("WidgetSocialInstagram"),
+            };
+            let header_subtitle = if configured {
+                format!("{} · {mode_badge}", loc::t("WidgetSocialInstagram"))
+            } else {
+                loc::t(status_key)
+            };
+            blocks.push(FlyoutBlock::HeroHeader {
+                glyph: 0xE722,
+                glyph_color: brand_color,
+                title: header_title,
+                subtitle: Some(header_subtitle),
+                right_value: None,
+            });
             blocks.push(FlyoutBlock::Note(loc::t(status_key)));
-            (
-                loc::t("WidgetSocialInstagram"),
-                (!settings.instagram_account_id.trim().is_empty())
-                    .then(|| settings.instagram_account_id.trim().to_owned()),
-            )
-        };
+        }
         let buttons = if configured {
             vec![
                 (1, loc::t("AiUsageRefresh"), true),
@@ -363,8 +411,8 @@ impl WidgetRuntime {
         blocks.push(FlyoutBlock::ButtonBar(buttons));
         FlyoutSpec {
             atmosphere: None,
-            title,
-            subtitle,
+            title: String::new(),
+            subtitle: None,
             width_dips: 312.0,
             blocks,
         }

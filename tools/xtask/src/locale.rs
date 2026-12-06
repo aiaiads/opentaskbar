@@ -14,7 +14,7 @@ const LANGS: [&str; 14] = [
     "ru-RU", "tr-TR", "uk-UA", "zh-CN",
 ];
 const EXPECTED_REFERENCE_KEYS: usize = 1046;
-const EXPECTED_RUST_KEYS: usize = 2092;
+const EXPECTED_RUST_KEYS: usize = 2093;
 
 const REQUIRED: &[&str] = &[
     "HudNumLockOn",
@@ -151,6 +151,7 @@ const REQUIRED: &[&str] = &[
     "SocialSubscribers",
     "SocialFollowers",
     "SocialStatusConnected",
+    "SocialStatusPublic",
     "SocialStatusConfigure",
     "SocialStatusAuthError",
     "SocialStatusNotFound",

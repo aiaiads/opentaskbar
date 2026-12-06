@@ -228,7 +228,7 @@ impl WidgetRuntime {
                 }
             }
             "social_youtube" => {
-                let init = self.social_youtube_flyout(settings);
+                let init = self.social_youtube_flyout(settings, is_dark);
                 show_live!("social_youtube", init, |ev| match ev {
                     LiveEvent::Click(1) => {
                         telemetry::refresh_youtube(
@@ -236,17 +236,17 @@ impl WidgetRuntime {
                             &settings.youtube_channel_id,
                             true,
                         );
-                        LiveOutcome::Update(self.social_youtube_flyout(settings))
+                        LiveOutcome::Update(self.social_youtube_flyout(settings, is_dark))
                     }
                     LiveEvent::Click(2) => {
                         crate::dock::spawn_settings_for_widget("social_youtube");
                         LiveOutcome::Close
                     }
-                    _ => LiveOutcome::Update(self.social_youtube_flyout(settings)),
+                    _ => LiveOutcome::Update(self.social_youtube_flyout(settings, is_dark)),
                 });
             }
             "social_instagram" => {
-                let init = self.social_instagram_flyout(settings);
+                let init = self.social_instagram_flyout(settings, is_dark);
                 show_live!("social_instagram", init, |ev| match ev {
                     LiveEvent::Click(1) => {
                         telemetry::refresh_instagram(
@@ -254,13 +254,13 @@ impl WidgetRuntime {
                             &settings.instagram_account_id,
                             true,
                         );
-                        LiveOutcome::Update(self.social_instagram_flyout(settings))
+                        LiveOutcome::Update(self.social_instagram_flyout(settings, is_dark))
                     }
                     LiveEvent::Click(2) => {
                         crate::dock::spawn_settings_for_widget("social_instagram");
                         LiveOutcome::Close
                     }
-                    _ => LiveOutcome::Update(self.social_instagram_flyout(settings)),
+                    _ => LiveOutcome::Update(self.social_instagram_flyout(settings, is_dark)),
                 });
             }
             // Exact `ClockWidget.BuildCalendar` (live interactive month/year nav & day selection)

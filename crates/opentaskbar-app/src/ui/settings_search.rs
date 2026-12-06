@@ -466,14 +466,14 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
             "SocialInstagramAccountLabel",
             "WidgetSocialInstagram",
             "",
-            "instagram social business creator account id followers posts",
+            "instagram social username handle public profile business creator account id followers posts",
         ),
         (
             "social_instagram",
             "SocialInstagramTokenLabel",
             "WidgetSocialInstagram",
             "",
-            "instagram social meta graph api access token dpapi",
+            "instagram social meta graph api access token optional dpapi",
         ),
         (
             "stats",

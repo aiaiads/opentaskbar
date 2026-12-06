@@ -283,8 +283,8 @@
     "SettingsPageDisplaysDescription": "Dock ve Dinamik Ada yerleşimini bağlı ekranlarınızda yönetin.",
     "SettingDescSocialYoutubeChannel": "YouTube Data API v3 ile sorgulanan kanal kimliği (UC...) veya @kullanıcı adı.",
     "SettingDescSocialYoutubeApiKey": "Windows DPAPI ile şifreli saklanır; settings.json dosyasına asla yazılmaz.",
-    "SettingDescSocialInstagramAccount": "Meta Graph API v21.0 için sayısal Instagram İşletme veya İçerik Üreticisi hesap kimliği.",
-    "SettingDescSocialInstagramToken": "Windows DPAPI ile şifreli saklanır ve Authorization: Bearer ile gönderilir."
+    "SettingDescSocialInstagramAccount": "Herkese açık bir @kullanıcı adı (jeton gerekmez) veya Meta Graph API v21.0 için sayısal İşletme/İçerik Üreticisi hesap kimliği girin.",
+    "SettingDescSocialInstagramToken": "İsteğe bağlı. Yalnızca sayısal İşletme/İçerik Üreticisi hesap kimliğiyle gerekir; Windows DPAPI ile şifreli saklanır ve Authorization: Bearer ile gönderilir."
   },
   "other": {
     "ReplaceWindowsTaskbar": "Windows görev çubuğunu değiştir",
@@ -1265,7 +1265,7 @@
     "WidgetSocialYouTube": "YouTube",
     "WidgetSocialYouTubeDescription": "Bir YouTube kanalının canlı abone, görüntülenme ve video sayılarını gösterir.",
     "WidgetSocialInstagram": "Instagram",
-    "WidgetSocialInstagramDescription": "Bir Instagram İşletme veya İçerik Üreticisi hesabının canlı takipçi, takip ve gönderi sayılarını gösterir.",
+    "WidgetSocialInstagramDescription": "Herkese açık bir Instagram @kullanıcı adı veya İşletme/İçerik Üreticisi hesabı için canlı takipçi, takip ve gönderi sayılarını gösterir.",
     "SocialSubscribers": "Aboneler",
     "SocialTotalViews": "Toplam görüntülenme",
     "SocialVideos": "Videolar",
@@ -1273,6 +1273,7 @@
     "SocialFollowing": "Takip edilen",
     "SocialPosts": "Gönderiler",
     "SocialStatusConnected": "Bağlı (DPAPI)",
+    "SocialStatusPublic": "Herkese açık profil",
     "SocialStatusConfigure": "Yapılandırılmadı",
     "SocialStatusAuthError": "Kimlik doğrulama başarısız",
     "SocialStatusNotFound": "Kanal veya hesap bulunamadı",
@@ -1282,10 +1283,10 @@
     "SocialYoutubeChannelPlaceholder": "UC... veya @kullanıcı",
     "SocialYoutubeApiKeyLabel": "YouTube Data API v3 Anahtarı",
     "SocialYoutubeApiKeyPlaceholder": "YouTube Data API v3 anahtarını girin",
-    "SocialInstagramAccountLabel": "İşletme / İçerik Üreticisi Hesap Kimliği",
-    "SocialInstagramAccountPlaceholder": "Instagram Hesap Kimliğini girin",
-    "SocialInstagramTokenLabel": "Meta Graph API Erişim Jetonu",
-    "SocialInstagramTokenPlaceholder": "Meta Graph API jetonunu girin"
+    "SocialInstagramAccountLabel": "@kullanıcı adı veya Hesap Kimliği",
+    "SocialInstagramAccountPlaceholder": "@kullanıcı adı veya sayısal Hesap Kimliği",
+    "SocialInstagramTokenLabel": "Meta Graph API Jetonu (isteğe bağlı)",
+    "SocialInstagramTokenPlaceholder": "İsteğe bağlı — yalnızca sayısal Hesap Kimliği için"
   },
   "common": {
     "SearchButtonColor": "Arama simgesi rengi",

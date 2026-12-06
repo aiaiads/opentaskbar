@@ -283,8 +283,8 @@
     "SettingsPageDisplaysDescription": "Beheer de indeling van Dock en Dynamic Island op je verbonden schermen.",
     "SettingDescSocialYoutubeChannel": "Kanaal-ID (UC...) of @handle opgevraagd via de YouTube Data API v3.",
     "SettingDescSocialYoutubeApiKey": "Versleuteld opgeslagen met Windows DPAPI; nooit in settings.json geschreven.",
-    "SettingDescSocialInstagramAccount": "Numerieke Instagram Business- of Creator-account-ID voor Meta Graph API v21.0.",
-    "SettingDescSocialInstagramToken": "Versleuteld opgeslagen met Windows DPAPI en verzonden via Authorization: Bearer."
+    "SettingDescSocialInstagramAccount": "Voer een openbare @gebruikersnaam in (geen token nodig) of een numerieke Business/Creator-account-ID voor Meta Graph API v21.0.",
+    "SettingDescSocialInstagramToken": "Optioneel. Alleen nodig bij een numerieke Business/Creator-account-ID; versleuteld opgeslagen met Windows DPAPI en verzonden via Authorization: Bearer."
   },
   "other": {
     "ReplaceWindowsTaskbar": "De Windows-taakbalk vervangen",
@@ -1265,7 +1265,7 @@
     "WidgetSocialYouTube": "YouTube",
     "WidgetSocialYouTubeDescription": "Actueel aantal abonnees, weergaven en video’s voor een YouTube-kanaal.",
     "WidgetSocialInstagram": "Instagram",
-    "WidgetSocialInstagramDescription": "Actueel aantal volgers, volgend en berichten voor een Instagram Business- of Creator-account.",
+    "WidgetSocialInstagramDescription": "Live aantallen volgers, volgend en berichten voor elke openbare Instagram-@gebruikersnaam of Business/Creator-account.",
     "SocialSubscribers": "Abonnees",
     "SocialTotalViews": "Totaal weergaven",
     "SocialVideos": "Video’s",
@@ -1273,6 +1273,7 @@
     "SocialFollowing": "Volgend",
     "SocialPosts": "Berichten",
     "SocialStatusConnected": "Verbonden (DPAPI)",
+    "SocialStatusPublic": "Openbaar profiel",
     "SocialStatusConfigure": "Niet ingesteld",
     "SocialStatusAuthError": "Authenticatie mislukt",
     "SocialStatusNotFound": "Kanaal of account niet gevonden",
@@ -1282,10 +1283,10 @@
     "SocialYoutubeChannelPlaceholder": "UC... of @handle",
     "SocialYoutubeApiKeyLabel": "YouTube Data API v3-sleutel",
     "SocialYoutubeApiKeyPlaceholder": "Voer YouTube Data API v3-sleutel in",
-    "SocialInstagramAccountLabel": "Business- / Creator-account-ID",
-    "SocialInstagramAccountPlaceholder": "Voer Instagram-account-ID in",
-    "SocialInstagramTokenLabel": "Meta Graph API-toegangstoken",
-    "SocialInstagramTokenPlaceholder": "Voer Meta Graph API-token in"
+    "SocialInstagramAccountLabel": "@gebruikersnaam of account-ID",
+    "SocialInstagramAccountPlaceholder": "@gebruikersnaam of numerieke account-ID",
+    "SocialInstagramTokenLabel": "Meta Graph API-token (optioneel)",
+    "SocialInstagramTokenPlaceholder": "Optioneel — alleen voor numerieke account-ID"
   },
   "common": {
     "SearchButtonColor": "Kleur van het zoekpictogram",

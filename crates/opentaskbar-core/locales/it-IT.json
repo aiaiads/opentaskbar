@@ -283,8 +283,8 @@
     "SettingsPageDisplaysDescription": "Organizza Dock e Dynamic Island sui monitor collegati.",
     "SettingDescSocialYoutubeChannel": "ID canale (UC...) o @handle interrogato tramite YouTube Data API v3.",
     "SettingDescSocialYoutubeApiKey": "Archiviata cifrata con Windows DPAPI; mai salvata in settings.json.",
-    "SettingDescSocialInstagramAccount": "ID numerico dell’account Instagram Business o Creator per Meta Graph API v21.0.",
-    "SettingDescSocialInstagramToken": "Archiviato cifrato con Windows DPAPI e inviato tramite Authorization: Bearer."
+    "SettingDescSocialInstagramAccount": "Inserisci un @nomeutente pubblico (senza token) o un ID numerico di account Business/Creator per Meta Graph API v21.0.",
+    "SettingDescSocialInstagramToken": "Facoltativo. Necessario solo con un ID numerico di account Business/Creator; salvato crittografato con Windows DPAPI e inviato tramite Authorization: Bearer."
   },
   "other": {
     "ReplaceWindowsTaskbar": "Sostituisci la barra delle applicazioni di Windows",
@@ -1265,7 +1265,7 @@
     "WidgetSocialYouTube": "YouTube",
     "WidgetSocialYouTubeDescription": "Iscritti, visualizzazioni e video totali in tempo reale per un canale YouTube.",
     "WidgetSocialInstagram": "Instagram",
-    "WidgetSocialInstagramDescription": "Follower, profili seguiti e post totali in tempo reale per un account Instagram Business o Creator.",
+    "WidgetSocialInstagramDescription": "Conteggio live di follower, profili seguiti e post per un @nomeutente Instagram pubblico o un account Business/Creator.",
     "SocialSubscribers": "Iscritti",
     "SocialTotalViews": "Visualizzazioni totali",
     "SocialVideos": "Video",
@@ -1273,6 +1273,7 @@
     "SocialFollowing": "Seguiti",
     "SocialPosts": "Post",
     "SocialStatusConnected": "Connesso (DPAPI)",
+    "SocialStatusPublic": "Profilo pubblico",
     "SocialStatusConfigure": "Non configurato",
     "SocialStatusAuthError": "Autenticazione non riuscita",
     "SocialStatusNotFound": "Canale o account non trovato",
@@ -1282,10 +1283,10 @@
     "SocialYoutubeChannelPlaceholder": "UC... oppure @handle",
     "SocialYoutubeApiKeyLabel": "Chiave YouTube Data API v3",
     "SocialYoutubeApiKeyPlaceholder": "Inserisci la chiave YouTube Data API v3",
-    "SocialInstagramAccountLabel": "ID account Business / Creator",
-    "SocialInstagramAccountPlaceholder": "Inserisci l’ID account Instagram",
-    "SocialInstagramTokenLabel": "Token di accesso Meta Graph API",
-    "SocialInstagramTokenPlaceholder": "Inserisci il token Meta Graph API"
+    "SocialInstagramAccountLabel": "@nomeutente o ID account",
+    "SocialInstagramAccountPlaceholder": "@nomeutente o ID numerico account",
+    "SocialInstagramTokenLabel": "Token Meta Graph API (facoltativo)",
+    "SocialInstagramTokenPlaceholder": "Facoltativo — solo per ID account numerico"
   },
   "common": {
     "SearchButtonColor": "Colore dell’icona di ricerca",

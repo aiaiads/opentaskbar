@@ -283,8 +283,8 @@
     "SettingsPageDisplaysDescription": "接続されたモニター全体で Dock と Dynamic Island の配置を管理します。",
     "SettingDescSocialYoutubeChannel": "YouTube Data API v3 で照会するチャンネル ID（UC...）または @ハンドル。",
     "SettingDescSocialYoutubeApiKey": "Windows DPAPI で暗号化して保存され、settings.json には書き込まれません。",
-    "SettingDescSocialInstagramAccount": "Meta Graph API v21.0 用の数値 Instagram ビジネス／クリエイターアカウント ID。",
-    "SettingDescSocialInstagramToken": "Windows DPAPI で暗号化して保存され、Authorization: Bearer で送信されます。"
+    "SettingDescSocialInstagramAccount": "公開 @ユーザー名（トークン不要）、または Meta Graph API v21.0 用の数値のビジネス／クリエイターアカウント ID を入力します。",
+    "SettingDescSocialInstagramToken": "任意。数値のビジネス／クリエイターアカウント ID を使う場合のみ必要です。Windows DPAPI で暗号化保存され、Authorization: Bearer で送信されます。"
   },
   "other": {
     "ReplaceWindowsTaskbar": "Windows タスクバーを置き換える",
@@ -1265,7 +1265,7 @@
     "WidgetSocialYouTube": "YouTube",
     "WidgetSocialYouTubeDescription": "YouTube チャンネルの登録者数、総再生回数、動画本数を表示します。",
     "WidgetSocialInstagram": "Instagram",
-    "WidgetSocialInstagramDescription": "Instagram ビジネス／クリエイターアカウントのフォロワー数、フォロー中、投稿数を表示します。",
+    "WidgetSocialInstagramDescription": "公開 Instagram @ユーザー名またはビジネス／クリエイターアカウントのフォロワー数・フォロー中・投稿数をリアルタイム表示します。",
     "SocialSubscribers": "登録者数",
     "SocialTotalViews": "総再生回数",
     "SocialVideos": "動画",
@@ -1273,6 +1273,7 @@
     "SocialFollowing": "フォロー中",
     "SocialPosts": "投稿",
     "SocialStatusConnected": "接続済み (DPAPI)",
+    "SocialStatusPublic": "公開プロフィール",
     "SocialStatusConfigure": "未設定",
     "SocialStatusAuthError": "認証に失敗しました",
     "SocialStatusNotFound": "チャンネルまたはアカウントが見つかりません",
@@ -1282,10 +1283,10 @@
     "SocialYoutubeChannelPlaceholder": "UC... または @handle",
     "SocialYoutubeApiKeyLabel": "YouTube Data API v3 キー",
     "SocialYoutubeApiKeyPlaceholder": "YouTube Data API v3 キーを入力",
-    "SocialInstagramAccountLabel": "ビジネス／クリエイターアカウント ID",
-    "SocialInstagramAccountPlaceholder": "Instagram アカウント ID を入力",
-    "SocialInstagramTokenLabel": "Meta Graph API アクセストークン",
-    "SocialInstagramTokenPlaceholder": "Meta Graph API トークンを入力"
+    "SocialInstagramAccountLabel": "@ユーザー名 または アカウント ID",
+    "SocialInstagramAccountPlaceholder": "@ユーザー名 または 数値のアカウント ID",
+    "SocialInstagramTokenLabel": "Meta Graph API トークン（任意）",
+    "SocialInstagramTokenPlaceholder": "任意 — 数値のアカウント ID 使用時のみ"
   },
   "common": {
     "SearchButtonColor": "検索アイコンの色",

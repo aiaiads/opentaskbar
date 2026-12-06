@@ -283,8 +283,8 @@
     "SettingsPageDisplaysDescription": "연결된 모니터에서 Dock과 Dynamic Island의 배치를 관리합니다.",
     "SettingDescSocialYoutubeChannel": "YouTube Data API v3로 조회할 채널 ID(UC...) 또는 @핸들입니다.",
     "SettingDescSocialYoutubeApiKey": "Windows DPAPI로 암호화해 저장하며 settings.json에는 기록하지 않습니다.",
-    "SettingDescSocialInstagramAccount": "Meta Graph API v21.0용 숫자 Instagram 비즈니스 또는 크리에이터 계정 ID입니다.",
-    "SettingDescSocialInstagramToken": "Windows DPAPI로 암호화해 저장하며 Authorization: Bearer로 전송합니다."
+    "SettingDescSocialInstagramAccount": "공개 @사용자 이름(토큰 불필요) 또는 Meta Graph API v21.0용 숫자 비즈니스/크리에이터 계정 ID를 입력하세요.",
+    "SettingDescSocialInstagramToken": "선택 사항입니다. 숫자 비즈니스/크리에이터 계정 ID를 사용할 때만 필요하며, Windows DPAPI로 암호화 저장되고 Authorization: Bearer로 전송됩니다."
   },
   "other": {
     "ReplaceWindowsTaskbar": "Windows 작업 표시줄 바꾸기",
@@ -1265,7 +1265,7 @@
     "WidgetSocialYouTube": "YouTube",
     "WidgetSocialYouTubeDescription": "YouTube 채널의 구독자 수, 누적 조회수, 동영상 수를 실시간으로 표시합니다.",
     "WidgetSocialInstagram": "Instagram",
-    "WidgetSocialInstagramDescription": "Instagram 비즈니스 또는 크리에이터 계정의 팔로워, 팔로잉, 게시물 수를 표시합니다.",
+    "WidgetSocialInstagramDescription": "공개 Instagram @사용자 이름 또는 비즈니스/크리에이터 계정의 실시간 팔로워, 팔로잉 및 게시물 수를 표시합니다.",
     "SocialSubscribers": "구독자",
     "SocialTotalViews": "총 조회수",
     "SocialVideos": "동영상",
@@ -1273,6 +1273,7 @@
     "SocialFollowing": "팔로잉",
     "SocialPosts": "게시물",
     "SocialStatusConnected": "연결됨 (DPAPI)",
+    "SocialStatusPublic": "공개 프로필",
     "SocialStatusConfigure": "설정되지 않음",
     "SocialStatusAuthError": "인증 실패",
     "SocialStatusNotFound": "채널 또는 계정을 찾을 수 없음",
@@ -1282,10 +1283,10 @@
     "SocialYoutubeChannelPlaceholder": "UC... 또는 @handle",
     "SocialYoutubeApiKeyLabel": "YouTube Data API v3 키",
     "SocialYoutubeApiKeyPlaceholder": "YouTube Data API v3 키 입력",
-    "SocialInstagramAccountLabel": "비즈니스 / 크리에이터 계정 ID",
-    "SocialInstagramAccountPlaceholder": "Instagram 계정 ID 입력",
-    "SocialInstagramTokenLabel": "Meta Graph API 액세스 토큰",
-    "SocialInstagramTokenPlaceholder": "Meta Graph API 토큰 입력"
+    "SocialInstagramAccountLabel": "@사용자 이름 또는 계정 ID",
+    "SocialInstagramAccountPlaceholder": "@사용자 이름 또는 숫자 계정 ID",
+    "SocialInstagramTokenLabel": "Meta Graph API 토큰 (선택)",
+    "SocialInstagramTokenPlaceholder": "선택 사항 — 숫자 계정 ID 전용"
   },
   "common": {
     "SearchButtonColor": "검색 아이콘 색",

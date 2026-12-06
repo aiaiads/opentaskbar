@@ -314,3 +314,254 @@ fn secret_keys_match_dpapi_contract() {
     );
     assert_eq!(social_secret_key("unknown"), None);
 }
+
+#[test]
+fn instagram_handle_normalization_strips_at_and_rejects_invalid_chars() {
+    assert_eq!(
+        normalize_instagram_handle("@kspinfps"),
+        Some("kspinfps".to_owned())
+    );
+    assert_eq!(
+        normalize_instagram_handle("kspinfps"),
+        Some("kspinfps".to_owned())
+    );
+    assert_eq!(
+        normalize_instagram_handle("  @OpenTaskbar.App_01  "),
+        Some("opentaskbar.app_01".to_owned())
+    );
+    let max_len = "a".repeat(30);
+    assert_eq!(normalize_instagram_handle(&max_len), Some(max_len));
+
+    // Reject empty, bare `@`, double `@`, over-30 chars, path traversal, and invalid chars.
+    assert_eq!(normalize_instagram_handle(""), None);
+    assert_eq!(normalize_instagram_handle("   "), None);
+    assert_eq!(normalize_instagram_handle("@"), None);
+    assert_eq!(normalize_instagram_handle("@@kspinfps"), None);
+    assert_eq!(normalize_instagram_handle(&"a".repeat(31)), None);
+    assert_eq!(normalize_instagram_handle("bad handle"), None);
+    assert_eq!(normalize_instagram_handle("user/posts"), None);
+    assert_eq!(normalize_instagram_handle("user?tab=1"), None);
+    assert_eq!(normalize_instagram_handle("a..b"), None);
+    assert_eq!(normalize_instagram_handle("user!name"), None);
+    assert_eq!(normalize_instagram_handle("@ünicöde"), None);
+}
+
+#[test]
+fn instagram_mode_selection_prefers_graph_api_only_for_numeric_id_with_token() {
+    // Numeric Business/Creator Account ID + token -> Graph API mode.
+    assert_eq!(
+        resolve_instagram_fetch_mode("17841400008460056", true),
+        Some(InstagramFetchMode::GraphApi {
+            account_id: "17841400008460056".to_owned(),
+        })
+    );
+    // Numeric Account ID without token -> not configured (needs token).
+    assert_eq!(
+        resolve_instagram_fetch_mode("17841400008460056", false),
+        None
+    );
+    // Username without token -> Public mode.
+    assert_eq!(
+        resolve_instagram_fetch_mode("kspinfps", false),
+        Some(InstagramFetchMode::PublicProfile {
+            username: "kspinfps".to_owned(),
+        })
+    );
+    assert_eq!(
+        resolve_instagram_fetch_mode("@kspinfps", false),
+        Some(InstagramFetchMode::PublicProfile {
+            username: "kspinfps".to_owned(),
+        })
+    );
+    // Username even when a token is stored -> Public mode.
+    assert_eq!(
+        resolve_instagram_fetch_mode("@kspinfps", true),
+        Some(InstagramFetchMode::PublicProfile {
+            username: "kspinfps".to_owned(),
+        })
+    );
+    assert_eq!(
+        resolve_instagram_fetch_mode("creator.name", true),
+        Some(InstagramFetchMode::PublicProfile {
+            username: "creator.name".to_owned(),
+        })
+    );
+    // Explicit `@` prefix forces public username lookup even for digits.
+    assert_eq!(
+        resolve_instagram_fetch_mode("@12345", false),
+        Some(InstagramFetchMode::PublicProfile {
+            username: "12345".to_owned(),
+        })
+    );
+    // Blank or invalid targets return None regardless of token.
+    assert_eq!(resolve_instagram_fetch_mode("", true), None);
+    assert_eq!(resolve_instagram_fetch_mode("bad handle!", true), None);
+    assert_eq!(resolve_instagram_fetch_mode("bad handle!", false), None);
+
+    // Public path builders normalize handles cleanly.
+    assert_eq!(
+        build_instagram_web_profile_path("@kspinfps").as_deref(),
+        Some("/api/v1/users/web_profile_info/?username=kspinfps")
+    );
+    assert_eq!(
+        build_instagram_public_page_path("@kspinfps").as_deref(),
+        Some("/kspinfps/")
+    );
+}
+
+#[test]
+fn instagram_web_profile_info_json_parser_extracts_stats_and_handles_errors() {
+    let fixture = r#"{
+        "data": {
+            "user": {
+                "username": "kspinfps",
+                "edge_followed_by": { "count": 12345 },
+                "edge_follow": { "count": 450 },
+                "edge_owner_to_timeline_media": { "count": 89 }
+            }
+        },
+        "status": "ok"
+    }"#;
+    let parsed =
+        parse_instagram_web_profile_response(fixture).expect("valid web_profile_info fixture");
+    assert_eq!(parsed.username, "kspinfps");
+    assert_eq!(parsed.followers_count, 12_345);
+    assert_eq!(parsed.follows_count, 450);
+    assert_eq!(parsed.media_count, 89);
+
+    // Null user indicates account does not exist.
+    assert_eq!(
+        parse_instagram_web_profile_response(r#"{"data":{"user":null},"status":"ok"}"#),
+        Err(SocialError::NotFound)
+    );
+
+    // Rate-limit failure message maps to RateLimited.
+    assert_eq!(
+        parse_instagram_web_profile_response(
+            r#"{"message":"Please wait a few minutes before you try again.","require_login":true,"status":"fail"}"#
+        ),
+        Err(SocialError::RateLimited {
+            retry_after_secs: None
+        })
+    );
+
+    // Unexpected HTML returns InvalidResponse (so the caller falls back cleanly).
+    assert_eq!(
+        parse_instagram_web_profile_response("<!DOCTYPE html><html><body>Login</body></html>"),
+        Err(SocialError::InvalidResponse)
+    );
+}
+
+#[test]
+fn instagram_og_description_fallback_parser_handles_compact_and_grouped_counts() {
+    let compact_k = parse_instagram_og_description_content(
+        "12.3K Followers, 450 Following, 89 Posts - See Instagram photos and videos from Kspin (@kspinfps)",
+        "fallback_user",
+    )
+    .expect("12.3K og:description");
+    assert_eq!(compact_k.username, "kspinfps");
+    assert_eq!(compact_k.followers_count, 12_300);
+    assert_eq!(compact_k.follows_count, 450);
+    assert_eq!(compact_k.media_count, 89);
+
+    let grouped = parse_instagram_og_description_content(
+        "1,234 Followers, 56 Following, 7 Posts",
+        "@demo_user",
+    )
+    .expect("comma-grouped og:description");
+    assert_eq!(grouped.username, "demo_user");
+    assert_eq!(grouped.followers_count, 1_234);
+    assert_eq!(grouped.follows_count, 56);
+    assert_eq!(grouped.media_count, 7);
+
+    let compact_m = parse_instagram_og_description_content(
+        "2.5M Followers, 10 Following, 120 Posts - Official account",
+        "big_creator",
+    )
+    .expect("2.5M og:description");
+    assert_eq!(compact_m.username, "big_creator");
+    assert_eq!(compact_m.followers_count, 2_500_000);
+    assert_eq!(compact_m.follows_count, 10);
+    assert_eq!(compact_m.media_count, 120);
+
+    // Full HTML extraction supports swapped attribute order and single quotes.
+    let html = r#"<!DOCTYPE html><html><head>
+        <meta content="12.3K Followers, 450 Following, 89 Posts - See Instagram photos &amp; videos from Kspin (@kspinfps)" property="og:description" />
+    </head><body></body></html>"#;
+    let from_html = parse_instagram_html_og_description(html, "kspinfps").expect("html meta tag");
+    assert_eq!(from_html.username, "kspinfps");
+    assert_eq!(from_html.followers_count, 12_300);
+    assert_eq!(from_html.follows_count, 450);
+    assert_eq!(from_html.media_count, 89);
+
+    // Login wall HTML without follower counts returns InvalidResponse.
+    let login_wall = r#"<html><head><meta property="og:description" content="Create an account or log in to Instagram." /></head></html>"#;
+    assert_eq!(
+        parse_instagram_html_og_description(login_wall, "kspinfps"),
+        Err(SocialError::InvalidResponse)
+    );
+}
+
+#[test]
+fn instagram_public_fetch_falls_back_once_and_returns_rate_limited_on_double_throttle() {
+    // Primary 429 -> single HTML fallback succeeds.
+    let mut fallback_calls = 0usize;
+    let recovered = fetch_instagram_public_stats_with(
+        "@kspinfps",
+        |_api| Some((429, String::new(), Some(300))),
+        |page| {
+            fallback_calls += 1;
+            assert_eq!(page, "/kspinfps/");
+            Some((
+                200,
+                r#"<meta property="og:description" content="1,234 Followers, 56 Following, 7 Posts" />"#
+                    .to_owned(),
+                None,
+            ))
+        },
+    )
+    .expect("fallback recovery");
+    assert_eq!(fallback_calls, 1);
+    assert_eq!(recovered.username, "kspinfps");
+    assert_eq!(recovered.followers_count, 1_234);
+
+    // Primary 429 + fallback 429 -> RateLimited with conservative backoff.
+    let both_limited = fetch_instagram_public_stats_with(
+        "kspinfps",
+        |_api| Some((429, String::new(), Some(240))),
+        |_page| Some((429, String::new(), Some(600))),
+    );
+    assert_eq!(
+        both_limited,
+        Err(SocialError::RateLimited {
+            retry_after_secs: Some(600)
+        })
+    );
+
+    // Primary 200 valid JSON -> fallback is never called.
+    let mut called_fallback = false;
+    let primary_ok = fetch_instagram_public_stats_with(
+        "kspinfps",
+        |_api| {
+            Some((
+                200,
+                r#"{"data":{"user":{"username":"kspinfps","edge_followed_by":{"count":500},"edge_follow":{"count":10},"edge_owner_to_timeline_media":{"count":5}}},"status":"ok"}"#.to_owned(),
+                None,
+            ))
+        },
+        |_page| {
+            called_fallback = true;
+            None
+        },
+    )
+    .expect("primary JSON ok");
+    assert!(!called_fallback);
+    assert_eq!(primary_ok.followers_count, 500);
+
+    // Username without token immediately passes refresh guard.
+    let mut slot = SocialWidgetSnapshot::<InstagramStats>::default();
+    let t0 = Instant::now();
+    let configured = resolve_instagram_fetch_mode("@kspinfps", false).is_some();
+    assert!(configured);
+    assert!(prepare_refresh(&mut slot, "@kspinfps", configured, false, t0).is_some());
+}

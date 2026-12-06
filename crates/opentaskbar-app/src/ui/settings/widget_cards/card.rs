@@ -243,11 +243,17 @@ impl SettingsView {
                 let has_token = widgets::telemetry::has_dpapi_secret(
                     widgets::telemetry::SOCIAL_INSTAGRAM_SECRET_KEY,
                 );
-                Some(if !account.is_empty() && has_token {
-                    loc::t("SocialStatusConnected")
-                } else {
-                    loc::t("SocialStatusConfigure")
-                })
+                Some(
+                    match widgets::telemetry::resolve_instagram_fetch_mode(account, has_token) {
+                        Some(widgets::telemetry::InstagramFetchMode::GraphApi { .. }) => {
+                            loc::t("SocialStatusConnected")
+                        }
+                        Some(widgets::telemetry::InstagramFetchMode::PublicProfile { username }) => {
+                            format!("@{username}")
+                        }
+                        None => loc::t("SocialStatusConfigure"),
+                    },
+                )
             }
             _ => None,
         }
