@@ -291,6 +291,8 @@ pub struct WidgetRuntime {
     pub(crate) shutdown_timer: super::shutdown_timer::ShutdownTimer,
     /// Sticky Notes, read once the widget is enabled.
     pub(crate) sticky_notes: super::sticky_notes::NoteService,
+    /// Per-application traffic from the optional elevated network monitor.
+    pub(crate) net_monitor: NetMonitorClient,
     /// Shared hover intent coordinator (WS-D calls the pub API from its mouse handlers).
     pub hover: WidgetHoverCoordinator,
     pub(crate) night_light_on: bool,
@@ -452,6 +454,7 @@ impl WidgetRuntime {
             system_info_loading: Arc::new(AtomicBool::new(false)),
             shutdown_timer: super::shutdown_timer::ShutdownTimer::default(),
             sticky_notes: super::sticky_notes::NoteService::default(),
+            net_monitor: NetMonitorClient::default(),
             hover: WidgetHoverCoordinator::new(),
             night_light_on: telemetry::read_night_light().unwrap_or(false),
             wifi_on: false,

@@ -163,6 +163,7 @@ mod git_status;
 mod github_activity;
 mod island;
 mod model;
+mod net_monitor_client;
 mod runtime;
 mod stock_market;
 
@@ -176,6 +177,7 @@ pub use self::git_status::*;
 pub use self::github_activity::*;
 pub use self::island::*;
 pub use self::model::*;
+pub use self::net_monitor_client::*;
 pub use self::runtime::*;
 pub use self::stock_market::*;
 pub use self::widget_screenshot::on_click_screenshot;

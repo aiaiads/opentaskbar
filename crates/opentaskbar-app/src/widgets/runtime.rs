@@ -776,6 +776,7 @@ impl WidgetRuntime {
             // Disabling NetSpeed must stop a running six-stream test instead of downloading a
             // measurement window for a chip nobody can see.
             self.speedtest.cancel();
+            self.net_monitor.release();
         }
         if released & REL_STORAGE != 0 {
             set_chip_storage_ratios(HashMap::new());
@@ -1181,6 +1182,10 @@ impl WidgetRuntime {
         if settings.is_widget_enabled("netspeed") {
             self.sample_net_speed();
             self.speedtest.poll();
+            self.net_monitor.sync(
+                now,
+                setting_bool(settings, NET_SPEED_PER_APP_SETTING, false),
+            );
         }
         if settings.is_widget_enabled("weather") {
             if !self

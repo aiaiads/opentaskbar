@@ -78,6 +78,7 @@ use opentaskbar_platform::http::parse_retry_after as parse_retry_after_header;
 mod ai;
 mod ai_key_format;
 mod analytics;
+mod app_traffic;
 mod audio;
 mod bluetooth;
 mod crypto;
@@ -103,6 +104,7 @@ mod worldclock;
 pub use self::ai::*;
 pub use self::ai_key_format::*;
 pub use self::analytics::*;
+pub use self::app_traffic::*;
 pub use self::audio::*;
 pub use self::bluetooth::*;
 pub use self::crypto::*;
@@ -159,3 +161,6 @@ mod analytics_tests;
 #[cfg(test)]
 #[path = "../tests/unit/worldclock_notes_tests.rs"]
 mod worldclock_notes_tests;
+#[cfg(test)]
+#[path = "../tests/unit/telemetry_app_traffic_tests.rs"]
+mod app_traffic_tests;

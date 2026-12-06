@@ -4,6 +4,7 @@ use crate::dock::dynamic_island::{
     AudioMood, BluetoothMood, BrightnessMood, CountdownMood, DayArcPhase, NetworkMood, SkyTime,
     SurfaceAtmosphere, ThermalLoad, TimerMood,
 };
+use crate::widgets::telemetry::TrafficWindow;
 use crate::widgets::*;
 
 /// Stats flyout click id of the system info toggle.
@@ -1732,9 +1733,16 @@ impl WidgetRuntime {
 /// NetSpeed flyout click id of the Windows network settings button; the speed
 /// test owns 1, 2, 4 and 6.
 pub(crate) const NETWORK_SETTINGS_ID: u32 = 5;
+/// NetSpeed flyout click ids of the per-application section.
+pub(crate) const NET_APPS_NOW_ID: u32 = 20;
+pub(crate) const NET_APPS_LAST_HOUR_ID: u32 = 21;
+pub(crate) const NET_APPS_ENABLE_ID: u32 = 22;
+/// Applications listed in the NetSpeed flyout.
+const NET_APPS_LIMIT: usize = 5;
 
 impl WidgetRuntime {
-    /// The NetSpeed flyout: live throughput and session totals, then the speed test.
+    /// The NetSpeed flyout: live throughput and session totals, the
+    /// per-application list when its setting is on, then the speed test.
     pub(crate) fn netspeed_flyout(
         &self,
         settings: &DockSettings,
@@ -1762,6 +1770,10 @@ impl WidgetRuntime {
             )));
         }
         blocks.push(FlyoutBlock::Separator);
+        if setting_bool(settings, NET_SPEED_PER_APP_SETTING, false) {
+            blocks.append(&mut self.net_apps_blocks(is_dark));
+            blocks.push(FlyoutBlock::Separator);
+        }
         let choice = speedtest::SpeedTestChoice::from_setting(
             setting_value(settings, NET_SPEED_TEST_SERVER_SETTING).as_ref(),
         );
@@ -1800,5 +1812,147 @@ impl WidgetRuntime {
             width_dips: 340.0,
             blocks,
         }
+    }
+
+    /// Per-application section of the NetSpeed flyout (shown while its widget
+    /// setting is on): the busiest apps while the network monitor runs,
+    /// otherwise what it is doing or a way to retry the setup.
+    pub(crate) fn net_apps_blocks(&self, is_dark: bool) -> Vec<FlyoutBlock> {
+        let pal = design::palette(is_dark);
+        let monitor = &self.net_monitor;
+        let status = monitor.status();
+        let rows = monitor.rows(NET_APPS_LIMIT);
+        let (status_label, status_color) = match status {
+            NetMonitorStatus::Running => (
+                loc::t_fmt("NetworkAppsActive", &[&rows.len().to_string()]),
+                pal.success,
+            ),
+            NetMonitorStatus::Idle
+            | NetMonitorStatus::Checking
+            | NetMonitorStatus::Starting
+            | NetMonitorStatus::Configuring(_) => {
+                (loc::t("NetworkAppsStarting"), pal.text_secondary)
+            }
+            NetMonitorStatus::NotInstalled => (loc::t("WidgetDetailOff"), pal.text_secondary),
+            NetMonitorStatus::NeedsUpdate => (loc::t("NetworkAppsNeedsUpdate"), pal.warning),
+            NetMonitorStatus::Failed => (loc::t("NetworkAppsFailed"), pal.danger),
+        };
+        let mut blocks = vec![FlyoutBlock::StatusHeader {
+            title: loc::t("NetworkAppsTitle"),
+            status_label,
+            status_color,
+            action_id: None,
+            action_label: None,
+        }];
+        match status {
+            NetMonitorStatus::Running => {
+                let window = monitor.window();
+                blocks.push(FlyoutBlock::ButtonBar(vec![
+                    (
+                        NET_APPS_NOW_ID,
+                        loc::t("NetworkAppsNow"),
+                        window == TrafficWindow::Now,
+                    ),
+                    (
+                        NET_APPS_LAST_HOUR_ID,
+                        loc::t("NetworkAppsLastHour"),
+                        window == TrafficWindow::LastHour,
+                    ),
+                ]));
+                // The list always takes NET_APPS_LIMIT rows, so apps coming and
+                // going every second do not move the speed test below it.
+                let blank_rows = NET_APPS_LIMIT - rows.len().max(1);
+                if rows.is_empty() {
+                    blocks.push(FlyoutBlock::GlyphStatRow {
+                        glyph: 0xE7FC,
+                        glyph_color: pal.text_secondary,
+                        icon: None,
+                        label: loc::t(match window {
+                            TrafficWindow::Now => "NetworkAppsIdleNow",
+                            TrafficWindow::LastHour => "NetworkAppsIdleHour",
+                        }),
+                        detail: None,
+                        value: String::new(),
+                    });
+                }
+                for row in rows {
+                    let (received, sent) = match window {
+                        TrafficWindow::Now => (
+                            telemetry::format_speed(row.received.round() as u64),
+                            telemetry::format_speed(row.sent.round() as u64),
+                        ),
+                        TrafficWindow::LastHour => (
+                            telemetry::format_bytes(row.received.round() as u64),
+                            telemetry::format_bytes(row.sent.round() as u64),
+                        ),
+                    };
+                    blocks.push(FlyoutBlock::GlyphStatRow {
+                        glyph: 0xE7FC,
+                        glyph_color: pal.accent,
+                        icon: row
+                            .exe_path
+                            .as_deref()
+                            .and_then(crate::platform::icon_cache::process_flyout_icon),
+                        label: row.name,
+                        detail: None,
+                        value: loc::t_fmt("NetworkAppTraffic", &[&received, &sent]),
+                    });
+                }
+                if blank_rows > 0 {
+                    blocks.push(FlyoutBlock::BlankRows(blank_rows));
+                }
+            }
+            NetMonitorStatus::NotInstalled | NetMonitorStatus::Failed => {
+                blocks.push(FlyoutBlock::GlyphActionRow {
+                    id: NET_APPS_ENABLE_ID,
+                    glyph: 0xE774,
+                    glyph_color: pal.accent,
+                    title: loc::t("NetworkAppsEnable"),
+                    subtitle: Some(loc::t("NetworkAppsAdminOnce")),
+                    badge: None,
+                });
+            }
+            NetMonitorStatus::NeedsUpdate => {
+                blocks.push(FlyoutBlock::GlyphActionRow {
+                    id: NET_APPS_ENABLE_ID,
+                    glyph: 0xE777,
+                    glyph_color: pal.warning,
+                    title: loc::t("NetworkAppsUpdate"),
+                    subtitle: Some(loc::t("NetworkAppsAdminOnce")),
+                    badge: None,
+                });
+            }
+            _ => {}
+        }
+        blocks
+    }
+}
+
+/// CPU temperature at which its bar turns amber, then red. Desktop processors
+/// run up to about 95 °C by design, so the warning starts well below that.
+const CPU_TEMPERATURE_WARNING_C: u32 = 80;
+const CPU_TEMPERATURE_CRITICAL_C: u32 = 90;
+
+fn cpu_temperature_tone(celsius: u32) -> BarTone {
+    if celsius >= CPU_TEMPERATURE_CRITICAL_C {
+        BarTone::Usage
+    } else if celsius >= CPU_TEMPERATURE_WARNING_C {
+        BarTone::Accent
+    } else {
+        BarTone::Level
+    }
+}
+
+#[cfg(test)]
+mod cpu_temperature_tests {
+    use super::*;
+
+    #[test]
+    fn the_cpu_temperature_bar_warns_at_80_and_alarms_at_90() {
+        assert_eq!(cpu_temperature_tone(45), BarTone::Level);
+        assert_eq!(cpu_temperature_tone(79), BarTone::Level);
+        assert_eq!(cpu_temperature_tone(80), BarTone::Accent);
+        assert_eq!(cpu_temperature_tone(89), BarTone::Accent);
+        assert_eq!(cpu_temperature_tone(90), BarTone::Usage);
     }
 }
