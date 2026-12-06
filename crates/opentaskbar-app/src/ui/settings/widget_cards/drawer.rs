@@ -7,7 +7,7 @@ use crate::ui::components::setting_row;
 use crate::ui::settings::*;
 
 impl SettingsView {
-    /// Shared Dynamic Island placement dropdown used by both widget drawers and the Displays page.
+    /// Widget placement control used by the central Widgets page.
     pub(crate) fn render_widget_placement_dropdown(
         &self,
         id: String,
@@ -21,14 +21,15 @@ impl SettingsView {
             .iter()
             .find(|(k, _)| dynamic_island::same_widget_id(k, wid))
             .map(|(_, v)| v.clone());
-        let choices =
+        let mut choices =
             widget_placement_choices(&self.display_monitors, &self.display_friendly_names);
+        preserve_unavailable_widget_placement(&mut choices, current_placement.as_deref());
         let place_opts: Vec<DropdownOption> = choices
             .into_iter()
             .map(|(target, label)| {
                 let selected = match (&current_placement, &target) {
                     (None, None) => true,
-                    (Some(cur), Some(tgt)) => cur.eq_ignore_ascii_case(tgt),
+                    (Some(cur), Some(tgt)) => widget_placement_matches(cur, tgt),
                     _ => false,
                 };
                 let entity = cx.entity().downgrade();
@@ -106,17 +107,6 @@ impl SettingsView {
             )
             .into_any_element()
         });
-
-        rows.push(
-            setting_row_desc(
-                t,
-                Some("\u{E8A1}"),
-                loc::t("DynamicIslandWidgetLocation"),
-                loc::t("SettingDescDynamicIslandWidgetLocation"),
-                self.render_widget_placement_dropdown(format!("w-di-place-{wid}"), wid, t, cx),
-            )
-            .into_any_element(),
-        );
 
         rows
     }

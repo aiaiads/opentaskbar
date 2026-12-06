@@ -1204,86 +1204,6 @@ impl SettingsView {
                 .into_any_element(),
             );
 
-            // Shared Dynamic Island widget placement list (reuses drawer dropdown builder).
-            let active_widgets = widgets::active_widgets(&self.settings);
-            if !active_widgets.is_empty() {
-                let mut widget_rows = div()
-                    .w_full()
-                    .px(px(ROW_INSET))
-                    .py(px(12.0))
-                    .flex()
-                    .flex_col()
-                    .gap(px(10.0))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(2.0))
-                            .child(
-                                div()
-                                    .text_size(px(fonts::scaled_size(13.0)))
-                                    .font_weight(gpui::FontWeight::MEDIUM)
-                                    .text_color(rgba(t.text_primary))
-                                    .child(loc::t("DisplayIslandWidgets")),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(fonts::scaled_size(11.5)))
-                                    .text_color(rgba(t.text_secondary))
-                                    .child(loc::t("DisplayIslandWidgetsDesc")),
-                            ),
-                    );
-
-                for widget in active_widgets {
-                    let wid = widget.id;
-                    widget_rows = widget_rows.child(
-                        div()
-                            .w_full()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(12.0))
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(8.0))
-                                    .min_w_0()
-                                    .child(icon_glyph(widget_glyph(wid), 14.0, t.text_secondary))
-                                    .child(
-                                        div()
-                                            .text_size(px(fonts::scaled_size(12.5)))
-                                            .text_color(rgba(t.text_primary))
-                                            .truncate()
-                                            .child(widgets::widget_name(wid)),
-                                    ),
-                            )
-                            .child(self.render_widget_placement_dropdown(
-                                format!("display-widget-place-{wid}"),
-                                wid,
-                                t,
-                                cx,
-                            )),
-                    );
-                }
-
-                selected_rows.push(
-                    disabled_hint(
-                        SharedString::from("hint-displays-3"),
-                        t,
-                        di_disabled,
-                        loc::t_fmt(
-                            "DisabledReasonEnableAbove",
-                            &[&loc::t("DynamicIslandEnable")],
-                        ),
-                        widget_rows,
-                        self.disabled_hint_state(),
-                        cx,
-                    )
-                    .into_any_element(),
-                );
-            }
-
             cards.push(
                 section_card(t, loc::t("DisplaySelectedHeading"), selected_rows).into_any_element(),
             );
@@ -1319,7 +1239,7 @@ impl SettingsView {
                 loc::t("DisplayDockBehaviorHeading"),
                 vec![
                     disabled_hint(
-                        SharedString::from("hint-displays-4"),
+                        SharedString::from("hint-displays-3"),
                         t,
                         single_monitor,
                         loc::t("DisabledReasonSingleDisplay"),
@@ -1348,7 +1268,7 @@ impl SettingsView {
                     )
                     .into_any_element(),
                     disabled_hint(
-                        SharedString::from("hint-displays-5"),
+                        SharedString::from("hint-displays-4"),
                         t,
                         !multi_dock_enabled,
                         loc::t_fmt("DisabledReasonEnableAbove", &[&loc::t("AllMonitors")]),
@@ -1377,7 +1297,7 @@ impl SettingsView {
                     )
                     .into_any_element(),
                     disabled_hint(
-                        SharedString::from("hint-displays-6"),
+                        SharedString::from("hint-displays-5"),
                         t,
                         !secondary_controls_enabled,
                         DisabledReasons::from_iter(
@@ -1411,7 +1331,7 @@ impl SettingsView {
                     )
                     .into_any_element(),
                     disabled_hint(
-                        SharedString::from("hint-displays-7"),
+                        SharedString::from("hint-displays-6"),
                         t,
                         !secondary_controls_enabled,
                         DisabledReasons::from_iter(
@@ -1469,7 +1389,7 @@ impl SettingsView {
                 loc::t("DisplayIslandBehaviorHeading"),
                 vec![
                     disabled_hint(
-                        SharedString::from("hint-displays-8"),
+                        SharedString::from("hint-displays-7"),
                         t,
                         !follow_mouse_enabled,
                         DisabledReasons::from_iter(

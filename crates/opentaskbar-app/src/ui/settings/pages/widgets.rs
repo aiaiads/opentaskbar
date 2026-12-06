@@ -99,6 +99,38 @@ impl SettingsView {
     ) -> Vec<AnyElement> {
         let mut out: Vec<AnyElement> = Vec::new();
 
+        let active_widgets: Vec<_> = widgets::active_widgets(&self.settings)
+            .into_iter()
+            .filter(|widget| {
+                matches!(self.widget_category, "All" | "Active")
+                    || self.widget_category == widget.category
+            })
+            .collect();
+        if !active_widgets.is_empty() {
+            let placement_rows = active_widgets
+                .into_iter()
+                .map(|widget| {
+                    setting_row_desc(
+                        t,
+                        Some("\u{E8A1}"),
+                        widgets::widget_name(widget.id),
+                        loc::t("DynamicIslandWidgetLocationDescription"),
+                        self.render_widget_placement_dropdown(
+                            format!("widget-placement-{}", widget.id),
+                            widget.id,
+                            t,
+                            cx,
+                        ),
+                    )
+                    .into_any_element()
+                })
+                .collect();
+            out.push(
+                section_card(t, loc::t("DynamicIslandWidgetLocation"), placement_rows)
+                    .into_any_element(),
+            );
+        }
+
         for &cat in widgets::WIDGET_CATEGORIES.iter() {
             if !matches!(self.widget_category, "All" | "Active") && self.widget_category != cat {
                 continue;

@@ -74,7 +74,7 @@ impl SettingsView {
         let mut disabled_hint_focus = HashMap::new();
         let mut hint_ids = Vec::new();
         for (prefix, count) in [
-            ("hint-displays-", 9),
+            ("hint-displays-", 8),
             ("hint-island-", 25),
             ("hint-page-", 8),
             ("hint-drawer-", 4),

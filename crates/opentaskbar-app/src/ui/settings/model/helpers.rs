@@ -1079,6 +1079,57 @@ pub(crate) fn widget_placement_choices(
     choices
 }
 
+pub(crate) fn unavailable_widget_placement_label(current: &str) -> String {
+    let (scope, device) = if let Some((prefix, device)) = current.split_once(':')
+        && prefix.eq_ignore_ascii_case("dock")
+    {
+        (loc::t("DynamicIslandDock"), device)
+    } else if let Some((prefix, device)) = current.split_once(':')
+        && prefix.eq_ignore_ascii_case("both")
+    {
+        (
+            format!(
+                "{} + {}",
+                loc::t("DynamicIslandDock"),
+                loc::t("DynamicIslandTitle")
+            ),
+            device,
+        )
+    } else {
+        (loc::t("DynamicIslandTitle"), current)
+    };
+    format!(
+        "{scope} — {device} ({})",
+        loc::t("DynamicIslandDisplayDisconnected")
+    )
+}
+
+pub(crate) fn widget_placement_matches(current: &str, choice: &str) -> bool {
+    current.eq_ignore_ascii_case(choice)
+        || (current.eq_ignore_ascii_case("all")
+            && choice.eq_ignore_ascii_case(settings::DYNAMIC_ISLAND_ALL_DISPLAYS))
+}
+
+pub(crate) fn preserve_unavailable_widget_placement(
+    choices: &mut Vec<(Option<String>, String)>,
+    current: Option<&str>,
+) {
+    let Some(current) = current else {
+        return;
+    };
+    if choices.iter().any(|(target, _)| {
+        target
+            .as_deref()
+            .is_some_and(|target| widget_placement_matches(current, target))
+    }) {
+        return;
+    }
+    choices.push((
+        Some(current.to_owned()),
+        unavailable_widget_placement_label(current),
+    ));
+}
+
 /// Disambiguated monitor label for placement pickers so identical EDID monitor models
 /// stay distinguishable by display number and GDI device label without changing stored IDs.
 pub(crate) fn monitor_option_label(
@@ -1124,8 +1175,7 @@ pub(crate) fn apply_display_snapshot(
     changed
 }
 
-/// Shared single-source mutation for assigning (or clearing) a widget's Dynamic Island
-/// placement. Used by both the widget drawer and the Displays page so both stay in sync.
+/// Shared mutation for assigning or clearing a widget's placement from the Widgets page.
 pub(crate) fn apply_widget_island_placement(
     settings: &mut DockSettings,
     wid: &str,
