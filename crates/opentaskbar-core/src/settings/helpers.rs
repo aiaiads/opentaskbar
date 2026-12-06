@@ -940,6 +940,40 @@ impl DockSettings {
         );
     }
 
+    // ---- Git Status widget ----
+
+    pub fn git_status_repo_path(&self) -> String {
+        self.extra_string("GitStatusRepoPath")
+    }
+
+    pub fn set_git_status_repo_path(&mut self, path: String) {
+        self.set_extra_string("GitStatusRepoPath", path);
+    }
+
+    pub fn git_status_refresh_seconds(&self) -> u32 {
+        self.extra_u32_clamped("GitStatusRefreshSeconds", 30, 15, 300)
+    }
+
+    pub fn set_git_status_refresh_seconds(&mut self, seconds: u32) {
+        self.set_extra_u32_clamped("GitStatusRefreshSeconds", seconds, 15, 300);
+    }
+
+    pub fn git_status_show_branch(&self) -> bool {
+        self.extra_bool("GitStatusShowBranch", true)
+    }
+
+    pub fn set_git_status_show_branch(&mut self, show: bool) {
+        self.set_extra_bool("GitStatusShowBranch", show);
+    }
+
+    pub fn git_status_show_changes(&self) -> bool {
+        self.extra_bool("GitStatusShowChanges", true)
+    }
+
+    pub fn set_git_status_show_changes(&mut self, show: bool) {
+        self.set_extra_bool("GitStatusShowChanges", show);
+    }
+
     // ---- N3 Clipboard History ----
 
     pub fn clipboard_history_enabled(&self) -> bool {

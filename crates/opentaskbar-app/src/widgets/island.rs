@@ -988,6 +988,51 @@ impl WidgetRuntime {
                     vec![act("refresh", loc::t("AiUsageRefresh"), true)],
                 )
             }
+            "gitstatus" => {
+                let display = git_status_display_from_shared(&self.git_status);
+                let headline = display
+                    .branch
+                    .clone()
+                    .or_else(|| display.repository_name.clone())
+                    .unwrap_or_else(|| loc::t(display.state_key));
+                let mut rows = Vec::new();
+                if let Some(branch) = &display.branch {
+                    rows.push(row(loc::t("GitStatusBranch"), branch.clone(), None));
+                }
+                if let (Some(ahead), Some(behind)) = (display.ahead, display.behind) {
+                    rows.push(row(
+                        loc::t("GitStatusSync"),
+                        format!("↑{ahead} · ↓{behind}"),
+                        None,
+                    ));
+                }
+                if let Some(changed_files) = display.changed_files {
+                    rows.push(row(
+                        loc::t("GitStatusChanges"),
+                        if changed_files == 0 {
+                            loc::t("GitStatusClean")
+                        } else {
+                            loc::t_fmt("GitStatusChangedFiles", &[&changed_files.to_string()])
+                        },
+                        None,
+                    ));
+                }
+                if let Some(commit_sha) = display.last_commit_sha {
+                    rows.push(row(loc::t("GitStatusLastCommit"), commit_sha, None));
+                }
+                if let Some(subject) = display.last_commit_subject {
+                    rows.push(row(loc::t("GitStatusCommitSubject"), subject, None));
+                }
+                make_spec(
+                    headline,
+                    display
+                        .repository_name
+                        .clone()
+                        .unwrap_or_else(|| loc::t(display.state_key)),
+                    rows,
+                    vec![act("refresh", loc::t("AiUsageRefresh"), true)],
+                )
+            }
             "dayprogress" => {
                 let (day, week, year, left) = day_progress_metrics();
                 make_spec(

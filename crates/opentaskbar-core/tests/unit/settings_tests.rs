@@ -1722,6 +1722,27 @@ fn stock_market_settings_normalize_values_and_track_credential_changes() {
 }
 
 #[test]
+fn git_status_settings_normalize_refresh_and_keep_local_repository_path() {
+    let mut settings = DockSettings::default();
+    assert_eq!(settings.git_status_repo_path(), "");
+    assert_eq!(settings.git_status_refresh_seconds(), 30);
+    assert!(settings.git_status_show_branch());
+    assert!(settings.git_status_show_changes());
+
+    settings.set_git_status_repo_path(" C:\\repos\\OpenTaskbar ".to_owned());
+    settings.set_git_status_refresh_seconds(120);
+    settings.set_git_status_show_branch(false);
+    settings.set_git_status_show_changes(false);
+    assert_eq!(settings.git_status_repo_path(), "C:\\repos\\OpenTaskbar");
+    assert_eq!(settings.git_status_refresh_seconds(), 120);
+    assert!(!settings.git_status_show_branch());
+    assert!(!settings.git_status_show_changes());
+
+    settings.set_git_status_refresh_seconds(1);
+    assert_eq!(settings.git_status_refresh_seconds(), 15);
+}
+
+#[test]
 fn detect_hotkey_conflicts_catches_collisions_across_all_six_slots() {
     let mut settings = DockSettings::default();
     assert_eq!(

@@ -60,6 +60,10 @@ fn preview_width_for_spec(
     base * density
 }
 
+fn git_status_preview_needs_fixture(display: &crate::widgets::GitStatusDisplay) -> bool {
+    display.changed_files.is_none()
+}
+
 impl SettingsView {
     pub(crate) fn render_widget_preview(&self, id: &str, t: &UiTheme, is_dark: bool) -> AnyElement {
         let pal = crate::design::active_palette(is_dark);
@@ -342,7 +346,28 @@ impl SettingsView {
             }
             _ => {}
         }
+        if id == "gitstatus"
+            && git_status_preview_needs_fixture(&crate::widgets::git_status_display_from_shared(
+                &self.widget_runtime.git_status,
+            ))
+            && let WidgetChipSpec::Simple { top, bottom, .. } = &mut spec
+        {
+            sample = true;
+            "master".clone_into(top);
+            *bottom = format!("↑2 · {}", loc::t_fmt("GitStatusChangedFiles", &["3"]));
+        }
         let chip_width = preview_width_for_spec(&spec, default_width, &self.settings, density);
+        let chip_width = if sample {
+            chip_width.max(match &spec {
+                WidgetChipSpec::Weather { .. }
+                | WidgetChipSpec::Storage { .. }
+                | WidgetChipSpec::AiOpenCode { .. } => 200.0,
+                WidgetChipSpec::Media { .. } => 176.0,
+                _ => 136.0,
+            })
+        } else {
+            chip_width
+        };
         let dark_sky = is_dark || widget_surface.background == SurfaceBackground::TrueBlack;
         let system_colors = matches!(
             spec,
@@ -1666,5 +1691,16 @@ mod tests {
         let width = preview_width_for_spec(&spec, 196.0, &settings, 1.0);
         assert_eq!(width, widgets::weather_width_dips(true));
         assert!(!widgets::weather_show_range(width));
+    }
+
+    #[test]
+    fn git_status_preview_preserves_a_real_clean_repository() {
+        let clean = crate::widgets::GitStatusDisplay {
+            changed_files: Some(0),
+            ..crate::widgets::GitStatusDisplay::default()
+        };
+        let unconfigured = crate::widgets::GitStatusDisplay::default();
+        assert!(!git_status_preview_needs_fixture(&clean));
+        assert!(git_status_preview_needs_fixture(&unconfigured));
     }
 }

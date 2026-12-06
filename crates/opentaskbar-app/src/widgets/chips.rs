@@ -502,6 +502,19 @@ impl WidgetRuntime {
                     status: loc::t(display.status_key),
                 }
             }
+            "gitstatus" => {
+                let display = git_status_display_from_shared(&self.git_status);
+                let (top, bottom) = git_status_chip_text(&display, settings);
+                WidgetChipSpec::Simple {
+                    icon: crate::design::icons::lucide("IconTerminal")
+                        .map_or(WidgetIcon::Glyph(0xE756), |path| {
+                            WidgetIcon::PathData(path.to_owned())
+                        }),
+                    icon_color: pal.widget_accent,
+                    top,
+                    bottom,
+                }
+            }
             "dayprogress" => {
                 let (day, _, _, left) = day_progress_metrics();
                 let left_suffix = loc::t_fmt("WidgetDurationHour", &[&left.to_string()]);
@@ -1117,6 +1130,11 @@ impl WidgetRuntime {
                     (None, _) => format!("{} · {}", display.symbol, loc::t(display.status_key)),
                 }
             }
+            "gitstatus" => {
+                let display = git_status_display_from_shared(&self.git_status);
+                let (top, bottom) = git_status_chip_text(&display, settings);
+                format!("{top} · {bottom}")
+            }
             "stats" => {
                 let history = self.stats.cpu_history.as_vec();
                 let avg = if history.is_empty() {
@@ -1411,7 +1429,9 @@ impl WidgetRuntime {
             "clock" | "audio" | "weather" | "currency" | "crypto" | "stockmarket"
             | "dayprogress" | "stats" | "netspeed" | "storage" | "keyboard" | "stacks"
             | "groups" | "clipboard" | "clipboardhistory" | "shelf" | "todo" | "quicknotes"
-            | "filedrop" | "prayer" => DirectClickOutcome::OpenFlyout,
+            | "filedrop" | "prayer" | "gitstatus" | "githubactivity" | "email" => {
+                DirectClickOutcome::OpenFlyout
+            }
             _ => DirectClickOutcome::Handled,
         }
     }
@@ -1513,6 +1533,15 @@ impl WidgetRuntime {
                     settings.stock_market_credential_revision(),
                     settings.stock_market_refresh_minutes(),
                     period,
+                    true,
+                );
+                true
+            }
+            "gitstatus" => {
+                telemetry::refresh_git_status(
+                    &self.git_status,
+                    &settings.git_status_repo_path(),
+                    settings.git_status_refresh_seconds(),
                     true,
                 );
                 true

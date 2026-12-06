@@ -23,7 +23,7 @@ const LANGS: &[&str] = &[
     "ru-RU", "tr-TR", "uk-UA", "zh-CN",
 ];
 
-const EXPECTED_KEY_COUNT: usize = 2219;
+const EXPECTED_KEY_COUNT: usize = 2246;
 
 const C3_NEW_KEYS: &[&str] = &[
     // Window picker and magnification labels.
@@ -237,6 +237,33 @@ const C3_NEW_KEYS: &[&str] = &[
     "StockMarketTimezoneDescription",
     "StockMarketTimezoneAuto",
     "StockMarketOpenProvider",
+    "WidgetGitStatus",
+    "GitStatusChooseRepository",
+    "GitStatusPickRepository",
+    "GitStatusLoading",
+    "GitStatusAvailable",
+    "GitStatusStale",
+    "GitStatusNotRepository",
+    "GitStatusGitUnavailable",
+    "GitStatusFailed",
+    "GitStatusClean",
+    "GitStatusChangedFiles",
+    "GitStatusBranch",
+    "GitStatusSync",
+    "GitStatusChanges",
+    "GitStatusLastCommit",
+    "GitStatusCommitSubject",
+    "GitStatusOpenRepository",
+    "GitStatusRepository",
+    "GitStatusRepositoryDescription",
+    "GitStatusRepositorySelected",
+    "GitStatusRefresh",
+    "GitStatusRefreshDescription",
+    "GitStatusRefreshSecondsOption",
+    "GitStatusShowBranch",
+    "GitStatusShowBranchDescription",
+    "GitStatusShowChanges",
+    "GitStatusShowChangesDescription",
 ];
 
 #[test]

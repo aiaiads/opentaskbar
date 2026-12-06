@@ -539,6 +539,17 @@ pub const BUILTINS: &[WidgetDescriptor] = &[
         HardwareNeed::Network,
         ShrinkPriority::Normal,
     ),
+    catalog_wd(
+        "gitstatus",
+        "Git Status",
+        "WidgetGitStatus",
+        "Developer",
+        152.0,
+        true,
+        true,
+        HardwareNeed::None,
+        ShrinkPriority::Normal,
+    ),
     // Dock-only helpers (no Settings card, but a real dock chip).
     dock_wd(
         "stacks",
