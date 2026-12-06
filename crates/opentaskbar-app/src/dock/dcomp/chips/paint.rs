@@ -3014,7 +3014,8 @@ impl DcompEngine {
                         )?;
                     }
 
-                    let night_center = start_x + split_w * 2.0 + gap + night_w * 0.5;
+                    let night_center =
+                        start_x + split_w * 2.0 + gap * 2.0 + night_w * 0.5;
                     let hov = active_sub == Some(4);
                     let active = pills.get(2).is_some_and(|(_, active)| *active);
                     let r = night_w * 0.5;
@@ -3116,7 +3117,11 @@ impl DcompEngine {
                         dc.DrawGeometry(&path, &ib, 1.55, Some(&stroke));
                     }
 
-                    let up_center = start_x + split_w * 2.0 + gap + night_w + gap + up_w * 0.5;
+                    let up_center = start_x
+                        + split_w * 2.0
+                        + gap * 3.0
+                        + night_w
+                        + up_w * 0.5;
                     let up_hover = active_sub == Some(5);
                     let up_ell = D2D1_ELLIPSE {
                         point: Vector2 {
