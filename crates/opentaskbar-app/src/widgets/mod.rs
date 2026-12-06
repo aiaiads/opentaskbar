@@ -120,13 +120,15 @@ pub use media_ext::{
 pub use opentaskbar_widgets::{MediaTimelineRowLayout, media_timeline_row_layout};
 #[allow(unused_imports)]
 pub use registry::{
-    BLUETOOTH_MAX_TILES, WIDGET_ALIASES, WIDGET_CATEGORIES, WidgetDensity, WidgetDescriptor,
-    WidgetLayout, WidgetOption, active_widgets, bluetooth_tile_at, bluetooth_tile_span,
-    bluetooth_width_dips, canonical_widget_id, catalog_widgets, category_i18n_key,
-    clock_width_dips, descriptor_for, descriptor_has_settings, hardware_available,
-    netspeed_compact, netspeed_width_dips, prayer_width_dips, prayer_width_dips_for,
-    stats_width_dips, storage_width_dips, storage_width_dips_for, weather_width_dips,
-    widget_descriptor, widget_has_flyout, widget_has_inline_settings, widget_layout, widget_name,
+    BLUETOOTH_MAX_TILES, STATS_MIN_COLUMN_DIPS, StatsColumnLayout, StatsRowLayout, WIDGET_ALIASES,
+    WIDGET_CATEGORIES, WidgetDensity, WidgetDescriptor, WidgetLayout, WidgetOption, active_widgets,
+    bluetooth_tile_at, bluetooth_tile_span, bluetooth_width_dips, canonical_widget_id,
+    catalog_widgets, category_i18n_key, clock_width_dips, descriptor_for, descriptor_has_settings,
+    hardware_available, netspeed_compact, netspeed_width_dips, prayer_width_dips,
+    prayer_width_dips_for, stats_column_layout, stats_row_layout, stats_width_dips,
+    storage_width_dips, storage_width_dips_for, weather_compact, weather_show_range,
+    weather_width_dips, widget_descriptor, widget_has_flyout, widget_has_inline_settings,
+    widget_layout, widget_name,
 };
 #[allow(unused_imports)]
 pub use speedtest::{STREAM_COUNT, SpeedTestController, SpeedTestResult, SpeedTestState};
