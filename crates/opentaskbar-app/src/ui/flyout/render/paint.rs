@@ -1000,6 +1000,32 @@ impl FlyoutState<'_> {
                         }
                         y += rows * tile_h + (rows - 1).max(0) * gap + s(6.0);
                     }
+                    FlyoutBlock::MetricColumns(columns) => {
+                        let col_w = content_wf / columns.len().max(1) as f32;
+                        for (index, (label, value)) in columns.iter().enumerate() {
+                            let left = pad_f + index as f32 * col_w;
+                            let right = left + col_w - sf(8.0);
+                            d2d.draw_text(
+                                label,
+                                d2d_rect(left, yf, right, yf + sf(18.0)),
+                                sf(12.0),
+                                DWRITE_FONT_WEIGHT_MEDIUM,
+                                TextAlign::Left,
+                                muted_fg,
+                                false,
+                            );
+                            d2d.draw_text(
+                                value,
+                                d2d_rect(left, yf + sf(22.0), right, yf + sf(61.0)),
+                                sf(30.0),
+                                DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                                TextAlign::Left,
+                                text_fg,
+                                true,
+                            );
+                        }
+                        y += s(72.0);
+                    }
                     FlyoutBlock::BadgeRow {
                         id,
                         code,

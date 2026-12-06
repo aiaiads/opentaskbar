@@ -1424,7 +1424,8 @@
     "GitStatusShowBranchDescription": "Wyświetlaj bieżącą gałąź w doku.",
     "GitStatusShowChanges": "Pokaż zmiany",
     "GitStatusShowChangesDescription": "Wyświetlaj liczbę zmienionych plików w doku.",
-    "GitStatusCommitSubject": "Opis ostatniego commita"
+    "GitStatusCommitSubject": "Opis ostatniego commita",
+    "WidgetGitHubActivity": "Aktywność GitHub"
   },
   "common": {
     "SearchButtonColor": "Kolor ikony wyszukiwania",
@@ -2231,6 +2232,41 @@
   },
   "shell": {
     "Version": "Wersja",
-    "GitHubRepository": "Repozytorium GitHub"
+    "GitHubRepository": "Repozytorium GitHub",
+    "GitHubActivityLoading": "Wczytywanie aktywności GitHub…",
+    "GitHubActivityAvailable": "Aktywność GitHub jest aktualna",
+    "GitHubActivityTokenMissing": "Połącz token GitHub, aby wyświetlić aktywność",
+    "GitHubActivityInvalidToken": "Token GitHub jest nieprawidłowy. Zmień go w Ustawieniach.",
+    "GitHubActivityPermissionDenied": "Token potrzebuje uprawnień do odczytu Actions w tym repozytorium.",
+    "GitHubActivityRepositoryUnavailable": "Nie znaleziono repozytorium lub token nie umożliwia dostępu.",
+    "GitHubActivityRateLimited": "Osiągnięto limit API GitHub. Dane zostaną odświeżone później.",
+    "GitHubActivityFailed": "Nie udało się wczytać aktywności GitHub.",
+    "GitHubActivityPullRequests": "Pull requesty",
+    "GitHubActivityIssues": "Zgłoszenia",
+    "GitHubActivityReviews": "Recenzje",
+    "GitHubActivityNoWorkflow": "Nie znaleziono uruchomień workflow.",
+    "GitHubActivityWorkflowPassed": "Workflow zakończony powodzeniem",
+    "GitHubActivityWorkflowFailed": "Workflow zakończony niepowodzeniem",
+    "GitHubActivityWorkflowCancelled": "Workflow anulowany",
+    "GitHubActivityWorkflowRunning": "Workflow w toku",
+    "GitHubActivityWorkflowUnknown": "Nieznany stan workflow",
+    "GitHubActivityChooseRepository": "Wybierz repozytorium",
+    "GitHubActivityRepository": "Repozytorium",
+    "GitHubActivityRepositoryDescription": "Wpisz repozytorium GitHub w formacie owner/repo.",
+    "GitHubActivityRepositorySelected": "Wybrane repozytorium: {0}",
+    "GitHubActivityInvalidRepository": "Nieprawidłowe repozytorium. Użyj owner/repo.",
+    "GitHubActivityAccount": "Konto",
+    "GitHubActivityTokenDescription": "Wklej szczegółowy token dostępu osobistego z uprawnieniami do odczytu Actions w tym repozytorium. Token jest przechowywany na tym urządzeniu.",
+    "GitHubActivityTokenPlaceholder": "Wklej token dostępu osobistego GitHub",
+    "GitHubActivityTokenStored": "Token zapisano bezpiecznie na tym urządzeniu.",
+    "GitHubActivityTokenTooLong": "Token może mieć najwyżej 4096 bajtów.",
+    "GitHubActivityConnectButton": "Połącz",
+    "GitHubActivityDisconnected": "Token GitHub usunięty.",
+    "GitHubActivityRefresh": "Interwał odświeżania",
+    "GitHubActivityRefreshDescription": "Jak często odświeżać dane repozytorium i CI.",
+    "GitHubActivityReviewAlerts": "Powiadomienia o recenzjach",
+    "GitHubActivityReviewAlertsDescription": "Powiadom, gdy wzrośnie liczba próśb o recenzję w tym repozytorium.",
+    "GitHubActivityOpenRepository": "Otwórz repozytorium",
+    "GitHubActivityReviewAlert": "{0} pull requestów oczekuje na Twoją recenzję."
   }
 }

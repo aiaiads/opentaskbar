@@ -1424,7 +1424,8 @@
     "GitStatusShowBranchDescription": "Показывать текущую ветку в доке.",
     "GitStatusShowChanges": "Показывать изменения",
     "GitStatusShowChangesDescription": "Показывать число изменённых файлов в доке.",
-    "GitStatusCommitSubject": "Сообщение последнего коммита"
+    "GitStatusCommitSubject": "Сообщение последнего коммита",
+    "WidgetGitHubActivity": "Активность GitHub"
   },
   "common": {
     "SearchButtonColor": "Цвет значка поиска",
@@ -2231,6 +2232,41 @@
   },
   "shell": {
     "Version": "Версия",
-    "GitHubRepository": "Репозиторий GitHub"
+    "GitHubRepository": "Репозиторий GitHub",
+    "GitHubActivityLoading": "Загрузка активности GitHub…",
+    "GitHubActivityAvailable": "Активность GitHub обновлена",
+    "GitHubActivityTokenMissing": "Подключите токен GitHub, чтобы просматривать активность",
+    "GitHubActivityInvalidToken": "Недействительный токен GitHub. Замените его в настройках.",
+    "GitHubActivityPermissionDenied": "Токену нужен доступ на чтение Actions в этом репозитории.",
+    "GitHubActivityRepositoryUnavailable": "Репозиторий не найден или токен не дает к нему доступ.",
+    "GitHubActivityRateLimited": "Достигнут лимит API GitHub. Данные обновятся позже.",
+    "GitHubActivityFailed": "Не удалось загрузить активность GitHub.",
+    "GitHubActivityPullRequests": "Запросы на слияние",
+    "GitHubActivityIssues": "Проблемы",
+    "GitHubActivityReviews": "Проверки",
+    "GitHubActivityNoWorkflow": "Запуски workflow не найдены.",
+    "GitHubActivityWorkflowPassed": "Workflow выполнен успешно",
+    "GitHubActivityWorkflowFailed": "Ошибка workflow",
+    "GitHubActivityWorkflowCancelled": "Workflow отменен",
+    "GitHubActivityWorkflowRunning": "Workflow выполняется",
+    "GitHubActivityWorkflowUnknown": "Состояние workflow неизвестно",
+    "GitHubActivityChooseRepository": "Выбрать репозиторий",
+    "GitHubActivityRepository": "Репозиторий",
+    "GitHubActivityRepositoryDescription": "Укажите репозиторий GitHub в формате owner/repo.",
+    "GitHubActivityRepositorySelected": "Выбранный репозиторий: {0}",
+    "GitHubActivityInvalidRepository": "Недопустимый репозиторий. Используйте owner/repo.",
+    "GitHubActivityAccount": "Учетная запись",
+    "GitHubActivityTokenDescription": "Вставьте персональный токен с точечными разрешениями на чтение Actions в этом репозитории. Токен хранится на этом устройстве.",
+    "GitHubActivityTokenPlaceholder": "Вставить персональный токен GitHub",
+    "GitHubActivityTokenStored": "Токен безопасно сохранен на этом устройстве.",
+    "GitHubActivityTokenTooLong": "Длина токена не должна превышать 4096 байт.",
+    "GitHubActivityConnectButton": "Подключить",
+    "GitHubActivityDisconnected": "Токен GitHub удален.",
+    "GitHubActivityRefresh": "Интервал обновления",
+    "GitHubActivityRefreshDescription": "Как часто обновляются данные репозитория и CI.",
+    "GitHubActivityReviewAlerts": "Уведомления о проверке",
+    "GitHubActivityReviewAlertsDescription": "Уведомлять при увеличении числа запросов на проверку в этом репозитории.",
+    "GitHubActivityOpenRepository": "Открыть репозиторий",
+    "GitHubActivityReviewAlert": "Ожидают вашей проверки: {0} запросов на слияние."
   }
 }

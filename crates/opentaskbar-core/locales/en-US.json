@@ -1424,7 +1424,8 @@
     "GitStatusShowBranchDescription": "Display the current branch in the dock.",
     "GitStatusShowChanges": "Show changes",
     "GitStatusShowChangesDescription": "Include the changed file count in the dock.",
-    "GitStatusCommitSubject": "Last commit message"
+    "GitStatusCommitSubject": "Last commit message",
+    "WidgetGitHubActivity": "GitHub Activity"
   },
   "common": {
     "SearchButtonColor": "Search icon color",
@@ -2231,6 +2232,41 @@
   },
   "shell": {
     "Version": "Version",
-    "GitHubRepository": "GitHub repository"
+    "GitHubRepository": "GitHub repository",
+    "GitHubActivityLoading": "Loading GitHub activity…",
+    "GitHubActivityAvailable": "GitHub activity is up to date",
+    "GitHubActivityTokenMissing": "Connect a GitHub token to view activity",
+    "GitHubActivityInvalidToken": "GitHub token is invalid. Replace it in Settings.",
+    "GitHubActivityPermissionDenied": "The token needs Actions: read access to this repository.",
+    "GitHubActivityRepositoryUnavailable": "Repository not found or inaccessible with this token.",
+    "GitHubActivityRateLimited": "GitHub API rate limit reached. Data will refresh later.",
+    "GitHubActivityFailed": "Could not load GitHub activity.",
+    "GitHubActivityPullRequests": "Pull requests",
+    "GitHubActivityIssues": "Issues",
+    "GitHubActivityReviews": "Reviews",
+    "GitHubActivityNoWorkflow": "No workflow runs found.",
+    "GitHubActivityWorkflowPassed": "Workflow passed",
+    "GitHubActivityWorkflowFailed": "Workflow failed",
+    "GitHubActivityWorkflowCancelled": "Workflow cancelled",
+    "GitHubActivityWorkflowRunning": "Workflow running",
+    "GitHubActivityWorkflowUnknown": "Workflow status unknown",
+    "GitHubActivityChooseRepository": "Choose repository",
+    "GitHubActivityRepository": "Repository",
+    "GitHubActivityRepositoryDescription": "Enter a GitHub repository as owner/repo.",
+    "GitHubActivityRepositorySelected": "Selected repository: {0}",
+    "GitHubActivityInvalidRepository": "Invalid repository. Use owner/repo.",
+    "GitHubActivityAccount": "Account",
+    "GitHubActivityTokenDescription": "Paste a fine-grained personal access token with Actions: read access to this repository. The token is stored on this device.",
+    "GitHubActivityTokenPlaceholder": "Paste GitHub personal access token",
+    "GitHubActivityTokenStored": "Token saved securely on this device.",
+    "GitHubActivityTokenTooLong": "Token must be 4096 bytes or fewer.",
+    "GitHubActivityConnectButton": "Connect",
+    "GitHubActivityDisconnected": "GitHub token removed.",
+    "GitHubActivityRefresh": "Refresh interval",
+    "GitHubActivityRefreshDescription": "How often repository and CI data are refreshed.",
+    "GitHubActivityReviewAlerts": "Review alerts",
+    "GitHubActivityReviewAlertsDescription": "Notify when the number of review requests for this repository increases.",
+    "GitHubActivityOpenRepository": "Open repository",
+    "GitHubActivityReviewAlert": "{0} pull requests are waiting for your review."
   }
 }

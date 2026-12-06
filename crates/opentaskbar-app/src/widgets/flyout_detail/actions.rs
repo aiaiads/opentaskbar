@@ -1410,6 +1410,46 @@ impl WidgetRuntime {
                     _ => LiveOutcome::Close,
                 });
             }
+            "githubactivity" => {
+                let init = self.github_activity_spec(
+                    &github_activity_display_from_shared(&self.github_activity),
+                    settings,
+                    is_dark,
+                );
+                let cache = Arc::clone(&self.github_activity);
+                show_live!("githubactivity", init, |event| match event {
+                    LiveEvent::Click(1) => {
+                        if let Some(repository) =
+                            opentaskbar_core::settings::normalized_github_repository(
+                                &settings.github_activity_repository(),
+                            )
+                        {
+                            pins::launch(format!("https://github.com/{repository}"));
+                        }
+                        LiveOutcome::Close
+                    }
+                    LiveEvent::Click(2) => {
+                        telemetry::refresh_github_activity(
+                            &cache,
+                            &settings.github_activity_repository(),
+                            settings.github_activity_credential_revision(),
+                            settings.github_activity_refresh_minutes(),
+                            true,
+                        );
+                        LiveOutcome::Update(self.github_activity_spec(
+                            &github_activity_display_from_shared(&cache),
+                            settings,
+                            is_dark,
+                        ))
+                    }
+                    LiveEvent::Update => LiveOutcome::Update(self.github_activity_spec(
+                        &github_activity_display_from_shared(&cache),
+                        settings,
+                        is_dark,
+                    )),
+                    _ => LiveOutcome::Close,
+                });
+            }
             // `NetSpeedWidget`: live throughput + 6-stream speed test with cancel/retry/restart.
             "netspeed" => {
                 let build = |runtime: &Self| {

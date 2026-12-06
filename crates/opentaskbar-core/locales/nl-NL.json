@@ -1424,7 +1424,8 @@
     "GitStatusShowBranchDescription": "Toon de huidige branch in het dock.",
     "GitStatusShowChanges": "Wijzigingen tonen",
     "GitStatusShowChangesDescription": "Toon het aantal gewijzigde bestanden in het dock.",
-    "GitStatusCommitSubject": "Bericht van de laatste commit"
+    "GitStatusCommitSubject": "Bericht van de laatste commit",
+    "WidgetGitHubActivity": "GitHub-activiteit"
   },
   "common": {
     "SearchButtonColor": "Kleur van het zoekpictogram",
@@ -2231,6 +2232,41 @@
   },
   "shell": {
     "Version": "Versie",
-    "GitHubRepository": "GitHub-opslagplaats"
+    "GitHubRepository": "GitHub-opslagplaats",
+    "GitHubActivityLoading": "GitHub-activiteit laden…",
+    "GitHubActivityAvailable": "GitHub-activiteit is bijgewerkt",
+    "GitHubActivityTokenMissing": "Koppel een GitHub-token om activiteit te bekijken",
+    "GitHubActivityInvalidToken": "GitHub-token is ongeldig. Vervang het in Instellingen.",
+    "GitHubActivityPermissionDenied": "Het token heeft leestoegang tot Actions in deze repository nodig.",
+    "GitHubActivityRepositoryUnavailable": "Repository niet gevonden of niet toegankelijk met dit token.",
+    "GitHubActivityRateLimited": "GitHub API-limiet bereikt. Gegevens worden later vernieuwd.",
+    "GitHubActivityFailed": "GitHub-activiteit kan niet worden geladen.",
+    "GitHubActivityPullRequests": "Pull requests",
+    "GitHubActivityIssues": "Issues",
+    "GitHubActivityReviews": "Reviews",
+    "GitHubActivityNoWorkflow": "Geen workflow-uitvoeringen gevonden.",
+    "GitHubActivityWorkflowPassed": "Workflow geslaagd",
+    "GitHubActivityWorkflowFailed": "Workflow mislukt",
+    "GitHubActivityWorkflowCancelled": "Workflow geannuleerd",
+    "GitHubActivityWorkflowRunning": "Workflow wordt uitgevoerd",
+    "GitHubActivityWorkflowUnknown": "Workflowstatus onbekend",
+    "GitHubActivityChooseRepository": "Repository kiezen",
+    "GitHubActivityRepository": "Repository",
+    "GitHubActivityRepositoryDescription": "Voer een GitHub-repository in als owner/repo.",
+    "GitHubActivityRepositorySelected": "Geselecteerde repository: {0}",
+    "GitHubActivityInvalidRepository": "Ongeldige repository. Gebruik owner/repo.",
+    "GitHubActivityAccount": "Account",
+    "GitHubActivityTokenDescription": "Plak een fijnmazig persoonlijk toegangstoken met leestoegang tot Actions in deze repository. Het token wordt op dit apparaat opgeslagen.",
+    "GitHubActivityTokenPlaceholder": "GitHub persoonlijk toegangstoken plakken",
+    "GitHubActivityTokenStored": "Token veilig opgeslagen op dit apparaat.",
+    "GitHubActivityTokenTooLong": "Token mag maximaal 4096 bytes bevatten.",
+    "GitHubActivityConnectButton": "Verbinden",
+    "GitHubActivityDisconnected": "GitHub-token verwijderd.",
+    "GitHubActivityRefresh": "Vernieuwingsinterval",
+    "GitHubActivityRefreshDescription": "Hoe vaak repository- en CI-gegevens worden vernieuwd.",
+    "GitHubActivityReviewAlerts": "Reviewmeldingen",
+    "GitHubActivityReviewAlertsDescription": "Melding wanneer het aantal reviewverzoeken voor deze repository toeneemt.",
+    "GitHubActivityOpenRepository": "Repository openen",
+    "GitHubActivityReviewAlert": "{0} pull requests wachten op je review."
   }
 }

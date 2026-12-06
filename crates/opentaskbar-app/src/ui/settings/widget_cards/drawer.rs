@@ -1214,6 +1214,7 @@ impl SettingsView {
                 ]
             }
             "gitstatus" => self.render_git_status_drawer(t, cx),
+            "githubactivity" => self.render_github_activity_drawer(t, window, cx),
             "stockmarket" => self.render_stock_market_drawer(t, window, cx),
             "countdown" => vec![self.target_row(
                 "CountdownDefaultMinutes",

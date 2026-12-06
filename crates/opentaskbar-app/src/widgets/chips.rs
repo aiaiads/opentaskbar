@@ -515,6 +515,19 @@ impl WidgetRuntime {
                     bottom,
                 }
             }
+            "githubactivity" => {
+                let display = github_activity_display_from_shared(&self.github_activity);
+                let (top, bottom) = github_activity_chip_text(&display);
+                WidgetChipSpec::Simple {
+                    icon: crate::design::icons::lucide("IconGitHub")
+                        .map_or(WidgetIcon::Glyph(0xE77B), |path| {
+                            WidgetIcon::PathData(path.to_owned())
+                        }),
+                    icon_color: pal.widget_accent,
+                    top,
+                    bottom,
+                }
+            }
             "dayprogress" => {
                 let (day, _, _, left) = day_progress_metrics();
                 let left_suffix = loc::t_fmt("WidgetDurationHour", &[&left.to_string()]);
@@ -1106,6 +1119,11 @@ impl WidgetRuntime {
                 let (top, bottom) = git_status_chip_text(&display, settings);
                 format!("{top} · {bottom}")
             }
+            "githubactivity" => {
+                let display = github_activity_display_from_shared(&self.github_activity);
+                let (top, bottom) = github_activity_chip_text(&display);
+                format!("{top} · {bottom}")
+            }
             "stats" => {
                 let history = self.stats.cpu_history.as_vec();
                 let avg = if history.is_empty() {
@@ -1506,6 +1524,16 @@ impl WidgetRuntime {
                     &self.git_status,
                     &settings.git_status_repo_path(),
                     settings.git_status_refresh_seconds(),
+                    true,
+                );
+                true
+            }
+            "githubactivity" => {
+                telemetry::refresh_github_activity(
+                    &self.github_activity,
+                    &settings.github_activity_repository(),
+                    settings.github_activity_credential_revision(),
+                    settings.github_activity_refresh_minutes(),
                     true,
                 );
                 true

@@ -14,7 +14,7 @@ const LANGS: [&str; 14] = [
     "ru-RU", "tr-TR", "uk-UA", "zh-CN",
 ];
 const EXPECTED_REFERENCE_KEYS: usize = 1046;
-const EXPECTED_RUST_KEYS: usize = 2218;
+const EXPECTED_RUST_KEYS: usize = 2254;
 
 const REQUIRED: &[&str] = &[
     "HudNumLockOn",
@@ -299,6 +299,42 @@ const REQUIRED: &[&str] = &[
     "GitStatusShowBranchDescription",
     "GitStatusShowChanges",
     "GitStatusShowChangesDescription",
+    "WidgetGitHubActivity",
+    "GitHubActivityLoading",
+    "GitHubActivityAvailable",
+    "GitHubActivityTokenMissing",
+    "GitHubActivityInvalidToken",
+    "GitHubActivityPermissionDenied",
+    "GitHubActivityRepositoryUnavailable",
+    "GitHubActivityRateLimited",
+    "GitHubActivityFailed",
+    "GitHubActivityPullRequests",
+    "GitHubActivityIssues",
+    "GitHubActivityReviews",
+    "GitHubActivityNoWorkflow",
+    "GitHubActivityWorkflowPassed",
+    "GitHubActivityWorkflowFailed",
+    "GitHubActivityWorkflowCancelled",
+    "GitHubActivityWorkflowRunning",
+    "GitHubActivityWorkflowUnknown",
+    "GitHubActivityChooseRepository",
+    "GitHubActivityRepository",
+    "GitHubActivityRepositoryDescription",
+    "GitHubActivityRepositorySelected",
+    "GitHubActivityInvalidRepository",
+    "GitHubActivityAccount",
+    "GitHubActivityTokenDescription",
+    "GitHubActivityTokenPlaceholder",
+    "GitHubActivityTokenStored",
+    "GitHubActivityTokenTooLong",
+    "GitHubActivityConnectButton",
+    "GitHubActivityDisconnected",
+    "GitHubActivityRefresh",
+    "GitHubActivityRefreshDescription",
+    "GitHubActivityReviewAlerts",
+    "GitHubActivityReviewAlertsDescription",
+    "GitHubActivityOpenRepository",
+    "GitHubActivityReviewAlert",
 ];
 
 /// High-visibility labels that are already translated everywhere and must

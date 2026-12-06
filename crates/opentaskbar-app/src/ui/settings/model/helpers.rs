@@ -328,6 +328,9 @@ pub const WIDGET_GLYPHS: &[(&str, &str)] = &[
     ("clipboardhistory", "\u{E8C8}"),
     ("currency", "\u{E8C7}"),
     ("crypto", "\u{E945}"),
+    ("stockmarket", "\u{E9D9}"),
+    ("gitstatus", "\u{E756}"),
+    ("githubactivity", "\u{E756}"),
 ];
 pub const AI_USAGE_GLYPH: &str = "\u{E99A}";
 pub const FALLBACK_WIDGET_GLYPH: &str = "\u{F246}";
@@ -708,6 +711,7 @@ pub enum ActiveTextField {
     CustomThemeName,
     AiSecret(&'static str),
     StockMarketSecret,
+    GitHubActivitySecret,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -802,6 +806,12 @@ pub struct SettingsView {
     pub stock_market_secret_selection: Range<usize>,
     pub stock_market_secret_focus: FocusHandle,
     pub stock_market_key_status: Option<String>,
+    /// Masked GitHub personal access token buffer. Only the encrypted DPAPI value persists.
+    pub github_activity_secret_buffer: String,
+    pub github_activity_secret_selection: Range<usize>,
+    pub github_activity_secret_focus: FocusHandle,
+    pub github_activity_key_status: Option<String>,
+    pub github_activity_repository_status: Option<String>,
     pub stock_market_symbol_status: Option<String>,
     pub ai_test_status: HashMap<&'static str, (bool, String)>,
     pub ai_testing: HashSet<&'static str>,

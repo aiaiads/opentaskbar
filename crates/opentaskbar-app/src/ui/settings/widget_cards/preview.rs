@@ -16,6 +16,13 @@ fn git_status_preview_needs_fixture(display: &crate::widgets::GitStatusDisplay) 
     display.changed_files.is_none()
 }
 
+fn github_activity_preview_needs_fixture(display: &crate::widgets::GitHubActivityDisplay) -> bool {
+    display.open_pull_requests.is_none()
+        && display.open_issues.is_none()
+        && display.reviews_requested.is_none()
+        && display.latest_workflow.is_none()
+}
+
 impl SettingsView {
     pub(crate) fn render_widget_preview(&self, id: &str, t: &UiTheme, is_dark: bool) -> AnyElement {
         let pal = crate::design::active_palette(is_dark);
@@ -280,6 +287,18 @@ impl SettingsView {
             sample = true;
             "master".clone_into(top);
             *bottom = format!("↑2 · {}", loc::t_fmt("GitStatusChangedFiles", &["3"]));
+        }
+        if id == "githubactivity"
+            && github_activity_preview_needs_fixture(
+                &crate::widgets::github_activity_display_from_shared(
+                    &self.widget_runtime.github_activity,
+                ),
+            )
+            && let WidgetChipSpec::Simple { top, bottom, .. } = &mut spec
+        {
+            sample = true;
+            "opentaskbar".clone_into(top);
+            *bottom = loc::t("GitHubActivityWorkflowPassed");
         }
         let chip_width = if sample {
             chip_width.max(match &spec {
@@ -1484,5 +1503,19 @@ mod tests {
         let unconfigured = crate::widgets::GitStatusDisplay::default();
         assert!(!git_status_preview_needs_fixture(&clean));
         assert!(git_status_preview_needs_fixture(&unconfigured));
+    }
+
+    #[test]
+    fn github_activity_preview_preserves_real_zero_counts() {
+        let clean = crate::widgets::GitHubActivityDisplay {
+            open_pull_requests: Some(0),
+            open_issues: Some(0),
+            reviews_requested: Some(0),
+            ..crate::widgets::GitHubActivityDisplay::default()
+        };
+        assert!(!github_activity_preview_needs_fixture(&clean));
+        assert!(github_activity_preview_needs_fixture(
+            &crate::widgets::GitHubActivityDisplay::default()
+        ));
     }
 }

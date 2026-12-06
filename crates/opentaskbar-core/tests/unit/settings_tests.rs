@@ -1346,8 +1346,8 @@ fn canonicalize_placements_preserves_recent_alias_updates() {
 
 #[test]
 fn local_productivity_widgets_are_supported_and_retired_ids_stay_rejected() {
-    assert_eq!(SUPPORTED_WIDGET_IDS.len(), 31);
-    assert_eq!(CATALOG_WIDGET_COUNT, 30);
+    assert_eq!(SUPPORTED_WIDGET_IDS.len(), 35);
+    assert_eq!(CATALOG_WIDGET_COUNT, 33);
 
     for id in [
         "QuickNotes",
@@ -1355,6 +1355,10 @@ fn local_productivity_widgets_are_supported_and_retired_ids_stay_rejected() {
         "FileDrop",
         "ClipboardHistory",
         "Currency",
+        "Crypto",
+        "StockMarket",
+        "GitStatus",
+        "GitHubActivity",
     ] {
         assert!(is_supported_widget_id(id), "{id}");
     }
@@ -1740,6 +1744,30 @@ fn git_status_settings_normalize_refresh_and_keep_local_repository_path() {
 
     settings.set_git_status_refresh_seconds(1);
     assert_eq!(settings.git_status_refresh_seconds(), 15);
+}
+
+#[test]
+fn github_activity_settings_validate_repository_and_track_credentials() {
+    let mut settings = DockSettings::default();
+    assert_eq!(settings.github_activity_repository(), "");
+    assert_eq!(settings.github_activity_refresh_minutes(), 5);
+    assert!(settings.github_activity_review_alerts());
+    assert_eq!(settings.github_activity_credential_revision(), 0);
+
+    settings.set_github_activity_repository(" alztrk/OpenTaskbar ".to_owned());
+    settings.set_github_activity_refresh_minutes(15);
+    settings.set_github_activity_review_alerts(false);
+    settings.mark_github_activity_credentials_changed();
+    assert_eq!(settings.github_activity_repository(), "alztrk/OpenTaskbar");
+    assert_eq!(settings.github_activity_refresh_minutes(), 15);
+    assert!(!settings.github_activity_review_alerts());
+    assert_eq!(settings.github_activity_credential_revision(), 1);
+
+    settings.set_github_activity_repository("owner/../repo?state=all".to_owned());
+    settings.set_github_activity_refresh_minutes(1);
+    assert_eq!(settings.github_activity_repository(), "alztrk/OpenTaskbar");
+    assert_eq!(settings.github_activity_refresh_minutes(), 5);
+    assert!(normalized_github_repository("owner/repo+filter").is_none());
 }
 
 #[test]

@@ -1424,7 +1424,8 @@
     "GitStatusShowBranchDescription": "在 Dock 中显示当前分支。",
     "GitStatusShowChanges": "显示更改",
     "GitStatusShowChangesDescription": "在 Dock 中显示已更改文件数。",
-    "GitStatusCommitSubject": "上次提交说明"
+    "GitStatusCommitSubject": "上次提交说明",
+    "WidgetGitHubActivity": "GitHub 活动"
   },
   "common": {
     "SearchButtonColor": "搜索图标颜色",
@@ -2231,6 +2232,41 @@
   },
   "shell": {
     "Version": "版本",
-    "GitHubRepository": "GitHub 存储库"
+    "GitHubRepository": "GitHub 存储库",
+    "GitHubActivityLoading": "正在加载 GitHub 活动…",
+    "GitHubActivityAvailable": "GitHub 活动已是最新",
+    "GitHubActivityTokenMissing": "连接 GitHub 令牌以查看活动",
+    "GitHubActivityInvalidToken": "GitHub 令牌无效。请在设置中更换。",
+    "GitHubActivityPermissionDenied": "令牌需要此仓库的 Actions 读取权限。",
+    "GitHubActivityRepositoryUnavailable": "找不到仓库，或此令牌无权访问。",
+    "GitHubActivityRateLimited": "已达到 GitHub API 速率限制。稍后将刷新数据。",
+    "GitHubActivityFailed": "无法加载 GitHub 活动。",
+    "GitHubActivityPullRequests": "拉取请求",
+    "GitHubActivityIssues": "议题",
+    "GitHubActivityReviews": "评审",
+    "GitHubActivityNoWorkflow": "未找到工作流运行记录。",
+    "GitHubActivityWorkflowPassed": "工作流成功",
+    "GitHubActivityWorkflowFailed": "工作流失败",
+    "GitHubActivityWorkflowCancelled": "工作流已取消",
+    "GitHubActivityWorkflowRunning": "工作流运行中",
+    "GitHubActivityWorkflowUnknown": "工作流状态未知",
+    "GitHubActivityChooseRepository": "选择仓库",
+    "GitHubActivityRepository": "仓库",
+    "GitHubActivityRepositoryDescription": "请输入 owner/repo 格式的 GitHub 仓库。",
+    "GitHubActivityRepositorySelected": "已选择仓库：{0}",
+    "GitHubActivityInvalidRepository": "仓库无效。请使用 owner/repo 格式。",
+    "GitHubActivityAccount": "账户",
+    "GitHubActivityTokenDescription": "粘贴对此仓库具有 Actions 读取权限的细粒度个人访问令牌。令牌仅保存在此设备上。",
+    "GitHubActivityTokenPlaceholder": "粘贴 GitHub 个人访问令牌",
+    "GitHubActivityTokenStored": "令牌已安全保存在此设备上。",
+    "GitHubActivityTokenTooLong": "令牌长度不得超过 4096 字节。",
+    "GitHubActivityConnectButton": "连接",
+    "GitHubActivityDisconnected": "GitHub 令牌已移除。",
+    "GitHubActivityRefresh": "刷新间隔",
+    "GitHubActivityRefreshDescription": "仓库和 CI 数据的刷新频率。",
+    "GitHubActivityReviewAlerts": "评审提醒",
+    "GitHubActivityReviewAlertsDescription": "此仓库的评审请求数量增加时发出通知。",
+    "GitHubActivityOpenRepository": "打开仓库",
+    "GitHubActivityReviewAlert": "有 {0} 个拉取请求等待你评审。"
   }
 }

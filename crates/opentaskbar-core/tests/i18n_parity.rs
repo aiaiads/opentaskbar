@@ -23,7 +23,7 @@ const LANGS: &[&str] = &[
     "ru-RU", "tr-TR", "uk-UA", "zh-CN",
 ];
 
-const EXPECTED_KEY_COUNT: usize = 2218;
+const EXPECTED_KEY_COUNT: usize = 2254;
 
 const C3_NEW_KEYS: &[&str] = &[
     // Window picker and magnification labels.
@@ -260,6 +260,42 @@ const C3_NEW_KEYS: &[&str] = &[
     "GitStatusShowBranchDescription",
     "GitStatusShowChanges",
     "GitStatusShowChangesDescription",
+    "WidgetGitHubActivity",
+    "GitHubActivityLoading",
+    "GitHubActivityAvailable",
+    "GitHubActivityTokenMissing",
+    "GitHubActivityInvalidToken",
+    "GitHubActivityPermissionDenied",
+    "GitHubActivityRepositoryUnavailable",
+    "GitHubActivityRateLimited",
+    "GitHubActivityFailed",
+    "GitHubActivityPullRequests",
+    "GitHubActivityIssues",
+    "GitHubActivityReviews",
+    "GitHubActivityNoWorkflow",
+    "GitHubActivityWorkflowPassed",
+    "GitHubActivityWorkflowFailed",
+    "GitHubActivityWorkflowCancelled",
+    "GitHubActivityWorkflowRunning",
+    "GitHubActivityWorkflowUnknown",
+    "GitHubActivityChooseRepository",
+    "GitHubActivityRepository",
+    "GitHubActivityRepositoryDescription",
+    "GitHubActivityRepositorySelected",
+    "GitHubActivityInvalidRepository",
+    "GitHubActivityAccount",
+    "GitHubActivityTokenDescription",
+    "GitHubActivityTokenPlaceholder",
+    "GitHubActivityTokenStored",
+    "GitHubActivityTokenTooLong",
+    "GitHubActivityConnectButton",
+    "GitHubActivityDisconnected",
+    "GitHubActivityRefresh",
+    "GitHubActivityRefreshDescription",
+    "GitHubActivityReviewAlerts",
+    "GitHubActivityReviewAlertsDescription",
+    "GitHubActivityOpenRepository",
+    "GitHubActivityReviewAlert",
 ];
 
 #[test]

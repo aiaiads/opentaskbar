@@ -923,6 +923,49 @@ impl DockSettings {
         self.set_extra_bool("GitStatusShowChanges", show);
     }
 
+    // ---- GitHub Activity widget ----
+
+    pub fn github_activity_repository(&self) -> String {
+        self.extra_str("GitHubActivityRepository")
+            .and_then(normalized_github_repository)
+            .unwrap_or_default()
+    }
+
+    pub fn set_github_activity_repository(&mut self, repository: String) {
+        if let Some(repository) = normalized_github_repository(&repository) {
+            self.set_extra_string("GitHubActivityRepository", repository);
+        }
+    }
+
+    pub fn github_activity_refresh_minutes(&self) -> u32 {
+        self.extra_u32_clamped("GitHubActivityRefreshMinutes", 5, 5, 60)
+    }
+
+    pub fn set_github_activity_refresh_minutes(&mut self, minutes: u32) {
+        self.set_extra_u32_clamped("GitHubActivityRefreshMinutes", minutes, 5, 60);
+    }
+
+    pub fn github_activity_review_alerts(&self) -> bool {
+        self.extra_bool("GitHubActivityReviewAlerts", true)
+    }
+
+    pub fn set_github_activity_review_alerts(&mut self, enabled: bool) {
+        self.set_extra_bool("GitHubActivityReviewAlerts", enabled);
+    }
+
+    pub fn github_activity_credential_revision(&self) -> u32 {
+        self.extra_u32_clamped("GitHubActivityCredentialRevision", 0, 0, u32::MAX)
+    }
+
+    pub fn mark_github_activity_credentials_changed(&mut self) {
+        self.set_extra_u32_clamped(
+            "GitHubActivityCredentialRevision",
+            self.github_activity_credential_revision().wrapping_add(1),
+            0,
+            u32::MAX,
+        );
+    }
+
     // ---- N3 Clipboard History ----
 
     pub fn clipboard_history_enabled(&self) -> bool {
@@ -1378,6 +1421,25 @@ pub fn normalized_stock_symbol(value: &str) -> Option<String> {
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-')))
     .then_some(symbol)
+}
+
+pub fn normalized_github_repository(value: &str) -> Option<String> {
+    let repository = value.trim();
+    let (owner, name) = repository.split_once('/')?;
+    let valid_segment = |segment: &str, max_len: usize| {
+        !segment.is_empty()
+            && segment.len() <= max_len
+            && segment != "."
+            && segment != ".."
+            && segment
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+    };
+    (repository.len() <= 140
+        && !name.contains('/')
+        && valid_segment(owner, 39)
+        && valid_segment(name, 100))
+    .then(|| repository.to_owned())
 }
 
 fn normalized_stock_exchange(value: &str) -> Option<String> {
