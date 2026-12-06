@@ -273,22 +273,33 @@ fn refresh_gate_enforces_ten_minute_poll_backoff_and_config_requirement() {
         )
         .is_none()
     );
-    // Manual force refresh bypasses poll cadence and backoff.
+    // Manual force refresh must still respect an active 429 Retry-After backoff window.
+    assert!(
+        prepare_refresh(
+            &mut slot,
+            "@demo",
+            true,
+            true,
+            t0 + SOCIAL_POLL_INTERVAL + Duration::from_secs(10),
+        )
+        .is_none()
+    );
+    // Once the 429 window expires, forced refresh runs even inside the normal 10-minute cadence.
     let gen3 = prepare_refresh(
         &mut slot,
         "@demo",
         true,
         true,
-        t0 + SOCIAL_POLL_INTERVAL + Duration::from_secs(10),
+        t0 + SOCIAL_POLL_INTERVAL + Duration::from_secs(121),
     )
-    .expect("forced refresh");
+    .expect("forced refresh after rate-limit backoff");
 
     // 401 clears stale data so invalid credentials surface cleanly.
     apply_refresh_result(
         &mut slot,
         gen3,
         Err(SocialError::Unauthorized),
-        t0 + SOCIAL_POLL_INTERVAL + Duration::from_secs(15),
+        t0 + SOCIAL_POLL_INTERVAL + Duration::from_secs(125),
     );
     assert!(slot.data.is_none());
     assert_eq!(slot.error, Some(SocialError::Unauthorized));
@@ -483,6 +494,11 @@ fn instagram_og_description_fallback_parser_handles_compact_and_grouped_counts()
     assert_eq!(compact_m.followers_count, 2_500_000);
     assert_eq!(compact_m.follows_count, 10);
     assert_eq!(compact_m.media_count, 120);
+
+    // Localized decimal-comma compact counts (e.g. de-DE "1,2K", "2,45M") must not scale 10x.
+    assert_eq!(parse_compact_count("1,2K"), Some(1_200));
+    assert_eq!(parse_compact_count("2,45M"), Some(2_450_000));
+    assert_eq!(parse_compact_count("1,234"), Some(1_234));
 
     // Full HTML extraction supports swapped attribute order and single quotes.
     let html = r#"<!DOCTYPE html><html><head>

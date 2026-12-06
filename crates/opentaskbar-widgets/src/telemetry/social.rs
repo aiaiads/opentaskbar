@@ -352,7 +352,23 @@ pub fn parse_compact_count(raw: &str) -> Option<u64> {
     if num_part.is_empty() {
         return None;
     }
-    let cleaned: String = num_part.chars().filter(|&c| c != ',').collect();
+    let cleaned: String = if multiplier > 1 && !num_part.contains('.') {
+        // Handle localized decimal commas such as `"1,2K"` or `"2,45M"` (1-2 trailing digits
+        // after a single comma) without breaking thousands-grouped `"1,234K"`.
+        if let Some((whole, frac)) = num_part.split_once(',')
+            && !frac.contains(',')
+            && (1..=2).contains(&frac.len())
+            && !whole.is_empty()
+            && whole.bytes().all(|b| b.is_ascii_digit())
+            && frac.bytes().all(|b| b.is_ascii_digit())
+        {
+            format!("{whole}.{frac}")
+        } else {
+            num_part.chars().filter(|&c| c != ',').collect()
+        }
+    } else {
+        num_part.chars().filter(|&c| c != ',').collect()
+    };
     if multiplier == 1 {
         if cleaned.is_empty() || !cleaned.bytes().all(|b| b.is_ascii_digit()) {
             return None;
@@ -918,6 +934,12 @@ fn prepare_refresh<T>(
     if slot.loading {
         return None;
     }
+    // Strictly respect active 429 rate-limit backoff even on forced Refresh clicks.
+    if matches!(slot.error, Some(SocialError::RateLimited { .. }))
+        && slot.retry_at.is_some_and(|at| now < at)
+    {
+        return None;
+    }
     if !force {
         if slot.retry_at.is_some_and(|at| now < at) {
             return None;
@@ -965,6 +987,16 @@ fn apply_refresh_result<T>(
 
 /// Refreshes the cached YouTube channel metrics off the UI thread (10-minute cadence).
 pub fn refresh_youtube(cache: &Arc<Mutex<SocialCache>>, channel_id: &str, force: bool) {
+    refresh_youtube_with_notify(cache, channel_id, force, None);
+}
+
+/// Refreshes cached YouTube metrics off the UI thread and invokes `on_complete` when done.
+pub fn refresh_youtube_with_notify(
+    cache: &Arc<Mutex<SocialCache>>,
+    channel_id: &str,
+    force: bool,
+    on_complete: Option<Box<dyn FnOnce() + Send>>,
+) {
     let has_secret = has_dpapi_secret(SOCIAL_YOUTUBE_SECRET_KEY);
     let now = Instant::now();
     let generation = {
@@ -978,6 +1010,8 @@ pub fn refresh_youtube(cache: &Arc<Mutex<SocialCache>>, channel_id: &str, force:
     };
     let target = channel_id.trim().to_owned();
     let cache_ref = Arc::clone(cache);
+    let mut on_complete = on_complete;
+    let notify_cb = on_complete.take();
     let spawned = std::thread::Builder::new()
         .name("otb-social-youtube".to_owned())
         .spawn(move || {
@@ -987,6 +1021,9 @@ pub fn refresh_youtube(cache: &Arc<Mutex<SocialCache>>, channel_id: &str, force:
             };
             if let Ok(mut guard) = cache_ref.lock() {
                 apply_refresh_result(&mut guard.youtube, generation, result, Instant::now());
+            }
+            if let Some(cb) = notify_cb {
+                cb();
             }
         })
         .is_ok();
@@ -1005,6 +1042,16 @@ pub fn refresh_youtube(cache: &Arc<Mutex<SocialCache>>, channel_id: &str, force:
 /// Works in either public username mode (no token required) or Meta Graph API mode
 /// (numeric Business/Creator Account ID + DPAPI token).
 pub fn refresh_instagram(cache: &Arc<Mutex<SocialCache>>, account_id: &str, force: bool) {
+    refresh_instagram_with_notify(cache, account_id, force, None);
+}
+
+/// Refreshes cached Instagram metrics off the UI thread and invokes `on_complete` when done.
+pub fn refresh_instagram_with_notify(
+    cache: &Arc<Mutex<SocialCache>>,
+    account_id: &str,
+    force: bool,
+    on_complete: Option<Box<dyn FnOnce() + Send>>,
+) {
     let configured = is_instagram_configured(account_id);
     let now = Instant::now();
     let generation = {
@@ -1018,6 +1065,8 @@ pub fn refresh_instagram(cache: &Arc<Mutex<SocialCache>>, account_id: &str, forc
     };
     let target = account_id.trim().to_owned();
     let cache_ref = Arc::clone(cache);
+    let mut on_complete = on_complete;
+    let notify_cb = on_complete.take();
     let spawned = std::thread::Builder::new()
         .name("otb-social-instagram".to_owned())
         .spawn(move || {
@@ -1025,6 +1074,9 @@ pub fn refresh_instagram(cache: &Arc<Mutex<SocialCache>>, account_id: &str, forc
             let result = fetch_instagram_stats_auto(&target, token.as_deref());
             if let Ok(mut guard) = cache_ref.lock() {
                 apply_refresh_result(&mut guard.instagram, generation, result, Instant::now());
+            }
+            if let Some(cb) = notify_cb {
+                cb();
             }
         })
         .is_ok();
