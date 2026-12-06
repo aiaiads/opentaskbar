@@ -500,6 +500,7 @@
     "QuickOpenLocationSettings": "打开位置设置",
     "QuickUnavailable": "不可用",
     "QuickPermissionDenied": "Windows 拒绝了更改。请检查 Windows 快速设置。",
+    "QuickConnected": "已连接",
     "QuickChangeFailed": "Windows 未确认更改。请重试或打开 Windows 快速设置。",
     "ContentAlignment": "内容对齐",
     "ContentAlignmentDescription": "在全宽停靠栏内排列应用和小组件。",

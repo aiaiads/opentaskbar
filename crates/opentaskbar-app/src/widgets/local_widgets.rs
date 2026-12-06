@@ -550,6 +550,7 @@ pub(crate) fn clipboard_history_spec(
                         if entry.pinned { 0xE77A } else { 0xE840 },
                         entry.pinned,
                     )],
+                    columns: 4,
                 });
             }
         }

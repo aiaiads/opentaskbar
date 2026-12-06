@@ -500,6 +500,7 @@
     "QuickOpenLocationSettings": "位置情報の設定を開く",
     "QuickUnavailable": "利用できません",
     "QuickPermissionDenied": "Windows が変更を拒否しました。Windows のクイック設定を確認してください。",
+    "QuickConnected": "接続済み",
     "QuickChangeFailed": "Windows が変更を確認できませんでした。再試行するか、Windows のクイック設定を開いてください。",
     "ContentAlignment": "コンテンツの配置",
     "ContentAlignmentDescription": "全幅のドック バー内にアプリとウィジェットを配置します。",

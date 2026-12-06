@@ -500,6 +500,7 @@
     "QuickOpenLocationSettings": "Otwórz ustawienia lokalizacji",
     "QuickUnavailable": "Niedostępne",
     "QuickPermissionDenied": "System Windows odrzucił zmianę. Sprawdź szybkie ustawienia systemu Windows.",
+    "QuickConnected": "Połączono",
     "QuickChangeFailed": "System Windows nie potwierdził zmiany. Spróbuj ponownie lub otwórz szybkie ustawienia systemu Windows.",
     "ContentAlignment": "Wyrównanie zawartości",
     "ContentAlignmentDescription": "Rozmieszcza aplikacje i widżety w pełnoszerokościowym pasku docka.",

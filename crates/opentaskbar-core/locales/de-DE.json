@@ -500,6 +500,7 @@
     "QuickOpenLocationSettings": "Standorteinstellungen öffnen",
     "QuickUnavailable": "Nicht verfügbar",
     "QuickPermissionDenied": "Windows hat die Änderung abgelehnt. Prüfen Sie die Windows-Schnelleinstellungen.",
+    "QuickConnected": "Verbunden",
     "QuickChangeFailed": "Windows hat die Änderung nicht bestätigt. Versuchen Sie es erneut oder öffnen Sie die Windows-Schnelleinstellungen.",
     "ContentAlignment": "Inhaltsausrichtung",
     "ContentAlignmentDescription": "Positioniert Apps und Widgets in einem Dock-Bereich über die gesamte Breite.",

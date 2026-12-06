@@ -18,10 +18,17 @@ const KEYBOARD_ROW_BASE: u32 = 100;
 /// background refresh. Reopening the picker inside the window is instant.
 const QUICK_NETWORK_CACHE_TTL: Duration = Duration::from_secs(60);
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct QuickBluetoothRow {
+    name: String,
+    battery: Option<u8>,
+    glyph: u16,
+}
+
 #[derive(Default)]
 struct QuickNetworkSnapshot {
     wifi: Vec<quick_network::WifiNetwork>,
-    bluetooth: Vec<quick_network::BluetoothPeer>,
+    bluetooth: Vec<QuickBluetoothRow>,
     wifi_access_denied: bool,
     loading: bool,
     message: Option<String>,
@@ -35,6 +42,37 @@ struct QuickNetworkSnapshot {
 fn quick_network_snapshot() -> &'static Mutex<QuickNetworkSnapshot> {
     static SNAPSHOT: OnceLock<Mutex<QuickNetworkSnapshot>> = OnceLock::new();
     SNAPSHOT.get_or_init(|| Mutex::new(QuickNetworkSnapshot::default()))
+}
+
+/// Pairs the WinRT paired-device list with the PnP battery/kind snapshot.
+fn quick_bluetooth_rows(
+    peers: Vec<quick_network::BluetoothPeer>,
+    battery: &[telemetry::BluetoothBatteryDevice],
+) -> Vec<QuickBluetoothRow> {
+    peers
+        .into_iter()
+        .map(|peer| {
+            let lower = peer.name.to_lowercase();
+            let meta = battery
+                .iter()
+                .find(|device| device.name.eq_ignore_ascii_case(&peer.name))
+                .or_else(|| {
+                    battery.iter().find(|device| {
+                        let name = device.name.to_lowercase();
+                        !name.is_empty() && (name.contains(&lower) || lower.contains(&name))
+                    })
+                });
+            let kind = meta.map_or_else(
+                || telemetry::classify_bluetooth_device(&peer.name, ""),
+                |device| device.kind,
+            );
+            QuickBluetoothRow {
+                name: peer.name,
+                battery: meta.map(|device| device.percent.min(100) as u8),
+                glyph: kind.fluent_glyph_u16(),
+            }
+        })
+        .collect()
 }
 
 static QUICK_NETWORK_SCANNING: AtomicBool = AtomicBool::new(false);
@@ -66,7 +104,8 @@ fn start_quick_network_scan(update: flyout::LiveUpdateHandle, wifi_on: bool, blu
         .name("opentaskbar-quick-network".to_owned())
         .spawn(move || {
             let scan = quick_network::scan_wifi();
-            let bluetooth = quick_network::bluetooth_peers();
+            let battery = telemetry::query_bluetooth_battery_pnp().unwrap_or_default();
+            let bluetooth = quick_bluetooth_rows(quick_network::bluetooth_peers(), &battery);
             let (update, changed) = {
                 let mut state = quick_network_snapshot()
                     .lock()
@@ -113,7 +152,6 @@ fn start_quick_wifi_connect(
         let mut state = quick_network_snapshot()
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        state.loading = true;
         state.message = None;
         state.update = Some(update);
     }
@@ -121,11 +159,8 @@ fn start_quick_wifi_connect(
         .name("opentaskbar-quick-wifi".to_owned())
         .spawn(move || {
             let connected = quick_network::connect_wifi(&ssid);
-            if !connected {
-                pins::launch("ms-settings:network-wifi".to_owned());
-            }
-            let scan = quick_network::scan_wifi();
-            let update = {
+            let update = if connected {
+                let scan = quick_network::scan_wifi();
                 let mut state = quick_network_snapshot()
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -135,9 +170,16 @@ fn start_quick_wifi_connect(
                 state.scanned = true;
                 state.refreshed = Some(Instant::now());
                 state.radios = (wifi_on, bluetooth_on);
-                if !connected {
-                    state.message = Some(loc::t("QuickChangeFailed"));
-                }
+                state.update.take()
+            } else {
+                // Keep the cached list: opening the Windows network flyout must not
+                // erase the row the user just clicked.
+                pins::launch("ms-availablenetworks:".to_owned());
+                let mut state = quick_network_snapshot()
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                state.loading = false;
+                state.message = Some(loc::t("QuickChangeFailed"));
                 state.update.take()
             };
             if let Some(update) = update {
@@ -173,6 +215,7 @@ impl WidgetRuntime {
                         ssid: network.ssid.clone(),
                         signal_bars: network.signal_bars,
                         secured: network.secured,
+                        connected: network.connected,
                     });
                 }
             }
@@ -185,6 +228,8 @@ impl WidgetRuntime {
                 blocks.push(FlyoutBlock::BluetoothPeerRow {
                     id: 200 + index as u32,
                     name: peer.name.clone(),
+                    battery: peer.battery,
+                    glyph: peer.glyph,
                 });
             }
         }
@@ -2558,21 +2603,36 @@ impl WidgetRuntime {
                         LiveOutcome::Update(self.build_quick_network_spec(is_dark, focus))
                     }
                     LiveEvent::Click(id @ 100..=199) => {
-                        let ssid = quick_network_snapshot()
+                        let network = quick_network_snapshot()
                             .lock()
                             .unwrap_or_else(std::sync::PoisonError::into_inner)
                             .wifi
                             .get((id - 100) as usize)
-                            .map(|network| network.ssid.clone());
-                        if let Some(ssid) = ssid {
-                            start_quick_wifi_connect(
-                                ssid,
-                                connect_update.clone(),
-                                self.wifi_on,
-                                self.bluetooth_on,
-                            );
+                            .cloned();
+                        match network {
+                            Some(network) if network.connected => {
+                                LiveOutcome::Update(self.build_quick_network_spec(is_dark, focus))
+                            }
+                            Some(network) if network.secured => {
+                                // Windows owns the credential prompt for secured networks.
+                                // Never attempt a credential-less connect that can drop the
+                                // network from the list.
+                                pins::launch("ms-availablenetworks:".to_owned());
+                                LiveOutcome::Close
+                            }
+                            Some(network) => {
+                                start_quick_wifi_connect(
+                                    network.ssid,
+                                    connect_update.clone(),
+                                    self.wifi_on,
+                                    self.bluetooth_on,
+                                );
+                                LiveOutcome::Update(self.build_quick_network_spec(is_dark, focus))
+                            }
+                            None => {
+                                LiveOutcome::Update(self.build_quick_network_spec(is_dark, focus))
+                            }
                         }
-                        LiveOutcome::Update(self.build_quick_network_spec(is_dark, focus))
                     }
                     LiveEvent::Click(200..=299) => {
                         pins::launch("ms-settings:bluetooth".to_owned());
@@ -2599,26 +2659,21 @@ impl WidgetRuntime {
             }
             "quicksettings" => {
                 let build_qs_spec = |runtime: &Self, _settings: &DockSettings| {
+                    let mic_muted = telemetry::get_mic_state().is_some_and(|(_, muted)| muted);
                     let blocks = vec![FlyoutBlock::IconBar {
-                        // One compact grid: each control appears exactly once. The old
-                        // duplicate toggle grid, volume, keyboard-layout, theme switcher and
-                        // power/desktop rows were removed.
+                        // One compact 3x3 grid: each control appears exactly once.
                         buttons: vec![
                             (100, loc::t("WiFi"), 0xE701, runtime.wifi_on),
                             (101, loc::t("Bluetooth"), 0xE702, runtime.bluetooth_on),
                             (102, loc::t("NightLight"), 0xE708, runtime.night_light_on),
                             (103, loc::t("QuickAirplaneMode"), 0xF71D, false),
-                            (104, loc::t("QuickCellular"), 0xE8EA, false),
-                            (105, loc::t("QuickBrightness"), 0xE7F3, false),
-                            (107, loc::t("Battery"), 0xE7EF, false),
-                            (108, loc::t("QuickNearbySharing"), 0xE72D, false),
                             (110, loc::t("Focus"), 0xE7ED, false),
-                            (111, loc::t("QuickStudioEffects"), 0xE722, false),
-                            (113, loc::t("QuickProject"), 0xEC15, false),
                             (114, loc::t("QuickMobileHotspot"), 0xE704, false),
+                            (113, loc::t("QuickProject"), 0xEC15, false),
                             (115, loc::t("QuickAccessibility"), 0xE776, false),
-                            (116, loc::t("WindowsTaskbar"), 0xE7C4, false),
+                            (120, loc::t("Microphone"), 0xE720, mic_muted),
                         ],
+                        columns: 3,
                     }];
                     FlyoutSpec {
                         atmosphere: None,
@@ -2638,6 +2693,10 @@ impl WidgetRuntime {
                         } else {
                             pins::launch("ms-settings:nightlight".to_owned());
                         }
+                        LiveOutcome::Update(build_qs_spec(self, settings))
+                    }
+                    LiveEvent::Click(120) => {
+                        telemetry::toggle_mic_mute();
                         LiveOutcome::Update(build_qs_spec(self, settings))
                     }
                     LiveEvent::Click(id @ 100..=116) => {

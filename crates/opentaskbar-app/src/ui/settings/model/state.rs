@@ -1161,6 +1161,7 @@ impl SettingsView {
                 },
                 FlyoutBlock::IconBar {
                     buttons: vec![(2, loc::t("Reset"), 0xE72C, false)],
+                    columns: 4,
                 },
             ],
         };

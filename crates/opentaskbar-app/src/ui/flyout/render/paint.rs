@@ -1478,6 +1478,7 @@ impl FlyoutState<'_> {
                         ssid,
                         signal_bars,
                         secured,
+                        connected,
                     } => {
                         let h = s(44.0);
                         let hf = h as f32;
@@ -1506,7 +1507,13 @@ impl FlyoutState<'_> {
                             d2d.fill_rrect(bx, base_y - bh, bx + sf(3.0), base_y, sf(1.0), color);
                         }
                         let text_l = pad_f + sf(32.0);
-                        let right_reserve = if *secured { sf(52.0) } else { sf(26.0) };
+                        let right_reserve = if *connected {
+                            sf(62.0)
+                        } else if *secured {
+                            sf(52.0)
+                        } else {
+                            sf(26.0)
+                        };
                         let text_r = (pad_f + content_wf - right_reserve).max(text_l + sf(40.0));
                         d2d.draw_text(
                             ssid,
@@ -1518,32 +1525,55 @@ impl FlyoutState<'_> {
                             false,
                         );
                         if *secured {
+                            let right = if *connected { sf(50.0) } else { sf(44.0) };
                             d2d.draw_glyph(
                                 '\u{E72E}',
                                 d2d_rect(
-                                    pad_f + content_wf - sf(44.0),
+                                    pad_f + content_wf - right,
                                     yf,
-                                    pad_f + content_wf - sf(30.0),
+                                    pad_f + content_wf - right + sf(14.0),
                                     yf + hf,
                                 ),
                                 sf(11.0),
                                 muted_fg,
                             );
                         }
-                        d2d.draw_glyph(
-                            '\u{E76C}',
-                            d2d_rect(
-                                pad_f + content_wf - sf(24.0),
-                                yf,
-                                pad_f + content_wf - sf(8.0),
-                                yf + hf,
-                            ),
-                            sf(10.0),
-                            if hovered { text_fg } else { muted_fg },
-                        );
+                        if *connected {
+                            d2d.draw_text(
+                                &loc::t("QuickConnected"),
+                                d2d_rect(
+                                    pad_f + content_wf - sf(34.0),
+                                    yf,
+                                    pad_f + content_wf - sf(8.0),
+                                    yf + hf,
+                                ),
+                                sf(11.0),
+                                DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                                TextAlign::Right,
+                                accent,
+                                false,
+                            );
+                        } else {
+                            d2d.draw_glyph(
+                                '\u{E76C}',
+                                d2d_rect(
+                                    pad_f + content_wf - sf(24.0),
+                                    yf,
+                                    pad_f + content_wf - sf(8.0),
+                                    yf + hf,
+                                ),
+                                sf(10.0),
+                                if hovered { text_fg } else { muted_fg },
+                            );
+                        }
                         y += h;
                     }
-                    FlyoutBlock::BluetoothPeerRow { id, name } => {
+                    FlyoutBlock::BluetoothPeerRow {
+                        id,
+                        name,
+                        battery,
+                        glyph,
+                    } => {
                         let h = s(44.0);
                         let hf = h as f32;
                         let hovered = hovered_id == Some(*id);
@@ -1557,14 +1587,20 @@ impl FlyoutState<'_> {
                                 hover_bg,
                             );
                         }
+                        let kind_glyph = char::from_u32(u32::from(*glyph)).unwrap_or('\u{E702}');
                         d2d.draw_glyph(
-                            '\u{E702}',
+                            kind_glyph,
                             d2d_rect(pad_f + sf(9.0), yf, pad_f + sf(31.0), yf + hf),
                             sf(13.0),
                             muted_fg,
                         );
                         let text_l = pad_f + sf(32.0);
-                        let text_r = (pad_f + content_wf - sf(26.0)).max(text_l + sf(40.0));
+                        let right_reserve = if battery.is_some() {
+                            sf(78.0)
+                        } else {
+                            sf(26.0)
+                        };
+                        let text_r = (pad_f + content_wf - right_reserve).max(text_l + sf(40.0));
                         d2d.draw_text(
                             name,
                             d2d_rect(text_l, yf, text_r, yf + hf),
@@ -1574,6 +1610,56 @@ impl FlyoutState<'_> {
                             text_fg,
                             false,
                         );
+                        if let Some(percent) = battery {
+                            let percent = (*percent).min(100);
+                            d2d.draw_text(
+                                &format!("{percent}%"),
+                                d2d_rect(
+                                    pad_f + content_wf - sf(72.0),
+                                    yf,
+                                    pad_f + content_wf - sf(48.0),
+                                    yf + hf,
+                                ),
+                                sf(11.0),
+                                DWRITE_FONT_WEIGHT_MEDIUM,
+                                TextAlign::Right,
+                                muted_fg,
+                                false,
+                            );
+                            let bx1 = pad_f + content_wf - sf(30.0);
+                            let bx0 = bx1 - sf(14.0);
+                            let by0 = yf + hf * 0.5 - sf(4.5);
+                            let by1 = yf + hf * 0.5 + sf(4.5);
+                            d2d.fill_rrect_bordered(
+                                bx0,
+                                by0,
+                                bx1,
+                                by1,
+                                sf(2.0),
+                                d2d_rgba((0, 0, 0), 0.0),
+                                muted_fg,
+                                1.0,
+                            );
+                            d2d.fill_rrect(
+                                bx1 + sf(1.0),
+                                by0 + sf(2.0),
+                                bx1 + sf(3.0),
+                                by1 - sf(2.0),
+                                sf(1.0),
+                                muted_fg,
+                            );
+                            let fill_w = (bx1 - bx0 - sf(2.0)) * (f32::from(percent) / 100.0);
+                            if fill_w > 0.0 {
+                                d2d.fill_rrect(
+                                    bx0 + sf(1.0),
+                                    by0 + sf(1.0),
+                                    bx0 + sf(1.0) + fill_w,
+                                    by1 - sf(1.0),
+                                    sf(1.0),
+                                    accent,
+                                );
+                            }
+                        }
                         d2d.draw_glyph(
                             '\u{E76C}',
                             d2d_rect(
@@ -2488,9 +2574,9 @@ impl FlyoutState<'_> {
                         }
                         y += sz + s(8.0);
                     }
-                    FlyoutBlock::IconBar { buttons } => {
+                    FlyoutBlock::IconBar { buttons, columns } => {
                         if !buttons.is_empty() {
-                            let cols = buttons.len().min(4) as i32;
+                            let cols = i32::from((*columns).clamp(1, 4));
                             let gap = s(6.0);
                             let bw = ((content_w - gap * (cols - 1)) / cols).max(s(44.0));
                             let bwf = bw as f32;

@@ -500,6 +500,7 @@
     "QuickOpenLocationSettings": "Открыть настройки геолокации",
     "QuickUnavailable": "Недоступно",
     "QuickPermissionDenied": "Windows отклонила изменение. Проверьте быстрые настройки Windows.",
+    "QuickConnected": "Подключено",
     "QuickChangeFailed": "Windows не подтвердила изменение. Повторите попытку или откройте быстрые настройки Windows.",
     "ContentAlignment": "Выравнивание содержимого",
     "ContentAlignmentDescription": "Размещает приложения и виджеты внутри панели dock на всю ширину.",

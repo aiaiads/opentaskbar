@@ -500,6 +500,7 @@
     "QuickOpenLocationSettings": "Відкрити налаштування геолокації",
     "QuickUnavailable": "Недоступно",
     "QuickPermissionDenied": "Windows відхилила зміну. Перевірте швидкі налаштування Windows.",
+    "QuickConnected": "Підключено",
     "QuickChangeFailed": "Windows не підтвердила зміну. Спробуйте ще раз або відкрийте швидкі налаштування Windows.",
     "ContentAlignment": "Вирівнювання вмісту",
     "ContentAlignmentDescription": "Розміщує програми та віджети у повноширинній панелі дока.",

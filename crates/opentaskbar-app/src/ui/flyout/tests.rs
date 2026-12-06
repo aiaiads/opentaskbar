@@ -234,6 +234,7 @@ fn c2_blocks_have_the_agreed_field_signatures() {
         },
         FlyoutBlock::IconBar {
             buttons: vec![(13, "Reset".to_owned(), 0xE72C, false)],
+            columns: 4,
         },
     ];
     let spec = FlyoutSpec {
@@ -593,6 +594,7 @@ fn redesigned_flyout_blocks_layout_without_truncation() {
                 buttons: (100..108)
                     .map(|id| (id, format!("Btn {id}"), 0xE713, false))
                     .collect(),
+                columns: 4,
             },
         ],
     };

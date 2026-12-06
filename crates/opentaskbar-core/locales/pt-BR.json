@@ -500,6 +500,7 @@
     "QuickOpenLocationSettings": "Abrir configurações de localização",
     "QuickUnavailable": "Indisponível",
     "QuickPermissionDenied": "O Windows negou a alteração. Verifique as configurações rápidas do Windows.",
+    "QuickConnected": "Conectado",
     "QuickChangeFailed": "O Windows não confirmou a alteração. Tente novamente ou abra as configurações rápidas do Windows.",
     "ContentAlignment": "Alinhamento do conteúdo",
     "ContentAlignmentDescription": "Posiciona aplicativos e widgets dentro de uma barra do dock em largura total.",

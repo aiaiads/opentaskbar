@@ -511,11 +511,11 @@ pub fn block_height_px_for_width(block: &FlyoutBlock, dpi: f32, content_w: i32) 
         | FlyoutBlock::HistoryChart { .. }
         | FlyoutBlock::CandlestickChart { .. } => s(80.0),
         FlyoutBlock::Image { size_dips, .. } => s(image_size_dips(*size_dips)) + s(8.0),
-        FlyoutBlock::IconBar { buttons } => {
+        FlyoutBlock::IconBar { buttons, columns } => {
             if buttons.is_empty() {
                 0
             } else {
-                let cols = buttons.len().min(4) as i32;
+                let cols = i32::from((*columns).clamp(1, 4));
                 let rows = buttons.len().div_ceil(cols as usize) as i32;
                 rows * s(56.0) + (rows - 1).max(0) * s(6.0) + s(6.0)
             }
@@ -885,9 +885,9 @@ pub fn layout_flyout(spec: &FlyoutSpec, width_px: i32, dpi: f32) -> (i32, i32, V
             | FlyoutBlock::HistoryChart { .. }
             | FlyoutBlock::CandlestickChart { .. } => y += s(80.0),
             FlyoutBlock::Image { size_dips, .. } => y += s(image_size_dips(*size_dips)) + s(8.0),
-            FlyoutBlock::IconBar { buttons } => {
+            FlyoutBlock::IconBar { buttons, columns } => {
                 if !buttons.is_empty() {
-                    let cols = buttons.len().min(4) as i32;
+                    let cols = i32::from((*columns).clamp(1, 4));
                     let gap = s(6.0);
                     let bw = ((content_w - gap * (cols - 1)) / cols).max(s(44.0));
                     let bh = s(56.0);
@@ -1097,6 +1097,7 @@ mod height_parity_tests {
                     (20, "b4".to_owned(), 0xE720, false),
                     (21, "b5".to_owned(), 0xE721, false),
                 ],
+                columns: 4,
             },
             FlyoutBlock::Separator,
             FlyoutBlock::Note("note".to_owned()),

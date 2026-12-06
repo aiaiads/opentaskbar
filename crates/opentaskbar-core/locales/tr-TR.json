@@ -500,6 +500,7 @@
     "QuickOpenLocationSettings": "Konum ayarlarını aç",
     "QuickUnavailable": "Kullanılamıyor",
     "QuickPermissionDenied": "Windows değişikliğe izin vermedi. Ayarı Windows Hızlı Ayarları'ndan kontrol edin.",
+    "QuickConnected": "Bağlı",
     "QuickChangeFailed": "Windows değişikliği doğrulamadı. Yeniden deneyin veya Windows Hızlı Ayarları'nı açın.",
     "ContentAlignment": "İçerik hizalaması",
     "ContentAlignmentDescription": "Tam genişlikte simge ve widgetların çubuk içindeki konumunu belirler.",

@@ -500,6 +500,7 @@
     "QuickOpenLocationSettings": "Locatie-instellingen openen",
     "QuickUnavailable": "Niet beschikbaar",
     "QuickPermissionDenied": "Windows heeft de wijziging geweigerd. Controleer de snelle instellingen van Windows.",
+    "QuickConnected": "Verbonden",
     "QuickChangeFailed": "Windows heeft de wijziging niet bevestigd. Probeer het opnieuw of open de snelle instellingen van Windows.",
     "ContentAlignment": "Inhoudsuitlijning",
     "ContentAlignmentDescription": "Plaatst apps en widgets in een dockbalk over de volle breedte.",

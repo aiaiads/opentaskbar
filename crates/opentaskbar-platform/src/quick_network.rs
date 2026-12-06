@@ -12,7 +12,7 @@ use windows::Devices::Enumeration::DeviceInformation;
 use windows::Devices::WiFi::{
     WiFiAccessStatus, WiFiAdapter, WiFiConnectionStatus, WiFiReconnectionKind,
 };
-use windows::Networking::Connectivity::NetworkAuthenticationType;
+use windows::Networking::Connectivity::{NetworkAuthenticationType, NetworkInformation};
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::core::RuntimeType;
 use windows_future::{AsyncStatus, IAsyncAction, IAsyncOperation};
@@ -26,6 +26,7 @@ pub struct WifiNetwork {
     pub ssid: String,
     pub signal_bars: u8,
     pub secured: bool,
+    pub connected: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -104,6 +105,14 @@ fn wifi_adapter() -> Result<WiFiAdapter, WifiAccess> {
     adapters.GetAt(0).map_err(|_| WifiAccess::Unavailable)
 }
 
+/// SSID of the profile Windows is currently connected to, if any.
+fn connected_ssid() -> Option<String> {
+    let profile = NetworkInformation::GetInternetConnectionProfile().ok()?;
+    let details = profile.WlanConnectionProfileDetails().ok()?;
+    let ssid = details.GetConnectedSsid().ok()?.to_string();
+    (!ssid.trim().is_empty()).then_some(ssid)
+}
+
 /// Scans every available Wi-Fi network once. Hidden/empty SSIDs are ignored.
 #[must_use]
 pub fn scan_wifi() -> WifiScan {
@@ -139,6 +148,7 @@ pub fn scan_wifi() -> WifiScan {
     };
     let mut seen = HashSet::new();
     let mut rows = Vec::new();
+    let connected_ssid = connected_ssid();
     for network in networks {
         let Ok(ssid) = network.Ssid() else {
             continue;
@@ -152,10 +162,14 @@ pub fn scan_wifi() -> WifiScan {
             .SecuritySettings()
             .and_then(|settings| settings.NetworkAuthenticationType())
             != Ok(NetworkAuthenticationType::Open80211);
+        let connected = connected_ssid
+            .as_deref()
+            .is_some_and(|current| current == ssid);
         rows.push(WifiNetwork {
             ssid,
             signal_bars,
             secured,
+            connected,
         });
     }
     rows.sort_by(|a, b| {

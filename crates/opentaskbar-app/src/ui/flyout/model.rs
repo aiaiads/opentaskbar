@@ -560,11 +560,14 @@ pub enum FlyoutBlock {
         ssid: String,
         signal_bars: u8,
         secured: bool,
+        connected: bool,
     },
     /// Flat paired-Bluetooth row matching the Wi-Fi list.
     BluetoothPeerRow {
         id: u32,
         name: String,
+        battery: Option<u8>,
+        glyph: u16,
     },
     StatRow {
         label: String,
@@ -669,6 +672,7 @@ pub enum FlyoutBlock {
     /// Compact toolbar: `(id, accessible label, Segoe Fluent Icons glyph, active)`.
     IconBar {
         buttons: Vec<(u32, String, u16, bool)>,
+        columns: u8,
     },
 
     Separator,

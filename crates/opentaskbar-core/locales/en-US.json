@@ -500,6 +500,7 @@
     "QuickOpenLocationSettings": "Open location settings",
     "QuickUnavailable": "Unavailable",
     "QuickPermissionDenied": "Windows denied the change. Check the setting in Windows Quick Settings.",
+    "QuickConnected": "Connected",
     "QuickChangeFailed": "Windows did not confirm the change. Try again or open Windows Quick Settings.",
     "ContentAlignment": "Content alignment",
     "ContentAlignmentDescription": "Positions apps and widgets inside a full-width dock bar.",
