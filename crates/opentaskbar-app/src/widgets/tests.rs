@@ -1578,7 +1578,7 @@ fn social_widgets_build_chips_island_details_and_flyouts_from_cached_stats() {
     ));
 
     let yt_flyout = runtime.social_youtube_flyout(&settings, true);
-    assert!(yt_flyout.title.is_empty());
+    assert_eq!(yt_flyout.title, "");
     assert!(yt_flyout.blocks.iter().any(|b| matches!(
         b,
         FlyoutBlock::HeroHeader {
@@ -1601,7 +1601,7 @@ fn social_widgets_build_chips_island_details_and_flyouts_from_cached_stats() {
     )));
 
     let ig_flyout = runtime.social_instagram_flyout(&settings, false);
-    assert!(ig_flyout.title.is_empty());
+    assert_eq!(ig_flyout.title, "");
     assert!(ig_flyout.blocks.iter().any(|b| matches!(
         b,
         FlyoutBlock::HeroHeader {
@@ -1638,5 +1638,85 @@ fn social_widgets_build_chips_island_details_and_flyouts_from_cached_stats() {
     assert_eq!(
         runtime.handle_direct_click("social_instagram", 20.0, 112.0, &mut settings),
         DirectClickOutcome::OpenFlyout
+    );
+}
+
+#[test]
+fn social_flyouts_carry_brand_atmosphere_for_configured_and_unconfigured_states() {
+    use crate::dock::dynamic_island::{SocialAtmosphereKind, SurfaceAtmosphere};
+    let runtime = WidgetRuntime::default();
+
+    // Unconfigured: both flyouts still carry their brand sky, in the quiet variant.
+    let blank = DockSettings::default();
+    for dark in [true, false] {
+        assert_eq!(
+            runtime.social_youtube_flyout(&blank, dark).atmosphere,
+            Some(SurfaceAtmosphere::Social(SocialAtmosphereKind::YouTube {
+                active: false
+            }))
+        );
+        assert_eq!(
+            runtime.social_instagram_flyout(&blank, dark).atmosphere,
+            Some(SurfaceAtmosphere::Social(SocialAtmosphereKind::Instagram {
+                active: false
+            }))
+        );
+    }
+
+    // Instagram public @username is configured without a token: fresh data is active,
+    // a stale/errored snapshot falls back to the quiet sky.
+    let settings = DockSettings {
+        youtube_channel_id: "@OpenTaskbar".to_owned(),
+        instagram_account_id: "opentaskbar".to_owned(),
+        ..DockSettings::default()
+    };
+    {
+        let mut cache = runtime.social.lock().unwrap();
+        cache.youtube.data = Some(telemetry::YouTubeStats {
+            title: "OpenTaskbar Channel".to_owned(),
+            subscriber_count: 12_400,
+            view_count: 1_200_000,
+            video_count: 88,
+            hidden_subscriber_count: false,
+        });
+        cache.instagram.data = Some(telemetry::InstagramStats {
+            username: "opentaskbar".to_owned(),
+            followers_count: 21_700,
+            follows_count: 142,
+            media_count: 64,
+        });
+    }
+    let yt_configured =
+        telemetry::social_is_configured(telemetry::SOCIAL_YOUTUBE_ID, &settings.youtube_channel_id);
+    for dark in [true, false] {
+        assert_eq!(
+            runtime.social_youtube_flyout(&settings, dark).atmosphere,
+            Some(SurfaceAtmosphere::Social(SocialAtmosphereKind::YouTube {
+                active: yt_configured
+            }))
+        );
+        assert_eq!(
+            runtime.social_instagram_flyout(&settings, dark).atmosphere,
+            Some(SurfaceAtmosphere::Social(SocialAtmosphereKind::Instagram {
+                active: true
+            }))
+        );
+    }
+    {
+        let mut cache = runtime.social.lock().unwrap();
+        cache.youtube.error = Some(telemetry::SocialError::Network);
+        cache.instagram.error = Some(telemetry::SocialError::Network);
+    }
+    assert_eq!(
+        runtime.social_youtube_flyout(&settings, true).atmosphere,
+        Some(SurfaceAtmosphere::Social(SocialAtmosphereKind::YouTube {
+            active: false
+        }))
+    );
+    assert_eq!(
+        runtime.social_instagram_flyout(&settings, false).atmosphere,
+        Some(SurfaceAtmosphere::Social(SocialAtmosphereKind::Instagram {
+            active: false
+        }))
     );
 }

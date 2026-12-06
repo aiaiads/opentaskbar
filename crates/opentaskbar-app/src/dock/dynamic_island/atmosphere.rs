@@ -70,11 +70,22 @@ impl SkyTime {
     }
 }
 
+/// Brand identity of a static social-widget header. `active` is `true` while live,
+/// fresh telemetry is on screen and `false` for the quiet unconfigured / stale state.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum SocialAtmosphereKind {
+    YouTube { active: bool },
+    Instagram { active: bool },
+}
+
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum SurfaceAtmosphere {
     Prayer(crate::widgets::telemetry::PrayerPeriod),
     Clock(SkyTime),
     Weather(WeatherKind, SkyTime),
+    /// Static single-draw brand header for the `YouTube` / `Instagram` flyouts: no particles,
+    /// no animation timer, no per-frame redraws.
+    Social(SocialAtmosphereKind),
 }
 
 impl SurfaceAtmosphere {
@@ -103,6 +114,7 @@ impl SurfaceAtmosphere {
     pub fn palette(self, dark: bool) -> AmbientPalette {
         let mut sky = match self {
             Self::Prayer(period) => return prayer_ambient_palette(period, dark),
+            Self::Social(kind) => return social_ambient_palette(kind, dark),
             Self::Clock(time) => clock_sky_palette(time.minutes()),
             Self::Weather(kind, time) => {
                 let mut sky = weather_ambient_palette(kind, time.minutes());
@@ -347,6 +359,56 @@ pub fn prayer_ambient_palette(
                 is_monochrome: false,
             },
         }
+    }
+}
+
+/// Brand mesh palette for the static social flyout headers.
+///
+/// Dark stops are `studio crimson -> ruby -> amber` (`YouTube`) and
+/// `plum -> magenta -> apricot` (`Instagram`), each held to >= 4.5:1 against white ink;
+/// Light stops are pale paper lifts held to >= 4.5:1 against near-black ink. The inactive
+/// variants are desaturated ember-charcoal / plum-slate so an unconfigured or stale
+/// widget reads quiet. The accent tints the rim, halo and the vector motif.
+#[must_use]
+pub fn social_ambient_palette(kind: SocialAtmosphereKind, dark: bool) -> AmbientPalette {
+    let (colors, accent) = match (kind, dark) {
+        (SocialAtmosphereKind::YouTube { active: true }, true) => (
+            [(0x3a, 0x08, 0x0d), (0xb0, 0x1a, 0x1a), (0x9c, 0x5e, 0x0a)],
+            (0xfb, 0xbf, 0x24),
+        ),
+        (SocialAtmosphereKind::YouTube { active: false }, true) => (
+            [(0x1f, 0x16, 0x17), (0x45, 0x25, 0x28), (0x5e, 0x45, 0x38)],
+            (0xc4, 0x8f, 0x80),
+        ),
+        (SocialAtmosphereKind::YouTube { active: true }, false) => (
+            [(0xfe, 0xd7, 0xd9), (0xfc, 0xb4, 0xb4), (0xfd, 0xd9, 0x9c)],
+            (0xb9, 0x1c, 0x1c),
+        ),
+        (SocialAtmosphereKind::YouTube { active: false }, false) => (
+            [(0xf4, 0xed, 0xed), (0xea, 0xdd, 0xdd), (0xe9, 0xdc, 0xcb)],
+            (0x7c, 0x4a, 0x4a),
+        ),
+        (SocialAtmosphereKind::Instagram { active: true }, true) => (
+            [(0x2f, 0x0e, 0x38), (0xa8, 0x1f, 0xb8), (0x9e, 0x4e, 0x14)],
+            (0xfd, 0xa4, 0x6a),
+        ),
+        (SocialAtmosphereKind::Instagram { active: false }, true) => (
+            [(0x1e, 0x17, 0x24), (0x3b, 0x2a, 0x47), (0x5a, 0x45, 0x55)],
+            (0xb8, 0x9c, 0xc8),
+        ),
+        (SocialAtmosphereKind::Instagram { active: true }, false) => (
+            [(0xf3, 0xd4, 0xf8), (0xfb, 0xc8, 0xe4), (0xfe, 0xdb, 0xb2)],
+            (0xa2, 0x1c, 0xaf),
+        ),
+        (SocialAtmosphereKind::Instagram { active: false }, false) => (
+            [(0xef, 0xea, 0xf2), (0xe3, 0xda, 0xe9), (0xea, 0xde, 0xe0)],
+            (0x6b, 0x4f, 0x7a),
+        ),
+    };
+    AmbientPalette {
+        colors,
+        accent,
+        is_monochrome: false,
     }
 }
 

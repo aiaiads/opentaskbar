@@ -160,6 +160,7 @@ impl FlyoutState<'_> {
         let header_ink = system_ink.or_else(|| atmosphere.map(|_| SurfaceAtmosphere::ink(is_dark)));
         // Preserve theme-pack text pairs on calendar cells, tiles and forecast rows.
         let ink = if matches!(spec.atmosphere, Some(SurfaceAtmosphere::Prayer(_)))
+            || (matches!(spec.atmosphere, Some(SurfaceAtmosphere::Social(_))) && !themed)
             || (clock_or_weather && !themed)
         {
             header_ink
@@ -287,12 +288,17 @@ impl FlyoutState<'_> {
             }
 
             // Reserve a pocket beside (and scrolling with) the first hero's right-hand value.
-            let hero_motif = |d2d: &DcD2d, right: f32, center_y: f32| {
+            // Social brand motifs live only in the `HeroHeader` pocket (`on_header`), so the
+            // crisp mark never repeats beside the hero count or collides with its mode pill.
+            let hero_motif = |d2d: &DcD2d, right: f32, center_y: f32, on_header: bool| {
                 if let Some((
-                    scene @ (SurfaceAtmosphere::Clock(_) | SurfaceAtmosphere::Weather(..)),
+                    scene @ (SurfaceAtmosphere::Clock(_)
+                    | SurfaceAtmosphere::Weather(..)
+                    | SurfaceAtmosphere::Social(_)),
                     sky,
                 )) = atmosphere
                     && content_wf >= sf(250.0)
+                    && (on_header || !matches!(scene, SurfaceAtmosphere::Social(_)))
                 {
                     let _painted = draw_header_motif(
                         d2d,
@@ -337,8 +343,8 @@ impl FlyoutState<'_> {
                         } else {
                             pad_f + content_wf
                         };
-                        let right_limit =
-                            right_limit - hero_motif(d2d, right_limit, yf + val_h as f32 * 0.5);
+                        let right_limit = right_limit
+                            - hero_motif(d2d, right_limit, yf + val_h as f32 * 0.5, false);
                         d2d.draw_text(
                             value,
                             d2d_rect(pad_f, yf, right_limit, yf + val_h as f32),
@@ -426,7 +432,7 @@ impl FlyoutState<'_> {
                         let text_l = pad_f + well + sf(12.0);
                         let text_r = (pad_f + content_wf - right_w).max(text_l + sf(40.0));
                         let value_l = text_r;
-                        let text_r = text_r - hero_motif(d2d, text_r, yf + well * 0.5);
+                        let text_r = text_r - hero_motif(d2d, text_r, yf + well * 0.5, true);
                         if let Some(sub) = subtitle {
                             d2d.draw_text(
                                 title,
@@ -2284,6 +2290,49 @@ unsafe fn paint_atmosphere_header(
                 sky,
                 dark,
             )?;
+        } else if matches!(scene, SurfaceAtmosphere::Social(_)) {
+            // Soft brand aura only: the crisp vector mark is drawn once in the hero pocket
+            // by `draw_header_motif`, so nothing here can collide with header text or the
+            // mode pill. Static single draw (no timers or per-frame work).
+            let (ar, ag, ab) = sky.accent;
+            let alpha = if dark { 0.22 } else { 0.16 };
+            let aura = target.CreateGradientStopCollection(
+                &[
+                    D2D1_GRADIENT_STOP {
+                        position: 0.0,
+                        color: d2d_rgba((ar, ag, ab), alpha),
+                    },
+                    D2D1_GRADIENT_STOP {
+                        position: 1.0,
+                        color: d2d_rgba((ar, ag, ab), 0.0),
+                    },
+                ],
+                D2D1_GAMMA_2_2,
+                D2D1_EXTEND_MODE_CLAMP,
+            )?;
+            let center = Vector2 {
+                X: width - 34.0 * dpi,
+                Y: 38.0 * dpi,
+            };
+            let radius = 56.0 * dpi;
+            let brush = target.CreateRadialGradientBrush(
+                &D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES {
+                    center,
+                    gradientOriginOffset: Vector2::default(),
+                    radiusX: radius,
+                    radiusY: radius,
+                },
+                None,
+                &aura,
+            )?;
+            target.FillEllipse(
+                &D2D1_ELLIPSE {
+                    point: center,
+                    radiusX: radius,
+                    radiusY: radius,
+                },
+                &brush,
+            );
         }
         Ok(())
     }

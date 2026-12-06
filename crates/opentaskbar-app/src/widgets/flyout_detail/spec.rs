@@ -1,6 +1,6 @@
 // Legacy lint debt in this module; new code must satisfy the workspace lints.
 #![allow(clippy::map_unwrap_or)]
-use crate::dock::dynamic_island::{SkyTime, SurfaceAtmosphere};
+use crate::dock::dynamic_island::{SkyTime, SocialAtmosphereKind, SurfaceAtmosphere};
 use crate::widgets::*;
 
 impl WidgetRuntime {
@@ -221,6 +221,7 @@ impl WidgetRuntime {
             .ok()
             .map(|g| g.youtube.clone())
             .unwrap_or_default();
+        let active = configured && snap.data.is_some() && snap.error.is_none();
         let mut blocks = Vec::new();
         if let Some(stats) = snap.data {
             let subs_compact = if stats.hidden_subscriber_count {
@@ -306,7 +307,9 @@ impl WidgetRuntime {
         blocks.push(FlyoutBlock::Separator);
         blocks.push(FlyoutBlock::ButtonBar(buttons));
         FlyoutSpec {
-            atmosphere: None,
+            atmosphere: Some(SurfaceAtmosphere::Social(SocialAtmosphereKind::YouTube {
+                active,
+            })),
             title: String::new(),
             subtitle: None,
             width_dips: 312.0,
@@ -334,6 +337,7 @@ impl WidgetRuntime {
             .ok()
             .map(|g| g.instagram.clone())
             .unwrap_or_default();
+        let active = configured && snap.data.is_some() && snap.error.is_none();
         let mut blocks = Vec::new();
         if let Some(stats) = snap.data {
             let handle = format!("@{}", stats.username);
@@ -341,7 +345,10 @@ impl WidgetRuntime {
                 glyph: 0xE722,
                 glyph_color: brand_color,
                 title: handle,
-                subtitle: Some(format!("{} · {mode_badge}", loc::t("WidgetSocialInstagram"))),
+                subtitle: Some(format!(
+                    "{} · {mode_badge}",
+                    loc::t("WidgetSocialInstagram")
+                )),
                 right_value: None,
             });
             blocks.push(FlyoutBlock::Hero {
@@ -410,7 +417,9 @@ impl WidgetRuntime {
         blocks.push(FlyoutBlock::Separator);
         blocks.push(FlyoutBlock::ButtonBar(buttons));
         FlyoutSpec {
-            atmosphere: None,
+            atmosphere: Some(SurfaceAtmosphere::Social(SocialAtmosphereKind::Instagram {
+                active,
+            })),
             title: String::new(),
             subtitle: None,
             width_dips: 312.0,

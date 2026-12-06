@@ -5,7 +5,7 @@
 // Legacy lint debt in this module; new code must satisfy the workspace lints.
 #![allow(clippy::map_unwrap_or)]
 use crate::dock::dcomp::*;
-use crate::dock::dynamic_island::SurfaceAtmosphere;
+use crate::dock::dynamic_island::{SocialAtmosphereKind, SurfaceAtmosphere};
 use crate::widgets::{
     STOPWATCH_TEXT_GAP_DIPS, STOPWATCH_TEXT_LEFT_DIPS, TIMED_CHIP_BUTTON_INSET_DIPS,
     TIMED_CHIP_BUTTON_MAX_DIPS, stats_column_layout, stats_row_layout, weather_show_range,
@@ -2638,6 +2638,9 @@ pub(crate) unsafe fn draw_atmosphere_motif(
     use crate::widgets::{WeatherKind, telemetry::PrayerPeriod};
     // SAFETY: all brushes and geometry are used on the caller's live render target.
     unsafe {
+        if let SurfaceAtmosphere::Social(kind) = scene {
+            return draw_social_motif(factory, dc, (cx, cy), kind, pal, is_dark, halo_alpha);
+        }
         let body_a = if is_dark { 0.55 } else { 0.45 };
         // Soft accent halo (22 DIP wide on chip / 44 DIP on flyout when scaled 2x).
         let halo = dc.CreateGradientStopCollection(
@@ -2768,6 +2771,7 @@ pub(crate) unsafe fn draw_atmosphere_motif(
                     PrayerPeriod::Dhuhr
                 }
             }
+            SurfaceAtmosphere::Social(_) => return Ok(()),
             SurfaceAtmosphere::Weather(kind, _) => {
                 let ink = dc.CreateSolidColorBrush(
                     &color_rgba(pal.accent.0, pal.accent.1, pal.accent.2, body_a),
@@ -2862,4 +2866,193 @@ pub(crate) unsafe fn draw_atmosphere_motif(
         }
         Ok(())
     }
+}
+
+/// Static brand vector motif for the social flyout headers, drawn in the same 22 DIP unit
+/// box as the celestial motifs (within +-11 units of the centre) so the hero pocket never
+/// collides with header text or the mode pill.
+///
+/// `YouTube`: rounded cinema frame holding a play triangle plus twin broadcast arcs.
+/// `Instagram`: squircle camera frame with a concentric aperture iris, an offset
+/// viewfinder dot and a four-point sparkle.
+unsafe fn draw_social_motif(
+    factory: &ID2D1Factory1,
+    dc: &windows::Win32::Graphics::Direct2D::ID2D1RenderTarget,
+    (cx, cy): (f32, f32),
+    kind: SocialAtmosphereKind,
+    pal: crate::widgets::media_ambient::AmbientPalette,
+    is_dark: bool,
+    halo_alpha: f32,
+) -> Result<()> {
+    use windows::Win32::Graphics::Direct2D::Common::{
+        D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_BEGIN_HOLLOW, D2D1_FIGURE_END_CLOSED,
+        D2D1_FIGURE_END_OPEN,
+    };
+    use windows::Win32::Graphics::Direct2D::ID2D1PathGeometry;
+    let active = matches!(
+        kind,
+        SocialAtmosphereKind::YouTube { active: true }
+            | SocialAtmosphereKind::Instagram { active: true }
+    );
+    let line_a = match (is_dark, active) {
+        (true, true) => 0.92,
+        (false, true) => 0.90,
+        (_, false) => 0.62,
+    };
+    let (ar, ag, ab) = pal.accent;
+    // SAFETY: all brushes and geometry are used on the caller's live render target.
+    unsafe {
+        // Soft accent halo behind the frame.
+        let halo = dc.CreateGradientStopCollection(
+            &[
+                D2D1_GRADIENT_STOP {
+                    position: 0.0,
+                    color: color_rgba(ar, ag, ab, halo_alpha),
+                },
+                D2D1_GRADIENT_STOP {
+                    position: 1.0,
+                    color: color_rgba(ar, ag, ab, 0.0),
+                },
+            ],
+            windows::Win32::Graphics::Direct2D::D2D1_GAMMA_2_2,
+            D2D1_EXTEND_MODE_CLAMP,
+        )?;
+        let halo_brush = dc.CreateRadialGradientBrush(
+            &D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES {
+                center: Vector2 { X: cx, Y: cy },
+                gradientOriginOffset: Vector2 { X: 0.0, Y: 0.0 },
+                radiusX: 11.0,
+                radiusY: 11.0,
+            },
+            None,
+            &halo,
+        )?;
+        dc.FillEllipse(
+            &D2D1_ELLIPSE {
+                point: Vector2 { X: cx, Y: cy },
+                radiusX: 11.0,
+                radiusY: 11.0,
+            },
+            &halo_brush,
+        );
+        let line = dc.CreateSolidColorBrush(&color_rgba(ar, ag, ab, line_a), None)?;
+        let soft = dc.CreateSolidColorBrush(&color_rgba(ar, ag, ab, line_a * 0.55), None)?;
+        let glass = dc.CreateSolidColorBrush(&color_rgba(ar, ag, ab, 0.12), None)?;
+        let ellipse = |x: f32, y: f32, r: f32| D2D1_ELLIPSE {
+            point: Vector2 { X: x, Y: y },
+            radiusX: r,
+            radiusY: r,
+        };
+        let polygon = |points: &[Vector2]| -> Result<ID2D1PathGeometry> {
+            let geo: ID2D1PathGeometry = factory.CreatePathGeometry()?.into();
+            let sink = geo.Open()?;
+            sink.BeginFigure(points[0], D2D1_FIGURE_BEGIN_FILLED);
+            for point in &points[1..] {
+                sink.AddLine(*point);
+            }
+            sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+            sink.Close()?;
+            Ok(geo)
+        };
+        match kind {
+            SocialAtmosphereKind::YouTube { .. } => {
+                // Rounded cinema frame.
+                let frame = rrect(cx - 11.0, cy - 6.4, cx + 4.6, cy + 6.4, 3.4);
+                dc.FillRoundedRectangle(&frame, &glass);
+                dc.DrawRoundedRectangle(&frame, &line, 1.15, None);
+                // Optically centred play triangle.
+                let fx = cx - 3.2;
+                let play = polygon(&[
+                    Vector2 {
+                        X: fx - 1.9,
+                        Y: cy - 3.0,
+                    },
+                    Vector2 {
+                        X: fx - 1.9,
+                        Y: cy + 3.0,
+                    },
+                    Vector2 { X: fx + 3.0, Y: cy },
+                ])?;
+                dc.FillGeometry(&play, &line, None);
+                // Twin broadcast signal arcs radiating to the right of the frame.
+                let origin = cx + 5.6;
+                for (radius, brush) in [(3.0_f32, &line), (5.4, &soft)] {
+                    let arc: ID2D1PathGeometry = factory.CreatePathGeometry()?.into();
+                    let sink = arc.Open()?;
+                    const STEPS: usize = 10;
+                    let span = 42.0_f32.to_radians();
+                    for step in 0..=STEPS {
+                        let t = -span + 2.0 * span * (step as f32 / STEPS as f32);
+                        let point = Vector2 {
+                            X: origin + radius * t.cos(),
+                            Y: cy + radius * t.sin(),
+                        };
+                        if step == 0 {
+                            sink.BeginFigure(point, D2D1_FIGURE_BEGIN_HOLLOW);
+                        } else {
+                            sink.AddLine(point);
+                        }
+                    }
+                    sink.EndFigure(D2D1_FIGURE_END_OPEN);
+                    sink.Close()?;
+                    dc.DrawGeometry(&arc, brush, 1.0, None);
+                }
+            }
+            SocialAtmosphereKind::Instagram { .. } => {
+                // Squircle camera frame.
+                let frame = rrect(cx - 9.3, cy - 8.5, cx + 7.7, cy + 8.5, 4.6);
+                dc.FillRoundedRectangle(&frame, &glass);
+                dc.DrawRoundedRectangle(&frame, &line, 1.15, None);
+                // Concentric aperture: outer lens ring, six iris blades, inner ring, core.
+                let (lx, ly) = (cx - 0.8, cy + 0.4);
+                dc.DrawEllipse(&ellipse(lx, ly, 4.2), &line, 1.1, None);
+                for blade in 0..6 {
+                    let t = (blade as f32) * std::f32::consts::FRAC_PI_3 + 0.26;
+                    dc.DrawLine(
+                        Vector2 {
+                            X: lx + 2.3 * t.cos(),
+                            Y: ly + 2.3 * t.sin(),
+                        },
+                        Vector2 {
+                            X: lx + 4.2 * t.cos(),
+                            Y: ly + 4.2 * t.sin(),
+                        },
+                        &soft,
+                        0.8,
+                        None,
+                    );
+                }
+                dc.DrawEllipse(&ellipse(lx, ly, 2.2), &line, 1.0, None);
+                dc.FillEllipse(&ellipse(lx, ly, 0.9), &line);
+                // Offset viewfinder dot.
+                dc.FillEllipse(&ellipse(cx + 4.9, cy - 5.0, 0.95), &line);
+                // Four-point sparkle off the upper-right corner.
+                let (sx, sy, a, b) = (cx + 8.4, cy - 8.4, 2.4_f32, 0.72_f32);
+                let sparkle = polygon(&[
+                    Vector2 { X: sx, Y: sy - a },
+                    Vector2 {
+                        X: sx + b,
+                        Y: sy - b,
+                    },
+                    Vector2 { X: sx + a, Y: sy },
+                    Vector2 {
+                        X: sx + b,
+                        Y: sy + b,
+                    },
+                    Vector2 { X: sx, Y: sy + a },
+                    Vector2 {
+                        X: sx - b,
+                        Y: sy + b,
+                    },
+                    Vector2 { X: sx - a, Y: sy },
+                    Vector2 {
+                        X: sx - b,
+                        Y: sy - b,
+                    },
+                ])?;
+                dc.FillGeometry(&sparkle, &line, None);
+            }
+        }
+    }
+    Ok(())
 }

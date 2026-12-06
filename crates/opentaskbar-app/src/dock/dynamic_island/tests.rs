@@ -1253,6 +1253,74 @@ fn static_clock_and_weather_skies_meet_aa_in_both_theme_families() {
     }
 }
 
+fn social_scenes() -> [SurfaceAtmosphere; 4] {
+    [
+        SurfaceAtmosphere::Social(SocialAtmosphereKind::YouTube { active: true }),
+        SurfaceAtmosphere::Social(SocialAtmosphereKind::YouTube { active: false }),
+        SurfaceAtmosphere::Social(SocialAtmosphereKind::Instagram { active: true }),
+        SurfaceAtmosphere::Social(SocialAtmosphereKind::Instagram { active: false }),
+    ]
+}
+
+#[test]
+fn social_skies_meet_aa_in_dark_and_light_themes() {
+    use crate::widgets::media_ambient::wcag_contrast_ratio;
+    for scene in social_scenes() {
+        for (dark, ink) in [(true, (255, 255, 255)), (false, (18, 18, 18))] {
+            assert_eq!(ink, SurfaceAtmosphere::ink(dark));
+            let sky = scene.palette(dark);
+            for stop in sky.colors {
+                assert!(
+                    wcag_contrast_ratio(ink, stop) >= 4.5,
+                    "{scene:?}, dark={dark}, stop={stop:?}"
+                );
+            }
+            // The accent draws the rim, halo and motif; it must stay visible on the
+            // flyout surface of its theme (3:1 non-text contrast).
+            let surface = crate::design::palette(dark).surface;
+            assert!(
+                wcag_contrast_ratio(sky.accent, surface) >= 3.0,
+                "{scene:?}, dark={dark}, accent={:?}",
+                sky.accent
+            );
+        }
+    }
+}
+
+#[test]
+fn social_skies_are_brand_distinct_and_quiet_when_inactive() {
+    let scenes = social_scenes();
+    for dark in [false, true] {
+        for i in 0..scenes.len() {
+            for j in (i + 1)..scenes.len() {
+                assert_ne!(
+                    scenes[i].palette(dark).colors,
+                    scenes[j].palette(dark).colors,
+                    "{:?} vs {:?}",
+                    scenes[i],
+                    scenes[j]
+                );
+            }
+        }
+        // YouTube leans red, Instagram leans magenta in the saturated middle stop.
+        let yt = scenes[0].palette(dark).colors[1];
+        let ig = scenes[2].palette(dark).colors[1];
+        assert!(yt.0 > yt.2 && yt.0 > yt.1);
+        assert!(ig.2 > ig.1 && ig.0 > ig.1);
+    }
+    // Inactive dark skies are measurably less saturated than their active siblings.
+    let chroma = |(r, g, b): crate::design::Rgb| r.max(g).max(b) - r.min(g).min(b);
+    for (active, quiet) in [(0, 1), (2, 3)] {
+        let active_mid = scenes[active].palette(true).colors[1];
+        let quiet_mid = scenes[quiet].palette(true).colors[1];
+        assert!(chroma(quiet_mid) < chroma(active_mid));
+    }
+    // Social skies are static: no animation timer or particle simulation applies.
+    for scene in scenes {
+        assert!(!scene.is_clear_night());
+    }
+}
+
 #[test]
 fn static_sky_time_wraps_and_quantizes_before_cache_lookup() {
     for minute in 0..1440 {

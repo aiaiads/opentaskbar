@@ -30,8 +30,7 @@ pub const YOUTUBE_API_HOST: &str = "www.googleapis.com";
 pub const INSTAGRAM_API_HOST: &str = "graph.facebook.com";
 pub const INSTAGRAM_PUBLIC_HOST: &str = "www.instagram.com";
 pub const INSTAGRAM_WEB_APP_ID: &str = "936619743392459";
-pub const INSTAGRAM_PUBLIC_USER_AGENT: &str =
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+pub const INSTAGRAM_PUBLIC_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 /// Default automatic polling cadence for social widgets (10 minutes).
 pub const SOCIAL_POLL_INTERVAL: Duration = Duration::from_secs(600);
@@ -162,9 +161,7 @@ pub fn normalize_instagram_handle(input: &str) -> Option<String> {
 /// Business/Creator Account ID (`1..=128` ASCII digits, no leading `@`).
 pub fn is_instagram_numeric_account_id(input: &str) -> bool {
     let trimmed = input.trim();
-    !trimmed.is_empty()
-        && trimmed.len() <= 128
-        && trimmed.bytes().all(|b| b.is_ascii_digit())
+    !trimmed.is_empty() && trimmed.len() <= 128 && trimmed.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// Selects the Instagram fetch mode for a configured target and token availability.
@@ -515,11 +512,8 @@ pub fn parse_instagram_web_profile_response(body: &str) -> Result<InstagramStats
             .and_then(|edge| edge.get("count")),
     )
     .ok_or(SocialError::InvalidResponse)?;
-    let follows_count = parse_u64_value(
-        user.get("edge_follow")
-            .and_then(|edge| edge.get("count")),
-    )
-    .unwrap_or(0);
+    let follows_count =
+        parse_u64_value(user.get("edge_follow").and_then(|edge| edge.get("count"))).unwrap_or(0);
     let media_count = parse_u64_value(
         user.get("edge_owner_to_timeline_media")
             .and_then(|edge| edge.get("count")),
@@ -559,8 +553,7 @@ fn extract_html_meta_content(html: &str, attr_name: &str, attr_value: &str) -> O
             let mut matched = false;
             let mut content: Option<&str> = None;
             while pos < bytes.len() {
-                while pos < bytes.len()
-                    && (bytes[pos].is_ascii_whitespace() || bytes[pos] == b'/')
+                while pos < bytes.len() && (bytes[pos].is_ascii_whitespace() || bytes[pos] == b'/')
                 {
                     pos += 1;
                 }

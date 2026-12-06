@@ -248,7 +248,9 @@ impl SettingsView {
                         Some(widgets::telemetry::InstagramFetchMode::GraphApi { .. }) => {
                             loc::t("SocialStatusConnected")
                         }
-                        Some(widgets::telemetry::InstagramFetchMode::PublicProfile { username }) => {
+                        Some(widgets::telemetry::InstagramFetchMode::PublicProfile {
+                            username,
+                        }) => {
                             format!("@{username}")
                         }
                         None => loc::t("SocialStatusConfigure"),
