@@ -1027,6 +1027,7 @@ pub struct SettingsView {
     pub scroll_handle: ScrollHandle,
     pub sidebar_scroll_handle: ScrollHandle,
     pub(crate) scrollbar_drag: Option<(f32, f32)>,
+    pub(crate) sidebar_scrollbar_drag: Option<(f32, f32)>,
     /// Row targeted by the most recent Settings search result. Rendered with a transient
     /// highlight and used to select which row receives the scroll anchor.
     pub highlight_row: Option<String>,

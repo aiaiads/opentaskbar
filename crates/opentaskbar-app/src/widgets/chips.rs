@@ -460,7 +460,8 @@ impl WidgetRuntime {
             }
             "crypto" => {
                 let display = crypto_display_from_shared(&self.crypto, settings);
-                let icon = crate::design::icons::lucide("IconZap")
+                let icon = crate::design::brand_paths::crypto_brand_path(&display.symbol)
+                    .or_else(|| crate::design::icons::lucide("IconZap"))
                     .map_or(WidgetIcon::Glyph(0xE945), |path| {
                         WidgetIcon::PathData(path.to_owned())
                     });
@@ -478,7 +479,10 @@ impl WidgetRuntime {
             }
             "stockmarket" => {
                 let display = stock_market_display_from_shared(&self.stock_market, settings);
-                let icon = WidgetIcon::Glyph(0xE9D9);
+                let icon = crate::design::brand_paths::stock_brand_path(&display.symbol)
+                    .map_or(WidgetIcon::Glyph(0xE9D9), |path| {
+                        WidgetIcon::PathData(path.to_owned())
+                    });
                 WidgetChipSpec::StockMarket {
                     icon,
                     symbol: display.symbol,

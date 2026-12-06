@@ -177,6 +177,7 @@ pub fn disabled_hint(
     let badge_id = id.clone();
     let tooltip_reasons = reasons.clone();
     let tooltip_theme = *theme;
+    let toggle_id = id.clone();
     let badge_element = apply_focus_ring(
         div()
             .id(id.clone())
@@ -195,6 +196,19 @@ pub fn disabled_hint(
             .text_color(rgba(theme.text_secondary))
             .cursor_pointer()
             .hover(move |style| style.bg(rgba(theme.surface_hover)))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, window, cx| {
+                    if this.active_disabled_hint.as_deref() == Some(toggle_id.as_ref()) {
+                        this.active_disabled_hint = None;
+                        this.focus.focus(window);
+                    } else {
+                        this.active_disabled_hint = Some(toggle_id.to_string());
+                    }
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            )
             .when(hint_state.active_hint != Some(id.as_ref()), |badge| {
                 badge.tooltip(move |_, cx| {
                     cx.new(|_| DisabledHintTooltip {
@@ -226,9 +240,10 @@ pub fn disabled_hint(
                 .flex()
                 .flex_col()
                 .gap(px(4.0))
+                .w(px(260.0))
                 .max_w(px(280.0))
-                .p(px(8.0))
-                .rounded(px(6.0))
+                .p(px(10.0))
+                .rounded(px(8.0))
                 .bg(rgba(theme.popover_bg))
                 .border_1()
                 .border_color(rgba(theme.border))
@@ -244,9 +259,8 @@ pub fn disabled_hint(
         .min_w_0()
         .flex()
         .items_center()
-        .gap(px(spacing::MD))
         .child(dimmed)
-        .child(badge)
+        .child(div().flex_shrink_0().pr(px(ROW_INSET)).child(badge))
 }
 
 pub fn setting_row_inner(

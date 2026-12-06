@@ -325,6 +325,7 @@ impl SettingsView {
             scroll_handle,
             sidebar_scroll_handle: ScrollHandle::new(),
             scrollbar_drag: None,
+            sidebar_scrollbar_drag: None,
             highlight_row: deep_link_widget.map(|id| format!("widget-{id}")),
             scroll_anchor,
             save_error: None,

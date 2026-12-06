@@ -577,6 +577,73 @@ impl Render for SettingsView {
                 )
         });
 
+        let sidebar_scrollbar_geometry =
+            ScrollbarGeometry::from_handle(&self.sidebar_scroll_handle);
+        let sidebar_cur_off: f32 = (-self.sidebar_scroll_handle.offset().y).into();
+        let sidebar_scrollbar_el = sidebar_scrollbar_geometry.map(|geometry| {
+            let active_alpha = ((t.scrollbar_thumb & 0xff) + 0x40).min(0xff);
+            let active_fill = rgba(t.scrollbar_thumb & 0xffff_ff00 | active_alpha);
+            let active = self.sidebar_scrollbar_drag.is_some();
+
+            div()
+                .id("settings-sidebar-scrollbar")
+                .group("settings-sidebar-scrollbar")
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .right_0()
+                .w(px(10.0))
+                .cursor_pointer()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, ev: &gpui::MouseDownEvent, _, cx| {
+                        if let Some(geometry) =
+                            ScrollbarGeometry::from_handle(&this.sidebar_scroll_handle)
+                        {
+                            let mouse_y = f32::from(ev.position.y);
+                            let viewport_y = f32::from(
+                                ev.position.y - this.sidebar_scroll_handle.bounds().origin.y,
+                            );
+                            let offset = geometry.click_offset(viewport_y);
+                            this.set_sidebar_scrollbar_offset(offset);
+                            this.sidebar_scrollbar_drag = Some((mouse_y, offset));
+                            cx.stop_propagation();
+                            cx.notify();
+                        }
+                    }),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .top(px(geometry.thumb_top(sidebar_cur_off)))
+                        .w_full()
+                        .h(px(geometry.thumb_h))
+                        .flex()
+                        .justify_center()
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, ev: &gpui::MouseDownEvent, _, cx| {
+                                let offset = f32::from(-this.sidebar_scroll_handle.offset().y);
+                                this.sidebar_scrollbar_drag =
+                                    Some((f32::from(ev.position.y), offset));
+                                cx.stop_propagation();
+                                cx.notify();
+                            }),
+                        )
+                        .child(
+                            div()
+                                .h_full()
+                                .w(px(4.0))
+                                .rounded(px(3.0))
+                                .bg(rgba(t.scrollbar_thumb))
+                                .group_hover("settings-sidebar-scrollbar", move |style| {
+                                    style.bg(active_fill)
+                                })
+                                .when(active, |thumb| thumb.w(px(6.0)).bg(active_fill)),
+                        ),
+                )
+        });
+
         let sidebar = div()
             .flex_shrink_0()
             .flex()
@@ -597,19 +664,30 @@ impl Render for SettingsView {
             .rounded_bl(px(corner_radius))
             .child(
                 div()
-                    .id("settings-sidebar-scroll")
-                    .w_full()
-                    .flex()
-                    .gap(px(4.0))
+                    .relative()
                     .flex_1()
                     .min_h_0()
-                    .flex_col()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.sidebar_scroll_handle)
-                    .on_scroll_wheel(cx.listener(|_, _, _, cx| {
-                        cx.notify();
-                    }))
-                    .children(top_nav),
+                    .w_full()
+                    .child(
+                        div()
+                            .id("settings-sidebar-scroll")
+                            .size_full()
+                            .pr(px(if sidebar_scrollbar_el.is_some() {
+                                10.0
+                            } else {
+                                0.0
+                            }))
+                            .flex()
+                            .gap(px(4.0))
+                            .flex_col()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.sidebar_scroll_handle)
+                            .on_scroll_wheel(cx.listener(|_, _, _, cx| {
+                                cx.notify();
+                            }))
+                            .children(top_nav),
+                    )
+                    .children(sidebar_scrollbar_el),
             )
             .child(
                 div()
@@ -1063,6 +1141,19 @@ impl Render for SettingsView {
                     }
                     cx.notify();
                 }
+                if let Some((start_y, start_offset)) = this.sidebar_scrollbar_drag {
+                    if !ev.dragging() {
+                        this.sidebar_scrollbar_drag = None;
+                    } else if let Some(geometry) =
+                        ScrollbarGeometry::from_handle(&this.sidebar_scroll_handle)
+                    {
+                        let delta_y = f32::from(ev.position.y) - start_y;
+                        this.set_sidebar_scrollbar_offset(
+                            geometry.drag_offset(start_offset, delta_y),
+                        );
+                    }
+                    cx.notify();
+                }
                 if let Some(ref mut glass) = this.spatial_glass
                     && glass.is_enabled()
                 {
@@ -1132,6 +1223,11 @@ impl SettingsView {
             .set_offset(gpui::point(px(0.0), px(-offset)));
     }
 
+    fn set_sidebar_scrollbar_offset(&self, offset: f32) {
+        self.sidebar_scroll_handle
+            .set_offset(gpui::point(px(0.0), px(-offset)));
+    }
+
     fn end_scrollbar_drag(
         &mut self,
         _: &gpui::MouseUpEvent,
@@ -1139,7 +1235,9 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) {
         self.end_stepper_repeat(cx);
-        if self.scrollbar_drag.take().is_some() {
+        let ended_main = self.scrollbar_drag.take().is_some();
+        let ended_sidebar = self.sidebar_scrollbar_drag.take().is_some();
+        if ended_main || ended_sidebar {
             cx.notify();
         }
     }

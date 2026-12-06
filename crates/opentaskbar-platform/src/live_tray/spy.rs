@@ -27,11 +27,12 @@ use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     ChangeWindowMessageFilterEx, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
-    GetMessageW, GetWindowRect, GetWindowThreadProcessId, HWND_BROADCAST, HWND_TOPMOST, MSG,
-    MSGFLT_ALLOW, PostMessageW, PostQuitMessage, RegisterClassExW, RegisterWindowMessageW,
+    GetMessageW, GetWindowRect, GetWindowThreadProcessId, HWND_BROADCAST, HWND_TOPMOST, KillTimer,
+    MSG, MSGFLT_ALLOW, PostMessageW, PostQuitMessage, RegisterClassExW, RegisterWindowMessageW,
     SMTO_ABORTIFHUNG, SMTO_NORMAL, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SendMessageTimeoutW,
-    SendNotifyMessageW, SetWindowPos, TranslateMessage, UnregisterClassW, WM_COPYDATA, WM_DESTROY,
-    WM_USER, WNDCLASSEXW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    SendNotifyMessageW, SetTimer, SetWindowPos, TranslateMessage, UnregisterClassW, WM_COPYDATA,
+    WM_DESTROY, WM_TIMER, WM_USER, WNDCLASSEXW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_POPUP,
 };
 
 use super::{
@@ -48,6 +49,9 @@ const SELF_BROADCAST_WPARAM: usize = 1;
 
 /// Private message to cleanly shut down the spy thread.
 const WM_STOP_SPY: u32 = WM_USER + 0x72;
+/// One-shot timer ID for delayed `TaskbarCreated` re-broadcast after startup or Explorer restart.
+const TIMER_REBROADCAST: usize = 1;
+const REBROADCAST_DELAY_MS: u32 = 3_000;
 
 #[repr(C)]
 struct CopyDataStruct {
@@ -187,17 +191,41 @@ unsafe extern "system" fn spy_wnd_proc(
                 .unwrap_or_else(PoisonError::into_inner)
                 .clear();
             mirror_explorer_rect(hwnd);
+            // SAFETY: arms a one-shot timer on our own spy window so apps that
+            // finish re-initializing after an Explorer restart register through us.
+            unsafe {
+                let _ = SetTimer(hwnd, TIMER_REBROADCAST, REBROADCAST_DELAY_MS, None);
+            }
         }
         return 0;
     }
 
     match msg {
+        WM_TIMER if wparam == TIMER_REBROADCAST => {
+            // SAFETY: cancels our own one-shot timer.
+            unsafe {
+                let _ = KillTimer(hwnd, TIMER_REBROADCAST);
+            }
+            mirror_explorer_rect(hwnd);
+            if taskbar_created != 0 {
+                // SAFETY: asynchronous broadcast so late-starting tray apps
+                // register their icons through our spy.
+                unsafe {
+                    SendNotifyMessageW(HWND_BROADCAST, taskbar_created, SELF_BROADCAST_WPARAM, 0);
+                }
+            }
+            0
+        }
         WM_STOP_SPY => {
             // SAFETY: destroying our own spy window on its owning thread.
             unsafe { DestroyWindow(hwnd) };
             0
         }
         WM_DESTROY => {
+            // SAFETY: cancels any pending one-shot timer on teardown.
+            unsafe {
+                let _ = KillTimer(hwnd, TIMER_REBROADCAST);
+            }
             SPY_HWND.store(0, Ordering::Release);
             opentaskbar_shell::appbar::set_shell_tray_spy_hwnd(0);
             // SAFETY: exits the spy thread's `GetMessageW` loop.
@@ -308,6 +336,7 @@ fn run_spy_thread() {
         // SAFETY: asynchronous broadcast so a hung window cannot block startup.
         unsafe {
             SendNotifyMessageW(HWND_BROADCAST, tc_msg, SELF_BROADCAST_WPARAM, 0);
+            let _ = SetTimer(hwnd, TIMER_REBROADCAST, REBROADCAST_DELAY_MS, None);
         }
     }
 

@@ -1493,6 +1493,7 @@ impl DcompEngine {
                     stale,
                     status,
                 } => {
+                    draw_card(border_rgb)?;
                     let mid = height_dips * 0.5;
                     let left = 8.0;
                     let right = width_dips - 8.0;
@@ -1563,6 +1564,8 @@ impl DcompEngine {
                     status,
                 } => {
                     draw_card(border_rgb)?;
+                    let crypto_icon_color = crate::design::brand_paths::crypto_brand_color(symbol)
+                        .unwrap_or(pal.text_primary);
                     draw_chip_icon(
                         self,
                         &self.d2d_factory,
@@ -1571,7 +1574,7 @@ impl DcompEngine {
                         16.0,
                         cy,
                         14.0,
-                        pal.text_primary,
+                        crypto_icon_color,
                     )?;
                     let primary = price
                         .as_ref()
@@ -1617,16 +1620,53 @@ impl DcompEngine {
                     ..
                 } => {
                     draw_card(border_rgb)?;
-                    draw_chip_icon(
-                        self,
-                        &self.d2d_factory,
-                        dc,
-                        icon,
-                        16.0,
-                        cy,
-                        14.0,
-                        pal.text_primary,
-                    )?;
+                    if matches!(icon, WidgetIcon::PathData(_)) {
+                        let stock_icon_color =
+                            crate::design::brand_paths::stock_brand_color(symbol)
+                                .unwrap_or(pal.text_primary);
+                        draw_chip_icon(
+                            self,
+                            &self.d2d_factory,
+                            dc,
+                            icon,
+                            16.0,
+                            cy,
+                            14.0,
+                            stock_icon_color,
+                        )?;
+                    } else {
+                        let badge_bg = color_rgba(
+                            pal.accent.0,
+                            pal.accent.1,
+                            pal.accent.2,
+                            if is_dark { 0.22 } else { 0.16 },
+                        );
+                        let badge_brush = dc.CreateSolidColorBrush(&badge_bg, None)?;
+                        let badge_rect = D2D1_ROUNDED_RECT {
+                            rect: rect(7.0, cy - 9.0, 25.0, cy + 9.0),
+                            radiusX: 5.0,
+                            radiusY: 5.0,
+                        };
+                        dc.FillRoundedRectangle(&badge_rect, &badge_brush);
+                        let monogram: String = symbol
+                            .chars()
+                            .filter(char::is_ascii_alphanumeric)
+                            .take(2)
+                            .collect();
+                        let label = if monogram.is_empty() {
+                            "$".to_owned()
+                        } else {
+                            monogram
+                        };
+                        let fmt_badge =
+                            self.cached_text_format(design::fonts::scaled_size(9.0), true, 0)?;
+                        draw_text(
+                            &label,
+                            &fmt_badge,
+                            rect(7.0, cy - 9.0, 25.0, cy + 9.0),
+                            &p_brush,
+                        );
+                    }
                     let primary = price
                         .as_ref()
                         .map_or_else(|| symbol.clone(), |price| format!("{symbol} {price}"));

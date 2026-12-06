@@ -456,11 +456,49 @@ pub(crate) fn file_drop_spec(
     }
 }
 
+fn clean_source_app_label(source_app: Option<&str>) -> String {
+    let Some(raw) = source_app.map(str::trim).filter(|s| !s.is_empty()) else {
+        return loc::t("ClipboardUnknownSource");
+    };
+    let name = raw.rsplit(['\\', '/']).next().unwrap_or(raw);
+    name.strip_suffix(".exe")
+        .or_else(|| name.strip_suffix(".EXE"))
+        .unwrap_or(name)
+        .to_owned()
+}
+
+fn decode_clipboard_thumbnail(b64: &str) -> Option<(crate::ui::flyout::FlyoutIcon, u32, u32)> {
+    use base64::Engine as _;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(b64).ok()?;
+    let img = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).ok()?;
+    let orig_w = img.width();
+    let orig_h = img.height();
+    let thumb = img
+        .resize_to_fill(24, 24, image::imageops::FilterType::Triangle)
+        .to_rgba8();
+    let mut bgra = Vec::with_capacity(thumb.as_raw().len());
+    for px in thumb.as_raw().chunks_exact(4) {
+        bgra.push(px[2]);
+        bgra.push(px[1]);
+        bgra.push(px[0]);
+        bgra.push(px[3]);
+    }
+    Some((
+        crate::ui::flyout::FlyoutIcon {
+            width: thumb.width(),
+            height: thumb.height(),
+            bgra,
+        },
+        orig_w,
+        orig_h,
+    ))
+}
+
 pub(crate) fn clipboard_history_spec(
     store: &LocalWidgetStore,
     view: &ClipboardHistoryView,
     collection_enabled: bool,
-    is_dark: bool,
+    _is_dark: bool,
 ) -> FlyoutSpec {
     if store.failed() {
         return failed_store_spec("WidgetClipboard", CLIPBOARD_RETRY_ID);
@@ -471,14 +509,7 @@ pub(crate) fn clipboard_history_spec(
         .unwrap_or_default();
     let count = entries.len();
     let count_label = localized_clipboard_count(count);
-    let palette = crate::design::active_palette(is_dark);
-    let mut blocks = vec![FlyoutBlock::HeroHeader {
-        glyph: 0xE8C8,
-        glyph_color: palette.widget_accent,
-        title: loc::t("WidgetClipboard"),
-        subtitle: Some(count_label),
-        right_value: None,
-    }];
+    let mut blocks = Vec::new();
     if !collection_enabled {
         blocks.push(FlyoutBlock::Paragraph(loc::t("ClipboardConsentQuestion")));
         blocks.push(FlyoutBlock::Paragraph(loc::t("ClipboardConsentBody")));
@@ -492,8 +523,8 @@ pub(crate) fn clipboard_history_spec(
         return FlyoutSpec {
             atmosphere: None,
             title: loc::t("WidgetClipboard"),
-            subtitle: None,
-            width_dips: 440.0,
+            subtitle: Some(count_label),
+            width_dips: 360.0,
             blocks,
         };
     }
@@ -515,45 +546,36 @@ pub(crate) fn clipboard_history_spec(
         let filtered = entries
             .into_iter()
             .filter(|entry| clipboard_entry_matches(entry, &view.search))
-            .take(10)
+            .take(12)
             .collect::<Vec<_>>();
         if filtered.is_empty() {
             blocks.push(FlyoutBlock::Note(loc::t("DetailClipboardNoHistory")));
             blocks.push(FlyoutBlock::Paragraph(loc::t("DetailClipboardCopyHint")));
         } else {
             for (index, entry) in filtered.iter().enumerate() {
-                let preview = clipboard_entry_preview(entry);
-                let source = entry
-                    .source_app
-                    .clone()
-                    .unwrap_or_else(|| loc::t("ClipboardUnknownSource"));
-                blocks.push(FlyoutBlock::ActionRow {
-                    id: CLIPBOARD_COPY_BASE + index as u32,
-                    title: preview,
-                    subtitle: Some(format!(
-                        "{} · {}",
-                        source,
-                        clipboard_entry_kind_label(&entry.content)
-                    )),
-                    badge: entry.pinned.then(|| loc::t("ClipboardPinned")),
-                    icon: None,
-                    destructive: false,
-                });
-                blocks.push(FlyoutBlock::IconBar {
-                    buttons: vec![(
-                        CLIPBOARD_PIN_BASE + index as u32,
-                        if entry.pinned {
-                            loc::t("Unpin")
+                let (title, icon) = match &entry.content {
+                    ClipboardEntryContent::PngBase64(b64) => {
+                        let source = clean_source_app_label(entry.source_app.as_deref());
+                        if let Some((thumb, w, h)) = decode_clipboard_thumbnail(b64) {
+                            (format!("{source} · {w}×{h}"), Some(thumb))
                         } else {
-                            loc::t("Pin")
-                        },
-                        if entry.pinned { 0xE77A } else { 0xE840 },
-                        entry.pinned,
-                    )],
-                    columns: 4,
+                            (format!("{source} · {}", loc::t("ClipboardImage")), None)
+                        }
+                    }
+                    ClipboardEntryContent::Text(_) => (clipboard_entry_preview(entry), None),
+                };
+                blocks.push(FlyoutBlock::AppRow {
+                    id: CLIPBOARD_COPY_BASE + index as u32,
+                    title,
+                    icon,
+                    pin_id: CLIPBOARD_PIN_BASE + index as u32,
+                    pinned: entry.pinned,
+                    stop_id: None,
+                    close_id: None,
                 });
             }
         }
+        blocks.push(FlyoutBlock::Separator);
         blocks.push(FlyoutBlock::ButtonBar(vec![(
             CLIPBOARD_CLEAR_ID,
             loc::t("ClipboardClear"),
@@ -566,8 +588,8 @@ pub(crate) fn clipboard_history_spec(
     FlyoutSpec {
         atmosphere: None,
         title: loc::t("WidgetClipboard"),
-        subtitle: None,
-        width_dips: 440.0,
+        subtitle: Some(count_label),
+        width_dips: 360.0,
         blocks,
     }
 }

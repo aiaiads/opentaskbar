@@ -72,6 +72,100 @@ pub fn brand_path_data(provider_id: &str) -> Option<&'static str> {
     }
 }
 
+/// Vector silhouette (24x24 viewBox) for supported Crypto widget assets.
+#[must_use]
+pub fn crypto_brand_path(symbol: &str) -> Option<&'static str> {
+    match symbol.trim().to_ascii_uppercase().as_str() {
+        // Bitcoin (B with vertical strokes)
+        "BTC" => Some(
+            "F0 M9 2H11V4.5H13V2H15V4.6C17.4 5.1 19 6.7 19 9C19 10.6 18.1 11.9 16.7 12.6C18.5 13.3 19.6 14.8 19.6 16.7C19.6 19.3 17.7 21 15 21.4V23.5H13V21.5H11V23.5H9V21.5H6V19H8V5H6V2.5H9V2Z M11 7V11.2H14C15.2 11.2 16 10.4 16 9.1C16 7.8 15.2 7 14 7H11Z M11 13.6V18.8H14.5C15.9 18.8 16.7 17.9 16.7 16.2C16.7 14.5 15.9 13.6 14.5 13.6H11Z",
+        ),
+        // Ethereum (diamond)
+        "ETH" => Some(
+            "F1 M12 1.5L5.2 12.4L12 16.4L18.8 12.4L12 1.5Z M5.2 13.9L12 22.5L18.8 13.9L12 17.9L5.2 13.9Z",
+        ),
+        // Solana (three slanted bars)
+        "SOL" => Some(
+            "F1 M5.2 6.5L7.4 4.3H20.5L18.3 6.5H5.2Z M3.5 13.1L5.7 10.9H18.8L16.6 13.1H3.5Z M5.2 19.7L7.4 17.5H20.5L18.3 19.7H5.2Z",
+        ),
+        // XRP (crossing arcs)
+        "XRP" => Some(
+            "F1 M3.5 4H7L12 9.4L17 4H20.5L14.2 10.8C13 12.1 11 12.1 9.8 10.8L3.5 4Z M3.5 20H7L12 14.6L17 20H20.5L14.2 13.2C13 11.9 11 11.9 9.8 13.2L3.5 20Z",
+        ),
+        // Cardano (starburst dot cluster)
+        "ADA" => Some(
+            "F1 M12 8.8A3.2 3.2 0 1 0 12 15.2A3.2 3.2 0 1 0 12 8.8Z M12 2A1.7 1.7 0 1 0 12 5.4A1.7 1.7 0 1 0 12 2Z M12 18.6A1.7 1.7 0 1 0 12 22A1.7 1.7 0 1 0 12 18.6Z M3.5 6.8A1.7 1.7 0 1 0 3.5 10.2A1.7 1.7 0 1 0 3.5 6.8Z M20.5 6.8A1.7 1.7 0 1 0 20.5 10.2A1.7 1.7 0 1 0 20.5 6.8Z M3.5 13.8A1.7 1.7 0 1 0 3.5 17.2A1.7 1.7 0 1 0 3.5 13.8Z M20.5 13.8A1.7 1.7 0 1 0 20.5 17.2A1.7 1.7 0 1 0 20.5 13.8Z",
+        ),
+        // Dogecoin (D with horizontal bar)
+        "DOGE" => Some(
+            "F0 M6 4H12.8C17.4 4 20.5 7.2 20.5 12C20.5 16.8 17.4 20 12.8 20H6V13.5H4V10.5H6V4Z M9.2 7V10.5H13.5V13.5H9.2V17H12.6C15.5 17 17.2 15.1 17.2 12C17.2 8.9 15.5 7 12.6 7H9.2Z",
+        ),
+        _ => None,
+    }
+}
+
+/// Brand accent color for supported Crypto widget assets.
+#[must_use]
+pub fn crypto_brand_color(symbol: &str) -> Option<Rgb> {
+    match symbol.trim().to_ascii_uppercase().as_str() {
+        "BTC" => Some((0xf7, 0x93, 0x1a)),
+        "ETH" => Some((0x62, 0x7e, 0xea)),
+        "SOL" => Some((0x14, 0xf1, 0x95)),
+        "XRP" => Some((0x00, 0xaa, 0xe4)),
+        "ADA" => Some((0x3b, 0x82, 0xf6)),
+        "DOGE" => Some((0xe1, 0xb3, 0x3b)),
+        _ => None,
+    }
+}
+
+/// Vector silhouette (24x24 viewBox) for well-known public stock tickers.
+#[must_use]
+pub fn stock_brand_path(symbol: &str) -> Option<&'static str> {
+    match symbol.trim().to_ascii_uppercase().as_str() {
+        "AAPL" => Some(
+            "F1 M16.4 12.7C16.4 10.2 18.4 8.9 18.5 8.8C17.3 7.1 15.5 6.8 14.9 6.8C13.4 6.6 11.9 7.7 11.1 7.7C10.3 7.7 9.1 6.8 7.8 6.8C6.1 6.8 4.5 7.8 3.7 9.3C1.9 12.4 3.2 17 4.9 19.5C5.8 20.7 6.8 22.1 8.1 22C9.4 21.9 9.9 21.2 11.4 21.2C12.9 21.2 13.4 22 14.7 22C16.1 22 17 20.8 17.8 19.5C18.8 18.1 19.2 16.7 19.2 16.6C19.2 16.5 16.4 15.5 16.4 12.7Z M14 5.1C14.7 4.2 15.2 3 15 1.8C14 1.9 12.7 2.5 12 3.4C11.4 4.1 10.8 5.4 11 6.5C12.1 6.6 13.3 6 14 5.1Z",
+        ),
+        "MSFT" => Some(
+            "F1 M3 3H11.2V11.2H3V3Z M12.8 3H21V11.2H12.8V3Z M3 12.8H11.2V21H3V12.8Z M12.8 12.8H21V21H12.8V12.8Z",
+        ),
+        "NVDA" => Some(
+            "F0 M2 12C4.5 7.8 8.3 5.5 12.6 5.5C16.7 5.5 19.9 7.7 22 11.2C19.6 15.6 15.9 18.5 11.5 18.5C7.3 18.5 4.1 16.1 2 12Z M5.6 12C7.3 14.7 9.5 16 12.1 16C14.9 16 17.2 14.2 18.7 11.4C17.1 9.2 14.9 8 12.3 8C9.6 8 7.3 9.4 5.6 12Z M12.2 10A2 2 0 1 0 12.2 14A2 2 0 1 0 12.2 10Z",
+        ),
+        "GOOGL" | "GOOG" => Some(
+            "F1 M12.2 10.2V14.2H17.8C17.5 16 15.8 18.5 12.2 18.5C8.9 18.5 6.2 15.7 6.2 12C6.2 8.3 8.9 5.5 12.2 5.5C14.1 5.5 15.4 6.3 16.1 7L18.9 4.3C17.1 2.7 14.9 1.8 12.2 1.8C6.6 1.8 2 6.4 2 12C2 17.6 6.6 22.2 12.2 22.2C18.1 22.2 22 18 22 12.2C22 11.5 21.9 10.8 21.8 10.2H12.2Z",
+        ),
+        "TSLA" => Some(
+            "F1 M3 5.5C7.5 4.1 16.5 4.1 21 5.5L20 7.4C16.8 6.4 14.2 6.3 12 7.5C9.8 6.3 7.2 6.4 4 7.4L3 5.5Z M9.5 8.8H14.5L12 21L9.5 8.8Z",
+        ),
+        "AMD" => Some("F1 M4 4H20V20L15.2 15.2V8.8H8.8L4 4Z M4 14L8.8 9.2V15.2H14.8L10 20H4V14Z"),
+        "NFLX" => Some("F1 M6 2H10.2L14 13.6V2H18V22H13.8L10 10.4V22H6V2Z"),
+        "META" => Some(
+            "F0 M6.8 6C3.9 6 2 8.7 2 12.4C2 15.9 3.7 18 6.3 18C8.3 18 9.7 16.7 11.4 13.9L12 12.9L12.6 13.9C14.3 16.7 15.7 18 17.7 18C20.3 18 22 15.9 22 12.4C22 8.7 20.1 6 17.2 6C15.1 6 13.6 7.5 12 10.1C10.4 7.5 8.9 6 6.8 6Z M6.7 8.8C7.9 8.8 8.9 9.8 10.2 12C8.9 14.2 7.8 15.2 6.5 15.2C5.4 15.2 4.7 14.1 4.7 12.3C4.7 10.2 5.5 8.8 6.7 8.8Z M17.3 8.8C18.5 8.8 19.3 10.2 19.3 12.3C19.3 14.1 18.6 15.2 17.5 15.2C16.2 15.2 15.1 14.2 13.8 12C15.1 9.8 16.1 8.8 17.3 8.8Z",
+        ),
+        "AMZN" => Some(
+            "F1 M3.5 16.2C7.8 19.3 13.8 19.8 18.8 17.6L19.6 19.1C14.1 21.8 7.2 21.2 2.4 17.6L3.5 16.2Z M17.8 15.2L21.8 16.3L20.5 20.2L18.8 19.5L19.5 17.4L17.3 16.8L17.8 15.2Z M12.4 5.5C9.4 5.5 7.4 7.1 7.1 9.4H10C10.2 8.4 11 7.8 12.2 7.8C13.5 7.8 14.2 8.5 14.2 9.6V10.1H11.5C8.5 10.1 6.8 11.4 6.8 13.6C6.8 15.6 8.3 16.9 10.5 16.9C12.2 16.9 13.4 16.2 14.3 15.1L14.6 16.6H17.2V9.8C17.2 7 15.4 5.5 12.4 5.5Z",
+        ),
+        _ => None,
+    }
+}
+
+/// Brand accent color for well-known public stock tickers.
+#[must_use]
+pub fn stock_brand_color(symbol: &str) -> Option<Rgb> {
+    match symbol.trim().to_ascii_uppercase().as_str() {
+        "AAPL" => Some((0xe2, 0xe8, 0xf0)),
+        "MSFT" => Some((0x38, 0xbd, 0xf8)),
+        "NVDA" => Some((0x76, 0xb9, 0x00)),
+        "GOOGL" | "GOOG" => Some((0x42, 0x85, 0xf4)),
+        "TSLA" => Some((0xe3, 0x19, 0x37)),
+        "AMD" => Some((0xed, 0x1c, 0x24)),
+        "NFLX" => Some((0xe5, 0x09, 0x14)),
+        "META" => Some((0x06, 0x68, 0xe1)),
+        "AMZN" => Some((0xff, 0x99, 0x00)),
+        _ => None,
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub enum PathOp {
     MoveTo(f32, f32),

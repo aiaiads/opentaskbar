@@ -186,7 +186,7 @@ fn clipboard_history_requires_consent_and_filters_saved_entries() {
         !paused
             .blocks
             .iter()
-            .any(|block| matches!(block, FlyoutBlock::ActionRow { .. }))
+            .any(|block| matches!(block, FlyoutBlock::AppRow { .. }))
     );
 
     store
@@ -214,11 +214,11 @@ fn clipboard_history_requires_consent_and_filters_saved_entries() {
     let filtered = clipboard_history_spec(&store, &view, true, true);
     assert!(filtered.blocks.iter().any(|block| matches!(
         block,
-        FlyoutBlock::ActionRow { title, .. } if title == "Rust project notes"
+        FlyoutBlock::AppRow { title, .. } if title == "Rust project notes"
     )));
     assert!(!filtered.blocks.iter().any(|block| matches!(
         block,
-        FlyoutBlock::ActionRow { title, .. } if title == "Dinner recipe"
+        FlyoutBlock::AppRow { title, .. } if title == "Dinner recipe"
     )));
 
     view.confirm_clear = true;

@@ -322,9 +322,9 @@ fn is_explorer_process(pid: u32) -> bool {
         .is_some_and(|name| name.eq_ignore_ascii_case("explorer.exe"))
 }
 
-/// First visible window of `class` under `parent` (top-level when null) that
-/// belongs to `pid`.
-fn find_owned_window(parent: HWND, class: &str, pid: u32) -> Option<HWND> {
+/// First window of `class` under `parent` (top-level when null) that
+/// belongs to `pid`, optionally requiring visibility.
+fn find_owned_window(parent: HWND, class: &str, pid: u32, require_visible: bool) -> Option<HWND> {
     let class = wide(class);
     let mut candidate: HWND = std::ptr::null_mut();
     loop {
@@ -333,7 +333,7 @@ fn find_owned_window(parent: HWND, class: &str, pid: u32) -> Option<HWND> {
         if candidate.is_null() {
             return None;
         }
-        if window_pid(candidate) == pid && is_visible(candidate) {
+        if window_pid(candidate) == pid && (!require_visible || is_visible(candidate)) {
             return Some(candidate);
         }
     }
@@ -343,7 +343,7 @@ fn collect_toolbars(parent: HWND, out: &mut Vec<usize>) {
     unsafe extern "system" fn visit(hwnd: HWND, lparam: LPARAM) -> windows_sys::core::BOOL {
         // SAFETY: `lparam` points at the caller's Vec for this synchronous enumeration.
         let out = unsafe { &mut *(lparam as *mut Vec<usize>) };
-        if class_name(hwnd) == TOOLBAR_CLASS && is_visible(hwnd) {
+        if class_name(hwnd) == TOOLBAR_CLASS {
             out.push(hwnd as usize);
         }
         1
@@ -385,24 +385,25 @@ fn discover_explorer_tray() -> Option<ExplorerTray> {
         pid,
         ..ExplorerTray::default()
     };
-    if is_visible(taskbar_hwnd) {
+    // Include Explorer's primary taskbar even when taskbar replacement hides it
+    // via `SW_HIDE`: UIA still exposes the tray buttons and invokes their native
+    // context menus.
+    tray.hosts.push(TrayHost {
+        hwnd: taskbar_hwnd as usize,
+        kind: TrayHostKind::Xaml,
+    });
+    if let Some(notify) = find_owned_window(taskbar_hwnd, TRAY_NOTIFY_CLASS, pid, false) {
         tray.hosts.push(TrayHost {
-            hwnd: taskbar_hwnd as usize,
-            kind: TrayHostKind::Xaml,
+            hwnd: notify as usize,
+            kind: TrayHostKind::Classic,
         });
-        if let Some(notify) = find_owned_window(taskbar_hwnd, TRAY_NOTIFY_CLASS, pid) {
-            tray.hosts.push(TrayHost {
-                hwnd: notify as usize,
-                kind: TrayHostKind::Classic,
-            });
-            collect_toolbars(notify, &mut tray.toolbars);
-        }
+        collect_toolbars(notify, &mut tray.toolbars);
     }
     for (class, kind) in [
         (XAML_OVERFLOW_CLASS, TrayHostKind::Xaml),
         (CLASSIC_OVERFLOW_CLASS, TrayHostKind::Classic),
     ] {
-        if let Some(hwnd) = find_owned_window(std::ptr::null_mut(), class, pid) {
+        if let Some(hwnd) = find_owned_window(std::ptr::null_mut(), class, pid, true) {
             tray.hosts.push(TrayHost {
                 hwnd: hwnd as usize,
                 kind,

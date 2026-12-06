@@ -5,6 +5,14 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const MARKET_DATA_HOST: &str = "api.marketdata.app";
+const SEC_TICKERS_HOST: &str = "www.sec.gov";
+const SEC_TICKERS_PATH: &str = "/files/company_tickers.json";
+const SEC_USER_AGENT: &str = concat!(
+    "OpenTaskbar/",
+    env!("CARGO_PKG_VERSION"),
+    " (https://github.com/alztrk/opentaskbar)"
+);
+const MAX_STOCK_CATALOG_ENTRIES: usize = 150;
 const MARKET_DATA_USER_AGENT: &str = concat!("OpenTaskbar/", env!("CARGO_PKG_VERSION"));
 pub const STOCK_MARKET_API_KEY_SECRET: &str = "api-key:marketdata";
 const MAX_MARKET_DATA_RESPONSE_BYTES: usize = 1_048_576;
@@ -548,6 +556,159 @@ fn current_unix_seconds() -> u64 {
         .as_secs()
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StockSymbolEntry {
+    pub symbol: String,
+    pub name: String,
+}
+
+#[derive(Default)]
+struct StockSymbolCatalogState {
+    entries: Vec<StockSymbolEntry>,
+    fetch_started: bool,
+}
+
+static STOCK_SYMBOL_CATALOG: std::sync::OnceLock<Mutex<StockSymbolCatalogState>> =
+    std::sync::OnceLock::new();
+
+const DEFAULT_STOCK_SYMBOLS: &[(&str, &str)] = &[
+    ("AAPL", "Apple Inc."),
+    ("MSFT", "Microsoft Corp."),
+    ("NVDA", "NVIDIA Corp."),
+    ("AMZN", "Amazon.com Inc."),
+    ("GOOGL", "Alphabet Inc."),
+    ("META", "Meta Platforms Inc."),
+    ("TSLA", "Tesla Inc."),
+    ("AVGO", "Broadcom Inc."),
+    ("AMD", "Advanced Micro Devices"),
+    ("NFLX", "Netflix Inc."),
+    ("ORCL", "Oracle Corp."),
+    ("CRM", "Salesforce Inc."),
+    ("ADBE", "Adobe Inc."),
+    ("INTC", "Intel Corp."),
+    ("PYPL", "PayPal Holdings"),
+    ("SHOP", "Shopify Inc."),
+    ("UBER", "Uber Technologies"),
+    ("SPOT", "Spotify Technology"),
+    ("COIN", "Coinbase Global"),
+    ("PLTR", "Palantir Technologies"),
+    ("JPM", "JPMorgan Chase"),
+    ("V", "Visa Inc."),
+    ("MA", "Mastercard Inc."),
+    ("WMT", "Walmart Inc."),
+    ("COST", "Costco Wholesale"),
+    ("DIS", "Walt Disney Co."),
+    ("KO", "Coca-Cola Co."),
+    ("PEP", "PepsiCo Inc."),
+    ("NKE", "Nike Inc."),
+    ("SPY", "SPDR S&P 500 ETF"),
+    ("QQQ", "Invesco QQQ Trust"),
+    ("VOO", "Vanguard S&P 500 ETF"),
+];
+
+/// Returns the cached live stock ticker list (fetched from SEC EDGAR when the
+/// Stock Market settings drawer is opened), or the built-in major US tickers
+/// while loading or offline.
+#[must_use]
+pub fn stock_symbol_catalog_snapshot() -> Vec<StockSymbolEntry> {
+    let lock = STOCK_SYMBOL_CATALOG.get_or_init(|| Mutex::new(StockSymbolCatalogState::default()));
+    {
+        let guard = lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !guard.entries.is_empty() {
+            return guard.entries.clone();
+        }
+    }
+    DEFAULT_STOCK_SYMBOLS
+        .iter()
+        .map(|(symbol, name)| StockSymbolEntry {
+            symbol: (*symbol).to_owned(),
+            name: (*name).to_owned(),
+        })
+        .collect()
+}
+
+/// Starts a one-shot background HTTPS fetch of the SEC US public company ticker
+/// catalog the first time the Stock Market settings drawer opens.
+pub fn ensure_stock_symbol_catalog_loaded() {
+    let lock = STOCK_SYMBOL_CATALOG.get_or_init(|| Mutex::new(StockSymbolCatalogState::default()));
+    {
+        let mut guard = lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if guard.fetch_started || !guard.entries.is_empty() {
+            return;
+        }
+        guard.fetch_started = true;
+    }
+    let _ = std::thread::Builder::new()
+        .name("otb-stock-catalog".to_owned())
+        .spawn(move || {
+            let Some((status, body, _)) = winhttp_json(
+                "GET",
+                SEC_TICKERS_HOST,
+                SEC_TICKERS_PATH,
+                &[("User-Agent", SEC_USER_AGENT)],
+                None,
+            ) else {
+                return;
+            };
+            if status != 200 {
+                return;
+            }
+            let Ok(value) = serde_json::from_str::<Value>(&body) else {
+                return;
+            };
+            let entries = parse_sec_company_tickers(&value, MAX_STOCK_CATALOG_ENTRIES);
+            if entries.is_empty() {
+                return;
+            }
+            let mut guard = lock
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            guard.entries = entries;
+        });
+}
+
+fn parse_sec_company_tickers(value: &Value, limit: usize) -> Vec<StockSymbolEntry> {
+    let Some(map) = value.as_object() else {
+        return Vec::new();
+    };
+    let mut numbered: Vec<(usize, StockSymbolEntry)> = Vec::new();
+    for (key, row) in map {
+        let Ok(rank) = key.parse::<usize>() else {
+            continue;
+        };
+        let Some(raw_ticker) = row.get("ticker").and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(symbol) = opentaskbar_core::settings::normalized_stock_symbol(raw_ticker) else {
+            continue;
+        };
+        let name = row
+            .get("title")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|title| !title.is_empty())
+            .unwrap_or(&symbol)
+            .to_owned();
+        numbered.push((rank, StockSymbolEntry { symbol, name }));
+    }
+    numbered.sort_by_key(|(rank, _)| *rank);
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::with_capacity(limit.min(numbered.len()));
+    for (_, entry) in numbered {
+        if seen.insert(entry.symbol.clone()) {
+            out.push(entry);
+            if out.len() >= limit {
+                break;
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -755,5 +916,29 @@ mod tests {
         assert!(guard.snapshot.is_none());
         assert!(!guard.loading);
         drop(guard);
+    }
+
+    #[test]
+    fn parse_sec_company_tickers_orders_by_rank_and_deduplicates() {
+        let json: Value = serde_json::json!({
+            "1": { "cik_str": 789_019, "ticker": "msft", "title": "MICROSOFT CORP" },
+            "0": { "cik_str": 320_193, "ticker": "AAPL", "title": "Apple Inc." },
+            "2": { "cik_str": 320_193, "ticker": "AAPL", "title": "Duplicate" },
+            "3": { "cik_str": 0, "ticker": "BAD SYMBOL!", "title": "Invalid" }
+        });
+        let entries = parse_sec_company_tickers(&json, 10);
+        assert_eq!(
+            entries,
+            vec![
+                StockSymbolEntry {
+                    symbol: "AAPL".to_owned(),
+                    name: "Apple Inc.".to_owned(),
+                },
+                StockSymbolEntry {
+                    symbol: "MSFT".to_owned(),
+                    name: "MICROSOFT CORP".to_owned(),
+                },
+            ]
+        );
     }
 }

@@ -213,23 +213,65 @@ impl SettingsView {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
+        widgets::telemetry::ensure_stock_symbol_catalog_loaded();
         let symbol = self.settings.stock_market_symbol();
-        let symbol_label = if symbol.is_empty() {
-            loc::t("StockMarketTickerChoose")
-        } else {
-            symbol
-        };
+        let mut catalog = widgets::telemetry::stock_symbol_catalog_snapshot();
+        if !symbol.is_empty() && !catalog.iter().any(|entry| entry.symbol == symbol) {
+            catalog.insert(
+                0,
+                widgets::telemetry::StockSymbolEntry {
+                    symbol: symbol.clone(),
+                    name: symbol.clone(),
+                },
+            );
+        }
+        let selected_index = catalog
+            .iter()
+            .position(|entry| entry.symbol == symbol)
+            .unwrap_or(0);
+        let ticker_symbols: Vec<String> =
+            catalog.iter().map(|entry| entry.symbol.clone()).collect();
+        let ticker_options: Vec<(String, usize)> = catalog
+            .iter()
+            .enumerate()
+            .map(|(index, entry)| {
+                let label = if entry.name == entry.symbol {
+                    entry.symbol.clone()
+                } else {
+                    format!("{} · {}", entry.symbol, entry.name)
+                };
+                (label, index)
+            })
+            .collect();
         let symbol_description = self
             .stock_market_symbol_status
             .clone()
             .unwrap_or_else(|| loc::t("StockMarketTickerDescription"));
-        let ticker_button = button(
-            "stockmarket-ticker",
-            t,
-            symbol_label,
-            ButtonVariant::Secondary,
-            cx.listener(|this, _, _, cx| this.edit_stock_market_symbol(cx)),
-        );
+        let ticker_controls = div()
+            .flex()
+            .items_center()
+            .gap(px(6.0))
+            .child(self.enum_dropdown(
+                "stockmarket-ticker",
+                t,
+                ticker_options,
+                selected_index,
+                move |this, index, cx| {
+                    if let Some(chosen) = ticker_symbols.get(index) {
+                        this.settings.set_stock_market_symbol(chosen.clone());
+                        this.stock_market_symbol_status = None;
+                        this.auto_save(cx);
+                    }
+                },
+                cx,
+            ))
+            .child(button(
+                "stockmarket-ticker-custom",
+                t,
+                "...",
+                ButtonVariant::Secondary,
+                cx.listener(|this, _, _, cx| this.edit_stock_market_symbol(cx)),
+            ));
 
         let exchanges = ["NASDAQ", "NYSE", "NYSE ARCA", "NYSE AMERICAN"];
         let current_exchange = self.settings.stock_market_exchange();
@@ -254,7 +296,7 @@ impl SettingsView {
                 Some("\u{E8D7}"),
                 loc::t("StockMarketTicker"),
                 symbol_description,
-                ticker_button,
+                ticker_controls,
             )
             .into_any_element(),
             setting_row_desc(
