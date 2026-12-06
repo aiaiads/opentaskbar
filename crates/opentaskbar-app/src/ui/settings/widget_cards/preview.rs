@@ -1378,71 +1378,82 @@ impl SettingsView {
                 )))
             }
             WidgetChipSpec::QuickSettings { pills } => {
-                let pill = |i: usize| {
-                    let (glyph, active) = pills[i].clone();
-                    let is_night = i == 2;
-                    let size = if is_night { 30.0 } else { 32.0 };
-                    let bg = if !active {
-                        0x00000000
-                    } else if is_night {
-                        if is_dark { 0xfbbf2428 } else { 0xd9770624 }
+                let (wifi_glyph, wifi_on) = pills[0].clone();
+                let (bt_glyph, bt_on) = pills[1].clone();
+                let (night_glyph, night_on) = pills[2].clone();
+                let accent = crate::design::gpui_rgba(pal.accent, 255);
+                let accent_soft =
+                    crate::design::gpui_rgba(pal.accent, if is_dark { 40 } else { 30 });
+                let outer_bg = if is_dark { 0xffffff0e } else { 0x00000008 };
+                let outer_bd = if is_dark { 0xffffff16 } else { 0x00000010 };
+                let circle_bg = if is_dark { 0xffffff10 } else { 0x00000009 };
+                let icon_color = |on: bool| {
+                    if on {
+                        accent
                     } else if is_dark {
-                        0xffffff24
+                        0xf4f4f58c
                     } else {
-                        0x18181b1a
-                    };
-                    let pill_fg = if !active {
-                        if is_dark { 0xf4f4f55c } else { 0x18181b5c }
-                    } else if is_night {
-                        if is_dark { 0xfcd34dff } else { 0xb45309ff }
-                    } else {
-                        fg
-                    };
-                    div()
-                        .size(px(size))
-                        .rounded(px(size * 0.5))
-                        .bg(rgba(bg))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(
-                            txt(14.0, pill_fg, glyph)
-                                .font_family(crate::design::icons::icon_font_family())
-                                .font_weight(gpui::FontWeight::NORMAL),
-                        )
-                        .into_any_element()
+                        0x18181b8c
+                    }
                 };
-                let group_bg = if is_dark { 0xffffff0f } else { 0x0000000b };
-                let chevron = |glyph: &'static str, width: f32| {
+                let split = |glyph: String, on: bool| {
                     div()
-                        .w(px(width))
-                        .h(px(32.0))
-                        .rounded(px(10.0))
                         .flex()
                         .items_center()
-                        .justify_center()
+                        .h(px(30.0))
+                        .gap(px(6.0))
+                        .px(px(8.0))
+                        .rounded(px(15.0))
+                        .when(on, |card| {
+                            card.bg(rgba(accent_soft))
+                                .border_1()
+                                .border_color(rgba(accent))
+                        })
                         .child(
-                            txt(9.5, fg, glyph.to_owned())
+                            txt(13.0, icon_color(on), glyph)
+                                .font_family(crate::design::icons::icon_font_family()),
+                        )
+                        .child(div().w(px(1.0)).h(px(15.0)).bg(rgba(outer_bd)))
+                        .child(
+                            txt(9.5, icon_color(on), "\u{E76C}".to_owned())
                                 .font_family(crate::design::icons::icon_font_family()),
                         )
                         .into_any_element()
                 };
-                let split = |i: usize| {
+                let circle = |glyph: String, on: bool, warn: bool| {
+                    let color = if warn && on {
+                        crate::design::gpui_rgba(pal.warning, 255)
+                    } else {
+                        icon_color(on)
+                    };
                     div()
+                        .size(px(30.0))
+                        .rounded_full()
+                        .bg(rgba(circle_bg))
                         .flex()
                         .items_center()
-                        .rounded(px(10.0))
-                        .bg(rgba(group_bg))
-                        .child(pill(i))
-                        .child(chevron("\u{E76C}", 18.0))
+                        .justify_center()
+                        .child(
+                            txt(13.0, color, glyph)
+                                .font_family(crate::design::icons::icon_font_family()),
+                        )
                         .into_any_element()
                 };
                 chip(
-                    hrow(10.0)
-                        .child(split(0))
-                        .child(split(1))
-                        .child(pill(2))
-                        .child(chevron("\u{E70E}", 30.0)),
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .rounded(px(14.0))
+                        .bg(rgba(outer_bg))
+                        .border_1()
+                        .border_color(rgba(outer_bd))
+                        .px(px(4.0))
+                        .py(px(4.0))
+                        .child(split(wifi_glyph, wifi_on))
+                        .child(split(bt_glyph, bt_on))
+                        .child(circle(night_glyph, night_on, true))
+                        .child(circle("\u{E70E}".to_owned(), false, false)),
                 )
             }
             WidgetChipSpec::Keyboard { code } => chip(

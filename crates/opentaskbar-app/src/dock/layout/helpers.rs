@@ -602,22 +602,23 @@ pub fn quick_settings_zone(rel_x: f32, width: f32) -> u8 {
         0.0
     };
     let gap = 10.0_f32;
+    let pad = 4.0_f32;
     let icon_w = 32.0_f32;
     let chev_w = 18.0_f32;
     let split_w = icon_w + chev_w;
     let night_w = 30.0_f32;
     let up_w = 30.0_f32;
-    let total = split_w * 2.0 + gap + night_w + gap + up_w;
-    let start = ((w - total) * 0.5).max(4.0);
+    let total = split_w * 2.0 + gap * 3.0 + night_w + up_w;
+    let start = ((w - total) * 0.5).max(4.0 + pad);
     if x < start + icon_w {
         0
     } else if x < start + split_w {
         1
     } else if x < start + split_w + gap + icon_w {
         2
-    } else if x < start + split_w * 2.0 + gap {
+    } else if x < start + split_w + gap + split_w {
         3
-    } else if x < start + split_w * 2.0 + gap + night_w {
+    } else if x < start + split_w * 2.0 + gap * 2.0 + night_w {
         4
     } else {
         5

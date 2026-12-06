@@ -2809,20 +2809,41 @@ impl DcompEngine {
                 }
                 WidgetChipSpec::QuickSettings { pills } => {
                     draw_card(border_rgb)?;
-                    // Two split controls (icon + chevron) keep each radio toggle and
-                    // its picker visually together. Night light and the full-flyout
-                    // chevron stay separate, so the chip reads as four groups
-                    // instead of six cramped boxes.
+                    // One segmented surface groups both split radio controls with the
+                    // Night light and flyout buttons, matching the Quick Toggles card.
                     let gap = 10.0_f32;
+                    let pad = 4.0_f32;
                     let icon_w = 32.0_f32;
                     let chev_w = 18.0_f32;
                     let split_w = icon_w + chev_w;
                     let night_w = 30.0_f32;
                     let up_w = 30.0_f32;
-                    let total = split_w * 2.0 + gap + night_w + gap + up_w;
-                    let start_x = ((width_dips - total) * 0.5).max(4.0);
+                    let total = split_w * 2.0 + gap * 3.0 + night_w + up_w;
+                    let start_x = ((width_dips - total) * 0.5).max(4.0 + pad);
                     let sz = 32.0_f32.min(height_dips - 10.0);
                     let side = sz * 0.5;
+                    let container = D2D1_ROUNDED_RECT {
+                        rect: rect(
+                            start_x - pad,
+                            cy - side - pad,
+                            start_x + total + pad,
+                            cy + side + pad,
+                        ),
+                        radiusX: 12.0,
+                        radiusY: 12.0,
+                    };
+                    dc.FillRoundedRectangle(&container, &surf_sel_b);
+                    let container_edge = if is_dark {
+                        color_rgba(0xff, 0xff, 0xff, 0.08)
+                    } else {
+                        color_rgba(0x00, 0x00, 0x00, 0.06)
+                    };
+                    dc.DrawRoundedRectangle(
+                        &container,
+                        &dc.CreateSolidColorBrush(&container_edge, None)?,
+                        1.0,
+                        None,
+                    );
 
                     for i in 0..2usize {
                         let x0 = start_x + i as f32 * (split_w + gap);
@@ -2830,28 +2851,32 @@ impl DcompEngine {
                         let active = pills.get(i).is_some_and(|(_, active)| *active);
                         let icon_hover = active_sub == Some(if i == 0 { 0 } else { 2 });
                         let chev_hover = active_sub == Some(if i == 0 { 1 } else { 3 });
+                        let accent =
+                            color_rgba(pal.accent.0, pal.accent.1, pal.accent.2, 1.0);
 
-                        let base = if active {
-                            if is_dark {
-                                color_rgba(0xff, 0xff, 0xff, 0.16)
-                            } else {
-                                color_rgba(0x18, 0x18, 0x1b, 0.10)
-                            }
-                        } else if is_dark {
-                            color_rgba(0xff, 0xff, 0xff, 0.06)
-                        } else {
-                            color_rgba(0x00, 0x00, 0x00, 0.045)
+                        let split_rect = D2D1_ROUNDED_RECT {
+                            rect: rect(x0, cy - side, x1, cy + side),
+                            radiusX: 10.0,
+                            radiusY: 10.0,
                         };
-                        let bb = dc.CreateSolidColorBrush(&base, None)?;
-                        dc.FillRoundedRectangle(
-                            &D2D1_ROUNDED_RECT {
-                                rect: rect(x0, cy - side, x1, cy + side),
-                                radiusX: 10.0,
-                                radiusY: 10.0,
-                            },
-                            &bb,
-                        );
-                        if icon_hover || chev_hover {
+                        if active {
+                            let fill = color_rgba(
+                                pal.accent.0,
+                                pal.accent.1,
+                                pal.accent.2,
+                                if is_dark { 0.16 } else { 0.12 },
+                            );
+                            dc.FillRoundedRectangle(
+                                &split_rect,
+                                &dc.CreateSolidColorBrush(&fill, None)?,
+                            );
+                            dc.DrawRoundedRectangle(
+                                &split_rect,
+                                &dc.CreateSolidColorBrush(&accent, None)?,
+                                1.2,
+                                None,
+                            );
+                        } else if icon_hover || chev_hover {
                             let (hx0, hx1) = if icon_hover {
                                 (x0, x0 + icon_w)
                             } else {
@@ -2859,9 +2884,9 @@ impl DcompEngine {
                             };
                             let hb = dc.CreateSolidColorBrush(
                                 &if is_dark {
-                                    color_rgba(0xff, 0xff, 0xff, 0.14)
+                                    color_rgba(0xff, 0xff, 0xff, 0.12)
                                 } else {
-                                    color_rgba(0x00, 0x00, 0x00, 0.09)
+                                    color_rgba(0x00, 0x00, 0x00, 0.08)
                                 },
                                 None,
                             )?;
@@ -2880,9 +2905,9 @@ impl DcompEngine {
                             );
                         }
                         let sep = if is_dark {
-                            color_rgba(0xff, 0xff, 0xff, if active { 0.18 } else { 0.10 })
+                            color_rgba(0xff, 0xff, 0xff, if active { 0.22 } else { 0.10 })
                         } else {
-                            color_rgba(0x00, 0x00, 0x00, if active { 0.14 } else { 0.08 })
+                            color_rgba(0x00, 0x00, 0x00, if active { 0.18 } else { 0.08 })
                         };
                         let sep_b = dc.CreateSolidColorBrush(&sep, None)?;
                         dc.DrawLine(
@@ -2901,11 +2926,7 @@ impl DcompEngine {
 
                         let center = x0 + icon_w * 0.5;
                         let icon_color = if active {
-                            if is_dark {
-                                color_rgba(0xff, 0xff, 0xff, 0.98)
-                            } else {
-                                color_rgba(0x18, 0x18, 0x1b, 0.98)
-                            }
+                            accent
                         } else if is_dark {
                             color_rgba(
                                 pal.text_primary.0,
@@ -2979,6 +3000,8 @@ impl DcompEngine {
                         }
                         let chev_color = if chev_hover {
                             pal.text_primary
+                        } else if active {
+                            pal.accent
                         } else {
                             pal.text_secondary
                         };
@@ -3003,6 +3026,12 @@ impl DcompEngine {
                         radiusX: r,
                         radiusY: r,
                     };
+                    let circle_base = if is_dark {
+                        color_rgba(0xff, 0xff, 0xff, 0.05)
+                    } else {
+                        color_rgba(0x00, 0x00, 0x00, 0.04)
+                    };
+                    dc.FillEllipse(&ell, &dc.CreateSolidColorBrush(&circle_base, None)?);
                     if active {
                         let fill = color_rgba(
                             pal.warning.0,
@@ -3089,6 +3118,20 @@ impl DcompEngine {
 
                     let up_center = start_x + split_w * 2.0 + gap + night_w + gap + up_w * 0.5;
                     let up_hover = active_sub == Some(5);
+                    let up_ell = D2D1_ELLIPSE {
+                        point: Vector2 {
+                            X: up_center,
+                            Y: cy,
+                        },
+                        radiusX: up_w * 0.5,
+                        radiusY: up_w * 0.5,
+                    };
+                    let up_base = if is_dark {
+                        color_rgba(0xff, 0xff, 0xff, 0.05)
+                    } else {
+                        color_rgba(0x00, 0x00, 0x00, 0.04)
+                    };
+                    dc.FillEllipse(&up_ell, &dc.CreateSolidColorBrush(&up_base, None)?);
                     if up_hover {
                         let ub = dc.CreateSolidColorBrush(
                             &if is_dark {
@@ -3098,19 +3141,7 @@ impl DcompEngine {
                             },
                             None,
                         )?;
-                        dc.FillRoundedRectangle(
-                            &D2D1_ROUNDED_RECT {
-                                rect: rect(
-                                    up_center - up_w * 0.5,
-                                    cy - side,
-                                    up_center + up_w * 0.5,
-                                    cy + side,
-                                ),
-                                radiusX: 10.0,
-                                radiusY: 10.0,
-                            },
-                            &ub,
-                        );
+                        dc.FillEllipse(&up_ell, &ub);
                     }
                     draw_glyph(
                         "\u{E70E}",

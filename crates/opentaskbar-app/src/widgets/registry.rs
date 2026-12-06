@@ -421,7 +421,7 @@ pub const BUILTINS: &[WidgetDescriptor] = &[
         "Quick Settings",
         "WidgetQuickSettings",
         "Media & Controls",
-        204.0,
+        216.0,
         true,
         true,
         HardwareNeed::None,
