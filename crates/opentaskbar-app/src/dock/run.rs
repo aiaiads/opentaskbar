@@ -233,6 +233,24 @@ pub(crate) const fn keyboard_hook_required(
     win_key_reveal || replace_volume_osd || win_slot_shortcuts
 }
 
+/// Returns the 0-based dock slot index when a `Win+1..9` (or `Win+Shift+1..9`)
+/// shortcut should be intercepted by the dock. Active only while OpenTaskbar
+/// replaces the Windows taskbar so native Explorer keeps handling `Win+1..9`
+/// when running alongside it.
+#[must_use]
+pub(crate) const fn win_slot_shortcut_index(
+    replacement_enabled: bool,
+    vk_code: u32,
+    ctrl_down: i16,
+    alt_down: bool,
+) -> Option<usize> {
+    if replacement_enabled && ctrl_down >= 0 && !alt_down && vk_code >= 0x31 && vk_code <= 0x39 {
+        Some((vk_code - 0x31) as usize)
+    } else {
+        None
+    }
+}
+
 /// Whether `settings` needs [`win_key_hook`]: Win-key dock reveal, the Dynamic
 /// Island volume OSD, or the `Win+1..9` dock slot shortcuts. The slot shortcuts
 /// stand in for the Windows taskbar's own, so they are active only while the
@@ -719,16 +737,19 @@ pub unsafe extern "system" fn win_key_hook(code: i32, wparam: WPARAM, lparam: LP
         let alt_down = (info.flags & LLKHF_ALTDOWN_FLAG) != 0;
 
         // `Win+1..9` (and `Win+Shift+1..9` for new instance): intercept and dispatch
-        // to the primary dock's corresponding slot.
+        // to the primary dock's corresponding slot only while OpenTaskbar replaces
+        // the native Windows taskbar; alongside it Explorer keeps handling them.
         if is_key_down
             && !injected
             && win_down
-            && ctrl_down >= 0
-            && !alt_down
-            && (0x31..=0x39).contains(&info.vk_code)
+            && let Some(slot_idx) = win_slot_shortcut_index(
+                crate::taskbar_consent::replacement_enabled(),
+                info.vk_code,
+                ctrl_down,
+                alt_down,
+            )
         {
             WIN_COMBO_CONSUMED.with(|flag| flag.set(true));
-            let slot_idx = (info.vk_code - 0x31) as usize;
             let shift_held = isize::from(shift_down < 0);
             let primary = DOCK_HWNDS.with(|list| list.borrow().first().copied().unwrap_or(0));
             if primary != 0 {
@@ -1711,6 +1732,19 @@ mod run_fix_tests {
         assert!(keyboard_hook_required(true, false, false));
         assert!(keyboard_hook_required(false, true, false));
         assert!(keyboard_hook_required(false, false, true));
+    }
+
+    #[test]
+    fn win_slot_shortcuts_require_taskbar_replacement_and_valid_digits() {
+        use super::win_slot_shortcut_index;
+        assert_eq!(win_slot_shortcut_index(false, 0x31, 0, false), None);
+        assert_eq!(win_slot_shortcut_index(false, 0x39, 0, false), None);
+        assert_eq!(win_slot_shortcut_index(true, 0x31, 0, false), Some(0));
+        assert_eq!(win_slot_shortcut_index(true, 0x39, 0, false), Some(8));
+        assert_eq!(win_slot_shortcut_index(true, 0x30, 0, false), None);
+        assert_eq!(win_slot_shortcut_index(true, 0x3A, 0, false), None);
+        assert_eq!(win_slot_shortcut_index(true, 0x31, -32768, false), None);
+        assert_eq!(win_slot_shortcut_index(true, 0x31, 0, true), None);
     }
 
     #[test]
