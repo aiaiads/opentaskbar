@@ -1356,6 +1356,12 @@ impl WidgetRuntime {
                 Some(3) => loc::t("QuickSettingsPanel"),
                 _ => loc::t("WidgetQuickSettings").to_owned(),
             },
+            "screenshot" => match sub {
+                Some(0) => loc::t("ScreenshotInstantTitle"),
+                Some(1) => loc::t("ScreenshotRecordTitle"),
+                Some(2) => loc::t("ScreenshotSnipTitle"),
+                _ => loc::t("WidgetScreenshot"),
+            },
             "quicknotes" | "todo" | "filedrop" => self.local_widget_store.lock().map_or_else(
                 |_| loc::t("LocalWidgetDataError"),
                 |store| {

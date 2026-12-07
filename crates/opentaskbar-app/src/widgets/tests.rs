@@ -1277,7 +1277,7 @@ fn per_widget_density_drives_weather_and_storage_compact_widths() {
 
 #[test]
 fn screenshot_widget_groups_capture_record_and_snip_in_one_chip() {
-    let runtime = WidgetRuntime::default();
+    let mut runtime = WidgetRuntime::default();
     let settings = DockSettings::default();
     assert!(matches!(
         runtime.chip_spec("screenshot", &settings, true),
@@ -1285,6 +1285,22 @@ fn screenshot_widget_groups_capture_record_and_snip_in_one_chip() {
     ));
     let lines = WidgetChipSpec::Screenshot.details_lines();
     assert_eq!(lines.len(), 3);
+    assert_eq!(
+        runtime.hover_tooltip("screenshot", Some(0), &settings),
+        loc::t("ScreenshotInstantTitle")
+    );
+    assert_eq!(
+        runtime.hover_tooltip("screenshot", Some(1), &settings),
+        loc::t("ScreenshotRecordTitle")
+    );
+    assert_eq!(
+        runtime.hover_tooltip("screenshot", Some(2), &settings),
+        loc::t("ScreenshotSnipTitle")
+    );
+    assert_eq!(
+        runtime.hover_tooltip("screenshot", None, &settings),
+        loc::t("WidgetScreenshot")
+    );
 }
 
 #[test]
