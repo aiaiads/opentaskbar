@@ -1044,6 +1044,9 @@ pub struct DockState {
     pub(crate) media_wave_color: Option<(u8, u8, u8)>,
     /// `TIMER_MEDIA_WAVE` is running.
     pub(crate) media_wave_timer: bool,
+    /// Set while `TIMER_WIDGET_ANIM` is parked because the dock is hidden, covered
+    /// by a fullscreen app or suspended; cleared when the dock is back on screen.
+    pub(crate) widget_anim_parked: bool,
     /// Backoff deadline after `SetTimer` fails for the media wave.
     pub(crate) media_wave_retry_after: Option<Instant>,
     /// Rate-limits animation wake-ups to one per VSync frame (>=8 ms).
@@ -1334,7 +1337,14 @@ impl DockState {
         let corner_h = pill_h + settings.dock_bottom_gap_pixels.max(0) as f32;
         let all_monitors = win32::enumerate_monitors();
         let mut widget_runtime = Box::new(WidgetRuntime::with_settings(&settings));
-        widget_runtime.tick(&settings);
+        // A dock without widgets leaves telemetry polling to the main dock.
+        if !super::visual::dock_renders_no_widgets(
+            light_strip,
+            is_secondary,
+            settings.secondary_widgets,
+        ) {
+            widget_runtime.tick(&settings);
+        }
         let dynamic_island = if !is_secondary {
             // SAFETY: the runtime is boxed (stable address), owned by this `DockState`
             // next to the manager, which is declared (and therefore dropped) first; both
@@ -1574,6 +1584,7 @@ impl DockState {
             media_wave_bars: [0; 4],
             media_wave_color: None,
             media_wave_timer: false,
+            widget_anim_parked: false,
             media_wave_retry_after: None,
             last_animation_request: None,
             island: IslandState::new(Vec::new()),

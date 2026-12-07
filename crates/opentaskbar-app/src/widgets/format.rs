@@ -57,6 +57,23 @@ pub fn network_total_text(value: Option<u64>, current_sample: bool) -> String {
     }
 }
 
+/// One battery charging wave cycle; the wave phase restarts at its end.
+pub(crate) const BATTERY_WAVE_CYCLE_MS: u128 = 1600;
+/// The charging wave advances one discrete phase step every 67 ms (~15 FPS), so
+/// repainting more often than this never changes a pixel.
+pub(crate) const BATTERY_WAVE_STEP_MS: u128 = 67;
+
+/// Delay until just past the next battery wave phase boundary (or the cycle wrap),
+/// so the animation timer wakes once per visible step instead of at monitor Hz.
+/// Same one-shot alignment idiom as the seconds clock timer: a couple of ms past
+/// the boundary so the repaint never reads the previous phase.
+pub(crate) fn battery_wave_next_tick_ms(elapsed: Duration) -> u32 {
+    let in_cycle = elapsed.as_millis() % BATTERY_WAVE_CYCLE_MS;
+    let next_boundary =
+        ((in_cycle / BATTERY_WAVE_STEP_MS + 1) * BATTERY_WAVE_STEP_MS).min(BATTERY_WAVE_CYCLE_MS);
+    u32::try_from(next_boundary - in_cycle + 2).unwrap_or(u32::MAX)
+}
+
 pub fn battery_wave_phase_with_os(
     settings: &DockSettings,
     present: bool,
@@ -73,7 +90,7 @@ pub fn battery_wave_phase_with_os(
         )
         .allows_motion()
     {
-        (((elapsed.as_millis() % 1600) / 67) as f32) / 24.0
+        (((elapsed.as_millis() % BATTERY_WAVE_CYCLE_MS) / BATTERY_WAVE_STEP_MS) as f32) / 24.0
     } else {
         0.0
     }

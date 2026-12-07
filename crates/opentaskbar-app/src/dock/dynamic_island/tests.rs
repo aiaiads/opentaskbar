@@ -1389,3 +1389,32 @@ fn disconnected_dock_display_falls_back_without_rewriting_the_placement() {
         "DISPLAY3"
     ));
 }
+
+#[test]
+fn cloud_resources_are_built_once_per_key() {
+    let mut entries: Vec<(u32, u32)> = Vec::new();
+    let mut builds = 0;
+    for key in [1, 2, 1, 1, 2] {
+        let value = atmosphere::cached_or_insert(&mut entries, key, || {
+            builds += 1;
+            Ok(key * 10)
+        })
+        .expect("cached value");
+        assert_eq!(value, key * 10);
+    }
+    assert_eq!(builds, 2);
+    assert_eq!(entries.len(), 2);
+}
+
+#[test]
+fn a_failed_build_is_not_cached() {
+    let mut entries: Vec<(u32, u32)> = Vec::new();
+    let failed =
+        atmosphere::cached_or_insert(&mut entries, 1, || Err(windows::core::Error::empty()));
+    assert!(failed.is_err());
+    assert_eq!(entries, Vec::new());
+    assert_eq!(
+        atmosphere::cached_or_insert(&mut entries, 1, || Ok(5)).ok(),
+        Some(5)
+    );
+}

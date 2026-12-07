@@ -11,9 +11,24 @@ impl DockState {
         if self.settings != next {
             self.cancel_genie(!next.genie_effect || !next.animations_enabled || next.focus_mode);
         }
+        let had_widgets = !self.renders_no_widgets();
         self.icon_animations = next.icon_animations.sanitized();
         self.settings = next;
         super::super::genie::update_renderer(&self.settings);
+        self.release_genie_snapshots_if_disabled();
+        if had_widgets && self.renders_no_widgets() {
+            self.release_widget_runtime_state();
+        }
+    }
+
+    /// A dock that stopped rendering widgets (secondary widgets turned off) no
+    /// longer polls telemetry, so drop everything its runtime retained instead of
+    /// keeping stale readings, histories and caches alive. The box keeps its
+    /// address; a fresh runtime starts polling again if widgets come back.
+    fn release_widget_runtime_state(&mut self) {
+        *self.widget_runtime = WidgetRuntime::with_settings(&self.settings);
+        self.ai_reset_watches = Vec::new();
+        self.ai_reset_alerts = Vec::new();
     }
 
     /// Writes this dock's settings change after merging it onto the current file,

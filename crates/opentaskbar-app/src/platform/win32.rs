@@ -23,6 +23,7 @@
 use super::win32_helpers::set_window_long_ptr;
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 use opentaskbar_core::i18n as loc;
 use opentaskbar_core::settings::DockSettings;
@@ -53,7 +54,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GWL_STYLE, GetAncestor, GetCaretBlinkTime, GetClassNameW, GetCursorPos, GetForegroundWindow,
     GetSystemMetrics, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId,
     HTCAPTION, HWND_TOPMOST, IsIconic, IsWindowVisible, IsZoomed, MF_DISABLED, MF_GRAYED,
-    MF_SEPARATOR, MF_STRING, PostMessageW, SC_MOVE, SM_CXSCREEN, SM_CYSCREEN,
+    MF_SEPARATOR, MF_STRING, PostMessageW, SC_MOVE, SM_CMONITORS, SM_CXSCREEN, SM_CYSCREEN,
     SPI_GETCLIENTAREAANIMATION, SPI_GETHIGHCONTRAST, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
     SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos, SystemParametersInfoW,
     TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RETURNCMD, TPM_RIGHTALIGN, TPM_RIGHTBUTTON, TPM_TOPALIGN,
@@ -801,18 +802,74 @@ pub(crate) const fn fullscreen_suppresses_dock(fullscreen_pid: u32, foreground_p
     fullscreen_pid != 0 && foreground_pid == fullscreen_pid
 }
 
-/// True when the top-most application window on `monitor` is fullscreen **and**
-/// belongs to the foreground process, so a fullscreen app left running behind
-/// another window no longer hides the dock.
-pub fn is_any_fullscreen_on_monitor(monitor: &MonitorInfo) -> bool {
-    if monitor.handle == 0 {
-        return false;
+/// Per-monitor result of one top-down z-order walk: `(monitor handle, pid)` where
+/// `pid` owns the fullscreen window topping that monitor, or 0 when a normal
+/// window sits above any fullscreen one. Monitors without an entry hold no
+/// eligible application window.
+pub(crate) type FullscreenTops = Vec<(usize, u32)>;
+
+/// Records one eligible window of the single-pass walk. Only the first decisive
+/// window of each monitor counts, exactly as the per-monitor walk stopped there;
+/// a non-fullscreen always-on-top window leaves the monitor undecided.
+pub(crate) fn record_fullscreen_step(
+    tops: &mut FullscreenTops,
+    monitor: usize,
+    fullscreen: bool,
+    topmost: bool,
+    pid: u32,
+) {
+    if tops.iter().any(|&(handle, _)| handle == monitor) {
+        return;
     }
+    if let Some(found) = fullscreen_scan_verdict(fullscreen, topmost) {
+        tops.push((monitor, if found { pid } else { 0 }));
+    }
+}
+
+/// Pid of the fullscreen window topping `monitor` in `tops`, or 0.
+pub(crate) fn fullscreen_pid_on_monitor(tops: &[(usize, u32)], monitor: usize) -> u32 {
+    tops.iter()
+        .find(|&&(handle, _)| handle == monitor)
+        .map_or(0, |&(_, pid)| pid)
+}
+
+/// One `EnumWindows` pass over the z-order that resolves every monitor at once,
+/// instead of one full walk per monitor.
+fn scan_fullscreen_tops() -> FullscreenTops {
     struct FullscreenScan {
-        monitor: MonitorInfo,
         own_pid: u32,
-        found: bool,
-        found_pid: u32,
+        monitor_count: usize,
+        rects: Vec<(usize, Option<MonitorInfo>)>,
+        tops: FullscreenTops,
+    }
+    impl FullscreenScan {
+        fn monitor_rect(&mut self, hmon: HMONITOR) -> Option<&MonitorInfo> {
+            let handle = hmon as usize;
+            let index = if let Some(index) = self.rects.iter().position(|(h, _)| *h == handle) {
+                index
+            } else {
+                // SAFETY: `info` is a correctly sized, zeroed MONITORINFOEXW out-param.
+                let rect = unsafe {
+                    let mut info: MONITORINFOEXW = std::mem::zeroed();
+                    info.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+                    (GetMonitorInfoW(hmon, (&mut info as *mut MONITORINFOEXW).cast()) != 0).then(
+                        || {
+                            let rc = info.monitorInfo.rcMonitor;
+                            monitor_from_raw(
+                                handle,
+                                String::new(),
+                                (rc.left, rc.top, rc.right, rc.bottom),
+                                0,
+                                false,
+                            )
+                        },
+                    )
+                };
+                self.rects.push((handle, rect));
+                self.rects.len() - 1
+            };
+            self.rects[index].1.as_ref()
+        }
     }
     unsafe extern "system" fn enum_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
         unsafe {
@@ -823,6 +880,11 @@ pub fn is_any_fullscreen_on_monitor(monitor: &MonitorInfo) -> bool {
             let mut pid = 0u32;
             GetWindowThreadProcessId(hwnd, &mut pid);
             if pid == scan.own_pid {
+                return 1;
+            }
+            let hmon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+            if scan.tops.iter().any(|&(handle, _)| handle == hmon as usize) {
+                // This monitor's top-most application window was already decided.
                 return 1;
             }
             let mut cloaked_val: u32 = 0;
@@ -848,22 +910,20 @@ pub fn is_any_fullscreen_on_monitor(monitor: &MonitorInfo) -> bool {
             if !has_taskbar_btn {
                 return 1;
             }
-            let hmon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
-            if (hmon as usize) != scan.monitor.handle {
-                return 1;
-            }
             let mut cls = [0u16; 64];
             let len = GetClassNameW(hwnd, cls.as_mut_ptr(), cls.len() as i32);
             if len > 0 {
-                let name = String::from_utf16_lossy(&cls[..len as usize]);
-                if matches!(
-                    name.as_str(),
-                    "Progman"
-                        | "WorkerW"
-                        | "Shell_TrayWnd"
-                        | "Shell_SecondaryTrayWnd"
-                        | "Windows.UI.Core.CoreWindow"
-                ) {
+                let name = &cls[..len as usize];
+                if [
+                    "Progman",
+                    "WorkerW",
+                    "Shell_TrayWnd",
+                    "Shell_SecondaryTrayWnd",
+                    "Windows.UI.Core.CoreWindow",
+                ]
+                .iter()
+                .any(|shell| name.iter().copied().eq(shell.encode_utf16()))
+                {
                     return 1;
                 }
             }
@@ -879,36 +939,50 @@ pub fn is_any_fullscreen_on_monitor(monitor: &MonitorInfo) -> bool {
             if hr != 0 && GetWindowRect(hwnd, &mut rc) == 0 {
                 return 1;
             }
+            let Some(monitor) = scan.monitor_rect(hmon) else {
+                return 1;
+            };
             let fullscreen = is_borderless_fullscreen_candidate(
                 style,
                 is_zoomed,
                 cloaked,
                 (rc.left, rc.top, rc.right, rc.bottom),
-                &scan.monitor,
+                monitor,
             );
-            match fullscreen_scan_verdict(fullscreen, (ex & WS_EX_TOPMOST) != 0) {
-                Some(found) => {
-                    scan.found = found;
-                    if found {
-                        scan.found_pid = pid;
-                    }
-                    0
-                }
-                None => 1,
+            record_fullscreen_step(
+                &mut scan.tops,
+                hmon as usize,
+                fullscreen,
+                (ex & WS_EX_TOPMOST) != 0,
+                pid,
+            );
+            // Every monitor resolved: the rest of the z-order cannot change anything.
+            if scan.tops.len() >= scan.monitor_count {
+                0
+            } else {
+                1
             }
         }
     }
 
+    let monitor_count = usize::try_from(unsafe { GetSystemMetrics(SM_CMONITORS) })
+        .unwrap_or(0)
+        .max(1);
     let mut scan = FullscreenScan {
-        monitor: monitor.clone(),
         own_pid: unsafe { GetCurrentProcessId() },
-        found: false,
-        found_pid: 0,
+        monitor_count,
+        rects: Vec::with_capacity(monitor_count),
+        tops: Vec::with_capacity(monitor_count),
     };
     unsafe {
         EnumWindows(Some(enum_cb), (&mut scan as *mut FullscreenScan) as LPARAM);
     }
-    if !scan.found {
+    scan.tops
+}
+
+/// Applies the foreground rule to a fullscreen pid found by the z-order walk.
+fn fullscreen_pid_suppresses_dock(found_pid: u32) -> bool {
+    if found_pid == 0 {
         return false;
     }
     let mut foreground_pid = 0u32;
@@ -917,7 +991,76 @@ pub fn is_any_fullscreen_on_monitor(monitor: &MonitorInfo) -> bool {
     if !foreground.is_null() {
         unsafe { GetWindowThreadProcessId(foreground, &mut foreground_pid) };
     }
-    fullscreen_suppresses_dock(scan.found_pid, foreground_pid)
+    fullscreen_suppresses_dock(found_pid, foreground_pid)
+}
+
+/// True when the top-most application window on `monitor` is fullscreen **and**
+/// belongs to the foreground process, so a fullscreen app left running behind
+/// another window no longer hides the dock. Always runs a fresh walk; UI-thread
+/// callers use [`is_any_fullscreen_on_monitor_cached`].
+pub fn is_any_fullscreen_on_monitor(monitor: &MonitorInfo) -> bool {
+    if monitor.handle == 0 {
+        return false;
+    }
+    fullscreen_pid_suppresses_dock(fullscreen_pid_on_monitor(
+        &scan_fullscreen_tops(),
+        monitor.handle,
+    ))
+}
+
+/// How long one single-pass fullscreen walk answers every dock and the Dynamic
+/// Island on the UI thread.
+pub(crate) const FULLSCREEN_SCAN_CACHE_TTL: Duration = Duration::from_secs(1);
+
+/// The last single-pass fullscreen walk, shared by every caller on one thread.
+#[derive(Default)]
+pub(crate) struct FullscreenScanCache {
+    taken: Option<Instant>,
+    tops: FullscreenTops,
+}
+
+impl FullscreenScanCache {
+    /// Returns the cached per-monitor tops, re-running `scan` when `force` is set
+    /// or the cached walk is older than [`FULLSCREEN_SCAN_CACHE_TTL`].
+    pub(crate) fn tops_with(
+        &mut self,
+        now: Instant,
+        force: bool,
+        scan: impl FnOnce() -> FullscreenTops,
+    ) -> &[(usize, u32)] {
+        let stale = force
+            || self.taken.is_none_or(|taken| {
+                now.saturating_duration_since(taken) >= FULLSCREEN_SCAN_CACHE_TTL
+            });
+        if stale {
+            self.tops = scan();
+            self.taken = Some(now);
+        }
+        &self.tops
+    }
+}
+
+thread_local! {
+    static FULLSCREEN_SCAN_CACHE: RefCell<FullscreenScanCache> =
+        RefCell::new(FullscreenScanCache::default());
+}
+
+/// [`is_any_fullscreen_on_monitor`] answered from one walk shared by every
+/// monitor's dock and the Dynamic Island for up to 1 s. `force_rescan` refreshes
+/// the shared walk first (explicit rechecks after a fullscreen change notice).
+/// The foreground rule is always evaluated live.
+pub fn is_any_fullscreen_on_monitor_cached(monitor: &MonitorInfo, force_rescan: bool) -> bool {
+    if monitor.handle == 0 {
+        return false;
+    }
+    let found_pid = FULLSCREEN_SCAN_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        fullscreen_pid_on_monitor(
+            cache.tops_with(Instant::now(), force_rescan, scan_fullscreen_tops),
+            monitor.handle,
+        )
+    });
+    fullscreen_pid_suppresses_dock(found_pid)
 }
 
 /// True when `exe_path` belongs to a Windows screen-capture overlay host

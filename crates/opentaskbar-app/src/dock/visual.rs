@@ -20,28 +20,75 @@ impl DockState {
         target_fps_for_hz(settings, hz)
     }
 
-    pub(crate) fn widget_anim_interval_ms(&self) -> u32 {
-        let needs_high_fps = effective_animations_enabled(
+    /// Whether any widget currently wants `TIMER_WIDGET_ANIM`: the battery
+    /// charging wave (motion allowed) or an active media progress bar.
+    pub(crate) fn widget_anim_wanted(&self) -> bool {
+        (effective_animations_enabled(self.settings.animations_enabled, self.settings.focus_mode)
+            && self.widget_runtime.needs_animation_tick(&self.settings))
+            || self
+                .widget_runtime
+                .has_active_media_progress(&self.settings)
+    }
+
+    /// Delay until the next `TIMER_WIDGET_ANIM` tick. The battery charging wave only
+    /// changes on its 67 ms phase steps, so its tick is aligned just past the next
+    /// step instead of running at monitor Hz.
+    pub(crate) fn widget_anim_delay_ms(&self) -> u32 {
+        let battery_wave = effective_animations_enabled(
             self.settings.animations_enabled,
             self.settings.focus_mode,
         ) && self.widget_runtime.needs_animation_tick(&self.settings);
-        if !needs_high_fps
-            && self
-                .widget_runtime
-                .has_active_media_progress(&self.settings)
-        {
-            // Media progress bar & clock tick at 4 Hz (250 ms) while playing; `write_cache_key`
-            // only repaints when the displayed second or 0.5% progress quantum actually changes,
-            // and `KillTimer` parks this timer at 0 Hz the moment playback pauses.
-            return 250;
+        if battery_wave {
+            return widgets::battery_wave_next_tick_ms(self.widget_runtime.battery_wave_elapsed());
         }
-        let hz = win32::monitor_refresh_hz(&self.monitor.device_name);
-        let fps = self
-            .settings
-            .animation_fps
-            .map(|f| f.clamp(15, hz))
-            .unwrap_or(hz);
-        (1000 / apply_fps_cap(fps, &self.settings).max(15)).max(4)
+        // Media progress bar & clock tick at 4 Hz (250 ms) while playing; `write_cache_key`
+        // only repaints when the displayed second or 0.5% progress quantum actually changes,
+        // and `KillTimer` parks this timer at 0 Hz the moment playback pauses.
+        MEDIA_PROGRESS_TICK_MS
+    }
+
+    /// Whether widget animation may run: never while suspended, while the dock has
+    /// finished hiding, or while a fullscreen app covers its monitor.
+    pub(crate) fn widget_anim_gate_open(&self) -> bool {
+        widget_anim_gate_open(
+            self.is_suspended(),
+            self.target_hidden,
+            self.hide_progress,
+            self.fullscreen_on_own_monitor,
+        )
+    }
+
+    /// Arms `TIMER_WIDGET_ANIM` for the next widget animation step, or kills it when
+    /// no widget animates or nothing of the dock is on screen. Re-armed on every
+    /// tick so the battery wave stays phase-aligned.
+    pub(crate) fn sync_widget_anim_timer(&mut self) {
+        let hwnd = self.hwnd as HWND;
+        let gate_open = self.widget_anim_gate_open();
+        self.widget_anim_parked = !gate_open;
+        if gate_open && self.widget_anim_wanted() {
+            let delay = self.widget_anim_delay_ms();
+            // SAFETY: re-arming (replacing) a timer of this window.
+            unsafe { SetTimer(hwnd, TIMER_WIDGET_ANIM, delay, None) };
+        } else {
+            // SAFETY: killing a timer of this window; a missing timer is a no-op.
+            let _ = unsafe { KillTimer(hwnd, TIMER_WIDGET_ANIM) };
+        }
+    }
+
+    /// Called once the dock is back on screen (revealed, or a fullscreen app left
+    /// its monitor): the first visible frame gets fresh widget content and the
+    /// animation timer resumes, instead of waiting for the 2 s widget tick.
+    pub(crate) fn resume_widgets_if_unparked(&mut self) {
+        if !self.widget_anim_parked
+            || !self.widget_anim_gate_open()
+            || self.any_drag_active()
+            || dynamic_island::is_modal_flyout_active()
+        {
+            return;
+        }
+        self.widget_anim_parked = false;
+        let _ = self.refresh_widgets();
+        self.sync_widget_anim_timer();
     }
 
     pub(crate) fn spawn_vsync_thread(&self) {
@@ -1340,6 +1387,15 @@ impl DockState {
         self.ai_reset_alerts.len() != before
     }
 
+    /// True for a dock that renders no widget at all (see `dock_renders_no_widgets`).
+    pub(crate) fn renders_no_widgets(&self) -> bool {
+        dock_renders_no_widgets(
+            self.light_strip,
+            self.is_secondary,
+            self.settings.secondary_widgets,
+        )
+    }
+
     pub(crate) fn refresh_widgets(&mut self) -> bool {
         if dynamic_island::is_modal_flyout_active() {
             return false;
@@ -1349,7 +1405,10 @@ impl DockState {
         // overflow + scroll chevrons) until some unrelated resize happens.
         let ordering = self.content_order_drag.is_some();
         let structure_changed = !ordering && self.sync_widget_visuals();
-        self.widget_runtime.tick(&self.settings);
+        // A dock without widgets leaves telemetry polling to the main dock.
+        if !self.renders_no_widgets() {
+            self.widget_runtime.tick(&self.settings);
+        }
         // The islands share this runtime: they only re-render what changed.
         if let Some(island) = &mut self.dynamic_island {
             island.tick();
@@ -1538,6 +1597,32 @@ impl DockState {
 
 pub(super) fn media_wave_opacity(expand: f32) -> f32 {
     (1.0 - expand * 2.0).clamp(0.0, 1.0)
+}
+
+/// Cadence of `TIMER_WIDGET_ANIM` while only a media progress bar animates.
+pub(super) const MEDIA_PROGRESS_TICK_MS: u32 = 250;
+
+/// Widget animation only runs while some of the dock is on screen: not while the
+/// session is locked or the display is off, not once a hide has (nearly) finished,
+/// and not while a fullscreen app covers this dock's monitor.
+pub(super) fn widget_anim_gate_open(
+    suspended: bool,
+    target_hidden: bool,
+    hide_progress: f32,
+    fullscreen_on_own_monitor: bool,
+) -> bool {
+    !(suspended || fullscreen_on_own_monitor || (target_hidden && hide_progress >= 0.98))
+}
+
+/// A light strip, or a secondary dock with secondary widgets turned off, renders
+/// no widget at all: it must not poll widget telemetry nor fire AI quota alerts
+/// (the main dock already does both).
+pub(super) fn dock_renders_no_widgets(
+    light_strip: bool,
+    is_secondary: bool,
+    secondary_widgets: bool,
+) -> bool {
+    light_strip || (is_secondary && !secondary_widgets)
 }
 
 impl DockState {

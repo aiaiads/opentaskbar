@@ -1224,6 +1224,11 @@ impl WidgetRuntime {
         }
     }
 
+    /// Time since the battery charging wave started, which drives its phase.
+    pub(crate) fn battery_wave_elapsed(&self) -> Duration {
+        self.battery_anim_start.elapsed()
+    }
+
     /// Returns `true` when any dock widget needs a 15 FPS animation tick (e.g. reference Battery charging wave).
     pub fn needs_animation_tick(&self, settings: &DockSettings) -> bool {
         self.needs_animation_tick_with_os(

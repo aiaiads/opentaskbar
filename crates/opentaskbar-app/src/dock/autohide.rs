@@ -452,22 +452,29 @@ impl DockState {
 
     /// A dock's *visual* auto-hide input: a fullscreen app covering **only its own**
     /// monitor. Scans are throttled with the same 1 s budget as the overlap scan
-    /// and never run from the 200 ms revealed-guard tick.
+    /// and never run from the 200 ms revealed-guard tick. Every dock (and the
+    /// Dynamic Island) shares one single-pass walk of the z-order per second.
     pub(crate) fn refresh_fullscreen_state(&mut self, now: Instant) {
         if self
             .last_fullscreen_scan
             .is_none_or(|t| now.saturating_duration_since(t) >= layout::OVERLAP_SCAN_MIN_INTERVAL)
         {
-            self.refresh_fullscreen_state_now(now);
+            self.apply_fullscreen_scan(now, false);
         }
     }
 
     /// Unthrottled fullscreen refresh for explicit, debounced user gestures
-    /// (`WM_APP_WINKEY_REVEAL`) so monitor scoping never reads a stale flag.
+    /// (`WM_APP_WINKEY_REVEAL`) so monitor scoping never reads a stale flag. It
+    /// bypasses the shared walk cache and refreshes it for the other docks.
     pub(crate) fn refresh_fullscreen_state_now(&mut self, now: Instant) {
+        self.apply_fullscreen_scan(now, true);
+    }
+
+    fn apply_fullscreen_scan(&mut self, now: Instant, force_rescan: bool) {
         self.last_fullscreen_scan = Some(now);
         let was_hidden = self.fullscreen_on_own_monitor;
-        self.fullscreen_on_own_monitor = win32::is_any_fullscreen_on_monitor(&self.monitor);
+        self.fullscreen_on_own_monitor =
+            win32::is_any_fullscreen_on_monitor_cached(&self.monitor, force_rescan);
         self.sync_fullscreen_watch();
         if self.fullscreen_on_own_monitor && !was_hidden {
             // A modal picker covers the game while its window is alive.
@@ -532,7 +539,7 @@ impl DockState {
             || self
                 .all_monitors
                 .iter()
-                .any(win32::is_any_fullscreen_on_monitor);
+                .any(|monitor| win32::is_any_fullscreen_on_monitor_cached(monitor, false));
     }
 
     /// Arms the one Win-key grace window. Every producer (low-level hook, direct
@@ -654,6 +661,9 @@ impl DockState {
         // longer syncs on its own).
         self.set_target_hidden(should_hide);
         self.sync_window_input_and_visibility();
+        // Back on screen (revealed, or the fullscreen app left this monitor): give
+        // the first visible frame fresh widget content and resume their animation.
+        self.resume_widgets_if_unparked();
         // 200 ms revealed guard: catches missed WM_MOUSELEAVE and foreground shifts.
         // A dock revealed over a fullscreen app with auto-hide `Disabled` also
         // arms, so the guard re-hides it once Start closes and the grace expires.

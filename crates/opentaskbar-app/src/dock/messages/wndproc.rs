@@ -993,6 +993,9 @@ unsafe extern "system" fn dock_wnd_proc(
             if state.is_suspended() {
                 return 0;
             }
+            // Expired minimize snapshots hold full-window GPU textures; free them
+            // once their TTL passes instead of keeping them until the next capture.
+            state.evict_expired_genie_snapshots(Instant::now());
             if dynamic_island::is_modal_flyout_active() {
                 if state.tick_and_repaint_running_timer_chips() {
                     state.update_visuals();
@@ -1002,30 +1005,14 @@ unsafe extern "system" fn dock_wnd_proc(
             if state.widget_drag.is_some_and(|d| d.active) {
                 return 0;
             }
-            let alerts_changed = state.check_ai_quota_resets();
+            // A dock without widgets would only duplicate the main dock's toasts.
+            let alerts_changed = !state.renders_no_widgets() && state.check_ai_quota_resets();
             if state.refresh_widgets() || alerts_changed {
                 state.update_visuals();
             }
             state.sync_clock_second_timer();
             state.display_care_tick();
-            let wants_widget_anim =
-                (effective_animations_enabled(
-                    state.settings.animations_enabled,
-                    state.settings.focus_mode,
-                ) && state.widget_runtime.needs_animation_tick(&state.settings))
-                    || state
-                        .widget_runtime
-                        .has_active_media_progress(&state.settings);
-            if wants_widget_anim {
-                let interval = state.widget_anim_interval_ms();
-                unsafe {
-                    SetTimer(hwnd, TIMER_WIDGET_ANIM, interval, None);
-                }
-            } else {
-                unsafe {
-                    let _ = KillTimer(hwnd, TIMER_WIDGET_ANIM);
-                }
-            }
+            state.sync_widget_anim_timer();
             0
         }
         WM_TIMER if wparam == TIMER_FULLSCREEN_RECHECK => {
@@ -1060,23 +1047,16 @@ unsafe extern "system" fn dock_wnd_proc(
             if state.widget_drag.is_some_and(|d| d.active) {
                 return 0;
             }
-            let wants_widget_anim =
-                (effective_animations_enabled(
-                    state.settings.animations_enabled,
-                    state.settings.focus_mode,
-                ) && state.widget_runtime.needs_animation_tick(&state.settings))
-                    || state
-                        .widget_runtime
-                        .has_active_media_progress(&state.settings);
-            if wants_widget_anim {
-                if state.refresh_widgets() {
-                    state.update_visuals();
-                }
-            } else {
-                unsafe {
-                    let _ = KillTimer(hwnd, TIMER_WIDGET_ANIM);
-                }
+            // A hidden or fullscreen-covered dock parks the timer instead of
+            // repainting chips nobody can see.
+            if state.widget_anim_gate_open()
+                && state.widget_anim_wanted()
+                && state.refresh_widgets()
+            {
+                state.update_visuals();
             }
+            // Re-armed after the repaint so the next tick lands on the next phase step.
+            state.sync_widget_anim_timer();
             0
         }
         WM_TIMER if wparam == TIMER_POLL => {
