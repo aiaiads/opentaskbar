@@ -306,7 +306,8 @@ pub fn run() {
         {
             opentaskbar_core::log::init(opentaskbar_core::paths::rust_log_path());
             std::panic::set_hook(Box::new(|info| {
-                opentaskbar_core::log::error(format!("SETTINGS PANIC: {info}"));
+                let bt = std::backtrace::Backtrace::force_capture();
+                opentaskbar_core::log::error(format!("SETTINGS PANIC: {info}\n{bt}"));
             }));
             let settings =
                 opentaskbar_core::settings::load_from(&opentaskbar_core::paths::settings_path());
@@ -324,7 +325,8 @@ pub fn run() {
     // dock is still alive, which unregisters a live AppBar and clears the recovery journal. The main
     // thread handles restoration after `dock::run` unwinds; other threads are left to the watchdog.
     std::panic::set_hook(Box::new(|info| {
-        opentaskbar_core::log::error(format!("PANIC: {info}"));
+        let bt = std::backtrace::Backtrace::force_capture();
+        opentaskbar_core::log::error(format!("PANIC: {info}\n{bt}"));
     }));
 
     #[cfg(windows)]

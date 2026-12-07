@@ -27,11 +27,12 @@ use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     ChangeWindowMessageFilterEx, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
-    GetMessageW, GetWindowRect, GetWindowThreadProcessId, HWND_BROADCAST, HWND_TOPMOST, MSG,
-    MSGFLT_ALLOW, PostMessageW, PostQuitMessage, RegisterClassExW, RegisterWindowMessageW,
-    SMTO_ABORTIFHUNG, SMTO_NORMAL, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SendMessageTimeoutW,
-    SendNotifyMessageW, SetWindowPos, TranslateMessage, UnregisterClassW, WM_COPYDATA, WM_DESTROY,
-    WM_USER, WNDCLASSEXW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    GetMessageW, GetWindowRect, GetWindowThreadProcessId, HWND_BOTTOM, HWND_BROADCAST,
+    HWND_TOPMOST, MSG, MSGFLT_ALLOW, PostMessageW, PostQuitMessage, RegisterClassExW,
+    RegisterWindowMessageW, SMTO_ABORTIFHUNG, SMTO_NORMAL, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SendMessageTimeoutW, SendNotifyMessageW, SetWindowPos, TranslateMessage, UnregisterClassW,
+    WM_COPYDATA, WM_DESTROY, WM_USER, WNDCLASSEXW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_POPUP,
 };
 
 use super::{
@@ -179,6 +180,28 @@ unsafe extern "system" fn spy_wnd_proc(
                 .unwrap_or_else(PoisonError::into_inner)
                 .clear();
             mirror_explorer_rect(hwnd);
+        }
+        return 0;
+    }
+
+    if msg == opentaskbar_shell::appbar::WM_SHELL_TRAY_SPY_YIELD {
+        let insert_after = if opentaskbar_shell::appbar::is_spy_yielded() {
+            HWND_BOTTOM
+        } else {
+            HWND_TOPMOST
+        };
+        // SAFETY: adjusts Z-order of our own hidden spy window on its owning
+        // thread so callers never deadlock on cross-thread `SetWindowPos`.
+        unsafe {
+            SetWindowPos(
+                hwnd,
+                insert_after,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
         }
         return 0;
     }

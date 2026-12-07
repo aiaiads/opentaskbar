@@ -806,6 +806,7 @@ impl SettingsView {
             || self.settings.language != saved.language;
         let prayer_changed = self.settings.prayer_country != saved.prayer_country
             || self.settings.active_profile != saved.active_profile;
+        let persisted_changed = self.saved_settings != saved;
         let settings_changed = self.settings != saved;
         self.saved_settings = saved.clone();
         self.settings = saved;
@@ -821,7 +822,9 @@ impl SettingsView {
             self.ensure_prayer_cities_loaded(cx);
         }
         self.save_error = None;
-        notify_docks_reload();
+        if replaced || persisted_changed {
+            notify_docks_reload();
+        }
         cx.notify();
     }
 

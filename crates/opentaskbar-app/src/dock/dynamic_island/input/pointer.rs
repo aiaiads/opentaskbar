@@ -293,9 +293,12 @@ impl DynamicIslandWindow {
             opentaskbar_core::log::error(format!("DynamicIsland settings save failed: {err}"));
             return;
         }
+        // SAFETY: `PostMessageW` is always asynchronous, even to same-thread
+        // dock windows; `SendNotifyMessageW` would synchronously re-enter
+        // `reload_settings_live` while `&mut DynamicIslandWindow` is still live.
         unsafe {
             if self.reload_msg != 0 {
-                windows_sys::Win32::UI::WindowsAndMessaging::SendNotifyMessageW(
+                windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(
                     windows_sys::Win32::UI::WindowsAndMessaging::HWND_BROADCAST,
                     self.reload_msg,
                     0,

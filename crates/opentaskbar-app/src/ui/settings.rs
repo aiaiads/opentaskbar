@@ -37,7 +37,7 @@ use serde_json::{Map, Value, json};
 use windows_sys::Win32::Foundation::{HWND, LPARAM};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetWindowThreadProcessId, HWND_BROADCAST, IsWindowVisible, PostMessageW,
-    RegisterWindowMessageW, SendNotifyMessageW, WM_CLOSE,
+    RegisterWindowMessageW, WM_CLOSE,
 };
 
 use crate::design::brush::{BrushSpec, GradientSpec, Hsv, MAX_GRADIENT_STOPS};
