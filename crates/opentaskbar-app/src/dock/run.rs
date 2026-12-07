@@ -1445,9 +1445,15 @@ pub fn run(mut settings: DockSettings, mut getting_started_step: Option<u8>) {
                                     bottom: rect.1 + rect.3,
                                 }
                             };
-                            let committed = opentaskbar_shell::appbar::set_position_pinned(
-                                hwnd_val, edge, requested, reason,
-                            );
+                            let committed = if edge_kind == DockEdge::Bottom {
+                                opentaskbar_shell::appbar::set_position_bottom_exact(
+                                    hwnd_val, requested, reason,
+                                )
+                            } else {
+                                opentaskbar_shell::appbar::set_position_pinned(
+                                    hwnd_val, edge, requested, reason,
+                                )
+                            };
                             state.appbar_registered = true;
                             state.appbar_reason = reason;
                             if committed.is_some() {
@@ -1483,9 +1489,15 @@ pub fn run(mut settings: DockSettings, mut getting_started_step: Option<u8>) {
                                     bottom: state.monitor.bottom,
                                 },
                             };
-                            let committed = opentaskbar_shell::appbar::set_position_pinned(
-                                hwnd_val, edge, requested, reason,
-                            );
+                            let committed = if edge_kind == DockEdge::Bottom {
+                                opentaskbar_shell::appbar::set_position_bottom_exact(
+                                    hwnd_val, requested, reason,
+                                )
+                            } else {
+                                opentaskbar_shell::appbar::set_position_pinned(
+                                    hwnd_val, edge, requested, reason,
+                                )
+                            };
                             state.appbar_registered = true;
                             state.appbar_reason = reason;
                             if committed.is_some() {
