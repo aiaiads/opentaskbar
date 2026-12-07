@@ -434,17 +434,14 @@ pub fn pack_v4_lparam(event: u32, uid: u32) -> isize {
 /// - Legacy (`version < 4`): `wParam = uID`, `lParam = WM_RBUTTONDOWN` then
 ///   `WM_RBUTTONUP`.
 /// - Modern (`NOTIFYICON_VERSION_4`, `version >= 4`): `wParam = MAKEWPARAM(x, y)`,
-///   `lParam = MAKELPARAM(event, uID)` for `WM_RBUTTONDOWN`, `WM_RBUTTONUP`,
-///   and `WM_CONTEXTMENU`.
+///   `lParam = MAKELPARAM(WM_CONTEXTMENU, uID)`.
 #[must_use]
 pub fn context_menu_messages(uid: u32, version: u32, click_point: POINT) -> Vec<(usize, isize)> {
     if version >= NOTIFYICON_VERSION_4 {
         let wp = pack_point_wparam(click_point);
-        vec![
-            (wp, pack_v4_lparam(WM_RBUTTONDOWN, uid)),
-            (wp, pack_v4_lparam(WM_RBUTTONUP, uid)),
-            (wp, pack_v4_lparam(WM_CONTEXTMENU, uid)),
-        ]
+        // A v4 notification callback carries one event per message. Sending
+        // down/up/context-menu together can invoke apps' menu handlers twice.
+        vec![(wp, pack_v4_lparam(WM_CONTEXTMENU, uid))]
     } else {
         vec![
             (uid as usize, WM_RBUTTONDOWN as isize),

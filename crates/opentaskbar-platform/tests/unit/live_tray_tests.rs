@@ -199,14 +199,7 @@ fn context_menu_messages_follow_legacy_and_v4_protocols() {
 
     let v4 = context_menu_messages(42, NOTIFYICON_VERSION_4, pt);
     let expected_wp = pack_point_wparam(pt);
-    assert_eq!(
-        v4,
-        vec![
-            (expected_wp, pack_v4_lparam(WM_RBUTTONDOWN, 42)),
-            (expected_wp, pack_v4_lparam(WM_RBUTTONUP, 42)),
-            (expected_wp, pack_v4_lparam(WM_CONTEXTMENU, 42)),
-        ]
-    );
+    assert_eq!(v4, vec![(expected_wp, pack_v4_lparam(WM_CONTEXTMENU, 42))]);
 }
 
 #[cfg(not(feature = "store"))]
