@@ -326,6 +326,16 @@ fn vertical_widget_summary(
             Some(rem) => (rem.clone(), label.clone(), None),
             None => (label.clone(), String::new(), None),
         },
+        WidgetChipSpec::GitHubPrIssues { prs, issues, .. } => (prs.clone(), issues.clone(), None),
+        WidgetChipSpec::GitHubStars { stars, delta, .. } => {
+            (stars.clone(), delta.clone().unwrap_or_default(), None)
+        }
+        WidgetChipSpec::Heatmap { summary_lines, .. } => summary_lines
+            .first()
+            .map_or_else(
+                || (unavailable(), String::new(), None),
+                |(label, value)| (value.clone(), label.clone(), None),
+            ),
     };
     (icon, color, primary, secondary, ratio)
 }

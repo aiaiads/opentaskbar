@@ -397,6 +397,13 @@ const SHARED_VALUE_KEYS: &[&str] = &[
     "SpeedTestServerLine",
     "SystemInfoGpuDriver",
     "WidgetSocialYouTube",
+    // Legitimate single-word cognates across Germanic/Romance/Slavic locales.
+    "DeveloperDomains",
+    "DeveloperRegion",
+    "DeveloperContributions",
+    "DeveloperWeekShort",
+    "StickyNoteCountOne",
+    "StickyNoteCount",
 ];
 
 fn is_format_or_term(key: &str, value: &str) -> bool {
