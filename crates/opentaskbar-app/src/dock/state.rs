@@ -1211,7 +1211,9 @@ impl DockState {
             (user_bd.0, user_bd.1, user_bd.2, bd_alpha),
             dpi,
             settings.dock_border_thickness.clamp(0.0, 8.0) as f32,
-            true_black || settings.glass_rim_style == GlassRimStyle::None,
+            true_black
+                || settings.dock_background == SurfaceBackground::Solid
+                || settings.glass_rim_style == GlassRimStyle::None,
         )?;
 
         let shell_px = (base * dpi).ceil() as u32;

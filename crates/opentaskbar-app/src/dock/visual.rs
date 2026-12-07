@@ -1939,7 +1939,9 @@ impl DockState {
                 (user_bd.0, user_bd.1, user_bd.2, bd_alpha),
                 dpi,
                 self.settings.dock_border_thickness.clamp(0.0, 8.0) as f32,
-                true_black || self.settings.glass_rim_style == GlassRimStyle::None,
+                true_black
+                    || effective_background == SurfaceBackground::Solid
+                    || self.settings.glass_rim_style == GlassRimStyle::None,
             )
         };
         if let Ok(pill) = create_pill() {
