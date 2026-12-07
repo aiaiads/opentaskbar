@@ -201,7 +201,7 @@ pub fn system_language() -> String {
         // scripts to `zh`, which previously selected the Simplified Chinese catalog.
         // SAFETY: `GetUserDefaultUILanguage` is a parameterless Win32 query with no
         // preconditions; it only reads the thread/UI language from the OS.
-        return language_for_langid(unsafe { GetUserDefaultUILanguage() }).to_owned();
+        language_for_langid(unsafe { GetUserDefaultUILanguage() }).to_owned()
     }
     #[cfg(not(windows))]
     {
