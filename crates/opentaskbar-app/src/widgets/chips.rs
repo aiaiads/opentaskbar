@@ -1587,6 +1587,7 @@ impl WidgetRuntime {
         if telemetry::ai_provider_meta(id).is_some()
             || telemetry::analytics_provider_meta(id).is_some()
             || telemetry::DeveloperWidget::from_id(id).is_some()
+            || telemetry::FinanceWidget::from_id(id).is_some()
         {
             return DirectClickOutcome::OpenFlyout;
         }
@@ -1731,6 +1732,10 @@ impl WidgetRuntime {
         }
         if let Some(widget) = telemetry::DeveloperWidget::from_id(id) {
             super::developer::request_refresh(widget);
+            return true;
+        }
+        if telemetry::FinanceWidget::from_id(id).is_some() {
+            super::finance::poll(settings, true);
             return true;
         }
         match id {
