@@ -291,6 +291,13 @@ pub(super) fn warm_tray_snapshot_cache() {
         .name("otb-tray-warm".to_owned())
         .spawn(|| {
             let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                // Give running apps time to respond to the startup `TaskbarCreated`
+                // broadcast so the warmed cache carries live `tray_hwnd` +
+                // `callback_message` handles on the very first right-click.
+                std::thread::sleep(std::time::Duration::from_millis(800));
+                if live_tray::snapshot().is_empty() {
+                    return;
+                }
                 let apps = enumerate_background_apps();
                 let rows = build_tray_flyout_rows(&apps, &[], false);
                 let paths: Vec<String> = rows.iter().map(|row| row.path.clone()).collect();
@@ -2490,7 +2497,33 @@ pub(super) fn open_background_apps_flyout(
         // 1) Real Windows notification-icon right-click protocol (exact owner
         // HWND, uID, uCallbackMessage, and version). Works natively for Steam,
         // NVIDIA, Wallpaper Engine, Tailscale, Discord, OBS, Microsoft 365, etc.
-        if let Some(app) = live_app.as_ref() {
+        // If the cached row lacked live tray handles (`tray_hwnd == 0`), hydrate
+        // from the current `live_tray::snapshot()` so the first right-click
+        // never falls back to our synthetic menu unnecessarily.
+        let hydrated_live = live_app.and_then(|app| {
+            if app.tray_hwnd != 0 && app.callback_message != 0 {
+                None
+            } else {
+                live_tray::snapshot()
+                    .into_iter()
+                    .find(|icon| {
+                        (app.pid != 0 && icon.pid == app.pid)
+                            || (!app.exe_path.is_empty()
+                                && icon.exe_path.eq_ignore_ascii_case(&app.exe_path))
+                    })
+                    .map(|icon| {
+                        let mut updated = app.clone();
+                        updated.tray_hwnd = icon.hwnd;
+                        updated.tray_uid = Some(icon.uid);
+                        updated.tray_guid = icon.guid;
+                        updated.callback_message = icon.callback_message;
+                        updated.tray_version = icon.version;
+                        updated
+                    })
+            }
+        });
+        let effective_live = hydrated_live.as_ref().or(live_app);
+        if let Some(app) = effective_live {
             match post_live_tray_context_menu(app, click_point) {
                 TrayContextMenuResult::Posted => {
                     flyout::hold_external_context_menu();
