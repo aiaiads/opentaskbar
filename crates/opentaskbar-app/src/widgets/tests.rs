@@ -747,6 +747,7 @@ fn direct_clicks_open_flyout_for_all_flyout_widgets() {
         "keyboard",
         "aiusage_claude",
         "aiusage_cursor",
+        "calendar",
     ] {
         assert_eq!(
             runtime.handle_direct_click(id, 20.0, 140.0, &mut settings),

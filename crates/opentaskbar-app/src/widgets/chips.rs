@@ -1255,9 +1255,8 @@ impl WidgetRuntime {
                 DirectClickOutcome::Handled
             }
             "clock" | "audio" | "weather" | "dayprogress" | "stats" | "netspeed" | "storage"
-            | "keyboard" | "stacks" | "groups" | "clipboard" | "shelf" | "todo" | "prayer" => {
-                DirectClickOutcome::OpenFlyout
-            }
+            | "keyboard" | "stacks" | "groups" | "clipboard" | "shelf" | "todo" | "prayer"
+            | "calendar" => DirectClickOutcome::OpenFlyout,
             _ => DirectClickOutcome::Handled,
         }
     }
@@ -1323,6 +1322,10 @@ impl WidgetRuntime {
                 true
             }
             "prayer" => self.request_prayer_manual_refresh(settings),
+            "calendar" => {
+                super::calendar::force_refresh(settings);
+                true
+            }
             _ => false,
         }
     }
