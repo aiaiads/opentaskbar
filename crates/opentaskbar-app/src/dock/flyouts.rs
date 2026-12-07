@@ -1679,7 +1679,7 @@ impl DockState {
             let aero_peek = preview::aero_peek_enabled();
             preview.set_live_preview_enabled(aero_peek);
             if aero_peek && let Some(first) = items.first() {
-                preview::activate_live_preview(first);
+                preview.activate_peek(first);
             }
             unsafe {
                 SetTimer(
