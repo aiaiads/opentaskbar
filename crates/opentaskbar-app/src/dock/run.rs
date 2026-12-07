@@ -1348,24 +1348,29 @@ pub fn run(mut settings: DockSettings) {
                         let reason = "secondary-mirror-dock";
                         let registered = opentaskbar_shell::appbar::register(hwnd_val, 0, reason);
                         if registered != 0 {
-                            let edge =
-                                layout::appbar_position_flags(layout::effective_edge(&settings));
-                            // A bottom dock reserves only its visible bar: the
-                            // window is taller to fit tooltips and magnification.
-                            let top = if layout::effective_edge(&settings) == DockEdge::Bottom {
-                                (rect.1 + rect.3 - strip_px).max(rect.1)
+                            let edge_kind = layout::effective_edge(&settings);
+                            let edge = layout::appbar_position_flags(edge_kind);
+                            if edge_kind == DockEdge::Bottom {
+                                let requested = RECT {
+                                    left: state.monitor.left,
+                                    top: (state.monitor.bottom - strip_px).max(state.monitor.top),
+                                    right: state.monitor.right,
+                                    bottom: state.monitor.bottom,
+                                };
+                                opentaskbar_shell::appbar::set_position_bottom_exact(
+                                    hwnd_val, requested, reason,
+                                );
                             } else {
-                                rect.1
-                            };
-                            let requested = RECT {
-                                left: rect.0,
-                                top,
-                                right: rect.0 + rect.2,
-                                bottom: rect.1 + rect.3,
-                            };
-                            opentaskbar_shell::appbar::set_position_pinned(
-                                hwnd_val, edge, requested, reason,
-                            );
+                                let requested = RECT {
+                                    left: rect.0,
+                                    top: rect.1,
+                                    right: rect.0 + rect.2,
+                                    bottom: rect.1 + rect.3,
+                                };
+                                opentaskbar_shell::appbar::set_position_pinned(
+                                    hwnd_val, edge, requested, reason,
+                                );
+                            }
                             state.appbar_registered = true;
                             state.appbar_reason = reason;
                         }
@@ -1398,9 +1403,15 @@ pub fn run(mut settings: DockSettings) {
                                     bottom: state.monitor.bottom,
                                 },
                             };
-                            opentaskbar_shell::appbar::set_position_pinned(
-                                hwnd_val, edge, requested, reason,
-                            );
+                            if edge_kind == DockEdge::Bottom {
+                                opentaskbar_shell::appbar::set_position_bottom_exact(
+                                    hwnd_val, requested, reason,
+                                );
+                            } else {
+                                opentaskbar_shell::appbar::set_position_pinned(
+                                    hwnd_val, edge, requested, reason,
+                                );
+                            }
                             state.appbar_registered = true;
                             state.appbar_reason = reason;
                         }

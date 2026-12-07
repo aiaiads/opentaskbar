@@ -389,9 +389,8 @@ impl DockState {
             right: self.monitor.right,
             bottom: self.monitor.bottom,
         };
-        opentaskbar_shell::appbar::set_position_pinned(
+        opentaskbar_shell::appbar::set_position_bottom_exact(
             self.hwnd,
-            layout::appbar_position_flags(DockEdge::Bottom),
             requested,
             self.appbar_reason,
         );
