@@ -1332,7 +1332,7 @@ fn secondary_docks_use_profile_shelf_and_fullscreen_guard() {
     for needle in [
         "layout::size_profile(&settings).secondary_shelf",
         "layout::needs_own_shelf(existing_px, dpi_scale, shelf_dips)",
-        "win32::is_any_fullscreen_on_monitor(&self.monitor)",
+        "win32::is_any_fullscreen_on_monitor_cached(&self.monitor, force_rescan)",
         "!self.settings.mirror_main_dock",
         "self.fullscreen_on_own_monitor",
     ] {
@@ -4254,4 +4254,42 @@ fn the_seconds_timer_aims_just_past_the_next_second() {
     assert_eq!(clock_second_delay_ms(500), 530);
     // An early wake-up still in the old second re-arms for a few ms, not a second.
     assert_eq!(clock_second_delay_ms(995), 35);
+}
+
+#[test]
+fn widget_animation_pauses_while_the_dock_is_hidden_covered_or_suspended() {
+    // Visible dock: animate.
+    assert!(visual::widget_anim_gate_open(false, false, 0.0, false));
+    // A hide in progress still shows the chips until it has (nearly) finished.
+    assert!(visual::widget_anim_gate_open(false, true, 0.5, false));
+    assert!(!visual::widget_anim_gate_open(false, true, 0.98, false));
+    assert!(!visual::widget_anim_gate_open(false, true, 1.0, false));
+    // Revealing again re-opens the gate immediately, whatever the progress.
+    assert!(visual::widget_anim_gate_open(false, false, 1.0, false));
+    // Fullscreen app on this monitor, or a locked session / display off.
+    assert!(!visual::widget_anim_gate_open(false, false, 0.0, true));
+    assert!(!visual::widget_anim_gate_open(true, false, 0.0, false));
+}
+
+#[test]
+fn only_widget_less_docks_skip_widget_telemetry_and_quota_alerts() {
+    // Main dock always renders widgets.
+    assert!(!visual::dock_renders_no_widgets(false, false, false));
+    assert!(!visual::dock_renders_no_widgets(false, false, true));
+    // Secondary dock follows the secondary widgets setting.
+    assert!(!visual::dock_renders_no_widgets(false, true, true));
+    assert!(visual::dock_renders_no_widgets(false, true, false));
+    // A light strip never shows widgets.
+    assert!(visual::dock_renders_no_widgets(true, true, true));
+}
+
+#[test]
+fn widget_less_docks_gate_telemetry_ticks_and_quota_alerts() {
+    let src = dock_production_sources();
+    assert!(src.contains(
+        "if !self.renders_no_widgets() {\n            self.widget_runtime.tick(&self.settings);"
+    ));
+    assert!(src.contains("!state.renders_no_widgets() && state.check_ai_quota_resets()"));
+    assert!(src.contains("state.evict_expired_genie_snapshots(Instant::now());"));
+    assert!(src.contains("self.release_genie_snapshots_if_disabled();"));
 }

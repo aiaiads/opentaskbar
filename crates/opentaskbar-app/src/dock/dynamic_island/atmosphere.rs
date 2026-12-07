@@ -17,8 +17,9 @@ use windows::Win32::Graphics::Direct2D::Common::{
 use windows::Win32::Graphics::Direct2D::{
     D2D1_BUFFER_PRECISION_8BPC_UNORM, D2D1_COLOR_INTERPOLATION_MODE_PREMULTIPLIED,
     D2D1_COLOR_SPACE_SRGB, D2D1_ELLIPSE, D2D1_EXTEND_MODE_CLAMP,
-    D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES, D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES,
-    ID2D1DeviceContext, ID2D1GradientStopCollection1, ID2D1PathGeometry,
+    D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES, D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES, ID2D1Device,
+    ID2D1DeviceContext, ID2D1GradientStopCollection1, ID2D1LinearGradientBrush, ID2D1PathGeometry,
+    ID2D1SolidColorBrush,
 };
 use windows::Win32::Graphics::DirectComposition::IDCompositionSurface;
 use windows::core::Result;
@@ -443,6 +444,143 @@ struct Meteor {
     life: f32,
 }
 
+/// Returns the value cached under `key`, creating and remembering it on a miss.
+pub(super) fn cached_or_insert<K: PartialEq, V: Clone>(
+    entries: &mut Vec<(K, V)>,
+    key: K,
+    make: impl FnOnce() -> Result<V>,
+) -> Result<V> {
+    if let Some((_, value)) = entries.iter().find(|(cached, _)| *cached == key) {
+        return Ok(value.clone());
+    }
+    let value = make()?;
+    entries.push((key, value.clone()));
+    Ok(value)
+}
+
+/// Cached cumulus resources. The few cloud layers have fixed scales and alphas,
+/// so both lists stay tiny (one entry per layer and theme).
+#[derive(Default)]
+struct CloudCache {
+    /// Device-independent local-space silhouettes keyed by their scale bits;
+    /// each cloud is placed with a translation instead of a rebuilt path.
+    geometries: Vec<((u32, u32), ID2D1PathGeometry)>,
+    /// Device the cached fills belong to; a different device drops them.
+    device: Option<ID2D1Device>,
+    /// Top-lit fills keyed by (alpha bits, scale_y bits, dark theme).
+    fills: Vec<((u32, u32, bool), ID2D1LinearGradientBrush)>,
+}
+
+impl CloudCache {
+    /// Normalized 220x96 organic cumulus silhouette scaled into local space.
+    unsafe fn geometry(
+        &mut self,
+        dcomp: &DcompEngine,
+        scale_x: f32,
+        scale_y: f32,
+    ) -> Result<ID2D1PathGeometry> {
+        cached_or_insert(
+            &mut self.geometries,
+            (scale_x.to_bits(), scale_y.to_bits()),
+            || unsafe {
+                let pt = |px: f32, py: f32| Vector2 {
+                    X: px * scale_x,
+                    Y: py * scale_y,
+                };
+                let geo: ID2D1PathGeometry = dcomp.d2d_factory.CreatePathGeometry()?.into();
+                let sink = geo.Open()?;
+                sink.BeginFigure(pt(36.0, 78.0), D2D1_FIGURE_BEGIN_FILLED);
+                let segs = [
+                    (18.0, 78.0, 10.0, 66.0, 14.0, 55.0),
+                    (17.0, 46.0, 26.0, 42.0, 35.0, 43.0),
+                    (38.0, 27.0, 54.0, 16.0, 72.0, 19.0),
+                    (83.0, 9.0, 102.0, 8.0, 115.0, 17.0),
+                    (127.0, 12.0, 145.0, 17.0, 151.0, 30.0),
+                    (166.0, 29.0, 180.0, 39.0, 182.0, 52.0),
+                    (194.0, 54.0, 202.0, 64.0, 198.0, 73.0),
+                    (195.0, 79.0, 186.0, 80.0, 176.0, 80.0),
+                ];
+                for (c1x, c1y, c2x, c2y, ex, ey) in segs {
+                    sink.AddBezier(&D2D1_BEZIER_SEGMENT {
+                        point1: pt(c1x, c1y),
+                        point2: pt(c2x, c2y),
+                        point3: pt(ex, ey),
+                    });
+                }
+                sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+                sink.Close()?;
+                Ok(geo)
+            },
+        )
+    }
+
+    /// Top-lit vertical fill in the cloud's local space.
+    unsafe fn fill(
+        &mut self,
+        dc: &ID2D1DeviceContext,
+        alpha: f32,
+        scale_y: f32,
+        is_dark: bool,
+    ) -> Result<ID2D1LinearGradientBrush> {
+        let device = unsafe { dc.GetDevice()? };
+        if self.device.as_ref() != Some(&device) {
+            self.fills.clear();
+            self.device = Some(device);
+        }
+        cached_or_insert(
+            &mut self.fills,
+            (alpha.to_bits(), scale_y.to_bits(), is_dark),
+            || unsafe {
+                let (top_col, mid_col, bot_col) = cloud_colors(is_dark);
+                let stops = [
+                    D2D1_GRADIENT_STOP {
+                        position: 0.0,
+                        color: rgba(top_col.0, top_col.1, top_col.2, alpha),
+                    },
+                    D2D1_GRADIENT_STOP {
+                        position: 0.58,
+                        color: rgba(mid_col.0, mid_col.1, mid_col.2, alpha * 0.62),
+                    },
+                    D2D1_GRADIENT_STOP {
+                        position: 1.0,
+                        color: rgba(bot_col.0, bot_col.1, bot_col.2, alpha * 0.06),
+                    },
+                ];
+                let stop_col = make_stops(dc, &stops)?;
+                dc.CreateLinearGradientBrush(
+                    &D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+                        startPoint: Vector2 {
+                            X: 0.0,
+                            Y: 8.0 * scale_y,
+                        },
+                        endPoint: Vector2 {
+                            X: 0.0,
+                            Y: 82.0 * scale_y,
+                        },
+                    },
+                    None,
+                    &stop_col,
+                )
+            },
+        )
+    }
+}
+
+/// (top, mid, bottom) cumulus tints for the theme.
+fn cloud_colors(is_dark: bool) -> (Rgb, Rgb, Rgb) {
+    let top_col = if is_dark {
+        (0xf1, 0xf5, 0xf9)
+    } else {
+        (0xff, 0xff, 0xff)
+    };
+    let mid_col = if is_dark {
+        (0xcb, 0xd5, 0xe1)
+    } else {
+        (0xdb, 0xea, 0xfe)
+    };
+    (top_col, mid_col, (0x64, 0x74, 0x8b))
+}
+
 /// Lightweight deterministic particle & celestial simulator for Dynamic Island.
 pub(crate) struct IslandAtmosphereState {
     rng: u64,
@@ -460,6 +598,9 @@ pub(crate) struct IslandAtmosphereState {
     flash: f32,
     flash_stage: u8,
     next_flash_secs: f32,
+    /// Reused cloud silhouettes and fills, so the 30 FPS cloudy sky stops
+    /// rebuilding path geometries and gradient brushes every frame.
+    clouds: CloudCache,
 }
 
 impl Default for IslandAtmosphereState {
@@ -478,6 +619,7 @@ impl Default for IslandAtmosphereState {
             flash: 0.0,
             flash_stage: 0,
             next_flash_secs: 3.5,
+            clouds: CloudCache::default(),
         }
     }
 }
@@ -501,6 +643,7 @@ impl IslandAtmosphereState {
         self.surface = None;
         self.static_cache = None;
         self.last_tick = None;
+        self.clouds = CloudCache::default();
     }
 
     fn ensure_particles(&mut self, w: f32, h: f32) {
@@ -737,6 +880,7 @@ impl IslandAtmosphereState {
         let splashes = &self.splashes;
         let meteor = self.meteor;
         let flash = self.flash;
+        let clouds = &mut self.clouds;
 
         // SAFETY: `surface` is a valid DComp surface created by `dcomp.dcomp_device`.
         let mut offset = windows::Win32::Foundation::POINT::default();
@@ -758,48 +902,72 @@ impl IslandAtmosphereState {
                 a: 0.0,
             }));
 
-            match scene {
-                AtmosphereScene::Weather {
-                    kind: kind @ (WeatherKind::Rain | WeatherKind::Storm),
-                    ..
-                } => draw_rain(
-                    dcomp,
-                    &dc,
-                    w,
-                    h,
-                    is_dark,
-                    kind == WeatherKind::Storm,
-                    particles,
-                    splashes,
-                    flash,
-                ),
-                AtmosphereScene::Weather {
-                    kind: WeatherKind::Snow,
-                    ..
-                } => draw_snow(&dc, w, h, is_dark, particles),
-                AtmosphereScene::Weather {
-                    kind: WeatherKind::Clear,
-                    minutes_of_day,
-                } => draw_clear_weather(
-                    dcomp,
-                    &dc,
-                    w,
-                    h,
-                    is_dark,
-                    minutes_of_day,
-                    elapsed,
-                    particles,
-                ),
-                AtmosphereScene::Weather {
-                    kind: WeatherKind::Cloudy,
-                    minutes_of_day,
-                } => draw_clouds(dcomp, &dc, w, h, is_dark, minutes_of_day, elapsed),
-                AtmosphereScene::Clock { minutes_of_day } => {
-                    draw_clock_sky(dcomp, &dc, w, h, is_dark, minutes_of_day, particles, meteor)
-                }
-                AtmosphereScene::Prayer { period } => {
-                    draw_prayer_sky(dcomp, &dc, w, h, is_dark, period)
-                }
+            // One solid brush per frame, recoloured per particle with `SetColor`,
+            // instead of one COM brush allocation per drop, flake, star or mote.
+            match dc.CreateSolidColorBrush(&rgba(0, 0, 0, 0.0), None) {
+                Err(error) => Err(error),
+                Ok(brush) => match scene {
+                    AtmosphereScene::Weather {
+                        kind: kind @ (WeatherKind::Rain | WeatherKind::Storm),
+                        ..
+                    } => draw_rain(
+                        &dc,
+                        &brush,
+                        w,
+                        h,
+                        is_dark,
+                        kind == WeatherKind::Storm,
+                        particles,
+                        splashes,
+                        flash,
+                    ),
+                    AtmosphereScene::Weather {
+                        kind: WeatherKind::Snow,
+                        ..
+                    } => draw_snow(&dc, &brush, w, h, is_dark, particles),
+                    AtmosphereScene::Weather {
+                        kind: WeatherKind::Clear,
+                        minutes_of_day,
+                    } => draw_clear_weather(
+                        dcomp,
+                        &dc,
+                        &brush,
+                        w,
+                        h,
+                        is_dark,
+                        minutes_of_day,
+                        elapsed,
+                        particles,
+                    ),
+                    AtmosphereScene::Weather {
+                        kind: WeatherKind::Cloudy,
+                        minutes_of_day,
+                    } => draw_clouds(
+                        dcomp,
+                        &dc,
+                        &brush,
+                        clouds,
+                        w,
+                        h,
+                        is_dark,
+                        minutes_of_day,
+                        elapsed,
+                    ),
+                    AtmosphereScene::Clock { minutes_of_day } => draw_clock_sky(
+                        dcomp,
+                        &dc,
+                        &brush,
+                        w,
+                        h,
+                        is_dark,
+                        minutes_of_day,
+                        particles,
+                        meteor,
+                    ),
+                    AtmosphereScene::Prayer { period } => {
+                        draw_prayer_sky(dcomp, &dc, w, h, is_dark, period)
+                    }
+                },
             }
         };
         let end_res = unsafe { surface.EndDraw() };
@@ -862,8 +1030,8 @@ unsafe fn draw_radial_glow(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn draw_rain(
-    dcomp: &DcompEngine,
     dc: &ID2D1DeviceContext,
+    brush: &ID2D1SolidColorBrush,
     w: f32,
     h: f32,
     is_dark: bool,
@@ -874,7 +1042,6 @@ unsafe fn draw_rain(
 ) -> Result<()> {
     unsafe {
         let slant = if is_storm { 0.28 } else { 0.20 };
-        let _ = dcomp;
         let drop_rgb = if is_dark {
             (0xba, 0xe6, 0xfd)
         } else {
@@ -882,29 +1049,27 @@ unsafe fn draw_rain(
         };
         for p in particles {
             let alpha = (if is_dark { 0.16 } else { 0.14 }) + p.depth * 0.18;
-            let brush =
-                dc.CreateSolidColorBrush(&rgba(drop_rgb.0, drop_rgb.1, drop_rgb.2, alpha), None)?;
+            brush.SetColor(&rgba(drop_rgb.0, drop_rgb.1, drop_rgb.2, alpha));
             dc.DrawLine(
                 Vector2 { X: p.x, Y: p.y },
                 Vector2 {
                     X: p.x - p.length * slant,
                     Y: p.y + p.length,
                 },
-                &brush,
+                brush,
                 0.75 + p.depth * 0.65,
                 None,
             );
         }
         for s in splashes {
-            let brush =
-                dc.CreateSolidColorBrush(&rgba(drop_rgb.0, drop_rgb.1, drop_rgb.2, s.alpha), None)?;
+            brush.SetColor(&rgba(drop_rgb.0, drop_rgb.1, drop_rgb.2, s.alpha));
             dc.DrawEllipse(
                 &D2D1_ELLIPSE {
                     point: Vector2 { X: s.x, Y: h - 2.0 },
                     radiusX: s.r,
                     radiusY: s.r * 0.32,
                 },
-                &brush,
+                brush,
                 0.9,
                 None,
             );
@@ -933,6 +1098,7 @@ unsafe fn draw_rain(
 
 unsafe fn draw_snow(
     dc: &ID2D1DeviceContext,
+    brush: &ID2D1SolidColorBrush,
     w: f32,
     h: f32,
     is_dark: bool,
@@ -986,10 +1152,7 @@ unsafe fn draw_snow(
             if i < crystal_count {
                 let half = (if h < 80.0 { 4.2 } else { 5.8 }) + p.depth * 2.5;
                 let alpha = if is_dark { 0.22 + p.depth * 0.34 } else { 0.40 };
-                let brush = dc.CreateSolidColorBrush(
-                    &rgba(base_rgb.0, base_rgb.1, base_rgb.2, alpha),
-                    None,
-                )?;
+                brush.SetColor(&rgba(base_rgb.0, base_rgb.1, base_rgb.2, alpha));
                 let angle = p.phase * 0.45;
                 // 3 crossed axes (60° apart) with small crystalline tips.
                 for axis in 0..3 {
@@ -1005,7 +1168,7 @@ unsafe fn draw_snow(
                             X: p.x + dx,
                             Y: p.y + dy,
                         },
-                        &brush,
+                        brush,
                         0.95,
                         None,
                     );
@@ -1024,7 +1187,7 @@ unsafe fn draw_snow(
                                     X: px + bt.cos() * b_len * sign,
                                     Y: py + bt.sin() * b_len * sign,
                                 },
-                                &brush,
+                                brush,
                                 0.75,
                                 None,
                             );
@@ -1033,10 +1196,7 @@ unsafe fn draw_snow(
                 }
             } else {
                 let alpha = (if is_dark { 0.18 } else { 0.22 }) + p.depth * 0.36;
-                let brush = dc.CreateSolidColorBrush(
-                    &rgba(base_rgb.0, base_rgb.1, base_rgb.2, alpha),
-                    None,
-                )?;
+                brush.SetColor(&rgba(base_rgb.0, base_rgb.1, base_rgb.2, alpha));
                 let r = 0.7 + p.depth * 1.4;
                 dc.FillEllipse(
                     &D2D1_ELLIPSE {
@@ -1044,7 +1204,7 @@ unsafe fn draw_snow(
                         radiusX: r,
                         radiusY: r,
                     },
-                    &brush,
+                    brush,
                 );
             }
         }
@@ -1095,6 +1255,7 @@ unsafe fn draw_crescent_moon(
 unsafe fn draw_clear_weather(
     dcomp: &DcompEngine,
     dc: &ID2D1DeviceContext,
+    brush: &ID2D1SolidColorBrush,
     w: f32,
     h: f32,
     is_dark: bool,
@@ -1142,7 +1303,7 @@ unsafe fn draw_clear_weather(
             let count = if h < 80.0 { 14 } else { 28 };
             for p in particles.iter().take(count) {
                 let a = 0.12 + 0.32 * (0.5 + 0.5 * p.phase.sin());
-                let brush = dc.CreateSolidColorBrush(&rgba(0xe0, 0xe7, 0xff, a), None)?;
+                brush.SetColor(&rgba(0xe0, 0xe7, 0xff, a));
                 let r = p.radius * 0.58;
                 dc.FillEllipse(
                     &D2D1_ELLIPSE {
@@ -1150,7 +1311,7 @@ unsafe fn draw_clear_weather(
                         radiusX: r,
                         radiusY: r,
                     },
-                    &brush,
+                    brush,
                 );
             }
             return Ok(());
@@ -1259,6 +1420,8 @@ unsafe fn draw_clear_weather(
 unsafe fn draw_cumulus_cloud(
     dcomp: &DcompEngine,
     dc: &ID2D1DeviceContext,
+    brush: &ID2D1SolidColorBrush,
+    cache: &mut CloudCache,
     x: f32,
     y: f32,
     scale_x: f32,
@@ -1267,86 +1430,31 @@ unsafe fn draw_cumulus_cloud(
     is_dark: bool,
 ) -> Result<()> {
     unsafe {
-        // Normalized 220x96 organic cumulus silhouette translated to (x, y).
-        let pt = |px: f32, py: f32| Vector2 {
-            X: x + px * scale_x,
-            Y: y + py * scale_y,
-        };
-        let geo: ID2D1PathGeometry = dcomp.d2d_factory.CreatePathGeometry()?.into();
-        let sink = geo.Open()?;
-        sink.BeginFigure(pt(36.0, 78.0), D2D1_FIGURE_BEGIN_FILLED);
-        let segs = [
-            (18.0, 78.0, 10.0, 66.0, 14.0, 55.0),
-            (17.0, 46.0, 26.0, 42.0, 35.0, 43.0),
-            (38.0, 27.0, 54.0, 16.0, 72.0, 19.0),
-            (83.0, 9.0, 102.0, 8.0, 115.0, 17.0),
-            (127.0, 12.0, 145.0, 17.0, 151.0, 30.0),
-            (166.0, 29.0, 180.0, 39.0, 182.0, 52.0),
-            (194.0, 54.0, 202.0, 64.0, 198.0, 73.0),
-            (195.0, 79.0, 186.0, 80.0, 176.0, 80.0),
-        ];
-        for (c1x, c1y, c2x, c2y, ex, ey) in segs {
-            sink.AddBezier(&D2D1_BEZIER_SEGMENT {
-                point1: pt(c1x, c1y),
-                point2: pt(c2x, c2y),
-                point3: pt(ex, ey),
-            });
-        }
-        sink.EndFigure(D2D1_FIGURE_END_CLOSED);
-        sink.Close()?;
-
-        let top_col = if is_dark {
-            (0xf1, 0xf5, 0xf9)
-        } else {
-            (0xff, 0xff, 0xff)
-        };
-        let mid_col = if is_dark {
-            (0xcb, 0xd5, 0xe1)
-        } else {
-            (0xdb, 0xea, 0xfe)
-        };
-        let bot_col = (0x64, 0x74, 0x8b);
-        let stops = [
-            D2D1_GRADIENT_STOP {
-                position: 0.0,
-                color: rgba(top_col.0, top_col.1, top_col.2, alpha),
-            },
-            D2D1_GRADIENT_STOP {
-                position: 0.58,
-                color: rgba(mid_col.0, mid_col.1, mid_col.2, alpha * 0.62),
-            },
-            D2D1_GRADIENT_STOP {
-                position: 1.0,
-                color: rgba(bot_col.0, bot_col.1, bot_col.2, alpha * 0.06),
-            },
-        ];
-        let stop_col = make_stops(dc, &stops)?;
-        let brush = dc.CreateLinearGradientBrush(
-            &D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
-                startPoint: Vector2 {
-                    X: x,
-                    Y: y + 8.0 * scale_y,
-                },
-                endPoint: Vector2 {
-                    X: x,
-                    Y: y + 82.0 * scale_y,
-                },
-            },
-            None,
-            &stop_col,
-        )?;
+        // Normalized 220x96 organic cumulus silhouette, built once in local space
+        // and translated to (x, y) through the world transform. A translation
+        // keeps the 5 DIP feather stroke exactly as wide as before.
+        let geo = cache.geometry(dcomp, scale_x, scale_y)?;
+        let fill = cache.fill(dc, alpha, scale_y, is_dark)?;
+        let (top_col, _, _) = cloud_colors(is_dark);
+        let mut base = Matrix3x2::default();
+        dc.GetTransform(&raw mut base);
+        let translated = Matrix3x2::translation(x, y) * base;
+        dc.SetTransform(&raw const translated);
         // Soft outer feather + main top-lit cloud fill.
-        let feather =
-            dc.CreateSolidColorBrush(&rgba(top_col.0, top_col.1, top_col.2, alpha * 0.28), None)?;
-        dc.DrawGeometry(&geo, &feather, 5.0, None);
-        dc.FillGeometry(&geo, &brush, None);
+        brush.SetColor(&rgba(top_col.0, top_col.1, top_col.2, alpha * 0.28));
+        dc.DrawGeometry(&geo, brush, 5.0, None);
+        dc.FillGeometry(&geo, &fill, None);
+        dc.SetTransform(&raw const base);
         Ok(())
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 unsafe fn draw_clouds(
     dcomp: &DcompEngine,
     dc: &ID2D1DeviceContext,
+    brush: &ID2D1SolidColorBrush,
+    cache: &mut CloudCache,
     w: f32,
     h: f32,
     is_dark: bool,
@@ -1410,7 +1518,18 @@ unsafe fn draw_clouds(
             } else {
                 (base_a * 1.45).min(0.55)
             };
-            draw_cumulus_cloud(dcomp, dc, x, y_frac * h, sx, sy, alpha, is_dark)?;
+            draw_cumulus_cloud(
+                dcomp,
+                dc,
+                brush,
+                cache,
+                x,
+                y_frac * h,
+                sx,
+                sy,
+                alpha,
+                is_dark,
+            )?;
         }
         Ok(())
     }
@@ -1420,6 +1539,7 @@ unsafe fn draw_clouds(
 unsafe fn draw_clock_sky(
     dcomp: &DcompEngine,
     dc: &ID2D1DeviceContext,
+    brush: &ID2D1SolidColorBrush,
     w: f32,
     h: f32,
     is_dark: bool,
@@ -1499,8 +1619,7 @@ unsafe fn draw_clock_sky(
             };
             for p in particles.iter().take(12) {
                 let a = 0.06 + 0.10 * (0.5 + 0.5 * p.phase.sin());
-                let brush =
-                    dc.CreateSolidColorBrush(&rgba(mote_col.0, mote_col.1, mote_col.2, a), None)?;
+                brush.SetColor(&rgba(mote_col.0, mote_col.1, mote_col.2, a));
                 let r = p.radius * 0.78;
                 dc.FillEllipse(
                     &D2D1_ELLIPSE {
@@ -1508,7 +1627,7 @@ unsafe fn draw_clock_sky(
                         radiusX: r,
                         radiusY: r,
                     },
-                    &brush,
+                    brush,
                 );
             }
             return Ok(());
@@ -1563,11 +1682,11 @@ unsafe fn draw_clock_sky(
         let count = if h < 80.0 { 16 } else { 32 };
         for p in particles.iter().take(count) {
             let a = star_strength * (0.10 + 0.34 * (0.5 + 0.5 * p.phase.sin()));
-            let brush = if is_dark {
-                dc.CreateSolidColorBrush(&rgba(0xe0, 0xe7, 0xff, a), None)?
+            if is_dark {
+                brush.SetColor(&rgba(0xe0, 0xe7, 0xff, a));
             } else {
-                dc.CreateSolidColorBrush(&rgba(0x4f, 0x46, 0xe5, a * 0.45), None)?
-            };
+                brush.SetColor(&rgba(0x4f, 0x46, 0xe5, a * 0.45));
+            }
             let r = p.radius * 0.62;
             dc.FillEllipse(
                 &D2D1_ELLIPSE {
@@ -1575,7 +1694,7 @@ unsafe fn draw_clock_sky(
                     radiusX: r,
                     radiusY: r,
                 },
-                &brush,
+                brush,
             );
         }
         if let Some(m) = meteor {

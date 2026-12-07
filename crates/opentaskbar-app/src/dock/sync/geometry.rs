@@ -25,12 +25,20 @@ fn refresh_foreground_flags(windows: &mut [RunningWindow], foreground: usize) {
 }
 
 impl DockState {
-    fn request_window_snapshot(&mut self) {
+    /// Starts one worker snapshot. `urgent` scans (creation/activation follow-ups,
+    /// a pruned closed window) force a fresh enumeration pass; periodic scans may
+    /// share a pass another monitor's dock triggered moments earlier.
+    fn request_window_snapshot(&mut self, urgent: bool) {
         let (tx, rx) = mpsc::channel();
         self.window_snapshot_rx = Some(rx);
         self.window_snapshot_in_flight = true;
         self.window_snapshot_dirty = false;
-        tracker::enumerate_windows_async_and_notify(tx, self.hwnd, WM_APP_WINDOW_SNAPSHOT);
+        tracker::enumerate_windows_async_and_notify(
+            tx,
+            self.hwnd,
+            WM_APP_WINDOW_SNAPSHOT,
+            layout::window_snapshot_max_age(urgent),
+        );
     }
 
     pub(crate) fn size_profile(&self) -> layout::SizeProfile {
@@ -53,7 +61,7 @@ impl DockState {
         // that could not start yet is replayed via the dirty flag. A drag freezes
         // snapshots and replays the dirty scan once it ends.
         self.window_snapshot_dirty = true;
-        self.request_window_snapshot();
+        self.request_window_snapshot(true);
     }
 
     /// Arms the single `TIMER_WINDOW_CREATION` one-shot for the pending
@@ -136,12 +144,12 @@ impl DockState {
                 .retain(|window| tracked_window_is_visible(window.hwnd));
             pruned_closed = self.running_windows.len() != before;
         }
+        let urgent_snapshot = self.window_snapshot_dirty || pruned_closed;
         if !self.window_snapshot_in_flight
-            && (self.window_snapshot_dirty
-                || pruned_closed
+            && (urgent_snapshot
                 || layout::window_snapshot_due(self.last_window_snapshot, false, now))
         {
-            self.request_window_snapshot();
+            self.request_window_snapshot(urgent_snapshot);
         }
         if self.light_strip {
             // A shelf strip reserves space and hosts shell buttons only.

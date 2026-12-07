@@ -316,6 +316,21 @@ pub fn window_snapshot_due(last: Option<Instant>, in_flight: bool, now: Instant)
         && last.is_none_or(|at| now.saturating_duration_since(at) >= WINDOW_SNAPSHOT_MIN_INTERVAL)
 }
 
+/// How old a shared enumeration pass a *periodic* snapshot may accept. Docks on
+/// several monitors poll on independent 800 ms timers; within this window they
+/// reuse one `EnumWindows` + PropertyStore pass instead of each paying for it.
+pub const PERIODIC_WINDOW_SNAPSHOT_MAX_AGE: Duration = Duration::from_millis(250);
+
+/// `max_age` for a window snapshot request: urgent scans (window creation or
+/// activation follow-ups, a pruned closed window) always force a fresh pass.
+pub fn window_snapshot_max_age(urgent: bool) -> Option<Duration> {
+    if urgent {
+        None
+    } else {
+        Some(PERIODIC_WINDOW_SNAPSHOT_MAX_AGE)
+    }
+}
+
 /// Delays, counted from the creation signal, for the bounded event-driven
 /// follow-up scans.
 ///

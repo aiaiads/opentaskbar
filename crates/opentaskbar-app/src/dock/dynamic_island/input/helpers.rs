@@ -339,7 +339,9 @@ impl DynamicIslandWindow {
             .last_fullscreen_scan
             .is_none_or(|last| now.duration_since(last) >= FULLSCREEN_SCAN_INTERVAL)
         {
-            self.fullscreen_cached = win32::is_any_fullscreen_on_monitor(&self.monitor);
+            // Shares the docks' single-pass z-order walk instead of running its own.
+            self.fullscreen_cached =
+                win32::is_any_fullscreen_on_monitor_cached(&self.monitor, false);
             self.last_fullscreen_scan = Some(now);
         }
         self.fullscreen_cached

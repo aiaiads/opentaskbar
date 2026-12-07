@@ -2600,3 +2600,14 @@ fn tray_group_cell_resolves_between_the_saved_widgets() {
         ["widget:Clock", "widget:Audio", "tray-group"]
     );
 }
+
+#[test]
+fn urgent_window_snapshots_force_a_fresh_pass() {
+    assert_eq!(window_snapshot_max_age(true), None);
+    assert_eq!(
+        window_snapshot_max_age(false),
+        Some(PERIODIC_WINDOW_SNAPSHOT_MAX_AGE)
+    );
+    // A shared pass must stay well inside one poll interval.
+    assert!(PERIODIC_WINDOW_SNAPSHOT_MAX_AGE < WINDOW_SNAPSHOT_MIN_INTERVAL);
+}

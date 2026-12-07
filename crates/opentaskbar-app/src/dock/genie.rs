@@ -97,11 +97,25 @@ enum Renderer {
     Unavailable,
 }
 
+/// Whether the settings ask for the Genie effect at all.
+pub(super) fn genie_wanted(settings: &opentaskbar_core::settings::DockSettings) -> bool {
+    settings.genie_effect && settings.animations_enabled && !settings.focus_mode
+}
+
+/// Drops every entry whose expiry passed, and returns the spare capacity once the
+/// cache is empty.
+pub(super) fn evict_expired<T>(cache: &mut Vec<T>, now: Instant, expires: impl Fn(&T) -> Instant) {
+    cache.retain(|entry| expires(entry) > now);
+    if cache.is_empty() {
+        cache.shrink_to_fit();
+    }
+}
+
 pub(super) fn update_renderer(settings: &opentaskbar_core::settings::DockSettings) {
     let mut renderer = RENDERER
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if !settings.genie_effect || !settings.animations_enabled || settings.focus_mode {
+    if !genie_wanted(settings) {
         *renderer = Renderer::Disabled;
         return;
     }
@@ -1048,6 +1062,21 @@ impl DockState {
         }
     }
 
+    /// Frees minimize snapshots whose TTL passed. Each one holds a full-window
+    /// D3D11 texture (tens of MB at 4K), which otherwise stayed allocated until a
+    /// later capture happened to evict it.
+    pub(crate) fn evict_expired_genie_snapshots(&mut self, now: Instant) {
+        evict_expired(&mut self.genie_cache, now, |cached| cached.expires);
+    }
+
+    /// Releases every cached snapshot right away once Genie is turned off.
+    pub(crate) fn release_genie_snapshots_if_disabled(&mut self) {
+        if !genie_wanted(&self.settings) {
+            self.genie_cache.clear();
+            self.genie_cache.shrink_to_fit();
+        }
+    }
+
     pub(super) fn forget_genie_window(&mut self, hwnd: usize) {
         if self
             .genie
@@ -1878,5 +1907,41 @@ mod tests {
                 maximized: true,
             }
         );
+    }
+
+    #[test]
+    fn expired_genie_snapshots_are_evicted_and_their_capacity_released() {
+        let expired = Instant::now();
+        let now = expired + Duration::from_secs(1);
+        let mut cache = vec![
+            ("expired", expired),
+            ("live", now + SNAPSHOT_LIFETIME),
+            ("expiring-now", now),
+        ];
+        evict_expired(&mut cache, now, |entry| entry.1);
+        assert_eq!(cache, vec![("live", now + SNAPSHOT_LIFETIME)]);
+        // Once the TTL passes for the last one the buffer itself is returned.
+        evict_expired(&mut cache, now + SNAPSHOT_LIFETIME, |entry| entry.1);
+        assert_eq!(cache, Vec::new());
+        assert_eq!(cache.capacity(), 0);
+    }
+
+    #[test]
+    fn genie_is_wanted_only_with_the_effect_on_and_motion_allowed() {
+        let mut settings = opentaskbar_core::settings::DockSettings {
+            genie_effect: true,
+            animations_enabled: true,
+            focus_mode: false,
+            ..Default::default()
+        };
+        assert!(genie_wanted(&settings));
+        settings.focus_mode = true;
+        assert!(!genie_wanted(&settings));
+        settings.focus_mode = false;
+        settings.animations_enabled = false;
+        assert!(!genie_wanted(&settings));
+        settings.animations_enabled = true;
+        settings.genie_effect = false;
+        assert!(!genie_wanted(&settings));
     }
 }
