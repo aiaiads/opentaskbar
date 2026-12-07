@@ -1586,6 +1586,7 @@ impl WidgetRuntime {
         }
         if telemetry::ai_provider_meta(id).is_some()
             || telemetry::analytics_provider_meta(id).is_some()
+            || telemetry::DeveloperWidget::from_id(id).is_some()
         {
             return DirectClickOutcome::OpenFlyout;
         }
@@ -1727,6 +1728,10 @@ impl WidgetRuntime {
         }
         if let Some(analytics) = telemetry::analytics_provider_meta(id) {
             return self.refresh_analytics_provider(analytics.id, settings, true);
+        }
+        if let Some(widget) = telemetry::DeveloperWidget::from_id(id) {
+            super::developer::request_refresh(widget);
+            return true;
         }
         match id {
             "audio" => {
