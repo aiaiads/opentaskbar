@@ -1752,4 +1752,21 @@ fn social_widgets_expose_distinct_glyphs_search_entries_and_descriptions() {
                 || e.row_id == "widget-social_instagram"),
         "expected instagram search hit"
     );
+
+    // Both YouTube and Instagram work nick-only in public mode with zero stored secrets.
+    assert_eq!(
+        crate::widgets::telemetry::resolve_youtube_fetch_mode("Elraenn", false),
+        Some(crate::widgets::telemetry::YouTubeFetchMode::PublicChannel {
+            path: "/@Elraenn/about".to_owned(),
+            fallback_title: "@Elraenn".to_owned(),
+        })
+    );
+    assert_eq!(
+        crate::widgets::telemetry::resolve_instagram_fetch_mode("kspinfps", false),
+        Some(
+            crate::widgets::telemetry::InstagramFetchMode::PublicProfile {
+                username: "kspinfps".to_owned(),
+            }
+        )
+    );
 }

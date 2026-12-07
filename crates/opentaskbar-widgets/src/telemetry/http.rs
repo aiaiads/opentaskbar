@@ -13,6 +13,9 @@ pub fn is_retryable_status(status: u32) -> bool {
     (500..=599).contains(&status)
 }
 
+/// Upper bound for bounded public HTML fetches (e.g. YouTube channel `/about` pages).
+pub const HTTP_PUBLIC_HTML_MAX_BYTES: usize = 4 * 1024 * 1024;
+
 pub struct HttpCfg<'a> {
     method: &'a str,
     host: &'a str,
@@ -20,8 +23,9 @@ pub struct HttpCfg<'a> {
     headers: &'a [(&'a str, &'a str)],
     body: Option<&'a str>,
     timeouts: (i32, i32, i32, i32),
-    /// Only AI full-detail requests need `Retry-After`; weather calls skip the extra query.
+    /// Only AI full-detail and social requests need `Retry-After`; weather calls skip the extra query.
     retry_after: bool,
+    max_body_bytes: usize,
 }
 
 pub struct HttpReply {
@@ -30,10 +34,11 @@ pub struct HttpReply {
     pub(crate) retry_after: Option<u32>,
 }
 
-/// One HTTPS request pipeline shared by `winhttp_get` and `winhttp_json`.
+/// One HTTPS request pipeline shared by `winhttp_get`, `winhttp_json`, and `winhttp_public_html`.
 pub fn winhttp_request(cfg: &HttpCfg<'_>) -> Option<HttpReply> {
     let mut http_cfg = opentaskbar_platform::http::HttpCfg::new(HTTP_USER_AGENT);
     http_cfg.port = HTTPS_PORT;
+    http_cfg.secure = true;
     http_cfg.timeouts = [
         cfg.timeouts.0 as u32,
         cfg.timeouts.1 as u32,
@@ -48,7 +53,7 @@ pub fn winhttp_request(cfg: &HttpCfg<'_>) -> Option<HttpReply> {
     if let Some(body) = cfg.body {
         http_cfg.body = body.as_bytes().to_vec();
     }
-    http_cfg.max_response_bytes = Some(HTTP_MAX_BODY_BYTES);
+    http_cfg.max_response_bytes = Some(cfg.max_body_bytes);
     let mut raw = Vec::new();
     let (status, retry_after) = opentaskbar_platform::http::request_with_meta(
         &http_cfg,
@@ -82,6 +87,7 @@ pub fn winhttp_get(
         body: None,
         timeouts: HTTP_TIMEOUTS_FAST,
         retry_after: false,
+        max_body_bytes: HTTP_MAX_BODY_BYTES,
     })
     .map(|reply| (reply.status, reply.body))
 }
@@ -102,6 +108,33 @@ pub fn winhttp_json(
         body,
         timeouts: HTTP_TIMEOUTS_AI,
         retry_after: true,
+        max_body_bytes: HTTP_MAX_BODY_BYTES,
+    })
+    .map(|reply| (reply.status, reply.body, reply.retry_after))
+}
+
+/// Bounded HTTPS GET for public HTML pages larger than [`HTTP_MAX_BODY_BYTES`]
+/// (such as YouTube channel `/about` pages).
+///
+/// Enforces HTTPS-only transport, WinHTTP's default HTTPS redirect following
+/// (without HTTPS-to-HTTP downgrade), `Retry-After` header extraction,
+/// `HTTP_TIMEOUTS_AI` timeouts, and a hard cap of [`HTTP_PUBLIC_HTML_MAX_BYTES`].
+pub fn winhttp_public_html(
+    host: &str,
+    path: &str,
+    headers: &[(&str, &str)],
+    max_bytes: usize,
+) -> Option<(u32, String, Option<u32>)> {
+    let limit = max_bytes.clamp(1, HTTP_PUBLIC_HTML_MAX_BYTES);
+    winhttp_request(&HttpCfg {
+        method: "GET",
+        host,
+        path,
+        headers,
+        body: None,
+        timeouts: HTTP_TIMEOUTS_AI,
+        retry_after: true,
+        max_body_bytes: limit,
     })
     .map(|reply| (reply.status, reply.body, reply.retry_after))
 }

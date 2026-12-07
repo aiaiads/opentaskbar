@@ -209,12 +209,21 @@ impl WidgetRuntime {
         settings: &DockSettings,
         is_dark: bool,
     ) -> FlyoutSpec {
-        let configured = telemetry::social_is_configured(
-            telemetry::SOCIAL_YOUTUBE_ID,
-            &settings.youtube_channel_id,
-        );
+        let has_key = telemetry::has_dpapi_secret(telemetry::SOCIAL_YOUTUBE_SECRET_KEY);
+        let mode = telemetry::resolve_youtube_fetch_mode(&settings.youtube_channel_id, has_key);
+        let configured = mode.is_some();
+        let mode_badge = match mode {
+            Some(telemetry::YouTubeFetchMode::DataApi { .. }) => "API v3",
+            _ => "Public",
+        };
+        let target_label = match &mode {
+            Some(telemetry::YouTubeFetchMode::DataApi { target }) => Some(target.as_str()),
+            Some(telemetry::YouTubeFetchMode::PublicChannel { fallback_title, .. }) => {
+                Some(fallback_title.as_str())
+            }
+            None => None,
+        };
         let brand_color = ai_provider_color_for_theme(telemetry::SOCIAL_YOUTUBE_ID, is_dark);
-        let channel_input = settings.youtube_channel_id.trim();
         let snap = self
             .social
             .lock()
@@ -234,10 +243,9 @@ impl WidgetRuntime {
             } else {
                 telemetry::format_grouped_count(stats.subscriber_count)
             };
-            let header_subtitle = if channel_input.is_empty() {
-                format!("{} · API v3", loc::t("WidgetSocialYouTube"))
-            } else {
-                format!("{channel_input} · API v3")
+            let header_subtitle = match target_label {
+                Some(label) => format!("{label} · {mode_badge}"),
+                None => format!("{} · {mode_badge}", loc::t("WidgetSocialYouTube")),
             };
             blocks.push(FlyoutBlock::HeroHeader {
                 glyph: 0xE714,
@@ -249,7 +257,7 @@ impl WidgetRuntime {
             blocks.push(FlyoutBlock::Hero {
                 value: subs_compact,
                 caption: Some(loc::t("SocialSubscribers")),
-                right_meta: Some("API v3".to_owned()),
+                right_meta: Some(mode_badge.to_owned()),
                 centered: false,
                 large: true,
             });
@@ -282,15 +290,17 @@ impl WidgetRuntime {
                     telemetry::SocialError::status_key,
                 )
             };
-            let header_subtitle = if channel_input.is_empty() {
-                loc::t(status_key)
+            let header_title =
+                target_label.map_or_else(|| loc::t("WidgetSocialYouTube"), ToOwned::to_owned);
+            let header_subtitle = if configured {
+                format!("{} · {mode_badge}", loc::t("WidgetSocialYouTube"))
             } else {
-                format!("{channel_input} · API v3")
+                loc::t(status_key)
             };
             blocks.push(FlyoutBlock::HeroHeader {
                 glyph: 0xE714,
                 glyph_color: brand_color,
-                title: loc::t("WidgetSocialYouTube"),
+                title: header_title,
                 subtitle: Some(header_subtitle),
                 right_value: None,
             });

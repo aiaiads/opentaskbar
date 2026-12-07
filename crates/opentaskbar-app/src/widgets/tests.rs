@@ -1587,13 +1587,13 @@ fn social_widgets_build_chips_island_details_and_flyouts_from_cached_stats() {
             glyph_color,
             ..
         } if title == "OpenTaskbar Channel"
-            && sub.contains("API v3")
+            && (sub.contains("Public") || sub.contains("API v3"))
             && *glyph_color == ai_provider_color_for_theme("social_youtube", true)
     )));
     assert!(yt_flyout.blocks.iter().any(|b| matches!(
         b,
         FlyoutBlock::Hero { value, right_meta: Some(meta), .. }
-            if value == "12.4K" && meta == "API v3"
+            if value == "12.4K" && (meta == "Public" || meta == "API v3")
     )));
     assert!(yt_flyout.blocks.iter().any(|b| matches!(
         b,
@@ -1663,10 +1663,10 @@ fn social_flyouts_carry_brand_atmosphere_for_configured_and_unconfigured_states(
         );
     }
 
-    // Instagram public @username is configured without a token: fresh data is active,
-    // a stale/errored snapshot falls back to the quiet sky.
+    // Both YouTube and Instagram public handles are configured without API keys/tokens:
+    // fresh data activates the brand sky, while an errored snapshot falls back to the quiet sky.
     let settings = DockSettings {
-        youtube_channel_id: "@OpenTaskbar".to_owned(),
+        youtube_channel_id: "Elraenn".to_owned(),
         instagram_account_id: "opentaskbar".to_owned(),
         ..DockSettings::default()
     };
@@ -1686,13 +1686,15 @@ fn social_flyouts_carry_brand_atmosphere_for_configured_and_unconfigured_states(
             media_count: 64,
         });
     }
-    let yt_configured =
-        telemetry::social_is_configured(telemetry::SOCIAL_YOUTUBE_ID, &settings.youtube_channel_id);
+    assert!(telemetry::social_is_configured(
+        telemetry::SOCIAL_YOUTUBE_ID,
+        &settings.youtube_channel_id
+    ));
     for dark in [true, false] {
         assert_eq!(
             runtime.social_youtube_flyout(&settings, dark).atmosphere,
             Some(SurfaceAtmosphere::Social(SocialAtmosphereKind::YouTube {
-                active: yt_configured
+                active: true
             }))
         );
         assert_eq!(

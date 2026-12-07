@@ -452,14 +452,14 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
             "SocialYoutubeChannelLabel",
             "WidgetSocialYouTube",
             "",
-            "youtube social channel handle subscribers views videos",
+            "youtube social channel username nick handle public profile url subscribers views videos",
         ),
         (
             "social_youtube",
             "SocialYoutubeApiKeyLabel",
             "WidgetSocialYouTube",
             "",
-            "youtube social api key dpapi token googleapis",
+            "youtube social api key optional dpapi token googleapis",
         ),
         (
             "social_instagram",

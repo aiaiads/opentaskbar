@@ -45,6 +45,29 @@ fn youtube_query_builder_switches_between_for_handle_and_id() {
     );
     assert!(!by_handle.contains("&id="));
 
+    // Bare username/nick (without leading `@`) and full URLs auto-map to `forHandle`.
+    let by_bare_nick =
+        build_youtube_channels_path("Elraenn", "AIzaSyTestKey").expect("bare nick path");
+    assert_eq!(
+        by_bare_nick,
+        "/youtube/v3/channels?part=snippet,statistics&forHandle=Elraenn&key=AIzaSyTestKey"
+    );
+    let by_url = build_youtube_channels_path("https://www.youtube.com/@MrBeast/about", "AIzaKey")
+        .expect("url handle path");
+    assert_eq!(
+        by_url,
+        "/youtube/v3/channels?part=snippet,statistics&forHandle=MrBeast&key=AIzaKey"
+    );
+    let by_channel_url = build_youtube_channels_path(
+        "https://m.youtube.com/channel/UC_x5XG1OV2P6uZZ5FSM9Ttw/videos",
+        "AIzaKey",
+    )
+    .expect("url channel id path");
+    assert_eq!(
+        by_channel_url,
+        "/youtube/v3/channels?part=snippet,statistics&id=UC_x5XG1OV2P6uZZ5FSM9Ttw&key=AIzaKey"
+    );
+
     // Reject blank inputs, bare `@`, and whitespace/control characters.
     assert!(build_youtube_channels_path("", "key").is_none());
     assert!(build_youtube_channels_path("@", "key").is_none());
@@ -580,4 +603,291 @@ fn instagram_public_fetch_falls_back_once_and_returns_rate_limited_on_double_thr
     let configured = resolve_instagram_fetch_mode("@kspinfps", false).is_some();
     assert!(configured);
     assert!(prepare_refresh(&mut slot, "@kspinfps", configured, false, t0).is_some());
+}
+
+#[test]
+fn instagram_handle_normalization_strips_profile_urls_and_rejects_other_hosts() {
+    assert_eq!(
+        normalize_instagram_handle("https://instagram.com/kspinfps"),
+        Some("kspinfps".to_owned())
+    );
+    assert_eq!(
+        normalize_instagram_handle("https://www.instagram.com/KspinFPS/"),
+        Some("kspinfps".to_owned())
+    );
+    assert_eq!(
+        normalize_instagram_handle("http://m.instagram.com/@OpenTaskbar.App_01/"),
+        Some("opentaskbar.app_01".to_owned())
+    );
+    assert_eq!(
+        normalize_instagram_handle("www.instagram.com/kspinfps/"),
+        Some("kspinfps".to_owned())
+    );
+    assert_eq!(
+        normalize_instagram_handle("instagram.com/kspinfps"),
+        Some("kspinfps".to_owned())
+    );
+    // Preserve bare handles starting with `m.` or `www.`.
+    assert_eq!(
+        normalize_instagram_handle("m.creator"),
+        Some("m.creator".to_owned())
+    );
+    // Reject non-Instagram hosts, empty paths, nested paths, and query/fragment injection.
+    assert_eq!(
+        normalize_instagram_handle("https://evil.com/kspinfps"),
+        None
+    );
+    assert_eq!(normalize_instagram_handle("https://instagram.com/"), None);
+    assert_eq!(
+        normalize_instagram_handle("https://instagram.com/kspinfps/reels"),
+        None
+    );
+    assert_eq!(
+        normalize_instagram_handle("https://instagram.com/kspinfps?igsh=123"),
+        None
+    );
+    assert_eq!(
+        normalize_instagram_handle("https://instagram.com/kspinfps#top"),
+        None
+    );
+}
+
+#[test]
+fn youtube_target_normalization_and_mode_selection_support_nicks_handles_ids_and_urls() {
+    // Bare nick / handle / URL variants normalize cleanly to Handle.
+    assert_eq!(
+        normalize_youtube_target("Elraenn"),
+        Some(YouTubeTarget::Handle("Elraenn".to_owned()))
+    );
+    assert_eq!(
+        normalize_youtube_target("  @MrBeast  "),
+        Some(YouTubeTarget::Handle("MrBeast".to_owned()))
+    );
+    assert_eq!(
+        normalize_youtube_target("https://www.youtube.com/@Elraenn"),
+        Some(YouTubeTarget::Handle("Elraenn".to_owned()))
+    );
+    assert_eq!(
+        normalize_youtube_target("https://www.youtube.com/@Elraenn/about/"),
+        Some(YouTubeTarget::Handle("Elraenn".to_owned()))
+    );
+    assert_eq!(
+        normalize_youtube_target("http://m.youtube.com/@Elraenn/videos"),
+        Some(YouTubeTarget::Handle("Elraenn".to_owned()))
+    );
+    assert_eq!(
+        normalize_youtube_target("www.youtube.com/@Elraenn/featured"),
+        Some(YouTubeTarget::Handle("Elraenn".to_owned()))
+    );
+    assert_eq!(
+        normalize_youtube_target("youtube.com/Elraenn/"),
+        Some(YouTubeTarget::Handle("Elraenn".to_owned()))
+    );
+    // Preserve handles that start with `m.` or `www.`.
+    assert_eq!(
+        normalize_youtube_target("m.creator"),
+        Some(YouTubeTarget::Handle("m.creator".to_owned()))
+    );
+    // Channel ID variants (raw 24-char UC... or channel/UC... or full URL).
+    let uc = "UC51-ljNFrvY5ZmV0C_61XcA";
+    assert_eq!(
+        normalize_youtube_target(uc),
+        Some(YouTubeTarget::ChannelId(uc.to_owned()))
+    );
+    assert_eq!(
+        normalize_youtube_target(&format!("channel/{uc}")),
+        Some(YouTubeTarget::ChannelId(uc.to_owned()))
+    );
+    assert_eq!(
+        normalize_youtube_target(&format!("https://www.youtube.com/channel/{uc}/about")),
+        Some(YouTubeTarget::ChannelId(uc.to_owned()))
+    );
+
+    // Reject empty, traversal, query/fragment injection, foreign hosts, and overlong handles.
+    assert_eq!(normalize_youtube_target(""), None);
+    assert_eq!(normalize_youtube_target("   "), None);
+    assert_eq!(normalize_youtube_target("@"), None);
+    assert_eq!(normalize_youtube_target("@@Elraenn"), None);
+    assert_eq!(normalize_youtube_target("a..b"), None);
+    assert_eq!(normalize_youtube_target("bad handle"), None);
+    assert_eq!(normalize_youtube_target("Elraenn\nfoo"), None);
+    assert_eq!(normalize_youtube_target("Elraenn\x00"), None);
+    assert_eq!(normalize_youtube_target("Elraenn?sub=1"), None);
+    assert_eq!(normalize_youtube_target("Elraenn#about"), None);
+    assert_eq!(normalize_youtube_target("https://evil.com/@Elraenn"), None);
+    assert_eq!(normalize_youtube_target("https://www.youtube.com/"), None);
+    assert_eq!(normalize_youtube_target("channel/not_valid_id"), None);
+    assert_eq!(normalize_youtube_target(&"a".repeat(65)), None);
+    assert!(normalize_youtube_target(&"a".repeat(64)).is_some());
+
+    // Dual-mode selection: zero API key -> PublicChannel; with optional API key -> DataApi.
+    assert_eq!(
+        resolve_youtube_fetch_mode("Elraenn", false),
+        Some(YouTubeFetchMode::PublicChannel {
+            path: "/@Elraenn/about".to_owned(),
+            fallback_title: "@Elraenn".to_owned(),
+        })
+    );
+    assert_eq!(
+        resolve_youtube_fetch_mode(uc, false),
+        Some(YouTubeFetchMode::PublicChannel {
+            path: format!("/channel/{uc}/about"),
+            fallback_title: uc.to_owned(),
+        })
+    );
+    assert_eq!(
+        resolve_youtube_fetch_mode("Elraenn", true),
+        Some(YouTubeFetchMode::DataApi {
+            target: "@Elraenn".to_owned(),
+        })
+    );
+    assert_eq!(
+        resolve_youtube_fetch_mode(uc, true),
+        Some(YouTubeFetchMode::DataApi {
+            target: uc.to_owned(),
+        })
+    );
+    assert!(social_is_configured(SOCIAL_YOUTUBE_ID, "Elraenn"));
+    assert!(social_is_configured(SOCIAL_YOUTUBE_ID, "@MrBeast"));
+    assert!(social_is_configured(
+        SOCIAL_YOUTUBE_ID,
+        "https://www.youtube.com/@Elraenn/about"
+    ));
+    assert!(!social_is_configured(SOCIAL_YOUTUBE_ID, ""));
+    assert!(!social_is_configured(SOCIAL_YOUTUBE_ID, "bad handle!"));
+}
+
+#[test]
+fn youtube_public_about_html_parser_extracts_about_view_model_and_ignores_page_decoys() {
+    // Mirrors real YouTube `/@Elraenn/about` HTML where a trailer video's viewCountText and a
+    // featured channel's subscriberCountText/videoCountText appear earlier in ytInitialData.
+    let realistic_html = r#"<!DOCTYPE html><html><head>
+        <meta property="og:title" content="Elraenn">
+    </head><body><script>
+        var ytInitialData = {
+            "renderers": ["channelMetadataRenderer","aboutChannelViewModel"],
+            "trailer": {"viewCountText":{"simpleText":"15,586,146 views"}},
+            "featuredChannel": {
+                "videoCountText":{"runs":[{"text":"209"},{"text":" videos"}]},
+                "subscriberCountText":{"simpleText":"1.03M subscribers"}
+            },
+            "metadata":{"channelMetadataRenderer":{"title":"Elraenn Fallback"}},
+            "onResponseReceivedEndpoints":[{"aboutChannelViewModel":{
+                "description":"Official \"Elraenn\" channel",
+                "subscriberCountText":"3.96M subscribers",
+                "viewCountText":"1,733,220,459 views",
+                "videoCountText":"1,780 videos"
+            }}]
+        };
+    </script></body></html>"#;
+
+    let parsed =
+        parse_youtube_public_about_html(realistic_html, "@Elraenn").expect("realistic /about HTML");
+    assert_eq!(parsed.title, "Elraenn");
+    assert_eq!(parsed.subscriber_count, 3_960_000);
+    assert_eq!(parsed.view_count, 1_733_220_459);
+    assert_eq!(parsed.video_count, 1_780);
+    assert!(!parsed.hidden_subscriber_count);
+
+    // Fallback to `channelMetadataRenderer.title` with JSON escapes (`\"`, `\\`, `\u0026`)
+    // and `simpleText` count objects when `aboutChannelViewModel` and `og:title` are absent.
+    let simple_text_html = r#"<html><body><script>
+        var ytInitialData = {
+            "channelMetadataRenderer":{"title":"Studio \"Alpha\" \u0026 Beta\\Live"},
+            "subscriberCountText":{"simpleText":"529M subscribers"},
+            "viewCountText":{"simpleText":"149,423,311,889 views"},
+            "videoCountText":{"simpleText":"842 videos"}
+        };
+    </script></body></html>"#;
+    let parsed_escaped = parse_youtube_public_about_html(simple_text_html, "@fallback")
+        .expect("simpleText + escaped title");
+    assert_eq!(parsed_escaped.title, r#"Studio "Alpha" & Beta\Live"#);
+    assert_eq!(parsed_escaped.subscriber_count, 529_000_000);
+    assert_eq!(parsed_escaped.view_count, 149_423_311_889);
+    assert_eq!(parsed_escaped.video_count, 842);
+    assert!(!parsed_escaped.hidden_subscriber_count);
+
+    // Hidden subscriber count inside `aboutChannelViewModel` must NOT pick up an earlier
+    // featured channel's subscriberCountText, and falls back to `fallback_title` cleanly.
+    let hidden_subs_html = r#"<html><body><script>
+        var ytInitialData = {
+            "featuredChannel":{"subscriberCountText":{"simpleText":"999K subscribers"}},
+            "aboutChannelViewModel":{
+                "viewCountText":"12,345 views",
+                "videoCountText":"14 videos"
+            }
+        };
+    </script></body></html>"#;
+    let parsed_hidden =
+        parse_youtube_public_about_html(hidden_subs_html, "@PrivateCreator").expect("hidden subs");
+    assert_eq!(parsed_hidden.title, "@PrivateCreator");
+    assert!(parsed_hidden.hidden_subscriber_count);
+    assert_eq!(parsed_hidden.subscriber_count, 0);
+    assert_eq!(parsed_hidden.view_count, 12_345);
+    assert_eq!(parsed_hidden.video_count, 14);
+
+    // Consent wall or non-channel HTML without any stats returns InvalidResponse.
+    let consent_wall = r#"<!DOCTYPE html><html><head><meta property="og:title" content="YouTube"></head><body>Before you continue to YouTube</body></html>"#;
+    assert_eq!(
+        parse_youtube_public_about_html(consent_wall, "@Elraenn"),
+        Err(SocialError::InvalidResponse)
+    );
+}
+
+#[test]
+fn youtube_public_fetch_classifies_statuses_without_auth_errors_and_passes_refresh_guard() {
+    let ok = fetch_youtube_public_stats_with("Elraenn", |path| {
+        assert_eq!(path, "/@Elraenn/about");
+        Some((
+            200,
+            r#"<meta property="og:title" content="Elraenn"><script>{"aboutChannelViewModel":{"subscriberCountText":"3.96M subscribers","viewCountText":"1,733,220,459 views","videoCountText":"1,780 videos"}}</script>"#.to_owned(),
+            None,
+        ))
+    })
+    .expect("public youtube ok");
+    assert_eq!(ok.title, "Elraenn");
+    assert_eq!(ok.subscriber_count, 3_960_000);
+
+    assert_eq!(
+        fetch_youtube_public_stats_with("missing_channel", |_| Some((404, String::new(), None))),
+        Err(SocialError::NotFound)
+    );
+    assert_eq!(
+        fetch_youtube_public_stats_with("Elraenn", |_| Some((429, String::new(), Some(240)))),
+        Err(SocialError::RateLimited {
+            retry_after_secs: Some(240)
+        })
+    );
+    // 401/403 on unauthenticated public lookup must map to RateLimited, never Unauthorized.
+    assert_eq!(
+        fetch_youtube_public_stats_with("Elraenn", |_| Some((403, String::new(), Some(120)))),
+        Err(SocialError::RateLimited {
+            retry_after_secs: Some(120)
+        })
+    );
+    assert_eq!(
+        fetch_youtube_public_stats_with("Elraenn", |_| Some((401, String::new(), None))),
+        Err(SocialError::RateLimited {
+            retry_after_secs: None
+        })
+    );
+    assert_eq!(
+        fetch_youtube_public_stats_with("Elraenn", |_| Some((503, String::new(), None))),
+        Err(SocialError::Network)
+    );
+    assert_eq!(
+        fetch_youtube_public_stats_with("Elraenn", |_| None),
+        Err(SocialError::Network)
+    );
+    assert_eq!(
+        fetch_youtube_public_stats_with("bad handle!", |_| None),
+        Err(SocialError::NotConfigured)
+    );
+
+    // Bare nick without API key immediately passes refresh guard.
+    let mut slot = SocialWidgetSnapshot::<YouTubeStats>::default();
+    let t0 = Instant::now();
+    let configured = is_youtube_configured("Elraenn");
+    assert!(configured);
+    assert!(prepare_refresh(&mut slot, "Elraenn", configured, false, t0).is_some());
 }

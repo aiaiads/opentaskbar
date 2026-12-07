@@ -232,11 +232,16 @@ impl SettingsView {
                 let has_key = widgets::telemetry::has_dpapi_secret(
                     widgets::telemetry::SOCIAL_YOUTUBE_SECRET_KEY,
                 );
-                Some(if !channel.is_empty() && has_key {
-                    channel.to_owned()
-                } else {
-                    loc::t("SocialStatusConfigure")
-                })
+                Some(
+                    match widgets::telemetry::resolve_youtube_fetch_mode(channel, has_key) {
+                        Some(widgets::telemetry::YouTubeFetchMode::DataApi { target }) => target,
+                        Some(widgets::telemetry::YouTubeFetchMode::PublicChannel {
+                            fallback_title,
+                            ..
+                        }) => fallback_title,
+                        None => loc::t("SocialStatusConfigure"),
+                    },
+                )
             }
             "social_instagram" => {
                 let account = self.settings.instagram_account_id.trim();
