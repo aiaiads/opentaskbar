@@ -235,22 +235,32 @@ fn refresh_gate_enforces_ten_minute_poll_backoff_and_config_requirement() {
         )
         .is_none()
     );
-    // Manual force refresh bypasses poll cadence and backoff.
+    // Manual force refresh respects active 429 Retry-After backoff, then succeeds once expired.
+    assert!(
+        prepare_refresh(
+            &mut slot,
+            "@demo",
+            true,
+            true,
+            t0 + SOCIAL_POLL_INTERVAL + Duration::from_secs(10),
+        )
+        .is_none()
+    );
     let gen3 = prepare_refresh(
         &mut slot,
         "@demo",
         true,
         true,
-        t0 + SOCIAL_POLL_INTERVAL + Duration::from_secs(10),
+        t0 + SOCIAL_POLL_INTERVAL + Duration::from_secs(121),
     )
-    .expect("forced refresh");
+    .expect("forced refresh after backoff");
 
     // 401 clears stale data so invalid credentials surface cleanly.
     apply_refresh_result(
         &mut slot,
         gen3,
         Err(SocialError::Unauthorized),
-        t0 + SOCIAL_POLL_INTERVAL + Duration::from_secs(15),
+        t0 + SOCIAL_POLL_INTERVAL + Duration::from_secs(125),
     );
     assert!(slot.data.is_none());
     assert_eq!(slot.error, Some(SocialError::Unauthorized));
