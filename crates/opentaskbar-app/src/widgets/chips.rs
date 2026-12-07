@@ -1836,6 +1836,7 @@ impl WidgetRuntime {
             | "screenshot"
             | "uptime"
             | "colorpicker"
+            | "calendar"
             | sticky_notes::WIDGET_ID => DirectClickOutcome::OpenFlyout,
             _ => DirectClickOutcome::Handled,
         }
@@ -2021,6 +2022,10 @@ impl WidgetRuntime {
                 let shared = std::sync::Arc::clone(&*self.colorpicker);
                 let _: bool = colorpicker::start_interactive_pick(shared);
                 self.tooltip_text = None;
+                true
+            }
+            "calendar" => {
+                super::calendar::force_refresh(settings);
                 true
             }
             _ => false,

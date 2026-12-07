@@ -784,6 +784,7 @@ pub(super) fn island(settings: &DockSettings) -> IslandDetailSpec {
             rows,
             actions,
             has_full_flyout: true,
+            stats: None,
         };
     }
 
@@ -799,5 +800,6 @@ pub(super) fn island(settings: &DockSettings) -> IslandDetailSpec {
         )],
         actions: Vec::new(),
         has_full_flyout: true,
+        stats: None,
     }
 }
