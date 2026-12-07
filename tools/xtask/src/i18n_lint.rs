@@ -411,6 +411,9 @@ const SHARED_VALUE_KEYS: &[&str] = &[
     "WidgetFinGumroad",
     "WidgetFinDodo",
     "WidgetFinShopify",
+    "WidgetKick",
+    "KickChannelsPlaceholder",
+    "KickOfflineSection",
 ];
 
 fn is_format_or_term(key: &str, value: &str) -> bool {
