@@ -616,13 +616,6 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
             "uptime site monitor http https latency availability endpoints down",
         ),
         (
-            "colorpicker",
-            "EyedropperPick",
-            "WidgetColorPicker",
-            "",
-            "eyedropper color picker hex rgb hsl swatch pixel sample",
-        ),
-        (
             "stats",
             "Memory",
             "StatsSettingsHeading",

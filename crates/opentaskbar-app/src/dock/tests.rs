@@ -24,8 +24,9 @@ fn hover_flyout_gate_accepts_legacy_casing_and_custom_ids() {
     // but must not auto-open on dock hover.
     assert!(widget_has_flyout_ci("AiUsageClaude"));
     assert!(!widget_has_hover_flyout_ci("AiUsageClaude"));
-    assert!(!widget_has_flyout_ci("screenshot"));
-    assert!(!widget_has_hover_flyout_ci("screenshot"));
+    assert!(widget_has_flyout_ci("screenshot"));
+    assert!(!widget_has_flyout_ci("battery"));
+    assert!(!widget_has_hover_flyout_ci("battery"));
     assert!(!widget_has_flyout_ci("no_such_widget"));
     assert!(!widget_has_hover_flyout_ci("no_such_widget"));
 }
@@ -328,6 +329,7 @@ fn every_shell_flyout_open_path_posts_the_anchor_request() {
         include_str!("run.rs"),
         include_str!("dcomp.rs"),
         include_str!("dcomp/chips/builtin_motif.rs"),
+        include_str!("dcomp/chips/caffeine.rs"),
         include_str!("dcomp/chips/geometry.rs"),
         include_str!("dcomp/chips/helpers.rs"),
         include_str!("dcomp/chips/paint.rs"),
@@ -1053,6 +1055,7 @@ fn wm_close_path_restores_taskbar_and_quits() {
         include_str!("run.rs"),
         include_str!("dcomp.rs"),
         include_str!("dcomp/chips/builtin_motif.rs"),
+        include_str!("dcomp/chips/caffeine.rs"),
         include_str!("dcomp/chips/geometry.rs"),
         include_str!("dcomp/chips/helpers.rs"),
         include_str!("dcomp/chips/paint.rs"),
@@ -1156,6 +1159,7 @@ fn dock_hotkey_starts_keyboard_navigation_not_focus_mode_toggle() {
         include_str!("run.rs"),
         include_str!("dcomp.rs"),
         include_str!("dcomp/chips/builtin_motif.rs"),
+        include_str!("dcomp/chips/caffeine.rs"),
         include_str!("dcomp/chips/geometry.rs"),
         include_str!("dcomp/chips/helpers.rs"),
         include_str!("dcomp/chips/paint.rs"),
@@ -1222,6 +1226,7 @@ fn gesture_timers_and_input_guards_are_wired_to_their_policies() {
         include_str!("run.rs"),
         include_str!("dcomp.rs"),
         include_str!("dcomp/chips/builtin_motif.rs"),
+        include_str!("dcomp/chips/caffeine.rs"),
         include_str!("dcomp/chips/geometry.rs"),
         include_str!("dcomp/chips/helpers.rs"),
         include_str!("dcomp/chips/paint.rs"),
@@ -1297,6 +1302,7 @@ fn secondary_docks_use_profile_shelf_and_fullscreen_guard() {
         include_str!("run.rs"),
         include_str!("dcomp.rs"),
         include_str!("dcomp/chips/builtin_motif.rs"),
+        include_str!("dcomp/chips/caffeine.rs"),
         include_str!("dcomp/chips/geometry.rs"),
         include_str!("dcomp/chips/helpers.rs"),
         include_str!("dcomp/chips/paint.rs"),
@@ -1377,6 +1383,7 @@ fn mirror_dock_registers_and_releases_its_own_appbar() {
         include_str!("run.rs"),
         include_str!("dcomp.rs"),
         include_str!("dcomp/chips/builtin_motif.rs"),
+        include_str!("dcomp/chips/caffeine.rs"),
         include_str!("dcomp/chips/geometry.rs"),
         include_str!("dcomp/chips/helpers.rs"),
         include_str!("dcomp/chips/paint.rs"),
@@ -1448,6 +1455,7 @@ fn window_picker_is_wired_to_app_click_group_row_and_secondary_slot() {
         include_str!("run.rs"),
         include_str!("dcomp.rs"),
         include_str!("dcomp/chips/builtin_motif.rs"),
+        include_str!("dcomp/chips/caffeine.rs"),
         include_str!("dcomp/chips/geometry.rs"),
         include_str!("dcomp/chips/helpers.rs"),
         include_str!("dcomp/chips/paint.rs"),
@@ -1522,6 +1530,7 @@ fn native_app_menu_wrappers_are_wired_into_the_context_menu() {
         include_str!("run.rs"),
         include_str!("dcomp.rs"),
         include_str!("dcomp/chips/builtin_motif.rs"),
+        include_str!("dcomp/chips/caffeine.rs"),
         include_str!("dcomp/chips/geometry.rs"),
         include_str!("dcomp/chips/helpers.rs"),
         include_str!("dcomp/chips/paint.rs"),
@@ -1680,6 +1689,7 @@ fn session_unlock_releases_physical_modifiers() {
         include_str!("run.rs"),
         include_str!("dcomp.rs"),
         include_str!("dcomp/chips/builtin_motif.rs"),
+        include_str!("dcomp/chips/caffeine.rs"),
         include_str!("dcomp/chips/geometry.rs"),
         include_str!("dcomp/chips/helpers.rs"),
         include_str!("dcomp/chips/paint.rs"),
@@ -1998,6 +2008,7 @@ fn dock_production_sources() -> String {
         include_str!("run.rs"),
         include_str!("dcomp.rs"),
         include_str!("dcomp/chips/builtin_motif.rs"),
+        include_str!("dcomp/chips/caffeine.rs"),
         include_str!("dcomp/chips/geometry.rs"),
         include_str!("dcomp/chips/helpers.rs"),
         include_str!("dcomp/chips/paint.rs"),

@@ -568,7 +568,7 @@ pub fn is_retired_ai_provider_widget(id: &str) -> bool {
 }
 
 /// All `DockWidgetService` IDs, including the hidden legacy aliases `Date` and `ShowDesktop`.
-pub const SUPPORTED_WIDGET_IDS: [&str; 65] = [
+pub const SUPPORTED_WIDGET_IDS: [&str; 67] = [
     "Clock",
     "WorldClock",
     "Prayer",
@@ -621,6 +621,8 @@ pub const SUPPORTED_WIDGET_IDS: [&str; 65] = [
     "Email",
     "Calendar",
     "Kick",
+    "Uptime",
+    "ColorPicker",
     "DevResend",
     "DevLinear",
     "DevSupabase",
@@ -644,8 +646,8 @@ pub const CATALOG_WIDGET_COUNT: usize = SUPPORTED_WIDGET_IDS.len() - 2;
 /// Safety caps for persisted Dynamic Island maps. They bound memory/disk usage and are
 /// intentionally larger than the catalog count: `custom:` IDs and the hidden legacy widgets are
 /// valid placements/order entries as well.
-pub const MAX_ISLAND_PLACEMENTS: usize = 64;
-pub const MAX_ISLAND_ORDER_IDS: usize = 64;
+pub const MAX_ISLAND_PLACEMENTS: usize = 128;
+pub const MAX_ISLAND_ORDER_IDS: usize = 128;
 pub const MAX_ISLAND_MONITOR_ORDERS: usize = 32;
 
 pub const RETIRED_WIDGET_IDS: [&str; 9] = [
