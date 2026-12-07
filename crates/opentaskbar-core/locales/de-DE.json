@@ -967,7 +967,19 @@
     "WorldClockYesterday": "Gestern",
     "WorldClockWatchlist": "Verfolgte Städte",
     "WorldClockWatchlistDesc": "Wählen Sie die Städte für das Weltuhr-Flyout und den Dock-Wechsel aus",
-    "WorldClockResetDefaults": "Standard wiederherstellen"
+    "WorldClockResetDefaults": "Standard wiederherstellen",
+    "ReminderToast": "Erinnerung: {0}",
+    "ReminderMissedToast": "Verpasste Erinnerung ({0}): {1}",
+    "ReminderDayHeading": "Erinnerungen – {0}",
+    "ReminderCreate": "Erinnerung erstellen",
+    "ReminderText": "Worum geht es?",
+    "ReminderTime": "Uhrzeit",
+    "ReminderSave": "Speichern",
+    "ReminderDelete": "Löschen",
+    "ReminderTextEmpty": "Geben Sie ein, worum es bei der Erinnerung geht.",
+    "ReminderInThePast": "Diese Uhrzeit ist bereits vorbei.",
+    "ReminderSaveFailed": "Die Erinnerungen konnten nicht gespeichert werden.",
+    "ReminderTimeInvalid": "Geben Sie eine gültige Uhrzeit ein, z. B. 09:30 oder 2:15 PM."
   },
   "widgets": {
     "AiUsageCompact": "Kompakte KI-Nutzung",

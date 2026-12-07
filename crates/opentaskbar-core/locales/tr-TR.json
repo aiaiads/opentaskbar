@@ -967,7 +967,19 @@
     "WorldClockYesterday": "Dün",
     "WorldClockWatchlist": "Takip Edilen Şehirler",
     "WorldClockWatchlistDesc": "Dünya Saatleri açılır penceresinde ve dock döngüsünde görünecek şehirleri seçin",
-    "WorldClockResetDefaults": "Varsayılanlara Sıfırla"
+    "WorldClockResetDefaults": "Varsayılanlara Sıfırla",
+    "ReminderToast": "Hatırlatıcı: {0}",
+    "ReminderMissedToast": "Kaçırılan hatırlatıcı ({0}): {1}",
+    "ReminderDayHeading": "Hatırlatıcılar — {0}",
+    "ReminderCreate": "Hatırlatıcı oluştur",
+    "ReminderText": "Ne hakkında?",
+    "ReminderTime": "Saat",
+    "ReminderSave": "Kaydet",
+    "ReminderDelete": "Sil",
+    "ReminderTextEmpty": "Hatırlatıcının ne hakkında olduğunu yazın.",
+    "ReminderInThePast": "Bu saat çoktan geçti.",
+    "ReminderSaveFailed": "Hatırlatıcılar kaydedilemedi.",
+    "ReminderTimeInvalid": "Geçerli bir saat girin, örneğin 09:30 veya 2:15 PM."
   },
   "widgets": {
     "AiUsageCompact": "Kompakt yapay zekâ kullanımı",

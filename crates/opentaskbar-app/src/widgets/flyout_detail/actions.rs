@@ -1577,14 +1577,16 @@ impl WidgetRuntime {
                 let info = telemetry::local_clock_info();
                 let (mut shown_y, mut shown_m) = (info.year, info.month);
                 let mut selected: Option<(i32, u32, u32)> = None;
-                let init = Self::build_calendar_spec(shown_y, shown_m, selected);
-                show_live!("clock", init, |ev| match ev {
-                    LiveEvent::Click(11) => {
-                        pins::launch("ms-settings:dateandtime".to_owned());
-                        LiveOutcome::Close
-                    }
-                    LiveEvent::Click(btn @ (1..=5 | 10 | 100..=141)) => {
-                        match btn {
+                let mut panel = reminders::ReminderPanel::default();
+                let init =
+                    self.calendar_spec(shown_y, shown_m, selected, &panel, settings, is_dark);
+                show_live!("clock", init, |ev| {
+                    match ev {
+                        LiveEvent::Click(11) => {
+                            pins::launch("ms-settings:dateandtime".to_owned());
+                            return LiveOutcome::Close;
+                        }
+                        LiveEvent::Click(btn @ (1..=5 | 10 | 100..=141)) => match btn {
                             1 => shown_y = (shown_y - 1).max(1970),
                             2 if shown_m == 1 => {
                                 shown_m = 12;
@@ -1596,6 +1598,7 @@ impl WidgetRuntime {
                                 shown_y = now.year;
                                 shown_m = now.month;
                                 selected = Some((now.year, now.month, now.day));
+                                panel.reset();
                             }
                             4 if shown_m == 12 => {
                                 shown_m = 1;
@@ -1613,18 +1616,28 @@ impl WidgetRuntime {
                                 selected = Some(picked);
                                 shown_y = picked.0;
                                 shown_m = picked.1;
+                                panel.reset();
+                            }
+                        },
+                        LiveEvent::Click(id) if reminders::owns(id) => {
+                            if let Some(day) = selected {
+                                let (now, _) = reminders::LocalMoment::now();
+                                panel.click(id, day, &mut self.reminders, now);
                             }
                         }
-                        LiveOutcome::Update(Self::build_calendar_spec(shown_y, shown_m, selected))
+                        LiveEvent::TextCommit { id, text } => panel.commit(id, &text),
+                        // Live tick: the header clock moves and a reminder may come due.
+                        // The dock's own seconds timer waits while this flyout runs, so
+                        // the dock clock is repainted from here.
+                        _ => {
+                            self.tick_timers(settings);
+                            self.show_due_reminders(settings);
+                            refresh_chip(&self.chip_spec("clock", settings, is_dark));
+                        }
                     }
-                    // Live tick: keep the clock/time header current. The dock's own
-                    // seconds timer waits while this flyout runs, so the dock clock is
-                    // repainted from here.
-                    _ => {
-                        let spec = self.live_spec("clock", settings, is_dark);
-                        refresh_chip(&self.chip_spec("clock", settings, is_dark));
-                        LiveOutcome::Update(spec)
-                    }
+                    LiveOutcome::Update(
+                        self.calendar_spec(shown_y, shown_m, selected, &panel, settings, is_dark),
+                    )
                 });
             }
             // Multi-monitor Brightness flyout (Monitorian-style per-monitor sliders + Unison toggle)

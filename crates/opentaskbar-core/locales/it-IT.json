@@ -967,7 +967,19 @@
     "WorldClockYesterday": "Ieri",
     "WorldClockWatchlist": "Città monitorate",
     "WorldClockWatchlistDesc": "Seleziona le città mostrate nel pannello Orologio mondiale e nel ciclo del dock",
-    "WorldClockResetDefaults": "Ripristina predefiniti"
+    "WorldClockResetDefaults": "Ripristina predefiniti",
+    "ReminderToast": "Promemoria: {0}",
+    "ReminderMissedToast": "Promemoria perso ({0}): {1}",
+    "ReminderDayHeading": "Promemoria — {0}",
+    "ReminderCreate": "Crea promemoria",
+    "ReminderText": "Di cosa si tratta?",
+    "ReminderTime": "Ora",
+    "ReminderSave": "Salva",
+    "ReminderDelete": "Elimina",
+    "ReminderTextEmpty": "Scrivi di cosa tratta il promemoria.",
+    "ReminderInThePast": "Quell’ora è già passata.",
+    "ReminderSaveFailed": "Impossibile salvare i promemoria.",
+    "ReminderTimeInvalid": "Inserisci un'ora valida, ad esempio 09:30 o 2:15 PM."
   },
   "widgets": {
     "AiUsageCompact": "Utilizzo IA compatto",

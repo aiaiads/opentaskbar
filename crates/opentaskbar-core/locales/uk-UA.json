@@ -967,7 +967,19 @@
     "WorldClockYesterday": "Учора",
     "WorldClockWatchlist": "Відстежувані міста",
     "WorldClockWatchlistDesc": "Оберіть міста для панелі світового часу та перемикання на доці",
-    "WorldClockResetDefaults": "Скинути типові"
+    "WorldClockResetDefaults": "Скинути типові",
+    "ReminderToast": "Нагадування: {0}",
+    "ReminderMissedToast": "Пропущене нагадування ({0}): {1}",
+    "ReminderDayHeading": "Нагадування — {0}",
+    "ReminderCreate": "Створити нагадування",
+    "ReminderText": "Про що нагадати?",
+    "ReminderTime": "Час",
+    "ReminderSave": "Зберегти",
+    "ReminderDelete": "Видалити",
+    "ReminderTextEmpty": "Введіть, про що нагадати.",
+    "ReminderInThePast": "Цей час уже минув.",
+    "ReminderSaveFailed": "Не вдалося зберегти нагадування.",
+    "ReminderTimeInvalid": "Введіть коректний час, наприклад 09:30 або 2:15 PM."
   },
   "widgets": {
     "AiUsageCompact": "Компактне використання ШІ",

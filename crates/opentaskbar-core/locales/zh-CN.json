@@ -967,7 +967,19 @@
     "WorldClockYesterday": "昨天",
     "WorldClockWatchlist": "关注城市",
     "WorldClockWatchlistDesc": "选择在世界时钟浮窗和停靠栏切换中显示的城市",
-    "WorldClockResetDefaults": "恢复默认"
+    "WorldClockResetDefaults": "恢复默认",
+    "ReminderToast": "提醒：{0}",
+    "ReminderMissedToast": "错过的提醒（{0}）：{1}",
+    "ReminderDayHeading": "提醒 — {0}",
+    "ReminderCreate": "创建提醒",
+    "ReminderText": "提醒内容",
+    "ReminderTime": "时间",
+    "ReminderSave": "保存",
+    "ReminderDelete": "删除",
+    "ReminderTextEmpty": "请输入提醒内容。",
+    "ReminderInThePast": "该时间已经过去。",
+    "ReminderSaveFailed": "无法保存提醒。",
+    "ReminderTimeInvalid": "请输入有效的时间，例如 09:30 或 2:15 PM。"
   },
   "widgets": {
     "AiUsageCompact": "紧凑显示 AI 用量",

@@ -967,7 +967,19 @@
     "WorldClockYesterday": "어제",
     "WorldClockWatchlist": "추적할 도시",
     "WorldClockWatchlistDesc": "세계 시계 플라이아웃과 독 순환에 표시할 도시를 선택합니다",
-    "WorldClockResetDefaults": "기본값 복원"
+    "WorldClockResetDefaults": "기본값 복원",
+    "ReminderToast": "미리 알림: {0}",
+    "ReminderMissedToast": "놓친 미리 알림 ({0}): {1}",
+    "ReminderDayHeading": "미리 알림 — {0}",
+    "ReminderCreate": "미리 알림 만들기",
+    "ReminderText": "내용",
+    "ReminderTime": "시간",
+    "ReminderSave": "저장",
+    "ReminderDelete": "삭제",
+    "ReminderTextEmpty": "미리 알림 내용을 입력하세요.",
+    "ReminderInThePast": "이미 지난 시간입니다.",
+    "ReminderSaveFailed": "미리 알림을 저장하지 못했습니다.",
+    "ReminderTimeInvalid": "유효한 시간을 입력하세요(예: 09:30 또는 2:15 PM)."
   },
   "widgets": {
     "AiUsageCompact": "AI 사용량 간단히 보기",
