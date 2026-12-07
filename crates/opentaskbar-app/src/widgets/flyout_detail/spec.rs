@@ -2,7 +2,7 @@
 #![allow(clippy::map_unwrap_or)]
 use crate::dock::dynamic_island::{
     AnalyticsAtmosphereKind, AudioMood, BluetoothMood, BrightnessMood, CountdownMood, DayArcPhase,
-    NetworkMood, SkyTime, SurfaceAtmosphere, ThermalLoad, TimerMood,
+    NetworkMood, SkyTime, SurfaceAtmosphere, TimerMood,
 };
 use crate::widgets::telemetry::TrafficWindow;
 use crate::widgets::*;
@@ -1478,11 +1478,7 @@ impl WidgetRuntime {
             (3, loc::t("AiUsageRefresh"), false),
         ]));
         FlyoutSpec {
-            atmosphere: Some(SurfaceAtmosphere::Thermal(ThermalLoad::from_metrics(
-                self.cpu_pct,
-                self.gpu_pct,
-                self.gpu_temp_c,
-            ))),
+            atmosphere: None,
             title: loc::t("WidgetSystemStats"),
             subtitle: None,
             width_dips: 420.0,
