@@ -69,6 +69,7 @@ fn vertical_widget_summary(
     let pal = design::palette(is_dark);
     let default_icon = match id {
         "clock" => WidgetIcon::Glyph(0xE823),
+        "worldclock" => WidgetIcon::Glyph(0xE774),
         "weather" => WidgetIcon::Glyph(0xE753),
         "currency" => WidgetIcon::Glyph(0xE8D4),
         "crypto" => WidgetIcon::Glyph(0xE945),
@@ -85,6 +86,7 @@ fn vertical_widget_summary(
         "storage" => WidgetIcon::Glyph(0xE7B8),
         "media" => WidgetIcon::Glyph(0xE768),
         "audio" => WidgetIcon::Glyph(0xE767),
+        "brightness" => WidgetIcon::Glyph(0xE706),
         "quicksettings" => WidgetIcon::Glyph(0xE713),
         "quicknotes" => WidgetIcon::Glyph(0xE70B),
         "todo" => WidgetIcon::Glyph(0xE8FB),
@@ -96,6 +98,10 @@ fn vertical_widget_summary(
         "screenshot" => WidgetIcon::Glyph(0xE7C3),
         "groups" => WidgetIcon::Glyph(0xF0E2),
         "keyboard" => WidgetIcon::Glyph(0xE765),
+        "dev_plausible" => WidgetIcon::Glyph(0xE9D2),
+        "dev_datafast" => WidgetIcon::Glyph(0xE9F9),
+        "dev_dub" => WidgetIcon::Glyph(0xE71B),
+        "social_youtube" => WidgetIcon::Glyph(0xE714),
         _ => WidgetIcon::Glyph(0xE8A5),
     };
     let (icon, mut color) = match spec {
@@ -304,7 +310,9 @@ fn vertical_widget_summary(
             label, value_text, ..
         } => (value_text.clone(), label.clone(), None),
         WidgetChipSpec::Brightness { percent, .. } => {
-            let text = percent.map_or_else(unavailable, |p| format!("{p}%"));
+            let text = percent.map_or_else(unavailable, |p| {
+                crate::widgets::format_percent(u32::from(p))
+            });
             let ratio = percent.map(|p| f32::from(p) / 100.0);
             (text, loc::t("WidgetBrightness"), ratio)
         }

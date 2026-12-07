@@ -183,7 +183,7 @@ pub fn request_with_meta<F: FnMut(&[u8]) -> bool>(
                     Some(retry)
                 } else {
                     let mut text = [0u16; 32];
-                    let mut text_sz = text.len() as u32;
+                    let mut text_sz = std::mem::size_of_val(&text) as u32;
                     (WinHttpQueryHeaders(
                         request,
                         WINHTTP_QUERY_RETRY_AFTER,
@@ -193,7 +193,7 @@ pub fn request_with_meta<F: FnMut(&[u8]) -> bool>(
                         std::ptr::null_mut(),
                     ) != 0)
                         .then(|| {
-                            let len = (text_sz as usize).min(text.len());
+                            let len = ((text_sz as usize) / size_of::<u16>()).min(text.len());
                             String::from_utf16_lossy(&text[..len])
                         })
                         .and_then(|value| parse_retry_after(&value))

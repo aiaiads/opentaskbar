@@ -32,6 +32,7 @@ const CF_DIBV5: u32 = 17;
 struct ProtectedClipboardFormats {
     exclude_monitor_processing: u32,
     include_in_history: u32,
+    viewer_ignore: u32,
 }
 
 static PROTECTED_FORMATS: OnceLock<Option<ProtectedClipboardFormats>> = OnceLock::new();
@@ -247,7 +248,10 @@ fn capture_clipboard(
     let _guard = ClipboardGuard;
     let formats = (*PROTECTED_FORMATS.get_or_init(register_protected_formats))?;
     // SAFETY: the clipboard is open and these IDs were registered by this process.
-    if unsafe { IsClipboardFormatAvailable(formats.exclude_monitor_processing) } != 0 {
+    if unsafe { IsClipboardFormatAvailable(formats.exclude_monitor_processing) } != 0
+        || (formats.viewer_ignore != 0
+            && unsafe { IsClipboardFormatAvailable(formats.viewer_ignore) } != 0)
+    {
         return None;
     }
     // SAFETY: this registered marker is a clipboard-owned HGLOBAL DWORD.
@@ -287,10 +291,12 @@ fn register_protected_formats() -> Option<ProtectedClipboardFormats> {
     let exclude_monitor_processing =
         register_format("ExcludeClipboardContentFromMonitorProcessing");
     let include_in_history = register_format("CanIncludeInClipboardHistory");
+    let viewer_ignore = register_format("Clipboard Viewer Ignore");
     (exclude_monitor_processing != 0 && include_in_history != 0).then_some(
         ProtectedClipboardFormats {
             exclude_monitor_processing,
             include_in_history,
+            viewer_ignore,
         },
     )
 }

@@ -1104,7 +1104,7 @@
     "BrightnessDdcUnavailable": "DDC/CI nicht verfügbar",
     "BrightnessDetecting": "Displays werden erkannt…",
     "BrightnessNoMonitors": "Keine steuerbaren Displays gefunden.",
-    "BrightnessDisplayCount": "{0} Displays",
+    "BrightnessDisplayCount": "{0} Bildschirme",
     "BrightnessShowPercent": "Prozentsatz anzeigen",
     "BrightnessShowPercentDescription": "Zeigt den Helligkeitsprozentwert neben dem Sonnensymbol im Dock an.",
     "BrightnessUnison": "Alle Displays koppeln",

@@ -59,6 +59,9 @@ fn preview_width_for_spec(
                     0.0
                 };
         }
+        WidgetChipSpec::WorldClock { .. }
+        | WidgetChipSpec::Analytics { .. }
+        | WidgetChipSpec::Social { .. } => default_width,
         _ => return default_width,
     };
     let semantic_compact = match spec {
@@ -1967,17 +1970,32 @@ impl SettingsView {
                 label,
                 value_text,
                 ..
-            } => chip(
-                hrow(7.0)
-                    .child(ai_brand_badge(widget_id, brand_color, is_dark))
-                    .child(vdiv())
-                    .child(vcol(0.0).child(txt(9.0, sub, label)).child(txt_w(
-                        11.0,
-                        gpui::FontWeight::SEMIBOLD,
-                        fg,
-                        value_text,
-                    ))),
-            ),
+            } => {
+                let compact_social = chip_width < 96.0 || label.is_empty();
+                chip(
+                    hrow(7.0)
+                        .w_full()
+                        .min_w_0()
+                        .child(ai_brand_badge(widget_id, brand_color, is_dark))
+                        .when(!compact_social, |row| row.child(vdiv()))
+                        .child(if compact_social {
+                            txt_w(11.5, gpui::FontWeight::SEMIBOLD, fg, value_text)
+                                .whitespace_nowrap()
+                                .into_any_element()
+                        } else {
+                            vcol(0.0)
+                                .flex_1()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .child(txt(9.0, sub, label).whitespace_nowrap())
+                                .child(
+                                    txt_w(11.0, gpui::FontWeight::SEMIBOLD, fg, value_text)
+                                        .whitespace_nowrap(),
+                                )
+                                .into_any_element()
+                        }),
+                )
+            }
             WidgetChipSpec::Simple {
                 icon,
                 icon_color,
