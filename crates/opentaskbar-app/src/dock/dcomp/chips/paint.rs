@@ -3734,7 +3734,9 @@ pub(crate) unsafe fn draw_atmosphere_motif(
 ) -> Result<()> {
     // SAFETY: forwards to draw_atmosphere_motif_with_progress with the caller's live target.
     unsafe {
-        draw_atmosphere_motif_with_progress(factory, dc, cx, cy, scene, pal, is_dark, halo_alpha, 0.0)
+        draw_atmosphere_motif_with_progress(
+            factory, dc, cx, cy, scene, pal, is_dark, halo_alpha, 0.0,
+        )
     }
 }
 

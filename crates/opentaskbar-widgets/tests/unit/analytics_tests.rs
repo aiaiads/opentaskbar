@@ -217,7 +217,7 @@ fn http_classification_handles_401_403_429_and_retry_after_bounds() {
         analytics_retry_delay(AnalyticsError::RateLimited {
             retry_after_secs: 180
         }),
-        Duration::from_secs(180)
+        Duration::from_mins(3)
     );
     assert_eq!(
         AnalyticsError::Unauthorized.status_key(),

@@ -1484,10 +1484,15 @@ impl WidgetRuntime {
                     .map(|g| g.youtube.clone())
                     .unwrap_or_default();
                 if let Some(stats) = snap.data {
+                    let count = if stats.hidden_subscriber_count {
+                        "—".to_owned()
+                    } else {
+                        telemetry::format_social_compact_count(stats.subscriber_count)
+                    };
                     format!(
                         "{} · {} {}",
                         stats.title,
-                        telemetry::format_social_compact_count(stats.subscriber_count),
+                        count,
                         loc::t("SocialSubscribers")
                     )
                 } else if let Some(err) = snap.error {

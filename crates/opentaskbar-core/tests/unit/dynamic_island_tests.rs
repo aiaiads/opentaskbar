@@ -263,7 +263,10 @@ fn canonical_widget_matching_covers_new_catalog_aliases() {
     assert_eq!(ordered, vec!["keyboard", "social_youtube", "stats"]);
 
     let moved = move_widget(&available, "KeyboardLayout", -1);
-    assert_eq!(moved, vec!["KeyboardLayout", "SystemStats", "SocialYouTube"]);
+    assert_eq!(
+        moved,
+        vec!["KeyboardLayout", "SystemStats", "SocialYouTube"]
+    );
 }
 
 #[test]

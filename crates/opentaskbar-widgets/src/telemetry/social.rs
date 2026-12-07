@@ -22,7 +22,7 @@ pub const SOCIAL_YOUTUBE_SECRET_KEY: &str = "social_youtube_api_key";
 pub const YOUTUBE_API_HOST: &str = "www.googleapis.com";
 
 /// Default automatic polling cadence for social widgets (10 minutes).
-pub const SOCIAL_POLL_INTERVAL: Duration = Duration::from_secs(600);
+pub const SOCIAL_POLL_INTERVAL: Duration = Duration::from_mins(10);
 /// Default backoff when an API returns HTTP 429 without a `Retry-After` header.
 pub const SOCIAL_RATE_LIMIT_DEFAULT_SECS: u64 = 600;
 /// Bounds applied to provider-supplied `Retry-After` headers.
@@ -430,14 +430,14 @@ pub fn test_social_connection(widget_id: &str, target_id: &str) -> (bool, String
                 return (false, loc::t("SocialStatusConfigure"));
             };
             match fetch_youtube_stats(target_id, &key) {
-                Ok(stats) => (
-                    true,
-                    format!(
-                        "{} · {}",
-                        stats.title,
+                Ok(stats) => {
+                    let count = if stats.hidden_subscriber_count {
+                        "—".to_owned()
+                    } else {
                         format_social_compact_count(stats.subscriber_count)
-                    ),
-                ),
+                    };
+                    (true, format!("{} · {count}", stats.title))
+                }
                 Err(err) => (false, loc::t(err.status_key())),
             }
         }

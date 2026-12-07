@@ -1477,7 +1477,7 @@ fn worldclock_and_notes_surface_atmospheres_meet_wcag_aa_contrast_and_are_distin
         let base = SurfaceAtmosphere::glass_base(dark);
         let scenes: Vec<SurfaceAtmosphere> = (0..24u8)
             .map(|h| SurfaceAtmosphere::WorldClock {
-                active_is_night: h < 6 || h >= 19,
+                active_is_night: !(6..19).contains(&h),
                 hour_bucket: h,
             })
             .collect();

@@ -829,8 +829,13 @@ fn proc_address(module: HMODULE, name: &CStr) -> Option<RawProc> {
 fn load_dxva2() -> Option<Dxva2> {
     let path = wide("dxva2.dll");
     // SAFETY: `path` is a NUL-terminated UTF-16 system DLL name loaded strictly from System32.
-    let module =
-        unsafe { LoadLibraryExW(path.as_ptr(), std::ptr::null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32) };
+    let module = unsafe {
+        LoadLibraryExW(
+            path.as_ptr(),
+            std::ptr::null_mut(),
+            LOAD_LIBRARY_SEARCH_SYSTEM32,
+        )
+    };
     if module.is_null() {
         return None;
     }

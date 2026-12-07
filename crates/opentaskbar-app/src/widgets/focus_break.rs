@@ -324,7 +324,7 @@ pub fn build_focus_flyout(session: &FocusSession, is_dark: bool) -> FlyoutSpec {
         } else {
             crate::dock::dynamic_island::FocusMood::Focusing
         }
-    } else if session.remaining_secs < u64::from(phase_mins) * 60 {
+    } else if session.remaining_secs < phase_mins * 60 {
         crate::dock::dynamic_island::FocusMood::Paused
     } else {
         crate::dock::dynamic_island::FocusMood::Idle

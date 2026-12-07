@@ -527,7 +527,10 @@ mod tests {
             ThermalLoad::from_metrics(55, 20, Some(55)),
             ThermalLoad::Active
         );
-        assert_eq!(ThermalLoad::from_metrics(15, 10, Some(82)), ThermalLoad::Hot);
+        assert_eq!(
+            ThermalLoad::from_metrics(15, 10, Some(82)),
+            ThermalLoad::Hot
+        );
 
         assert_eq!(
             BrightnessMood::from_levels([20].into_iter(), false),

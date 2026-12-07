@@ -111,7 +111,7 @@ fn wait_until_counts_seconds_across_days() {
     let now = at(DAY, 23, 59);
     assert_eq!(
         wait_until(now, 0, at((2026, 12, 17), 0, 0)),
-        Duration::from_secs(60)
+        Duration::from_mins(1)
     );
     assert_eq!(
         wait_until(now, 30, at((2026, 12, 17), 0, 1)),
@@ -119,7 +119,7 @@ fn wait_until_counts_seconds_across_days() {
     );
     assert_eq!(
         wait_until(at((2026, 12, 31), 12, 0), 0, at((2027, 1, 1), 12, 0)),
-        Duration::from_secs(24 * 3600)
+        Duration::from_hours(24)
     );
     // Already started: no wait.
     assert_eq!(wait_until(now, 10, at(DAY, 23, 59)), Duration::ZERO);
@@ -231,7 +231,7 @@ fn poll_catches_up_on_start_caps_sleep_for_dst_and_waits_for_next() {
 
     // At 60 s, the DST-safe cap wakes up and checks local time (still not due).
     assert_eq!(
-        service.poll(wall + Duration::from_secs(60), || (at(DAY, 12, 1), 30)),
+        service.poll(wall + Duration::from_mins(1), || (at(DAY, 12, 1), 30)),
         NOTHING
     );
 
@@ -243,7 +243,7 @@ fn poll_catches_up_on_start_caps_sleep_for_dst_and_waits_for_next() {
     assert!(!due[0].missed);
     // Nothing left: polls stay idle.
     assert_eq!(
-        service.poll(wall + Duration::from_secs(7200), || panic!("idle")),
+        service.poll(wall + Duration::from_hours(2), || panic!("idle")),
         NOTHING
     );
 
@@ -263,7 +263,7 @@ fn adding_a_reminder_reschedules_the_wake_up() {
     assert_eq!(service.poll(wall, || panic!("nothing scheduled")), NOTHING);
     service.add(at(DAY, 12, 1), "soon", now).unwrap().unwrap();
     assert_eq!(service.poll(wall, || (now, 0)), NOTHING);
-    let due = service.poll(wall + Duration::from_secs(60), || (at(DAY, 12, 1), 0));
+    let due = service.poll(wall + Duration::from_mins(1), || (at(DAY, 12, 1), 0));
     assert_eq!(texts(&due), ["soon"]);
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }

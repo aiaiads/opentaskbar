@@ -26,7 +26,7 @@ const MINUTES_PER_DAY: i64 = 24 * 60;
 const LATE_MINUTES: i64 = 1;
 /// Upper bound on how long the scheduler sleeps before re-checking local wall time,
 /// ensuring DST transitions or manual clock adjustments cannot delay a reminder by hours.
-const MAX_POLL_SLEEP: Duration = Duration::from_secs(60);
+const MAX_POLL_SLEEP: Duration = Duration::from_mins(1);
 /// The first time offered for a day other than today.
 const DEFAULT_MINUTE: u32 = 9 * 60;
 const LAST_MINUTE: u32 = 24 * 60 - 1;
@@ -70,24 +70,21 @@ pub fn parse_time(input: &str) -> Option<u32> {
     if minute > 59 {
         return None;
     }
-    let hour = match meridiem {
-        Some(is_pm) => {
-            if !(1..=12).contains(&raw_hour) {
-                return None;
-            }
-            match (raw_hour, is_pm) {
-                (12, false) => 0,
-                (12, true) => 12,
-                (h, false) => h,
-                (h, true) => h + 12,
-            }
+    let hour = if let Some(is_pm) = meridiem {
+        if !(1..=12).contains(&raw_hour) {
+            return None;
         }
-        None => {
-            if raw_hour > 23 {
-                return None;
-            }
-            raw_hour
+        match (raw_hour, is_pm) {
+            (12, false) => 0,
+            (12, true) => 12,
+            (h, false) => h,
+            (h, true) => h + 12,
         }
+    } else {
+        if raw_hour > 23 {
+            return None;
+        }
+        raw_hour
     };
     Some(hour * 60 + minute)
 }

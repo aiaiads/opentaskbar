@@ -7,8 +7,7 @@
 
 pub use opentaskbar_platform::{
     brightness, core_audio, cursor_auth, explorer_tray, http, hud_monitor, icon_pack, json_ext,
-    jumplist,
-    live_tray, logon_task, notification_listener, pins, privacy_dots, radio, render_mode,
+    jumplist, live_tray, logon_task, notification_listener, pins, privacy_dots, radio, render_mode,
     shell_files, shell_shortcuts_ex, start_menu_state, startup_registration, taskbar_overlay,
     taskbar_pin_monitor, toast, tray_host, win32_ex, win32_helpers, wireless_battery,
 };

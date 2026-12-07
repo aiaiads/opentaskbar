@@ -353,8 +353,9 @@ pub fn rank_by_ping(servers: Vec<SpeedTestServer>) -> Vec<RankedServer> {
     }
     let cancel = AtomicBool::new(false);
     let next_index = std::sync::atomic::AtomicUsize::new(0);
-    let results: Vec<std::sync::Mutex<Option<u32>>> =
-        (0..servers.len()).map(|_| std::sync::Mutex::new(None)).collect();
+    let results: Vec<std::sync::Mutex<Option<u32>>> = (0..servers.len())
+        .map(|_| std::sync::Mutex::new(None))
+        .collect();
     let worker_count = servers.len().min(MAX_PING_WORKERS);
     thread::scope(|scope| {
         for worker_idx in 0..worker_count {
@@ -399,7 +400,7 @@ fn is_public_speedtest_host(host: &str) -> bool {
     let lower = trimmed.to_ascii_lowercase();
     if lower == "localhost"
         || lower.ends_with(".localhost")
-        || lower.ends_with(".local")
+        || lower.strip_suffix(".local").is_some()
         || lower.ends_with(".internal")
         || lower.ends_with(".home.arpa")
     {

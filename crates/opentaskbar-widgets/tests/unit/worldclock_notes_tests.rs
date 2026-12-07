@@ -121,7 +121,7 @@ fn city_time_math_handles_offsets_half_hours_year_rollover_and_relative_days() {
 #[test]
 fn world_clock_day_night_and_time_formatting_boundaries() {
     for hour in 0..24u8 {
-        let expected_night = hour < 6 || hour >= 19;
+        let expected_night = !(6..19).contains(&hour);
         assert_eq!(world_clock_is_night(hour), expected_night, "hour={hour}");
     }
     assert_eq!(format_world_time(0, 5, true), "00:05");

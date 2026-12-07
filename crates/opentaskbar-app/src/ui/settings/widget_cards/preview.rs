@@ -361,7 +361,8 @@ impl SettingsView {
                 *trend_text = Some(trend.to_owned());
                 *trend_positive = Some(true);
             }
-            WidgetChipSpec::Social { value_text, .. } if value_text == "-" || value_text == "—" => {
+            WidgetChipSpec::Social { value_text, .. } if value_text == "-" || value_text == "—" =>
+            {
                 sample = true;
                 "12.4K".clone_into(value_text);
             }

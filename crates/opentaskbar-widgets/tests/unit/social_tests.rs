@@ -142,7 +142,7 @@ fn http_status_classification_handles_401_403_404_429_and_retry_after_backoff() 
         social_retry_delay(SocialError::RateLimited {
             retry_after_secs: Some(180)
         }),
-        Duration::from_secs(180)
+        Duration::from_mins(3)
     );
     assert_eq!(
         social_retry_delay(SocialError::RateLimited {

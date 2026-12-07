@@ -1094,13 +1094,13 @@ impl WidgetRuntime {
             subtitle: None,
             badge: None,
         });
-        if self.system_info_open {
-            if let Ok(guard) = self.system_info.lock() {
-                if let Some(info) = guard.as_ref() {
-                    blocks.extend(info.blocks());
-                } else {
-                    blocks.push(FlyoutBlock::Note(loc::t("StatsSamplingProcesses")));
-                }
+        if self.system_info_open
+            && let Ok(guard) = self.system_info.lock()
+        {
+            if let Some(info) = guard.as_ref() {
+                blocks.extend(info.blocks());
+            } else {
+                blocks.push(FlyoutBlock::Note(loc::t("StatsSamplingProcesses")));
             }
         }
         blocks.push(FlyoutBlock::Separator);
