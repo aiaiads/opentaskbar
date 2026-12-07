@@ -248,10 +248,75 @@ struct TrayFlyoutRow {
     key: Option<String>,
 }
 
+#[derive(Clone)]
 struct TrayFlyoutSnapshot {
     apps: Vec<BackgroundApp>,
     rows: Vec<TrayFlyoutRow>,
     icons: HashMap<String, FlyoutIcon>,
+}
+
+static LAST_TRAY_SNAPSHOT: OnceLock<Mutex<Option<TrayFlyoutSnapshot>>> = OnceLock::new();
+
+fn last_tray_snapshot_cell() -> &'static Mutex<Option<TrayFlyoutSnapshot>> {
+    LAST_TRAY_SNAPSHOT.get_or_init(|| Mutex::new(None))
+}
+
+fn cached_tray_snapshot(
+    pinned_paths: &[String],
+    pins_in_flyout_only: bool,
+) -> Option<TrayFlyoutSnapshot> {
+    let cached = last_tray_snapshot_cell()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()?;
+    let rows = build_tray_flyout_rows(&cached.apps, pinned_paths, pins_in_flyout_only);
+    Some(TrayFlyoutSnapshot {
+        apps: cached.apps,
+        rows,
+        icons: cached.icons,
+    })
+}
+
+/// Pre-warms the Background Apps snapshot cache once on a background thread
+/// during startup so even the first click opens immediately without a loading stall.
+pub(super) fn warm_tray_snapshot_cache() {
+    if last_tray_snapshot_cell()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .is_some()
+    {
+        return;
+    }
+    let _ = std::thread::Builder::new()
+        .name("otb-tray-warm".to_owned())
+        .spawn(|| {
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let apps = enumerate_background_apps();
+                let rows = build_tray_flyout_rows(&apps, &[], false);
+                let paths: Vec<String> = rows.iter().map(|row| row.path.clone()).collect();
+                let icons = icon_cache::resolve_batch_raw(&paths)
+                    .into_iter()
+                    .filter_map(|(path, raw)| {
+                        raw.map(|raw| {
+                            (
+                                path,
+                                FlyoutIcon {
+                                    width: raw.width,
+                                    height: raw.height,
+                                    bgra: raw.pixels.to_vec(),
+                                },
+                            )
+                        })
+                    })
+                    .collect();
+                let mut guard = last_tray_snapshot_cell()
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                if guard.is_none() {
+                    *guard = Some(TrayFlyoutSnapshot { apps, rows, icons });
+                }
+            }));
+        });
 }
 
 enum TrayDiscoveryState {
@@ -343,6 +408,9 @@ fn process_tray_snapshot_request(request: TraySnapshotRequest) {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     *state = if let Ok(snapshot) = snapshot {
+        *last_tray_snapshot_cell()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(snapshot.clone());
         TrayDiscoveryState::Ready(snapshot)
     } else {
         opentaskbar_core::log::warn("Tray discovery worker panicked");
@@ -2350,11 +2418,18 @@ pub(super) fn open_background_apps_flyout(
     edge: flyout::FlyoutEdge,
     pinned_paths: &[String],
 ) -> Option<(String, bool)> {
-    let live_rows = Arc::new(Mutex::new(Vec::<TrayFlyoutRow>::new()));
-    let state = Arc::new(Mutex::new(TrayDiscoveryState::Loading));
-    let update = flyout::LiveUpdateHandle::new();
     let pinned_paths = pinned_paths.to_vec();
     let pins_in_flyout_only = tray_pins_in_flyout_only(settings);
+    let cached = cached_tray_snapshot(&pinned_paths, pins_in_flyout_only);
+    let live_rows = Arc::new(Mutex::new(
+        cached
+            .as_ref()
+            .map_or_else(Vec::new, |snap| snap.rows.clone()),
+    ));
+    let initial_state = cached.map_or(TrayDiscoveryState::Loading, TrayDiscoveryState::Ready);
+    let initial_spec = build_tray_flyout_spec(None, &initial_state, &pinned_paths);
+    let state = Arc::new(Mutex::new(initial_state));
+    let update = flyout::LiveUpdateHandle::new();
     flyout::set_next_live_update_handle(Some(update.clone()));
     if !request_tray_snapshot(TraySnapshotRequest {
         pinned_paths: pinned_paths.clone(),
@@ -2362,9 +2437,13 @@ pub(super) fn open_background_apps_flyout(
         state: state.clone(),
         update: update.clone(),
     }) {
-        *state
+        let mut guard = state
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = TrayDiscoveryState::Failed;
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if matches!(*guard, TrayDiscoveryState::Loading) {
+            *guard = TrayDiscoveryState::Failed;
+        }
+        drop(guard);
         update.notify();
     }
     let pinned_spec_for = |rows: &[TrayFlyoutRow], index: usize, path: &str| -> Option<String> {
@@ -2377,7 +2456,6 @@ pub(super) fn open_background_apps_flyout(
             })
             .cloned()
     };
-    let initial_spec = build_tray_flyout_spec(None, &TrayDiscoveryState::Loading, &pinned_paths);
 
     // A Pin/Unpin chosen from the native right-click menu is reported back to
     // the dock exactly like the row's pin button (same `(spec, add)` shape).

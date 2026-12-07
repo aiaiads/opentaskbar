@@ -174,6 +174,25 @@ pub(crate) static REPLACE_VOLUME_OSD: AtomicBool = AtomicBool::new(false);
 /// can safely post wake messages from any caller (including WinEvent callbacks).
 static ACTIVE_DOCK_HWNDS: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 
+/// Wakes every active dock window to repaint widget chips immediately after a
+/// background telemetry worker (such as wireless battery probing) publishes
+/// fresh data, avoiding up to a 2 s wait for the next `TIMER_WIDGETS` tick.
+pub fn notify_widget_data_ready() {
+    let hwnds = {
+        let guard = ACTIVE_DOCK_HWNDS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        collect_live_dock_hwnds(&guard)
+    };
+    for hwnd in hwnds {
+        // SAFETY: HWNDs were published by live dock windows on their UI thread;
+        // `PostMessageW` is thread-safe and safely fails if a window already closed.
+        unsafe {
+            let _ = PostMessageW(hwnd as HWND, WM_TIMER, TIMER_WIDGETS, 0);
+        }
+    }
+}
+
 /// Posts `WM_APP_START_MENU_STATE` to every active dock window: `wparam` is
 /// `usize::from(open)` and `lparam` is the Start HWND (`0` on close). Registered
 /// as the `start_menu_state::on_state_changed` subscriber from `main` so an
@@ -1491,6 +1510,10 @@ pub fn run(mut settings: DockSettings, mut getting_started_step: Option<u8>) {
                     }
                     if is_main {
                         state.sync_standalone_appbar(main_desired_total_px);
+                        if settings.is_widget_enabled("stats") {
+                            state.widget_runtime.ensure_system_info_async();
+                        }
+                        crate::dock::tray::warm_tray_snapshot_cache();
                     }
                     state.sync_window_close_timer();
                     let ptr = Box::into_raw(Box::new(state));
@@ -1498,6 +1521,9 @@ pub fn run(mut settings: DockSettings, mut getting_started_step: Option<u8>) {
                         set_window_long_ptr(hwnd, GWLP_USERDATA, ptr as isize);
                         SetTimer(hwnd, TIMER_POLL, 800, None);
                         SetTimer(hwnd, TIMER_WIDGETS, 2000, None);
+                        // Kick off the initial widget poll immediately instead of
+                        // waiting 2 s for the first periodic timer tick.
+                        let _ = PostMessageW(hwnd, WM_TIMER, TIMER_WIDGETS, 0);
                     }
                     created.push((hwnd, ptr));
                     if is_main && crate::taskbar_consent::replacement_enabled() {

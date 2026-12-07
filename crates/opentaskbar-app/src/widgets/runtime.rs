@@ -2201,6 +2201,7 @@ impl WidgetRuntime {
                 loop {
                     let tag = generation.fetch_add(1, Ordering::AcqRel) + 1;
                     run_wireless_refresh(&cur_settings, cur_force || first_pass, &bt_cache, tag);
+                    crate::dock::notify_widget_data_ready();
                     first_pass = false;
                     let next = {
                         let mut q = queue

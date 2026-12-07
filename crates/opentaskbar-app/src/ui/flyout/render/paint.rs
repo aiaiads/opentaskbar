@@ -1478,7 +1478,13 @@ impl FlyoutState<'_> {
                             }
 
                             // Header row: title (left), optional badge pill, value (right).
-                            let val_w = sf(48.0).min(inner_w * 0.36);
+                            let measured_val_w = d2d.measure_text_width(
+                                &card.value,
+                                sf(12.5),
+                                DWRITE_FONT_WEIGHT_BOLD,
+                                true,
+                            ) + sf(4.0);
+                            let val_w = measured_val_w.clamp(sf(34.0), inner_w * 0.56);
                             let val_l = inner_r - val_w;
                             let title_r = if let Some(badge) = &card.badge {
                                 let badge_w = sf(44.0).min((inner_w - val_w - sf(16.0)).max(0.0));
