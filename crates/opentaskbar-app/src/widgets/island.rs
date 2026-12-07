@@ -2437,9 +2437,8 @@ impl WidgetRuntime {
                 true
             }
             ("colorpicker", "pick_color") => {
-                if let Some(rgb) = colorpicker::sample_pixel_under_cursor() {
-                    colorpicker::record_picked_color(&self.colorpicker, rgb);
-                }
+                let shared = std::sync::Arc::clone(&*self.colorpicker);
+                let _: bool = colorpicker::start_interactive_pick(shared);
                 true
             }
             ("prayer", "refresh") => {

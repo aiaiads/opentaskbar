@@ -167,7 +167,6 @@ impl SettingsView {
             "prayer" => self.render_prayer_picker(t, cx),
             "email" => self.render_email_drawer(t, window, cx),
             "worldclock" => self.render_worldclock_watchlist(t, cx),
-            "uptime" => self.render_uptime_drawer(t, window, cx),
             "markets" => {
                 let current = widgets::telemetry::MarketSymbol::parse(
                     &self.settings.markets_primary_symbol,
