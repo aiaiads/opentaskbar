@@ -548,6 +548,34 @@ const REQUIRED: &[&str] = &[
     "UriProtocolUnregistered",
     "UriProtocolWriteError",
     "UriProtocolStoreManaged",
+    // Keep Awake widget.
+    "WidgetAwake",
+    "WidgetAwakeDescription",
+    "AwakeChipLabel",
+    "AwakeStayAwake",
+    "AwakeTurnOff",
+    "AwakeExtend",
+    "AwakeStatusActive",
+    "AwakeStatusIndefinite",
+    "AwakeStatusSleeping",
+    "AwakeDisplay",
+    "AwakeDisplayKeptOn",
+    "AwakeDisplayMayDim",
+    "AwakeSystemSleep",
+    "AwakeSleepBlocked",
+    "AwakeSleepNormal",
+    "AwakeRemaining",
+    "AwakeRemainingOff",
+    "AwakeDefaultDuration",
+    "AwakeDefaultDurationDesc",
+    "AwakeMinutesShort",
+    "AwakeHoursShort",
+    "AwakeHoursMinutesShort",
+    "AwakeIndefinite",
+    "AwakeKeepDisplay",
+    "AwakeKeepDisplayDesc",
+    "AwakeSystemOnly",
+    "AwakeMiddleClickHint",
 ];
 
 /// High-visibility labels that are already translated everywhere and must
@@ -718,6 +746,10 @@ const HIGH_VISIBILITY: &[&str] = &[
     "WidgetWorldClock",
     "WorldClockYesterday",
     "WorldClockWatchlist",
+    "WidgetAwake",
+    "AwakeStayAwake",
+    "AwakeTurnOff",
+    "AwakeKeepDisplay",
 ];
 
 /// Bounded legacy debt: en-US-identical values that are still acceptable in

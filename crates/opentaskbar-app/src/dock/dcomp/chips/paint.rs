@@ -320,6 +320,12 @@ fn vertical_widget_summary(
         WidgetChipSpec::Social {
             label, value_text, ..
         } => (value_text.clone(), label.clone(), None),
+        WidgetChipSpec::Awake {
+            label, remaining, ..
+        } => match remaining {
+            Some(rem) => (rem.clone(), label.clone(), None),
+            None => (label.clone(), String::new(), None),
+        },
     };
     (icon, color, primary, secondary, ratio)
 }
@@ -594,6 +600,7 @@ impl DcompEngine {
             spec,
             WidgetChipSpec::Prayer { .. }
                 | WidgetChipSpec::Clock { .. }
+                | WidgetChipSpec::Awake { .. }
                 | WidgetChipSpec::Weather { .. }
                 | WidgetChipSpec::WorldClock { .. }
         );
@@ -1190,6 +1197,41 @@ impl DcompEngine {
                         rect(29.0, mid - 1.5, text_r - 4.0, (mid + 14.0).min(height_dips - 2.0)),
                         &p_brush,
                     );
+                }
+                WidgetChipSpec::Awake {
+                    mood,
+                    label,
+                    remaining,
+                    ..
+                } => {
+                    let glyph_col = crate::widgets::awake::mood_accent(*mood, dark_sky);
+                    let text = remaining.as_deref().unwrap_or(label);
+                    let fmt = if remaining.is_some() { &fmt_13_b_l } else { &fmt_11_b_l };
+                    if width_dips < 52.0 {
+                        // Icon-only density: the cup alone, optically centered.
+                        draw_glyph(
+                            crate::widgets::awake::AWAKE_GLYPH_STR,
+                            rect(0.0, cy - 9.0, width_dips, cy + 9.0),
+                            15.0,
+                            glyph_col,
+                            0.98,
+                        )?;
+                    } else {
+                        let text_r = reserve_motif(30.0 + measure_text_w(text, fmt))?;
+                        draw_glyph(
+                            crate::widgets::awake::AWAKE_GLYPH_STR,
+                            rect(8.0, cy - 8.5, 25.0, cy + 8.5),
+                            14.5,
+                            glyph_col,
+                            if mood.is_active() { 0.98 } else { 0.86 },
+                        )?;
+                        draw_text(
+                            text,
+                            fmt,
+                            rect(29.0, 0.0, (text_r - 4.0).max(30.0), height_dips),
+                            if remaining.is_some() { &p_brush } else { &s_brush },
+                        );
+                    }
                 }
                 WidgetChipSpec::Clock {
                     time,
@@ -3878,6 +3920,11 @@ pub(crate) unsafe fn draw_atmosphere_motif_with_progress(
         };
         // Clock and clear weather reuse the six established celestial silhouettes.
         let period = match scene {
+            SurfaceAtmosphere::Caffeine(mood) => {
+                return super::caffeine::draw_caffeine_motif(
+                    factory, dc, cx, cy, mood, pal, is_dark, halo_alpha,
+                );
+            }
             SurfaceAtmosphere::Prayer(period) => period,
             SurfaceAtmosphere::Clock(time) => match time.minutes() {
                 300..390 => PrayerPeriod::Fajr,

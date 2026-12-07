@@ -986,6 +986,15 @@ impl WidgetRuntime {
             "keyboard" => WidgetChipSpec::Keyboard {
                 code: self.current_keyboard_code(),
             },
+            "awake" => {
+                let snapshot = self.awake.snapshot(settings, Instant::now());
+                WidgetChipSpec::Awake {
+                    mood: snapshot.mood,
+                    label: loc::t("AwakeChipLabel"),
+                    remaining: awake::remaining_label(&snapshot),
+                    keep_display: snapshot.keep_display,
+                }
+            }
             "screenshot" => WidgetChipSpec::Icon {
                 icon: widget_icons::resolve_widget_icon(
                     id,
@@ -1396,6 +1405,14 @@ impl WidgetRuntime {
                     )
                 }
             }
+            "awake" => {
+                let snapshot = self.awake.snapshot(settings, Instant::now());
+                format!(
+                    "{} · {}",
+                    loc::t("WidgetAwake"),
+                    awake::status_badge(&snapshot)
+                )
+            }
             "keyboard" => loc::t_fmt("KeyboardLayoutTooltip", &[&self.current_keyboard_code()]),
             "storage" => self
                 .poll_snapshot
@@ -1650,8 +1667,8 @@ impl WidgetRuntime {
             "clock" | "worldclock" | "audio" | "brightness" | "weather" | "currency" | "crypto"
             | "stockmarket" | "dayprogress" | "stats" | "netspeed" | "storage" | "keyboard"
             | "stacks" | "groups" | "clipboard" | "clipboardhistory" | "shelf" | "todo"
-            | "quicknotes" | "filedrop" | "prayer" | "gitstatus" | "githubactivity" | "email"
-            | "social_youtube" => DirectClickOutcome::OpenFlyout,
+            | "quicknotes" | "filedrop" | "prayer" | "awake" | "gitstatus" | "githubactivity"
+            | "email" | "social_youtube" => DirectClickOutcome::OpenFlyout,
             _ => DirectClickOutcome::Handled,
         }
     }
@@ -1800,6 +1817,11 @@ impl WidgetRuntime {
             }
             "social_youtube" => {
                 telemetry::refresh_youtube(&self.social, &settings.youtube_channel_id, true);
+                true
+            }
+            "awake" => {
+                self.awake.toggle(settings, Instant::now());
+                self.tooltip_text = None;
                 true
             }
             _ => false,

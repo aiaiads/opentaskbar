@@ -1489,6 +1489,65 @@ impl WidgetRuntime {
                     ],
                 )
             }
+            "awake" => {
+                let snap = self.awake.snapshot(settings, Instant::now());
+                let active = snap.mood.is_active();
+                let mut rows = vec![
+                    row(
+                        loc::t("AwakeSystemSleep"),
+                        loc::t(if active {
+                            "AwakeSleepBlocked"
+                        } else {
+                            "AwakeSleepNormal"
+                        }),
+                        None,
+                    ),
+                    row(
+                        loc::t("AwakeDisplay"),
+                        loc::t(if active && snap.keep_display {
+                            "AwakeDisplayKeptOn"
+                        } else {
+                            "AwakeDisplayMayDim"
+                        }),
+                        None,
+                    ),
+                ];
+                if let (Some(secs), Some(preset)) = (snap.remaining_secs, snap.preset_minutes) {
+                    let total = (u64::from(preset) * 60).max(secs).max(1);
+                    rows.push(row(
+                        loc::t("AwakeRemaining"),
+                        awake::countdown_clock(secs),
+                        Some(secs as f32 / total as f32),
+                    ));
+                }
+                rows.push(row(
+                    loc::t("AwakeDefaultDuration"),
+                    awake::duration_label(u64::from(snap.default_minutes)),
+                    None,
+                ));
+                let mut actions = vec![act(
+                    "toggle",
+                    loc::t(if active {
+                        "AwakeTurnOff"
+                    } else {
+                        "AwakeStayAwake"
+                    }),
+                    true,
+                )];
+                if snap.mood == CaffeineMood::ActiveTimed {
+                    actions.push(act(
+                        "extend",
+                        loc::t_fmt("AwakeExtend", &[&awake::AWAKE_EXTEND_MINUTES.to_string()]),
+                        false,
+                    ));
+                }
+                make_spec(
+                    awake::remaining_label(&snap).unwrap_or_else(|| loc::t("AwakeRemainingOff")),
+                    awake::status_badge(&snap),
+                    rows,
+                    actions,
+                )
+            }
             "focus" => {
                 self.focus.with_mut(|s| s.sync_from_settings(settings));
                 self.sync_focus_mirrors();
@@ -2359,6 +2418,18 @@ impl WidgetRuntime {
             ("countdown", "reset") => {
                 self.countdown_running = false;
                 self.countdown_remaining_secs = self.countdown_total_secs;
+                true
+            }
+            ("awake", "toggle") => {
+                self.awake.toggle(settings, Instant::now());
+                true
+            }
+            ("awake", "extend") => {
+                self.awake.extend(
+                    awake::AWAKE_EXTEND_MINUTES,
+                    settings.awake_keep_display,
+                    Instant::now(),
+                );
                 true
             }
             ("focus", "toggle") => {

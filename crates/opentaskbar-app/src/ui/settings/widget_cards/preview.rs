@@ -459,6 +459,7 @@ impl SettingsView {
             spec,
             WidgetChipSpec::Clock { .. }
                 | WidgetChipSpec::WorldClock { .. }
+                | WidgetChipSpec::Awake { .. }
                 | WidgetChipSpec::Weather { .. }
                 | WidgetChipSpec::Prayer { .. }
         )
@@ -471,6 +472,7 @@ impl SettingsView {
                     spec,
                     WidgetChipSpec::Clock { .. }
                         | WidgetChipSpec::WorldClock { .. }
+                        | WidgetChipSpec::Awake { .. }
                         | WidgetChipSpec::Weather { .. }
                         | WidgetChipSpec::Prayer { .. }
                 ) && !sample
@@ -693,6 +695,35 @@ impl SettingsView {
                             .child(txt_w(9.5, gpui::FontWeight::BOLD, sub, code))
                             .child(txt_w(13.0, gpui::FontWeight::BOLD, fg, time)),
                     ),
+                )
+            }
+            WidgetChipSpec::Awake {
+                mood,
+                label,
+                remaining,
+                ..
+            } => {
+                let glyph_col = crate::design::gpui_rgba(
+                    crate::widgets::awake::mood_accent(mood, dark_sky),
+                    0xff,
+                );
+                let (text, size, col) = match remaining {
+                    Some(remaining) => (remaining, 13.0, fg),
+                    None => (label, 11.0, sub),
+                };
+                chip(
+                    hrow(7.0)
+                        .child(icon_glyph(
+                            crate::widgets::awake::AWAKE_GLYPH_STR,
+                            13.5,
+                            glyph_col,
+                        ))
+                        .child(
+                            txt_w(size, gpui::FontWeight::BOLD, col, text)
+                                .min_w_0()
+                                .overflow_hidden()
+                                .whitespace_nowrap(),
+                        ),
                 )
             }
             WidgetChipSpec::Clock {

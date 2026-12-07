@@ -839,6 +839,14 @@ impl DynamicIslandWindow {
                 .is_some_and(|id| registry::canonical_widget_id(id) == "weather")
     }
 
+    /// True while the active page is the Keep Awake widget in Full presentation.
+    pub(crate) fn is_awake_page_active(&self) -> bool {
+        self.current_presentation() == Presentation::Full
+            && self
+                .current_widget_id()
+                .is_some_and(|id| registry::canonical_widget_id(id) == "awake")
+    }
+
     /// True while the active page is the Prayer widget in Full presentation.
     pub(crate) fn is_prayer_page_active(&self) -> bool {
         self.current_presentation() == Presentation::Full
@@ -894,6 +902,14 @@ impl DynamicIslandWindow {
             && let Some(period) = self.runtime.get().prayer_period(&self.settings)
         {
             Some(AtmosphereScene::Prayer { period })
+        } else if self.is_awake_page_active() {
+            let mood = self
+                .runtime
+                .get()
+                .awake
+                .snapshot(&self.settings, std::time::Instant::now())
+                .mood;
+            Some(AtmosphereScene::Caffeine { mood })
         } else {
             None
         }
@@ -936,6 +952,16 @@ impl DynamicIslandWindow {
             (
                 Some(crate::dock::dynamic_island::prayer_ambient_palette(
                     period,
+                    dark_family,
+                )),
+                false,
+            )
+        } else if let Some(AtmosphereScene::Caffeine { mood }) = scene {
+            let dark_family = self.is_dark
+                || self.settings.dynamic_island_background == SurfaceBackground::TrueBlack;
+            (
+                Some(crate::dock::dynamic_island::caffeine_ambient_palette(
+                    mood,
                     dark_family,
                 )),
                 false,

@@ -164,6 +164,15 @@ impl SettingsView {
                     .collect();
                 Some(codes.join(" · "))
             }
+            "awake" => Some(format!(
+                "{} · {}",
+                widgets::awake::duration_label(u64::from(self.settings.awake_default_minutes)),
+                loc::t(if self.settings.awake_keep_display {
+                    "AwakeKeepDisplay"
+                } else {
+                    "AwakeSystemOnly"
+                })
+            )),
             "prayer" => Some(if self.settings.prayer_city.is_empty() {
                 loc::t("PrayerChooseCity")
             } else {

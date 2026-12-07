@@ -291,6 +291,15 @@ pub enum WidgetChipSpec {
         is_night: bool,
         hour_bucket: u8,
     },
+    /// Keep Awake espresso chip: cup glyph + quiet label while Off, or the minute-granular
+    /// remaining time (`42m`, `1h 15m`, `∞`) while a session runs. No per-second fields,
+    /// so the cached surface only changes when the visible minute or mood changes.
+    Awake {
+        mood: crate::widgets::CaffeineMood,
+        label: String,
+        remaining: Option<String>,
+        keep_display: bool,
+    },
     /// `WeatherWidget.cs`: `[Icon 20px] [18px Bold Temp] [Place / Condition] | [Today / High/Low]` or unavailable text
     Weather {
         sky_time: crate::dock::dynamic_island::SkyTime,
@@ -521,6 +530,7 @@ impl WidgetChipSpec {
                 active_is_night: *is_night,
                 hour_bucket: *hour_bucket,
             }),
+            Self::Awake { mood, .. } => Some(SurfaceAtmosphere::Caffeine(*mood)),
             Self::Weather {
                 available: true,
                 kind,
@@ -550,6 +560,7 @@ impl WidgetChipSpec {
             self,
             Self::Clock { .. }
                 | Self::WorldClock { .. }
+                | Self::Awake { .. }
                 | Self::Weather { .. }
                 | Self::Prayer { .. }
         ) && let Some(colors) = crate::platform::win32::forced_window_colors()
@@ -653,6 +664,38 @@ impl WidgetChipSpec {
                 line("WidgetDetailTime", time.clone()),
                 ("UTC".to_owned(), utc_offset.clone()),
             ],
+            Self::Awake {
+                mood,
+                remaining,
+                keep_display,
+                ..
+            } => {
+                let active = mood.is_active();
+                vec![
+                    line(
+                        "AwakeSystemSleep",
+                        loc::t(if active {
+                            "AwakeSleepBlocked"
+                        } else {
+                            "AwakeSleepNormal"
+                        }),
+                    ),
+                    line(
+                        "AwakeDisplay",
+                        loc::t(if active && *keep_display {
+                            "AwakeDisplayKeptOn"
+                        } else {
+                            "AwakeDisplayMayDim"
+                        }),
+                    ),
+                    line(
+                        "AwakeRemaining",
+                        remaining
+                            .clone()
+                            .unwrap_or_else(|| loc::t("AwakeRemainingOff")),
+                    ),
+                ]
+            }
             Self::Weather {
                 available,
                 temp,

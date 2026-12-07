@@ -1721,6 +1721,7 @@ impl WidgetRuntime {
                 "quicksettings"
                     | "bluetoothbattery"
                     | "media"
+                    | "awake"
                     | "clipboardhistory"
                     | "brightness"
                     | "netspeed"

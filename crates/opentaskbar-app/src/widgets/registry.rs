@@ -580,6 +580,17 @@ pub const BUILTINS: &[WidgetDescriptor] = &[
         HardwareNeed::None,
         ShrinkPriority::Normal,
     ),
+    catalog_wd(
+        "awake",
+        "Keep Awake",
+        "WidgetAwake",
+        "Productivity",
+        96.0,
+        true,
+        true,
+        HardwareNeed::None,
+        ShrinkPriority::Normal,
+    ),
     super::widget_screenshot::SCREENSHOT_WIDGET_DESC,
     catalog_wd(
         "quicknotes",
@@ -866,6 +877,7 @@ pub fn widget_has_inline_settings(id: &str) -> bool {
                 | "stats"
                 | "bluetoothbattery"
                 | "focus"
+                | "awake"
                 | "currency"
                 | "crypto"
                 | "social_youtube"
@@ -1252,29 +1264,32 @@ impl WidgetOption {
         let q = query.trim().to_ascii_lowercase();
         let localized_name = super::widget_name(self.descriptor.id);
         let localized_category = self.localized_category();
-        let extra_match = (self.descriptor.id == "prayer"
-            && ["namaz", "adhan", "ezan", "fajr", "imsak"]
-                .iter()
-                .any(|kw| kw.contains(&q)))
-            || (self.descriptor.id == "brightness"
-                && [
-                    "monitorian",
-                    "ddc",
-                    "ddc/ci",
-                    "wmi",
-                    "backlight",
-                    "dimmer",
-                    "sun",
-                    "unison",
-                    "screen",
-                    "display",
-                ]
-                .iter()
-                .any(|kw| kw.contains(&q)))
-            || (self.descriptor.id == "worldclock"
-                && ["timezone", "utc", "cities", "globe", "saat", "dunya"]
-                    .iter()
-                    .any(|kw| kw.contains(&q)));
+        let keywords: &[&str] = match self.descriptor.id {
+            "prayer" => &["namaz", "adhan", "ezan", "fajr", "imsak"],
+            "awake" => &[
+                "caffeine",
+                "coffee",
+                "sleep",
+                "uyku",
+                "insomnia",
+                "amphetamine",
+            ],
+            "brightness" => &[
+                "monitorian",
+                "ddc",
+                "ddc/ci",
+                "wmi",
+                "backlight",
+                "dimmer",
+                "sun",
+                "unison",
+                "screen",
+                "display",
+            ],
+            "worldclock" => &["timezone", "utc", "cities", "globe", "saat", "dunya"],
+            _ => &[],
+        };
+        let extra_match = !q.is_empty() && keywords.iter().any(|kw| kw.contains(&q));
         q.is_empty()
             || extra_match
             || self.descriptor.name.to_ascii_lowercase().contains(&q)

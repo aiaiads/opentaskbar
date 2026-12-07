@@ -37,6 +37,7 @@ impl FlyoutState<'_> {
                 SurfaceAtmosphere::Clock(_)
                     | SurfaceAtmosphere::Weather(..)
                     | SurfaceAtmosphere::WorldClock { .. }
+                    | SurfaceAtmosphere::Caffeine(_)
             )
         );
         let true_black = surface_atmosphere
@@ -307,7 +308,9 @@ impl FlyoutState<'_> {
             // Reserve a pocket beside (and scrolling with) the first hero's right-hand value.
             let hero_motif = |d2d: &DcD2d, right: f32, center_y: f32| {
                 if let Some((
-                    scene @ (SurfaceAtmosphere::Clock(_) | SurfaceAtmosphere::Weather(..)),
+                    scene @ (SurfaceAtmosphere::Clock(_)
+                    | SurfaceAtmosphere::Weather(..)
+                    | SurfaceAtmosphere::Caffeine(_)),
                     sky,
                 )) = atmosphere
                     && content_wf >= sf(250.0)
@@ -3213,6 +3216,42 @@ unsafe fn paint_atmosphere_header(
         target.FillRectangle(&bounds, &wash);
         target.PopLayer();
         std::mem::ManuallyDrop::drop(&mut params.opacityBrush);
+        if let SurfaceAtmosphere::Caffeine(mood) = scene
+            && mood.is_active()
+        {
+            // Warm crema bloom rising behind the hero's espresso pocket.
+            let bloom_alpha = if dark { 0.30 } else { 0.22 };
+            let stops = target.CreateGradientStopCollection(
+                &[
+                    D2D1_GRADIENT_STOP {
+                        position: 0.0,
+                        color: d2d_rgba(sky.accent, bloom_alpha),
+                    },
+                    D2D1_GRADIENT_STOP {
+                        position: 1.0,
+                        color: d2d_rgba(sky.accent, 0.0),
+                    },
+                ],
+                D2D1_GAMMA_2_2,
+                D2D1_EXTEND_MODE_CLAMP,
+            )?;
+            let center = Vector2 {
+                X: width - 40.0 * dpi,
+                Y: 34.0 * dpi,
+            };
+            let radius = 76.0 * dpi;
+            let bloom = target.CreateRadialGradientBrush(
+                &D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES {
+                    center,
+                    gradientOriginOffset: Vector2 { X: 0.0, Y: 0.0 },
+                    radiusX: radius,
+                    radiusY: radius * 0.8,
+                },
+                None,
+                &stops,
+            )?;
+            target.FillRectangle(&bounds, &bloom);
+        }
         if matches!(
             scene,
             SurfaceAtmosphere::Prayer(_) | SurfaceAtmosphere::WorldClock { .. }

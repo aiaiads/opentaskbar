@@ -7,7 +7,7 @@
 //!   `aiusage_opencode`, `aiusage_copilot`, `aiusage_deepseek`,
 //!   `aiusage_ollama`, `aiusage_kimi`, `aiusage_openrouter`, `aiusage_cursor`
 //! - `Media & Controls`  (5): `media`, `audio`, `brightness`, `quicksettings`, `keyboard`
-//! - `Productivity`      (7): `focus`, `screenshot`, `quicknotes`, `todo`, `filedrop`, `clipboardhistory`, `email`
+//! - `Productivity`      (8): `focus`, `awake`, `screenshot`, `quicknotes`, `todo`, `filedrop`, `clipboardhistory`, `email`
 //! - `Finance`           (3): `currency`, `crypto`, `stockmarket`
 //! - `Developer`         (5): `gitstatus`, `githubactivity`, `dev_plausible`, `dev_datafast`, `dev_dub`
 //!
@@ -26,6 +26,7 @@
 #![allow(unused_imports)]
 
 pub mod ai_flyout;
+pub mod awake;
 pub mod catalog_ops;
 pub mod custom_widgets;
 pub mod focus_break;
@@ -99,6 +100,8 @@ use crate::ui::flyout::{
 use crate::ui::menu::BorderStyle;
 use telemetry::{BluetoothBatteryDevice, BluetoothDeviceKind};
 
+#[allow(unused_imports)]
+pub use awake::CaffeineMood;
 #[allow(unused_imports)]
 pub use catalog_ops::{
     AUDIO_WHEEL_VOLUME_SETTING, MEDIA_HIDE_WHEN_IDLE_SETTING, MEDIA_PLAYER_FLYOUT_SETTING,

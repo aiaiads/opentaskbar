@@ -192,6 +192,8 @@ pub struct WidgetRuntime {
     pub(crate) countdown_remaining_secs: u64,
     /// Shared focus/break session (chip, flyout and island see the same state).
     pub(crate) focus: SharedFocusSession,
+    /// Keep Awake session and its thread-affine OS power request (dock UI thread only).
+    pub(crate) awake: awake::AwakeController,
     /// Legacy mirror kept in sync for callers that read these directly.
     pub(crate) focus_running: bool,
     pub(crate) focus_preset_mins: u64,
@@ -391,6 +393,7 @@ impl WidgetRuntime {
             countdown_total_secs: countdown_default_secs,
             countdown_remaining_secs: countdown_default_secs,
             focus: SharedFocusSession::default(),
+            awake: awake::AwakeController::default(),
             focus_running: false,
             focus_preset_mins: 25,
             focus_remaining_secs: 25 * 60,

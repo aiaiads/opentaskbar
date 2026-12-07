@@ -510,6 +510,9 @@ impl WidgetRuntime {
         let elapsed = now.duration_since(self.last_tick).as_secs_f64();
         self.last_tick = now;
         self.advance_timers(settings, elapsed);
+        if self.awake.tick(settings, now) {
+            self.tooltip_text = None;
+        }
     }
 
     /// Dispatches a media transport command (`VK_MEDIA_PLAY_PAUSE`, `VK_MEDIA_PREV_TRACK`,
@@ -645,6 +648,11 @@ impl WidgetRuntime {
             // the previous mask and re-evaluate once Focus Mode ends.
             self.release_mask = None;
             return;
+        }
+        // Removing or disabling Keep Awake must never leave an invisible session holding
+        // the PC awake.
+        if self.awake.is_active() && !settings.is_widget_enabled("awake") {
+            self.awake.deactivate();
         }
         let mask = Self::release_mask_for(settings);
         let Some(previous) = self.release_mask.replace(mask) else {

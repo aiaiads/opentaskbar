@@ -99,6 +99,10 @@ pub fn contains_blank(values: &[String]) -> bool {
 pub const PRAYER_METHOD_IDS: [u8; 9] = [3, 2, 5, 1, 4, 11, 12, 13, 14];
 /// Reminder lead minutes offered by the drawer selector (`0` = at prayer time).
 pub const PRAYER_REMINDER_LEADS: [u8; 4] = [0, 5, 10, 15];
+/// Keep Awake duration presets in minutes, in display order (`0` = indefinite).
+pub const AWAKE_DURATION_PRESETS: [u32; 5] = [15, 30, 60, 180, 0];
+/// Keep Awake default duration used for fresh settings and unknown imported values.
+pub const AWAKE_DEFAULT_MINUTES: u32 = 60;
 
 impl DockSettings {
     /// Normalizes imported prayer fields: upper-cased two-letter ISO country, trimmed
@@ -144,6 +148,15 @@ impl DockSettings {
             })
             .take(32)
             .collect();
+        self.normalize_awake_fields();
+    }
+
+    /// Resets an unknown imported Keep Awake duration to the default preset instead of
+    /// rejecting the whole settings file.
+    pub fn normalize_awake_fields(&mut self) {
+        if !AWAKE_DURATION_PRESETS.contains(&self.awake_default_minutes) {
+            self.awake_default_minutes = AWAKE_DEFAULT_MINUTES;
+        }
     }
 
     /// The validated Aladhan calculation method, or `None` while auto is selected.
@@ -539,6 +552,9 @@ impl DockSettings {
         }
         if !PRAYER_REMINDER_LEADS.contains(&self.prayer_reminder_lead_minutes) {
             errors.push("PrayerReminderLeadInvalid");
+        }
+        if !AWAKE_DURATION_PRESETS.contains(&self.awake_default_minutes) {
+            errors.push("AwakeDefaultMinutesInvalid");
         }
         if self.prayer_city.len() > 80 || self.prayer_country.len() > 2 {
             errors.push("PrayerLocationTooLong");

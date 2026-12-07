@@ -1507,6 +1507,60 @@ fn worldclock_and_notes_surface_atmospheres_meet_wcag_aa_contrast_and_are_distin
 }
 
 #[test]
+fn caffeine_atmosphere_meets_wcag_aa_on_every_stop_and_glass_blend() {
+    use crate::widgets::CaffeineMood;
+    use crate::widgets::media_ambient::wcag_contrast_ratio;
+
+    const MOODS: [CaffeineMood; 3] = [
+        CaffeineMood::Off,
+        CaffeineMood::ActiveTimed,
+        CaffeineMood::ActiveIndefinite,
+    ];
+    let over = |(r, g, b): crate::design::Rgb, (br, bg, bb): crate::design::Rgb, alpha: f32| {
+        let channel =
+            |fg: u8, bg: u8| (f32::from(fg) * alpha + f32::from(bg) * (1.0 - alpha)).round() as u8;
+        (channel(r, br), channel(g, bg), channel(b, bb))
+    };
+    for dark in [false, true] {
+        let ink = SurfaceAtmosphere::ink(dark);
+        let base = SurfaceAtmosphere::glass_base(dark);
+        for mood in MOODS {
+            let scene = SurfaceAtmosphere::Caffeine(mood);
+            let sky = scene.palette(dark);
+            // The surface palette is the reviewed palette, untouched by the generic sky lerp.
+            assert_eq!(sky.colors, caffeine_ambient_palette(mood, dark).colors);
+            for stop in sky.colors {
+                assert!(
+                    wcag_contrast_ratio(ink, stop) >= 4.5,
+                    "{scene:?} dark={dark} stop={stop:?}"
+                );
+                for wallpaper in [(0, 0, 0), (255, 255, 255)] {
+                    let surface = over(base, wallpaper, SurfaceAtmosphere::GLASS_BASE_ALPHA);
+                    for alpha in [0.0, 0.24, 0.38, 0.42, 0.48, 1.0] {
+                        let painted = over(stop, surface, alpha);
+                        assert!(
+                            wcag_contrast_ratio(ink, painted) >= 4.5,
+                            "{scene:?} dark={dark} painted={painted:?}"
+                        );
+                    }
+                }
+            }
+        }
+        // Moods stay visually distinct, and Off never reuses the warm crema accent.
+        let accents: Vec<_> = MOODS
+            .iter()
+            .map(|&mood| caffeine_ambient_palette(mood, dark).accent)
+            .collect();
+        assert_ne!(accents[0], accents[1]);
+        assert_ne!(accents[1], accents[2]);
+        assert_ne!(
+            caffeine_ambient_palette(CaffeineMood::ActiveTimed, dark).colors,
+            caffeine_ambient_palette(CaffeineMood::ActiveIndefinite, dark).colors
+        );
+    }
+}
+
+#[test]
 fn cloud_resources_are_built_once_per_key() {
     let mut entries: Vec<(u32, u32)> = Vec::new();
     let mut builds = 0;
@@ -1533,4 +1587,16 @@ fn a_failed_build_is_not_cached() {
         atmosphere::cached_or_insert(&mut entries, 1, || Ok(5)).ok(),
         Some(5)
     );
+}
+
+#[test]
+fn caffeine_island_sky_is_a_static_cached_scene() {
+    use crate::widgets::CaffeineMood;
+    for mood in [
+        CaffeineMood::Off,
+        CaffeineMood::ActiveTimed,
+        CaffeineMood::ActiveIndefinite,
+    ] {
+        assert!(!AtmosphereScene::Caffeine { mood }.is_animated());
+    }
 }

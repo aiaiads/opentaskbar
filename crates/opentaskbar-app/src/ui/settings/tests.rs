@@ -731,6 +731,8 @@ fn runtime_settings_round_trip_through_the_persisted_schema() {
         "FocusMinutes",
         "FocusBreakMinutes",
         "FocusSessions",
+        "AwakeKeepDisplay",
+        "AwakeDefaultMinutes",
         "WidgetDensityOverrides",
         "AiUsageRing",
         "ShowMedia",
@@ -745,6 +747,8 @@ fn runtime_settings_round_trip_through_the_persisted_schema() {
         focus_minutes: 42,
         focus_break_minutes: 9,
         focus_sessions: 6,
+        awake_keep_display: false,
+        awake_default_minutes: 180,
         dynamic_island_background_color: Some("#010203".to_owned()),
         ..Default::default()
     };
@@ -752,6 +756,8 @@ fn runtime_settings_round_trip_through_the_persisted_schema() {
     assert_eq!(value["FocusMinutes"], 42);
     assert_eq!(value["FocusBreakMinutes"], 9);
     assert_eq!(value["FocusSessions"], 6);
+    assert_eq!(value["AwakeKeepDisplay"], false);
+    assert_eq!(value["AwakeDefaultMinutes"], 180);
     assert_eq!(value["DynamicIslandBackgroundColor"], "#010203");
     assert_eq!(settings.dynamic_island_background_hex(), Some("#010203"));
 

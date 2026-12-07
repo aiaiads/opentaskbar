@@ -295,7 +295,7 @@ impl SurfaceAtmosphere {
             Brightness(BrightnessMood::Balanced) => [0x002b_1e0a, 0x00b4_5309, 0x00fb_bf24],
             Brightness(BrightnessMood::Bright) => [0x000c_2d52, 0x0002_84c7, 0x00fd_e047],
             Brightness(BrightnessMood::NightWarm) => [0x002c_1408, 0x00c2_410c, 0x00fb_923c],
-            Prayer(_) | Clock(_) | Weather(..) | WorldClock { .. } => return None,
+            Prayer(_) | Clock(_) | Weather(..) | WorldClock { .. } | SurfaceAtmosphere::Caffeine(_) => return None,
         })
     }
 
