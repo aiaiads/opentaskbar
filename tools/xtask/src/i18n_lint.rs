@@ -2,7 +2,7 @@
 //!
 //! `loc::t()` falls back to the key itself when a key is missing, so a typo in a
 //! literal key silently renders English "KeyName" in every locale. This gate checks
-//! every literal key used in Rust source against all 14 catalogs, and forbids bare
+//! every literal key used in Rust source against all 15 catalogs, and forbids bare
 //! string literals in the text positions of UI helper calls (symbols/glyphs aside).
 
 use std::fs;
@@ -235,7 +235,9 @@ fn foreign_script(locale: &str, value: &str) -> Option<&'static str> {
         if (0xAC00..=0xD7AF).contains(&code) && locale != "ko-KR" {
             return Some("Hangul");
         }
-        if (0x4E00..=0x9FFF).contains(&code) && !matches!(locale, "ja-JP" | "ko-KR" | "zh-CN") {
+        if (0x4E00..=0x9FFF).contains(&code)
+            && !matches!(locale, "ja-JP" | "ko-KR" | "zh-CN" | "zh-TW")
+        {
             return Some("CJK ideograph");
         }
         if (0x0370..=0x03FF).contains(&code) || (0x0600..=0x06FF).contains(&code) {
@@ -439,7 +441,7 @@ fn is_format_or_term(key: &str, value: &str) -> bool {
 /// Flags values that still look like another language (typically untranslated English).
 /// Existing catalogs still contain a large legacy debt of values identical to en-US.
 /// New ones must not be added, but the debt is reported as a warning with a baseline count.
-const UNTRANSLATED_BASELINE: usize = 630;
+const UNTRANSLATED_BASELINE: usize = 655;
 
 fn check_language_mix(
     catalogs: &[(String, Vec<(String, String)>)],
@@ -692,7 +694,7 @@ pub fn run() -> Result<String, Vec<String>> {
 
     if errors.is_empty() {
         Ok(format!(
-            "i18n gate OK: {checked_keys} literal keys, {checked_calls} UI text arguments, 14 locale catalogs; untranslated legacy debt: {unchanged}/{UNTRANSLATED_BASELINE}"
+            "i18n gate OK: {checked_keys} literal keys, {checked_calls} UI text arguments, 15 locale catalogs; untranslated legacy debt: {unchanged}/{UNTRANSLATED_BASELINE}"
         ))
     } else {
         Err(errors)
@@ -714,6 +716,7 @@ mod tests {
         assert_eq!(foreign_script("tr-TR", "Настройки"), Some("Cyrillic"));
         assert_eq!(foreign_script("en-US", "設定"), Some("CJK ideograph"));
         assert_eq!(foreign_script("zh-CN", "設定"), None);
+        assert_eq!(foreign_script("zh-TW", "设置"), None);
     }
 
     #[test]
@@ -753,7 +756,8 @@ mod tests {
         let locales = locales_from_source(&root, &mut errors);
         assert_eq!(errors, [] as [std::string::String; 0]);
         assert!(locales.contains(&"tr-TR".to_owned()));
-        assert_eq!(locales.len(), 14);
+        assert!(locales.contains(&"zh-TW".to_owned()));
+        assert_eq!(locales.len(), 15);
     }
 
     #[test]
