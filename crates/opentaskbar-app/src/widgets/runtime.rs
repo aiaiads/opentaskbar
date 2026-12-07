@@ -253,6 +253,7 @@ const REL_SOCIAL_YOUTUBE: u64 = 1 << 18;
 const REL_MARKETS: u64 = 1 << 19;
 const REL_UPTIME: u64 = 1 << 20;
 const REL_PRIVACY: u64 = 1 << 21;
+const REL_KICK: u64 = 1 << 22;
 
 impl WidgetRuntime {
     /// Monotonic seconds on the media timeline clock.
@@ -622,6 +623,7 @@ impl WidgetRuntime {
             (REL_MARKETS, "markets"),
             (REL_UPTIME, "uptime"),
             (REL_PRIVACY, "privacy"),
+            (REL_KICK, "kick"),
         ] {
             if settings.is_widget_enabled(id) {
                 mask |= bit;
@@ -859,6 +861,16 @@ impl WidgetRuntime {
             self.privacy = telemetry::PrivacySnapshot::default();
             self.privacy_last_poll = None;
             self.privacy_width = privacy_width_dips(false);
+        }
+        if released & REL_KICK != 0 {
+            if let Ok(mut slot) = self.kick_live_update.lock() {
+                *slot = None;
+            }
+            *self
+                .kick
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                telemetry::KickCache::default();
         }
         if released & REL_AI_USAGE != 0 {
             if let Ok(mut cache) = self.ai_usage.lock() {
@@ -1321,6 +1333,23 @@ impl WidgetRuntime {
                 settings.email_credential_revision(),
                 settings.email_refresh_minutes(),
                 false,
+            );
+        }
+        if settings.is_widget_enabled("kick") {
+            // `refresh_kick_with_notify` is a no-op while unconfigured, cooling down, or
+            // inside the three-minute interval, so an idle enabled widget performs no network.
+            let live_slot = Arc::clone(&self.kick_live_update);
+            telemetry::refresh_kick_with_notify(
+                &self.kick,
+                &kick_channels(settings),
+                false,
+                Some(move || {
+                    if let Ok(slot) = live_slot.lock()
+                        && let Some(handle) = slot.as_ref()
+                    {
+                        handle.notify();
+                    }
+                }),
             );
         }
         if let Some(key) = self.prayer_key(settings)

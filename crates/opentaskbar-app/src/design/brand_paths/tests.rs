@@ -23,6 +23,7 @@ fn all_reference_brand_logos_parse_cleanly() {
         "dev_supabase",
         "dev_github_notifications",
         "dev_leetcode",
+        "kick",
     ];
     for id in ids {
         let raw = brand_path_data(id).expect("missing brand path");

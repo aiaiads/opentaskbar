@@ -294,7 +294,8 @@
     "UriProtocolUnregistered": "Die Registrierung des Protokolls opentaskbar:// wurde entfernt.",
     "UriProtocolWriteError": "Die Registrierung des Protokolls opentaskbar:// konnte nicht aktualisiert werden. Prüfen Sie die Benutzerberechtigungen der Registrierung.",
     "UriProtocolStoreManaged": "Die URI-Protokollregistrierung wird vom Microsoft-Store-Paket verwaltet.",
-    "SettingDescMarketsPrimarySymbol": "Angeheftetes Symbol auf dem Märkte-Chip. Mit Mittelklick durch alle fünf Symbole wechseln."
+    "SettingDescMarketsPrimarySymbol": "Angeheftetes Symbol auf dem Märkte-Chip. Mit Mittelklick durch alle fünf Symbole wechseln.",
+    "SettingDescKickChannels": "Kommagetrennte Kick-Kanalnamen für Live-Streams und Follower. Kein Konto oder Login erforderlich."
   },
   "other": {
     "GettingStarted": "Erste Schritte",
@@ -1043,7 +1044,16 @@
     "EyedropperCopyHex": "HEX kopieren",
     "EyedropperCopyRgb": "RGB kopieren",
     "EyedropperRecent": "Letzte Farben",
-    "EyedropperNoColors": "Noch keine Farben aufgenommen. Nutze „Farbe aufnehmen“, um eine zu wählen."
+    "EyedropperNoColors": "Noch keine Farben aufgenommen. Nutze „Farbe aufnehmen“, um eine zu wählen.",
+    "KickChannelsLabel": "Kanäle",
+    "KickChannelsPlaceholder": "elraenn, xqc, jahrein",
+    "KickLiveNow": "{0} jetzt live",
+    "KickAllOffline": "Alle Kanäle offline",
+    "KickUnconfigured": "Kanäle in den Einstellungen hinzufügen",
+    "KickOfflineSection": "Offline",
+    "KickFollowers": "{0} Follower",
+    "KickSave": "Speichern",
+    "KickClear": "Löschen"
   },
   "widgets": {
     "AiUsageCompact": "Kompakte KI-Nutzung",
@@ -1950,7 +1960,8 @@
     "PrivacyGuardBadgeCam": "KAM",
     "PrivacyGuardBadgeMicCam": "MIK + KAM",
     "PrivacyGuardMicSettings": "Mikrofon-Datenschutz",
-    "PrivacyGuardCamSettings": "Kamera-Datenschutz"
+    "PrivacyGuardCamSettings": "Kamera-Datenschutz",
+    "WidgetKick": "Kick"
   },
   "common": {
     "SearchButtonColor": "Farbe des Suchsymbols",

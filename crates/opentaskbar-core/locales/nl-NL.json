@@ -294,7 +294,8 @@
     "UriProtocolUnregistered": "Registratie van protocol opentaskbar:// verwijderd.",
     "UriProtocolWriteError": "Kan de registratie van protocol opentaskbar:// niet bijwerken. Controleer de machtigingen voor het gebruikersregister.",
     "UriProtocolStoreManaged": "URI-protocolregistratie wordt beheerd door het Microsoft Store-pakket.",
-    "SettingDescMarketsPrimarySymbol": "Vastgezet symbool op de Markten-chip. Middelklik om door alle vijf symbolen te bladeren."
+    "SettingDescMarketsPrimarySymbol": "Vastgezet symbool op de Markten-chip. Middelklik om door alle vijf symbolen te bladeren.",
+    "SettingDescKickChannels": "Door komma's gescheiden Kick-kanaalnamen om livestreams en volgers te volgen. Geen account of login nodig."
   },
   "other": {
     "GettingStarted": "Aan de slag",
@@ -1043,7 +1044,16 @@
     "EyedropperCopyHex": "HEX kopiëren",
     "EyedropperCopyRgb": "RGB kopiëren",
     "EyedropperRecent": "Recente kleuren",
-    "EyedropperNoColors": "Nog geen kleuren gekozen. Gebruik Kleur kiezen om er een op te nemen."
+    "EyedropperNoColors": "Nog geen kleuren gekozen. Gebruik Kleur kiezen om er een op te nemen.",
+    "KickChannelsLabel": "Kanalen",
+    "KickChannelsPlaceholder": "elraenn, xqc, jahrein",
+    "KickLiveNow": "{0} nu live",
+    "KickAllOffline": "Alle kanalen offline",
+    "KickUnconfigured": "Voeg kanalen toe in Instellingen",
+    "KickOfflineSection": "Offline",
+    "KickFollowers": "{0} volgers",
+    "KickSave": "Opslaan",
+    "KickClear": "Wissen"
   },
   "widgets": {
     "AiUsageCompact": "Compact AI-gebruik",
@@ -1950,7 +1960,8 @@
     "PrivacyGuardBadgeCam": "KAM",
     "PrivacyGuardBadgeMicCam": "MIK + KAM",
     "PrivacyGuardMicSettings": "Microfoonprivacy",
-    "PrivacyGuardCamSettings": "Cameraprivacy"
+    "PrivacyGuardCamSettings": "Cameraprivacy",
+    "WidgetKick": "Kick"
   },
   "common": {
     "SearchButtonColor": "Kleur van het zoekpictogram",

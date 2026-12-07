@@ -159,6 +159,7 @@ pub fn ai_provider_color_for_theme(id: &str, is_dark: bool) -> Rgb {
             "fin_gumroad" => (0xf4, 0x72, 0xb6),
             "fin_dodo" => (0xfb, 0x92, 0x3c),
             "fin_shopify" => (0x95, 0xbf, 0x47),
+            "kick" => (0x53, 0xfc, 0x18),
             _ => (0xaa, 0xb2, 0xc0),
         }
     } else {
@@ -189,6 +190,7 @@ pub fn ai_provider_color_for_theme(id: &str, is_dark: bool) -> Rgb {
             "fin_gumroad" => (0xdb, 0x27, 0x77),
             "fin_dodo" => (0xea, 0x58, 0x0c),
             "fin_shopify" => (0x4d, 0x7c, 0x0f),
+            "kick" => (0x15, 0x80, 0x3d),
             _ => (0x47, 0x55, 0x69),
         }
     }

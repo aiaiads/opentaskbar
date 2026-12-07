@@ -307,7 +307,8 @@ impl SurfaceAtmosphere {
             | SurfaceAtmosphere::Uptime(_)
             | SurfaceAtmosphere::ColorSwatch { .. }
             | SurfaceAtmosphere::Calendar(_)
-            | SurfaceAtmosphere::Privacy(_) => return None,
+            | SurfaceAtmosphere::Privacy(_)
+            | SurfaceAtmosphere::KickLive { .. } => return None,
         })
     }
 

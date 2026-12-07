@@ -205,6 +205,10 @@ pub struct WidgetRuntime {
     pub(crate) focus_preset_mins: u64,
     pub(crate) focus_remaining_secs: u64,
     pub(crate) focus_completed: u32,
+    /// Zero-login Kick live & follower state. Empty until enabled and configured.
+    pub(crate) kick: Arc<Mutex<telemetry::KickCache>>,
+    /// Live-update handle of the open Kick flyout (`None` once dismissed).
+    pub(crate) kick_live_update: Arc<Mutex<Option<flyout::LiveUpdateHandle>>>,
     pub(crate) weather: Arc<Mutex<telemetry::WeatherCache>>,
     pub(crate) weather_last_city: String,
     pub(crate) weather_fail_count: u32,
@@ -426,6 +430,8 @@ impl WidgetRuntime {
             focus_preset_mins: 25,
             focus_remaining_secs: 25 * 60,
             focus_completed: 0,
+            kick: Arc::new(Mutex::new(telemetry::KickCache::default())),
+            kick_live_update: Arc::new(Mutex::new(None)),
             weather: Arc::new(Mutex::new(telemetry::WeatherCache::default())),
             weather_last_city: String::new(),
             weather_fail_count: 0,

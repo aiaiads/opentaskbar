@@ -568,7 +568,7 @@ pub fn is_retired_ai_provider_widget(id: &str) -> bool {
 }
 
 /// All `DockWidgetService` IDs, including the hidden legacy aliases `Date` and `ShowDesktop`.
-pub const SUPPORTED_WIDGET_IDS: [&str; 64] = [
+pub const SUPPORTED_WIDGET_IDS: [&str; 65] = [
     "Clock",
     "WorldClock",
     "Prayer",
@@ -620,6 +620,7 @@ pub const SUPPORTED_WIDGET_IDS: [&str; 64] = [
     "GitHubActivity",
     "Email",
     "Calendar",
+    "Kick",
     "DevResend",
     "DevLinear",
     "DevSupabase",

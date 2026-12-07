@@ -2264,6 +2264,42 @@ impl SettingsView {
                         }),
                 )
             }
+            WidgetChipSpec::Kick {
+                live_count,
+                configured,
+                channel_count,
+                primary_viewers,
+                primary_followers,
+            } => {
+                let count = widgets::kick_chip_label(
+                    configured,
+                    live_count,
+                    channel_count,
+                    primary_viewers,
+                    primary_followers,
+                );
+                let live = configured && live_count > 0;
+                let icon_rgb = if live {
+                    widgets::ai_provider_color_for_theme("kick", dark_sky)
+                } else {
+                    (
+                        ((sub >> 24) & 0xff) as u8,
+                        ((sub >> 16) & 0xff) as u8,
+                        ((sub >> 8) & 0xff) as u8,
+                    )
+                };
+                let logo: AnyElement =
+                    path_data_canvas(crate::design::brand_paths::KICK_PATH, icon_rgb, 15.0)
+                        .map_or_else(
+                            || icon_glyph("\u{E93E}", 15.0, sub).into_any_element(),
+                            IntoElement::into_any_element,
+                        );
+                chip(
+                    hrow(7.0)
+                        .child(logo)
+                        .child(txt_w(15.0, gpui::FontWeight::BOLD, fg, count)),
+                )
+            }
             WidgetChipSpec::Simple {
                 icon,
                 icon_color,

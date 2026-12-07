@@ -294,7 +294,8 @@
     "UriProtocolUnregistered": "opentaskbar:// protokol kaydı kaldırıldı.",
     "UriProtocolWriteError": "opentaskbar:// protokol kaydı güncellenemedi. Kullanıcı kayıt defteri izinlerini kontrol edin.",
     "UriProtocolStoreManaged": "URI protokol kaydı Microsoft Store paketi tarafından yönetilir.",
-    "SettingDescMarketsPrimarySymbol": "Piyasalar araç çubuğunda sabitlenen sembol. Tüm beş sembol arasında geçmek için orta tıklayın."
+    "SettingDescMarketsPrimarySymbol": "Piyasalar araç çubuğunda sabitlenen sembol. Tüm beş sembol arasında geçmek için orta tıklayın.",
+    "SettingDescKickChannels": "Canlı yayınları ve takipçileri izlemek için virgülle ayrılmış Kick kanal adları. Hesap veya giriş gerekmez."
   },
   "other": {
     "GettingStarted": "Başlarken",
@@ -1043,7 +1044,16 @@
     "EyedropperCopyHex": "HEX kopyala",
     "EyedropperCopyRgb": "RGB kopyala",
     "EyedropperRecent": "Son renkler",
-    "EyedropperNoColors": "Henüz renk alınmadı. Bir renk almak için Renk al'ı kullan."
+    "EyedropperNoColors": "Henüz renk alınmadı. Bir renk almak için Renk al'ı kullan.",
+    "KickChannelsLabel": "Kanallar",
+    "KickChannelsPlaceholder": "kanal_bir, kanal_iki",
+    "KickLiveNow": "{0} kanal canlı",
+    "KickAllOffline": "Tüm kanallar çevrimdışı",
+    "KickUnconfigured": "Kanalları Ayarlar'dan ekleyin",
+    "KickOfflineSection": "Çevrimdışı",
+    "KickFollowers": "{0} takipçi",
+    "KickSave": "Kaydet",
+    "KickClear": "Temizle"
   },
   "widgets": {
     "AiUsageCompact": "Kompakt yapay zekâ kullanımı",
@@ -1950,7 +1960,8 @@
     "PrivacyGuardBadgeCam": "KAM",
     "PrivacyGuardBadgeMicCam": "MİK + KAM",
     "PrivacyGuardMicSettings": "Mikrofon Gizliliği",
-    "PrivacyGuardCamSettings": "Kamera Gizliliği"
+    "PrivacyGuardCamSettings": "Kamera Gizliliği",
+    "WidgetKick": "Kick"
   },
   "common": {
     "SearchButtonColor": "Arama simgesi rengi",

@@ -895,6 +895,17 @@ pub const BUILTINS: &[WidgetDescriptor] = &[
         HardwareNeed::None,
         ShrinkPriority::Normal,
     ),
+    catalog_wd(
+        "kick",
+        "Kick",
+        "WidgetKick",
+        "Productivity",
+        112.0,
+        true,
+        true,
+        HardwareNeed::None,
+        ShrinkPriority::Normal,
+    ),
     // Finance
     catalog_wd(
         "markets",

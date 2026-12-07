@@ -34,6 +34,7 @@ impl WidgetRuntime {
                 self.refresh_privacy_now();
                 self.privacy_flyout(is_dark)
             }
+            "kick" => self.kick_flyout(settings, is_dark),
             "clock" => {
                 self.tick_timers(settings);
                 let info = telemetry::local_clock_info();

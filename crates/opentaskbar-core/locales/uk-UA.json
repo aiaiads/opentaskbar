@@ -294,7 +294,8 @@
     "UriProtocolUnregistered": "Реєстрацію протоколу opentaskbar:// видалено.",
     "UriProtocolWriteError": "Не вдалося оновити реєстрацію протоколу opentaskbar://. Перевірте права доступу до реєстру користувача.",
     "UriProtocolStoreManaged": "Реєстрацією URI-протоколу керує пакет Microsoft Store.",
-    "SettingDescMarketsPrimarySymbol": "Закріплений тикер на чипі «Ринки». Натисніть середньою кнопкою миші, щоб перемикати всі п’ять тикерів."
+    "SettingDescMarketsPrimarySymbol": "Закріплений тикер на чипі «Ринки». Натисніть середньою кнопкою миші, щоб перемикати всі п’ять тикерів.",
+    "SettingDescKickChannels": "Назви каналів Kick через кому для відстеження прямих трансляцій та підписників. Обліковий запис чи вхід не потрібні."
   },
   "other": {
     "GettingStarted": "Початок роботи",
@@ -1043,7 +1044,16 @@
     "EyedropperCopyHex": "Копіювати HEX",
     "EyedropperCopyRgb": "Копіювати RGB",
     "EyedropperRecent": "Недавні кольори",
-    "EyedropperNoColors": "Ще немає кольорів. Використайте «Взяти колір», щоб узяти один."
+    "EyedropperNoColors": "Ще немає кольорів. Використайте «Взяти колір», щоб узяти один.",
+    "KickChannelsLabel": "Канали",
+    "KickChannelsPlaceholder": "elraenn, xqc, jahrein",
+    "KickLiveNow": "{0} зараз у ефірі",
+    "KickAllOffline": "Усі канали офлайн",
+    "KickUnconfigured": "Додайте канали в налаштуваннях",
+    "KickOfflineSection": "Офлайн",
+    "KickFollowers": "{0} підписників",
+    "KickSave": "Зберегти",
+    "KickClear": "Очистити"
   },
   "widgets": {
     "AiUsageCompact": "Компактне використання ШІ",
@@ -1950,7 +1960,8 @@
     "PrivacyGuardBadgeCam": "КАМ",
     "PrivacyGuardBadgeMicCam": "МІК + КАМ",
     "PrivacyGuardMicSettings": "Приватність мікрофона",
-    "PrivacyGuardCamSettings": "Приватність камери"
+    "PrivacyGuardCamSettings": "Приватність камери",
+    "WidgetKick": "Kick"
   },
   "common": {
     "SearchButtonColor": "Колір значка пошуку",

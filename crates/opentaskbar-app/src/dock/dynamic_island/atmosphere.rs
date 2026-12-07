@@ -234,6 +234,11 @@ pub enum SurfaceAtmosphere {
         rgb: (u8, u8, u8),
     },
     Calendar(crate::widgets::telemetry::CalendarMood),
+    /// Broadcast-reactive Kick wash: neon-green forest canopy while any configured
+    /// channel is live, quiet slate standby when all channels are offline.
+    KickLive {
+        live_count: u16,
+    },
 }
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
@@ -291,6 +296,7 @@ impl SurfaceAtmosphere {
             Self::Analytics(kind) => return analytics_ambient_palette(kind, dark),
             Self::Calendar(mood) => return calendar_ambient_palette(mood, dark),
             Self::Privacy(mood) => return privacy_ambient_palette(mood, dark),
+            Self::KickLive { live_count } => return kick_ambient_palette(live_count, dark),
             Self::Clock(time) => clock_sky_palette(time.minutes()),
             Self::ColorSwatch { rgb } => {
                 // The entire wash morphs to the exact picked color; the derived
@@ -499,6 +505,35 @@ pub fn uptime_ambient_palette(mood: crate::widgets::telemetry::UptimeMood) -> Am
             // Quiet charcoal-teal standby wash.
             colors: [(0x14, 0x1d, 0x21), (0x23, 0x33, 0x39), (0x2d, 0x44, 0x4c)],
             accent: (0x5e, 0x84, 0x8f),
+            is_monochrome: false,
+        },
+    }
+}
+
+/// Broadcast-reactive palette for the Kick widget: deep neon-green forest canopy in
+/// dark mode / crisp mint wash with AA forest accent in light mode while any channel is
+/// live, and a quiet slate standby wash when offline.
+#[must_use]
+pub fn kick_ambient_palette(live_count: u16, dark_family: bool) -> AmbientPalette {
+    match (dark_family, live_count > 0) {
+        (true, true) => AmbientPalette {
+            colors: [(0x07, 0x1c, 0x10), (0x0f, 0x45, 0x1c), (0x1e, 0x7a, 0x2a)],
+            accent: (0x53, 0xfc, 0x18),
+            is_monochrome: false,
+        },
+        (true, false) => AmbientPalette {
+            colors: [(0x13, 0x17, 0x1d), (0x20, 0x27, 0x31), (0x33, 0x3e, 0x4c)],
+            accent: (0x94, 0xa3, 0xb8),
+            is_monochrome: false,
+        },
+        (false, true) => AmbientPalette {
+            colors: [(0xec, 0xfd, 0xf5), (0xd1, 0xfa, 0xe5), (0xbb, 0xf7, 0xd0)],
+            accent: (0x15, 0x80, 0x3d),
+            is_monochrome: false,
+        },
+        (false, false) => AmbientPalette {
+            colors: [(0xf1, 0xf5, 0xf9), (0xe2, 0xe8, 0xf0), (0xcb, 0xd5, 0xe1)],
+            accent: (0x47, 0x55, 0x69),
             is_monochrome: false,
         },
     }

@@ -467,6 +467,7 @@ pub const WIDGET_GLYPHS: &[(&str, &str)] = &[
     ("uptime", "\u{E95E}"),
     ("colorpicker", "\u{EF3C}"),
     ("calendar", "\u{E787}"),
+    ("kick", "\u{E93E}"),
 ];
 pub const AI_USAGE_GLYPH: &str = "\u{E99A}";
 pub const DEVELOPER_WIDGET_GLYPH: &str = "\u{E943}";

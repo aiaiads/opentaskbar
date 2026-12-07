@@ -294,7 +294,8 @@
     "UriProtocolUnregistered": "opentaskbar:// プロトコルの登録を削除しました。",
     "UriProtocolWriteError": "opentaskbar:// プロトコルの登録を更新できませんでした。ユーザーレジストリのアクセス権を確認してください。",
     "UriProtocolStoreManaged": "URI プロトコルの登録は Microsoft Store パッケージによって管理されています。",
-    "SettingDescMarketsPrimarySymbol": "マーケットチップに固定する銘柄。中クリックで5銘柄を順番に切り替えられます。"
+    "SettingDescMarketsPrimarySymbol": "マーケットチップに固定する銘柄。中クリックで5銘柄を順番に切り替えられます。",
+    "SettingDescKickChannels": "ライブ配信とフォロワー数を監視するKickチャンネル名をカンマ区切りで入力します。アカウントやログインは不要です。"
   },
   "other": {
     "GettingStarted": "はじめに",
@@ -1043,7 +1044,16 @@
     "EyedropperCopyHex": "HEX をコピー",
     "EyedropperCopyRgb": "RGB をコピー",
     "EyedropperRecent": "最近の色",
-    "EyedropperNoColors": "まだ色がありません。「色を拾う」で拾ってください。"
+    "EyedropperNoColors": "まだ色がありません。「色を拾う」で拾ってください。",
+    "KickChannelsLabel": "チャンネル",
+    "KickChannelsPlaceholder": "elraenn, xqc, jahrein",
+    "KickLiveNow": "{0} 件ライブ中",
+    "KickAllOffline": "すべてのチャンネルがオフライン",
+    "KickUnconfigured": "設定でチャンネルを追加してください",
+    "KickOfflineSection": "オフライン",
+    "KickFollowers": "フォロワー {0}",
+    "KickSave": "保存",
+    "KickClear": "クリア"
   },
   "widgets": {
     "AiUsageCompact": "AI 使用状況をコンパクト表示",
@@ -1950,7 +1960,8 @@
     "PrivacyGuardBadgeCam": "カメラ",
     "PrivacyGuardBadgeMicCam": "マイク + カメラ",
     "PrivacyGuardMicSettings": "マイクのプライバシー",
-    "PrivacyGuardCamSettings": "カメラのプライバシー"
+    "PrivacyGuardCamSettings": "カメラのプライバシー",
+    "WidgetKick": "Kick"
   },
   "common": {
     "SearchButtonColor": "検索アイコンの色",

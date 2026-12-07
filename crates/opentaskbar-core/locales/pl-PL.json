@@ -294,7 +294,8 @@
     "UriProtocolUnregistered": "Usunięto rejestrację protokołu opentaskbar://.",
     "UriProtocolWriteError": "Nie można zaktualizować rejestracji protokołu opentaskbar://. Sprawdź uprawnienia rejestru użytkownika.",
     "UriProtocolStoreManaged": "Rejestracją protokołu URI zarządza pakiet Microsoft Store.",
-    "SettingDescMarketsPrimarySymbol": "Przypięty symbol na kafelku Rynki. Kliknij środkowym przyciskiem, aby przełączać między pięcioma symbolami."
+    "SettingDescMarketsPrimarySymbol": "Przypięty symbol na kafelku Rynki. Kliknij środkowym przyciskiem, aby przełączać między pięcioma symbolami.",
+    "SettingDescKickChannels": "Nazwy kanałów Kick oddzielone przecinkami do śledzenia transmisji na żywo i obserwujących. Konto ani logowanie nie jest wymagane."
   },
   "other": {
     "GettingStarted": "Pierwsze kroki",
@@ -1043,7 +1044,16 @@
     "EyedropperCopyHex": "Kopiuj HEX",
     "EyedropperCopyRgb": "Kopiuj RGB",
     "EyedropperRecent": "Ostatnie kolory",
-    "EyedropperNoColors": "Nie pobrano jeszcze kolorów. Użyj Pobierz kolor."
+    "EyedropperNoColors": "Nie pobrano jeszcze kolorów. Użyj Pobierz kolor.",
+    "KickChannelsLabel": "Kanały",
+    "KickChannelsPlaceholder": "elraenn, xqc, jahrein",
+    "KickLiveNow": "{0} teraz na żywo",
+    "KickAllOffline": "Wszystkie kanały offline",
+    "KickUnconfigured": "Dodaj kanały w Ustawieniach",
+    "KickOfflineSection": "Offline",
+    "KickFollowers": "{0} obserwujących",
+    "KickSave": "Zapisz",
+    "KickClear": "Wyczyść"
   },
   "widgets": {
     "AiUsageCompact": "Kompaktowe użycie AI",
@@ -1950,7 +1960,8 @@
     "PrivacyGuardBadgeCam": "KAM",
     "PrivacyGuardBadgeMicCam": "MIK + KAM",
     "PrivacyGuardMicSettings": "Prywatność mikrofonu",
-    "PrivacyGuardCamSettings": "Prywatność kamery"
+    "PrivacyGuardCamSettings": "Prywatność kamery",
+    "WidgetKick": "Kick"
   },
   "common": {
     "SearchButtonColor": "Kolor ikony wyszukiwania",

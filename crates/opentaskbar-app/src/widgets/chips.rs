@@ -1082,6 +1082,27 @@ impl WidgetRuntime {
                     keep_display: snapshot.keep_display,
                 }
             }
+            "kick" => {
+                let channels = kick_channels(settings);
+                let configured = !channels.is_empty();
+                let channel_count = u16::try_from(channels.len()).unwrap_or(u16::MAX);
+                let (live_count, primary_viewers, primary_followers) =
+                    self.kick.lock().map_or((0, 0, None), |cache| {
+                        let primary = cache.primary_channel();
+                        (
+                            cache.live_count(),
+                            primary.map_or(0, |ch| ch.viewers),
+                            primary.and_then(|ch| ch.followers),
+                        )
+                    });
+                WidgetChipSpec::Kick {
+                    live_count,
+                    configured,
+                    channel_count,
+                    primary_viewers,
+                    primary_followers,
+                }
+            }
             "screenshot" => WidgetChipSpec::Icon {
                 icon: widget_icons::resolve_widget_icon(
                     id,

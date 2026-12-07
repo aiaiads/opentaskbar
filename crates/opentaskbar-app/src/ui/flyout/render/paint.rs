@@ -3640,6 +3640,7 @@ unsafe fn paint_atmosphere_header(
                 | SurfaceAtmosphere::ColorSwatch { .. }
                 | SurfaceAtmosphere::Calendar(_)
                 | SurfaceAtmosphere::Privacy(_)
+                | SurfaceAtmosphere::KickLive { .. }
         ) {
             draw_header_motif(
                 d2d,

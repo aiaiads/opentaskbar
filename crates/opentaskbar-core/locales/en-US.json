@@ -294,7 +294,8 @@
     "UriProtocolUnregistered": "Removed opentaskbar:// protocol registration.",
     "UriProtocolWriteError": "Could not update opentaskbar:// protocol registration. Check user registry permissions.",
     "UriProtocolStoreManaged": "URI protocol registration is managed by the Microsoft Store package.",
-    "SettingDescMarketsPrimarySymbol": "Pinned ticker shown on the Markets dock chip. Middle-click the chip to cycle through all five symbols."
+    "SettingDescMarketsPrimarySymbol": "Pinned ticker shown on the Markets dock chip. Middle-click the chip to cycle through all five symbols.",
+    "SettingDescKickChannels": "Comma-separated Kick channel names to watch for live streams and followers. No account or login required."
   },
   "other": {
     "GettingStarted": "Getting started",
@@ -1043,7 +1044,16 @@
     "EyedropperCopyHex": "Copy HEX",
     "EyedropperCopyRgb": "Copy RGB",
     "EyedropperRecent": "Recent colors",
-    "EyedropperNoColors": "No colors picked yet. Use Pick color to sample one."
+    "EyedropperNoColors": "No colors picked yet. Use Pick color to sample one.",
+    "KickChannelsLabel": "Channels",
+    "KickChannelsPlaceholder": "elraenn, xqc, jahrein",
+    "KickLiveNow": "{0} Live Now",
+    "KickAllOffline": "All channels offline",
+    "KickUnconfigured": "Add channels in Settings",
+    "KickOfflineSection": "Offline",
+    "KickFollowers": "{0} followers",
+    "KickSave": "Save",
+    "KickClear": "Clear"
   },
   "widgets": {
     "AiUsageCompact": "Compact AI usage",
@@ -1950,7 +1960,8 @@
     "PrivacyGuardBadgeCam": "CAM",
     "PrivacyGuardBadgeMicCam": "MIC + CAM",
     "PrivacyGuardMicSettings": "Mic Privacy",
-    "PrivacyGuardCamSettings": "Camera Privacy"
+    "PrivacyGuardCamSettings": "Camera Privacy",
+    "WidgetKick": "Kick"
   },
   "common": {
     "SearchButtonColor": "Search icon color",

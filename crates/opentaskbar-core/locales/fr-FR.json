@@ -294,7 +294,8 @@
     "UriProtocolUnregistered": "Enregistrement du protocole opentaskbar:// supprimé.",
     "UriProtocolWriteError": "Impossible de mettre à jour l’enregistrement du protocole opentaskbar://. Vérifiez les autorisations du registre utilisateur.",
     "UriProtocolStoreManaged": "L’enregistrement du protocole URI est géré par le package Microsoft Store.",
-    "SettingDescMarketsPrimarySymbol": "Symbole épinglé sur la puce Marchés. Faites un clic molette pour parcourir les cinq symboles."
+    "SettingDescMarketsPrimarySymbol": "Symbole épinglé sur la puce Marchés. Faites un clic molette pour parcourir les cinq symboles.",
+    "SettingDescKickChannels": "Noms de chaînes Kick séparés par des virgules à surveiller pour les directs et abonnés. Aucun compte ni connexion requis."
   },
   "other": {
     "GettingStarted": "Premiers pas",
@@ -1043,7 +1044,16 @@
     "EyedropperCopyHex": "Copier HEX",
     "EyedropperCopyRgb": "Copier RGB",
     "EyedropperRecent": "Couleurs récentes",
-    "EyedropperNoColors": "Aucune couleur prélevée pour l'instant. Utilisez Choisir une couleur."
+    "EyedropperNoColors": "Aucune couleur prélevée pour l'instant. Utilisez Choisir une couleur.",
+    "KickChannelsLabel": "Chaînes",
+    "KickChannelsPlaceholder": "elraenn, xqc, jahrein",
+    "KickLiveNow": "{0} en direct",
+    "KickAllOffline": "Toutes les chaînes hors ligne",
+    "KickUnconfigured": "Ajoutez des chaînes dans les paramètres",
+    "KickOfflineSection": "Hors ligne",
+    "KickFollowers": "{0} abonnés",
+    "KickSave": "Enregistrer",
+    "KickClear": "Effacer"
   },
   "widgets": {
     "AiUsageCompact": "Utilisation de l’IA compacte",
@@ -1950,7 +1960,8 @@
     "PrivacyGuardBadgeCam": "CAMÉRA",
     "PrivacyGuardBadgeMicCam": "MICRO + CAM",
     "PrivacyGuardMicSettings": "Confidentialité micro",
-    "PrivacyGuardCamSettings": "Confidentialité caméra"
+    "PrivacyGuardCamSettings": "Confidentialité caméra",
+    "WidgetKick": "Kick"
   },
   "common": {
     "SearchButtonColor": "Couleur de l’icône de recherche",

@@ -294,7 +294,8 @@
     "UriProtocolUnregistered": "Регистрация протокола opentaskbar:// удалена.",
     "UriProtocolWriteError": "Не удалось обновить регистрацию протокола opentaskbar://. Проверьте права доступа к реестру пользователя.",
     "UriProtocolStoreManaged": "Регистрацией URI-протокола управляет пакет Microsoft Store.",
-    "SettingDescMarketsPrimarySymbol": "Закреплённый тикер на чипе «Рынки». Нажмите средней кнопкой мыши, чтобы переключить все пять тикеров."
+    "SettingDescMarketsPrimarySymbol": "Закреплённый тикер на чипе «Рынки». Нажмите средней кнопкой мыши, чтобы переключить все пять тикеров.",
+    "SettingDescKickChannels": "Имена каналов Kick через запятую для отслеживания прямых трансляций и подписчиков. Аккаунт или вход не требуются."
   },
   "other": {
     "GettingStarted": "Начало работы",
@@ -1043,7 +1044,16 @@
     "EyedropperCopyHex": "Копировать HEX",
     "EyedropperCopyRgb": "Копировать RGB",
     "EyedropperRecent": "Недавние цвета",
-    "EyedropperNoColors": "Цвета ещё не выбраны. Используйте «Взять цвет»."
+    "EyedropperNoColors": "Цвета ещё не выбраны. Используйте «Взять цвет».",
+    "KickChannelsLabel": "Каналы",
+    "KickChannelsPlaceholder": "канал_один, канал_два",
+    "KickLiveNow": "{0} сейчас в эфире",
+    "KickAllOffline": "Все каналы офлайн",
+    "KickUnconfigured": "Добавьте каналы в настройках",
+    "KickOfflineSection": "Офлайн",
+    "KickFollowers": "{0} подписчиков",
+    "KickSave": "Сохранить",
+    "KickClear": "Очистить"
   },
   "widgets": {
     "AiUsageCompact": "Компактное использование ИИ",
@@ -1950,7 +1960,8 @@
     "PrivacyGuardBadgeCam": "КАМ",
     "PrivacyGuardBadgeMicCam": "МИК + КАМ",
     "PrivacyGuardMicSettings": "Приватность микрофона",
-    "PrivacyGuardCamSettings": "Приватность камеры"
+    "PrivacyGuardCamSettings": "Приватность камеры",
+    "WidgetKick": "Kick"
   },
   "common": {
     "SearchButtonColor": "Цвет значка поиска",

@@ -1915,3 +1915,50 @@ fn privacy_atmosphere_is_static_and_meets_wcag_aa_in_both_themes() {
         }
     }
 }
+
+#[test]
+fn kick_ambient_palette_reflects_live_state_and_theme_contrast() {
+    use crate::widgets::media_ambient::wcag_contrast_ratio;
+
+    let dark_live = kick_ambient_palette(2, true);
+    assert_eq!(
+        dark_live.colors,
+        [(0x07, 0x1c, 0x10), (0x0f, 0x45, 0x1c), (0x1e, 0x7a, 0x2a)]
+    );
+    assert_eq!(dark_live.accent, (0x53, 0xfc, 0x18));
+
+    let dark_offline = kick_ambient_palette(0, true);
+    assert_eq!(
+        dark_offline.colors,
+        [(0x13, 0x17, 0x1d), (0x20, 0x27, 0x31), (0x33, 0x3e, 0x4c)]
+    );
+    assert_eq!(dark_offline.accent, (0x94, 0xa3, 0xb8));
+
+    let light_live = kick_ambient_palette(1, false);
+    assert_eq!(
+        light_live.colors,
+        [(0xec, 0xfd, 0xf5), (0xd1, 0xfa, 0xe5), (0xbb, 0xf7, 0xd0)]
+    );
+    assert_eq!(light_live.accent, (0x15, 0x80, 0x3d));
+
+    let light_offline = kick_ambient_palette(0, false);
+    assert_eq!(
+        light_offline.colors,
+        [(0xf1, 0xf5, 0xf9), (0xe2, 0xe8, 0xf0), (0xcb, 0xd5, 0xe1)]
+    );
+    assert_eq!(light_offline.accent, (0x47, 0x55, 0x69));
+
+    for dark in [false, true] {
+        let ink = SurfaceAtmosphere::ink(dark);
+        let idle = SurfaceAtmosphere::KickLive { live_count: 0 }.palette(dark);
+        let live = SurfaceAtmosphere::KickLive { live_count: 2 }.palette(dark);
+        assert_ne!(idle.colors, live.colors);
+        assert_ne!(idle.accent, live.accent);
+        for stop in idle.colors.into_iter().chain(live.colors) {
+            assert!(
+                wcag_contrast_ratio(ink, stop) >= 4.5,
+                "KickLive stop {stop:?} lacks AA contrast against ink {ink:?} (dark={dark})"
+            );
+        }
+    }
+}
