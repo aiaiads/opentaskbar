@@ -23,6 +23,7 @@ const LANGS: &[&str] = &[
     "ru-RU", "tr-TR", "uk-UA", "zh-CN",
 ];
 
+
 const C3_NEW_KEYS: &[&str] = &[
     // Window picker and magnification labels.
     "WindowPickerTitle",
@@ -363,6 +364,15 @@ const C3_NEW_KEYS: &[&str] = &[
     "SocialYoutubeApiKeyPlaceholder",
     "SettingDescSocialYoutubeChannel",
     "SettingDescSocialYoutubeApiKey",
+    // Command Palette / external launcher integration.
+    "CommandPaletteCompat",
+    "SettingDescCommandPaletteCompat",
+    "UriProtocolRegistration",
+    "SettingDescUriProtocolRegistration",
+    "UriProtocolRegistered",
+    "UriProtocolUnregistered",
+    "UriProtocolWriteError",
+    "UriProtocolStoreManaged",
 ];
 
 #[test]

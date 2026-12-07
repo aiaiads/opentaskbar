@@ -304,6 +304,43 @@ pub fn run() {
 
     #[cfg(windows)]
     {
+        match opentaskbar_core::external_command::parse_cli_action(&args) {
+            opentaskbar_core::external_command::CliAction::ListCommands => {
+                platform::command_bridge::write_cli_stdout(
+                    &opentaskbar_core::external_command::commands_catalog_json(),
+                );
+                return;
+            }
+            opentaskbar_core::external_command::CliAction::Command(Ok(cmd)) => {
+                if platform::command_bridge::send_command_to_running_dock(&cmd) {
+                    return;
+                }
+                // If another dock instance holds the mutex, exit cleanly without launching
+                // a duplicate dock. If no dock is running, still honor `open-settings`
+                // directly and exit cleanly for dock-only commands.
+                if let opentaskbar_core::external_command::ExternalCommand::OpenSettings {
+                    section,
+                } = cmd
+                {
+                    ui::settings::spawn_settings_window_for_section(section);
+                } else {
+                    opentaskbar_core::log::init(opentaskbar_core::paths::rust_log_path());
+                    opentaskbar_core::log::warn(format!(
+                        "External command '{}' was not delivered (no responsive dock window found)",
+                        cmd.to_wire_payload()
+                    ));
+                }
+                return;
+            }
+            opentaskbar_core::external_command::CliAction::Command(Err(error)) => {
+                opentaskbar_core::log::init(opentaskbar_core::paths::rust_log_path());
+                opentaskbar_core::log::warn(format!(
+                    "Ignoring invalid external command argument: {error}"
+                ));
+                return;
+            }
+            opentaskbar_core::external_command::CliAction::None => {}
+        }
         platform::render_mode::apply_cli_args(&args);
         if let Some(arg) = args
             .iter()
@@ -332,10 +369,12 @@ pub fn run() {
             return;
         }
         enable_dpi_awareness();
-        if args
-            .iter()
-            .any(|a| a == ui::settings::SETTINGS_ARG || a == "--settings-widget")
-        {
+        if args.iter().any(|a| {
+            a == ui::settings::SETTINGS_ARG
+                || a == "--settings-widget"
+                || a == opentaskbar_core::external_command::CLI_SETTINGS_SECTION_ARG
+                || a.starts_with("--settings-section=")
+        }) {
             opentaskbar_core::log::init(opentaskbar_core::paths::rust_log_path());
             std::panic::set_hook(Box::new(|info| {
                 opentaskbar_core::log::error(format!("SETTINGS PANIC: {info}"));

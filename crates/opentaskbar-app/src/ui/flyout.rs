@@ -90,6 +90,12 @@ thread_local! {
     static ACTIVE_FLYOUT_HWND: Cell<HWND> = const { Cell::new(std::ptr::null_mut()) };
 }
 
+/// Returns `true` while a modal flyout is active on the dock's UI thread.
+#[must_use]
+pub(crate) fn is_active_flyout_open() -> bool {
+    !ACTIVE_FLYOUT_HWND.get().is_null()
+}
+
 /// Ends the current modal flyout on the dock's UI thread.
 pub(crate) fn dismiss_active_flyout() {
     let hwnd = ACTIVE_FLYOUT_HWND.replace(std::ptr::null_mut());

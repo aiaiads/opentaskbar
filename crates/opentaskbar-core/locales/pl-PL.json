@@ -284,7 +284,15 @@
     "SettingDescWindowsTaskbar": "Przywróć systemowy pasek zadań Windows, jeśli jest ukryty.",
     "SettingsPageDisplaysDescription": "Zarządzaj rozmieszczeniem Docka i Dynamic Island na podłączonych monitorach.",
     "SettingDescSocialYoutubeChannel": "Identyfikator kanału (UC...) lub @uchwyt odpytywany przez YouTube Data API v3.",
-    "SettingDescSocialYoutubeApiKey": "Szyfrowany przez Windows DPAPI; nigdy nie zapisywany w pliku settings.json."
+    "SettingDescSocialYoutubeApiKey": "Szyfrowany przez Windows DPAPI; nigdy nie zapisywany w pliku settings.json.",
+    "CommandPaletteCompat": "Zgodność z paletami poleceń",
+    "SettingDescCommandPaletteCompat": "Ustępuje pierwszeństwa na wierzchu, wstrzymuje wysuwanie przy krawędzi i zamyka otwarte okna podręczne, gdy aktywne są PowerToys Command Palette, Flow Launcher, Raycast lub inne programy uruchamiające.",
+    "UriProtocolRegistration": "Zarejestruj protokół URI opentaskbar://",
+    "SettingDescUriProtocolRegistration": "Rejestruje schemat opentaskbar:// dla bieżącego użytkownika, aby programy uruchamiające i okno Uruchamianie w systemie Windows mogły bezpośrednio wywoływać akcje OpenTaskBar.",
+    "UriProtocolRegistered": "Zarejestrowano protokół opentaskbar:// dla bieżącego użytkownika.",
+    "UriProtocolUnregistered": "Usunięto rejestrację protokołu opentaskbar://.",
+    "UriProtocolWriteError": "Nie można zaktualizować rejestracji protokołu opentaskbar://. Sprawdź uprawnienia rejestru użytkownika.",
+    "UriProtocolStoreManaged": "Rejestracją protokołu URI zarządza pakiet Microsoft Store."
   },
   "other": {
     "GettingStarted": "Pierwsze kroki",

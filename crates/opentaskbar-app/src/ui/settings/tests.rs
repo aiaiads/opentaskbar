@@ -1901,3 +1901,29 @@ fn social_youtube_widget_exposes_glyph_search_entries_and_descriptions() {
         "expected youtube search hit"
     );
 }
+
+#[test]
+fn settings_section_deep_link_maps_every_section_to_its_page() {
+    use opentaskbar_core::external_command::SettingsSection;
+
+    assert_eq!(
+        super::settings_page_for_section(SettingsSection::Dock),
+        SettingsPage::Dock
+    );
+    assert_eq!(
+        super::settings_page_for_section(SettingsSection::Widgets),
+        SettingsPage::Widgets
+    );
+    assert_eq!(
+        super::settings_page_for_section(SettingsSection::DynamicIsland),
+        SettingsPage::DynamicIsland
+    );
+    assert_eq!(
+        super::settings_page_for_section(SettingsSection::Preferences),
+        SettingsPage::Preferences
+    );
+    assert_eq!(
+        super::settings_page_for_section(SettingsSection::About),
+        SettingsPage::About
+    );
+}

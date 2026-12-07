@@ -83,6 +83,13 @@ pub fn parse_hex_color(value: &str) -> Option<u32> {
 pub static SETTINGS_CHILDREN: Mutex<Vec<std::process::Child>> = Mutex::new(Vec::new());
 
 pub fn spawn_settings_window() {
+    spawn_settings_window_for_section(None);
+}
+
+/// Spawns (or focuses) the Settings window, optionally navigating straight to `section`.
+pub fn spawn_settings_window_for_section(
+    section: Option<opentaskbar_core::external_command::SettingsSection>,
+) {
     // Single-instance Settings: focus the live window instead of starting a second process.
     // (The `--settings` process also holds a named mutex, so a racing launch still dedups.)
     if window_chrome::focus_existing_settings_window() {
@@ -92,7 +99,13 @@ pub fn spawn_settings_window() {
         opentaskbar_core::log::error("Cannot open Settings: current_exe failed.");
         return;
     };
-    match std::process::Command::new(exe).arg(SETTINGS_ARG).spawn() {
+    let mut cmd = std::process::Command::new(exe);
+    cmd.arg(SETTINGS_ARG);
+    if let Some(section) = section {
+        cmd.arg(opentaskbar_core::external_command::CLI_SETTINGS_SECTION_ARG)
+            .arg(section.slug());
+    }
+    match cmd.spawn() {
         Ok(child) => {
             if let Ok(mut children) = SETTINGS_CHILDREN.lock() {
                 // Drop exited children: a reused PID must never receive our WM_CLOSE.
@@ -130,6 +143,26 @@ pub fn spawn_getting_started_window(step: u8) {
         Err(error) => {
             opentaskbar_core::log::error(format!("Cannot open Getting started: {error}"));
         }
+    }
+}
+
+/// Maps a parsed external-command [`SettingsSection`] onto the matching Settings UI page.
+#[must_use]
+pub const fn settings_page_for_section(
+    section: opentaskbar_core::external_command::SettingsSection,
+) -> SettingsPage {
+    use opentaskbar_core::external_command::SettingsSection;
+    match section {
+        SettingsSection::Dock => SettingsPage::Dock,
+        SettingsSection::Animations => SettingsPage::Animations,
+        SettingsSection::Widgets => SettingsPage::Widgets,
+        SettingsSection::DynamicIsland => SettingsPage::DynamicIsland,
+        SettingsSection::Displays => SettingsPage::Displays,
+        SettingsSection::Themes => SettingsPage::Themes,
+        SettingsSection::AiAccounts => SettingsPage::AiAccounts,
+        SettingsSection::Shortcuts => SettingsPage::Shortcuts,
+        SettingsSection::Preferences => SettingsPage::Preferences,
+        SettingsSection::About => SettingsPage::About,
     }
 }
 
@@ -184,7 +217,7 @@ pub fn close_spawned_settings_windows() {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SettingsPage {
     Dock,
     Animations,
@@ -1059,6 +1092,9 @@ pub struct SettingsView {
     pub startup_enabled: bool,
     /// Localized error key from the last startup write/read (empty when both succeeded).
     pub startup_status: String,
+    pub uri_protocol_registered: bool,
+    /// Localized status feedback from the last `opentaskbar://` protocol toggle.
+    pub uri_protocol_status: String,
     pub scroll_handle: ScrollHandle,
     pub sidebar_scroll_handle: ScrollHandle,
     pub(crate) scrollbar_drag: Option<(f32, f32)>,

@@ -573,8 +573,13 @@ impl DockState {
             self.settings.auto_hide,
         ) && self.win_key_reveal_until.is_some_and(|until| now < until);
         let edge = effective_edge(&self.settings);
+        let suppress_launcher_edge = crate::platform::launcher_compat::should_suppress_edge_reveal(
+            self.settings.command_palette_compat_enabled,
+            crate::platform::launcher_compat::is_launcher_foreground(),
+        );
         let mut pt = POINT { x: 0, y: 0 };
-        let at_edge = unsafe { GetCursorPos(&mut pt) != 0 }
+        let at_edge = !suppress_launcher_edge
+            && unsafe { GetCursorPos(&mut pt) != 0 }
             && cursor_at_monitor_edge(edge, self.monitor.clone(), pt.x, pt.y, self.dpi);
         let overlap = if self.settings.auto_hide == AutoHideMode::Smart {
             if allow_cross_process {
@@ -642,17 +647,33 @@ impl DockState {
             anchor_pending,
             self.settings.auto_hide,
         );
-        let should_hide = resolve_auto_hide_should_hide(
-            self.settings.auto_hide,
-            self.fullscreen_on_own_monitor,
-            start_fallback,
-            pointer_busy,
-            at_edge,
-            overlap,
-            start_menu_open_on_own_monitor,
-            interaction_locked,
-            win_key_hold,
-        );
+        let manual_hide_win_escape = self.manual_hidden_override == Some(true)
+            && (self.win_key_reveal_until.is_some_and(|until| now < until)
+                || start_menu_open_on_own_monitor);
+        let should_hide = if self.manual_hidden_override == Some(true)
+            && !win_key_hold
+            && !manual_hide_win_escape
+        {
+            true
+        } else if self.manual_hidden_override == Some(false) && !self.fullscreen_on_own_monitor {
+            false
+        } else {
+            if (win_key_hold || manual_hide_win_escape) && self.manual_hidden_override == Some(true)
+            {
+                self.manual_hidden_override = None;
+            }
+            resolve_auto_hide_should_hide(
+                self.settings.auto_hide,
+                self.fullscreen_on_own_monitor,
+                start_fallback,
+                pointer_busy,
+                at_edge,
+                overlap,
+                start_menu_open_on_own_monitor,
+                interaction_locked,
+                win_key_hold,
+            )
+        };
 
         // Keep `HIDDEN_DOCK_COUNT` synchronized even if a caller toggled
         // `target_hidden` directly before re-evaluating auto-hide. The single
@@ -868,6 +889,13 @@ impl DockState {
             SetWindowPos,
         };
         if self.hwnd == 0 || self.target_hidden {
+            return;
+        }
+        if crate::platform::launcher_compat::should_yield_topmost(
+            self.settings.command_palette_compat_enabled,
+            crate::platform::launcher_compat::is_launcher_foreground(),
+        ) {
+            crate::platform::launcher_compat::note_launcher_yielded();
             return;
         }
         let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;

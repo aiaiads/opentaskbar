@@ -133,8 +133,10 @@ impl DockState {
         // Settings reload is a full rebuild: styles/visibility may have changed
         // outside the per-frame sync, so force a fresh native-state read.
         self.invalidate_native_visibility();
+        self.manual_hidden_override = None;
         self.widget_runtime.sync_countdown_default(&self.settings);
         window_picker::set_picker_enabled(self.settings.previews_enabled);
+        crate::platform::launcher_compat::set_enabled(self.settings.command_palette_compat_enabled);
         set_win_key_reveal_gate(&self.settings);
         sync_replace_volume_osd(&self.settings);
         sync_keyboard_hook(keyboard_hook_required_for(&self.settings));

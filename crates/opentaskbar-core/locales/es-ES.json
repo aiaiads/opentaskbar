@@ -284,7 +284,15 @@
     "SettingDescWindowsTaskbar": "Restaura la barra de tareas nativa de Windows si está oculta.",
     "SettingsPageDisplaysDescription": "Organiza el Dock y Dynamic Island en tus monitores conectados.",
     "SettingDescSocialYoutubeChannel": "ID de canal (UC...) o @usuario consultado mediante YouTube Data API v3.",
-    "SettingDescSocialYoutubeApiKey": "Se cifra con Windows DPAPI y nunca se guarda en settings.json."
+    "SettingDescSocialYoutubeApiKey": "Se cifra con Windows DPAPI y nunca se guarda en settings.json.",
+    "CommandPaletteCompat": "Compatibilidad con paletas de comandos",
+    "SettingDescCommandPaletteCompat": "Cede el orden Z superior, evita mostrar el dock al pasar el cursor por el borde y cierra los paneles emergentes mientras PowerToys Command Palette, Flow Launcher, Raycast u otros lanzadores están activos.",
+    "UriProtocolRegistration": "Registrar protocolo URI opentaskbar://",
+    "SettingDescUriProtocolRegistration": "Registra el esquema opentaskbar:// del usuario actual y permite que los lanzadores y Ejecutar de Windows activen acciones de OpenTaskBar directamente.",
+    "UriProtocolRegistered": "Protocolo opentaskbar:// registrado en el perfil actual.",
+    "UriProtocolUnregistered": "Registro del protocolo opentaskbar:// eliminado.",
+    "UriProtocolWriteError": "No se pudo actualizar el registro del protocolo opentaskbar://. Compruebe los permisos del registro de usuario.",
+    "UriProtocolStoreManaged": "El paquete de Microsoft Store administra el registro del protocolo URI."
   },
   "other": {
     "GettingStarted": "Primeros pasos",

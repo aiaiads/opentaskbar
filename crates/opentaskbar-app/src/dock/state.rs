@@ -1083,6 +1083,9 @@ pub struct DockState {
     pub(crate) hide_vel: f32,
     pub(crate) hide_opacity_applied: f32,
     pub(crate) target_hidden: bool,
+    /// Explicit visibility override set by external commands (`hide-dock` / `show-dock` /
+    /// `toggle-dock`). `Some(true)` keeps the dock hidden until shown again or Win-key revealed.
+    pub(crate) manual_hidden_override: Option<bool>,
     /// Cached Win32 state for the dock HWND and Show Desktop corner so
     /// `sync_window_input_and_visibility` only calls Win32 APIs on transitions.
     pub(crate) native_window: crate::dock::autohide::NativeWindowCache,
@@ -1624,6 +1627,7 @@ impl DockState {
             hide_vel: 0.0,
             hide_opacity_applied: 1.0,
             target_hidden: false,
+            manual_hidden_override: None,
             // Startup (`run.rs`) creates the HWND without `WS_EX_TRANSPARENT`,
             // shows it with `SW_SHOWNOACTIVATE`, and creates the corner with
             // `initial_corner_visible`.

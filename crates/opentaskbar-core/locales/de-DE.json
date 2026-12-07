@@ -284,7 +284,15 @@
     "SettingDescWindowsTaskbar": "Ursprüngliche Windows-Taskleiste wiederherstellen, falls sie ausgeblendet ist.",
     "SettingsPageDisplaysDescription": "Dock und Dynamic Island auf Ihren verbundenen Monitoren anordnen.",
     "SettingDescSocialYoutubeChannel": "Kanal-ID (UC...) oder @Handle für die Abfrage über die YouTube Data API v3.",
-    "SettingDescSocialYoutubeApiKey": "Verschlüsselt per Windows-DPAPI gespeichert; niemals in settings.json abgelegt."
+    "SettingDescSocialYoutubeApiKey": "Verschlüsselt per Windows-DPAPI gespeichert; niemals in settings.json abgelegt.",
+    "CommandPaletteCompat": "Command-Palette-Kompatibilität",
+    "SettingDescCommandPaletteCompat": "Gibt die oberste Z-Reihenfolge frei, unterdrückt das Einblenden am Bildschirmrand und schließt geöffnete Flyouts, während PowerToys Command Palette, Flow Launcher, Raycast oder andere Launcher aktiv sind.",
+    "UriProtocolRegistration": "URI-Protokoll opentaskbar:// registrieren",
+    "SettingDescUriProtocolRegistration": "Registriert das benutzerbezogene Schema opentaskbar://, damit Launcher und Windows Ausführen OpenTaskBar-Aktionen direkt auslösen können.",
+    "UriProtocolRegistered": "Das Protokoll opentaskbar:// wurde für den aktuellen Benutzer registriert.",
+    "UriProtocolUnregistered": "Die Registrierung des Protokolls opentaskbar:// wurde entfernt.",
+    "UriProtocolWriteError": "Die Registrierung des Protokolls opentaskbar:// konnte nicht aktualisiert werden. Prüfen Sie die Benutzerberechtigungen der Registrierung.",
+    "UriProtocolStoreManaged": "Die URI-Protokollregistrierung wird vom Microsoft-Store-Paket verwaltet."
   },
   "other": {
     "GettingStarted": "Erste Schritte",

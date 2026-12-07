@@ -284,7 +284,15 @@
     "SettingDescWindowsTaskbar": "Восстановить стандартную панель задач Windows.",
     "SettingsPageDisplaysDescription": "Настройте расположение Dock и Dynamic Island на подключённых мониторах.",
     "SettingDescSocialYoutubeChannel": "ID канала (UC...) или @псевдоним для запроса через YouTube Data API v3.",
-    "SettingDescSocialYoutubeApiKey": "Хранится в зашифрованном виде через Windows DPAPI и не записывается в settings.json."
+    "SettingDescSocialYoutubeApiKey": "Хранится в зашифрованном виде через Windows DPAPI и не записывается в settings.json.",
+    "CommandPaletteCompat": "Совместимость с палитрами команд",
+    "SettingDescCommandPaletteCompat": "Уступает верхний слой Z-порядка, подавляет показ при наведении на край экрана и закрывает открытые панели, пока активны PowerToys Command Palette, Flow Launcher, Raycast или другие лаунчеры.",
+    "UriProtocolRegistration": "Зарегистрировать URI-протокол opentaskbar://",
+    "SettingDescUriProtocolRegistration": "Регистрирует схему opentaskbar:// для текущего пользователя, чтобы лаунчеры и окно «Выполнить» Windows могли напрямую запускать действия OpenTaskBar.",
+    "UriProtocolRegistered": "Протокол opentaskbar:// зарегистрирован для текущего пользователя.",
+    "UriProtocolUnregistered": "Регистрация протокола opentaskbar:// удалена.",
+    "UriProtocolWriteError": "Не удалось обновить регистрацию протокола opentaskbar://. Проверьте права доступа к реестру пользователя.",
+    "UriProtocolStoreManaged": "Регистрацией URI-протокола управляет пакет Microsoft Store."
   },
   "other": {
     "GettingStarted": "Начало работы",

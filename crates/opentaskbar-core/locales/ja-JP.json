@@ -284,7 +284,15 @@
     "SettingDescWindowsTaskbar": "非表示になっているWindowsタスクバーを復元します。",
     "SettingsPageDisplaysDescription": "接続されたモニター全体で Dock と Dynamic Island の配置を管理します。",
     "SettingDescSocialYoutubeChannel": "YouTube Data API v3 で照会するチャンネル ID（UC...）または @ハンドル。",
-    "SettingDescSocialYoutubeApiKey": "Windows DPAPI で暗号化して保存され、settings.json には書き込まれません。"
+    "SettingDescSocialYoutubeApiKey": "Windows DPAPI で暗号化して保存され、settings.json には書き込まれません。",
+    "CommandPaletteCompat": "コマンドパレット互換モード",
+    "SettingDescCommandPaletteCompat": "PowerToys Command Palette、Flow Launcher、Raycast などのランチャーが前面にある間、最前面の Z オーダーを譲り、画面端ホバー表示を抑制し、開いているフライアウトを閉じます。",
+    "UriProtocolRegistration": "opentaskbar:// URI プロトコルを登録",
+    "SettingDescUriProtocolRegistration": "現在のユーザー向けに opentaskbar:// スキームを登録し、ランチャーやファイル名を指定して実行から OpenTaskBar の操作を直接実行できるようにします。",
+    "UriProtocolRegistered": "現在のユーザーに opentaskbar:// プロトコルを登録しました。",
+    "UriProtocolUnregistered": "opentaskbar:// プロトコルの登録を削除しました。",
+    "UriProtocolWriteError": "opentaskbar:// プロトコルの登録を更新できませんでした。ユーザーレジストリのアクセス権を確認してください。",
+    "UriProtocolStoreManaged": "URI プロトコルの登録は Microsoft Store パッケージによって管理されています。"
   },
   "other": {
     "GettingStarted": "はじめに",

@@ -284,7 +284,15 @@
     "SettingDescWindowsTaskbar": "Restore the native Windows taskbar if it is currently hidden.",
     "SettingsPageDisplaysDescription": "Arrange Dock and Dynamic Island across your connected monitors.",
     "SettingDescSocialYoutubeChannel": "Channel ID (UC...) or @handle queried via YouTube Data API v3.",
-    "SettingDescSocialYoutubeApiKey": "Stored encrypted with Windows DPAPI; never written to settings.json."
+    "SettingDescSocialYoutubeApiKey": "Stored encrypted with Windows DPAPI; never written to settings.json.",
+    "CommandPaletteCompat": "Command Palette compatibility",
+    "SettingDescCommandPaletteCompat": "Yield topmost Z-order, suppress edge hover reveal, and dismiss open flyouts while PowerToys Command Palette, Flow Launcher, Raycast, or other launchers are active.",
+    "UriProtocolRegistration": "Register opentaskbar:// URI protocol",
+    "SettingDescUriProtocolRegistration": "Register the user-scoped opentaskbar:// scheme so launchers and Windows Run can trigger OpenTaskBar actions directly.",
+    "UriProtocolRegistered": "Registered opentaskbar:// protocol for the current user.",
+    "UriProtocolUnregistered": "Removed opentaskbar:// protocol registration.",
+    "UriProtocolWriteError": "Could not update opentaskbar:// protocol registration. Check user registry permissions.",
+    "UriProtocolStoreManaged": "URI protocol registration is managed by the Microsoft Store package."
   },
   "other": {
     "GettingStarted": "Getting started",

@@ -7,7 +7,8 @@
 use crate::dock::*;
 use windows_sys::Win32::System::Shutdown::{EWX_LOGOFF, ExitWindowsEx};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GA_ROOT, GetAncestor, MA_ACTIVATE, MA_NOACTIVATE, WM_CAPTURECHANGED, WM_MOUSEACTIVATE,
+    GA_ROOT, GetAncestor, MA_ACTIVATE, MA_NOACTIVATE, WM_CAPTURECHANGED, WM_COPYDATA,
+    WM_MOUSEACTIVATE,
 };
 
 /// Returns `true` when clicking the dock should activate it on `WM_MOUSEACTIVATE`
@@ -189,12 +190,65 @@ unsafe extern "system" fn dock_wnd_proc(
     // Handle shutdown before the reentrancy guard without accessing that state.
     if msg == WM_CLOSE {
         crate::ui::flyout::dismiss_active_flyout();
+        crate::ui::menu::dismiss_active_menu();
         REBUILD_DOCKS.store(false, Ordering::SeqCst);
         opentaskbar_shell::taskbar::end_replacement();
         unsafe { PostQuitMessage(0) };
         return 0;
     }
+    // Validate incoming external commands synchronously so `SendMessageTimeoutW` returns
+    // immediately (`1` = accepted, `0` = ignored/rejected) without blocking on modal UI or
+    // aliasing `&mut DockState`.
+    if msg == WM_COPYDATA {
+        let Some(command) = crate::platform::command_bridge::parse_copydata_command(lparam) else {
+            return 0;
+        };
+        if matches!(
+            command,
+            opentaskbar_core::external_command::ExternalCommand::Quit
+        ) {
+            crate::ui::flyout::dismiss_active_flyout();
+            crate::ui::menu::dismiss_active_menu();
+            REBUILD_DOCKS.store(false, Ordering::SeqCst);
+            opentaskbar_shell::taskbar::end_replacement();
+            unsafe { PostQuitMessage(0) };
+            return 1;
+        }
+        if matches!(
+            command,
+            opentaskbar_core::external_command::ExternalCommand::ToggleFlyout { .. }
+        ) && crate::ui::flyout::is_active_flyout_open()
+        {
+            crate::ui::flyout::dismiss_active_flyout();
+            return 1;
+        }
+        crate::dock::run::enqueue_external_command(command);
+        // SAFETY: posting to this dock's own window on the UI thread.
+        unsafe {
+            let _ = PostMessageW(hwnd, WM_APP_EXTERNAL_COMMAND, 0, 0);
+        }
+        return 1;
+    }
     let Some(_guard) = DockWndProcGuard::try_enter(hwnd as usize) else {
+        // If an external Command Palette / launcher activates while a modal flyout or
+        // context menu is pumping messages on this dock, dismiss our popup immediately
+        // without borrowing `DockState`.
+        let shellhook_msg = SHELLHOOK_MSG.load(Ordering::Relaxed);
+        if msg != 0
+            && msg == shellhook_msg
+            && matches!(
+                wparam,
+                HSHELL_WINDOWACTIVATED_CODE | HSHELL_RUDEAPPACTIVATED_CODE
+            )
+            && crate::platform::launcher_compat::should_dismiss_popups_now(
+                crate::platform::launcher_compat::is_enabled(),
+                crate::platform::launcher_compat::is_launcher_hwnd(lparam as HWND)
+                    || crate::platform::launcher_compat::is_launcher_foreground(),
+            )
+        {
+            crate::ui::flyout::dismiss_active_flyout();
+            crate::ui::menu::dismiss_active_menu();
+        }
         // A reentrant call must not consume the VSync pending flag: it is cleared
         // only in the normal WM_APP_VSYNC handler. Re-post at most once so the
         // VSync producer cannot stall with `tick_pending` stuck true, and a
@@ -644,6 +698,12 @@ unsafe extern "system" fn dock_wnd_proc(
             0
         }
         WM_APP_EDGE_REVEAL => {
+            if crate::platform::launcher_compat::should_suppress_edge_reveal(
+                state.settings.command_palette_compat_enabled,
+                crate::platform::launcher_compat::is_launcher_foreground(),
+            ) {
+                return 0;
+            }
             // Posted by the WH_MOUSE_LL hook: the hidden dock is HTTRANSPARENT,
             // so edge motion cannot reach it through ordinary mouse messages.
             // Each dock judges the point against its own monitor and edge.
@@ -694,6 +754,12 @@ unsafe extern "system" fn dock_wnd_proc(
         }
         WM_APP_EXTERNAL_FOREGROUND => {
             state.note_external_foreground();
+            0
+        }
+        WM_APP_EXTERNAL_COMMAND => {
+            for command in crate::dock::run::drain_external_commands() {
+                state.execute_external_command(command);
+            }
             0
         }
         WM_APP_FULLSCREEN_RECHECK => {
@@ -904,7 +970,13 @@ unsafe extern "system" fn dock_wnd_proc(
             0
         }
         WM_TIMER if wparam == TIMER_HOVER_INTENT => {
-            if state.is_suspended() || (state.fullscreen_on_own_monitor && state.target_hidden) {
+            if state.is_suspended()
+                || (state.fullscreen_on_own_monitor && state.target_hidden)
+                || crate::platform::launcher_compat::should_suppress_edge_reveal(
+                    state.settings.command_palette_compat_enabled,
+                    crate::platform::launcher_compat::is_launcher_foreground(),
+                )
+            {
                 return 0;
             }
             state.tick_widget_hover();
@@ -942,7 +1014,12 @@ unsafe extern "system" fn dock_wnd_proc(
             unsafe {
                 let _ = KillTimer(hwnd, TIMER_PREVIEW_SHOW);
             }
-            if state.is_suspended() {
+            if state.is_suspended()
+                || crate::platform::launcher_compat::should_suppress_edge_reveal(
+                    state.settings.command_palette_compat_enabled,
+                    crate::platform::launcher_compat::is_launcher_foreground(),
+                )
+            {
                 state.preview_pending_idx = None;
                 return 0;
             }
@@ -1837,11 +1914,116 @@ impl DockState {
             }
             ContextAction::Exit => {
                 crate::ui::flyout::dismiss_active_flyout();
+                crate::ui::menu::dismiss_active_menu();
                 REBUILD_DOCKS.store(false, Ordering::SeqCst);
                 opentaskbar_shell::taskbar::end_replacement();
                 unsafe { PostQuitMessage(0) };
             }
             ContextAction::None => {}
+        }
+    }
+
+    /// Dispatches a validated external command delivered from a Command Palette, launcher,
+    /// `opentaskbar://` URI, or CLI `--command` invocation.
+    pub(crate) fn execute_external_command(
+        &mut self,
+        command: opentaskbar_core::external_command::ExternalCommand,
+    ) {
+        use opentaskbar_core::external_command::ExternalCommand;
+
+        match command {
+            ExternalCommand::OpenSettings { section } => {
+                settings_ui::spawn_settings_window_for_section(section);
+            }
+            ExternalCommand::ToggleFlyout { widget_id } => {
+                crate::ui::menu::dismiss_active_menu();
+                if crate::ui::flyout::is_active_flyout_open() {
+                    crate::ui::flyout::dismiss_active_flyout();
+                    return;
+                }
+                let canonical = registry::canonical_widget_id(&widget_id);
+                let target_id = if canonical.is_empty() {
+                    widget_id.as_str()
+                } else {
+                    canonical
+                };
+                let (_, _, wrects) = self.right_widget_rects_dips();
+                let anchor_rc = wrects
+                    .iter()
+                    .find(|(id, _)| id.eq_ignore_ascii_case(target_id))
+                    .map_or_else(
+                        || {
+                            let (pill_left, pill_top, pill_w, pill_h) = self.live_pill_geometry();
+                            let cx = pill_left + pill_w * 0.5;
+                            (cx - 24.0, pill_top, cx + 24.0, pill_top + pill_h)
+                        },
+                        |(_, rc)| *rc,
+                    );
+                crate::ui::flyout::set_next_hover_anchor(None);
+                crate::platform::launcher_compat::note_external_flyout_opened();
+                let changed = self.open_widget_flyout_at(target_id, anchor_rc);
+                if changed {
+                    if let Err(error) = self.save_settings_change(&settings::settings_path()) {
+                        opentaskbar_core::log::error(format!(
+                            "Could not save widget settings after external command: {error}"
+                        ));
+                    }
+                    self.reload_settings_live();
+                } else {
+                    self.refresh_widgets_throttled();
+                    self.update_visuals();
+                }
+            }
+            ExternalCommand::ToggleDock => {
+                if self.target_hidden {
+                    self.execute_external_command(ExternalCommand::ShowDock);
+                } else {
+                    self.execute_external_command(ExternalCommand::HideDock);
+                }
+            }
+            ExternalCommand::ShowDock => {
+                self.manual_hidden_override = Some(false);
+                self.win_key_reveal_until =
+                    Some(Instant::now() + Duration::from_millis(layout::WIN_KEY_GRACE_MS));
+                self.set_target_hidden(false);
+                self.sync_window_input_and_visibility();
+                self.raise_dock_topmost();
+                self.ensure_animation();
+                self.update_visuals();
+            }
+            ExternalCommand::HideDock => {
+                self.manual_hidden_override = Some(true);
+                self.win_key_reveal_until = None;
+                crate::ui::flyout::dismiss_active_flyout();
+                crate::ui::menu::dismiss_active_menu();
+                self.set_target_hidden(true);
+                self.sync_window_input_and_visibility();
+                self.ensure_animation();
+                self.update_visuals();
+            }
+            ExternalCommand::ToggleFocus => {
+                self.widget_runtime
+                    .focus
+                    .with_mut(crate::widgets::focus_break::FocusSession::toggle);
+                self.widget_runtime.sync_focus_mirrors();
+                self.refresh_widgets_throttled();
+                self.update_visuals();
+            }
+            ExternalCommand::ReloadSettings => {
+                self.reload_settings_live();
+                if self.reload_msg != 0 {
+                    // SAFETY: broadcasting the registered settings-reload message to secondary docks.
+                    unsafe {
+                        let _ = PostMessageW(HWND_BROADCAST, self.reload_msg, self.hwnd, 0);
+                    }
+                }
+            }
+            ExternalCommand::ToggleIsland => {
+                self.toggle_island_from_hotkey();
+            }
+            ExternalCommand::Quit => {
+                self.execute_context_action(ContextAction::Exit);
+            }
         }
     }
 }

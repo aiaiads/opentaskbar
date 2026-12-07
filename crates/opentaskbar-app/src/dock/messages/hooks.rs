@@ -141,6 +141,28 @@ impl DockState {
                 }
             }
             HSHELL_WINDOWACTIVATED_CODE | HSHELL_RUDEAPPACTIVATED_CODE => {
+                let launcher_active =
+                    crate::platform::launcher_compat::is_launcher_hwnd(target_hwnd as HWND)
+                        || crate::platform::launcher_compat::is_launcher_foreground();
+                if crate::platform::launcher_compat::should_dismiss_popups_now(
+                    self.settings.command_palette_compat_enabled,
+                    launcher_active,
+                ) {
+                    crate::platform::launcher_compat::note_launcher_yielded();
+                    crate::ui::flyout::dismiss_active_flyout();
+                    crate::ui::menu::dismiss_active_menu();
+                    self.hide_preview_now();
+                    self.disarm_hover_intent();
+                    self.hover_flyout_pending = None;
+                    window_picker::request_close_all();
+                } else if crate::platform::launcher_compat::take_pending_topmost_restore(
+                    launcher_active,
+                ) && !self.is_suspended()
+                    && !self.target_hidden
+                    && !self.fullscreen_on_own_monitor
+                {
+                    self.raise_dock_topmost();
+                }
                 crate::dock::run::post_fullscreen_recheck();
                 // Activation must update both the old and new active slots, even
                 // when the new foreground window is not represented in the dock.

@@ -284,7 +284,15 @@
     "SettingDescWindowsTaskbar": "숨겨진 기본 Windows 작업 표시줄을 복원합니다.",
     "SettingsPageDisplaysDescription": "연결된 모니터에서 Dock과 Dynamic Island의 배치를 관리합니다.",
     "SettingDescSocialYoutubeChannel": "YouTube Data API v3로 조회할 채널 ID(UC...) 또는 @핸들입니다.",
-    "SettingDescSocialYoutubeApiKey": "Windows DPAPI로 암호화해 저장하며 settings.json에는 기록하지 않습니다."
+    "SettingDescSocialYoutubeApiKey": "Windows DPAPI로 암호화해 저장하며 settings.json에는 기록하지 않습니다.",
+    "CommandPaletteCompat": "명령 팔레트 호환성",
+    "SettingDescCommandPaletteCompat": "PowerToys Command Palette, Flow Launcher, Raycast 등의 런처가 활성화된 동안 최상위 Z-순서를 양보하고 화면 가장자리 표시를 억제하며 열린 플라이아웃을 닫습니다.",
+    "UriProtocolRegistration": "opentaskbar:// URI 프로토콜 등록",
+    "SettingDescUriProtocolRegistration": "런처와 Windows 실행 창에서 OpenTaskBar 작업을 바로 실행할 수 있도록 현재 사용자용 opentaskbar:// 스키마를 등록합니다.",
+    "UriProtocolRegistered": "현재 사용자에 opentaskbar:// 프로토콜을 등록했습니다.",
+    "UriProtocolUnregistered": "opentaskbar:// 프로토콜 등록을 제거했습니다.",
+    "UriProtocolWriteError": "opentaskbar:// 프로토콜 등록을 업데이트할 수 없습니다. 사용자 레지스트리 권한을 확인하세요.",
+    "UriProtocolStoreManaged": "URI 프로토콜 등록은 Microsoft Store 패키지에서 관리됩니다."
   },
   "other": {
     "GettingStarted": "시작하기",

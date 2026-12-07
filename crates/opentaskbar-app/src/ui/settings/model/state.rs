@@ -170,6 +170,7 @@ impl SettingsView {
         let accent = crate::design::active_palette(is_dark).accent;
         let brush_color = crate::design::tokens::Rgba::from_rgb(accent.0, accent.1, accent.2);
         let (startup_enabled, startup_error) = startup_registration::read();
+        let uri_protocol_registered = crate::platform::uri_protocol::is_registered();
         let mut widget_input_focus = HashMap::new();
         for meta in widgets::telemetry::AI_PROVIDERS {
             widget_input_focus.insert(meta.id, cx.focus_handle());
@@ -239,7 +240,17 @@ impl SettingsView {
         let initial_theme_name_len = initial_theme_name.encode_utf16().count();
         // `--settings-widget <id>` opens Settings straight on the Widgets page with that card
         // (and only that card) expanded, instead of dropping the user on the Dock page.
-        let deep_link_widget = settings_widget_deep_link(std::env::args().skip(1));
+        // `--settings-section <slug>` opens Settings straight on the requested section page.
+        let cli_args: Vec<String> = std::env::args().skip(1).collect();
+        let deep_link_widget = settings_widget_deep_link(cli_args.iter().cloned());
+        let deep_link_page =
+            opentaskbar_core::external_command::parse_settings_section_arg(cli_args.iter())
+                .map(settings_page_for_section);
+        let initial_page = if deep_link_widget.is_some() {
+            SettingsPage::Widgets
+        } else {
+            deep_link_page.unwrap_or(SettingsPage::Dock)
+        };
         let scroll_handle = ScrollHandle::new();
         let scroll_anchor =
             deep_link_widget.map(|_| ScrollAnchor::for_handle(scroll_handle.clone()));
@@ -248,10 +259,8 @@ impl SettingsView {
             widget_category: "All",
             page: if tutorial_start.is_some_and(|session| session.replay) {
                 SettingsPage::Preferences
-            } else if deep_link_widget.is_some() {
-                SettingsPage::Widgets
             } else {
-                SettingsPage::Dock
+                initial_page
             },
             focus,
             getting_started: tutorial_start,
@@ -345,16 +354,14 @@ impl SettingsView {
             widget_card_animation_generation: 0,
             widget_card_animation_start: HashMap::new(),
             widget_card_drawer_heights: HashMap::new(),
-            last_rendered_page: if deep_link_widget.is_some() {
-                SettingsPage::Widgets
-            } else {
-                SettingsPage::Dock
-            },
+            last_rendered_page: initial_page,
             page_transition_generation: 0,
             page_slide_direction: 1.0,
             open_dropdown: None,
             startup_enabled,
             startup_status: startup_error.map(loc::t).unwrap_or_default(),
+            uri_protocol_registered,
+            uri_protocol_status: String::new(),
             scroll_handle,
             sidebar_scroll_handle: ScrollHandle::new(),
             scrollbar_drag: None,

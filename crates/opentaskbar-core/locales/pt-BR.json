@@ -284,7 +284,15 @@
     "SettingDescWindowsTaskbar": "Restaure a barra de tarefas nativa do Windows se estiver oculta.",
     "SettingsPageDisplaysDescription": "Organize o Dock e a Dynamic Island nos monitores conectados.",
     "SettingDescSocialYoutubeChannel": "ID do canal (UC...) ou @identificador consultado via YouTube Data API v3.",
-    "SettingDescSocialYoutubeApiKey": "Armazenada com criptografia Windows DPAPI; nunca gravada em settings.json."
+    "SettingDescSocialYoutubeApiKey": "Armazenada com criptografia Windows DPAPI; nunca gravada em settings.json.",
+    "CommandPaletteCompat": "Compatibilidade com paletas de comandos",
+    "SettingDescCommandPaletteCompat": "Cede a ordem Z superior, evita exibir o dock ao passar o cursor na borda e fecha flyouts abertos enquanto o PowerToys Command Palette, Flow Launcher, Raycast ou outros inicializadores estiverem ativos.",
+    "UriProtocolRegistration": "Registrar protocolo URI opentaskbar://",
+    "SettingDescUriProtocolRegistration": "Registra o esquema opentaskbar:// para o usuário atual para que inicializadores e o Executar do Windows acionem diretamente ações do OpenTaskBar.",
+    "UriProtocolRegistered": "Protocolo opentaskbar:// registrado para o usuário atual.",
+    "UriProtocolUnregistered": "Registro do protocolo opentaskbar:// removido.",
+    "UriProtocolWriteError": "Não foi possível atualizar o registro do protocolo opentaskbar://. Verifique as permissões do registro do usuário.",
+    "UriProtocolStoreManaged": "O registro do protocolo URI é gerenciado pelo pacote da Microsoft Store."
   },
   "other": {
     "GettingStarted": "Primeiros passos",
@@ -1292,7 +1300,7 @@
     "AiUsageAccountShowEmail": "Mostrar e-mail",
     "AiUsageAccountHideEmail": "Ocultar e-mail",
     "WidgetShowDesktop": "Mostrar área de trabalho",
-    "WidgetShowDesktopDescription": "Clique para alternar a área de trabalho, mantenha o ponteiro ao arrastar arquivos para revelá-la ou solte arquivos para movê-los para a Área de Trabalho.",
+    "WidgetShowDesktopDescription": "Clique para alternar a área de trabalho, mantenha o ponteiro ao arrastar arquivos para exibi-la ou solte arquivos para mover para a Área de Trabalho.",
     "WidgetShowDesktopShort": "Área de trabalho",
     "WidgetKeyboardLayoutDescription": "Mostra o idioma de entrada ativo e permite alternar layouts de teclado pelo dock.",
     "WidgetsActiveCount": "{0} / {1} ativos",

@@ -284,7 +284,15 @@
     "SettingDescWindowsTaskbar": "Gizliyse yerel Windows görev çubuğunu yeniden görünür yapın.",
     "SettingsPageDisplaysDescription": "Dock ve Dinamik Ada yerleşimini bağlı ekranlarınızda yönetin.",
     "SettingDescSocialYoutubeChannel": "YouTube Data API v3 ile sorgulanan kanal kimliği (UC...) veya @kullanıcı adı.",
-    "SettingDescSocialYoutubeApiKey": "Windows DPAPI ile şifreli saklanır; settings.json dosyasına asla yazılmaz."
+    "SettingDescSocialYoutubeApiKey": "Windows DPAPI ile şifreli saklanır; settings.json dosyasına asla yazılmaz.",
+    "CommandPaletteCompat": "Komut Paleti uyumluluğu",
+    "SettingDescCommandPaletteCompat": "PowerToys Command Palette, Flow Launcher, Raycast veya diğer başlatıcılar aktifken en üst Z-sırasını devreder, kenar vurgusuyla açılmayı bastırır ve açık açılır pencereleri kapatır.",
+    "UriProtocolRegistration": "opentaskbar:// URI protokolünü kaydet",
+    "SettingDescUriProtocolRegistration": "Başlatıcıların ve Windows Çalıştır penceresinin OpenTaskBar eylemlerini doğrudan tetikleyebilmesi için kullanıcı kapsamlı opentaskbar:// şemasını kaydeder.",
+    "UriProtocolRegistered": "Geçerli kullanıcı için opentaskbar:// protokolü kaydedildi.",
+    "UriProtocolUnregistered": "opentaskbar:// protokol kaydı kaldırıldı.",
+    "UriProtocolWriteError": "opentaskbar:// protokol kaydı güncellenemedi. Kullanıcı kayıt defteri izinlerini kontrol edin.",
+    "UriProtocolStoreManaged": "URI protokol kaydı Microsoft Store paketi tarafından yönetilir."
   },
   "other": {
     "GettingStarted": "Başlarken",

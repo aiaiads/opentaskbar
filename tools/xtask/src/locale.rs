@@ -539,6 +539,15 @@ const REQUIRED: &[&str] = &[
     "SocialStatusUnavailable",
     "SettingDescSocialYoutubeChannel",
     "SettingDescSocialYoutubeApiKey",
+    // Command Palette / external launcher integration.
+    "CommandPaletteCompat",
+    "SettingDescCommandPaletteCompat",
+    "UriProtocolRegistration",
+    "SettingDescUriProtocolRegistration",
+    "UriProtocolRegistered",
+    "UriProtocolUnregistered",
+    "UriProtocolWriteError",
+    "UriProtocolStoreManaged",
 ];
 
 /// High-visibility labels that are already translated everywhere and must

@@ -12,7 +12,9 @@ pub use opentaskbar_platform::{
     taskbar_pin_monitor, toast, tray_host, win32_ex, win32_helpers, wireless_battery,
 };
 
+pub mod command_bridge;
 pub mod gpu_preference;
+pub mod launcher_compat;
 
 pub mod country_city {
     pub use opentaskbar_platform::country_city::*;
@@ -42,5 +44,6 @@ pub mod icon_cache {
 
 pub mod theme_packs;
 pub mod update;
+pub mod uri_protocol;
 pub mod volume_watch;
 pub mod win32;
