@@ -63,9 +63,9 @@ use crate::live_tray::process_image_path;
 use crate::win32_helpers::{pt_in_rect, wide};
 
 /// Upper bound the caller waits for the UIA worker before falling back.
-pub const FORWARD_TIMEOUT: Duration = Duration::from_millis(1_500);
+pub const FORWARD_TIMEOUT: Duration = Duration::from_millis(2_500);
 /// UIA connection/transaction timeout, kept below [`FORWARD_TIMEOUT`].
-const UIA_TIMEOUT_MS: u32 = 800;
+const UIA_TIMEOUT_MS: u32 = 1_500;
 /// Labels shorter than this are too generic to identify a tray icon.
 const MIN_KEY_CHARS: usize = 3;
 /// `MK_RBUTTON` key-state flag for the synthesized `WM_RBUTTONDOWN`.

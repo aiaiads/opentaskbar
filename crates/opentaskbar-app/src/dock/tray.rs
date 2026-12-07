@@ -2504,10 +2504,19 @@ pub(super) fn open_background_apps_flyout(
             if app.tray_hwnd != 0 && app.callback_message != 0 {
                 None
             } else {
+                let app_guid = app
+                    .tray_guid
+                    .as_deref()
+                    .or_else(|| app.key.as_deref().and_then(|k| k.strip_prefix("guid:")));
                 live_tray::snapshot()
                     .into_iter()
                     .find(|icon| {
-                        (app.pid != 0 && icon.pid == app.pid)
+                        (app_guid.is_some()
+                            && icon
+                                .guid
+                                .as_deref()
+                                .is_some_and(|g| g.eq_ignore_ascii_case(app_guid.unwrap_or(""))))
+                            || (app.pid != 0 && icon.pid == app.pid)
                             || (!app.exe_path.is_empty()
                                 && icon.exe_path.eq_ignore_ascii_case(&app.exe_path))
                     })
