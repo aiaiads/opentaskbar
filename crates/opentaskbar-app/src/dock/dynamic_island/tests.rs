@@ -366,6 +366,7 @@ fn island_pointer_input_does_not_move_or_save_window_position() {
 fn position_window_is_the_single_placement_source() {
     let src = concat!(
         include_str!("atmosphere.rs"),
+        include_str!("builtin_atmosphere.rs"),
         include_str!("geometry.rs"),
         include_str!("render.rs"),
         include_str!("input/pointer.rs"),
@@ -393,6 +394,7 @@ fn position_window_is_the_single_placement_source() {
 fn island_flyouts_and_menus_open_below_the_island() {
     let src = concat!(
         include_str!("atmosphere.rs"),
+        include_str!("builtin_atmosphere.rs"),
         include_str!("geometry.rs"),
         include_str!("input.rs"),
         include_str!("input/actions.rs"),

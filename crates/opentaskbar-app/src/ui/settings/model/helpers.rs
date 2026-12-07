@@ -424,7 +424,7 @@ pub const WIDGET_GLYPHS: &[(&str, &str)] = &[
     ("githubactivity", "\u{E716}"),
     ("email", "\u{E7F4}"),
     ("dev_plausible", "\u{E9D2}"),
-    ("dev_datafast", "\u{E945}"),
+    ("dev_datafast", "\u{E9F9}"),
     ("dev_dub", "\u{E71B}"),
     ("social_youtube", "\u{E714}"),
 ];
