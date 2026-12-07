@@ -352,6 +352,14 @@ pub enum WidgetChipSpec {
         brand_color: Rgb,
         value_text: String,
     },
+    /// Kick: brand mark (neon/forest green while live, muted offline) + live viewers / followers / live count.
+    Kick {
+        live_count: u16,
+        configured: bool,
+        channel_count: u16,
+        primary_viewers: u64,
+        primary_followers: Option<u64>,
+    },
     /// Clean borderless icon + two-line helper (Stacks, Groups)
     Simple {
         icon: WidgetIcon,
@@ -402,6 +410,13 @@ impl WidgetChipSpec {
                 period,
                 ..
             } => period.map(SurfaceAtmosphere::Prayer),
+            Self::Kick {
+                configured: true,
+                live_count,
+                ..
+            } => Some(SurfaceAtmosphere::KickLive {
+                live_count: *live_count,
+            }),
             _ => None,
         }
     }
@@ -418,7 +433,7 @@ impl WidgetChipSpec {
         self.write_cache_key(out);
         if matches!(
             self,
-            Self::Clock { .. } | Self::Weather { .. } | Self::Prayer { .. }
+            Self::Clock { .. } | Self::Weather { .. } | Self::Prayer { .. } | Self::Kick { .. }
         ) && let Some(colors) = crate::platform::win32::forced_window_colors()
         {
             let _ = write!(out, "|hc={colors:?}");
@@ -692,6 +707,37 @@ impl WidgetChipSpec {
             Self::AiBalance {
                 name, value_text, ..
             } => vec![line(name, value_text.clone())],
+            Self::Kick {
+                live_count,
+                configured,
+                channel_count,
+                primary_viewers,
+                primary_followers,
+            } => {
+                let status = if !*configured {
+                    loc::t("KickUnconfigured")
+                } else if *live_count > 0 {
+                    if *channel_count == 1 {
+                        format!(
+                            "{} · {}",
+                            loc::t_fmt("KickLiveNow", &["1"]),
+                            crate::widgets::telemetry::format_kick_count(*primary_viewers)
+                        )
+                    } else {
+                        loc::t_fmt("KickLiveNow", &[&live_count.to_string()])
+                    }
+                } else if *channel_count == 1
+                    && let Some(followers) = *primary_followers
+                {
+                    loc::t_fmt(
+                        "KickFollowers",
+                        &[&crate::widgets::telemetry::format_kick_count(followers)],
+                    )
+                } else {
+                    loc::t("KickAllOffline")
+                };
+                vec![(loc::t("WidgetKick"), status)]
+            }
             Self::Simple { top, bottom, .. } => vec![
                 line("WidgetDetailInfo", top.clone()),
                 line("WidgetDetailDetail", bottom.clone()),

@@ -272,6 +272,41 @@ pub fn media_hide_when_idle(settings: &DockSettings) -> bool {
     setting_bool(settings, MEDIA_HIDE_WHEN_IDLE_SETTING, false)
 }
 
+/// Settings key of the comma-separated / JSON-array Kick channel slugs.
+pub const KICK_CHANNELS_SETTING: &str = "KickChannels";
+
+/// Normalized Kick channel slugs configured by the user (`[a-z0-9_-]{1,32}`, max 12).
+pub fn kick_channels(settings: &DockSettings) -> Vec<String> {
+    super::telemetry::kick_channels_from_value(
+        setting_value(settings, KICK_CHANNELS_SETTING).as_ref(),
+    )
+}
+
+/// Compact chip readout shared by the Direct2D dock chip and Settings card preview.
+pub fn kick_chip_label(
+    configured: bool,
+    live_count: u16,
+    channel_count: u16,
+    primary_viewers: u64,
+    primary_followers: Option<u64>,
+) -> String {
+    if !configured {
+        "—".to_owned()
+    } else if channel_count == 1 {
+        if live_count > 0 {
+            format!("● {}", super::telemetry::format_kick_count(primary_viewers))
+        } else if let Some(followers) = primary_followers {
+            super::telemetry::format_kick_count(followers)
+        } else {
+            "0".to_owned()
+        }
+    } else if live_count > 0 {
+        format!("● {live_count}")
+    } else {
+        "0".to_owned()
+    }
+}
+
 pub fn setting_f64(settings: &DockSettings, key: &str, default: f64) -> f64 {
     setting_value(settings, key)
         .and_then(|v| v.as_f64())

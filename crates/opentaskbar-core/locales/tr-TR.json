@@ -280,7 +280,8 @@
     "SettingDescGitHubRepository": "Resmi OpenTaskbar GitHub deposunu tarayıcınızda açın.",
     "SettingDescDataFolder": "OpenTaskbar'ın ayar ve temaları sakladığı klasörü açın.",
     "SettingDescWindowsTaskbar": "Gizliyse yerel Windows görev çubuğunu yeniden görünür yapın.",
-    "SettingsPageDisplaysDescription": "Dock ve Dinamik Ada yerleşimini bağlı ekranlarınızda yönetin."
+    "SettingsPageDisplaysDescription": "Dock ve Dinamik Ada yerleşimini bağlı ekranlarınızda yönetin.",
+    "SettingDescKickChannels": "Canlı yayınları ve takipçileri izlemek için virgülle ayrılmış Kick kanal adları. Hesap veya giriş gerekmez."
   },
   "other": {
     "ReplaceWindowsTaskbar": "Windows görev çubuğunu değiştir",
@@ -838,7 +839,16 @@
     "DisplayOpenSettings": "Ekranları yönet",
     "DisplaySingleMonitorHint": "Tek ekran bağlı. İkinci bir ekran bağlandığında çoklu ekran seçenekleri etkinleşir.",
     "DisplayDisconnectedNote": "Kayıtlı ana ekran ({0}) bağlı değil. Yeniden bağlanana kadar birincil ekran kullanılıyor.",
-    "AppGroupDefaultName": "Grup {0}"
+    "AppGroupDefaultName": "Grup {0}",
+    "KickChannelsLabel": "Kanallar",
+    "KickChannelsPlaceholder": "kanal_bir, kanal_iki",
+    "KickLiveNow": "{0} kanal canlı",
+    "KickAllOffline": "Tüm kanallar çevrimdışı",
+    "KickUnconfigured": "Kanalları Ayarlar'dan ekleyin",
+    "KickOfflineSection": "Çevrimdışı",
+    "KickFollowers": "{0} takipçi",
+    "KickSave": "Kaydet",
+    "KickClear": "Temizle"
   },
   "widgets": {
     "AiUsageCompact": "Kompakt yapay zekâ kullanımı",
@@ -1311,7 +1321,8 @@
     "PrayerStatusCached": "Çevrimdışı · kayıtlı vakitler",
     "PrayerA11yNext": "Sıradaki namaz {0} {1}",
     "PrayerA11yCurrent": "Şu anki vakit {0} · {1}",
-    "PrayerDismiss": "Kapat"
+    "PrayerDismiss": "Kapat",
+    "WidgetKick": "Kick"
   },
   "common": {
     "SearchButtonColor": "Arama simgesi rengi",

@@ -34,6 +34,7 @@ const EXPECTED_BUILTIN_CATALOG_WIDGETS: &[(&str, &str)] = &[
     ("keyboard", "Media & Controls"),
     ("focus", "Productivity"),
     ("screenshot", "Productivity"),
+    ("kick", "Productivity"),
 ];
 
 #[test]
@@ -1570,4 +1571,121 @@ fn disconnected_wireless_devices_are_not_shown() {
     assert_eq!(rows.len(), 0);
     assert!(!none_found);
     assert!(connected_wireless_rows(Vec::new()).1);
+}
+
+#[test]
+fn kick_flyout_renders_live_and_clickable_offline_rows_with_followers() {
+    use crate::dock::dynamic_island::SurfaceAtmosphere;
+    use crate::ui::flyout::FlyoutBlock;
+
+    let mut settings = opentaskbar_core::settings::DockSettings::default();
+    settings.extra.insert(
+        KICK_CHANNELS_SETTING.to_owned(),
+        serde_json::json!(["xqc", "elraenn"]),
+    );
+    let runtime = WidgetRuntime::with_settings(&settings);
+    {
+        let mut cache = runtime.kick.lock().unwrap();
+        cache.channels = vec![
+            telemetry::KickChannelStatus {
+                slug: "xqc".to_owned(),
+                display_name: "xQc".to_owned(),
+                is_live: true,
+                title: "BIG STREAM".to_owned(),
+                category_name: "Just Chatting".to_owned(),
+                viewers: 7_669,
+                followers: Some(1_942_619),
+            },
+            telemetry::KickChannelStatus {
+                slug: "elraenn".to_owned(),
+                display_name: "Elraenn".to_owned(),
+                is_live: false,
+                title: String::new(),
+                category_name: String::new(),
+                viewers: 0,
+                followers: Some(1_546_197),
+            },
+        ];
+    }
+    let (spec, slugs) = runtime.kick_flyout_with_logins(&settings, true);
+    assert_eq!(
+        spec.atmosphere,
+        Some(SurfaceAtmosphere::KickLive { live_count: 1 })
+    );
+    assert_eq!(slugs, vec!["xqc".to_owned(), "elraenn".to_owned()]);
+    let rows: Vec<(u32, String, Option<String>, Option<String>)> = spec
+        .blocks
+        .iter()
+        .filter_map(|block| match block {
+            FlyoutBlock::GlyphActionRow {
+                id,
+                title,
+                subtitle,
+                badge,
+                ..
+            } => Some((*id, title.clone(), subtitle.clone(), badge.clone())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].0, 100);
+    assert_eq!(rows[0].1, "xQc");
+    assert!(
+        rows[0]
+            .2
+            .as_deref()
+            .is_some_and(|s| s.contains("Just Chatting")
+                && s.contains("1.9M")
+                && s.contains("BIG STREAM"))
+    );
+    assert_eq!(rows[0].3.as_deref(), Some("7.7K"));
+
+    assert_eq!(rows[1].0, 101);
+    assert_eq!(rows[1].1, "Elraenn");
+    assert_eq!(rows[1].3.as_deref(), Some("1.5M"));
+}
+
+#[test]
+fn kick_chip_and_single_channel_hero_show_viewers_or_followers() {
+    use crate::ui::flyout::FlyoutBlock;
+
+    assert_eq!(kick_chip_label(false, 0, 0, 0, None), "—");
+    assert_eq!(
+        kick_chip_label(true, 1, 1, 7_669, Some(1_942_619)),
+        "● 7.7K"
+    );
+    assert_eq!(kick_chip_label(true, 0, 1, 0, Some(1_546_197)), "1.5M");
+    assert_eq!(kick_chip_label(true, 0, 1, 0, None), "0");
+    assert_eq!(kick_chip_label(true, 2, 3, 7_669, Some(1_942_619)), "● 2");
+    assert_eq!(kick_chip_label(true, 0, 3, 0, Some(1_546_197)), "0");
+
+    let mut settings = opentaskbar_core::settings::DockSettings::default();
+    settings.extra.insert(
+        KICK_CHANNELS_SETTING.to_owned(),
+        serde_json::json!(["elraenn"]),
+    );
+    let mut runtime = WidgetRuntime::with_settings(&settings);
+    {
+        let mut cache = runtime.kick.lock().unwrap();
+        cache.channels = vec![telemetry::KickChannelStatus {
+            slug: "elraenn".to_owned(),
+            display_name: "Elraenn".to_owned(),
+            is_live: false,
+            followers: Some(1_546_197),
+            ..Default::default()
+        }];
+    }
+    let spec = runtime.kick_flyout(&settings, true);
+    let hero_right = spec.blocks.iter().find_map(|b| match b {
+        FlyoutBlock::HeroHeader { right_value, .. } => right_value.clone(),
+        _ => None,
+    });
+    assert_eq!(hero_right.as_deref(), Some("1.5M"));
+
+    let island = runtime.island_detail_spec("kick", &settings);
+    assert_eq!(island.headline, "1.5M");
+    assert_eq!(island.rows.len(), 1);
+    assert_eq!(island.rows[0].label, "Elraenn");
+    assert!(island.rows[0].value.contains("1.5M"));
+    assert_eq!(island.actions.len(), 2);
 }

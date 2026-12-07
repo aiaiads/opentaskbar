@@ -280,7 +280,8 @@
     "SettingDescGitHubRepository": "Відкрити офіційний репозиторій OpenTaskbar на GitHub.",
     "SettingDescDataFolder": "Відкрити папку з налаштуваннями та темами OpenTaskbar.",
     "SettingDescWindowsTaskbar": "Відновити стандартну панель завдань Windows.",
-    "SettingsPageDisplaysDescription": "Налаштуйте розташування Dock і Dynamic Island на підключених моніторах."
+    "SettingsPageDisplaysDescription": "Налаштуйте розташування Dock і Dynamic Island на підключених моніторах.",
+    "SettingDescKickChannels": "Назви каналів Kick через кому для відстеження прямих трансляцій та підписників. Обліковий запис чи вхід не потрібні."
   },
   "other": {
     "ReplaceWindowsTaskbar": "Замінити панель завдань Windows",
@@ -838,7 +839,16 @@
     "DisplayOpenSettings": "Керувати екранами",
     "DisplaySingleMonitorHint": "Підключено один екран. Параметри кількох екранів стануть доступні після підключення іншого монітора.",
     "DisplayDisconnectedNote": "Збережений основний екран ({0}) відключено. До повторного підключення використовується основний екран.",
-    "AppGroupDefaultName": "Група {0}"
+    "AppGroupDefaultName": "Група {0}",
+    "KickChannelsLabel": "Канали",
+    "KickChannelsPlaceholder": "elraenn, xqc, jahrein",
+    "KickLiveNow": "{0} зараз у ефірі",
+    "KickAllOffline": "Усі канали офлайн",
+    "KickUnconfigured": "Додайте канали в налаштуваннях",
+    "KickOfflineSection": "Офлайн",
+    "KickFollowers": "{0} підписників",
+    "KickSave": "Зберегти",
+    "KickClear": "Очистити"
   },
   "widgets": {
     "AiUsageCompact": "Компактне використання ШІ",
@@ -1311,7 +1321,8 @@
     "PrayerStatusCached": "Поза мережею · збережені часи",
     "PrayerA11yNext": "Наступна молитва {0} о {1}",
     "PrayerA11yCurrent": "Поточний період {0} · {1}",
-    "PrayerDismiss": "Закрити"
+    "PrayerDismiss": "Закрити",
+    "WidgetKick": "Kick"
   },
   "common": {
     "SearchButtonColor": "Колір значка пошуку",

@@ -386,6 +386,57 @@ impl WidgetRuntime {
                 });
                 (self.audio_vol, self.audio_muted) = get_audio_state();
             }
+            // Zero-login Kick widget: both live and offline channel rows open kick.com/{slug}.
+            "kick" => {
+                let handle = flyout::LiveUpdateHandle::new();
+                if let Ok(mut slot) = self.kick_live_update.lock() {
+                    *slot = Some(handle.clone());
+                }
+                flyout::set_next_live_update_handle(Some(handle.clone()));
+                let channels = kick_channels(settings);
+                if !channels.is_empty() {
+                    let notify = handle.clone();
+                    telemetry::refresh_kick_with_notify(
+                        &self.kick,
+                        &channels,
+                        false,
+                        Some(move || notify.notify()),
+                    );
+                }
+                let (init, mut row_slugs) = self.kick_flyout_with_logins(settings, is_dark);
+                show_live!("kick", init, |ev| match ev {
+                    LiveEvent::Click(1) => {
+                        let notify = handle.clone();
+                        telemetry::refresh_kick_with_notify(
+                            &self.kick,
+                            &kick_channels(settings),
+                            true,
+                            Some(move || notify.notify()),
+                        );
+                        let (spec, slugs) = self.kick_flyout_with_logins(settings, is_dark);
+                        row_slugs = slugs;
+                        LiveOutcome::Update(spec)
+                    }
+                    LiveEvent::Click(2) => {
+                        crate::dock::spawn_settings_for_widget("kick");
+                        LiveOutcome::Close
+                    }
+                    LiveEvent::Click(id @ 100..=199) => {
+                        if let Some(slug) = row_slugs.get((id - 100) as usize) {
+                            pins::launch(format!("https://kick.com/{slug}"));
+                        }
+                        LiveOutcome::Close
+                    }
+                    _ => {
+                        let (spec, slugs) = self.kick_flyout_with_logins(settings, is_dark);
+                        row_slugs = slugs;
+                        LiveOutcome::Update(spec)
+                    }
+                });
+                if let Ok(mut slot) = self.kick_live_update.lock() {
+                    *slot = None;
+                }
+            }
             // Exact `WeatherWidget.BuildFlyoutContent`
             "weather" => {
                 let snap = self.weather.lock().map(|g| g.clone()).unwrap_or_default();

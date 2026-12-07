@@ -130,6 +130,7 @@ pub fn ai_provider_color_for_theme(id: &str, is_dark: bool) -> Rgb {
             "dev_linear" => (0x7c, 0x86, 0xff),
             "dev_supabase" => (0x3e, 0xcf, 0x8e),
             "dev_leetcode" => (0xff, 0xa1, 0x16),
+            "kick" => (0x53, 0xfc, 0x18),
             _ => (0xaa, 0xb2, 0xc0),
         }
     } else {
@@ -148,6 +149,7 @@ pub fn ai_provider_color_for_theme(id: &str, is_dark: bool) -> Rgb {
             | "dev_github_activity"
             | "dev_github_overview" => (0x18, 0x18, 0x1b),
             "dev_leetcode" => (0xd9, 0x77, 0x06),
+            "kick" => (0x15, 0x80, 0x3d),
             _ => (0x47, 0x55, 0x69),
         }
     }

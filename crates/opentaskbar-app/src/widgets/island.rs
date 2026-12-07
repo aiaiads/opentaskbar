@@ -1385,6 +1385,87 @@ impl WidgetRuntime {
                     vec![act("next_layout", loc::t("WidgetKeyboardLayout"), true)],
                 )
             }
+            "kick" => {
+                let channels = kick_channels(settings);
+                let configured = !channels.is_empty();
+                let cache = self
+                    .kick
+                    .lock()
+                    .map(|guard| guard.clone())
+                    .unwrap_or_default();
+                let live_count = cache.live_count();
+                let headline = if !configured {
+                    "—".to_owned()
+                } else if channels.len() == 1 {
+                    if let Some(primary) = cache.primary_channel() {
+                        if primary.is_live {
+                            format!("● {}", telemetry::format_kick_count(primary.viewers))
+                        } else if let Some(followers) = primary.followers {
+                            telemetry::format_kick_count(followers)
+                        } else {
+                            "0".to_owned()
+                        }
+                    } else {
+                        live_count.to_string()
+                    }
+                } else if live_count > 0 {
+                    format!("● {live_count}")
+                } else {
+                    "0".to_owned()
+                };
+                let subtitle = if !configured {
+                    loc::t("KickUnconfigured")
+                } else if live_count > 0 {
+                    loc::t_fmt("KickLiveNow", &[&live_count.to_string()])
+                } else {
+                    loc::t("KickAllOffline")
+                };
+                let rows = if !configured {
+                    vec![row(
+                        loc::t("WidgetDetailStatus"),
+                        loc::t("KickUnconfigured"),
+                        None,
+                    )]
+                } else if cache.channels.is_empty() {
+                    vec![row(
+                        loc::t("WidgetDetailStatus"),
+                        loc::t(if cache.error {
+                            "SystemDataUnavailable"
+                        } else {
+                            "AiUsageStatusLoading"
+                        }),
+                        None,
+                    )]
+                } else {
+                    cache
+                        .channels
+                        .iter()
+                        .take(4)
+                        .map(|ch| {
+                            let value = if ch.is_live {
+                                format!("● {}", telemetry::format_kick_count(ch.viewers))
+                            } else if let Some(followers) = ch.followers {
+                                loc::t_fmt(
+                                    "KickFollowers",
+                                    &[&telemetry::format_kick_count(followers)],
+                                )
+                            } else {
+                                loc::t("KickOfflineSection")
+                            };
+                            row(ch.display_name.clone(), value, None)
+                        })
+                        .collect()
+                };
+                make_spec(
+                    headline,
+                    subtitle,
+                    rows,
+                    vec![
+                        act("refresh", loc::t("AiUsageRefresh"), configured),
+                        act("settings", loc::t("Settings"), !configured),
+                    ],
+                )
+            }
             "stacks" => {
                 let mut rows: Vec<IslandDetailRow> = settings
                     .stack_folders
@@ -1667,6 +1748,14 @@ impl WidgetRuntime {
             }
             ("keyboard", "next_layout") => {
                 self.cycle_keyboard_layout(true);
+                true
+            }
+            ("kick", "refresh") => {
+                telemetry::refresh_kick(&self.kick, &kick_channels(settings), true);
+                true
+            }
+            ("kick", "settings") => {
+                crate::dock::spawn_settings_for_widget("kick");
                 true
             }
             _ => false,

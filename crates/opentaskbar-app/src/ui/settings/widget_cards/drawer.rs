@@ -855,6 +855,89 @@ impl SettingsView {
                     ),
                 ),
             ],
+            "kick" => {
+                let current = widgets::kick_channels(&self.settings);
+                let placeholder = if current.is_empty() {
+                    loc::t("KickChannelsPlaceholder")
+                } else {
+                    current.join(", ")
+                };
+                let can_save = !self
+                    .text_field_ref(ActiveTextField::WidgetInput(widgets::KICK_CHANNELS_SETTING))
+                    .0
+                    .trim()
+                    .is_empty();
+                let can_clear = !current.is_empty();
+                let controls = div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_end()
+                    .gap(px(6.0))
+                    .child(self.render_widget_text_field(
+                        widgets::KICK_CHANNELS_SETTING,
+                        placeholder,
+                        false,
+                        t,
+                        window,
+                        cx,
+                    ))
+                    .child(button_with_state(
+                        SharedString::from("kick-save"),
+                        t,
+                        loc::t("KickSave"),
+                        ButtonVariant::Primary,
+                        can_save,
+                        cx.listener(|this, _, _, cx| {
+                            let raw = this
+                                .text_field_ref(ActiveTextField::WidgetInput(
+                                    widgets::KICK_CHANNELS_SETTING,
+                                ))
+                                .0
+                                .to_owned();
+                            let channels = widgets::telemetry::kick_channels_from_value(Some(
+                                &serde_json::json!(raw),
+                            ));
+                            widgets::set_setting(
+                                &mut this.settings,
+                                widgets::KICK_CHANNELS_SETTING,
+                                serde_json::json!(channels),
+                            );
+                            this.widget_input_buffers
+                                .remove(widgets::KICK_CHANNELS_SETTING);
+                            this.widget_input_selections
+                                .remove(widgets::KICK_CHANNELS_SETTING);
+                            this.auto_save(cx);
+                        }),
+                    ))
+                    .child(button_with_state(
+                        SharedString::from("kick-clear"),
+                        t,
+                        loc::t("KickClear"),
+                        ButtonVariant::Secondary,
+                        can_clear,
+                        cx.listener(|this, _, _, cx| {
+                            widgets::set_setting(
+                                &mut this.settings,
+                                widgets::KICK_CHANNELS_SETTING,
+                                serde_json::json!([]),
+                            );
+                            this.widget_input_buffers
+                                .remove(widgets::KICK_CHANNELS_SETTING);
+                            this.widget_input_selections
+                                .remove(widgets::KICK_CHANNELS_SETTING);
+                            this.auto_save(cx);
+                        }),
+                    ));
+                vec![self.target_row_desc(
+                    "KickChannels",
+                    t,
+                    Some("\u{E7C4}"),
+                    loc::t("KickChannelsLabel"),
+                    loc::t("SettingDescKickChannels"),
+                    controls,
+                )]
+            }
             "countdown" => vec![self.target_row(
                 "CountdownDefaultMinutes",
                 t,

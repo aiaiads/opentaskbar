@@ -204,6 +204,145 @@ impl WidgetRuntime {
         }
     }
 
+    pub(crate) fn kick_flyout(&self, settings: &DockSettings, is_dark: bool) -> FlyoutSpec {
+        self.kick_flyout_with_logins(settings, is_dark).0
+    }
+
+    /// Builds the Kick flyout alongside the exact snapshot of channel slugs mapped to
+    /// action row IDs `100..` (both live and offline rows), avoiding TOCTOU mismatches if
+    /// a background refresh completes while the flyout is open.
+    pub(crate) fn kick_flyout_with_logins(
+        &self,
+        settings: &DockSettings,
+        is_dark: bool,
+    ) -> (FlyoutSpec, Vec<String>) {
+        let channels = kick_channels(settings);
+        let configured = !channels.is_empty();
+        let cache = self
+            .kick
+            .lock()
+            .map(|guard| guard.clone())
+            .unwrap_or_default();
+        let live_count = cache.live_count();
+        let live_color = if is_dark {
+            (0x53u8, 0xfc, 0x18)
+        } else {
+            (0x15u8, 0x80, 0x3d)
+        };
+        let offline_color = (0x8bu8, 0x8b, 0x93);
+        let status = if !configured {
+            loc::t("KickUnconfigured")
+        } else if live_count > 0 {
+            loc::t_fmt("KickLiveNow", &[&live_count.to_string()])
+        } else {
+            loc::t("KickAllOffline")
+        };
+        let hero_right = if !configured {
+            "—".to_owned()
+        } else if channels.len() == 1 {
+            if let Some(primary) = cache.primary_channel() {
+                if primary.is_live {
+                    telemetry::format_kick_count(primary.viewers)
+                } else if let Some(followers) = primary.followers {
+                    telemetry::format_kick_count(followers)
+                } else {
+                    "0".to_owned()
+                }
+            } else {
+                live_count.to_string()
+            }
+        } else {
+            live_count.to_string()
+        };
+
+        let mut row_slugs: Vec<String> = Vec::new();
+        let mut blocks = vec![FlyoutBlock::HeroHeader {
+            glyph: 0xE93E,
+            glyph_color: if live_count > 0 {
+                live_color
+            } else {
+                offline_color
+            },
+            title: loc::t("WidgetKick"),
+            subtitle: Some(status),
+            right_value: Some(hero_right),
+        }];
+
+        if !configured {
+            blocks.push(FlyoutBlock::Note(loc::t("KickUnconfigured")));
+        } else if cache.channels.is_empty() {
+            blocks.push(FlyoutBlock::Note(if cache.error {
+                loc::t("SystemDataUnavailable")
+            } else {
+                loc::t("AiUsageStatusLoading")
+            }));
+        } else {
+            for channel in cache.live_channels() {
+                let row_id = 100 + row_slugs.len() as u32;
+                row_slugs.push(channel.slug.clone());
+                let mut parts: Vec<String> = Vec::with_capacity(3);
+                if !channel.category_name.is_empty() {
+                    parts.push(channel.category_name.clone());
+                }
+                if let Some(followers) = channel.followers {
+                    parts.push(loc::t_fmt(
+                        "KickFollowers",
+                        &[&telemetry::format_kick_count(followers)],
+                    ));
+                }
+                if !channel.title.is_empty() {
+                    parts.push(channel.title.clone());
+                }
+                let subtitle = parts.join(" · ");
+                blocks.push(FlyoutBlock::GlyphActionRow {
+                    id: row_id,
+                    glyph: 0xEA3A,
+                    glyph_color: live_color,
+                    title: channel.display_name.clone(),
+                    subtitle: (!subtitle.is_empty()).then_some(subtitle),
+                    badge: Some(telemetry::format_kick_count(channel.viewers)),
+                });
+            }
+
+            let offline: Vec<&telemetry::KickChannelStatus> = cache.offline_channels().collect();
+            if !offline.is_empty() {
+                blocks.push(FlyoutBlock::Separator);
+                blocks.push(FlyoutBlock::StatRow {
+                    label: loc::t("KickOfflineSection"),
+                    value: offline.len().to_string(),
+                });
+                for channel in offline {
+                    let row_id = 100 + row_slugs.len() as u32;
+                    row_slugs.push(channel.slug.clone());
+                    blocks.push(FlyoutBlock::GlyphActionRow {
+                        id: row_id,
+                        glyph: 0xE7C8,
+                        glyph_color: offline_color,
+                        title: channel.display_name.clone(),
+                        subtitle: None,
+                        badge: channel.followers.map(telemetry::format_kick_count),
+                    });
+                }
+            }
+        }
+
+        blocks.push(FlyoutBlock::Separator);
+        blocks.push(FlyoutBlock::ButtonBar(vec![
+            (1, loc::t("AiUsageRefresh"), false),
+            (2, loc::t("Settings"), false),
+        ]));
+        (
+            FlyoutSpec {
+                atmosphere: Some(SurfaceAtmosphere::KickLive { live_count }),
+                title: loc::t("WidgetKick"),
+                subtitle: None,
+                width_dips: 320.0,
+                blocks,
+            },
+            row_slugs,
+        )
+    }
+
     /// Maps a clicked calendar grid cell (`day_id_base + cell`, `0..42`) to a date.
     /// The leading blanks come from the culture's first day of week, matching the
     /// flyout grid; a hard-coded Monday offset silently shifted every click in

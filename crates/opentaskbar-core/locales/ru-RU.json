@@ -280,7 +280,8 @@
     "SettingDescGitHubRepository": "Открыть официальный репозиторий OpenTaskbar на GitHub.",
     "SettingDescDataFolder": "Открыть папку с настройками и темами OpenTaskbar.",
     "SettingDescWindowsTaskbar": "Восстановить стандартную панель задач Windows.",
-    "SettingsPageDisplaysDescription": "Настройте расположение Dock и Dynamic Island на подключённых мониторах."
+    "SettingsPageDisplaysDescription": "Настройте расположение Dock и Dynamic Island на подключённых мониторах.",
+    "SettingDescKickChannels": "Имена каналов Kick через запятую для отслеживания прямых трансляций и подписчиков. Аккаунт или вход не требуются."
   },
   "other": {
     "ReplaceWindowsTaskbar": "Заменить панель задач Windows",
@@ -838,7 +839,16 @@
     "DisplayOpenSettings": "Управление экранами",
     "DisplaySingleMonitorHint": "Подключён один экран. Параметры нескольких экранов станут доступны при подключении второго монитора.",
     "DisplayDisconnectedNote": "Сохранённый основной экран ({0}) отключён. Используется основной экран Windows до повторного подключения.",
-    "AppGroupDefaultName": "Группа {0}"
+    "AppGroupDefaultName": "Группа {0}",
+    "KickChannelsLabel": "Каналы",
+    "KickChannelsPlaceholder": "канал_один, канал_два",
+    "KickLiveNow": "{0} сейчас в эфире",
+    "KickAllOffline": "Все каналы офлайн",
+    "KickUnconfigured": "Добавьте каналы в настройках",
+    "KickOfflineSection": "Офлайн",
+    "KickFollowers": "{0} подписчиков",
+    "KickSave": "Сохранить",
+    "KickClear": "Очистить"
   },
   "widgets": {
     "AiUsageCompact": "Компактное использование ИИ",
@@ -1311,7 +1321,8 @@
     "PrayerStatusCached": "Не в сети · сохранённое время",
     "PrayerA11yNext": "Следующий намаз {0} в {1}",
     "PrayerA11yCurrent": "Текущий период {0} · {1}",
-    "PrayerDismiss": "Закрыть"
+    "PrayerDismiss": "Закрыть",
+    "WidgetKick": "Kick"
   },
   "common": {
     "SearchButtonColor": "Цвет значка поиска",

@@ -240,6 +240,7 @@ const REL_AUDIO: u64 = 1 << 6;
 const REL_KEYBOARD: u64 = 1 << 7;
 const REL_AI_USAGE: u64 = 1 << 8;
 const REL_PRAYER: u64 = 1 << 9;
+const REL_KICK: u64 = 1 << 10;
 
 impl WidgetRuntime {
     /// Monotonic seconds on the media timeline clock.
@@ -584,6 +585,7 @@ impl WidgetRuntime {
             (REL_AUDIO, "audio"),
             (REL_KEYBOARD, "keyboard"),
             (REL_PRAYER, "prayer"),
+            (REL_KICK, "kick"),
         ] {
             if settings.is_widget_enabled(id) {
                 mask |= bit;
@@ -727,6 +729,16 @@ impl WidgetRuntime {
             self.pending_prayer_reminder = None;
             self.prayer_retry_at = None;
             self.prayer_width = prayer_width_dips(false);
+        }
+        if released & REL_KICK != 0 {
+            if let Ok(mut slot) = self.kick_live_update.lock() {
+                *slot = None;
+            }
+            *self
+                .kick
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                telemetry::KickCache::default();
         }
         if released & REL_AI_USAGE != 0 {
             if let Ok(mut cache) = self.ai_usage.lock() {
@@ -1028,6 +1040,23 @@ impl WidgetRuntime {
                     Some(now + std::time::Duration::from_secs(120))
                 };
             }
+        }
+        if settings.is_widget_enabled("kick") {
+            // `refresh_kick_with_notify` is a no-op while unconfigured, cooling down, or
+            // inside the three-minute interval, so an idle enabled widget performs no network.
+            let live_slot = Arc::clone(&self.kick_live_update);
+            telemetry::refresh_kick_with_notify(
+                &self.kick,
+                &kick_channels(settings),
+                false,
+                Some(move || {
+                    if let Ok(slot) = live_slot.lock()
+                        && let Some(handle) = slot.as_ref()
+                    {
+                        handle.notify();
+                    }
+                }),
+            );
         }
         if let Some(key) = self.prayer_key(settings)
             && let Some(now_sec) = telemetry::now_unix_sec()
