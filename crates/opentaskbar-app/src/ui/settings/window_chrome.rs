@@ -312,6 +312,34 @@ unsafe extern "system" fn nc_subclass_proc(
                     0,
                     SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
                 );
+                // GPUI caches its logical viewport size from creation-time WM_SIZE
+                // messages. The frame change above grows the client area without a
+                // window-size change, so no WM_SIZE follows and GPUI keeps the
+                // smaller inset viewport, leaving a frame-thickness skirt on the
+                // right/bottom edges. A 1 px size nudge forces real WM_SIZE
+                // messages so GPUI adopts the full client size.
+                let mut rect = RECT::default();
+                if GetWindowRect(hwnd, &mut rect) != 0 {
+                    let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
+                    SetWindowPos(
+                        hwnd,
+                        std::ptr::null_mut(),
+                        rect.left,
+                        rect.top,
+                        w + 1,
+                        h + 1,
+                        SWP_NOACTIVATE | SWP_NOZORDER,
+                    );
+                    SetWindowPos(
+                        hwnd,
+                        std::ptr::null_mut(),
+                        rect.left,
+                        rect.top,
+                        w,
+                        h,
+                        SWP_NOACTIVATE | SWP_NOZORDER,
+                    );
+                }
             }
             apply_dwm_chrome(hwnd);
             0
