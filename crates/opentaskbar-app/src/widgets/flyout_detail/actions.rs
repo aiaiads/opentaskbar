@@ -2221,65 +2221,15 @@ impl WidgetRuntime {
                     _ => LiveOutcome::Close,
                 });
             }
-            // `NetSpeedWidget`: live throughput, top-10 per-app list and the speed test.
+            // `NetSpeedWidget`: live throughput and top-10 per-app list.
             "netspeed" => {
                 // Check/poll an already-installed helper without prompting UAC;
                 // installing still requires clicking the explicit Enable action.
                 self.net_monitor.poll(Instant::now());
-                // The speed-test section starts folded each time the flyout opens.
-                let panel = std::cell::Cell::new(speedtest::SpeedTestPanel::default());
-                // A test asked for while an automatic choice still ranks the servers
-                // starts as soon as they are ranked.
-                let waiting = std::cell::Cell::new(false);
-                let choice = |cfg: &DockSettings| {
-                    speedtest::SpeedTestChoice::from_setting(
-                        setting_value(cfg, NET_SPEED_TEST_SERVER_SETTING).as_ref(),
-                    )
-                };
-                let build = |runtime: &Self, cfg: &DockSettings| {
-                    runtime.netspeed_flyout(cfg, is_dark, panel.get(), waiting.get())
-                };
-                let start = |runtime: &mut Self, cfg: &DockSettings| {
-                    if let Some(server) = choice(cfg).resolve(&runtime.speedtest_servers) {
-                        waiting.set(false);
-                        runtime.speedtest.start(server);
-                    } else {
-                        runtime.speedtest_servers.request();
-                        waiting.set(true);
-                    }
-                };
-                // Rank the servers right away so the section names the server
-                // and its ping without being opened first.
-                self.speedtest_servers.request();
+                let build =
+                    |runtime: &Self, cfg: &DockSettings| runtime.netspeed_flyout(cfg, is_dark);
                 let init = build(self, settings);
                 show_live!("netspeed", init, |ev| match ev {
-                    LiveEvent::Click(
-                        speedtest::SPEEDTEST_START_ID | speedtest::SPEEDTEST_RUN_AGAIN_ID,
-                    ) => {
-                        start(self, settings);
-                        LiveOutcome::Update(build(self, settings))
-                    }
-                    LiveEvent::Click(speedtest::SPEEDTEST_CANCEL_ID) => {
-                        waiting.set(false);
-                        self.speedtest.cancel();
-                        LiveOutcome::Update(build(self, settings))
-                    }
-                    LiveEvent::Click(speedtest::SPEEDTEST_SECTION_ID) => {
-                        let mut next = panel.get();
-                        next.open = !next.open;
-                        panel.set(next);
-                        // Rank the servers early so the section names the one picked.
-                        if choice(settings) == speedtest::SpeedTestChoice::Auto {
-                            self.speedtest_servers.request();
-                        }
-                        LiveOutcome::Update(build(self, settings))
-                    }
-                    LiveEvent::Click(speedtest::SPEEDTEST_DETAILS_ID) => {
-                        let mut next = panel.get();
-                        next.details_open = !next.details_open;
-                        panel.set(next);
-                        LiveOutcome::Update(build(self, settings))
-                    }
                     LiveEvent::Click(NETWORK_SETTINGS_ID) => {
                         pins::launch("ms-settings:network".to_owned());
                         LiveOutcome::Close
@@ -2300,10 +2250,6 @@ impl WidgetRuntime {
                         let now = Instant::now();
                         // The widget tick waits while this flyout is open.
                         self.sample_net_speed();
-                        self.speedtest.poll();
-                        if self.speedtest_servers.poll() && waiting.get() {
-                            start(self, settings);
-                        }
                         self.net_monitor.poll(now);
                         refresh_chip(&self.chip_spec("netspeed", settings, is_dark));
                         LiveOutcome::Update(build(self, settings))

@@ -2132,6 +2132,7 @@ impl WidgetRuntime {
     /// Starts a speed test outside the flyout (a chip action). An automatic choice
     /// whose servers are not ranked yet asks for the list for next time and tests
     /// against Cloudflare now, since nothing here waits for the ranking.
+    #[cfg(test)]
     pub(crate) fn start_speedtest(&mut self, settings: &DockSettings) {
         let choice = speedtest::SpeedTestChoice::from_setting(
             setting_value(settings, speedtest::NET_SPEED_TEST_SERVER_SETTING).as_ref(),

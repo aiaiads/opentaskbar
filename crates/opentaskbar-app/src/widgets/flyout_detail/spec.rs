@@ -2109,14 +2109,8 @@ const NET_APPS_LIMIT: usize = 10;
 
 impl WidgetRuntime {
     /// The NetSpeed flyout: live download/upload sparkline cards with session
-    /// totals, top-10 per-application usage list, speed test, and settings.
-    pub(crate) fn netspeed_flyout(
-        &self,
-        settings: &DockSettings,
-        is_dark: bool,
-        panel: speedtest::SpeedTestPanel,
-        waiting: bool,
-    ) -> FlyoutSpec {
+    /// totals, top-10 per-application usage list, and Windows network settings.
+    pub(crate) fn netspeed_flyout(&self, settings: &DockSettings, is_dark: bool) -> FlyoutSpec {
         let pal = design::palette(is_dark);
         let net = &self.net;
         let down_series: Vec<f32> = if self.net_down_history.is_empty() {
@@ -2163,21 +2157,6 @@ impl WidgetRuntime {
         }
         blocks.push(FlyoutBlock::Separator);
         blocks.append(&mut self.net_apps_blocks(is_dark));
-        blocks.push(FlyoutBlock::Separator);
-        let choice = speedtest::SpeedTestChoice::from_setting(
-            setting_value(settings, NET_SPEED_TEST_SERVER_SETTING).as_ref(),
-        );
-        blocks.append(&mut speedtest::speedtest_blocks(
-            self.speedtest.state(),
-            self.speedtest.result(),
-            &speedtest::SpeedTestView {
-                panel,
-                choice: &choice,
-                servers: &self.speedtest_servers,
-                waiting,
-                is_dark,
-            },
-        ));
         blocks.push(FlyoutBlock::Separator);
         blocks.push(FlyoutBlock::ButtonBar(vec![(
             NETWORK_SETTINGS_ID,
