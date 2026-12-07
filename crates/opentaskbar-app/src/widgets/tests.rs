@@ -710,6 +710,14 @@ fn direct_clicks_open_flyout_for_all_flyout_widgets() {
         "keyboard",
         "aiusage_claude",
         "aiusage_cursor",
+        "fin_total_revenue",
+        "fin_stripe",
+        "fin_polar",
+        "fin_lemon_squeezy",
+        "fin_paddle",
+        "fin_gumroad",
+        "fin_dodo",
+        "fin_shopify",
     ] {
         assert_eq!(
             runtime.handle_direct_click(id, 20.0, 140.0, &mut settings),
