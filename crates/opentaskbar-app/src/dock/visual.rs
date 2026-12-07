@@ -1906,11 +1906,11 @@ impl DockState {
             design::theme::background_for_opacity(dock_background, self.settings.dock_opacity);
         let bg_alpha = match dock_background {
             SurfaceBackground::None => 0.0_f32,
-            SurfaceBackground::Solid => 0.98_f32,
+            SurfaceBackground::Solid => 1.0_f32,
             SurfaceBackground::Glass if glass_host_active => 0.0_f32,
             SurfaceBackground::Glass => match effective_background {
                 SurfaceBackground::None => 0.0_f32,
-                SurfaceBackground::Solid => 0.98_f32,
+                SurfaceBackground::Solid => 1.0_f32,
                 _ => (self.settings.dock_opacity.clamp(0.1, 1.0) * 0.88) as f32,
             },
             SurfaceBackground::TrueBlack => 1.0_f32,
