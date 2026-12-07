@@ -129,7 +129,10 @@ pub fn parse_kick_channel_json(body: &str, requested_slug: &str) -> Option<KickC
         .get("followers_count")
         .and_then(serde_json::Value::as_u64);
 
-    let stream = obj.get("livestream").filter(|value| value.is_object());
+    let stream = obj
+        .get("livestream")
+        .filter(|value| value.is_object())
+        .filter(|value| value.get("is_live").and_then(serde_json::Value::as_bool) != Some(false));
     let (is_live, viewers, title, category_name) = match stream {
         Some(stream) => (
             true,
@@ -209,6 +212,8 @@ pub struct KickCache {
     pub error: bool,
     /// Earliest automatic retry after a rate limit or transient failure.
     pub retry_at: Option<Instant>,
+    /// Monotonic fetch generation so a stale worker never clears a newer worker's `loading` flag.
+    pub generation: u64,
 }
 
 impl KickCache {
@@ -305,19 +310,25 @@ pub(crate) fn refresh_kick_with_spawner_and_fetcher<S, F, N>(
     let channels = normalize_kick_channels(channels);
     if channels.is_empty() {
         if let Ok(mut guard) = cache.lock() {
-            *guard = KickCache::default();
+            let next_gen = guard.generation.wrapping_add(1);
+            *guard = KickCache {
+                generation: next_gen,
+                ..KickCache::default()
+            };
         }
         return;
     }
     let key = kick_cache_key(&channels);
-    let should = if let Ok(mut guard) = cache.lock() {
+    let generation = if let Ok(mut guard) = cache.lock() {
         let changed = guard.requested_key != key;
         if changed {
+            guard.generation = guard.generation.wrapping_add(1);
             guard.requested_key.clone_from(&key);
             guard.channels.clear();
             guard.last_fetch = None;
             guard.retry_at = None;
             guard.error = false;
+            guard.loading = false;
         }
         let now = Instant::now();
         let stale = guard
@@ -325,17 +336,18 @@ pub(crate) fn refresh_kick_with_spawner_and_fetcher<S, F, N>(
             .is_none_or(|at| at.elapsed().as_secs() >= KICK_POLL_SECS);
         let cooling = guard.retry_at.is_some_and(|at| now < at);
         if !guard.loading && !cooling && (force || stale || changed) {
+            guard.generation = guard.generation.wrapping_add(1);
             guard.loading = true;
-            true
+            Some(guard.generation)
         } else {
-            false
+            None
         }
     } else {
-        false
+        None
     };
-    if !should {
+    let Some(generation) = generation else {
         return;
-    }
+    };
 
     let worker_cache = Arc::clone(cache);
     let requested = channels;
@@ -348,12 +360,12 @@ pub(crate) fn refresh_kick_with_spawner_and_fetcher<S, F, N>(
             let mut retry_after_secs: Option<u64> = None;
 
             for slug in &requested {
-                let stale_key = worker_cache
-                    .lock()
-                    .is_ok_and(|guard| guard.requested_key != key);
-                if stale_key {
-                    if let Ok(mut guard) = worker_cache.lock() {
-                        guard.loading = false;
+                let stale_worker = worker_cache.lock().is_ok_and(|guard| {
+                    guard.generation != generation || guard.requested_key != key
+                });
+                if stale_worker {
+                    if let Some(notify) = on_complete {
+                        notify();
                     }
                     return;
                 }
@@ -405,10 +417,13 @@ pub(crate) fn refresh_kick_with_spawner_and_fetcher<S, F, N>(
 
             let now = Instant::now();
             if let Ok(mut guard) = worker_cache.lock() {
-                // A different channel list was configured while this fetch was in flight:
-                // never publish results belonging to the previous selection.
-                if guard.requested_key != key {
-                    guard.loading = false;
+                // A newer fetch or channel list superseded this worker: never publish stale
+                // results or clear the newer worker's `loading` flag.
+                if guard.generation != generation || guard.requested_key != key {
+                    drop(guard);
+                    if let Some(notify) = on_complete {
+                        notify();
+                    }
                     return;
                 }
                 guard.loading = false;
@@ -444,7 +459,10 @@ pub(crate) fn refresh_kick_with_spawner_and_fetcher<S, F, N>(
         }),
     )
     .is_ok();
-    if !spawned && let Ok(mut guard) = cache.lock() {
+    if !spawned
+        && let Ok(mut guard) = cache.lock()
+        && guard.generation == generation
+    {
         guard.loading = false;
     }
 }
@@ -729,9 +747,12 @@ mod tests {
     }
 
     #[test]
-    fn stale_worker_does_not_overwrite_newer_requested_key() {
+    fn stale_worker_does_not_overwrite_newer_requested_key_or_loading_flag() {
         let cache = Arc::new(Mutex::new(KickCache::default()));
         let worker_cache = Arc::clone(&cache);
+        type QueuedJob = Box<dyn FnOnce() + Send + 'static>;
+        let queued_new_worker: Arc<Mutex<Option<QueuedJob>>> = Arc::new(Mutex::new(None));
+        let queued_ref = Arc::clone(&queued_new_worker);
         refresh_kick_with_spawner_and_fetcher(
             &cache,
             &["oldchan".to_owned()],
@@ -741,10 +762,32 @@ mod tests {
                 Ok(())
             },
             move |_slug| {
-                // Simulate user editing KickChannels while this HTTP request was in flight.
-                let mut guard = worker_cache.lock().unwrap();
-                guard.requested_key = "newchan".to_owned();
-                drop(guard);
+                // Simulate user editing KickChannels while worker A is in flight:
+                // worker B is now queued and owns `loading == true`.
+                let slot = Arc::clone(&queued_ref);
+                refresh_kick_with_spawner_and_fetcher(
+                    &worker_cache,
+                    &["newchan".to_owned()],
+                    true,
+                    move |_name, work| {
+                        *slot.lock().unwrap() = Some(work);
+                        Ok(())
+                    },
+                    |_slug| {
+                        Some((
+                            200,
+                            serde_json::json!({
+                                "slug": "newchan",
+                                "followers_count": 42_000,
+                                "user": { "username": "NewChan" },
+                                "livestream": { "is_live": false, "viewer_count": 0 }
+                            })
+                            .to_string(),
+                            None,
+                        ))
+                    },
+                    None::<fn()>,
+                );
                 Some((
                     200,
                     serde_json::json!({
@@ -759,9 +802,25 @@ mod tests {
             },
             None::<fn()>,
         );
-        let snap = cache.lock().unwrap().clone();
-        assert_eq!(snap.requested_key, "newchan");
-        assert_eq!(snap.channels, Vec::<KickChannelStatus>::new());
-        assert!(!snap.loading);
+        // Stale worker A exited without overwriting `newchan` or clearing worker B's `loading`.
+        let mid = cache.lock().unwrap().clone();
+        assert_eq!(mid.requested_key, "newchan");
+        assert_eq!(mid.channels, Vec::<KickChannelStatus>::new());
+        assert!(mid.loading);
+
+        // Now run worker B and verify it commits cleanly and treats `is_live: false` as offline.
+        let work_b = queued_new_worker
+            .lock()
+            .unwrap()
+            .take()
+            .expect("worker B must have been spawned");
+        work_b();
+        let final_snap = cache.lock().unwrap().clone();
+        assert_eq!(final_snap.requested_key, "newchan");
+        assert!(!final_snap.loading);
+        assert_eq!(final_snap.channels.len(), 1);
+        assert_eq!(final_snap.channels[0].slug, "newchan");
+        assert!(!final_snap.channels[0].is_live);
+        assert_eq!(final_snap.channels[0].followers, Some(42_000));
     }
 }
