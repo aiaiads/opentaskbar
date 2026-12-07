@@ -986,11 +986,6 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
         SettingsPage::Preferences,
         "SectionSystem",
         &[
-            (
-                "WindowPickerTitle",
-                "",
-                "window picker switch previous next page",
-            ),
             ("Startup", "", "run at startup boot launch"),
             (
                 "CommandPaletteCompat",
@@ -1303,7 +1298,6 @@ settings_rows! {
         ("SearchLabelShrinkPriority", "ShrinkPriority", &["compact", "overflow"]),
     ],
     ("Preferences", "SearchSectionSystem") => [
-        ("SearchLabelWindowPicker", "WindowPickerEnabled", &["WindowPickerTitle", "WindowPickerPrevious", "WindowPickerNext"]),
         ("Startup", "Startup", &["startup", "run", "registry"]),
         ("CommandPaletteCompat", "CommandPaletteCompatEnabled", &["command palette", "powertoys", "cmdpal", "flow launcher", "raycast", "launcher", "topmost"]),
         ("UriProtocolRegistration", "UriProtocolRegistration", &["opentaskbar://", "uri", "protocol", "deep link", "command palette", "cli"]),
