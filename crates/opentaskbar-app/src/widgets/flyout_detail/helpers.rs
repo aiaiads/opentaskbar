@@ -213,6 +213,7 @@ impl WidgetRuntime {
 
     /// Builds flyout detail from the cache, falling back to a severity-only snapshot while the
     /// first full fetch is still in flight.
+    #[cfg(test)]
     pub(crate) fn ai_flyout_detail(
         &self,
         id: &str,

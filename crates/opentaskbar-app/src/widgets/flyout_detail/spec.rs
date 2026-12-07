@@ -2,7 +2,7 @@
 #![allow(clippy::map_unwrap_or)]
 use crate::dock::dynamic_island::{
     AnalyticsAtmosphereKind, AudioMood, BluetoothMood, BrightnessMood, CountdownMood, DayArcPhase,
-    NetworkMood, SkyTime, SurfaceAtmosphere, TimerMood,
+    SkyTime, SurfaceAtmosphere, TimerMood,
 };
 use crate::widgets::telemetry::TrafficWindow;
 use crate::widgets::*;
@@ -2104,12 +2104,12 @@ pub(crate) const NETWORK_SETTINGS_ID: u32 = 5;
 pub(crate) const NET_APPS_NOW_ID: u32 = 20;
 pub(crate) const NET_APPS_LAST_HOUR_ID: u32 = 21;
 pub(crate) const NET_APPS_ENABLE_ID: u32 = 22;
-/// Applications listed in the NetSpeed flyout.
-const NET_APPS_LIMIT: usize = 5;
+/// Applications listed in the NetSpeed flyout (top 10 by network usage).
+const NET_APPS_LIMIT: usize = 10;
 
 impl WidgetRuntime {
-    /// The NetSpeed flyout: live throughput and session totals, the
-    /// per-application list when its setting is on, then the speed test.
+    /// The NetSpeed flyout: live download/upload sparkline cards with session
+    /// totals, top-10 per-application usage list, speed test, and settings.
     pub(crate) fn netspeed_flyout(
         &self,
         settings: &DockSettings,
@@ -2117,18 +2117,43 @@ impl WidgetRuntime {
         panel: speedtest::SpeedTestPanel,
         waiting: bool,
     ) -> FlyoutSpec {
+        let pal = design::palette(is_dark);
         let net = &self.net;
-        let mut blocks = vec![FlyoutBlock::MetricTiles(vec![
-            (loc::t("NetworkDownload"), network_speed_text(net.rx_bps)),
-            (loc::t("NetworkUpload"), network_speed_text(net.tx_bps)),
-            (
-                loc::t("NetworkSessionReceived"),
-                network_total_text(net.session_rx, net.rx_bps.is_some()),
-            ),
-            (
-                loc::t("NetworkSessionSent"),
-                network_total_text(net.session_tx, net.tx_bps.is_some()),
-            ),
+        let down_series: Vec<f32> = if self.net_down_history.is_empty() {
+            vec![net.rx_bps.unwrap_or(0) as f32; 2]
+        } else {
+            self.net_down_history.iter().map(|&v| v as f32).collect()
+        };
+        let up_series: Vec<f32> = if self.net_up_history.is_empty() {
+            vec![net.tx_bps.unwrap_or(0) as f32; 2]
+        } else {
+            self.net_up_history.iter().map(|&v| v as f32).collect()
+        };
+        let mut blocks = vec![FlyoutBlock::SparkCardGrid(vec![
+            flyout::SparkCard {
+                title: loc::t("NetworkDownload"),
+                value: network_speed_text(net.rx_bps),
+                subtitle: Some(format!(
+                    "{}: {}",
+                    loc::t("NetworkSessionReceived"),
+                    network_total_text(net.session_rx, net.rx_bps.is_some())
+                )),
+                badge: None,
+                series: down_series,
+                accent: pal.widget_blue,
+            },
+            flyout::SparkCard {
+                title: loc::t("NetworkUpload"),
+                value: network_speed_text(net.tx_bps),
+                subtitle: Some(format!(
+                    "{}: {}",
+                    loc::t("NetworkSessionSent"),
+                    network_total_text(net.session_tx, net.tx_bps.is_some())
+                )),
+                badge: None,
+                series: up_series,
+                accent: pal.widget_accent,
+            },
         ])];
         if let Some(since) = self.net_session_since {
             blocks.push(FlyoutBlock::Note(loc::t_fmt(
@@ -2137,10 +2162,8 @@ impl WidgetRuntime {
             )));
         }
         blocks.push(FlyoutBlock::Separator);
-        if setting_bool(settings, NET_SPEED_PER_APP_SETTING, false) {
-            blocks.append(&mut self.net_apps_blocks(is_dark));
-            blocks.push(FlyoutBlock::Separator);
-        }
+        blocks.append(&mut self.net_apps_blocks(is_dark));
+        blocks.push(FlyoutBlock::Separator);
         let choice = speedtest::SpeedTestChoice::from_setting(
             setting_value(settings, NET_SPEED_TEST_SERVER_SETTING).as_ref(),
         );
@@ -2161,22 +2184,12 @@ impl WidgetRuntime {
             loc::t("NetworkSettings"),
             false,
         )]));
-        let speedtest_active = matches!(
-            self.speedtest.state(),
-            speedtest::SpeedTestState::MeasuringPing
-                | speedtest::SpeedTestState::Downloading
-                | speedtest::SpeedTestState::Uploading
-        );
         FlyoutSpec {
-            atmosphere: Some(SurfaceAtmosphere::Network(NetworkMood::from_sample(
-                net.rx_bps,
-                net.tx_bps,
-                speedtest_active,
-            ))),
+            atmosphere: None,
             title: loc::t("NetworkUsageTitle"),
             subtitle: (!net.adapter_name.is_empty())
                 .then(|| loc::t_fmt("NetworkAdapterLabel", &[&net.adapter_name])),
-            width_dips: 340.0,
+            width_dips: 420.0,
             blocks,
         }
     }
@@ -2226,9 +2239,6 @@ impl WidgetRuntime {
                         window == TrafficWindow::LastHour,
                     ),
                 ]));
-                // The list always takes NET_APPS_LIMIT rows, so apps coming and
-                // going every second do not move the speed test below it.
-                let blank_rows = NET_APPS_LIMIT - rows.len().max(1);
                 if rows.is_empty() {
                     blocks.push(FlyoutBlock::GlyphStatRow {
                         glyph: 0xE7FC,
@@ -2264,9 +2274,6 @@ impl WidgetRuntime {
                         detail: None,
                         value: loc::t_fmt("NetworkAppTraffic", &[&received, &sent]),
                     });
-                }
-                if blank_rows > 0 {
-                    blocks.push(FlyoutBlock::BlankRows(blank_rows));
                 }
             }
             NetMonitorStatus::NotInstalled | NetMonitorStatus::Failed => {

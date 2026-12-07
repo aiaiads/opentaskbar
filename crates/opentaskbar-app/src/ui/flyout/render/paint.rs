@@ -273,10 +273,13 @@ impl FlyoutState<'_> {
                 1.0,
             );
 
-            // Header title + optional subtitle. Reserve a right-hand pocket for built-in/analytics motifs.
-            let header_right = if analytics_header {
-                (wf - pad_f - sf(72.0)).max(pad_f + sf(80.0))
-            } else if builtin_header.is_some() {
+            // Header title + optional subtitle. Reserve a right-hand pocket only for
+            // Prayer and Calendar motifs (Clock and Weather render beside the hero).
+            let has_header_motif = matches!(
+                spec.atmosphere,
+                Some(SurfaceAtmosphere::Prayer(_) | SurfaceAtmosphere::Calendar(_))
+            );
+            let header_right = if has_header_motif {
                 wf - sf(54.0)
             } else {
                 wf - pad_f
@@ -339,14 +342,11 @@ impl FlyoutState<'_> {
                 );
             }
 
-            // Reserve a pocket beside (and scrolling with) the first hero's right-hand value.
+            // Reserve a pocket beside (and scrolling with) the first hero's right-hand value
+            // for Clock (Date) and Weather only.
             let hero_motif = |d2d: &DcD2d, right: f32, center_y: f32| {
                 if let Some((
-                    scene @ (SurfaceAtmosphere::Clock(_)
-                    | SurfaceAtmosphere::Weather(..)
-                    | SurfaceAtmosphere::Caffeine(_)
-                    | SurfaceAtmosphere::Uptime(_)
-                    | SurfaceAtmosphere::ColorSwatch { .. }),
+                    scene @ (SurfaceAtmosphere::Clock(_) | SurfaceAtmosphere::Weather(..)),
                     sky,
                 )) = atmosphere
                     && content_wf >= sf(250.0)
@@ -479,9 +479,7 @@ impl FlyoutState<'_> {
                             d2d_rgba(icon_rgb, 1.0),
                         );
 
-                        // Analytics art painted by the header wash already occupies the
-                        // trailing pocket of this row, so the title never runs under it.
-                        let art_reserve = if analytics_header { sf(56.0) } else { 0.0 };
+                        let art_reserve = 0.0;
                         // Size the right-hand value by measurement: the largest face whose
                         // text fits half the row wins, so prices and status strings are
                         // never clipped at a fixed 82 DIP box.
@@ -3818,94 +3816,21 @@ unsafe fn paint_atmosphere_header(
         target.FillRectangle(&bounds, &wash);
         target.PopLayer();
         std::mem::ManuallyDrop::drop(&mut params.opacityBrush);
-        if let SurfaceAtmosphere::Finance { mood, .. } = scene {
-            let _ = crate::dock::dcomp::draw_finance_header_motif(
-                d2d.factory(),
-                target,
-                Vector2 {
-                    X: width - (FLYOUT_PAD_DIPS + 64.0) * dpi,
-                    Y: (FLYOUT_PAD_DIPS + 22.0) * dpi,
-                },
-                dpi,
-                mood,
-                sky.accent,
-            );
-        } else if matches!(
+        // Only Prayer and Calendar keep a decorative header motif; Clock and
+        // Weather draw theirs beside the hero readout.
+        if matches!(
             scene,
-            SurfaceAtmosphere::Prayer(_)
-                | SurfaceAtmosphere::Developer(_)
-                | SurfaceAtmosphere::Market(_)
-                | SurfaceAtmosphere::Uptime(_)
-                | SurfaceAtmosphere::ColorSwatch { .. }
-                | SurfaceAtmosphere::Calendar(_)
-                | SurfaceAtmosphere::Privacy(_)
-                | SurfaceAtmosphere::KickLive { .. }
+            SurfaceAtmosphere::Prayer(_) | SurfaceAtmosphere::Calendar(_)
         ) {
-            draw_header_motif(
+            draw_header_motif_with_progress(
                 d2d,
                 (width - 48.0 * dpi, 48.0 * dpi),
                 2.0 * dpi,
                 scene,
                 sky,
                 dark,
+                progress,
             )?;
-        } else if matches!(scene, SurfaceAtmosphere::Analytics(_)) {
-            draw_header_motif(
-                d2d,
-                (width - 34.0 * dpi, 34.0 * dpi),
-                1.5 * dpi,
-                scene,
-                sky,
-                dark,
-            )?;
-        }
-        if let SurfaceAtmosphere::Caffeine(mood) = scene
-            && mood.is_active()
-        {
-            // Warm crema bloom rising behind the hero's espresso pocket.
-            let bloom_alpha = if dark { 0.30 } else { 0.22 };
-            let stops = target.CreateGradientStopCollection(
-                &[
-                    D2D1_GRADIENT_STOP {
-                        position: 0.0,
-                        color: d2d_rgba(sky.accent, bloom_alpha),
-                    },
-                    D2D1_GRADIENT_STOP {
-                        position: 1.0,
-                        color: d2d_rgba(sky.accent, 0.0),
-                    },
-                ],
-                D2D1_GAMMA_2_2,
-                D2D1_EXTEND_MODE_CLAMP,
-            )?;
-            let center = Vector2 {
-                X: width - 40.0 * dpi,
-                Y: 34.0 * dpi,
-            };
-            let radius = 76.0 * dpi;
-            let bloom = target.CreateRadialGradientBrush(
-                &D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES {
-                    center,
-                    gradientOriginOffset: Vector2 { X: 0.0, Y: 0.0 },
-                    radiusX: radius,
-                    radiusY: radius * 0.8,
-                },
-                None,
-                &stops,
-            )?;
-            target.FillRectangle(&bounds, &bloom);
-        }
-        if matches!(
-            scene,
-            SurfaceAtmosphere::Prayer(_) | SurfaceAtmosphere::WorldClock { .. }
-        ) || scene.has_builtin_header()
-        {
-            let (mx, my, mscale) = if scene.has_builtin_header() {
-                (width - 34.0 * dpi, 32.0 * dpi, 1.55 * dpi)
-            } else {
-                (width - 48.0 * dpi, 48.0 * dpi, 2.0 * dpi)
-            };
-            draw_header_motif_with_progress(d2d, (mx, my), mscale, scene, sky, dark, progress)?;
         }
         Ok(())
     }

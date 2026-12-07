@@ -139,8 +139,8 @@ fn flyout_gate_covers_every_flyout_widget() {
     assert!(widget_has_flyout("keyboard"));
     for ai in telemetry::AI_PROVIDERS {
         assert!(
-            widget_has_flyout(ai.id),
-            "{} should expose a direct-click / island flyout",
+            !widget_has_flyout(ai.id),
+            "{} must not expose a popup flyout",
             ai.id
         );
         assert!(

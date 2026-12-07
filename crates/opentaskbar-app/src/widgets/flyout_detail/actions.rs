@@ -567,40 +567,9 @@ impl WidgetRuntime {
         }
 
         // Full `AiUsageWidget.BuildFlyout` — spend / breakdown / reset / plan chip /
-        // severity dot / refresh. Full detail is read from the shared AI fetch cache.
-        if let Some(ai) = telemetry::ai_provider_meta(id) {
-            // Kick off a full fetch when there is no cached payload yet; the live flyout
-            // updates as soon as the background fetch lands (no `AiFullDetail::default()`).
-            if self.ai_full_detail(ai.id).is_none() {
-                self.refresh_ai_full(ai.id);
-            }
-            let build_ai_spec = |runtime: &WidgetRuntime, cfg: &DockSettings| {
-                let snap = runtime
-                    .ai_usage
-                    .lock()
-                    .ok()
-                    .and_then(|g| g.providers.get(ai.id).cloned())
-                    .unwrap_or_default();
-                let detail = runtime.ai_flyout_detail(ai.id, &snap);
-                ai_flyout::build_ai_flyout(ai.id, &snap, &detail, cfg, is_dark)
-            };
-            let init = build_ai_spec(self, settings);
-            show_live!(ai.id, init, |event| match event {
-                LiveEvent::Click(1) => {
-                    pins::launch(ai.dashboard_url.to_owned());
-                    LiveOutcome::Close
-                }
-                LiveEvent::Click(2) => {
-                    telemetry::refresh_ai_provider(&self.ai_usage, ai.id, true);
-                    LiveOutcome::Update(build_ai_spec(self, settings))
-                }
-                LiveEvent::Click(3) => {
-                    self.refresh_ai_full(ai.id);
-                    LiveOutcome::Update(build_ai_spec(self, settings))
-                }
-                LiveEvent::Update => LiveOutcome::Update(build_ai_spec(self, settings)),
-                _ => LiveOutcome::Close,
-            });
+        // AI quota widgets intentionally expose no popup flyout; quota state is
+        // shown directly on the dock chip and configured in Settings.
+        if telemetry::ai_provider_meta(id).is_some() {
             return false;
         }
 
@@ -2252,9 +2221,11 @@ impl WidgetRuntime {
                     _ => LiveOutcome::Close,
                 });
             }
-            // `NetSpeedWidget`: live throughput, per-app list and the speed test.
+            // `NetSpeedWidget`: live throughput, top-10 per-app list and the speed test.
             "netspeed" => {
-                let per_app = setting_bool(settings, NET_SPEED_PER_APP_SETTING, false);
+                // Check/poll an already-installed helper without prompting UAC;
+                // installing still requires clicking the explicit Enable action.
+                self.net_monitor.poll(Instant::now());
                 // The speed-test section starts folded each time the flyout opens.
                 let panel = std::cell::Cell::new(speedtest::SpeedTestPanel::default());
                 // A test asked for while an automatic choice still ranks the servers
@@ -2333,9 +2304,7 @@ impl WidgetRuntime {
                         if self.speedtest_servers.poll() && waiting.get() {
                             start(self, settings);
                         }
-                        if per_app {
-                            self.net_monitor.poll(now);
-                        }
+                        self.net_monitor.poll(now);
                         refresh_chip(&self.chip_spec("netspeed", settings, is_dark));
                         LiveOutcome::Update(build(self, settings))
                     }
