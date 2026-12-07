@@ -1170,7 +1170,9 @@ impl WidgetRuntime {
             launch(&telemetry::claude_app_target());
             return DirectClickOutcome::Handled;
         }
-        if telemetry::ai_provider_meta(id).is_some() {
+        if telemetry::ai_provider_meta(id).is_some()
+            || telemetry::DeveloperWidget::from_id(id).is_some()
+        {
             return DirectClickOutcome::OpenFlyout;
         }
         match id {
@@ -1278,6 +1280,10 @@ impl WidgetRuntime {
         if let Some(ai) = telemetry::ai_provider_meta(id) {
             telemetry::refresh_ai_provider(&self.ai_usage, ai.id, true);
             self.refresh_ai_full(ai.id);
+            return true;
+        }
+        if let Some(widget) = telemetry::DeveloperWidget::from_id(id) {
+            super::developer::request_refresh(widget);
             return true;
         }
         match id {

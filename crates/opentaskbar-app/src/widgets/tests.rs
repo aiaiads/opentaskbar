@@ -709,6 +709,13 @@ fn direct_clicks_open_flyout_for_all_flyout_widgets() {
         "keyboard",
         "aiusage_claude",
         "aiusage_cursor",
+        "dev_github_activity",
+        "dev_github_notifications",
+        "dev_github_overview",
+        "dev_linear",
+        "dev_supabase",
+        "dev_resend",
+        "dev_leetcode",
     ] {
         assert_eq!(
             runtime.handle_direct_click(id, 20.0, 140.0, &mut settings),
