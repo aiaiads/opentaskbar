@@ -2107,7 +2107,7 @@ const NET_APPS_LIMIT: usize = 10;
 impl WidgetRuntime {
     /// The NetSpeed flyout: live download/upload sparkline cards with session
     /// totals, top-10 per-application usage list, and Windows network settings.
-    pub(crate) fn netspeed_flyout(&self, settings: &DockSettings, is_dark: bool) -> FlyoutSpec {
+    pub(crate) fn netspeed_flyout(&self, _settings: &DockSettings, is_dark: bool) -> FlyoutSpec {
         let pal = design::palette(is_dark);
         let net = &self.net;
         let down_series: Vec<f32> = if self.net_down_history.is_empty() {
@@ -2146,12 +2146,6 @@ impl WidgetRuntime {
                 accent: pal.widget_accent,
             },
         ])];
-        if let Some(since) = self.net_session_since {
-            blocks.push(FlyoutBlock::Note(loc::t_fmt(
-                "NetworkSessionSince",
-                &[&time_of_day_text(since, settings.clock_24_hour)],
-            )));
-        }
         blocks.push(FlyoutBlock::Separator);
         blocks.append(&mut self.net_apps_blocks(is_dark));
         blocks.push(FlyoutBlock::Separator);
