@@ -1675,9 +1675,10 @@ impl DockState {
             preview.show(&key, &items, anchor_x, anchor_bottom_y, self.is_dark);
             // DWM Aero Peek is user-controlled: HKCU\...\DWM\EnableAeroPeek = 0
             // means no live preview even though the thumbnails still render.
-            if preview::aero_peek_enabled()
-                && let Some(first) = items.first()
-            {
+            // Resolved once per show; card hovers reuse it for peek activation.
+            let aero_peek = preview::aero_peek_enabled();
+            preview.set_live_preview_enabled(aero_peek);
+            if aero_peek && let Some(first) = items.first() {
                 preview::activate_live_preview(first);
             }
             unsafe {

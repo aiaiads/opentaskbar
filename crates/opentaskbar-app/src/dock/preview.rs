@@ -223,6 +223,7 @@ pub struct PreviewPopup {
     overflow_count: usize,
     hovered_card: Option<usize>,
     hovered_close: Option<usize>,
+    live_preview_enabled: bool,
     on_pointer_leave: Box<dyn FnMut()>,
 }
 
@@ -341,10 +342,17 @@ impl PreviewPopup {
             overflow_count: 0,
             hovered_card: None,
             hovered_close: None,
+            live_preview_enabled: false,
             on_pointer_leave: Box::new(on_pointer_leave),
         }));
         set_window_long_ptr(hwnd, GWLP_USERDATA, Rc::as_ptr(&popup) as isize);
         Some(popup)
+    }
+
+    /// Whether hovering a card activates that window's live preview (Aero Peek).
+    /// Resolved once per preview show by the dock (registry read), never per move.
+    pub fn set_live_preview_enabled(&mut self, enabled: bool) {
+        self.live_preview_enabled = enabled;
     }
 
     pub fn set_glass_config(&mut self, config: SpatialGlassConfig) {
@@ -766,6 +774,13 @@ impl PreviewPopup {
         if next_card != self.hovered_card || next_close != self.hovered_close {
             self.hovered_card = next_card;
             self.hovered_close = next_close;
+            // Bring the newly hovered card's window to the front as a live
+            // preview, matching the native taskbar thumbnail behavior.
+            if self.live_preview_enabled
+                && let Some(idx) = next_card
+            {
+                let _ = activate_live_preview(&self.cards[idx].item);
+            }
             unsafe {
                 InvalidateRect(self.hwnd, std::ptr::null(), 0);
             }
