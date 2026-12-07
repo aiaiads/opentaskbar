@@ -3003,7 +3003,7 @@ checksum = "7e036b411754132fd6b74e94b74e9a13c5cf606fa93d1885c35860d3060820b1"
 
 [[package]]
 name = "opentaskbar-app"
-version = "0.3.5-dev"
+version = "0.3.5-stable"
 dependencies = [
  "base64",
  "cc",
@@ -3026,7 +3026,7 @@ dependencies = [
 
 [[package]]
 name = "opentaskbar-core"
-version = "0.3.5-dev"
+version = "0.3.5-stable"
 dependencies = [
  "serde",
  "serde_json",
@@ -3036,7 +3036,7 @@ dependencies = [
 
 [[package]]
 name = "opentaskbar-platform"
-version = "0.3.5-dev"
+version = "0.3.5-stable"
 dependencies = [
  "image",
  "opentaskbar-core",
@@ -3052,7 +3052,7 @@ dependencies = [
 
 [[package]]
 name = "opentaskbar-shell"
-version = "0.3.5-dev"
+version = "0.3.5-stable"
 dependencies = [
  "cc",
  "opentaskbar-core",
@@ -3062,7 +3062,7 @@ dependencies = [
 
 [[package]]
 name = "opentaskbar-widgets"
-version = "0.3.5-dev"
+version = "0.3.5-stable"
 dependencies = [
  "image",
  "opentaskbar-core",
@@ -3076,7 +3076,7 @@ dependencies = [
 
 [[package]]
 name = "opentaskbar-xtask"
-version = "0.3.5-dev"
+version = "0.3.5-stable"
 dependencies = [
  "cc",
  "dunce",

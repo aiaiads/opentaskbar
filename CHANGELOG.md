@@ -4,7 +4,22 @@ All notable changes to the Rust workspace are recorded here. Versions follow the
 `version` in the root `Cargo.toml`; the release tag and the MSIX identity are
 gated against it by `cargo xtask gate version`.
 
-## Unreleased
+## 0.3.5-stable
+
+### New widgets and integrations
+
+- Added Keep Awake (Caffeine), Shutdown Timer, Sticky Notes, and per-app Network Speed breakdown.
+- Added Finance category with 8 revenue widgets (Total Revenue, Stripe, Polar, Lemon Squeezy, Paddle, Gumroad, Dodo, Shopify) and Markets (Crypto/FX/Gold).
+- Added Site Uptime Monitor, Eyedropper Color Picker with crosshair loupe, Calendar & Next Meeting (ICS with ETag caching), Studio Mic Mute & Privacy Guard, and Zero-login Kick Live & Followers widgets.
+- Added instant Screenshot & Screen Record flyout actions, Developer widget redesign with `gh auth token` support and brand atmosphere headers, YouTube Data API v3 flyout refresh and 429 backoff, and World Clock UTC+13/+14 support.
+- Expanded the built-in catalog to **65 widgets** (67 supported widget IDs including hidden legacy aliases).
+
+### Localization and stability
+
+- Added Traditional Chinese (Taiwan, `zh-TW`) as the 15th bundled locale across all **2825 Rust catalog keys** and **1134 frozen reference keys**, including MSIX resource declaration.
+- Hardened taskbar AppBar deduplication, `SpyYieldGuard`, async shell broadcasts, log I/O, brightness worker shutdown, and Dynamic Island placement limits.
+
+### Core and platform
 
 - Added an optional Genie window transition for eligible single-window dock actions. The effect uses a short-lived window capture and respects the Windows animation preference.
 - Refined the Genie transition so the edge nearest the dock forms a curved neck before the rest of the window follows into the icon.
