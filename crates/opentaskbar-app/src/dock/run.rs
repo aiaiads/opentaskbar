@@ -1385,26 +1385,34 @@ pub fn run(mut settings: DockSettings, mut getting_started_step: Option<u8>) {
                         let reason = "secondary-mirror-dock";
                         let registered = opentaskbar_shell::appbar::register(hwnd_val, 0, reason);
                         if registered != 0 {
-                            let edge =
-                                layout::appbar_position_flags(layout::effective_edge(&settings));
-                            // A bottom dock reserves only its visible bar: the
-                            // window is taller to fit tooltips and magnification.
-                            let top = if layout::effective_edge(&settings) == DockEdge::Bottom {
-                                (rect.1 + rect.3 - strip_px).max(rect.1)
+                            let edge_kind = layout::effective_edge(&settings);
+                            let edge = layout::appbar_position_flags(edge_kind);
+                            // A bottom mirror dock reserves the full bottom edge of
+                            // its monitor (matching `sync_monitor_appbar`), not just
+                            // the centered pill window width.
+                            let requested = if edge_kind == DockEdge::Bottom {
+                                RECT {
+                                    left: state.monitor.left,
+                                    top: (state.monitor.bottom - strip_px).max(state.monitor.top),
+                                    right: state.monitor.right,
+                                    bottom: state.monitor.bottom,
+                                }
                             } else {
-                                rect.1
+                                RECT {
+                                    left: rect.0,
+                                    top: rect.1,
+                                    right: rect.0 + rect.2,
+                                    bottom: rect.1 + rect.3,
+                                }
                             };
-                            let requested = RECT {
-                                left: rect.0,
-                                top,
-                                right: rect.0 + rect.2,
-                                bottom: rect.1 + rect.3,
-                            };
-                            opentaskbar_shell::appbar::set_position_pinned(
+                            let committed = opentaskbar_shell::appbar::set_position_pinned(
                                 hwnd_val, edge, requested, reason,
                             );
                             state.appbar_registered = true;
                             state.appbar_reason = reason;
+                            if committed.is_some() {
+                                state.last_monitor_appbar = Some((edge, requested));
+                            }
                         }
                     } else if is_main && !monitor_is_primary && !auto_hide {
                         // Main dock placed on a non-primary target display: reserve a
@@ -1435,11 +1443,14 @@ pub fn run(mut settings: DockSettings, mut getting_started_step: Option<u8>) {
                                     bottom: state.monitor.bottom,
                                 },
                             };
-                            opentaskbar_shell::appbar::set_position_pinned(
+                            let committed = opentaskbar_shell::appbar::set_position_pinned(
                                 hwnd_val, edge, requested, reason,
                             );
                             state.appbar_registered = true;
                             state.appbar_reason = reason;
+                            if committed.is_some() {
+                                state.last_monitor_appbar = Some((edge, requested));
+                            }
                         }
                     }
                     state.power_notify = power_notify;

@@ -394,6 +394,7 @@ impl DockState {
         } else if self.appbar_registered && auto_hide {
             opentaskbar_shell::appbar::unregister(self.hwnd, self.appbar_reason);
             self.appbar_registered = false;
+            self.last_monitor_appbar = None;
         }
     }
 
@@ -460,7 +461,7 @@ impl DockState {
 
     /// Resizes the strip of a bottom dock that holds its own per-monitor
     /// `AppBar` (a mirror dock, or the main dock on a non-primary display).
-    fn sync_monitor_appbar(&self, strip_px: i32) {
+    fn sync_monitor_appbar(&mut self, strip_px: i32) {
         if !self.appbar_registered
             || !matches!(
                 self.appbar_reason,
@@ -471,17 +472,74 @@ impl DockState {
         {
             return;
         }
+        let edge = layout::appbar_position_flags(DockEdge::Bottom);
         let requested = windows_sys::Win32::Foundation::RECT {
             left: self.monitor.left,
             top: (self.monitor.bottom - strip_px).max(self.monitor.top),
             right: self.monitor.right,
             bottom: self.monitor.bottom,
         };
-        opentaskbar_shell::appbar::set_position_pinned(
+        if !monitor_appbar_needs_update(self.last_monitor_appbar, edge, requested) {
+            return;
+        }
+        if opentaskbar_shell::appbar::set_position_pinned(
             self.hwnd,
-            layout::appbar_position_flags(DockEdge::Bottom),
+            edge,
             requested,
             self.appbar_reason,
-        );
+        )
+        .is_some()
+        {
+            self.last_monitor_appbar = Some((edge, requested));
+        }
+    }
+}
+
+/// True when the per-monitor AppBar edge or requested work-area rectangle differs
+/// from the last committed registration, preventing redundant synchronous
+/// `SHAppBarMessage` (`ABM_QUERYPOS`/`ABM_SETPOS`) storms on unrelated reloads.
+#[must_use]
+pub(crate) fn monitor_appbar_needs_update(
+    previous: Option<(u32, windows_sys::Win32::Foundation::RECT)>,
+    edge: u32,
+    requested: windows_sys::Win32::Foundation::RECT,
+) -> bool {
+    match previous {
+        Some((prev_edge, prev_rc)) => {
+            prev_edge != edge
+                || prev_rc.left != requested.left
+                || prev_rc.top != requested.top
+                || prev_rc.right != requested.right
+                || prev_rc.bottom != requested.bottom
+        }
+        None => true,
+    }
+}
+
+#[cfg(test)]
+mod monitor_appbar_tests {
+    use super::*;
+
+    #[test]
+    fn monitor_appbar_skips_unchanged_edge_and_rect() {
+        let rc = RECT {
+            left: 1920,
+            top: 1026,
+            right: 3840,
+            bottom: 1080,
+        };
+        let edge = layout::appbar_position_flags(DockEdge::Bottom);
+        assert!(monitor_appbar_needs_update(None, edge, rc));
+        assert!(!monitor_appbar_needs_update(Some((edge, rc)), edge, rc));
+        assert!(monitor_appbar_needs_update(
+            Some((edge, rc)),
+            edge,
+            RECT { top: 1020, ..rc }
+        ));
+        assert!(monitor_appbar_needs_update(
+            Some((edge, rc)),
+            layout::appbar_position_flags(DockEdge::Left),
+            rc
+        ));
     }
 }

@@ -454,6 +454,9 @@ unsafe extern "system" fn dock_wnd_proc(
             }
         }
         WM_LBUTTONDOWN => {
+            if state.display_off {
+                state.update_suspension_state(state.session_locked, false);
+            }
             // Swallow a press queued after an Escape-cancelled drag: it must not
             // re-arm the grab. The latch re-arms for that gesture's release only
             // while the button is still down; a later fresh press clears it so
@@ -874,7 +877,10 @@ unsafe extern "system" fn dock_wnd_proc(
             1
         }
         WM_POWERBROADCAST => {
-            if wparam as u32 == PBT_POWERSETTINGCHANGE && lparam != 0 {
+            const PBT_APMRESUMESUSPEND: u32 = 0x0007;
+            const PBT_APMRESUMEAUTOMATIC: u32 = 0x0012;
+            let event = wparam as u32;
+            if event == PBT_POWERSETTINGCHANGE && lparam != 0 {
                 let setting = unsafe { &*(lparam as *const POWERBROADCAST_SETTING) };
                 if guid_eq(setting.PowerSetting, GUID_SESSION_DISPLAY_STATUS) {
                     let status = if setting.DataLength >= 4 {
@@ -887,6 +893,10 @@ unsafe extern "system" fn dock_wnd_proc(
                     };
                     state.update_suspension_state(state.session_locked, status == 0);
                 }
+            } else if matches!(event, PBT_APMRESUMESUSPEND | PBT_APMRESUMEAUTOMATIC)
+                && state.display_off
+            {
+                state.update_suspension_state(state.session_locked, false);
             }
             1
         }
@@ -915,7 +925,9 @@ unsafe extern "system" fn dock_wnd_proc(
                     register_global_hotkeys(hwnd, &state.settings);
                 }
                 state.resync_foreground_after_session();
-                state.update_suspension_state(false, state.display_off);
+                // Unlocking the interactive session guarantees the display is active;
+                // clear any missed display-off state so timers always resume.
+                state.update_suspension_state(false, false);
             }
             0
         }
@@ -1470,12 +1482,7 @@ impl DockState {
                         self.reload_settings_live();
                         if self.reload_msg != 0 {
                             unsafe {
-                                windows_sys::Win32::UI::WindowsAndMessaging::SendNotifyMessageW(
-                                    HWND_BROADCAST,
-                                    self.reload_msg,
-                                    0,
-                                    0,
-                                );
+                                let _ = PostMessageW(HWND_BROADCAST, self.reload_msg, self.hwnd, 0);
                             }
                         }
                     }
@@ -1497,12 +1504,8 @@ impl DockState {
                             self.reload_settings_live();
                             if self.reload_msg != 0 {
                                 unsafe {
-                                    windows_sys::Win32::UI::WindowsAndMessaging::SendNotifyMessageW(
-                                        HWND_BROADCAST,
-                                        self.reload_msg,
-                                        0,
-                                        0,
-                                    );
+                                    let _ =
+                                        PostMessageW(HWND_BROADCAST, self.reload_msg, self.hwnd, 0);
                                 }
                             }
                         }

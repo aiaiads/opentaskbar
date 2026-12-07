@@ -874,10 +874,13 @@ pub fn weather_country_for(city_label: &str) -> String {
 
 pub fn notify_docks_reload() {
     let wide: Vec<u16> = RELOAD_MSG_NAME.encode_utf16().chain(Some(0)).collect();
+    // SAFETY: `PostMessageW` is always asynchronous (unlike `SendNotifyMessageW`,
+    // which synchronously invokes same-thread windows and can re-enter GPUI's
+    // `AppCell` borrow while a Settings save callback is on the stack).
     unsafe {
         let msg = RegisterWindowMessageW(wide.as_ptr());
         if msg != 0 {
-            SendNotifyMessageW(HWND_BROADCAST, msg, 0, 0);
+            PostMessageW(HWND_BROADCAST, msg, 0, 0);
         }
     }
 }
