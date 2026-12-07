@@ -857,7 +857,7 @@
     "UptimeDrawerHelp": "Yalnızca eklediğin URL'ler, dakikada en fazla bir kez denetlenir.",
     "UptimePrivacyNote": "Yalnızca yapılandırdığın uç noktalar denetlenir; başkasına bağlanılmaz.",
     "EyedropperPick": "Renk al",
-    "EyedropperPickHint": "Açılır panel kapanır; kısa bir süre sonra imleç altındaki renk alınır.",
+    "EyedropperPickHint": "Renk seçip kopyalamak için artı imleciyle ekranda herhangi bir yere tıkla; Esc veya sağ tık iptal eder.",
     "EyedropperCopyHex": "HEX kopyala",
     "EyedropperCopyRgb": "RGB kopyala",
     "EyedropperRecent": "Son renkler",

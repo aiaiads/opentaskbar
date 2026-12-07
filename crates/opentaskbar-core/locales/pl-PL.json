@@ -857,7 +857,7 @@
     "UptimeDrawerHelp": "Sprawdzane są tylko dodane adresy, maksymalnie raz na minutę.",
     "UptimePrivacyNote": "Sprawdza tylko skonfigurowane punkty; nic więcej nie jest kontaktowane.",
     "EyedropperPick": "Pobierz kolor",
-    "EyedropperPickHint": "Wysuwany panel zamyka się; po chwili pobierany jest kolor pod kursorem.",
+    "EyedropperPickHint": "Kliknij dowolne miejsce celownikiem, aby pobrać i skopiować kolor; Esc lub prawy przycisk anuluje.",
     "EyedropperCopyHex": "Kopiuj HEX",
     "EyedropperCopyRgb": "Kopiuj RGB",
     "EyedropperRecent": "Ostatnie kolory",

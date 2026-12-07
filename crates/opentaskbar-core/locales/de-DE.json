@@ -857,7 +857,7 @@
     "UptimeDrawerHelp": "Nur die hinzugefügten URLs werden geprüft, höchstens einmal pro Minute.",
     "UptimePrivacyNote": "Prüft nur die von dir konfigurierten Endpunkte; sonst wird nichts kontaktiert.",
     "EyedropperPick": "Farbe aufnehmen",
-    "EyedropperPickHint": "Das Flyout schließt sich; kurz darauf wird die Farbe unter dem Cursor aufgenommen.",
+    "EyedropperPickHint": "Klicke mit dem Fadenkreuz irgendwohin, um eine Farbe aufzunehmen und zu kopieren; Esc oder Rechtsklick bricht ab.",
     "EyedropperCopyHex": "HEX kopieren",
     "EyedropperCopyRgb": "RGB kopieren",
     "EyedropperRecent": "Letzte Farben",

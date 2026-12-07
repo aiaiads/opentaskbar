@@ -857,7 +857,7 @@
     "UptimeDrawerHelp": "Solo se comprueban las URLs que añadas, como máximo una vez por minuto.",
     "UptimePrivacyNote": "Comprueba solo los puntos que configures; no se contacta con nada más.",
     "EyedropperPick": "Elegir color",
-    "EyedropperPickHint": "El control flotante se cierra; un momento después se captura el color bajo el cursor.",
+    "EyedropperPickHint": "Haz clic en cualquier punto con la cruz para elegir y copiar un color; Esc o clic derecho cancela.",
     "EyedropperCopyHex": "Copiar HEX",
     "EyedropperCopyRgb": "Copiar RGB",
     "EyedropperRecent": "Colores recientes",

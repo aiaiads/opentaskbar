@@ -1,17 +1,15 @@
-//! Eyedropper Color Picker widget: on-screen pixel sampling, clipboard copy and
-//! a `SurfaceAtmosphere::ColorSwatch` flyout that morphs to the picked color.
+//! Eyedropper Color Picker widget: interactive full-screen crosshair + zoomed
+//! magnifying loupe, exact `BitBlt(..., SRCCOPY | CAPTUREBLT)` pixel sampling,
+//! clipboard copy, and a `SurfaceAtmosphere::ColorSwatch` flyout that morphs to
+//! the picked color.
 //!
-//! 100% local: the sampler reads the pixel under the cursor with `GetDC(NULL)` +
-//! `GetPixel`, the clipboard write uses `OpenClipboard` + `SetClipboardData`
-//! (`CF_UNICODETEXT`), and the last eight picks are journaled to
-//! `%LOCALAPPDATA%\OpenTaskbar\picked_colors.json`. No network I/O ever happens.
+//! 100% local: screen capture uses a 32-bit BGRA `DIBSECTION` with `BitBlt`
+//! (`SRCCOPY | CAPTUREBLT`), the clipboard write uses `OpenClipboard` +
+//! `SetClipboardData` (`CF_UNICODETEXT`), and the last eight picks are journaled
+//! to `%LOCALAPPDATA%\OpenTaskbar\picked_colors.json`. No network I/O ever happens.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
-
-use windows_sys::Win32::Foundation::POINT;
-use windows_sys::Win32::Graphics::Gdi::{GetDC, GetPixel, ReleaseDC};
-use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos;
 
 use opentaskbar_core::i18n as loc;
 
@@ -19,6 +17,9 @@ use crate::design::Rgb;
 use crate::dock::dynamic_island::SurfaceAtmosphere;
 use crate::ui::flyout::{FlyoutBlock, FlyoutSpec};
 use crate::widgets::color_math::{self, PICKED_COLORS_MAX};
+
+mod overlay;
+pub use overlay::start_interactive_pick;
 
 /// Segoe Fluent Icons eyedropper glyph shown on the chip and flyout rows.
 pub const EYEDROPPER_GLYPH: u16 = 0xEF3C;
@@ -63,26 +64,12 @@ pub fn active_color(colors: &VecDeque<Rgb>) -> Option<Rgb> {
     colors.front().copied()
 }
 
-/// Samples the screen pixel under the cursor via `GetCursorPos` + `GetDC(NULL)` +
-/// `GetPixel` and converts the `COLORREF` to `(r, g, b)`.
+/// Samples the screen pixel under the cursor via a 1×1 32-bit BGRA `DIBSECTION`
+/// and `BitBlt(..., SRCCOPY | CAPTUREBLT)` so hardware-accelerated DWM surfaces
+/// and secondary monitors report exact colors.
 #[must_use]
 pub fn sample_pixel_under_cursor() -> Option<Rgb> {
-    let mut point = POINT { x: 0, y: 0 };
-    // SAFETY: `GetCursorPos` writes into the stack-owned `POINT` only.
-    if unsafe { GetCursorPos(std::ptr::from_mut(&mut point)) } == 0 {
-        return None;
-    }
-    // SAFETY: the screen DC from `GetDC(NULL)` is released immediately after use.
-    unsafe {
-        let hdc = GetDC(std::ptr::null_mut());
-        if hdc.is_null() {
-            return None;
-        }
-        // CLR_INVALID signals an off-screen or failed read.
-        let colorref = GetPixel(hdc, point.x, point.y);
-        ReleaseDC(std::ptr::null_mut(), hdc);
-        (colorref != 0xFFFF_FFFF).then(|| color_math::colorref_to_rgb(colorref))
-    }
+    overlay::sample_pixel_under_cursor_bitblt()
 }
 
 /// Copies `text` to the Windows clipboard as `CF_UNICODETEXT`. Synchronous and

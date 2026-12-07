@@ -124,3 +124,135 @@ fn clipboard_write_is_synchronous_and_reported() {
     // A second write (already open by us) must also be safe.
     let _ = copy_text_to_clipboard("rgb(56, 189, 248)");
 }
+
+#[test]
+fn bgra_buffer_lookup_decodes_exact_rgb_and_rejects_oob() {
+    // 2×2 top-down BGRA image:
+    // (0,0)=red (255,0,0), (1,0)=green (0,255,0)
+    // (0,1)=blue (0,0,255), (1,1)=sky (56,189,248)
+    let bgra = [
+        0x00, 0x00, 0xFF, 0xFF, // (0,0)
+        0x00, 0xFF, 0x00, 0xFF, // (1,0)
+        0xFF, 0x00, 0x00, 0xFF, // (0,1)
+        0xF8, 0xBD, 0x38, 0xFF, // (1,1)
+    ];
+    assert_eq!(
+        overlay::pixel_from_bgra_slice(&bgra, 2, 2, 0, 0),
+        Some((255, 0, 0))
+    );
+    assert_eq!(
+        overlay::pixel_from_bgra_slice(&bgra, 2, 2, 1, 0),
+        Some((0, 255, 0))
+    );
+    assert_eq!(
+        overlay::pixel_from_bgra_slice(&bgra, 2, 2, 0, 1),
+        Some((0, 0, 255))
+    );
+    assert_eq!(
+        overlay::pixel_from_bgra_slice(&bgra, 2, 2, 1, 1),
+        Some((56, 189, 248))
+    );
+    assert_eq!(overlay::pixel_from_bgra_slice(&bgra, 2, 2, -1, 0), None);
+    assert_eq!(overlay::pixel_from_bgra_slice(&bgra, 2, 2, 2, 0), None);
+    assert_eq!(overlay::pixel_from_bgra_slice(&bgra, 2, 2, 0, 2), None);
+    assert_eq!(overlay::pixel_from_bgra_slice(&bgra[..8], 2, 2, 1, 1), None);
+}
+
+#[test]
+fn loupe_hud_flips_and_clamps_within_primary_and_negative_monitors() {
+    let hud = (overlay::HUD_W, overlay::HUD_H);
+    let primary = (0, 0, 1920, 1080);
+
+    // Center of primary monitor: sits bottom-right of cursor.
+    let (x, y) = overlay::place_loupe_hud((500, 400), hud, primary);
+    assert!(x > 500 && x + hud.0 <= 1920);
+    assert!(y > 400 && y + hud.1 <= 1080);
+
+    // Near bottom-right corner: flips both left and up while staying inside monitor.
+    let (x, y) = overlay::place_loupe_hud((1910, 1070), hud, primary);
+    assert!(x + hud.0 < 1910 && x >= 0);
+    assert!(y + hud.1 < 1070 && y >= 0);
+
+    // Secondary monitor on the left with negative X coordinates.
+    let left_mon = (-1920, 0, 0, 1080);
+    let (x, y) = overlay::place_loupe_hud((-10, 1070), hud, left_mon);
+    assert!(x >= -1920 && x + hud.0 <= 0);
+    assert!(y >= 0 && y + hud.1 <= 1080);
+    assert!(
+        x + hud.0 < -10,
+        "must flip left on right edge of negative monitor"
+    );
+}
+
+#[test]
+fn loupe_renderer_draws_center_reticle_and_live_swatch() {
+    let mut buf = vec![0u8; (overlay::HUD_W as usize) * (overlay::HUD_H as usize) * 4];
+    let center = (0x38, 0xBD, 0xF8);
+    overlay::render_loupe_pixels(&mut buf, center, |dx, dy| {
+        if dx == 0 && dy == 0 {
+            center
+        } else {
+            (0x20, 0x30, 0x40)
+        }
+    });
+    // Interior of the center magnified cell holds the exact center pixel.
+    let mid_x = 10 + overlay::LOUPE_RADIUS * overlay::LOUPE_CELL_PX + overlay::LOUPE_CELL_PX / 2;
+    let mid_y = 10 + overlay::LOUPE_RADIUS * overlay::LOUPE_CELL_PX + overlay::LOUPE_CELL_PX / 2;
+    assert_eq!(
+        overlay::pixel_from_bgra_slice(&buf, overlay::HUD_W, overlay::HUD_H, mid_x, mid_y),
+        Some(center)
+    );
+    // Double-ring target reticle: inner white, outer black around center cell.
+    let cx0 = 10 + overlay::LOUPE_RADIUS * overlay::LOUPE_CELL_PX;
+    let cy0 = 10 + overlay::LOUPE_RADIUS * overlay::LOUPE_CELL_PX;
+    assert_eq!(
+        overlay::pixel_from_bgra_slice(&buf, overlay::HUD_W, overlay::HUD_H, cx0, cy0),
+        Some((255, 255, 255))
+    );
+    assert_eq!(
+        overlay::pixel_from_bgra_slice(&buf, overlay::HUD_W, overlay::HUD_H, cx0 - 1, cy0 - 1),
+        Some((0, 0, 0))
+    );
+    // Live color swatch interior matches the picked color.
+    let sw_mid_x = 10 + 16;
+    let sw_mid_y = 10 + overlay::LOUPE_GRID_PX + 10 + 16;
+    assert_eq!(
+        overlay::pixel_from_bgra_slice(&buf, overlay::HUD_W, overlay::HUD_H, sw_mid_x, sw_mid_y),
+        Some(center)
+    );
+}
+
+#[test]
+fn pick_session_guard_enforces_single_instance_and_releases_on_drop() {
+    let first = overlay::PickSessionGuard::try_acquire();
+    assert!(first.is_some());
+    assert!(overlay::PickSessionGuard::try_acquire().is_none());
+    drop(first);
+    assert!(overlay::PickSessionGuard::try_acquire().is_some());
+}
+
+#[test]
+fn rect_intersection_and_colorref_packing_are_exact() {
+    use windows_sys::Win32::Foundation::RECT;
+    let a = RECT {
+        left: 10,
+        top: 10,
+        right: 50,
+        bottom: 50,
+    };
+    let b = RECT {
+        left: 49,
+        top: 49,
+        right: 90,
+        bottom: 90,
+    };
+    let c = RECT {
+        left: 50,
+        top: 10,
+        right: 90,
+        bottom: 50,
+    };
+    assert!(overlay::rects_intersect(a, b));
+    assert!(!overlay::rects_intersect(a, c));
+    assert_eq!(overlay::rgb_to_colorref((0x12, 0x34, 0x56)), 0x0056_3412);
+}

@@ -857,7 +857,7 @@
     "UptimeDrawerHelp": "추가한 URL만 최대 분당 1회 확인합니다.",
     "UptimePrivacyNote": "설정한 엔드포인트만 확인하며 그 외에는 통신하지 않습니다.",
     "EyedropperPick": "색 추출",
-    "EyedropperPickHint": "플라이아웃이 닫히고, 잠시 후 커서 아래의 색이 추출됩니다.",
+    "EyedropperPickHint": "십자 커서로 화면의 원하는 위치를 클릭해 색을 추출하고 복사합니다. Esc 또는 우클릭으로 취소.",
     "EyedropperCopyHex": "HEX 복사",
     "EyedropperCopyRgb": "RGB 복사",
     "EyedropperRecent": "최근 색",

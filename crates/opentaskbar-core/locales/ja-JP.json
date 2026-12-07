@@ -857,7 +857,7 @@
     "UptimeDrawerHelp": "追加した URL のみを、最大で 1 分に 1 回確認します。",
     "UptimePrivacyNote": "設定したエンドポイントのみを確認し、それ以外には通信しません。",
     "EyedropperPick": "色を拾う",
-    "EyedropperPickHint": "フライアウトが閉じた後、カーソル下の色が少し遅れて拾われます。",
+    "EyedropperPickHint": "十字カーソルで画面の任意の場所をクリックして色を取得・コピーします。Esc または右クリックでキャンセル。",
     "EyedropperCopyHex": "HEX をコピー",
     "EyedropperCopyRgb": "RGB をコピー",
     "EyedropperRecent": "最近の色",

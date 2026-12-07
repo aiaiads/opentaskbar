@@ -1395,11 +1395,10 @@ impl WidgetRuntime {
                 true
             }
             "colorpicker" => {
-                // Immediate sample of the pixel under the cursor.
-                if let Some(rgb) = colorpicker::sample_pixel_under_cursor() {
-                    colorpicker::record_picked_color(&self.colorpicker, rgb);
-                    self.tooltip_text = None;
-                }
+                // Launch the interactive crosshair + magnifying loupe picker.
+                let shared = std::sync::Arc::clone(&*self.colorpicker);
+                let _: bool = colorpicker::start_interactive_pick(shared);
+                self.tooltip_text = None;
                 true
             }
             _ => false,

@@ -857,7 +857,7 @@
     "UptimeDrawerHelp": "仅检查你添加的 URL，每分钟最多一次。",
     "UptimePrivacyNote": "仅检查你配置的端点，不会访问其他任何地址。",
     "EyedropperPick": "拾取颜色",
-    "EyedropperPickHint": "浮窗关闭后片刻，将拾取光标下的颜色。",
+    "EyedropperPickHint": "使用十字光标点击屏幕任意位置即可拾取并复制颜色；按 Esc 或右键取消。",
     "EyedropperCopyHex": "复制 HEX",
     "EyedropperCopyRgb": "复制 RGB",
     "EyedropperRecent": "最近的颜色",

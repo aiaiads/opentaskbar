@@ -857,7 +857,7 @@
     "UptimeDrawerHelp": "Alleen de toegevoegde URL's worden gecontroleerd, maximaal één keer per minuut.",
     "UptimePrivacyNote": "Controleert alleen de eindpunten die je configureert; verder geen verkeer.",
     "EyedropperPick": "Kleur kiezen",
-    "EyedropperPickHint": "De flyout sluit; even later wordt de kleur onder de cursor opgenomen.",
+    "EyedropperPickHint": "Klik ergens met het dradenkruis om een kleur op te nemen en te kopiëren; Esc of rechtsklik annuleert.",
     "EyedropperCopyHex": "HEX kopiëren",
     "EyedropperCopyRgb": "RGB kopiëren",
     "EyedropperRecent": "Recente kleuren",

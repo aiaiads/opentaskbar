@@ -891,21 +891,11 @@ impl WidgetRuntime {
                 };
                 let init = build(self);
                 show_live!("colorpicker", init, |ev| match ev {
-                    // `Pick color`: dismiss, then sample the pixel under the
-                    // cursor after the flyout has fully closed.
+                    // `Pick color`: dismiss the flyout and launch the full-screen
+                    // interactive crosshair + magnifying loupe eyedropper overlay.
                     LiveEvent::Click(1) => {
                         let shared = std::sync::Arc::clone(&*self.colorpicker);
-                        let spawned = std::thread::Builder::new()
-                            .name("otb-eyedropper".to_owned())
-                            .spawn(move || {
-                                std::thread::sleep(std::time::Duration::from_millis(
-                                    colorpicker::PICK_SAMPLE_DELAY_MS,
-                                ));
-                                if let Some(rgb) = colorpicker::sample_pixel_under_cursor() {
-                                    colorpicker::record_picked_color(&shared, rgb);
-                                }
-                            });
-                        let _ = spawned;
+                        let _: bool = colorpicker::start_interactive_pick(shared);
                         LiveOutcome::Close
                     }
                     LiveEvent::Click(2) => {
