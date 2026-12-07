@@ -1143,6 +1143,104 @@ impl WidgetRuntime {
                     loc::t("PrayerChooseCity").to_owned()
                 }
             }
+            "kick" => {
+                let configured_channels = kick_channels(settings);
+                if configured_channels.is_empty() {
+                    return format!("{} · {}", loc::t("WidgetKick"), loc::t("KickUnconfigured"));
+                }
+                let cache = self
+                    .kick
+                    .lock()
+                    .map(|guard| guard.clone())
+                    .unwrap_or_default();
+                if cache.channels.is_empty() {
+                    return format!(
+                        "{} · {}",
+                        loc::t("WidgetKick"),
+                        loc::t(if cache.error {
+                            "SystemDataUnavailable"
+                        } else {
+                            "AiUsageStatusLoading"
+                        })
+                    );
+                }
+                if configured_channels.len() == 1
+                    && let Some(channel) = cache.primary_channel()
+                {
+                    let mut parts = vec![channel.display_name.clone()];
+                    if channel.is_live {
+                        if !channel.category_name.is_empty() {
+                            parts.push(channel.category_name.clone());
+                        }
+                        parts.push(format!(
+                            "● {}",
+                            telemetry::format_kick_count(channel.viewers)
+                        ));
+                    } else {
+                        parts.push(loc::t("KickOfflineSection"));
+                    }
+                    if let Some(followers) = channel.followers {
+                        parts.push(loc::t_fmt(
+                            "KickFollowers",
+                            &[&telemetry::format_kick_count(followers)],
+                        ));
+                    }
+                    return parts.join(" · ");
+                }
+                let live_count = cache.live_count();
+                if live_count > 0 {
+                    let live_summary: Vec<String> = cache
+                        .live_channels()
+                        .take(3)
+                        .map(|channel| {
+                            let viewers = telemetry::format_kick_count(channel.viewers);
+                            if let Some(followers) = channel.followers {
+                                format!(
+                                    "{} (● {viewers} · {})",
+                                    channel.display_name,
+                                    loc::t_fmt(
+                                        "KickFollowers",
+                                        &[&telemetry::format_kick_count(followers)],
+                                    )
+                                )
+                            } else {
+                                format!("{} (● {viewers})", channel.display_name)
+                            }
+                        })
+                        .collect();
+                    format!(
+                        "{} · {}",
+                        loc::t_fmt("KickLiveNow", &[&live_count.to_string()]),
+                        live_summary.join(", ")
+                    )
+                } else {
+                    let offline_summary: Vec<String> = cache
+                        .offline_channels()
+                        .take(3)
+                        .filter_map(|channel| {
+                            channel.followers.map(|followers| {
+                                format!(
+                                    "{} ({})",
+                                    channel.display_name,
+                                    loc::t_fmt(
+                                        "KickFollowers",
+                                        &[&telemetry::format_kick_count(followers)],
+                                    )
+                                )
+                            })
+                        })
+                        .collect();
+                    if offline_summary.is_empty() {
+                        format!("{} · {}", loc::t("WidgetKick"), loc::t("KickAllOffline"))
+                    } else {
+                        format!(
+                            "{} · {}",
+                            loc::t("KickAllOffline"),
+                            offline_summary.join(", ")
+                        )
+                    }
+                }
+            }
             _ => widget_name(id),
         }
     }
@@ -1270,9 +1368,8 @@ impl WidgetRuntime {
                 DirectClickOutcome::Handled
             }
             "clock" | "audio" | "weather" | "dayprogress" | "stats" | "netspeed" | "storage"
-            | "keyboard" | "stacks" | "groups" | "clipboard" | "shelf" | "todo" | "prayer" => {
-                DirectClickOutcome::OpenFlyout
-            }
+            | "keyboard" | "stacks" | "groups" | "clipboard" | "shelf" | "todo" | "prayer"
+            | "kick" => DirectClickOutcome::OpenFlyout,
             _ => DirectClickOutcome::Handled,
         }
     }
@@ -1338,6 +1435,14 @@ impl WidgetRuntime {
                 true
             }
             "prayer" => self.request_prayer_manual_refresh(settings),
+            "kick" => {
+                let channels = kick_channels(settings);
+                if channels.is_empty() {
+                    return false;
+                }
+                telemetry::refresh_kick(&self.kick, &channels, true);
+                true
+            }
             _ => false,
         }
     }
