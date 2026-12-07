@@ -1558,7 +1558,7 @@ impl DockState {
         }
         let _ = self.refresh_widgets();
         self.tooltip_cache = None;
-        self.update_visuals();
+        self.wake_visuals();
     }
 
     /// Applies one brightness wheel step and repaints `%`, sun glyph and tooltip on the same
@@ -1579,7 +1579,7 @@ impl DockState {
         }
         let _ = self.refresh_widgets();
         self.tooltip_cache = None;
-        self.update_visuals();
+        self.wake_visuals();
     }
 
     pub(crate) fn handle_mouse_wheel(&mut self, mx: f32, my: f32, delta: i16, horizontal: bool) {
@@ -1608,7 +1608,7 @@ impl DockState {
                     self.widget_runtime.cycle_keyboard_layout(delta < 0);
                     let _ = self.refresh_widgets();
                     self.tooltip_cache = None;
-                    self.update_visuals();
+                    self.wake_visuals();
                     return;
                 }
                 _ => {}
@@ -1627,8 +1627,9 @@ impl DockState {
                 self.scroll_offset
             };
             self.scroll_target = (base + signed).clamp(0.0, sm.max_scroll);
-            self.ensure_animation();
-            self.update_visuals();
+            // Paint on the next VSync frame: a notch burst coalesces into one
+            // frame instead of a full synchronous `update_visuals` per notch.
+            self.wake_visuals();
             return;
         }
         let main = layout::axis_for_edge(effective_edge(&self.settings)).main_coordinate(mx, my);

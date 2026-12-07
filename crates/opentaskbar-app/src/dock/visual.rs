@@ -621,6 +621,27 @@ impl DockState {
         self.set_animating(true);
     }
 
+    /// Schedules the next visual frame without painting synchronously.
+    /// Wheel handlers use this so a burst of notches coalesces into one
+    /// VSync frame instead of paying a full `update_visuals` per notch.
+    /// With animations off, `ensure_animation` snaps and paints inline.
+    pub(crate) fn wake_visuals(&mut self) {
+        if self.is_suspended() {
+            self.set_animating(false);
+            self.last_frame = None;
+            self.last_animation_request = None;
+            return;
+        }
+        if !self.animations_effective() {
+            self.ensure_animation();
+            return;
+        }
+        if self.last_frame.is_none() {
+            self.last_frame = Some(Instant::now());
+        }
+        self.set_animating(true);
+    }
+
     pub(crate) fn rebuild_visual_tree(&mut self) {
         self.dcomp.remove_all_children(&self.dcomp.root);
         self.dcomp.add_child(&self.dcomp.root, &self.pill.left);
