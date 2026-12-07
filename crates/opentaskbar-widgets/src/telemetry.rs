@@ -171,8 +171,8 @@ mod media_snapshot_tests;
 #[path = "../tests/unit/analytics_tests.rs"]
 mod analytics_tests;
 #[cfg(test)]
-#[path = "../tests/unit/worldclock_notes_tests.rs"]
-mod worldclock_notes_tests;
-#[cfg(test)]
 #[path = "../tests/unit/telemetry_app_traffic_tests.rs"]
 mod app_traffic_tests;
+#[cfg(test)]
+#[path = "../tests/unit/worldclock_notes_tests.rs"]
+mod worldclock_notes_tests;

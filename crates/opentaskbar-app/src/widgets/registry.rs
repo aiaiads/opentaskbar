@@ -1493,9 +1493,9 @@ impl WidgetOption {
             ],
             "worldclock" => &["timezone", "utc", "cities", "globe", "saat", "dunya"],
             "markets" => &[
-                "crypto", "btc", "bitcoin", "eth", "ethereum", "fx", "forex", "usd", "eur",
-                "try", "gold", "xau", "dolar", "euro", "altin", "altın", "doviz", "döviz",
-                "kripto", "piyasa", "borsa",
+                "crypto", "btc", "bitcoin", "eth", "ethereum", "fx", "forex", "usd", "eur", "try",
+                "gold", "xau", "dolar", "euro", "altin", "altın", "doviz", "döviz", "kripto",
+                "piyasa", "borsa",
             ],
             "calendar" => &[
                 "ics", "ical", "meeting", "zoom", "meet", "teams", "schedule", "takvim",

@@ -1858,7 +1858,10 @@ fn configured_prayer_flyout_and_chip_share_the_active_period() {
 #[test]
 fn markets_descriptor_middle_click_cycle_and_reactive_flyout_spec() {
     use crate::dock::dynamic_island::SurfaceAtmosphere;
-    use telemetry::{FxRates, MarketSymbol, MarketTrend, MarketsCache, apply_markets_payload, parse_binance_tickers};
+    use telemetry::{
+        FxRates, MarketSymbol, MarketTrend, MarketsCache, apply_markets_payload,
+        parse_binance_tickers,
+    };
 
     let opt = WidgetOption::for_id("markets").expect("markets catalog descriptor");
     assert_eq!(opt.descriptor.category, "Finance");

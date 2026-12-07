@@ -32,10 +32,10 @@ use super::builtin_atmosphere::{
 use crate::design::Rgb;
 use crate::dock::dcomp::DcompEngine;
 use crate::widgets::media_ambient::AmbientPalette;
+pub use crate::widgets::telemetry::MarketTrend;
 use crate::widgets::{
     CaffeineMood, WeatherKind, ai_provider_color_for_theme, telemetry::FinanceWidget,
 };
-pub use crate::widgets::telemetry::MarketTrend;
 
 /// Active atmospheric scene behind the Dynamic Island Weather, Clock, Prayer or Privacy page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

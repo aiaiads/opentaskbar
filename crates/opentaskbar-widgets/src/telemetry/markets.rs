@@ -69,13 +69,7 @@ pub enum MarketSymbol {
 }
 
 impl MarketSymbol {
-    pub const ALL: [Self; 5] = [
-        Self::Btc,
-        Self::Eth,
-        Self::UsdTry,
-        Self::EurTry,
-        Self::Gold,
-    ];
+    pub const ALL: [Self; 5] = [Self::Btc, Self::Eth, Self::UsdTry, Self::EurTry, Self::Gold];
 
     #[must_use]
     pub const fn index(self) -> usize {
@@ -433,7 +427,11 @@ pub fn format_market_price_full(symbol: MarketSymbol, price: f64) -> String {
         format!("${}", format_grouped_integer(price.round() as u64))
     } else {
         let cents = (price * 100.0).round() as u64;
-        format!("${}.{:02}", format_grouped_integer(cents / 100), cents % 100)
+        format!(
+            "${}.{:02}",
+            format_grouped_integer(cents / 100),
+            cents % 100
+        )
     }
 }
 
@@ -542,10 +540,11 @@ pub fn apply_markets_payload(
 
     if let Some(rates) = fx {
         let usd_delta = binance_usdt_try.map(|t| t.change_pct);
-        let usd_seed = binance_usdt_try.and_then(|t| match (t.open_price, t.low_price, t.high_price) {
-            (Some(o), Some(l), Some(h)) => Some((o, l, h)),
-            _ => None,
-        });
+        let usd_seed =
+            binance_usdt_try.and_then(|t| match (t.open_price, t.low_price, t.high_price) {
+                (Some(o), Some(l), Some(h)) => Some((o, l, h)),
+                _ => None,
+            });
         cache.record_quote(MarketSymbol::UsdTry, rates.usd_try, usd_delta, usd_seed);
         cache.record_quote(MarketSymbol::EurTry, rates.eur_try, None, None);
         updated_any = true;
@@ -599,10 +598,9 @@ pub(crate) fn claim_markets_refresh(
         return None;
     }
     if manual {
-        if cache
-            .last_manual_refresh
-            .is_some_and(|at| now.saturating_duration_since(at) < Duration::from_secs(MARKETS_MANUAL_COOLDOWN_SECS))
-        {
+        if cache.last_manual_refresh.is_some_and(|at| {
+            now.saturating_duration_since(at) < Duration::from_secs(MARKETS_MANUAL_COOLDOWN_SECS)
+        }) {
             return None;
         }
         cache.last_manual_refresh = Some(now);
@@ -610,10 +608,9 @@ pub(crate) fn claim_markets_refresh(
         if now < next_at {
             return None;
         }
-    } else if cache
-        .last_fetch
-        .is_some_and(|at| now.saturating_duration_since(at) < Duration::from_secs(MARKETS_POLL_SECS))
-    {
+    } else if cache.last_fetch.is_some_and(|at| {
+        now.saturating_duration_since(at) < Duration::from_secs(MARKETS_POLL_SECS)
+    }) {
         return None;
     }
     cache.loading = true;
@@ -651,19 +648,20 @@ where
             let mut rate_limited = false;
             let mut retry_after: Option<u32> = None;
 
-            let binance = match winhttp_json("GET", BINANCE_HOST, BINANCE_TICKER_PATH, &headers, None) {
-                Some((200, body, _)) => parse_binance_tickers(&body),
-                Some((429, _, ra)) => {
-                    rate_limited = true;
-                    retry_after = retry_after.max(ra);
-                    None
-                }
-                Some((status, _, ra)) if is_retryable_status(status) => {
-                    retry_after = retry_after.max(ra);
-                    None
-                }
-                _ => None,
-            };
+            let binance =
+                match winhttp_json("GET", BINANCE_HOST, BINANCE_TICKER_PATH, &headers, None) {
+                    Some((200, body, _)) => parse_binance_tickers(&body),
+                    Some((429, _, ra)) => {
+                        rate_limited = true;
+                        retry_after = retry_after.max(ra);
+                        None
+                    }
+                    Some((status, _, ra)) if is_retryable_status(status) => {
+                        retry_after = retry_after.max(ra);
+                        None
+                    }
+                    _ => None,
+                };
 
             let fx = match winhttp_json("GET", ER_API_HOST, ER_API_USD_PATH, &headers, None) {
                 Some((200, body, _)) => parse_er_api_fx(&body),

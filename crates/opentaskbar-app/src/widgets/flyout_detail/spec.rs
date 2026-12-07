@@ -615,12 +615,19 @@ impl WidgetRuntime {
                 _ => loc::t("MarketsLoading"),
             },
         };
-        let hero_price = active_quote.map_or_else(|| "—".to_owned(), telemetry::MarketQuote::full_price);
+        let hero_price =
+            active_quote.map_or_else(|| "—".to_owned(), telemetry::MarketQuote::full_price);
 
         let switcher: Vec<(u32, String, bool)> = MarketSymbol::ALL
             .into_iter()
             .enumerate()
-            .map(|(i, sym)| (10 + i as u32, sym.display_ticker().to_owned(), sym == active))
+            .map(|(i, sym)| {
+                (
+                    10 + i as u32,
+                    sym.display_ticker().to_owned(),
+                    sym == active,
+                )
+            })
             .collect();
 
         let chart_points = active_quote

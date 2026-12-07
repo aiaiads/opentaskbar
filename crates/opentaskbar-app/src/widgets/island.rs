@@ -1013,10 +1013,7 @@ impl WidgetRuntime {
                     q.full_price(),
                     format!("{} · {}", active.display_ticker(), q.signed_delta()),
                 ),
-                None => (
-                    active.display_ticker().to_owned(),
-                    loc::t("MarketsLoading"),
-                ),
+                None => (active.display_ticker().to_owned(), loc::t("MarketsLoading")),
             };
             let rows = telemetry::MarketSymbol::ALL
                 .into_iter()

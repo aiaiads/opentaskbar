@@ -526,14 +526,12 @@ impl WidgetRuntime {
             flyout::set_next_live_update_handle(Some(handle));
             let init = crate::widgets::finance::flyout(widget, settings, is_dark);
             show_live!(id, init, |ev| match ev {
-                LiveEvent::Click(action_id) => {
-                    if crate::widgets::finance::handle_flyout_action(widget, action_id, settings) {
-                        LiveOutcome::Close
-                    } else {
-                        LiveOutcome::Update(crate::widgets::finance::flyout(
-                            widget, settings, is_dark,
-                        ))
-                    }
+                LiveEvent::Click(action_id)
+                    if crate::widgets::finance::handle_flyout_action(
+                        widget, action_id, settings,
+                    ) =>
+                {
+                    LiveOutcome::Close
                 }
                 _ => {
                     LiveOutcome::Update(crate::widgets::finance::flyout(widget, settings, is_dark))

@@ -1364,7 +1364,11 @@ fn market_atmosphere_palettes_match_spec_and_meet_aa_contrast() {
             |fg: u8, bg: u8| (f32::from(fg) * alpha + f32::from(bg) * (1.0 - alpha)).round() as u8;
         (ch(r, br), ch(g, bg), ch(b, bb))
     };
-    for trend in [MarketTrend::Bullish, MarketTrend::Bearish, MarketTrend::Flat] {
+    for trend in [
+        MarketTrend::Bullish,
+        MarketTrend::Bearish,
+        MarketTrend::Flat,
+    ] {
         let scene = SurfaceAtmosphere::Market(trend);
         for dark in [false, true] {
             let ink = SurfaceAtmosphere::ink(dark);

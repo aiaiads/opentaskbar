@@ -28,9 +28,12 @@ fn recording_moves_the_pick_to_the_front_and_caps_the_list() {
     for i in 0..16u8 {
         record_picked_color(&shared, (i, i, i));
     }
-    let guard = shared.lock().unwrap();
-    assert_eq!(guard.len(), PICKED_COLORS_MAX);
-    assert_eq!(guard.front(), Some(&(15, 15, 15)));
+    let (len, front) = {
+        let guard = shared.lock().unwrap();
+        (guard.len(), guard.front().copied())
+    };
+    assert_eq!(len, PICKED_COLORS_MAX);
+    assert_eq!(front, Some((15, 15, 15)));
 }
 
 #[test]

@@ -366,7 +366,7 @@ fn http_401_and_429_retry_after_classification() {
     );
     assert_eq!(
         classify_http_error(429, Some(180)),
-        (FinanceError::RateLimited, Duration::from_secs(180))
+        (FinanceError::RateLimited, Duration::from_mins(3))
     );
     // Retry-After is clamped into [60s, 3600s].
     assert_eq!(

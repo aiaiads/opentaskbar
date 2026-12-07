@@ -19,9 +19,9 @@ use serde_json::Value;
 use crate::telemetry::{has_dpapi_secret, read_dpapi_secret, winhttp_json};
 
 /// Cache lifetime for successful Finance API fetches (10 minutes).
-pub const FINANCE_CACHE_TTL: Duration = Duration::from_secs(600);
+pub const FINANCE_CACHE_TTL: Duration = Duration::from_mins(10);
 /// Default backoff after transient network / 5xx errors (2 minutes).
-pub const FINANCE_ERROR_RETRY_TTL: Duration = Duration::from_secs(120);
+pub const FINANCE_ERROR_RETRY_TTL: Duration = Duration::from_mins(2);
 /// Default backoff after HTTP 429 when `Retry-After` is absent (5 minutes).
 pub const FINANCE_RATE_LIMIT_DEFAULT_SECS: u64 = 300;
 /// Lower/upper bounds on `Retry-After` backoff duration.

@@ -3071,12 +3071,11 @@ impl FlyoutState<'_> {
                                         i as f32 * content_wf / (points.len() - 1) as f32
                                     }
                             };
-                            let py =
-                                |v: f32| {
-                                    plot_bot
-                                        - ((v - low) / (high - low)).clamp(0.0, 1.0)
-                                            * (plot_h - sf(3.0))
-                                };
+                            let py = |v: f32| {
+                                plot_bot
+                                    - ((v - low) / (high - low)).clamp(0.0, 1.0)
+                                        * (plot_h - sf(3.0))
+                            };
                             if low < 0.0 {
                                 d2d.draw_line(
                                     pad_f,

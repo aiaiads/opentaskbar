@@ -333,12 +333,10 @@ fn vertical_widget_summary(
         WidgetChipSpec::GitHubStars { stars, delta, .. } => {
             (stars.clone(), delta.clone().unwrap_or_default(), None)
         }
-        WidgetChipSpec::Heatmap { summary_lines, .. } => summary_lines
-            .first()
-            .map_or_else(
-                || (unavailable(), String::new(), None),
-                |(label, value)| (value.clone(), label.clone(), None),
-            ),
+        WidgetChipSpec::Heatmap { summary_lines, .. } => summary_lines.first().map_or_else(
+            || (unavailable(), String::new(), None),
+            |(label, value)| (value.clone(), label.clone(), None),
+        ),
         WidgetChipSpec::Markets {
             available,
             symbol,
@@ -5698,137 +5696,6 @@ pub(crate) unsafe fn draw_atmosphere_motif_with_progress(
     }
 }
 
-#[cfg(test)]
-mod vertical_icon_tests {
-    use super::*;
-
-    #[test]
-    fn vertical_widget_icons_match_the_figma_catalog() {
-        for (id, expected, scale, style) in [
-            (
-                "quicknotes",
-                "IconEdit",
-                LucideScale::ThreeQuarter,
-                LucideStyle::Outline,
-            ),
-            (
-                "todo",
-                "IconCheck",
-                LucideScale::ThreeQuarter,
-                LucideStyle::Outline,
-            ),
-            (
-                "filedrop",
-                "IconFolder",
-                LucideScale::ThreeQuarter,
-                LucideStyle::Outline,
-            ),
-            (
-                "clipboardhistory",
-                "IconDuplicate",
-                LucideScale::ThreeQuarter,
-                LucideStyle::Outline,
-            ),
-            (
-                "currency",
-                "IconRotate",
-                LucideScale::ThreeQuarter,
-                LucideStyle::Outline,
-            ),
-            (
-                "crypto",
-                "IconZap",
-                LucideScale::ThreeQuarter,
-                LucideStyle::Outline,
-            ),
-            (
-                "stockmarket",
-                "IconStockCandles",
-                LucideScale::ThreeQuarter,
-                LucideStyle::Outline,
-            ),
-            (
-                "githubactivity",
-                "IconGitHub",
-                LucideScale::ThreeQuarter,
-                LucideStyle::Fill,
-            ),
-            (
-                "gitstatus",
-                "IconTerminal",
-                LucideScale::ThreeQuarter,
-                LucideStyle::Outline,
-            ),
-            (
-                "email",
-                "IconBell",
-                LucideScale::ThreeQuarter,
-                LucideStyle::Outline,
-            ),
-        ] {
-            let Some(WidgetIcon::Lucide {
-                name,
-                scale: actual_scale,
-                style: actual_style,
-            }) = vertical_widget_icon(id)
-            else {
-                panic!("missing vertical Figma icon for {id}");
-            };
-            assert_eq!(name, expected);
-            assert_eq!(actual_scale, scale);
-            assert_eq!(actual_style, style);
-            assert!(design::icons::lucide(name).is_some());
-        }
-        assert_eq!(vertical_widget_icon("clock"), None);
-    }
-
-    #[test]
-    fn vertical_market_cards_follow_figma_value_rows() {
-        let currency = WidgetChipSpec::Currency {
-            pair: "EUR/USD".into(),
-            rate: Some("42.5".into()),
-            change: Some("+0.2%".into()),
-            change_positive: true,
-            stale: false,
-            status: "Unavailable".into(),
-        };
-        let (_, _, primary, secondary, _) = vertical_widget_summary("currency", &currency, false);
-        assert_eq!(primary, "42.5");
-        assert!(secondary.is_empty());
-
-        let crypto = WidgetChipSpec::Crypto {
-            icon: WidgetIcon::Glyph(0),
-            symbol: "BTC".into(),
-            pair: "BTC/USD".into(),
-            price: Some("92.5k".into()),
-            change: Some("+1.2%".into()),
-            period: "24h".into(),
-            change_positive: true,
-            stale: false,
-            status: "Unavailable".into(),
-        };
-        let (_, _, primary, secondary, _) = vertical_widget_summary("crypto", &crypto, false);
-        assert_eq!(primary, "92.5k");
-        assert!(secondary.is_empty());
-        assert_eq!(vertical_primary_font_size("crypto"), 9.0);
-
-        let stock = WidgetChipSpec::StockMarket {
-            icon: WidgetIcon::Glyph(0),
-            symbol: "AAPL".into(),
-            price: Some("425".into()),
-            change: Some("+1.2%".into()),
-            change_positive: true,
-            freshness: Some("Del-15".into()),
-            stale: false,
-            status: "Unavailable".into(),
-        };
-        let (_, _, primary, secondary, _) = vertical_widget_summary("stockmarket", &stock, false);
-        assert_eq!(primary, "425");
-        assert_eq!(secondary, "Del-15");
-        assert_eq!(vertical_primary_font_size("stockmarket"), 12.0);
-    }
-}
-
 /// Bespoke Developer-widget micro-motif drawn inside the shared 22 DIP halo: a
 /// contribution matrix, a star with an orbital arc, a git fork, code brackets, a
 /// precision ring, an envelope flight arc or a stacked database cylinder.
@@ -6617,5 +6484,136 @@ unsafe fn draw_privacy_leading_icon(
             PrivacyMood::ReadyStandby => {}
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod vertical_icon_tests {
+    use super::*;
+
+    #[test]
+    fn vertical_widget_icons_match_the_figma_catalog() {
+        for (id, expected, scale, style) in [
+            (
+                "quicknotes",
+                "IconEdit",
+                LucideScale::ThreeQuarter,
+                LucideStyle::Outline,
+            ),
+            (
+                "todo",
+                "IconCheck",
+                LucideScale::ThreeQuarter,
+                LucideStyle::Outline,
+            ),
+            (
+                "filedrop",
+                "IconFolder",
+                LucideScale::ThreeQuarter,
+                LucideStyle::Outline,
+            ),
+            (
+                "clipboardhistory",
+                "IconDuplicate",
+                LucideScale::ThreeQuarter,
+                LucideStyle::Outline,
+            ),
+            (
+                "currency",
+                "IconRotate",
+                LucideScale::ThreeQuarter,
+                LucideStyle::Outline,
+            ),
+            (
+                "crypto",
+                "IconZap",
+                LucideScale::ThreeQuarter,
+                LucideStyle::Outline,
+            ),
+            (
+                "stockmarket",
+                "IconStockCandles",
+                LucideScale::ThreeQuarter,
+                LucideStyle::Outline,
+            ),
+            (
+                "githubactivity",
+                "IconGitHub",
+                LucideScale::ThreeQuarter,
+                LucideStyle::Fill,
+            ),
+            (
+                "gitstatus",
+                "IconTerminal",
+                LucideScale::ThreeQuarter,
+                LucideStyle::Outline,
+            ),
+            (
+                "email",
+                "IconBell",
+                LucideScale::ThreeQuarter,
+                LucideStyle::Outline,
+            ),
+        ] {
+            let Some(WidgetIcon::Lucide {
+                name,
+                scale: actual_scale,
+                style: actual_style,
+            }) = vertical_widget_icon(id)
+            else {
+                panic!("missing vertical Figma icon for {id}");
+            };
+            assert_eq!(name, expected);
+            assert_eq!(actual_scale, scale);
+            assert_eq!(actual_style, style);
+            assert!(design::icons::lucide(name).is_some());
+        }
+        assert_eq!(vertical_widget_icon("clock"), None);
+    }
+
+    #[test]
+    fn vertical_market_cards_follow_figma_value_rows() {
+        let currency = WidgetChipSpec::Currency {
+            pair: "EUR/USD".into(),
+            rate: Some("42.5".into()),
+            change: Some("+0.2%".into()),
+            change_positive: true,
+            stale: false,
+            status: "Unavailable".into(),
+        };
+        let (_, _, primary, secondary, _) = vertical_widget_summary("currency", &currency, false);
+        assert_eq!(primary, "42.5");
+        assert!(secondary.is_empty());
+
+        let crypto = WidgetChipSpec::Crypto {
+            icon: WidgetIcon::Glyph(0),
+            symbol: "BTC".into(),
+            pair: "BTC/USD".into(),
+            price: Some("92.5k".into()),
+            change: Some("+1.2%".into()),
+            period: "24h".into(),
+            change_positive: true,
+            stale: false,
+            status: "Unavailable".into(),
+        };
+        let (_, _, primary, secondary, _) = vertical_widget_summary("crypto", &crypto, false);
+        assert_eq!(primary, "92.5k");
+        assert!(secondary.is_empty());
+        assert_eq!(vertical_primary_font_size("crypto"), 9.0);
+
+        let stock = WidgetChipSpec::StockMarket {
+            icon: WidgetIcon::Glyph(0),
+            symbol: "AAPL".into(),
+            price: Some("425".into()),
+            change: Some("+1.2%".into()),
+            change_positive: true,
+            freshness: Some("Del-15".into()),
+            stale: false,
+            status: "Unavailable".into(),
+        };
+        let (_, _, primary, secondary, _) = vertical_widget_summary("stockmarket", &stock, false);
+        assert_eq!(primary, "425");
+        assert_eq!(secondary, "Del-15");
+        assert_eq!(vertical_primary_font_size("stockmarket"), 12.0);
     }
 }

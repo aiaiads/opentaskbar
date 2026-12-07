@@ -169,9 +169,8 @@ impl SettingsView {
             "email" => self.render_email_drawer(t, window, cx),
             "worldclock" => self.render_worldclock_watchlist(t, cx),
             "markets" => {
-                let current = widgets::telemetry::MarketSymbol::parse(
-                    &self.settings.markets_primary_symbol,
-                );
+                let current =
+                    widgets::telemetry::MarketSymbol::parse(&self.settings.markets_primary_symbol);
                 let choices: Vec<(String, widgets::telemetry::MarketSymbol)> =
                     widgets::telemetry::MarketSymbol::ALL
                         .into_iter()
@@ -189,7 +188,8 @@ impl SettingsView {
                             choices,
                             current,
                             |this, sym, cx| {
-                                sym.code().clone_into(&mut this.settings.markets_primary_symbol);
+                                sym.code()
+                                    .clone_into(&mut this.settings.markets_primary_symbol);
                                 this.auto_save(cx);
                             },
                             cx,

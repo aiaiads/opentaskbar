@@ -248,17 +248,19 @@ fn poll_uptime_publishes_the_sweep_once_the_worker_finishes() {
         }
         assert!(Instant::now() < deadline, "uptime sweep did not finish");
     }
-    {
+    let (snapshot, histories) = {
         let guard = cache.lock().unwrap();
-        assert!(!guard.snapshot.checking);
-        assert_eq!(guard.snapshot.endpoints.len(), 2);
-        assert_eq!(guard.snapshot.mood(), UptimeMood::AllUp);
-        assert_eq!(guard.snapshot.avg_latency_ms(), Some(42));
-        assert_eq!(probes.lock().unwrap().len(), 2);
-        for url in &urls {
-            assert_eq!(guard.history_for(url), vec![42]);
-        }
+        let histories: Vec<_> = urls.iter().map(|url| guard.history_for(url)).collect();
+        (guard.snapshot.clone(), histories)
+    };
+    assert!(!snapshot.checking);
+    assert_eq!(snapshot.endpoints.len(), 2);
+    assert_eq!(snapshot.mood(), UptimeMood::AllUp);
+    assert_eq!(snapshot.avg_latency_ms(), Some(42));
+    for history in histories {
+        assert_eq!(history, vec![42]);
     }
+    assert_eq!(probes.lock().unwrap().len(), 2);
 
     // A second forced sweep re-runs once the first worker has published; the
     // in-flight flag coalesces anything requested before that.

@@ -196,9 +196,8 @@ impl SettingsView {
                 self.settings.prayer_city.clone()
             }),
             "markets" => {
-                let sym = widgets::telemetry::MarketSymbol::parse(
-                    &self.settings.markets_primary_symbol,
-                );
+                let sym =
+                    widgets::telemetry::MarketSymbol::parse(&self.settings.markets_primary_symbol);
                 Some(sym.display_ticker().to_owned())
             }
             "clock" => Some(format!(

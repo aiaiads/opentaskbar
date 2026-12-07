@@ -646,6 +646,6 @@ fn fullscreen_scan_cache_is_shared_for_its_ttl_and_forced_rescans_bypass_it() {
     // An expired walk is refreshed.
     let expired = inside + FULLSCREEN_SCAN_CACHE_TTL;
     assert_eq!(scan_at(&mut cache, expired, false, 0), vec![(1, 0)]);
-    drop(scan_at);
+    let _ = scan_at;
     assert_eq!(scans, 3);
 }
