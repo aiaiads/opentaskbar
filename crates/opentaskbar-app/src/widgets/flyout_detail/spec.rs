@@ -7,9 +7,6 @@ use crate::dock::dynamic_island::{
 use crate::widgets::telemetry::TrafficWindow;
 use crate::widgets::*;
 
-/// Stats flyout click id of the system info toggle.
-pub(crate) const STATS_SYSTEM_INFO_ID: u32 = 4;
-
 impl WidgetRuntime {
     pub(crate) fn stock_market_spec(display: &StockMarketDisplay, is_dark: bool) -> FlyoutSpec {
         let pal = design::palette(is_dark);
@@ -1354,114 +1351,98 @@ impl WidgetRuntime {
             .lock()
             .map(|guard| guard.clone())
             .unwrap_or_default();
+        let (cpu_model, gpu_model) = self
+            .system_info
+            .lock()
+            .ok()
+            .and_then(|guard| {
+                guard.as_ref().map(|info| {
+                    (
+                        (!info.cpu.is_empty()).then(|| info.cpu.clone()),
+                        info.primary_gpu_name().map(str::to_owned),
+                    )
+                })
+            })
+            .unwrap_or((None, None));
         let (_, used_gib, total_gib) = telemetry::sample_ram_info();
         let cores = std::thread::available_parallelism()
             .map(|n| n.get() as u64)
             .unwrap_or(1);
+        let cores_label = loc::t_fmt("StatsLogicalCores", &[&cores.to_string()]);
         let cpu_col = threshold_color(&pal, self.cpu_pct, pal.widget_blue);
         let ram_col = threshold_color(&pal, self.ram_pct, pal.widget_accent);
-        let mut blocks = vec![
-            FlyoutBlock::Hero {
-                value: self.stats_uptime.clone(),
-                caption: Some(loc::t("StatsUptime")),
-                centered: false,
-                large: false,
-                right_meta: None,
-            },
-            FlyoutBlock::StatRow {
-                label: loc::t("StatsCpuShort"),
-                value: format!(
-                    "{} · {}",
-                    format_percent(self.cpu_pct),
-                    loc::t_fmt("StatsLogicalCores", &[&cores.to_string()])
-                ),
-            },
-            FlyoutBlock::StatRow {
-                label: loc::t("StatsRamShort"),
-                // Used / usable, as Task Manager shows it; the unit follows `format_bytes`.
-                value: format!(
-                    "{} · {used_gib:.1} / {total_gib:.1} GB",
-                    format_percent(self.ram_pct)
-                ),
-            },
-            // C2 `Chart` blocks with named CPU / RAM series (WS-C contract).
-            FlyoutBlock::Chart {
-                label: loc::t("StatsCpuShort"),
-                series: vec![(loc::t("StatsCpuShort"), self.stats.cpu_history.as_vec())],
-                accent: cpu_col,
-            },
-            FlyoutBlock::Chart {
-                label: loc::t_fmt(
-                    "StatsMemoryChart",
-                    &[&format!("{used_gib:.1}"), &format!("{total_gib:.0}")],
-                ),
-                series: vec![(loc::t("StatsRamShort"), self.stats.ram_history.as_vec())],
-                accent: ram_col,
-            },
-        ];
+        let gpu_col = threshold_color(&pal, self.gpu_pct, pal.success);
         let temp_unit = weather_unit(settings);
-        if gpu_metrics_visible(self.gpu_samples, self.gpu_misses) {
-            let gpu_history = if self.stats.gpu_history.as_vec().is_empty() {
+        let gpu_visible = gpu_metrics_visible(self.gpu_samples, self.gpu_misses);
+
+        let mut cpu_history = self.stats.cpu_history.as_vec();
+        if cpu_history.is_empty() {
+            cpu_history = vec![self.cpu_pct as f32 / 100.0; 2];
+        }
+        let mut ram_history = self.stats.ram_history.as_vec();
+        if ram_history.is_empty() {
+            ram_history = vec![self.ram_pct as f32 / 100.0; 2];
+        }
+        let gpu_history = if gpu_visible {
+            let history = self.stats.gpu_history.as_vec();
+            if history.is_empty() {
                 vec![self.gpu_pct as f32 / 100.0; 45]
             } else {
-                self.stats.gpu_history.as_vec()
-            };
-            blocks.push(FlyoutBlock::Chart {
-                label: loc::t("StatsGpuShort"),
-                series: vec![(loc::t("StatsGpuShort"), gpu_history)],
-                accent: threshold_color(&pal, self.gpu_pct, pal.success),
-            });
-            if let Some(temp) = self.gpu_temp_c {
-                // Higher GPU temperature is worse (`Usage` turns amber/red at high ratios);
-                // `Level` is for battery-style low-is-critical bars and would invert thermal state.
-                let tone = match self.gpu_thermal_state {
-                    2 | 1 => BarTone::Usage,
-                    _ => BarTone::Accent,
-                };
-                blocks.push(FlyoutBlock::ProgressBar {
-                    label: loc::t("GpuTemperature"),
-                    value_text: telemetry::format_temperature(f64::from(temp), temp_unit),
-                    ratio: (temp as f32 / 100.0).clamp(0.0, 1.0),
-                    tone,
-                });
+                history
             }
-        }
-        // Flyout values come from the 1 Hz cache sampled by `tick`, not a second UI-thread
-        // probe — chip and flyout now always agree.
-        if settings.stats_meters & 16 != 0 && gpu_metrics_visible(self.gpu_samples, self.gpu_misses)
-        {
-            let value = if let Some(temp) = self.gpu_temp_c {
-                format!(
-                    "{} · {} · {}",
-                    format_percent(self.gpu_pct),
-                    telemetry::format_temperature(f64::from(temp), temp_unit),
-                    self.gpu_engine_name
-                )
-            } else {
-                format!(
-                    "{} · {}",
-                    format_percent(self.gpu_pct),
-                    self.gpu_engine_name
-                )
-            };
-            blocks.insert(
-                3,
-                FlyoutBlock::StatRow {
-                    label: loc::t("Gpu"),
-                    value,
+        } else {
+            Vec::new()
+        };
+        let gpu_temp_badge = self
+            .gpu_temp_c
+            .map(|temp| telemetry::format_temperature(f64::from(temp), temp_unit));
+        let uptime_meta = if gpu_visible && !self.gpu_engine_name.is_empty() {
+            format!("{cores_label} · {}", self.gpu_engine_name)
+        } else {
+            cores_label.clone()
+        };
+
+        let mut blocks = vec![FlyoutBlock::SparkCardGrid(vec![
+            flyout::SparkCard {
+                title: loc::t("StatsCpuShort"),
+                value: format_percent(self.cpu_pct),
+                subtitle: Some(cpu_model.unwrap_or(cores_label)),
+                badge: None,
+                series: cpu_history,
+                accent: cpu_col,
+            },
+            flyout::SparkCard {
+                title: loc::t("StatsGpuShort"),
+                value: if gpu_visible {
+                    format_percent(self.gpu_pct)
+                } else {
+                    "--".to_owned()
                 },
-            );
-        } else if settings.stats_meters & 32 != 0
-            && let Some(temp) = self.gpu_temp_c
-        {
-            blocks.insert(
-                3,
-                FlyoutBlock::StatRow {
-                    label: loc::t("GpuTemperature"),
-                    value: telemetry::format_temperature(f64::from(temp), temp_unit),
-                },
-            );
-        }
+                subtitle: gpu_model.or_else(|| {
+                    (gpu_visible && !self.gpu_engine_name.is_empty())
+                        .then(|| self.gpu_engine_name.clone())
+                }),
+                badge: gpu_temp_badge,
+                series: gpu_history,
+                accent: gpu_col,
+            },
+            flyout::SparkCard {
+                title: loc::t("StatsRamShort"),
+                value: format_percent(self.ram_pct),
+                subtitle: Some(format!("{used_gib:.1} / {total_gib:.1} GB")),
+                badge: None,
+                series: ram_history,
+                accent: ram_col,
+            },
+            flyout::SparkCard {
+                title: loc::t("StatsUptime"),
+                value: self.stats_uptime.clone(),
+                subtitle: Some(uptime_meta),
+                badge: None,
+                series: Vec::new(),
+                accent: pal.accent,
+            },
+        ])];
         blocks.push(FlyoutBlock::Separator);
         if top.is_empty() {
             // Wait for the background sampler; never do disk/process I/O on the UI thread.
@@ -1491,35 +1472,11 @@ impl WidgetRuntime {
             }
         }
         blocks.push(FlyoutBlock::Separator);
-        blocks.push(FlyoutBlock::GlyphActionRow {
-            id: STATS_SYSTEM_INFO_ID,
-            // Chevron up / down.
-            glyph: if self.system_info_open {
-                0xE70E
-            } else {
-                0xE70D
-            },
-            glyph_color: pal.text_secondary,
-            title: loc::t("SystemInfo"),
-            subtitle: None,
-            badge: None,
-        });
-        if self.system_info_open
-            && let Ok(guard) = self.system_info.lock()
-        {
-            if let Some(info) = guard.as_ref() {
-                blocks.extend(info.blocks());
-            } else {
-                blocks.push(FlyoutBlock::Note(loc::t("StatsSamplingProcesses")));
-            }
-        }
-        blocks.push(FlyoutBlock::Separator);
         blocks.push(FlyoutBlock::ButtonBar(vec![
             (1, loc::t("TaskManager"), false),
             (2, loc::t("ResourceMonitor"), false),
             (3, loc::t("AiUsageRefresh"), false),
         ]));
-        blocks.push(FlyoutBlock::Note(loc::t("StatsAvailabilityNote")));
         FlyoutSpec {
             atmosphere: Some(SurfaceAtmosphere::Thermal(ThermalLoad::from_metrics(
                 self.cpu_pct,
@@ -1528,7 +1485,7 @@ impl WidgetRuntime {
             ))),
             title: loc::t("WidgetSystemStats"),
             subtitle: None,
-            width_dips: 320.0,
+            width_dips: 420.0,
             blocks,
         }
     }

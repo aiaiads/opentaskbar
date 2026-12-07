@@ -1584,6 +1584,7 @@ impl WidgetRuntime {
                     *slot = Some(live_handle.clone());
                 }
                 flyout::set_next_live_update_handle(Some(live_handle));
+                self.ensure_system_info_async();
                 self.invalidate_top_processes();
                 let init = self.build_stats_spec(settings, is_dark);
                 show_live!("stats", init, |ev| match ev {
@@ -1594,13 +1595,6 @@ impl WidgetRuntime {
                     LiveEvent::Click(2) => {
                         pins::launch("perfmon.exe".to_owned());
                         LiveOutcome::Close
-                    }
-                    LiveEvent::Click(STATS_SYSTEM_INFO_ID) => {
-                        self.system_info_open = !self.system_info_open;
-                        if self.system_info_open {
-                            self.ensure_system_info_async();
-                        }
-                        LiveOutcome::Update(self.build_stats_spec(settings, is_dark))
                     }
                     LiveEvent::Click(3) => {
                         self.sample_stats(settings, Instant::now());

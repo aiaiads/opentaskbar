@@ -1028,6 +1028,7 @@ impl WidgetRuntime {
         }
         let slot = Arc::clone(&self.system_info);
         let loading = Arc::clone(&self.system_info_loading);
+        let live_update = Arc::clone(&self.stats_live_update);
         let _ = std::thread::Builder::new()
             .name("otb-sysinfo".to_owned())
             .spawn(move || {
@@ -1036,6 +1037,11 @@ impl WidgetRuntime {
                     *guard = Some(info);
                 }
                 loading.store(false, Ordering::Release);
+                if let Ok(guard) = live_update.lock()
+                    && let Some(handle) = guard.as_ref()
+                {
+                    handle.notify();
+                }
             });
     }
 

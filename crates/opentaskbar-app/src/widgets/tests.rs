@@ -663,8 +663,19 @@ fn live_spec_rebuilds_clock_and_stats_from_current_state() {
         stats
             .blocks
             .iter()
-            .any(|b| matches!(b, FlyoutBlock::Chart { .. }))
+            .any(|b| matches!(b, FlyoutBlock::SparkCardGrid(cards) if cards.len() == 4))
     );
+    let availability_note = loc::t("StatsAvailabilityNote");
+    assert!(
+        !stats
+            .blocks
+            .iter()
+            .any(|b| matches!(b, FlyoutBlock::Note(note) if note == &availability_note))
+    );
+    let sysinfo_title = loc::t("SystemInfo");
+    assert!(!stats.blocks.iter().any(
+        |b| matches!(b, FlyoutBlock::GlyphActionRow { title, .. } if title == &sysinfo_title)
+    ));
     let stopwatch = runtime.live_spec("stopwatch", &settings, true);
     assert_ne!(stopwatch.blocks, [] as [FlyoutBlock; 0]);
     let countdown = runtime.live_spec("countdown", &settings, true);

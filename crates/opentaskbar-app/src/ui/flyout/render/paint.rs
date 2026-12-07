@@ -1410,6 +1410,206 @@ impl FlyoutState<'_> {
                         }
                         y += rows * tile_h + (rows - 1).max(0) * gap + s(6.0);
                     }
+                    FlyoutBlock::SparkCardGrid(cards) => {
+                        let rows = cards.len().div_ceil(2) as i32;
+                        let card_h = s(98.0);
+                        let card_hf = card_h as f32;
+                        let gap = s(8.0);
+                        let cw = ((content_w - gap) / 2).max(s(96.0));
+                        let cwf = cw as f32;
+                        let inset = sf(10.0);
+                        for (i, card) in cards.iter().enumerate() {
+                            let is_full_last = cards.len() % 2 == 1 && i + 1 == cards.len();
+                            let col = if is_full_last { 0 } else { (i % 2) as i32 };
+                            let row = (i / 2) as i32;
+                            let l = (pad + col * (cw + gap)) as f32;
+                            let w = if is_full_last { content_wf } else { cwf };
+                            let t = (y + row * (card_h + gap)) as f32;
+                            d2d.fill_rrect_bordered(
+                                l,
+                                t,
+                                l + w,
+                                t + card_hf,
+                                card_r,
+                                card_bg,
+                                subtle_border,
+                                1.0,
+                            );
+                            let inner_l = l + inset;
+                            let inner_r = (l + w - inset).max(inner_l + sf(24.0));
+                            let inner_w = inner_r - inner_l;
+                            let accent_rgb = system_ink.unwrap_or(card.accent);
+
+                            if card.series.is_empty() {
+                                // Hero-style metric card (e.g. Uptime) matching the 2x2 rhythm.
+                                d2d.draw_text(
+                                    &card.title,
+                                    d2d_rect(inner_l, t + sf(9.0), inner_r, t + sf(24.0)),
+                                    sf(11.0),
+                                    DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                                    TextAlign::Left,
+                                    muted_fg,
+                                    false,
+                                );
+                                d2d.draw_text(
+                                    &card.value,
+                                    d2d_rect(inner_l, t + sf(32.0), inner_r, t + sf(62.0)),
+                                    sf(19.0),
+                                    DWRITE_FONT_WEIGHT_BOLD,
+                                    TextAlign::Left,
+                                    text_fg,
+                                    true,
+                                );
+                                if let Some(sub) = &card.subtitle {
+                                    d2d.draw_text(
+                                        sub,
+                                        d2d_rect(
+                                            inner_l,
+                                            t + sf(66.0),
+                                            inner_r,
+                                            t + card_hf - sf(8.0),
+                                        ),
+                                        sf(10.5),
+                                        DWRITE_FONT_WEIGHT_NORMAL,
+                                        TextAlign::Left,
+                                        muted_fg,
+                                        false,
+                                    );
+                                }
+                                continue;
+                            }
+
+                            // Header row: title (left), optional badge pill, value (right).
+                            let val_w = sf(48.0).min(inner_w * 0.36);
+                            let val_l = inner_r - val_w;
+                            let title_r = if let Some(badge) = &card.badge {
+                                let badge_w = sf(44.0).min((inner_w - val_w - sf(16.0)).max(0.0));
+                                if badge_w >= sf(26.0) {
+                                    let badge_r = val_l - sf(4.0);
+                                    let badge_l = badge_r - badge_w;
+                                    let badge_t = t + sf(8.0);
+                                    let badge_b = t + sf(25.0);
+                                    d2d.fill_rrect(
+                                        badge_l,
+                                        badge_t,
+                                        badge_r,
+                                        badge_b,
+                                        sf(5.0),
+                                        d2d_rgba(accent_rgb, if is_dark { 0.18 } else { 0.14 }),
+                                    );
+                                    d2d.draw_text(
+                                        badge,
+                                        d2d_rect(badge_l, badge_t, badge_r, badge_b),
+                                        sf(10.0),
+                                        DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                                        TextAlign::Center,
+                                        d2d_rgba(accent_rgb, 1.0),
+                                        true,
+                                    );
+                                    (badge_l - sf(4.0)).max(inner_l + sf(20.0))
+                                } else {
+                                    (val_l - sf(4.0)).max(inner_l + sf(20.0))
+                                }
+                            } else {
+                                (val_l - sf(4.0)).max(inner_l + sf(20.0))
+                            };
+                            d2d.draw_text(
+                                &card.title,
+                                d2d_rect(inner_l, t + sf(8.0), title_r, t + sf(25.0)),
+                                sf(11.5),
+                                DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                                TextAlign::Left,
+                                text_fg,
+                                false,
+                            );
+                            d2d.draw_text(
+                                &card.value,
+                                d2d_rect(val_l, t + sf(8.0), inner_r, t + sf(25.0)),
+                                sf(12.5),
+                                DWRITE_FONT_WEIGHT_BOLD,
+                                TextAlign::Right,
+                                d2d_rgba(accent_rgb, 1.0),
+                                true,
+                            );
+
+                            // Model / capacity subtitle line.
+                            if let Some(sub) = &card.subtitle {
+                                d2d.draw_text(
+                                    sub,
+                                    d2d_rect(inner_l, t + sf(26.0), inner_r, t + sf(41.0)),
+                                    sf(10.0),
+                                    DWRITE_FONT_WEIGHT_NORMAL,
+                                    TextAlign::Left,
+                                    muted_fg,
+                                    false,
+                                );
+                            }
+
+                            // Inline sparkline plot.
+                            let plot_top = t + sf(47.0);
+                            let plot_bot = t + card_hf - sf(10.0);
+                            let plot_h = (plot_bot - plot_top).max(sf(16.0));
+                            let plot_mid = plot_top + plot_h * 0.5;
+                            d2d.draw_line(inner_l, plot_top, inner_r, plot_top, subtle_border, 1.0);
+                            d2d.draw_line(inner_l, plot_mid, inner_r, plot_mid, subtle_border, 1.0);
+                            d2d.draw_line(inner_l, plot_bot, inner_r, plot_bot, sep_col, 1.0);
+
+                            let points = &card.series;
+                            let (low, raw_peak) = points
+                                .iter()
+                                .copied()
+                                .fold((0.0f32, 0.0f32), |(lo, hi), point| {
+                                    (lo.min(point), hi.max(point))
+                                });
+                            let high = if low >= 0.0 && raw_peak <= 1.0 {
+                                raw_peak.max(0.25)
+                            } else {
+                                raw_peak.max(low + 0.01)
+                            };
+                            let col = d2d_rgba(accent_rgb, 1.0);
+                            let px = |idx: usize| {
+                                inner_l
+                                    + if points.len() == 1 {
+                                        inner_w
+                                    } else {
+                                        idx as f32 * inner_w / (points.len() - 1) as f32
+                                    }
+                            };
+                            let py = |v: f32| {
+                                plot_bot
+                                    - ((v - low) / (high - low)).clamp(0.0, 1.0)
+                                        * (plot_h - sf(3.0))
+                            };
+                            if points.len() == 1 {
+                                d2d.fill_circle(
+                                    inner_l + inner_w * 0.5,
+                                    py(points[0]),
+                                    sf(2.2).max(2.0),
+                                    col,
+                                );
+                            } else {
+                                for idx in 1..points.len() {
+                                    d2d.draw_line(
+                                        px(idx - 1),
+                                        py(points[idx - 1]),
+                                        px(idx),
+                                        py(points[idx]),
+                                        col,
+                                        sf(1.6).max(1.2),
+                                    );
+                                }
+                                if let Some(&last) = points.last() {
+                                    d2d.fill_circle(
+                                        px(points.len() - 1),
+                                        py(last),
+                                        sf(2.2).max(2.0),
+                                        col,
+                                    );
+                                }
+                            }
+                        }
+                        y += rows * card_h + (rows - 1).max(0) * gap + s(6.0);
+                    }
                     FlyoutBlock::HeatmapGrid {
                         label,
                         palette,
