@@ -2703,21 +2703,16 @@ impl WidgetRuntime {
                         spec.blocks.splice(insert_at..insert_at, session_blocks);
                     }
                     if cfg.media_lyrics_enabled() && !snap.title.trim().is_empty() {
-                        let pos_ms = if runtime.media_timeline.duration() > 0.0 {
-                            (runtime.media_timeline.position_at(runtime.now_secs()) * 1000.0)
-                                .round()
-                                .max(0.0) as u64
-                        } else {
-                            snap.position_secs.saturating_mul(1000)
-                        };
-                        let dur = (snap.duration_secs > 0).then_some(snap.duration_secs);
+                        let pos_secs = snap.effective_position_secs_f64();
+                        let dur_f64 = snap.effective_duration_secs_f64();
+                        let dur = (dur_f64 > 0.0).then_some(dur_f64.round() as u64);
                         let cache = runtime
                             .lyrics
                             .get_or_insert_with(|| Box::new(lyrics::LyricsCache::new()));
                         if let Some(synced) =
                             cache.poll_for_track(true, &snap.title, &snap.artist, dur)
                         {
-                            let window = synced.window_around(pos_ms, 1, 1);
+                            let window = synced.window_around_secs(pos_secs, 1, 1);
                             if !window.is_empty() {
                                 let pal = design::palette(is_dark);
                                 spec.blocks.push(FlyoutBlock::Separator);
@@ -2773,6 +2768,7 @@ impl WidgetRuntime {
                     }
                     LiveEvent::Click(5) => {
                         self.cancel_media_drag();
+                        self.media_seek.reset();
                         media_ext::cycle_media_session();
                         telemetry::schedule_fast_media_refresh(&self.media_session);
                         telemetry::refresh_media_session(&self.media_session, true);
@@ -2791,6 +2787,7 @@ impl WidgetRuntime {
                         if let Some(source_id) = rendered_smtc_ids.borrow().get(idx).cloned() {
                             self.cancel_media_drag();
                             // Show the picked player's listed track before SMTC answers.
+                            self.media_seek.reset();
                             telemetry::preview_media_source(&self.media_session, &source_id);
                             media_ext::select_media_source_id(Some(source_id));
                             telemetry::refresh_media_session(&self.media_session, true);
@@ -2821,10 +2818,10 @@ impl WidgetRuntime {
                             && snap.timeline_status.is_ready()
                             && dur_f64 > 0.0
                         {
-                            let target_secs = ms / 1000;
+                            let target_secs = (ms as f64 / 1000.0).clamp(0.0, dur_f64);
                             let now = self.now_secs();
-                            confirm_seek(&mut self.media_timeline, target_secs as f64, now);
-                            self.seek_media_coalesced(target_secs as f64);
+                            confirm_seek(&mut self.media_timeline, target_secs, now);
+                            self.seek_media_coalesced(target_secs);
                             telemetry::schedule_fast_media_refresh(&self.media_session);
                         }
                         LiveOutcome::Update(build(self, settings))

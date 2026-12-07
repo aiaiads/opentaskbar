@@ -280,6 +280,13 @@ impl WidgetRuntime {
             playing = guard.playing;
             if !guard.title.is_empty() {
                 self.media_last_present = Some(Instant::now());
+                let identity = guard.session_identity();
+                if !self.last_media_session_identity.is_empty()
+                    && self.last_media_session_identity != identity
+                {
+                    self.media_seek.reset();
+                }
+                self.last_media_session_identity = identity;
             }
             let now = self.now_secs();
             let sample = media_ext::timeline_from_snapshot(&guard, self.timeline_epoch);
@@ -869,19 +876,20 @@ impl WidgetRuntime {
         if snap.title.trim().is_empty() {
             return None;
         }
-        let pos_ms = if self.media_timeline.duration() > 0.0 {
-            (self.media_timeline.position_at(self.now_secs()) * 1000.0)
-                .round()
-                .max(0.0) as u64
+        let pos_secs = if self.media_timeline.duration() > 0.0 {
+            self.media_timeline.position_at(self.now_secs())
         } else {
-            snap.position_secs.saturating_mul(1000)
+            snap.effective_position_secs_f64()
         };
-        let duration_secs = (snap.duration_secs > 0).then_some(snap.duration_secs);
+        let dur_f64 = snap.effective_duration_secs_f64();
+        let duration_secs = (dur_f64 > 0.0).then_some(dur_f64.round() as u64);
         let cache = self
             .lyrics
             .get_or_insert_with(|| Box::new(lyrics::LyricsCache::new()));
         let synced = cache.poll_for_track(true, &snap.title, &snap.artist, duration_secs)?;
-        synced.line_at(pos_ms).map(|(_, line)| line.text.clone())
+        synced
+            .line_at_secs(pos_secs)
+            .map(|(_, line)| line.text.clone())
     }
 
     /// Cached `(device_name, percent)` pairs for Dynamic Island Bluetooth HUDs. Retained
@@ -1052,6 +1060,8 @@ impl WidgetRuntime {
         if !need_media {
             telemetry::clear_media_session(&self.media_session);
             self.media_timeline = MediaTimeline::default();
+            self.media_seek.reset();
+            self.last_media_session_identity.clear();
             self.cancel_media_drag();
         }
         if !need_media || !settings.media_waveform_enabled() {
