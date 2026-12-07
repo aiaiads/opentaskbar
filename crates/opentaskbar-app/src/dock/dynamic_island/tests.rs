@@ -465,13 +465,13 @@ fn island_flyout_dispatch_matches_the_registry_for_all_builtins() {
         "SystemStats",
         "QuickSettings",
         "KeyboardLayout",
-        "screenshot",
         "custom:demo",
         "Custom:Other",
     ] {
         assert!(has_real_widget_flyout(id), "{id} must open its flyout");
     }
     for id in [
+        "screenshot",
         "media",
         "Media",
         "bluetoothbattery",

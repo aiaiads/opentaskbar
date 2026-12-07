@@ -135,7 +135,7 @@ fn flyout_gate_covers_every_flyout_widget() {
         assert_eq!(widget_has_flyout(&w.id.to_uppercase()), expected);
     }
     assert!(!widget_has_flyout("media"));
-    assert!(widget_has_flyout("screenshot"));
+    assert!(!widget_has_flyout("screenshot"));
     assert!(widget_has_flyout("keyboard"));
     for ai in telemetry::AI_PROVIDERS {
         assert!(
@@ -1276,22 +1276,15 @@ fn per_widget_density_drives_weather_and_storage_compact_widths() {
 }
 
 #[test]
-fn screenshot_widget_uses_four_corner_capture_icon_instead_of_scr_text() {
+fn screenshot_widget_groups_capture_record_and_snip_in_one_chip() {
     let runtime = WidgetRuntime::default();
     let settings = DockSettings::default();
-    let spec = runtime.chip_spec("screenshot", &settings, true);
-    match spec {
-        WidgetChipSpec::Icon {
-            icon: crate::dock::dcomp::WidgetIcon::PathData(path),
-            ..
-        } => {
-            assert_eq!(path, crate::design::brand_paths::SCREENSHOT_CAPTURE_PATH);
-            let (_, ops, consumed) = crate::design::brand_paths::parse_stream_geometry(&path);
-            assert_eq!(consumed, path.len());
-            assert!(!ops.is_empty());
-        }
-        other => panic!("expected Screenshot Icon chip with capture PathData, got {other:?}"),
-    }
+    assert!(matches!(
+        runtime.chip_spec("screenshot", &settings, true),
+        WidgetChipSpec::Screenshot
+    ));
+    let lines = WidgetChipSpec::Screenshot.details_lines();
+    assert_eq!(lines.len(), 3);
 }
 
 #[test]
