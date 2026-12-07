@@ -230,13 +230,16 @@ pub fn apply_dwm_chrome(hwnd: HWND) {
     }
     let corner = DWMWCP_ROUND;
     let border = DWMWA_COLOR_NONE;
-    // Sheet-of-glass margins: DWM never paints opaque black behind the anti-aliased
-    // rounded edges, even when the GPUI surface is Solid / True Black.
+    // No frame extension into the client area: with -1 sheet-of-glass margins DWM
+    // paints its frame band inside the window (an inset ~frame-thickness outline
+    // around the content, most visible at the rounded corners). The accent policy
+    // is already disabled above, so transparent corner pixels composite over the
+    // desktop instead of turning black.
     let margins = MARGINS {
-        cxLeftWidth: -1,
-        cxRightWidth: -1,
-        cyTopHeight: -1,
-        cyBottomHeight: -1,
+        cxLeftWidth: 0,
+        cxRightWidth: 0,
+        cyTopHeight: 0,
+        cyBottomHeight: 0,
     };
     // SAFETY: plain DWM attribute writes on a live HWND with correctly sized values.
     unsafe {
