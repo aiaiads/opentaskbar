@@ -162,6 +162,11 @@ impl FlyoutState<'_> {
             .filter(|_| system_ink.is_none())
             .map(|p| (p, p.palette(is_dark)));
         let header_ink = system_ink.or_else(|| atmosphere.map(|_| SurfaceAtmosphere::ink(is_dark)));
+        let builtin_header = atmosphere.filter(|(scene, _)| scene.has_builtin_header());
+        let header_title_fg =
+            builtin_header.map(|_| d2d_rgba(SurfaceAtmosphere::ink(is_dark), 1.0));
+        let header_subtitle_fg =
+            builtin_header.map(|_| d2d_rgba(SurfaceAtmosphere::builtin_subtitle_ink(is_dark), 1.0));
         // Preserve theme-pack text pairs on calendar cells, tiles and forecast rows.
         let ink = if matches!(spec.atmosphere, Some(SurfaceAtmosphere::Prayer(_)))
             || (surface_atmosphere && !themed)
@@ -214,9 +219,11 @@ impl FlyoutState<'_> {
             }
 
             if let Some((scene, sky)) = atmosphere {
+                let progress = builtin_motif_progress(spec);
                 // SAFETY: all brushes and the temporary layer belong to the current DC render target.
                 unsafe {
-                    let _painted = paint_atmosphere_header(d2d, wf, dpi, scene, sky, is_dark);
+                    let _painted =
+                        paint_atmosphere_header(d2d, wf, dpi, scene, sky, is_dark, progress);
                 }
             }
             // Crisp top specular highlight along the upper flyout rim.
@@ -232,15 +239,21 @@ impl FlyoutState<'_> {
                 1.0,
             );
 
-            // Header title + optional subtitle.
+            // Header title + optional subtitle. Reserve a right-hand pocket for built-in motifs.
+            let header_right = wf
+                - if builtin_header.is_some() {
+                    sf(54.0)
+                } else {
+                    pad_f
+                };
             if !spec.title.is_empty() {
                 d2d.draw_text(
                     &spec.title,
-                    d2d_rect(pad_f, pad_f, wf - pad_f, pad_f + sf(22.0)),
+                    d2d_rect(pad_f, pad_f, header_right, pad_f + sf(22.0)),
                     sf(14.5),
                     DWRITE_FONT_WEIGHT_SEMI_BOLD,
                     TextAlign::Left,
-                    text_fg,
+                    header_title_fg.unwrap_or(text_fg),
                     false,
                 );
                 let action_label = spec.blocks.iter().find_map(|block| match block {
@@ -272,11 +285,11 @@ impl FlyoutState<'_> {
                 if let Some(sub) = action_label.as_deref().or(spec.subtitle.as_deref()) {
                     d2d.draw_text(
                         sub,
-                        d2d_rect(pad_f, pad_f + sf(23.0), wf - pad_f, pad_f + sf(41.0)),
+                        d2d_rect(pad_f, pad_f + sf(23.0), header_right, pad_f + sf(41.0)),
                         sf(11.5),
                         DWRITE_FONT_WEIGHT_NORMAL,
                         TextAlign::Left,
-                        muted_fg,
+                        header_subtitle_fg.unwrap_or(muted_fg),
                         false,
                     );
                 }
@@ -3113,6 +3126,22 @@ impl FlyoutState<'_> {
     }
 }
 
+fn builtin_motif_progress(spec: &FlyoutSpec) -> f32 {
+    if !matches!(
+        spec.atmosphere,
+        Some(SurfaceAtmosphere::Countdown(_) | SurfaceAtmosphere::DayProgress(_))
+    ) {
+        return 0.0;
+    }
+    spec.blocks
+        .iter()
+        .find_map(|block| match block {
+            FlyoutBlock::ProgressBar { ratio, .. } => Some(ratio.clamp(0.0, 1.0)),
+            _ => None,
+        })
+        .unwrap_or(0.0)
+}
+
 unsafe fn paint_atmosphere_header(
     d2d: &DcD2d,
     width: f32,
@@ -3120,6 +3149,7 @@ unsafe fn paint_atmosphere_header(
     scene: SurfaceAtmosphere,
     sky: crate::widgets::media_ambient::AmbientPalette,
     dark: bool,
+    progress: f32,
 ) -> windows::core::Result<()> {
     use windows::Win32::Graphics::Direct2D::Common::D2D1_GRADIENT_STOP;
     use windows::Win32::Graphics::Direct2D::*;
@@ -3186,15 +3216,14 @@ unsafe fn paint_atmosphere_header(
         if matches!(
             scene,
             SurfaceAtmosphere::Prayer(_) | SurfaceAtmosphere::WorldClock { .. }
-        ) {
-            draw_header_motif(
-                d2d,
-                (width - 48.0 * dpi, 48.0 * dpi),
-                2.0 * dpi,
-                scene,
-                sky,
-                dark,
-            )?;
+        ) || scene.has_builtin_header()
+        {
+            let (mx, my, mscale) = if scene.has_builtin_header() {
+                (width - 34.0 * dpi, 32.0 * dpi, 1.55 * dpi)
+            } else {
+                (width - 48.0 * dpi, 48.0 * dpi, 2.0 * dpi)
+            };
+            draw_header_motif_with_progress(d2d, (mx, my), mscale, scene, sky, dark, progress)?;
         }
         Ok(())
     }
@@ -3202,11 +3231,23 @@ unsafe fn paint_atmosphere_header(
 
 fn draw_header_motif(
     d2d: &DcD2d,
+    pos: (f32, f32),
+    scale: f32,
+    scene: SurfaceAtmosphere,
+    sky: crate::widgets::media_ambient::AmbientPalette,
+    dark: bool,
+) -> windows::core::Result<()> {
+    draw_header_motif_with_progress(d2d, pos, scale, scene, sky, dark, 0.0)
+}
+
+fn draw_header_motif_with_progress(
+    d2d: &DcD2d,
     (x, y): (f32, f32),
     scale: f32,
     scene: SurfaceAtmosphere,
     sky: crate::widgets::media_ambient::AmbientPalette,
     dark: bool,
+    progress: f32,
 ) -> windows::core::Result<()> {
     use windows_numerics::Matrix3x2;
     let target = d2d.target();
@@ -3222,7 +3263,7 @@ fn draw_header_motif(
             M32: y,
             ..Default::default()
         });
-        let motif = crate::dock::dcomp::draw_atmosphere_motif(
+        let motif = crate::dock::dcomp::draw_atmosphere_motif_with_progress(
             d2d.factory(),
             target,
             0.0,
@@ -3231,6 +3272,7 @@ fn draw_header_motif(
             sky,
             dark,
             0.26,
+            progress,
         );
         target.SetTransform(&previous);
         motif

@@ -2475,8 +2475,14 @@ impl WidgetRuntime {
                     loc::t("OpenFileExplorer"),
                     false,
                 )]));
+                let peak_ratio = drives
+                    .iter()
+                    .map(|d| ((d.total_gb - d.free_gb).max(0.0)) / d.total_gb.max(1.0))
+                    .fold(0.0_f64, f64::max);
                 let spec = FlyoutSpec {
-                    atmosphere: None,
+                    atmosphere: Some(crate::dock::dynamic_island::SurfaceAtmosphere::Storage(
+                        crate::dock::dynamic_island::StorageMood::from_usage(peak_ratio),
+                    )),
                     title: loc::t("WidgetStorage"),
                     subtitle: None,
                     width_dips: 286.0,
@@ -2969,7 +2975,7 @@ impl WidgetRuntime {
             }
             "quicksettings" => {
                 let build_qs_spec =
-                    |runtime: &Self, _settings: &DockSettings, output_picker_open: bool| {
+                    |runtime: &Self, qs_settings: &DockSettings, output_picker_open: bool| {
                         let mic_muted = telemetry::get_mic_state().is_some_and(|(_, muted)| muted);
                         let (out_vol, out_muted) = get_audio_state();
                         let out_name = telemetry::default_audio_device_name(false)
@@ -3023,7 +3029,12 @@ impl WidgetRuntime {
                             }
                         }
                         FlyoutSpec {
-                            atmosphere: None,
+                            atmosphere: Some(
+                                crate::dock::dynamic_island::SurfaceAtmosphere::ControlCenter {
+                                    night_light: runtime.night_light_on,
+                                    focus: qs_settings.focus_mode,
+                                },
+                            ),
                             title: loc::t("WidgetQuickSettings"),
                             subtitle: runtime.radio_loading.then(|| loc::t("QuickLoading")),
                             width_dips: 320.0,

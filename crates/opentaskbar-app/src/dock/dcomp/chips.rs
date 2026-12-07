@@ -1,5 +1,6 @@
 use crate::dock::dcomp::*;
 
+mod builtin_motif;
 mod geometry;
 mod helpers;
 mod paint;

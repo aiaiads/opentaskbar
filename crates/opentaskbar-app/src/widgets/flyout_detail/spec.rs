@@ -1,6 +1,9 @@
 // Legacy lint debt in this module; new code must satisfy the workspace lints.
 #![allow(clippy::map_unwrap_or)]
-use crate::dock::dynamic_island::{SkyTime, SurfaceAtmosphere};
+use crate::dock::dynamic_island::{
+    AudioMood, BluetoothMood, BrightnessMood, CountdownMood, DayArcPhase, NetworkMood, SkyTime,
+    SurfaceAtmosphere, ThermalLoad, TimerMood,
+};
 use crate::widgets::*;
 
 /// Stats flyout click id of the system info toggle.
@@ -810,7 +813,9 @@ impl WidgetRuntime {
             }
         }
         FlyoutSpec {
-            atmosphere: None,
+            atmosphere: Some(SurfaceAtmosphere::Audio(AudioMood::from_output(
+                out_vol, out_muted,
+            ))),
             title: loc::t("WidgetAudio"),
             subtitle: None,
             width_dips: 314.0,
@@ -854,7 +859,10 @@ impl WidgetRuntime {
             (2, loc::t("Reset"), false),
         ]));
         FlyoutSpec {
-            atmosphere: None,
+            atmosphere: Some(SurfaceAtmosphere::Stopwatch(TimerMood::from_stopwatch(
+                self.stopwatch_running,
+                self.stopwatch_secs > 0 || self.stopwatch_cs > 0,
+            ))),
             title: loc::t("WidgetStopwatch"),
             subtitle: None,
             width_dips: 300.0,
@@ -871,7 +879,11 @@ impl WidgetRuntime {
         };
         let mins = self.countdown_total_secs / 60;
         FlyoutSpec {
-            atmosphere: None,
+            atmosphere: Some(SurfaceAtmosphere::Countdown(CountdownMood::from_remaining(
+                self.countdown_running,
+                self.countdown_remaining_secs,
+                self.countdown_total_secs,
+            ))),
             title: loc::t("WidgetCountdown"),
             subtitle: None,
             width_dips: 300.0,
@@ -1099,7 +1111,11 @@ impl WidgetRuntime {
         ]));
         blocks.push(FlyoutBlock::Note(loc::t("StatsAvailabilityNote")));
         FlyoutSpec {
-            atmosphere: None,
+            atmosphere: Some(SurfaceAtmosphere::Thermal(ThermalLoad::from_metrics(
+                self.cpu_pct,
+                self.gpu_pct,
+                self.gpu_temp_c,
+            ))),
             title: loc::t("WidgetSystemStats"),
             subtitle: None,
             width_dips: 320.0,
@@ -1123,7 +1139,9 @@ impl WidgetRuntime {
         let month_name = telemetry::month_name(info.month);
         let year_label = info.year.to_string();
         FlyoutSpec {
-            atmosphere: None,
+            atmosphere: Some(SurfaceAtmosphere::DayProgress(DayArcPhase::from_hour(
+                info.hour,
+            ))),
             title: loc::t("WidgetDayProgress"),
             subtitle: Some(info.full_date.clone()),
             width_dips: 292.0,
@@ -1335,8 +1353,15 @@ impl WidgetRuntime {
             (6, loc::t("WirelessBatteryCopyDiagnostics"), false),
             (8, loc::t("QuickBluetoothSettings"), true),
         ]));
+        let bt_percents: Vec<u32> = devices
+            .iter()
+            .filter(|d| d.is_live())
+            .map(|d| d.percent)
+            .collect();
         FlyoutSpec {
-            atmosphere: None,
+            atmosphere: Some(SurfaceAtmosphere::Bluetooth(BluetoothMood::from_percents(
+                &bt_percents,
+            ))),
             title: loc::t("BluetoothBattery"),
             subtitle: Some(loc::t_fmt(
                 "WirelessBatterySubtitle",
@@ -1656,9 +1681,16 @@ impl WidgetRuntime {
             false,
         )]));
 
+        let brightness_mood = BrightnessMood::from_levels(
+            snap.monitors
+                .iter()
+                .filter(|m| m.is_supported())
+                .map(|m| m.level),
+            self.night_light_on,
+        );
         (
             FlyoutSpec {
-                atmosphere: None,
+                atmosphere: Some(SurfaceAtmosphere::Brightness(brightness_mood)),
                 title: loc::t("WidgetBrightness"),
                 subtitle: None,
                 width_dips: 320.0,
@@ -1749,8 +1781,18 @@ impl WidgetRuntime {
             loc::t("NetworkSettings"),
             false,
         )]));
+        let speedtest_active = matches!(
+            self.speedtest.state(),
+            speedtest::SpeedTestState::MeasuringPing
+                | speedtest::SpeedTestState::Downloading
+                | speedtest::SpeedTestState::Uploading
+        );
         FlyoutSpec {
-            atmosphere: None,
+            atmosphere: Some(SurfaceAtmosphere::Network(NetworkMood::from_sample(
+                net.rx_bps,
+                net.tx_bps,
+                speedtest_active,
+            ))),
             title: loc::t("NetworkUsageTitle"),
             subtitle: (!net.adapter_name.is_empty())
                 .then(|| loc::t_fmt("NetworkAdapterLabel", &[&net.adapter_name])),

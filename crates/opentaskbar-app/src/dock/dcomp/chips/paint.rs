@@ -3719,7 +3719,8 @@ fn draw_atmospheric_chip_backdrop(
     Ok(())
 }
 
-/// A static 22 DIP halo and weather or celestial silhouette, shared by chips and flyout heroes.
+/// A static 22 DIP halo and weather, celestial, or reactive built-in silhouette,
+/// shared by chips and flyout heroes.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn draw_atmosphere_motif(
     factory: &ID2D1Factory1,
@@ -3730,6 +3731,26 @@ pub(crate) unsafe fn draw_atmosphere_motif(
     pal: crate::widgets::media_ambient::AmbientPalette,
     is_dark: bool,
     halo_alpha: f32,
+) -> Result<()> {
+    // SAFETY: forwards to draw_atmosphere_motif_with_progress with the caller's live target.
+    unsafe {
+        draw_atmosphere_motif_with_progress(factory, dc, cx, cy, scene, pal, is_dark, halo_alpha, 0.0)
+    }
+}
+
+/// Variant of [`draw_atmosphere_motif`] accepting normalized progress (`0.0..=1.0`)
+/// for Countdown and DayProgress motifs.
+#[allow(clippy::too_many_arguments)]
+pub(crate) unsafe fn draw_atmosphere_motif_with_progress(
+    factory: &ID2D1Factory1,
+    dc: &windows::Win32::Graphics::Direct2D::ID2D1RenderTarget,
+    cx: f32,
+    cy: f32,
+    scene: SurfaceAtmosphere,
+    pal: crate::widgets::media_ambient::AmbientPalette,
+    is_dark: bool,
+    halo_alpha: f32,
+    progress: f32,
 ) -> Result<()> {
     use crate::widgets::{WeatherKind, telemetry::PrayerPeriod};
     // SAFETY: all brushes and geometry are used on the caller's live render target.
@@ -4034,6 +4055,17 @@ pub(crate) unsafe fn draw_atmosphere_motif(
                 }
                 return Ok(());
             }
+            builtin if builtin.has_builtin_header() => {
+                return super::builtin_motif::draw_builtin_motif(
+                    factory,
+                    dc,
+                    (cx, cy),
+                    builtin,
+                    pal,
+                    progress,
+                );
+            }
+            _ => return Ok(()),
         };
         match period {
             PrayerPeriod::Fajr => {
