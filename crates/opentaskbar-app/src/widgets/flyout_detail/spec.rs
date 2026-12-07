@@ -2097,12 +2097,9 @@ impl WidgetRuntime {
     }
 }
 
-/// NetSpeed flyout click id of the Windows network settings button; the speed
-/// test owns 1, 2, 4 and 6.
+/// NetSpeed flyout click id of the Windows network settings button.
 pub(crate) const NETWORK_SETTINGS_ID: u32 = 5;
-/// NetSpeed flyout click ids of the per-application section.
-pub(crate) const NET_APPS_NOW_ID: u32 = 20;
-pub(crate) const NET_APPS_LAST_HOUR_ID: u32 = 21;
+/// NetSpeed flyout click id of the per-application enable/update action.
 pub(crate) const NET_APPS_ENABLE_ID: u32 = 22;
 /// Applications listed in the NetSpeed flyout (top 10 by network usage).
 const NET_APPS_LIMIT: usize = 10;
@@ -2205,43 +2202,19 @@ impl WidgetRuntime {
         }];
         match status {
             NetMonitorStatus::Running => {
-                let window = monitor.window();
-                blocks.push(FlyoutBlock::ButtonBar(vec![
-                    (
-                        NET_APPS_NOW_ID,
-                        loc::t("NetworkAppsNow"),
-                        window == TrafficWindow::Now,
-                    ),
-                    (
-                        NET_APPS_LAST_HOUR_ID,
-                        loc::t("NetworkAppsLastHour"),
-                        window == TrafficWindow::LastHour,
-                    ),
-                ]));
                 if rows.is_empty() {
                     blocks.push(FlyoutBlock::GlyphStatRow {
                         glyph: 0xE7FC,
                         glyph_color: pal.text_secondary,
                         icon: None,
-                        label: loc::t(match window {
-                            TrafficWindow::Now => "NetworkAppsIdleNow",
-                            TrafficWindow::LastHour => "NetworkAppsIdleHour",
-                        }),
+                        label: loc::t("NetworkAppsIdleNow"),
                         detail: None,
                         value: String::new(),
                     });
                 }
                 for row in rows {
-                    let (received, sent) = match window {
-                        TrafficWindow::Now => (
-                            telemetry::format_speed(row.received.round() as u64),
-                            telemetry::format_speed(row.sent.round() as u64),
-                        ),
-                        TrafficWindow::LastHour => (
-                            telemetry::format_bytes(row.received.round() as u64),
-                            telemetry::format_bytes(row.sent.round() as u64),
-                        ),
-                    };
+                    let received = telemetry::format_speed(row.received.round() as u64);
+                    let sent = telemetry::format_speed(row.sent.round() as u64);
                     blocks.push(FlyoutBlock::GlyphStatRow {
                         glyph: 0xE7FC,
                         glyph_color: pal.accent,

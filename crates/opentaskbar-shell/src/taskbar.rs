@@ -820,10 +820,10 @@ pub(crate) fn apply_appbar_height(
 ) -> bool {
     let releases = session::releases_native_strip(desired_total_px);
     let desired = session::reconcile_desired_state(prev, releases);
-    if !appbar::set_and_verify_state(desired, "UpdateHeight/State") {
-        return false;
-    }
     if auto_hide {
+        if !appbar::set_and_verify_state(desired, "UpdateHeight/State") {
+            return false;
+        }
         // Temporarily enable Explorer's ABS_AUTOHIDE while our dock is in
         // auto-hide mode so Windows releases the ~48px bottom work-area strip
         // instead of leaving maximized windows stopped above empty wallpaper.
@@ -834,14 +834,14 @@ pub(crate) fn apply_appbar_height(
         ensure_hidden();
         return true;
     }
-    // Always re-commit the rectangle (including when the same HWND is already
-    // registered) so a changed dock height cannot leave the old strip behind.
+    // Commit our AppBar rectangle *before* toggling Explorer's auto-hide state so
+    // `rcWork` transitions directly from the native taskbar strip to the dock
+    // strip without a transient 0 px full-screen jump that leaves some maximized
+    // windows misaligned.
     if !commit_bottom_appbar(dock_hwnd, desired_total_px) {
-        if !appbar::set_and_verify_state(prev, "UpdateHeight/Rollback") {
-            log::warn(
-                "Could not verify taskbar state rollback after AppBar height update failure.",
-            );
-        }
+        return false;
+    }
+    if !appbar::set_and_verify_state(desired, "UpdateHeight/State") {
         clear_appbar_registration();
         return false;
     }

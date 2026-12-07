@@ -2234,14 +2234,6 @@ impl WidgetRuntime {
                         pins::launch("ms-settings:network".to_owned());
                         LiveOutcome::Close
                     }
-                    LiveEvent::Click(id @ (NET_APPS_NOW_ID | NET_APPS_LAST_HOUR_ID)) => {
-                        self.net_monitor.set_window(if id == NET_APPS_NOW_ID {
-                            telemetry::TrafficWindow::Now
-                        } else {
-                            telemetry::TrafficWindow::LastHour
-                        });
-                        LiveOutcome::Update(build(self, settings))
-                    }
                     LiveEvent::Click(NET_APPS_ENABLE_ID) => {
                         self.net_monitor.enable(Instant::now());
                         LiveOutcome::Update(build(self, settings))
