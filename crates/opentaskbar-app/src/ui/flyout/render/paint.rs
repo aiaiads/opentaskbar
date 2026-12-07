@@ -4,24 +4,8 @@
 #![allow(clippy::let_underscore_untyped)]
 // Legacy lint debt in this module; new code must satisfy the workspace lints.
 #![allow(clippy::map_unwrap_or)]
-use crate::dock::dcomp::draw_header_motif;
 use crate::dock::dynamic_island::SurfaceAtmosphere;
 use crate::ui::flyout::*;
-use windows::Win32::Graphics::Direct2D::ID2D1Bitmap;
-
-#[derive(Clone, Copy, PartialEq)]
-struct FinanceHeaderKey {
-    target_generation: u64,
-    width: f32,
-    dpi: f32,
-    scene: SurfaceAtmosphere,
-    dark: bool,
-}
-
-pub(super) struct FinanceHeaderBitmap {
-    key: FinanceHeaderKey,
-    bitmap: ID2D1Bitmap,
-}
 
 impl FlyoutState<'_> {
     pub(crate) fn paint(&mut self) {
@@ -56,6 +40,10 @@ impl FlyoutState<'_> {
                     | SurfaceAtmosphere::Caffeine(_)
             )
         );
+        let finance = matches!(
+            self.spec.atmosphere,
+            Some(SurfaceAtmosphere::Finance { .. })
+        );
         let true_black = surface_atmosphere
             && design::theme::ThemeManager::get_surface(design::theme::SurfaceKind::Widget)
                 .background
@@ -81,7 +69,6 @@ impl FlyoutState<'_> {
         let max_s = self.max_scroll();
         let spatial_glass = &mut self.spatial_glass;
         let icon_bitmaps = &mut self.icon_bitmaps;
-        let finance_header = &mut self.finance_header;
         let _ = self.shadow_rings;
 
         let pal = design::active_palette_with_border(is_dark, Some(border.rgb));
@@ -347,8 +334,7 @@ impl FlyoutState<'_> {
                     && content_wf >= sf(250.0)
                 {
                     let _painted = draw_header_motif(
-                        d2d.factory(),
-                        d2d.target(),
+                        d2d,
                         (right - sf(18.0), center_y),
                         sf(1.4),
                         scene,
@@ -1232,8 +1218,6 @@ impl FlyoutState<'_> {
                         let tile_hf = tile_h as f32;
                         let gap = s(8.0);
                         let tw = ((content_w - gap * (cols as i32 - 1)) / cols as i32).max(s(80.0));
-                        let rows = tiles.len().div_ceil(cols) as i32;
-                        let twf = tw as f32;
                         for (i, (lbl, val)) in tiles.iter().enumerate() {
                             let col = (i % cols) as i32;
                             let row = (i / cols) as i32;
@@ -3544,8 +3528,8 @@ fn builtin_motif_progress(spec: &FlyoutSpec) -> f32 {
 
 unsafe fn paint_atmosphere_header(
     d2d: &DcD2d,
-    (width, dpi): (f32, f32),
-    scroll_y: f32,
+    width: f32,
+    dpi: f32,
     scene: SurfaceAtmosphere,
     sky: crate::widgets::media_ambient::AmbientPalette,
     dark: bool,
@@ -3556,41 +3540,6 @@ unsafe fn paint_atmosphere_header(
     use windows_numerics::{Matrix3x2, Vector2};
     let target = d2d.target();
     let height = 150.0 * dpi;
-    if matches!(scene, SurfaceAtmosphere::Finance { .. }) {
-        if scroll_y >= height {
-            return Ok(());
-        }
-        let key = FinanceHeaderKey {
-            target_generation: d2d.target_generation(),
-            width,
-            dpi,
-            scene,
-            dark,
-        };
-        if finance_header
-            .as_ref()
-            .is_none_or(|cached| cached.key != key)
-        {
-            *finance_header = Some(FinanceHeaderBitmap {
-                key,
-                bitmap: rasterize_finance_header(d2d, key, sky, height)?,
-            });
-        }
-        if let Some(cached) = finance_header {
-            let bounds = d2d_rect(0.0, -scroll_y, width, height - scroll_y);
-            // SAFETY: the bitmap was created by a compatible target for this generation.
-            unsafe {
-                target.DrawBitmap(
-                    &cached.bitmap,
-                    Some(&bounds),
-                    1.0,
-                    D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
-                    None,
-                );
-            }
-        }
-        return Ok(());
-    }
     let bounds = d2d_rect(0.0, 0.0, width, height);
     // SAFETY: the render target stays bound for the entire paint callback. All fallible
     // layer setup completes before PushLayer and the original transform is restored.

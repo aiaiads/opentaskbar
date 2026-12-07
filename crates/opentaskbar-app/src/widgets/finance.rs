@@ -391,6 +391,7 @@ pub(crate) fn island(widget: FinanceWidget, settings: &DockSettings) -> IslandDe
                 island_action("configure", loc::t("FinanceConfigure"), false),
             ],
             has_full_flyout,
+            stats: None,
         };
     }
 
@@ -455,6 +456,7 @@ pub(crate) fn island(widget: FinanceWidget, settings: &DockSettings) -> IslandDe
             island_action("open_dashboard", loc::t("AiUsageOpenDashboard"), false),
         ],
         has_full_flyout,
+        stats: None,
     }
 }
 
