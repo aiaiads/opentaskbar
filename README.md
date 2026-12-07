@@ -81,7 +81,7 @@ Prefer not to install anything? Download `OpenTaskbar-v0.3.5-stable-win-x64.exe`
 
 You need Windows 10 (version 2004 or newer) or Windows 11. See [Installing](docs/guides/installing.md) for language transforms, silent deployment and package-manager notes.
 
-To change the language or the look, open **Settings → Appearance**. There are 14 languages; see [Languages](docs/guides/localization.md).
+To change the language or the look, open **Settings → Appearance**. There are 15 languages, including Traditional Chinese (Taiwan); see [Languages](docs/guides/localization.md).
 
 ## Privacy and license
 
@@ -185,7 +185,7 @@ The built-in catalog is generated from `crates/opentaskbar-app/src/widgets/regis
 
 | Crate | Responsibility |
 | :--- | :--- |
-| `opentaskbar-core` | Settings schema, i18n (14 catalogs), paths, logging, deterministic logic |
+| `opentaskbar-core` | Settings schema, i18n (15 catalogs), paths, logging, deterministic logic |
 | `opentaskbar-shell` | Taskbar journal, AppBar reservation, flyout repositioning, watchdog |
 | `opentaskbar-app` | DirectComposition dock and GPUI Settings UI, widget catalog, Win32 platform layer |
 

@@ -497,7 +497,7 @@ impl WidgetChipSpec {
     /// chip renderer so the panel never shows data the chip itself could not have.
     pub fn details_lines(&self) -> Vec<(String, String)> {
         // All user-visible island detail labels/values go through `loc::t`.
-        // New keys are listed in the WS-C handoff; WS-F adds them to all 14 catalogs.
+        // New keys are listed in the WS-C handoff; WS-F adds them to all locale catalogs.
         let line = |key: &str, value: String| (loc::t(key), value);
         match self {
             Self::Clock {

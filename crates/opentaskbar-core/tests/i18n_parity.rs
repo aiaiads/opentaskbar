@@ -1,4 +1,4 @@
-//! §C3 locale-contract tests: all 14 embedded catalogs must expose exactly the
+//! §C3 locale-contract tests: all 15 embedded catalogs must expose exactly the
 //! same key set, including the new feature keys consumed by the Rust port.
 //! This is the CI-visible half of the key-parity
 //! check; `cargo xtask gate locale` performs the same check over source JSON
@@ -20,7 +20,7 @@ use opentaskbar_core::i18n::{self, DEFAULT_LANGUAGE};
 
 const LANGS: &[&str] = &[
     "de-DE", "en-US", "es-ES", "fr-FR", "it-IT", "ja-JP", "ko-KR", "nl-NL", "pl-PL", "pt-BR",
-    "ru-RU", "tr-TR", "uk-UA", "zh-CN",
+    "ru-RU", "tr-TR", "uk-UA", "zh-CN", "zh-TW",
 ];
 
 const EXPECTED_KEY_COUNT: usize = 2118;
@@ -154,8 +154,8 @@ const C3_NEW_KEYS: &[&str] = &[
 ];
 
 #[test]
-fn fourteen_languages_are_supported() {
-    assert_eq!(LANGS.len(), 14);
+fn fifteen_languages_are_supported() {
+    assert_eq!(LANGS.len(), 15);
     for tag in LANGS {
         assert!(i18n::is_supported(tag), "{tag} is not supported");
         assert!(i18n::key_count(tag) > 0, "{tag} has an empty catalog");
@@ -367,6 +367,7 @@ const ENGLISH_IDENTICAL_BUDGET: &[(&str, usize)] = &[
     ("tr-TR", 57),
     ("uk-UA", 188),
     ("zh-CN", 193),
+    ("zh-TW", 73),
 ];
 
 #[test]

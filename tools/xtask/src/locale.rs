@@ -1,5 +1,5 @@
-//! Locale key-parity gate over the 14 frozen reference catalogs and the
-//! 14 embedded Rust catalogs (formerly `scripts/check-locale-parity.ps1`).
+//! Locale key-parity gate over the 15 frozen reference catalogs and the
+//! 15 embedded Rust catalogs (formerly `scripts/check-locale-parity.ps1`).
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -9,9 +9,9 @@ use serde_json::Value;
 
 use crate::repo_root;
 
-const LANGS: [&str; 14] = [
+const LANGS: [&str; 15] = [
     "de-DE", "en-US", "es-ES", "fr-FR", "it-IT", "ja-JP", "ko-KR", "nl-NL", "pl-PL", "pt-BR",
-    "ru-RU", "tr-TR", "uk-UA", "zh-CN",
+    "ru-RU", "tr-TR", "uk-UA", "zh-CN", "zh-TW",
 ];
 const EXPECTED_REFERENCE_KEYS: usize = 1046;
 const EXPECTED_RUST_KEYS: usize = 2118;
@@ -285,7 +285,7 @@ const HIGH_VISIBILITY: &[&str] = &[
 
 /// Bounded legacy debt: en-US-identical values that are still acceptable in
 /// each translated catalog (units, placeholders, format examples, product names).
-const ENGLISH_IDENTICAL_BUDGET: [(&str, usize); 13] = [
+const ENGLISH_IDENTICAL_BUDGET: [(&str, usize); 14] = [
     ("de-DE", 175),
     ("es-ES", 213),
     ("fr-FR", 234),
@@ -299,6 +299,7 @@ const ENGLISH_IDENTICAL_BUDGET: [(&str, usize); 13] = [
     ("tr-TR", 57),
     ("uk-UA", 188),
     ("zh-CN", 193),
+    ("zh-TW", 73),
 ];
 
 /// Nested catalog: category → key → value.

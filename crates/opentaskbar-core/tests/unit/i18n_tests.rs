@@ -1,12 +1,30 @@
 use super::*;
 
 #[test]
-fn all_fourteen_catalogs_are_embedded() {
-    assert_eq!(LANGUAGES.len(), 14);
+fn all_fifteen_catalogs_are_embedded() {
+    assert_eq!(LANGUAGES.len(), 15);
     for (tag, _) in LANGUAGES {
         assert!(is_supported(tag), "{tag} missing");
         assert!(!tr(tag, "Settings").is_empty(), "{tag} has no Settings key");
     }
+}
+
+#[test]
+fn taiwan_uses_a_traditional_chinese_catalog_and_windows_language_id() {
+    let _guard = LanguageGuard;
+    assert!(is_supported("zh-TW"));
+    assert_eq!(display_name("zh-TW"), "中文(台灣)");
+    assert_eq!(tr("zh-TW", "Settings"), "設定");
+    assert_ne!(tr("zh-TW", "Settings"), tr("zh-CN", "Settings"));
+    assert!(set_language("zh-tw"));
+    assert_eq!(language(), "zh-TW");
+    assert_eq!(t("Settings"), "設定");
+    assert_eq!(language_for_langid(0x0404), "zh-TW");
+    assert_eq!(language_for_langid(0x0c04), "zh-TW");
+    assert_eq!(language_for_langid(0x1404), "zh-TW");
+    assert_eq!(language_for_langid(0x0804), "zh-CN");
+    assert_eq!(language_for_langid(0x1004), "zh-CN");
+    assert_eq!(language_for_langid(0x0004), "zh-CN");
 }
 
 #[test]

@@ -338,9 +338,9 @@ pub fn load_bundled_fonts(cx: &mut App) -> gpui::Result<()> {
     cx.text_system().add_fonts(fonts)
 }
 
-pub const FLAG_LOCALES: [&str; 14] = [
+pub const FLAG_LOCALES: [&str; 15] = [
     "de-DE", "en-US", "es-ES", "fr-FR", "it-IT", "ja-JP", "ko-KR", "nl-NL", "pl-PL", "pt-BR",
-    "ru-RU", "tr-TR", "uk-UA", "zh-CN",
+    "ru-RU", "tr-TR", "uk-UA", "zh-CN", "zh-TW",
 ];
 
 /// Looks up an embedded flag by locale name (e.g. `tr-TR`). Case-insensitive.
@@ -401,6 +401,7 @@ pub static EMBEDDED_ASSETS: &[(&str, &[u8])] = embedded_assets![
     ("flags/uk-UA.png", "assets/flags/uk-UA.png"),
     ("flags/vi-VN.png", "assets/flags/vi-VN.png"),
     ("flags/zh-CN.png", "assets/flags/zh-CN.png"),
+    ("flags/zh-TW.png", "assets/flags/TW.png"),
     ("flags/TR.png", "assets/flags/TR.png"),
     ("flags/AF.png", "assets/flags/AF.png"),
     ("flags/AX.png", "assets/flags/AX.png"),
