@@ -593,7 +593,10 @@ fn place_search_keeps_only_the_selected_citys_places_when_any_match() {
         .iter()
         .map(PlaceSuggestion::label)
         .collect();
-    assert_eq!(labels, ["Kadıköy — İstanbul", "Kadıköy — Silivri, İstanbul"]);
+    assert_eq!(
+        labels,
+        ["Kadıköy — İstanbul", "Kadıköy — Silivri, İstanbul"]
+    );
     // No place matches the picked city (its name equals no admin area):
     // keep everything, ranked by seat then population.
     let labels: Vec<String> = parse_place_suggestions(body, "Nowhere")
