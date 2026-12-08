@@ -161,6 +161,7 @@ const MENU_SHUTDOWN_PC: u32 = 1017;
 const MENU_SLEEP_PC: u32 = 1018;
 const MENU_NOTIFICATION_CENTER: u32 = 1019;
 const MENU_CONTROL_CENTER: u32 = 1020;
+const MENU_SCHEDULE_SHUTDOWN_PC: u32 = 1021;
 
 const MENU_PROFILE_APPLY_BASE: u32 = 6000;
 const MENU_PROFILE_APPLY_MAX: u32 = 6199;
@@ -1000,6 +1001,7 @@ pub enum ContextAction {
     SignOut,
     RestartComputer,
     ShutDownComputer,
+    ScheduleShutdown,
     SleepComputer,
     ShowDesktop,
     RestoreTaskbar,
@@ -2057,6 +2059,7 @@ fn map_context_action(id: u32) -> ContextAction {
         MENU_SIGN_OUT => ContextAction::SignOut,
         MENU_RESTART_PC => ContextAction::RestartComputer,
         MENU_SHUTDOWN_PC => ContextAction::ShutDownComputer,
+        MENU_SCHEDULE_SHUTDOWN_PC => ContextAction::ScheduleShutdown,
         MENU_SLEEP_PC => ContextAction::SleepComputer,
         MENU_SHOW_DESKTOP => ContextAction::ShowDesktop,
         MENU_RESTORE => ContextAction::RestoreTaskbar,
@@ -2214,13 +2217,16 @@ fn build_dock_menu_entries(settings: &DockSettings, extra: Vec<MenuEntry>) -> Ve
 }
 
 /// Power-user / system menu opened only on right-clicking the Windows Start logo.
+/// `scheduled_shutdown` is the pending scheduled-shutdown label (e.g.
+/// `ShutdownAt 23:30`), shown in place of the plain schedule entry.
 pub fn show_start_context_menu(
     hwnd: usize,
     is_dark: bool,
     settings: &DockSettings,
+    scheduled_shutdown: Option<String>,
     anchor: Option<crate::ui::menu::MenuAnchor>,
 ) -> ContextAction {
-    let entries = vec![
+    let mut entries = vec![
         MenuEntry::with_shortcut(
             MENU_TASKMGR,
             MenuIcon::Activity,
@@ -2299,12 +2305,19 @@ pub fn show_start_context_menu(
             MenuIcon::Refresh,
             loc::t("RestartComputer"),
         ),
-        MenuEntry::destructive(
-            MENU_SHUTDOWN_PC,
-            MenuIcon::Power,
-            loc::t("ShutDownComputer"),
-        ),
     ];
+    if settings.quick_power_actions_enabled() {
+        entries.push(MenuEntry::item(
+            MENU_SCHEDULE_SHUTDOWN_PC,
+            MenuIcon::Power,
+            scheduled_shutdown.unwrap_or_else(|| loc::t("ScheduleShutdown")),
+        ));
+    }
+    entries.push(MenuEntry::destructive(
+        MENU_SHUTDOWN_PC,
+        MenuIcon::Power,
+        loc::t("ShutDownComputer"),
+    ));
     map_context_action(
         menu::show_popup_menu_with_anchor(
             hwnd,

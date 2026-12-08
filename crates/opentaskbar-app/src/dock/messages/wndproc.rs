@@ -1591,10 +1591,15 @@ impl DockState {
             // `handle_rbutton_up` wraps this in `with_explicit_menu_origin`
             // with the click point and the *clicked button cell* anchor from
             // `menu_anchor_for_click`, so the menu opens on the Start button.
+            let scheduled_shutdown = self
+                .widget_runtime
+                .shutdown_timer
+                .pending_label(Instant::now(), self.settings.clock_24_hour);
             let act = win32::show_start_context_menu(
                 self.hwnd,
                 self.is_dark,
                 &self.settings,
+                scheduled_shutdown,
                 self.dock_menu_anchor(),
             );
             self.reassert_taskbar_hidden_after_modal();
@@ -1896,6 +1901,11 @@ impl DockState {
             }
             ContextAction::ShutDownComputer => {
                 pins::launch_with_args("shutdown.exe".to_owned(), "/s /t 0".to_owned());
+            }
+            ContextAction::ScheduleShutdown => {
+                self.widget_runtime.shutdown_timer.open_section();
+                self.request_flyout_anchor(FlyoutKind::ControlCenter);
+                opentaskbar_shell::taskbar::open_control_center();
             }
             ContextAction::SleepComputer => {
                 if let Err(error) = std::thread::Builder::new()
