@@ -2397,7 +2397,8 @@
     "NetworkDirectionDown": "Down {0}",
     "NetworkDirectionUp": "Up {0}",
     "WeatherPlace": "District / neighbourhood",
-    "WeatherPlaceWholeCity": "Whole city"
+    "WeatherPlaceWholeCity": "Whole city",
+    "WeatherPlaceSearchPlaceholder": "Type district or neighbourhood..."
   },
   "dock": {
     "TrayPinsInFlyoutOnly": "Pinned background apps only in the menu",

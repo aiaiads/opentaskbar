@@ -2397,7 +2397,8 @@
     "NetworkDirectionDown": "Ricezione {0}",
     "NetworkDirectionUp": "Invio {0}",
     "WeatherPlace": "Distretto / quartiere",
-    "WeatherPlaceWholeCity": "Tutta la città"
+    "WeatherPlaceWholeCity": "Tutta la città",
+    "WeatherPlaceSearchPlaceholder": "Digita il nome del quartiere..."
   },
   "dock": {
     "TrayPinsInFlyoutOnly": "App in background fissate solo nel menu",

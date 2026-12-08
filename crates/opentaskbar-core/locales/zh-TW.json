@@ -2397,7 +2397,8 @@
     "NetworkDirectionDown": "下行 {0}",
     "NetworkDirectionUp": "上行 {0}",
     "WeatherPlace": "區 / 街區",
-    "WeatherPlaceWholeCity": "整個城市"
+    "WeatherPlaceWholeCity": "整個城市",
+    "WeatherPlaceSearchPlaceholder": "輸入區或街區名稱..."
   },
   "dock": {
     "TrayPinsInFlyoutOnly": "釘選的背景應用程式只會顯示在快顯選單中。",

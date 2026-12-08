@@ -2397,7 +2397,8 @@
     "NetworkDirectionDown": "Omlaag {0}",
     "NetworkDirectionUp": "Omhoog {0}",
     "WeatherPlace": "Stadsdeel / wijk",
-    "WeatherPlaceWholeCity": "Hele stad"
+    "WeatherPlaceWholeCity": "Hele stad",
+    "WeatherPlaceSearchPlaceholder": "Typ de naam van het district of de buurt..."
   },
   "dock": {
     "TrayPinsInFlyoutOnly": "Vastgemaakte achtergrond-apps alleen in het menu",

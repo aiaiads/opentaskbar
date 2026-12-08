@@ -787,6 +787,14 @@ impl SettingsView {
                     .unwrap_or(0)
             });
 
+        // The district picker searches by typing (no offline list to browse),
+        // so its placeholder says what to type instead of a generic "Search...".
+        let placeholder = if id == "weather-place" {
+            loc::t("WeatherPlaceSearchPlaceholder")
+        } else {
+            loc::t("DropdownSearchPlaceholder")
+        };
+
         searchable_dropdown(
             id,
             t,
@@ -794,7 +802,7 @@ impl SettingsView {
             self.picker_state(id),
             focus,
             options,
-            loc::t("DropdownSearchPlaceholder"),
+            placeholder,
             loc::t("DropdownNoResults"),
             SearchableDropdownHandlers {
                 on_toggle,

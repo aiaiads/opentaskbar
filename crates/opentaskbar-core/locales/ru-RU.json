@@ -2397,7 +2397,8 @@
     "NetworkDirectionDown": "Входящий {0}",
     "NetworkDirectionUp": "Исходящий {0}",
     "WeatherPlace": "Район / квартал",
-    "WeatherPlaceWholeCity": "Весь город"
+    "WeatherPlaceWholeCity": "Весь город",
+    "WeatherPlaceSearchPlaceholder": "Введите название района..."
   },
   "dock": {
     "TrayPinsInFlyoutOnly": "Закреплённые фоновые приложения только в меню",

@@ -2397,7 +2397,8 @@
     "NetworkDirectionDown": "下行 {0}",
     "NetworkDirectionUp": "上行 {0}",
     "WeatherPlace": "区 / 街区",
-    "WeatherPlaceWholeCity": "整个城市"
+    "WeatherPlaceWholeCity": "整个城市",
+    "WeatherPlaceSearchPlaceholder": "输入区或街区名称..."
   },
   "dock": {
     "TrayPinsInFlyoutOnly": "固定的后台应用仅显示在菜单中",

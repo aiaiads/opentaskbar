@@ -2397,7 +2397,8 @@
     "NetworkDirectionDown": "Ab {0}",
     "NetworkDirectionUp": "Auf {0}",
     "WeatherPlace": "Bezirk / Stadtteil",
-    "WeatherPlaceWholeCity": "Ganze Stadt"
+    "WeatherPlaceWholeCity": "Ganze Stadt",
+    "WeatherPlaceSearchPlaceholder": "Stadtteilnamen eingeben..."
   },
   "dock": {
     "TrayPinsInFlyoutOnly": "Angeheftete Hintergrund-Apps nur im Menü",

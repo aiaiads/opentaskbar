@@ -299,7 +299,7 @@
     "SettingDescMarketsPrimarySymbol": "Piyasalar araç çubuğunda sabitlenen sembol. Tüm beş sembol arasında geçmek için orta tıklayın.",
     "SettingDescKickChannels": "Canlı yayınları ve takipçileri izlemek için virgülle ayrılmış Kick kanal adları. Hesap veya giriş gerekmez.",
     "SettingDescTwitchChannels": "Canlı yayınları izlemek için virgülle ayrılmış Twitch kanal adları. Hesap veya giriş gerekmez.",
-    "SettingDescWeatherPlace": "Büyük şehirlerde daha doğru hava durumu için bir ilçe ya da semt yazın."
+    "SettingDescWeatherPlace": "Daha doğru tahmin için ilçe veya semt adı yazın."
   },
   "other": {
     "GettingStarted": "Başlarken",
@@ -2397,7 +2397,8 @@
     "NetworkDirectionDown": "İndirme {0}",
     "NetworkDirectionUp": "Yükleme {0}",
     "WeatherPlace": "İlçe / semt",
-    "WeatherPlaceWholeCity": "Tüm şehir"
+    "WeatherPlaceWholeCity": "Tüm şehir",
+    "WeatherPlaceSearchPlaceholder": "İlçe veya semt adı yazın..."
   },
   "dock": {
     "TrayPinsInFlyoutOnly": "Sabitlenmiş arka plan uygulamalarını yalnızca menüde göster",

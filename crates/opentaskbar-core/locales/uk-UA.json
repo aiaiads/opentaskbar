@@ -2397,7 +2397,8 @@
     "NetworkDirectionDown": "Завантаження {0}",
     "NetworkDirectionUp": "Вивантаження {0}",
     "WeatherPlace": "Район / квартал",
-    "WeatherPlaceWholeCity": "Усе місто"
+    "WeatherPlaceWholeCity": "Усе місто",
+    "WeatherPlaceSearchPlaceholder": "Введіть назву району..."
   },
   "dock": {
     "TrayPinsInFlyoutOnly": "Закріплені фонові програми лише в меню",

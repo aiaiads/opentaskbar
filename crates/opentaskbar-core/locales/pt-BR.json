@@ -2397,7 +2397,8 @@
     "NetworkDirectionDown": "Baixar {0}",
     "NetworkDirectionUp": "Enviar {0}",
     "WeatherPlace": "Distrito / bairro",
-    "WeatherPlaceWholeCity": "Cidade inteira"
+    "WeatherPlaceWholeCity": "Cidade inteira",
+    "WeatherPlaceSearchPlaceholder": "Digite o nome do bairro..."
   },
   "dock": {
     "TrayPinsInFlyoutOnly": "Apps em segundo plano fixados somente no menu",

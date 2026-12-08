@@ -2397,7 +2397,8 @@
     "NetworkDirectionDown": "Pobieranie {0}",
     "NetworkDirectionUp": "Wysyłanie {0}",
     "WeatherPlace": "Dzielnica / osiedle",
-    "WeatherPlaceWholeCity": "Całe miasto"
+    "WeatherPlaceWholeCity": "Całe miasto",
+    "WeatherPlaceSearchPlaceholder": "Wpisz nazwę dzielnicy lub okolicy..."
   },
   "dock": {
     "TrayPinsInFlyoutOnly": "Przypięte aplikacje w tle tylko w menu",

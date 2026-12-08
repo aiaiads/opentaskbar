@@ -2397,7 +2397,8 @@
     "NetworkDirectionDown": "下り {0}",
     "NetworkDirectionUp": "上り {0}",
     "WeatherPlace": "地区 / 地域",
-    "WeatherPlaceWholeCity": "都市全体"
+    "WeatherPlaceWholeCity": "都市全体",
+    "WeatherPlaceSearchPlaceholder": "区や地区の名前を入力..."
   },
   "dock": {
     "TrayPinsInFlyoutOnly": "ピン留めしたバックグラウンド アプリをメニューにのみ表示",

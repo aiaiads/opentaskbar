@@ -2397,7 +2397,8 @@
     "NetworkDirectionDown": "다운로드 {0}",
     "NetworkDirectionUp": "업로드 {0}",
     "WeatherPlace": "구 / 동네",
-    "WeatherPlaceWholeCity": "도시 전체"
+    "WeatherPlaceWholeCity": "도시 전체",
+    "WeatherPlaceSearchPlaceholder": "구 또는 동네 이름을 입력하세요..."
   },
   "dock": {
     "TrayPinsInFlyoutOnly": "고정한 백그라운드 앱을 메뉴에만 표시",
