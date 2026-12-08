@@ -346,6 +346,19 @@ pub fn run() {
                 return;
             }
             opentaskbar_core::external_command::CliAction::Command(Ok(cmd)) => {
+                // `opentaskbar://` deep links honour the shared enablement
+                // setting in every channel, identically to the portable
+                // build. `--command` CLI invocations (typed by the user in
+                // a terminal or script) are intentional local actions and
+                // are not gated by it.
+                if crate::platform::uri_protocol::is_uri_argument(&args)
+                    && !crate::platform::uri_protocol::uri_enabled_from_settings()
+                {
+                    opentaskbar_core::log::info(
+                        "Ignoring opentaskbar:// deep link: URI protocol is disabled in Settings.",
+                    );
+                    return;
+                }
                 if platform::command_bridge::send_command_to_running_dock(&cmd) {
                     return;
                 }

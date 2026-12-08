@@ -85,6 +85,28 @@ pub const fn scheme_name() -> &'static str {
     URI_SCHEME
 }
 
+/// Whether any process argument is an `opentaskbar://` deep link (as opposed
+/// to a `--command` CLI invocation). Case-insensitive on the scheme prefix,
+/// matching `parse_cli_action`.
+#[must_use]
+pub fn is_uri_argument(args: &[String]) -> bool {
+    args.iter().any(|arg| {
+        arg.get(..URI_SCHEME.len() + 3)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("opentaskbar://"))
+    })
+}
+
+/// Reads the shared `UriProtocolEnabled` preference (default on) straight
+/// from `settings.json` without starting the settings layer. Used by the
+/// thin binary entry point before any UI exists. Identical in every channel.
+#[must_use]
+pub fn uri_enabled_from_settings() -> bool {
+    let path = opentaskbar_core::paths::settings_path();
+    opentaskbar_core::settings::try_load_from(&path)
+        .map(|settings| settings.uri_protocol_enabled())
+        .unwrap_or(true)
+}
+
 #[cfg(not(feature = "store"))]
 mod imp {
     use std::path::PathBuf;

@@ -1,0 +1,18 @@
+Country flag icons in this directory
+====================================
+
+PROVENANCE: UNKNOWN (open compliance item).
+
+These 265 PNG files (ISO 3166-1 alpha-2 codes, e.g. AD.png, AE.png) were
+added in commit 9ccf2a9e (2026-11-29, "feat: bundle flags for all ISO
+countries and use embedded assets") without any source or license record.
+They are rendered at a uniform 40 px width with per-flag aspect ratios.
+
+Until a verified source is established, do NOT claim a license for these
+files. The intended remediation (maintainer decision, not yet executed):
+regenerate the set from lipis/flag-icons (MIT License,
+https://github.com/lipis/flag-icons) at identical dimensions and replace
+this notice with that project's MIT text plus version/commit.
+
+No flag *feature* is removed by this notice; only the licensing claim is
+withheld pending verification.

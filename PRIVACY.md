@@ -22,11 +22,11 @@ OpenTaskbar stores its settings, pinned apps, widget data, themes, and logs in `
 Each feature sends only what it needs for that feature, directly to the service you chose. That service's own privacy policy applies to what it receives.
 
 - **Weather and prayer times:** the city and country you picked, plus your app language. Your exact location is only requested if you tap "Detect location."
-- **Markets, stocks, finance, and analytics widgets:** the symbols, tickers, or API keys you configure, sent to providers such as Binance, Kraken, MarketData, Stripe, or Plausible. Off until you enable and configure them.
-- **Lyrics:** the currently playing track title and artist, sent to LRCLIB.
-- **Social and developer widgets (YouTube, Twitch, Kick, GitHub, Linear, and similar):** the channel names or usernames you enter, and your API key if you add one, sent to that service.
+- **Markets, stocks, finance, and analytics widgets:** the symbols, tickers, or API keys you configure, sent to providers such as Binance, Kraken (`api.kraken.com`), MarketData (`api.marketdata.app`), Stripe, or Plausible. Off until you enable and configure them.
+- **Lyrics:** the currently playing track title and artist, sent to LRCLIB (`lrclib.net`).
+- **Social and developer widgets (YouTube, Twitch, Kick, GitHub, Linear, and similar):** the channel names or usernames you enter, and your API key if you add one, sent to that service. Twitch lookups go to `gql.twitch.tv`.
 - **AI usage widgets:** only if you connect an account. Sign-in happens in your own browser or terminal — we never see the credentials you type there.
-- **Email (Outlook):** only after you connect an account. Mail details are read from Microsoft to show in the widget, and disconnecting removes the stored sign-in.
+- **Email (Outlook):** only after you connect an account. Mail details are read from Microsoft (`graph.microsoft.com`) to show in the widget, and disconnecting removes the stored sign-in.
 - **Calendar:** only the feed link you give us, sent to that feed's host.
 - **Updates:** non-Store builds check GitHub Releases for a new version. Store builds update through the Microsoft Store instead.
 - **Custom widgets:** a custom widget you approve runs its own program, which handles its own connections. We recommend only using custom widgets from sources you trust.

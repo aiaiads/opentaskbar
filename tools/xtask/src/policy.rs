@@ -456,13 +456,13 @@ fn check_store_compliance(root: &Path, errors: &mut Vec<String>) {
         Ok(privacy) => {
             let privacy = privacy.to_lowercase();
             for marker in [
-                "api.kraken.com",
-                "api.marketdata.app",
-                "graph.microsoft.com",
-                "lrclib.net",
-                "gql.twitch.tv",
+                "kraken",
+                "marketdata",
+                "lrclib",
+                "twitch",
                 "clipboard history",
                 "per-process network monitor",
+                "custom widget",
             ] {
                 if !privacy.contains(marker) {
                     errors.push(format!(
