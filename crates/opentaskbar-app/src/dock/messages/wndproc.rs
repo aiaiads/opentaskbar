@@ -332,7 +332,15 @@ unsafe extern "system" fn dock_wnd_proc(
             let mx = pt.x as f32 / state.dpi;
             let my = pt.y as f32 / state.dpi;
             let right_capture = RBUTTON_CAPTURE_OWNER.with(|owner| owner.get() == hwnd as usize);
-            let over_dock = state.hit_test_dips(mx, my);
+            // While a screen-capture overlay owns the foreground, the dock
+            // must not claim the hit test: returning HTTRANSPARENT here keeps
+            // the selection drag (and hover/magnification) out of the dock
+            // even before the WS_EX_TRANSPARENT style transition lands.
+            // A button gesture already captured by the dock keeps its hit.
+            let capture_active = !right_capture
+                && CAPTURED_BUTTONS.with(|buttons| buttons.get() == 0)
+                && crate::platform::win32::is_screen_capture_overlay_active(&state.monitor);
+            let over_dock = !capture_active && state.hit_test_dips(mx, my);
             if !over_dock && state.pointer_over_content {
                 // An HTTRANSPARENT point gets no WM_MOUSEMOVE or reliable leave, so this
                 // is the only notice that the pointer left the dock for the headroom.

@@ -102,8 +102,23 @@ pub unsafe fn draw_chip_card(
         radiusY: (radius - inset).max(0.0),
     };
 
+    // An explicit Solid/TrueBlack widget surface wins over the shell chrome:
+    // Glass/FrostedPill must not silently ignore it (white mode + Solid +
+    // full opacity still rendered a nearly invisible 6% white wash while
+    // the Quick Settings flyout, drawn through the surface materials, was
+    // correctly opaque). The Solid branch below handles it. The same goes
+    // for Bare (Dynamic Island) chips: frameless at rest by default, but an
+    // explicit Solid widget surface still draws its card — otherwise the
+    // Quick Settings chip (which paints its own segments) is the only
+    // island widget with a visible background.
+    let solid_surface = matches!(
+        style.surface.background,
+        opentaskbar_core::settings::SurfaceBackground::Solid
+            | opentaskbar_core::settings::SurfaceBackground::TrueBlack
+    );
+
     // Dynamic Island: frameless chip, only a soft rounded hover/press pill.
-    if style.chrome == ChipChrome::Bare {
+    if style.chrome == ChipChrome::Bare && !solid_surface {
         let alpha = match interaction {
             WidgetInteraction::Idle => return Ok(()),
             WidgetInteraction::Hovered(_) => 0.08,
@@ -116,17 +131,6 @@ pub unsafe fn draw_chip_card(
         }
         return Ok(());
     }
-
-    // An explicit Solid/TrueBlack widget surface wins over the shell chrome:
-    // Glass/FrostedPill must not silently ignore it (white mode + Solid +
-    // full opacity still rendered a nearly invisible 6% white wash while
-    // the Quick Settings flyout, drawn through the surface materials, was
-    // correctly opaque). The Solid branch below handles it.
-    let solid_surface = matches!(
-        style.surface.background,
-        opentaskbar_core::settings::SurfaceBackground::Solid
-            | opentaskbar_core::settings::SurfaceBackground::TrueBlack
-    );
 
     if style.chrome == ChipChrome::FrostedPill && !solid_surface {
         let ((r, g, b, a), (rr, rg, rb, ra)) = frosted_pill_colors(is_dark, interaction);

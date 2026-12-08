@@ -1152,7 +1152,13 @@ impl DcompEngine {
                 return Ok(());
             }
 
-            if has_sky_chrome && chrome != ChipChrome::Bare {
+            // Bare (island) chips join in only for an explicit Solid/TrueBlack
+            // widget surface; otherwise they stay frameless by design.
+            let solid_widget_surface = matches!(
+                card_style.surface.background,
+                SurfaceBackground::Solid | SurfaceBackground::TrueBlack
+            );
+            if has_sky_chrome && (chrome != ChipChrome::Bare || solid_widget_surface) {
                 draw_card(border_rgb)?;
                 let radius = match chrome {
                     ChipChrome::FrostedPill => height_dips.min(width_dips) * 0.5,
