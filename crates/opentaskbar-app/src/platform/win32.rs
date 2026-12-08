@@ -1901,18 +1901,16 @@ pub fn capture_overlay_present(monitor: &MonitorInfo) -> bool {
             }
             let mut cls = [0u16; 64];
             let len = GetClassNameW(hwnd, cls.as_mut_ptr(), cls.len() as i32);
-            if len > 0 {
-                let name = String::from_utf16_lossy(&cls[..len as usize]);
-                if matches!(
-                    name.as_str(),
-                    "Progman"
-                        | "WorkerW"
-                        | "Shell_TrayWnd"
-                        | "Shell_SecondaryTrayWnd"
-                        | "Windows.UI.Core.CoreWindow"
-                ) {
-                    return 1;
-                }
+            let class_name = if len > 0 {
+                String::from_utf16_lossy(&cls[..len as usize])
+            } else {
+                String::new()
+            };
+            if matches!(
+                class_name.as_str(),
+                "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+            ) {
+                return 1;
             }
             let mut rc: RECT = std::mem::zeroed();
             let hr = DwmGetWindowAttribute(
@@ -1941,7 +1939,15 @@ pub fn capture_overlay_present(monitor: &MonitorInfo) -> bool {
             }
             let style = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32;
             let monitor_info = scan_monitor(scan);
-            let is_overlay = is_topmost_fullscreen_overlay(style, ex_style, cloaked, rect, &monitor_info)
+            // The Win11 snip surface is a topmost CoreWindow covering the
+            // monitor (often with a caption style, so the borderless-overlay
+            // predicate misses it); a topmost monitor-covering CoreWindow
+            // that is not our own fullscreen-hidden dock is a capture
+            // surface here. Ordinary fullscreen apps already hide the dock
+            // through fullscreen suppression, so accepting it is harmless.
+            let is_core_window_surface = class_name == "Windows.UI.Core.CoreWindow";
+            let is_overlay = is_core_window_surface
+                || is_topmost_fullscreen_overlay(style, ex_style, cloaked, rect, &monitor_info)
                 || process_image_path(pid).is_some_and(|path| {
                     is_screen_capture_exe(&path)
                         || is_capture_app_overlay(&path, ex_style, cloaked, rect, &monitor_info)
