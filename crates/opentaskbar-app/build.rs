@@ -140,8 +140,14 @@ fn main() {
              \x20 VALUE \"Translation\", 0x409, 1200\n\
              \x20END\n\
              END\n",
-            icon = resources.join("OpenTaskBar.ico").to_string_lossy(),
-            manifest = resources.join("opentaskbar.exe.manifest").to_string_lossy(),
+            icon = resources
+                .join("OpenTaskBar.ico")
+                .to_string_lossy()
+                .replace('\\', "/"),
+            manifest = resources
+                .join("opentaskbar.exe.manifest")
+                .to_string_lossy()
+                .replace('\\', "/"),
         );
         let rc_path = out_dir.join("opentaskbar.rc");
         std::fs::write(&rc_path, rc).expect("write generated resource script");
