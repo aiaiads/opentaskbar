@@ -117,7 +117,18 @@ pub unsafe fn draw_chip_card(
         return Ok(());
     }
 
-    if style.chrome == ChipChrome::FrostedPill {
+    // An explicit Solid/TrueBlack widget surface wins over the shell chrome:
+    // Glass/FrostedPill must not silently ignore it (white mode + Solid +
+    // full opacity still rendered a nearly invisible 6% white wash while
+    // the Quick Settings flyout, drawn through the surface materials, was
+    // correctly opaque). The Solid branch below handles it.
+    let solid_surface = matches!(
+        style.surface.background,
+        opentaskbar_core::settings::SurfaceBackground::Solid
+            | opentaskbar_core::settings::SurfaceBackground::TrueBlack
+    );
+
+    if style.chrome == ChipChrome::FrostedPill && !solid_surface {
         let ((r, g, b, a), (rr, rg, rb, ra)) = frosted_pill_colors(is_dark, interaction);
         let radius = width_dips.min(height_dips) * 0.5;
         // SAFETY: the caller supplies the live D2D context for the chip surface.
@@ -135,7 +146,7 @@ pub unsafe fn draw_chip_card(
         return Ok(());
     }
 
-    if style.chrome == ChipChrome::Glass {
+    if style.chrome == ChipChrome::Glass && !solid_surface {
         let alpha = if matches!(interaction, WidgetInteraction::Pressed(_)) {
             0.10
         } else {

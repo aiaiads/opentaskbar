@@ -1172,10 +1172,11 @@ impl DcompEngine {
                     } else {
                         // Glass and frosted shell chrome can be translucent even when the
                         // widget requests a solid surface. Keep its ink readable on wallpaper.
+                        // A fully opaque Solid widget surface (any chrome) draws its own
+                        // card fill via draw_chip_card, so no glass tint goes over it.
                         match card_style.surface.background {
                             SurfaceBackground::Solid
-                                if chrome == ChipChrome::Card
-                                    && card_style.surface.opacity >= 1.0 =>
+                                if card_style.surface.opacity >= 1.0 =>
                             {
                                 None
                             }
