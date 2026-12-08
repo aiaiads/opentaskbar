@@ -1,3 +1,4 @@
+use crate::ui::components::badge_primary;
 use crate::ui::settings::*;
 
 impl SettingsView {
