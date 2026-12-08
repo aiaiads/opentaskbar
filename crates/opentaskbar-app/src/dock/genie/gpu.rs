@@ -421,7 +421,7 @@ impl Overlay {
                     Scaling: DXGI_SCALING_STRETCH,
                     SwapEffect: DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
                     AlphaMode: DXGI_ALPHA_MODE_PREMULTIPLIED,
-                    Flags: DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING,
+                    Flags: DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING.0,
                     ..Default::default()
                 },
                 None,
