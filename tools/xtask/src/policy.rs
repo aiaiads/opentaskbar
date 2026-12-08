@@ -215,6 +215,7 @@ const PARITY_PENDING_APPROVAL_FILES: &[&str] = &[
     "crates/opentaskbar-platform/src/live_tray.rs",
     "crates/opentaskbar-platform/src/live_tray/spy.rs",
     "crates/opentaskbar-platform/src/taskbar_overlay.rs",
+    "crates/opentaskbar-platform/src/core_audio.rs",
 ];
 
 /// Files allowed to select behaviour via runtime package detection

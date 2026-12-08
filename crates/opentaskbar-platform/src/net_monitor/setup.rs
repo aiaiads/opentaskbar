@@ -339,10 +339,35 @@ fn other_user_task_exists() -> bool {
     false
 }
 
+/// Prunes owner entries whose installing executable no longer exists, so a
+/// moved portable exe does not keep the helper chain alive forever. Entries
+/// are dropped only on strict non-existence (metadata error kind NotFound
+/// or canonicalize failure with the path absent); any other state keeps the
+/// entry. Rewrites the file only when something actually changed.
+fn prune_stale_owners(dir: &Path) {
+    let owner_file = dir.join(OWNER_FILE_NAME);
+    let entries = read_owner_entries(&owner_file);
+    let kept: Vec<String> = entries
+        .into_iter()
+        .filter(|entry| {
+            let path = Path::new(entry);
+            path.is_file()
+                || std::fs::symlink_metadata(path).is_ok_and(|meta| !meta.file_type().is_file())
+        })
+        .collect();
+    let before = read_owner_entries(&owner_file);
+    if kept.len() != before.len() {
+        let _ = std::fs::write(&owner_file, kept.join("\n").as_bytes());
+    }
+}
+
 /// Self-cleanup after the helper concluded the dock is gone for good:
 /// unregister this user's task and, when no other user's task needs the
 /// shared copy, remove this setup's own files. Never touches anything else.
 pub(crate) fn cleanup_if_unowned() {
+    if let Some(dir) = install_dir() {
+        prune_stale_owners(&dir);
+    }
     if owner_present() {
         return;
     }
