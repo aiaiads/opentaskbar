@@ -718,6 +718,7 @@ impl SettingsView {
                     this.open_dropdown = Some(toggle_id.clone());
                     match toggle_id.as_str() {
                         "weather-city" => this.ensure_weather_cities_loaded(cx),
+                        "weather-place" => this.ensure_weather_district_list(cx),
                         "prayer-city" => this.ensure_prayer_cities_loaded(cx),
                         _ => {}
                     }

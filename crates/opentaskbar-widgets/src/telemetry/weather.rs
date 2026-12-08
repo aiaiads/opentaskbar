@@ -459,6 +459,220 @@ pub fn search_places(
         .unwrap_or_default()
 }
 
+/// One XML attribute value from a single tag's text, e.g. `ref="123"`.
+fn xml_attribute<'a>(tag: &'a str, attribute: &str) -> Option<&'a str> {
+    let needle = format!("{attribute}=\"");
+    let start = tag.find(&needle)? + needle.len();
+    let rest = &tag[start..];
+    let end = rest.find('"')?;
+    Some(&rest[..end])
+}
+
+/// Refs of a relation's `subarea` members (its direct administrative
+/// subdivisions), falling back to every relation member when none are tagged
+/// `subarea`, de-duplicated in first-seen order. Pure parser for OSM API
+/// relation payloads.
+#[must_use]
+pub fn parse_subarea_relation_refs(xml: &str) -> Vec<i64> {
+    let mut subareas: Vec<i64> = Vec::new();
+    let mut relations: Vec<i64> = Vec::new();
+    let mut rest = xml;
+    while let Some(start) = rest.find("<member ") {
+        let tag_and_rest = &rest[start..];
+        let Some(end) = tag_and_rest.find('>') else {
+            break;
+        };
+        let tag = &tag_and_rest[..end];
+        if xml_attribute(tag, "type") == Some("relation")
+            && let Some(reference) = xml_attribute(tag, "ref").and_then(|value| value.parse().ok())
+        {
+            relations.push(reference);
+            if xml_attribute(tag, "role") == Some("subarea") {
+                subareas.push(reference);
+            }
+        }
+        rest = &tag_and_rest[end..];
+    }
+    let chosen = if subareas.is_empty() {
+        relations
+    } else {
+        subareas
+    };
+    let mut refs: Vec<i64> = Vec::new();
+    for reference in chosen {
+        if !refs.contains(&reference) {
+            refs.push(reference);
+        }
+    }
+    refs
+}
+
+/// The city boundary relation id from a Nominatim boundary search payload:
+/// the relation named like the city, else the first relation found.
+#[must_use]
+pub fn parse_city_relation_id(body: &str, city: &str) -> Option<i64> {
+    let root = serde_json::from_str::<serde_json::Value>(body).ok()?;
+    let entries = root.as_array()?;
+    let folded_city = opentaskbar_core::text::fold_search_text(city.trim());
+    let mut first_relation: Option<i64> = None;
+    for entry in entries {
+        if entry.get("osm_type").and_then(|value| value.as_str()) != Some("relation") {
+            continue;
+        }
+        let Some(id) = entry
+            .get("osm_id")
+            .and_then(|value| value.as_i64().or_else(|| value.as_str()?.parse().ok()))
+        else {
+            continue;
+        };
+        if first_relation.is_none() {
+            first_relation = Some(id);
+        }
+        let name = entry
+            .get("name")
+            .and_then(|value| value.as_str())
+            .unwrap_or_default();
+        if !folded_city.is_empty() && opentaskbar_core::text::fold_search_text(name) == folded_city
+        {
+            return Some(id);
+        }
+    }
+    first_relation
+}
+
+/// Districts from a Nominatim lookup payload (one entry per subarea
+/// relation), de-duplicated and sorted by folded name, labelled with the
+/// city they belong to.
+#[must_use]
+pub fn parse_nominatim_districts(body: &str, city: &str) -> Vec<PlaceSuggestion> {
+    let Ok(root) = serde_json::from_str::<serde_json::Value>(body) else {
+        return Vec::new();
+    };
+    let Some(entries) = root.as_array() else {
+        return Vec::new();
+    };
+    let text = |entry: &serde_json::Value, key: &str| {
+        entry
+            .get(key)
+            .and_then(|value| value.as_str())
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+    };
+    let coordinate = |entry: &serde_json::Value, key: &str| -> Option<f64> {
+        match entry.get(key) {
+            Some(serde_json::Value::Number(number)) => number.as_f64(),
+            Some(serde_json::Value::String(text)) => text.trim().parse().ok(),
+            _ => None,
+        }
+    };
+    let mut places: Vec<PlaceSuggestion> = Vec::new();
+    for entry in entries {
+        // Boundary lookups carry type=administrative; skip any other feature
+        // type when present, but keep entries that carry no type at all.
+        if let Some(kind) = entry.get("type").and_then(|value| value.as_str())
+            && kind != "administrative"
+        {
+            continue;
+        }
+        let name = text(entry, "name").or_else(|| {
+            entry
+                .get("display_name")
+                .and_then(|value| value.as_str())
+                .map(|display| display.split(',').next().unwrap_or(display).trim())
+                .filter(|value| !value.is_empty())
+        });
+        let (Some(name), Some(latitude), Some(longitude)) =
+            (name, coordinate(entry, "lat"), coordinate(entry, "lon"))
+        else {
+            continue;
+        };
+        if !latitude.is_finite()
+            || !longitude.is_finite()
+            || !(-90.0..=90.0).contains(&latitude)
+            || !(-180.0..=180.0).contains(&longitude)
+        {
+            continue;
+        }
+        let folded = opentaskbar_core::text::fold_search_text(name);
+        if places
+            .iter()
+            .any(|place| opentaskbar_core::text::fold_search_text(&place.name) == folded)
+        {
+            continue;
+        }
+        places.push(PlaceSuggestion {
+            name: name.to_owned(),
+            area: city.trim().to_owned(),
+            latitude,
+            longitude,
+        });
+    }
+    places.sort_by_cached_key(|place| opentaskbar_core::text::fold_search_text(&place.name));
+    places
+}
+
+/// Every direct subdivision (district) of `city` with its centre coordinates,
+/// fetched without typing anything: Nominatim finds the city boundary
+/// relation, the OSM API lists its subarea members, and Nominatim resolves
+/// each member's name and centre. Blocking; call off the UI thread. Returns
+/// an empty list when any step fails (the typed search still works then).
+#[must_use]
+pub fn fetch_city_districts(city: &str, country_code: Option<&str>) -> Vec<PlaceSuggestion> {
+    let city = city.trim();
+    if city.is_empty() {
+        return Vec::new();
+    }
+    let mut search_path = format!(
+        "/search?q={}&class=boundary&type=administrative&format=jsonv2&limit=5",
+        urlencode_query(city)
+    );
+    if let Some(code) = country_code.filter(|code| code.len() == 2) {
+        search_path.push_str(&format!("&countrycodes={}", code.to_ascii_lowercase()));
+    }
+    let Some(relation_id) = winhttp_get("nominatim.openstreetmap.org", &search_path, &[])
+        .filter(|(status, _)| *status == 200)
+        .and_then(|(_, body)| parse_city_relation_id(&body, city))
+    else {
+        return Vec::new();
+    };
+    let Some((_, osm_xml)) = winhttp_get(
+        "api.openstreetmap.org",
+        &format!("/api/0.6/relation/{relation_id}"),
+        &[],
+    )
+    .filter(|(status, _)| *status == 200) else {
+        return Vec::new();
+    };
+    let mut refs = parse_subarea_relation_refs(&osm_xml);
+    refs.truncate(200);
+    let mut places: Vec<PlaceSuggestion> = Vec::new();
+    for chunk in refs.chunks(50) {
+        let ids = chunk
+            .iter()
+            .map(|reference| format!("R{reference}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        let path = format!("/lookup?osm_ids={ids}&format=jsonv2");
+        if let Some((200, body)) = winhttp_get("nominatim.openstreetmap.org", &path, &[]) {
+            places.extend(parse_nominatim_districts(&body, city));
+        }
+    }
+    // Chunks can repeat a place; keep the first of each folded name.
+    let mut seen: Vec<String> = Vec::new();
+    places.retain(|place| {
+        let folded = opentaskbar_core::text::fold_search_text(&place.name);
+        if seen.contains(&folded) {
+            false
+        } else {
+            seen.push(folded);
+            true
+        }
+    });
+    places.sort_by_cached_key(|place| opentaskbar_core::text::fold_search_text(&place.name));
+    places.truncate(200);
+    places
+}
+
 /// Cache key of a weather request: the city label, plus the coordinates of a
 /// precise place so picking another district of the same city refetches.
 #[must_use]

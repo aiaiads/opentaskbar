@@ -602,6 +602,45 @@ fn place_search_puts_the_selected_citys_district_ahead_of_bigger_villages() {
 }
 
 #[test]
+fn city_district_parsers_read_subareas_and_lookup_payloads() {
+    let xml = r#"<osm><relation id="223474" visible="true">
+        <member type="way" ref="11" role="outer"/>
+        <member type="relation" ref="963209" role="subarea"/>
+        <member type="relation" ref="7786498" role="subarea"/>
+        <member type="relation" ref="963209" role="subarea"/>
+        <member type="node" ref="1882099475" role="label"/>
+    </relation></osm>"#;
+    assert_eq!(parse_subarea_relation_refs(xml), vec![963209, 7786498]);
+    assert_eq!(parse_subarea_relation_refs("not xml"), Vec::<i64>::new());
+
+    let search_body = r#"[
+        {"osm_type":"node","osm_id":1882099475,"name":"İstanbul"},
+        {"osm_type":"relation","osm_id":1,"name":"Ankara"},
+        {"osm_type":"relation","osm_id":223474,"name":"İstanbul"}
+    ]"#;
+    assert_eq!(
+        parse_city_relation_id(search_body, "Istanbul"),
+        Some(223474)
+    );
+    assert_eq!(parse_city_relation_id(search_body, "İzmir"), Some(1));
+    assert_eq!(parse_city_relation_id("not json", "İstanbul"), None);
+
+    let lookup_body = r#"[
+        {"name":"Kadıköy","lat":"40.9912955","lon":"29.0245631","type":"administrative"},
+        {"name":"Kadıköy","lat":"40.9912955","lon":"29.0245631","type":"administrative"},
+        {"name":"Beşiktaş","lat":41.0428465,"lon":29.0075283},
+        {"name":"Nowhere","lat":"bad","lon":"0","type":"administrative"},
+        {"name":"CityCentre","lat":"41.0","lon":"29.0","type":"city"}
+    ]"#;
+    let labels: Vec<String> = parse_nominatim_districts(lookup_body, "İstanbul")
+        .iter()
+        .map(PlaceSuggestion::label)
+        .collect();
+    assert_eq!(labels, ["Beşiktaş — İstanbul", "Kadıköy — İstanbul"]);
+    assert_eq!(parse_nominatim_districts("not json", "İstanbul"), []);
+}
+
+#[test]
 fn a_weather_place_changes_the_request_key_of_its_city() {
     let place = opentaskbar_core::settings::WeatherPlace {
         name: "Kadıköy".to_owned(),

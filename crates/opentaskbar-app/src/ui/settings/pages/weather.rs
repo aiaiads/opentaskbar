@@ -113,9 +113,10 @@ impl SettingsView {
             format!("{city}, {}", self.weather_country)
         };
         if next != self.settings.weather_city {
-            // A district belongs to the city it was picked in.
+            // A district belongs to the city it was picked in; show the new
+            // city's fetched districts when it already has a cached list.
             self.settings.weather_place = None;
-            self.weather_place_results.clear();
+            self.weather_place_results = self.cached_weather_districts();
         }
         self.settings.weather_city = next;
         self.auto_save(cx);
@@ -128,7 +129,9 @@ impl SettingsView {
         let generation = self.weather_place_search_generation;
         let query = self.place_picker.query.trim().to_owned();
         if query.chars().count() < 2 {
-            self.weather_place_results.clear();
+            // Back to an empty query: show the fetched district list again
+            // instead of dropping to just "Whole city".
+            self.weather_place_results = self.cached_weather_districts();
             return;
         }
         let country_code = country_city::country_code_for(&self.weather_country);
@@ -169,6 +172,87 @@ impl SettingsView {
                     view.weather_place_results = results;
                     cx.notify();
                 }
+            });
+        })
+        .detach();
+    }
+
+    /// Cache key of a district list: ISO country code plus the picked city.
+    fn weather_district_key(country_code: Option<&str>, city: &str) -> String {
+        format!(
+            "{}|{}",
+            country_code.unwrap_or_default().to_ascii_lowercase(),
+            city.trim().to_lowercase()
+        )
+    }
+
+    /// Key of the district list for the currently picked country/city.
+    fn current_weather_district_key(&self) -> Option<String> {
+        let city = self.weather_cities.get(self.weather_city_index)?.trim();
+        if city.is_empty() {
+            return None;
+        }
+        Some(Self::weather_district_key(
+            country_city::country_code_for(&self.weather_country).as_deref(),
+            city,
+        ))
+    }
+
+    /// The fetched districts for the currently picked city, if cached.
+    fn cached_weather_districts(&self) -> Vec<crate::widgets::telemetry::PlaceSuggestion> {
+        let Some(key) = self.current_weather_district_key() else {
+            return Vec::new();
+        };
+        self.weather_district_cache
+            .as_ref()
+            .filter(|(cached_key, _)| cached_key == &key)
+            .map(|(_, districts)| districts.clone())
+            .unwrap_or_default()
+    }
+
+    /// Fetches the picked city's districts in the background so the district
+    /// picker already has options before anything is typed. A typed search
+    /// still replaces the list while the user is searching.
+    pub(crate) fn ensure_weather_district_list(&mut self, cx: &mut Context<Self>) {
+        let Some(city) = self.weather_cities.get(self.weather_city_index).cloned() else {
+            return;
+        };
+        if city.trim().is_empty() {
+            return;
+        }
+        let country_code = country_city::country_code_for(&self.weather_country);
+        let key = Self::weather_district_key(country_code.as_deref(), &city);
+        if self
+            .weather_district_cache
+            .as_ref()
+            .is_some_and(|(cached_key, _)| cached_key == &key)
+        {
+            self.weather_place_results = self.cached_weather_districts();
+            return;
+        }
+        if self.weather_district_fetch_key.as_deref() == Some(key.as_str()) {
+            return;
+        }
+        self.weather_district_generation = self.weather_district_generation.wrapping_add(1);
+        let generation = self.weather_district_generation;
+        self.weather_district_fetch_key = Some(key.clone());
+        cx.spawn(async move |this, cx| {
+            let districts = cx
+                .background_executor()
+                .spawn(async move {
+                    crate::widgets::telemetry::fetch_city_districts(&city, country_code.as_deref())
+                })
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                if view.weather_district_generation != generation {
+                    return;
+                }
+                view.weather_district_fetch_key = None;
+                view.weather_district_cache = Some((key, districts.clone()));
+                if view.place_picker.query.trim().chars().count() < 2 {
+                    view.weather_place_results = districts;
+                }
+                cx.notify();
             });
         })
         .detach();

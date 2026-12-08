@@ -1180,6 +1180,15 @@ pub struct SettingsView {
     pub(crate) weather_place_results: Vec<crate::widgets::telemetry::PlaceSuggestion>,
     /// Bumped on every keystroke so only the newest place search lands.
     pub(crate) weather_place_search_generation: u64,
+    /// District list fetched for the picked city, shown before anything is
+    /// typed, keyed by `country-code|city` so a city change never shows the
+    /// previous city's districts.
+    pub(crate) weather_district_cache:
+        Option<(String, Vec<crate::widgets::telemetry::PlaceSuggestion>)>,
+    /// Bumped when a district fetch starts so stale replies never land.
+    pub(crate) weather_district_generation: u64,
+    /// Key of the district fetch currently in flight, if any.
+    pub(crate) weather_district_fetch_key: Option<String>,
     pub(crate) weather_location_detection: WeatherLocationDetection,
     pub(crate) weather_location_generation: u64,
     pub weather_reload_generation: u64,
