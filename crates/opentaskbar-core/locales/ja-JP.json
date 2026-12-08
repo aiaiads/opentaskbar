@@ -523,6 +523,8 @@
     "QuickWiFiPasswordFor": "{0} の Wi-Fi パスワード",
     "QuickWiFiPasswordHint": "フィールドをクリックしてパスワードを入力し、Enter を押してください。",
     "QuickWiFiConnectFailed": "接続できませんでした。パスワードを確認して再試行してください。",
+    "QuickWiFiConnect": "接続",
+    "QuickWiFiSsidLabel": "ネットワーク名 (SSID)",
     "QuickWifiOff": "Wi-Fi はオフです。ネットワークを表示するにはオンにしてください。",
     "QuickWifiLocationRequired": "位置情報の許可が必要です。",
     "QuickOpenLocationSettings": "位置情報の設定を開く",

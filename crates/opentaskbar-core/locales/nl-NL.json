@@ -523,6 +523,8 @@
     "QuickWiFiPasswordFor": "Wi-Fi-wachtwoord voor {0}",
     "QuickWiFiPasswordHint": "Klik op het veld, typ het wachtwoord en druk op Enter.",
     "QuickWiFiConnectFailed": "Verbinden mislukt. Controleer het wachtwoord en probeer het opnieuw.",
+    "QuickWiFiConnect": "Verbinden",
+    "QuickWiFiSsidLabel": "Netwerknaam (SSID)",
     "QuickWifiOff": "Wi-Fi staat uit. Zet het aan om netwerken te zien.",
     "QuickWifiLocationRequired": "Locatietoegang vereist.",
     "QuickOpenLocationSettings": "Locatie-instellingen openen",

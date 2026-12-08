@@ -523,6 +523,8 @@
     "QuickWiFiPasswordFor": "Hasło Wi-Fi dla {0}",
     "QuickWiFiPasswordHint": "Kliknij pole, wpisz hasło i naciśnij Enter.",
     "QuickWiFiConnectFailed": "Nie udało się połączyć. Sprawdź hasło i spróbuj ponownie.",
+    "QuickWiFiConnect": "Połącz",
+    "QuickWiFiSsidLabel": "Nazwa sieci (SSID)",
     "QuickWifiOff": "Wi-Fi jest wyłączone. Włącz je, aby zobaczyć sieci.",
     "QuickWifiLocationRequired": "Wymagany dostęp do lokalizacji.",
     "QuickOpenLocationSettings": "Otwórz ustawienia lokalizacji",

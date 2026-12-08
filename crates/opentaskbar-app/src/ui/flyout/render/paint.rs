@@ -2997,7 +2997,7 @@ impl FlyoutState<'_> {
                             muted_fg,
                             false,
                         );
-                        let box_top = yf + sf(18.0);
+                        let box_top = yf + if label.is_empty() { sf(2.0) } else { sf(18.0) };
                         let box_h = sf(32.0);
                         let editing = editing_state.as_ref().is_some_and(|(eid, _)| eid == id);
                         let hovered = hovered_id == Some(*id) || focused_id == Some(*id);

@@ -523,6 +523,8 @@
     "QuickWiFiPasswordFor": "{0} 的 Wi-Fi 密碼",
     "QuickWiFiPasswordHint": "按一下欄位，輸入密碼，然後按 Enter。",
     "QuickWiFiConnectFailed": "無法連線。請檢查密碼後重試。",
+    "QuickWiFiConnect": "連線",
+    "QuickWiFiSsidLabel": "網路名稱 (SSID)",
     "QuickWifiOff": "Wi-Fi 已關閉。開啟後即可查看網路。",
     "QuickWifiLocationRequired": "需要位置訪問權限。",
     "QuickOpenLocationSettings": "打開位置設定",

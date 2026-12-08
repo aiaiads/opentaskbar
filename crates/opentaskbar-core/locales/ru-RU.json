@@ -523,6 +523,8 @@
     "QuickWiFiPasswordFor": "Пароль Wi-Fi для {0}",
     "QuickWiFiPasswordHint": "Нажмите на поле, введите пароль и нажмите Enter.",
     "QuickWiFiConnectFailed": "Не удалось подключиться. Проверьте пароль и попробуйте снова.",
+    "QuickWiFiConnect": "Подключить",
+    "QuickWiFiSsidLabel": "Имя сети (SSID)",
     "QuickWifiOff": "Wi-Fi выключен. Включите его, чтобы увидеть сети.",
     "QuickWifiLocationRequired": "Требуется доступ к геолокации.",
     "QuickOpenLocationSettings": "Открыть настройки геолокации",

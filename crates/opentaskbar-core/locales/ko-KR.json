@@ -523,6 +523,8 @@
     "QuickWiFiPasswordFor": "{0}의 Wi-Fi 비밀번호",
     "QuickWiFiPasswordHint": "필드를 클릭하고 비밀번호를 입력한 뒤 Enter를 누르세요.",
     "QuickWiFiConnectFailed": "연결하지 못했습니다. 비밀번호를 확인하고 다시 시도하세요.",
+    "QuickWiFiConnect": "연결",
+    "QuickWiFiSsidLabel": "네트워크 이름 (SSID)",
     "QuickWifiOff": "Wi-Fi가 꺼져 있습니다. 네트워크를 보려면 켜세요.",
     "QuickWifiLocationRequired": "위치 권한이 필요합니다.",
     "QuickOpenLocationSettings": "위치 설정 열기",

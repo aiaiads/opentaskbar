@@ -302,6 +302,55 @@ pub fn connect_wifi_with_password(ssid: &str, password: Option<&str>) -> bool {
     false
 }
 
+/// Joins a broadcast-hidden network by its real SSID + password, using the
+/// first empty-SSID scan entry as the connection target.
+#[must_use]
+pub fn connect_wifi_hidden(ssid: &str, password: &str) -> bool {
+    if ssid.is_empty() || password.is_empty() || !com_ready() {
+        return false;
+    }
+    let ssid_h = windows::core::HSTRING::from(ssid);
+    let empty = windows::core::HSTRING::from("");
+    let password_h = windows::core::HSTRING::from(password);
+    let Ok(credential) = PasswordCredential::CreatePasswordCredential(&ssid_h, &empty, &password_h)
+    else {
+        return false;
+    };
+    let Ok(adapters) = wifi_adapters() else {
+        return false;
+    };
+    for adapter in &adapters {
+        for _cycle in 0..2 {
+            if let Ok(scan) = adapter.ScanAsync() {
+                let _ = wait_action(scan, WIFI_TIMEOUT);
+            }
+            let networks = wait_for_available_networks(adapter);
+            for network in networks {
+                let is_hidden = network
+                    .Ssid()
+                    .is_ok_and(|value| value.to_string().trim().is_empty());
+                if is_hidden {
+                    let Ok(operation) = adapter.ConnectWithPasswordCredentialAndSsidAsync(
+                        &network,
+                        WiFiReconnectionKind::Automatic,
+                        &credential,
+                        &ssid_h,
+                    ) else {
+                        return false;
+                    };
+                    let Some(result) = wait_operation(operation, WIFI_TIMEOUT) else {
+                        return false;
+                    };
+                    return result
+                        .ConnectionStatus()
+                        .is_ok_and(|status| status == WiFiConnectionStatus::Success);
+                }
+            }
+        }
+    }
+    false
+}
+
 /// Enumerates paired Bluetooth devices (classic and LE) without connecting.
 ///
 /// Uses SetupAPI over the Bluetooth device class instead of WinRT
