@@ -1474,14 +1474,14 @@ impl SettingsView {
                         }))
                 };
                 let speed_rows = vcol(2.0)
-                    .child(speed_line("\u{E74B}", down_col, &down))
-                    .child(speed_line("\u{E74A}", up_col, &up));
+                    .child(speed_line("\u{E74A}", up_col, &up))
+                    .child(speed_line("\u{E74B}", down_col, &down));
                 if compact {
                     chip(hrow(8.0).child(speed_rows))
                 } else {
                     let stacked_charts = vcol(2.5)
-                        .child(chart_lane(down_history, down_col))
-                        .child(chart_lane(up_history, up_col));
+                        .child(chart_lane(up_history, up_col))
+                        .child(chart_lane(down_history, down_col));
                     chip(
                         hrow(8.0)
                             .child(stacked_charts)

@@ -2173,7 +2173,7 @@ impl DcompEngine {
                     compact,
                 } => {
                     draw_card(border_rgb)?;
-                    // Vibrant emerald green for Download (top lane) and pink for Upload (bottom lane).
+                    // Vibrant emerald green for Download (bottom lane) and pink for Upload (top lane).
                     let down_col: (u8, u8, u8) = (0x22, 0xc5, 0x5e);
                     let up_col: (u8, u8, u8) = (0xec, 0x48, 0x99);
                     let rx = if !*compact {
@@ -2278,8 +2278,8 @@ impl DcompEngine {
                             Ok(())
                         };
 
-                        draw_lane(down_history, top_pad, down_col)?;
-                        draw_lane(up_history, top_pad + lh + lane_gap, up_col)?;
+                        draw_lane(up_history, top_pad, up_col)?;
+                        draw_lane(down_history, top_pad + lh + lane_gap, down_col)?;
                         draw_vdiv(sx + sw + 5.5, (height_dips - 12.0).max(16.0));
                         sx + sw + 11.5
                     } else {
@@ -2295,8 +2295,8 @@ impl DcompEngine {
                         .fold(0.0_f32, f32::max);
                     let unit_x = (width_dips - 7.0 - unit_w).max(rx + 36.0);
                     for (glyph, col, text, y_top, y_bot, num_top, num_bot) in [
-                        ("\u{E74B}", down_col, down.as_str(), (mid - 14.0).max(2.0), mid, (mid - 15.0).max(2.0), mid + 1.0),
-                        ("\u{E74A}", up_col, up.as_str(), mid, (mid + 14.0).min(height_dips - 2.0), mid - 1.0, (mid + 15.0).min(height_dips - 2.0)),
+                        ("\u{E74A}", up_col, up.as_str(), (mid - 14.0).max(2.0), mid, (mid - 15.0).max(2.0), mid + 1.0),
+                        ("\u{E74B}", down_col, down.as_str(), mid, (mid + 14.0).min(height_dips - 2.0), mid - 1.0, (mid + 15.0).min(height_dips - 2.0)),
                     ] {
                         let (num, unit) = text.rsplit_once(' ').unwrap_or((text, ""));
                         draw_glyph(glyph, rect(rx, y_top, rx + 11.0, y_bot), 9.5, col, 0.98)?;
