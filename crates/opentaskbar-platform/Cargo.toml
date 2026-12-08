@@ -32,6 +32,7 @@ windows = { workspace = true, features = [
   "Devices_Geolocation",
   "Devices_WiFi",
   "Foundation",
+  "Management",
   "Management_Deployment",
   "Media_Control",
   "Networking_Connectivity",
