@@ -579,7 +579,7 @@ fn place_search_lists_each_place_with_the_areas_it_belongs_to() {
 }
 
 #[test]
-fn place_search_puts_the_selected_citys_district_ahead_of_bigger_villages() {
+fn place_search_keeps_only_the_selected_citys_places_when_any_match() {
     // Open-Meteo's own order for "Kadıköy": villages first, İstanbul's district 26th.
     let body = r#"{"results":[
         {"name":"Kadıköy","latitude":40.62,"longitude":29.22,"feature_code":"PPL","admin1":"Yalova","admin2":"Yalova","population":2741},
@@ -587,7 +587,16 @@ fn place_search_puts_the_selected_citys_district_ahead_of_bigger_villages() {
         {"name":"Kadıköy Burnu","latitude":40.99,"longitude":29.02,"feature_code":"CAPE","admin1":"İstanbul","admin2":"Kadıköy"},
         {"name":"Kadıköy","latitude":40.98,"longitude":29.08,"feature_code":"PPL","admin1":"İstanbul","admin2":"Kadıköy"}
     ]}"#;
+    // İstanbul is picked above the district picker, so the bigger same-named
+    // village in Yalova is dropped instead of merely ranked lower.
     let labels: Vec<String> = parse_place_suggestions(body, "Istanbul")
+        .iter()
+        .map(PlaceSuggestion::label)
+        .collect();
+    assert_eq!(labels, ["Kadıköy — İstanbul", "Kadıköy — Silivri, İstanbul"]);
+    // No place matches the picked city (its name equals no admin area):
+    // keep everything, ranked by seat then population.
+    let labels: Vec<String> = parse_place_suggestions(body, "Nowhere")
         .iter()
         .map(PlaceSuggestion::label)
         .collect();
@@ -595,8 +604,8 @@ fn place_search_puts_the_selected_citys_district_ahead_of_bigger_villages() {
         labels,
         [
             "Kadıköy — İstanbul",
-            "Kadıköy — Silivri, İstanbul",
-            "Kadıköy — Yalova"
+            "Kadıköy — Yalova",
+            "Kadıköy — Silivri, İstanbul"
         ]
     );
 }

@@ -369,9 +369,12 @@ type PlaceRank = (bool, bool, std::cmp::Reverse<u64>);
 
 /// Populated places from an Open-Meteo search payload, each with the larger
 /// areas it belongs to (`Moda` → `Kadıköy, İstanbul`) so equal names stay
-/// apart. Places in `city` come first, district seats (a place named like its
-/// district) before villages, then by population; the best
-/// [`PLACE_SEARCH_LIMIT`] are kept.
+/// apart. When the payload has places inside `city`, places outside it are
+/// dropped (a district of another province is never a useful pick here);
+/// when nothing matches the city — its name may not equal any admin area,
+/// e.g. Los Angeles vs. California — every place is kept. Within the kept
+/// set, district seats (a place named like its district) come before
+/// villages, then by population; the best [`PLACE_SEARCH_LIMIT`] are kept.
 #[must_use]
 pub fn parse_place_suggestions(body: &str, city: &str) -> Vec<PlaceSuggestion> {
     let Ok(root) = serde_json::from_str::<serde_json::Value>(body) else {
@@ -411,11 +414,18 @@ pub fn parse_place_suggestions(body: &str, city: &str) -> Vec<PlaceSuggestion> {
                 }
             }
             let folded = |key: &str| text(key).map(opentaskbar_core::text::fold_search_text);
+            // Exact admin match, or the city followed by a suffix word
+            // (`Los Angeles County` for the city `Los Angeles`).
             let in_city = !city.is_empty()
                 && [folded("admin1"), folded("admin2")]
                     .into_iter()
                     .flatten()
-                    .any(|area| area == city);
+                    .any(|area| {
+                        area == city
+                            || area
+                                .strip_prefix(&city)
+                                .is_some_and(|rest| rest.starts_with(' '))
+                    });
             let seat = text("admin2").is_some_and(|area| area.eq_ignore_ascii_case(name));
             let population = entry
                 .get("population")
@@ -433,6 +443,13 @@ pub fn parse_place_suggestions(body: &str, city: &str) -> Vec<PlaceSuggestion> {
             ))
         })
         .collect();
+    // The user's city is already picked above the district picker, so a
+    // same-named district of another province is never what they mean: when
+    // the payload has any in-city place, drop the rest instead of merely
+    // ranking them lower.
+    if ranked.iter().any(|(rank, _)| !rank.0) {
+        ranked.retain(|(rank, _)| !rank.0);
+    }
     ranked.sort_by_key(|(rank, _)| *rank);
     ranked
         .into_iter()
