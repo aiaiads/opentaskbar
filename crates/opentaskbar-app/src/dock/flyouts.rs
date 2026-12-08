@@ -1456,20 +1456,25 @@ impl DockState {
                 .get(index)
                 .map_or(0.0, |sv| icon_size * (sv.scale - 1.0).max(0.0));
             Some((Cow::Owned(text), cx, (pill_top - lift).min(pill_top) - 8.0))
-        } else if let Some(wid) = self.hovered_widget {
-            let cx = content
-                .iter()
-                .find_map(|cell| {
-                    let layout::ContentItem::Widget(index) = cell.item else {
-                        return None;
-                    };
-                    let widget = &self.widget_visuals[index];
-                    (widget.id == wid).then(|| {
-                        let (main_start, main_end) = axis.main_span(cell.rect);
-                        (main_start + widget.slide_x + main_end + widget.slide_x) * 0.5
-                    })
+        } else if let Some(wid) = self.hovered_widget
+            && let Some((span_start, span_end)) = content.iter().find_map(|cell| {
+                let layout::ContentItem::Widget(index) = cell.item else {
+                    return None;
+                };
+                let widget = &self.widget_visuals[index];
+                (widget.id == wid).then(|| {
+                    let (main_start, main_end) = axis.main_span(cell.rect);
+                    (main_start + widget.slide_x, main_end + widget.slide_x)
                 })
-                .unwrap_or(pill_left + pill_w - 60.0);
+            })
+            // A fast sweep can leave the hovered chip behind the pointer (chips that
+            // resize or slide under a still cursor are not hit-tested again): never
+            // show one chip's label while the pointer is over another.
+            && self
+                .cursor_main_dips(axis)
+                .is_none_or(|main| main >= span_start - 1.0 && main <= span_end + 1.0)
+        {
+            let cx = (span_start + span_end) * 0.5;
             let settings = &self.settings;
             let label = self
                 .widget_runtime
@@ -1499,8 +1504,8 @@ impl DockState {
                 .tooltip_cache
                 .as_ref()
                 .is_none_or(|c| c.text != text.as_ref());
-            if needs_redraw
-                && let Ok((surf, w_dips, h_dips)) = self.dcomp.create_tooltip_surface(
+            if needs_redraw {
+                match self.dcomp.create_tooltip_surface(
                     text.as_ref(),
                     dpi,
                     self.is_dark,
@@ -1510,14 +1515,26 @@ impl DockState {
                         .and_then(design::parse_hex_rgb)
                         .unwrap_or(design::palette(self.is_dark).border_rgb),
                     self.settings.menu_border_thickness.clamp(0.0, 8.0) as f32,
-                )
-            {
-                self.tooltip_node.set_content(Some(&surf));
-                self.tooltip_cache = Some(TooltipCache {
-                    text: text.into_owned(),
-                    width_dips: w_dips,
-                    height_dips: h_dips,
-                });
+                ) {
+                    Ok((surf, w_dips, h_dips)) => {
+                        self.tooltip_node.set_content(Some(&surf));
+                        self.tooltip_cache = Some(TooltipCache {
+                            text: text.into_owned(),
+                            width_dips: w_dips,
+                            height_dips: h_dips,
+                        });
+                    }
+                    Err(error) => {
+                        // Never move the previous label over the newly hovered item:
+                        // it would describe a different widget.
+                        opentaskbar_core::log::warn(format!(
+                            "Dock tooltip surface could not be drawn: {error}"
+                        ));
+                        self.tooltip_cache = None;
+                        self.tooltip_node.set_content(None);
+                        self.tooltip_node.hide();
+                    }
+                }
             }
             if let Some(ref tc) = self.tooltip_cache {
                 let tx = (center_x - tc.width_dips * 0.5)
@@ -1772,6 +1789,18 @@ impl DockState {
             menu::invoke_native_app_command(target_hwnd, original);
         }
         true
+    }
+
+    /// The pointer's main-axis position in dock client DIPs, read live from the OS.
+    fn cursor_main_dips(&self, axis: layout::DockAxis) -> Option<f32> {
+        let mut pt = POINT { x: 0, y: 0 };
+        // SAFETY: plain Win32 calls on the dock's own window handle.
+        unsafe {
+            if GetCursorPos(&mut pt) == 0 || ScreenToClient(self.hwnd as HWND, &mut pt) == 0 {
+                return None;
+            }
+        }
+        Some(axis.main_coordinate(pt.x as f32 / self.dpi, pt.y as f32 / self.dpi))
     }
 
     pub(crate) fn hide_tooltip_for_flyout(&mut self) {
