@@ -989,10 +989,7 @@ pub fn build_slots_for(
                 // Stickiness: keep the established representative window while
                 // it still exists so the slot icon never flips to a secondary
                 // window's icon.
-                let rep_hwnd = if list
-                    .iter()
-                    .any(|w| Some(w.hwnd as isize) == old.rep_hwnd)
-                {
+                let rep_hwnd = if list.iter().any(|w| Some(w.hwnd as isize) == old.rep_hwnd) {
                     old.rep_hwnd
                 } else {
                     rep_hwnd
@@ -1121,10 +1118,7 @@ pub fn build_slots_for(
                 };
                 // Stickiness: keep the established representative window while
                 // it still exists in this group.
-                let rep_hwnd = if list
-                    .iter()
-                    .any(|w| Some(w.hwnd as isize) == old.rep_hwnd)
-                {
+                let rep_hwnd = if list.iter().any(|w| Some(w.hwnd as isize) == old.rep_hwnd) {
                     old.rep_hwnd
                 } else {
                     rep_hwnd
