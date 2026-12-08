@@ -102,15 +102,13 @@ pub unsafe fn draw_chip_card(
         radiusY: (radius - inset).max(0.0),
     };
 
-    // An explicit Solid/TrueBlack widget surface wins over the shell chrome:
-    // Glass/FrostedPill must not silently ignore it (white mode + Solid +
-    // full opacity still rendered a nearly invisible 6% white wash while
-    // the Quick Settings flyout, drawn through the surface materials, was
-    // correctly opaque). The Solid branch below handles it. The same goes
-    // for Bare (Dynamic Island) chips: frameless at rest by default, but an
-    // explicit Solid widget surface still draws its card — otherwise the
-    // Quick Settings chip (which paints its own segments) is the only
-    // island widget with a visible background.
+    // An explicit Solid/TrueBlack widget surface wins over the Glass and
+    // FrostedPill shell chrome: those branches must not silently ignore it
+    // (white mode + Solid + full opacity still rendered a nearly invisible
+    // 6% white wash while the Quick Settings flyout, drawn through the
+    // surface materials, was correctly opaque). The Solid branch below
+    // handles it. `Bare` (Dynamic Island) is exempt on purpose — island
+    // widgets keep their own per-widget designs and backgrounds.
     let solid_surface = matches!(
         style.surface.background,
         opentaskbar_core::settings::SurfaceBackground::Solid
@@ -118,7 +116,9 @@ pub unsafe fn draw_chip_card(
     );
 
     // Dynamic Island: frameless chip, only a soft rounded hover/press pill.
-    if style.chrome == ChipChrome::Bare && !solid_surface {
+    // Island widgets keep their own per-widget designs/backgrounds, so the
+    // dock widget surface (Solid included) never draws a card here.
+    if style.chrome == ChipChrome::Bare {
         let alpha = match interaction {
             WidgetInteraction::Idle => return Ok(()),
             WidgetInteraction::Hovered(_) => 0.08,
