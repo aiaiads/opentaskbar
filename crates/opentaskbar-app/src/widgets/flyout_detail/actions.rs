@@ -73,6 +73,8 @@ struct QuickNetworkSnapshot {
     message: Option<String>,
     update: Option<flyout::LiveUpdateHandle>,
     scanned: bool,
+    /// SSID awaiting a password entry in the picker (secured-network click).
+    wifi_password_target: Option<String>,
     refreshed: Option<Instant>,
     bluetooth_refreshed: Option<Instant>,
     /// Radio state when the cached list was produced; a toggle invalidates it.
@@ -240,6 +242,7 @@ fn start_quick_network_scan(update: flyout::LiveUpdateHandle, wifi_on: bool, blu
 
 fn start_quick_wifi_connect(
     ssid: String,
+    password: Option<String>,
     update: flyout::LiveUpdateHandle,
     wifi_on: bool,
     bluetooth_on: bool,
@@ -254,7 +257,8 @@ fn start_quick_wifi_connect(
     std::thread::Builder::new()
         .name("opentaskbar-quick-wifi".to_owned())
         .spawn(move || {
-            let connected = quick_network::connect_wifi(&ssid);
+            let had_password = password.is_some();
+            let connected = quick_network::connect_wifi_with_password(&ssid, password.as_deref());
             let update = if connected {
                 let scan = quick_network::scan_wifi();
                 let mut state = quick_network_snapshot()
@@ -269,13 +273,20 @@ fn start_quick_wifi_connect(
                 state.update.take()
             } else {
                 // Keep the cached list: opening the Windows network flyout must not
-                // erase the row the user just clicked.
-                pins::launch("ms-availablenetworks:".to_owned());
+                // erase the row the user just clicked. A failed password attempt
+                // stays in our picker so the user can retry the network.
+                if !had_password {
+                    pins::launch("ms-availablenetworks:".to_owned());
+                }
                 let mut state = quick_network_snapshot()
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
                 state.loading = false;
-                state.message = Some(loc::t("QuickChangeFailed"));
+                state.message = Some(loc::t(if had_password {
+                    "QuickWiFiConnectFailed"
+                } else {
+                    "QuickChangeFailed"
+                }));
                 state.update.take()
             };
             if let Some(update) = update {
@@ -292,6 +303,7 @@ impl WidgetRuntime {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let wifi_focus = focus == NetworkPickerFocus::Wifi;
+        let password_target = state.wifi_password_target.clone();
         let mut blocks = Vec::new();
         let mut location_button = false;
         if wifi_focus {
@@ -312,11 +324,29 @@ impl WidgetRuntime {
                 for (index, network) in state.wifi.iter().enumerate() {
                     blocks.push(FlyoutBlock::WifiNetworkRow {
                         id: 100 + index as u32,
-                        ssid: network.ssid.clone(),
+                        ssid: if network.hidden {
+                            loc::t("QuickHiddenNetwork")
+                        } else {
+                            network.ssid.clone()
+                        },
                         signal_bars: network.signal_bars,
                         secured: network.secured,
                         connected: network.connected,
                     });
+                    // The password field expands inline under the clicked
+                    // network card; the list stays in place.
+                    if password_target.as_deref() == Some(network.ssid.as_str()) {
+                        blocks.push(FlyoutBlock::TextInput {
+                            id: 400,
+                            label: loc::t_fmt("QuickWiFiPasswordFor", &[network.ssid.as_str()]),
+                            value: String::new(),
+                            numeric: false,
+                            password: true,
+                            min: 0.0,
+                            max: 0.0,
+                        });
+                        blocks.push(FlyoutBlock::Note(loc::t("QuickWiFiPasswordHint")));
+                    }
                 }
             }
         } else if state.bluetooth_loading {
@@ -337,7 +367,9 @@ impl WidgetRuntime {
             blocks.push(FlyoutBlock::Note(message.clone()));
         }
         drop(state);
-        let buttons = if location_button {
+        let buttons = if password_target.is_some() && wifi_focus {
+            vec![(304, loc::t("Cancel"), false)]
+        } else if location_button {
             // One full-width action: the location page is the actual blocker, and
             // two half-width buttons truncate even short localizations.
             vec![(301, loc::t("QuickOpenLocationSettings"), true)]
@@ -3261,6 +3293,10 @@ impl WidgetRuntime {
                 show_live!(id, init, |ev| match ev {
                     LiveEvent::Click(1) => {
                         self.toggle_radio("wifi");
+                        quick_network_snapshot()
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .wifi_password_target = None;
                         LiveOutcome::Update(self.build_quick_network_spec(is_dark, focus))
                     }
                     LiveEvent::Click(2) => {
@@ -3278,16 +3314,25 @@ impl WidgetRuntime {
                             Some(network) if network.connected => {
                                 LiveOutcome::Update(self.build_quick_network_spec(is_dark, focus))
                             }
-                            Some(network) if network.secured => {
-                                // Windows owns the credential prompt for secured networks.
-                                // Never attempt a credential-less connect that can drop the
-                                // network from the list.
+                            Some(network) if network.hidden => {
+                                // Hidden networks cannot be joined by SSID from here;
+                                // Windows setup owns the manual-entry flow.
                                 pins::launch("ms-availablenetworks:".to_owned());
                                 LiveOutcome::Close
+                            }
+                            Some(network) if network.secured => {
+                                // Ask for the password in this picker, then connect
+                                // with ConnectWithPasswordCredentialAsync.
+                                quick_network_snapshot()
+                                    .lock()
+                                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                                    .wifi_password_target = Some(network.ssid);
+                                LiveOutcome::Update(self.build_quick_network_spec(is_dark, focus))
                             }
                             Some(network) => {
                                 start_quick_wifi_connect(
                                     network.ssid,
+                                    None,
                                     connect_update.clone(),
                                     self.wifi_on,
                                     self.bluetooth_on,
@@ -3314,6 +3359,32 @@ impl WidgetRuntime {
                     LiveEvent::Click(302) => {
                         pins::launch("ms-settings:bluetooth".to_owned());
                         LiveOutcome::Close
+                    }
+                    LiveEvent::Click(304) => {
+                        quick_network_snapshot()
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .wifi_password_target = None;
+                        LiveOutcome::Update(self.build_quick_network_spec(is_dark, focus))
+                    }
+                    LiveEvent::TextCommit { id: 400, text } => {
+                        let target = quick_network_snapshot()
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .wifi_password_target
+                            .take();
+                        if let Some(ssid) = target
+                            && !text.is_empty()
+                        {
+                            start_quick_wifi_connect(
+                                ssid,
+                                Some(text),
+                                connect_update.clone(),
+                                self.wifi_on,
+                                self.bluetooth_on,
+                            );
+                        }
+                        LiveOutcome::Update(self.build_quick_network_spec(is_dark, focus))
                     }
                     LiveEvent::Update => {
                         LiveOutcome::Update(self.build_quick_network_spec(is_dark, focus))

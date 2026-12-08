@@ -11,6 +11,7 @@ use windows::Devices::WiFi::{
     WiFiAccessStatus, WiFiAdapter, WiFiAvailableNetwork, WiFiConnectionStatus, WiFiReconnectionKind,
 };
 use windows::Networking::Connectivity::{NetworkAuthenticationType, NetworkInformation};
+use windows::Security::Credentials::PasswordCredential;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::core::RuntimeType;
 use windows_future::{AsyncStatus, IAsyncAction, IAsyncOperation};
@@ -25,6 +26,10 @@ pub struct WifiNetwork {
     pub signal_bars: u8,
     pub secured: bool,
     pub connected: bool,
+    /// True for a broadcast-hidden network (empty SSID). The picker shows it
+    /// as a localized "hidden network" row instead of dropping it, matching
+    /// what `netsh wlan show networks` reports.
+    pub hidden: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -142,7 +147,9 @@ fn wait_for_available_networks(adapter: &WiFiAdapter) -> Vec<WiFiAvailableNetwor
     }
 }
 
-/// Scans every available Wi-Fi network once. Hidden/empty SSIDs are ignored.
+/// Scans every available Wi-Fi network once. Hidden networks (empty SSID)
+/// are kept as `hidden` rows, keyed by BSSID so distinct hidden APs do not
+/// collapse into one entry.
 #[must_use]
 pub fn scan_wifi() -> WifiScan {
     if !com_ready() {
@@ -178,7 +185,20 @@ pub fn scan_wifi() -> WifiScan {
                     continue;
                 };
                 let ssid = ssid.to_string();
-                if ssid.trim().is_empty() || !seen.insert(ssid.clone()) {
+                let hidden = ssid.trim().is_empty();
+                // Distinct hidden APs share the empty SSID; key them by BSSID
+                // so each visible radio still gets its own row.
+                let dedupe_key = if hidden {
+                    match network.Bssid() {
+                        Ok(bssid) if !bssid.to_string().trim().is_empty() => {
+                            format!("bssid:{}", bssid.to_string())
+                        }
+                        _ => continue,
+                    }
+                } else {
+                    format!("ssid:{ssid}")
+                };
+                if !seen.insert(dedupe_key) {
                     continue;
                 }
                 let signal_bars = network.SignalBars().unwrap_or(0).min(5);
@@ -186,14 +206,16 @@ pub fn scan_wifi() -> WifiScan {
                     .SecuritySettings()
                     .and_then(|settings| settings.NetworkAuthenticationType())
                     != Ok(NetworkAuthenticationType::Open80211);
-                let connected = connected_ssid
-                    .as_deref()
-                    .is_some_and(|current| current == ssid);
+                let connected = !hidden
+                    && connected_ssid
+                        .as_deref()
+                        .is_some_and(|current| current == ssid);
                 rows.push(WifiNetwork {
                     ssid,
                     signal_bars,
                     secured,
                     connected,
+                    hidden,
                 });
             }
             if rows.len() == before {
@@ -204,6 +226,7 @@ pub fn scan_wifi() -> WifiScan {
     rows.sort_by(|a, b| {
         b.signal_bars
             .cmp(&a.signal_bars)
+            .then_with(|| a.hidden.cmp(&b.hidden))
             .then_with(|| a.ssid.to_lowercase().cmp(&b.ssid.to_lowercase()))
     });
     WifiScan {
@@ -218,13 +241,31 @@ pub fn wifi_networks() -> Vec<WifiNetwork> {
     scan_wifi().networks
 }
 
-/// Attempts to join one visible network. Secured networks have no credential here and
-/// normally fail; callers fall back to Windows Wi-Fi settings.
+/// Attempts to join one visible open network (no credential).
 #[must_use]
 pub fn connect_wifi(ssid: &str) -> bool {
+    connect_wifi_with_password(ssid, None)
+}
+
+/// Attempts to join one visible network, supplying `password` through
+/// `ConnectWithPasswordCredentialAsync` for secured networks.
+#[must_use]
+pub fn connect_wifi_with_password(ssid: &str, password: Option<&str>) -> bool {
     if !com_ready() {
         return false;
     }
+    let credential = match password {
+        Some(password) if !password.is_empty() => {
+            let ssid_h = windows::core::HSTRING::from(ssid);
+            let empty = windows::core::HSTRING::from("");
+            let password_h = windows::core::HSTRING::from(password);
+            match PasswordCredential::CreatePasswordCredential(&ssid_h, &empty, &password_h) {
+                Ok(credential) => Some(credential),
+                Err(_) => return false,
+            }
+        }
+        _ => None,
+    };
     let Ok(adapters) = wifi_adapters() else {
         return false;
     };
@@ -237,9 +278,15 @@ pub fn connect_wifi(ssid: &str) -> bool {
             let networks = wait_for_available_networks(adapter);
             for network in networks {
                 if network.Ssid().is_ok_and(|value| value == ssid) {
-                    let Ok(operation) =
-                        adapter.ConnectAsync(&network, WiFiReconnectionKind::Automatic)
-                    else {
+                    let operation = match &credential {
+                        Some(credential) => adapter.ConnectWithPasswordCredentialAsync(
+                            &network,
+                            WiFiReconnectionKind::Automatic,
+                            credential,
+                        ),
+                        None => adapter.ConnectAsync(&network, WiFiReconnectionKind::Automatic),
+                    };
+                    let Ok(operation) = operation else {
                         return false;
                     };
                     let Some(result) = wait_operation(operation, WIFI_TIMEOUT) else {
