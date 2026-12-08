@@ -791,7 +791,7 @@ impl DockState {
         // cached per foreground window, so this stays cheap on the tick.
         if base == NativeDockVisibility::Interactive
             && !interaction_locked
-            && crate::platform::win32::is_screen_capture_overlay_active(&self.monitor)
+            && crate::platform::win32::capture_overlay_present(&self.monitor)
         {
             return NativeDockVisibility::Passthrough;
         }

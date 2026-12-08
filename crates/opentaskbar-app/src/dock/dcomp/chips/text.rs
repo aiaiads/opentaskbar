@@ -210,6 +210,7 @@ pub unsafe fn draw_chip_card(
             } else {
                 border_rgb
             };
+            let user_border_drawn = border.is_some() && border_width_dips > 0.0;
             if let Some(rgb) = border
                 && border_width_dips > 0.0
             {
@@ -226,6 +227,20 @@ pub unsafe fn draw_chip_card(
                     border_width_dips,
                     None,
                 );
+            }
+            if !user_border_drawn {
+                // No user border: keep the stock hairline rim so the card
+                // edge still reads. A Solid white card on the near-white
+                // light pill (#FAFAFA) otherwise vanishes entirely, while
+                // chips that paint their own segments (Quick Settings)
+                // stay visible.
+                let rim_rgb = design::active_palette(is_dark).border_rgb;
+                let rim_alpha = if is_dark { 0.35 } else { 0.55 } * alpha;
+                let rim = dc.CreateSolidColorBrush(
+                    &color_rgba(rim_rgb.0, rim_rgb.1, rim_rgb.2, rim_alpha),
+                    None,
+                )?;
+                dc.DrawRoundedRectangle(&rounded(radius, 0.5), &rim, 1.0, None);
             }
         }
         return Ok(());

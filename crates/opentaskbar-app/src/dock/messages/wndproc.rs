@@ -339,7 +339,7 @@ unsafe extern "system" fn dock_wnd_proc(
             // A button gesture already captured by the dock keeps its hit.
             let capture_active = !right_capture
                 && CAPTURED_BUTTONS.with(|buttons| buttons.get() == 0)
-                && crate::platform::win32::is_screen_capture_overlay_active(&state.monitor);
+                && crate::platform::win32::capture_overlay_present(&state.monitor);
             let over_dock = !capture_active && state.hit_test_dips(mx, my);
             if !over_dock && state.pointer_over_content {
                 // An HTTRANSPARENT point gets no WM_MOUSEMOVE or reliable leave, so this
