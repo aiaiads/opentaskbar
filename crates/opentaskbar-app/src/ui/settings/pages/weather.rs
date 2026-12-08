@@ -268,6 +268,13 @@ impl SettingsView {
     /// the latest search results.
     fn weather_place_options(&self, cx: &mut Context<Self>) -> Vec<DropdownOption> {
         let current = self.settings.weather_place.as_ref();
+        // The picked city sits right above this picker, so its name is not
+        // repeated after every district label.
+        let city = self
+            .weather_cities
+            .get(self.weather_city_index)
+            .cloned()
+            .unwrap_or_default();
         let same = |place: &WeatherPlace, latitude: f64, longitude: f64| {
             (place.latitude - latitude).abs() < 1e-4 && (place.longitude - longitude).abs() < 1e-4
         };
@@ -284,7 +291,11 @@ impl SettingsView {
         for result in &self.weather_place_results {
             let selected =
                 current.is_some_and(|place| same(place, result.latitude, result.longitude));
-            entries.push((result.label(), selected, Some(result.to_place())));
+            entries.push((
+                result.label_for_city(&city),
+                selected,
+                Some(result.to_place()),
+            ));
         }
         entries
             .into_iter()

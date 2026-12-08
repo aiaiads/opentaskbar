@@ -144,6 +144,31 @@ impl PlaceSuggestion {
         }
     }
 
+    /// Picker label when `city` is already picked above the picker: the
+    /// city segment of the area is dropped (`Kadıköy`, `Moda — Kadıköy`
+    /// instead of `Kadıköy — İstanbul`, `Moda — Kadıköy, İstanbul`), since
+    /// the province next to every row adds nothing.
+    #[must_use]
+    pub fn label_for_city(&self, city: &str) -> String {
+        let folded_city = opentaskbar_core::text::fold_search_text(city.trim());
+        if folded_city.is_empty() {
+            return self.label();
+        }
+        let areas: Vec<&str> = self
+            .area
+            .split(',')
+            .map(str::trim)
+            .filter(|part| {
+                !part.is_empty() && opentaskbar_core::text::fold_search_text(part) != folded_city
+            })
+            .collect();
+        if areas.is_empty() {
+            self.name.clone()
+        } else {
+            format!("{} — {}", self.name, areas.join(", "))
+        }
+    }
+
     #[must_use]
     pub fn to_place(&self) -> opentaskbar_core::settings::WeatherPlace {
         opentaskbar_core::settings::WeatherPlace {

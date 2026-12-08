@@ -657,6 +657,27 @@ fn city_district_parsers_read_subareas_and_lookup_payloads() {
 }
 
 #[test]
+fn place_labels_drop_the_already_picked_city() {
+    let kadikoy = PlaceSuggestion {
+        name: "Kadıköy".to_owned(),
+        area: "İstanbul".to_owned(),
+        latitude: 40.99,
+        longitude: 29.02,
+    };
+    assert_eq!(kadikoy.label_for_city("İstanbul"), "Kadıköy");
+    assert_eq!(kadikoy.label_for_city("Ankara"), "Kadıköy — İstanbul");
+    assert_eq!(kadikoy.label_for_city(""), "Kadıköy — İstanbul");
+    let moda = PlaceSuggestion {
+        name: "Moda".to_owned(),
+        area: "Kadıköy, İstanbul".to_owned(),
+        latitude: 40.98,
+        longitude: 29.03,
+    };
+    assert_eq!(moda.label_for_city("İstanbul"), "Moda — Kadıköy");
+    assert_eq!(moda.label_for_city(""), "Moda — Kadıköy, İstanbul");
+}
+
+#[test]
 fn a_weather_place_changes_the_request_key_of_its_city() {
     let place = opentaskbar_core::settings::WeatherPlace {
         name: "Kadıköy".to_owned(),
