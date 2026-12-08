@@ -588,28 +588,32 @@ fn place_search_keeps_only_the_selected_citys_places_when_any_match() {
         {"name":"Kadıköy","latitude":40.98,"longitude":29.08,"feature_code":"PPL","admin1":"İstanbul","admin2":"Kadıköy"}
     ]}"#;
     // İstanbul is picked above the district picker, so the bigger same-named
-    // village in Yalova is dropped instead of merely ranked lower.
+    // village in Yalova is dropped instead of merely ranked lower. The
+    // same-named village inside Silivri is dropped too: the district seat
+    // (Kadıköy the district) is the place meant here.
     let labels: Vec<String> = parse_place_suggestions(body, "Istanbul")
         .iter()
         .map(PlaceSuggestion::label)
         .collect();
-    assert_eq!(
-        labels,
-        ["Kadıköy — İstanbul", "Kadıköy — Silivri, İstanbul"]
-    );
+    assert_eq!(labels, ["Kadıköy — İstanbul"]);
     // No place matches the picked city (its name equals no admin area):
-    // keep everything, ranked by seat then population.
+    // keep every place, ranked by seat then population.
     let labels: Vec<String> = parse_place_suggestions(body, "Nowhere")
+        .iter()
+        .map(PlaceSuggestion::label)
+        .collect();
+    assert_eq!(labels, ["Kadıköy — İstanbul"]);
+    let elsewhere = r#"{"results":[
+        {"name":"Moda","latitude":40.98,"longitude":29.03,"admin1":"İstanbul","admin2":"Kadıköy"},
+        {"name":"Bostancı","latitude":40.95,"longitude":29.10,"admin1":"İstanbul","admin2":"Kadıköy"}
+    ]}"#;
+    let labels: Vec<String> = parse_place_suggestions(elsewhere, "Nowhere")
         .iter()
         .map(PlaceSuggestion::label)
         .collect();
     assert_eq!(
         labels,
-        [
-            "Kadıköy — İstanbul",
-            "Kadıköy — Yalova",
-            "Kadıköy — Silivri, İstanbul"
-        ]
+        ["Moda — Kadıköy, İstanbul", "Bostancı — Kadıköy, İstanbul"]
     );
 }
 

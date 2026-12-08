@@ -450,6 +450,20 @@ pub fn parse_place_suggestions(body: &str, city: &str) -> Vec<PlaceSuggestion> {
     if ranked.iter().any(|(rank, _)| !rank.0) {
         ranked.retain(|(rank, _)| !rank.0);
     }
+    // A district seat (the place named like its district, e.g. Kadıköy the
+    // district) hides same-named villages elsewhere in the city (a village
+    // also called Kadıköy inside Silivri): in a district picker the seat is
+    // the place the user means, and two identical names only confuse.
+    let seat_names: Vec<String> = ranked
+        .iter()
+        .filter(|(rank, _)| !rank.1)
+        .map(|(_, place)| opentaskbar_core::text::fold_search_text(&place.name))
+        .collect();
+    if !seat_names.is_empty() {
+        ranked.retain(|(rank, place)| {
+            !rank.1 || !seat_names.contains(&opentaskbar_core::text::fold_search_text(&place.name))
+        });
+    }
     ranked.sort_by_key(|(rank, _)| *rank);
     ranked
         .into_iter()
