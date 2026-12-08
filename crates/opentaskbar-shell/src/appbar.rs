@@ -287,10 +287,7 @@ pub fn send(message: u32, data: &mut APPBARDATA, reason: &str) -> usize {
                 ("message", message.to_string()),
                 ("result", result.to_string()),
                 ("pid", taskbar.pid.to_string()),
-                (
-                    "rc",
-                    format!("{rc_left},{rc_top},{rc_right},{rc_bottom}"),
-                ),
+                ("rc", format!("{rc_left},{rc_top},{rc_right},{rc_bottom}")),
             ],
         );
     } else {
