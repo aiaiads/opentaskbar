@@ -117,7 +117,7 @@ fn account(widget: Widget, settings: &DockSettings) -> &str {
 
 /// Repository the repo-scoped GitHub widgets read from: the GitHub Activity
 /// repository setting (shared so one field drives all three widgets).
-fn github_repository(settings: &DockSettings) -> &str {
+fn github_repository(settings: &DockSettings) -> String {
     settings.github_activity_repository()
 }
 

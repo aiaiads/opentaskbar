@@ -529,6 +529,69 @@ fn check_store_compliance(root: &Path, errors: &mut Vec<String>) {
     }
 }
 
+/// Release Readiness Gate (independent of the two gates above): a submission
+/// may not be built from a tree that still contains tracked
+/// PENDING_APPROVAL blockers in the *submitted* configuration, unknown flag
+/// provenance, or a placeholder sparse-package Publisher. This gate prints
+/// blockers instead of failing packaging outright — run explicitly before a
+/// submission build: `cargo xtask gate readiness`.
+fn readiness_blockers(root: &Path) -> Vec<String> {
+    let mut blockers = Vec::new();
+    // Flag provenance: the regenerated set is licensed; the marker sentence
+    // must be gone for readiness.
+    match std::fs::read_to_string(root.join("resources/assets/flags/LICENSE.txt")) {
+        Ok(text) if text.contains("PROVENANCE: UNKNOWN") => {
+            blockers.push(
+                "flag assets: provenance still UNKNOWN (regenerate from lipis/flag-icons)"
+                    .to_owned(),
+            );
+        }
+        Ok(_) => {}
+        Err(error) => blockers.push(format!("flag LICENSE.txt unreadable: {error}")),
+    }
+    // Sparse manifest must not ship the placeholder publisher into a build.
+    match std::fs::read_to_string(root.join("packaging/sparse/AppxManifest.xml")) {
+        Ok(text) if text.contains("REPLACE-WITH-SPARSE-SIGNING-CERTIFICATE-SUBJECT") => {
+            blockers.push(
+                "sparse package: Publisher is still the placeholder \
+                 (replace with the signing certificate subject)"
+                    .to_owned(),
+            );
+        }
+        Ok(_) => {}
+        Err(error) => blockers.push(format!("sparse manifest unreadable: {error}")),
+    }
+    // Pending-approval divergences remain tracked blockers by construction:
+    // tray spy / overlay tap compiled out of store builds, PolicyConfig.
+    for file in PENDING_APPROVAL_FILES {
+        blockers.push(format!(
+            "PENDING_APPROVAL divergence remains in {file} (Microsoft decision required)"
+        ));
+    }
+    blockers
+}
+
+const PENDING_APPROVAL_FILES: &[&str] = &[
+    "crates/opentaskbar-platform/src/live_tray/spy.rs (live tray observer)",
+    "crates/opentaskbar-platform/src/taskbar_overlay.rs (TaskbandHWND tap)",
+    "crates/opentaskbar-platform/src/core_audio.rs (PolicyConfigClient default-audio switch)",
+    "crates/opentaskbar-app/src/widgets/custom_widgets.rs (sidecar execution, Policy 10.2.2 interpretation)",
+    "crates/opentaskbar-platform/src/net_monitor/setup.rs (elevated helper architecture)",
+];
+
+pub fn run_readiness() -> Result<String, Vec<String>> {
+    let root = repo_root();
+    let blockers = readiness_blockers(&root);
+    if blockers.is_empty() {
+        Ok("Release readiness gate OK: no tracked blockers".to_owned())
+    } else {
+        Err(blockers
+            .into_iter()
+            .map(|b| format!("NOT READY: {b}"))
+            .collect())
+    }
+}
+
 pub fn run() -> Result<String, Vec<String>> {
     let root = repo_root();
     let mut errors = Vec::new();
