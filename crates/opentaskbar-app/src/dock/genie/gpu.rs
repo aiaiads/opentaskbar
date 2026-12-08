@@ -417,10 +417,11 @@ impl Overlay {
                         Quality: 0,
                     },
                     BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
-                    BufferCount: 2,
+                    BufferCount: 3,
                     Scaling: DXGI_SCALING_STRETCH,
                     SwapEffect: DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
                     AlphaMode: DXGI_ALPHA_MODE_PREMULTIPLIED,
+                    Flags: DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING,
                     ..Default::default()
                 },
                 None,
@@ -607,7 +608,11 @@ impl Overlay {
             if first {
                 self.swap_chain.Present(0, DXGI_PRESENT(0))
             } else {
-                self.swap_chain.Present(0, DXGI_PRESENT_DO_NOT_WAIT)
+                // ALLOW_TEARING + 3 buffers: a wide window's frame can
+                // present without waiting on the previous flip, instead of
+                // dropping to WAS_STILL_DRAWING and stuttering.
+                self.swap_chain
+                    .Present(0, DXGI_PRESENT_ALLOW_TEARING | DXGI_PRESENT_DO_NOT_WAIT)
             }
         };
         if status == DXGI_ERROR_WAS_STILL_DRAWING {
