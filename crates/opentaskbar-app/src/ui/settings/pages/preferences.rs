@@ -581,7 +581,6 @@ impl SettingsView {
                         ),
                     ),
                 ];
-                #[cfg(not(feature = "store"))]
                 if crate::platform::uri_protocol::is_supported() {
                     rows.push(self.target_row_desc(
                         "UriProtocolRegistration",

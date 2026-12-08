@@ -14,13 +14,19 @@ use windows_sys::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock,
 const CF_UNICODETEXT: u32 = 13;
 /// Bounded `OpenClipboard` retries: another process may hold the clipboard
 /// briefly (for example a viewer rendering the previous contents).
-const OPEN_ATTEMPTS: u32 = 10;
-const OPEN_RETRY_DELAY: std::time::Duration = std::time::Duration::from_millis(20);
+/// Kept short on purpose: most callers run on the dock UI thread, so the
+/// worst-case wait (~90 ms) stays imperceptible instead of the former
+/// ~3 s child-process spawn of the PowerShell fallback.
+const OPEN_ATTEMPTS: u32 = 6;
+const OPEN_RETRY_DELAY: std::time::Duration = std::time::Duration::from_millis(15);
 
 /// Copies `text` to the clipboard as `CF_UNICODETEXT`.
 ///
 /// Returns `true` when the system accepted ownership of the payload.
 /// On failure every allocation made here is freed locally.
+///
+/// Callers on a UI thread should prefer [`set_text_async`] when the caller
+/// cannot tolerate the bounded retry wait.
 #[must_use]
 pub fn set_text(text: &str) -> bool {
     let wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
@@ -37,6 +43,18 @@ pub fn set_text(text: &str) -> bool {
         }
     }
     false
+}
+
+/// Spawns `text` onto the clipboard from a short-lived worker thread so the
+/// caller's thread never sleeps in the bounded open-retry loop. Returns
+/// immediately; failures are silent (best-effort copy actions).
+pub fn set_text_async(text: &str) {
+    let owned = text.to_owned();
+    let _ = std::thread::Builder::new()
+        .name("opentaskbar-clipboard".to_owned())
+        .spawn(move || {
+            let _ = set_text(&owned);
+        });
 }
 
 /// Clipboard body; the clipboard is already open on entry and is closed

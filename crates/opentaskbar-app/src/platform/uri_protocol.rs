@@ -5,9 +5,10 @@
 //! Command Palettes (PowerToys Command Palette, Flow Launcher, Raycast) and Windows Run
 //! can invoke `opentaskbar://...` links directly without admin privileges.
 //!
-//! Microsoft Store (`feature = "store"`) builds compile only read-only/manifest-friendly
-//! stubs so Store policy is strictly respected (protocol activation in MSIX is declared in
-//! the package manifest, never via direct HKCU registry writes).
+//! Packaged builds (Store feature, or any unpackaged-feature binary running
+//! inside an MSIX) declare the protocol in the package manifest
+//! (`windows.protocol`) instead of writing HKCU keys; the user-visible
+//! capability and security validation are identical in every channel.
 
 use std::path::Path;
 
@@ -302,16 +303,20 @@ mod imp {
 
 #[cfg(feature = "store")]
 mod imp {
-    /// Store builds declare URI protocols via MSIX manifest; direct HKCU writes are disabled.
+    /// Store builds declare the protocol in the MSIX manifest
+    /// (`windows.protocol` extension in `AppxManifest.Rust.xml`), so the
+    /// capability is supported in this channel exactly as in unpackaged
+    /// builds — only the registration mechanism differs. Direct HKCU writes
+    /// stay disabled (they would be virtualized into the package hive).
     #[must_use]
     pub const fn is_supported() -> bool {
-        false
+        true
     }
 
-    /// Store builds do not write or inspect HKCU protocol keys directly.
+    /// Manifest registration is active while the package is installed.
     #[must_use]
-    pub const fn is_registered() -> bool {
-        false
+    pub fn is_registered() -> bool {
+        opentaskbar_platform::app_identity::is_packaged()
     }
 
     /// Store builds never write to `HKCU\Software\Classes`.

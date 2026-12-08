@@ -8,7 +8,7 @@ use crate::dock::*;
 use windows_sys::Win32::System::Shutdown::{EWX_LOGOFF, ExitWindowsEx};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GA_ROOT, GetAncestor, MA_ACTIVATE, MA_NOACTIVATE, WM_CAPTURECHANGED, WM_COPYDATA,
-    WM_MOUSEACTIVATE,
+    WM_ENDSESSION, WM_MOUSEACTIVATE, WM_QUERYENDSESSION,
 };
 
 /// Returns `true` when clicking the dock should activate it on `WM_MOUSEACTIVATE`
@@ -186,6 +186,27 @@ unsafe extern "system" fn dock_wnd_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
+    // Session-end handshake. On QUERY we only consent: restoring here would
+    // be wrong if the user cancels the shutdown (the query is per-window;
+    // a later veto elsewhere leaves us running untouched). On ENDSESSION
+    // the session is really ending (wparam != 0), so run the same restore
+    // sequence as WM_CLOSE before the watchdog heartbeat stops.
+    // `end_replacement` is idempotent (atomic DONE flag + journal restore),
+    // so multiple dock windows and a concurrent WM_CLOSE cannot double-run
+    // it. MSIX deployment does not guarantee these messages (it terminates
+    // package processes for servicing), which is why the watchdog/journal
+    // remain the fallback — this handler only improves the graceful path.
+    if msg == WM_QUERYENDSESSION {
+        return 1;
+    }
+    if msg == WM_ENDSESSION && wparam != 0 {
+        crate::ui::flyout::dismiss_active_flyout();
+        crate::ui::menu::dismiss_active_menu();
+        REBUILD_DOCKS.store(false, Ordering::SeqCst);
+        opentaskbar_shell::taskbar::end_replacement();
+        unsafe { PostQuitMessage(0) };
+        return 0;
+    }
     // A flyout pumps messages while the dock handler that opened it owns the state.
     // Handle shutdown before the reentrancy guard without accessing that state.
     if msg == WM_CLOSE {

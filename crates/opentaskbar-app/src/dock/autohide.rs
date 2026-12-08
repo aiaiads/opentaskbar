@@ -856,8 +856,7 @@ impl DockState {
 
         let want_hidden = desired == NativeDockVisibility::Hidden;
         let was_hidden = self.native_window.visibility == NativeDockVisibility::Hidden;
-        let was_passthrough =
-            self.native_window.visibility == NativeDockVisibility::Passthrough;
+        let was_passthrough = self.native_window.visibility == NativeDockVisibility::Passthrough;
         if want_hidden && !was_hidden {
             self.clear_transient_input_for_hide(hwnd);
         }

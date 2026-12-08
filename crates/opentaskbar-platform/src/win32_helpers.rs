@@ -31,9 +31,7 @@ fn is_at_least_windows_10_build_22000() -> bool {
     info.dwMinorVersion = 0;
     info.dwBuildNumber = 22000;
     // SAFETY: pure bit packing of the condition mask; no pointers involved.
-    let mut mask: u64 = unsafe {
-        VerSetConditionMask(0, VER_MAJORVERSION, VER_GREATER_EQUAL)
-    };
+    let mut mask: u64 = unsafe { VerSetConditionMask(0, VER_MAJORVERSION, VER_GREATER_EQUAL) };
     // SAFETY: same pure bit packing as above.
     mask = unsafe { VerSetConditionMask(mask, VER_MINORVERSION, VER_GREATER_EQUAL) };
     // SAFETY: same pure bit packing as above.
