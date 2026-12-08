@@ -475,6 +475,18 @@ pub fn badge(theme: &UiTheme, text: impl Into<SharedString>, accent: bool) -> Di
     } else {
         (theme.surface_muted, theme.text_secondary)
     };
+    badge_pill(bg, fg, text)
+}
+
+/// Accent-tinted badge whose text uses the primary foreground instead of the
+/// accent colour itself. For text that must stay readable in every theme:
+/// the accent can be a pale/grey Windows accent, which made the About
+/// version badge render grey-on-grey (issue #416).
+pub fn badge_primary(theme: &UiTheme, text: impl Into<SharedString>) -> Div {
+    badge_pill(theme.accent_soft, theme.text_primary, text)
+}
+
+fn badge_pill(bg: u32, fg: u32, text: impl Into<SharedString>) -> Div {
     div()
         .px(px(7.0))
         .py(px(2.0))

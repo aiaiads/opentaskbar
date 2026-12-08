@@ -14,7 +14,7 @@ impl SettingsView {
                         t,
                         Some("\u{E946}"),
                         loc::t("Version"),
-                        badge(t, update::DISPLAY_VERSION, true),
+                        badge_primary(t, update::DISPLAY_VERSION),
                     )
                     .into_any_element(),
                     setting_row_desc(
