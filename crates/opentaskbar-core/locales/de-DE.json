@@ -298,7 +298,8 @@
     "UriProtocolStoreManaged": "Die URI-Protokollregistrierung wird vom Microsoft-Store-Paket verwaltet.",
     "SettingDescMarketsPrimarySymbol": "Angeheftetes Symbol auf dem Märkte-Chip. Mit Mittelklick durch alle fünf Symbole wechseln.",
     "SettingDescKickChannels": "Kommagetrennte Kick-Kanalnamen für Live-Streams und Follower. Kein Konto oder Login erforderlich.",
-    "SettingDescTwitchChannels": "Kommagetrennte Twitch-Kanalnamen für Live-Streams. Kein Konto oder Login erforderlich."
+    "SettingDescTwitchChannels": "Kommagetrennte Twitch-Kanalnamen für Live-Streams. Kein Konto oder Login erforderlich.",
+    "SettingDescWeatherPlace": "Geben Sie einen Bezirk oder Stadtteil ein, um in einer großen Stadt eine genauere Vorhersage zu erhalten."
   },
   "other": {
     "GettingStarted": "Erste Schritte",
@@ -2394,7 +2395,9 @@
     "StatsRamShort": "RAM",
     "StatsGpuShort": "GPU",
     "NetworkDirectionDown": "Ab {0}",
-    "NetworkDirectionUp": "Auf {0}"
+    "NetworkDirectionUp": "Auf {0}",
+    "WeatherPlace": "Bezirk / Stadtteil",
+    "WeatherPlaceWholeCity": "Ganze Stadt"
   },
   "dock": {
     "TrayPinsInFlyoutOnly": "Angeheftete Hintergrund-Apps nur im Menü",

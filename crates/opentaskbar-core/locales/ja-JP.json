@@ -298,7 +298,8 @@
     "UriProtocolStoreManaged": "URI プロトコルの登録は Microsoft Store パッケージによって管理されています。",
     "SettingDescMarketsPrimarySymbol": "マーケットチップに固定する銘柄。中クリックで5銘柄を順番に切り替えられます。",
     "SettingDescKickChannels": "ライブ配信とフォロワー数を監視するKickチャンネル名をカンマ区切りで入力します。アカウントやログインは不要です。",
-    "SettingDescTwitchChannels": "ライブ配信を監視するTwitchチャンネル名をカンマ区切りで入力します。アカウントやログインは不要です。"
+    "SettingDescTwitchChannels": "ライブ配信を監視するTwitchチャンネル名をカンマ区切りで入力します。アカウントやログインは不要です。",
+    "SettingDescWeatherPlace": "大都市でより正確な天気予報を得るには、地区や地域名を入力してください。"
   },
   "other": {
     "GettingStarted": "はじめに",
@@ -2394,7 +2395,9 @@
     "StatsRamShort": "RAM",
     "StatsGpuShort": "GPU",
     "NetworkDirectionDown": "下り {0}",
-    "NetworkDirectionUp": "上り {0}"
+    "NetworkDirectionUp": "上り {0}",
+    "WeatherPlace": "地区 / 地域",
+    "WeatherPlaceWholeCity": "都市全体"
   },
   "dock": {
     "TrayPinsInFlyoutOnly": "ピン留めしたバックグラウンド アプリをメニューにのみ表示",

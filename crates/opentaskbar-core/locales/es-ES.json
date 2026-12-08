@@ -298,7 +298,8 @@
     "UriProtocolStoreManaged": "El paquete de Microsoft Store administra el registro del protocolo URI.",
     "SettingDescMarketsPrimarySymbol": "Símbolo fijado en el chip de Mercados. Haz clic central para alternar entre los cinco símbolos.",
     "SettingDescKickChannels": "Nombres de canales de Kick separados por comas para ver directos y seguidores. No se requiere cuenta ni inicio de sesión.",
-    "SettingDescTwitchChannels": "Nombres de canales de Twitch separados por comas para ver transmisiones en directo. No se requiere cuenta ni inicio de sesión."
+    "SettingDescTwitchChannels": "Nombres de canales de Twitch separados por comas para ver transmisiones en directo. No se requiere cuenta ni inicio de sesión.",
+    "SettingDescWeatherPlace": "Escribe un distrito o barrio para obtener un pronóstico más preciso en una ciudad grande."
   },
   "other": {
     "GettingStarted": "Primeros pasos",
@@ -2394,7 +2395,9 @@
     "StatsRamShort": "RAM",
     "StatsGpuShort": "GPU",
     "NetworkDirectionDown": "Bajada {0}",
-    "NetworkDirectionUp": "Subida {0}"
+    "NetworkDirectionUp": "Subida {0}",
+    "WeatherPlace": "Distrito / barrio",
+    "WeatherPlaceWholeCity": "Toda la ciudad"
   },
   "dock": {
     "TrayPinsInFlyoutOnly": "Apps en segundo plano ancladas solo en el menú",

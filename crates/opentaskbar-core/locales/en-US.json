@@ -298,7 +298,8 @@
     "UriProtocolStoreManaged": "URI protocol registration is managed by the Microsoft Store package.",
     "SettingDescMarketsPrimarySymbol": "Pinned ticker shown on the Markets dock chip. Middle-click the chip to cycle through all five symbols.",
     "SettingDescKickChannels": "Comma-separated Kick channel names to watch for live streams and followers. No account or login required.",
-    "SettingDescTwitchChannels": "Comma-separated Twitch channel names to watch for live streams. No account or login required."
+    "SettingDescTwitchChannels": "Comma-separated Twitch channel names to watch for live streams. No account or login required.",
+    "SettingDescWeatherPlace": "Type a district or neighbourhood for a more precise forecast in a large city."
   },
   "other": {
     "GettingStarted": "Getting started",
@@ -2394,7 +2395,9 @@
     "StatsRamShort": "RAM",
     "StatsGpuShort": "GPU",
     "NetworkDirectionDown": "Down {0}",
-    "NetworkDirectionUp": "Up {0}"
+    "NetworkDirectionUp": "Up {0}",
+    "WeatherPlace": "District / neighbourhood",
+    "WeatherPlaceWholeCity": "Whole city"
   },
   "dock": {
     "TrayPinsInFlyoutOnly": "Pinned background apps only in the menu",

@@ -298,7 +298,8 @@
     "UriProtocolStoreManaged": "URI-protocolregistratie wordt beheerd door het Microsoft Store-pakket.",
     "SettingDescMarketsPrimarySymbol": "Vastgezet symbool op de Markten-chip. Middelklik om door alle vijf symbolen te bladeren.",
     "SettingDescKickChannels": "Door komma's gescheiden Kick-kanaalnamen om livestreams en volgers te volgen. Geen account of login nodig.",
-    "SettingDescTwitchChannels": "Door komma's gescheiden Twitch-kanaalnamen om op livestreams te letten. Geen account of login nodig."
+    "SettingDescTwitchChannels": "Door komma's gescheiden Twitch-kanaalnamen om op livestreams te letten. Geen account of login nodig.",
+    "SettingDescWeatherPlace": "Typ een stadsdeel of wijk voor een preciezere voorspelling in een grote stad."
   },
   "other": {
     "GettingStarted": "Aan de slag",
@@ -2394,7 +2395,9 @@
     "StatsRamShort": "RAM",
     "StatsGpuShort": "GPU",
     "NetworkDirectionDown": "Omlaag {0}",
-    "NetworkDirectionUp": "Omhoog {0}"
+    "NetworkDirectionUp": "Omhoog {0}",
+    "WeatherPlace": "Stadsdeel / wijk",
+    "WeatherPlaceWholeCity": "Hele stad"
   },
   "dock": {
     "TrayPinsInFlyoutOnly": "Vastgemaakte achtergrond-apps alleen in het menu",

@@ -298,7 +298,8 @@
     "UriProtocolStoreManaged": "Microsoft Store 應用程式套件會管理 URI 配置註冊。",
     "SettingDescMarketsPrimarySymbol": "固定顯示在行情小工具上的標的。按一下滑鼠中鍵可在全部五個標的間切換。",
     "SettingDescKickChannels": "用逗號分隔的 Kick 頻道名稱，用於關注直播和追隨者數。無需帳號或登入。",
-    "SettingDescTwitchChannels": "用逗號分隔的 Twitch 頻道名稱，用於關注直播。無需帳號或登入。"
+    "SettingDescTwitchChannels": "用逗號分隔的 Twitch 頻道名稱，用於關注直播。無需帳號或登入。",
+    "SettingDescWeatherPlace": "輸入區或街區名稱，以取得大城市中更精確的天氣預報。"
   },
   "other": {
     "GettingStarted": "開始使用",
@@ -2394,7 +2395,9 @@
     "StatsRamShort": "RAM",
     "StatsGpuShort": "GPU",
     "NetworkDirectionDown": "下行 {0}",
-    "NetworkDirectionUp": "上行 {0}"
+    "NetworkDirectionUp": "上行 {0}",
+    "WeatherPlace": "區 / 街區",
+    "WeatherPlaceWholeCity": "整個城市"
   },
   "dock": {
     "TrayPinsInFlyoutOnly": "釘選的背景應用程式只會顯示在快顯選單中。",
