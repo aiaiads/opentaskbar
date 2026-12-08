@@ -777,13 +777,25 @@ pub(crate) unsafe fn apply_hwnd_hidden(hwnd: HWND, hide: bool) -> bool {
 impl DockState {
     pub(crate) fn desired_native_visibility(&self) -> NativeDockVisibility {
         let interaction_locked = self.interaction_locked();
-        native_dock_visibility(
+        let base = native_dock_visibility(
             self.target_hidden,
             self.fullscreen_on_own_monitor,
             self.hide_progress,
             interaction_locked,
             self.cached_fullscreen_any_monitor && !interaction_locked,
-        )
+        );
+        // While a screen-capture overlay (Win+Shift+S / Snipping Tool) owns
+        // the foreground, the visible dock must not swallow the selection
+        // drag: stay visible for the capture but pass pointer input through,
+        // mirroring the Dynamic Island's capture passthrough. The probe is
+        // cached per foreground window, so this stays cheap on the tick.
+        if base == NativeDockVisibility::Interactive
+            && !interaction_locked
+            && crate::platform::win32::is_screen_capture_overlay_active(&self.monitor)
+        {
+            return NativeDockVisibility::Passthrough;
+        }
+        base
     }
 
     pub(crate) fn desired_show_desktop_visible(&self) -> bool {
