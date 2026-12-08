@@ -58,11 +58,11 @@ use crate::platform::win32;
 
 // Aero Peek without DWM cloaking: current Windows denies `DWMWA_CLOAK` for
 // windows owned by other processes and no longer exports the undocumented
-// `DwmActivateLivePreview`. Raise the peeked window in the existing z-order
-// with `SWP_NOACTIVATE`, then re-assert this topmost popup above it. This
-// gives the same “look at the real window behind the preview cards” result
-// without stealing keyboard focus. One peek is active at a time (single
-// hovered popup), so the target/previous foreground pair is thread-local.
+// `DwmActivateLivePreview`. Icon hover only raises the target with
+// `SWP_NOACTIVATE` (which cannot cross the foreground window's z-order band);
+// card hover activates the window so single-window apps peek too, and leaving
+// the preview restores the previous foreground window. One peek is active at
+// a time (single hovered popup), so the target/previous pair is thread-local.
 thread_local! {
     static PEEK_FRONT: std::cell::RefCell<(usize, usize)> =
         const { std::cell::RefCell::new((0, 0)) };
@@ -91,13 +91,19 @@ fn raise_window_noactivate(hwnd: HWND) {
 /// Ends any active Aero Peek (used by the window picker activation path).
 pub fn deactivate_live_preview() {
     let (target, previous) = PEEK_FRONT.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
-    // Only undo the raise when the peek-time foreground window is still the
-    // foreground window. If the user activated the peeked (or another) window
-    // in the meantime, that activation already owns the top of the z-order.
-    if previous != 0 && previous != target && unsafe { GetForegroundWindow() } as usize == previous
-    {
+    if previous == 0 || previous == target {
+        return;
+    }
+    let foreground = unsafe { GetForegroundWindow() } as usize;
+    if foreground == target {
+        // Card hover activated the peeked window; hand the foreground back
+        // to the window that was active before the peek began.
+        tracker::activate_window(previous);
+    } else if foreground == previous {
+        // Only raised without activation (icon hover): restore z-order.
         raise_window_noactivate(previous as HWND);
     }
+    // Otherwise the user picked another window meanwhile; leave it alone.
 }
 
 /// Honours the user's `HKCU\Software\Microsoft\Windows\DWM\EnableAeroPeek`
@@ -451,8 +457,17 @@ impl PreviewPopup {
         let already_active = PEEK_FRONT.with(|cell| cell.borrow().0) != 0
             && PEEK_FRONT.with(|cell| cell.borrow().0) == target;
         if !already_active {
-            self.deactivate_peek();
-            let previous = unsafe { GetForegroundWindow() } as usize;
+            // Switching peek targets (card-to-card hover): keep the original
+            // pre-peek foreground instead of restoring it in between. The
+            // card-hover path activates the new target right after this call.
+            let (old_target, old_previous) =
+                PEEK_FRONT.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
+            let foreground = unsafe { GetForegroundWindow() } as usize;
+            let previous = if old_target != 0 && foreground == old_target && old_previous != 0 {
+                old_previous
+            } else {
+                foreground
+            };
             PEEK_FRONT.with(|cell| {
                 *cell.borrow_mut() = (target, previous);
             });
@@ -833,12 +848,17 @@ impl PreviewPopup {
             self.hovered_card = next_card;
             self.hovered_close = next_close;
             // Bring the newly hovered card's window to the front as a live
-            // preview, matching the native taskbar thumbnail behavior.
+            // preview, matching the native taskbar thumbnail behavior. The
+            // no-activate raise alone cannot cross the foreground window's
+            // z-order band (single-window apps stayed hidden), so card hover
+            // activates the window; leaving the preview restores focus.
             if self.live_preview_enabled
                 && let Some(idx) = next_card
             {
                 let item = self.cards[idx].item.clone();
-                let _ = self.activate_peek(&item);
+                if self.activate_peek(&item) {
+                    tracker::activate_window(item.hwnd);
+                }
             }
             unsafe {
                 InvalidateRect(self.hwnd, std::ptr::null(), 0);
