@@ -196,18 +196,22 @@ mod imp {
         }
     }
 
-    /// Returns `true` when user-scoped HKCU protocol registration is available (unpackaged builds).
+    /// Returns `true` when the `opentaskbar://` capability is available in
+    /// this channel: via HKCU registration when unpackaged, or via the
+    /// package manifest's `windows.protocol` extension when packaged
+    /// (feature parity: the capability exists in every channel, only the
+    /// registration mechanism differs).
     #[must_use]
     pub fn is_supported() -> bool {
-        !opentaskbar_platform::app_identity::is_packaged()
+        true
     }
 
-    /// Returns `true` when `HKCU\Software\Classes\opentaskbar\shell\open\command` is currently
-    /// registered for OpenTaskBar.
+    /// Returns `true` when the protocol is currently registered: the HKCU
+    /// command key unpackaged, or the installed package manifest packaged.
     #[must_use]
     pub fn is_registered() -> bool {
-        if !is_supported() {
-            return false;
+        if opentaskbar_platform::app_identity::is_packaged() {
+            return true;
         }
         let Some(key) = open_key_read(PROTOCOL_COMMAND_SUBKEY) else {
             return false;
@@ -225,8 +229,10 @@ mod imp {
     }
 
     /// Registers `HKCU\Software\Classes\opentaskbar` pointing to the current `OpenTaskBar.exe`.
+    /// Packaged installs register via the manifest instead, so HKCU writes
+    /// are refused there (they would land in the virtualized package hive).
     pub fn register() -> Result<(), &'static str> {
-        if !is_supported() {
+        if opentaskbar_platform::app_identity::is_packaged() {
             return Err("UriProtocolStoreManaged");
         }
         let exe = current_exe_path().ok_or("UriProtocolWriteError")?;
@@ -269,8 +275,9 @@ mod imp {
     }
 
     /// Removes `HKCU\Software\Classes\opentaskbar` and its child subkeys.
+    /// Packaged installs are manifest-managed; HKCU deletion is refused.
     pub fn unregister() -> Result<(), &'static str> {
-        if !is_supported() {
+        if opentaskbar_platform::app_identity::is_packaged() {
             return Err("UriProtocolStoreManaged");
         }
         // Delete child keys bottom-up so `RegDeleteKeyW` succeeds without requiring `RegDeleteTreeW`.
