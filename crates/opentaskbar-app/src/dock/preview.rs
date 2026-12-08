@@ -36,9 +36,8 @@ use windows::Win32::Graphics::DirectWrite::DWRITE_FONT_WEIGHT_MEDIUM;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, SIZE, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{
     DWM_THUMBNAIL_PROPERTIES, DWM_TNP_OPACITY, DWM_TNP_RECTDESTINATION, DWM_TNP_VISIBLE,
-    DWMWA_BORDER_COLOR, DWMWA_CLOAK, DWMWA_CLOAKED, DWMWA_EXCLUDED_FROM_PEEK,
-    DWMWA_USE_IMMERSIVE_DARK_MODE, DwmGetWindowAttribute, DwmQueryThumbnailSourceSize,
-    DwmRegisterThumbnail, DwmSetWindowAttribute, DwmUnregisterThumbnail,
+    DWMWA_BORDER_COLOR, DWMWA_EXCLUDED_FROM_PEEK, DWMWA_USE_IMMERSIVE_DARK_MODE,
+    DwmQueryThumbnailSourceSize, DwmRegisterThumbnail, DwmUnregisterThumbnail,
     DwmUpdateThumbnailProperties,
 };
 use windows_sys::Win32::Graphics::Gdi::InvalidateRect;
@@ -47,103 +46,58 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, EnumWindows, FindWindowW, GWLP_USERDATA,
-    GetClassNameW, GetWindowLongPtrW, GetWindowThreadProcessId, HWND_TOPMOST, IDC_ARROW, IDC_HAND,
-    IsWindow, IsWindowVisible, LoadCursorW, PostMessageW, SW_HIDE, SW_SHOWNOACTIVATE,
-    SWP_NOACTIVATE, SWP_SHOWWINDOW, SetCursor, SetWindowPos, ShowWindow, WM_CLOSE, WM_ERASEBKGND,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetForegroundWindow,
+    GetWindowLongPtrW, GetWindowThreadProcessId, HWND_TOP, HWND_TOPMOST, IDC_ARROW, IDC_HAND,
+    IsWindow, LoadCursorW, PostMessageW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SWP_SHOWWINDOW, SetCursor, SetWindowPos, ShowWindow, WM_CLOSE, WM_ERASEBKGND,
     WM_LBUTTONUP, WM_MBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_SETCURSOR, WS_EX_NOACTIVATE,
     WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
 use crate::platform::win32;
 
-// Aero Peek by cloaking: the undocumented `DwmActivateLivePreview` export no
-// longer exists in current Windows dwmapi.dll, so peek cloaks every other
-// top-level window (the approach the C# original used via ManagedShell).
-// One peek is active at a time (single hovered popup), so the registry is
-// thread-local; the window picker ends a peek through the free function.
+// Aero Peek without DWM cloaking: current Windows denies `DWMWA_CLOAK` for
+// windows owned by other processes and no longer exports the undocumented
+// `DwmActivateLivePreview`. Raise the peeked window in the existing z-order
+// with `SWP_NOACTIVATE`, then re-assert this topmost popup above it. This
+// gives the same “look at the real window behind the preview cards” result
+// without stealing keyboard focus. One peek is active at a time (single
+// hovered popup), so the target/previous foreground pair is thread-local.
 thread_local! {
-    static PEEK_CLOAKED: std::cell::RefCell<(Vec<usize>, usize)> =
-        const { std::cell::RefCell::new((Vec::new(), 0)) };
+    static PEEK_FRONT: std::cell::RefCell<(usize, usize)> =
+        const { std::cell::RefCell::new((0, 0)) };
 }
 
-/// Shell/desktop classes Aero Peek must never cloak.
-fn is_peek_exempt_class(class: &str) -> bool {
-    matches!(
-        class,
-        "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
-    )
-}
-
-fn explorer_pid() -> u32 {
-    let class = wide("Shell_TrayWnd");
-    // SAFETY: valid class-name string; null window name matches by class only.
-    let hwnd = unsafe { FindWindowW(class.as_ptr(), std::ptr::null()) };
-    if hwnd.is_null() {
-        return 0;
+fn raise_window_noactivate(hwnd: HWND) {
+    if hwnd.is_null() || unsafe { IsWindow(hwnd) } == 0 {
+        return;
     }
-    let mut pid: u32 = 0;
-    // SAFETY: `pid` is a valid out pointer.
-    unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
-    pid
-}
-
-struct PeekEnumCtx {
-    target: HWND,
-    own_pid: u32,
-    explorer_pid: u32,
-    out: Vec<HWND>,
-}
-
-/// `EnumWindows` callback collecting the top-level windows peek should cloak.
-unsafe extern "system" fn collect_peek_candidates(hwnd: HWND, lparam: LPARAM) -> i32 {
-    // SAFETY: lparam points to a live PeekEnumCtx for the synchronous call.
-    let ctx = unsafe { &mut *(lparam as *mut PeekEnumCtx) };
-    // SAFETY: hwnd comes from EnumWindows; queries are read-only.
-    if hwnd != ctx.target && unsafe { IsWindowVisible(hwnd) } != 0 {
-        let mut pid: u32 = 0;
-        // SAFETY: `pid` is a valid out pointer.
-        unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
-        if pid != ctx.own_pid && pid != ctx.explorer_pid {
-            let mut buf = [0u16; 64];
-            // SAFETY: `buf` is a valid class-name buffer.
-            let n = unsafe { GetClassNameW(hwnd, buf.as_mut_ptr(), buf.len() as i32) };
-            if n > 0 {
-                let class = String::from_utf16_lossy(&buf[..n as usize]);
-                if !is_peek_exempt_class(&class) {
-                    ctx.out.push(hwnd);
-                }
-            }
-        }
-    }
-    1
-}
-
-fn uncloak_windows(cloaked: &mut Vec<usize>) {
-    let off: u32 = 0;
-    for hwnd in cloaked.drain(..) {
-        // SAFETY: hwnd was cloaked by activate_peek; validity is re-checked.
-        if unsafe { IsWindow(hwnd as HWND) } != 0 {
-            // SAFETY: correctly sized cloak attribute value.
-            unsafe {
-                let _ = DwmSetWindowAttribute(
-                    hwnd as HWND,
-                    DWMWA_CLOAK as u32,
-                    &raw const off as *const core::ffi::c_void,
-                    size_of::<u32>() as u32,
-                );
-            }
-        }
+    // SAFETY: HWND_TOP without move/size changes only z-order; NOACTIVATE
+    // preserves the current foreground window while making `hwnd` visible
+    // above the other ordinary windows.
+    unsafe {
+        let _ = SetWindowPos(
+            hwnd,
+            HWND_TOP,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        );
     }
 }
 
 /// Ends any active Aero Peek (used by the window picker activation path).
 pub fn deactivate_live_preview() {
-    PEEK_CLOAKED.with(|cell| {
-        let (cloaked, peeked) = &mut *cell.borrow_mut();
-        uncloak_windows(cloaked);
-        *peeked = 0;
-    });
+    let (target, previous) = PEEK_FRONT.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
+    // Only undo the raise when the peek-time foreground window is still the
+    // foreground window. If the user activated the peeked (or another) window
+    // in the meantime, that activation already owns the top of the z-order.
+    if previous != 0 && previous != target && unsafe { GetForegroundWindow() } as usize == previous
+    {
+        raise_window_noactivate(previous as HWND);
+    }
 }
 
 /// Honours the user's `HKCU\Software\Microsoft\Windows\DWM\EnableAeroPeek`
@@ -477,61 +431,49 @@ impl PreviewPopup {
         }
     }
 
-    /// Aero Peek by cloaking: hide every top-level window except the target,
-    /// this popup, our own process's windows, Explorer's shell windows, and
-    /// the desktop, until `deactivate_peek`.
+    /// Aero Peek by raising the real target window without activating it.
+    ///
+    /// Cross-process cloaking returns `ACCESS_DENIED` on current Windows, so
+    /// instead move the target to the top of its z-order band while leaving
+    /// the foreground window untouched, then put this topmost popup back on
+    /// top. `deactivate_peek` raises the window that was foreground when the
+    /// peek began, restoring the user's previous stacking foreground.
     pub fn activate_peek(&mut self, item: &PreviewItem) -> bool {
         if !item.is_current() {
             return false;
         }
         let target = item.hwnd;
-        if PEEK_CLOAKED.with(|cell| cell.borrow().1) == target {
-            return true;
+        let target_hwnd = target as HWND;
+        if target == 0 || unsafe { IsWindow(target_hwnd) } == 0 {
+            return false;
         }
-        self.deactivate_peek();
-        let mut ctx = PeekEnumCtx {
-            target: target as HWND,
-            own_pid: std::process::id(),
-            explorer_pid: explorer_pid(),
-            out: Vec::new(),
-        };
-        // SAFETY: `ctx` outlives the synchronous EnumWindows call.
+
+        let already_active = PEEK_FRONT.with(|cell| cell.borrow().0) != 0
+            && PEEK_FRONT.with(|cell| cell.borrow().0) == target;
+        if !already_active {
+            self.deactivate_peek();
+            let previous = unsafe { GetForegroundWindow() } as usize;
+            PEEK_FRONT.with(|cell| {
+                *cell.borrow_mut() = (target, previous);
+            });
+        }
+
+        raise_window_noactivate(target_hwnd);
+        // The peeked window may itself be in the topmost band; ensure the
+        // thumbnail popup remains above it so the card under the pointer can
+        // still be clicked/closed.
+        // SAFETY: move/size are suppressed and activation is disabled.
         unsafe {
-            EnumWindows(Some(collect_peek_candidates), &raw mut ctx as LPARAM);
+            let _ = SetWindowPos(
+                self.hwnd,
+                HWND_TOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
         }
-        let mut cloaked = Vec::new();
-        for hwnd in ctx.out {
-            let mut state: u32 = 0;
-            // SAFETY: hwnd came from EnumWindows on this thread; buffers are sized.
-            let already_cloaked = unsafe {
-                DwmGetWindowAttribute(
-                    hwnd,
-                    DWMWA_CLOAKED as u32,
-                    &raw mut state as *mut core::ffi::c_void,
-                    size_of::<u32>() as u32,
-                )
-            } == 0
-                && state != 0;
-            if already_cloaked {
-                continue;
-            }
-            let on: u32 = 1;
-            // SAFETY: correctly sized cloak attribute value.
-            if unsafe {
-                DwmSetWindowAttribute(
-                    hwnd,
-                    DWMWA_CLOAK as u32,
-                    &raw const on as *const core::ffi::c_void,
-                    size_of::<u32>() as u32,
-                )
-            } == 0
-            {
-                cloaked.push(hwnd as usize);
-            }
-        }
-        PEEK_CLOAKED.with(|cell| {
-            *cell.borrow_mut() = (cloaked, target);
-        });
         true
     }
 
