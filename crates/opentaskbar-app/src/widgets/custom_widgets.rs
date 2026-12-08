@@ -1656,16 +1656,7 @@ fn apply_action(id: &str, value: &Value) {
         "copy" => {
             if let Some(text) = value.get("text").and_then(Value::as_str) {
                 opentaskbar_core::log::event("WidgetCopy", &[("widget", id.to_owned())]);
-                let escaped = text.replace('\'', "''");
-                let _ = Command::new("powershell.exe")
-                    .args([
-                        "-NoProfile",
-                        "-NonInteractive",
-                        "-Command",
-                        &format!("Set-Clipboard -Value '{escaped}'"),
-                    ])
-                    .creation_flags(CREATE_NO_WINDOW)
-                    .spawn();
+                let _ = opentaskbar_platform::clipboard::set_text(text);
             }
         }
         "notify" => {

@@ -1091,45 +1091,33 @@ pub fn github_cli_token_cached() -> Option<String> {
         .and_then(|probe| probe.token.clone())
 }
 
-/// Fresh GitHub CLI token, or `None` when no CLI login is available. Store builds never
-/// spawn the CLI.
+/// Fresh GitHub CLI token, or `None` when no CLI login is available.
+/// Identical in every channel (feature parity): the probe resolves `gh` to
+/// an absolute PATH executable, is timeout-bounded, and its result is cached
+/// for [`GH_CLI_TTL`] so the CLI is spawned at most once per TTL window.
 fn github_cli_token() -> Option<String> {
     if let Some(cached) = github_cli_token_cached() {
         return Some(cached);
     }
-    #[cfg(feature = "store")]
-    {
-        None
+    let token = super::ai::gh_cli_token();
+    if let Ok(mut probe) = gh_cli_probe().lock() {
+        *probe = Some(GhCliProbe {
+            at: Instant::now(),
+            token: token.clone(),
+        });
     }
-    #[cfg(not(feature = "store"))]
-    {
-        let token = super::ai::gh_cli_token();
-        if let Ok(mut probe) = gh_cli_probe().lock() {
-            *probe = Some(GhCliProbe {
-                at: Instant::now(),
-                token: token.clone(),
-            });
-        }
-        token
-    }
+    token
 }
 
 /// True when a recent `gh auth token` probe inside [`GH_CLI_TTL`] already confirmed no CLI
 /// login is available, so the UI thread can skip spawning a background refresh until TTL expiry.
 #[must_use]
 pub fn github_cli_probe_is_fresh_miss() -> bool {
-    #[cfg(feature = "store")]
-    {
-        true
-    }
-    #[cfg(not(feature = "store"))]
-    {
-        gh_cli_probe().lock().is_ok_and(|probe| {
-            probe
-                .as_ref()
-                .is_some_and(|p| p.at.elapsed() < GH_CLI_TTL && p.token.is_none())
-        })
-    }
+    gh_cli_probe().lock().is_ok_and(|probe| {
+        probe
+            .as_ref()
+            .is_some_and(|p| p.at.elapsed() < GH_CLI_TTL && p.token.is_none())
+    })
 }
 
 /// True when the GitHub widgets authenticate through the GitHub CLI instead of a saved PAT.
