@@ -540,6 +540,15 @@ pub fn parse_city_relation_id(body: &str, city: &str) -> Option<i64> {
     first_relation
 }
 
+/// Trimmed non-empty string field of a Nominatim entry, if present.
+fn nominatim_text<'a>(entry: &'a serde_json::Value, key: &str) -> Option<&'a str> {
+    entry
+        .get(key)
+        .and_then(|value| value.as_str())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+}
+
 /// Districts from a Nominatim lookup payload (one entry per subarea
 /// relation), de-duplicated and sorted by folded name, labelled with the
 /// city they belong to.
@@ -550,13 +559,6 @@ pub fn parse_nominatim_districts(body: &str, city: &str) -> Vec<PlaceSuggestion>
     };
     let Some(entries) = root.as_array() else {
         return Vec::new();
-    };
-    let text = |entry: &serde_json::Value, key: &str| {
-        entry
-            .get(key)
-            .and_then(|value| value.as_str())
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
     };
     let coordinate = |entry: &serde_json::Value, key: &str| -> Option<f64> {
         match entry.get(key) {
@@ -574,7 +576,7 @@ pub fn parse_nominatim_districts(body: &str, city: &str) -> Vec<PlaceSuggestion>
         {
             continue;
         }
-        let name = text(entry, "name").or_else(|| {
+        let name = nominatim_text(entry, "name").or_else(|| {
             entry
                 .get("display_name")
                 .and_then(|value| value.as_str())
