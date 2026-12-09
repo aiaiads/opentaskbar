@@ -695,6 +695,24 @@ fn old_settings_with_retired_provider_data_are_migrated() {
 }
 
 #[test]
+fn removed_onboarding_progress_is_discarded_when_loading_settings() {
+    let (dir, path) = temp_settings("removed-onboarding-progress");
+    fs::write(
+        &path,
+        r#"{"OpenTaskbarGettingStarted":{"state":"completed"}}"#,
+    )
+    .unwrap();
+
+    let loaded = load_from(&path);
+    assert!(!loaded.extra.contains_key("OpenTaskbarGettingStarted"));
+
+    save_to(&path, &loaded).unwrap();
+    let serialized = fs::read_to_string(&path).unwrap();
+    assert!(!serialized.contains("OpenTaskbarGettingStarted"));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn struct_migration_drops_retired_provider_data() {
     let retired_widget = format!("AiUsage{}", "Anti".to_owned() + "Gravity");
     let raw = format!(r#"{{"Widgets":["Clock","{retired_widget}"],"AiUsageProviders":255}}"#);

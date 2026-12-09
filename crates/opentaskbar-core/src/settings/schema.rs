@@ -497,6 +497,10 @@ impl DockSettings {
 
     /// Re-applies the legacy migrations to already-deserialized settings (no raw JSON needed).
     pub fn migrate_legacy(&mut self) {
+        // The onboarding flow has been removed, so discard its persisted progress when an
+        // older settings file is loaded instead of carrying it forward as an unknown key.
+        self.extra.remove("OpenTaskbarGettingStarted");
+
         let mentioned = |needle: &str| {
             let widget_token = format!("widget:{needle}");
             self.enabled_widgets
