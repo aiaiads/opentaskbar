@@ -1517,18 +1517,11 @@ impl DynamicIslandWindow {
                         .runtime
                         .get()
                         .chip_spec(id, &self.settings, self.is_dark);
+                    // No hover effect on island chips (maintainer call):
+                    // only the pressed state renders differently. Hover is
+                    // still tracked for cursor feedback in pointer handling.
                     let interaction = if self.pressed_chip == Some(idx) {
                         WidgetInteraction::Pressed(self.hovered_widget_sub)
-                    } else if self.hovered_chip == Some(idx) {
-                        WidgetInteraction::Hovered(self.hovered_widget_sub)
-                    } else if self.island.expanded
-                        && self
-                            .groups
-                            .get(self.current_page)
-                            .is_some_and(|g| g.len() > 1)
-                        && self.current_widget_index() == Some(idx)
-                    {
-                        WidgetInteraction::Hovered(None)
                     } else {
                         WidgetInteraction::Idle
                     };

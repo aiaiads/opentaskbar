@@ -600,20 +600,20 @@ impl DcompEngine {
             // Decided from the icon pixels alone, so no theme invalidation.
             let backdrop = raw.backdrop();
             if backdrop != opentaskbar_platform::icon_cache::IconBackdrop::None {
+                // Dark-glyph disc is pure white with no rim: invisible on
+                // the light pill (the glyph itself carries the contrast)
+                // and a clean backing on the dark pill. A rim or gray fill
+                // read as a dirty blob around dark glyphs in light theme.
                 let (fill, rim) =
                     if backdrop == opentaskbar_platform::icon_cache::IconBackdrop::Dark {
                         (
                             color_rgba(0x33, 0x41, 0x55, 0.85),
-                            color_rgba(0xff, 0xff, 0xff, 0.18),
+                            Some(color_rgba(0xff, 0xff, 0xff, 0.18)),
                         )
                     } else {
-                        (
-                            color_rgba(0xf1, 0xf5, 0xf9, 0.92),
-                            color_rgba(0x0f, 0x17, 0x2a, 0.18),
-                        )
+                        (color_rgba(0xff, 0xff, 0xff, 0.92), None)
                     };
                 let fill_brush = dc.CreateSolidColorBrush(&fill, None)?;
-                let rim_brush = dc.CreateSolidColorBrush(&rim, None)?;
                 let rr = D2D1_ROUNDED_RECT {
                     rect: D2D_RECT_F {
                         left: 1.0,
@@ -625,7 +625,10 @@ impl DcompEngine {
                     radiusY: fh * 0.22,
                 };
                 dc.FillRoundedRectangle(&rr, &fill_brush);
-                dc.DrawRoundedRectangle(&rr, &rim_brush, 1.0, None);
+                if let Some(rim) = rim {
+                    let rim_brush = dc.CreateSolidColorBrush(&rim, None)?;
+                    dc.DrawRoundedRectangle(&rr, &rim_brush, 1.0, None);
+                }
             }
             dc.DrawBitmap(
                 &bitmap,
