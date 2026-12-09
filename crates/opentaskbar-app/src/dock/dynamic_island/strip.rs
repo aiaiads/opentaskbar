@@ -196,6 +196,23 @@ pub fn island_width_for_content(content_dips: f32, has_paging: bool, has_expand:
     HEADER_PAD_X_DIPS * 2.0 + side * 2.0 + gaps + sanitize_width(content_dips)
 }
 
+/// Reserve the largest packed page (including hover controls) so paging and
+/// hovering do not require a window resize.
+pub(crate) fn compact_capsule_width(
+    widths: &[f32],
+    groups: &[Vec<usize>],
+    gap: f32,
+    has_expand: bool,
+    limit: f32,
+) -> f32 {
+    let content = groups
+        .iter()
+        .map(|group| group_content_width(widths, group, gap))
+        .fold(0.0_f32, f32::max);
+    island_width_for_content(content, groups.len() > 1, has_expand)
+        .clamp(MIN_COMPACT_WIDTH_DIPS.min(limit), limit)
+}
+
 /// Header geometry shared by the renderer and the hit tester.
 #[derive(Clone, Debug, PartialEq)]
 pub struct IslandHeaderLayout {

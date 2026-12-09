@@ -684,6 +684,34 @@ fn strip_width_cap_follows_monitor_and_absolute_limit() {
 }
 
 #[test]
+fn compact_capsule_fits_the_largest_page_and_hover_controls() {
+    let widths = [140.0, 96.0, 150.0];
+    let groups = vec![vec![0, 1], vec![2]];
+    let width = compact_capsule_width(&widths, &groups, 10.0, true, FIXED_WIDTH_DIPS);
+    assert_eq!(width, 322.0);
+    for page in 0..groups.len() {
+        let header = island_header_layout_for_height(
+            width,
+            COMPACT_HEIGHT_DIPS,
+            COMPACT_HEIGHT_DIPS,
+            groups.len(),
+            page,
+            true,
+            true,
+        );
+        assert!(header.content_width() >= group_content_width(&widths, &groups[page], 10.0));
+    }
+    assert_eq!(
+        compact_capsule_width(&widths, &groups, 10.0, true, 200.0),
+        200.0
+    );
+    assert_eq!(
+        compact_capsule_width(&[60.0], &[vec![0]], 10.0, false, FIXED_WIDTH_DIPS),
+        MIN_COMPACT_WIDTH_DIPS
+    );
+}
+
+#[test]
 fn single_widget_header_is_centered_without_a_dead_gutter() {
     let content = 120.0;
     let width = island_width_for_content(content, false, true);
