@@ -754,7 +754,10 @@ pub fn is_stray_empty_release_artifact(file_name: &str, len: u64, current_exe_na
         && (lower.ends_with(".update-lock")
             || has_numeric_pid_suffix(&lower, ".new.")
             || has_numeric_pid_suffix(&lower, ".bak."));
-    let writability_probe = lower.starts_with(".opentaskbar-update-") && lower.ends_with(".tmp");
+    let writability_probe = lower.starts_with(".opentaskbar-update-")
+        && std::path::Path::new(&lower)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("tmp"));
     release_asset
         || updater_sibling
         || writability_probe
