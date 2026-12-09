@@ -17,6 +17,7 @@ use opentaskbar_core::settings::DockSettings;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc;
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
 use opentaskbar_shell::tracker::{self, RunningWindow};
@@ -1498,11 +1499,12 @@ struct WindowActivation {
     hwnd: usize,
     pid: u32,
     path: String,
+    result: mpsc::SyncSender<bool>,
 }
 
 static PENDING_WINDOW_ACTIVATION: Mutex<Option<WindowActivation>> = Mutex::new(None);
 
-fn queue_window_activation(
+fn try_window_activation(
     owner: usize,
     hwnd: usize,
     pid: u32,
@@ -1524,41 +1526,60 @@ fn queue_window_activation(
     if owner_pid != std::process::id() {
         return false;
     }
+    let (result, receiver) = mpsc::sync_channel(1);
     *pending = Some(WindowActivation {
         generation,
         owner,
         hwnd,
         pid,
         path: path.to_owned(),
+        result,
     });
     // SAFETY: Only an integer generation is posted, never a borrowed pointer.
     let posted =
         unsafe { PostMessageW(owner as HWND, super::WM_APP_TRAY_ACTIVATE, generation, 0) != 0 };
     if !posted {
         *pending = None;
+        return false;
     }
     drop(pending);
-    posted
+
+    // Only the worker waits. A successful message post does not establish
+    // that the dock was able to activate the foreign window.
+    if let Ok(activated) = receiver.recv_timeout(std::time::Duration::from_secs(2)) {
+        return activated;
+    }
+    let mut pending = PENDING_WINDOW_ACTIVATION
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if pending
+        .as_ref()
+        .is_some_and(|request| request.generation == generation && request.owner == owner)
+    {
+        *pending = None;
+    }
+    drop(pending);
+    // If the dock completed the request just as the wait expired, honor its
+    // result before attempting another activation route.
+    receiver.try_recv().unwrap_or(false)
 }
 
 pub(super) fn finish_window_activation(owner: usize, generation: usize) {
-    let request = {
-        let mut pending = PENDING_WINDOW_ACTIVATION
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if pending
-            .as_ref()
-            .is_none_or(|request| request.generation != generation || request.owner != owner)
-        {
-            return;
-        }
-        pending.take()
-    };
-    if let Some(request) = request
-        && !restore_app_window(request.hwnd, request.pid, &request.path, request.generation)
-        && activation_is_current(request.generation)
+    let mut pending = PENDING_WINDOW_ACTIVATION
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if pending
+        .as_ref()
+        .is_none_or(|request| request.generation != generation || request.owner != owner)
     {
-        opentaskbar_core::log::warn("Unable to activate existing background app window");
+        return;
+    }
+    // Serialize completion with timeout cancellation so a worker cannot
+    // start a fallback while the dock is still activating this window.
+    if let Some(request) = pending.take() {
+        let activated =
+            restore_app_window(request.hwnd, request.pid, &request.path, request.generation);
+        let _ = request.result.send(activated);
     }
 }
 
@@ -1611,11 +1632,24 @@ fn restore_app_window(hwnd: usize, pid: u32, path: &str, generation: usize) -> b
         } else {
             SW_SHOW
         };
-        let requested =
-            (IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0) && ShowWindowAsync(hwnd, show) != 0;
-        let foreground = SetForegroundWindow(hwnd) != 0;
-        requested || foreground
+        request_window_foreground(
+            IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0,
+            || ShowWindowAsync(hwnd, show) != 0,
+            || SetForegroundWindow(hwnd) != 0,
+        )
     }
+}
+
+fn request_window_foreground(
+    needs_show: bool,
+    show: impl FnOnce() -> bool,
+    set_foreground: impl FnOnce() -> bool,
+) -> bool {
+    if needs_show {
+        // ShowWindowAsync only acknowledges that restoration was requested.
+        show();
+    }
+    set_foreground()
 }
 
 fn activate_or_relaunch(owner: usize, app: &BackgroundApp) {
@@ -1644,9 +1678,10 @@ fn activate_background_app(owner: usize, mut app: BackgroundApp, generation: usi
     }
     // The snapshot's visible HWND is the fast path. Recheck the owner/path
     // before restoring, since windows and PIDs can be recycled.
-    if app.hwnd != 0
-        && unsafe { IsWindowVisible(app.hwnd as HWND) } != 0
-        && queue_window_activation(owner, app.hwnd, app.pid, &app.exe_path, generation)
+    let cached_window = (app.hwnd != 0 && unsafe { IsWindowVisible(app.hwnd as HWND) } != 0)
+        .then_some((app.hwnd, app.pid));
+    if let Some((window, pid)) = cached_window
+        && try_window_activation(owner, window, pid, &app.exe_path, generation)
     {
         return;
     }
@@ -1696,7 +1731,9 @@ fn activate_background_app(owner: usize, mut app: BackgroundApp, generation: usi
         if let Some(window) = tracker::find_app_window(pid) {
             // SAFETY: the window was just found for this verified process.
             if unsafe { IsWindowVisible(window as HWND) } != 0 {
-                if queue_window_activation(owner, window, pid, &app.exe_path, generation) {
+                if cached_window != Some((window, pid))
+                    && try_window_activation(owner, window, pid, &app.exe_path, generation)
+                {
                     return;
                 }
             } else if hidden_window.is_none() {
@@ -1744,7 +1781,7 @@ fn activate_background_app(owner: usize, mut app: BackgroundApp, generation: usi
         }
     }
     if let Some((window, pid)) = hidden_window
-        && queue_window_activation(owner, window, pid, &app.exe_path, generation)
+        && try_window_activation(owner, window, pid, &app.exe_path, generation)
     {
         return;
     }
@@ -3081,6 +3118,23 @@ mod tray_fix_tests {
         matching_live_tray_icon, sort_pinned_tray_rows_to_front, tray_pins_in_flyout_only,
     };
     use opentaskbar_core::settings::DockSettings;
+
+    #[test]
+    fn accepted_restore_does_not_complete_failed_foreground_activation() {
+        assert!(!super::request_window_foreground(true, || true, || false));
+        assert!(!super::request_window_foreground(true, || false, || false));
+        assert!(super::request_window_foreground(true, || true, || true));
+        assert!(super::request_window_foreground(
+            false,
+            || panic!("visible window"),
+            || true
+        ));
+        assert!(!super::request_window_foreground(
+            false,
+            || panic!("visible window"),
+            || false
+        ));
+    }
 
     /// The background-app row context menu: prefers the target's own native
     /// menu and provides a consistent fallback when no native menu exists.
