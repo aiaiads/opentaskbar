@@ -443,14 +443,15 @@ pub fn primary_activation_messages(
     };
     if version >= NOTIFYICON_VERSION_4 {
         let wp = pack_point_wparam(point);
-        let mut messages = vec![
+        if !double_click {
+            // Send one selection notification; a client may handle both
+            // NIN_SELECT and WM_LBUTTONUP as activation.
+            return vec![(wp, pack_v4_lparam(WM_USER, uid))]; // NIN_SELECT
+        }
+        vec![
             (wp, pack_v4_lparam(down, uid)),
             (wp, pack_v4_lparam(WM_LBUTTONUP, uid)),
-        ];
-        if !double_click {
-            messages.push((wp, pack_v4_lparam(WM_USER, uid))); // NIN_SELECT
-        }
-        messages
+        ]
     } else {
         vec![
             (uid as usize, down as isize),
