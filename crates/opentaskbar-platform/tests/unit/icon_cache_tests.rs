@@ -101,7 +101,7 @@ fn backdrop_detects_transparency_backed_light_and_dark_glyphs() {
     assert_eq!(icon_backdrop(&opaque_white, 4, 4), IconBackdrop::None);
     // Malformed or blank buffers get no backdrop.
     assert_eq!(icon_backdrop(&[255, 0, 0, 255], 4, 4), IconBackdrop::None);
-    assert_eq!(icon_backdrop(&vec![0u8; 64], 4, 4), IconBackdrop::None);
+    assert_eq!(icon_backdrop(&[0u8; 64], 4, 4), IconBackdrop::None);
     assert_eq!(icon_backdrop(&[], 0, 0), IconBackdrop::None);
 }
 
