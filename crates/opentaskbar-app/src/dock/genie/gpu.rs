@@ -4,7 +4,7 @@ use windows::Graphics::Capture::{
     Direct3D11CaptureFramePool, GraphicsCaptureItem, GraphicsCaptureSession,
 };
 use windows::Graphics::DirectX::{Direct3D11::IDirect3DDevice, DirectXPixelFormat};
-use windows::Win32::Foundation::{HMODULE, HWND, RECT};
+use windows::Win32::Foundation::{BOOL, HMODULE, HWND, RECT};
 use windows::Win32::Graphics::Direct3D::{
     D3D_DRIVER_TYPE_HARDWARE, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST, Fxc::D3DCompile, ID3DBlob,
 };
@@ -132,6 +132,10 @@ pub(super) struct Gpu {
     context: Mutex<ID3D11DeviceContext>,
     vertex: ID3D11VertexShader,
     pixel: ID3D11PixelShader,
+    /// Scissor-enabled rasterizer state. `RSSetScissorRects` is ignored
+    /// under the default state (`ScissorEnable = FALSE`), so the band
+    /// computed by `genie_scissor` only takes effect with this bound.
+    scissor_state: ID3D11RasterizerState,
 }
 
 impl Gpu {
@@ -162,11 +166,32 @@ impl Gpu {
             device.CreateVertexShader(bytecode(&vs), None, Some(&raw mut vertex))?;
             device.CreatePixelShader(bytecode(&ps), None, Some(&raw mut pixel))?;
         }
+        let mut scissor_state = None;
+        // SAFETY: the descriptor is plain data; the state is used only to
+        // enable scissor clipping for the genie draw.
+        unsafe {
+            device.CreateRasterizerState(
+                &D3D11_RASTERIZER_DESC {
+                    FillMode: D3D11_FILL_SOLID,
+                    CullMode: D3D11_CULL_NONE,
+                    FrontCounterClockwise: BOOL(0),
+                    DepthBias: 0,
+                    DepthBiasClamp: 0.0,
+                    SlopeScaledDepthBias: 0.0,
+                    DepthClipEnable: BOOL(1),
+                    ScissorEnable: BOOL(1),
+                    MultisampleEnable: BOOL(0),
+                    AntialiasedLineEnable: BOOL(0),
+                },
+                Some(&raw mut scissor_state),
+            )?;
+        }
         Ok(Self {
             device,
             context: Mutex::new(missing(context)?),
             vertex: missing(vertex)?,
             pixel: missing(pixel)?,
+            scissor_state: missing(scissor_state)?,
         })
     }
 
@@ -328,9 +353,28 @@ impl Capture {
                 CPUAccessFlags: 0,
                 MiscFlags: 0,
             };
+            // Prefer a full mip chain: as the window pinches toward the
+            // dock mouth the surviving pixels minify hard, and sampling
+            // mip 0 every frame is the wide-window cache cost. Mips are
+            // generated once after the copy; formats that cannot be
+            // render targets fall back to the single-level texture.
+            let mip_desc = D3D11_TEXTURE2D_DESC {
+                MipLevels: 0,
+                BindFlags: (D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET).0 as u32,
+                MiscFlags: D3D11_RESOURCE_MISC_GENERATE_MIPS.0 as u32,
+                ..copy_desc
+            };
             let mut texture = None;
-            gpu.device
-                .CreateTexture2D(&raw const copy_desc, None, Some(&raw mut texture))?;
+            let generate_mips = gpu
+                .device
+                .CreateTexture2D(&raw const mip_desc, None, Some(&raw mut texture))
+                .is_ok()
+                && texture.is_some();
+            if !generate_mips {
+                texture = None;
+                gpu.device
+                    .CreateTexture2D(&raw const copy_desc, None, Some(&raw mut texture))?;
+            }
             let texture = missing(texture)?;
             let crop = D3D11_BOX {
                 left: left as u32,
@@ -355,8 +399,12 @@ impl Capture {
             let mut view = None;
             gpu.device
                 .CreateShaderResourceView(&texture, None, Some(&raw mut view))?;
+            let view = missing(view)?;
+            if generate_mips {
+                gpu.context()?.GenerateMips(&view);
+            }
             Ok(Some(Snapshot {
-                view: missing(view)?,
+                view,
                 size: (width as i32, height as i32),
             }))
         }
@@ -598,11 +646,13 @@ impl Overlay {
         unsafe {
             context.UpdateSubresource(&self.constants, 0, None, constants.as_ptr().cast(), 0, 0);
             context.OMSetRenderTargets(Some(&[Some(self.target_view.clone())]), None);
-            // Clear only the scissored band: a full-surface clear ignores the
-            // scissor rect and was the remaining full-frame cost. The band
-            // starts cleared every frame because the swap chain cycles
-            // buffers, so no stale pixels survive outside it (discarded
-            // pixels read transparent black there anyway).
+            // `ClearRenderTargetView` always clears the whole surface
+            // (scissor/viewport do not apply to it), so the clear stays
+            // full-surface for correctness with cycling buffers. The
+            // scissor-enabled rasterizer state limits *rasterization* of
+            // the fullscreen triangle to the surviving band computed
+            // above, which is where the wide-window per-frame cost was.
+            context.RSSetState(Some(&gpu.scissor_state));
             context.RSSetScissorRects(Some(&[scissor]));
             context.ClearRenderTargetView(&self.target_view, &[0.0; 4]);
             context.RSSetViewports(Some(&[D3D11_VIEWPORT {
