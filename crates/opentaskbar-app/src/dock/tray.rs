@@ -16,6 +16,7 @@ use opentaskbar_core::settings::DockSettings;
 
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
 use opentaskbar_shell::tracker::{self, RunningWindow};
@@ -30,7 +31,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetClassNameW, GetCursorPos, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId,
     HWND_MESSAGE, IsIconic, IsWindowVisible, MB_ICONWARNING, MB_OK, MessageBoxW, PostMessageW,
     SW_RESTORE, SW_SHOW, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER,
-    SetForegroundWindow, SetWindowPos, ShowWindow, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_USER,
+    SetForegroundWindow, SetWindowPos, ShowWindowAsync, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_USER,
     WS_EX_TOOLWINDOW,
 };
 
@@ -1489,70 +1490,314 @@ fn activate_qt_tray_icon(pid: u32) -> bool {
     }
 }
 
-fn activate_or_relaunch(app: &BackgroundApp) {
-    let same_process =
-        process_image_path(app.pid).is_some_and(|path| path.eq_ignore_ascii_case(&app.exe_path));
-    let mut identity_window = None;
-    if same_process {
-        let window = tracker::find_app_window(app.pid);
-        // SAFETY: read-only visibility query on a window of the matched process.
-        let has_visible_window = window.is_some_and(|w| unsafe { IsWindowVisible(w as HWND) } != 0);
-        if !has_visible_window && activate_qt_tray_icon(app.pid) {
+static TRAY_ACTIVATION_GENERATION: AtomicUsize = AtomicUsize::new(0);
+
+struct WindowActivation {
+    generation: usize,
+    owner: usize,
+    hwnd: usize,
+    pid: u32,
+    path: String,
+}
+
+static PENDING_WINDOW_ACTIVATION: Mutex<Option<WindowActivation>> = Mutex::new(None);
+
+fn queue_window_activation(
+    owner: usize,
+    hwnd: usize,
+    pid: u32,
+    path: &str,
+    generation: usize,
+) -> bool {
+    if !verified_window(hwnd, pid, path) || !activation_is_current(generation) {
+        return false;
+    }
+    let mut pending = PENDING_WINDOW_ACTIVATION
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if !activation_is_current(generation) {
+        return false;
+    }
+    let mut owner_pid = 0;
+    // SAFETY: validate the destination before posting a process-private message.
+    unsafe { GetWindowThreadProcessId(owner as HWND, &mut owner_pid) };
+    if owner_pid != std::process::id() {
+        return false;
+    }
+    *pending = Some(WindowActivation {
+        generation,
+        owner,
+        hwnd,
+        pid,
+        path: path.to_owned(),
+    });
+    // SAFETY: Only an integer generation is posted, never a borrowed pointer.
+    let posted =
+        unsafe { PostMessageW(owner as HWND, super::WM_APP_TRAY_ACTIVATE, generation, 0) != 0 };
+    if !posted {
+        *pending = None;
+    }
+    drop(pending);
+    posted
+}
+
+pub(super) fn finish_window_activation(owner: usize, generation: usize) {
+    let request = {
+        let mut pending = PENDING_WINDOW_ACTIVATION
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if pending
+            .as_ref()
+            .is_none_or(|request| request.generation != generation || request.owner != owner)
+        {
             return;
         }
-        if let Some(window) = window {
-            let hwnd = window as HWND;
-            identity_window = Some(window);
-            // SAFETY: The window was selected from the application's current top-level windows.
-            let brought = unsafe {
-                let show = if IsIconic(hwnd) != 0 {
-                    SW_RESTORE
-                } else {
-                    SW_SHOW
-                };
-                ShowWindow(hwnd, show);
-                SetForegroundWindow(hwnd) != 0 && IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0
-            };
-            if brought {
-                return;
-            }
+        pending.take()
+    };
+    if let Some(request) = request
+        && !restore_app_window(request.hwnd, request.pid, &request.path, request.generation)
+        && activation_is_current(request.generation)
+    {
+        opentaskbar_core::log::warn("Unable to activate existing background app window");
+    }
+}
+
+fn next_activation_generation() -> usize {
+    TRAY_ACTIVATION_GENERATION
+        .fetch_add(1, Ordering::AcqRel)
+        .wrapping_add(1)
+}
+
+fn activation_is_current(generation: usize) -> bool {
+    TRAY_ACTIVATION_GENERATION.load(Ordering::Acquire) == generation
+}
+
+/// Discovery and cross-process activation can both block. Run them outside
+/// the dock's window procedure, and discard superseded requests.
+fn dispatch_tray_activation(action: impl FnOnce(usize, POINT) + Send + 'static) {
+    let generation = next_activation_generation();
+    let mut point = POINT { x: 0, y: 0 };
+    // SAFETY: point is a valid cursor position out parameter.
+    unsafe { GetCursorPos(&mut point) };
+    if let Err(error) = std::thread::Builder::new()
+        .name("opentaskbar-tray-activation".into())
+        .spawn(move || action(generation, point))
+    {
+        opentaskbar_core::log::warn(format!("Tray activation worker failed to start: {error}"));
+        show_action_error(0, &loc::t("ErrorOpenBackgroundApp"));
+    }
+}
+
+fn verified_window(hwnd: usize, pid: u32, path: &str) -> bool {
+    if hwnd == 0 || pid == 0 {
+        return false;
+    }
+    let mut owner = 0;
+    // SAFETY: Windows validates the handle before returning its PID.
+    unsafe { GetWindowThreadProcessId(hwnd as HWND, &mut owner) };
+    owner == pid && process_image_path(pid).is_some_and(|image| image.eq_ignore_ascii_case(path))
+}
+
+fn restore_app_window(hwnd: usize, pid: u32, path: &str, generation: usize) -> bool {
+    if !verified_window(hwnd, pid, path) || !activation_is_current(generation) {
+        return false;
+    }
+    let hwnd = hwnd as HWND;
+    // SAFETY: the handle was revalidated against the expected process. Async
+    // restoration does not wait for a foreign app's window procedure.
+    unsafe {
+        let show = if IsIconic(hwnd) != 0 {
+            SW_RESTORE
         } else {
-            let mut owner_pid = 0;
-            // SAFETY: Windows validates the stored handle before returning its owning process.
-            unsafe { GetWindowThreadProcessId(app.hwnd as HWND, &mut owner_pid) };
-            if owner_pid == app.pid {
-                identity_window = Some(app.hwnd);
+            SW_SHOW
+        };
+        let requested =
+            (IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0) && ShowWindowAsync(hwnd, show) != 0;
+        let foreground = SetForegroundWindow(hwnd) != 0;
+        requested || foreground
+    }
+}
+
+fn activate_or_relaunch(owner: usize, app: &BackgroundApp) {
+    let app = app.clone();
+    dispatch_tray_activation(move |generation, point| {
+        activate_background_app(owner, app, generation, point);
+    });
+}
+
+/// WeChat's customized Qt tray receiver restores the session on a native
+/// double-click, even when registered with the legacy notification protocol.
+fn uses_tray_double_click(icon: &LiveTrayIcon) -> bool {
+    if !file_lower(&icon.exe_path).eq_ignore_ascii_case("Weixin.exe") {
+        return false;
+    }
+    let mut class = [0u16; 256];
+    // SAFETY: Windows validates the tray owner HWND and writes into the buffer.
+    let len = unsafe { GetClassNameW(icon.hwnd as HWND, class.as_mut_ptr(), class.len() as i32) };
+    let class = String::from_utf16_lossy(&class[..len.max(0) as usize]);
+    class.starts_with("Qt") && class.ends_with("WxTrayIconMessageWindowClass")
+}
+
+fn activate_background_app(owner: usize, mut app: BackgroundApp, generation: usize, point: POINT) {
+    if !activation_is_current(generation) {
+        return;
+    }
+    // The snapshot's visible HWND is the fast path. Recheck the owner/path
+    // before restoring, since windows and PIDs can be recycled.
+    if app.hwnd != 0
+        && unsafe { IsWindowVisible(app.hwnd as HWND) } != 0
+        && queue_window_activation(owner, app.hwnd, app.pid, &app.exe_path, generation)
+    {
+        return;
+    }
+
+    // A tray executable can have several processes (for example WeChat).
+    // Resolve all exact matches in this session instead of assuming that the
+    // first Toolhelp entry owns its actionable window or notification icon.
+    let session = process_session_id(std::process::id());
+    let verified_pid = app.pid != 0
+        && (session.is_none() || process_session_id(app.pid) == session)
+        && process_image_path(app.pid).is_some_and(|path| path.eq_ignore_ascii_case(&app.exe_path));
+    let mut processes = RunningProcessMap::capture();
+    let (resolved_pid, exact) = processes.resolve_live_pid(&app.exe_path);
+    if !verified_pid && resolved_pid == 0 && !processes.by_file.is_empty() {
+        if activation_is_current(generation) {
+            pins::launch_app(app.exe_path, None, false);
+        }
+        return;
+    }
+    if !verified_pid && !exact {
+        if activation_is_current(generation) {
+            show_action_error(0, &loc::t("ErrorOpenBackgroundApp"));
+        }
+        return;
+    }
+    let candidates = processes
+        .by_file
+        .get(&file_lower(&app.exe_path))
+        .cloned()
+        .unwrap_or_default();
+    let wanted = exe_lower(&app.exe_path);
+    let mut pids: Vec<u32> = candidates
+        .into_iter()
+        .filter(|&pid| session.is_none() || process_session_id(pid) == session)
+        .filter(|&pid| processes.full_path_lower(pid) == Some(wanted.as_str()))
+        .collect();
+    if verified_pid && !pids.contains(&app.pid) {
+        pids.push(app.pid);
+    }
+    if let Some(index) = pids.iter().position(|&pid| pid == app.pid) {
+        pids.swap(0, index);
+    }
+    app.pid = pids.first().copied().unwrap_or(resolved_pid);
+
+    let mut hidden_window = None;
+    for &pid in &pids {
+        if let Some(window) = tracker::find_app_window(pid) {
+            // SAFETY: the window was just found for this verified process.
+            if unsafe { IsWindowVisible(window as HWND) } != 0 {
+                if queue_window_activation(owner, window, pid, &app.exe_path, generation) {
+                    return;
+                }
+            } else if hidden_window.is_none() {
+                hidden_window = Some((window, pid));
             }
         }
     }
-    pins::launch_app(app.exe_path.clone(), identity_window, false);
+    if !activation_is_current(generation) {
+        return;
+    }
+
+    // Prefer the app's real notification icon over showing a hidden framework
+    // window: Qt applications must update their own internal visibility state.
+    let icons = live_tray::snapshot();
+    if let Some(icon) = matching_live_tray_icon(&app, &icons).or_else(|| {
+        let mut by_path = app.clone();
+        by_path.pid = 0;
+        matching_live_tray_icon(&by_path, &icons)
+    }) && !icon.hidden
+        && icon.exe_path.eq_ignore_ascii_case(&app.exe_path)
+        && pids.contains(&icon.pid)
+        && activation_is_current(generation)
+        && live_tray::post_tray_primary_activation(icon, point, uses_tray_double_click(icon))
+            == TrayContextMenuResult::Posted
+    {
+        return;
+    }
+    if activation_is_current(generation)
+        && explorer_tray::forward_explorer_tray_primary_activation(
+            &ExplorerTrayTarget {
+                tooltip: app.tooltip.as_deref(),
+                name: &app.name,
+                exe_path: &app.exe_path,
+                pid: app.pid,
+            },
+            move || activation_is_current(generation),
+        )
+        .is_forwarded()
+    {
+        return;
+    }
+    for &pid in &pids {
+        if activation_is_current(generation) && activate_qt_tray_icon(pid) {
+            return;
+        }
+    }
+    if let Some((window, pid)) = hidden_window
+        && queue_window_activation(owner, window, pid, &app.exe_path, generation)
+    {
+        return;
+    }
+    // A verified running app may refuse or take time to restore. Starting a
+    // second instance is not a valid recovery from that failure.
+    if activation_is_current(generation) {
+        show_action_error(0, &loc::t("ErrorOpenBackgroundApp"));
+    }
 }
 
 pub(super) fn open_pinned_app(owner_hwnd: usize, pin_key: &str) {
-    let path = tray_host::resolve_pin_path(pin_key).unwrap_or_else(|| pin_key.trim().to_owned());
-    if path.is_empty() {
+    if pin_key.trim().is_empty() {
         show_action_error(owner_hwnd, &loc::t("ErrorOpenBackgroundApp"));
         return;
     }
+    let pin_key = pin_key.to_owned();
+    dispatch_tray_activation(move |generation, point| {
+        open_pinned_app_worker(owner_hwnd, &pin_key, generation, point);
+    });
+}
+
+fn open_pinned_app_worker(owner: usize, pin_key: &str, generation: usize, point: POINT) {
+    let path = tray_host::resolve_pin_path(pin_key).unwrap_or_else(|| pin_key.trim().to_owned());
     if let Some(window) = tracker::enumerate_windows()
         .into_iter()
         .find(|window| window.exe_path.eq_ignore_ascii_case(&path))
     {
-        activate_or_relaunch(&BackgroundApp {
-            name: window.title,
-            exe_path: window.exe_path,
-            hwnd: window.hwnd,
-            pid: window.pid,
-            ..Default::default()
-        });
-    } else if let Some(app) = enumerate_background_apps()
-        .into_iter()
-        .find(|app| tray_host::pin_key_matches_path(pin_key, &app.exe_path))
-    {
-        activate_or_relaunch(&app);
+        activate_background_app(
+            owner,
+            BackgroundApp {
+                name: window.title,
+                exe_path: window.exe_path,
+                hwnd: window.hwnd,
+                pid: window.pid,
+                ..Default::default()
+            },
+            generation,
+            point,
+        );
+    } else if let Some(app) = match_pinned_app(&enumerate_background_apps(), pin_key).cloned() {
+        activate_background_app(owner, app, generation, point);
     } else {
         // Also covers AppsFolder / packaged targets, which are not files.
-        pins::launch_app(path, None, false);
+        activate_background_app(
+            owner,
+            BackgroundApp {
+                name: friendly_name(&path),
+                exe_path: path,
+                ..Default::default()
+            },
+            generation,
+            point,
+        );
     }
 }
 
@@ -2666,7 +2911,7 @@ pub(super) fn open_background_apps_flyout(
         match chosen {
             Some(1) => {
                 if let Some(app) = live_app.as_ref() {
-                    activate_or_relaunch(app);
+                    activate_or_relaunch(owner_hwnd, app);
                 } else {
                     open_pinned_app(owner_hwnd, exe_path);
                 }
@@ -2706,7 +2951,36 @@ pub(super) fn open_background_apps_flyout(
     let mut handle_live_update = |ev| match ev {
         flyout::LiveEvent::Click(id) => {
             primary_action = Some(id);
-            flyout::LiveOutcome::Close
+            if let Some((index, APP_ROW_OPEN_OFFSET)) = decode_app_row_id(id) {
+                let app = live_rows_for_update
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .get(index)
+                    .and_then(|row| row.app.clone());
+                // A visible cached window can be activated while the flyout
+                // still owns the user's foreground permission. A stale snapshot
+                // or hidden tray app is resolved by the worker after teardown.
+                if let Some(app) = app
+                    && app.hwnd != 0
+                    && unsafe { IsWindowVisible(app.hwnd as HWND) } != 0
+                    && restore_app_window(
+                        app.hwnd,
+                        app.pid,
+                        &app.exe_path,
+                        next_activation_generation(),
+                    )
+                {
+                    primary_action = None;
+                } else {
+                    // SAFETY: the flyout currently owns the user's foreground
+                    // activation context. Keep permission for the deferred
+                    // worker result until the next unrelated user input.
+                    unsafe { AllowSetForegroundWindow(std::process::id()) };
+                }
+                flyout::LiveOutcome::CloseImmediately
+            } else {
+                flyout::LiveOutcome::Close
+            }
         }
         flyout::LiveEvent::Update => {
             let state = live_state
@@ -2768,7 +3042,7 @@ pub(super) fn open_background_apps_flyout(
                 match action {
                     APP_ROW_OPEN_OFFSET => {
                         if let Some(app) = app {
-                            activate_or_relaunch(app);
+                            activate_or_relaunch(owner_hwnd, app);
                         } else {
                             open_pinned_app(owner_hwnd, path);
                         }
