@@ -415,16 +415,10 @@ impl FlyoutState<'_> {
         };
         // A tick rebuilds `live_spec("clock")` with the current month; resolving
         // the outcome preserves the month the user navigated to.
-        let immediate = matches!(outcome, LiveOutcome::CloseImmediately);
+        let animate_close = !matches!(outcome, LiveOutcome::CloseImmediately);
         match resolve_live_outcome(&self.spec, outcome, is_tick) {
             Some(spec) => self.apply_live_spec(spec),
-            None => {
-                if immediate {
-                    self.begin_close_immediately();
-                } else {
-                    self.begin_close();
-                }
-            }
+            None => self.begin_close_with_animation(animate_close),
         }
         true
     }
@@ -581,35 +575,11 @@ impl FlyoutState<'_> {
         }
     }
 
-    pub(crate) fn begin_close_immediately(&mut self) {
-        if self.closing {
-            // Already closing animated: cut it short so the caller's action
-            // is not held behind the remaining transition frames.
-            self.animating = false;
-            unsafe {
-                KillTimer(self.hwnd, TIMER_ANIM);
-            }
-            self.done.store(true, Ordering::Release);
-            return;
-        }
-        self.closing = true;
-        self.animating = false;
-        self.sync_dismiss_timer();
-        unsafe {
-            KillTimer(self.hwnd, TIMER_LIVE);
-            KillTimer(self.hwnd, TIMER_ANIM);
-        }
-        if let Some(ref handle) = self.live_update {
-            handle.detach();
-        }
-        if self.selected.is_none() && !self.recorded_close {
-            record_closed(&self.tag);
-            self.recorded_close = true;
-        }
-        self.done.store(true, Ordering::Release);
+    pub(crate) fn begin_close(&mut self) {
+        self.begin_close_with_animation(true);
     }
 
-    pub(crate) fn begin_close(&mut self) {
+    fn begin_close_with_animation(&mut self, animate: bool) {
         if self.closing {
             return;
         }
@@ -633,7 +603,8 @@ impl FlyoutState<'_> {
             record_closed(&self.tag);
             self.recorded_close = true;
         }
-        if self.close_from <= 0.0
+        if !animate
+            || self.close_from <= 0.0
             || self.slide_px == 0
             || !FLYOUT_ANIMATIONS_ENABLED.load(Ordering::Relaxed)
         {
