@@ -594,6 +594,39 @@ impl DcompEngine {
                 pitch,
                 &props,
             )?;
+            // Transparency-backed glyphs that match the pill tone (white
+            // logo on the light pill, black glyph on the dark pill) get a
+            // contrasting disc baked behind them, like the fallback tile.
+            // Decided from the icon pixels alone, so no theme invalidation.
+            let backdrop = raw.backdrop();
+            if backdrop != opentaskbar_platform::icon_cache::IconBackdrop::None {
+                let (fill, rim) =
+                    if backdrop == opentaskbar_platform::icon_cache::IconBackdrop::Dark {
+                        (
+                            color_rgba(0x33, 0x41, 0x55, 0.85),
+                            color_rgba(0xff, 0xff, 0xff, 0.18),
+                        )
+                    } else {
+                        (
+                            color_rgba(0xf1, 0xf5, 0xf9, 0.92),
+                            color_rgba(0x0f, 0x17, 0x2a, 0.18),
+                        )
+                    };
+                let fill_brush = dc.CreateSolidColorBrush(&fill, None)?;
+                let rim_brush = dc.CreateSolidColorBrush(&rim, None)?;
+                let rr = D2D1_ROUNDED_RECT {
+                    rect: D2D_RECT_F {
+                        left: 1.0,
+                        top: 1.0,
+                        right: fw - 1.0,
+                        bottom: fh - 1.0,
+                    },
+                    radiusX: fw * 0.22,
+                    radiusY: fh * 0.22,
+                };
+                dc.FillRoundedRectangle(&rr, &fill_brush);
+                dc.DrawRoundedRectangle(&rr, &rim_brush, 1.0, None);
+            }
             dc.DrawBitmap(
                 &bitmap,
                 Some(&D2D_RECT_F {

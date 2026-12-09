@@ -64,6 +64,48 @@ fn visibility_gate_rejects_blank_and_malformed_buffers() {
 }
 
 #[test]
+fn backdrop_detects_transparency_backed_light_and_dark_glyphs() {
+    // 4x4 straight BGRA with only the center 2x2 painted (coverage 0.25).
+    let glyph = |bgra: [u8; 4]| {
+        let mut pixels = vec![0u8; 4 * 4 * 4];
+        for y in 1..3u32 {
+            for x in 1..3u32 {
+                let i = ((y * 4 + x) * 4) as usize;
+                pixels[i..i + 4].copy_from_slice(&bgra);
+            }
+        }
+        pixels
+    };
+    // White logo on transparency needs a dark disc (invisible on light pill).
+    assert_eq!(
+        icon_backdrop(&glyph([255, 255, 255, 255]), 4, 4),
+        IconBackdrop::Dark
+    );
+    // Semi-transparent white still counts by its straight-RGB luminance.
+    assert_eq!(
+        icon_backdrop(&glyph([255, 255, 255, 128]), 4, 4),
+        IconBackdrop::Dark
+    );
+    // Black glyph on transparency needs a light disc (invisible on dark pill).
+    assert_eq!(
+        icon_backdrop(&glyph([0, 0, 0, 255]), 4, 4),
+        IconBackdrop::Light
+    );
+    // Mid-gray glyph reads on either pill tone.
+    assert_eq!(
+        icon_backdrop(&glyph([160, 160, 160, 255]), 4, 4),
+        IconBackdrop::None
+    );
+    // Opaque art carries its own background and is never reframed.
+    let opaque_white = vec![255u8; 4 * 4 * 4];
+    assert_eq!(icon_backdrop(&opaque_white, 4, 4), IconBackdrop::None);
+    // Malformed or blank buffers get no backdrop.
+    assert_eq!(icon_backdrop(&[255, 0, 0, 255], 4, 4), IconBackdrop::None);
+    assert_eq!(icon_backdrop(&vec![0u8; 64], 4, 4), IconBackdrop::None);
+    assert_eq!(icon_backdrop(&[], 0, 0), IconBackdrop::None);
+}
+
+#[test]
 fn hbitmap_to_bgra_handles_top_down_and_bottom_up_dibsections() {
     for (bi_height, top_down) in [(-2i32, true), (2i32, false)] {
         // SAFETY: creates a 2x2 32bpp DIBSECTION, fills two rows with distinct colors,

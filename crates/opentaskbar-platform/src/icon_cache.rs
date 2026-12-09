@@ -422,6 +422,87 @@ fn has_visible_pixels(pixels: &[u8], width: u32, height: u32) -> bool {
     pixels.as_chunks::<4>().0.iter().any(|p| p[3] != 0)
 }
 
+/// Backdrop tone an extracted icon needs to stay readable on the dock pill.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IconBackdrop {
+    /// Icon reads on any pill tone (opaque art or mid-tone glyph); draw bare.
+    None,
+    /// Predominantly bright glyph on transparency (white logo): needs a dark disc.
+    Dark,
+    /// Predominantly dark glyph on transparency: needs a light disc.
+    Light,
+}
+
+fn srgb_channel_luminance(channel: u8) -> f64 {
+    let s = f64::from(channel) / 255.0;
+    if s <= 0.04045 {
+        s / 12.92
+    } else {
+        ((s + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+/// Decides the backdrop for a straight-BGRA icon from its pixels alone, so
+/// the answer is theme-independent and surfaces never need invalidating on
+/// a theme switch. Only transparency-backed glyphs qualify: a white logo
+/// on transparent pixels is invisible on the light pill (and a black glyph
+/// on the dark pill), while opaque icons carry their own background.
+/// The verdict uses the alpha-weighted mean relative luminance of the
+/// visible pixels.
+#[must_use]
+pub fn icon_backdrop(pixels: &[u8], width: u32, height: u32) -> IconBackdrop {
+    let Some(expected) = (width as usize)
+        .checked_mul(height as usize)
+        .and_then(|n| n.checked_mul(4))
+    else {
+        return IconBackdrop::None;
+    };
+    if expected == 0 || pixels.len() != expected {
+        return IconBackdrop::None;
+    }
+    let total = (width as usize) * (height as usize);
+    let mut visible = 0usize;
+    let mut alpha_sum = 0.0f64;
+    let mut luminance_sum = 0.0f64;
+    for pixel in pixels.as_chunks::<4>().0 {
+        let alpha = pixel[3];
+        if alpha == 0 {
+            continue;
+        }
+        visible += 1;
+        let weight = f64::from(alpha) / 255.0;
+        alpha_sum += weight;
+        // Straight BGRA: B, G, R, A.
+        let luminance = 0.2126 * srgb_channel_luminance(pixel[2])
+            + 0.7152 * srgb_channel_luminance(pixel[1])
+            + 0.0722 * srgb_channel_luminance(pixel[0]);
+        luminance_sum += weight * luminance;
+    }
+    if visible == 0 || alpha_sum == 0.0 {
+        return IconBackdrop::None;
+    }
+    // Opaque (or near-opaque) art carries its own background; never reframe it.
+    if visible as f64 / total as f64 >= 0.85 {
+        return IconBackdrop::None;
+    }
+    let mean = luminance_sum / alpha_sum;
+    if mean > 0.65 {
+        IconBackdrop::Dark
+    } else if mean < 0.20 {
+        IconBackdrop::Light
+    } else {
+        IconBackdrop::None
+    }
+}
+
+impl RawIcon {
+    /// [`icon_backdrop`] for this icon's pixels.
+    #[must_use]
+    pub fn backdrop(&self) -> IconBackdrop {
+        icon_backdrop(&self.pixels, self.width, self.height)
+    }
+}
+
 /// Normalizes a validated straight-BGRA icon onto a `target_size x target_size` square canvas,
 /// cropping transparent outer padding, preserving aspect ratio and rejecting blank outputs.
 fn normalize_to_square(icon: RawIcon, target_size: u32) -> Option<RawIcon> {
