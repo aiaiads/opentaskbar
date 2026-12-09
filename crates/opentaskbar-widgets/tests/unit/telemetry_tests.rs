@@ -714,6 +714,7 @@ fn a_district_request_is_tracked_under_its_own_key() {
     assert_eq!(g.requested_city, key);
     assert!(!is_current_weather_request(&mut g, "İstanbul, Turkey"));
     assert!(is_current_weather_request(&mut g, &key));
+    drop(g);
 }
 
 #[test]
