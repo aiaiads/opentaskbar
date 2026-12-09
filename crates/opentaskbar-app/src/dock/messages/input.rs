@@ -54,8 +54,11 @@ impl DockState {
     pub(crate) fn handle_mouse_move(&mut self, mx: f32, my: f32) {
         let axis = layout::axis_for_edge(effective_edge(&self.settings));
         let main = axis.main_coordinate(mx, my);
-        self.keyboard_hovered_app = None;
+        let cleared_keyboard_nav = self.clear_keyboard_navigation(true);
         self.pointer_over_content = self.hit_test_dips(mx, my);
+        if cleared_keyboard_nav {
+            self.update_visuals();
+        }
         self.sync_input_region();
         if !self.tracking_mouse {
             let mut tme = TRACKMOUSEEVENT {
@@ -1158,6 +1161,11 @@ impl DockState {
                     self.hide_tooltip_for_flyout();
                     self.flyout_focus_return = 0;
                 }
+                let rel_x = layout::widget_direct_click_x(
+                    wid,
+                    rel_x,
+                    layout::is_vertical(effective_edge(&self.settings)),
+                );
                 let outcome =
                     self.widget_runtime
                         .handle_direct_click(wid, rel_x, width, &mut self.settings);
