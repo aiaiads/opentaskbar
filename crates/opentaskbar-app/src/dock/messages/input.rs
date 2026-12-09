@@ -1650,7 +1650,10 @@ impl DockState {
         let Some(slot) = self.slots.get(idx).cloned() else {
             return;
         };
-        let pin_target = slot_pin_target(&slot);
+        let Some(pin_target) = slot_pin_target(&slot, pins::chrome_pin_target) else {
+            tray::show_action_error(self.hwnd, &loc::t("ErrorPinAppUnavailable"));
+            return;
+        };
         self.set_dock_pin(idx, &pin_target, !slot.pinned);
     }
 
