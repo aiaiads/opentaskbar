@@ -12,6 +12,7 @@ use super::{
     widget_name,
 };
 use crate::dock::dynamic_island::{DevAtmosphereKind, SurfaceAtmosphere};
+use crate::ui::flyout::FlyoutButton;
 
 const POLL_INTERVAL: Duration = Duration::from_mins(5);
 const MAX_CACHE_AGE: Duration = Duration::from_mins(30);
@@ -855,22 +856,22 @@ fn build_flyout_blocks(data: &Data, state: DeveloperFlyoutState, blocks: &mut Ve
                 right_value: Some(format_delta(selected_growth)),
             });
             blocks.push(FlyoutBlock::ButtonBar(vec![
-                (
+                FlyoutButton::new(
                     1,
                     loc::t("DeveloperDay"),
                     state.star_period == StarPeriod::Day,
                 ),
-                (
+                FlyoutButton::new(
                     2,
                     loc::t("DeveloperWeekShort"),
                     state.star_period == StarPeriod::Week,
                 ),
-                (
+                FlyoutButton::new(
                     3,
                     loc::t("DeveloperMonthShort"),
                     state.star_period == StarPeriod::Month,
                 ),
-                (
+                FlyoutButton::new(
                     4,
                     loc::t("DeveloperYearShort"),
                     state.star_period == StarPeriod::Year,
@@ -1116,8 +1117,10 @@ fn build_flyout_blocks(data: &Data, state: DeveloperFlyoutState, blocks: &mut Ve
                 }
             }
             blocks.push(FlyoutBlock::ButtonBar(vec![
-                (ACTION_REFRESH, loc::t("AiUsageRefresh"), false),
-                (ACTION_OPEN_DASHBOARD, loc::t("AiUsageOpenDashboard"), false),
+                FlyoutButton::new(ACTION_REFRESH, loc::t("AiUsageRefresh"), false)
+                    .with_glyph(0xE72C),
+                FlyoutButton::new(ACTION_OPEN_DASHBOARD, loc::t("AiUsageOpenDashboard"), false)
+                    .with_glyph(0xE8A7),
             ]));
         }
         Data::Resend {
@@ -1186,8 +1189,10 @@ fn build_flyout_blocks(data: &Data, state: DeveloperFlyoutState, blocks: &mut Ve
                 }
             }
             blocks.push(FlyoutBlock::ButtonBar(vec![
-                (ACTION_REFRESH, loc::t("AiUsageRefresh"), false),
-                (ACTION_OPEN_DASHBOARD, loc::t("AiUsageOpenDashboard"), false),
+                FlyoutButton::new(ACTION_REFRESH, loc::t("AiUsageRefresh"), false)
+                    .with_glyph(0xE72C),
+                FlyoutButton::new(ACTION_OPEN_DASHBOARD, loc::t("AiUsageOpenDashboard"), false)
+                    .with_glyph(0xE8A7),
             ]));
         }
         Data::Supabase {
@@ -1233,8 +1238,10 @@ fn build_flyout_blocks(data: &Data, state: DeveloperFlyoutState, blocks: &mut Ve
                 ),
             ]));
             blocks.push(FlyoutBlock::ButtonBar(vec![
-                (ACTION_REFRESH, loc::t("AiUsageRefresh"), false),
-                (ACTION_OPEN_DASHBOARD, loc::t("AiUsageOpenDashboard"), false),
+                FlyoutButton::new(ACTION_REFRESH, loc::t("AiUsageRefresh"), false)
+                    .with_glyph(0xE72C),
+                FlyoutButton::new(ACTION_OPEN_DASHBOARD, loc::t("AiUsageOpenDashboard"), false)
+                    .with_glyph(0xE8A7),
             ]));
         }
     }
@@ -1517,8 +1524,8 @@ mod tests {
         assert!(blocks.iter().any(|b| matches!(
             b,
             FlyoutBlock::ButtonBar(buttons)
-                if buttons.len() == 2 && buttons[0].0 == ACTION_REFRESH
-                    && buttons[1].0 == ACTION_OPEN_DASHBOARD
+                if buttons.len() == 2 && buttons[0].id == ACTION_REFRESH
+                    && buttons[1].id == ACTION_OPEN_DASHBOARD
         )));
 
         let resend = Data::Resend {
@@ -1636,11 +1643,9 @@ mod tests {
                 .iter()
                 .any(|b| matches!(b, FlyoutBlock::HeroHeader { glyph: 0xE735, .. }))
         );
-        assert!(
-            blocks
-                .iter()
-                .any(|b| matches!(b, FlyoutBlock::ButtonBar(btns) if btns.len() == 4 && btns[1].2))
-        );
+        assert!(blocks.iter().any(
+            |b| matches!(b, FlyoutBlock::ButtonBar(btns) if btns.len() == 4 && btns[1].primary)
+        ));
         assert!(
             blocks
                 .iter()
