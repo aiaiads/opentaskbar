@@ -70,8 +70,7 @@ impl DynamicIslandWindow {
         if mx < header.content_left || mx > header.content_right {
             return None;
         }
-        let widths = self.widget_widths();
-        self.group_chip_rects(self.current_page, &widths, &header)
+        self.group_chip_rects(self.current_page, &header)
             .into_iter()
             .find(|(_, rect)| rect_contains(*rect, mx, my))
     }
