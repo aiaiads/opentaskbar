@@ -1448,6 +1448,8 @@ fn enumerate_background_apps_unfiltered(processes: &mut RunningProcessMap) -> Ve
 /// Title Qt (5 and 6) gives the hidden top-level window that receives its tray
 /// icon callbacks (`qwindowssystemtrayicon.cpp`).
 const QT_TRAY_WINDOW_TITLE: &str = "QTrayIconMessageWindow";
+/// WeChat (Weixin) uses its own tray receiver window instead of Qt's title.
+const WECHAT_TRAY_WINDOW_TITLE: &str = "WxTrayIconMessageWindow";
 /// Qt's `MYWM_NOTIFYICON` tray callback message.
 const QT_TRAY_CALLBACK_MESSAGE: u32 = WM_APP + 101;
 /// `NIN_SELECT`: a primary click on a `NOTIFYICON_VERSION_4` tray icon.
@@ -1458,7 +1460,19 @@ const NIN_SELECT: u32 = WM_USER;
 /// shown with `ShowWindow` and leaves it unpainted (a blank white frame), so
 /// the app has to un-hide itself through its own tray handler.
 fn activate_qt_tray_icon(pid: u32) -> bool {
-    let title: Vec<u16> = QT_TRAY_WINDOW_TITLE.encode_utf16().chain(Some(0)).collect();
+    // Search both the stock Qt receiver title and WeChat's own receiver
+    // title; the process check below keeps either from firing on a
+    // foreign app's window.
+    for title_text in [QT_TRAY_WINDOW_TITLE, WECHAT_TRAY_WINDOW_TITLE] {
+        if try_activate_tray_receiver(pid, title_text) {
+            return true;
+        }
+    }
+    false
+}
+
+fn try_activate_tray_receiver(pid: u32, title_text: &str) -> bool {
+    let title: Vec<u16> = title_text.encode_utf16().chain(Some(0)).collect();
     let mut after: HWND = std::ptr::null_mut();
     loop {
         // SAFETY: `title` is NUL-terminated; a null parent searches top-level windows.
@@ -2726,6 +2740,15 @@ pub(super) fn open_background_apps_flyout(
     let mut handle_live_update = |ev| match ev {
         flyout::LiveEvent::Click(id) => {
             primary_action = Some(id);
+            // Row activation dispatches its restore as soon as the modal
+            // loop unwinds; waiting out the close animation first was the
+            // perceptible pause in #426. Other clicks keep the animation.
+            if id >= APP_ROW_ID_BASE {
+                let (_, action) = decode_app_row_id(id).unwrap_or((0, u32::MAX));
+                if action == APP_ROW_OPEN_OFFSET {
+                    return flyout::LiveOutcome::CloseImmediately;
+                }
+            }
             flyout::LiveOutcome::Close
         }
         flyout::LiveEvent::Update => {

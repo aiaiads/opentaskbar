@@ -485,6 +485,10 @@ pub enum LiveEvent {
 pub enum LiveOutcome {
     Update(FlyoutSpec),
     Close,
+    /// Close without the close animation: the caller dispatches its action
+    /// immediately after the modal loop, so waiting out `CLOSE_ANIM_MS`
+    /// would delay it. Used for tray row activation (#426).
+    CloseImmediately,
 }
 
 /// Pure half of `dispatch_live`: resolves an outcome to the next spec. `None`
@@ -503,7 +507,7 @@ pub fn resolve_live_outcome(
             }
             Some(spec)
         }
-        LiveOutcome::Close => None,
+        LiveOutcome::Close | LiveOutcome::CloseImmediately => None,
     }
 }
 

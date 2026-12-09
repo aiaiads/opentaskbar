@@ -415,9 +415,16 @@ impl FlyoutState<'_> {
         };
         // A tick rebuilds `live_spec("clock")` with the current month; resolving
         // the outcome preserves the month the user navigated to.
+        let immediate = matches!(outcome, LiveOutcome::CloseImmediately);
         match resolve_live_outcome(&self.spec, outcome, is_tick) {
             Some(spec) => self.apply_live_spec(spec),
-            None => self.begin_close(),
+            None => {
+                if immediate {
+                    self.begin_close_immediately();
+                } else {
+                    self.begin_close();
+                }
+            }
         }
         true
     }
@@ -572,6 +579,34 @@ impl FlyoutState<'_> {
             self.selected = Some(FlyoutAction::Primary(id));
             self.begin_close();
         }
+    }
+
+    pub(crate) fn begin_close_immediately(&mut self) {
+        if self.closing {
+            // Already closing animated: cut it short so the caller's action
+            // is not held behind the remaining transition frames.
+            self.animating = false;
+            unsafe {
+                KillTimer(self.hwnd, TIMER_ANIM);
+            }
+            self.done.store(true, Ordering::Release);
+            return;
+        }
+        self.closing = true;
+        self.animating = false;
+        self.sync_dismiss_timer();
+        unsafe {
+            KillTimer(self.hwnd, TIMER_LIVE);
+            KillTimer(self.hwnd, TIMER_ANIM);
+        }
+        if let Some(ref handle) = self.live_update {
+            handle.detach();
+        }
+        if self.selected.is_none() && !self.recorded_close {
+            record_closed(&self.tag);
+            self.recorded_close = true;
+        }
+        self.done.store(true, Ordering::Release);
     }
 
     pub(crate) fn begin_close(&mut self) {
