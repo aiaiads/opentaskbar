@@ -1595,8 +1595,10 @@ fn activation_is_current(generation: usize) -> bool {
 
 /// Discovery and cross-process activation can both block. Run them outside
 /// the dock's window procedure, and discard superseded requests.
-fn dispatch_tray_activation(action: impl FnOnce(usize, POINT) + Send + 'static) {
-    let generation = next_activation_generation();
+fn dispatch_tray_activation(generation: usize, action: impl FnOnce(usize, POINT) + Send + 'static) {
+    if !activation_is_current(generation) {
+        return;
+    }
     let mut point = POINT { x: 0, y: 0 };
     // SAFETY: point is a valid cursor position out parameter.
     unsafe { GetCursorPos(&mut point) };
@@ -1652,9 +1654,9 @@ fn request_window_foreground(
     set_foreground()
 }
 
-fn activate_or_relaunch(owner: usize, app: &BackgroundApp) {
+fn activate_or_relaunch(owner: usize, app: &BackgroundApp, generation: usize) {
     let app = app.clone();
-    dispatch_tray_activation(move |generation, point| {
+    dispatch_tray_activation(generation, move |generation, point| {
         activate_background_app(owner, app, generation, point);
     });
 }
@@ -1793,12 +1795,19 @@ fn activate_background_app(owner: usize, mut app: BackgroundApp, generation: usi
 }
 
 pub(super) fn open_pinned_app(owner_hwnd: usize, pin_key: &str) {
+    open_pinned_app_for_generation(owner_hwnd, pin_key, next_activation_generation());
+}
+
+fn open_pinned_app_for_generation(owner_hwnd: usize, pin_key: &str, generation: usize) {
+    if !activation_is_current(generation) {
+        return;
+    }
     if pin_key.trim().is_empty() {
         show_action_error(owner_hwnd, &loc::t("ErrorOpenBackgroundApp"));
         return;
     }
     let pin_key = pin_key.to_owned();
-    dispatch_tray_activation(move |generation, point| {
+    dispatch_tray_activation(generation, move |generation, point| {
         open_pinned_app_worker(owner_hwnd, &pin_key, generation, point);
     });
 }
@@ -2948,7 +2957,7 @@ pub(super) fn open_background_apps_flyout(
         match chosen {
             Some(1) => {
                 if let Some(app) = live_app.as_ref() {
-                    activate_or_relaunch(owner_hwnd, app);
+                    activate_or_relaunch(owner_hwnd, app, next_activation_generation());
                 } else {
                     open_pinned_app(owner_hwnd, exe_path);
                 }
@@ -2985,10 +2994,15 @@ pub(super) fn open_background_apps_flyout(
     let live_rows_for_update = live_rows.clone();
     let live_pinned_paths = pinned_paths.clone();
     let mut primary_action: Option<u32> = None;
+    let mut primary_generation = None;
     let mut handle_live_update = |ev| match ev {
         flyout::LiveEvent::Click(id) => {
             primary_action = Some(id);
             if let Some((index, APP_ROW_OPEN_OFFSET)) = decode_app_row_id(id) {
+                // Invalidate any earlier worker before looking up the row or
+                // closing the flyout, even if there is no cached visible HWND.
+                let generation = next_activation_generation();
+                primary_generation = Some(generation);
                 let app = live_rows_for_update
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -3000,12 +3014,7 @@ pub(super) fn open_background_apps_flyout(
                 if let Some(app) = app
                     && app.hwnd != 0
                     && unsafe { IsWindowVisible(app.hwnd as HWND) } != 0
-                    && restore_app_window(
-                        app.hwnd,
-                        app.pid,
-                        &app.exe_path,
-                        next_activation_generation(),
-                    )
+                    && restore_app_window(app.hwnd, app.pid, &app.exe_path, generation)
                 {
                     primary_action = None;
                 } else {
@@ -3078,10 +3087,12 @@ pub(super) fn open_background_apps_flyout(
                 let app = row.app.as_ref();
                 match action {
                     APP_ROW_OPEN_OFFSET => {
+                        let generation =
+                            primary_generation.unwrap_or_else(next_activation_generation);
                         if let Some(app) = app {
-                            activate_or_relaunch(owner_hwnd, app);
+                            activate_or_relaunch(owner_hwnd, app, generation);
                         } else {
-                            open_pinned_app(owner_hwnd, path);
+                            open_pinned_app_for_generation(owner_hwnd, path, generation);
                         }
                     }
                     APP_ROW_PIN_OFFSET => {
@@ -3118,6 +3129,22 @@ mod tray_fix_tests {
         matching_live_tray_icon, sort_pinned_tray_rows_to_front, tray_pins_in_flyout_only,
     };
     use opentaskbar_core::settings::DockSettings;
+
+    #[test]
+    fn deferred_open_cannot_supersede_a_newer_activation() {
+        let deferred = super::next_activation_generation();
+        let newer = super::next_activation_generation();
+        assert!(!super::activation_is_current(deferred));
+        let (sender, receiver) = std::sync::mpsc::channel();
+        super::dispatch_tray_activation(deferred, move |_, _| {
+            let _ = sender.send(());
+        });
+        assert_eq!(
+            receiver.try_recv(),
+            Err(std::sync::mpsc::TryRecvError::Disconnected)
+        );
+        assert!(super::activation_is_current(newer));
+    }
 
     #[test]
     fn accepted_restore_does_not_complete_failed_foreground_activation() {
