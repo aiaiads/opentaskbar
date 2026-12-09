@@ -2450,8 +2450,8 @@ fn aumid_first_grouping_separates_hosted_uwp_apps_and_upgrades_identity() {
         format!(r"shell:AppsFolder\{calc_aumid}")
     );
     assert_eq!(
-        slot_pin_target(&slots[1]),
-        format!(r"shell:AppsFolder\{calc_aumid}")
+        slot_pin_target(&slots[1], |_, _, _, _| None),
+        Some(format!(r"shell:AppsFolder\{calc_aumid}"))
     );
 
     // Identity upgrade: an unattached ApplicationFrameHost window starts with empty AUMID,
@@ -2726,6 +2726,30 @@ fn chrome_profiles_and_web_apps_keep_distinct_slots_with_default_settings() {
     assert_eq!(slots[1].hwnds(), vec![102, 103]);
     assert!(slots[1].is_foreground);
     assert_eq!(slots[2].hwnds(), vec![104]);
+    let profile_target = r"C:\Users\Test\Profile 6 - Chrome.lnk";
+    assert_eq!(
+        slot_pin_target(&slots[1], |path, id, hwnd, pid| {
+            assert_eq!(path, exe);
+            assert_eq!(id, "Chrome.UserData.Profile6");
+            assert_eq!((hwnd, pid), (102, 4001));
+            Some(profile_target.to_owned())
+        })
+        .as_deref(),
+        Some(profile_target)
+    );
+    assert_eq!(slot_pin_target(&slots[1], |_, _, _, _| None), None);
+    assert_eq!(
+        slot_pin_target(&slots[0], |_, _, _, _| None).as_deref(),
+        Some(slots[0].launch_path.as_str())
+    );
+    assert_eq!(
+        slot_pin_target(&slots[2], |_, id, _, _| {
+            assert_eq!(id, "Chrome._crx_example.UserData.Profile6");
+            Some(r"C:\Users\Test\Chrome app.lnk".to_owned())
+        })
+        .as_deref(),
+        Some(r"C:\Users\Test\Chrome app.lnk")
+    );
     let icon_keys: Vec<_> = slots
         .iter()
         .map(|slot| slot_icon_key(slot).unwrap())

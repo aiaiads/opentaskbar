@@ -528,12 +528,27 @@ pub fn running_slot_identity(
     )
 }
 
-pub fn slot_pin_target(slot: &DockSlot) -> String {
+pub fn slot_pin_target(
+    slot: &DockSlot,
+    resolve_chrome_pin: impl Fn(&str, &str, usize, u32) -> Option<String>,
+) -> Option<String> {
     if slot.pinned {
-        return slot.launch_path.clone();
+        return Some(slot.launch_path.clone());
     }
     if apps_folder_aumid_from_spec(&slot.launch_path).is_some() {
-        return slot.launch_path.clone();
+        return Some(slot.launch_path.clone());
+    }
+    if is_chrome_exe(&slot.launch_path)
+        && let Some(id) = slot
+            .aumid
+            .as_deref()
+            .filter(|id| !id.eq_ignore_ascii_case("chrome"))
+    {
+        // The executable alone cannot recreate a non-default profile or web app.
+        return slot
+            .windows
+            .iter()
+            .find_map(|window| resolve_chrome_pin(&slot.launch_path, id, window.hwnd, window.pid));
     }
     if let Some(aumid) = slot
         .aumid
@@ -547,9 +562,9 @@ pub fn slot_pin_target(slot: &DockSlot) -> String {
                 .to_ascii_lowercase()
                 .contains(r"\windowsapps\"))
     {
-        return format!(r"shell:AppsFolder\{aumid}");
+        return Some(format!(r"shell:AppsFolder\{aumid}"));
     }
-    slot.launch_path.clone()
+    Some(slot.launch_path.clone())
 }
 
 fn is_chrome_exe(exe: &str) -> bool {
