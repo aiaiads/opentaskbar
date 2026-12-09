@@ -120,9 +120,6 @@ fn contract_keys_resolve_in_every_catalog() {
         "WindowPickerPage",
         "MagnificationExpandsDock",
         "MagnificationExpandsDockDescription",
-        "GettingStartedExplorerRunning",
-        "GettingStartedBothAppsTerminalRunning",
-        "GettingStartedSwitchExplorer",
         // Settings, focus and widget labels.
         "SearchNoResults",
         "ContentAlignStart",

@@ -1168,7 +1168,7 @@ impl Drop for DockUiComGuard {
     }
 }
 
-pub fn run(mut settings: DockSettings, mut getting_started_step: Option<u8>) {
+pub fn run(mut settings: DockSettings) {
     let _com_guard = DockUiComGuard::init();
 
     let class_name = wide("OpenTaskBarDock");
@@ -1585,10 +1585,6 @@ pub fn run(mut settings: DockSettings, mut getting_started_step: Option<u8>) {
         if created.is_empty() {
             opentaskbar_core::log::error("No dock windows could be created.");
             break;
-        }
-
-        if let Some(step) = getting_started_step.take() {
-            settings_ui::spawn_getting_started_window(step);
         }
 
         win32::trim_working_set();

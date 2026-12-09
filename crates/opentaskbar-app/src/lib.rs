@@ -491,23 +491,7 @@ pub fn run() {
 
         let settings_path = opentaskbar_core::paths::settings_path();
         let loaded = opentaskbar_core::settings::load_with_recovery(&settings_path);
-        let first_profile = !settings_path.exists() && loaded.unreadable.is_none();
         let mut settings = loaded.settings;
-        let getting_started_step = match settings.getting_started_state() {
-            opentaskbar_core::settings::GettingStartedState::InProgress { step } => Some(step),
-            opentaskbar_core::settings::GettingStartedState::NotStarted if first_profile => {
-                settings.set_getting_started_state(
-                    opentaskbar_core::settings::GettingStartedState::InProgress { step: 0 },
-                );
-                if let Err(error) = opentaskbar_core::settings::save_to(&settings_path, &settings) {
-                    opentaskbar_core::log::error(format!(
-                        "Could not persist first-run tutorial progress: {error}"
-                    ));
-                }
-                Some(0)
-            }
-            _ => None,
-        };
         opentaskbar_core::i18n::init(Some(&settings.language));
         design::fonts::apply_settings(&settings);
         let _palette_listener = apply_startup_context(&settings);
@@ -555,8 +539,7 @@ pub fn run() {
         // showing an Action Center toast otherwise.
         platform::update::start_background_watcher();
         opentaskbar_core::log::info("Starting OpenTaskBar hybrid dock.");
-        let panicked =
-            std::panic::catch_unwind(|| dock::run(settings, getting_started_step)).is_err();
+        let panicked = std::panic::catch_unwind(|| dock::run(settings)).is_err();
         // `end_replacement` restores the native taskbar first and only then
         // publishes the verified clean-exit signal to the watchdog.
         opentaskbar_shell::taskbar::end_replacement();

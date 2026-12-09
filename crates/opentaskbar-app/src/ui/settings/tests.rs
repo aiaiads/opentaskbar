@@ -1,13 +1,11 @@
 use super::{
-    BrushMode, DockSettings, FALLBACK_WIDGET_GLYPH, GETTING_STARTED_H, GETTING_STARTED_W,
-    SettingsLayoutMode, SettingsPage, WIN_H, WIN_W, ai_cli_sign_in_command, brush_to_json,
-    build_backup, build_brush, city_list, civil_from_days, close_spawned_settings_windows,
-    field_cell_hsv, fit_getting_started_size, fit_settings_size, getting_started_window_options,
-    gradient_stop_at, import_backup_into, inspect_backup, persist_theme_tokens,
-    read_density_override, reorder_gradient_stop, resolve_startup_toggle, safe_backup_path,
-    settings_corner_radius, settings_layout_mode, settings_root_draws_border, settings_search,
-    settings_window_options, weather_country_for, widget_glyph, write_density_override, zip_store,
-    zip_unstore,
+    BrushMode, DockSettings, FALLBACK_WIDGET_GLYPH, SettingsLayoutMode, SettingsPage, WIN_H, WIN_W,
+    ai_cli_sign_in_command, brush_to_json, build_backup, build_brush, city_list, civil_from_days,
+    close_spawned_settings_windows, field_cell_hsv, fit_settings_size, gradient_stop_at,
+    import_backup_into, inspect_backup, persist_theme_tokens, read_density_override,
+    reorder_gradient_stop, resolve_startup_toggle, safe_backup_path, settings_corner_radius,
+    settings_layout_mode, settings_root_draws_border, settings_search, settings_window_options,
+    weather_country_for, widget_glyph, write_density_override, zip_store, zip_unstore,
 };
 use crate::design::brush::Hsv;
 use crate::design::theme::{apply_token_overrides, theme_test_guard, token_overrides_from_json};
@@ -274,32 +272,6 @@ fn settings_window_is_transparent_and_fits_small_work_areas() {
     let minimum = clamped.window_min_size.expect("minimum size");
     assert_eq!(minimum, fitted);
     assert!(!clamped.is_resizable);
-}
-
-#[test]
-fn getting_started_window_fits_reference_size_and_small_work_areas() {
-    assert_eq!(
-        fit_getting_started_size(None),
-        size(px(GETTING_STARTED_W), px(GETTING_STARTED_H))
-    );
-    assert_eq!(
-        fit_getting_started_size(Some(size(px(2560.0), px(1400.0)))),
-        size(px(GETTING_STARTED_W), px(GETTING_STARTED_H))
-    );
-
-    let compact = fit_getting_started_size(Some(size(px(360.0), px(300.0))));
-    assert_eq!(compact, size(px(360.0), px(300.0)));
-    let bounds = gpui::Bounds {
-        origin: gpui::point(px(0.0), px(0.0)),
-        size: compact,
-    };
-    let options = getting_started_window_options(Some(WindowBounds::Windowed(bounds)));
-    assert_eq!(options.window_min_size, Some(compact));
-    assert!(!options.is_resizable);
-
-    let tiny = fit_getting_started_size(Some(size(px(300.0), px(220.0))));
-    assert!(tiny.width <= px(300.0) && tiny.height <= px(220.0));
-    assert!(tiny.width > px(0.0) && tiny.height > px(0.0));
 }
 
 #[test]
@@ -582,7 +554,6 @@ fn dock_hide_toggle_target_rows_match_search_row_ids() {
     let source = concat!(
         include_str!("../settings.rs"),
         include_str!("backup.rs"),
-        include_str!("getting_started.rs"),
         include_str!("model.rs"),
         include_str!("model/actions.rs"),
         include_str!("model/fields.rs"),
