@@ -331,6 +331,11 @@ fn run_net_monitor_mode(args: &[String]) -> Option<i32> {
 pub fn run() {
     let args: Vec<String> = std::env::args().skip(1).collect();
 
+    // Remove zero-byte release/updater leftovers beside the exe on every
+    // entry path (issue #405), not just the main dock launch below. Before
+    // log init the removal log line is a no-op; the deletion still happens.
+    platform::update::cleanup_stray_empty_release_artifacts();
+
     #[cfg(windows)]
     if let Some(code) = run_net_monitor_mode(&args) {
         std::process::exit(code);
@@ -555,6 +560,9 @@ pub fn run() {
         // `end_replacement` restores the native taskbar first and only then
         // publishes the verified clean-exit signal to the watchdog.
         opentaskbar_shell::taskbar::end_replacement();
+        // Sweep again at shutdown: the background watcher may have applied
+        // (or attempted) an update after the startup scan (issue #405).
+        platform::update::cleanup_stray_empty_release_artifacts();
         if panicked {
             opentaskbar_core::log::error(
                 "Dock panicked on the UI thread; restoring taskbar from journal.",
