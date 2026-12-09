@@ -274,7 +274,7 @@ mod dc_renderer {
             let family = if fluent {
                 icons::icon_font_family().to_owned()
             } else {
-                fonts::dwrite_ui_family()
+                fonts::dwrite_ui_family_for_weight(weight.0 as u16)
             };
             let key = (
                 fluent,

@@ -2905,7 +2905,11 @@ impl FlyoutState<'_> {
                                 app.bottom as f32,
                             ),
                             sf(12.5),
-                            DWRITE_FONT_WEIGHT_MEDIUM,
+                            // NORMAL (400), not MEDIUM: the 500-weight Inter
+                            // face is the one that resolves to symbol-like
+                            // glyphs on Windows 10 (issue #424); 400 is the
+                            // face that renders correctly there.
+                            DWRITE_FONT_WEIGHT_NORMAL,
                             TextAlign::Left,
                             text_fg,
                             false,

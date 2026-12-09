@@ -29,7 +29,7 @@ impl DcompEngine {
         };
         let sec_fmt = unsafe {
             let fmt = self.dwrite_factory.CreateTextFormat(
-                &HSTRING::from(design::fonts::dwrite_ui_family().as_str()),
+                &HSTRING::from(design::fonts::dwrite_ui_family_for_weight(500).as_str()),
                 None,
                 DWRITE_FONT_WEIGHT_MEDIUM,
                 DWRITE_FONT_STYLE_NORMAL,
