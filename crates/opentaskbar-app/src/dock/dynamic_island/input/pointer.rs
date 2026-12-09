@@ -702,6 +702,23 @@ impl DynamicIslandWindow {
             return;
         }
 
+        // Unified detail cards (Media/Clock/Weather/Prayer) draw their own
+        // header and hide the compact chip, so `hit_chip` is disabled while
+        // expanded and re-clicking the widget could never collapse. Treat a
+        // click on the detail header's chip band as clicking the chip again:
+        // collapse back to compact (buttons/scrub already handled above).
+        if self.unified_detail_expanded() {
+            let header = self.header_layout();
+            let in_chip_band = my >= header.chip_top
+                && my <= header.chip_top + header.chip_h
+                && mx >= header.content_left
+                && mx <= header.content_right;
+            if in_chip_band {
+                self.set_expanded(false);
+                return;
+            }
+        }
+
         if self.page_ids.is_empty() {
             settings_ui::spawn_settings_window();
             return;
@@ -735,6 +752,25 @@ impl DynamicIslandWindow {
                 "focus" | "stopwatch" | "countdown"
             ) || zone == 1
         });
+        // Clicking the already-expanded slot collapses first, before any
+        // direct-click side effect (transport toggles stay reachable via
+        // their sub-zones, which set `on_control` above).
+        if !on_control && self.island.expanded {
+            let same_slot = self
+                .groups
+                .get(self.current_page)
+                .and_then(|group| group.iter().position(|&i| i == idx))
+                .is_some_and(|clicked| {
+                    clicked
+                        == self
+                            .focus_slot
+                            .min(self.groups[self.current_page].len().saturating_sub(1))
+                });
+            if same_slot {
+                self.set_expanded(false);
+                return;
+            }
+        }
         let outcome =
             self.runtime
                 .get()
@@ -800,6 +836,7 @@ impl DynamicIslandWindow {
                 self.apply_glass_config();
                 self.relayout();
                 self.position_window();
+                self.start_detail_transition((slot as i32 - current_slot as i32).signum());
                 if !self.unified_detail_expanded() {
                     self.viewport_node.set_opacity(1.0);
                 }

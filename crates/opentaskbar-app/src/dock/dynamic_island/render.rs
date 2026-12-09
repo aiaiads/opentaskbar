@@ -228,6 +228,7 @@ impl DynamicIslandWindow {
             minimal_is_lyric: false,
             gulp_start: None,
             morph_anim: None,
+            detail_transition: None,
         });
 
         let ptr = (&mut *boxed as *mut Self) as isize;
@@ -1429,12 +1430,10 @@ impl DynamicIslandWindow {
         let vp_w = header.content_width();
         if group.len() == 1
             && let Some(&idx) = group.first()
-            && self.page_ids.get(idx).is_some_and(|id| {
-                matches!(
-                    registry::canonical_widget_id(id),
-                    "media" | "clock" | "weather"
-                )
-            })
+            && self
+                .page_ids
+                .get(idx)
+                .is_some_and(|id| matches!(registry::canonical_widget_id(id), "media" | "weather"))
         {
             return vec![(
                 idx,
@@ -1984,11 +1983,13 @@ impl DynamicIslandWindow {
                         if self.details_node.try_set_content(Some(&surf)).is_err() {
                             return false;
                         }
-                        self.details_node.set_opacity(1.0);
+                        let (shift_x, fade) =
+                            self.detail_transition_effect(std::time::Instant::now());
+                        self.details_node.set_opacity(fade);
                         self.details_node.set_transform(
                             1.0,
                             1.0,
-                            (layout.panel.0 * dpi).round(),
+                            (layout.panel.0 * dpi).round() + shift_x,
                             (layout.panel.1 * dpi).round(),
                         );
                         self.details_visible = true;

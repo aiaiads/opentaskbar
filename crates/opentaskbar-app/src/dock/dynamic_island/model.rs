@@ -584,6 +584,9 @@ pub struct DynamicIslandWindow {
     pub(crate) gulp_start: Option<Instant>,
     /// Active expand/collapse (maximize/minimize) morph animation `(start, expanding)`.
     pub(crate) morph_anim: Option<(Instant, bool)>,
+    /// Active expanded page/slot transition `(start, direction)`: the detail
+    /// card slides in from the navigation direction while fading in.
+    pub(crate) detail_transition: Option<(Instant, i32)>,
 }
 
 /// A parked details visual must stay parked for the whole morph: `hide()`
