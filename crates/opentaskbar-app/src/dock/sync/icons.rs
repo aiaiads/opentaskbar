@@ -74,6 +74,21 @@ impl DockState {
 
         let mut missing: Vec<IconLoadRequest> = Vec::new();
         for (key, candidates, rep_hwnd) in requested {
+            // Window-keyed icons must be obtained from their own HWND first.
+            // A cached executable icon might otherwise hide a Chrome profile badge.
+            if key.starts_with("hwnd:") && rep_hwnd.is_some() {
+                if !self.icon_surfaces.contains_key(&key)
+                    && IconRetryState::should_attempt(self.icon_retries.get(&key), &candidates, now)
+                    && self.in_flight_icons.insert(key.clone())
+                {
+                    missing.push(IconLoadRequest {
+                        key,
+                        candidates,
+                        rep_hwnd,
+                    });
+                }
+                continue;
+            }
             if let Some(loaded) = self.icon_surfaces.get(&key) {
                 let prefix_len = loaded.upgrade_prefix_len.min(candidates.len());
                 if prefix_len == 0 {
@@ -175,37 +190,42 @@ impl DockState {
             .spawn(move || {
                 let mut results = Vec::with_capacity(missing.len());
                 for req in missing {
-                    let resolved =
-                        icon_cache::resolve_first_valid(&req.candidates, icon_cache::ICON_PX)
-                            .or_else(|| {
-                                req.rep_hwnd.filter(|&hwnd| hwnd != 0).and_then(|hwnd| {
-                                    icon_cache::extract_hwnd_icon_bgra(hwnd, icon_cache::ICON_PX)
-                                })
-                            })
-                            .or_else(|| {
-                                req.candidates.iter().find_map(|c| {
-                                    let path = Path::new(c);
-                                    // Prefer a real icon from an executable target over the
-                                    // generic shell "unknown file" (globe) icon.
-                                    if path
-                                        .extension()
-                                        .and_then(|ext| ext.to_str())
-                                        .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
-                                        && let Some(icon) = icon_cache::resolve_first_valid(
-                                            std::slice::from_ref(c),
-                                            icon_cache::ICON_PX,
-                                        )
-                                    {
-                                        return Some(icon);
-                                    }
-                                    icon_cache::instant_generic_icon_for_path(path, false)
-                                })
-                            })
-                            .map(|(width, height, pixels)| RawIcon {
-                                width,
-                                height,
-                                pixels: Arc::from(pixels),
-                            });
+                    let window_icon = || {
+                        req.rep_hwnd.filter(|&hwnd| hwnd != 0).and_then(|hwnd| {
+                            icon_cache::extract_hwnd_icon_bgra(hwnd, icon_cache::ICON_PX)
+                        })
+                    };
+                    let candidate_icon =
+                        || icon_cache::resolve_first_valid(&req.candidates, icon_cache::ICON_PX);
+                    let resolved = if req.key.starts_with("hwnd:") {
+                        window_icon().or_else(candidate_icon)
+                    } else {
+                        candidate_icon().or_else(window_icon)
+                    }
+                    .or_else(|| {
+                        req.candidates.iter().find_map(|c| {
+                            let path = Path::new(c);
+                            // Prefer a real icon from an executable target over the
+                            // generic shell "unknown file" (globe) icon.
+                            if path
+                                .extension()
+                                .and_then(|ext| ext.to_str())
+                                .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+                                && let Some(icon) = icon_cache::resolve_first_valid(
+                                    std::slice::from_ref(c),
+                                    icon_cache::ICON_PX,
+                                )
+                            {
+                                return Some(icon);
+                            }
+                            icon_cache::instant_generic_icon_for_path(path, false)
+                        })
+                    })
+                    .map(|(width, height, pixels)| RawIcon {
+                        width,
+                        height,
+                        pixels: Arc::from(pixels),
+                    });
                     results.push(IconLoadResult {
                         key: req.key,
                         signature: req.candidates,

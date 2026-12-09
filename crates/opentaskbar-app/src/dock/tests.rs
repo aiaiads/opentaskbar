@@ -2687,6 +2687,118 @@ fn folder_snapshot_cache_caches_failures_and_drops_stale_generations() {
 }
 
 #[test]
+fn chrome_profiles_and_web_apps_keep_distinct_slots_with_default_settings() {
+    let exe = r"C:\Program Files\Google\Chrome\Application\chrome.exe";
+    let default_window = RunningWindow {
+        hwnd: 101,
+        pid: 4001,
+        title: "Default profile".into(),
+        exe_path: exe.into(),
+        aumid: "Chrome".into(),
+        is_foreground: false,
+    };
+    let profile_window = RunningWindow {
+        hwnd: 102,
+        aumid: "Chrome.UserData.Profile6".into(),
+        is_foreground: true,
+        ..default_window.clone()
+    };
+    let second_profile_window = RunningWindow {
+        hwnd: 103,
+        is_foreground: false,
+        ..profile_window.clone()
+    };
+    let web_app_window = RunningWindow {
+        hwnd: 104,
+        aumid: "Chrome._crx_example.UserData.Profile6".into(),
+        ..default_window.clone()
+    };
+    let windows = vec![
+        default_window,
+        profile_window,
+        second_profile_window,
+        web_app_window,
+    ];
+    let settings = DockSettings::default();
+    let slots = build_slots_for(&[], &windows, &[], &settings);
+    assert_eq!(slots.len(), 3);
+    assert_eq!(slots[0].hwnds(), vec![101]);
+    assert_eq!(slots[1].hwnds(), vec![102, 103]);
+    assert!(slots[1].is_foreground);
+    assert_eq!(slots[2].hwnds(), vec![104]);
+    let icon_keys: Vec<_> = slots
+        .iter()
+        .map(|slot| slot_icon_key(slot).unwrap())
+        .collect();
+    assert_eq!(icon_keys[0], "hwnd:101:chrome");
+    assert_eq!(icon_keys[1], "hwnd:102:chrome.userdata.profile6");
+    assert_eq!(
+        icon_keys[2],
+        "hwnd:104:chrome._crx_example.userdata.profile6"
+    );
+
+    let mut switched = windows.clone();
+    switched[0].is_foreground = true;
+    switched[1].is_foreground = false;
+    switched.reverse();
+    let rebuilt = build_slots_for(&[], &switched, &slots, &settings);
+    assert!(rebuilt[0].is_foreground);
+    assert!(!rebuilt[1].is_foreground);
+    assert_eq!(
+        rebuilt
+            .iter()
+            .map(|slot| slot_icon_key(slot).unwrap())
+            .collect::<Vec<_>>(),
+        icon_keys
+    );
+
+    let default_pin = PinnedApp {
+        name: "Google Chrome".into(),
+        launch_path: exe.into(),
+        target_exe: Some(exe.into()),
+        aumid: None,
+        icon_source: exe.into(),
+    };
+    let profile_pin = PinnedApp {
+        name: "Profile 6".into(),
+        launch_path: r"C:\Users\Test\Profile 6 - Chrome.lnk".into(),
+        aumid: Some("Chrome.UserData.Profile6".into()),
+        ..default_pin.clone()
+    };
+    let slots = build_slots_for(
+        &[default_pin.clone(), profile_pin.clone()],
+        &windows,
+        &[],
+        &settings,
+    );
+    assert_eq!(slots.len(), 3);
+    assert_eq!(slots[0].hwnds(), vec![101]);
+    assert_eq!(slots[1].hwnds(), vec![102, 103]);
+    assert_eq!(slots[2].hwnds(), vec![104]);
+    assert!(!slots[2].pinned);
+
+    // The profile pin must stay idle when only the other identities are running.
+    let slots = build_slots_for(
+        &[profile_pin],
+        &[windows[0].clone(), windows[3].clone()],
+        &[],
+        &settings,
+    );
+    assert_eq!(slots.len(), 3);
+    assert!(slots[0].pinned);
+    assert!(slots[0].windows.is_empty());
+    assert_eq!(slots[1].hwnds(), vec![101]);
+    assert_eq!(slots[2].hwnds(), vec![104]);
+
+    // A legacy executable-only pin must not claim a different profile or PWA.
+    let slots = build_slots_for(&[default_pin], &windows[1..], &[], &settings);
+    assert_eq!(slots.len(), 3);
+    assert!(slots[0].windows.is_empty());
+    assert_eq!(slots[1].hwnds(), vec![102, 103]);
+    assert_eq!(slots[2].hwnds(), vec![104]);
+}
+
+#[test]
 fn deterministic_pin_matching_chrome_and_pwa_never_swap() {
     let chrome_exe = r"C:\Program Files\Google\Chrome\Application\chrome.exe";
     let pwa_aumid = "Chrome._crx_pwadeterministic123";

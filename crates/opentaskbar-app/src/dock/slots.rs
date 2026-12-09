@@ -552,17 +552,27 @@ pub fn slot_pin_target(slot: &DockSlot) -> String {
     slot.launch_path.clone()
 }
 
+fn is_chrome_exe(exe: &str) -> bool {
+    Path::new(exe.trim())
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.eq_ignore_ascii_case("chrome.exe"))
+}
+
 /// Groups running windows AUMID-first whenever an AppUserModelID is present,
 /// falling back to the normalized executable path for classic Win32 windows.
 /// Never collapses distinct hosted UWP apps onto `ApplicationFrameHost.exe`,
 /// and never collapses windows with empty `exe_path` + empty `aumid` into `"exe:"`.
 /// `AggregateByExecutablePath` forces executable grouping for non-frame-host windows
-/// that have a known executable path.
+/// that have a known executable path, except Chrome profiles and web apps,
+/// which explicitly use different AUMIDs to represent distinct applications.
 pub fn running_group_key(win: &RunningWindow, aggregate_by_exe: bool) -> String {
     let exe = normalized_exe_path(&win.exe_path);
     let frame_host = is_frame_host_exe(&win.exe_path);
     let aumid = win.aumid.trim();
-    if !aumid.is_empty() && (!aggregate_by_exe || frame_host || exe.is_empty()) {
+    if !aumid.is_empty()
+        && (!aggregate_by_exe || frame_host || exe.is_empty() || is_chrome_exe(&exe))
+    {
         format!("aumid:{}", aumid.to_ascii_lowercase())
     } else if frame_host || exe.is_empty() {
         // Unattached ApplicationFrameHost window or elevated/restricted window
@@ -599,11 +609,25 @@ pub fn pin_real_exe_lower(pin: &PinnedApp) -> Option<String> {
         })
 }
 
-/// Stable cache key for a dock slot's icon surface/retry state. When a slot has
+/// Stable cache key for a dock slot's icon surface/retry state. Chrome exposes
+/// profile-badged window icons, so each live profile needs its own window key
+/// even when all profiles share the same executable icon source. When a slot has
 /// no `exe_path` or `aumid` (empty `icon_source`) but does have a live HWND
 /// (e.g., elevated Task Manager), falls back to `"hwnd:<handle>"` so
 /// `extract_hwnd_icon_bgra` still runs and caches cleanly.
 pub fn slot_icon_key(slot: &DockSlot) -> Option<Cow<'_, str>> {
+    if let Some(id) = slot.aumid.as_deref()
+        && let Some(hwnd) = slot.rep_hwnd.filter(|&hwnd| hwnd != 0)
+        && slot
+            .icon_candidates
+            .iter()
+            .any(|source| is_chrome_exe(source))
+    {
+        return Some(Cow::Owned(format!(
+            "hwnd:{hwnd}:{}",
+            id.to_ascii_lowercase()
+        )));
+    }
     let source = slot.icon_source.trim();
     if !source.is_empty() {
         Some(Cow::Borrowed(source))
@@ -905,6 +929,17 @@ pub fn build_slots_for(
                 .as_deref()
                 .is_some_and(|gid| claimed_aumids.contains(gid) && own_aumid != Some(gid));
             if aumid_claimed_elsewhere {
+                continue;
+            }
+            // A Chrome pin for one profile (or the ordinary browser) must not
+            // absorb another profile or web app solely through chrome.exe.
+            // Legacy executable-only browser pins may still match Chrome's
+            // default identity and windows without an explicit AUMID.
+            if is_chrome_exe(exe)
+                && group_aumids[idx]
+                    .as_deref()
+                    .is_some_and(|id| own_aumid.unwrap_or("chrome") != id)
+            {
                 continue;
             }
             claimed_group[idx] = true;
