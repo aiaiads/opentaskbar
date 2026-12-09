@@ -707,6 +707,7 @@ fn live_tick_keeps_the_navigated_calendar_month() {
             month,
             today: (2026, 11, 27),
             selected,
+            view: super::CalendarView::Days,
             prev_year_id: 1,
             prev_month_id: 2,
             title_id: 3,
@@ -714,6 +715,7 @@ fn live_tick_keeps_the_navigated_calendar_month() {
             next_year_id: 5,
             day_id_base: 100,
             marked_cells: 0,
+            note_cells: 0,
         };
     let current = FlyoutSpec {
         atmosphere: None,
