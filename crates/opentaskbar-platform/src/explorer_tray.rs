@@ -175,6 +175,9 @@ impl TrayHostKind {
 /// Strength of a label match; higher variants win.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum MatchRank {
+    /// A name key appears as a standalone word (or CJK substring) inside the
+    /// button label (`"Microsoft PowerToys"` for `powertoys`, `"火绒安全"` for `火绒`).
+    Contains,
     /// The button's first line starts with a name key at a word boundary
     /// (`"Steam - Online"` for `steam`).
     Prefix,
@@ -227,15 +230,34 @@ impl MatchKeys {
         if self.names.iter().any(|key| *key == head || *key == full) {
             return Some(MatchRank::Name);
         }
+        if self.names.iter().any(|key| starts_with_word(&head, key)) {
+            return Some(MatchRank::Prefix);
+        }
         self.names
             .iter()
-            .any(|key| starts_with_word(&head, key))
-            .then_some(MatchRank::Prefix)
+            .any(|key| contains_word(&full, key))
+            .then_some(MatchRank::Contains)
     }
 }
 
+fn is_cjk(c: char) -> bool {
+    matches!(
+        c as u32,
+        0x3040..=0x30FF // Hiragana / Katakana
+            | 0x3400..=0x4DBF // CJK Unified Ideographs Extension A
+            | 0x4E00..=0x9FFF // CJK Unified Ideographs
+            | 0xAC00..=0xD7AF // Hangul Syllables
+            | 0xF900..=0xFAFF // CJK Compatibility Ideographs
+    )
+}
+
+fn has_cjk(key: &str) -> bool {
+    key.chars().any(is_cjk)
+}
+
 fn is_specific(key: &str) -> bool {
-    key.chars().count() >= MIN_KEY_CHARS
+    let len = key.chars().count();
+    len >= MIN_KEY_CHARS || (len >= 2 && has_cjk(key))
 }
 
 fn is_short_localized_tooltip(key: &str) -> bool {
@@ -258,9 +280,40 @@ fn first_line(text: &str) -> &str {
 }
 
 fn starts_with_word(text: &str, prefix: &str) -> bool {
-    text.strip_prefix(prefix)
-        .and_then(|rest| rest.chars().next())
-        .is_some_and(|next| !next.is_alphanumeric())
+    let Some(rest) = text.strip_prefix(prefix) else {
+        return false;
+    };
+    let Some(next) = rest.chars().next() else {
+        return false;
+    };
+    !next.is_alphanumeric() || is_cjk(next) || prefix.chars().last().is_some_and(is_cjk)
+}
+
+fn contains_word(text: &str, needle: &str) -> bool {
+    if needle.is_empty() {
+        return false;
+    }
+    if has_cjk(needle) {
+        return text.contains(needle);
+    }
+    let mut start = 0;
+    while let Some(offset) = text[start..].find(needle) {
+        let idx = start + offset;
+        let end = idx + needle.len();
+        let left_ok = text[..idx]
+            .chars()
+            .next_back()
+            .is_none_or(|c| !c.is_alphanumeric() || is_cjk(c));
+        let right_ok = text[end..]
+            .chars()
+            .next()
+            .is_none_or(|c| !c.is_alphanumeric() || is_cjk(c));
+        if left_ok && right_ok {
+            return true;
+        }
+        start = idx + needle.chars().next().map_or(1, char::len_utf8);
+    }
+    false
 }
 
 /// Index of the single best-ranked candidate; `None` when nothing matched or

@@ -51,7 +51,12 @@ fn short_localized_tray_tooltip_matches_its_exact_label() {
     assert_eq!(keys.rank(" 微信"), Some(MatchRank::Tooltip));
     assert_eq!(keys.rank("微"), None);
     assert_eq!(keys.rank("微信支付"), None);
-    assert_eq!(MatchKeys::new(&target(None, "微信", "")).rank("微信"), None);
+    // A two-character CJK name is already app-specific (火绒, 迅雷, 微信),
+    // so it matches as a name key too; ties are still rejected below.
+    assert_eq!(
+        MatchKeys::new(&target(None, "微信", "")).rank("微信"),
+        Some(MatchRank::Name)
+    );
     assert_eq!(
         select_unique_match(&[keys.rank("微信"), keys.rank("微信")]),
         None
@@ -73,6 +78,37 @@ fn rank_prefers_tooltip_then_name_then_word_prefix() {
     assert_eq!(keys.rank("Discordia Sync"), None);
     assert_eq!(keys.rank("Speakers: 50%"), None);
     assert_eq!(keys.rank(""), None);
+}
+
+#[test]
+fn rank_matches_cjk_two_char_names_and_whole_word_contains() {
+    let huorong = MatchKeys::new(&target(None, "火绒", r"C:\Huorong\HipsTray.exe"));
+    assert_eq!(huorong.rank("火绒安全软件"), Some(MatchRank::Prefix));
+    assert_eq!(huorong.rank("运行中 - 火绒安全"), Some(MatchRank::Contains));
+
+    let thunder = MatchKeys::new(&target(None, "迅雷", r"C:\Thunder\Thunder.exe"));
+    assert_eq!(thunder.rank("迅雷12"), Some(MatchRank::Prefix));
+
+    let powertoys = MatchKeys::new(&target(None, "PowerToys", r"C:\PowerToys\PowerToys.exe"));
+    assert_eq!(
+        powertoys.rank("Microsoft PowerToys"),
+        Some(MatchRank::Contains)
+    );
+    assert_eq!(powertoys.rank("PowerToys 0.86"), Some(MatchRank::Prefix));
+    // Substring inside a larger ASCII identifier must not match.
+    assert_eq!(powertoys.rank("MyPowerToysClone"), None);
+
+    let keepass = MatchKeys::new(&target(None, "KeePassXC", r"C:\KeePassXC\KeePassXC.exe"));
+    assert_eq!(
+        keepass.rank("Locked - KeePassXC"),
+        Some(MatchRank::Contains)
+    );
+
+    // Ambiguous contains ties are still rejected so an unrelated icon is never clicked.
+    assert_eq!(
+        select_unique_match(&[Some(MatchRank::Contains), Some(MatchRank::Contains)]),
+        None
+    );
 }
 
 #[test]
