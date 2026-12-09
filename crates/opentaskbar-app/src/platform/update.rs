@@ -725,11 +725,9 @@ pub fn get_executable_path() -> Option<PathBuf> {
 /// True when `lower` ends with `marker` followed by a numeric pid suffix
 /// (the native updater's `<exe>.new.<pid>` / `<exe>.bak.<pid>` siblings).
 fn has_numeric_pid_suffix(lower: &str, marker: &str) -> bool {
-    lower
-        .rsplit_once(marker)
-        .is_some_and(|(_, suffix)| {
-            !suffix.is_empty() && suffix.bytes().all(|byte| byte.is_ascii_digit())
-        })
+    lower.rsplit_once(marker).is_some_and(|(_, suffix)| {
+        !suffix.is_empty() && suffix.bytes().all(|byte| byte.is_ascii_digit())
+    })
 }
 
 /// True for a zero-byte leftover beside the running executable: a previous
