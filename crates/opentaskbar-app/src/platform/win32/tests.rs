@@ -171,8 +171,8 @@ fn stable_monitor_ids_can_be_queried_across_apartment_lifetimes() {
     // Use a fresh thread so each call can initialize and uninitialize its own STA.
     // A headless session or unavailable display API may legitimately return no IDs.
     std::thread::spawn(|| {
-        let _ = stable_monitor_ids();
-        let _ = stable_monitor_ids();
+        let _ = super::stable_monitor_ids();
+        let _ = super::stable_monitor_ids();
     })
     .join()
     .unwrap();
