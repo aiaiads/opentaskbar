@@ -534,11 +534,7 @@ impl DockState {
 
         let tray_ht = if self.hovered_tray { 1.08 } else { 1.0 };
         let tray_pt = if self.pressed_tray { 0.86 } else { 1.0 };
-        let bin_ht = recycle_bin_target_scale_with_animations(
-            &self.settings,
-            &self.icon_animations,
-            self.hovered_bin,
-        );
+        let bin_ht = self.bin_arch_target_scale(&budget);
         let bin_pt = if self.pressed_bin {
             press_scale_for(self.icon_animations.press_depth)
         } else {

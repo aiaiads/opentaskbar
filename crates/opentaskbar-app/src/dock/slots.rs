@@ -1880,28 +1880,6 @@ pub(crate) fn profile_max_scale_with_animations(
     (1.0 + profile_peak_with_animations(settings, animations)).clamp(1.0, MAX_FISHEYE_SCALE)
 }
 
-/// Magnification target of the Recycle Bin. It grows to the same peak as an app
-/// icon, but in place: it has no neighbours to push aside.
-pub fn recycle_bin_target_scale(settings: &DockSettings, hovered: bool) -> f32 {
-    recycle_bin_target_scale_with_animations(
-        settings,
-        &settings.icon_animations.sanitized(),
-        hovered,
-    )
-}
-
-pub(crate) fn recycle_bin_target_scale_with_animations(
-    settings: &DockSettings,
-    animations: &opentaskbar_core::settings::IconAnimationSettings,
-    hovered: bool,
-) -> f32 {
-    if hovered && fisheye_enabled(settings) {
-        profile_max_scale_with_animations(settings, animations)
-    } else {
-        1.0
-    }
-}
-
 /// Computes exact signed physical coordinates for a monitor (supports negative X on left monitors).
 pub fn compute_window_rect(
     settings: &DockSettings,

@@ -2086,6 +2086,31 @@ impl DockState {
             budget.fraction,
         )
     }
+
+    /// Arch target for the Recycle Bin. The bin swells in place (it has no
+    /// neighbours to push aside), so it shares the folder stacks' continuous
+    /// fisheye wave: the constrained influence radius (`0.0` fraction), the
+    /// hover-session peak budget, centered on the bin's resting main-axis
+    /// position. Returns 1.0 while dragging, when magnification is off, or when
+    /// the pointer is outside the dock.
+    pub(crate) fn bin_arch_target_scale(&self, budget: &layout::ExpansionBudget) -> f32 {
+        if self.drag.is_some_and(|d| d.active)
+            || self.stack_drag.is_some_and(|d| d.active)
+            || self.widget_drag.is_some_and(|d| d.active)
+        {
+            return 1.0;
+        }
+        let sm = self.rest_scroll_metrics();
+        let center = sm.right_anchor_x - self.size_profile().cell * 0.5;
+        layout::fisheye_target_scale_with_animations(
+            &self.settings,
+            &self.icon_animations,
+            self.hover_mouse_x,
+            center,
+            budget.effective_max_scale,
+            0.0,
+        )
+    }
 }
 
 /// Room kept above the pill when the input region is trimmed, for notification

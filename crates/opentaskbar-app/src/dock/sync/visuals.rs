@@ -445,18 +445,16 @@ impl DockState {
                 SPRING_PRESS_RELEASE
             },
         );
-        // The Recycle Bin moves with the app icon springs.
+        // The Recycle Bin swells with the same continuous fisheye arch as app
+        // icons and stacks, capped by the hover-session budget — not a binary
+        // hover pop.
         let (bin_k, bin_c) = layout::fisheye_spring_params(self.hovered_bin);
         let (bin_scale, bin_velocity, bin_settled) = layout::step_spring_with(
             self.bin_hover_scale,
-            recycle_bin_target_scale_with_animations(
-                &self.settings,
-                &self.icon_animations,
-                self.hovered_bin,
-            ),
+            self.bin_arch_target_scale(&budget),
             self.bin_hover_vel,
             dt,
-            profile_max_scale_with_animations(&self.settings, &self.icon_animations).max(1.0),
+            budget.effective_max_scale.max(1.0),
             bin_k * speed * speed,
             bin_c * speed,
         );

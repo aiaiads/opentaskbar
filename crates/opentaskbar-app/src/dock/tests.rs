@@ -4659,22 +4659,57 @@ fn recycle_bin_surface_px_keeps_dcomp_downscale_in_alias_free_range() {
 }
 
 #[test]
-fn recycle_bin_magnifies_like_an_app_icon() {
+fn recycle_bin_swells_with_a_continuous_arch() {
     let mut settings = DockSettings {
         animations_enabled: true,
         focus_mode: false,
         magnification_enabled: true,
         ..DockSettings::default()
     };
-    assert_eq!(
-        recycle_bin_target_scale(&settings, true),
-        profile_max_scale(&settings)
+    let animations = settings.icon_animations.sanitized();
+    let peak = profile_max_scale(&settings);
+    let bin_center = 500.0;
+    let target_at = |pointer: Option<f32>| {
+        layout::fisheye_target_scale_with_animations(
+            &settings,
+            &animations,
+            pointer,
+            bin_center,
+            peak,
+            0.0,
+        )
+    };
+    let on_bin = target_at(Some(bin_center));
+    let near = target_at(Some(bin_center - 30.0));
+    let far = target_at(Some(bin_center - 400.0));
+    // The bin's arch is centered on the bin itself: a pointer exactly on it
+    // reaches the same peak as an app icon, and the target swells continuously
+    // with proximity instead of popping between 1.0 and the peak.
+    assert!(
+        (on_bin - peak).abs() < 0.001,
+        "pointer on the bin must reach the peak, got {on_bin}"
     );
-    assert_eq!(recycle_bin_target_scale(&settings, false), 1.0);
+    assert!(
+        on_bin > near && near > far,
+        "the arch must fall off continuously: on_bin={on_bin}, near={near}, far={far}"
+    );
+    assert!(
+        near > 1.0 && near < peak,
+        "near the bin the target must swell partway, got {near}"
+    );
+    assert_eq!(far, 1.0, "far from the bin the target must rest at 1.0");
 
     // With magnification off, app icons keep their size, and so does the bin.
     settings.magnification_enabled = false;
-    assert_eq!(recycle_bin_target_scale(&settings, true), 1.0);
+    let off = layout::fisheye_target_scale_with_animations(
+        &settings,
+        &animations,
+        Some(bin_center),
+        bin_center,
+        peak,
+        0.0,
+    );
+    assert_eq!(off, 1.0);
 }
 
 #[test]
