@@ -652,6 +652,14 @@ unsafe extern "system" fn dock_wnd_proc(
             state.reconcile_pointer_after_interaction();
             0
         }
+        WM_TOUCH => {
+            let events =
+                unsafe { crate::touch::win32::decode_wm_touch(hwnd, wparam, lparam, state.dpi) };
+            for decoded in events {
+                state.handle_touch(decoded);
+            }
+            0
+        }
         WM_DROPFILES => {
             state.handle_drop_files(wparam);
             0

@@ -1104,6 +1104,9 @@ pub struct DockState {
     pub(crate) split_capsule_scroll_limit: Option<f32>,
     pub(crate) scroll_pan: Option<(f32, f32, bool)>,
     pub(crate) tracking_mouse: bool,
+    /// Pure touch gesture state machine fed by this dock's `WM_TOUCH` contacts.
+    /// One instance per dock; the UI thread owns it, so no locking.
+    pub(crate) touch: crate::touch::TouchRecognizer,
     /// The pointer is over a part of the dock that takes input (`hit_test_dips`).
     pub(crate) pointer_over_content: bool,
     /// Window region applied by `sync_input_region`; `None` is the whole window.
@@ -1654,6 +1657,7 @@ impl DockState {
             split_capsule_scroll_limit: None,
             scroll_pan: None,
             tracking_mouse: false,
+            touch: crate::touch::TouchRecognizer::default(),
             pointer_over_content: false,
             input_band: None,
             hide_progress: 0.0,

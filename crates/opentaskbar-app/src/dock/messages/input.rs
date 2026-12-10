@@ -8,6 +8,7 @@
     clippy::redundant_closure_for_method_calls
 )]
 use crate::dock::*;
+use crate::touch::{FLICK_MIN_VELOCITY, TouchEvent, TouchGesture};
 
 /// App slot chosen for a click point: geometry must actually be over the app
 /// area, and the index must come from `(mx, my)` - never from `hovered_idx`,
@@ -1645,6 +1646,128 @@ impl DockState {
         {
             let hwnds = slot.hwnds();
             tracker::cycle_windows(&hwnds, delta < 0);
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Touch (`WM_TOUCH`). `RegisterTouchWindow` disables the OS touch->mouse
+    // emulation, so this recognizer-driven path is the dock's only touch
+    // authority. Single-finger gestures reuse the mouse handlers above; the
+    // recognizer adds long-press, two-finger tap and pan/flick on top.
+    // -----------------------------------------------------------------------
+
+    /// Seconds of release velocity a flick projects into scroll distance. The
+    /// existing VSync easing then animates `scroll_offset` toward the projected
+    /// target with deceleration, so no new per-frame inertia state is needed.
+    const FLICK_PROJECTION_S: f32 = 0.25;
+
+    /// Feeds one decoded `WM_TOUCH` contact into the recognizer and dispatches
+    /// the resulting gesture onto the existing mouse handlers. `decoded`
+    /// carries client DIPs (the recognizer's unit) plus screen pixels.
+    pub(crate) fn handle_touch(&mut self, decoded: crate::touch::win32::DecodedTouch) {
+        let crate::touch::win32::DecodedTouch {
+            event,
+            at,
+            screen_x,
+            screen_y,
+        } = decoded;
+        // The OS no longer moves the cursor for a contact; do it here so
+        // GetCursorPos-based code (resize drag, hover) stays correct.
+        // SAFETY: the dock HWND belongs to this thread; SetCursorPos takes screen px.
+        unsafe {
+            windows_sys::Win32::UI::WindowsAndMessaging::SetCursorPos(screen_x, screen_y);
+        }
+        let gesture = self.touch.feed(event, at);
+        match event {
+            TouchEvent::Down { x, y, .. } => {
+                if self.touch.contact_count() == 1 {
+                    self.handle_lbutton_down(x, y);
+                } else {
+                    // A second finger turns the gesture into a pan: drop the
+                    // single-finger press so its visual cannot linger.
+                    self.clear_pointer_press();
+                }
+            }
+            TouchEvent::Move { x, y, .. } => match gesture {
+                Some(TouchGesture::PanMoved { dx, dy }) => self.handle_touch_pan(dx, dy),
+                // Single-contact move: drive the existing hover/drag flow.
+                _ => self.handle_mouse_move(x, y),
+            },
+            TouchEvent::Up { .. } => match gesture {
+                Some(TouchGesture::Tap { x, y } | TouchGesture::DragEnded { x, y }) => {
+                    self.handle_lbutton_up(x, y);
+                    self.finish_widget_pointer_capture();
+                    self.reconcile_pointer_after_interaction();
+                }
+                // Long-press and two-finger tap are both the right-click path.
+                Some(TouchGesture::LongPress { x, y } | TouchGesture::TwoFingerTap { x, y }) => {
+                    self.handle_rbutton_up(x, y);
+                }
+                Some(TouchGesture::PanEnded {
+                    velocity_x,
+                    velocity_y,
+                }) => self.handle_touch_flick(velocity_x, velocity_y),
+                _ => {}
+            },
+        }
+    }
+
+    /// Two-finger pan: scroll the dock content along its main axis. The content
+    /// follows the fingers (direct manipulation), matching the mouse scroll-pan.
+    fn handle_touch_pan(&mut self, dx: f32, dy: f32) {
+        let vertical = layout::is_vertical(effective_edge(&self.settings));
+        let delta = if vertical { dy } else { dx };
+        let max_scroll = self.live_scroll_metrics().max_scroll;
+        if max_scroll > 0.5 {
+            self.scroll_target = (self.scroll_target - delta).clamp(0.0, max_scroll);
+            self.wake_visuals();
+        }
+    }
+
+    /// Flick inertia: project the release velocity into a bounded scroll target
+    /// and let the existing VSync easing animate toward it.
+    fn handle_touch_flick(&mut self, velocity_x: f32, velocity_y: f32) {
+        let vertical = layout::is_vertical(effective_edge(&self.settings));
+        let velocity = if vertical { velocity_y } else { velocity_x };
+        if velocity.abs() < FLICK_MIN_VELOCITY {
+            return;
+        }
+        let max_scroll = self.live_scroll_metrics().max_scroll;
+        if max_scroll <= 0.5 {
+            return;
+        }
+        let projection = velocity * Self::FLICK_PROJECTION_S;
+        self.scroll_target = (self.scroll_target - projection).clamp(0.0, max_scroll);
+        self.wake_visuals();
+    }
+
+    /// Clears any single-finger press/drag state without activating it (used
+    /// when a second finger turns the gesture into a multi-finger pan).
+    fn clear_pointer_press(&mut self) {
+        let mut changed = self.cancel_widget_or_stack_drag();
+        if self.resize_drag.take().is_some() {
+            changed = true;
+        }
+        if self.scroll_pan.take().is_some() {
+            changed = true;
+        }
+        if self.pressed_shell.take().is_some()
+            || self.pressed_idx.take().is_some()
+            || self.pressed_stack.take().is_some()
+            || self.pressed_widget.take().is_some()
+            || self.pressed_scroll.take().is_some()
+            || self.pressed_tray_pin.take().is_some()
+            || std::mem::take(&mut self.pressed_tray)
+            || std::mem::take(&mut self.pressed_bin)
+        {
+            self.pressed_shell_start_was_open = false;
+            self.pressed_shell_search_was_open = false;
+            changed = true;
+        }
+        if changed {
+            self.ensure_animation();
+            self.evaluate_auto_hide();
+            self.update_visuals();
         }
     }
 

@@ -23,6 +23,8 @@
 
 use std::time::{Duration, Instant};
 
+pub(crate) mod win32;
+
 /// Movement (DIPs) a single contact may travel and still count as a tap.
 /// Beyond it the contact becomes a drag; at or below it, tap / long-press.
 pub const TAP_SLOP_DIPS: f32 = 10.0;
@@ -61,9 +63,10 @@ pub enum TouchGesture {
     Tap { x: f32, y: f32 },
     /// One finger held still past [`LONG_PRESS`]: context menu.
     LongPress { x: f32, y: f32 },
-    /// Two fingers lifted without moving: right-click equivalent. Decided when
-    /// the first finger lifts (the remaining finger is re-anchored).
-    TwoFingerTap,
+    /// Two fingers lifted without moving: right-click equivalent, at the
+    /// remaining finger's position. Decided when the first finger lifts (the
+    /// remaining finger is re-anchored).
+    TwoFingerTap { x: f32, y: f32 },
     /// A single contact moved past [`TAP_SLOP_DIPS`]: the caller starts its
     /// drag (icon reorder, scroll-pan, media scrub) from here.
     DragBegan { x: f32, y: f32 },
@@ -129,6 +132,12 @@ impl TouchRecognizer {
         self.pan_anchor = None;
         self.pan_moved = false;
         self.flick_samples.clear();
+    }
+
+    /// Number of live contacts currently tracked. Surfaces use it to tell a
+    /// first finger (single-contact press) from a second finger (pan mode).
+    pub fn contact_count(&self) -> usize {
+        self.contacts.len()
     }
 
     fn on_down(&mut self, id: u32, x: f32, y: f32, now: Instant) -> Option<TouchGesture> {
@@ -226,7 +235,10 @@ impl TouchRecognizer {
                         })
                     } else {
                         self.flick_samples.clear();
-                        Some(TouchGesture::TwoFingerTap)
+                        Some(TouchGesture::TwoFingerTap {
+                            x: remaining.x,
+                            y: remaining.y,
+                        })
                     };
                     return gesture;
                 }

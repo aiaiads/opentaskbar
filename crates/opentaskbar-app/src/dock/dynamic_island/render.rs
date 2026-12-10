@@ -60,6 +60,15 @@ impl DynamicIslandWindow {
         }
         let hwnd_val = hwnd as usize;
         win32::configure_native_dock_hwnd(hwnd_val);
+        // Own touch input: WM_TOUCH replaces the OS touch->mouse emulation and
+        // TWF_FINETOUCH enables multi-contact gestures. Failure is non-fatal.
+        // SAFETY: hwnd belongs to this thread.
+        unsafe {
+            windows_sys::Win32::UI::Input::Touch::RegisterTouchWindow(
+                hwnd,
+                windows_sys::Win32::UI::Input::Touch::TWF_FINETOUCH,
+            );
+        }
 
         let dcomp = match DcompEngine::new(hwnd_val) {
             Ok(engine) => engine,
@@ -181,6 +190,7 @@ impl DynamicIslandWindow {
             hovered_action: None,
             pressed_action: None,
             tracking_mouse: false,
+            touch: crate::touch::TouchRecognizer::default(),
             is_visible: false,
             target_hidden: true,
             hide_progress: 1.0,

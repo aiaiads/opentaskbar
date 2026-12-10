@@ -408,10 +408,11 @@ fn two_finger_lift_without_movement_is_a_two_finger_tap() {
         },
         base,
     );
-    // First finger lift decides the two-finger gesture.
+    // First finger lift decides the two-finger gesture; the position is the
+    // remaining finger's.
     assert_eq!(
         recognizer.feed(TouchEvent::Up { id: 1 }, at(base, 80)),
-        Some(TouchGesture::TwoFingerTap)
+        Some(TouchGesture::TwoFingerTap { x: 100.0, y: 0.0 })
     );
     // The remaining finger lifts quietly: no extra decision.
     assert_eq!(
@@ -538,10 +539,11 @@ fn handoff_reanchors_the_remaining_finger() {
         },
         base,
     );
-    // Finger 1 lifts: two-finger decision fires, finger 2 is re-anchored.
+    // Finger 1 lifts: two-finger decision fires at finger 2's position, finger
+    // 2 is re-anchored.
     assert_eq!(
         recognizer.feed(TouchEvent::Up { id: 1 }, at(base, 50)),
-        Some(TouchGesture::TwoFingerTap)
+        Some(TouchGesture::TwoFingerTap { x: 100.0, y: 0.0 })
     );
     // Finger 2 wiggles within the fresh slop and lifts quietly: no decision.
     assert_eq!(

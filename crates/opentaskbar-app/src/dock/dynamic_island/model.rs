@@ -518,6 +518,9 @@ pub struct DynamicIslandWindow {
     pub(crate) hovered_action: Option<usize>,
     pub(crate) pressed_action: Option<usize>,
     pub(crate) tracking_mouse: bool,
+    /// Pure touch gesture state machine fed by this island's `WM_TOUCH`
+    /// contacts. One instance per island; the UI thread owns it, no locking.
+    pub(crate) touch: crate::touch::TouchRecognizer,
     pub(crate) is_visible: bool,
     pub(crate) target_hidden: bool,
     pub(crate) hide_progress: f32,
