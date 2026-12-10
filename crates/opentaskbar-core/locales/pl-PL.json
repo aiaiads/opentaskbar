@@ -302,6 +302,7 @@
     "SettingDescWeatherPlace": "Wpisz dzielnicę lub osiedle, aby uzyskać dokładniejszą prognozę w dużym mieście."
   },
   "other": {
+    "StackShowContents": "Pokaż zawartość",
     "ReplaceWindowsTaskbar": "Zastąp pasek zadań systemu Windows",
     "TaskViewButtonColor": "Kolor ikony widoku zadań",
     "AnimMagnifySection": "Powiększenie po najechaniu",
@@ -1938,7 +1939,6 @@
     "RemoveStack": "Usuń folder",
     "OpenFolder": "Otwórz folder",
     "OpenFolderInExplorer": "Otwórz w Eksploratorze plików",
-    "StackShowContents": "Pokaż zawartość",
     "OpenLauncher": "Otwórz wyszukiwarkę",
     "PreviousMonth": "Poprzedni miesiąc",
     "NextMonth": "Następny miesiąc",

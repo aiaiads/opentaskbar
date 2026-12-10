@@ -302,6 +302,7 @@
     "SettingDescWeatherPlace": "Daha doğru tahmin için ilçe veya semt adı yazın."
   },
   "other": {
+    "StackShowContents": "İçeriği göster",
     "ReplaceWindowsTaskbar": "Windows görev çubuğunu değiştir",
     "TaskViewButtonColor": "Görev Görünümü simgesi rengi",
     "AnimMagnifySection": "Üzerine gelince büyütme",
@@ -1938,7 +1939,6 @@
     "RemoveStack": "Yığını dock’tan kaldır",
     "OpenFolder": "Klasörü aç",
     "OpenFolderInExplorer": "Dosya Gezgini’nde aç",
-    "StackShowContents": "İçeriği göster",
     "OpenLauncher": "Windows Arama'yı aç",
     "PreviousMonth": "Önceki ay",
     "NextMonth": "Sonraki ay",

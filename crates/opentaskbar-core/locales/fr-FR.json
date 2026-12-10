@@ -302,6 +302,7 @@
     "SettingDescWeatherPlace": "Saisissez un arrondissement ou un quartier pour une prévision plus précise dans une grande ville."
   },
   "other": {
+    "StackShowContents": "Afficher le contenu",
     "ReplaceWindowsTaskbar": "Remplacer la barre des tâches Windows",
     "TaskViewButtonColor": "Couleur de l’icône Vue des tâches",
     "AnimMagnifySection": "Agrandissement au survol",
@@ -1938,7 +1939,6 @@
     "RemoveStack": "Supprimer la pile",
     "OpenFolder": "Ouvrir le dossier",
     "OpenFolderInExplorer": "Ouvrir dans l'Explorateur",
-    "StackShowContents": "Afficher le contenu",
     "OpenLauncher": "Ouvrir Spotlight",
     "PreviousMonth": "Mois précédent",
     "NextMonth": "Mois suivant",

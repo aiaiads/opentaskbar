@@ -302,6 +302,7 @@
     "SettingDescWeatherPlace": "Введите район или квартал, чтобы получить более точный прогноз в большом городе."
   },
   "other": {
+    "StackShowContents": "Показать содержимое",
     "ReplaceWindowsTaskbar": "Заменить панель задач Windows",
     "TaskViewButtonColor": "Цвет значка представления задач",
     "AnimMagnifySection": "Увеличение при наведении",
@@ -1938,7 +1939,6 @@
     "RemoveStack": "Удалить стек",
     "OpenFolder": "Открыть папку",
     "OpenFolderInExplorer": "Открыть в проводнике",
-    "StackShowContents": "Показать содержимое",
     "OpenLauncher": "Открыть Spotlight",
     "PreviousMonth": "Предыдущий месяц",
     "NextMonth": "Следующий месяц",

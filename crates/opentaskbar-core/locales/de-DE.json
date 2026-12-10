@@ -302,6 +302,7 @@
     "SettingDescWeatherPlace": "Geben Sie einen Bezirk oder Stadtteil ein, um in einer großen Stadt eine genauere Vorhersage zu erhalten."
   },
   "other": {
+    "StackShowContents": "Inhalt anzeigen",
     "ReplaceWindowsTaskbar": "Windows-Taskleiste ersetzen",
     "TaskViewButtonColor": "Farbe des Taskansicht-Symbols",
     "AnimMagnifySection": "Vergrößerung beim Zeigen",
@@ -1938,7 +1939,6 @@
     "RemoveStack": "Stapel entfernen",
     "OpenFolder": "Ordner öffnen",
     "OpenFolderInExplorer": "Im Explorer öffnen",
-    "StackShowContents": "Inhalt anzeigen",
     "OpenLauncher": "Spotlight-Suche öffnen",
     "PreviousMonth": "Vorheriger Monat",
     "NextMonth": "Nächster Monat",

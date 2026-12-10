@@ -302,6 +302,7 @@
     "SettingDescWeatherPlace": "Digite um distrito ou bairro para uma previsão mais precisa em uma cidade grande."
   },
   "other": {
+    "StackShowContents": "Mostrar conteúdo",
     "ReplaceWindowsTaskbar": "Substituir a barra de tarefas do Windows",
     "TaskViewButtonColor": "Cor do ícone da Visão de tarefas",
     "AnimMagnifySection": "Ampliação ao passar o mouse",
@@ -1938,7 +1939,6 @@
     "RemoveStack": "Remover pilha",
     "OpenFolder": "Abrir pasta",
     "OpenFolderInExplorer": "Abrir no Explorador de Arquivos",
-    "StackShowContents": "Mostrar conteúdo",
     "OpenLauncher": "Abrir Spotlight",
     "PreviousMonth": "Mês anterior",
     "NextMonth": "Próximo mês",

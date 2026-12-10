@@ -302,6 +302,7 @@
     "SettingDescWeatherPlace": "대도시에서 더 정확한 날씨를 보려면 구나 동네 이름을 입력하세요."
   },
   "other": {
+    "StackShowContents": "내용 표시",
     "ReplaceWindowsTaskbar": "Windows 작업 표시줄 바꾸기",
     "TaskViewButtonColor": "작업 보기 아이콘 색",
     "AnimMagnifySection": "마우스 오버 확대",
@@ -1938,7 +1939,6 @@
     "RemoveStack": "스택 제거",
     "OpenFolder": "폴더 열기",
     "OpenFolderInExplorer": "파일 탐색기에서 열기",
-    "StackShowContents": "내용 표시",
     "OpenLauncher": "Spotlight 열기",
     "PreviousMonth": "이전 달",
     "NextMonth": "다음 달",

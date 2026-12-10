@@ -302,6 +302,7 @@
     "SettingDescWeatherPlace": "Type a district or neighbourhood for a more precise forecast in a large city."
   },
   "other": {
+    "StackShowContents": "Show contents",
     "ReplaceWindowsTaskbar": "Replace the Windows taskbar",
     "TaskViewButtonColor": "Task View icon color",
     "AnimMagnifySection": "Hover magnification",
@@ -1938,7 +1939,6 @@
     "RemoveStack": "Remove stack from dock",
     "OpenFolder": "Open folder",
     "OpenFolderInExplorer": "Open in File Explorer",
-    "StackShowContents": "Show contents",
     "OpenLauncher": "Open Windows Search",
     "PreviousMonth": "Previous month",
     "NextMonth": "Next month",

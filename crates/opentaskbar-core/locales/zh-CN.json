@@ -302,6 +302,7 @@
     "SettingDescWeatherPlace": "输入区或街区名称，以获得大城市中更精确的天气预报。"
   },
   "other": {
+    "StackShowContents": "显示内容",
     "ReplaceWindowsTaskbar": "替换 Windows 任务栏",
     "TaskViewButtonColor": "任务视图图标颜色",
     "AnimMagnifySection": "悬停放大",
@@ -1938,7 +1939,6 @@
     "RemoveStack": "移除堆叠",
     "OpenFolder": "打开文件夹",
     "OpenFolderInExplorer": "在资源管理器中打开",
-    "StackShowContents": "显示内容",
     "OpenLauncher": "打开 Spotlight",
     "PreviousMonth": "上个月",
     "NextMonth": "下个月",

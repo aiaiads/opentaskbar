@@ -302,6 +302,7 @@
     "SettingDescWeatherPlace": "Введіть район або квартал, щоб отримати точніший прогноз у великому місті."
   },
   "other": {
+    "StackShowContents": "Показати вміст",
     "ReplaceWindowsTaskbar": "Замінити панель завдань Windows",
     "TaskViewButtonColor": "Колір значка подання завдань",
     "AnimMagnifySection": "Збільшення при наведенні",
@@ -1938,7 +1939,6 @@
     "RemoveStack": "Видалити папку",
     "OpenFolder": "Відкрити папку",
     "OpenFolderInExplorer": "Відкрити у Провіднику",
-    "StackShowContents": "Показати вміст",
     "OpenLauncher": "Відкрити панель пошуку",
     "PreviousMonth": "Попередній місяць",
     "NextMonth": "Наступний місяць",
