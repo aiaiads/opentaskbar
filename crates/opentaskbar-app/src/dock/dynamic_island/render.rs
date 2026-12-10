@@ -297,7 +297,7 @@ impl DynamicIslandWindow {
         let display_order = settings
             .dynamic_island_widget_orders
             .iter()
-            .find(|(k, _)| k.eq_ignore_ascii_case(&self.monitor.device_name))
+            .find(|(k, _)| k.eq_ignore_ascii_case(self.monitor.settings_id()))
             .map(|(_, v)| v.as_slice());
         // reference passes displayOrder, widgetOrder, defaultOrder and timedOrder. The
         // timed widgets are already part of DEFAULT_WIDGET_ORDER; adding the

@@ -302,6 +302,7 @@ fn island_test_monitor() -> MonitorInfo {
     MonitorInfo {
         handle: 1,
         device_name: r"\\.\DISPLAY1".to_owned(),
+        stable_id: None,
         left: 0,
         top: 0,
         right: 1920,
@@ -569,6 +570,7 @@ fn shared_placement_keeps_the_widget_on_the_dock_and_requested_islands() {
     let monitors = ["DISPLAY1", "DISPLAY2"].map(|name| MonitorInfo {
         handle: 0,
         device_name: name.to_owned(),
+        stable_id: None,
         left: 0,
         top: 0,
         right: 1920,
@@ -622,6 +624,7 @@ fn dock_display_placement_limits_widget_to_the_selected_taskbar() {
     let monitors = ["DISPLAY1", "DISPLAY2"].map(|name| MonitorInfo {
         handle: 0,
         device_name: name.to_owned(),
+        stable_id: None,
         left: 0,
         top: 0,
         right: 1920,
@@ -1145,6 +1148,7 @@ fn screen_capture_overlay_detection_matches_snipping_and_topmost_overlays_only()
     let mon = MonitorInfo {
         handle: 1,
         device_name: r"\\.\DISPLAY1".to_owned(),
+        stable_id: None,
         left: 0,
         top: 0,
         right: 1920,
@@ -1569,6 +1573,7 @@ fn disconnected_dock_display_falls_back_without_rewriting_the_placement() {
     let monitors = ["DISPLAY1", "DISPLAY2"].map(|name| MonitorInfo {
         handle: 0,
         device_name: name.to_owned(),
+        stable_id: None,
         left: 0,
         top: 0,
         right: 1920,

@@ -1221,7 +1221,7 @@ pub(crate) fn widget_placement_choices(
             Some(format!(
                 "{}:{}",
                 dynamic_island::DOCK_DISPLAY_PLACEMENT_PREFIX,
-                mon.device_name
+                mon.settings_id()
             )),
             format!(
                 "{dock} — {}",
@@ -1235,7 +1235,7 @@ pub(crate) fn widget_placement_choices(
     )]);
     for (index, mon) in monitors.iter().enumerate() {
         choices.push((
-            Some(mon.device_name.clone()),
+            Some(mon.settings_id().to_owned()),
             format!(
                 "{island} — {}",
                 monitor_option_label(index, mon, friendly_names)
@@ -1245,7 +1245,7 @@ pub(crate) fn widget_placement_choices(
     choices.push((Some("both".to_owned()), format!("{both} — {all_displays}")));
     for (index, mon) in monitors.iter().enumerate() {
         choices.push((
-            Some(format!("both:{}", mon.device_name)),
+            Some(format!("both:{}", mon.settings_id())),
             format!(
                 "{both} — {}",
                 monitor_option_label(index, mon, friendly_names)
@@ -1274,10 +1274,14 @@ pub(crate) fn unavailable_widget_placement_label(current: &str) -> String {
     } else {
         (loc::t("DynamicIslandTitle"), current)
     };
-    format!(
-        "{scope} — {device} ({})",
-        loc::t("DynamicIslandDisplayDisconnected")
-    )
+    if device.starts_with("monitor-") {
+        format!("{scope} — {}", loc::t("DynamicIslandDisplayDisconnected"))
+    } else {
+        format!(
+            "{scope} — {device} ({})",
+            loc::t("DynamicIslandDisplayDisconnected")
+        )
+    }
 }
 
 pub(crate) fn widget_placement_matches(current: &str, choice: &str) -> bool {
@@ -1323,7 +1327,7 @@ pub(crate) fn monitor_option_label(
 }
 
 /// Returns the Windows CCD EDID friendly name for `mon` when available, falling back to
-/// `mon.display_label()` (`DISPLAY1`). Persistent identity always remains `mon.device_name`.
+/// `mon.display_label()` (`DISPLAY1`). The GDI name is used only to look up the live label.
 pub(crate) fn monitor_display_name(
     mon: &win32::MonitorInfo,
     friendly_names: &HashMap<String, String>,

@@ -414,6 +414,7 @@ fn negative_x_secondary_monitor_positions_correctly() {
     let left_monitor = MonitorInfo {
         handle: 2,
         device_name: r"\\.\DISPLAY2".to_owned(),
+        stable_id: None,
         left: -2560,
         top: 0,
         right: 0,
@@ -436,6 +437,7 @@ fn mixed_dpi_monitor_scales_window_bounds() {
     let hidpi = MonitorInfo {
         handle: 1,
         device_name: r"\\.\DISPLAY1".to_owned(),
+        stable_id: None,
         left: 0,
         top: 0,
         right: 3840,
@@ -459,6 +461,7 @@ fn side_dock_gaps_change_the_available_window_geometry() {
     let monitor = MonitorInfo {
         handle: 2,
         device_name: r"\\.\DISPLAY2".to_owned(),
+        stable_id: None,
         left: -1600,
         top: -100,
         right: 0,
@@ -494,6 +497,7 @@ fn full_height_side_dock_respects_top_and_bottom_gaps() {
     let monitor = MonitorInfo {
         handle: 2,
         device_name: r"\\.\DISPLAY2".to_owned(),
+        stable_id: None,
         left: -1600,
         top: -100,
         right: 0,
@@ -522,6 +526,7 @@ fn full_width_modes_span_the_signed_monitor_bounds() {
     let monitor = MonitorInfo {
         handle: 2,
         device_name: r"\\.\DISPLAY2".to_owned(),
+        stable_id: None,
         left: -1920,
         top: -120,
         right: 0,
@@ -3373,6 +3378,7 @@ fn test_monitor(handle: usize, device_name: &str, left: i32, is_primary: bool) -
     MonitorInfo {
         handle,
         device_name: device_name.to_owned(),
+        stable_id: None,
         left,
         top: 0,
         right: left + 1920,
@@ -3380,6 +3386,119 @@ fn test_monitor(handle: usize, device_name: &str, left: i32, is_primary: bool) -
         dpi_scale: 1.0,
         is_primary,
     }
+}
+
+#[test]
+fn monitor_bindings_survive_gdi_renumbering_and_disconnect() {
+    use crate::dock::dynamic_island::{
+        is_widget_visible_on_dock, resolve_effective_dynamic_island_displays,
+    };
+
+    let mut main = test_monitor(1, r"\\.\DISPLAY1", 0, true);
+    let mut secondary = test_monitor(2, r"\\.\DISPLAY2", 1920, false);
+    let main_id = format!("monitor-{}", "ab".repeat(40));
+    let secondary_id = format!("monitor-{}", "cd".repeat(40));
+    main.stable_id = Some(main_id.clone());
+    secondary.stable_id = Some(secondary_id.clone());
+
+    let mut settings = DockSettings {
+        target_display: Some(main.device_name.clone()),
+        dynamic_island_enable: true,
+        ..Default::default()
+    };
+    settings.set_widget_enabled("clock", true);
+    settings.set_widget_enabled("systemstats", true);
+    settings
+        .dynamic_island_placements
+        .insert("Clock".to_owned(), main.device_name.clone());
+    settings.dynamic_island_placements.insert(
+        "SystemStats".to_owned(),
+        format!("dock:{}", main.device_name),
+    );
+    settings
+        .dynamic_island_widget_orders
+        .insert(main.device_name.clone(), vec!["Clock".to_owned()]);
+    settings.set_dynamic_island_display_enabled(&secondary.device_name, false);
+    settings.set_dynamic_island_horizontal_ratio(&main.device_name, &main.device_name, 0.75);
+    settings.set_display_dock_scale(&main.device_name, 1.25);
+    assert!(monitors::migrate_monitor_bindings(
+        &mut settings,
+        &[main.clone(), secondary.clone()]
+    ));
+    assert!(settings.validate().is_empty(), "{:?}", settings.validate());
+    assert_eq!(settings.target_display.as_deref(), Some(main_id.as_str()));
+    assert_eq!(
+        settings.dynamic_island_placements["SystemStats"],
+        format!("dock:{main_id}")
+    );
+    assert_eq!(
+        settings.dynamic_island_widget_orders[&main_id],
+        vec!["Clock"]
+    );
+    assert_eq!(
+        settings.dynamic_island_display_override(&secondary_id),
+        Some(false)
+    );
+    assert_eq!(
+        settings.dynamic_island_horizontal_ratio(&main_id),
+        Some(0.75)
+    );
+
+    // Simulate reboot: both GDI aliases and handles changed, even the primary flag.
+    std::mem::swap(&mut main.device_name, &mut secondary.device_name);
+    main.handle = 10;
+    secondary.handle = 11;
+    main.is_primary = false;
+    secondary.is_primary = true;
+    let monitors = [secondary.clone(), main.clone()];
+    let persisted = serde_json::to_string(&settings).unwrap();
+    let mut settings: DockSettings = serde_json::from_str(&persisted).unwrap();
+    assert!(!crate::dock::monitors::migrate_monitor_bindings(
+        &mut settings,
+        &monitors
+    ));
+    assert_eq!(
+        crate::dock::monitors::main_dock_monitor_index(&monitors, &settings),
+        Some(1)
+    );
+    assert_eq!(
+        crate::dock::monitors::display_dock_dpi_scale(&main, &settings),
+        1.25
+    );
+    let islands =
+        resolve_effective_dynamic_island_displays(&monitors, &settings, &["clock".to_owned()]);
+    assert_eq!(islands.len(), 1);
+    assert_eq!(islands[0].1.handle, main.handle);
+    assert_eq!(islands[0].0, main_id);
+    assert!(is_widget_visible_on_dock(
+        &settings,
+        "systemstats",
+        &monitors,
+        &main.device_name
+    ));
+    assert!(!is_widget_visible_on_dock(
+        &settings,
+        "systemstats",
+        &monitors,
+        &secondary.device_name
+    ));
+
+    let disconnected = [secondary];
+    assert_eq!(
+        crate::dock::monitors::main_dock_monitor_index(&disconnected, &settings),
+        Some(0)
+    );
+    assert!(is_widget_visible_on_dock(
+        &settings,
+        "systemstats",
+        &disconnected,
+        &disconnected[0].device_name
+    ));
+    assert!(!crate::dock::monitors::migrate_monitor_bindings(
+        &mut settings,
+        &disconnected
+    ));
+    assert_eq!(settings.target_display.as_deref(), Some(main_id.as_str()));
 }
 
 #[test]

@@ -936,7 +936,7 @@ impl DynamicIslandWindow {
             }
             WidgetContextAction::PlaceOnDisplay(idx) => {
                 if let Some(mon) = self.all_monitors.get(idx) {
-                    let device = mon.device_name.clone();
+                    let device = mon.settings_id().to_owned();
                     self.settings
                         .dynamic_island_placements
                         .retain(|k, _| !island_widget_matches(k, &wid));

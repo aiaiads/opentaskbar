@@ -87,6 +87,10 @@ impl DockState {
         // A settings change may disable previews or reorder the dock: close any
         // modal picker instead of leaving a stale snapshot on screen.
         window_picker::request_close_all();
+        self.all_monitors = win32::enumerate_display_monitors();
+        if self.settings_unreadable.is_none() {
+            crate::dock::monitors::migrate_saved_monitor_bindings(&self.all_monitors);
+        }
         let loaded = settings::load_with_recovery(&settings::settings_path());
         // Keep the protection session-wide: once the file was rejected, this dock
         // must never replace it with the defaults it is running on.
@@ -181,7 +185,6 @@ impl DockState {
         }
         self.hovered_tray_pin = None;
         self.pressed_tray_pin = None;
-        self.all_monitors = win32::enumerate_monitors();
         let updated_fps = Self::compute_target_fps(&self.settings, &self.monitor.device_name);
         self.target_fps.store(updated_fps, Ordering::Relaxed);
         crate::ui::flyout::set_motion_prefs(self.animations_effective(), updated_fps);

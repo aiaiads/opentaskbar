@@ -49,8 +49,10 @@ fn write_settings_change(
     baseline: &DockSettings,
     edited: &DockSettings,
     mode: SaveMode,
+    monitors: &[win32::MonitorInfo],
 ) -> std::io::Result<DockSettings> {
     let mut next = settings_for_save(path, baseline, edited, mode)?;
+    crate::dock::migrate_monitor_bindings(&mut next, monitors);
     next.canonicalize_widget_keys();
     settings::save_to(path, &next)?;
     Ok(next)
@@ -410,7 +412,7 @@ impl SettingsView {
             } else {
                 "AiCursorNotSignedIn"
             }),
-            display_monitors: win32::enumerate_monitors(),
+            display_monitors: win32::enumerate_display_monitors(),
             display_friendly_names: win32::friendly_monitor_names(),
             selected_display: None,
             island_drag_grab_offset: None,
@@ -450,7 +452,7 @@ impl SettingsView {
     }
 
     pub(crate) fn refresh_display_monitors(&mut self, cx: &mut Context<Self>) -> bool {
-        let next_monitors = win32::enumerate_monitors();
+        let next_monitors = win32::enumerate_display_monitors();
         let next_names = win32::friendly_monitor_names();
         let changed = apply_display_snapshot(
             &mut self.display_monitors,
@@ -1191,6 +1193,7 @@ impl SettingsView {
             &self.saved_settings,
             &self.settings,
             SaveMode::Merge,
+            &self.display_monitors,
         );
         let saved = match result {
             Ok(saved) => saved,
@@ -1217,6 +1220,7 @@ impl SettingsView {
             &self.saved_settings,
             &replacement,
             SaveMode::Replace,
+            &self.display_monitors,
         ) {
             Ok(saved) => {
                 self.save_pending = false;
@@ -1505,7 +1509,7 @@ mod tests {
             .insert("Clock".to_owned(), "*".to_owned());
         settings::save_to(path, &dock)?;
 
-        write_settings_change(path, &baseline, &edited, SaveMode::Merge)?;
+        write_settings_change(path, &baseline, &edited, SaveMode::Merge, &[])?;
         let saved = settings::try_load_from(path)?;
         assert_eq!(saved.theme, AppTheme::Dark);
         assert_eq!(saved.user_pinned_apps, dock.user_pinned_apps);
@@ -1538,7 +1542,7 @@ mod tests {
             pin_order: Some(vec!["restored.exe".to_owned()]),
             ..DockSettings::default()
         };
-        write_settings_change(path, &previous, &restored, SaveMode::Replace)?;
+        write_settings_change(path, &previous, &restored, SaveMode::Replace, &[])?;
         let saved = settings::try_load_from(path)?;
         assert_eq!(saved.user_pinned_apps, restored.user_pinned_apps);
         assert_eq!(saved.user_unpinned_apps, restored.user_unpinned_apps);
@@ -1548,7 +1552,13 @@ mod tests {
         );
         assert_eq!(saved.pin_order, restored.pin_order);
 
-        write_settings_change(path, &saved, &DockSettings::default(), SaveMode::Replace)?;
+        write_settings_change(
+            path,
+            &saved,
+            &DockSettings::default(),
+            SaveMode::Replace,
+            &[],
+        )?;
         let reset = settings::try_load_from(path)?;
         assert_eq!(reset.user_pinned_apps, [] as [std::string::String; 0]);
         assert_eq!(reset.user_unpinned_apps, [] as [std::string::String; 0]);

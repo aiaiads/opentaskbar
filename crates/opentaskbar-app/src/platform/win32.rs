@@ -844,7 +844,7 @@ fn widget_menu_entries(
         ));
         placement_items.push(MenuEntry::Separator);
         for (idx, mon) in monitors.iter().enumerate().take(100) {
-            let checked = current_target.is_some_and(|t| t.eq_ignore_ascii_case(&mon.device_name));
+            let checked = current_target.is_some_and(|t| t.eq_ignore_ascii_case(mon.settings_id()));
             let label = if checked {
                 format!("✓ {}", mon.display_label())
             } else {
@@ -1037,6 +1037,7 @@ pub enum TaskViewAction {
 pub struct MonitorInfo {
     pub handle: usize,
     pub device_name: String,
+    pub stable_id: Option<String>,
     pub left: i32,
     pub top: i32,
     pub right: i32,
@@ -1046,6 +1047,12 @@ pub struct MonitorInfo {
 }
 
 impl MonitorInfo {
+    /// Identifier for persistent per-display settings. GDI device names are
+    /// only a fallback when Windows cannot identify the physical monitor.
+    pub fn settings_id(&self) -> &str {
+        self.stable_id.as_deref().unwrap_or(&self.device_name)
+    }
+
     pub fn width(&self) -> i32 {
         (self.right - self.left).max(1)
     }
@@ -1081,6 +1088,7 @@ fn monitor_from_raw(
     MonitorInfo {
         handle,
         device_name,
+        stable_id: None,
         left,
         top,
         right,
@@ -1096,11 +1104,29 @@ fn order_monitors(mut monitors: Vec<MonitorInfo>) -> Vec<MonitorInfo> {
     monitors
 }
 
+#[derive(Default)]
+struct MonitorTarget {
+    friendly_name: String,
+    device_path: String,
+}
+
 /// Queries Windows CCD (`QueryDisplayConfig`) for active monitors' EDID friendly names,
 /// keyed by lowercased GDI device name (e.g. `\\.\display1` -> `"DELL U2723QE"`).
 /// Returns an empty map if Windows reports no active friendly names; callers fall back
-/// to `MonitorInfo::display_label()` while keeping `device_name` as the stable identity.
+/// to `MonitorInfo::display_label()`.
 pub fn friendly_monitor_names() -> std::collections::HashMap<String, String> {
+    monitor_targets()
+        .into_iter()
+        .filter_map(|(name, targets)| {
+            targets
+                .into_iter()
+                .find(|target| !target.friendly_name.is_empty())
+                .map(|target| (name, target.friendly_name))
+        })
+        .collect()
+}
+
+fn monitor_targets() -> std::collections::HashMap<String, Vec<MonitorTarget>> {
     use windows::Win32::Devices::Display::{
         DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME,
         DISPLAYCONFIG_MODE_INFO, DISPLAYCONFIG_PATH_INFO, DISPLAYCONFIG_SOURCE_DEVICE_NAME,
@@ -1108,7 +1134,8 @@ pub fn friendly_monitor_names() -> std::collections::HashMap<String, String> {
         QDC_ONLY_ACTIVE_PATHS, QueryDisplayConfig,
     };
 
-    let mut names = std::collections::HashMap::new();
+    let mut names: std::collections::HashMap<String, Vec<MonitorTarget>> =
+        std::collections::HashMap::new();
     let mut path_count = 0u32;
     let mut mode_count = 0u32;
     // SAFETY: out-pointers are valid stack locals.
@@ -1176,12 +1203,106 @@ pub fn friendly_monitor_names() -> std::collections::HashMap<String, String> {
         let friendly = String::from_utf16_lossy(&target.monitorFriendlyDeviceName[..tgt_end])
             .trim()
             .to_owned();
-        if !friendly.is_empty() {
-            names.entry(gdi_key).or_insert(friendly);
-        }
+        let path_end = target
+            .monitorDevicePath
+            .iter()
+            .position(|&c| c == 0)
+            .unwrap_or(target.monitorDevicePath.len());
+        let device_path = String::from_utf16_lossy(&target.monitorDevicePath[..path_end]);
+        names.entry(gdi_key).or_default().push(MonitorTarget {
+            friendly_name: friendly,
+            device_path,
+        });
     }
 
     names
+}
+
+/// Enumerates monitors for persistent settings at startup or topology changes.
+/// A mirrored GDI source with multiple physical targets has no unique monitor ID.
+pub fn enumerate_display_monitors() -> Vec<MonitorInfo> {
+    let mut monitors = enumerate_monitors();
+    let targets = monitor_targets();
+    let stable_ids = stable_monitor_ids();
+    for monitor in &mut monitors {
+        if let Some(entries) = targets.get(&monitor.device_name.to_ascii_lowercase())
+            && let [entry] = entries.as_slice()
+        {
+            monitor.stable_id = stable_ids
+                .get(&entry.device_path.to_ascii_lowercase())
+                .cloned();
+        }
+    }
+    // Never assign a supposedly unique ID to multiple independent desktop views.
+    let mut counts = std::collections::HashMap::new();
+    for id in monitors
+        .iter()
+        .filter_map(|monitor| monitor.stable_id.as_ref())
+    {
+        *counts.entry(id.clone()).or_insert(0usize) += 1;
+    }
+    for monitor in &mut monitors {
+        if monitor
+            .stable_id
+            .as_ref()
+            .is_some_and(|id| counts.get(id) != Some(&1))
+        {
+            monitor.stable_id = None;
+        }
+    }
+    monitors
+}
+
+fn stable_monitor_ids() -> std::collections::HashMap<String, String> {
+    use windows::Devices::Display::Core::{DisplayManager, DisplayManagerOptions};
+    use windows::Win32::System::WinRT::{RO_INIT_SINGLETHREADED, RoInitialize, RoUninitialize};
+
+    struct Apartment;
+    impl Drop for Apartment {
+        fn drop(&mut self) {
+            // SAFETY: balances this thread's successful RoInitialize.
+            unsafe { RoUninitialize() };
+        }
+    }
+
+    // SAFETY: both owning UI threads use STA. The guard balances successful initialization.
+    if unsafe { RoInitialize(RO_INIT_SINGLETHREADED) }.is_err() {
+        return std::collections::HashMap::new();
+    }
+    let _apartment = Apartment;
+    let Ok(manager) = DisplayManager::Create(DisplayManagerOptions::None) else {
+        return std::collections::HashMap::new();
+    };
+    let Ok(targets) = manager.GetCurrentTargets() else {
+        return std::collections::HashMap::new();
+    };
+    let mut ids = std::collections::HashMap::new();
+    for index in 0..targets.Size().unwrap_or(0) {
+        let Ok(target) = targets.GetAt(index) else {
+            continue;
+        };
+        if !target.IsConnected().unwrap_or(false) {
+            continue;
+        }
+        let (Ok(path), Ok(id)) = (target.DeviceInterfacePath(), target.StableMonitorId()) else {
+            continue;
+        };
+        let path = path.to_string_lossy().to_ascii_lowercase();
+        let id = id.to_string_lossy();
+        if !path.is_empty() && !id.is_empty() {
+            // Encode the opaque identifier without changing its case or introducing
+            // placement delimiters. This also keeps the existing case-insensitive lookups safe.
+            let mut encoded = String::from("monitor-");
+            for byte in id.bytes() {
+                use std::fmt::Write;
+                let _ = write!(encoded, "{byte:02x}");
+            }
+            if encoded.len() <= 512 {
+                ids.insert(path, encoded);
+            }
+        }
+    }
+    ids
 }
 
 /// Enumerates all active monitors with signed physical coordinates and per-monitor DPI.
@@ -1963,6 +2084,7 @@ pub fn capture_overlay_present(monitor: &MonitorInfo) -> bool {
         MonitorInfo {
             handle: scan.monitor_handle,
             device_name: String::new(),
+            stable_id: None,
             left: scan.monitor.0,
             top: scan.monitor.1,
             right: scan.monitor.2,

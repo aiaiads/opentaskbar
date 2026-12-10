@@ -1109,6 +1109,7 @@ impl DockState {
     pub(crate) fn new(
         hwnd: usize,
         monitor: MonitorInfo,
+        all_monitors: Vec<MonitorInfo>,
         reload_msg: u32,
         settings: DockSettings,
         pins: Vec<PinnedApp>,
@@ -1363,7 +1364,6 @@ impl DockState {
             .and_then(|raw| dcomp.create_app_icon_surface(&raw).ok());
 
         let corner_h = pill_h + settings.dock_bottom_gap_pixels.max(0) as f32;
-        let all_monitors = win32::enumerate_monitors();
         let mut widget_runtime = Box::new(WidgetRuntime::with_settings(&settings));
         // A dock without widgets leaves telemetry polling to the main dock.
         if !super::visual::dock_renders_no_widgets(

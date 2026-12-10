@@ -12,7 +12,7 @@ impl DynamicIslandWindow {
         }
         self.settings
             .dynamic_island_widget_orders
-            .insert(self.monitor.device_name.clone(), moved);
+            .insert(self.monitor.settings_id().to_owned(), moved);
         self.save_and_broadcast();
     }
 

@@ -140,6 +140,9 @@ pub fn run_settings_window() {
         opentaskbar_core::log::info("Settings: instance acquisition declined");
         return;
     };
+    crate::dock::migrate_saved_monitor_bindings(
+        &crate::platform::win32::enumerate_display_monitors(),
+    );
     let startup = settings::load_with_recovery(&settings::settings_path());
     let loaded = startup.settings;
     let settings_unreadable = startup.unreadable;
