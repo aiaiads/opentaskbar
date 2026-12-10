@@ -1254,8 +1254,11 @@ pub fn enumerate_display_monitors() -> Vec<MonitorInfo> {
 }
 
 fn stable_monitor_ids() -> std::collections::HashMap<String, String> {
-    use windows::Devices::Display::Core::{DisplayManager, DisplayManagerOptions};
+    use windows::Devices::Display::Core::{
+        DisplayManager, DisplayManagerOptions, IDisplayManagerStatics,
+    };
     use windows::Win32::System::WinRT::{RO_INIT_SINGLETHREADED, RoInitialize, RoUninitialize};
+    use windows::core::{Interface, Type, factory};
 
     struct Apartment;
     impl Drop for Apartment {
@@ -1270,7 +1273,25 @@ fn stable_monitor_ids() -> std::collections::HashMap<String, String> {
         return std::collections::HashMap::new();
     }
     let _apartment = Apartment;
-    let Ok(manager) = DisplayManager::Create(DisplayManagerOptions::None) else {
+    // DisplayManager::Create caches its activation factory for the process lifetime.
+    // RoUninitialize can unload DispBroker.dll between calls (e.g. before GPUI starts),
+    // leaving that cached factory unusable. Acquire and release a fresh factory in
+    // the current apartment instead.
+    let Ok(factory) = factory::<DisplayManager, IDisplayManagerStatics>() else {
+        return std::collections::HashMap::new();
+    };
+    // SAFETY: the factory is alive in the initialized apartment, and the out pointer
+    // matches the generated IDisplayManagerStatics::Create ABI.
+    let manager: windows::core::Result<DisplayManager> = unsafe {
+        let mut result = std::ptr::null_mut();
+        (Interface::vtable(&factory).Create)(
+            Interface::as_raw(&factory),
+            DisplayManagerOptions::None,
+            &mut result,
+        )
+        .and_then(|| Type::from_abi(result))
+    };
+    let Ok(manager) = manager else {
         return std::collections::HashMap::new();
     };
     let Ok(targets) = manager.GetCurrentTargets() else {
