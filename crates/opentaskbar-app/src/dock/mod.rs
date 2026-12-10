@@ -273,6 +273,8 @@ const WM_APP_RECYCLE_BIN_REFRESH: u32 = WM_APP + 0x25;
 /// `0x26` is the next free private slot (`0x20..=0x25` are taken).
 const WM_APP_DOCK_ESCAPE: u32 = WM_APP + 0x26;
 const WM_APP_TRAY_ACTIVATE: u32 = WM_APP + 0x2E;
+/// Rebuild theme-dependent surfaces outside the synchronous Windows broadcast.
+const WM_APP_SYSTEM_THEME_CHANGED: u32 = WM_APP + 0x2F;
 /// Folder snapshot cache TTL for stack hover tooltips and instant stack flyout opens.
 const FOLDER_SNAPSHOT_TTL: Duration = Duration::from_secs(15);
 /// Maximum retries after an initial icon extraction miss (`1.5s -> 5s -> 15s -> 45s`).

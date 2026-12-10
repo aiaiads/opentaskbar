@@ -281,13 +281,9 @@ pub(crate) fn apply_native_flyout_reposition(settings: &opentaskbar_core::settin
 
 /// Shared startup wiring for the Settings process and the dock process.
 #[cfg(windows)]
-#[must_use]
-fn apply_startup_context(
-    settings: &opentaskbar_core::settings::DockSettings,
-) -> design::windows_palette::PaletteListener {
+fn apply_startup_context(settings: &opentaskbar_core::settings::DockSettings) {
     let _ = platform::theme_packs::install_bundled();
     crate::design::theme::sync_from_settings(settings);
-    design::windows_palette::install_listener()
 }
 
 #[cfg(windows)]
@@ -439,7 +435,7 @@ pub fn run() {
                 opentaskbar_core::settings::load_from(&opentaskbar_core::paths::settings_path());
             opentaskbar_core::i18n::init(Some(&settings.language));
             design::fonts::apply_settings(&settings);
-            let _palette_listener = apply_startup_context(&settings);
+            apply_startup_context(&settings);
             ui::settings::run_settings_window();
             return;
         }
@@ -494,7 +490,7 @@ pub fn run() {
         let mut settings = loaded.settings;
         opentaskbar_core::i18n::init(Some(&settings.language));
         design::fonts::apply_settings(&settings);
-        let _palette_listener = apply_startup_context(&settings);
+        apply_startup_context(&settings);
         // Ask before the Windows taskbar is ever hidden (fresh installs only),
         // and before the watchdog is armed so a slow answer cannot look like a
         // hung dock.
@@ -554,7 +550,6 @@ pub fn run() {
         }
         platform::start_menu_state::uninstall_hook();
         platform::taskbar_pin_monitor::stop_watch();
-        drop(_palette_listener);
         drop(_lock);
         std::process::exit(if panicked { 1 } else { 0 });
     }

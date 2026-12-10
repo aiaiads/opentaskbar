@@ -8,7 +8,7 @@ use crate::dock::*;
 use windows_sys::Win32::System::Shutdown::{EWX_LOGOFF, ExitWindowsEx};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GA_ROOT, GetAncestor, MA_ACTIVATE, MA_NOACTIVATE, WM_CAPTURECHANGED, WM_COPYDATA,
-    WM_ENDSESSION, WM_MOUSEACTIVATE, WM_QUERYENDSESSION,
+    WM_ENDSESSION, WM_MOUSEACTIVATE, WM_QUERYENDSESSION, WM_SETTINGCHANGE, WM_THEMECHANGED,
 };
 
 /// Returns `true` when clicking the dock should activate it on `WM_MOUSEACTIVATE`
@@ -314,6 +314,17 @@ unsafe extern "system" fn dock_wnd_proc(
     }
     let state = unsafe { &mut *ptr };
 
+    // Windows can broadcast several notifications for one appearance change.
+    // Rebuild each dock only when its effective light/dark mode has changed.
+    if matches!(msg, WM_SETTINGCHANGE | WM_THEMECHANGED)
+        && state.is_dark != resolve_is_dark(state.settings.theme)
+    {
+        // SAFETY: the dock HWND belongs to this thread.
+        if unsafe { PostMessageW(hwnd, WM_APP_SYSTEM_THEME_CHANGED, 0, 0) } == 0 {
+            opentaskbar_core::log::error("Could not queue system theme change");
+        }
+    }
+
     if msg != 0 && msg == state.reload_msg {
         if wparam != state.hwnd {
             state.reload_settings_live();
@@ -346,6 +357,13 @@ unsafe extern "system" fn dock_wnd_proc(
     }
 
     match msg {
+        WM_APP_SYSTEM_THEME_CHANGED => {
+            if state.is_dark != resolve_is_dark(state.settings.theme) {
+                crate::ui::flyout::dismiss_active_flyout();
+                state.reload_settings_live();
+            }
+            0
+        }
         WM_NCHITTEST => {
             let mut pt = POINT {
                 x: loword_i16(lparam) as i32,

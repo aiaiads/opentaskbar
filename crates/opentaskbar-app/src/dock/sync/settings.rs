@@ -128,16 +128,17 @@ impl DockState {
         }
         // A dragged slider reloads many times a second. Redraw only what depends
         // on size, and ignore a queued broadcast for a value already applied.
-        if is_animation_only_change(&self.settings, &next) {
+        let theme_changed = self.is_dark != resolve_is_dark(next.theme);
+        if !theme_changed && is_animation_only_change(&self.settings, &next) {
             self.apply_animations_live(next);
             return;
         }
-        if is_sizing_only_change(&self.settings, &next) {
+        if !theme_changed && is_sizing_only_change(&self.settings, &next) {
             self.apply_sizing_live(next);
             return;
         }
         if self.size_settle_pending {
-            if self.settings == next {
+            if !theme_changed && self.settings == next {
                 return;
             }
             self.cancel_size_settle();
