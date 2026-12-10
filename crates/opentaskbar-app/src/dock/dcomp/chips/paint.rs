@@ -5869,13 +5869,30 @@ pub(crate) unsafe fn draw_atmosphere_motif_with_progress(
                         }
                     }
                 } else {
-                    for (x, y, rx, ry) in [
-                        (-3.5, -0.5, 4.0, 3.1),
-                        (0.0, -2.3, 4.8, 4.3),
-                        (4.0, -0.7, 3.8, 2.8),
+                    // Keep the halo soft, but give the small cloud a distinct silhouette.
+                    let cloud = factory.CreatePathGeometry()?;
+                    let sink = cloud.Open()?;
+                    let point = |x: f32, y: f32| Vector2 {
+                        X: cx + x,
+                        Y: cy + y,
+                    };
+                    sink.BeginFigure(point(-4.5, 2.0), D2D1_FIGURE_BEGIN_FILLED);
+                    for (x1, y1, x2, y2, x3, y3) in [
+                        (-9.0, 2.0, -8.5, -4.0, -4.5, -3.5),
+                        (-3.5, -7.5, 2.0, -8.0, 3.5, -3.5),
+                        (8.5, -4.5, 9.5, 2.0, 5.0, 2.0),
                     ] {
-                        draw_mini_band(cx + x, cy + y, rx, ry)?;
+                        sink.AddBezier(
+                            &windows::Win32::Graphics::Direct2D::Common::D2D1_BEZIER_SEGMENT {
+                                point1: point(x1, y1),
+                                point2: point(x2, y2),
+                                point3: point(x3, y3),
+                            },
+                        );
                     }
+                    sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+                    sink.Close()?;
+                    dc.FillGeometry(&cloud, &ink, None);
                     if matches!(kind, WeatherKind::Rain | WeatherKind::Storm) {
                         for x in [-4.0, 0.0, 4.0] {
                             line(x, 2.2, x - 1.5, 5.5, &ink);
