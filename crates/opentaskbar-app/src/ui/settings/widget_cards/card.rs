@@ -481,9 +481,6 @@ impl SettingsView {
                     this.settings.focus_mode = false;
                 }
                 this.settings.set_widget_enabled(wid, next);
-                if wid == "media" {
-                    this.settings.show_media = next;
-                }
                 this.auto_save(cx);
             }),
         );

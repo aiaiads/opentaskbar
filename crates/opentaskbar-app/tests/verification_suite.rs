@@ -203,7 +203,6 @@ fn settings_matrix_round_trips_every_field_without_error() {
             menu_opacity: 0.4 + (i % 3) as f64 * 0.25,
             widget_opacity: 0.35 + (i % 3) as f64 * 0.3,
             settings_opacity: 0.65 + (i % 4) as f64 * 0.1,
-            surface_opacity: 0.5 + (i % 2) as f64 * 0.4,
             dynamic_island_opacity: 0.3 + (i % 4) as f64 * 0.2,
             ..DockSettings::default()
         };
@@ -448,62 +447,27 @@ fn settings_matrix_round_trips_every_field_without_error() {
         s.set_island_notifications_respect_focus(notif_respect_focus);
         s.set_island_notifications_muted_apps(notif_muted.clone());
 
-        // N2 File Shelf + N3 Clipboard History + N5 Smart Tools + N6 Media + N7 Agents + N8 Todo.
-        let shelf_enabled = i % 2 == 0;
+        // N2 File Shelf + N3 Clipboard History + N6 Media. (Retired smart-tool/
+        // agent/todo keys were removed with the settings cleanup; the core
+        // scrub test in settings_compat covers their load behaviour.)
         let shelf_max_items = 4 + (i * 3) % 29;
         let clip_enabled = i % 2 == 1;
         let clip_max_items = 5 + (i * 4) % 46;
-        let clip_ignore_sensitive = i % 3 != 0;
-        let ocr_enabled = i % 2 == 0;
-        let quick_shot_enabled = i % 3 != 2;
         let media_waveform = i % 2 == 0;
         let media_lyrics = i % 2 == 1;
         let media_lyrics_pill = i % 3 != 1;
-        let agent_monitor = i % 2 == 1;
-        let agent_approval = i % 2 == 0;
-        let todo_reminders = i % 3 != 0;
-        let ical_url = if i % 2 == 0 {
-            format!("https://calendar.example.test/feed-{i}.ics")
-        } else {
-            String::new()
-        };
-        let ical_poll_mins = 5 + ((i as u32 * 10) % 116);
-        s.set_shelf_enabled(shelf_enabled);
         s.set_shelf_max_items(shelf_max_items);
         s.set_clipboard_history_enabled(clip_enabled);
         s.set_clipboard_max_items(clip_max_items);
-        s.set_clipboard_ignore_sensitive(clip_ignore_sensitive);
-        s.set_smart_ocr_enabled(ocr_enabled);
-        s.set_quick_screenshot_enabled(quick_shot_enabled);
         s.set_media_waveform_enabled(media_waveform);
         s.set_media_lyrics_enabled(media_lyrics);
         s.set_media_lyrics_pill_enabled(media_lyrics_pill);
-        s.set_agent_monitor_enabled(agent_monitor);
-        s.set_agent_approval_banners(agent_approval);
-        s.set_todo_reminders_enabled(todo_reminders);
-        s.set_ical_feed_url(ical_url.clone());
-        s.set_ical_poll_minutes(ical_poll_mins);
 
         // N9 Privacy, Quick Power, extra hotkeys + Wireless multi-brand protocols.
         let privacy_dots = i % 2 == 0;
         let quick_power = i % 3 != 0;
         let hk_island = if i % 2 == 0 {
             "Ctrl+Alt+I".to_owned()
-        } else {
-            String::new()
-        };
-        let hk_ocr = if i % 2 == 0 {
-            "Ctrl+Shift+O".to_owned()
-        } else {
-            String::new()
-        };
-        let hk_shot = if i % 2 == 0 {
-            "Ctrl+Shift+S".to_owned()
-        } else {
-            String::new()
-        };
-        let hk_clip = if i % 2 == 0 {
-            "Ctrl+Shift+V".to_owned()
         } else {
             String::new()
         };
@@ -516,9 +480,6 @@ fn settings_matrix_round_trips_every_field_without_error() {
         s.set_privacy_indicators_enabled(privacy_dots);
         s.set_quick_power_actions_enabled(quick_power);
         s.set_island_toggle_hotkey(hk_island.clone());
-        s.set_ocr_hotkey(hk_ocr.clone());
-        s.set_screenshot_hotkey(hk_shot.clone());
-        s.set_clipboard_hotkey(hk_clip.clone());
         s.set_wireless_multi_brand_enabled(wireless_multi_brand);
         s.set_wireless_disabled_vendors(wireless_disabled_vendors.clone());
 
@@ -680,27 +641,15 @@ fn settings_matrix_round_trips_every_field_without_error() {
             notif_respect_focus
         );
         assert_eq!(loaded.island_notifications_muted_apps(), notif_muted);
-        assert_eq!(loaded.shelf_enabled(), shelf_enabled);
         assert_eq!(loaded.shelf_max_items(), shelf_max_items);
         assert_eq!(loaded.clipboard_history_enabled(), clip_enabled);
         assert_eq!(loaded.clipboard_max_items(), clip_max_items);
-        assert_eq!(loaded.clipboard_ignore_sensitive(), clip_ignore_sensitive);
-        assert_eq!(loaded.smart_ocr_enabled(), ocr_enabled);
-        assert_eq!(loaded.quick_screenshot_enabled(), quick_shot_enabled);
         assert_eq!(loaded.media_waveform_enabled(), media_waveform);
         assert_eq!(loaded.media_lyrics_enabled(), media_lyrics);
         assert_eq!(loaded.media_lyrics_pill_enabled(), media_lyrics_pill);
-        assert_eq!(loaded.agent_monitor_enabled(), agent_monitor);
-        assert_eq!(loaded.agent_approval_banners(), agent_approval);
-        assert_eq!(loaded.todo_reminders_enabled(), todo_reminders);
-        assert_eq!(loaded.ical_feed_url(), ical_url);
-        assert_eq!(loaded.ical_poll_minutes(), ical_poll_mins);
         assert_eq!(loaded.privacy_indicators_enabled(), privacy_dots);
         assert_eq!(loaded.quick_power_actions_enabled(), quick_power);
         assert_eq!(loaded.island_toggle_hotkey(), hk_island);
-        assert_eq!(loaded.ocr_hotkey(), hk_ocr);
-        assert_eq!(loaded.screenshot_hotkey(), hk_shot);
-        assert_eq!(loaded.clipboard_hotkey(), hk_clip);
         assert!(
             loaded.detect_hotkey_conflicts().is_empty(),
             "non-colliding hotkeys must not report conflicts: {:?}",
@@ -724,22 +673,17 @@ fn settings_matrix_round_trips_every_field_without_error() {
     }
 
     // Verify real-time multi-hotkey conflict detection catches colliding shortcuts.
-    let mut conflict_settings = DockSettings::default();
-    conflict_settings.set_ocr_hotkey("Alt+Space".to_owned());
-    conflict_settings.set_clipboard_hotkey("Ctrl+Shift+V".to_owned());
-    conflict_settings.set_screenshot_hotkey("Ctrl+Shift+V".to_owned());
+    let conflict_settings = DockSettings {
+        custom_launcher_hotkey: Some("Ctrl+Shift+V".to_owned()),
+        custom_dock_hotkey: Some("Ctrl+Shift+V".to_owned()),
+        ..DockSettings::default()
+    };
     let conflicts = conflict_settings.detect_hotkey_conflicts();
     assert!(
         conflicts
             .iter()
-            .any(|(a, b)| a == "LauncherHotkey" && b == "OcrHotkey"),
-        "expected LauncherHotkey/OcrHotkey conflict, got {conflicts:?}"
-    );
-    assert!(
-        conflicts
-            .iter()
-            .any(|(a, b)| a == "ScreenshotHotkey" && b == "ClipboardHotkey"),
-        "expected ScreenshotHotkey/ClipboardHotkey conflict, got {conflicts:?}"
+            .any(|(a, b)| a == "LauncherHotkey" && b == "DockHotkey"),
+        "expected LauncherHotkey/DockHotkey conflict, got {conflicts:?}"
     );
 }
 

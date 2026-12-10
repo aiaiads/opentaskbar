@@ -965,8 +965,7 @@ fn wheel_step_uses_five_percent_per_detent() {
 #[test]
 fn audio_wheel_settings_default_on_and_clamp_the_step() {
     let mut settings = DockSettings::default();
-    // The legacy field is saved `false` for most users; it must not switch the wheel off.
-    assert!(!settings.wheel_volume_enabled);
+    // Wheel volume defaults on; only the canonical extra key switches it off.
     assert!(audio_wheel_volume_enabled(&settings));
     assert_eq!(volume_wheel_step(&settings), 5);
     set_setting(

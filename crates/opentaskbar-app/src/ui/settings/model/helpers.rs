@@ -1375,9 +1375,6 @@ pub(crate) fn apply_widget_island_placement(
         .retain(|k, _| !dynamic_island::same_widget_id(k, wid));
     if let Some(dev) = target {
         settings.set_widget_enabled(wid, true);
-        if wid == "media" {
-            settings.show_media = true;
-        }
         let canonical = settings::canonical_widget_setting_id(wid);
         settings
             .dynamic_island_placements

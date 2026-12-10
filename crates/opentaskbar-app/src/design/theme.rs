@@ -1157,11 +1157,14 @@ fn style_from_settings(
     };
     // Legacy global opacity stays as the fallback for surfaces without their own
     // value; explicit per-surface overrides (set_opacity) win over everything.
+    // The settings load path migrates the legacy key into per-surface values
+    // and drops it, so the extra read only serves programmatic callers; the
+    // default matches the retired typed field's default (0.9).
     let global = settings
         .extra
         .get("SurfaceOpacity")
         .and_then(|value| value.as_f64())
-        .unwrap_or(settings.surface_opacity);
+        .unwrap_or(0.9);
     let color = |typed: Option<&str>, name: &str| -> Option<Rgba> {
         typed.and_then(Rgba::from_hex).or_else(|| {
             settings

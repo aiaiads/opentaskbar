@@ -193,11 +193,13 @@ fn per_surface_opacity_wins_over_global_fallback_and_survives_reapply() {
 
     // Legacy global fallback applies only where no per-kind value is usable.
     ThemeManager::clear_opacity_overrides();
-    let settings = DockSettings {
-        surface_opacity: 0.75,
+    let mut settings = DockSettings {
         menu_opacity: f64::NAN,
         ..DockSettings::default()
     };
+    settings
+        .extra
+        .insert("SurfaceOpacity".into(), serde_json::json!(0.75));
     ThemeManager::apply(AppTheme::Dark, Some(&settings));
     assert_eq!(opacity(SurfaceKind::Menu), 0.75);
 
