@@ -87,14 +87,22 @@ impl DockState {
         // A settings change may disable previews or reorder the dock: close any
         // modal picker instead of leaving a stale snapshot on screen.
         window_picker::request_close_all();
-        self.all_monitors = win32::enumerate_display_monitors();
-        if self.settings_unreadable.is_none() {
-            crate::dock::monitors::migrate_saved_monitor_bindings(
-                &settings::settings_path(),
+        // Display/DPI changes rebuild the docks with a fresh monitor snapshot.
+        // Ordinary live edits can arrive every 33 ms; reuse that snapshot here.
+        let path = settings::settings_path();
+        let mut loaded = settings::load_with_recovery(&path);
+        if self.settings_unreadable.is_none()
+            && loaded.unreadable.is_none()
+            && crate::dock::monitors::migrate_reloaded_monitor_bindings(
+                &path,
+                &mut loaded.settings,
                 &self.all_monitors,
-            );
+            )
+        {
+            // The migration re-read the file under the write lock. Use the latest
+            // persisted snapshot, including any concurrently saved Settings edits.
+            loaded = settings::load_with_recovery(&path);
         }
-        let loaded = settings::load_with_recovery(&settings::settings_path());
         // Keep the protection session-wide: once the file was rejected, this dock
         // must never replace it with the defaults it is running on.
         self.settings_unreadable = self.settings_unreadable.or(loaded.unreadable);

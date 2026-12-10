@@ -3502,6 +3502,67 @@ fn monitor_bindings_survive_gdi_renumbering_and_disconnect() {
 }
 
 #[test]
+fn reload_migrates_only_resolvable_legacy_monitor_bindings() -> std::io::Result<()> {
+    use opentaskbar_core::settings::{save_to, try_load_from};
+
+    let dir = std::env::temp_dir().join(format!(
+        "opentaskbar-monitor-reload-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
+    ));
+    let path = dir.join("settings.json");
+    let mut monitor = test_monitor(1, r"\\.\DISPLAY1", 0, true);
+    monitor.stable_id = Some("monitor-aabb".to_owned());
+    let monitors = [monitor];
+
+    // Repeated live slider reloads with stable references must not touch the
+    // settings write lock. Unresolved legacy targets must not trigger it either.
+    let mut loaded = DockSettings {
+        target_display: Some("monitor-aabb".to_owned()),
+        ..Default::default()
+    };
+    loaded
+        .dynamic_island_placements
+        .insert("Clock".to_owned(), r"dock:\\.\DISPLAY2".to_owned());
+    for step in 0..20 {
+        loaded.dock_scale = 1.0 + f64::from(step) / 100.0;
+        assert!(!monitors::migrate_reloaded_monitor_bindings(
+            &path,
+            &mut loaded,
+            &monitors
+        ));
+    }
+    assert!(!dir.exists(), "no-op reloads must not open a write lock");
+
+    // A newly introduced connected legacy reference still migrates, using the
+    // current file rather than the previously loaded snapshot.
+    loaded.target_display = Some(monitors[0].device_name.clone());
+    let mut latest = loaded.clone();
+    latest.weather_city = "New city".to_owned();
+    save_to(&path, &latest)?;
+    assert!(monitors::migrate_reloaded_monitor_bindings(
+        &path,
+        &mut loaded,
+        &monitors
+    ));
+    let mut saved = try_load_from(&path)?;
+    assert_eq!(saved.target_display.as_deref(), Some("monitor-aabb"));
+    assert_eq!(saved.weather_city, "New city");
+    assert_eq!(
+        saved.dynamic_island_placements["Clock"],
+        r"dock:\\.\DISPLAY2"
+    );
+    assert!(!monitors::migrate_reloaded_monitor_bindings(
+        &path, &mut saved, &monitors
+    ));
+    std::fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+#[test]
 fn resolve_dock_monitors_handles_primary_default_and_all_monitors() {
     let m1 = test_monitor(1, r"\\.\DISPLAY1", 0, true);
     let m2 = test_monitor(2, r"\\.\DISPLAY2", 1920, false);
