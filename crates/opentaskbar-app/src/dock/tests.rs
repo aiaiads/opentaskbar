@@ -2790,6 +2790,29 @@ fn chrome_profiles_and_web_apps_keep_distinct_slots_with_default_settings() {
         "hwnd:104:chrome._crx_example.userdata.profile6"
     );
 
+    // The runtime avatar overlay must cover the avatar already embedded in
+    // each live profile icon, even when the artwork is scaled or animated.
+    let icon_rect = (20.0, 40.0, 60.0, 48.0);
+    for slot in &slots {
+        assert_eq!(
+            chrome_profile_overlay_rect(slot, icon_rect, true),
+            Some((50.0, 40.0, 30.0, 24.0))
+        );
+        assert_eq!(
+            chrome_profile_overlay_rect(slot, icon_rect, false),
+            Some((50.0, 64.0, 30.0, 24.0))
+        );
+    }
+    let mut other_app = slots[0].clone();
+    other_app.icon_candidates = vec![r"C:\Apps\other.exe".into()];
+    assert_eq!(
+        chrome_profile_overlay_rect(&other_app, icon_rect, true),
+        None
+    );
+    let mut grouped = slots[0].clone();
+    grouped.group_index = Some(0);
+    assert_eq!(chrome_profile_overlay_rect(&grouped, icon_rect, true), None);
+
     let mut switched = windows.clone();
     switched[0].is_foreground = true;
     switched[1].is_foreground = false;
