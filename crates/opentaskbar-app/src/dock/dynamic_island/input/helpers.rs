@@ -275,6 +275,7 @@ impl DynamicIslandWindow {
             self.expanded_focus_id = self.current_widget_id().map(str::to_owned);
             self.detail_scroll_offset = 0.0;
         } else {
+            self.close_clock_notes_drawer();
             self.restore_expanded_focus();
         }
         self.hovered_action = None;

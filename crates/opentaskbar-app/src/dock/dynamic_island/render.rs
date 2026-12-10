@@ -7,8 +7,8 @@
 // Legacy lint debt in this module; new code must satisfy the workspace lints.
 #![allow(clippy::single_match_else)]
 use crate::dock::dcomp::{
-    IslandClockDetail, IslandMediaDetail, IslandPrayerDetail, IslandWeatherDetail,
-    IslandWeatherForecastRow,
+    IslandClockDetail, IslandClockNoteEntry, IslandMediaDetail, IslandPrayerDetail,
+    IslandWeatherDetail, IslandWeatherForecastRow,
 };
 use crate::dock::dynamic_island::*;
 use opentaskbar_core::settings::{
@@ -189,6 +189,12 @@ impl DynamicIslandWindow {
             pressed_chip: None,
             hovered_action: None,
             pressed_action: None,
+            clock_selected_day: None,
+            clock_hovered_day: None,
+            clock_note_draft: String::new(),
+            clock_note_input_focused: false,
+            clock_note_ids: Vec::new(),
+            clock_hovered_drawer_target: None,
             tracking_mouse: false,
             touch: crate::touch::TouchRecognizer::default(),
             is_visible: false,
@@ -521,7 +527,14 @@ impl DynamicIslandWindow {
                     } else {
                         match self.current_widget_id().map(registry::canonical_widget_id) {
                             Some("media") => MEDIA_EXPANDED_HEIGHT_DIPS,
-                            Some("clock" | "prayer") => CLOCK_EXPANDED_HEIGHT_DIPS,
+                            Some("clock") => {
+                                if self.clock_selected_day.is_some() {
+                                    CLOCK_EXPANDED_HEIGHT_DIPS + CLOCK_NOTES_DRAWER_HEIGHT_DIPS
+                                } else {
+                                    CLOCK_EXPANDED_HEIGHT_DIPS
+                                }
+                            }
+                            Some("prayer") => CLOCK_EXPANDED_HEIGHT_DIPS,
                             Some("weather") => WEATHER_EXPANDED_HEIGHT_DIPS,
                             _ => policy::island_height_dips(true),
                         }
@@ -1712,6 +1725,38 @@ impl DynamicIslandWindow {
                 let weekday_headers = std::array::from_fn(|i| {
                     widgets::telemetry::weekday_short_name((first_day + i as u32) % 7)
                 });
+                let days_in_mo = widgets::telemetry::days_in_month(info.year, info.month);
+                let mut noted_days_mask = 0u32;
+                let mut selected_day_notes = Vec::new();
+                self.clock_note_ids.clear();
+                {
+                    let book = self.runtime.get().reminders.book();
+                    for day in 1..=days_in_mo.min(31) {
+                        if book.has_on((info.year, info.month, day)) {
+                            noted_days_mask |= 1u32 << (day - 1);
+                        }
+                    }
+                    if let Some(sel) = self.clock_selected_day {
+                        for entry in book.on_day(sel).take(3) {
+                            self.clock_note_ids.push(entry.id);
+                            selected_day_notes.push(IslandClockNoteEntry {
+                                id: entry.id,
+                                text: entry.text.clone(),
+                                is_reminder: entry.kind == widgets::reminders::EntryKind::Reminder,
+                            });
+                        }
+                    }
+                }
+                let selected_day_heading = if let Some((sy, sm, sd)) = self.clock_selected_day {
+                    let wd = widgets::telemetry::weekday_of(sy, sm, sd);
+                    format!(
+                        "{sd} {} · {}",
+                        widgets::telemetry::month_name(sm),
+                        widgets::telemetry::weekday_name(wd),
+                    )
+                } else {
+                    String::new()
+                };
                 Some(IslandClockDetail {
                     time_text,
                     weekday_text,
@@ -1725,6 +1770,25 @@ impl DynamicIslandWindow {
                     month: info.month,
                     today_day: info.day,
                     first_day_of_week: first_day,
+                    noted_days_mask,
+                    selected_day: self.clock_selected_day,
+                    selected_day_heading,
+                    selected_day_notes,
+                    note_draft: self.clock_note_draft.clone(),
+                    note_input_focused: self.clock_note_input_focused,
+                    note_placeholder: loc::t("CalendarAddNote"),
+                    note_empty_label: loc::t("StickyNotesNone"),
+                    note_add_label: loc::t("ReminderSave"),
+                    hovered_day: self.clock_hovered_day,
+                    hovered_close: self.clock_hovered_drawer_target
+                        == Some(ClockDrawerTarget::Close),
+                    hovered_input: self.clock_hovered_drawer_target
+                        == Some(ClockDrawerTarget::Input),
+                    hovered_add: self.clock_hovered_drawer_target == Some(ClockDrawerTarget::Add),
+                    hovered_delete_note: match self.clock_hovered_drawer_target {
+                        Some(ClockDrawerTarget::DeleteNote(idx)) => Some(idx),
+                        _ => None,
+                    },
                 })
             } else {
                 None
@@ -1876,7 +1940,23 @@ impl DynamicIslandWindow {
                     MEDIA_EXPANDED_HEIGHT_DIPS,
                     bottom_inset,
                 )
-            } else if is_clock || is_prayer {
+            } else if is_clock {
+                let drawer_count = clock_detail
+                    .as_ref()
+                    .and_then(|c| c.selected_day.map(|_| c.selected_day_notes.len()));
+                let total_h = if drawer_count.is_some() {
+                    CLOCK_EXPANDED_HEIGHT_DIPS + CLOCK_NOTES_DRAWER_HEIGHT_DIPS
+                } else {
+                    CLOCK_EXPANDED_HEIGHT_DIPS
+                };
+                island_clock_detail_layout_with_notes(
+                    self.width_dips,
+                    MEDIA_EXPANDED_HEADER_DIPS,
+                    total_h,
+                    bottom_inset,
+                    drawer_count,
+                )
+            } else if is_prayer {
                 island_clock_detail_layout(
                     self.width_dips,
                     MEDIA_EXPANDED_HEADER_DIPS,
@@ -1935,7 +2015,7 @@ impl DynamicIslandWindow {
             if let Some(ref clock) = clock_detail {
                 let _ = write!(
                     key,
-                    "|clock={}|{}|{}|{}|{}|{}-{}-{}|{}",
+                    "|clock={}|{}|{}|{}|{}|{}-{}-{}|{}|{}|{:?}|{:?}|{}|{}|{:?}|{:?}",
                     clock.time_text,
                     clock.date_text,
                     clock.tz_label,
@@ -1945,6 +2025,13 @@ impl DynamicIslandWindow {
                     clock.month,
                     clock.today_day,
                     clock.first_day_of_week,
+                    clock.noted_days_mask,
+                    clock.selected_day,
+                    clock.selected_day_notes,
+                    clock.note_draft,
+                    clock.note_input_focused,
+                    clock.hovered_day,
+                    self.clock_hovered_drawer_target,
                 );
             }
             if let Some(ref weather) = weather_detail {

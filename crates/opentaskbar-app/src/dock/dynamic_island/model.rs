@@ -517,6 +517,13 @@ pub struct DynamicIslandWindow {
     pub(crate) pressed_chip: Option<usize>,
     pub(crate) hovered_action: Option<usize>,
     pub(crate) pressed_action: Option<usize>,
+    /// Selected calendar day `(year, month, day)` for the Dynamic Island Clock bottom note drawer.
+    pub(crate) clock_selected_day: Option<(i32, u32, u32)>,
+    pub(crate) clock_hovered_day: Option<u32>,
+    pub(crate) clock_note_draft: String,
+    pub(crate) clock_note_input_focused: bool,
+    pub(crate) clock_note_ids: Vec<u64>,
+    pub(crate) clock_hovered_drawer_target: Option<ClockDrawerTarget>,
     pub(crate) tracking_mouse: bool,
     /// Pure touch gesture state machine fed by this island's `WM_TOUCH`
     /// contacts. One instance per island; the UI thread owns it, no locking.
@@ -664,6 +671,15 @@ pub struct IslandState {
     pub details: Option<WidgetDetails>,
     pub(crate) animation_started: Option<Instant>,
     pub(crate) details_requested: bool,
+}
+
+/// Interactive hit target inside the expanded Clock card's bottom day-notes drawer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ClockDrawerTarget {
+    Close,
+    Input,
+    Add,
+    DeleteNote(usize),
 }
 
 impl IslandState {

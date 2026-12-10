@@ -2087,6 +2087,38 @@ impl DcompEngine {
                     None,
                 )?;
 
+                let note_dot_brush = dc.CreateSolidColorBrush(
+                    &color_rgba(
+                        if r.is_dark { 0xfb } else { 0xd9 },
+                        if r.is_dark { 0xbf } else { 0x77 },
+                        if r.is_dark { 0x24 } else { 0x06 },
+                        0.96,
+                    ),
+                    None,
+                )?;
+                let selected_bg_brush = dc.CreateSolidColorBrush(
+                    &color_rgba(
+                        if r.is_dark { 0xff } else { 0x18 },
+                        if r.is_dark { 0xff } else { 0x18 },
+                        if r.is_dark { 0xff } else { 0x1b },
+                        if r.is_dark { 0.90 } else { 0.92 },
+                    ),
+                    None,
+                )?;
+                let selected_fg_brush = dc.CreateSolidColorBrush(
+                    &color_rgba(
+                        if r.is_dark { 0x10 } else { 0xff },
+                        if r.is_dark { 0x10 } else { 0xff },
+                        if r.is_dark { 0x12 } else { 0xff },
+                        0.98,
+                    ),
+                    None,
+                )?;
+                let hover_day_brush = dc.CreateSolidColorBrush(
+                    &color_rgba(ink.0, ink.1, ink.2, if r.is_dark { 0.14 } else { 0.09 }),
+                    None,
+                )?;
+
                 for cell in 0..(week_rows * 7) {
                     let row = cell / 7;
                     let col = cell % 7;
@@ -2106,17 +2138,41 @@ impl DcompEngine {
                         right: cl + cell_w,
                         bottom: ct + cell_h,
                     };
-                    let is_today = in_month && day_num as u32 == clock.today_day;
-                    if is_today {
-                        let pill_sz = cell_w.min(cell_h).clamp(14.0, 20.0);
-                        let cx = (cell_rect.left + cell_rect.right) * 0.5;
-                        let cy = (cell_rect.top + cell_rect.bottom) * 0.5;
-                        let pill = D2D_RECT_F {
-                            left: cx - pill_sz * 0.5,
-                            top: cy - pill_sz * 0.5,
-                            right: cx + pill_sz * 0.5,
-                            bottom: cy + pill_sz * 0.5,
-                        };
+                    let day_u32 = day_num.max(0) as u32;
+                    let is_today = in_month && day_u32 == clock.today_day;
+                    let is_selected = in_month
+                        && clock.selected_day == Some((clock.year, clock.month, day_u32));
+                    let is_hovered = in_month && clock.hovered_day == Some(day_u32);
+                    let has_note = in_month
+                        && (1..=31).contains(&day_u32)
+                        && (clock.noted_days_mask & (1u32 << (day_u32 - 1))) != 0;
+
+                    let pill_sz = cell_w.min(cell_h).clamp(14.0, 20.0);
+                    let cx = (cell_rect.left + cell_rect.right) * 0.5;
+                    let cy = (cell_rect.top + cell_rect.bottom) * 0.5;
+                    let pill = D2D_RECT_F {
+                        left: cx - pill_sz * 0.5,
+                        top: cy - pill_sz * 0.5,
+                        right: cx + pill_sz * 0.5,
+                        bottom: cy + pill_sz * 0.5,
+                    };
+                    if is_selected {
+                        dc.FillRoundedRectangle(&rounded(pill, pill_sz * 0.5), &selected_bg_brush);
+                        if is_today {
+                            dc.DrawRoundedRectangle(
+                                &rounded(pill, pill_sz * 0.5),
+                                &accent_brush,
+                                1.5,
+                                None,
+                            );
+                        }
+                        draw_text(
+                            &day_num.to_string(),
+                            &fmt_cal_today,
+                            cell_rect,
+                            &selected_fg_brush,
+                        );
+                    } else if is_today {
                         dc.FillRoundedRectangle(&rounded(pill, pill_sz * 0.5), &accent_brush);
                         draw_text(
                             &day_num.to_string(),
@@ -2125,6 +2181,12 @@ impl DcompEngine {
                             &today_text_brush,
                         );
                     } else {
+                        if is_hovered {
+                            dc.FillRoundedRectangle(
+                                &rounded(pill, pill_sz * 0.5),
+                                &hover_day_brush,
+                            );
+                        }
                         draw_text(
                             &day_num.to_string(),
                             &fmt_cal_day,
@@ -2136,6 +2198,212 @@ impl DcompEngine {
                             },
                         );
                     }
+                    if has_note {
+                        let dot_r = 1.6_f32;
+                        let dot_y = (cell_rect.bottom - 2.2).min(pill.bottom - 1.5);
+                        dc.FillEllipse(
+                            &D2D1_ELLIPSE {
+                                point: Vector2 { X: cx, Y: dot_y },
+                                radiusX: dot_r,
+                                radiusY: dot_r,
+                            },
+                            &note_dot_brush,
+                        );
+                    }
+                }
+
+                // 4. Optional bottom expandable day-notes drawer (Option B).
+                if let Some(ref drawer) = clock_layout.notes_drawer {
+                    let sep_y = drawer.divider_y - pt;
+                    dc.DrawLine(
+                        Vector2 {
+                            X: drawer.heading_rect.0 - pl,
+                            Y: sep_y,
+                        },
+                        Vector2 {
+                            X: drawer.close_btn.2 - pl,
+                            Y: sep_y,
+                        },
+                        &div_brush,
+                        1.0,
+                        None,
+                    );
+
+                    let fmt_drawer_hdr =
+                        self.cached_text_format(design::fonts::scaled_size(11.0), true, 1)?;
+                    let fmt_drawer_chip =
+                        self.cached_text_format(design::fonts::scaled_size(10.5), false, 1)?;
+                    let fmt_drawer_btn =
+                        self.cached_text_format(design::fonts::scaled_size(10.5), true, 0)?;
+
+                    draw_text(
+                        &clock.selected_day_heading,
+                        &fmt_drawer_hdr,
+                        local(drawer.heading_rect),
+                        &p_brush,
+                    );
+
+                    let close_rc = local(drawer.close_btn);
+                    if clock.hovered_close {
+                        dc.FillRoundedRectangle(&rounded(close_rc, 5.0), &hover_day_brush);
+                    }
+                    draw_text(
+                        "×",
+                        &fmt_drawer_btn,
+                        close_rc,
+                        if clock.hovered_close {
+                            &p_brush
+                        } else {
+                            &s_brush
+                        },
+                    );
+
+                    let chip_bg = dc.CreateSolidColorBrush(
+                        &color_rgba(0xff, 0xff, 0xff, if r.is_dark { 0.10 } else { 0.72 }),
+                        None,
+                    )?;
+                    let chip_border = dc.CreateSolidColorBrush(
+                        &color_rgba(ink.0, ink.1, ink.2, if r.is_dark { 0.14 } else { 0.10 }),
+                        None,
+                    )?;
+
+                    if clock.selected_day_notes.is_empty() {
+                        draw_text(
+                            &clock.note_empty_label,
+                            &fmt_drawer_chip,
+                            local(drawer.empty_rect),
+                            &s_brush,
+                        );
+                    } else {
+                        for (idx, (chip_r, del_r)) in drawer.note_chips.iter().enumerate() {
+                            let Some(entry) = clock.selected_day_notes.get(idx) else {
+                                break;
+                            };
+                            let crc = local(*chip_r);
+                            let drc = local(*del_r);
+                            let radius = ((crc.bottom - crc.top) * 0.5).min(11.0);
+                            dc.FillRoundedRectangle(&rounded(crc, radius), &chip_bg);
+                            dc.DrawRoundedRectangle(&rounded(crc, radius), &chip_border, 0.8, None);
+                            let dot_x = crc.left + 8.0;
+                            let dot_y = (crc.top + crc.bottom) * 0.5;
+                            dc.FillEllipse(
+                                &D2D1_ELLIPSE {
+                                    point: Vector2 { X: dot_x, Y: dot_y },
+                                    radiusX: 2.2,
+                                    radiusY: 2.2,
+                                },
+                                if entry.is_reminder {
+                                    &accent_brush
+                                } else {
+                                    &note_dot_brush
+                                },
+                            );
+                            let text_rc = D2D_RECT_F {
+                                left: crc.left + 14.0,
+                                top: crc.top,
+                                right: (drc.left - 2.0).max(crc.left + 18.0),
+                                bottom: crc.bottom,
+                            };
+                            draw_text(&entry.text, &fmt_drawer_chip, text_rc, &p_brush);
+                            let del_hov = clock.hovered_delete_note == Some(idx);
+                            if del_hov {
+                                dc.FillRoundedRectangle(&rounded(drc, radius), &hover_day_brush);
+                            }
+                            draw_text(
+                                "×",
+                                &fmt_drawer_btn,
+                                drc,
+                                if del_hov { &p_brush } else { &s_brush },
+                            );
+                        }
+                    }
+
+                    let in_rc = local(drawer.input_rect);
+                    let in_bg = dc.CreateSolidColorBrush(
+                        &color_rgba(
+                            0xff,
+                            0xff,
+                            0xff,
+                            if clock.note_input_focused {
+                                if r.is_dark { 0.14 } else { 0.92 }
+                            } else if clock.hovered_input {
+                                if r.is_dark { 0.11 } else { 0.82 }
+                            } else if r.is_dark {
+                                0.08
+                            } else {
+                                0.72
+                            },
+                        ),
+                        None,
+                    )?;
+                    dc.FillRoundedRectangle(&rounded(in_rc, 8.0), &in_bg);
+                    dc.DrawRoundedRectangle(
+                        &rounded(in_rc, 8.0),
+                        if clock.note_input_focused {
+                            &accent_brush
+                        } else {
+                            &chip_border
+                        },
+                        if clock.note_input_focused { 1.3 } else { 0.9 },
+                        None,
+                    );
+                    let in_text_rc = D2D_RECT_F {
+                        left: in_rc.left + 8.0,
+                        top: in_rc.top,
+                        right: (in_rc.right - 6.0).max(in_rc.left + 16.0),
+                        bottom: in_rc.bottom,
+                    };
+                    if clock.note_draft.is_empty() && !clock.note_input_focused {
+                        draw_text(&clock.note_placeholder, &fmt_drawer_chip, in_text_rc, &s_brush);
+                    } else {
+                        let shown = if clock.note_input_focused {
+                            format!("{}|", clock.note_draft)
+                        } else {
+                            clock.note_draft.clone()
+                        };
+                        draw_text(&shown, &fmt_drawer_chip, in_text_rc, &p_brush);
+                    }
+
+                    let add_rc = local(drawer.add_btn);
+                    let can_save = !clock.note_draft.trim().is_empty();
+                    let add_bg = if can_save {
+                        dc.CreateSolidColorBrush(
+                            &color_rgba(
+                                accent.0,
+                                accent.1,
+                                accent.2,
+                                if clock.hovered_add { 1.0 } else { 0.90 },
+                            ),
+                            None,
+                        )?
+                    } else {
+                        dc.CreateSolidColorBrush(
+                            &color_rgba(
+                                ink.0,
+                                ink.1,
+                                ink.2,
+                                if clock.hovered_add {
+                                    if r.is_dark { 0.18 } else { 0.14 }
+                                } else if r.is_dark {
+                                    0.12
+                                } else {
+                                    0.08
+                                },
+                            ),
+                            None,
+                        )?
+                    };
+                    dc.FillRoundedRectangle(&rounded(add_rc, 8.0), &add_bg);
+                    draw_text(
+                        &clock.note_add_label,
+                        &fmt_drawer_btn,
+                        add_rc,
+                        if can_save {
+                            &today_text_brush
+                        } else {
+                            &s_brush
+                        },
+                    );
                 }
 
                 dc.SetTransform(&prev);

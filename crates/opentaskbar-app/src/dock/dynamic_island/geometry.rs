@@ -25,6 +25,8 @@ pub const FIXED_WIDTH_DIPS: f32 = 440.0;
 pub const MEDIA_EXPANDED_HEIGHT_DIPS: f32 = 208.0;
 /// Expanded height for the Clock + monthly mini-calendar card (header chip is hidden).
 pub const CLOCK_EXPANDED_HEIGHT_DIPS: f32 = 220.0;
+/// Extra height added below the Clock + mini-calendar columns when a day's note drawer is open.
+pub const CLOCK_NOTES_DRAWER_HEIGHT_DIPS: f32 = 96.0;
 /// Expanded height for the Weather + 3-day thermal forecast card (header chip is hidden).
 pub const WEATHER_EXPANDED_HEIGHT_DIPS: f32 = 222.0;
 /// Pinned header and content viewport from the constrained Notch reference.
@@ -692,6 +694,19 @@ pub struct IslandMediaLayout {
     pub duration_label: DipRect,
 }
 
+/// Sub-rects of the bottom expandable day-notes drawer inside the Dynamic Island Clock card.
+#[derive(Clone, Debug, PartialEq)]
+pub struct IslandClockNotesLayout {
+    pub divider_y: f32,
+    pub heading_rect: DipRect,
+    pub close_btn: DipRect,
+    /// `(chip_rect, delete_btn_rect)` for each visible note chip (up to 3).
+    pub note_chips: Vec<(DipRect, DipRect)>,
+    pub empty_rect: DipRect,
+    pub input_rect: DipRect,
+    pub add_btn: DipRect,
+}
+
 /// Clock-specific sub-rects inside an expanded Dynamic Island detail card.
 #[derive(Clone, Debug, PartialEq)]
 pub struct IslandClockLayout {
@@ -707,6 +722,7 @@ pub struct IslandClockLayout {
     pub cal_header: DipRect,
     pub cal_weekdays: DipRect,
     pub cal_grid: DipRect,
+    pub notes_drawer: Option<IslandClockNotesLayout>,
 }
 
 /// Weather-specific sub-rects inside an expanded Dynamic Island detail card.
@@ -1237,6 +1253,20 @@ pub fn island_clock_detail_layout(
     total_h: f32,
     bottom_inset: f32,
 ) -> IslandDetailLayout {
+    island_clock_detail_layout_with_notes(width_dips, header_h, total_h, bottom_inset, None)
+}
+
+/// Expanded Clock card layout with an optional bottom day-notes drawer.
+/// When `drawer_note_count` is `Some(count)`, the upper clock + mini-calendar
+/// columns keep their standard `CLOCK_EXPANDED_HEIGHT_DIPS` height so nothing
+/// shifts when a day is selected, and the drawer sits cleanly beneath them.
+pub fn island_clock_detail_layout_with_notes(
+    width_dips: f32,
+    header_h: f32,
+    total_h: f32,
+    bottom_inset: f32,
+    drawer_note_count: Option<usize>,
+) -> IslandDetailLayout {
     let width = if width_dips.is_finite() {
         width_dips.max(80.0)
     } else {
@@ -1250,7 +1280,12 @@ pub fn island_clock_detail_layout(
     let inner_l = panel.0 + 10.0;
     let inner_r = (panel.2 - 10.0).max(inner_l + 40.0);
     let inner_t = panel.1 + 4.0;
-    let inner_b = (panel.3 - 6.0).max(inner_t + 40.0);
+    let drawer_h = if drawer_note_count.is_some() {
+        CLOCK_NOTES_DRAWER_HEIGHT_DIPS
+    } else {
+        0.0
+    };
+    let inner_b = (panel.3 - 6.0 - drawer_h).max(inner_t + 40.0);
     let inner_w = (inner_r - inner_l).max(80.0);
 
     let left_w = (inner_w * 0.42).clamp(132.0, 174.0);
@@ -1322,6 +1357,60 @@ pub fn island_clock_detail_layout(
         (inner_b - 2.0).max(cal_weekdays.3 + 20.0),
     );
 
+    let notes_drawer = drawer_note_count.map(|note_count| {
+        let divider_y = inner_b + 6.0;
+        let row1_t = divider_y + 6.0;
+        let row1_b = row1_t + 18.0;
+        let close_w = 20.0;
+        let close_btn = ((inner_r - close_w).max(inner_l), row1_t, inner_r, row1_b);
+        let heading_rect = (
+            inner_l,
+            row1_t,
+            (close_btn.0 - 6.0).max(inner_l + 20.0),
+            row1_b,
+        );
+
+        let row2_t = row1_b + 5.0;
+        let row2_b = row2_t + 24.0;
+        let empty_rect = (inner_l, row2_t, inner_r, row2_b);
+        let visible_notes = note_count.min(3);
+        let mut note_chips = Vec::with_capacity(visible_notes);
+        if visible_notes > 0 {
+            let gap = 6.0;
+            let total_gaps = gap * (visible_notes.saturating_sub(1) as f32);
+            let chip_w = ((inner_w - total_gaps) / visible_notes as f32).max(48.0);
+            for idx in 0..visible_notes {
+                let cl = inner_l + idx as f32 * (chip_w + gap);
+                let cr = (cl + chip_w).min(inner_r);
+                let del_w = 18.0_f32.min((cr - cl) * 0.35);
+                let chip_rect = (cl, row2_t, cr, row2_b);
+                let del_rect = ((cr - del_w).max(cl), row2_t, cr, row2_b);
+                note_chips.push((chip_rect, del_rect));
+            }
+        }
+
+        let row3_t = row2_b + 6.0;
+        let row3_b = (panel.3 - 6.0).max(row3_t + 24.0);
+        let add_w = 56.0_f32.min((inner_w * 0.28).max(44.0));
+        let add_btn = ((inner_r - add_w).max(inner_l), row3_t, inner_r, row3_b);
+        let input_rect = (
+            inner_l,
+            row3_t,
+            (add_btn.0 - 6.0).max(inner_l + 30.0),
+            row3_b,
+        );
+
+        IslandClockNotesLayout {
+            divider_y,
+            heading_rect,
+            close_btn,
+            note_chips,
+            empty_rect,
+            input_rect,
+            add_btn,
+        }
+    });
+
     IslandDetailLayout {
         panel,
         title: (0.0, 0.0, 0.0, 0.0),
@@ -1343,9 +1432,49 @@ pub fn island_clock_detail_layout(
             cal_header,
             cal_weekdays,
             cal_grid,
+            notes_drawer,
         }),
         weather: None,
         notch_stats: None,
+    }
+}
+
+#[must_use]
+pub(crate) fn point_in_rect(mx: f32, my: f32, r: DipRect) -> bool {
+    mx >= r.0 && mx <= r.2 && my >= r.1 && my <= r.3
+}
+
+/// Maps a DIP point inside `cal_grid` to the in-month day (`1..=days_in_month`),
+/// or `None` when the pointer is outside the grid or over an adjacent-month cell.
+#[must_use]
+pub fn hit_clock_calendar_day(
+    cal_grid: DipRect,
+    year: i32,
+    month: u32,
+    first_day_of_week: u32,
+    mx: f32,
+    my: f32,
+) -> Option<u32> {
+    if !point_in_rect(mx, my, cal_grid) {
+        return None;
+    }
+    let first_wd = crate::widgets::telemetry::weekday_of(year, month, 1);
+    let leading =
+        crate::widgets::telemetry::calendar_leading_blanks(first_day_of_week, first_wd) as i32;
+    let cur_days = crate::widgets::telemetry::days_in_month(year, month) as i32;
+    let week_rows = ((leading + cur_days + 6) / 7).clamp(5, 6);
+    let grid_w = (cal_grid.2 - cal_grid.0).max(1.0);
+    let grid_h = (cal_grid.3 - cal_grid.1).max(1.0);
+    let col = (((mx - cal_grid.0) / grid_w) * 7.0).floor() as i32;
+    let row = (((my - cal_grid.1) / grid_h) * week_rows as f32).floor() as i32;
+    if !(0..7).contains(&col) || !(0..week_rows).contains(&row) {
+        return None;
+    }
+    let d_idx = row * 7 + col - leading + 1;
+    if (1..=cur_days).contains(&d_idx) {
+        Some(d_idx as u32)
+    } else {
+        None
     }
 }
 
