@@ -59,7 +59,6 @@ impl DockState {
                 widget.slide_x = 0.0;
                 widget.slide_vel_x = 0.0;
             }
-            self.step_chip_expansion(None);
             self.hover_effects.clear();
             self.shell_scales = [1.0; 3];
             self.shell_velocities = [0.0; 3];
@@ -541,7 +540,6 @@ impl DockState {
                 SPRING_SLIDE,
             );
         }
-        moving |= self.step_chip_expansion(Some(dt));
         moving |= self.has_pending_hover_effect(now);
 
         // Keep resting geometry until both apps and folders have settled.

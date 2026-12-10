@@ -4,7 +4,6 @@
 #![allow(clippy::let_underscore_must_use, clippy::let_underscore_untyped)]
 // Legacy lint debt in this module; new code must satisfy the workspace lints.
 #![allow(clippy::map_unwrap_or, clippy::redundant_closure_for_method_calls)]
-use crate::dock::dcomp::ChipCollapse;
 use crate::dock::*;
 use opentaskbar_core::settings::{
     ActiveIndicatorStyle, DockCornerStyle, DockShellStyle, GlassRimStyle, IconContainerStyle,
@@ -379,16 +378,13 @@ impl DockState {
         if self.has_pending_hover_effect(now) {
             return true;
         }
-        if self.has_pending_chip_motion()
-            || self.stack_visuals.iter().any(|stack| {
-                stack.slide_x.abs() > SPRING_SLIDE.pos_eps
-                    || stack.slide_vel_x.abs() > SPRING_SLIDE.vel_eps
-            })
-            || self.widget_visuals.iter().any(|widget| {
-                widget.slide_x.abs() > SPRING_SLIDE.pos_eps
-                    || widget.slide_vel_x.abs() > SPRING_SLIDE.vel_eps
-            })
-        {
+        if self.stack_visuals.iter().any(|stack| {
+            stack.slide_x.abs() > SPRING_SLIDE.pos_eps
+                || stack.slide_vel_x.abs() > SPRING_SLIDE.vel_eps
+        }) || self.widget_visuals.iter().any(|widget| {
+            widget.slide_x.abs() > SPRING_SLIDE.pos_eps
+                || widget.slide_vel_x.abs() > SPRING_SLIDE.vel_eps
+        }) {
             return true;
         }
         if self.scroll_pan.is_none() && (self.scroll_target - self.scroll_offset).abs() > 0.3 {
@@ -794,19 +790,10 @@ impl DockState {
         }
         for wv in &self.widget_visuals {
             self.pill_scroll_container.add_child(&wv.bg);
-            if let Some(clip) = &wv.full_clip {
-                wv.node.set_clip(clip);
-            }
             if let Some(ambient) = &wv.media_ambient {
                 self.pill_scroll_container.add_child(&ambient.clip_node);
             }
             self.pill_scroll_container.add_child(&wv.node);
-            if let Some(summary_node) = &wv.summary_node {
-                self.pill_scroll_container.add_child(summary_node);
-            }
-            for node in &wv.wave_nodes {
-                self.pill_scroll_container.add_child(node);
-            }
         }
 
         self.sync_stack_visuals();
@@ -979,13 +966,7 @@ impl DockState {
     /// Live chip width: settings-driven dynamic width times the density override,
     /// narrowed while a collapsible chip is closed.
     pub(crate) fn widget_width_for(&self, id: &str) -> f32 {
-        let open = self.widget_open_width_for(id);
-        match self.widget_visuals.iter().find(|wv| wv.id == id) {
-            Some(wv) if wv.compact_dips > 0.0 => {
-                collapsible_width(wv.compact_dips * self.widget_fit_scale(), open, wv.expand)
-            }
-            _ => open,
-        }
+        self.widget_open_width_for(id)
     }
 
     /// Chip width when fully expanded.
@@ -994,100 +975,6 @@ impl DockState {
             return 60.0;
         }
         self.widget_full_width_for(id) * self.widget_shrink.get(id).copied().unwrap_or(1.0)
-    }
-
-    /// Collapsed layout width for `id`, or `0.0` when it does not collapse.
-    pub(crate) fn widget_compact_dips_for(&self, id: &str) -> f32 {
-        if layout::is_vertical(effective_edge(&self.settings)) {
-            return 0.0;
-        }
-        if id == "media" {
-            return if media_compact_enabled(&self.settings) {
-                MEDIA_COMPACT_WIDTH_DIPS
-            } else {
-                0.0
-            };
-        }
-        if !compact_ai_enabled(&self.settings) || widgets::telemetry::ai_provider_meta(id).is_none()
-        {
-            return 0.0;
-        }
-        let spec = self
-            .widget_runtime
-            .chip_spec(id, &self.settings, self.is_dark);
-        compact_ai_summary(&spec).map_or(0.0, |(_, value)| compact_ai_width(&value))
-    }
-
-    fn chip_expand_target(&self, id: &str) -> f32 {
-        if self.hovered_widget == Some(id) {
-            1.0
-        } else {
-            0.0
-        }
-    }
-
-    pub(crate) fn has_pending_chip_motion(&self) -> bool {
-        !layout::is_vertical(effective_edge(&self.settings))
-            && self.content_order_drag.is_none()
-            && self.widget_visuals.iter().any(|wv| {
-                wv.compact_dips > 0.0
-                    && ((wv.expand - self.chip_expand_target(wv.id)).abs()
-                        > SPRING_CHIP_EXPAND.pos_eps
-                        || wv.expand_velocity.abs() > SPRING_CHIP_EXPAND.vel_eps)
-            })
-    }
-
-    /// Advances every opening or closing chip by `dt` and redraws the ones that
-    /// moved. `None` snaps them to rest (animations disabled).
-    pub(crate) fn step_chip_expansion(&mut self, dt: Option<f32>) -> bool {
-        if self.content_order_drag.is_some() {
-            return false;
-        }
-        if layout::is_vertical(effective_edge(&self.settings)) {
-            let mut changed = Vec::new();
-            for (index, widget) in self.widget_visuals.iter_mut().enumerate() {
-                if widget.expand != 0.0 || widget.width_dips != 60.0 {
-                    widget.expand = 0.0;
-                    widget.expand_velocity = 0.0;
-                    widget.width_dips = 60.0;
-                    changed.push(index);
-                }
-            }
-            for index in changed {
-                self.paint_dock_widget_chip(index);
-            }
-            return false;
-        }
-        let mut moving = false;
-        for index in 0..self.widget_visuals.len() {
-            let wv = &self.widget_visuals[index];
-            if wv.compact_dips <= 0.0 {
-                continue;
-            }
-            let id = wv.id;
-            let target = self.chip_expand_target(id);
-            let before = wv.expand;
-            let wv = &mut self.widget_visuals[index];
-            if let Some(dt) = dt {
-                moving |= step_scalar_spring(
-                    &mut wv.expand,
-                    &mut wv.expand_velocity,
-                    target,
-                    dt,
-                    SPRING_CHIP_EXPAND,
-                );
-            } else {
-                wv.expand = target;
-                wv.expand_velocity = 0.0;
-            }
-            if (self.widget_visuals[index].expand - before).abs() > f32::EPSILON {
-                let width = self.widget_width_for(id);
-                self.widget_visuals[index].width_dips = width;
-                self.paint_dock_widget_chip(index);
-            }
-        }
-        self.update_media_wave_timer();
-        moving
     }
 
     /// Draws widget `index` if its content, size or interaction changed since
@@ -1100,8 +987,7 @@ impl DockState {
         let Some(wv) = self.widget_visuals.get(index) else {
             return false;
         };
-        let (id, width, compact, expand) = (wv.id, wv.width_dips, wv.compact_dips, wv.expand);
-        let open_width = self.widget_open_width_for(id);
+        let (id, width) = (wv.id, wv.width_dips);
         let interaction = if self.pressed_widget == Some(id) {
             WidgetInteraction::Pressed(self.hovered_widget_sub)
         } else if self.hovered_widget == Some(id) {
@@ -1150,17 +1036,23 @@ impl DockState {
                 return false;
             };
             self.widget_visuals[index].node.set_content(Some(&surface));
-            self.widget_visuals[index].has_collapsible_surfaces = false;
+            let Ok(surface) = self.dcomp.create_widget_chip_surface(
+                &spec,
+                width / fit,
+                widget_h / fit,
+                self.dpi * fit,
+                self.is_dark,
+                interaction,
+                border_rgb,
+                border_width,
+                chrome,
+            ) else {
+                return false;
+            };
+            self.widget_visuals[index].node.set_content(Some(&surface));
             self.widget_visuals[index].last_key = key;
             return true;
         }
-        // A fully open chip is drawn exactly like one that cannot collapse.
-        let summary = (compact > 0.0)
-            .then(|| compact_chip_summary(&spec))
-            .flatten();
-        let dual_surface = summary.is_some()
-            && self.widget_visuals[index].summary_node.is_some()
-            && self.widget_visuals[index].full_clip.is_some();
         let border_rgb = self
             .settings
             .widget_border_color
@@ -1170,101 +1062,15 @@ impl DockState {
         let mut key = String::with_capacity(256);
         spec.write_dock_surface_key(
             &mut key,
-            (if dual_surface { open_width } else { width }, widget_h),
+            (width, widget_h),
             self.is_dark,
             (border_rgb, border_width),
             interaction,
             chrome,
         );
         let _ = write!(key, "|fit={fit:.3}");
-        if summary.is_some() {
-            if dual_surface {
-                let _ = write!(key, "|collapse={compact:.1}:{open_width:.1}");
-            } else {
-                let _ = write!(key, "|collapse={expand:.3}:{open_width:.1}");
-            }
-        }
         if key == self.widget_visuals[index].last_key {
             return false;
-        }
-        if dual_surface {
-            let Some((caption, value)) = summary.as_ref() else {
-                return false;
-            };
-            let Ok(full_surface) = self.dcomp.create_widget_chip_surface(
-                &spec,
-                open_width / fit,
-                widget_h / fit,
-                self.dpi * fit,
-                self.is_dark,
-                interaction,
-                border_rgb,
-                border_width,
-                chrome,
-            ) else {
-                return false;
-            };
-            let Ok(summary_surface) = self.dcomp.create_collapsible_chip_surface(
-                &spec,
-                compact,
-                widget_h / fit,
-                self.dpi * fit,
-                self.is_dark,
-                interaction,
-                border_rgb,
-                border_width,
-                chrome,
-                ChipCollapse {
-                    progress: 0.0,
-                    full_width_dips: open_width / fit,
-                    caption,
-                    value,
-                },
-            ) else {
-                return false;
-            };
-            let wv = &mut self.widget_visuals[index];
-            wv.node.set_content(Some(&full_surface));
-            if let Some(summary_node) = &wv.summary_node {
-                summary_node.set_content(Some(&summary_surface));
-            }
-            wv.has_collapsible_surfaces = true;
-        } else {
-            let surface = match &summary {
-                Some((caption, value)) => self.dcomp.create_collapsible_chip_surface(
-                    &spec,
-                    width / fit,
-                    widget_h / fit,
-                    self.dpi * fit,
-                    self.is_dark,
-                    interaction,
-                    border_rgb,
-                    border_width,
-                    chrome,
-                    ChipCollapse {
-                        progress: expand,
-                        full_width_dips: open_width / fit,
-                        caption,
-                        value,
-                    },
-                ),
-                None => self.dcomp.create_widget_chip_surface(
-                    &spec,
-                    width / fit,
-                    widget_h / fit,
-                    self.dpi * fit,
-                    self.is_dark,
-                    interaction,
-                    border_rgb,
-                    border_width,
-                    chrome,
-                ),
-            };
-            let Ok(surface) = surface else {
-                return false;
-            };
-            self.widget_visuals[index].node.set_content(Some(&surface));
-            self.widget_visuals[index].has_collapsible_surfaces = false;
         }
         self.widget_visuals[index].last_key = key;
         true
@@ -1272,18 +1078,11 @@ impl DockState {
 
     /// Live chip width before any ShrinkPriority overflow compaction.
     pub(crate) fn widget_full_width_for(&self, id: &str) -> f32 {
-        // The open compact media chip also shows the time left.
-        let time_left = if id == "media" && media_compact_enabled(&self.settings) {
-            MEDIA_TIME_LEFT_EXTRA_DIPS
-        } else {
-            0.0
-        };
-        (self.widget_runtime.widget_width_dips_for_density(
+        self.widget_runtime.widget_width_dips_for_density(
             id,
             &self.settings,
             self.effective.widget_density(id),
-        ) + time_left)
-            * self.widget_fit_scale()
+        ) * self.widget_fit_scale()
     }
 
     /// Visible pill thickness for this monitor.
@@ -1325,16 +1124,7 @@ impl DockState {
             let full_sum: f32 = full.iter().map(|(_, w)| *w).sum();
             let current_sum: f32 = self.widget_visuals.iter().map(|wv| wv.width_dips).sum();
             let fit = self.widget_fit_scale();
-            // Chips that can collapse take their closed width at rest.
-            let closed_saving: f32 = self
-                .widget_visuals
-                .iter()
-                .zip(&full)
-                .filter(|(wv, _)| wv.compact_dips > 0.0)
-                .map(|(wv, (_, open))| open - collapsible_width(wv.compact_dips * fit, *open, 0.0))
-                .sum();
-            let natural =
-                self.rest_content_width_at(Instant::now()) - current_sum + full_sum - closed_saving;
+            let natural = self.rest_content_width_at(Instant::now()) - current_sum + full_sum;
             let mon_w = self.mon_w_dips();
             let available = self
                 .effective
@@ -1361,50 +1151,20 @@ impl DockState {
     pub(crate) fn sync_widget_visuals(&mut self) -> bool {
         let active = self.ordered_dock_widgets();
         let same = self.widget_visuals.len() == active.len()
-            && self.widget_visuals.iter().zip(active.iter()).all(|(v, d)| {
-                // A chip that starts or stops collapsing needs other layers.
-                v.id == d.id && (v.compact_dips > 0.0) == (self.widget_compact_dips_for(d.id) > 0.0)
-            });
+            && self
+                .widget_visuals
+                .iter()
+                .zip(active.iter())
+                .all(|(v, d)| v.id == d.id);
         if same {
             return false;
         }
         self.widget_visuals.clear();
-        self.media_wave_color = None;
         for wd in active {
             if let (Ok(bg), Ok(node)) = (self.dcomp.create_node(), self.dcomp.create_node()) {
                 bg.hide();
-                let compact_dips = self.widget_compact_dips_for(wd.id);
-                let (summary_node, full_clip) = if compact_dips > 0.0 {
-                    match (self.dcomp.create_node(), self.dcomp.create_rect_clip()) {
-                        (Ok(node), Ok(clip)) => (Some(node), Some(clip)),
-                        _ => (None, None),
-                    }
-                } else {
-                    (None, None)
-                };
-                // A chip whose collapsed layer could not be created stays open.
-                let compact_dips = if summary_node.is_some() {
-                    compact_dips
-                } else {
-                    0.0
-                };
-                let wave_nodes = if wd.id == "media" && compact_dips > 0.0 {
-                    let nodes: Vec<VisualNode> = (0..4)
-                        .filter_map(|_| self.dcomp.create_node().ok())
-                        .collect();
-                    for node in &nodes {
-                        node.hide();
-                    }
-                    if nodes.len() == 4 { nodes } else { Vec::new() }
-                } else {
-                    Vec::new()
-                };
                 let open = self.widget_open_width_for(wd.id);
-                let width_dips = if compact_dips > 0.0 {
-                    collapsible_width(compact_dips * self.widget_fit_scale(), open, 0.0)
-                } else {
-                    open
-                };
+                let width_dips = open;
                 let media_ambient = if wd.id == "media" {
                     MediaAmbientVisuals::new(&self.dcomp).map(Box::new)
                 } else {
@@ -1418,17 +1178,9 @@ impl DockState {
                     bg,
                     media_ambient,
                     node,
-                    summary_node,
-                    full_clip,
                     last_key: String::new(),
-                    has_collapsible_surfaces: false,
-                    compact_dips,
-                    expand: 0.0,
-                    expand_velocity: 0.0,
                     glass_hover: None,
                     pulsing: false,
-                    wave_nodes,
-                    wave_origin_px: None,
                 });
             }
         }
@@ -1616,15 +1368,6 @@ impl DockState {
         self.update_widget_shrink();
         let mut changed = false;
         let mut width_changed = false;
-        // A new reading can change how wide a collapsed chip must be.
-        let compact: Vec<f32> = self
-            .widget_visuals
-            .iter()
-            .map(|wv| self.widget_compact_dips_for(wv.id))
-            .collect();
-        for (wv, compact_dips) in self.widget_visuals.iter_mut().zip(compact) {
-            wv.compact_dips = compact_dips;
-        }
         let live_widths: Vec<f32> = self
             .widget_visuals
             .iter()
@@ -1645,134 +1388,7 @@ impl DockState {
         if self.settings.show_recycle_bin && self.sync_recycle_bin_state() {
             changed = true;
         }
-        self.update_media_wave_timer();
         changed
-    }
-
-    /// Whether the collapsed media chip's sound wave should move: only while a
-    /// track plays, the dock is on screen and animations are on.
-    fn media_wave_wanted(&self) -> bool {
-        self.widget_visuals.iter().any(|wv| {
-            !wv.wave_nodes.is_empty()
-                && wv.wave_origin_px.is_some()
-                && media_wave_opacity(wv.expand) > 0.0
-        }) && self.animations_effective()
-            && !self.is_suspended()
-            && self.hide_progress < 0.98
-            && self.widget_runtime.is_media_playing()
-    }
-
-    /// Starts or stops the 15 Hz wave timer; a stopped wave settles flat.
-    pub(crate) fn update_media_wave_timer(&mut self) {
-        let wanted = self.media_wave_wanted();
-        if !wanted {
-            if self.media_wave_timer {
-                // SAFETY: `self.hwnd` is this dock's live window.
-                unsafe { KillTimer(self.hwnd as HWND, TIMER_MEDIA_WAVE) };
-            }
-            self.media_wave_timer = false;
-            self.media_wave_retry_after = None;
-            if self.media_wave_bars != [0; 4] {
-                self.media_wave_bars = [0; 4];
-                self.position_media_wave();
-                self.dcomp.commit_if_dirty();
-            }
-            return;
-        }
-
-        if self.media_wave_timer {
-            return;
-        }
-        let now = Instant::now();
-        if !media_wave_retry_allowed(self.media_wave_retry_after, now) {
-            return;
-        }
-
-        // SAFETY: `self.hwnd` is this dock's live window.
-        let timer = unsafe {
-            SetTimer(
-                self.hwnd as HWND,
-                TIMER_MEDIA_WAVE,
-                MEDIA_WAVE_INTERVAL_MS,
-                None,
-            )
-        };
-        if timer == 0 {
-            self.media_wave_retry_after = now.checked_add(Duration::from_secs(1));
-            opentaskbar_core::log::warn(
-                "Could not start compact media waveform timer; retrying shortly",
-            );
-        } else {
-            self.media_wave_timer = true;
-            self.media_wave_retry_after = None;
-        }
-    }
-
-    pub(crate) fn step_media_wave(&mut self) {
-        if !self.media_wave_wanted() {
-            self.update_media_wave_timer();
-            return;
-        }
-        if dynamic_island::is_modal_flyout_active() {
-            return;
-        }
-        let bars = self.widget_runtime.compact_media_wave_bars();
-        if bars != self.media_wave_bars {
-            self.media_wave_bars = bars;
-            self.position_media_wave();
-            self.dcomp.commit_if_dirty();
-        }
-    }
-
-    /// Colours and places the wave bars of a collapsed media chip. They fade out
-    /// as the chip opens, and hide while it is being dragged.
-    pub(crate) fn position_media_wave(&mut self) {
-        if self
-            .widget_visuals
-            .iter()
-            .all(|wv| wv.wave_nodes.is_empty())
-        {
-            return;
-        }
-        let accent = design::active_palette(self.is_dark).widget_accent;
-        if self.media_wave_color != Some(accent)
-            && let Ok(surface) = self.dcomp.create_rounded_rect_surface(
-                8,
-                16,
-                4.0,
-                (accent.0, accent.1, accent.2, 0.92),
-            )
-        {
-            for node in self.widget_visuals.iter().flat_map(|wv| &wv.wave_nodes) {
-                node.set_content(Some(&surface));
-            }
-            self.media_wave_color = Some(accent);
-        }
-        let fit = self.widget_fit_scale();
-        let chip_height = self.size_profile().cell / fit;
-        for wv in &self.widget_visuals {
-            let opacity = media_wave_opacity(wv.expand);
-            match wv.wave_origin_px {
-                Some(origin) if opacity > 0.0 => {
-                    let transforms = media_wave_transforms(
-                        origin,
-                        fit,
-                        self.dpi,
-                        chip_height,
-                        self.media_wave_bars,
-                    );
-                    for (node, (sx, sy, tx, ty)) in wv.wave_nodes.iter().zip(transforms) {
-                        node.set_transform(sx, sy, tx, ty);
-                        node.set_opacity(opacity);
-                    }
-                }
-                _ => {
-                    for node in &wv.wave_nodes {
-                        node.hide();
-                    }
-                }
-            }
-        }
     }
 
     /// Mouse / hover paths run at up to 1000 Hz. Rebuilding widget chips is
@@ -1786,10 +1402,6 @@ impl DockState {
         self.last_widget_refresh = Some(now);
         self.refresh_widgets()
     }
-}
-
-pub(super) fn media_wave_opacity(expand: f32) -> f32 {
-    (1.0 - expand * 2.0).clamp(0.0, 1.0)
 }
 
 /// Cadence of `TIMER_WIDGET_ANIM` while only a media progress bar animates.

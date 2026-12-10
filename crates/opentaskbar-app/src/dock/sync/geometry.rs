@@ -354,15 +354,7 @@ impl DockState {
     pub(crate) fn sync_window_bounds(&mut self) {
         // Feed the live resting content width (dynamic widget widths, stacks) into
         // the window sizing so the HWND always holds the whole resting strip.
-        // Collapsed chips are counted fully open, so the window holds still
-        // while one of them expands.
-        let closed_room: f32 = self
-            .widget_visuals
-            .iter()
-            .filter(|wv| wv.compact_dips > 0.0)
-            .map(|wv| (self.widget_open_width_for(wv.id) - self.widget_main_size(wv)).max(0.0))
-            .sum();
-        let live = self.rest_content_width_at(Instant::now()) + closed_room;
+        let live = self.rest_content_width_at(Instant::now());
         self.effective.live_rest_content_dips = Some(live);
         self.hover_rest_sm = None;
         let rect = self.window_rect_for_layout();

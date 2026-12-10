@@ -307,11 +307,8 @@ impl DockState {
         self.update_widget_shrink();
         for index in 0..self.widget_visuals.len() {
             let id = self.widget_visuals[index].id;
-            let compact_dips = self.widget_compact_dips_for(id);
             let width_dips = self.widget_width_for(id);
-            let widget_geometry_changed = self.widget_visuals[index].compact_dips != compact_dips
-                || self.widget_visuals[index].width_dips != width_dips;
-            self.widget_visuals[index].compact_dips = compact_dips;
+            let widget_geometry_changed = self.widget_visuals[index].width_dips != width_dips;
             self.widget_visuals[index].width_dips = width_dips;
             if chip_geometry_changed || widget_geometry_changed {
                 self.paint_dock_widget_chip(index);

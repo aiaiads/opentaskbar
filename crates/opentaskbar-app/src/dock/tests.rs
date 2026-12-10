@@ -1014,7 +1014,6 @@ fn dock_timer_ids_are_unique() {
         TIMER_WINDOW_CREATION,
         TIMER_CLOCK_SECOND,
         TIMER_FULLSCREEN_RECHECK,
-        TIMER_MEDIA_WAVE,
     ];
     assert_eq!(
         ids.len(),
@@ -1022,20 +1021,6 @@ fn dock_timer_ids_are_unique() {
         "dock timer IDs must be unique; a duplicate makes one WM_TIMER arm dead and \
          lets one feature's KillTimer stop another"
     );
-}
-
-#[test]
-fn media_wave_timer_retry_waits_until_backoff_deadline() {
-    let now = std::time::Instant::now();
-    let retry_after = now + std::time::Duration::from_secs(1);
-
-    assert!(media_wave_retry_allowed(None, now));
-    assert!(!media_wave_retry_allowed(Some(retry_after), now));
-    assert!(!media_wave_retry_allowed(
-        Some(retry_after),
-        retry_after - std::time::Duration::from_nanos(1)
-    ));
-    assert!(media_wave_retry_allowed(Some(retry_after), retry_after));
 }
 
 #[test]
@@ -4393,177 +4378,6 @@ fn saved_size_edits_still_take_the_live_resize_path_after_a_reload() {
         current = next;
     }
     let _ = std::fs::remove_dir_all(&dir);
-}
-
-fn ai_rows(rows: &[(&str, Option<f32>)]) -> dcomp::WidgetChipSpec {
-    dcomp::WidgetChipSpec::AiDual {
-        provider_id: "aiusage_claude",
-        brand_color: None,
-        rows: rows
-            .iter()
-            .map(|(label, used)| ((*label).to_owned(), *used, (0, 0, 0), String::new()))
-            .collect(),
-        session_row: rows
-            .iter()
-            .position(|(label, _)| *label == "5h")
-            .unwrap_or(0),
-        percent: crate::widgets::telemetry::AiPercentMode::Off,
-    }
-}
-
-#[test]
-fn collapsed_ai_chip_reports_the_five_hour_limit() {
-    // The 5 hour row wins even when the full chip leads with the weekly one.
-    let (caption, value) =
-        compact_ai_summary(&ai_rows(&[("7d", Some(0.91)), ("5h", Some(0.374))])).expect("ai chip");
-    assert_eq!(caption, "5h");
-    // 37.4% used leaves 63%.
-    assert!(value.contains("63"), "{value}");
-
-    // No reading yet is a dash, never a made-up zero.
-    let (_, value) = compact_ai_summary(&ai_rows(&[("5h", None)])).expect("ai chip");
-    assert_eq!(value, "\u{2014}");
-
-    // A provider without a 5 hour window shows its own leading figure.
-    let (caption, _) = compact_ai_summary(&ai_rows(&[("30d", Some(0.2))])).expect("ai chip");
-    assert_eq!(caption, "30d");
-
-    let clock = dcomp::WidgetChipSpec::Clock {
-        sky_time: crate::dock::dynamic_island::SkyTime::default(),
-        time: String::new(),
-        date: String::new(),
-        weekday: String::new(),
-    };
-    assert!(compact_ai_summary(&clock).is_none());
-}
-
-fn media_spec(time_left: Option<&str>) -> dcomp::WidgetChipSpec {
-    dcomp::WidgetChipSpec::Media {
-        title: "Song".to_owned(),
-        artist: "Artist".to_owned(),
-        position_text: "0:10".to_owned(),
-        duration_text: "3:00".to_owned(),
-        progress: 0.1,
-        time_left: time_left.map(str::to_owned),
-    }
-}
-
-#[test]
-fn compact_media_is_off_until_enabled_and_collapses_like_an_ai_chip() {
-    let mut settings = DockSettings::default();
-    assert!(!media_compact_enabled(&settings));
-    settings
-        .extra
-        .insert(MEDIA_COMPACT_SETTING.to_owned(), serde_json::json!(true));
-    assert!(media_compact_enabled(&settings));
-    // The collapsed media face has no text of its own: artwork and wave only.
-    assert_eq!(
-        compact_chip_summary(&media_spec(None)),
-        Some((String::new(), String::new()))
-    );
-    assert!(compact_ai_summary(&media_spec(None)).is_none());
-}
-
-#[test]
-fn media_time_left_counts_down_in_minutes_and_seconds() {
-    assert_eq!(media_time_left_text(151), "-2:31");
-    assert_eq!(media_time_left_text(9), "-0:09");
-    assert_eq!(media_time_left_text(0), "-0:00");
-    assert_eq!(media_time_left_text(3725), "-1:02:05");
-}
-
-#[test]
-fn media_wave_sits_between_the_artwork_and_the_chip_edge() {
-    for height in [24.0_f32, 36.0, 44.0, 60.0] {
-        let (left, top, right, bottom) = media_wave_rect(height);
-        // Artwork ends at 35; the collapsed chip is MEDIA_COMPACT_WIDTH_DIPS wide.
-        assert!(left > 35.0 && right < MEDIA_COMPACT_WIDTH_DIPS, "{height}");
-        assert!(top >= 0.0 && bottom <= height && bottom > top, "{height}");
-    }
-}
-
-#[test]
-fn media_wave_stops_when_the_compact_chip_is_expanded() {
-    assert_eq!(visual::media_wave_opacity(0.0), 1.0);
-    assert!(visual::media_wave_opacity(0.49) > 0.0);
-    assert_eq!(visual::media_wave_opacity(0.5), 0.0);
-    assert_eq!(visual::media_wave_opacity(1.0), 0.0);
-}
-
-#[test]
-fn media_wave_bars_follow_the_level_and_stay_inside_the_band() {
-    let (_, top, _, bottom) = media_wave_rect(36.0);
-    let silent = media_wave_transforms((100.0, 50.0), 1.0, 1.0, 36.0, [0; 4]);
-    let loud = media_wave_transforms((100.0, 50.0), 1.0, 1.0, 36.0, [100, 50, 100, 0]);
-    for (quiet, high) in silent.iter().zip(&loud) {
-        // Same width and column whatever the level.
-        assert_eq!(quiet.0, high.0);
-        assert_eq!(quiet.2, high.2);
-        assert!(high.1 >= quiet.1);
-    }
-    // A silent bar is a 2 DIP dot; a full bar fills the band.
-    assert_eq!(silent[0].1, 2.0 / 16.0);
-    assert_eq!(loud[0].1, (bottom - top) / 16.0);
-    assert!(loud[1].1 < loud[0].1);
-    // Columns step left to right and start inside the chip.
-    assert!(loud.windows(2).all(|pair| pair[0].2 < pair[1].2));
-    assert!(loud[0].2 > 100.0);
-    // Bars sit centred on the band whatever their height.
-    let centre = |bar: &(f32, f32, f32, f32)| bar.3 + bar.1 * 16.0 * 0.5;
-    assert!((centre(&loud[0]) - centre(&loud[1])).abs() < 1e-3);
-    // Levels above 100 are clamped.
-    let over = media_wave_transforms((0.0, 0.0), 1.0, 1.0, 36.0, [200; 4]);
-    assert_eq!(over[0].1, loud[0].1);
-}
-
-#[test]
-fn media_wave_scales_with_fit_and_dpi() {
-    let base = media_wave_transforms((0.0, 0.0), 1.0, 1.0, 36.0, [80; 4]);
-    let scaled = media_wave_transforms((0.0, 0.0), 0.5, 2.0, 36.0, [80; 4]);
-    // fit 0.5 at 200% is the same size as fit 1.0 at 100%.
-    for (a, b) in base.iter().zip(&scaled) {
-        assert!((a.0 - b.0).abs() < 1e-4 && (a.1 - b.1).abs() < 1e-4);
-        assert!((a.2 - b.2).abs() < 1e-3 && (a.3 - b.3).abs() < 1e-3);
-    }
-}
-
-#[test]
-fn compact_media_time_left_changes_the_chip_surface_key() {
-    let mut open = String::new();
-    media_spec(Some("-2:50")).write_cache_key(&mut open);
-    let mut later = String::new();
-    media_spec(Some("-2:49")).write_cache_key(&mut later);
-    let mut full = String::new();
-    media_spec(None).write_cache_key(&mut full);
-    assert_ne!(open, later);
-    assert_ne!(open, full);
-}
-
-#[test]
-fn collapsed_ai_chip_width_moves_between_summary_and_full() {
-    assert_eq!(compact_ai_width("37%"), AI_COMPACT_MIN_WIDTH_DIPS);
-    // An unused quota reads 100%, which needs more room than the minimum.
-    assert!(compact_ai_width("100%") > AI_COMPACT_MIN_WIDTH_DIPS);
-    assert!(compact_ai_width("$1,234.56") > AI_COMPACT_MIN_WIDTH_DIPS);
-    assert_eq!(
-        compact_ai_width("a very long balance"),
-        AI_COMPACT_MAX_WIDTH_DIPS
-    );
-    assert_eq!(collapsible_width(78.0, 178.0, 0.0), 78.0);
-    assert_eq!(collapsible_width(78.0, 178.0, 0.5), 128.0);
-    assert_eq!(collapsible_width(78.0, 178.0, 1.0), 178.0);
-    // A chip already shrunk below the summary width never grows when closed.
-    assert_eq!(collapsible_width(78.0, 60.0, 0.0), 60.0);
-}
-
-#[test]
-fn compact_ai_usage_is_off_until_chosen() {
-    let mut settings = DockSettings::default();
-    assert!(!compact_ai_enabled(&settings));
-    settings
-        .extra
-        .insert(AI_COMPACT_SETTING.to_owned(), serde_json::json!(true));
-    assert!(compact_ai_enabled(&settings));
 }
 
 fn event(effect: IconEffect, strength: i32) -> opentaskbar_core::settings::EventAnimation {

@@ -21,8 +21,9 @@
     )
 )]
 
+use opentaskbar_core::settings::dock_metrics;
 use opentaskbar_core::settings::{
-    DockGapUnit, DockHeightMode, DockSettings, DockWidthMode, FisheyeIntensity,
+    DockGapUnit, DockHeightMode, DockSettings, DockSize, DockWidthMode, FisheyeIntensity,
 };
 
 /// Production bridge: the magnification peaks and dock metrics are real
@@ -34,7 +35,10 @@ fn production_metrics_match_the_reference_vectors() {
     assert!((FisheyeIntensity::Strong.peak() - 0.70).abs() < f32::EPSILON);
 
     let mut settings = DockSettings::default();
-    assert_eq!(settings.icon_dips(), 36.0);
+    // Default size is Compact at native scale; its live profile icon size is
+    // 28 DIPs and corner radius 16 DIPs.
+    assert_eq!(settings.size, DockSize::Compact);
+    assert_eq!(dock_metrics::for_size(settings.size, 1.0, 0).icon, 28.0);
     assert_eq!(settings.corner_radius_dips(), 16.0);
     settings.dock_width_mode = DockWidthMode::Percent;
     settings.dock_width_percent = 60;

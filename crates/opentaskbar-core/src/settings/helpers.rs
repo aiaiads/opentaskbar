@@ -695,16 +695,6 @@ impl DockSettings {
         self.set_extra_u32_clamped("HudDurationMs", ms, 600, 6000);
     }
 
-    pub fn any_hud_enabled(&self) -> bool {
-        self.hud_volume_enabled()
-            || self.hud_brightness_enabled()
-            || self.hud_capslock_enabled()
-            || self.hud_keyboard_lang_enabled()
-            || self.hud_power_enabled()
-            || self.hud_network_enabled()
-            || self.hud_bluetooth_enabled()
-    }
-
     // ---- O5 Windows Notification Mirroring ----
 
     pub fn island_notifications_enabled(&self) -> bool {
@@ -1537,22 +1527,6 @@ fn valid_clipboard_executable_name(name: &str) -> bool {
 }
 
 impl DockSettings {
-    /// Icon resting size in DIPs for the active size profile.
-    pub fn icon_dips(&self) -> f32 {
-        let base = match self.size {
-            DockSize::ExtraSmall => 24.0,
-            DockSize::Small => 30.0,
-            DockSize::Compact => 36.0,
-            DockSize::Medium => 44.0,
-            DockSize::Large => 52.0,
-            DockSize::ExtraLarge => 60.0,
-        };
-        let scale = self
-            .dock_scale
-            .clamp(dock_metrics::MIN_DOCK_SCALE, dock_metrics::MAX_DOCK_SCALE);
-        (base * scale as f32).round()
-    }
-
     /// Corner radius in DIPs.
     pub fn corner_radius_dips(&self) -> f32 {
         match self.dock_corner_radius {

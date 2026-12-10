@@ -1075,15 +1075,6 @@ impl DockState {
             let (wx, widget_top, right, bottom) = rect;
             let widget_width = right - wx;
             let widget_height = bottom - widget_top;
-            if let Some(clip) = &wv.full_clip {
-                dcomp::DcompEngine::update_clip_rect(
-                    clip,
-                    0.0,
-                    0.0,
-                    (widget_width * dpi).round(),
-                    (widget_height * dpi).round(),
-                );
-            }
             if let Some(wdrag) = active_widget_drag
                 && orig_idx == wdrag.from_index
             {
@@ -1108,18 +1099,9 @@ impl DockState {
                         media_chip_radius_px,
                     );
                 }
-                wv.wave_origin_px = None;
                 wv.set_chip_opacity(0.92);
                 wv.node
                     .set_transform(1.0, 1.0, (drag_x * dpi).round(), (drag_y * dpi).round());
-                if let Some(summary_node) = &wv.summary_node {
-                    summary_node.set_transform(
-                        1.0,
-                        1.0,
-                        (drag_x * dpi).round(),
-                        (drag_y * dpi).round(),
-                    );
-                }
             } else {
                 if glass_chips {
                     let hovered = self.hovered_widget == Some(wv.id);
@@ -1163,35 +1145,15 @@ impl DockState {
                     wv.pulsing = pulse;
                     if pulse {
                         self.dcomp.pulse_node_opacity(&wv.node, 0.25, 1.2);
-                        // A collapsed chip draws its summary node, so pulse the
-                        // visible surface too instead of the clipped full chip.
-                        if let Some(summary) = &wv.summary_node {
-                            self.dcomp.pulse_node_opacity(summary, 0.25, 1.2);
-                        }
                     } else {
                         wv.node.set_opacity(1.0);
-                        if let Some(summary) = &wv.summary_node {
-                            summary.set_opacity(1.0);
-                        }
                     }
                 }
                 wv.set_chip_opacity(1.0);
-                wv.wave_origin_px = Some(((wx * dpi).round(), (widget_top * dpi).round()));
                 wv.node
                     .set_transform(1.0, 1.0, (wx * dpi).round(), (widget_top * dpi).round());
-                if let Some(summary_node) = &wv.summary_node {
-                    summary_node.set_transform(
-                        1.0,
-                        1.0,
-                        (wx * dpi).round(),
-                        (widget_top * dpi).round(),
-                    );
-                }
             }
         }
-
-        self.position_media_wave();
-        self.update_media_wave_timer();
 
         // 4a. Trailing shell group pinned to the right edge (`[Divider] [PinnedTray...] [Tray] [Bin]`).
         // The background-apps group (`[PinnedTray...] [Tray]`) is a movable

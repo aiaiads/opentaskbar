@@ -242,12 +242,9 @@ const REQUIRED: &[&str] = &[
     "AnimationFpsCapHelp",
     "FpsUnlimited",
     // Theme gallery / shell-style slice T1.
-    "ThemeGallery",
     "QuickThemeSwitcher",
     "ShellStyleLabel",
     "IslandGapLabel",
-    "ThemePresetLiquidGlass2",
-    "ThemePresetSimplyTransparent",
     // Local Quick Notes and Todo widgets.
     "WidgetQuickNotes",
     "QuickNotesCountOne",

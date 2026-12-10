@@ -1878,7 +1878,15 @@ fn extra_backed_feature_settings_defaults_clamping_and_round_trip() {
     assert!(s.hud_network_enabled());
     assert!(s.hud_bluetooth_enabled());
     assert_eq!(s.hud_duration_ms(), 1600);
-    assert!(s.any_hud_enabled());
+    assert!(
+        s.hud_volume_enabled()
+            || s.hud_brightness_enabled()
+            || s.hud_capslock_enabled()
+            || s.hud_keyboard_lang_enabled()
+            || s.hud_power_enabled()
+            || s.hud_network_enabled()
+            || s.hud_bluetooth_enabled()
+    );
 
     assert!(s.island_notifications_enabled());
     assert_eq!(s.island_notifications_duration_ms(), 4500);
@@ -1975,7 +1983,8 @@ fn extra_backed_feature_settings_defaults_clamping_and_round_trip() {
     s.set_clipboard_max_items(99);
     assert_eq!(s.clipboard_max_items(), 50);
 
-    // Verify `any_hud_enabled()` toggles off only when all 7 HUD flags are disabled.
+    // No HUD surface stays enabled once all 7 HUD flags are disabled; a
+    // single re-enabled flag turns its own surface back on.
     s.set_hud_volume_enabled(false);
     s.set_hud_brightness_enabled(false);
     s.set_hud_capslock_enabled(false);
@@ -1983,9 +1992,17 @@ fn extra_backed_feature_settings_defaults_clamping_and_round_trip() {
     s.set_hud_power_enabled(false);
     s.set_hud_network_enabled(false);
     s.set_hud_bluetooth_enabled(false);
-    assert!(!s.any_hud_enabled());
+    assert!(
+        !s.hud_volume_enabled()
+            && !s.hud_brightness_enabled()
+            && !s.hud_capslock_enabled()
+            && !s.hud_keyboard_lang_enabled()
+            && !s.hud_power_enabled()
+            && !s.hud_network_enabled()
+            && !s.hud_bluetooth_enabled()
+    );
     s.set_hud_bluetooth_enabled(true);
-    assert!(s.any_hud_enabled());
+    assert!(s.hud_bluetooth_enabled());
 
     // Set non-default values across every getter/setter and round-trip through disk.
     s.set_dynamic_island_idle_mode(DynamicIslandIdleMode::Closed);
@@ -2054,7 +2071,7 @@ fn extra_backed_feature_settings_defaults_clamping_and_round_trip() {
     assert!(!reloaded.hud_network_enabled());
     assert!(reloaded.hud_bluetooth_enabled());
     assert_eq!(reloaded.hud_duration_ms(), 2400);
-    assert!(reloaded.any_hud_enabled());
+    assert!(reloaded.hud_bluetooth_enabled());
 
     assert!(!reloaded.island_notifications_enabled());
     assert_eq!(reloaded.island_notifications_duration_ms(), 6000);

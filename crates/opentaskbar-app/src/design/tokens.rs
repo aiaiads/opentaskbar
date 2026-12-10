@@ -644,8 +644,7 @@ impl TokenKind {
             TokenKind::CornerRadius
         } else if lower.contains("thickness") || lower.contains("padding") {
             TokenKind::Thickness
-        } else if lower.contains("opacity")
-            || lower.contains("blur")
+        } else if lower.contains("blur")
             || lower.contains("scale")
             || lower.contains("width")
             || lower.contains("height")

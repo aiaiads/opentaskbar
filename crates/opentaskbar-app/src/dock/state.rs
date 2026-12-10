@@ -17,35 +17,16 @@ pub struct WidgetVisual {
     pub(crate) bg: VisualNode,
     pub(crate) media_ambient: Option<Box<MediaAmbientVisuals>>,
     pub(crate) node: VisualNode,
-    pub(crate) summary_node: Option<VisualNode>,
-    pub(crate) full_clip: Option<IDCompositionRectangleClip>,
     pub(crate) last_key: String,
-    pub(crate) has_collapsible_surfaces: bool,
-    /// Collapsed width in chip layout DIPs; `0.0` for a chip that never collapses.
-    pub(crate) compact_dips: f32,
-    /// `0.0` collapsed to `1.0` fully expanded.
-    pub(crate) expand: f32,
-    pub(crate) expand_velocity: f32,
     pub(crate) glass_hover: Option<GlassChipHover>,
     /// The chip content runs a compositor opacity pulse (AI quota reset alert);
     /// static opacity updates leave `node` alone until it stops.
     pub(crate) pulsing: bool,
-    /// Sound wave bars of a collapsed media chip; empty for every other chip.
-    pub(crate) wave_nodes: Vec<VisualNode>,
-    /// Top-left of the chip in window pixels, as last positioned.
-    pub(crate) wave_origin_px: Option<(f32, f32)>,
 }
 
 impl WidgetVisual {
     pub(crate) fn set_chip_opacity(&self, opacity: f32) {
-        if self.has_collapsible_surfaces
-            && let Some(summary_node) = &self.summary_node
-        {
-            if !self.pulsing {
-                self.node.set_opacity(opacity * self.expand);
-                summary_node.set_opacity(opacity * (1.0 - self.expand));
-            }
-        } else if !self.pulsing {
+        if !self.pulsing {
             self.node.set_opacity(opacity);
         }
     }
@@ -1117,17 +1098,9 @@ pub struct DockState {
     pub(crate) size_settle_pending: bool,
     /// Mouse-over effects: the hovered icon's, plus any still playing out.
     pub(crate) hover_effects: Vec<HoverEffect>,
-    /// Bar heights (`0..=100`) of the collapsed media chip's sound wave.
-    pub(crate) media_wave_bars: [u8; 4],
-    /// Colour the wave bars were last drawn in.
-    pub(crate) media_wave_color: Option<(u8, u8, u8)>,
-    /// `TIMER_MEDIA_WAVE` is running.
-    pub(crate) media_wave_timer: bool,
     /// Set while `TIMER_WIDGET_ANIM` is parked because the dock is hidden, covered
     /// by a fullscreen app or suspended; cleared when the dock is back on screen.
     pub(crate) widget_anim_parked: bool,
-    /// Backoff deadline after `SetTimer` fails for the media wave.
-    pub(crate) media_wave_retry_after: Option<Instant>,
     /// Rate-limits animation wake-ups to one per VSync frame (>=8 ms).
     pub(crate) last_animation_request: Option<Instant>,
     /// Dynamic Island page/expanded state (headless policy, shared with the dock host).
@@ -1681,11 +1654,7 @@ impl DockState {
             settings_reload_pending: false,
             size_settle_pending: false,
             hover_effects: Vec::new(),
-            media_wave_bars: [0; 4],
-            media_wave_color: None,
-            media_wave_timer: false,
             widget_anim_parked: false,
-            media_wave_retry_after: None,
             last_animation_request: None,
             island: IslandState::new(Vec::new()),
             scroll_offset: 0.0,

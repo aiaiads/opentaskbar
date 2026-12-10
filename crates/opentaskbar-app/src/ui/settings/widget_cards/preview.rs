@@ -59,14 +59,7 @@ fn preview_width_for_spec(
             let w = widgets::brightness_width_dips(*show_percent) * density;
             return if *show_percent { w } else { w.max(48.0) };
         }
-        WidgetChipSpec::Media { time_left, .. } => {
-            return default_width
-                + if time_left.is_some() {
-                    crate::dock::MEDIA_TIME_LEFT_EXTRA_DIPS
-                } else {
-                    0.0
-                };
-        }
+        WidgetChipSpec::Media { .. } => return default_width,
         WidgetChipSpec::WorldClock { .. }
         | WidgetChipSpec::Analytics { .. }
         | WidgetChipSpec::Social { .. } => default_width,
@@ -558,19 +551,9 @@ impl SettingsView {
         }
         // Keep real compact/full widths and dock height fit scaling even for sample
         // previews so Settings matches the actual dock chip geometry.
-        let compact_ai_summary = crate::dock::compact_ai_enabled(&self.settings)
-            .then(|| crate::dock::compact_ai_summary(&spec))
-            .flatten();
-        let media_compact = matches!(spec, WidgetChipSpec::Media { .. })
-            && crate::dock::media_compact_enabled(&self.settings);
-        let chip_width = if let Some((_, ref compact_val)) = compact_ai_summary {
-            (crate::dock::compact_ai_width(compact_val) * fit_scale).round()
-        } else if media_compact {
-            (crate::dock::MEDIA_COMPACT_WIDTH_DIPS * fit_scale).round()
-        } else {
-            (preview_width_for_spec(&spec, default_width, &self.settings, density) * fit_scale)
-                .round()
-        };
+        let chip_width = (preview_width_for_spec(&spec, default_width, &self.settings, density)
+            * fit_scale)
+            .round();
         let dark_sky = is_dark || widget_surface.background == SurfaceBackground::TrueBlack;
         let system_colors = matches!(
             spec,
@@ -741,56 +724,6 @@ impl SettingsView {
                 .justify_center()
                 .child(icon_node)
         };
-        if let Some((_, compact_val)) = compact_ai_summary {
-            let provider_id = widgets::canonical_widget_id(id);
-            let brand_col = widgets::ai_provider_color_for_theme(provider_id, is_dark);
-            return chip(
-                hrow(6.0)
-                    .w_full()
-                    .child(ai_brand_badge(provider_id, brand_col, is_dark))
-                    .child(vdiv())
-                    .child(txt_w(11.0, gpui::FontWeight::BOLD, fg, compact_val).flex_1()),
-            );
-        }
-        if media_compact {
-            let bar_col = crate::design::gpui_rgba(pal.accent, 0xff);
-            let wave = hrow(2.0)
-                .items_end()
-                .child(
-                    div()
-                        .w(px(2.5))
-                        .h(px(6.0))
-                        .rounded(px(1.0))
-                        .bg(rgba(bar_col)),
-                )
-                .child(
-                    div()
-                        .w(px(2.5))
-                        .h(px(12.0))
-                        .rounded(px(1.0))
-                        .bg(rgba(bar_col)),
-                )
-                .child(
-                    div()
-                        .w(px(2.5))
-                        .h(px(9.0))
-                        .rounded(px(1.0))
-                        .bg(rgba(bar_col)),
-                )
-                .child(
-                    div()
-                        .w(px(2.5))
-                        .h(px(14.0))
-                        .rounded(px(1.0))
-                        .bg(rgba(bar_col)),
-                );
-            let art = icon_well(
-                icon_glyph("\u{E93C}", 12.0, crate::design::gpui_rgba(pal.accent, 0xff))
-                    .into_any_element(),
-                pal.accent,
-            );
-            return chip(hrow(7.0).w_full().justify_center().child(art).child(wave));
-        }
         match spec {
             WidgetChipSpec::WorldClock {
                 code,
@@ -1715,7 +1648,6 @@ impl SettingsView {
                 position_text,
                 duration_text,
                 progress,
-                time_left,
                 ..
             } => {
                 // Use live cover palette when playing, or extract from the deterministic sample
@@ -1846,13 +1778,6 @@ impl SettingsView {
                                 )
                             }),
                     )
-                    .when(time_left.is_some(), |row| {
-                        row.child(
-                            txt(9.0, sub, time_left.clone().unwrap_or_default())
-                                .whitespace_nowrap()
-                                .flex_shrink_0(),
-                        )
-                    })
                     .child(
                         hrow(4.0)
                             .flex_shrink_0()

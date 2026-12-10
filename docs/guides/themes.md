@@ -72,14 +72,13 @@ Programs without a picture can be drawn on a shaped background so the dock looks
 
 ## Change widget looks
 
-A `pack.json` in the theme's `widgets` folder changes colors, gradients, sizes and fonts. Only list what you want to change; everything else stays as it is.
+A `pack.json` in the theme's `widgets` folder changes colors, gradients and corner radii. Only list what you want to change; everything else stays as it is.
 
 ```jsonc
 {
   "tokens": {                       // both themes
     "WidgetAccent": "#FF1FC2F0",
-    "WidgetRadius": 16,
-    "InterfaceFont": "Segoe UI Variable Display"
+    "WidgetRadius": 16
   },
   "dark":  { "DockMaterial": { "stops": ["#FF0E2233", "#FF050E17"] } },
   "light": { "DockMaterial": { "stops": ["#FFEAF7FD", "#FFCFE6F3"] } }
@@ -90,12 +89,11 @@ A `pack.json` in the theme's `widgets` folder changes colors, gradients, sizes a
 
 | Token type | Value | Examples |
 | :--- | :--- | :--- |
-| Brush | `#AARRGGBB` or `{ "stops": [colors], "direction": "vertical\|horizontal\|diagonal" }` | `WidgetAccent`, `DockMaterial` |
-| Radius / thickness | A number, `"x,y"` or `"left,top,right,bottom"` | `WidgetRadius`, `DockRadius` |
-| Size | A number | `WidgetHeight`, `TextSizeWidgetValue` |
-| Font | Font family name | `InterfaceFont` |
+| Brush | `#AARRGGBB` or `{ "stops": [colors], "direction": "vertical\|horizontal\|diagonal" }` | `WidgetAccent`, `DockMaterial`, `TextPrimary` |
+| Radius | A number, `"x,y"` or `"left,top,right,bottom"` | `WidgetRadius`, `DockRadius`, `PopupRadius` |
+| Mode | `"Glass"`, `"Solid"` or `"None"` | `DockBackgroundMode` |
 
-Colors change right away. Sizes, corners and fonts take effect after OpenTaskbar restarts. Your own choices in **Settings → Appearance** (glass, solid, true black or none, and how see-through it is) always win over the theme. The Dynamic Island uses `DynamicIslandMaterial`; its own color/opacity control in Settings takes precedence, and **Use theme color** follows the theme again. The theme editor is always available in Settings, which can also list, import and export themes. A `.otbackup` archive contains settings and pins only — theme packs are installed separately in `Themes\` and are not part of it.
+Colors and gradients change right away. Your own choices in **Settings → Appearance** (glass, solid, true black or none, and how see-through it is) always win over the theme. The theme editor is always available in Settings, which can also list, import and export themes. A `.otbackup` archive contains settings and pins only — theme packs are installed separately in `Themes\` and are not part of it.
 
 ## Custom widget icons
 
@@ -119,7 +117,7 @@ Only include pictures you're allowed to share — app logos may be trademarks. T
 
 `theme.json` can set `"preserveOriginalIcons": true` to keep native icons even when an icon pack exists; bundled themes do this. Icon rules are case-insensitive; special `@` keys are checked before all other keys, and the remaining keys are evaluated in the order shown above. Paths outside `icons\` are ignored. Comments and trailing commas are allowed in `pack.json`.
 
-Widget values follow the type of the thing they replace: colors are `#AARRGGBB` or a gradient with `stops` and `direction`; radii and thicknesses are numbers, `"x,y"` or `"left,top,right,bottom"`; sizes are numbers; fonts are family names. The Rust resolver applies a **256-token limit**: unknown or wrongly typed values are skipped without aborting theme load.
+Widget values follow the type of the thing they replace: colors are `#AARRGGBB` or a gradient with `stops` and `direction`; radii are numbers, `"x,y"` or `"left,top,right,bottom"`; `DockBackgroundMode` takes `"Glass"`, `"Solid"` or `"None"`. The Rust resolver applies a **256-token limit**: tokens outside the registered editor set, and wrongly typed values, are skipped without aborting theme load. There is no preset gallery; the built-in material presets in Theme Studio are the eight one-click looks (Liquid Glass, Frosted Acrylic, Dark Mica, OLED Black, Solid Flat, Minimal, Vibrant and High Contrast).
 
 The Rust app reads these folders and files directly, so themes work in the single Rust build. `preserveOriginalIcons` and the icon-matching order behave the same everywhere; the theme editor is always available in Settings.
 

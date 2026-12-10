@@ -261,13 +261,10 @@ fn vertical_widget_summary(
             position_text,
             duration_text,
             progress,
-            time_left,
         } => (
             title.clone(),
             if !artist.trim().is_empty() {
                 artist.clone()
-            } else if let Some(remaining) = time_left {
-                remaining.clone()
             } else if !position_text.is_empty() {
                 format!("{position_text} / {duration_text}")
             } else {
@@ -292,14 +289,9 @@ fn vertical_widget_summary(
         WidgetChipSpec::AiDual { .. }
         | WidgetChipSpec::AiOpenCode { .. }
         | WidgetChipSpec::AiCopilot { .. }
-        | WidgetChipSpec::AiBalance { .. } => crate::dock::compact_ai_summary(spec).map_or_else(
-            || {
-                spec.details_lines().first().map_or_else(
-                    || (unavailable(), String::new(), None),
-                    |(label, value)| (value.clone(), label.clone(), None),
-                )
-            },
-            |(label, value)| (value, label, None),
+        | WidgetChipSpec::AiBalance { .. } => spec.details_lines().first().map_or_else(
+            || (unavailable(), String::new(), None),
+            |(label, value)| (value.clone(), label.clone(), None),
         ),
         WidgetChipSpec::Simple { top, bottom, .. } => (top.clone(), bottom.clone(), None),
         WidgetChipSpec::Keyboard { code } => (code.clone(), String::new(), None),
@@ -699,37 +691,6 @@ impl DcompEngine {
             border_rgb,
             border_width_dips,
             chrome,
-            None,
-        )
-    }
-
-    /// An AI usage chip part way between its summary and its full layout.
-    /// `width_dips` is the current card width.
-    #[allow(clippy::too_many_arguments)]
-    pub fn create_collapsible_chip_surface(
-        &self,
-        spec: &WidgetChipSpec,
-        width_dips: f32,
-        height_dips: f32,
-        dpi: f32,
-        is_dark: bool,
-        interaction: WidgetInteraction,
-        border_rgb: Option<Rgb>,
-        border_width_dips: f32,
-        chrome: ChipChrome,
-        collapse: ChipCollapse<'_>,
-    ) -> Result<IDCompositionSurface> {
-        self.paint_widget_chip_surface(
-            spec,
-            width_dips,
-            height_dips,
-            dpi,
-            is_dark,
-            interaction,
-            border_rgb,
-            border_width_dips,
-            chrome,
-            Some(collapse),
         )
     }
 
@@ -745,7 +706,6 @@ impl DcompEngine {
         border_rgb: Option<Rgb>,
         border_width_dips: f32,
         chrome: ChipChrome,
-        collapse: Option<ChipCollapse<'_>>,
     ) -> Result<IDCompositionSurface> {
         let pal = design::active_palette_with_border(is_dark, border_rgb);
         let card_style = ChipCardStyle::resolve(chrome);
@@ -1185,57 +1145,6 @@ impl DcompEngine {
                 }
                 Ok(())
             };
-            // Runs `draw` clipped to `left..right` at `opacity`.
-            let in_layer = |left: f32,
-                            right: f32,
-                            opacity: f32,
-                            draw: &dyn Fn() -> Result<()>|
-             -> Result<()> {
-                if opacity <= 0.0 || right <= left {
-                    return Ok(());
-                }
-                let layer = D2D1_LAYER_PARAMETERS1 {
-                    contentBounds: rect(left, 0.0, right, height_dips),
-                    geometricMask: std::mem::ManuallyDrop::new(None),
-                    maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
-                    maskTransform: Matrix3x2::identity(),
-                    opacity: opacity.min(1.0),
-                    opacityBrush: std::mem::ManuallyDrop::new(None),
-                    layerOptions: D2D1_LAYER_OPTIONS1_NONE,
-                };
-                dc.PushLayer(&layer, None);
-                let drawn = draw();
-                dc.PopLayer();
-                drawn
-            };
-
-            // A collapsed media chip is its card and artwork; the sound wave is
-            // made of compositor nodes and the rest of the chip is not drawn.
-            let media_summary = collapse.is_some() && matches!(spec, WidgetChipSpec::Media { .. });
-            if let Some(collapse) = collapse.filter(|_| !media_summary) {
-                draw_card(border_rgb)?;
-                let full = || draw_ai_body(collapse.full_width_dips);
-                let summary = || -> Result<()> {
-                    let tx = 39.0;
-                    let right = width_dips - 6.0;
-                    if collapse.caption.is_empty() {
-                        draw_text(collapse.value, &fmt_12_b_l, rect(tx, 0.0, right, height_dips), &p_brush);
-                    } else {
-                        let mid = height_dips * 0.49;
-                        draw_text(collapse.caption, &fmt_10_b_l, rect(tx, (mid - 13.0).max(2.0), right, mid), &s_brush);
-                        draw_text(collapse.value, &fmt_12_b_l, rect(tx, mid - 0.5, right, (mid + 14.0).min(height_dips - 2.0)), &p_brush);
-                    }
-                    Ok(())
-                };
-                // Logo and divider sit at the same place in both states.
-                let text_left = 33.0_f32;
-                in_layer(0.0, text_left.min(width_dips), 1.0, &full)?;
-                // The summary is gone by half way; the full rows fade in behind it.
-                in_layer(text_left, width_dips - 2.0, (collapse.progress - 0.25) / 0.75, &full)?;
-                in_layer(text_left, width_dips, 1.0 - collapse.progress * 2.0, &summary)?;
-                return Ok(());
-            }
-
             if has_sky_chrome && chrome != ChipChrome::Bare {
                 draw_card(border_rgb)?;
                 let radius = match chrome {
@@ -2766,7 +2675,6 @@ impl DcompEngine {
                     position_text,
                     duration_text,
                     progress,
-                    time_left,
                 } => {
                     let hint = crate::widgets::chip_media_hint();
                     let is_bare = chrome == ChipChrome::Bare;
@@ -2804,7 +2712,6 @@ impl DcompEngine {
                         }
                     }
                     let has_timeline_row = !is_bare
-                        && time_left.is_none()
                         && hint.has_media
                         && (hint.timeline_status.is_ready() || hint.timeline_status.is_live());
                     let bottom_reserve = if has_timeline_row { 14.0_f32 } else { 0.0_f32 };
@@ -2897,9 +2804,6 @@ impl DcompEngine {
                         )?;
                     }
 
-                    if media_summary {
-                        return Ok(());
-                    }
 
                     let info_l = 7.0 + art_sz + 8.0;
                     let bh = 26.0_f32.min(height_dips - 8.0).max(20.0);
@@ -2939,15 +2843,7 @@ impl DcompEngine {
                     } else {
                         let controls_l =
                             (width_dips - if is_bare { 98.0 } else { 88.0 }).max(info_l + 24.0);
-                        // The time left sits between the title and the controls.
-                        let time_left_w = time_left
-                            .as_deref()
-                            .map_or(0.0, |text| measure_text_w(text, &fmt_11_b_l));
-                        let text_r = if time_left_w > 0.0 {
-                            controls_l - 12.0 - time_left_w
-                        } else {
-                            controls_l - 6.0
-                        };
+                        let text_r = controls_l - 6.0;
                         let mid = top_band_h * 0.50;
                         let show_artist = top_band_h >= 28.0 && !artist.is_empty();
                         let title_bottom = if show_artist { mid + 2.0 } else { top_band_h };
@@ -2966,17 +2862,6 @@ impl DcompEngine {
                                 &s_brush,
                             );
                         }
-                        if let Some(text) = time_left.as_deref()
-                            && time_left_w > 0.0
-                        {
-                            draw_text(
-                                text,
-                                &fmt_11_b_l,
-                                rect(controls_l - 6.0 - time_left_w, 0.0, controls_l - 4.0, top_band_h),
-                                &s_brush,
-                            );
-                        }
-
                         if has_timeline_row && hint.timeline_status.is_ready() {
                             let raw_elapsed = measure_text_w(position_text, &fmt_9_l);
                             let raw_duration = measure_text_w(duration_text, &fmt_9_l);
