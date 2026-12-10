@@ -556,10 +556,18 @@ fn sleep_while_active(ms: u64) -> bool {
 }
 
 /// Tears the replacement session down before Explorer's taskbar is restored:
-/// disarms every hide path, unhooks the WinEvent watcher and waits (bounded)
-/// for the hide-retry / degraded-reconcile workers to leave. Without this the
+/// disarms every hide path and waits (bounded) for the hide-retry /
+/// degraded-reconcile workers to leave. Without this the
 /// `EVENT_OBJECT_SHOW` raised by the restore itself re-armed the hide timer
 /// and hid the taskbar again right after shutdown. Idempotent.
+///
+/// The WinEvent shell hooks deliberately stay installed: they are a
+/// process-lifetime watcher, and their handler is a no-op while no session
+/// is active. Uninstalling them here lost Explorer-restart reconcile for
+/// the rest of the process lifetime whenever a session ended mid-process
+/// (height-0 transition, failed `begin_replacement` rollback) and a later
+/// `begin_replacement` resumed replacement. Only the real-shutdown path
+/// uninstalls them, via [`shutdown_shell_hooks`].
 pub fn end_replacement_session() {
     stop_replacement_session(true);
 }
@@ -578,14 +586,11 @@ fn stop_replacement_session(wait_for_workers: bool) {
         state.hide_stable_settle = false;
         state.degraded_attempts = 0;
     }
-    uninstall_shell_hooks();
     if !wait_for_workers {
         return;
     }
     let deadline = std::time::Instant::now() + Duration::from_millis(WORKER_STOP_TIMEOUT_MS);
-    while (HIDE_RETRY_ACTIVE.load(Ordering::Acquire)
-        || DEGRADED_ACTIVE.load(Ordering::Acquire)
-        || SHELL_HOOK_RUNNING.load(Ordering::Acquire))
+    while (HIDE_RETRY_ACTIVE.load(Ordering::Acquire) || DEGRADED_ACTIVE.load(Ordering::Acquire))
         && std::time::Instant::now() < deadline
     {
         std::thread::sleep(Duration::from_millis(WORKER_SLEEP_SLICE_MS));
@@ -901,6 +906,38 @@ fn set_shell_change_callback(callback: Option<fn()>) {
     }
 }
 
+/// The app callback registered by [`install_shell_hooks`]. Retained across
+/// hook uninstall/reinstall cycles so a later `begin_replacement` can
+/// restore the exact watcher the app asked for; only real shutdown (via
+/// [`shutdown_shell_hooks`]) or an explicit `set_shell_change_callback(None)`
+/// drops it.
+#[cfg(test)]
+fn registered_shell_change_callback() -> Option<fn()> {
+    SHELL_CHANGE_CALLBACK.lock().ok().and_then(|slot| *slot)
+}
+
+/// Bounded in-process retry budget for installing the WinEvent watcher:
+/// three attempts with short backoff between them, never an open-ended loop
+/// on the caller's thread.
+pub const SHELL_HOOK_INSTALL_MAX_ATTEMPTS: u32 = 3;
+/// How long one install attempt may take to publish `HOOKS_INSTALLED`
+/// before it counts as failed and the bounded retry spends its next attempt.
+const SHELL_HOOK_INSTALL_WAIT_MS: u64 = 250;
+const SHELL_HOOK_INSTALL_POLL_MS: u64 = 5;
+/// Upper bound real shutdown waits for the hook pump thread to unhook itself.
+const SHELL_HOOK_STOP_TIMEOUT_MS: u64 = 1500;
+
+/// Backoff after a failed install attempt, or `None` once the bounded budget
+/// is spent. Pure so the retry policy is unit-testable without real threads.
+#[must_use]
+pub const fn shell_hook_install_retry_delay_ms(failed_attempt: u32) -> Option<u64> {
+    match failed_attempt {
+        1 => Some(50),
+        2 => Some(150),
+        _ => None,
+    }
+}
+
 /// Default reaction to a tray create/show event: a new Explorer instance needs
 /// the full two-pass reconcile; a re-shown tray of the *same* instance only
 /// needs the bounded hide-retry timer (20/40 attempts).
@@ -1092,10 +1129,21 @@ fn uninstall_win_event_hook() {
 /// Installs an out-of-context WinEvent watcher for `Shell_TrayWnd` creation and
 /// show events on a dedicated message-pump thread. The callback must be cheap
 /// and non-blocking: it normally just queues a bounded reconcile pass.
+/// Idempotent: a repeat call (or one racing an in-flight install) only
+/// refreshes the registered callback and never spawns a second pump thread.
 pub fn install_shell_hooks(on_shell_change: fn()) {
     set_shell_change_callback(Some(on_shell_change));
+    spawn_shell_hook_thread_once();
+}
+
+/// Spawns the hook pump thread unless the hooks are already installed or an
+/// install is in flight. Returns whether the hooks are installed or an
+/// install attempt is now running; a failed spawn leaves both flags clear
+/// so the next call can retry.
+fn spawn_shell_hook_thread_once() -> bool {
     if HOOKS_INSTALLED.load(Ordering::SeqCst) || HOOK_INSTALL_PENDING.swap(true, Ordering::SeqCst) {
-        return;
+        return HOOKS_INSTALLED.load(Ordering::SeqCst)
+            || HOOK_INSTALL_PENDING.load(Ordering::SeqCst);
     }
     HOOK_STOP_REQUESTED.store(false, Ordering::SeqCst);
     SHELL_HOOK_RUNNING.store(true, Ordering::SeqCst);
@@ -1144,23 +1192,92 @@ pub fn install_shell_hooks(on_shell_change: fn()) {
         ));
         HOOK_INSTALL_PENDING.store(false, Ordering::Release);
         SHELL_HOOK_RUNNING.store(false, Ordering::Release);
+        return false;
+    }
+    true
+}
+
+/// Bounded wait for one install attempt: succeeds as soon as the pump thread
+/// publishes `HOOKS_INSTALLED`, fails fast when the thread exits without
+/// installing (so the retry does not burn the whole wait), and gives up at
+/// the deadline either way.
+fn wait_for_shell_hook_install(wait_ms: u64) -> bool {
+    let deadline = std::time::Instant::now() + Duration::from_millis(wait_ms);
+    loop {
+        if are_shell_hooks_installed() {
+            return true;
+        }
+        let install_in_flight = HOOK_INSTALL_PENDING.load(Ordering::Acquire)
+            || SHELL_HOOK_RUNNING.load(Ordering::Acquire);
+        if !install_in_flight {
+            return false;
+        }
+        if std::time::Instant::now() >= deadline {
+            return are_shell_hooks_installed();
+        }
+        std::thread::sleep(Duration::from_millis(SHELL_HOOK_INSTALL_POLL_MS));
     }
 }
 
-/// Stops the WinEvent watcher installed by [`install_shell_hooks`]: clears the
-/// app callback and posts `WM_QUIT` to the pump thread, which unhooks itself.
+/// Guarantees the WinEvent watcher is installed, reinstalling it (with the
+/// callback registered by [`install_shell_hooks`]) when a previous teardown
+/// or a failed first install left it missing. Idempotent when already
+/// installed. Installation failures are retried in-process with bounded
+/// backoff ([`shell_hook_install_retry_delay_ms`]); if the budget is spent
+/// the hooks stay uninstalled and retryable by the next call. Returns the
+/// real installed state.
+pub(crate) fn ensure_shell_hooks_installed() -> bool {
+    if are_shell_hooks_installed() {
+        return true;
+    }
+    for attempt in 1..=SHELL_HOOK_INSTALL_MAX_ATTEMPTS {
+        spawn_shell_hook_thread_once();
+        if wait_for_shell_hook_install(SHELL_HOOK_INSTALL_WAIT_MS) {
+            return true;
+        }
+        if let Some(delay_ms) = shell_hook_install_retry_delay_ms(attempt) {
+            log::warn(format!(
+                "Shell-event hook install attempt {attempt} failed; retrying in {delay_ms} ms."
+            ));
+            std::thread::sleep(Duration::from_millis(delay_ms));
+        }
+    }
+    log::error(
+        "Shell-event hooks could not be installed after bounded retries; \
+         Explorer-restart reconcile is unavailable until a later begin_replacement retries.",
+    );
+    are_shell_hooks_installed()
+}
+
+/// Stops the WinEvent watcher installed by [`install_shell_hooks`] and posts
+/// `WM_QUIT` to the pump thread, which unhooks itself. The registered app
+/// callback is retained so [`ensure_shell_hooks_installed`] can restore the
+/// same watcher after an intermediate session teardown; only real shutdown
+/// drops it (see [`shutdown_shell_hooks`]).
 pub fn uninstall_shell_hooks() {
-    set_shell_change_callback(None);
     HOOK_STOP_REQUESTED.store(true, Ordering::SeqCst);
-    let was_installed = HOOKS_INSTALLED.swap(false, Ordering::SeqCst);
     let thread_id = SHELL_HOOK_THREAD.swap(0, Ordering::SeqCst);
+    HOOKS_INSTALLED.store(false, Ordering::SeqCst);
     if thread_id != 0 {
         // SAFETY: posting WM_QUIT to our own pump thread; failure (no queue
         // yet) is covered by the HOOK_STOP_REQUESTED / HOOKS_INSTALLED checks.
         unsafe {
             PostThreadMessageW(thread_id, WM_QUIT, 0, 0);
         }
-    } else if !was_installed {
+    }
+}
+
+/// Real-shutdown hook teardown: uninstalls the watcher, drops the app
+/// callback registration and waits (bounded) for the pump thread to leave.
+/// Intermediate session teardowns must not call this — they keep the hooks
+/// installed so a later `begin_replacement` resumes Explorer-restart
+/// reconcile without a process restart.
+pub(crate) fn shutdown_shell_hooks() {
+    uninstall_shell_hooks();
+    set_shell_change_callback(None);
+    let deadline = std::time::Instant::now() + Duration::from_millis(SHELL_HOOK_STOP_TIMEOUT_MS);
+    while SHELL_HOOK_RUNNING.load(Ordering::Acquire) && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(WORKER_SLEEP_SLICE_MS));
     }
 }
 

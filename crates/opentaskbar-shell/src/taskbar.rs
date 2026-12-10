@@ -378,7 +378,7 @@ pub fn ensure_hidden() -> bool {
 pub fn begin_replacement(dock_hwnd: usize, auto_hide: bool, desired_total_px: i32) {
     if desired_total_px <= 0 {
         if session::replacement_active() {
-            end_replacement();
+            teardown_replacement();
         }
         return;
     }
@@ -423,11 +423,17 @@ pub fn begin_replacement(dock_hwnd: usize, auto_hide: bool, desired_total_px: i3
         opentaskbar_core::log::error(
             "Watchdog could not be armed; refusing to replace the native taskbar without crash recovery.",
         );
-        end_replacement();
+        teardown_replacement();
         return;
     }
+    // Guarantee the Explorer-restart watcher before hiding starts: an
+    // intermediate teardown no longer uninstalls it, and a failed first
+    // install (or a real-shutdown uninstall in a reused process) must not
+    // silently lose reconcile for the rest of the process lifetime. The
+    // install itself is idempotent and retries with bounded backoff.
+    let _ = session::ensure_shell_hooks_installed();
     if !apply_appbar_height(dock_hwnd, auto_hide, desired_total_px, prev) {
-        end_replacement();
+        teardown_replacement();
         return;
     }
     // Bounded startup settle: 40 attempts / 10 consecutive clean passes.
@@ -598,14 +604,21 @@ pub fn hide_observation() -> session::HideObservation {
     classify_hide_observation(true, was_visible, hid)
 }
 
-fn finish_replacement(wait_for_workers: bool) {
-    // Always tear the replacement session down first (hooks, hide timers,
+fn finish_replacement(wait_for_workers: bool, final_shutdown: bool) {
+    // Always tear the replacement session down first (hide timers and
     // reconcile workers) before restoring: otherwise the SHOW event of the
-    // restore re-arms the hide timer and the taskbar disappears again.
+    // restore re-arms the hide timer and the taskbar disappears again. The
+    // shell hooks may stay installed across an intermediate teardown — their
+    // handler no-ops while no session is active — and only a real shutdown
+    // uninstalls them, still before the restore so no late hook event can
+    // race it.
     if wait_for_workers {
         session::end_replacement_session();
     } else {
         session::abort_replacement_session();
+    }
+    if final_shutdown {
+        session::shutdown_shell_hooks();
     }
     // Idempotent: a second shutdown path (e.g. ContextAction::Exit followed by
     // main() cleanup) must not run a redundant journal restore.
@@ -623,12 +636,23 @@ fn finish_replacement(wait_for_workers: bool) {
     watchdog::set_restore_verified(false);
 }
 
+/// Real process shutdown: restores Explorer, signals the watchdog clean
+/// exit and uninstalls the shell hooks. App exit paths call this.
 pub fn end_replacement() {
-    finish_replacement(true);
+    finish_replacement(true, true);
 }
 
 pub(crate) fn abort_replacement() {
-    finish_replacement(false);
+    finish_replacement(false, false);
+}
+
+/// Intermediate in-process teardown (height-0 transition, failed
+/// `begin_replacement` rollback, failed height update): same restore and
+/// watchdog signalling as [`end_replacement`], but the shell hooks stay
+/// installed so a later `begin_replacement` resumes Explorer-restart
+/// reconcile without a process restart.
+fn teardown_replacement() {
+    finish_replacement(true, false);
 }
 
 // ---- Native Windows shell triggers ----
@@ -904,7 +928,7 @@ pub fn update_replacement_settings(dock_hwnd: usize, auto_hide: bool, desired_to
 pub fn update_appbar_height(dock_hwnd: usize, auto_hide: bool, desired_total_px: i32) {
     if desired_total_px <= 0 {
         if session::replacement_active() {
-            end_replacement();
+            teardown_replacement();
         }
         return;
     }
@@ -916,7 +940,7 @@ pub fn update_appbar_height(dock_hwnd: usize, auto_hide: bool, desired_total_px:
             replacement_baseline(),
         )
     {
-        end_replacement();
+        teardown_replacement();
     }
 }
 

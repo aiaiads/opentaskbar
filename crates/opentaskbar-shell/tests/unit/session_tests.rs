@@ -103,6 +103,54 @@ fn shell_hook_install_failure_keeps_the_flag_false_and_retryable() {
 }
 
 #[test]
+fn shell_hook_install_retry_is_bounded_with_backoff() {
+    // Pure budget: two backoff delays, then exhausted — never an open loop.
+    assert_eq!(SHELL_HOOK_INSTALL_MAX_ATTEMPTS, 3);
+    assert_eq!(shell_hook_install_retry_delay_ms(1), Some(50));
+    assert_eq!(shell_hook_install_retry_delay_ms(2), Some(150));
+    assert_eq!(shell_hook_install_retry_delay_ms(3), None);
+    assert_eq!(shell_hook_install_retry_delay_ms(4), None);
+    assert_eq!(shell_hook_install_retry_delay_ms(u32::MAX), None);
+}
+
+#[test]
+fn ensure_shell_hooks_installed_retries_boundedly_and_stays_retryable_on_failure() {
+    let _serial = serial();
+    // Native-Tray / runtime state is not touched by a failed install.
+    FORCE_HOOK_FAILURE.store(true, Ordering::SeqCst);
+    assert!(!ensure_shell_hooks_installed());
+    assert!(
+        !are_shell_hooks_installed(),
+        "a failed install must not be reported as installed"
+    );
+    assert!(
+        !HOOK_INSTALL_PENDING.load(Ordering::SeqCst),
+        "a spent retry budget must leave the next begin_replacement free to retry"
+    );
+    FORCE_HOOK_FAILURE.store(false, Ordering::SeqCst);
+}
+
+#[test]
+fn end_replacement_session_preserves_hook_registration_for_next_begin() {
+    let _serial = serial();
+    CALLBACK_CALLS.store(0, std::sync::atomic::Ordering::SeqCst);
+    set_shell_change_callback(Some(counting_callback));
+
+    configure_replacement(0x1234, false, 64);
+    end_replacement_session();
+
+    assert!(!replacement_active());
+    assert!(
+        registered_shell_change_callback().is_some(),
+        "the app callback must survive an intermediate teardown so the next \
+         begin_replacement reinstalls the same watcher"
+    );
+    invoke_shell_change_callback();
+    assert_eq!(CALLBACK_CALLS.load(std::sync::atomic::Ordering::SeqCst), 1);
+    set_shell_change_callback(None);
+}
+
+#[test]
 fn shell_hook_callback_runs_and_its_panic_is_contained() {
     let _serial = serial();
     CALLBACK_CALLS.store(0, std::sync::atomic::Ordering::SeqCst);
