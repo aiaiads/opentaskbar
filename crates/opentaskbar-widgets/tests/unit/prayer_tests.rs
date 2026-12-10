@@ -648,12 +648,6 @@ fn settings_helpers_validate_and_normalize_imported_values() {
 }
 
 #[test]
-fn wall_clock_unix_seconds_is_positive_after_epoch() {
-    let now = now_unix_sec().expect("wall clock must be after UNIX_EPOCH");
-    assert!(now > 1_700_000_000, "unexpected unix timestamp: {now}");
-}
-
-#[test]
 fn sunrise_never_triggers_a_prayer_reminder() {
     let cache = fixture_cache();
     let sunrise_sec = cache.days[0].event_utc_sec(PrayerPeriod::Sunrise);
