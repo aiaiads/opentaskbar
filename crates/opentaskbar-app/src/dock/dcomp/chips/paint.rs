@@ -5589,12 +5589,10 @@ pub(crate) unsafe fn draw_atmosphere_motif_with_progress(
                 1200..1290 => PrayerPeriod::Fajr,
                 _ => PrayerPeriod::Isha,
             },
-            SurfaceAtmosphere::Weather(WeatherKind::Clear, time) => {
-                if crate::dock::dynamic_island::clear_weather_is_night(time.minutes()) {
-                    PrayerPeriod::Isha
-                } else {
-                    PrayerPeriod::Dhuhr
-                }
+            SurfaceAtmosphere::Weather(WeatherKind::Clear, time)
+                if crate::dock::dynamic_island::clear_weather_is_night(time.minutes()) =>
+            {
+                PrayerPeriod::Isha
             }
             SurfaceAtmosphere::WorldClock {
                 active_is_night, ..
@@ -5861,7 +5859,29 @@ pub(crate) unsafe fn draw_atmosphere_motif_with_progress(
                 let line = |x, y, x2, y2, brush: &windows::Win32::Graphics::Direct2D::ID2D1SolidColorBrush| {
                     dc.DrawLine(Vector2 { X: cx + x, Y: cy + y }, Vector2 { X: cx + x2, Y: cy + y2 }, brush, 0.9, None);
                 };
-                if kind == WeatherKind::Snow {
+                if kind == WeatherKind::Clear {
+                    // Match the crisp cloud silhouette with a solid solar disc and short rays.
+                    dc.FillEllipse(
+                        &D2D1_ELLIPSE {
+                            point: Vector2 { X: cx, Y: cy },
+                            radiusX: 3.4,
+                            radiusY: 3.4,
+                        },
+                        &ink,
+                    );
+                    for (dx, dy) in [
+                        (1.0, 0.0),
+                        (0.0, 1.0),
+                        (-1.0, 0.0),
+                        (0.0, -1.0),
+                        (0.707, 0.707),
+                        (-0.707, 0.707),
+                        (-0.707, -0.707),
+                        (0.707, -0.707),
+                    ] {
+                        line(dx * 5.0, dy * 5.0, dx * 7.5, dy * 7.5, &ink);
+                    }
+                } else if kind == WeatherKind::Snow {
                     for (x, y, r) in [(-3.0, -2.0, 3.2), (3.5, 3.0, 2.3)] {
                         for (dx, dy) in [(0.0, r), (0.866 * r, 0.5 * r), (0.866 * r, -0.5 * r)] {
                             line(x - dx, y - dy, x + dx, y + dy, &ink);
