@@ -1070,6 +1070,75 @@ mod dc_renderer {
             Some(buffer)
         }
     }
+    #[cfg(test)]
+    #[test]
+    fn clear_day_weather_motif_has_a_visible_solar_ray() {
+        use crate::dock::dynamic_island::{SkyTime, SurfaceAtmosphere};
+        use crate::widgets::WeatherKind;
+        use windows::Win32::System::Com::{
+            COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize,
+        };
+
+        std::thread::spawn(|| {
+            // SAFETY: use a dedicated STA thread and drop all drawing resources before COM teardown.
+            unsafe {
+                CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().unwrap();
+                {
+                    let buffer = DibBuffer::new(std::ptr::null_mut(), 24, 24).expect("DIB");
+                    let d2d = DcD2d::create().expect("D2D render target");
+                    let target = d2d.target();
+                    target
+                        .BindDC(
+                            WinHdc(buffer.dc as _),
+                            &WinRect {
+                                left: 0,
+                                top: 0,
+                                right: 24,
+                                bottom: 24,
+                            },
+                        )
+                        .unwrap();
+                    target.BeginDraw();
+                    target.Clear(Some(
+                        &windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F {
+                            r: 1.0,
+                            g: 1.0,
+                            b: 1.0,
+                            a: 1.0,
+                        },
+                    ));
+                    let scene =
+                        SurfaceAtmosphere::Weather(WeatherKind::Clear, SkyTime::from_minutes(720));
+                    crate::dock::dcomp::draw_atmosphere_motif_with_progress(
+                        d2d.factory(),
+                        target,
+                        12.0,
+                        12.0,
+                        scene,
+                        scene.palette(false),
+                        false,
+                        0.0,
+                        0.0,
+                    )
+                    .unwrap();
+                    target.EndDraw(None, None).unwrap();
+
+                    let pixels = std::slice::from_raw_parts(buffer.bits.cast::<u8>(), buffer.bytes);
+                    let blue = |x: usize, y: usize| pixels[(y * 24 + x) * 4];
+                    assert!(blue(12, 12) < 220, "the solar disc must be visible");
+                    assert!(
+                        blue(18, 11) < 240,
+                        "the solar ray must be visible outside the disc"
+                    );
+                    assert_eq!(blue(18, 8), 255, "the gap between rays must remain clear");
+                }
+                CoUninitialize();
+            }
+        })
+        .join()
+        .unwrap();
+    }
+
     pub fn paint_buffered_d2d(
         hwnd: HWND,
         buffer: &mut Option<DibBuffer>,
