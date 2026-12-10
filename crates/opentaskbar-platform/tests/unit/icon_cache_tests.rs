@@ -185,8 +185,8 @@ fn dilated_alpha_silhouette_grows_the_alpha_shape() {
     let flat = dilated_alpha_silhouette(&pixels, 5, 5, 0);
     assert_eq!(flat[(2 * 5 + 2) as usize], 255);
     assert_eq!(flat[0], 0);
-    assert!(dilated_alpha_silhouette(&pixels, 5, 4, 1).is_empty());
-    assert!(dilated_alpha_silhouette(&[], 0, 0, 1).is_empty());
+    assert_eq!(dilated_alpha_silhouette(&pixels, 5, 4, 1), [] as [u8; 0]);
+    assert_eq!(dilated_alpha_silhouette(&[], 0, 0, 1), [] as [u8; 0]);
 }
 
 #[test]
