@@ -36,16 +36,6 @@ fn vertical_dock_flag_defaults_true_and_can_be_disabled() {
 }
 
 #[test]
-fn live_tray_host_flag_defaults_false() {
-    assert!(!live_tray_host_enabled(&DockSettings::default()));
-    let mut settings = DockSettings::default();
-    settings
-        .extra
-        .insert("enable_live_tray_host".into(), json!(true));
-    assert!(live_tray_host_enabled(&settings));
-}
-
-#[test]
 fn side_edges_swap_along_and_cross_axes() {
     let rect = window_rect_for_edge(
         DockEdge::Left,
@@ -1652,7 +1642,6 @@ fn typed_magnification_setting_wins_over_stale_extra_key() {
         .extra
         .insert("MagnificationExpandsDock".into(), serde_json::json!(true));
     assert!(!magnification_expands_dock(&settings));
-    assert_eq!(legacy_magnification_expands_dock(&settings), Some(true));
     assert!(size_profile(&settings).headroom > 0.0);
 
     settings.magnification_expands_dock = true;
@@ -1660,11 +1649,7 @@ fn typed_magnification_setting_wins_over_stale_extra_key() {
         .extra
         .insert("MagnificationExpandsDock".into(), serde_json::json!(false));
     assert!(magnification_expands_dock(&settings));
-    assert_eq!(legacy_magnification_expands_dock(&settings), Some(false));
     assert_eq!(size_profile(&settings).headroom, 0.0);
-
-    settings.extra.clear();
-    assert_eq!(legacy_magnification_expands_dock(&settings), None);
 }
 
 #[test]

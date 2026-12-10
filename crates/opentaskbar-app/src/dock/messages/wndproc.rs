@@ -78,7 +78,6 @@ fn apply_dock_profile(settings: &mut DockSettings, profile: &settings::DockProfi
     let (show_clock, show_stats) = profile_widget_flags(&settings.enabled_widgets);
     settings.show_clock_widget = show_clock;
     settings.show_system_stats_widget = show_stats;
-    settings.show_media = settings.enabled_widgets.iter().any(|id| id == "Media");
 }
 
 /// Acquires capture for one mouse button, keeping a per-button mask.
@@ -2605,7 +2604,7 @@ mod profile_tests {
         assert_eq!(target.custom_launcher_hotkey, source.custom_launcher_hotkey);
         assert_eq!(target.custom_dock_hotkey, source.custom_dock_hotkey);
         assert_eq!(target.extra, source.extra);
-        assert!(target.show_clock_widget && target.show_media);
+        assert!(target.show_clock_widget);
         assert!(!target.show_system_stats_widget);
 
         let legacy = DockProfile {
@@ -2623,7 +2622,7 @@ mod profile_tests {
         assert!(target.enabled_widgets.is_empty() && target.installed_widgets.is_empty());
         assert!(target.widget_order.is_empty() && target.dock_item_order.is_empty());
         assert_eq!(target.user_unpinned_apps, [] as [std::string::String; 0]);
-        assert!(!target.show_clock_widget && !target.show_media);
+        assert!(!target.show_clock_widget);
         assert_eq!(target.theme_pack, "");
     }
 }

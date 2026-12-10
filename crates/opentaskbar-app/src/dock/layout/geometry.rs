@@ -141,15 +141,6 @@ pub fn magnification_expands_dock(settings: &DockSettings) -> bool {
     settings.magnification_expands_dock
 }
 
-/// Migration-only view of the legacy `extra` key. Returns `None` when the key is
-/// absent; loaders can write the result into the typed field and drop the key.
-pub fn legacy_magnification_expands_dock(settings: &DockSettings) -> Option<bool> {
-    settings
-        .extra
-        .get("MagnificationExpandsDock")
-        .and_then(serde_json::Value::as_bool)
-}
-
 /// `RunningAppProjection.AggregateByExecutablePath`: merge all windows of a
 /// shared host into one executable-keyed slot instead of grouping by AUMID.
 /// On by default: windows of one app must appear as one dock icon with a
@@ -416,15 +407,6 @@ pub fn vertical_dock_enabled(settings: &DockSettings) -> bool {
         Some(serde_json::Value::Bool(v)) => *v,
         _ => true,
     }
-}
-
-/// Risk-register flag: the real `Shell_TrayWnd` / `Shell_NotifyIcon` host is opt-in.
-/// WS-B owns the implementation; this helper only reads the flag.
-pub fn live_tray_host_enabled(settings: &DockSettings) -> bool {
-    matches!(
-        settings.extra.get("enable_live_tray_host"),
-        Some(serde_json::Value::Bool(true))
-    )
 }
 
 /// `DockSettings.NotificationBadgesEnabled` (default on). The value is a

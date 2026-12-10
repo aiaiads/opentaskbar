@@ -1165,9 +1165,8 @@ impl WidgetRuntime {
             || opentaskbar_core::settings::resolve_widget_density(settings, "weather")
                 == WidgetDensityMode::Compact;
         self.weather_width = weather_width_dips(weather_compact);
-        let prayer_compact = setting_bool(settings, "PrayerCompactMode", false)
-            || opentaskbar_core::settings::resolve_widget_density(settings, "prayer")
-                == WidgetDensityMode::Compact;
+        let prayer_compact = opentaskbar_core::settings::resolve_widget_density(settings, "prayer")
+            == WidgetDensityMode::Compact;
         let prayer_hours = setting_bool(settings, telemetry::PRAYER_COUNTDOWN_HOURS_SETTING, false);
         self.prayer_width = prayer_width_dips_for(prayer_compact, prayer_hours);
         self.brightness_width = brightness_width_dips(settings.brightness_show_percent());
@@ -1730,8 +1729,8 @@ impl WidgetRuntime {
             "clock" => clock_width_dips(settings),
             "weather" => weather_width_dips(weather_compact(settings)),
             "prayer" => {
-                let compact = setting_bool(settings, "PrayerCompactMode", false)
-                    || opentaskbar_core::settings::resolve_widget_density(settings, "prayer")
+                let compact =
+                    opentaskbar_core::settings::resolve_widget_density(settings, "prayer")
                         == WidgetDensityMode::Compact;
                 let hours =
                     setting_bool(settings, telemetry::PRAYER_COUNTDOWN_HOURS_SETTING, false);
