@@ -235,16 +235,20 @@ fn stats_columns_stay_readable_at_full_and_compact_density() {
         let wide = stats_column_layout(full, usize::from(count));
         assert_eq!(wide.pad_x, 10.0);
         assert_eq!(wide.gap, 10.0);
-        assert!(wide.column_width >= STATS_MIN_COLUMN_DIPS);
+        assert!(wide.text_width >= STATS_MIN_COLUMN_DIPS);
 
         // Widget density Compact scales the chip to 82% of its full width.
         let compact = full * 0.82;
         let narrow = stats_column_layout(compact, usize::from(count));
         assert!(
-            narrow.column_width >= STATS_MIN_COLUMN_DIPS - 0.01,
-            "{count} compact columns are {} DIP wide",
-            narrow.column_width
+            narrow.text_width >= STATS_MIN_COLUMN_DIPS - 0.01,
+            "{count} compact text columns are {} DIP wide",
+            narrow.text_width
         );
+        assert!(narrow.pad_x >= 6.0);
+        assert_eq!(narrow.pad_x, narrow.gap);
+        assert!(narrow.text_width >= narrow.column_width);
+        assert!(narrow.text_width <= narrow.column_width + (narrow.gap - 1.0) * 0.5);
         let total = narrow.pad_x * 2.0
             + narrow.column_width * f32::from(count)
             + narrow.gap * f32::from(count.saturating_sub(1));
@@ -255,15 +259,22 @@ fn stats_columns_stay_readable_at_full_and_compact_density() {
 #[test]
 fn stats_row_rects_never_overlap_or_escape_the_chip() {
     for height in [26.0_f32, 32.0, 36.0, 38.0, 44.0, 58.0, 76.0] {
-        let row = stats_row_layout(height, 1.0);
-        assert!(row.label_top >= 0.0);
-        assert!(row.label_size > 0.0);
-        assert!(row.value_size > 0.0);
-        assert!(row.label_bottom <= row.value_top);
-        assert!(row.label_bottom - row.label_top >= row.label_size * STATS_LINE_HEIGHT - 0.001);
-        assert!(row.value_top <= row.value_bottom);
-        assert!(row.value_bottom <= row.bar_y);
-        assert!(row.bar_y + row.bar_h <= height + 0.001);
+        for scale in [0.8, 1.0, 1.25, 1.5] {
+            let row = stats_row_layout(height, scale);
+            assert!(row.label_top >= 0.0);
+            assert!(row.label_size > 0.0);
+            assert!(row.value_size > row.label_size);
+            assert!(row.label_bottom < row.value_top);
+            assert!(row.label_bottom - row.label_top >= row.label_size * STATS_LINE_HEIGHT - 0.001);
+            assert!(row.value_bottom - row.value_top >= row.value_size * STATS_LINE_HEIGHT - 0.001);
+            assert!(row.value_bottom < row.bar_y);
+            let bottom_pad = height - row.bar_y - row.bar_h;
+            assert!(bottom_pad >= 2.0 - 0.001);
+            assert!(bottom_pad > row.label_top);
+            if height >= 36.0 {
+                assert!(bottom_pad >= 5.0 - 0.001);
+            }
+        }
     }
 }
 

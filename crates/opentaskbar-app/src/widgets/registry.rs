@@ -1332,10 +1332,12 @@ pub struct StatsColumnLayout {
     pub pad_x: f32,
     pub gap: f32,
     pub column_width: f32,
+    pub text_width: f32,
 }
 
 /// Fits `count` stat columns into `chip_width`. Full-width chips keep the reference
-/// 10 DIP inset/gap; compact density shrinks the gutters before it clips a column.
+/// 10 DIP inset/gap. Compact chips reserve balanced gutters around their bars,
+/// while text can use the space up to the divider when needed.
 #[must_use]
 pub fn stats_column_layout(chip_width: f32, column_count: usize) -> StatsColumnLayout {
     let count = column_count.clamp(1, 4) as f32;
@@ -1344,17 +1346,17 @@ pub fn stats_column_layout(chip_width: f32, column_count: usize) -> StatsColumnL
     } else {
         1.0
     };
-    let reference = (width - 20.0 - 10.0 * (count - 1.0)).max(0.0) / count;
-    let (pad_x, gap) = if reference >= STATS_MIN_COLUMN_DIPS {
-        (10.0, 10.0)
-    } else {
-        (4.0, 4.0)
-    };
-    let column_width = ((width - pad_x * 2.0 - gap * (count - 1.0)).max(count)) / count;
+    let gutter = ((width - STATS_MIN_COLUMN_DIPS * count) / (count + 1.0))
+        .clamp(6.0, 10.0)
+        .min(width / (2.0 * (count + 1.0)));
+    let column_width = (width - gutter * (count + 1.0)) / count;
+    let text_width =
+        column_width.max(STATS_MIN_COLUMN_DIPS.min(column_width + (gutter - 1.0).max(0.0) * 0.5));
     StatsColumnLayout {
-        pad_x,
-        gap,
+        pad_x: gutter,
+        gap: gutter,
         column_width,
+        text_width,
     }
 }
 
@@ -1371,10 +1373,11 @@ pub struct StatsRowLayout {
     pub value_bottom: f32,
     pub bar_y: f32,
     pub bar_h: f32,
+    pub divider_h: f32,
 }
 
-/// Lays out a Stats row from the bottom (bar) up so headings and values keep their
-/// full line height instead of being clipped by fixed height fractions.
+/// Fits and centers the three rows as a group, leaving extra room below the
+/// bars because text has its own internal leading and the card corners curve in.
 #[must_use]
 pub fn stats_row_layout(height_dips: f32, text_scale: f32) -> StatsRowLayout {
     let height = if height_dips.is_finite() {
@@ -1393,7 +1396,7 @@ pub fn stats_row_layout(height_dips: f32, text_scale: f32) -> StatsRowLayout {
         8.0
     } else if height < 33.0 {
         8.5
-    } else if compact {
+    } else if height < 40.0 {
         9.0
     } else {
         10.0
@@ -1407,37 +1410,38 @@ pub fn stats_row_layout(height_dips: f32, text_scale: f32) -> StatsRowLayout {
     } else {
         12.0
     };
-    let label_size = label_base * scale;
-    let preferred_value = value_base * scale;
-    let bar_h = if tiny {
+    let bar_h: f32 = if tiny {
         1.5
     } else if compact {
         2.0
     } else {
         2.5
     };
-    let bottom_pad = if tiny {
-        1.0
-    } else if compact {
-        1.5
-    } else {
+    let bar_h = bar_h.min(height * 0.1);
+    let bottom_pad: f32 = if tiny {
         2.0
-    };
-    let bar_y = (height - bottom_pad - bar_h).max(0.0);
-    let label_top = if tiny {
-        1.0
     } else if compact {
-        1.5
+        3.5
     } else {
-        2.5
+        5.0
     };
-    let label_bottom =
-        (label_top + label_size * STATS_LINE_HEIGHT).min((bar_y - 0.5).max(label_top));
-    let value_top = label_bottom + 0.5;
-    let value_bottom = (bar_y - 0.5).max(value_top);
-    let value_size = preferred_value
-        .min((value_bottom - value_top).max(0.0) / STATS_LINE_HEIGHT)
-        .max(0.0);
+    let bottom_pad = bottom_pad.min(height * 0.15);
+    let top_pad = (height * 0.05).min(2.0);
+    let label_gap = 0.5_f32.min(height * 0.03);
+    let bar_gap = 1.0_f32.min(height * 0.05);
+    let available_text_height = height - top_pad - bottom_pad - bar_h - label_gap - bar_gap;
+    let fitted_scale =
+        scale.min(available_text_height / ((label_base + value_base) * STATS_LINE_HEIGHT));
+    let label_size = label_base * fitted_scale;
+    let value_size = value_base * fitted_scale;
+    let label_height = label_size * STATS_LINE_HEIGHT;
+    let value_height = value_size * STATS_LINE_HEIGHT;
+    let extra_space = (available_text_height - label_height - value_height).max(0.0);
+    let label_top = top_pad + extra_space * 0.5;
+    let label_bottom = label_top + label_height;
+    let value_top = label_bottom + label_gap;
+    let value_bottom = value_top + value_height;
+    let bar_y = value_bottom + bar_gap;
     StatsRowLayout {
         label_size,
         value_size,
@@ -1447,6 +1451,7 @@ pub fn stats_row_layout(height_dips: f32, text_scale: f32) -> StatsRowLayout {
         value_bottom,
         bar_y,
         bar_h,
+        divider_h: (height - 12.0).clamp(14.0, 20.0).min(height),
     }
 }
 
