@@ -2037,6 +2037,36 @@ impl DockState {
                 )
                 .ok(),
         };
+        // Group stack sheet: a neutral rounded rect on the shared 256px icon
+        // canvas (so the existing per-slot transform math applies as-is),
+        // shaded away from the pill tone so the stack edge reads on both
+        // light and dark pills. Bound slot visuals rebind on rebuild.
+        let (pr, pg, pb) = (
+            f32::from(pill_rgb.0),
+            f32::from(pill_rgb.1),
+            f32::from(pill_rgb.2),
+        );
+        let pill_lum = pr * 0.299 + pg * 0.587 + pb * 0.114;
+        let shade = |c: f32| {
+            if pill_lum > 128.0 {
+                (c * 0.8) as u8
+            } else {
+                (c + (255.0 - c) * 0.35) as u8
+            }
+        };
+        let sheet_rgb = (shade(pr), shade(pg), shade(pb));
+        self.group_stack_sheet = self
+            .dcomp
+            .create_rounded_rect_surface(
+                icon_cache::ICON_PX,
+                icon_cache::ICON_PX,
+                52.0,
+                (sheet_rgb.0, sheet_rgb.1, sheet_rgb.2, 1.0),
+            )
+            .ok();
+        for sv in &mut self.slot_visuals {
+            sv.bound_secondary_source = String::new();
+        }
         self.active_tile = (self.settings.active_indicator_style == ActiveIndicatorStyle::Tile)
             .then(|| {
                 self.dcomp.create_rounded_rect_surface(

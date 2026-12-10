@@ -870,6 +870,10 @@ pub struct DockState {
     pub(crate) pill: PillNodes,
     pub pill_tray: Option<PillNodes>,
     pub(crate) icon_bubble: Option<IDCompositionSurface>,
+    /// Neutral rounded-rect "sheet" surface drawn behind a group slot's
+    /// front icon, so stacked groups read as one clean stack regardless
+    /// of each member icon's artwork.
+    pub(crate) group_stack_sheet: Option<IDCompositionSurface>,
     pub(crate) active_tile: Option<IDCompositionSurface>,
     /// Amber tile behind an icon whose app asks for attention (any indicator style).
     pub(crate) attention_tile: Option<IDCompositionSurface>,
@@ -1508,6 +1512,7 @@ impl DockState {
             pill,
             pill_tray: None,
             icon_bubble: None,
+            group_stack_sheet: None,
             active_tile: None,
             attention_tile: None,
             shell_bgs,

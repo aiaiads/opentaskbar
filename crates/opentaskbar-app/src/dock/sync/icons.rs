@@ -98,18 +98,8 @@ impl DockState {
                 Vec::new()
             };
             requested.push((key.into_owned(), candidates, slot.rep_hwnd));
-            if let Some(sec_src) = &slot.secondary_icon_source
-                && !sec_src.trim().is_empty()
-            {
-                let sec_candidates = if !slot.secondary_icon_candidates.is_empty() {
-                    slot.secondary_icon_candidates.clone()
-                } else if !is_frame_host_exe(sec_src) {
-                    vec![sec_src.clone()]
-                } else {
-                    Vec::new()
-                };
-                requested.push((sec_src.clone(), sec_candidates, slot.secondary_rep_hwnd));
-            }
+            // No secondary-icon load: group slots render a neutral stack
+            // sheet behind the front icon, never the second member's art.
         }
         for pin in self
             .settings

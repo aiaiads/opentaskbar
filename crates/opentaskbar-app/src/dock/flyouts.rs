@@ -556,10 +556,10 @@ impl DockState {
                     icon_base_bottom - lift * layout_frac + bounce_dy + press_dip_dips + sink
                         - height * 0.5
                 };
-                // Stacked group icons share one diagonal language on every edge:
-                // along the dock axis the rear icon sits ~20% of the main size
-                // toward the dock end and ~12% toward the screen interior,
-                // dimmed for depth; the front icon yields the opposite way.
+                // Group slots share one diagonal language on every edge: the
+                // neutral stack sheet behind the front icon sits ~11% of the
+                // main size toward the dock end and ~8% toward the screen
+                // interior; the front icon yields the opposite way.
                 // `bounce_direction` is the inward sign on the cross axis, so
                 // the same offsets hold for bottom, left and right docks.
                 let inward = bounce_direction(edge);
@@ -593,25 +593,16 @@ impl DockState {
                 let (ix, iy) = (pri_cx - pri_w * 0.5, pri_cy - pri_h * 0.5);
                 let icon_px = icon_cache::ICON_PX as f32;
 
-                if let Some(sec_src) = self.slots[idx].secondary_icon_source.clone() {
-                    let sec_loaded = self.icon_surfaces.get(&sec_src);
-                    let sec_has_real = sec_loaded.is_some();
-                    let sec_gen = sec_loaded.map_or(0, |e| e.generation);
-                    if self.slot_visuals[idx].bound_secondary_source != sec_src
-                        || self.slot_visuals[idx].bound_secondary_has_icon != sec_has_real
-                        || self.slot_visuals[idx].bound_secondary_surface_gen != sec_gen
-                    {
-                        let sec_label = self.slots[idx]
-                            .secondary_label
-                            .clone()
-                            .unwrap_or_else(|| self.slots[idx].label.clone());
-                        let (mut surf, backdrop) = match self.icon_surfaces.get(&sec_src) {
-                            Some(entry) => (Some(entry.surface.clone()), entry.backdrop.clone()),
-                            None => (None, None),
-                        };
-                        if surf.is_none() {
-                            surf = self.fallback_surface_for(&sec_label);
-                        }
+                if has_secondary {
+                    // The rear layer is a neutral stack sheet, not the second
+                    // member's artwork: a cropped, dimmed icon read as render
+                    // residue next to the front icon. The sheet (same size as
+                    // the front glyph, offset along + inward) reads as a
+                    // stacked-cards edge with every icon style. Binding reuses
+                    // `bound_secondary_source` as a one-shot sentinel; the
+                    // surface rebuild clears it so slots rebind.
+                    const SHEET_BOUND: &str = "\u{1}group-stack-sheet";
+                    if self.slot_visuals[idx].bound_secondary_source != SHEET_BOUND {
                         if let (Some(glyph), Some(backdrop_node)) = (
                             &self.slot_visuals[idx].secondary_glyph,
                             &self.slot_visuals[idx].secondary_backdrop,
@@ -619,24 +610,26 @@ impl DockState {
                             Self::bind_icon_group(
                                 glyph,
                                 backdrop_node,
-                                surf.as_ref(),
-                                backdrop.as_ref(),
+                                self.group_stack_sheet.as_ref(),
+                                None,
                             );
                         }
-                        self.slot_visuals[idx].bound_secondary_source = sec_src;
-                        self.slot_visuals[idx].bound_secondary_has_icon = sec_has_real;
-                        self.slot_visuals[idx].bound_secondary_surface_gen = sec_gen;
+                        self.slot_visuals[idx]
+                            .bound_secondary_source
+                            .clone_from(&SHEET_BOUND.to_owned());
+                        self.slot_visuals[idx].bound_secondary_has_icon = false;
+                        self.slot_visuals[idx].bound_secondary_surface_gen = 0;
                     }
                     if let Some(sec_node) = &self.slot_visuals[idx].secondary_icon {
-                        let sec_w = width * 0.86 * glyph_scale;
-                        let sec_h = height * 0.86 * glyph_scale;
+                        let sec_w = pri_w * glyph_scale;
+                        let sec_h = pri_h * glyph_scale;
                         let sec_cx = pri_cx
-                            + main_vec.0 * main_size * 0.20
-                            + inward_vec.0 * cross_size * 0.12;
+                            + main_vec.0 * main_size * 0.11
+                            + inward_vec.0 * cross_size * 0.08;
                         let sec_cy = pri_cy
-                            + main_vec.1 * main_size * 0.20
-                            + inward_vec.1 * cross_size * 0.12;
-                        sec_node.set_opacity(0.85 * desired_opacity);
+                            + main_vec.1 * main_size * 0.11
+                            + inward_vec.1 * cross_size * 0.08;
+                        sec_node.set_opacity(desired_opacity);
                         sec_node.set_rotated_transform(
                             sec_w * dpi / icon_px,
                             sec_h * dpi / icon_px,
