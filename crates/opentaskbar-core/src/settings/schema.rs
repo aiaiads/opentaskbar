@@ -268,13 +268,19 @@ pub fn migrate_pinned_tray_icons(map: &mut Map<String, Value>) {
     *items = result;
 }
 
+/// Per-surface opacity keys whose typed fields (`menu_opacity` etc.) are the single
+/// authority. These spellings are retired *as `extra` keys only*: the typed fields
+/// serialize under the exact same PascalCase names, so raw-JSON normalization must
+/// keep the typed spelling while canonicalization drops any `extra` copy.
+pub const SURFACE_OPACITY_KEYS: [&str; 3] = ["MenuOpacity", "WidgetOpacity", "SettingsOpacity"];
+
 /// Settings keys retired with their features: formerly typed fields that no runtime
 /// code reads (`ShowMedia`, `SurfaceOpacity`, ...) and `extra` keys whose consumers
 /// were removed. They are dropped during legacy-JSON normalization and widget-key
 /// canonicalization, so old files keep loading (unknown keys are tolerated by serde)
 /// without carrying the dead keys forward on the next save. `AiUsageProviders` is in
 /// the list too, but only after the AiUsage migration has read its bits.
-pub const RETIRED_SETTINGS_KEYS: [&str; 21] = [
+pub const RETIRED_SETTINGS_KEYS: [&str; 24] = [
     "ShowMedia",
     "ShowFocus",
     "ShowAudio",
@@ -296,7 +302,40 @@ pub const RETIRED_SETTINGS_KEYS: [&str; 21] = [
     "ScreenshotHotkey",
     "ClipboardHotkey",
     "enable_live_tray_host",
+    "MenuOpacity",
+    "WidgetOpacity",
+    "SettingsOpacity",
 ];
+
+/// True when `candidate` is a non-canonical spelling of a surface-opacity key
+/// (case variant or snake_case), which serde routes to `extra` instead of the
+/// typed field.
+pub fn is_surface_opacity_variant(candidate: &str, canonical: &str) -> bool {
+    fn normalized(key: &str) -> String {
+        key.chars()
+            .filter(|c| *c != '_')
+            .flat_map(char::to_lowercase)
+            .collect()
+    }
+    normalized(candidate) == normalized(canonical)
+}
+
+/// First finite numeric value stored under `key` (or a non-canonical spelling of
+/// it) in an `extra` map.
+pub fn extra_opacity_value(extra: &Map<String, Value>, key: &str) -> Option<f64> {
+    extra
+        .get(key)
+        .and_then(Value::as_f64)
+        .filter(|value| value.is_finite())
+        .or_else(|| {
+            extra
+                .keys()
+                .find(|candidate| is_surface_opacity_variant(candidate, key))
+                .and_then(|candidate| extra.get(candidate))
+                .and_then(Value::as_f64)
+                .filter(|value| value.is_finite())
+        })
+}
 
 /// Applies `DockSettingsStore` legacy rewrites to raw JSON before deserialization.
 /// Unknown future keys are left untouched.
@@ -342,6 +381,30 @@ pub fn normalize_legacy_json(raw: &str) -> String {
         }
     }
 
+    // Legacy per-surface opacity could also arrive under non-canonical spellings
+    // (snake_case / case variants), which serde routes to `extra` instead of the
+    // typed fields. Copy a finite value onto the canonical typed key when that
+    // key is absent, then drop every variant spelling.
+    for key in SURFACE_OPACITY_KEYS {
+        let variants: Vec<String> = root
+            .keys()
+            .filter(|candidate| *candidate != key && is_surface_opacity_variant(candidate, key))
+            .cloned()
+            .collect();
+        if !root.contains_key(key)
+            && let Some(opacity) = variants
+                .iter()
+                .find_map(|variant| root.get(variant))
+                .and_then(Value::as_f64)
+                .filter(|value| value.is_finite())
+        {
+            root.insert(key.to_owned(), Value::from(opacity));
+        }
+        for variant in variants {
+            root.remove(&variant);
+        }
+    }
+
     // DockIconPaddingX/Y briefly replaced the single horizontal-only padding.
     if let Some(padding) = root
         .get("DockIconPaddingX")
@@ -354,8 +417,12 @@ pub fn normalize_legacy_json(raw: &str) -> String {
     root.remove("DockIconPaddingY");
 
     // Drop retired fields/keys (after the migrations above have read what they need).
+    // The surface-opacity spellings are retired as `extra` keys only; in raw JSON
+    // they are the typed fields themselves and must survive normalization.
     for key in RETIRED_SETTINGS_KEYS {
-        root.remove(key);
+        if !SURFACE_OPACITY_KEYS.contains(&key) {
+            root.remove(key);
+        }
     }
 
     migrate_pinned_tray_icons(&mut root);
@@ -510,6 +577,13 @@ impl DockSettings {
         for key in RETIRED_SETTINGS_KEYS {
             self.extra.remove(key);
         }
+        // Non-canonical surface-opacity spellings are `extra`-only too; the typed
+        // fields (which share the canonical spelling) are the sole authority.
+        self.extra.retain(|key, _| {
+            !SURFACE_OPACITY_KEYS
+                .iter()
+                .any(|canonical| is_surface_opacity_variant(key, canonical))
+        });
     }
 
     /// Re-applies the legacy migrations to already-deserialized settings (no raw JSON needed).
@@ -614,6 +688,25 @@ impl DockSettings {
                     &all_ids,
                 );
             }
+        }
+
+        // Legacy `extra` surface-opacity spellings feed the typed fields only
+        // when the typed value itself is unusable; canonicalization below then
+        // drops the `extra` copies so the typed fields stay the sole authority.
+        if !self.menu_opacity.is_finite()
+            && let Some(value) = extra_opacity_value(&self.extra, "MenuOpacity")
+        {
+            self.menu_opacity = value;
+        }
+        if !self.widget_opacity.is_finite()
+            && let Some(value) = extra_opacity_value(&self.extra, "WidgetOpacity")
+        {
+            self.widget_opacity = value;
+        }
+        if !self.settings_opacity.is_finite()
+            && let Some(value) = extra_opacity_value(&self.extra, "SettingsOpacity")
+        {
+            self.settings_opacity = value;
         }
 
         // reference treats an absent InstalledWidgets list as "exactly the enabled widgets" and merges
@@ -728,6 +821,9 @@ pub fn try_load_from(path: &Path) -> io::Result<DockSettings> {
     settings.normalize_markets_fields();
     settings.normalize_uptime_urls();
     settings.dock_opacity = settings.dock_opacity.clamp(0.0, 1.0);
+    settings.menu_opacity = settings.menu_opacity.clamp(0.0, 1.0);
+    settings.widget_opacity = settings.widget_opacity.clamp(0.0, 1.0);
+    settings.settings_opacity = settings.settings_opacity.clamp(0.0, 1.0);
     settings.dock_scale = settings
         .dock_scale
         .clamp(dock_metrics::MIN_DOCK_SCALE, dock_metrics::MAX_DOCK_SCALE);

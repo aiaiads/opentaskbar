@@ -394,6 +394,63 @@ fn legacy_struct_migration_is_idempotent() {
     assert_eq!(s, once);
 }
 
+#[test]
+fn out_of_range_surface_opacities_are_clamped_on_load_not_rejected() {
+    let dir = temp_dir("cfg-opacity-clamp");
+    let path = dir.join("settings.json");
+    fs::write(
+        &path,
+        r#"{"Language":"de-DE","DockOpacity":0.5,"MenuOpacity":2.0,"WidgetOpacity":-0.5,"SettingsOpacity":1.5}"#,
+    )
+    .unwrap();
+
+    let loaded = try_load_from(&path).unwrap();
+    assert_eq!(loaded.menu_opacity, 1.0);
+    assert_eq!(loaded.widget_opacity, 0.0);
+    assert_eq!(loaded.settings_opacity, 1.0);
+    // The rest of the file survives: one out-of-range value must not brick it.
+    assert_eq!(loaded.language, "de-DE");
+    assert!(loaded.validate().is_empty(), "{:?}", loaded.validate());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn legacy_opacity_spellings_migrate_to_typed_fields() {
+    let raw = r#"{"menu_opacity":0.55,"WIDGETOPACITY":0.65,"SettingsOpacity":0.8}"#;
+    let normalized = normalize_legacy_json(raw);
+    let s: DockSettings = serde_json::from_str(&normalized).unwrap();
+    assert_eq!(s.menu_opacity, 0.55);
+    assert_eq!(s.widget_opacity, 0.65);
+    assert_eq!(s.settings_opacity, 0.8);
+    assert!(!s.extra.contains_key("menu_opacity"));
+    assert!(!s.extra.contains_key("WIDGETOPACITY"));
+
+    // The canonical typed key wins over a variant spelling.
+    let raw = r#"{"MenuOpacity":0.8,"menu_opacity":0.55}"#;
+    let normalized = normalize_legacy_json(raw);
+    let s: DockSettings = serde_json::from_str(&normalized).unwrap();
+    assert_eq!(s.menu_opacity, 0.8);
+    assert!(!s.extra.contains_key("menu_opacity"));
+
+    // An already-deserialized `extra` copy only feeds a non-finite typed field,
+    // and is dropped so the typed field stays the sole authority.
+    let mut s = DockSettings {
+        menu_opacity: f64::NAN,
+        ..DockSettings::default()
+    };
+    s.extra.insert("MenuOpacity".to_owned(), json!(0.4));
+    s.migrate_legacy();
+    assert_eq!(s.menu_opacity, 0.4);
+    assert!(!s.extra.contains_key("MenuOpacity"));
+
+    // A finite typed value is never overridden by an `extra` copy.
+    let mut s = DockSettings::default();
+    s.extra.insert("MenuOpacity".to_owned(), json!(0.4));
+    s.migrate_legacy();
+    assert_eq!(s.menu_opacity, 0.9);
+    assert!(!s.extra.contains_key("MenuOpacity"));
+}
+
 // ---- WIP behaviors preserved from the pre-integration port ----
 
 #[test]
@@ -1323,6 +1380,11 @@ fn legacy_file_with_retired_typed_and_extra_keys_still_loads() {
     save_to(&path, &loaded).unwrap();
     let raw = fs::read_to_string(&path).unwrap();
     for key in RETIRED_SETTINGS_KEYS {
+        // The surface-opacity spellings are retired as `extra` keys only; the
+        // typed fields legitimately write the same spelling back.
+        if SURFACE_OPACITY_KEYS.contains(&key) {
+            continue;
+        }
         assert!(
             !raw.contains(&format!("\"{key}\"")),
             "retired key {key} written back: {raw}"

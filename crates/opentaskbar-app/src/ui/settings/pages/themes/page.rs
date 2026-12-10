@@ -656,98 +656,141 @@ impl SettingsView {
             self.mark_target(
                 "DockOpacity",
                 t,
-                div().child(self.surface_opacity_row(
+                div().child(disabled_hint(
+                    SharedString::from("hint-opacity-0"),
                     t,
-                    cx,
-                    "SurfaceOpacityLabel:Dock",
-                    "surf-op-dock",
-                    SurfaceKind::Dock,
-                    format!(
-                        "{} · {}",
-                        loc::t("SurfaceDock"),
-                        loc::t("SurfaceOpacityLabel")
+                    self.settings.dock_background != SurfaceBackground::Glass,
+                    loc::t("DisabledReasonOpacityGlassOnly"),
+                    self.surface_opacity_row(
+                        t,
+                        cx,
+                        "SurfaceOpacityLabel:Dock",
+                        "surf-op-dock",
+                        SurfaceKind::Dock,
+                        format!(
+                            "{} · {}",
+                            loc::t("SurfaceDock"),
+                            loc::t("SurfaceOpacityLabel")
+                        ),
+                        self.settings.dock_background,
+                        self.settings.dock_opacity,
                     ),
-                    self.settings.dock_background,
-                    self.settings.dock_opacity,
+                    self.disabled_hint_state(),
+                    cx,
                 )),
             )
             .into_any_element(),
             self.mark_target(
                 "SurfaceOpacityLabel:Surfaces",
                 t,
-                div().child(self.surface_opacity_row(
+                div().child(disabled_hint(
+                    SharedString::from("hint-opacity-1"),
                     t,
-                    cx,
-                    "SurfaceOpacityLabel:Menu",
-                    "surf-op-menu",
-                    SurfaceKind::Menu,
-                    format!(
-                        "{} · {}",
-                        loc::t("SurfaceMenu"),
-                        loc::t("SurfaceOpacityLabel")
+                    self.settings.menu_background != SurfaceBackground::Glass,
+                    loc::t("DisabledReasonOpacityGlassOnly"),
+                    self.surface_opacity_row(
+                        t,
+                        cx,
+                        "SurfaceOpacityLabel:Menu",
+                        "surf-op-menu",
+                        SurfaceKind::Menu,
+                        format!(
+                            "{} · {}",
+                            loc::t("SurfaceMenu"),
+                            loc::t("SurfaceOpacityLabel")
+                        ),
+                        self.settings.menu_background,
+                        self.settings.menu_opacity,
                     ),
-                    self.settings.menu_background,
-                    self.settings.menu_opacity,
+                    self.disabled_hint_state(),
+                    cx,
                 )),
             )
             .into_any_element(),
-            self.surface_opacity_row(
+            disabled_hint(
+                SharedString::from("hint-opacity-2"),
                 t,
-                cx,
-                "SurfaceOpacityLabel:Widget",
-                "surf-op-widget",
-                SurfaceKind::Widget,
-                format!(
-                    "{} · {}",
-                    loc::t("SurfaceWidget"),
-                    loc::t("SurfaceOpacityLabel")
-                ),
-                self.settings.widget_background,
-                self.settings.widget_opacity,
-            ),
-            self.surface_opacity_row(
-                t,
-                cx,
-                "SurfaceOpacityLabel:Settings",
-                "surf-op-settings",
-                SurfaceKind::Settings,
-                format!(
-                    "{} · {}",
-                    loc::t("SurfaceSettings"),
-                    loc::t("SurfaceOpacityLabel")
-                ),
-                self.settings.settings_background,
-                self.settings.settings_opacity,
-            ),
-            self.target_row_desc(
-                "DynamicIslandOpacity",
-                t,
-                Some("\u{E8A1}"),
-                format!(
-                    "{} · {}",
-                    loc::t("DynamicIslandTitle"),
-                    loc::t("SurfaceOpacityLabel")
-                ),
-                loc::t("DynamicIslandOpacityDescription"),
-                self.setting_slider(
-                    "di-opacity",
+                self.settings.widget_background != SurfaceBackground::Glass,
+                loc::t("DisabledReasonOpacityGlassOnly"),
+                self.surface_opacity_row(
                     t,
-                    ((self.settings.dynamic_island_opacity as f32) - 0.1) / 0.9,
-                    19,
-                    {
-                        let pct = (self.settings.dynamic_island_opacity * 100.0).round() as i32;
-                        loc::t_fmt("OpacityPercent", &[&pct.to_string()])
-                    },
-                    |this, i, _, cx| {
-                        let next = (0.10 + (i as f64) * 0.05).clamp(0.10, 1.0);
-                        if (this.settings.dynamic_island_opacity - next).abs() > 0.001 {
-                            this.settings.dynamic_island_opacity = next;
-                            this.live_save(cx);
-                        }
-                    },
                     cx,
+                    "SurfaceOpacityLabel:Widget",
+                    "surf-op-widget",
+                    SurfaceKind::Widget,
+                    format!(
+                        "{} · {}",
+                        loc::t("SurfaceWidget"),
+                        loc::t("SurfaceOpacityLabel")
+                    ),
+                    self.settings.widget_background,
+                    self.settings.widget_opacity,
                 ),
-            ),
+                self.disabled_hint_state(),
+                cx,
+            )
+            .into_any_element(),
+            disabled_hint(
+                SharedString::from("hint-opacity-3"),
+                t,
+                self.settings.settings_background != SurfaceBackground::Glass,
+                loc::t("DisabledReasonOpacityGlassOnly"),
+                self.surface_opacity_row(
+                    t,
+                    cx,
+                    "SurfaceOpacityLabel:Settings",
+                    "surf-op-settings",
+                    SurfaceKind::Settings,
+                    format!(
+                        "{} · {}",
+                        loc::t("SurfaceSettings"),
+                        loc::t("SurfaceOpacityLabel")
+                    ),
+                    self.settings.settings_background,
+                    self.settings.settings_opacity,
+                ),
+                self.disabled_hint_state(),
+                cx,
+            )
+            .into_any_element(),
+            disabled_hint(
+                SharedString::from("hint-opacity-4"),
+                t,
+                self.settings.dynamic_island_background != SurfaceBackground::Glass,
+                loc::t("DisabledReasonOpacityGlassOnly"),
+                self.target_row_desc(
+                    "DynamicIslandOpacity",
+                    t,
+                    Some("\u{E8A1}"),
+                    format!(
+                        "{} · {}",
+                        loc::t("DynamicIslandTitle"),
+                        loc::t("SurfaceOpacityLabel")
+                    ),
+                    loc::t("DynamicIslandOpacityDescription"),
+                    self.setting_slider(
+                        "di-opacity",
+                        t,
+                        ((self.settings.dynamic_island_opacity as f32) - 0.1) / 0.9,
+                        19,
+                        {
+                            let pct = (self.settings.dynamic_island_opacity * 100.0).round() as i32;
+                            loc::t_fmt("OpacityPercent", &[&pct.to_string()])
+                        },
+                        |this, i, _, cx| {
+                            let next = (0.10 + (i as f64) * 0.05).clamp(0.10, 1.0);
+                            if (this.settings.dynamic_island_opacity - next).abs() > 0.001 {
+                                this.settings.dynamic_island_opacity = next;
+                                this.live_save(cx);
+                            }
+                        },
+                        cx,
+                    ),
+                ),
+                self.disabled_hint_state(),
+                cx,
+            )
+            .into_any_element(),
             self.target_row_desc(
                 "DynamicIslandUseTheme",
                 t,

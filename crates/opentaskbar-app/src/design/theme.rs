@@ -591,10 +591,6 @@ fn add_editor_remainder_defaults(map: &mut TokenMap, dark: bool) {
                 .or_insert(TokenValue::Solid(color));
         }
     };
-    let number = |map: &mut TokenMap, key: &str, value: f64| {
-        map.entry(key.to_owned())
-            .or_insert(TokenValue::Double(value));
-    };
     let color = |d: &'static str, l: &'static str| -> &'static str { if dark { d } else { l } };
 
     solid(map, "IndicatorBrush", color("#90E2E8F0", "#601E293B"));
@@ -621,10 +617,6 @@ fn add_editor_remainder_defaults(map: &mut TokenMap, dark: bool) {
             bottom_right: 0,
             bottom_left: 0,
         }));
-    number(map, "MenuOpacity", 0.9);
-    number(map, "WidgetOpacity", 0.9);
-    number(map, "SettingsOpacity", 0.95);
-
     let gradient = |map: &mut TokenMap, key: &str, top: &str, bottom: &str| {
         map.entry(key.to_owned()).or_insert_with(|| {
             TokenValue::Gradient(Gradient::vertical(
@@ -1148,12 +1140,20 @@ fn style_from_settings(
             _ => typed,
         }
     };
+    // Typed fields are the single authority. An `extra` copy is only read when
+    // the typed value is unusable (non-finite), which the load path migrates
+    // away; the per-surface fallback (legacy global) comes last.
     let number = |name: &str, typed: f64, fallback: f64| -> f64 {
-        settings
-            .extra
-            .get(name)
-            .and_then(|v| v.as_f64())
-            .unwrap_or(if typed.is_finite() { typed } else { fallback })
+        if typed.is_finite() {
+            typed
+        } else {
+            settings
+                .extra
+                .get(name)
+                .and_then(|v| v.as_f64())
+                .filter(|value| value.is_finite())
+                .unwrap_or(fallback)
+        }
     };
     // Legacy global opacity stays as the fallback for surfaces without their own
     // value; explicit per-surface overrides (set_opacity) win over everything.

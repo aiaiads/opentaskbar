@@ -1932,6 +1932,7 @@
     "DisabledReasonDockHidden": "上でこのディスプレイのドックを有効にすると変更できます。",
     "DisabledReasonSplitIslands": "上で「分割アイランド」ドックスタイルを選択すると変更できます。",
     "DisabledReasonIconContainerNone": "上でアイコンコンテナのスタイルを選択すると変更できます。",
+    "DisabledReasonOpacityGlassOnly": "この透明度を変更するには、上でガラスサーフェスを選択してください。",
     "OpenRecycleBin": "ごみ箱を開く",
     "AddStack": "フォルダー スタックを追加…",
     "RemoveStack": "スタックをドックから削除",

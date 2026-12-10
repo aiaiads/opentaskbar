@@ -104,6 +104,7 @@ impl SettingsView {
             ("hint-drawer-", 4),
             ("hint-animations-mag-", 4),
             ("hint-animations-card-", 8),
+            ("hint-opacity-", 5),
         ] {
             hint_ids.extend((0..count).map(|index| format!("{prefix}{index}")));
         }
@@ -1389,7 +1390,7 @@ impl SettingsView {
         if !self.flyout_preview {
             return;
         }
-        use crate::ui::flyout::{FlyoutBlock, FlyoutSpec, show_flyout};
+        use crate::ui::flyout::{FlyoutBlock, FlyoutSpec};
         let is_dark = self.resolve_is_dark();
         let (anchor_x, anchor_y) =
             window_chrome::window_flyout_anchor(owner_hwnd).unwrap_or((0, 0));
@@ -1425,8 +1426,11 @@ impl SettingsView {
             ],
         };
         // Own modal message loop: run it off the GPUI thread to avoid nesting loops.
+        let border = crate::ui::flyout::settings_border_style(is_dark, &self.settings);
         std::thread::spawn(move || {
-            let _ = show_flyout(owner_hwnd, is_dark, anchor_x, anchor_y, spec);
+            let _ = crate::ui::flyout::show_settings_flyout(
+                owner_hwnd, is_dark, anchor_x, anchor_y, spec, border,
+            );
         });
     }
 
@@ -1436,8 +1440,11 @@ impl SettingsView {
             window_chrome::window_flyout_anchor(owner_hwnd).unwrap_or((0, 0));
         self.widget_runtime.tick_timers(&self.settings);
         let spec = self.widget_runtime.live_spec(id, &self.settings, is_dark);
+        let border = crate::ui::flyout::settings_border_style(is_dark, &self.settings);
         std::thread::spawn(move || {
-            let _ = crate::ui::flyout::show_flyout(owner_hwnd, is_dark, anchor_x, anchor_y, spec);
+            let _ = crate::ui::flyout::show_settings_flyout(
+                owner_hwnd, is_dark, anchor_x, anchor_y, spec, border,
+            );
         });
     }
 

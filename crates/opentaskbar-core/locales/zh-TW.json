@@ -1932,6 +1932,7 @@
     "DisabledReasonDockHidden": "請在上方為此顯示器啟用 Dock 以更改此設定。",
     "DisabledReasonSplitIslands": "請在上方選擇「分離島」Dock 樣式以更改此設定。",
     "DisabledReasonIconContainerNone": "請在上方選擇圖示容器樣式以更改此設定。",
+    "DisabledReasonOpacityGlassOnly": "請在上方選擇玻璃表面以更改此不透明度。",
     "OpenRecycleBin": "開啟資源回收筒",
     "AddStack": "新增資料夾堆疊",
     "RemoveStack": "移除堆疊",

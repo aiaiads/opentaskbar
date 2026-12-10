@@ -867,19 +867,6 @@ pub static EDITOR_TOKENS: &[EditorToken] = &[
         key: "WidgetSelectedStroke",
         kind: TokenKind::Brush,
     },
-    // Per-surface opacity keys persisted by the settings UI.
-    EditorToken {
-        key: "MenuOpacity",
-        kind: TokenKind::Double,
-    },
-    EditorToken {
-        key: "WidgetOpacity",
-        kind: TokenKind::Double,
-    },
-    EditorToken {
-        key: "SettingsOpacity",
-        kind: TokenKind::Double,
-    },
 ];
 
 /// Exact (case-insensitive) type lookup for an editable theme token.

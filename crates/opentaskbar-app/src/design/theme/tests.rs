@@ -101,7 +101,7 @@ fn editor_token_overrides_reach_the_real_palette_and_clear() {
 }
 
 #[test]
-fn saved_json_tokens_parse_to_solids_doubles_and_gradients() {
+fn saved_json_tokens_parse_to_solids_and_gradients_and_ignore_opacity_tokens() {
     use serde_json::{Map, json};
     let mut map = Map::new();
     map.insert("AccentBrush".to_owned(), json!("#102030"));
@@ -115,7 +115,9 @@ fn saved_json_tokens_parse_to_solids_doubles_and_gradients() {
         tokens.get("AccentBrush"),
         Some(&TokenValue::Solid(Rgba::from_rgb(0x10, 0x20, 0x30)))
     );
-    assert_eq!(tokens.get("MenuOpacity"), Some(&TokenValue::Double(0.75)));
+    // Per-surface opacity is owned by the typed settings fields, not the token
+    // registry: a saved token override under that name must be ignored.
+    assert_eq!(tokens.get("MenuOpacity"), None);
     let Some(TokenValue::Gradient(g)) = tokens.get("DockMaterial") else {
         panic!("expected gradient")
     };
@@ -329,6 +331,52 @@ fn style_from_settings_reads_typed_border_colors_and_alpha_hex() {
     assert_eq!(
         style_from_settings(&settings, SurfaceKind::Settings, &overrides).border_color,
         Some(Rgba::new(0x44, 0x55, 0x66, 0xCC))
+    );
+}
+
+#[test]
+fn typed_surface_opacity_wins_over_extra_copy() {
+    let overrides = BTreeMap::new();
+    // A finite typed value is the authority; an `extra` copy must not shadow it.
+    let mut settings = DockSettings {
+        menu_opacity: 0.6,
+        widget_opacity: 0.55,
+        settings_opacity: 0.7,
+        ..DockSettings::default()
+    };
+    settings
+        .extra
+        .insert("MenuOpacity".into(), serde_json::json!(0.2));
+    settings
+        .extra
+        .insert("WidgetOpacity".into(), serde_json::json!(0.25));
+    settings
+        .extra
+        .insert("SettingsOpacity".into(), serde_json::json!(0.3));
+    assert_eq!(
+        style_from_settings(&settings, SurfaceKind::Menu, &overrides).opacity,
+        0.6
+    );
+    assert_eq!(
+        style_from_settings(&settings, SurfaceKind::Widget, &overrides).opacity,
+        0.55
+    );
+    assert_eq!(
+        style_from_settings(&settings, SurfaceKind::Settings, &overrides).opacity,
+        0.7
+    );
+
+    // Only a non-finite typed value falls through to the `extra` copy.
+    let mut settings = DockSettings {
+        menu_opacity: f64::NAN,
+        ..DockSettings::default()
+    };
+    settings
+        .extra
+        .insert("MenuOpacity".into(), serde_json::json!(0.2));
+    assert_eq!(
+        style_from_settings(&settings, SurfaceKind::Menu, &overrides).opacity,
+        0.2
     );
 }
 

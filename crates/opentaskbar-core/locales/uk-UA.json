@@ -1932,6 +1932,7 @@
     "DisabledReasonDockHidden": "Увімкніть док для цього дисплея вище, щоб змінити це.",
     "DisabledReasonSplitIslands": "Виберіть вище стиль дока «Розділені острови», щоб змінити це.",
     "DisabledReasonIconContainerNone": "Виберіть вище стиль контейнера значків, щоб змінити це.",
+    "DisabledReasonOpacityGlassOnly": "Виберіть вище скляну поверхню, щоб змінити цю непрозорість.",
     "OpenRecycleBin": "Відкрити Кошик",
     "AddStack": "Додати папку до док-панелі",
     "RemoveStack": "Видалити папку",

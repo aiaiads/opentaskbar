@@ -1932,6 +1932,7 @@
     "DisabledReasonDockHidden": "Schakel hierboven het dock voor dit scherm in om dit te wijzigen.",
     "DisabledReasonSplitIslands": "Kies hierboven de dockstijl Gesplitste eilanden om dit te wijzigen.",
     "DisabledReasonIconContainerNone": "Kies hierboven een pictogramcontainerstijl om dit te wijzigen.",
+    "DisabledReasonOpacityGlassOnly": "Kies hierboven het glazen oppervlak om deze dekking te wijzigen.",
     "OpenRecycleBin": "Prullenbak openen",
     "AddStack": "Map toevoegen aan dock",
     "RemoveStack": "Map verwijderen",

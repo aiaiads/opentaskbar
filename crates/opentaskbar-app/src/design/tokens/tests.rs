@@ -49,7 +49,7 @@ fn opacity_helpers_share_one_non_finite_rule() {
 
 #[test]
 fn editor_token_registry_covers_the_reference_editor_and_pack_keys() {
-    assert_eq!(editor_token_count(), 51);
+    assert_eq!(editor_token_count(), 48);
     assert_eq!(
         editor_token_kind("DockBackgroundMode"),
         Some(TokenKind::Mode)
@@ -60,8 +60,17 @@ fn editor_token_registry_covers_the_reference_editor_and_pack_keys() {
     );
     assert_eq!(editor_token_kind("WidgetAccent"), Some(TokenKind::Brush));
     assert_eq!(editor_token_kind("NoSuchToken"), None);
-    // Keys without a live consumer were removed from the registry.
-    for removed in ["InterfaceFont", "SettingsPageInset", "TextSizeBody"] {
+    // Keys without a live consumer were removed from the registry. The
+    // per-surface opacity keys are owned by the typed settings fields, so a
+    // token override must never shadow them.
+    for removed in [
+        "InterfaceFont",
+        "SettingsPageInset",
+        "TextSizeBody",
+        "MenuOpacity",
+        "WidgetOpacity",
+        "SettingsOpacity",
+    ] {
         assert_eq!(
             editor_token_kind(removed),
             None,

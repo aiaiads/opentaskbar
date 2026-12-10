@@ -1932,6 +1932,7 @@
     "DisabledReasonDockHidden": "Attiva il dock per questo schermo sopra per modificare questa impostazione.",
     "DisabledReasonSplitIslands": "Scegli lo stile dock Isole separate sopra per modificare questa impostazione.",
     "DisabledReasonIconContainerNone": "Scegli sopra uno stile contenitore icone per modificare questa impostazione.",
+    "DisabledReasonOpacityGlassOnly": "Scegli sopra la superficie in vetro per modificare questa opacità.",
     "OpenRecycleBin": "Apri Cestino",
     "AddStack": "Aggiungi raccolta",
     "RemoveStack": "Rimuovi raccolta",
