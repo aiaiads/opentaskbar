@@ -167,6 +167,18 @@ fn enumerate_monitors_seam_orders_primary_first_without_a_display() {
 }
 
 #[test]
+fn stable_monitor_ids_can_be_queried_across_apartment_lifetimes() {
+    // Use a fresh thread so each call can initialize and uninitialize its own STA.
+    // A headless session or unavailable display API may legitimately return no IDs.
+    std::thread::spawn(|| {
+        let _ = super::stable_monitor_ids();
+        let _ = super::stable_monitor_ids();
+    })
+    .join()
+    .unwrap();
+}
+
+#[test]
 fn dock_menu_places_extra_entries_in_quick_access_and_keeps_exit_last() {
     let settings = DockSettings::default();
     let extra_one_id = 9001;
