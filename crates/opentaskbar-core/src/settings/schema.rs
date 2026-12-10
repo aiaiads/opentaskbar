@@ -280,7 +280,7 @@ pub const SURFACE_OPACITY_KEYS: [&str; 3] = ["MenuOpacity", "WidgetOpacity", "Se
 /// canonicalization, so old files keep loading (unknown keys are tolerated by serde)
 /// without carrying the dead keys forward on the next save. `AiUsageProviders` is in
 /// the list too, but only after the AiUsage migration has read its bits.
-pub const RETIRED_SETTINGS_KEYS: [&str; 24] = [
+pub const RETIRED_SETTINGS_KEYS: [&str; 26] = [
     "ShowMedia",
     "ShowFocus",
     "ShowAudio",
@@ -305,6 +305,9 @@ pub const RETIRED_SETTINGS_KEYS: [&str; 24] = [
     "MenuOpacity",
     "WidgetOpacity",
     "SettingsOpacity",
+    // `full_width` bool/alias retired in favour of `DockWidthMode::Fill` (migrated on load).
+    "FullWidth",
+    "Layout",
 ];
 
 /// True when `candidate` is a non-canonical spelling of a surface-opacity key
@@ -346,6 +349,21 @@ pub fn normalize_legacy_json(raw: &str) -> String {
 
     // Files saved by this port carry both the Rust key and the reference alias for the same value.
     dedupe_written_aliases(&mut root);
+
+    // Retired `full_width` bool: `FullWidth:true` or the reference `Layout:"FullWidth"`
+    // spelling (dedupe above already let the reference spelling win) now means
+    // `DockWidthMode::Fill`, the single authority for full-width behaviour. An
+    // explicit non-Fill `DockWidthMode` written alongside a legacy `false` is left
+    // untouched; a legacy `true` was only reachable in Auto mode, so it wins here.
+    let legacy_full_width = matches!(root.get("FullWidth"), Some(Value::Bool(true)))
+        || matches!(root.get("Layout"), Some(Value::Bool(true)))
+        || root
+            .get("Layout")
+            .and_then(Value::as_str)
+            .is_some_and(|value| value.eq_ignore_ascii_case("FullWidth"));
+    if legacy_full_width {
+        root.insert("DockWidthMode".to_owned(), Value::String("Fill".to_owned()));
+    }
 
     // v0.2.x bottom gap: DockBottomGap -> DockBottomGapPixels.
     if !root.contains_key("DockBottomGapPixels")
@@ -709,6 +727,20 @@ impl DockSettings {
             self.settings_opacity = value;
         }
 
+        // Retired `full_width` (bool `FullWidth` or reference `Layout` spelling) was
+        // deserialized into `extra` once the typed field was removed; a legacy `true`
+        // now means `DockWidthMode::Fill`. Canonicalization below drops both keys.
+        let legacy_full_width = matches!(self.extra.get("FullWidth"), Some(Value::Bool(true)))
+            || matches!(self.extra.get("Layout"), Some(Value::Bool(true)))
+            || self
+                .extra
+                .get("Layout")
+                .and_then(Value::as_str)
+                .is_some_and(|value| value.eq_ignore_ascii_case("FullWidth"));
+        if legacy_full_width {
+            self.dock_width_mode = DockWidthMode::Fill;
+        }
+
         // reference treats an absent InstalledWidgets list as "exactly the enabled widgets" and merges
         // enabled IDs into it when applying a profile. Older port builds wrote only the enabled
         // list (and snake_case IDs), leaving files that `Validate()` rejected wholesale. Repair
@@ -942,11 +974,6 @@ pub fn load_from(path: &Path) -> DockSettings {
 /// produced by the port loses nothing when the reference build reads it. Profiles use `Widgets` as their
 /// only alias in `DockProfile`.
 pub fn write_settings_aliases(root: &mut Map<String, Value>, settings: &DockSettings) {
-    let layout = if settings.full_width {
-        "FullWidth"
-    } else {
-        "Floating"
-    };
     for (key, val) in [
         ("EnabledWidgets", json!(settings.enabled_widgets)),
         ("Widgets", json!(settings.enabled_widgets)),
@@ -957,8 +984,6 @@ pub fn write_settings_aliases(root: &mut Map<String, Value>, settings: &DockSett
             json!(settings.show_system_stats_widget),
         ),
         ("ShowSystemStats", json!(settings.show_system_stats_widget)),
-        ("FullWidth", json!(settings.full_width)),
-        ("Layout", json!(layout)),
         ("FocusMode", json!(settings.focus_mode)),
         ("FocusModeEnabled", json!(settings.focus_mode)),
         (

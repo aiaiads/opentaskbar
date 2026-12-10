@@ -1230,26 +1230,19 @@ fn dynamic_island_position_drag_presets_reset_and_legacy_compat() {
         0.5
     );
 
-    // Dock preview bar fraction reflects real DockWidthMode and full_width settings.
+    // Dock preview bar fraction reflects real DockWidthMode settings.
     settings.dock_width_mode = DockWidthMode::Auto;
-    settings.full_width = false;
     assert_eq!(
         preview_dock_bar_fraction(&settings, &mon, DockEdge::Bottom),
         0.56
     );
-    settings.full_width = true;
+    settings.dock_width_mode = DockWidthMode::Fill;
     assert_eq!(
         preview_dock_bar_fraction(&settings, &mon, DockEdge::Bottom),
         0.92
     );
     settings.dock_width_mode = DockWidthMode::Percent;
     settings.dock_width_percent = 70;
-    // Unified Full Width policy: explicit full_width stays full-width until cleared.
-    assert_eq!(
-        preview_dock_bar_fraction(&settings, &mon, DockEdge::Bottom),
-        0.92
-    );
-    settings.full_width = false;
     assert_eq!(
         preview_dock_bar_fraction(&settings, &mon, DockEdge::Bottom),
         0.70
@@ -1726,7 +1719,6 @@ fn final_review_fixes_drag_persistence_async_signal_disambiguation_full_width_an
     // (4) Dock preview bar reflects DockShellStyle::FullWidthBar and shared effective_width.
     let mut full_bar_settings = DockSettings {
         dock_width_mode: DockWidthMode::Auto,
-        full_width: false,
         dock_shell_style: DockShellStyle::FullWidthBar,
         ..Default::default()
     };

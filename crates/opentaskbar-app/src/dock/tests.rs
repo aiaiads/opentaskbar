@@ -575,8 +575,7 @@ fn full_width_modes_span_the_signed_monitor_bounds() {
         is_primary: false,
     };
     let legacy = DockSettings {
-        full_width: true,
-        dock_width_mode: DockWidthMode::Pixels,
+        dock_width_mode: DockWidthMode::Fill,
         dock_custom_width_dips: Some(280.0),
         ..Default::default()
     };

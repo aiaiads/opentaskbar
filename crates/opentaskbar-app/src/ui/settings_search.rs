@@ -132,16 +132,6 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
             ("StartWidgetIndex", "", "start widget index position order"),
             ("DockScale", "", "zoom scale percentage"),
             ("DockIconScale", "", "icon size scale percentage"),
-            (
-                "AiUsageCompact",
-                "",
-                "ai usage limit compact collapse hover expand",
-            ),
-            (
-                "WidgetMediaCompact",
-                "",
-                "media music spotify album art cover sound wave compact collapse hover expand",
-            ),
             ("DockBottomGap", "", "bottom margin distance pixels"),
             (
                 "DockContentEdgePad",
@@ -149,7 +139,6 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
                 "edge padding margin side right left pixels",
             ),
             ("DockIconPadding", "", "icon spacing padding pixels"),
-            ("LayoutFullWidth", "", "fill screen edge to edge width"),
             (
                 "ContentAlignment",
                 "",

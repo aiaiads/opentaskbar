@@ -340,7 +340,7 @@ pub fn preview_dock_bar_fraction(
     }
     .max(1.0);
 
-    if crate::dock::full_width_active(settings) || settings.dock_width_mode == DockWidthMode::Fill {
+    if crate::dock::full_width_active(settings) {
         return 0.92;
     }
     if settings.dock_width_mode == DockWidthMode::Auto {

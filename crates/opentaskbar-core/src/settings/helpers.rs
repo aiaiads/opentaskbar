@@ -63,35 +63,6 @@ where
     Ok(Option::<i32>::deserialize(deserializer)?.unwrap_or(6))
 }
 
-pub fn deserialize_layout_bool<'de, D>(deserializer: D) -> Result<bool, D::Error>
-where
-    D: Deserializer<'de>,
-{
-    struct LayoutVisitor;
-    impl Visitor<'_> for LayoutVisitor {
-        type Value = bool;
-        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            f.write_str("a bool or reference DockLayout string (Floating/FullWidth)")
-        }
-        fn visit_bool<E: DeError>(self, value: bool) -> Result<bool, E> {
-            Ok(value)
-        }
-        fn visit_str<E: DeError>(self, value: &str) -> Result<bool, E> {
-            if value.eq_ignore_ascii_case("FullWidth") {
-                Ok(true)
-            } else if value.eq_ignore_ascii_case("Floating") {
-                Ok(false)
-            } else {
-                Err(E::custom("unknown DockLayout value"))
-            }
-        }
-        fn visit_unit<E: DeError>(self) -> Result<bool, E> {
-            Ok(false)
-        }
-    }
-    deserializer.deserialize_any(LayoutVisitor)
-}
-
 // `JsonStringEnumConverter` writes `[Flags]` enums as "None", "All" or "A, B"; older files
 // sometimes carry raw integers. Both representations must round-trip.
 

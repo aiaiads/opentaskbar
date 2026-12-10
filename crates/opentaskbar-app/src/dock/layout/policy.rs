@@ -673,6 +673,6 @@ pub fn hover_panel_stays_open(
 }
 
 pub fn themed_full_width_active(settings: &DockSettings) -> bool {
-    settings.full_width
+    settings.dock_width_mode == opentaskbar_core::settings::DockWidthMode::Fill
         || settings.dock_shell_style == opentaskbar_core::settings::DockShellStyle::FullWidthBar
 }

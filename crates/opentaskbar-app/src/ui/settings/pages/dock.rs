@@ -129,9 +129,6 @@ impl SettingsView {
             self.settings.dock_width_mode,
             |this, value, cx| {
                 this.settings.dock_width_mode = value;
-                if value != DockWidthMode::Auto {
-                    this.settings.full_width = false;
-                }
                 this.auto_save(cx);
             },
             cx,
@@ -488,20 +485,6 @@ impl SettingsView {
                     cx,
                 ),
             ),
-            self.target_row(
-                "AiUsageCompact",
-                t,
-                Some("\u{E9D9}"),
-                loc::t("AiUsageCompact"),
-                self.extra_bool_switch("sw-ai-compact", t, "AiUsageCompact", false, cx),
-            ),
-            self.target_row(
-                "WidgetMediaCompact",
-                t,
-                Some("\u{E8D6}"),
-                loc::t("WidgetMediaCompact"),
-                self.extra_bool_switch("sw-media-compact", t, "MediaCompact", false, cx),
-            ),
             setting_row_desc(
                 t,
                 Some("\u{E72C}"),
@@ -520,22 +503,6 @@ impl SettingsView {
             )
             .into_any_element(),
         ]);
-
-        if self.settings.dock_width_mode == DockWidthMode::Auto {
-            layout_rows.push(self.target_row(
-                "LayoutFullWidth",
-                t,
-                Some("\u{E740}"),
-                loc::t("LayoutFullWidth"),
-                self.bool_switch(
-                    "sw-fullw",
-                    t,
-                    self.settings.full_width,
-                    |s| &mut s.full_width,
-                    cx,
-                ),
-            ));
-        }
 
         vec![
             section_card(t, loc::t("SectionDockLayout"), layout_rows).into_any_element(),

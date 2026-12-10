@@ -192,13 +192,17 @@ fn reference_aliases_are_read() {
     assert_eq!(s.enabled_widgets, ["Clock", "Media"]);
     assert!(s.show_clock_widget);
     assert!(s.show_system_stats_widget);
-    assert!(s.full_width);
+    assert_eq!(s.dock_width_mode, DockWidthMode::Fill);
     assert!(s.focus_mode);
     assert_eq!(s.user_pinned_background_apps, ["path:app.exe"]);
 
     fs::write(&path, r#"{"Layout": "Floating", "Widgets": null}"#).unwrap();
     let s = load_from(&path);
-    assert!(!s.full_width);
+    assert_eq!(s.dock_width_mode, DockWidthMode::Auto);
+    assert!(
+        s.extra.is_empty(),
+        "retired full-width keys must not leak into extra"
+    );
     assert_eq!(s.enabled_widgets, [] as [std::string::String; 0]);
     let _ = fs::remove_dir_all(&dir);
 }
@@ -849,7 +853,7 @@ fn save_writes_reference_aliases_next_to_canonical_keys() {
         installed_widgets: vec!["Clock".to_owned(), "Media".to_owned()],
         show_clock_widget: true,
         show_system_stats_widget: true,
-        full_width: true,
+        dock_width_mode: DockWidthMode::Fill,
         focus_mode: true,
         user_pinned_background_apps: vec!["path:app.exe".to_owned()],
         profiles: vec![DockProfile {
@@ -878,10 +882,17 @@ fn save_writes_reference_aliases_next_to_canonical_keys() {
             "missing {canonical}/{alias} pair in {raw}"
         );
     }
-    assert_eq!(root.get("FullWidth").and_then(Value::as_bool), Some(true));
     assert_eq!(
-        root.get("Layout").and_then(Value::as_str),
-        Some("FullWidth")
+        root.get("DockWidthMode").and_then(Value::as_str),
+        Some("Fill")
+    );
+    assert!(
+        root.get("FullWidth").is_none(),
+        "retired key must not be written"
+    );
+    assert!(
+        root.get("Layout").is_none(),
+        "retired key must not be written"
     );
     assert_eq!(
         root.get("Widgets").and_then(Value::as_array).unwrap().len(),
@@ -911,7 +922,7 @@ fn save_writes_reference_aliases_next_to_canonical_keys() {
         loaded.show_system_stats_widget,
         settings.show_system_stats_widget
     );
-    assert!(loaded.full_width && loaded.focus_mode);
+    assert!(loaded.dock_width_mode == DockWidthMode::Fill && loaded.focus_mode);
     assert_eq!(
         loaded.user_pinned_background_apps,
         settings.user_pinned_background_apps
@@ -1114,7 +1125,7 @@ fn conflicting_aliases_prefer_the_reference_spelling() {
     .unwrap();
     let loaded = load_from(&path);
     assert_eq!(loaded.enabled_widgets, ["Media", "Weather"]);
-    assert!(!loaded.full_width);
+    assert_eq!(loaded.dock_width_mode, DockWidthMode::Auto);
     assert!(!loaded.focus_mode);
     assert!(!loaded.dynamic_island_enable);
     assert_eq!(loaded.profiles[0].enabled_widgets, ["Weather", "Focus"]);

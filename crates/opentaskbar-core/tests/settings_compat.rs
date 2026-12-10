@@ -161,12 +161,15 @@ fn reference_settings_file_survives_load_save_load() {
 
     let first = load_from(&path);
     assert_eq!(first.theme, AppTheme::Dark);
-    assert!(first.full_width);
+    assert_eq!(first.dock_width_mode, DockWidthMode::Fill);
     assert_eq!(first.enabled_widgets, ["Clock", "Media"]);
     assert_eq!(first.installed_widgets, ["Clock", "Media", "Focus"]);
     assert_eq!(first.content_alignment as i32, 2); // Right
     assert_eq!(first.launcher_hotkey, HotkeyChoice::AltSpace);
-    assert_eq!(first.dock_width_mode, DockWidthMode::Auto);
+    assert!(
+        !first.extra.contains_key("Layout") && !first.extra.contains_key("FullWidth"),
+        "retired full-width keys must not survive load"
+    );
     assert!(!first.magnification_expands_dock);
     assert_eq!(
         first.widget_density_overrides.get("Clock"),
@@ -838,7 +841,7 @@ fn rust_save_emits_the_keys_the_reference_loader_needs() {
     let (dir, path) = temp_settings("rust-to-reference");
     let mut settings = DockSettings::default();
     settings.set_widget_enabled("stats", true);
-    settings.full_width = true;
+    settings.dock_width_mode = DockWidthMode::Fill;
     settings.focus_mode = true;
     settings.dynamic_island_enable = false;
     settings
@@ -853,7 +856,8 @@ fn rust_save_emits_the_keys_the_reference_loader_needs() {
     assert_eq!(root["ShowSystemStats"], root["ShowSystemStatsWidget"]);
     assert_eq!(root["FocusModeEnabled"], root["FocusMode"]);
     assert_eq!(root["PinnedTrayIcons"], root["UserPinnedBackgroundApps"]);
-    assert_eq!(root["Layout"], "FullWidth");
+    assert_eq!(root["DockWidthMode"], "Fill");
+    assert!(root.get("Layout").is_none() && root.get("FullWidth").is_none());
     assert_eq!(root["DynamicIslandEnabled"], false);
     assert_eq!(root["DynamicIslandEnable"], false);
     assert!(root["DynamicIslandPlacements"].get("Clock").is_some());
@@ -861,8 +865,34 @@ fn rust_save_emits_the_keys_the_reference_loader_needs() {
     // The reference loader repairs and validates the same object without resetting it.
     let reloaded = load_from(&path);
     assert!(reloaded.validate().is_empty(), "{:?}", reloaded.validate());
-    assert!(reloaded.full_width && reloaded.focus_mode);
+    assert!(reloaded.dock_width_mode == DockWidthMode::Fill && reloaded.focus_mode);
     assert!(!reloaded.dynamic_island_enable);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn legacy_full_width_bool_migrates_to_fill_width_mode() {
+    let (dir, path) = temp_settings("legacy-full-width");
+    // The retired bool spelling, with the Auto mode it was written alongside.
+    fs::write(&path, r#"{"FullWidth": true, "DockWidthMode": "Auto"}"#).unwrap();
+    let loaded = load_from(&path);
+    assert_eq!(loaded.dock_width_mode, DockWidthMode::Fill);
+    assert!(
+        !loaded.extra.contains_key("FullWidth") && !loaded.extra.contains_key("Layout"),
+        "retired keys must be dropped after migration"
+    );
+
+    // A legacy `false` must not clobber an explicit width mode.
+    fs::write(&path, r#"{"FullWidth": false, "DockWidthMode": "Percent"}"#).unwrap();
+    assert_eq!(load_from(&path).dock_width_mode, DockWidthMode::Percent);
+
+    // Saving the migrated settings writes only the Fill mode, never the retired keys.
+    save_to(&path, &loaded).unwrap();
+    let root: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(root["DockWidthMode"], "Fill");
+    assert!(root.get("FullWidth").is_none() && root.get("Layout").is_none());
+    assert_eq!(load_from(&path).dock_width_mode, DockWidthMode::Fill);
     let _ = fs::remove_dir_all(&dir);
 }
 

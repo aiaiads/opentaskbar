@@ -903,9 +903,6 @@ pub struct DockSettings {
     pub show_tray_button: bool,
     pub show_on_all_monitors: bool,
     pub show_desktop_button: bool,
-    /// reference persists `Layout` as the `DockLayout` enum string; the port stores a bool.
-    #[serde(alias = "Layout", deserialize_with = "deserialize_layout_bool")]
-    pub full_width: bool,
     pub dock_custom_width_dips: Option<f32>,
     pub reveal_dock_on_win_key: bool,
     pub current_desktop_only: bool,
@@ -1269,7 +1266,6 @@ impl Default for DockSettings {
             show_tray_button: true,
             show_on_all_monitors: true,
             show_desktop_button: true,
-            full_width: false,
             dock_custom_width_dips: None,
             reveal_dock_on_win_key: true,
             current_desktop_only: false,
