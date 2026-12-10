@@ -1544,7 +1544,7 @@ impl DockState {
                 }
                 WidgetContextAction::PlaceOnDisplay(idx) => {
                     if let Some(mon) = self.all_monitors.get(idx) {
-                        let device = mon.device_name.clone();
+                        let device = mon.settings_id().to_owned();
                         self.settings.dynamic_island_placements.retain(|k, _| {
                             !opentaskbar_core::dynamic_island::same_widget_id(k, wid)
                         });

@@ -1016,6 +1016,7 @@ fn unified_display_roles_selection_and_disconnect_fallback() {
     let m1 = MonitorInfo {
         handle: 1,
         device_name: r"\\.\DISPLAY1".to_owned(),
+        stable_id: None,
         left: 0,
         top: 0,
         right: 1920,
@@ -1026,6 +1027,7 @@ fn unified_display_roles_selection_and_disconnect_fallback() {
     let m2 = MonitorInfo {
         handle: 2,
         device_name: r"\\.\DISPLAY2".to_owned(),
+        stable_id: None,
         left: 1920,
         top: 0,
         right: 4480,
@@ -1107,6 +1109,7 @@ fn monitor_layout_handles_negative_coords_portrait_and_many_monitors() {
     let left_portrait = MonitorInfo {
         handle: 1,
         device_name: r"\\.\DISPLAY1".to_owned(),
+        stable_id: None,
         left: -1080,
         top: -420,
         right: 0,
@@ -1117,6 +1120,7 @@ fn monitor_layout_handles_negative_coords_portrait_and_many_monitors() {
     let center_primary = MonitorInfo {
         handle: 2,
         device_name: r"\\.\DISPLAY2".to_owned(),
+        stable_id: None,
         left: 0,
         top: 0,
         right: 2560,
@@ -1127,6 +1131,7 @@ fn monitor_layout_handles_negative_coords_portrait_and_many_monitors() {
     let top_stacked = MonitorInfo {
         handle: 3,
         device_name: r"\\.\DISPLAY3".to_owned(),
+        stable_id: None,
         left: 320,
         top: -1080,
         right: 2240,
@@ -1137,6 +1142,7 @@ fn monitor_layout_handles_negative_coords_portrait_and_many_monitors() {
     let right_ultrawide = MonitorInfo {
         handle: 4,
         device_name: r"\\.\DISPLAY4".to_owned(),
+        stable_id: None,
         left: 2560,
         top: 180,
         right: 6000,
@@ -1205,6 +1211,7 @@ fn dynamic_island_position_drag_presets_reset_and_legacy_compat() {
     let mon = MonitorInfo {
         handle: 1,
         device_name: r"\\.\DISPLAY2".to_owned(),
+        stable_id: None,
         left: 1920,
         top: 0,
         right: 4480,
@@ -1305,6 +1312,7 @@ fn per_monitor_dynamic_island_toggle_preserves_widget_placements_and_orders() {
     let m1 = MonitorInfo {
         handle: 1,
         device_name: r"\\.\DISPLAY1".to_owned(),
+        stable_id: None,
         left: 0,
         top: 0,
         right: 1920,
@@ -1315,6 +1323,7 @@ fn per_monitor_dynamic_island_toggle_preserves_widget_placements_and_orders() {
     let m2 = MonitorInfo {
         handle: 2,
         device_name: r"\\.\DISPLAY2".to_owned(),
+        stable_id: None,
         left: 1920,
         top: 0,
         right: 3840,
@@ -1503,6 +1512,7 @@ fn widget_placement_targets_persist_with_canonical_widget_ids() {
     let monitor1 = crate::platform::win32::MonitorInfo {
         handle: 1,
         device_name: r"\\.\DISPLAY1".to_owned(),
+        stable_id: None,
         left: 0,
         top: 0,
         right: 1920,
@@ -1527,6 +1537,7 @@ fn widget_placement_targets_persist_with_canonical_widget_ids() {
         crate::platform::win32::MonitorInfo {
             handle: 2,
             device_name: r"\\.\DISPLAY2".to_owned(),
+            stable_id: None,
             left: 1920,
             top: 0,
             right: 3840,
@@ -1555,6 +1566,7 @@ fn display_snapshot_updates_independently_and_prefers_friendly_names() {
     let m1 = MonitorInfo {
         handle: 1,
         device_name: r"\\.\DISPLAY1".to_owned(),
+        stable_id: None,
         left: 0,
         top: 0,
         right: 1920,
@@ -1565,6 +1577,7 @@ fn display_snapshot_updates_independently_and_prefers_friendly_names() {
     let m2 = MonitorInfo {
         handle: 2,
         device_name: r"\\.\DISPLAY2".to_owned(),
+        stable_id: None,
         left: 1920,
         top: 0,
         right: 3840,
@@ -1615,6 +1628,7 @@ fn final_review_fixes_drag_persistence_async_signal_disambiguation_full_width_an
     let m1 = MonitorInfo {
         handle: 1,
         device_name: r"\\.\DISPLAY1".to_owned(),
+        stable_id: None,
         left: 0,
         top: 0,
         right: 2560,
@@ -1625,6 +1639,7 @@ fn final_review_fixes_drag_persistence_async_signal_disambiguation_full_width_an
     let m2 = MonitorInfo {
         handle: 2,
         device_name: r"\\.\DISPLAY2".to_owned(),
+        stable_id: None,
         left: 2560,
         top: 0,
         right: 5120,

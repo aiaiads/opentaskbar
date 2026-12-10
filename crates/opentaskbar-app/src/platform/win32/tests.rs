@@ -138,6 +138,7 @@ fn enumerate_monitors_seam_orders_primary_first_without_a_display() {
     let secondary = MonitorInfo {
         handle: 7,
         device_name: "DISPLAY2".to_owned(),
+        stable_id: None,
         left: -1920,
         top: 0,
         right: 0,
@@ -148,6 +149,7 @@ fn enumerate_monitors_seam_orders_primary_first_without_a_display() {
     let primary = MonitorInfo {
         handle: 9,
         device_name: "DISPLAY1".to_owned(),
+        stable_id: None,
         left: 0,
         top: 0,
         right: 1920,
@@ -428,6 +430,7 @@ fn borderless_fullscreen_filter_excludes_normal_maximized_and_cloaked_windows() 
     let mon = MonitorInfo {
         handle: 1,
         device_name: r"\\.\DISPLAY1".to_owned(),
+        stable_id: None,
         left: 0,
         top: 0,
         right: 1920,
@@ -745,6 +748,7 @@ fn snipping_tool_capture_surface_counts_as_an_overlay_but_its_editor_does_not() 
     let mon = MonitorInfo {
         handle: 1,
         device_name: "DISPLAY1".to_owned(),
+        stable_id: None,
         left: 0,
         top: 0,
         right: 3840,

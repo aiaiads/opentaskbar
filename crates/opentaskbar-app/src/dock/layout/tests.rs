@@ -9,6 +9,7 @@ fn monitor() -> MonitorInfo {
     MonitorInfo {
         handle: 1,
         device_name: r"\\.\DISPLAY1".to_owned(),
+        stable_id: None,
         left: 0,
         top: 0,
         right: 1920,

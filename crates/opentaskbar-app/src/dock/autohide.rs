@@ -1237,6 +1237,7 @@ mod tests {
         MonitorInfo {
             handle,
             device_name: "DISPLAY".to_owned(),
+            stable_id: None,
             left,
             top,
             right,

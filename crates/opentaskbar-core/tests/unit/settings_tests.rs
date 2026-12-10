@@ -1002,10 +1002,15 @@ fn save_uses_unique_guid_temporary_files() {
 
     save_to(&path, &DockSettings::default()).unwrap();
     assert!(!dir.join("settings.json.tmp").exists());
+    let mut entries: Vec<_> = fs::read_dir(&dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    entries.sort();
     assert_eq!(
-        fs::read_dir(&dir).unwrap().flatten().count(),
-        1,
-        "no temporary file may be left behind"
+        entries,
+        [".settings.json.lock", "settings.json"].map(std::ffi::OsString::from),
+        "only the settings file and its persistent lock may remain"
     );
     let _ = fs::remove_dir_all(&dir);
 }

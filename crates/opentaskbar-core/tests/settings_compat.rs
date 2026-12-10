@@ -1248,6 +1248,52 @@ fn shell_button_colors_are_saved_only_once_chosen() {
 }
 
 #[test]
+fn settings_update_serializes_read_modify_write_across_handles() {
+    use opentaskbar_core::settings::update_settings;
+
+    let (dir, path) = temp_settings("locked-update");
+    save_to(&path, &DockSettings::default()).unwrap();
+
+    // Check the OS lock using an independent handle while a transaction is
+    // between reading and writing. A separate writer must wait for commit.
+    update_settings(&path, |latest| {
+        let lock = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(dir.join(".settings.json.lock"))?;
+        assert!(lock.try_lock().is_err());
+        let mut next = latest?;
+        next.user_pinned_apps.push("first.exe".to_owned());
+        Ok(Some(next))
+    })
+    .unwrap();
+
+    let start = std::sync::Barrier::new(8);
+    std::thread::scope(|scope| {
+        for index in 0..8 {
+            let start = &start;
+            let path = &path;
+            scope.spawn(move || {
+                start.wait();
+                update_settings(path, |latest| {
+                    let mut next = latest?;
+                    next.user_pinned_apps.push(format!("app-{index}.exe"));
+                    Ok(Some(next))
+                })
+                .unwrap();
+            });
+        }
+    });
+    let saved = load_from(&path);
+    assert_eq!(saved.user_pinned_apps.len(), 9);
+    for index in 0..8 {
+        assert!(saved.user_pinned_apps.contains(&format!("app-{index}.exe")));
+    }
+    assert!(saved.user_pinned_apps.contains(&"first.exe".to_owned()));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn merged_write_keeps_edits_another_window_saved_after_our_snapshot() {
     // Reproduces the settings-loss race: the dock holds a snapshot, the Settings
     // window saves a theme change, and the dock then writes its own change. A
