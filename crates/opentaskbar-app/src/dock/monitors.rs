@@ -63,6 +63,7 @@ pub fn migrate_monitor_bindings(settings: &mut DockSettings, monitors: &[Monitor
     let mut order_keys: Vec<_> = settings
         .dynamic_island_widget_orders
         .keys()
+        .filter(|key| stable_for(key).is_some())
         .cloned()
         .collect();
     order_keys.sort();
@@ -89,7 +90,11 @@ pub fn migrate_monitor_bindings(settings: &mut DockSettings, monitors: &[Monitor
         else {
             continue;
         };
-        let keys: Vec<_> = map.keys().cloned().collect();
+        let keys: Vec<_> = map
+            .keys()
+            .filter(|key| stable_for(key).is_some())
+            .cloned()
+            .collect();
         for key in keys {
             if let Some(id) = stable_for(&key)
                 && let Some(value) = map.remove(&key)
@@ -124,6 +129,20 @@ pub fn migrate_saved_monitor_bindings(path: &std::path::Path, monitors: &[Monito
     if let Err(error) = result {
         opentaskbar_core::log::warn(format!("Could not migrate monitor bindings: {error}"));
     }
+}
+
+/// Only acquire the settings write lock if this already-loaded snapshot has
+/// migratable references. The persistence step still re-reads under the lock.
+pub fn migrate_reloaded_monitor_bindings(
+    path: &std::path::Path,
+    loaded: &mut DockSettings,
+    monitors: &[MonitorInfo],
+) -> bool {
+    if !migrate_monitor_bindings(loaded, monitors) {
+        return false;
+    }
+    migrate_saved_monitor_bindings(path, monitors);
+    true
 }
 
 /// Resolves the index of the user's chosen main dock monitor in `all_monitors`.
