@@ -347,6 +347,139 @@ fn normalize_to_square_preserves_aspect_ratio_and_centers() {
 }
 
 #[test]
+fn normalize_pads_opaque_square_art_for_optical_consistency() {
+    // A fully opaque square (plated tile / full-bleed art) would render at
+    // far greater visual weight than the transparent glyphs beside it.
+    // Normalization must inset it with transparent padding instead.
+    let mut pixels = Vec::with_capacity(32 * 32 * 4);
+    for _ in 0..(32 * 32) {
+        pixels.extend_from_slice(&[180, 200, 220, 255]);
+    }
+    let icon = RawIcon {
+        width: 32,
+        height: 32,
+        pixels: Arc::from(pixels),
+    };
+    let norm = normalize_to_square(icon, 32).expect("normalized square");
+    assert_eq!((norm.width, norm.height), (32, 32));
+    assert_eq!(norm.pixels[3], 0, "top-left corner must become padding");
+    let corner = (31 * 32 + 31) * 4;
+    assert_eq!(
+        norm.pixels[corner + 3],
+        0,
+        "bottom-right corner must be padding"
+    );
+    let center = (16 * 32 + 16) * 4;
+    assert_eq!(
+        norm.pixels[center + 3],
+        255,
+        "artwork stays centered and opaque"
+    );
+    let visible = norm
+        .pixels
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|p| p[3] != 0)
+        .count();
+    assert!(
+        (visible as f64) < 0.90 * (32 * 32) as f64,
+        "padded opaque art must no longer fill the whole canvas (visible={visible})"
+    );
+
+    // Non-opaque artwork is untouched: a glyph reaching the canvas edge
+    // midpoints keeps its full optical size. (A solid *square* glyph would
+    // measure as opaque tile art and be padded — a disc shape does not.)
+    let mut glyph_pixels = vec![0u8; 32 * 32 * 4];
+    for y in 8..24 {
+        for x in 8..24 {
+            let dx = x as i32 - 16;
+            let dy = y as i32 - 16;
+            if dx * dx + dy * dy <= 64 {
+                let idx = (y * 32 + x) * 4;
+                glyph_pixels[idx..idx + 4].copy_from_slice(&[255, 255, 255, 255]);
+            }
+        }
+    }
+    let glyph = RawIcon {
+        width: 32,
+        height: 32,
+        pixels: Arc::from(glyph_pixels),
+    };
+    let norm_glyph = normalize_to_square(glyph, 32).expect("normalized glyph");
+    let left_mid = (16 * 32) * 4;
+    assert!(
+        norm_glyph.pixels[left_mid + 3] > 0,
+        "transparent-backed glyph must keep reaching the canvas edge"
+    );
+}
+
+#[test]
+fn plated_detection_catches_rounded_tiles_but_not_pictorial_art() {
+    fn solid(w: u32, h: u32, bgra: [u8; 4]) -> RawIcon {
+        let mut pixels = Vec::with_capacity((w * h * 4) as usize);
+        for _ in 0..(w * h) {
+            pixels.extend_from_slice(&bgra);
+        }
+        RawIcon {
+            width: w,
+            height: h,
+            pixels: Arc::from(pixels),
+        }
+    }
+    fn set(icon: &mut RawIcon, x: u32, y: u32, bgra: [u8; 4]) {
+        let idx = ((y * icon.width + x) * 4) as usize;
+        Arc::make_mut(&mut icon.pixels)[idx..idx + 4].copy_from_slice(&bgra);
+    }
+
+    // Sharp-cornered tile: solid border, centered dark glyph.
+    let mut sharp = solid(32, 32, [180, 200, 220, 255]);
+    for y in 12..20 {
+        for x in 12..20 {
+            set(&mut sharp, x, y, [0, 0, 0, 255]);
+        }
+    }
+    assert!(is_plated_square_tile(&sharp));
+
+    // Rounded tile: transparent corner cut-outs, same solid border ring.
+    // The old corner-sampling detector missed this shape entirely.
+    let mut rounded = solid(32, 32, [180, 200, 220, 255]);
+    for y in 0..6 {
+        for x in 0..6 {
+            if x + y < 5 {
+                set(&mut rounded, x, y, [0, 0, 0, 0]);
+                set(&mut rounded, 31 - x, y, [0, 0, 0, 0]);
+                set(&mut rounded, x, 31 - y, [0, 0, 0, 0]);
+                set(&mut rounded, 31 - x, 31 - y, [0, 0, 0, 0]);
+            }
+        }
+    }
+    assert!(is_plated_square_tile(&rounded));
+
+    // Folder-like pictorial art: transparent corners, partial coverage.
+    let mut folder = solid(32, 32, [0, 0, 0, 0]);
+    for y in 10..30 {
+        for x in 4..28 {
+            set(&mut folder, x, y, [220, 180, 60, 255]);
+        }
+    }
+    assert!(!is_plated_square_tile(&folder));
+
+    // Circle glyph art: coverage well below the opaque-square floor.
+    let mut circle = solid(32, 32, [0, 0, 0, 0]);
+    for y in 0..32 {
+        for x in 0..32 {
+            let dx = x as i32 - 16;
+            let dy = y as i32 - 16;
+            if dx * dx + dy * dy <= 15 * 15 {
+                set(&mut circle, x, y, [255, 0, 0, 255]);
+            }
+        }
+    }
+    assert!(!is_plated_square_tile(&circle));
+}
+
+#[test]
 fn normalize_to_square_without_upscale_preserves_native_resolution() {
     let mut pixels = Vec::with_capacity(32 * 24 * 4);
     for _ in 0..(32 * 24) {
@@ -459,7 +592,7 @@ fn oticon09_invalidates_legacy_magics_and_rejects_zero_alpha_payloads() {
         ]),
     };
     let encoded = encode_cache_bytes(&valid, 42).expect("encode valid");
-    assert_eq!(&encoded[..8], b"OTICON09");
+    assert_eq!(&encoded[..8], b"OTICON10");
     let decoded = decode_cache_bytes(encoded.clone(), 42, Some(2)).expect("decode valid");
     assert_eq!((decoded.width, decoded.height), (2, 2));
 
@@ -605,9 +738,15 @@ fn concurrent_disk_cache_writes_publish_one_intact_entry() {
 
 #[test]
 fn normalize_square_removes_asymmetric_transparent_padding() {
+    // Content fills its bounding box except one quadrant, so the cropped
+    // coverage (0.75) stays below the opaque-square padding threshold and
+    // the padding-removal behavior itself is what is exercised here.
     let mut pixels = vec![0; 16 * 16 * 4];
     for y in 3..11 {
         for x in 1..9 {
+            if x >= 5 && y >= 7 {
+                continue;
+            }
             let offset = (y * 16 + x) * 4;
             pixels[offset..offset + 4].copy_from_slice(&[0, 255, 0, 255]);
         }
@@ -619,12 +758,8 @@ fn normalize_square_removes_asymmetric_transparent_padding() {
     };
     let normalized = normalize_to_square(icon, 16).expect("visible icon");
     assert_eq!((normalized.width, normalized.height), (16, 16));
-    assert!(
-        normalized
-            .pixels
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .all(|p| p[3] == 255)
-    );
+    // Left-edge midpoint comes from filled content (padding removed)...
+    assert_eq!(normalized.pixels[(8 * 16) * 4 + 3], 255);
+    // ...while the removed quadrant stays transparent at the corner it maps to.
+    assert_eq!(normalized.pixels[(15 * 16 + 15) * 4 + 3], 0);
 }
