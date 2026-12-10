@@ -210,6 +210,16 @@ impl DockState {
                     || a.rep_hwnd != b.rep_hwnd
                     || a.group_index != b.group_index
                     || a.secondary_icon_source != b.secondary_icon_source
+                    || a.group_members.len() != b.group_members.len()
+                    || a.group_members
+                        .iter()
+                        .zip(&b.group_members)
+                        .take(4)
+                        .any(|(x, y)| {
+                            x.icon_source != y.icon_source
+                                || x.rep_hwnd != y.rep_hwnd
+                                || x.icon_candidates != y.icon_candidates
+                        })
             });
         // Purge cached EVENT_SYSTEM_ALERT counts for any slot that became foreground or closed
         // so stale counts cannot reappear on the next alert.
@@ -310,6 +320,12 @@ impl DockState {
             .iter()
             .map(|key| icon_cache::hover_variant_key(key, true))
             .collect();
+        let member_keys: Vec<String> = self
+            .slots
+            .iter()
+            .flat_map(|slot| slot.group_members.iter().skip(1).take(3))
+            .filter_map(|member| group_member_icon_key(member).map(Cow::into_owned))
+            .collect();
         let keep: HashSet<&str> = slot_icon_keys
             .iter()
             .map(String::as_str)
@@ -319,6 +335,7 @@ impl DockState {
                     .filter_map(|slot| slot.secondary_icon_source.as_deref()),
             )
             .chain(hover_keys.iter().map(String::as_str))
+            .chain(member_keys.iter().map(String::as_str))
             .chain(
                 self.settings
                     .user_pinned_background_apps

@@ -737,6 +737,128 @@ pub fn slot_icon_key(slot: &DockSlot) -> Option<Cow<'_, str>> {
     }
 }
 
+/// Cache key for one group member's icon surface, mirroring
+/// [`slot_icon_key`]'s Chromium-profile rule for a member that has no slot
+/// of its own in the collapsed strip.
+pub fn group_member_icon_key(member: &GroupMemberIcon) -> Option<Cow<'_, str>> {
+    if let Some(id) = member.aumid.as_deref()
+        && let Some(hwnd) = member.rep_hwnd.filter(|&hwnd| hwnd != 0)
+        && (is_chromium_pwa_aumid(id)
+            || member
+                .icon_candidates
+                .iter()
+                .any(|source| is_chromium_browser_exe(source)))
+    {
+        return Some(Cow::Owned(format!(
+            "hwnd:{hwnd}:{}",
+            id.to_ascii_lowercase()
+        )));
+    }
+    let source = member.icon_source.trim();
+    if !source.is_empty() {
+        Some(Cow::Borrowed(source))
+    } else {
+        member
+            .rep_hwnd
+            .filter(|&hwnd| hwnd != 0)
+            .map(|hwnd| Cow::Owned(format!("hwnd:{hwnd}")))
+    }
+}
+
+/// One cell of a group slot's adaptive mosaic, as fractions of the slot's
+/// icon rect: center + square size. The gap between cells (and therefore
+/// the breathing room inside the fixed slot rect) scales with the rect,
+/// so member count never changes dock layout.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MosaicCell {
+    pub center_x: f32,
+    pub center_y: f32,
+    pub size: f32,
+}
+
+/// Adaptive mosaic layout for `count` group members: 1 = full icon,
+/// 2 = side-by-side pair, 3 = one over two, 4+ = 2x2 grid of the first
+/// four members. Never returns more than four cells.
+#[must_use]
+pub fn group_mosaic_cells(count: usize) -> Vec<MosaicCell> {
+    const CELL: f32 = 0.44;
+    const LO: f32 = 0.26;
+    const HI: f32 = 0.74;
+    match count {
+        0 => Vec::new(),
+        1 => vec![MosaicCell {
+            center_x: 0.5,
+            center_y: 0.5,
+            size: 1.0,
+        }],
+        2 => vec![
+            MosaicCell {
+                center_x: LO,
+                center_y: 0.5,
+                size: CELL,
+            },
+            MosaicCell {
+                center_x: HI,
+                center_y: 0.5,
+                size: CELL,
+            },
+        ],
+        3 => vec![
+            MosaicCell {
+                center_x: 0.5,
+                center_y: LO,
+                size: CELL,
+            },
+            MosaicCell {
+                center_x: LO,
+                center_y: HI,
+                size: CELL,
+            },
+            MosaicCell {
+                center_x: HI,
+                center_y: HI,
+                size: CELL,
+            },
+        ],
+        _ => vec![
+            MosaicCell {
+                center_x: LO,
+                center_y: LO,
+                size: CELL,
+            },
+            MosaicCell {
+                center_x: HI,
+                center_y: LO,
+                size: CELL,
+            },
+            MosaicCell {
+                center_x: LO,
+                center_y: HI,
+                size: CELL,
+            },
+            MosaicCell {
+                center_x: HI,
+                center_y: HI,
+                size: CELL,
+            },
+        ],
+    }
+}
+
+/// Desired column count for the group flyout grid at `member_count` tiles:
+/// pairs/triples stay in one row, four forms a balanced 2x2, larger groups
+/// use up to four columns and scroll vertically inside the flyout.
+#[must_use]
+pub fn group_flyout_columns(member_count: usize) -> usize {
+    match member_count {
+        0 | 1 => 1,
+        2 => 2,
+        3 => 3,
+        4 => 2,
+        _ => 4,
+    }
+}
+
 /// Chrome's live window icon already contains a profile avatar in the right
 /// half of its artwork (top on Windows 11, bottom on Windows 10). Place a
 /// native taskbar overlay over that same area, including for Chrome web apps
@@ -1257,6 +1379,7 @@ pub fn build_slots_for(
                     secondary_icon_candidates: Vec::new(),
                     secondary_rep_hwnd: None,
                     secondary_label: None,
+                    group_members: Vec::new(),
                 });
             }
         } else {
@@ -1386,6 +1509,7 @@ pub fn build_slots_for(
                     secondary_icon_candidates: Vec::new(),
                     secondary_rep_hwnd: None,
                     secondary_label: None,
+                    group_members: Vec::new(),
                 });
             }
         }
@@ -1451,6 +1575,7 @@ pub fn build_slots_for(
             secondary_icon_candidates: Vec::new(),
             secondary_rep_hwnd: None,
             secondary_label: None,
+            group_members: Vec::new(),
         });
     }
 
@@ -1523,6 +1648,7 @@ pub fn build_slots_for(
             secondary_icon_candidates: Vec::new(),
             secondary_rep_hwnd: None,
             secondary_label: None,
+            group_members: Vec::new(),
         });
     }
 
@@ -1531,8 +1657,9 @@ pub fn build_slots_for(
 }
 
 /// Collapses multi-app groups (`settings.app_groups` with >= 2 members) into
-/// single stacked slots in the app strip: 1st member icon in front, 2nd
-/// member icon stacked behind, combined running windows/badges.
+/// single slots in the app strip: an adaptive mosaic of the first four
+/// members in group order (see `group_mosaic_cells`), combined running
+/// windows/badges.
 pub fn collapse_app_groups(
     slots: &mut Vec<DockSlot>,
     settings: &DockSettings,
@@ -1618,6 +1745,29 @@ pub fn collapse_app_groups(
             )
         };
 
+        let resolved: Vec<_> = group
+            .executable_paths
+            .iter()
+            .map(|path| resolve_member(path))
+            .collect();
+        let group_members: Vec<GroupMemberIcon> = resolved
+            .iter()
+            .zip(&group.executable_paths)
+            .map(
+                |((launch, aumid, source, candidates, rep_hwnd, label), path)| GroupMemberIcon {
+                    launch_path: if launch.trim().is_empty() {
+                        path.clone()
+                    } else {
+                        launch.clone()
+                    },
+                    aumid: aumid.clone(),
+                    icon_source: source.clone(),
+                    icon_candidates: candidates.clone(),
+                    rep_hwnd: *rep_hwnd,
+                    label: label.clone(),
+                },
+            )
+            .collect();
         let (
             primary_launch,
             primary_aumid,
@@ -1625,9 +1775,8 @@ pub fn collapse_app_groups(
             primary_candidates,
             primary_hwnd,
             _,
-        ) = resolve_member(&group.executable_paths[0]);
-        let (_, _, sec_icon_source, sec_candidates, sec_hwnd, sec_label) =
-            resolve_member(&group.executable_paths[1]);
+        ) = resolved[0].clone();
+        let (_, _, sec_icon_source, sec_candidates, sec_hwnd, sec_label) = resolved[1].clone();
 
         let mut combined_windows = Vec::new();
         let mut is_foreground = false;
@@ -1696,6 +1845,7 @@ pub fn collapse_app_groups(
             secondary_icon_candidates: sec_candidates,
             secondary_rep_hwnd: sec_hwnd,
             secondary_label: Some(sec_label),
+            group_members,
         };
 
         if let Some(&first_idx) = member_indices.first() {

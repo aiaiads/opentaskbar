@@ -97,9 +97,32 @@ impl DockState {
             } else {
                 Vec::new()
             };
-            requested.push((key.into_owned(), candidates, slot.rep_hwnd));
-            // No secondary-icon load: group slots render a neutral stack
-            // sheet behind the front icon, never the second member's art.
+            let primary_key = key.into_owned();
+            requested.push((primary_key.clone(), candidates, slot.rep_hwnd));
+            // Mosaic members 2-4 load through the same cache/worker path;
+            // member 1 is the slot's own icon above. Identical keys (two
+            // members sharing an executable) collapse to one load.
+            let mut seen: Vec<String> = vec![primary_key];
+            for member in slot.group_members.iter().skip(1).take(3) {
+                let Some(member_key) = group_member_icon_key(member) else {
+                    continue;
+                };
+                let member_key = member_key.into_owned();
+                if seen.iter().any(|k| k.eq_ignore_ascii_case(&member_key)) {
+                    continue;
+                }
+                seen.push(member_key.clone());
+                let member_candidates = if !member.icon_candidates.is_empty() {
+                    member.icon_candidates.clone()
+                } else if !member.icon_source.trim().is_empty()
+                    && !is_frame_host_exe(&member.icon_source)
+                {
+                    vec![member.icon_source.clone()]
+                } else {
+                    Vec::new()
+                };
+                requested.push((member_key, member_candidates, member.rep_hwnd));
+            }
         }
         for pin in self
             .settings

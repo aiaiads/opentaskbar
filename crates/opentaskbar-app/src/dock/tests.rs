@@ -3314,6 +3314,138 @@ fn group_member_matches_slot_falls_back_to_cross_form_pin_specs() {
 }
 
 #[test]
+fn group_mosaic_cells_adapt_to_member_count_and_cap_at_four() {
+    assert!(group_mosaic_cells(0).is_empty());
+    let one = group_mosaic_cells(1);
+    assert_eq!(one.len(), 1);
+    assert_eq!(
+        (one[0].center_x, one[0].center_y, one[0].size),
+        (0.5, 0.5, 1.0)
+    );
+
+    let two = group_mosaic_cells(2);
+    assert_eq!(two.len(), 2);
+    assert!(two.iter().all(|c| (c.center_y - 0.5).abs() < f32::EPSILON));
+    assert!(two[0].center_x < two[1].center_x);
+
+    let three = group_mosaic_cells(3);
+    assert_eq!(three.len(), 3);
+    assert!(
+        (three[0].center_x - 0.5).abs() < f32::EPSILON,
+        "3rd layout: one on top"
+    );
+    assert!(
+        three[0].center_y < three[1].center_y,
+        "top cell sits above the pair"
+    );
+    assert!((three[1].center_y - three[2].center_y).abs() < f32::EPSILON);
+
+    for count in [4usize, 5, 9] {
+        let cells = group_mosaic_cells(count);
+        assert_eq!(cells.len(), 4, "count {count} caps at the 2x2 grid");
+        let centers: Vec<(i32, i32)> = cells
+            .iter()
+            .map(|c| ((c.center_x * 100.0) as i32, (c.center_y * 100.0) as i32))
+            .collect();
+        assert_eq!(centers, vec![(26, 26), (74, 26), (26, 74), (74, 74)]);
+    }
+
+    // Every cell stays inside the slot rect with a positive gap to spare.
+    for count in 1..=6 {
+        for cell in group_mosaic_cells(count) {
+            assert!(
+                cell.center_x - cell.size * 0.5 >= 0.0,
+                "count {count} overflows left"
+            );
+            assert!(
+                cell.center_x + cell.size * 0.5 <= 1.0,
+                "count {count} overflows right"
+            );
+            assert!(
+                cell.center_y - cell.size * 0.5 >= 0.0,
+                "count {count} overflows top"
+            );
+            assert!(
+                cell.center_y + cell.size * 0.5 <= 1.0,
+                "count {count} overflows bottom"
+            );
+        }
+    }
+}
+
+#[test]
+fn group_flyout_columns_balance_small_and_large_groups() {
+    assert_eq!(group_flyout_columns(0), 1);
+    assert_eq!(group_flyout_columns(1), 1);
+    assert_eq!(group_flyout_columns(2), 2);
+    assert_eq!(group_flyout_columns(3), 3);
+    assert_eq!(group_flyout_columns(4), 2, "four tiles form a balanced 2x2");
+    assert_eq!(group_flyout_columns(12), 4);
+}
+
+#[test]
+fn collapse_records_member_icons_in_group_order_for_the_mosaic() {
+    let mk_pin = |name: &str, exe: &str| PinnedApp {
+        name: name.into(),
+        launch_path: exe.into(),
+        target_exe: Some(exe.into()),
+        aumid: None,
+        icon_source: exe.into(),
+    };
+    let pins = [
+        mk_pin("A", r"C:\Apps\a.exe"),
+        mk_pin("B", r"C:\Apps\b.exe"),
+        mk_pin("C", r"C:\Apps\c.exe"),
+        mk_pin("D", r"C:\Apps\d.exe"),
+        mk_pin("E", r"C:\Apps\e.exe"),
+    ];
+    let settings = DockSettings {
+        app_groups: vec![opentaskbar_core::settings::DockAppGroup {
+            id: "tools".to_owned(),
+            name: "Tools".to_owned(),
+            executable_paths: [
+                r"C:\Apps\b.exe".to_string(),
+                r"C:\Apps\a.exe".to_string(),
+                r"C:\Apps\c.exe".to_string(),
+                r"C:\Apps\d.exe".to_string(),
+                r"C:\Apps\e.exe".to_string(),
+            ]
+            .to_vec(),
+        }],
+        ..DockSettings::default()
+    };
+    let slots = build_slots_for(&pins, &[], &[], &settings);
+    assert_eq!(slots.len(), 1);
+    let labels: Vec<&str> = slots[0]
+        .group_members
+        .iter()
+        .map(|m| m.icon_source.as_str())
+        .collect();
+    assert_eq!(
+        labels,
+        [
+            r"C:\Apps\b.exe",
+            r"C:\Apps\a.exe",
+            r"C:\Apps\c.exe",
+            r"C:\Apps\d.exe",
+            r"C:\Apps\e.exe"
+        ],
+        "mosaic order follows the persisted group order, not dock order"
+    );
+    let keys: Vec<String> = slots[0]
+        .group_members
+        .iter()
+        .take(4)
+        .filter_map(|m| group_member_icon_key(m).map(Cow::into_owned))
+        .collect();
+    assert_eq!(
+        keys.len(),
+        4,
+        "only the first four members get mosaic icons"
+    );
+}
+
+#[test]
 fn collapse_sets_stable_group_id_on_the_group_slot() {
     let pin_a = PinnedApp {
         name: "A".into(),

@@ -495,6 +495,18 @@ pub enum BounceKind {
     Restore,
 }
 
+/// Icon identity of one member of a collapsed app group, in group order.
+/// The dock mosaic draws the first four members; the flyout lists them all.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct GroupMemberIcon {
+    pub(crate) launch_path: String,
+    pub(crate) aumid: Option<String>,
+    pub(crate) icon_source: String,
+    pub(crate) icon_candidates: Vec<String>,
+    pub(crate) rep_hwnd: Option<isize>,
+    pub(crate) label: String,
+}
+
 #[derive(Clone)]
 pub struct DockSlot {
     pub(crate) key: String,
@@ -537,8 +549,10 @@ pub struct DockSlot {
     /// Notification badge count painted on the icon (`UNREAD_DOT_BADGE` = compact red dot).
     pub(crate) badge: u32,
     /// When `Some(gidx)`, this slot represents `settings.app_groups[gidx]`
-    /// with the 1st member icon in front and the 2nd member icon stacked behind.
+    /// as an adaptive mosaic of its first four members (see
+    /// `group_mosaic_cells`); empty for ordinary slots.
     pub(crate) group_index: Option<usize>,
+    pub(crate) group_members: Vec<GroupMemberIcon>,
     /// Stable id of the app group this slot was collapsed from (`""` when the
     /// slot is not a group slot). Set together with `group_index` by
     /// `collapse_app_groups`; unlike the index it survives group reordering.
@@ -644,6 +658,19 @@ pub struct StackDragState {
     pub(crate) from_index: usize,
 }
 
+/// One extra mosaic cell (members 3 and 4) of a group slot: a transform
+/// group holding a silhouette-halo child behind its glyph, mirroring the
+/// primary/secondary icon structure.
+#[derive(Clone, Default)]
+pub(crate) struct MosaicCellVisual {
+    pub(crate) icon: Option<VisualNode>,
+    pub(crate) glyph: Option<VisualNode>,
+    pub(crate) backdrop: Option<VisualNode>,
+    pub(crate) bound_source: String,
+    pub(crate) bound_has_icon: bool,
+    pub(crate) bound_surface_gen: u64,
+}
+
 pub struct SlotVisuals {
     pub bg: Option<VisualNode>,
     pub(crate) active_tile: Option<VisualNode>,
@@ -653,6 +680,8 @@ pub struct SlotVisuals {
     pub(crate) secondary_glyph: Option<VisualNode>,
     /// Silhouette-halo child of `secondary_icon`, behind its glyph.
     pub(crate) secondary_backdrop: Option<VisualNode>,
+    /// Mosaic cells for group members 3 and 4 (index 0 = 3rd member).
+    pub(crate) mosaic_cells: Vec<MosaicCellVisual>,
     pub(crate) icon: VisualNode,
     /// Glyph artwork child of `icon`; the parent is a transform-only group
     /// so glyph and halo share every transform/opacity update.
@@ -870,10 +899,6 @@ pub struct DockState {
     pub(crate) pill: PillNodes,
     pub pill_tray: Option<PillNodes>,
     pub(crate) icon_bubble: Option<IDCompositionSurface>,
-    /// Neutral rounded-rect "sheet" surface drawn behind a group slot's
-    /// front icon, so stacked groups read as one clean stack regardless
-    /// of each member icon's artwork.
-    pub(crate) group_stack_sheet: Option<IDCompositionSurface>,
     pub(crate) active_tile: Option<IDCompositionSurface>,
     /// Amber tile behind an icon whose app asks for attention (any indicator style).
     pub(crate) attention_tile: Option<IDCompositionSurface>,
@@ -1512,7 +1537,6 @@ impl DockState {
             pill,
             pill_tray: None,
             icon_bubble: None,
-            group_stack_sheet: None,
             active_tile: None,
             attention_tile: None,
             shell_bgs,

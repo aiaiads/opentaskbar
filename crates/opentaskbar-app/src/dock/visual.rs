@@ -674,7 +674,19 @@ impl DockState {
                 Ok(icon_backdrop),
                 Ok(dot),
                 Ok(badge),
+                Ok(mc0_icon),
+                Ok(mc0_glyph),
+                Ok(mc0_backdrop),
+                Ok(mc1_icon),
+                Ok(mc1_glyph),
+                Ok(mc1_backdrop),
             ) = (
+                self.dcomp.create_node(),
+                self.dcomp.create_node(),
+                self.dcomp.create_node(),
+                self.dcomp.create_node(),
+                self.dcomp.create_node(),
+                self.dcomp.create_node(),
                 self.dcomp.create_node(),
                 self.dcomp.create_node(),
                 self.dcomp.create_node(),
@@ -687,6 +699,26 @@ impl DockState {
                 secondary_icon.hide();
                 secondary_icon.add_child(&secondary_backdrop);
                 secondary_icon.add_child(&secondary_glyph);
+                mc0_icon.hide();
+                mc0_icon.add_child(&mc0_backdrop);
+                mc0_icon.add_child(&mc0_glyph);
+                mc1_icon.hide();
+                mc1_icon.add_child(&mc1_backdrop);
+                mc1_icon.add_child(&mc1_glyph);
+                let mosaic_cells = vec![
+                    MosaicCellVisual {
+                        icon: Some(mc0_icon),
+                        glyph: Some(mc0_glyph),
+                        backdrop: Some(mc0_backdrop),
+                        ..Default::default()
+                    },
+                    MosaicCellVisual {
+                        icon: Some(mc1_icon),
+                        glyph: Some(mc1_glyph),
+                        backdrop: Some(mc1_backdrop),
+                        ..Default::default()
+                    },
+                ];
                 let dot_clip = self.dcomp.create_rect_clip().ok();
                 if let Some(ref clip) = dot_clip {
                     dot.set_clip(clip);
@@ -703,6 +735,7 @@ impl DockState {
                     secondary_icon: Some(secondary_icon),
                     secondary_glyph: Some(secondary_glyph),
                     secondary_backdrop: Some(secondary_backdrop),
+                    mosaic_cells,
                     icon,
                     icon_glyph,
                     icon_backdrop,
@@ -747,6 +780,11 @@ impl DockState {
             // Secondary group-member icon sits behind the primary icon in z-order.
             if let Some(sec) = &sv.secondary_icon {
                 self.scroll_container.add_child(sec);
+            }
+            for cell in &sv.mosaic_cells {
+                if let Some(node) = &cell.icon {
+                    self.scroll_container.add_child(node);
+                }
             }
             self.scroll_container.add_child(&sv.icon);
             self.scroll_container.add_child(&sv.dot);
@@ -2037,35 +2075,11 @@ impl DockState {
                 )
                 .ok(),
         };
-        // Group stack sheet: a neutral rounded rect on the shared 256px icon
-        // canvas (so the existing per-slot transform math applies as-is),
-        // shaded away from the pill tone so the stack edge reads on both
-        // light and dark pills. Bound slot visuals rebind on rebuild.
-        let (pr, pg, pb) = (
-            f32::from(pill_rgb.0),
-            f32::from(pill_rgb.1),
-            f32::from(pill_rgb.2),
-        );
-        let pill_lum = pr * 0.299 + pg * 0.587 + pb * 0.114;
-        let shade = |c: f32| {
-            if pill_lum > 128.0 {
-                (c * 0.8) as u8
-            } else {
-                (c + (255.0 - c) * 0.35) as u8
-            }
-        };
-        let sheet_rgb = (shade(pr), shade(pg), shade(pb));
-        self.group_stack_sheet = self
-            .dcomp
-            .create_rounded_rect_surface(
-                icon_cache::ICON_PX,
-                icon_cache::ICON_PX,
-                52.0,
-                (sheet_rgb.0, sheet_rgb.1, sheet_rgb.2, 1.0),
-            )
-            .ok();
         for sv in &mut self.slot_visuals {
             sv.bound_secondary_source = String::new();
+            for cell in &mut sv.mosaic_cells {
+                cell.bound_source = String::new();
+            }
         }
         self.active_tile = (self.settings.active_indicator_style == ActiveIndicatorStyle::Tile)
             .then(|| {

@@ -180,8 +180,8 @@ impl FlyoutState<'_> {
         settling
     }
 
-    /// Starts tracking a press on row `id` of drag group `group` at client `y`.
-    pub(crate) fn begin_row_drag(&mut self, group: u32, id: u32, y: i32) {
+    /// Starts tracking a press on row `id` of drag group `group` at client `(x, y)`.
+    pub(crate) fn begin_row_drag(&mut self, group: u32, id: u32, x: i32, y: i32) {
         let Some(from) = self
             .targets
             .iter()
@@ -197,6 +197,7 @@ impl FlyoutState<'_> {
             group,
             id,
             from,
+            press_x: x,
             press_y: y,
             to: None,
         });
@@ -244,18 +245,28 @@ impl FlyoutState<'_> {
         }
     }
 
-    /// Follows the pointer at client `y` once it has moved far enough to be a drag.
-    pub(crate) fn move_row_drag(&mut self, y: i32) {
+    /// Follows the pointer at client `(x, y)` once it has moved far enough to
+    /// be a drag. List groups keep the y-based drop index; grid groups (rows
+    /// sharing a `top`) resolve the drop cell under the pointer instead.
+    pub(crate) fn move_row_drag(&mut self, x: i32, y: i32) {
         let threshold = (ROW_DRAG_THRESHOLD_DIPS * self.dpi).round() as i32;
         let rows_y = y + self.scroll_y;
         let Some(drag) = self.row_drag.as_mut() else {
             return;
         };
-        if drag.to.is_none() && (y - drag.press_y).abs() < threshold {
+        if drag.to.is_none()
+            && (x - drag.press_x).abs() < threshold
+            && (y - drag.press_y).abs() < threshold
+        {
             return;
         }
-        let rows = group_rows(&self.targets, drag.group);
-        let to = Some(reorder_drop_index(&rows, drag.from, rows_y));
+        let to = Some(reorder_drop_target(
+            &self.targets,
+            drag.group,
+            drag.from,
+            x,
+            rows_y,
+        ));
         if drag.to != to {
             drag.to = to;
             unsafe {
@@ -764,7 +775,7 @@ impl FlyoutState<'_> {
                 if self.editing.is_some() {
                     self.commit_editing();
                 }
-                self.begin_row_drag(group, target.id, y);
+                self.begin_row_drag(group, target.id, x, y);
             } else if self.editing.is_some() {
                 self.commit_editing();
             }
@@ -791,7 +802,7 @@ impl FlyoutState<'_> {
             glass.set_pointer(x as f32, y as f32);
         }
         if self.row_drag.is_some() {
-            self.move_row_drag(y);
+            self.move_row_drag(x, y);
             return;
         }
         if let Some((sid, rect, seek)) = self.dragging_slider {

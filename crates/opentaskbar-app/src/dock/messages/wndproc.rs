@@ -1765,10 +1765,9 @@ impl DockState {
                 AppContextAction::RunAsAdmin => pins::launch_app(slot.launch_path, window, true),
                 AppContextAction::TogglePin => self.toggle_pin_for_slot(idx),
                 AppContextAction::ToggleGroup(gidx) => {
-                    // WS-10: clicking a group this app already belongs to opens
-                    // its flyout; each row can then show the window picker for
-                    // the matching live windows. Clicking a foreign group still
-                    // adds this app, and the flyout's Remove button undoes it.
+                    // Clicking a group this app already belongs to opens its
+                    // flyout. Clicking a foreign group still adds this app;
+                    // clicking it again while a member removes it here.
                     let group_has_slot = self.settings.app_groups.get(gidx).is_some_and(|group| {
                         group.executable_paths.len() > 1
                             && group.executable_paths.iter().any(|path| {

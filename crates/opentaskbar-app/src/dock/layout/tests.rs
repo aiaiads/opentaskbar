@@ -1095,8 +1095,6 @@ fn group_helpers_report_live_count_and_reorder() {
         .to_vec();
     let running = ["WT.EXE".to_owned(), "code.exe".to_owned()];
     assert_eq!(group_live_count(&members, &running), 2);
-    assert_eq!(group_flyout_title("Dev", 2, 3), "Dev (2/3)");
-    assert_eq!(group_flyout_title("Dev", 0, 3), "Dev");
     assert_eq!(
         group_reorder(&members, 2, 0),
         ["code.exe", "explorer.exe", "wt.exe"]

@@ -526,14 +526,6 @@ pub fn group_live_count(members: &[String], running_executables: &[String]) -> u
         .count()
 }
 
-pub fn group_flyout_title(name: &str, live_count: usize, total: usize) -> String {
-    if live_count == 0 {
-        name.to_owned()
-    } else {
-        format!("{name} ({live_count}/{total})")
-    }
-}
-
 pub fn group_reorder(order: &[String], from: usize, to: usize) -> Vec<String> {
     let mut order = order.to_vec();
     if from >= order.len() || to >= order.len() {
