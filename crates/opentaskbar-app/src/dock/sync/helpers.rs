@@ -20,14 +20,21 @@ impl DockState {
                 || self.tray_pin_visuals[index].bound_surface_gen != surface_gen
             {
                 let path = path.clone();
-                let surface = self
-                    .icon_surfaces
-                    .get(&path)
-                    .map(|entry| entry.surface.clone());
+                let (mut surface, backdrop) = match self.icon_surfaces.get(&path) {
+                    Some(entry) => (Some(entry.surface.clone()), entry.backdrop.clone()),
+                    None => (None, None),
+                };
                 let label = tray::friendly_name(&path);
-                let surface = surface.or_else(|| self.fallback_surface_for(&label));
+                if surface.is_none() {
+                    surface = self.fallback_surface_for(&label);
+                }
                 let visual = &mut self.tray_pin_visuals[index];
-                visual.icon.set_content(surface.as_ref());
+                Self::bind_icon_group(
+                    &visual.glyph,
+                    &visual.backdrop,
+                    surface.as_ref(),
+                    backdrop.as_ref(),
+                );
                 visual.source = path;
                 visual.has_icon = has_icon;
                 visual.bound_surface_gen = surface_gen;
@@ -122,14 +129,22 @@ impl DockState {
                 || self.stack_visuals[index].bound_surface_gen != surface_gen
             {
                 let label = self.stack_visuals[index].label.clone();
-                let surface = self
-                    .icon_surfaces
-                    .get(&path)
-                    .map(|entry| entry.surface.clone())
-                    .or_else(|| self.folder_fallback_surf.clone())
-                    .or_else(|| self.fallback_surface_for(&label));
+                // Only a real extracted icon may carry a halo; the native
+                // folder fallback is pictorial and always binds bare.
+                let (mut surface, backdrop) = match self.icon_surfaces.get(&path) {
+                    Some(entry) => (Some(entry.surface.clone()), entry.backdrop.clone()),
+                    None => (self.folder_fallback_surf.clone(), None),
+                };
+                if surface.is_none() {
+                    surface = self.fallback_surface_for(&label);
+                }
                 let visual = &mut self.stack_visuals[index];
-                visual.icon.set_content(surface.as_ref());
+                Self::bind_icon_group(
+                    &visual.glyph,
+                    &visual.backdrop,
+                    surface.as_ref(),
+                    backdrop.as_ref(),
+                );
                 visual.bound_source = path;
                 visual.bound_has_icon = has_icon;
                 visual.bound_surface_gen = surface_gen;

@@ -64,7 +64,7 @@ fn visibility_gate_rejects_blank_and_malformed_buffers() {
 }
 
 #[test]
-fn backdrop_detects_transparency_backed_light_and_dark_glyphs() {
+fn glyph_tone_detects_only_single_colour_extreme_glyphs() {
     // 4x4 straight BGRA with only the center 2x2 painted (coverage 0.25).
     let glyph = |bgra: [u8; 4]| {
         let mut pixels = vec![0u8; 4 * 4 * 4];
@@ -76,33 +76,117 @@ fn backdrop_detects_transparency_backed_light_and_dark_glyphs() {
         }
         pixels
     };
-    // White logo on transparency needs a dark disc (invisible on light pill).
+    // Pure white logo on transparency.
     assert_eq!(
-        icon_backdrop(&glyph([255, 255, 255, 255]), 4, 4),
-        IconBackdrop::Dark
+        icon_glyph_tone(&glyph([255, 255, 255, 255]), 4, 4),
+        GlyphTone::Light
     );
     // Semi-transparent white still counts by its straight-RGB luminance.
     assert_eq!(
-        icon_backdrop(&glyph([255, 255, 255, 128]), 4, 4),
-        IconBackdrop::Dark
+        icon_glyph_tone(&glyph([255, 255, 255, 128]), 4, 4),
+        GlyphTone::Light
     );
-    // Black glyph on transparency needs a light disc (invisible on dark pill).
+    // Pure black glyph on transparency.
     assert_eq!(
-        icon_backdrop(&glyph([0, 0, 0, 255]), 4, 4),
-        IconBackdrop::Light
+        icon_glyph_tone(&glyph([0, 0, 0, 255]), 4, 4),
+        GlyphTone::Dark
     );
-    // Mid-gray glyph reads on either pill tone.
+    // Mid-gray glyph is neither extreme cluster.
     assert_eq!(
-        icon_backdrop(&glyph([160, 160, 160, 255]), 4, 4),
-        IconBackdrop::None
+        icon_glyph_tone(&glyph([160, 160, 160, 255]), 4, 4),
+        GlyphTone::None
     );
     // Opaque art carries its own background and is never reframed.
     let opaque_white = vec![255u8; 4 * 4 * 4];
-    assert_eq!(icon_backdrop(&opaque_white, 4, 4), IconBackdrop::None);
-    // Malformed or blank buffers get no backdrop.
-    assert_eq!(icon_backdrop(&[255, 0, 0, 255], 4, 4), IconBackdrop::None);
-    assert_eq!(icon_backdrop(&[0u8; 64], 4, 4), IconBackdrop::None);
-    assert_eq!(icon_backdrop(&[], 0, 0), IconBackdrop::None);
+    assert_eq!(icon_glyph_tone(&opaque_white, 4, 4), GlyphTone::None);
+    // Malformed or blank buffers get no tone.
+    assert_eq!(icon_glyph_tone(&[255, 0, 0, 255], 4, 4), GlyphTone::None);
+    assert_eq!(icon_glyph_tone(&[0u8; 64], 4, 4), GlyphTone::None);
+    assert_eq!(icon_glyph_tone(&[], 0, 0), GlyphTone::None);
+}
+
+#[test]
+fn glyph_tone_rejects_multicolour_pictorial_icons() {
+    // Builds an 8x8 icon painting `paint(x, y)` inside the given rect only.
+    let pictorial = |paint: fn(u32, u32) -> [u8; 4]| {
+        let mut pixels = vec![0u8; 8 * 8 * 4];
+        for y in 2..7u32 {
+            for x in 1..7u32 {
+                let i = ((y * 8 + x) * 4) as usize;
+                pixels[i..i + 4].copy_from_slice(&paint(x, y));
+            }
+        }
+        pixels
+    };
+    // Folder imitation: bright mean luminance, but weight is spread across
+    // yellow, sky, white highlight and a brown edge (BGRA).
+    let folder = pictorial(|x, y| {
+        if y == 6 {
+            [30, 60, 140, 255] // brown-ish edge (BGR)
+        } else if x >= 5 && y == 2 {
+            [255, 255, 255, 255] // white highlight
+        } else if x < 4 {
+            [0, 200, 255, 255] // yellow body
+        } else {
+            [230, 170, 60, 255] // sky-blue front
+        }
+    });
+    assert_eq!(icon_glyph_tone(&folder, 8, 8), GlyphTone::None);
+    // Recycle-bin imitation: semi-transparent blue/grey body, small bright
+    // highlight — bright on average, but no extreme cluster dominates.
+    let bin = pictorial(|x, y| {
+        let shade = 120 + ((x * 7 + y * 13) % 5) as u8 * 18;
+        if x == 6 && y == 2 {
+            [235, 240, 245, 200]
+        } else {
+            [shade, shade, shade.wrapping_add(40), 190]
+        }
+    });
+    assert_eq!(icon_glyph_tone(&bin, 8, 8), GlyphTone::None);
+    // Page/image imitation: a mostly-white sheet (70% of the weight) plus a
+    // coloured picture block. White-heavy, but below the glyph share bar.
+    let page = pictorial(|x, y| {
+        if x >= 3 && y >= 4 {
+            [0, 0, 255, 255] // red picture block (BGRA)
+        } else {
+            [255, 255, 255, 255]
+        }
+    });
+    assert_eq!(icon_glyph_tone(&page, 8, 8), GlyphTone::None);
+    // Two-tone logo: half white, half black — neither cluster reaches 80%.
+    let two_tone = pictorial(|x, _y| {
+        if x < 4 {
+            [255, 255, 255, 255]
+        } else {
+            [0, 0, 0, 255]
+        }
+    });
+    assert_eq!(icon_glyph_tone(&two_tone, 8, 8), GlyphTone::None);
+}
+
+#[test]
+fn dilated_alpha_silhouette_grows_the_alpha_shape() {
+    // 5x5 with a single opaque centre pixel.
+    let mut pixels = vec![0u8; 5 * 5 * 4];
+    pixels[(2 * 5 + 2) * 4 + 3] = 255;
+    let grown = dilated_alpha_silhouette(&pixels, 5, 5, 1);
+    assert_eq!(grown.len(), 25);
+    for y in 0..5u32 {
+        for x in 0..5u32 {
+            let expected = if (1..4).contains(&x) && (1..4).contains(&y) {
+                255
+            } else {
+                0
+            };
+            assert_eq!(grown[(y * 5 + x) as usize], expected, "at ({x},{y})");
+        }
+    }
+    // Radius zero is the identity; malformed buffers yield nothing.
+    let flat = dilated_alpha_silhouette(&pixels, 5, 5, 0);
+    assert_eq!(flat[(2 * 5 + 2) as usize], 255);
+    assert_eq!(flat[0], 0);
+    assert!(dilated_alpha_silhouette(&pixels, 5, 4, 1).is_empty());
+    assert!(dilated_alpha_silhouette(&[], 0, 0, 1).is_empty());
 }
 
 #[test]

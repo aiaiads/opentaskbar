@@ -422,16 +422,42 @@ fn has_visible_pixels(pixels: &[u8], width: u32, height: u32) -> bool {
     pixels.as_chunks::<4>().0.iter().any(|p| p[3] != 0)
 }
 
-/// Backdrop tone an extracted icon needs to stay readable on the dock pill.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum IconBackdrop {
-    /// Icon reads on any pill tone (opaque art or mid-tone glyph); draw bare.
+/// Tonal kind of a transparency-backed, single-colour glyph icon.
+///
+/// Only icons whose visible pixels are overwhelmingly one extreme-luminance
+/// colour (a white or black logo) qualify. Multi-colour pictorial artwork
+/// (folders, the Recycle Bin, document/image glyphs) is always [`Self::None`]:
+/// its mean luminance can sit near either extreme while no single colour
+/// dominates, and reframing it behind a disc reads as a dirty square.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum GlyphTone {
+    /// Opaque art, mid-tone art, or multi-colour pictorial icon; draw bare.
+    #[default]
     None,
-    /// Predominantly bright glyph on transparency (white logo): needs a dark disc.
-    Dark,
-    /// Predominantly dark glyph on transparency: needs a light disc.
+    /// Predominantly white glyph on transparency. Needs a dark halo only
+    /// on a light pill; on a dark pill it already reads.
     Light,
+    /// Predominantly black glyph on transparency. Needs a light halo only
+    /// on a dark pill; on a light pill it already reads.
+    Dark,
 }
+
+/// Maximum visible-pixel coverage for a glyph: at or above this the icon is
+/// opaque-style art carrying its own background and is never reframed.
+const GLYPH_MAX_COVERAGE: f64 = 0.85;
+/// Minimum alpha-weighted share of the dominant extreme-luminance cluster.
+/// Measured false positives sit well below this: folders average luminance
+/// 0.66-0.75 spread across yellow/blue/white, the Recycle Bin 0.59-0.69
+/// across blue/grey, and page/image icons near 0.68 dominated by a white
+/// sheet plus coloured marks — none puts >=80% of its visible weight in a
+/// single extreme cluster. Genuine white/black logos (e.g. mean luminance
+/// 1.00 at 0.47 coverage) put essentially all of theirs there; the 20%
+/// slack absorbs anti-aliased edges and resampling noise.
+const GLYPH_MIN_DOMINANT_SHARE: f64 = 0.80;
+/// Relative-luminance floor for the white cluster.
+const GLYPH_WHITE_LUMINANCE: f64 = 0.85;
+/// Relative-luminance ceiling for the black cluster.
+const GLYPH_BLACK_LUMINANCE: f64 = 0.12;
 
 fn srgb_channel_luminance(channel: u8) -> f64 {
     let s = f64::from(channel) / 255.0;
@@ -442,28 +468,25 @@ fn srgb_channel_luminance(channel: u8) -> f64 {
     }
 }
 
-/// Decides the backdrop for a straight-BGRA icon from its pixels alone, so
-/// the answer is theme-independent and surfaces never need invalidating on
-/// a theme switch. Only transparency-backed glyphs qualify: a white logo
-/// on transparent pixels is invisible on the light pill (and a black glyph
-/// on the dark pill), while opaque icons carry their own background.
-/// The verdict uses the alpha-weighted mean relative luminance of the
-/// visible pixels.
+/// Classifies a straight-BGRA icon from its pixels alone, once at load time.
+/// The answer describes the glyph, not a baked disc, so the dock can pick a
+/// silhouette halo per current pill tone without rescanning pixels per frame.
 #[must_use]
-pub fn icon_backdrop(pixels: &[u8], width: u32, height: u32) -> IconBackdrop {
+pub fn icon_glyph_tone(pixels: &[u8], width: u32, height: u32) -> GlyphTone {
     let Some(expected) = (width as usize)
         .checked_mul(height as usize)
         .and_then(|n| n.checked_mul(4))
     else {
-        return IconBackdrop::None;
+        return GlyphTone::None;
     };
     if expected == 0 || pixels.len() != expected {
-        return IconBackdrop::None;
+        return GlyphTone::None;
     }
     let total = (width as usize) * (height as usize);
     let mut visible = 0usize;
     let mut alpha_sum = 0.0f64;
-    let mut luminance_sum = 0.0f64;
+    let mut white_sum = 0.0f64;
+    let mut black_sum = 0.0f64;
     for pixel in pixels.as_chunks::<4>().0 {
         let alpha = pixel[3];
         if alpha == 0 {
@@ -472,35 +495,78 @@ pub fn icon_backdrop(pixels: &[u8], width: u32, height: u32) -> IconBackdrop {
         visible += 1;
         let weight = f64::from(alpha) / 255.0;
         alpha_sum += weight;
-        // Straight BGRA: B, G, R, A.
+        // Straight BGRA: B, G, R, A. Anti-aliased edge pixels keep the
+        // glyph's straight-RGB colour, so they stay in the extreme cluster.
         let luminance = 0.2126 * srgb_channel_luminance(pixel[2])
             + 0.7152 * srgb_channel_luminance(pixel[1])
             + 0.0722 * srgb_channel_luminance(pixel[0]);
-        luminance_sum += weight * luminance;
+        if luminance > GLYPH_WHITE_LUMINANCE {
+            white_sum += weight;
+        } else if luminance < GLYPH_BLACK_LUMINANCE {
+            black_sum += weight;
+        }
     }
     if visible == 0 || alpha_sum == 0.0 {
-        return IconBackdrop::None;
+        return GlyphTone::None;
     }
     // Opaque (or near-opaque) art carries its own background; never reframe it.
-    if visible as f64 / total as f64 >= 0.85 {
-        return IconBackdrop::None;
+    if visible as f64 / total as f64 >= GLYPH_MAX_COVERAGE {
+        return GlyphTone::None;
     }
-    let mean = luminance_sum / alpha_sum;
-    if mean > 0.65 {
-        IconBackdrop::Dark
-    } else if mean < 0.20 {
-        IconBackdrop::Light
+    let white_share = white_sum / alpha_sum;
+    let black_share = black_sum / alpha_sum;
+    if white_share >= GLYPH_MIN_DOMINANT_SHARE && white_share >= black_share {
+        GlyphTone::Light
+    } else if black_share >= GLYPH_MIN_DOMINANT_SHARE {
+        GlyphTone::Dark
     } else {
-        IconBackdrop::None
+        GlyphTone::None
     }
 }
 
 impl RawIcon {
-    /// [`icon_backdrop`] for this icon's pixels.
+    /// [`icon_glyph_tone`] for this icon's pixels.
     #[must_use]
-    pub fn backdrop(&self) -> IconBackdrop {
-        icon_backdrop(&self.pixels, self.width, self.height)
+    pub fn glyph_tone(&self) -> GlyphTone {
+        icon_glyph_tone(&self.pixels, self.width, self.height)
     }
+}
+
+/// Alpha silhouette of a straight-BGRA icon dilated by `radius` px on every
+/// side (separable max filter, so cost is linear in the radius). Returns one
+/// alpha byte per pixel, or an empty vec for a malformed buffer. Callers
+/// render this shape behind the glyph itself, so a contrast halo hugs the
+/// artwork instead of filling the whole surface.
+#[must_use]
+pub fn dilated_alpha_silhouette(pixels: &[u8], width: u32, height: u32, radius: u32) -> Vec<u8> {
+    let (w, h) = (width as usize, height as usize);
+    let Some(expected) = w.checked_mul(h).and_then(|n| n.checked_mul(4)) else {
+        return Vec::new();
+    };
+    if expected == 0 || pixels.len() != expected {
+        return Vec::new();
+    }
+    let r = radius.min(width.max(height));
+    let alpha_at = |x: usize, y: usize| pixels[(y * w + x) * 4 + 3];
+    // Horizontal max pass.
+    let mut pass = vec![0u8; w * h];
+    for y in 0..h {
+        for x in 0..w {
+            let lo = x.saturating_sub(r as usize);
+            let hi = (x + r as usize).min(w - 1);
+            pass[y * w + x] = (lo..=hi).map(|nx| alpha_at(nx, y)).max().unwrap_or(0);
+        }
+    }
+    // Vertical max pass over the horizontal result.
+    let mut out = vec![0u8; w * h];
+    for y in 0..h {
+        let lo = y.saturating_sub(r as usize);
+        let hi = (y + r as usize).min(h - 1);
+        for x in 0..w {
+            out[y * w + x] = (lo..=hi).map(|ny| pass[ny * w + x]).max().unwrap_or(0);
+        }
+    }
+    out
 }
 
 /// Normalizes a validated straight-BGRA icon onto a `target_size x target_size` square canvas,

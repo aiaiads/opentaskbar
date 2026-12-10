@@ -669,18 +669,35 @@ impl DockState {
         self.pill_scroll_container.add_child(&self.divider);
 
         while self.slot_visuals.len() < self.slots.len() {
-            if let (Ok(secondary_icon), Ok(icon), Ok(dot), Ok(badge)) = (
+            if let (
+                Ok(secondary_icon),
+                Ok(secondary_glyph),
+                Ok(secondary_backdrop),
+                Ok(icon),
+                Ok(icon_glyph),
+                Ok(icon_backdrop),
+                Ok(dot),
+                Ok(badge),
+            ) = (
+                self.dcomp.create_node(),
+                self.dcomp.create_node(),
+                self.dcomp.create_node(),
+                self.dcomp.create_node(),
                 self.dcomp.create_node(),
                 self.dcomp.create_node(),
                 self.dcomp.create_node(),
                 self.dcomp.create_node(),
             ) {
                 secondary_icon.hide();
+                secondary_icon.add_child(&secondary_backdrop);
+                secondary_icon.add_child(&secondary_glyph);
                 let dot_clip = self.dcomp.create_rect_clip().ok();
                 if let Some(ref clip) = dot_clip {
                     dot.set_clip(clip);
                 }
                 icon.hide();
+                icon.add_child(&icon_backdrop);
+                icon.add_child(&icon_glyph);
                 dot.hide();
                 badge.hide();
                 self.slot_visuals.push(SlotVisuals {
@@ -688,7 +705,11 @@ impl DockState {
                     active_tile: None,
                     attention_tile: None,
                     secondary_icon: Some(secondary_icon),
+                    secondary_glyph: Some(secondary_glyph),
+                    secondary_backdrop: Some(secondary_backdrop),
                     icon,
+                    icon_glyph,
+                    icon_backdrop,
                     dot,
                     dot_clip,
                     badge: Some(badge),
@@ -769,14 +790,23 @@ impl DockState {
             self.hovered_tray_pin = None;
         }
         while self.tray_pin_visuals.len() < count {
-            let (Ok(bg), Ok(icon)) = (self.dcomp.create_node(), self.dcomp.create_node()) else {
+            let (Ok(bg), Ok(icon), Ok(glyph), Ok(backdrop)) = (
+                self.dcomp.create_node(),
+                self.dcomp.create_node(),
+                self.dcomp.create_node(),
+                self.dcomp.create_node(),
+            ) else {
                 break;
             };
             bg.hide();
             icon.hide();
+            icon.add_child(&backdrop);
+            icon.add_child(&glyph);
             self.tray_pin_visuals.push(TrayPinVisual {
                 bg,
                 icon,
+                glyph,
+                backdrop,
                 source: String::new(),
                 has_icon: false,
                 bound_surface_gen: 0,
@@ -840,11 +870,18 @@ impl DockState {
                 self.stack_visuals.push(previous.remove(pos));
                 continue;
             }
-            let (Ok(bg), Ok(icon)) = (self.dcomp.create_node(), self.dcomp.create_node()) else {
+            let (Ok(bg), Ok(icon), Ok(glyph), Ok(backdrop)) = (
+                self.dcomp.create_node(),
+                self.dcomp.create_node(),
+                self.dcomp.create_node(),
+                self.dcomp.create_node(),
+            ) else {
                 break;
             };
             bg.hide();
             icon.hide();
+            icon.add_child(&backdrop);
+            icon.add_child(&glyph);
             self.stack_visuals.push(StackVisual {
                 slide_x: 0.0,
                 slide_vel_x: 0.0,
@@ -852,6 +889,8 @@ impl DockState {
                 path,
                 bg,
                 icon,
+                glyph,
+                backdrop,
                 bound_source: String::new(),
                 bound_has_icon: false,
                 bound_surface_gen: 0,
@@ -2193,6 +2232,9 @@ impl DockState {
             sv.bound_has_icon = false;
             sv.bound_surface_gen = 0;
         }
+        // Glyph halos follow the (possibly just-changed) pill tone; entries
+        // whose halo flips get a fresh generation so visuals rebind above.
+        self.refresh_icon_backdrops();
         self.rebuild_visual_tree();
     }
 

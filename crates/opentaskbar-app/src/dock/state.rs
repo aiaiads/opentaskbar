@@ -292,6 +292,11 @@ pub struct StackVisual {
     /// Folder icon (in the headroom-capable scroll container so magnification
     /// can lift it above the pill).
     pub(crate) icon: VisualNode,
+    /// Glyph artwork child of `icon`; `icon` itself is a transform-only group.
+    pub(crate) glyph: VisualNode,
+    /// Silhouette-halo child of `icon`, behind `glyph` (empty unless the
+    /// loaded icon is a single-colour glyph fighting the pill tone).
+    pub(crate) backdrop: VisualNode,
     pub(crate) bound_source: String,
     pub(crate) bound_has_icon: bool,
     pub(crate) bound_surface_gen: u64,
@@ -640,7 +645,16 @@ pub struct SlotVisuals {
     pub(crate) active_tile: Option<VisualNode>,
     pub(crate) attention_tile: Option<VisualNode>,
     pub(crate) secondary_icon: Option<VisualNode>,
+    /// Glyph artwork child of `secondary_icon`; the parent is a group.
+    pub(crate) secondary_glyph: Option<VisualNode>,
+    /// Silhouette-halo child of `secondary_icon`, behind its glyph.
+    pub(crate) secondary_backdrop: Option<VisualNode>,
     pub(crate) icon: VisualNode,
+    /// Glyph artwork child of `icon`; the parent is a transform-only group
+    /// so glyph and halo share every transform/opacity update.
+    pub(crate) icon_glyph: VisualNode,
+    /// Silhouette-halo child of `icon`, behind `icon_glyph`.
+    pub(crate) icon_backdrop: VisualNode,
     pub(crate) dot: VisualNode,
     pub(crate) dot_clip: Option<IDCompositionRectangleClip>,
     pub(crate) badge: Option<VisualNode>,
@@ -660,6 +674,10 @@ pub struct SlotVisuals {
 pub struct TrayPinVisual {
     pub(crate) bg: VisualNode,
     pub(crate) icon: VisualNode,
+    /// Glyph artwork child of `icon`; the parent is a group.
+    pub(crate) glyph: VisualNode,
+    /// Silhouette-halo child of `icon`, behind `glyph`.
+    pub(crate) backdrop: VisualNode,
     pub(crate) source: String,
     pub(crate) has_icon: bool,
     pub(crate) bound_surface_gen: u64,
@@ -684,6 +702,15 @@ pub struct LoadedIconSurface {
     /// higher-priority candidates `candidates[..upgrade_prefix_len]` still qualify
     /// for background extraction/upgrade.
     pub(crate) upgrade_prefix_len: usize,
+    /// Source pixels, kept only so the glyph halo can be rebuilt when the
+    /// pill tone flips; the glyph tone itself is decided once, here at load.
+    pub(crate) raw: Option<RawIcon>,
+    /// Single-colour glyph classification of `raw`, computed once at load.
+    pub(crate) tone: opentaskbar_platform::icon_cache::GlyphTone,
+    /// Halo currently built for `tone` against the dock's pill tone.
+    pub(crate) backdrop_halo: Option<dcomp::GlyphHalo>,
+    /// Silhouette-halo surface behind the glyph (separate layer, same size).
+    pub(crate) backdrop: Option<IDCompositionSurface>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -1705,6 +1732,7 @@ pub(crate) fn create_recycle_bin_surface(
 ) -> windows::core::Result<(IDCompositionSurface, f32)> {
     if let Some(raw) = icon_cache::extract_recycle_bin_icon(full) {
         let filtered = icon_cache::downscale_icon_for_surface(raw, target_px);
+        // Pictorial artwork: pure surface, never a glyph halo.
         if let Ok(surf) = dcomp.create_app_icon_surface(&filtered) {
             return Ok((surf, filtered.width.max(1) as f32));
         }
