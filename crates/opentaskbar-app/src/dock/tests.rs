@@ -3294,6 +3294,69 @@ fn merge_user_pins_deduplicates_legacy_packaged_exe_by_aumid() {
 }
 
 #[test]
+fn merge_user_pins_pinned_exe_wins_over_stale_unpinned_lnk() {
+    // Regression: pinning a running app stores the exe path, while the
+    // unpinned list still holds the native taskbar `.lnk` for the same app.
+    // The user pin must survive the merge instead of deduplicating against
+    // the native pin and then being removed with it.
+    let exe = r"C:\Program Files\LibreWolf\librewolf.exe";
+    let lnk = r"C:\Users\u\AppData\Roaming\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\LibreWolf.lnk";
+    let mut items = vec![PinnedApp {
+        name: "LibreWolf".into(),
+        launch_path: lnk.to_owned(),
+        target_exe: Some(exe.into()),
+        // Native taskbar shortcuts commonly carry an AUMID; with one present
+        // the exe pin deduplicates against the `.lnk` pin by target exe.
+        aumid: Some("LibreWolf".into()),
+        icon_source: exe.into(),
+    }];
+    let settings = DockSettings {
+        user_pinned_apps: vec![exe.into()],
+        user_unpinned_apps: vec![lnk.into()],
+        ..DockSettings::default()
+    };
+
+    merge_user_pins(&mut items, &settings, |raw| {
+        (raw == exe).then(|| PinnedApp {
+            name: "LibreWolf".into(),
+            launch_path: exe.into(),
+            target_exe: Some(exe.into()),
+            aumid: None,
+            icon_source: exe.into(),
+        })
+    });
+    assert_eq!(
+        items.len(),
+        1,
+        "user pin in exe form must win over stale unpinned `.lnk` entry"
+    );
+    assert_eq!(items[0].launch_path, exe);
+}
+
+#[test]
+fn merge_user_pins_unpinned_lnk_still_removes_native_pin_without_user_pin() {
+    let exe = r"C:\Program Files\Microsoft VS Code\Code.exe";
+    let lnk = r"C:\Users\u\AppData\Roaming\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\Code.lnk";
+    let mut items = vec![PinnedApp {
+        name: "Code".into(),
+        launch_path: lnk.to_owned(),
+        target_exe: Some(exe.into()),
+        aumid: None,
+        icon_source: exe.into(),
+    }];
+    let settings = DockSettings {
+        user_unpinned_apps: vec![lnk.into()],
+        ..DockSettings::default()
+    };
+
+    merge_user_pins(&mut items, &settings, |_| None);
+    assert!(
+        items.is_empty(),
+        "unpinned `.lnk` entry must still hide the native pin when no user pin exists"
+    );
+}
+
+#[test]
 fn unread_badge_title_parser_handles_counts_dots_and_merge() {
     assert_eq!(parse_unread_badge_from_title("(3) Discord"), 3);
     assert_eq!(parse_unread_badge_from_title("[12] WhatsApp"), 12);
