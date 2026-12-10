@@ -761,16 +761,23 @@ fn cached_clean_canvas_panel(
         .map(|entry| entry.panel)
 }
 
-/// Immediately repositions a previously measured full-screen Start canvas on
-/// reopen before the 40-150 ms settle/UIA loop runs, eliminating the visible
-/// jump from monitor center to the Start button.
-fn try_fast_reposition_cached_canvas(
+/// Cached-canvas target shared by the worker fast path (visible canvas)
+/// and the synchronous pre-position paths (still-cloaked canvas before an
+/// open, or the UNCLOAKED callback before queueing the worker).
+/// `allow_cloaked` relaxes liveness to window-exists (proven by the
+/// `window_rect` read below) plus pid match — all a still-cloaked Start
+/// host can offer. Work area, DPI, monitor-sized canvas and in-bounds
+/// target invariants are identical on both paths.
+fn cached_canvas_target(
     anchor: Anchor,
     edge: DockEdge,
     work: Anchor,
-) -> Option<(usize, u32, LockedCanvasPanel)> {
+    allow_cloaked: bool,
+) -> Option<(usize, u32, LockedCanvasPanel, (i32, i32))> {
     let entry = CLEAN_CANVAS_PANEL.lock().ok().and_then(|slot| *slot)?;
-    if entry.work != work || !is_valid_hwnd(entry.hwnd) || window_pid(entry.hwnd) != entry.pid {
+    let host_valid =
+        window_pid(entry.hwnd) == entry.pid && (allow_cloaked || is_valid_hwnd(entry.hwnd));
+    if entry.work != work || !host_valid {
         return None;
     }
     let dpi = dpi_for(entry.hwnd);
@@ -793,14 +800,70 @@ fn try_fast_reposition_cached_canvas(
         canvas: true,
     };
     let target = entry.panel.target_host_origin(placement, dpi);
-    if !panel_target_within_work_bounds(work, target, entry.panel) {
-        return None;
-    }
-    if apply_position(entry.hwnd, target.0, target.1) {
-        remember_moved_canvas(entry.hwnd, entry.pid, (work.left, work.top));
-        return Some((entry.hwnd, entry.pid, entry.panel));
+    panel_target_within_work_bounds(work, target, entry.panel).then_some((
+        entry.hwnd,
+        entry.pid,
+        entry.panel,
+        target,
+    ))
+}
+
+/// Immediately repositions a previously measured full-screen Start canvas on
+/// reopen before the 40-150 ms settle/UIA loop runs, eliminating the visible
+/// jump from monitor center to the Start button.
+fn try_fast_reposition_cached_canvas(
+    anchor: Anchor,
+    edge: DockEdge,
+    work: Anchor,
+) -> Option<(usize, u32, LockedCanvasPanel)> {
+    let (hwnd, pid, panel, target) = cached_canvas_target(anchor, edge, work, false)?;
+    if apply_position(hwnd, target.0, target.1) {
+        remember_moved_canvas(hwnd, pid, (work.left, work.top));
+        return Some((hwnd, pid, panel));
     }
     None
+}
+
+/// Moves a previously measured Start canvas to its anchored position
+/// synchronously, on the caller's thread. Two call sites, one purpose —
+/// never let the menu be *seen* at its resting (centered) origin:
+///
+/// - the dock's Start-button press, before the open syscommand is sent,
+///   while the canvas is still cloaked; and
+/// - the UNCLOAKED callback, before the reposition request is queued, for
+///   opens the dock did not initiate (Win key).
+///
+/// Queueing alone left a 40-250 ms window (hook dispatch, anchor lookup,
+/// previous monitor thread exit) where the centered panel was already
+/// visible. This is one bounded SetWindowPos on a validated cached HWND;
+/// it does not touch generations, so the queued worker still runs its
+/// verification/monitor pass afterwards. Returns false when no usable
+/// cached panel exists (first ever open, geometry changed) — callers then
+/// rely on the regular worker path unchanged.
+pub fn apply_cached_start_canvas(anchor: Anchor) -> bool {
+    if !anchor.is_valid() {
+        return false;
+    }
+    let work = work_area(anchor);
+    let cached_dpi = CLEAN_CANVAS_PANEL
+        .lock()
+        .ok()
+        .and_then(|slot| *slot)
+        .map_or(96, |entry| entry.dpi);
+    let configured_edge = load_from(&settings_path()).edge;
+    let edge = consistent_edge(configured_edge, anchor, work, cached_dpi);
+    let Some((hwnd, pid, _panel, target)) = cached_canvas_target(anchor, edge, work, true) else {
+        return false;
+    };
+    if !apply_position(hwnd, target.0, target.1) {
+        return false;
+    }
+    remember_moved_canvas(hwnd, pid, (work.left, work.top));
+    log::info(format!(
+        "StartAnchor pre-positioned hwnd={hwnd:#x} x={} y={}.",
+        target.0, target.1
+    ));
+    true
 }
 
 /// The cached-canvas fast path may only move a full-screen Start canvas; a

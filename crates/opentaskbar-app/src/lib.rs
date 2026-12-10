@@ -524,6 +524,12 @@ pub fn run() {
                 right,
                 bottom,
             };
+            // Synchronous fast apply on this (UNCLOAKED) callback turn, before
+            // queueing the worker: the canvas uncloaked at its centered
+            // resting origin, and the queue+monitor-exit latency used to
+            // leave that centered panel visible for up to ~250 ms. The
+            // queued worker still verifies and monitors afterwards.
+            let _ = opentaskbar_shell::flyout_reposition::apply_cached_start_canvas(anchor);
             opentaskbar_shell::flyout_reposition::reposition_start(anchor, hwnd)
         });
         // Wake hidden docks the instant Start opens/closes (WS-D): registered

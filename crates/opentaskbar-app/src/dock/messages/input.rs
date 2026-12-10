@@ -914,6 +914,23 @@ impl DockState {
         if owner == self.hwnd && clicked.2 > clicked.0 && clicked.3 > clicked.1 {
             publish_shell_button_anchor(self.hwnd, FlyoutKind::Start, clicked);
         }
+        // Pre-position the cached Start canvas while it is still cloaked,
+        // before the open syscommand below uncloaks it at its centered
+        // resting origin. Anchored opens then never flash the centered
+        // panel; opens without a usable cache keep the regular worker path.
+        let press_anchor = if owner == self.hwnd && clicked.2 > clicked.0 && clicked.3 > clicked.1 {
+            clicked
+        } else {
+            crate::dock::shell_button_anchor_for(self.hwnd, FlyoutKind::Start)
+        };
+        let _ = opentaskbar_shell::flyout_reposition::apply_cached_start_canvas(
+            opentaskbar_shell::flyout_reposition::Anchor {
+                left: press_anchor.0,
+                top: press_anchor.1,
+                right: press_anchor.2,
+                bottom: press_anchor.3,
+            },
+        );
         // `open_start_via_syscommand` already verifies the open and falls
         // back to VK_LWIN internally - a second chord here would toggle it
         // straight back closed.

@@ -61,6 +61,37 @@ fn start_flyout_uses_the_clicked_button_anchor() {
 }
 
 #[test]
+fn start_open_prepositions_the_canvas_before_the_syscommand() {
+    // The centered-panel flash came from queueing the move behind the
+    // UNCLOAKED hook: the resting-origin canvas was already visible for
+    // 40-250 ms before the worker applied the cached target. The open
+    // branch must apply the cached canvas synchronously, while it is
+    // still cloaked, strictly before sending the open syscommand.
+    let input = include_str!("../input.rs");
+    let toggle = input
+        .split("pub(crate) fn toggle_start_menu")
+        .nth(1)
+        .expect("toggle_start_menu")
+        .split("pub(crate) fn handle_lbutton_up")
+        .next()
+        .unwrap_or_default();
+    let preposition = toggle
+        .find("apply_cached_start_canvas(")
+        .expect("open branch must pre-position the cached Start canvas");
+    let syscommand = toggle
+        .find("open_start_via_syscommand(self.hwnd)")
+        .expect("open branch must still open via syscommand");
+    assert!(
+        preposition < syscommand,
+        "pre-position must run while the canvas is still cloaked, before the open"
+    );
+    assert!(
+        toggle.contains("shell_button_anchor_for(self.hwnd, FlyoutKind::Start)"),
+        "fallback anchor must come from the registry when no press rect was captured"
+    );
+}
+
+#[test]
 fn click_handlers_hit_test_the_click_point_in_both_down_and_up() {
     let src = include_str!("../input.rs");
     let down = src
