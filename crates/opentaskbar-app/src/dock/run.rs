@@ -793,6 +793,30 @@ pub unsafe extern "system" fn win_key_hook(code: i32, wparam: WPARAM, lparam: LP
             // A real keyboard gesture must not inherit a previous mouse press.
             // Keep injected Win-key fallback events attributed to the dock.
             crate::platform::start_menu_state::clear_pressed_origin();
+            // Pre-position the still-cloaked Start canvas NOW, at keydown:
+            // Windows opens Start at keyup, and the UNCLOAKED callback alone
+            // left the centered panel visible for a few frames first (the
+            // dock Start button never flashed because its press path moves
+            // the cloaked canvas before sending the open). This mirrors that
+            // press path for the keyboard. Harmless when a combo follows —
+            // the canvas only sits cloaked at its anchored spot, exactly as
+            // after any open — and independent of the reveal gate below.
+            // `apply_cached_start_canvas` honors the flyout master switch
+            // and no-ops without a validated cached canvas.
+            if crate::taskbar_consent::replacement_enabled() {
+                let monitor = foreground_monitor_or_cursor_fallback();
+                let (left, top, right, bottom) = monitors::start_button_anchor_for_monitor(monitor);
+                if monitors::anchor_is_valid((left, top, right, bottom)) {
+                    let _ = opentaskbar_shell::flyout_reposition::apply_cached_start_canvas(
+                        opentaskbar_shell::flyout_reposition::Anchor {
+                            left,
+                            top,
+                            right,
+                            bottom,
+                        },
+                    );
+                }
+            }
         }
         if !is_key_down && is_win && WIN_COMBO_CONSUMED.with(|flag| flag.replace(false)) {
             return unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) };

@@ -228,6 +228,46 @@ fn windows_key_start_picks_the_dock_on_the_start_windows_monitor() {
 }
 
 #[test]
+fn win_key_preposition_picks_the_dock_on_the_snapshotted_monitor() {
+    // The Win-key hook snapshots the foreground monitor at keydown and must
+    // anchor to that monitor's dock — never the first-inserted (primary) one.
+    let anchors = [
+        (11, FlyoutKind::Start, (100, 900, 160, 940)),
+        (22, FlyoutKind::Start, (-1860, 900, -1800, 940)),
+        (33, FlyoutKind::Start, (0, 0, 0, 0)),
+        (22, FlyoutKind::Search, (-700, 900, -640, 940)),
+    ];
+    let monitors = |hwnd: usize| match hwnd {
+        11 => 1,
+        22 | 33 => 2,
+        _ => 0,
+    };
+    assert_eq!(
+        select_anchor_for_monitor_handle(&anchors, FlyoutKind::Start, 2, monitors),
+        (-1860, 900, -1800, 940)
+    );
+    assert_eq!(
+        select_anchor_for_monitor_handle(&anchors, FlyoutKind::Start, 1, monitors),
+        (100, 900, 160, 940)
+    );
+    // Unknown monitor handle keeps the deterministic first-valid dock.
+    assert_eq!(
+        select_anchor_for_monitor_handle(&anchors, FlyoutKind::Start, 0, monitors),
+        (100, 900, 160, 940)
+    );
+    // A monitor without a dock falls back the same way; hidden rects never win.
+    assert_eq!(
+        select_anchor_for_monitor_handle(&anchors, FlyoutKind::Start, 9, monitors),
+        (100, 900, 160, 940)
+    );
+    // Kind-scoped: the Search rect on monitor 2 is not a Start anchor.
+    assert_eq!(
+        select_anchor_for_monitor_handle(&anchors, FlyoutKind::Search, 2, monitors),
+        (-700, 900, -640, 940)
+    );
+}
+
+#[test]
 fn resting_start_anchor_matches_the_painted_cell_not_a_magnified_one() {
     use crate::dock::layout::centered_shell_rect;
     use crate::dock::shell_buttons::is_shell_button_visible;
