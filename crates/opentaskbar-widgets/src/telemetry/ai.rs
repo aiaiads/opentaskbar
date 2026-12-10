@@ -1072,7 +1072,7 @@ fn claude_config_dir_from_user_environment() -> Option<PathBuf> {
     }
     let chars = (len as usize / 2).min(buf.len());
     let text = String::from_utf16_lossy(&buf[..chars]);
-    let text = text.trim_end_matches(' ').trim();
+    let text = text.trim_end_matches('\u{0}').trim();
     (!text.is_empty()).then(|| PathBuf::from(text))
 }
 

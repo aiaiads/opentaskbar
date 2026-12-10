@@ -413,6 +413,16 @@ pub fn begin_replacement(dock_hwnd: usize, auto_hide: bool, desired_total_px: i3
     flyout_writer::write_search();
     flyout_writer::write_control_center();
     watchdog::arm();
+    if !watchdog::is_armed() {
+        // Fail closed: without a live watchdog a crash could leave the
+        // native taskbar hidden with no recovery path. Refuse to replace
+        // it rather than hiding it unprotected.
+        opentaskbar_core::log::error(
+            "Watchdog could not be armed; refusing to replace the native taskbar without crash recovery.",
+        );
+        end_replacement();
+        return;
+    }
     if !apply_appbar_height(dock_hwnd, auto_hide, desired_total_px, prev) {
         end_replacement();
         return;

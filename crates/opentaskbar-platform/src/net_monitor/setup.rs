@@ -87,14 +87,25 @@ fn task_name() -> String {
     user_task_name(TASK_BASE_NAME)
 }
 
-/// On-demand task (no trigger) running `executable` elevated in the user's
-/// interactive session, without a time limit and regardless of battery state.
+/// Task running `executable` elevated in the user's interactive session,
+/// without a time limit and regardless of battery state. The logon trigger
+/// exists for one reason: if the dock was uninstalled while the helper was
+/// not running, the next logon still starts the helper once so its owner
+/// check can delete the task and the installed copy instead of leaving
+/// them behind forever. With an owner present it exits immediately when
+/// the dock starts it on demand as usual.
 fn task_xml(executable: &str, user_id: &str) -> String {
     let executable = escape_xml(executable);
     let user_id = escape_xml(user_id);
     format!(
         r#"<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <Triggers>
+    <LogonTrigger>
+      <Enabled>true</Enabled>
+      <UserId>{user_id}</UserId>
+    </LogonTrigger>
+  </Triggers>
   <Principals>
     <Principal id="Author">
       <UserId>{user_id}</UserId>

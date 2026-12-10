@@ -9,7 +9,7 @@ fn setup_actions_round_trip_through_their_argument() {
 }
 
 #[test]
-fn task_runs_the_installed_copy_elevated_on_demand_only() {
+fn task_runs_the_installed_copy_elevated_with_logon_owner_check() {
     let xml = task_xml(
         r"C:\Program Files\OpenTaskbar NetMonitor\a&b.exe",
         r"PC\user",
@@ -20,8 +20,13 @@ fn task_runs_the_installed_copy_elevated_on_demand_only() {
         xml.contains(r#"<Command>"C:\Program Files\OpenTaskbar NetMonitor\a&amp;b.exe"</Command>"#)
     );
     assert!(xml.contains(&format!("<Arguments>{HELPER_ARG}</Arguments>")));
+    // The logon trigger exists solely so a helper whose owner vanished
+    // (dock uninstalled) can self-clean on next logon; the helper checks
+    // ownership before starting any ETW trace and exits immediately when
+    // an owner is present but no dock asked for a session yet.
     assert!(
-        !xml.contains("<Triggers>"),
-        "the helper must never start on its own"
+        xml.contains("<LogonTrigger>"),
+        "logon cleanup check trigger"
     );
+    assert!(xml.contains("<UserId>PC\\user</UserId>"));
 }
