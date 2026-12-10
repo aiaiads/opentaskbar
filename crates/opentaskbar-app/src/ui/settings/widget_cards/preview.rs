@@ -1376,61 +1376,78 @@ impl SettingsView {
                         0xb45309ff
                     };
                     let shown = columns.len().min(4);
-                    let layout = widgets::stats_column_layout(chip_width, shown);
-                    let metrics = widgets::stats_row_layout(chip_height, 1.0);
-                    let column_gap = (layout.gap - 1.0).max(2.0);
+                    let layout = widgets::stats_column_layout(chip_width / fit_scale, shown);
+                    let metrics =
+                        widgets::stats_row_layout(chip_height / fit_scale, fonts::scaled_size(1.0));
+                    let scaled = |dips: f32| px(dips * fit_scale);
+                    let border_inset = if widget_surface.background == SurfaceBackground::None {
+                        0.0
+                    } else {
+                        1.0
+                    };
+                    let divider = layout.gap >= 1.0;
+                    let column_gap = if divider {
+                        (layout.gap - 1.0) * 0.5
+                    } else {
+                        layout.gap
+                    } * fit_scale;
+                    let stat_text = |size: f32, height: f32, weight, color, text| {
+                        txt_w(size, weight, color, text)
+                            .text_size(scaled(size))
+                            .line_height(scaled(height))
+                            .h(scaled(height))
+                            .w(scaled(layout.text_width))
+                            .flex_shrink_0()
+                    };
                     let mut row = hrow(column_gap).h_full();
                     for (idx, col) in columns.into_iter().take(shown).enumerate() {
-                        if idx > 0 {
-                            row = row.child(vdiv());
+                        if idx > 0 && divider {
+                            row = row.child(vdiv().w(scaled(1.0)).h(scaled(metrics.divider_h)));
                         }
-                        let fill_w = (layout.column_width * col.ratio.clamp(0.0, 1.0)).round();
+                        let fill_w = layout.column_width * col.ratio.clamp(0.0, 1.0);
                         row = row.child(
-                            vcol(1.0)
+                            vcol(0.0)
                                 .h_full()
-                                .w(px(layout.column_width))
+                                .w(scaled(layout.column_width))
                                 .flex_shrink_0()
-                                .justify_center()
+                                .pt(px((metrics.label_top * fit_scale - border_inset).max(0.0)))
+                                .child(stat_text(
+                                    metrics.label_size,
+                                    metrics.label_bottom - metrics.label_top,
+                                    gpui::FontWeight::MEDIUM,
+                                    sub,
+                                    col.label,
+                                ))
                                 .child(
-                                    txt_w(
-                                        metrics.label_size,
-                                        gpui::FontWeight::SEMIBOLD,
-                                        sub,
-                                        col.label,
-                                    )
-                                    .w_full()
-                                    .whitespace_nowrap()
-                                    .overflow_hidden(),
-                                )
-                                .child(
-                                    txt_w(
+                                    stat_text(
                                         metrics.value_size,
+                                        metrics.value_bottom - metrics.value_top,
                                         gpui::FontWeight::SEMIBOLD,
                                         if col.warm_text { warm_col } else { fg },
                                         col.value_text,
                                     )
-                                    .w_full()
-                                    .whitespace_nowrap()
-                                    .overflow_hidden(),
+                                    .mt(scaled(metrics.value_top - metrics.label_bottom)),
                                 )
                                 .child(
                                     div()
                                         .w_full()
-                                        .h(px(metrics.bar_h))
-                                        .rounded(px(metrics.bar_h / 2.0))
+                                        .mt(scaled(metrics.bar_y - metrics.value_bottom))
+                                        .h(scaled(metrics.bar_h))
+                                        .flex_shrink_0()
+                                        .rounded(scaled(metrics.bar_h / 2.0))
                                         .bg(rgba(track_bg))
                                         .overflow_hidden()
                                         .child(
                                             div()
-                                                .w(px(fill_w))
+                                                .w(scaled(fill_w))
                                                 .h_full()
-                                                .rounded(px(metrics.bar_h / 2.0))
+                                                .rounded(scaled(metrics.bar_h / 2.0))
                                                 .bg(c_rgba(col.bar_color, 0xff)),
                                         ),
                                 ),
                         );
                     }
-                    chip_with_pad(row, layout.pad_x)
+                    chip_with_pad(row, (layout.pad_x * fit_scale - border_inset).max(0.0))
                 }
             }
             WidgetChipSpec::NetSpeed {

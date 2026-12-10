@@ -2202,12 +2202,11 @@ impl DcompEngine {
                             &color_rgba(warm_col.0, warm_col.1, warm_col.2, 0.98),
                             None,
                         )?;
-                        let vdiv_h = (height_dips - 12.0).clamp(14.0, 20.0);
                         for (i, col) in columns.iter().take(shown).enumerate() {
                             let cx_l = layout.pad_x
                                 + i as f32 * (layout.column_width + layout.gap);
-                            if i > 0 {
-                                draw_vdiv(cx_l - layout.gap * 0.5, vdiv_h);
+                            if i > 0 && layout.gap >= 1.0 {
+                                draw_vdiv(cx_l - (layout.gap + 1.0) * 0.5, row.divider_h);
                             }
                             draw_text(
                                 &col.label,
@@ -2215,7 +2214,7 @@ impl DcompEngine {
                                 rect(
                                     cx_l,
                                     row.label_top,
-                                    cx_l + layout.column_width,
+                                    cx_l + layout.text_width,
                                     row.label_bottom,
                                 ),
                                 &s_brush,
@@ -2226,7 +2225,7 @@ impl DcompEngine {
                                 rect(
                                     cx_l,
                                     row.value_top,
-                                    cx_l + layout.column_width,
+                                    cx_l + layout.text_width,
                                     row.value_bottom,
                                 ),
                                 if col.warm_text { &warm_b } else { &p_brush },
