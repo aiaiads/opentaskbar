@@ -835,13 +835,13 @@ impl Render for SettingsView {
                         loc::t("Save"),
                         ButtonVariant::Primary,
                         settings_dirty,
-                        cx.listener(|this, _, window, cx| {
+                        cx.listener(|this, _, _window, cx| {
+                            // Save writes to disk and stays open so more edits
+                            // can follow; the baseline update disables both
+                            // buttons until the next change. A failed write
+                            // (including the unreadable-file guard) surfaces
+                            // via the error banner.
                             this.save_immediately(cx);
-                            // A failed write (including the unreadable-file guard)
-                            // keeps the window open so the error banner stays visible.
-                            if this.save_error.is_none() {
-                                window.remove_window();
-                            }
                             cx.notify();
                         }),
                     )),
