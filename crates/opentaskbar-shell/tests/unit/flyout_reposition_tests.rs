@@ -800,6 +800,32 @@ fn search_and_control_center_workers_match_reference_timing() {
 }
 
 #[test]
+fn cached_canvas_fast_apply_honors_the_master_switch() {
+    // Regression: the synchronous pre-position paths (dock press and the
+    // UNCLOAKED callback) moved the Start canvas even with native flyout
+    // repositioning disabled, because only the queued worker checked
+    // `is_enabled()`. The fast apply must refuse before any window work.
+    let _serial = serial();
+    set_enabled(Some(false));
+    assert!(!apply_cached_start_canvas(Anchor {
+        left: 900,
+        top: 1000,
+        right: 960,
+        bottom: 1040,
+    }));
+    set_enabled(None);
+    let src = include_str!("../../src/flyout_reposition/workers.rs");
+    let start = src
+        .find("pub fn apply_cached_start_canvas")
+        .expect("fast apply entry point");
+    let body = &src[start..start + 400];
+    assert!(
+        body.contains("if !is_enabled()"),
+        "fast apply must check the master switch before touching any window"
+    );
+}
+
+#[test]
 fn cold_search_canvas_is_not_a_panel_and_does_not_stabilize_as_one() {
     // Reboot-cold SearchHost first reports a work-area-sized canvas, then
     // shrinks to the panel. Measured at the canvas size, placement clamps to

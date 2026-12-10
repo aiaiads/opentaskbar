@@ -841,7 +841,10 @@ fn try_fast_reposition_cached_canvas(
 /// cached panel exists (first ever open, geometry changed) — callers then
 /// rely on the regular worker path unchanged.
 pub fn apply_cached_start_canvas(anchor: Anchor) -> bool {
-    if !anchor.is_valid() {
+    // The synchronous paths must honor the same master switch as the queued
+    // worker (`reposition_flyout`): with native flyout repositioning off,
+    // the Start canvas must stay exactly where Windows put it.
+    if !is_enabled() || !anchor.is_valid() {
         return false;
     }
     let work = work_area(anchor);
