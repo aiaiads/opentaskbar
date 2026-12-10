@@ -33,12 +33,31 @@ fn settings_for_save(
     edited: &DockSettings,
     mode: SaveMode,
 ) -> std::io::Result<DockSettings> {
+    settings_for_save_from_latest(settings::try_load_from(path), baseline, edited, mode, &[])
+}
+
+fn settings_for_save_from_latest(
+    latest: std::io::Result<DockSettings>,
+    baseline: &DockSettings,
+    edited: &DockSettings,
+    mode: SaveMode,
+    monitors: &[win32::MonitorInfo],
+) -> std::io::Result<DockSettings> {
     if matches!(mode, SaveMode::Replace) {
         return Ok(edited.clone());
     }
-    match settings::try_load_from(path) {
-        Ok(latest) => settings::merge_edited_settings(baseline, edited, latest)
-            .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err)),
+    match latest {
+        Ok(mut latest) => {
+            // A migration may have changed the on-disk keys since Settings loaded.
+            // Compare all three snapshots using the same monitor identities.
+            let mut baseline = baseline.clone();
+            let mut edited = edited.clone();
+            for snapshot in [&mut baseline, &mut edited, &mut latest] {
+                crate::dock::migrate_monitor_bindings(snapshot, monitors);
+            }
+            settings::merge_edited_settings(&baseline, &edited, latest)
+                .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))
+        }
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(edited.clone()),
         Err(err) => Err(err),
     }
@@ -51,11 +70,13 @@ fn write_settings_change(
     mode: SaveMode,
     monitors: &[win32::MonitorInfo],
 ) -> std::io::Result<DockSettings> {
-    let mut next = settings_for_save(path, baseline, edited, mode)?;
-    crate::dock::migrate_monitor_bindings(&mut next, monitors);
-    next.canonicalize_widget_keys();
-    settings::save_to(path, &next)?;
-    Ok(next)
+    settings::update_settings(path, |latest| {
+        let mut next = settings_for_save_from_latest(latest, baseline, edited, mode, monitors)?;
+        crate::dock::migrate_monitor_bindings(&mut next, monitors);
+        next.canonicalize_widget_keys();
+        Ok(Some(next))
+    })?
+    .ok_or_else(|| std::io::Error::other("settings update did not produce a snapshot"))
 }
 
 impl SettingsView {
@@ -1469,18 +1490,86 @@ mod tests {
     impl TestSettingsPath {
         fn new() -> Self {
             static NEXT: AtomicU64 = AtomicU64::new(0);
-            Self(std::env::temp_dir().join(format!(
-                "opentaskbar-settings-save-{}-{}.json",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed),
-            )))
+            Self(
+                std::env::temp_dir()
+                    .join(format!(
+                        "opentaskbar-settings-save-{}-{}",
+                        std::process::id(),
+                        NEXT.fetch_add(1, Ordering::Relaxed),
+                    ))
+                    .join("settings.json"),
+            )
         }
     }
 
     impl Drop for TestSettingsPath {
         fn drop(&mut self) {
-            let _ = std::fs::remove_file(&self.0);
+            if let Some(dir) = self.0.parent() {
+                let _ = std::fs::remove_dir_all(dir);
+            }
         }
+    }
+
+    #[test]
+    fn monitor_migration_and_settings_save_preserve_each_others_changes() -> std::io::Result<()> {
+        let temp = TestSettingsPath::new();
+        let path = &temp.0;
+        let monitor = win32::MonitorInfo {
+            handle: 1,
+            device_name: r"\\.\DISPLAY1".to_owned(),
+            stable_id: Some("monitor-aabb".to_owned()),
+            left: 0,
+            top: 0,
+            right: 1920,
+            bottom: 1080,
+            dpi_scale: 1.0,
+            is_primary: true,
+        };
+        let monitors = [monitor];
+        let mut legacy = DockSettings {
+            target_display: Some(monitors[0].device_name.clone()),
+            ..Default::default()
+        };
+        legacy
+            .dynamic_island_widget_orders
+            .insert(monitors[0].device_name.clone(), vec!["Clock".to_owned()]);
+        settings::save_to(path, &legacy)?;
+        let baseline = settings::try_load_from(path)?;
+        let mut edited = baseline.clone();
+        edited.theme = AppTheme::Dark;
+        edited.dynamic_island_widget_orders.clear();
+
+        // The Settings window edits a legacy snapshot while another window
+        // migrates the file. Both operations must preserve the user's changes,
+        // including removal of a setting whose key changed during migration.
+        for concurrent in [false, true] {
+            settings::save_to(path, &legacy)?;
+            if concurrent {
+                let start = std::sync::Barrier::new(2);
+                std::thread::scope(|scope| -> std::io::Result<()> {
+                    scope.spawn(|| {
+                        start.wait();
+                        crate::dock::migrate_saved_monitor_bindings(path, &monitors);
+                    });
+                    start.wait();
+                    write_settings_change(path, &baseline, &edited, SaveMode::Merge, &monitors)?;
+                    Ok(())
+                })?;
+            } else {
+                crate::dock::migrate_saved_monitor_bindings(path, &monitors);
+                write_settings_change(path, &baseline, &edited, SaveMode::Merge, &monitors)?;
+            }
+            let saved = settings::try_load_from(path)?;
+            assert_eq!(saved.theme, AppTheme::Dark);
+            assert_eq!(saved.target_display.as_deref(), Some("monitor-aabb"));
+            assert!(saved.dynamic_island_widget_orders.is_empty());
+        }
+
+        // An unreadable file must remain available for recovery.
+        std::fs::write(path, b"{broken")?;
+        crate::dock::migrate_saved_monitor_bindings(path, &monitors);
+        assert_eq!(std::fs::read(path)?, b"{broken");
+        Ok(())
     }
 
     #[test]

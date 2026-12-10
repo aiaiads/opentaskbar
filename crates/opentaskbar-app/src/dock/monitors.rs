@@ -114,12 +114,15 @@ pub fn migrate_monitor_bindings(settings: &mut DockSettings, monitors: &[Monitor
 
 /// Persist migration only against a readable configuration, so a failed
 /// identity query or an unreadable file cannot erase saved preferences.
-pub fn migrate_saved_monitor_bindings(monitors: &[MonitorInfo]) {
-    let path = opentaskbar_core::settings::settings_path();
-    if let Ok(mut settings) = opentaskbar_core::settings::try_load_from(&path)
-        && migrate_monitor_bindings(&mut settings, monitors)
-    {
-        let _ = opentaskbar_core::settings::save_to(&path, &settings);
+pub fn migrate_saved_monitor_bindings(path: &std::path::Path, monitors: &[MonitorInfo]) {
+    let result = opentaskbar_core::settings::update_settings(path, |latest| {
+        let Ok(mut settings) = latest else {
+            return Ok(None);
+        };
+        Ok(migrate_monitor_bindings(&mut settings, monitors).then_some(settings))
+    });
+    if let Err(error) = result {
+        opentaskbar_core::log::warn(format!("Could not migrate monitor bindings: {error}"));
     }
 }
 

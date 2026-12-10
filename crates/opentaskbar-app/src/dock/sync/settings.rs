@@ -89,7 +89,10 @@ impl DockState {
         window_picker::request_close_all();
         self.all_monitors = win32::enumerate_display_monitors();
         if self.settings_unreadable.is_none() {
-            crate::dock::monitors::migrate_saved_monitor_bindings(&self.all_monitors);
+            crate::dock::monitors::migrate_saved_monitor_bindings(
+                &settings::settings_path(),
+                &self.all_monitors,
+            );
         }
         let loaded = settings::load_with_recovery(&settings::settings_path());
         // Keep the protection session-wide: once the file was rejected, this dock

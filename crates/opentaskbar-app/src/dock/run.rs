@@ -1171,7 +1171,7 @@ impl Drop for DockUiComGuard {
 pub fn run(mut settings: DockSettings) {
     let _com_guard = DockUiComGuard::init();
     let mut all_monitors = win32::enumerate_display_monitors();
-    monitors::migrate_saved_monitor_bindings(&all_monitors);
+    monitors::migrate_saved_monitor_bindings(&settings::settings_path(), &all_monitors);
     monitors::migrate_monitor_bindings(&mut settings, &all_monitors);
 
     let class_name = wide("OpenTaskBarDock");
@@ -1698,7 +1698,7 @@ pub fn run(mut settings: DockSettings) {
         }
         opentaskbar_core::log::info("Rebuilding dock windows after display topology change.");
         all_monitors = win32::enumerate_display_monitors();
-        monitors::migrate_saved_monitor_bindings(&all_monitors);
+        monitors::migrate_saved_monitor_bindings(&settings::settings_path(), &all_monitors);
         settings = settings::load_from(&settings::settings_path());
         settings_baseline = settings.clone();
         loc::set_language(&settings.language);
