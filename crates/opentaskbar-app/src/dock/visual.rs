@@ -1457,6 +1457,20 @@ impl DockState {
                 .any(|(path, sv)| sv.path != *path)
     }
 
+    /// `true` when `tray_pin_visuals` no longer matches the visible tray-pin
+    /// count for the current settings. Like stacks, tray pins are only resized
+    /// inside `rebuild_visual_tree`, so a reload that adds/removes a pin (or
+    /// hides the tray button) must rebuild before `update_tray_pin_visuals`
+    /// walks the visuals against the pinned-apps list.
+    pub(crate) fn tray_pin_visuals_stale(&self) -> bool {
+        tray_pin_visual_count_stale(
+            self.tray_pin_visuals.len(),
+            &self.settings,
+            self.slots.len(),
+            self.mon_w_dips(),
+        )
+    }
+
     /// Index of the dock clock chip while it shows seconds.
     pub(crate) fn seconds_clock_index(&self) -> Option<usize> {
         if !self.settings.clock_show_seconds {

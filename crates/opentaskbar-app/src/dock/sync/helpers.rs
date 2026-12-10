@@ -9,9 +9,17 @@ impl DockState {
         let (pill_cross_start, pill_cross_end) = axis.cross_span(pill);
         let pill_cross_center = (pill_cross_start + pill_cross_end) * 0.5;
         let edge = effective_edge(&self.settings);
-        let count = self.tray_pin_visuals.len();
+        // Never walk past the pinned list: a reload that removed a pin should
+        // already have rebuilt (pruned) the visuals, but clamp defensively so a
+        // stale count can never panic here; excess visuals are hidden below.
+        let count = self
+            .tray_pin_visuals
+            .len()
+            .min(self.settings.user_pinned_background_apps.len());
         for index in 0..count {
-            let path = &self.settings.user_pinned_background_apps[index];
+            let Some(path) = self.settings.user_pinned_background_apps.get(index) else {
+                break;
+            };
             let loaded = self.icon_surfaces.get(path);
             let has_icon = loaded.is_some();
             let surface_gen = loaded.map_or(0, |entry| entry.generation);
@@ -40,7 +48,9 @@ impl DockState {
                 visual.bound_surface_gen = surface_gen;
                 visual.label = label;
             }
-            let path = &self.settings.user_pinned_background_apps[index];
+            let Some(path) = self.settings.user_pinned_background_apps.get(index) else {
+                break;
+            };
             let pressed = self.pressed_tray_pin.as_deref() == Some(path);
             let visual = &self.tray_pin_visuals[index];
             let pin_rect =
@@ -94,6 +104,10 @@ impl DockState {
             visual
                 .icon
                 .set_transform(scale, scale, icon_x * dpi, icon_y * dpi);
+        }
+        for visual in self.tray_pin_visuals.iter().skip(count) {
+            visual.bg.hide();
+            visual.icon.hide();
         }
     }
 

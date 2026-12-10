@@ -233,7 +233,7 @@ impl DockState {
         // re-sized, so enabling widgets left the window (and the pill clamped
         // to it) at the old width with a scrolling strip.
         let widgets_rebuilt = self.sync_widget_visuals();
-        if !widgets_rebuilt && self.stack_visuals_stale() {
+        if !widgets_rebuilt && (self.stack_visuals_stale() || self.tray_pin_visuals_stale()) {
             self.rebuild_visual_tree();
         }
         self.sync_window_bounds();
@@ -316,6 +316,11 @@ impl DockState {
             if chip_geometry_changed || widget_geometry_changed {
                 self.paint_dock_widget_chip(index);
             }
+        }
+        // A size change can move the tray-pin width budget, leaving the visuals
+        // with a stale count; rebuild (prune/grow) before sizing the window.
+        if self.tray_pin_visuals_stale() {
+            self.rebuild_visual_tree();
         }
         self.sync_window_bounds();
         let max_scroll = self.live_scroll_metrics().max_scroll;

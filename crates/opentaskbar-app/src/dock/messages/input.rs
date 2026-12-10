@@ -1083,7 +1083,10 @@ impl DockState {
             self.ensure_animation();
             self.update_visuals();
             if self.hit_tray_pin(tray_rc, mx, my).is_some_and(|index| {
-                self.settings.user_pinned_background_apps[index].eq_ignore_ascii_case(&path)
+                self.settings
+                    .user_pinned_background_apps
+                    .get(index)
+                    .is_some_and(|pinned| pinned.eq_ignore_ascii_case(&path))
             }) {
                 tray::open_pinned_app(self.hwnd, &path);
             }

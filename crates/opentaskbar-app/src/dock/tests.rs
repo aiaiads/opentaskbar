@@ -685,6 +685,40 @@ fn compact_pins_fit_before_the_background_button_and_overflow_on_narrow_monitors
 }
 
 #[test]
+fn tray_pin_visuals_go_stale_when_a_pin_is_removed_or_added_on_reload() {
+    // Regression for the tray-pin removal crash: the live visuals keep the old
+    // count across a reload, so removing a pin must read as stale (triggering
+    // a rebuild that prunes them) instead of walking off the pinned list.
+    let mut settings = DockSettings {
+        user_pinned_background_apps: vec!["a.exe".to_owned(), "b.exe".to_owned()],
+        ..DockSettings::default()
+    };
+    assert!(!tray_pin_visual_count_stale(2, &settings, 3, 1920.0));
+
+    settings.user_pinned_background_apps.pop();
+    assert!(tray_pin_visual_count_stale(2, &settings, 3, 1920.0));
+    assert!(!tray_pin_visual_count_stale(1, &settings, 3, 1920.0));
+
+    settings
+        .user_pinned_background_apps
+        .push("c.exe".to_owned());
+    assert!(tray_pin_visual_count_stale(1, &settings, 3, 1920.0));
+    assert!(!tray_pin_visual_count_stale(2, &settings, 3, 1920.0));
+
+    // Hiding the tray button drops the visible count to zero.
+    settings.show_tray_button = false;
+    assert!(tray_pin_visual_count_stale(2, &settings, 3, 1920.0));
+    assert!(!tray_pin_visual_count_stale(0, &settings, 3, 1920.0));
+
+    // A narrower monitor budget shrinks the visible count the same way.
+    settings.show_tray_button = true;
+    settings.user_pinned_background_apps = (0..12).map(|index| format!("app{index}")).collect();
+    let wide = visible_tray_pin_count(&settings, 3, 1920.0);
+    assert_eq!(wide, 12);
+    assert!(tray_pin_visual_count_stale(wide, &settings, 3, 570.0));
+}
+
+#[test]
 fn closing_slot_waits_for_the_last_window_and_cancels_if_the_app_reopens() {
     let mut windows = vec![RunningWindow {
         hwnd: 100,
