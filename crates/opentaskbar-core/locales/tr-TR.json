@@ -2116,7 +2116,9 @@
     "SearchSectionLayoutDimensions": "Düzen ve boyutlar",
     "ErrorPinAppUnavailable": "Uygulama sabitlenemedi. Çalıştırılabilir dosyası veya kısayolu kullanılamıyor.",
     "ErrorPinBackgroundTargetEmpty": "Arka plan uygulaması sabitlenemedi. Sabitleme hedefi boş.",
-    "ErrorSaveDockPin": "Dock sabitlemesi kaydedilemedi. Ayarlar klasörünün yazılabilir olduğunu kontrol edip yeniden deneyin."
+    "ErrorSaveDockPin": "Dock sabitlemesi kaydedilemedi. Ayarlar klasörünün yazılabilir olduğunu kontrol edip yeniden deneyin.",
+    "ErrorSaveAppGroup": "Uygulama grubu kaydedilemedi. Ayarlar klasörünün yazılabilir olduğunu kontrol edip tekrar deneyin.",
+    "ErrorAppGroupNoPartner": "Gruplanacak başka uygulama yok."
   },
   "telemetry": {
     "StorageFree": "{0} GiB boş",

@@ -2116,7 +2116,9 @@
     "SearchSectionLayoutDimensions": "Disposition et dimensions",
     "ErrorPinAppUnavailable": "Impossible d'épingler l'application. Son exécutable ou raccourci est indisponible.",
     "ErrorPinBackgroundTargetEmpty": "Impossible d'épingler l'application en arrière-plan. La cible d'épinglage est vide.",
-    "ErrorSaveDockPin": "Impossible d'enregistrer l'épinglage du dock. Vérifiez que le dossier des paramètres est accessible en écriture et réessayez."
+    "ErrorSaveDockPin": "Impossible d'enregistrer l'épinglage du dock. Vérifiez que le dossier des paramètres est accessible en écriture et réessayez.",
+    "ErrorSaveAppGroup": "Impossible d'enregistrer le groupe d'applications. Vérifiez que le dossier des paramètres est accessible en écriture, puis réessayez.",
+    "ErrorAppGroupNoPartner": "Aucune autre application à regrouper."
   },
   "telemetry": {
     "StorageFree": "{0} Gio libres",

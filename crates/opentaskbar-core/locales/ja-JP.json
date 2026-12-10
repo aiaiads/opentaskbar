@@ -2116,7 +2116,9 @@
     "SearchSectionLayoutDimensions": "レイアウトとサイズ",
     "ErrorPinAppUnavailable": "アプリをピン留めできませんでした。実行ファイルまたはショートカットが利用できません。",
     "ErrorPinBackgroundTargetEmpty": "バックグラウンドアプリをピン留めできませんでした。ピン留め先が空です。",
-    "ErrorSaveDockPin": "ドックのピン留めを保存できませんでした。設定フォルダーが書き込み可能か確認して、もう一度お試しください。"
+    "ErrorSaveDockPin": "ドックのピン留めを保存できませんでした。設定フォルダーが書き込み可能か確認して、もう一度お試しください。",
+    "ErrorSaveAppGroup": "アプリグループを保存できませんでした。設定フォルダーが書き込み可能か確認して、もう一度お試しください。",
+    "ErrorAppGroupNoPartner": "グループ化する他のアプリがありません。"
   },
   "telemetry": {
     "StorageFree": "空き {0} GiB",

@@ -1544,6 +1544,44 @@ fn normalize_app_groups_is_idempotent_and_preserves_existing_ids() {
 }
 
 #[test]
+fn normalize_app_groups_first_group_wins_cross_group_duplicates() {
+    // Regression: an app that already belonged to one group could also be
+    // appended to a second one. The in-memory copy then failed validation
+    // on every save (`AppGroupsInvalid`), so group creation silently did
+    // nothing. Normalizing must strip the later claim (first group wins)
+    // and drop a group left with no members.
+    let mut settings = DockSettings {
+        app_groups: vec![
+            DockAppGroup {
+                id: "first".to_owned(),
+                name: "First".to_owned(),
+                executable_paths: vec![r"C:\Apps\a.exe".to_owned(), r"C:\Apps\b.exe".to_owned()],
+            },
+            DockAppGroup {
+                id: "second".to_owned(),
+                name: "Second".to_owned(),
+                executable_paths: vec![r"c:\apps\A.exe".to_owned(), r"C:\Apps\c.exe".to_owned()],
+            },
+            DockAppGroup {
+                id: "third".to_owned(),
+                name: "Third".to_owned(),
+                executable_paths: vec![r"C:\Apps\B.exe".to_owned()],
+            },
+        ],
+        ..DockSettings::default()
+    };
+    settings.normalize_app_groups();
+    assert_eq!(settings.app_groups.len(), 2, "memberless group must drop");
+    assert_eq!(
+        settings.app_groups[0].executable_paths,
+        [r"C:\Apps\a.exe", r"C:\Apps\b.exe"]
+    );
+    assert_eq!(settings.app_groups[1].id, "second");
+    assert_eq!(settings.app_groups[1].executable_paths, [r"C:\Apps\c.exe"]);
+    assert!(settings.validate().is_empty(), "{:?}", settings.validate());
+}
+
+#[test]
 fn validate_flags_blank_group_members_and_memberless_groups() {
     let mut settings = DockSettings::default();
     settings.app_groups.push(DockAppGroup {

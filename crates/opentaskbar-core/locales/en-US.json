@@ -2116,7 +2116,9 @@
     "SearchSectionLayoutDimensions": "Layout & Dimensions",
     "ErrorPinAppUnavailable": "Could not pin the app. Its executable or shortcut is unavailable.",
     "ErrorPinBackgroundTargetEmpty": "Could not pin the background app. The pin target is empty.",
-    "ErrorSaveDockPin": "Could not save the dock pin. Check that the settings folder is writable and try again."
+    "ErrorSaveDockPin": "Could not save the dock pin. Check that the settings folder is writable and try again.",
+    "ErrorSaveAppGroup": "Could not save the app group. Check that the settings folder is writable and try again.",
+    "ErrorAppGroupNoPartner": "No other app in the dock to group with."
   },
   "telemetry": {
     "StorageFree": "{0} GiB free",

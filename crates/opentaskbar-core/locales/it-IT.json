@@ -2116,7 +2116,9 @@
     "SearchSectionLayoutDimensions": "Layout e dimensioni",
     "ErrorPinAppUnavailable": "Impossibile bloccare l'app. Il relativo file eseguibile o collegamento non è disponibile.",
     "ErrorPinBackgroundTargetEmpty": "Impossibile bloccare l'app in background. La destinazione da bloccare è vuota.",
-    "ErrorSaveDockPin": "Impossibile salvare l'elemento bloccato nel dock. Verifica che la cartella delle impostazioni sia scrivibile e riprova."
+    "ErrorSaveDockPin": "Impossibile salvare l'elemento bloccato nel dock. Verifica che la cartella delle impostazioni sia scrivibile e riprova.",
+    "ErrorSaveAppGroup": "Impossibile salvare il gruppo di app. Controlla che la cartella delle impostazioni sia scrivibile e riprova.",
+    "ErrorAppGroupNoPartner": "Nessun'altra app da raggruppare."
   },
   "telemetry": {
     "StorageFree": "{0} GiB disponibili",

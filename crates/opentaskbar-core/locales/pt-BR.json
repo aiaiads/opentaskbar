@@ -2116,7 +2116,9 @@
     "SearchSectionLayoutDimensions": "Layout e dimensões",
     "ErrorPinAppUnavailable": "Não foi possível fixar o aplicativo. O executável ou atalho não está disponível.",
     "ErrorPinBackgroundTargetEmpty": "Não foi possível fixar o aplicativo em segundo plano. O destino de fixação está vazio.",
-    "ErrorSaveDockPin": "Não foi possível salvar a fixação no dock. Verifique se a pasta de configurações permite gravação e tente novamente."
+    "ErrorSaveDockPin": "Não foi possível salvar a fixação no dock. Verifique se a pasta de configurações permite gravação e tente novamente.",
+    "ErrorSaveAppGroup": "Não foi possível salvar o grupo de aplicativos. Verifique se a pasta de configurações é gravável e tente novamente.",
+    "ErrorAppGroupNoPartner": "Nenhum outro aplicativo para agrupar."
   },
   "telemetry": {
     "StorageFree": "{0} GiB livres",

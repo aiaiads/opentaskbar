@@ -357,11 +357,14 @@ impl DockSettings {
 
     /// Canonicalizes app groups at the settings load/save boundary: member paths are
     /// trimmed, blank members dropped and case-insensitive duplicates collapsed to their
-    /// first occurrence; groups left with no members are dropped. Single-member groups are
-    /// kept (created from the context menu before a second member is added; collapse
-    /// already declines to render them). A group whose id is blank receives a freshly
-    /// generated unique id; an existing id is never rewritten because layout tokens
-    /// (`group:<id>`) persisted in `dock_item_order` refer to it.
+    /// first occurrence — across groups too, so a path claimed by an earlier group is
+    /// stripped from later ones (first group wins; an app cannot render in two stacks,
+    /// and left-over cross-group duplicates previously made every settings save fail
+    /// validation with `AppGroupsInvalid`). Groups left with no members are dropped.
+    /// Single-member groups are kept (created from the context menu before a second
+    /// member is added; collapse already declines to render them). A group whose id is
+    /// blank receives a freshly generated unique id; an existing id is never rewritten
+    /// because layout tokens (`group:<id>`) persisted in `dock_item_order` refer to it.
     pub fn normalize_app_groups(&mut self) {
         let mut used_ids: BTreeSet<String> = self
             .app_groups
@@ -369,13 +372,13 @@ impl DockSettings {
             .filter(|group| !group.id.trim().is_empty())
             .map(|group| ordinal_ignore_case_key(&group.id))
             .collect();
+        let mut seen_global = BTreeSet::new();
         let mut groups: Vec<DockAppGroup> = Vec::with_capacity(self.app_groups.len());
         for group in std::mem::take(&mut self.app_groups) {
-            let mut seen = BTreeSet::new();
             let mut paths: Vec<String> = Vec::with_capacity(group.executable_paths.len());
             for raw in &group.executable_paths {
                 let trimmed = raw.trim();
-                if !trimmed.is_empty() && seen.insert(ordinal_ignore_case_key(trimmed)) {
+                if !trimmed.is_empty() && seen_global.insert(ordinal_ignore_case_key(trimmed)) {
                     paths.push(trimmed.to_owned());
                 }
             }

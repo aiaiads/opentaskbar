@@ -2116,7 +2116,9 @@
     "SearchSectionLayoutDimensions": "Diseño y dimensiones",
     "ErrorPinAppUnavailable": "No se pudo fijar la aplicación. Su ejecutable o acceso directo no está disponible.",
     "ErrorPinBackgroundTargetEmpty": "No se pudo fijar la aplicación en segundo plano. El destino de fijado está vacío.",
-    "ErrorSaveDockPin": "No se pudo guardar el anclaje del dock. Comprueba que la carpeta de configuración sea escribible e inténtalo de nuevo."
+    "ErrorSaveDockPin": "No se pudo guardar el anclaje del dock. Comprueba que la carpeta de configuración sea escribible e inténtalo de nuevo.",
+    "ErrorSaveAppGroup": "No se pudo guardar el grupo de aplicaciones. Comprueba que la carpeta de ajustes sea escribible e inténtalo de nuevo.",
+    "ErrorAppGroupNoPartner": "No hay otra aplicación con la que agrupar."
   },
   "telemetry": {
     "StorageFree": "{0} GiB libres",

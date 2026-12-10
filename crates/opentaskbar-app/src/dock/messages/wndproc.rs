@@ -1788,62 +1788,12 @@ impl DockState {
                     }
                 }
                 AppContextAction::CreateGroup => {
-                    // No name prompt: create instantly with the app's label (or
-                    // the shared default-name pattern) and let the user rename
-                    // the group afterwards via RenameGroup.
-                    let label = slot.label.trim();
-                    let name = if label.is_empty() {
-                        loc::t_fmt(
-                            "AppGroupDefaultName",
-                            &[&(self.settings.app_groups.len() + 1).to_string()],
-                        )
-                    } else {
-                        label.to_owned()
-                    };
-                    if let Some(existing) = self
-                        .settings
-                        .app_groups
-                        .iter_mut()
-                        .find(|g| g.name.eq_ignore_ascii_case(&name))
-                    {
-                        if !existing.executable_paths.iter().any(|p| {
-                            group_member_matches_slot(p, &slot, &self.pins, &self.running_windows)
-                        }) {
-                            existing.executable_paths.push(slot.launch_path.clone());
-                        }
-                    } else {
-                        let base_id = name
-                            .to_lowercase()
-                            .chars()
-                            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-                            .collect::<String>();
-                        let mut id = if base_id.trim_matches('-').is_empty() {
-                            format!("group-{}", self.settings.app_groups.len() + 1)
-                        } else {
-                            base_id
-                        };
-                        let mut suffix = 2usize;
-                        while self
-                            .settings
-                            .app_groups
-                            .iter()
-                            .any(|g| g.id.eq_ignore_ascii_case(&id))
-                        {
-                            id = format!("group-{suffix}");
-                            suffix += 1;
-                        }
-                        self.settings
-                            .app_groups
-                            .push(opentaskbar_core::settings::DockAppGroup {
-                                id,
-                                name,
-                                executable_paths: vec![slot.launch_path.clone()],
-                            });
-                    }
-                    if let Err(error) = self.save_settings_change(&settings::settings_path()) {
-                        opentaskbar_core::log::error(format!("Could not save app group: {error}"));
-                    }
-                    self.reload_settings_live();
+                    // No name prompt and no invisible single-member group:
+                    // pick the partner app first, then let the shared merge
+                    // path create/join the group and save it. A one-member
+                    // group renders as a plain slot, so creating one here
+                    // would look like nothing happened.
+                    self.open_group_picker(idx);
                 }
                 AppContextAction::RenameGroup => {
                     if let Some(gidx) = slot.group_index
@@ -1869,6 +1819,7 @@ impl DockState {
                                 opentaskbar_core::log::error(format!(
                                     "Could not save app group name: {error}"
                                 ));
+                                tray::show_action_error(self.hwnd, &loc::t("ErrorSaveAppGroup"));
                             }
                             self.reload_settings_live();
                         }

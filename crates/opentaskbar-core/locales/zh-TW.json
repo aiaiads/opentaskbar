@@ -2116,7 +2116,9 @@
     "SearchSectionLayoutDimensions": "版面配置與尺寸",
     "ErrorPinAppUnavailable": "無法釘選該應用程式。其執行檔或捷徑無法使用。",
     "ErrorPinBackgroundTargetEmpty": "無法釘選背景應用程式。釘選目標是空的。",
-    "ErrorSaveDockPin": "無法儲存 Dock 釘選項。請檢查設定資料夾是否可寫，然後重試。"
+    "ErrorSaveDockPin": "無法儲存 Dock 釘選項。請檢查設定資料夾是否可寫，然後重試。",
+    "ErrorSaveAppGroup": "無法儲存應用程式群組。請檢查設定資料夾是否可寫，然後再試一次。",
+    "ErrorAppGroupNoPartner": "沒有其他可分組的應用程式。"
   },
   "telemetry": {
     "StorageFree": "剩餘 {0} GiB",

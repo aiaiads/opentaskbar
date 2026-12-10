@@ -2116,7 +2116,9 @@
     "SearchSectionLayoutDimensions": "레이아웃 및 크기",
     "ErrorPinAppUnavailable": "앱을 고정할 수 없습니다. 실행 파일이나 바로 가기를 사용할 수 없습니다.",
     "ErrorPinBackgroundTargetEmpty": "백그라운드 앱을 고정할 수 없습니다. 고정 대상이 비어 있습니다.",
-    "ErrorSaveDockPin": "독 고정을 저장할 수 없습니다. 설정 폴더에 쓸 수 있는지 확인한 후 다시 시도하세요."
+    "ErrorSaveDockPin": "독 고정을 저장할 수 없습니다. 설정 폴더에 쓸 수 있는지 확인한 후 다시 시도하세요.",
+    "ErrorSaveAppGroup": "앱 그룹을 저장할 수 없습니다. 설정 폴더에 쓸 수 있는지 확인하고 다시 시도하세요.",
+    "ErrorAppGroupNoPartner": "그룹으로 만들 다른 앱이 없습니다."
   },
   "telemetry": {
     "StorageFree": "{0} GiB 사용 가능",

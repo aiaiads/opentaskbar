@@ -2116,7 +2116,9 @@
     "SearchSectionLayoutDimensions": "Indeling en afmetingen",
     "ErrorPinAppUnavailable": "Kan de app niet vastmaken. Het uitvoerbare bestand of de snelkoppeling is niet beschikbaar.",
     "ErrorPinBackgroundTargetEmpty": "Kan de achtergrond-app niet vastmaken. Het vastmaakdoel is leeg.",
-    "ErrorSaveDockPin": "Kan de vastgemaakte dock-app niet opslaan. Controleer of de instellingenmap beschrijfbaar is en probeer het opnieuw."
+    "ErrorSaveDockPin": "Kan de vastgemaakte dock-app niet opslaan. Controleer of de instellingenmap beschrijfbaar is en probeer het opnieuw.",
+    "ErrorSaveAppGroup": "Appgroep kon niet worden opgeslagen. Controleer of de instellingenmap schrijfbaar is en probeer het opnieuw.",
+    "ErrorAppGroupNoPartner": "Geen andere app om te groeperen."
   },
   "telemetry": {
     "StorageFree": "{0} GiB beschikbaar",

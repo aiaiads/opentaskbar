@@ -2116,7 +2116,9 @@
     "SearchSectionLayoutDimensions": "Layout & Abmessungen",
     "ErrorPinAppUnavailable": "Die App konnte nicht angeheftet werden. Ihre ausführbare Datei oder Verknüpfung ist nicht verfügbar.",
     "ErrorPinBackgroundTargetEmpty": "Die Hintergrund-App konnte nicht angeheftet werden. Das Ziel zum Anheften ist leer.",
-    "ErrorSaveDockPin": "Die Dock-Anheftung konnte nicht gespeichert werden. Prüfe, ob der Einstellungsordner beschreibbar ist, und versuche es erneut."
+    "ErrorSaveDockPin": "Die Dock-Anheftung konnte nicht gespeichert werden. Prüfe, ob der Einstellungsordner beschreibbar ist, und versuche es erneut.",
+    "ErrorSaveAppGroup": "App-Gruppe konnte nicht gespeichert werden. Prüfen Sie, ob der Einstellungsordner beschreibbar ist, und versuchen Sie es erneut.",
+    "ErrorAppGroupNoPartner": "Keine andere App zum Gruppieren."
   },
   "telemetry": {
     "StorageFree": "{0} GiB frei",

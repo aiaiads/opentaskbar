@@ -1835,6 +1835,87 @@ impl DockState {
             .map(flyout_icon_from_tuple)
     }
 
+    /// Partner picker behind the context menu's "Create group": lists the
+    /// other dock apps; choosing one merges the two slots through
+    /// `merge_slots_into_app_group` (which creates or joins a group and
+    /// saves). A group formed this way always has two members, so the
+    /// stack is visible immediately — unlike a one-member group, which
+    /// collapses to a plain slot and looks like nothing happened.
+    pub(crate) fn open_group_picker(&mut self, source_idx: usize) {
+        if self.hover_flyout_open {
+            return;
+        }
+        let candidates: Vec<usize> = self
+            .slots
+            .iter()
+            .enumerate()
+            .filter(|(i, slot)| {
+                *i != source_idx && !slot.launch_path.trim().is_empty() && !slot.is_exiting()
+            })
+            .map(|(i, _)| i)
+            .collect();
+        if candidates.is_empty() {
+            tray::show_action_error(self.hwnd, &loc::t("ErrorAppGroupNoPartner"));
+            return;
+        }
+        let mut blocks = Vec::new();
+        for (offset, &cand_idx) in candidates.iter().enumerate() {
+            let slot = &self.slots[cand_idx];
+            blocks.push(FlyoutBlock::ActionRow {
+                id: GROUP_FLYOUT_ROW_ID_BASE + offset as u32,
+                title: slot.label.clone(),
+                subtitle: Some(format!(
+                    "{} · {}",
+                    slot.windows.len(),
+                    loc::t("WidgetInstalled")
+                )),
+                badge: None,
+                icon: self.resolve_group_member_flyout_icon(&slot.launch_path.clone()),
+                destructive: false,
+            });
+        }
+        let spec = FlyoutSpec {
+            atmosphere: None,
+            title: loc::t("NewGroup"),
+            subtitle: None,
+            width_dips: 316.0,
+            blocks,
+        };
+        let (anchor_x, anchor_y) = {
+            let cx = self.rest_slot_center_x(source_idx);
+            let cell = self.size_profile().cell;
+            let (_, pill_top, _, pill_h) = self.live_pill_geometry();
+            self.flyout_anchor_px((
+                cx - cell * 0.5,
+                pill_top,
+                cx + cell * 0.5,
+                pill_top + pill_h,
+            ))
+        };
+        self.hide_tooltip_for_flyout();
+        self.hover_flyout_open = true;
+        let action = {
+            let _modal_guard = dynamic_island::ModalFlyoutGuard::enter();
+            crate::ui::flyout::show_primary_with_options(
+                self.hwnd,
+                self.is_dark,
+                anchor_x,
+                anchor_y,
+                spec,
+                BorderStyle::from_menu_settings(self.is_dark, &self.settings),
+                FlyoutOptions::stack().with_edge(self.dock_flyout_edge()),
+            )
+        };
+        self.hover_flyout_open = false;
+        if let Some(id) = action
+            && id >= GROUP_FLYOUT_ROW_ID_BASE
+            && let Some(&cand_idx) = candidates.get((id - GROUP_FLYOUT_ROW_ID_BASE) as usize)
+            && !self.merge_slots_into_app_group(source_idx, cand_idx)
+        {
+            tray::show_action_error(self.hwnd, &loc::t("ErrorSaveAppGroup"));
+        }
+    }
+
     /// WS-10: a group flyout row with several live windows opens the picker
     /// keyed by the dock's own monitor; a single window launches directly.
     pub(crate) fn open_group_flyout(&mut self, group_index: usize, slot_path: &str) {

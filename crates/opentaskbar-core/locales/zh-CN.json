@@ -2116,7 +2116,9 @@
     "SearchSectionLayoutDimensions": "布局与尺寸",
     "ErrorPinAppUnavailable": "无法固定该应用。其可执行文件或快捷方式不可用。",
     "ErrorPinBackgroundTargetEmpty": "无法固定后台应用。固定目标为空。",
-    "ErrorSaveDockPin": "无法保存 Dock 固定项。请检查设置文件夹是否可写，然后重试。"
+    "ErrorSaveDockPin": "无法保存 Dock 固定项。请检查设置文件夹是否可写，然后重试。",
+    "ErrorSaveAppGroup": "无法保存应用组。请检查设置文件夹是否可写，然后重试。",
+    "ErrorAppGroupNoPartner": "没有其他可分组的应用。"
   },
   "telemetry": {
     "StorageFree": "剩余 {0} GiB",

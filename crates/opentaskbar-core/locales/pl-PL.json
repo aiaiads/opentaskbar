@@ -2116,7 +2116,9 @@
     "SearchSectionLayoutDimensions": "Układ i wymiary",
     "ErrorPinAppUnavailable": "Nie można przypiąć aplikacji. Jej plik wykonywalny lub skrót jest niedostępny.",
     "ErrorPinBackgroundTargetEmpty": "Nie można przypiąć aplikacji w tle. Cel przypięcia jest pusty.",
-    "ErrorSaveDockPin": "Nie można zapisać przypięcia do doku. Sprawdź, czy folder ustawień ma uprawnienia do zapisu, i spróbuj ponownie."
+    "ErrorSaveDockPin": "Nie można zapisać przypięcia do doku. Sprawdź, czy folder ustawień ma uprawnienia do zapisu, i spróbuj ponownie.",
+    "ErrorSaveAppGroup": "Nie można zapisać grupy aplikacji. Sprawdź, czy folder ustawień jest zapisywalny, i spróbuj ponownie.",
+    "ErrorAppGroupNoPartner": "Brak innej aplikacji do pogrupowania."
   },
   "telemetry": {
     "StorageFree": "Wolne: {0} GiB",
