@@ -539,6 +539,10 @@ pub struct DockSlot {
     /// When `Some(gidx)`, this slot represents `settings.app_groups[gidx]`
     /// with the 1st member icon in front and the 2nd member icon stacked behind.
     pub(crate) group_index: Option<usize>,
+    /// Stable id of the app group this slot was collapsed from (`""` when the
+    /// slot is not a group slot). Set together with `group_index` by
+    /// `collapse_app_groups`; unlike the index it survives group reordering.
+    pub(crate) group_id: String,
     pub(crate) secondary_icon_source: Option<String>,
     pub(crate) secondary_icon_candidates: Vec<String>,
     pub(crate) secondary_rep_hwnd: Option<isize>,

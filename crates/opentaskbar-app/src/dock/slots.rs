@@ -871,10 +871,14 @@ pub fn group_member_matches_window(member_path: &str, window: &RunningWindow) ->
             return true;
         }
     }
-    !w_aumid.is_empty()
+    (!w_aumid.is_empty()
         && member.to_ascii_lowercase().contains(r"\windowsapps\")
         && pins::resolve_windowsapps_aumid(member)
-            .is_some_and(|resolved| resolved.eq_ignore_ascii_case(w_aumid))
+            .is_some_and(|resolved| resolved.eq_ignore_ascii_case(w_aumid)))
+        // Last resort, only after every fast path missed: the member spec may be
+        // another persisted form of the window's exe (e.g. a `.lnk` whose target
+        // is the exe). `pin_specs_match` resolves such cross-form specs.
+        || pin_specs_match(member, w_exe)
 }
 
 pub fn group_member_matches_slot(
@@ -914,7 +918,30 @@ pub fn group_member_matches_slot(
     {
         return true;
     }
-    false
+    // Last resort, only after every fast path missed: the member spec and the
+    // slot launch path may be different persisted forms of the same app (a
+    // `.lnk` shortcut vs its resolved exe, or a packaged AppsFolder target).
+    if pin_specs_match(member, &slot.launch_path) {
+        return true;
+    }
+    // `pin_specs_match` builds pins from paths, which needs the files to exist;
+    // an in-memory pin model already carrying the shortcut's resolved target
+    // covers the same cross-form match without touching the filesystem. The
+    // target is also compared directly because `spec_matches_pin` only consults
+    // it for packaged pins, while a classic shortcut pin has no AUMID.
+    pins.iter().any(|pin| {
+        let target_matches = |spec: &str| {
+            pin.target_exe.as_deref().is_some_and(|target| {
+                let target = target.trim();
+                !target.is_empty()
+                    && !is_frame_host_exe(target)
+                    && target.eq_ignore_ascii_case(spec)
+            })
+        };
+        (pins::spec_matches_pin(member, pin) || target_matches(member))
+            && (pins::spec_matches_pin(slot.launch_path.trim(), pin)
+                || target_matches(slot.launch_path.trim()))
+    })
 }
 
 pub fn group_member_title(member_path: &str, slots: &[DockSlot]) -> String {
@@ -1225,6 +1252,7 @@ pub fn build_slots_for(
                     alert_badge,
                     badge,
                     group_index: None,
+                    group_id: String::new(),
                     secondary_icon_source: None,
                     secondary_icon_candidates: Vec::new(),
                     secondary_rep_hwnd: None,
@@ -1353,6 +1381,7 @@ pub fn build_slots_for(
                     alert_badge,
                     badge,
                     group_index: None,
+                    group_id: String::new(),
                     secondary_icon_source: None,
                     secondary_icon_candidates: Vec::new(),
                     secondary_rep_hwnd: None,
@@ -1417,6 +1446,7 @@ pub fn build_slots_for(
             alert_badge: 0,
             badge,
             group_index: None,
+            group_id: String::new(),
             secondary_icon_source: None,
             secondary_icon_candidates: Vec::new(),
             secondary_rep_hwnd: None,
@@ -1488,6 +1518,7 @@ pub fn build_slots_for(
             alert_badge: 0,
             badge,
             group_index: None,
+            group_id: String::new(),
             secondary_icon_source: None,
             secondary_icon_candidates: Vec::new(),
             secondary_rep_hwnd: None,
@@ -1660,6 +1691,7 @@ pub fn collapse_app_groups(
                 .and_then(|o| o.attention_started),
             alert_badge,
             group_index: Some(gidx),
+            group_id: group.id.clone(),
             secondary_icon_source: (!sec_icon_source.trim().is_empty()).then_some(sec_icon_source),
             secondary_icon_candidates: sec_candidates,
             secondary_rep_hwnd: sec_hwnd,

@@ -95,6 +95,26 @@ pub fn contains_blank(values: &[String]) -> bool {
     values.iter().any(|value| value.trim().is_empty())
 }
 
+/// Generates a fresh app-group id for a group persisted without one. The value is built
+/// from the current time and a process-wide sequence (not derived from the group name,
+/// which the merge path already slugifies), and suffixed until it is unique among the
+/// ids already present, compared case-insensitively like every other group id.
+fn generated_app_group_id(used_ids: &BTreeSet<String>) -> String {
+    static SEQUENCE: AtomicU64 = AtomicU64::new(0);
+    let millis = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_millis());
+    let sequence = SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    let base = format!("group-{millis}-{sequence}");
+    let mut candidate = base.clone();
+    let mut suffix = 2usize;
+    while used_ids.contains(&ordinal_ignore_case_key(&candidate)) {
+        candidate = format!("{base}-{suffix}");
+        suffix += 1;
+    }
+    candidate
+}
+
 /// Aladhan calculation-method ids offered by the Prayer Times widget.
 /// `None` in `prayer_method` means auto (resolved from the country code).
 pub const PRAYER_METHOD_IDS: [u8; 9] = [3, 2, 5, 1, 4, 11, 12, 13, 14];
@@ -333,6 +353,46 @@ impl DockSettings {
     /// Normalizes analytics widget non-secret settings on import/load.
     pub fn normalize_analytics_fields(&mut self) {
         self.plausible_site_id = Self::normalize_plausible_site_id(&self.plausible_site_id);
+    }
+
+    /// Canonicalizes app groups at the settings load/save boundary: member paths are
+    /// trimmed, blank members dropped and case-insensitive duplicates collapsed to their
+    /// first occurrence; groups left with no members are dropped. Single-member groups are
+    /// kept (created from the context menu before a second member is added; collapse
+    /// already declines to render them). A group whose id is blank receives a freshly
+    /// generated unique id; an existing id is never rewritten because layout tokens
+    /// (`group:<id>`) persisted in `dock_item_order` refer to it.
+    pub fn normalize_app_groups(&mut self) {
+        let mut used_ids: BTreeSet<String> = self
+            .app_groups
+            .iter()
+            .filter(|group| !group.id.trim().is_empty())
+            .map(|group| ordinal_ignore_case_key(&group.id))
+            .collect();
+        let mut groups: Vec<DockAppGroup> = Vec::with_capacity(self.app_groups.len());
+        for group in std::mem::take(&mut self.app_groups) {
+            let mut seen = BTreeSet::new();
+            let mut paths: Vec<String> = Vec::with_capacity(group.executable_paths.len());
+            for raw in &group.executable_paths {
+                let trimmed = raw.trim();
+                if !trimmed.is_empty() && seen.insert(ordinal_ignore_case_key(trimmed)) {
+                    paths.push(trimmed.to_owned());
+                }
+            }
+            if paths.is_empty() {
+                continue;
+            }
+            let mut group = DockAppGroup {
+                executable_paths: paths,
+                ..group
+            };
+            if group.id.trim().is_empty() {
+                group.id = generated_app_group_id(&used_ids);
+            }
+            used_ids.insert(ordinal_ignore_case_key(&group.id));
+            groups.push(group);
+        }
+        self.app_groups = groups;
     }
 
     pub(crate) fn extra_f64(&self, key: &str, default: f64) -> f64 {
@@ -620,12 +680,17 @@ impl DockSettings {
         }
 
         // Groups: unique ids (ordinal ignore case), names (culture ignore case) and paths.
+        // Normalized settings never carry a blank member or a memberless group
+        // (`normalize_app_groups` drops both); flagging them here keeps direct
+        // `validate()` callers honest. A single member is valid.
         let mut group_ids = BTreeSet::new();
         let mut group_names = BTreeSet::new();
         let mut group_paths = BTreeSet::new();
         for group in &self.app_groups {
             if group.id.trim().is_empty()
                 || group.name.trim().is_empty()
+                || group.executable_paths.is_empty()
+                || contains_blank(&group.executable_paths)
                 || !group_ids.insert(ordinal_ignore_case_key(&group.id))
                 || !group_names.insert(culture_ignore_case_key(&group.name, turkish))
                 || group

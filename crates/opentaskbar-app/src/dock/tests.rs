@@ -3229,6 +3229,82 @@ fn end_task_and_drop_target_resolve_real_non_host_exe_for_packaged_apps() {
 }
 
 #[test]
+fn group_member_matches_slot_falls_back_to_cross_form_pin_specs() {
+    // Model-only pin: a shortcut (`launch_path`) whose resolved target is the exe.
+    // Neither path exists on disk; matching must not need the filesystem.
+    let lnk = r"C:\Apps\App.lnk";
+    let exe = r"C:\Apps\App.exe";
+    let pin = PinnedApp {
+        name: "App".into(),
+        launch_path: lnk.into(),
+        target_exe: Some(exe.into()),
+        aumid: None,
+        icon_source: lnk.into(),
+    };
+    let mut slots = build_slots_for(
+        std::slice::from_ref(&pin),
+        &[],
+        &[],
+        &DockSettings::default(),
+    );
+    assert_eq!(slots.len(), 1);
+    // The same app reaches the dock persisted under its resolved-exe form.
+    let slot = &mut slots[0];
+    slot.launch_path = exe.into();
+
+    // Fast path control: identical exe forms match directly.
+    assert!(group_member_matches_slot(
+        exe,
+        slot,
+        std::slice::from_ref(&pin),
+        &[]
+    ));
+    // Fallback: the `.lnk` member spec matches the exe slot through the pin model.
+    assert!(
+        group_member_matches_slot(lnk, slot, std::slice::from_ref(&pin), &[]),
+        ".lnk member must match the exe slot via the pin-spec fallback"
+    );
+    // An unrelated spec still does not match.
+    assert!(!group_member_matches_slot(
+        r"C:\Apps\Other.exe",
+        slot,
+        &[pin],
+        &[]
+    ));
+}
+
+#[test]
+fn collapse_sets_stable_group_id_on_the_group_slot() {
+    let pin_a = PinnedApp {
+        name: "A".into(),
+        launch_path: r"C:\Apps\a.exe".into(),
+        target_exe: Some(r"C:\Apps\a.exe".into()),
+        aumid: None,
+        icon_source: r"C:\Apps\a.exe".into(),
+    };
+    let pin_b = PinnedApp {
+        name: "B".into(),
+        launch_path: r"C:\Apps\b.exe".into(),
+        target_exe: Some(r"C:\Apps\b.exe".into()),
+        aumid: None,
+        icon_source: r"C:\Apps\b.exe".into(),
+    };
+    let settings = DockSettings {
+        app_groups: vec![opentaskbar_core::settings::DockAppGroup {
+            id: "tools".to_owned(),
+            name: "Tools".to_owned(),
+            executable_paths: vec![r"C:\Apps\a.exe".to_owned(), r"C:\Apps\b.exe".to_owned()],
+        }],
+        ..DockSettings::default()
+    };
+    let slots = build_slots_for(&[pin_a, pin_b], &[], &[], &settings);
+    assert_eq!(slots.len(), 1, "both pinned members collapse into one slot");
+    assert_eq!(slots[0].key, "group:tools");
+    assert_eq!(slots[0].group_index, Some(0));
+    assert_eq!(slots[0].group_id, "tools");
+}
+
+#[test]
 fn icon_cache_probe_distinguishes_primary_hit_from_fallback_upgrade() {
     let candidates = vec![
         r"shell:AppsFolder\Microsoft.WindowsTerminal_8wekyb3d8bbwe!App".to_owned(),

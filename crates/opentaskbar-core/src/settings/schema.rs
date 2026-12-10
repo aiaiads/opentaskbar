@@ -616,6 +616,10 @@ impl DockSettings {
         });
         self.user_pinned_background_apps
             .truncate(MAX_PINNED_TRAY_ICONS);
+
+        // App groups: trim/drop blank or duplicate members, drop memberless
+        // groups and fill in a missing id (existing ids are layout tokens).
+        self.normalize_app_groups();
     }
 }
 
@@ -1032,6 +1036,7 @@ fn write_settings_to_locked(path: &Path, settings: &DockSettings) -> io::Result<
     // case variants of `custom:` IDs) even though canonicalization fixes them one line later.
     let mut canonical = settings.clone();
     canonical.canonicalize_widget_keys();
+    canonical.normalize_app_groups();
     let errors = canonical.validate();
     if !errors.is_empty() {
         return Err(io::Error::new(

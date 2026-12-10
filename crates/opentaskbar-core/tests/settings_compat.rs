@@ -18,12 +18,12 @@ use std::path::PathBuf;
 use opentaskbar_core::hotkey::HotkeyChoice;
 use opentaskbar_core::paths;
 use opentaskbar_core::settings::{
-    AppTheme, AutoHideMode, DockGapUnit, DockHeightMode, DockPosition, DockProfile, DockSettings,
-    DockSize, DockWidthMode, SurfaceBackground, WidgetDensityMode, apply_full_profile,
-    canonical_widget_setting_id, dock_metrics, effective_bottom_gap, effective_bottom_gap_for,
-    effective_height_for, effective_top_gap, effective_top_gap_for, effective_width,
-    is_supported_widget_id, load_from, normalize_legacy_json, resolve_widget_density, save_to,
-    widget_density_for, widget_shrink_priority,
+    AppTheme, AutoHideMode, DockAppGroup, DockGapUnit, DockHeightMode, DockPosition, DockProfile,
+    DockSettings, DockSize, DockWidthMode, SurfaceBackground, WidgetDensityMode,
+    apply_full_profile, canonical_widget_setting_id, dock_metrics, effective_bottom_gap,
+    effective_bottom_gap_for, effective_height_for, effective_top_gap, effective_top_gap_for,
+    effective_width, is_supported_widget_id, load_from, normalize_legacy_json,
+    resolve_widget_density, save_to, widget_density_for, widget_shrink_priority,
 };
 
 fn temp_settings(name: &str) -> (PathBuf, PathBuf) {
@@ -1437,6 +1437,126 @@ fn explicit_overwrite_backs_up_the_rejected_file() {
         "{ this is not json"
     );
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn app_groups_are_canonicalized_on_load_without_rejecting_the_file() {
+    let (dir, path) = temp_settings("app-groups-normalize");
+    fs::write(
+        &path,
+        r#"{
+          "AppGroups": [
+            {
+              "Id": "",
+              "Name": "Tools",
+              "ExecutablePaths": ["", "  ", "C:\\Apps\\a.exe", "c:\\apps\\A.EXE", "C:\\Apps\\b.exe"]
+            },
+            {
+              "Id": "keep-me",
+              "Name": "Dev",
+              "ExecutablePaths": ["C:\\Apps\\c.exe"]
+            },
+            {
+              "Id": "empty-group",
+              "Name": "Empty",
+              "ExecutablePaths": [" ", ""]
+            },
+            {
+              "Id": "",
+              "Name": "Solo",
+              "ExecutablePaths": ["C:\\Apps\\solo.exe"]
+            }
+          ]
+        }"#,
+    )
+    .unwrap();
+
+    let loaded = load_from(&path);
+    // The memberless group is dropped; the single-member groups stay.
+    let names: Vec<&str> = loaded.app_groups.iter().map(|g| g.name.as_str()).collect();
+    assert_eq!(names, ["Tools", "Dev", "Solo"]);
+    // Blank members dropped, case-insensitive duplicates collapsed to the first spelling.
+    assert_eq!(
+        loaded.app_groups[0].executable_paths,
+        [r"C:\Apps\a.exe", r"C:\Apps\b.exe"]
+    );
+    // An existing id is a layout token and must never be rewritten.
+    assert_eq!(loaded.app_groups[1].id, "keep-me");
+    // Missing ids are filled with unique non-empty values.
+    let tools_id = loaded.app_groups[0].id.clone();
+    let solo_id = loaded.app_groups[2].id.clone();
+    assert!(!tools_id.trim().is_empty());
+    assert!(!solo_id.trim().is_empty());
+    assert!(!tools_id.eq_ignore_ascii_case(&solo_id));
+    assert!(!tools_id.eq_ignore_ascii_case("keep-me"));
+    assert!(!solo_id.eq_ignore_ascii_case("keep-me"));
+    assert!(loaded.validate().is_empty(), "{:?}", loaded.validate());
+    // A repairable file must not be backed up as invalid.
+    assert!(
+        !fs::read_dir(&dir).unwrap().flatten().any(|e| e
+            .file_name()
+            .to_string_lossy()
+            .starts_with("settings.json.invalid-")),
+        "a repairable AppGroups file must not be backed up as invalid"
+    );
+
+    // Once assigned, a generated id is persisted and survives the next load unchanged.
+    save_to(&path, &loaded).unwrap();
+    let reloaded = load_from(&path);
+    assert_eq!(reloaded.app_groups, loaded.app_groups);
+    assert!(reloaded.validate().is_empty(), "{:?}", reloaded.validate());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn normalize_app_groups_is_idempotent_and_preserves_existing_ids() {
+    let mut settings = DockSettings {
+        app_groups: vec![
+            DockAppGroup {
+                id: "Tools".to_owned(),
+                name: "Tools".to_owned(),
+                executable_paths: vec![
+                    " C:\\Apps\\a.exe ".to_owned(),
+                    "c:\\apps\\A.exe".to_owned(),
+                    String::new(),
+                ],
+            },
+            DockAppGroup {
+                id: String::new(),
+                name: "Bare".to_owned(),
+                executable_paths: vec!["C:\\Apps\\b.exe".to_owned()],
+            },
+        ],
+        ..DockSettings::default()
+    };
+    settings.normalize_app_groups();
+    let once = settings.app_groups.clone();
+    settings.normalize_app_groups();
+    assert_eq!(
+        settings.app_groups, once,
+        "normalizing twice must be a no-op"
+    );
+    assert_eq!(once[0].id, "Tools");
+    assert_eq!(once[0].executable_paths, [r"C:\Apps\a.exe"]);
+    assert!(!once[1].id.trim().is_empty());
+    assert!(!once[1].id.eq_ignore_ascii_case(&once[0].id));
+    assert!(settings.validate().is_empty(), "{:?}", settings.validate());
+}
+
+#[test]
+fn validate_flags_blank_group_members_and_memberless_groups() {
+    let mut settings = DockSettings::default();
+    settings.app_groups.push(DockAppGroup {
+        id: "tools".to_owned(),
+        name: "Tools".to_owned(),
+        executable_paths: vec![" ".to_owned()],
+    });
+    assert_eq!(settings.validate(), ["AppGroupsInvalid"]);
+    settings.app_groups[0].executable_paths.clear();
+    assert_eq!(settings.validate(), ["AppGroupsInvalid"]);
+    // A single real member is a valid group.
+    settings.app_groups[0].executable_paths = vec!["C:\\Apps\\a.exe".to_owned()];
+    assert!(settings.validate().is_empty(), "{:?}", settings.validate());
 }
 
 #[test]
