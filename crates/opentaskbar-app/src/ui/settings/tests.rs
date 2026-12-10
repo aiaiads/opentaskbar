@@ -1670,20 +1670,46 @@ fn final_review_fixes_drag_persistence_async_signal_disambiguation_full_width_an
         );
     }
 
-    // (2) Non-blocking async WM_DISPLAYCHANGE signal coalesces bursts and exits on close.
-    crate::ui::settings::window_chrome::reset_display_change_signal();
+    // (2) Non-blocking native window signal coalesces independent changes and exits on close.
+    use crate::ui::settings::window_chrome::{
+        WindowChanges, clear_window_change_subscriber, next_window_change, notify_window_change,
+        reset_window_change_signal,
+    };
+    reset_window_change_signal();
     let waker = Waker::noop();
     let mut cx = Context::from_waker(waker);
-    let mut fut = std::pin::pin!(crate::ui::settings::window_chrome::next_display_change());
+    let mut fut = std::pin::pin!(next_window_change());
     assert_eq!(fut.as_mut().poll(&mut cx), Poll::Pending);
-    crate::ui::settings::window_chrome::notify_display_change();
-    crate::ui::settings::window_chrome::notify_display_change();
-    assert_eq!(fut.as_mut().poll(&mut cx), Poll::Ready(true));
-    let mut fut2 = std::pin::pin!(crate::ui::settings::window_chrome::next_display_change());
+    let display = WindowChanges {
+        display: true,
+        theme: false,
+    };
+    let theme = WindowChanges {
+        display: false,
+        theme: true,
+    };
+    notify_window_change(display);
+    notify_window_change(display);
+    notify_window_change(theme);
+    assert_eq!(
+        fut.as_mut().poll(&mut cx),
+        Poll::Ready(Some(WindowChanges {
+            display: true,
+            theme: true
+        }))
+    );
+    let mut theme_future = std::pin::pin!(next_window_change());
+    assert_eq!(theme_future.as_mut().poll(&mut cx), Poll::Pending);
+    notify_window_change(theme);
+    assert_eq!(
+        theme_future.as_mut().poll(&mut cx),
+        Poll::Ready(Some(theme))
+    );
+    let mut fut2 = std::pin::pin!(next_window_change());
     assert_eq!(fut2.as_mut().poll(&mut cx), Poll::Pending);
-    crate::ui::settings::window_chrome::clear_display_change_subscriber();
-    assert_eq!(fut2.as_mut().poll(&mut cx), Poll::Ready(false));
-    crate::ui::settings::window_chrome::reset_display_change_signal();
+    clear_window_change_subscriber();
+    assert_eq!(fut2.as_mut().poll(&mut cx), Poll::Ready(None));
+    reset_window_change_signal();
 
     // (3) Identical EDID model names produce distinct dropdown labels while keeping device_name IDs.
     let mut same_edid = HashMap::new();

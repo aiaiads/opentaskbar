@@ -453,14 +453,24 @@ impl SettingsView {
         // A dock context menu can switch profiles while this separate process is inactive.
         cx.observe_window_activation(window, Self::reload_on_activation)
             .detach();
-        // Refresh the display snapshot immediately when Windows fires `WM_DISPLAYCHANGE`
-        // (hotplug, resolution/DPI/topology change) using a non-blocking async waker.
-        window_chrome::reset_display_change_signal();
+        // Handle native display and theme broadcasts outside the window procedure.
+        window_chrome::reset_window_change_signal();
         cx.spawn(async move |this, cx| {
-            while window_chrome::next_display_change().await {
+            while let Some(changes) = window_chrome::next_window_change().await {
                 if this
                     .update(cx, |view, cx| {
-                        view.refresh_display_monitors(cx);
+                        if changes.display {
+                            view.refresh_display_monitors(cx);
+                        }
+                        if changes.theme
+                            && view.settings.theme == AppTheme::System
+                            && view.resolve_is_dark()
+                                != (crate::design::theme::ThemeManager::effective_theme()
+                                    == AppTheme::Dark)
+                        {
+                            sync_from_settings(&view.settings);
+                            cx.notify();
+                        }
                     })
                     .is_err()
                 {

@@ -49,7 +49,6 @@ use windows_sys::Win32::System::JobObjects::{
     SetInformationJobObject, TerminateJobObject,
 };
 use windows_sys::Win32::System::ProcessStatus::K32EmptyWorkingSet;
-use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
 use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, GetCurrentProcessId, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
     QueryFullProcessImageNameW,
@@ -2109,25 +2108,9 @@ pub fn capture_overlay_present(monitor: &MonitorInfo) -> bool {
     found
 }
 
-/// Reads Windows' `AppsUseLightTheme` registry value (returns `true` for Dark mode, fixing Issue #88).
+/// Uses the same Windows taskbar appearance as the theme manager.
 pub fn read_system_is_dark() -> bool {
-    let subkey = wide(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
-    let value = wide("AppsUseLightTheme");
-    let mut data: u32 = 0;
-    let mut size: u32 = size_of::<u32>() as u32;
-    // SAFETY: reading a single DWORD from HKCU.
-    let status = unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER,
-            subkey.as_ptr(),
-            value.as_ptr(),
-            RRF_RT_REG_DWORD,
-            std::ptr::null_mut(),
-            (&mut data as *mut u32).cast(),
-            &mut size,
-        )
-    };
-    if status == 0 { data == 0 } else { true }
+    crate::design::windows_palette::system_is_dark()
 }
 
 pub fn is_shift_down() -> bool {
