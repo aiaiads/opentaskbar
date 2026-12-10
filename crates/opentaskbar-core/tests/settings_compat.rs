@@ -21,9 +21,10 @@ use opentaskbar_core::settings::{
     AppTheme, AutoHideMode, DockAppGroup, DockGapUnit, DockHeightMode, DockPosition, DockProfile,
     DockSettings, DockSize, DockWidthMode, SurfaceBackground, WidgetDensityMode,
     apply_full_profile, canonical_widget_setting_id, dock_metrics, effective_bottom_gap,
-    effective_bottom_gap_for, effective_height_for, effective_top_gap, effective_top_gap_for,
-    effective_width, is_supported_widget_id, load_from, normalize_legacy_json,
-    resolve_widget_density, save_to, widget_density_for, widget_shrink_priority,
+    effective_bottom_gap_for, effective_height, effective_height_for, effective_top_gap,
+    effective_top_gap_for, effective_width, is_supported_widget_id, load_from,
+    normalize_legacy_json, resolve_widget_density, save_to, widget_density_for,
+    widget_shrink_priority,
 };
 
 fn temp_settings(name: &str) -> (PathBuf, PathBuf) {
@@ -551,22 +552,22 @@ fn dock_metrics_and_effective_layout_helpers_match_reference() {
     let mut settings = DockSettings::default();
     // Auto has no saved content width: the reference minimum surface width is used.
     assert_eq!(
-        settings.effective_width(1920.0),
+        effective_width(&settings, 1920.0),
         dock_metrics::MIN_DOCK_SURFACE_WIDTH
     );
     settings.dock_width_mode = DockWidthMode::Pixels;
     settings.dock_width_pixels = 900;
-    assert_eq!(settings.effective_width(1920.0), 900.0);
+    assert_eq!(effective_width(&settings, 1920.0), 900.0);
     settings.dock_width_mode = DockWidthMode::Percent;
     settings.dock_width_percent = 60;
     assert_eq!(effective_width(&settings, 1920.0), 1152.0);
     settings.dock_width_mode = DockWidthMode::Fill;
-    assert_eq!(settings.effective_width(1366.0), 1366.0);
+    assert_eq!(effective_width(&settings, 1366.0), 1366.0);
 
     settings.dock_width_mode = DockWidthMode::Auto;
-    assert_eq!(settings.effective_height(), 44.0);
+    assert_eq!(effective_height(&settings), 44.0);
     settings.dock_height_mode = DockHeightMode::Fill;
-    assert_eq!(settings.effective_height(), 44.0);
+    assert_eq!(effective_height(&settings), 44.0);
     settings.dock_height_mode = DockHeightMode::Pixels;
     settings.dock_height_pixels = 80;
     assert_eq!(effective_height_for(&settings, 1080.0), 80.0);

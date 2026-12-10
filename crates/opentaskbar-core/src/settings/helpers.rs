@@ -1602,34 +1602,6 @@ impl DockSettings {
         dock_metrics::for_size(self.size, self.dock_scale, self.dock_icon_padding)
     }
 
-    pub fn effective_width(&self, monitor_w: f32) -> f32 {
-        effective_width(self, monitor_w)
-    }
-
-    pub fn effective_height(&self) -> f32 {
-        effective_height(self)
-    }
-
-    pub fn effective_height_for(&self, extent: f32) -> f32 {
-        effective_height_for(self, extent)
-    }
-
-    pub fn effective_top_gap(&self) -> i32 {
-        effective_top_gap(self)
-    }
-
-    pub fn effective_top_gap_for(&self, extent: f32) -> i32 {
-        effective_top_gap_for(self, extent)
-    }
-
-    pub fn effective_bottom_gap(&self) -> i32 {
-        effective_bottom_gap(self)
-    }
-
-    pub fn effective_bottom_gap_for(&self, extent: f32) -> i32 {
-        effective_bottom_gap_for(self, extent)
-    }
-
     /// Effective density for a widget: an override (case-insensitive) wins over the global mode.
     pub fn resolve_widget_density(&self, id: &str) -> WidgetDensityMode {
         resolve_widget_density(self, id)
