@@ -806,8 +806,8 @@ pub unsafe extern "system" fn win_key_hook(code: i32, wparam: WPARAM, lparam: LP
             if crate::taskbar_consent::replacement_enabled() {
                 let monitor = foreground_monitor_or_cursor_fallback();
                 let (left, top, right, bottom) = monitors::start_button_anchor_for_monitor(monitor);
-                if monitors::anchor_is_valid((left, top, right, bottom)) {
-                    let _ = opentaskbar_shell::flyout_reposition::apply_cached_start_canvas(
+                let applied = monitors::anchor_is_valid((left, top, right, bottom))
+                    && opentaskbar_shell::flyout_reposition::apply_cached_start_canvas(
                         opentaskbar_shell::flyout_reposition::Anchor {
                             left,
                             top,
@@ -815,7 +815,16 @@ pub unsafe extern "system" fn win_key_hook(code: i32, wparam: WPARAM, lparam: LP
                             bottom,
                         },
                     );
-                }
+                opentaskbar_core::log::result(
+                    "WinKeyPreposition",
+                    "keydown",
+                    applied,
+                    applied,
+                    &[
+                        ("monitor", format!("{monitor:#x}")),
+                        ("anchor", format!("{left},{top}-{right},{bottom}")),
+                    ],
+                );
             }
         }
         if !is_key_down && is_win && WIN_COMBO_CONSUMED.with(|flag| flag.replace(false)) {
