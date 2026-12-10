@@ -28,6 +28,7 @@
     "Badges": "Pastilles de notification",
     "BadgesDescription": "Indiquer les applications qui ont des alertes non lues.",
     "SectionSurfaces": "Surfaces",
+    "SectionShellButtonColors": "Couleurs des boutons shell",
     "Language": "Langue",
     "SettingsSaved": "Paramètres enregistrés",
     "StartupReadError": "Impossible de lire le paramètre de démarrage.",

@@ -28,6 +28,7 @@
     "Badges": "Значки уведомлений",
     "BadgesDescription": "Индикатор при наличии непрочитанных оповещений у приложений.",
     "SectionSurfaces": "Поверхности",
+    "SectionShellButtonColors": "Цвета кнопок оболочки",
     "Language": "Язык",
     "SettingsSaved": "Параметры сохранены",
     "StartupReadError": "Не удалось прочитать параметры автозапуска.",

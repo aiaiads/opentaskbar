@@ -550,29 +550,6 @@ impl SettingsView {
                         loc::t("AutoHide"),
                         autohide_dd,
                     ),
-                    setting_row_desc(
-                        t,
-                        Some("\u{E7F4}"),
-                        loc::t("SectionDisplays"),
-                        loc::t("SettingsPageDisplaysDescription"),
-                        button(
-                            "dock-open-displays",
-                            t,
-                            loc::t("DisplayOpenSettings"),
-                            ButtonVariant::Secondary,
-                            cx.listener(|this, _, _, cx| {
-                                this.open_dropdown = None;
-                                this.finish_stepper_edit(cx);
-                                this.page = SettingsPage::Displays;
-                                this.refresh_display_monitors(cx);
-                                this.highlight_row = None;
-                                this.scroll_anchor = None;
-                                this.scroll_handle.set_offset(gpui::point(px(0.0), px(0.0)));
-                                cx.notify();
-                            }),
-                        ),
-                    )
-                    .into_any_element(),
                     self.target_row_desc(
                         "PreviewsEnabled",
                         t,
@@ -610,19 +587,6 @@ impl SettingsView {
                             t,
                             self.settings.reveal_dock_on_win_key,
                             |s| &mut s.reveal_dock_on_win_key,
-                            cx,
-                        ),
-                    ),
-                    self.target_row(
-                        "CurrentDesktopOnly",
-                        t,
-                        Some("\u{E7C4}"),
-                        loc::t("CurrentDesktopOnly"),
-                        self.bool_switch(
-                            "sw-vdesk",
-                            t,
-                            self.settings.current_desktop_only,
-                            |s| &mut s.current_desktop_only,
                             cx,
                         ),
                     ),
@@ -671,27 +635,6 @@ impl SettingsView {
                             |s| &mut s.show_task_view_button,
                             cx,
                         ),
-                    ),
-                    self.target_row(
-                        "StartButtonColor",
-                        t,
-                        Some("\u{E790}"),
-                        loc::t("StartButtonColor"),
-                        self.shell_color_control(t, cx, crate::dock::ShellButton::Start),
-                    ),
-                    self.target_row(
-                        "SearchButtonColor",
-                        t,
-                        Some("\u{E790}"),
-                        loc::t("SearchButtonColor"),
-                        self.shell_color_control(t, cx, crate::dock::ShellButton::Search),
-                    ),
-                    self.target_row(
-                        "TaskViewButtonColor",
-                        t,
-                        Some("\u{E790}"),
-                        loc::t("TaskViewButtonColor"),
-                        self.shell_color_control(t, cx, crate::dock::ShellButton::TaskView),
                     ),
                     self.target_row(
                         "TrayApps",

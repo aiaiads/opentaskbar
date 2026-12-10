@@ -28,6 +28,7 @@
     "Badges": "通知角标",
     "BadgesDescription": "在有未读通知的应用图标上显示提示标记。",
     "SectionSurfaces": "表面",
+    "SectionShellButtonColors": "Shell 按钮颜色",
     "Language": "语言",
     "SettingsSaved": "设置已保存",
     "StartupReadError": "无法读取 Windows 启动设置。请检查访问权限。",

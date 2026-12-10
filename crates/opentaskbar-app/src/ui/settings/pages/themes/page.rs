@@ -1037,6 +1037,42 @@ impl SettingsView {
         }
         out.push(section_card(t, loc::t("SectionSurfaces"), surface_rows).into_any_element());
 
+        // Shell button icon colors (moved from the Dock page: they are theme
+        // colors, not layout behavior).
+        out.push(
+            section_card(
+                t,
+                loc::t("SectionShellButtonColors"),
+                vec![
+                    self.target_row(
+                        "StartButtonColor",
+                        t,
+                        Some("\u{E790}"),
+                        loc::t("StartButtonColor"),
+                        self.shell_color_control(t, cx, crate::dock::ShellButton::Start),
+                    )
+                    .into_any_element(),
+                    self.target_row(
+                        "SearchButtonColor",
+                        t,
+                        Some("\u{E790}"),
+                        loc::t("SearchButtonColor"),
+                        self.shell_color_control(t, cx, crate::dock::ShellButton::Search),
+                    )
+                    .into_any_element(),
+                    self.target_row(
+                        "TaskViewButtonColor",
+                        t,
+                        Some("\u{E790}"),
+                        loc::t("TaskViewButtonColor"),
+                        self.shell_color_control(t, cx, crate::dock::ShellButton::TaskView),
+                    )
+                    .into_any_element(),
+                ],
+            )
+            .into_any_element(),
+        );
+
         // ---------------------------------------------------------------------
         // SECTION 5: Typography
         // ---------------------------------------------------------------------

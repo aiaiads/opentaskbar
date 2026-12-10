@@ -28,6 +28,7 @@
     "Badges": "Bildirim göstergeleri",
     "BadgesDescription": "Windows’un bildirdiği uyarıları simgelerde göster.",
     "SectionSurfaces": "Yüzeyler",
+    "SectionShellButtonColors": "Kabuk düğmesi renkleri",
     "Language": "Dil",
     "SettingsSaved": "Ayarlar kaydedildi.",
     "StartupReadError": "Windows başlangıç tercihi okunamadı. Erişim izinlerini denetleyin.",

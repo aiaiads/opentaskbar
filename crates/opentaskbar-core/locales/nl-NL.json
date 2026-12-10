@@ -28,6 +28,7 @@
     "Badges": "Meldingsbadges",
     "BadgesDescription": "Badges tonen op app-pictogrammen met ongelezen meldingen.",
     "SectionSurfaces": "Oppervlakken",
+    "SectionShellButtonColors": "Shellknopkleuren",
     "Language": "Taal",
     "SettingsSaved": "Instellingen zijn opgeslagen.",
     "StartupReadError": "Kan de opstartstatus niet lezen uit het Windows-register.",

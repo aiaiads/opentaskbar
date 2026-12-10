@@ -1382,6 +1382,23 @@ impl SettingsView {
                         cx,
                     )
                     .into_any_element(),
+                    // Moved from the Dock page: window-scope behavior belongs
+                    // with the multi-display page.
+                    self.target_row_desc(
+                        "CurrentDesktopOnly",
+                        t,
+                        Some("\u{E7C4}"),
+                        loc::t("CurrentDesktopOnly"),
+                        loc::t("CurrentDesktopOnlyDescription"),
+                        self.bool_switch(
+                            "sw-vdesk",
+                            t,
+                            self.settings.current_desktop_only,
+                            |s| &mut s.current_desktop_only,
+                            cx,
+                        ),
+                    )
+                    .into_any_element(),
                 ],
             )
             .into_any_element(),

@@ -28,6 +28,7 @@
     "Badges": "Plakietki powiadomień",
     "BadgesDescription": "Wyświetlaj plakietki na aplikacjach z nieprzeczytanymi powiadomieniami.",
     "SectionSurfaces": "Powierzchnie",
+    "SectionShellButtonColors": "Kolory przycisków powłoki",
     "Language": "Język",
     "SettingsSaved": "Ustawienia zostały zapisane.",
     "StartupReadError": "Nie można odczytać stanu autostartu z rejestru.",

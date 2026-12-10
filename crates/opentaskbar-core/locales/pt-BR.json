@@ -28,6 +28,7 @@
     "Badges": "Distintivos de notificação",
     "BadgesDescription": "Exibir indicador quando houver alertas não lidos.",
     "SectionSurfaces": "Superfícies",
+    "SectionShellButtonColors": "Cores dos botões do shell",
     "Language": "Idioma",
     "SettingsSaved": "Configurações salvas",
     "StartupReadError": "Não foi possível ler a configuração de inicialização.",

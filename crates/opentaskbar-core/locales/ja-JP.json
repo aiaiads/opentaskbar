@@ -28,6 +28,7 @@
     "Badges": "通知バッジ",
     "BadgesDescription": "Windows からの通知をアプリケーション アイコンに表示します。",
     "SectionSurfaces": "サーフェス",
+    "SectionShellButtonColors": "シェルボタンの色",
     "Language": "言語",
     "SettingsSaved": "設定を保存しました。",
     "StartupReadError": "Windows のスタートアップ設定を読み取れませんでした。アクセス許可を確認してください。",

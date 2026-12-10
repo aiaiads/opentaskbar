@@ -28,6 +28,7 @@
     "Badges": "通知徽章",
     "BadgesDescription": "在有未讀通知的應用程式圖示上顯示通知徽章。",
     "SectionSurfaces": "表面",
+    "SectionShellButtonColors": "Shell 按鈕顏色",
     "Language": "語言",
     "SettingsSaved": "設定已儲存",
     "StartupReadError": "無法讀取 Windows 啟動設定。請檢查存取權限。",

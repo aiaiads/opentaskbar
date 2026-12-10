@@ -28,6 +28,7 @@
     "Badges": "Benachrichtigungspunkte",
     "BadgesDescription": "Hinweis anzeigen, wenn Apps ungelesene Benachrichtigungen haben.",
     "SectionSurfaces": "Oberflächen",
+    "SectionShellButtonColors": "Shell-Schaltflächenfarben",
     "Language": "Sprache",
     "SettingsSaved": "Einstellungen gespeichert",
     "StartupReadError": "Autostart-Einstellung konnte nicht gelesen werden.",

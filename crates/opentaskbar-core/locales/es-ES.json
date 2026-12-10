@@ -28,6 +28,7 @@
     "Badges": "Insignias de notificación",
     "BadgesDescription": "Mostrar alertas en aplicaciones con notificaciones no leídas.",
     "SectionSurfaces": "Superficies",
+    "SectionShellButtonColors": "Colores de botones del shell",
     "Language": "Idioma",
     "SettingsSaved": "Configuración guardada",
     "StartupReadError": "No se pudo leer la configuración de inicio.",

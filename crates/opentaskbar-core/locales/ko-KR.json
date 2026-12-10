@@ -28,6 +28,7 @@
     "Badges": "알림 배지",
     "BadgesDescription": "읽지 않은 알림이 있는 앱에 표시기를 나타냅니다.",
     "SectionSurfaces": "표면",
+    "SectionShellButtonColors": "셸 버튼 색상",
     "Language": "언어",
     "SettingsSaved": "설정이 저장되었습니다",
     "StartupReadError": "Windows 시작 설정을 읽을 수 없습니다. 접근 권한을 확인하세요.",

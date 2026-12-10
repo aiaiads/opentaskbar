@@ -172,7 +172,6 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
                 "",
                 "windows key reveal show hotkey fullscreen",
             ),
-            ("CurrentDesktopOnly", "", "virtual desktop current only"),
             (
                 "PreviewsEnabled",
                 "",
@@ -195,6 +194,7 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
                 "",
                 "multi monitor displays all screens coklu ekran",
             ),
+            ("CurrentDesktopOnly", "", "virtual desktop current only"),
             (
                 "MirrorMainDock",
                 "",
@@ -232,17 +232,6 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
                 "ShowTaskViewButton",
                 "",
                 "task view virtual desktop gizle gorev gorunumu",
-            ),
-            (
-                "StartButtonColor",
-                "",
-                "start button windows logo color colour",
-            ),
-            ("SearchButtonColor", "", "search button icon color colour"),
-            (
-                "TaskViewButtonColor",
-                "",
-                "task view button icon color colour",
             ),
             ("TrayApps", "", "system tray icons apps"),
             ("RecycleBin", "", "trash delete files"),
@@ -869,6 +858,17 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
                 "ThemeBrushPicker",
                 "",
                 "hsv gradient alpha hex stops angle brush picker",
+            ),
+            (
+                "StartButtonColor",
+                "",
+                "start button windows logo color colour",
+            ),
+            ("SearchButtonColor", "", "search button icon color colour"),
+            (
+                "TaskViewButtonColor",
+                "",
+                "task view button icon color colour",
             ),
         ],
     );

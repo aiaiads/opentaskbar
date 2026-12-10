@@ -28,6 +28,7 @@
     "Badges": "Notification indicators",
     "BadgesDescription": "Show alerts reported by Windows on application icons.",
     "SectionSurfaces": "Surfaces",
+    "SectionShellButtonColors": "Shell button colors",
     "Language": "Language",
     "SettingsSaved": "Settings saved.",
     "StartupReadError": "Cannot read the Windows startup preference. Check access permissions.",
