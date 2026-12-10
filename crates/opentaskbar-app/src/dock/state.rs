@@ -1116,6 +1116,9 @@ pub struct DockState {
     pub(crate) hide_vel: f32,
     pub(crate) hide_opacity_applied: f32,
     pub(crate) target_hidden: bool,
+    /// Count of TIMER_WIDGETS ticks skipped while fully hidden (the heavy
+    /// telemetry refresh runs only every Nth tick in that state).
+    pub(crate) hidden_widget_ticks: u8,
     /// Explicit visibility override set by external commands (`hide-dock` / `show-dock` /
     /// `toggle-dock`). `Some(true)` keeps the dock hidden until shown again or Win-key revealed.
     pub(crate) manual_hidden_override: Option<bool>,
@@ -1664,6 +1667,7 @@ impl DockState {
             hide_vel: 0.0,
             hide_opacity_applied: 1.0,
             target_hidden: false,
+            hidden_widget_ticks: 0,
             manual_hidden_override: None,
             // Startup (`run.rs`) creates the HWND without `WS_EX_TRANSPARENT`,
             // shows it with `SW_SHOWNOACTIVATE`, and creates the corner with

@@ -101,6 +101,18 @@ impl Drop for WirelessRefreshGuard {
     }
 }
 
+/// Releases the privacy poll's single-flight claim on worker exit, including
+/// panic unwind, so a wedged snapshot can never block later polls.
+pub struct PrivacyFlightGuard {
+    pub(crate) in_flight: Arc<AtomicBool>,
+}
+
+impl Drop for PrivacyFlightGuard {
+    fn drop(&mut self) {
+        self.in_flight.store(false, Ordering::Release);
+    }
+}
+
 pub fn wireless_kind_to_bt(kind: wireless_battery::WirelessDeviceKind) -> BluetoothDeviceKind {
     match kind {
         wireless_battery::WirelessDeviceKind::Mouse => BluetoothDeviceKind::Mouse,
@@ -869,6 +881,9 @@ impl WidgetRuntime {
         if released & REL_PRIVACY != 0 {
             self.privacy = telemetry::PrivacySnapshot::default();
             self.privacy_last_poll = None;
+            // Drop the receiver so a late worker result is discarded
+            // instead of resurrecting a disabled widget's snapshot.
+            self.privacy_rx = None;
             self.privacy_width = privacy_width_dips(false);
         }
         if released & REL_KICK != 0 {
@@ -1233,13 +1248,28 @@ impl WidgetRuntime {
             self.brightness
                 .refresh_async(false, Some(self.brightness_live_notify_cb()));
         }
-        if settings.is_widget_enabled("privacy")
-            && self
+        if settings.is_widget_enabled("privacy") {
+            // Fold in a finished async poll first, then kick the next one
+            // when due. The ConsentStore walk itself never runs here.
+            if let Some(rx) = &self.privacy_rx {
+                match rx.try_recv() {
+                    Ok(snapshot) => {
+                        self.privacy = snapshot;
+                        self.privacy_rx = None;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        self.privacy_rx = None;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                }
+            }
+            if self
                 .privacy_last_poll
                 .is_none_or(|t| now.duration_since(t) >= Duration::from_millis(2500))
-        {
-            self.privacy = telemetry::poll_privacy_snapshot();
-            self.privacy_last_poll = Some(now);
+            {
+                self.privacy_last_poll = Some(now);
+                self.spawn_privacy_poll();
+            }
         }
         if need_media {
             telemetry::refresh_media_session(&self.media_session, false);
@@ -1907,10 +1937,35 @@ impl WidgetRuntime {
         self.privacy.mood
     }
 
-    /// Immediately refreshes hardware microphone state and ConsentStore active apps.
+    /// Starts an immediate hardware microphone / ConsentStore refresh on the
+    /// privacy worker. The result folds into `self.privacy` on the next
+    /// tick; a poll already in flight satisfies the request.
     pub fn refresh_privacy_now(&mut self) {
-        self.privacy = telemetry::poll_privacy_snapshot();
         self.privacy_last_poll = Some(Instant::now());
+        self.spawn_privacy_poll();
+    }
+
+    /// Single-flight async privacy poll. The RAII guard releases the claim
+    /// on every exit path (including panic), and a spawn failure clears the
+    /// claim at once so the next tick can retry.
+    fn spawn_privacy_poll(&mut self) {
+        if self.privacy_rx.is_some() || self.privacy_in_flight.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.privacy_rx = Some(rx);
+        let in_flight = Arc::clone(&self.privacy_in_flight);
+        let spawned = std::thread::Builder::new()
+            .name("widget-privacy".into())
+            .spawn(move || {
+                let _guard = PrivacyFlightGuard { in_flight };
+                let snapshot = telemetry::poll_privacy_snapshot();
+                let _ = tx.send(snapshot);
+            });
+        if spawned.is_err() {
+            self.privacy_rx = None;
+            self.privacy_in_flight.store(false, Ordering::Release);
+        }
     }
 
     /// Instant 1-click capture microphone mute/unmute toggle for the flyout button and

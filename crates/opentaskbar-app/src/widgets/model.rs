@@ -177,6 +177,11 @@ pub struct WidgetRuntime {
     /// strictly while the Privacy Guard widget is enabled).
     pub(crate) privacy: telemetry::PrivacySnapshot,
     pub(crate) privacy_last_poll: Option<Instant>,
+    /// In-flight async privacy poll: the ConsentStore walk runs on a
+    /// worker thread (never the UI thread); the tick folds the result in
+    /// when it lands. `privacy_in_flight` is the single-flight claim.
+    pub(crate) privacy_rx: Option<std::sync::mpsc::Receiver<telemetry::PrivacySnapshot>>,
+    pub(crate) privacy_in_flight: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// Rolling 10-sample throughput history (bytes/sec) for the NetSpeed sparkline chip.
     pub(crate) net_down_history: VecDeque<u64>,
     pub(crate) net_up_history: VecDeque<u64>,
@@ -411,6 +416,8 @@ impl WidgetRuntime {
             privacy_width: 132.0,
             privacy: telemetry::PrivacySnapshot::default(),
             privacy_last_poll: None,
+            privacy_rx: None,
+            privacy_in_flight: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
             net_down_history: VecDeque::new(),
             net_up_history: VecDeque::new(),
             net_session_since: None,

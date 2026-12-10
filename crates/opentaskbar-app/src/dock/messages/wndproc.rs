@@ -1184,8 +1184,20 @@ unsafe extern "system" fn dock_wnd_proc(
             let alerts_changed = !state.renders_no_widgets() && state.check_ai_quota_resets();
             // A widgets tick repaints chips on the UI thread; while an
             // animation (scroll/magnification) is running, defer it to the
-            // next tick instead of dropping frames mid-gesture.
-            if !state.is_animating() && (state.refresh_widgets() || alerts_changed) {
+            // next tick instead of dropping frames mid-gesture. While the
+            // dock is fully auto-hidden the heavy telemetry refresh is
+            // throttled to every tenth tick (~20 s): nothing on screen can
+            // change, and the reveal path refreshes immediately anyway.
+            // Cheap alert checks above still run every tick.
+            let fully_hidden = state.target_hidden && state.hide_progress >= 0.98;
+            let skip_heavy = if fully_hidden {
+                state.hidden_widget_ticks = state.hidden_widget_ticks.wrapping_add(1);
+                state.hidden_widget_ticks % 10 != 0
+            } else {
+                state.hidden_widget_ticks = 0;
+                false
+            };
+            if !state.is_animating() && !skip_heavy && (state.refresh_widgets() || alerts_changed) {
                 state.update_visuals();
             }
             state.sync_clock_second_timer();
