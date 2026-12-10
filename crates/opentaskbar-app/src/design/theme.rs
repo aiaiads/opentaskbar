@@ -23,7 +23,7 @@ use super::radius::RadiusManager;
 #[allow(unused_imports)]
 pub use super::tokens::editor_token_count;
 use super::tokens::{
-    CornerRadius, Gradient, Rgba, Thickness, TokenKind, TokenMap, TokenValue, editor_token_kind,
+    CornerRadius, Gradient, Rgba, TokenKind, TokenMap, TokenValue, editor_token_kind,
 };
 use super::widget_pack::parse_brush;
 use super::windows_palette;
@@ -518,10 +518,6 @@ fn add_reference_editor_defaults(map: &mut TokenMap, dark: bool) {
                 .or_insert(TokenValue::Solid(color));
         }
     };
-    let number = |map: &mut TokenMap, key: &str, value: f64| {
-        map.entry(key.to_owned())
-            .or_insert(TokenValue::Double(value));
-    };
     let radius = |map: &mut TokenMap, key: &str, value: i32| {
         map.entry(key.to_owned())
             .or_insert(TokenValue::CornerRadius(CornerRadius::uniform(value)));
@@ -541,46 +537,23 @@ fn add_reference_editor_defaults(map: &mut TokenMap, dark: bool) {
     radius(map, "DockInnerRadius", 19);
     radius(map, "ControlRadius", 12);
     radius(map, "PopupRadius", 12);
-    radius(map, "PopupInnerRadius", 11);
     radius(map, "WidgetRadius", 12);
     radius(map, "DockWidgetRadius", 12);
     radius(map, "DockWidgetActionRadius", 5);
     radius(map, "WidgetFieldRadius", 7);
     radius(map, "WidgetQuickActionRadius", 18);
-    map.entry("DockWidgetPadding".into())
-        .or_insert_with(|| TokenValue::Thickness(Thickness::parse("9,5").unwrap()));
-    map.entry("SettingsPageInset".into())
-        .or_insert_with(|| TokenValue::Thickness(Thickness::parse("28,24,28,36").unwrap()));
-    number(map, "DockShadowBlur", 28.0);
-    number(map, "DockShadowOpacity", 0.45);
-    number(map, "SettingsBackgroundOpacity", 0.95);
-    number(map, "MenuLabelWidth", 286.0);
-    number(map, "TextSizeBody", 13.0);
-    number(map, "TextSizeCaption", 12.0);
-    number(map, "TextSizeWidgetValue", 18.0);
-    solid(map, "DockShadowColor", "#FF000000");
 
     solid(map, "WidgetCard", "#00000000");
     solid(map, "WidgetCardHover", color("#22FFFFFF", "#18000000"));
     solid(map, "WidgetCardPressed", color("#38FFFFFF", "#2A000000"));
     solid(map, "WidgetCardStroke", "#00000000");
-    solid(map, "WidgetTrack", color("#2EFFFFFF", "#1F000000"));
     solid(map, "WidgetAccent", color("#FF2DD4BF", "#FF0D9488"));
     solid(map, "DockWidgetSurface", color("#38252B34", "#AFFFFFFF"));
     solid(map, "MenuDivider", color("#FF323A48", "#FFE8E8E8"));
     solid(map, "SurfacePopup", color("#F7252B37", "#F7FFFFFF"));
     solid(map, "SettingsControl", color("#FF252B37", "#FFFFFFFF"));
     solid(map, "SettingsControlHover", color("#14FFFFFF", "#0D000000"));
-    solid(map, "IconForeground", color("#FFF3F4F6", "#FF1B1B1B"));
-    solid(map, "StartTileBackground", "#00000000");
-    solid(map, "StartTileStroke", "#00000000");
-    solid(map, "StartTileHover", color("#2BFFFFFF", "#1E000000"));
     solid(map, "WidgetWarning", color("#FFFBBF24", "#FFD97706"));
-    solid(map, "WidgetFocusAccent", color("#FFEF4444", "#FFDC2626"));
-    map.entry("InterfaceFont".into())
-        .or_insert(TokenValue::FontFamily(
-            super::fonts::INTER_FAMILY.to_owned(),
-        ));
 
     let logo = if dark {
         ["#FF38BDF8", "#FF0284C7", "#FF0369A1"]
@@ -607,28 +580,6 @@ fn add_reference_editor_defaults(map: &mut TokenMap, dark: bool) {
             end: (1.0, 1.0),
         })
     });
-    let glow = if dark {
-        ["#267DD3FC", "#00000000"]
-    } else {
-        ["#300284C7", "#00FFFFFF"]
-    };
-    map.entry("IconHoverGlow".into()).or_insert_with(|| {
-        TokenValue::RadialGradient(super::tokens::RadialGradient::new(
-            vec![
-                super::tokens::GradientStop {
-                    color: Rgba::from_hex(glow[0]).unwrap(),
-                    position: 0.0,
-                },
-                super::tokens::GradientStop {
-                    color: Rgba::from_hex(glow[1]).unwrap(),
-                    position: 1.0,
-                },
-            ],
-            (0.5, 0.75),
-            (0.5, 0.8),
-            (0.6, 0.6),
-        ))
-    });
     add_editor_remainder_defaults(map, dark);
 }
 
@@ -646,45 +597,16 @@ fn add_editor_remainder_defaults(map: &mut TokenMap, dark: bool) {
     };
     let color = |d: &'static str, l: &'static str| -> &'static str { if dark { d } else { l } };
 
-    solid(map, "AccentTrack", color("#FF0369A1", "#FF075985"));
-    solid(map, "CaptionCloseForeground", "#FFFFFFFF");
-    solid(map, "DangerText", color("#FFFF9DA7", "#FFAF2338"));
     solid(map, "IndicatorBrush", color("#90E2E8F0", "#601E293B"));
     solid(
         map,
         "IndicatorForegroundBrush",
         color("#FFFFFFFF", "#E00F172A"),
     );
-    solid(map, "NotificationBrush", color("#FFFF6673", "#FFD22D42"));
-    solid(map, "SettingsTrack", color("#FF141922", "#FFE9E9E9"));
-    solid(map, "ShellButtonHover", color("#2AFFFFFF", "#1A000000"));
-    solid(map, "ShellButtonPressed", color("#47FFFFFF", "#30000000"));
-    solid(map, "StartTileBorder", "#00000000");
-    solid(map, "StartTilePressed", color("#3EFFFFFF", "#30000000"));
     solid(map, "SurfaceDanger", "#FFC43846");
-    solid(map, "SurfaceKeyboardFocus", color("#FF2A303C", "#FFE9E9E9"));
-    solid(
-        map,
-        "SurfaceSelectedStrong",
-        color("#22FFFFFF", "#16000000"),
-    );
-    solid(map, "TextMuted", "#807C8698");
-    solid(map, "WidgetAccentText", "#FFFFFFFF");
     solid(map, "WidgetBlue", color("#FFA2C0FF", "#FF1D66D7"));
-    solid(
-        map,
-        "WidgetDangerForeground",
-        color("#FFF36C74", "#FFDC2626"),
-    );
-    solid(map, "WidgetDangerHover", color("#22DF4B53", "#1FDF4B53"));
-    solid(map, "WidgetDangerStroke", color("#42DF4B53", "#3ADF4B53"));
-    solid(map, "WidgetGlassCard", "#00000000");
-    solid(map, "WidgetGlassCardHover", color("#18FFFFFF", "#12000000"));
-    solid(map, "WidgetGlassCardStroke", "#00000000");
-    solid(map, "WidgetGreen", color("#FF58D8B2", "#FF0D9E78"));
     solid(map, "WidgetIsland", color("#08FFFFFF", "#0A000000"));
     solid(map, "WidgetIslandStroke", color("#10FFFFFF", "#12000000"));
-    solid(map, "WidgetOnStroke", color("#FF4F8EF7", "#FF2563EB"));
     solid(map, "WidgetSelectedFill", color("#335B92FF", "#262474E9"));
     solid(
         map,
@@ -692,10 +614,6 @@ fn add_editor_remainder_defaults(map: &mut TokenMap, dark: bool) {
         color("#FFA2C0FF", "#FF1D66D7"),
     );
     solid(map, "WidgetSelectedStroke", color("#7891B8FF", "#702C74E9"));
-    if let Some(color) = Rgba::from_hex(color("#18FFFFFF", "#12162038")) {
-        map.entry("SurfaceHoverColor".into())
-            .or_insert(TokenValue::Color(color));
-    }
     map.entry("DockSheenRadius".into())
         .or_insert(TokenValue::CornerRadius(CornerRadius {
             top_left: 19,
@@ -703,15 +621,6 @@ fn add_editor_remainder_defaults(map: &mut TokenMap, dark: bool) {
             bottom_right: 0,
             bottom_left: 0,
         }));
-    map.entry("MenuRowPadding".into())
-        .or_insert_with(|| TokenValue::Thickness(Thickness::parse("10,7").unwrap()));
-    map.entry("MenuDividerInset".into())
-        .or_insert_with(|| TokenValue::Thickness(Thickness::parse("12,7").unwrap()));
-    map.entry("WidgetActionFont".into())
-        .or_insert(TokenValue::FontFamily("Segoe MDL2 Assets".to_owned()));
-    number(map, "TextSizeWidgetLabel", 11.0);
-    number(map, "SurfaceOpacity", 0.9);
-    number(map, "DockOpacity", 0.9);
     number(map, "MenuOpacity", 0.9);
     number(map, "WidgetOpacity", 0.9);
     number(map, "SettingsOpacity", 0.95);
@@ -724,18 +633,7 @@ fn add_editor_remainder_defaults(map: &mut TokenMap, dark: bool) {
             ))
         });
     };
-    gradient(map, "DockInnerBevelMaterial", "#70FFFFFF", "#18000000");
-    gradient(map, "DockScrollScrimStart", "#55000000", "#00000000");
-    gradient(map, "DockScrollScrimEnd", "#55000000", "#00000000");
-    gradient(map, "DockScrollScrimTop", "#55000000", "#00000000");
-    gradient(map, "DockScrollScrimBottom", "#55000000", "#00000000");
     gradient(map, "MenuStroke", "#70FFFFFF", "#4A0B1220");
-    gradient(
-        map,
-        "WidgetAccentFill",
-        color("#FF2DD4BF", "#FF14B8A6"),
-        color("#FF0EA5E9", "#FF0284C7"),
-    );
 }
 
 fn transparent_color() -> Rgba {

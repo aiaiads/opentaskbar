@@ -1418,7 +1418,6 @@ fn every_search_entry_maps_to_real_target_row() {
         include_str!("../src/ui/settings/pages/themes/accent.rs"),
         include_str!("../src/ui/settings/pages/themes/brush_picker.rs"),
         include_str!("../src/ui/settings/pages/themes/cards.rs"),
-        include_str!("../src/ui/settings/pages/themes/gallery.rs"),
         include_str!("../src/ui/settings/pages/themes/page.rs"),
         include_str!("../src/ui/settings/pages/themes/presets.rs"),
         include_str!("../src/ui/settings/pages/themes/studio.rs"),

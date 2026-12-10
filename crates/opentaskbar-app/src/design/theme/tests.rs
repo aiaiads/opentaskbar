@@ -267,7 +267,7 @@ fn editor_tokens_accept_short_hex_named_colors_and_radial_brushes() {
     map.insert("AccentBrush".into(), json!("#0af"));
     map.insert("TextPrimary".into(), json!("Transparent"));
     map.insert(
-        "IconHoverGlow".into(),
+        "WidgetIsland".into(),
         json!({
             "type": "radial",
             "stops": ["#fff", "#0000"],
@@ -287,13 +287,13 @@ fn editor_tokens_accept_short_hex_named_colors_and_radial_brushes() {
         Some(&TokenValue::Solid(Rgba::new(0, 0, 0, 0)))
     );
     assert!(matches!(
-        tokens.get("IconHoverGlow"),
+        tokens.get("WidgetIsland"),
         Some(TokenValue::RadialGradient(_))
     ));
     assert!(!tokens.contains_key("UnknownToken"));
     apply_token_overrides(tokens);
     assert!(matches!(
-        ThemeManager::resolve("IconHoverGlow"),
+        ThemeManager::resolve("WidgetIsland"),
         Some(TokenValue::RadialGradient(_))
     ));
     apply_token_overrides(TokenMap::new());

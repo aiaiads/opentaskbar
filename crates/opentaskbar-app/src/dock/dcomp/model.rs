@@ -96,7 +96,7 @@ pub(crate) const GLASS_CHIP_RADIUS_DIPS: f32 = 12.0;
 
 impl ChipChrome {
     pub(crate) fn for_dock(settings: &opentaskbar_core::settings::DockSettings) -> Self {
-        use opentaskbar_core::settings::{DockShellStyle, GlassRimStyle, SurfaceBackground};
+        use opentaskbar_core::settings::{DockShellStyle, GlassRimStyle};
 
         if settings.dock_shell_style == DockShellStyle::Bare {
             Self::FrostedPill
@@ -105,11 +105,6 @@ impl ChipChrome {
                 settings.glass_rim_style,
                 GlassRimStyle::GradientRim | GlassRimStyle::SoftHalo
             )
-            || settings
-                .active_shell_preset
-                .as_deref()
-                .and_then(design::shell_style::find_shell_preset)
-                .is_some_and(|preset| preset.surface == SurfaceBackground::Glass)
         {
             Self::Glass
         } else {
