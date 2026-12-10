@@ -700,6 +700,31 @@ pub fn slot_icon_key(slot: &DockSlot) -> Option<Cow<'_, str>> {
     }
 }
 
+/// Chrome's live window icon already contains a profile avatar in the right
+/// half of its artwork (top on Windows 11, bottom on Windows 10). Place a
+/// native taskbar overlay over that same area, including for Chrome web apps
+/// that can replace the avatar with a notification badge.
+pub(crate) fn chrome_profile_overlay_rect(
+    slot: &DockSlot,
+    (x, y, width, height): (f32, f32, f32, f32),
+    windows_11: bool,
+) -> Option<(f32, f32, f32, f32)> {
+    if slot.group_index.is_some()
+        || slot.aumid.is_none()
+        || slot.rep_hwnd.is_none_or(|hwnd| hwnd == 0)
+        || !slot
+            .icon_candidates
+            .iter()
+            .any(|source| is_chrome_exe(source))
+    {
+        return None;
+    }
+    let half_width = width * 0.5;
+    let half_height = height * 0.5;
+    let top = if windows_11 { y } else { y + half_height };
+    Some((x + half_width, top, half_width, half_height))
+}
+
 /// Resolves the real non-host executable path to verify before terminating a window
 /// process ("End task"). Uses the target running window's actual `exe_path` rather
 /// than `slot.launch_path` (which may be `shell:AppsFolder\...` or a `.lnk`), and

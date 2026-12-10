@@ -626,13 +626,18 @@ impl DockState {
                     sec_node.hide();
                 }
 
+                let icon_width_px = pri_w * glyph_scale * dpi;
+                let icon_height_px = pri_h * glyph_scale * dpi;
+                let icon_x_px = (ix + pri_w * (1.0 - glyph_scale) * 0.5) * dpi;
+                let icon_y_px = (iy + pri_h * (1.0 - glyph_scale) * 0.5) * dpi;
+                let icon_center_px = ((ix + pri_w * 0.5) * dpi, (iy + pri_h * 0.5) * dpi);
                 self.slot_visuals[idx].icon.set_rotated_transform(
-                    pri_w * glyph_scale * dpi / icon_px,
-                    pri_h * glyph_scale * dpi / icon_px,
-                    (ix + pri_w * (1.0 - glyph_scale) * 0.5) * dpi,
-                    (iy + pri_h * (1.0 - glyph_scale) * 0.5) * dpi,
+                    icon_width_px / icon_px,
+                    icon_height_px / icon_px,
+                    icon_x_px,
+                    icon_y_px,
                     pose.angle_degrees,
-                    ((ix + pri_w * 0.5) * dpi, (iy + pri_h * 0.5) * dpi),
+                    icon_center_px,
                 );
 
                 // Distortion-free active indicator morph (symmetric rounded clip on 16 DIP pill).
@@ -781,7 +786,20 @@ impl DockState {
                         if visuals.badge_overlay == bound {
                             // Same corner as the numbered pill, which is also 18 DIPs tall.
                             let badge_px = OVERLAY_BADGE_DIPS * small;
-                            if vertical {
+                            if let Some((x, y, w, h)) = chrome_profile_overlay_rect(
+                                &self.slots[idx],
+                                (icon_x_px, icon_y_px, icon_width_px, icon_height_px),
+                                crate::platform::win32_helpers::is_windows_11(),
+                            ) {
+                                badge.set_rotated_transform(
+                                    w / size_px as f32,
+                                    h / size_px as f32,
+                                    x,
+                                    y,
+                                    pose.angle_degrees,
+                                    icon_center_px,
+                                );
+                            } else if vertical {
                                 let center = axis.point(
                                     icon_main_center + width * 0.5 - badge_px * 0.5,
                                     icon_cross_center
