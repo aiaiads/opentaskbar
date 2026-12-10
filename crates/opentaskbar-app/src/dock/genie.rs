@@ -498,9 +498,34 @@ enum Stage {
     },
 }
 
+/// One structured record per Genie abort/fallback. Until now every silent
+/// return in the minimize/restore paths fell back to native behavior with
+/// no trace at all, which made "genie sometimes needs a second click"
+/// indistinguishable from capture, placement, suppression and foreground
+/// races in the logs.
+fn genie_abort_log(stage: &str, reason: &str, window: Window) {
+    opentaskbar_core::log::event(
+        "GenieAbort",
+        &[
+            ("stage", stage.to_owned()),
+            ("reason", reason.to_owned()),
+            ("hwnd", format!("{:#x}", window.hwnd)),
+            ("pid", window.pid.to_string()),
+        ],
+    );
+}
+
 enum StepOutcome {
     Continue(Stage),
     MinimizeComplete {
+        image: Image,
+        expires: Instant,
+    },
+    /// The transition will not animate, but a completed capture is worth
+    /// keeping so the next restore can still use it (previously the
+    /// snapshot was dropped with the abort and the restore silently fell
+    /// back to native as well).
+    CacheOnly {
         image: Image,
         expires: Instant,
     },
@@ -1160,6 +1185,14 @@ impl DockState {
         let last_foreground = self.keyboard_target_hwnd;
         let is_minimized = window.minimized();
         if !is_minimized && !window.foreground_for_toggle(dock_hwnd, last_foreground) {
+            // Background window: a plain app switch. Genie has no transition
+            // for this by design (it animates minimize/restore only); keep the
+            // skip visible under OT_VERBOSE_LOG so it is not mistaken for a
+            // failed minimize.
+            opentaskbar_core::log::debug(format!(
+                "Genie: skipped background switch for hwnd {:#x}",
+                window.hwnd
+            ));
             return false;
         }
         // Finish a different window's pending minimize/restore cleanly before
@@ -1173,9 +1206,21 @@ impl DockState {
         let stage = if is_minimized {
             let Some(image) = self.cached_image(window, monitor, now) else {
                 opentaskbar_core::log::info("Genie: no cached snapshot for restore");
+                genie_abort_log("restore", "no-snapshot", window);
                 return false;
             };
-            if window.capture_excluded() || window.placement() != Some(image.placement) {
+            if window.capture_excluded() {
+                genie_abort_log("restore", "capture-excluded", window);
+                return false;
+            }
+            // Compare only the normal-position rect: the maximized flag is
+            // rewritten by DWM across minimize/restore settle cycles, so
+            // full-struct equality rejected restores whose geometry was
+            // actually unchanged.
+            if window.placement().is_none_or(|placement| {
+                placement.normal_position != image.placement.normal_position
+            }) {
+                genie_abort_log("restore", "placement-changed", window);
                 return false;
             }
             let geometry = Geometry {
@@ -1189,6 +1234,7 @@ impl DockState {
             // risking a second animation on top of it.
             let suppression = TransitionSuppression::disable(window);
             if !suppression.safe() {
+                genie_abort_log("restore", "suppression-unsafe", window);
                 return false;
             }
             let overlay = match Overlay::new(&image.gpu, geometry.surface()).and_then(|overlay| {
@@ -1204,7 +1250,10 @@ impl DockState {
                     .map(|presented| presented.then_some(overlay))
             }) {
                 Ok(Some(overlay)) => overlay,
-                Ok(None) => return false,
+                Ok(None) => {
+                    genie_abort_log("restore", "first-frame-not-presented", window);
+                    return false;
+                }
                 Err(error) => {
                     log_error("preparing restore", &error);
                     return false;
@@ -1226,18 +1275,22 @@ impl DockState {
                 .bounds()
                 .and_then(|bounds| clamp_window_rect_to_monitor(bounds, monitor))
             else {
+                genie_abort_log("minimize", "bounds-unavailable", window);
                 return false;
             };
             let geometry = Geometry { rect, point, edge };
             let deadline = now + PREPARE_LIMIT;
-            let Some((result, cancel)) = start_capture(
-                window,
-                rect,
-                was_clamped,
-                dock_hwnd,
-                last_foreground,
-                deadline,
-            ) else {
+            // The window being captured *is* the confirmed foreground window
+            // (checked above), so it is the correct last_foreground fallback
+            // for capture/step checks. Passing the dock's remembered
+            // keyboard target instead made the capture-stage foreground
+            // check abort silently whenever that memory was stale (e.g.
+            // after an Alt+Tab switch), and the click appeared to do
+            // nothing until a second click refreshed the state.
+            let Some((result, cancel)) =
+                start_capture(window, rect, was_clamped, dock_hwnd, window.hwnd, deadline)
+            else {
+                genie_abort_log("minimize", "capture-start-failed", window);
                 return false;
             };
             Stage::Capturing {
@@ -1246,7 +1299,7 @@ impl DockState {
                 geometry,
                 deadline,
                 dock_hwnd,
-                last_foreground,
+                last_foreground: window.hwnd,
             }
         };
         self.genie = Some(Transition {
@@ -1255,6 +1308,21 @@ impl DockState {
             stage,
             started: now,
         });
+        opentaskbar_core::log::event(
+            "GenieStart",
+            &[
+                (
+                    "direction",
+                    if is_minimized {
+                        "restore".to_owned()
+                    } else {
+                        "minimize".to_owned()
+                    },
+                ),
+                ("hwnd", format!("{:#x}", window.hwnd)),
+                ("pid", window.pid.to_string()),
+            ],
+        );
         // Drive frames from the dock's VSync producer (DwmFlush / monitor refresh
         // rate) instead of a fixed 10 ms timer.
         self.last_frame.get_or_insert(now);
@@ -1291,6 +1359,9 @@ impl DockState {
             Ok(StepOutcome::MinimizeComplete { image, expires }) => {
                 // Park the snapshot per window; the next restore of this window
                 // can animate from it even if other apps were minimized since.
+                self.cache_image(window, monitor, image, expires);
+            }
+            Ok(StepOutcome::CacheOnly { image, expires }) => {
                 self.cache_image(window, monitor, image, expires);
             }
             Ok(StepOutcome::RestoreComplete) => {
@@ -1355,29 +1426,58 @@ fn step(
         Stage::Capturing {
             result,
             _cancel,
-            geometry,
+            mut geometry,
             deadline,
             dock_hwnd,
             last_foreground,
         } => {
             if !window.foreground_for_toggle(dock_hwnd, last_foreground) || window.minimized() {
+                genie_abort_log("capturing", "foreground-lost", window);
                 return Ok(StepOutcome::Abort);
             }
             if window.capture_excluded() {
+                genie_abort_log("capturing", "capture-excluded", window);
                 window.minimize(dock_hwnd, last_foreground);
                 return Ok(StepOutcome::Abort);
             }
             match result.try_recv() {
-                Ok(Ok(Some(image))) => {
-                    // Use the captured geometry (or refreshed bounds if still on
-                    // this monitor) rather than aborting over minor DWM settle jitter
-                    // right after a restore.
-                    if window.bounds().is_none_or(|bounds| {
-                        clamp_window_rect_to_monitor(bounds, monitor).is_none()
-                    }) || window.placement() != Some(image.placement)
-                    {
+                Ok(Ok(Some(mut image))) => {
+                    // Refresh geometry from the window's *current* bounds
+                    // instead of aborting over minor DWM settle jitter right
+                    // after a restore (placement rects move for a few frames
+                    // after activation). A size change invalidates the
+                    // captured pixels, so that still falls back to native —
+                    // but the snapshot is kept for the next restore.
+                    let Some((bounds_rect, _)) = window
+                        .bounds()
+                        .and_then(|bounds| clamp_window_rect_to_monitor(bounds, monitor))
+                    else {
+                        genie_abort_log("capturing", "bounds-unavailable", window);
                         window.minimize(dock_hwnd, last_foreground);
-                        return Ok(StepOutcome::Abort);
+                        return Ok(StepOutcome::CacheOnly {
+                            image,
+                            expires: now + SNAPSHOT_LIFETIME,
+                        });
+                    };
+                    let captured_size = (
+                        geometry.rect.right - geometry.rect.left,
+                        geometry.rect.bottom - geometry.rect.top,
+                    );
+                    let current_size = (
+                        bounds_rect.right - bounds_rect.left,
+                        bounds_rect.bottom - bounds_rect.top,
+                    );
+                    if captured_size != current_size {
+                        genie_abort_log("capturing", "size-changed", window);
+                        window.minimize(dock_hwnd, last_foreground);
+                        return Ok(StepOutcome::CacheOnly {
+                            image,
+                            expires: now + SNAPSHOT_LIFETIME,
+                        });
+                    }
+                    geometry.rect = bounds_rect;
+                    if let Some(placement) = window.placement() {
+                        image.placement = placement;
                     }
                     let first_frame =
                         Overlay::new(&image.gpu, geometry.surface()).and_then(|overlay| {
@@ -1395,8 +1495,12 @@ fn step(
                     let overlay = match first_frame {
                         Ok(Some(overlay)) => overlay,
                         Ok(None) => {
+                            genie_abort_log("capturing", "first-frame-not-presented", window);
                             window.minimize(dock_hwnd, last_foreground);
-                            return Ok(StepOutcome::Abort);
+                            return Ok(StepOutcome::CacheOnly {
+                                image,
+                                expires: now + SNAPSHOT_LIFETIME,
+                            });
                         }
                         Err(error) => {
                             window.minimize(dock_hwnd, last_foreground);
@@ -1411,8 +1515,12 @@ fn step(
                     // the platform play its own single native animation.
                     let suppression = TransitionSuppression::disable(window);
                     if !suppression.safe() {
+                        genie_abort_log("capturing", "suppression-unsafe", window);
                         window.minimize(dock_hwnd, last_foreground);
-                        return Ok(StepOutcome::Abort);
+                        return Ok(StepOutcome::CacheOnly {
+                            image,
+                            expires: now + SNAPSHOT_LIFETIME,
+                        });
                     }
                     window.minimize(dock_hwnd, last_foreground);
                     // Cross-process `ShowWindow(SW_MINIMIZE)` can update `IsIconic`
@@ -1431,6 +1539,7 @@ fn step(
                 Err(TryRecvError::Empty) => {
                     if now >= deadline {
                         opentaskbar_core::log::info("Genie: capture aborted (deadline)");
+                        genie_abort_log("capturing", "capture-deadline", window);
                         window.minimize(dock_hwnd, last_foreground);
                         return Ok(StepOutcome::Abort);
                     }
@@ -1448,6 +1557,7 @@ fn step(
                     Err(error)
                 }
                 Ok(Ok(None)) | Err(TryRecvError::Disconnected) => {
+                    genie_abort_log("capturing", "capture-produced-no-frame", window);
                     window.minimize(dock_hwnd, last_foreground);
                     Ok(StepOutcome::Abort)
                 }
