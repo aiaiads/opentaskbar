@@ -782,14 +782,9 @@ impl DockState {
                     );
                 }
             }
-            let pinned_flags: Vec<bool> = self
-                .slots
-                .iter()
-                .map(|slot| slot.pinned && !slot.is_exiting())
-                .collect();
-            // Center 40% of another pinned slot enters the merge-to-group hold zone;
+            // Center 40% of another app slot enters the merge-to-group hold zone;
             // left/right 30% zones perform normal reorder.
-            if let Some(cand) = drag_merge_zone_target(&spans, &pinned_flags, drag.idx, center_x) {
+            if let Some(cand) = drag_merge_zone_target(&spans, drag.idx, center_x) {
                 if drag.merge_candidate != Some(cand) {
                     drag.merge_candidate = Some(cand);
                     drag.merge_target = None;
@@ -817,8 +812,8 @@ impl DockState {
     }
 
     /// Creates a new `DockAppGroup` (or appends to an existing group containing
-    /// the target app) when a pinned icon is dropped onto the center 40% merge
-    /// zone of another pinned icon.
+    /// the target app) when an icon is dropped onto the center 40% merge zone
+    /// of another app icon (pinned or merely running).
     pub(crate) fn merge_slots_into_app_group(
         &mut self,
         dragged_idx: usize,
@@ -833,7 +828,11 @@ impl DockState {
         ) else {
             return false;
         };
-        if !dragged.pinned || !target.pinned {
+        if dragged.launch_path.trim().is_empty()
+            || target.launch_path.trim().is_empty()
+            || dragged.is_exiting()
+            || target.is_exiting()
+        {
             return false;
         }
         let dragged_path = dragged.launch_path.clone();

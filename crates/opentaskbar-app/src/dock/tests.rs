@@ -3388,19 +3388,22 @@ fn unread_badge_title_parser_handles_counts_dots_and_merge() {
 }
 
 #[test]
-fn drag_merge_zone_target_uses_center_40_percent_for_pinned_slots_only() {
+fn drag_merge_zone_target_uses_center_40_percent_for_any_app_slot() {
     let spans = [(0.0, 40.0), (50.0, 40.0), (100.0, 40.0)];
-    let pinned = [true, true, false];
     // Left 30% of slot 1 (50..62) -> reorder zone (None).
-    assert_eq!(drag_merge_zone_target(&spans, &pinned, 0, 55.0), None);
+    assert_eq!(drag_merge_zone_target(&spans, 0, 55.0), None);
     // Center 40% of slot 1 (62..78) -> merge zone (Some(1)).
-    assert_eq!(drag_merge_zone_target(&spans, &pinned, 0, 70.0), Some(1));
+    assert_eq!(drag_merge_zone_target(&spans, 0, 70.0), Some(1));
     // Right 30% of slot 1 (78..90) -> reorder zone (None).
-    assert_eq!(drag_merge_zone_target(&spans, &pinned, 0, 85.0), None);
-    // Center of unpinned slot 2 -> never merges.
-    assert_eq!(drag_merge_zone_target(&spans, &pinned, 0, 120.0), None);
-    // Unpinned dragged slot -> never merges.
-    assert_eq!(drag_merge_zone_target(&spans, &pinned, 2, 70.0), None);
+    assert_eq!(drag_merge_zone_target(&spans, 0, 85.0), None);
+    // Center of slot 2 (112..128) -> merge zone, pinned or not.
+    assert_eq!(drag_merge_zone_target(&spans, 0, 120.0), Some(2));
+    // A slot that is itself a merge target can also be dragged onto another.
+    assert_eq!(drag_merge_zone_target(&spans, 2, 70.0), Some(1));
+    // Non-app spans (zero width) neither merge nor get merged into.
+    let sparse = [(0.0, 40.0), (50.0, 0.0), (100.0, 40.0)];
+    assert_eq!(drag_merge_zone_target(&sparse, 0, 70.0), None);
+    assert_eq!(drag_merge_zone_target(&sparse, 1, 120.0), None);
 }
 
 #[test]

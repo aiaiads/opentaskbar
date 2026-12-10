@@ -1937,6 +1937,7 @@
     "RemoveStack": "Yığını dock’tan kaldır",
     "OpenFolder": "Klasörü aç",
     "OpenFolderInExplorer": "Dosya Gezgini’nde aç",
+    "StackShowContents": "İçeriği göster",
     "OpenLauncher": "Windows Arama'yı aç",
     "PreviousMonth": "Önceki ay",
     "NextMonth": "Sonraki ay",

@@ -1937,6 +1937,7 @@
     "RemoveStack": "Remove stack from dock",
     "OpenFolder": "Open folder",
     "OpenFolderInExplorer": "Open in File Explorer",
+    "StackShowContents": "Show contents",
     "OpenLauncher": "Open Windows Search",
     "PreviousMonth": "Previous month",
     "NextMonth": "Next month",

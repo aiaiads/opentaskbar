@@ -141,20 +141,22 @@ pub fn slot_attention_pose(
     )
 }
 
-/// Returns `Some(target_idx)` when a dragged pinned icon's center sits inside
-/// the center 40% (`0.30..=0.70`) merge zone of another pinned slot; returns
-/// `None` in the outer 30%/30% reorder zones or for unpinned slots.
+/// Returns `Some(target_idx)` when a dragged icon's center sits inside the
+/// center 40% (`0.30..=0.70`) merge zone of another app slot; returns `None`
+/// in the outer 30%/30% reorder zones. A span entry with non-positive width
+/// marks a non-app slot, which can neither be dragged into a merge nor be a
+/// merge target; pinning is irrelevant because a formed group slot is
+/// already born pinned.
 pub fn drag_merge_zone_target(
     spans: &[(f32, f32)],
-    pinned_flags: &[bool],
     drag_idx: usize,
     center_x: f32,
 ) -> Option<usize> {
-    if !pinned_flags.get(drag_idx).copied().unwrap_or(false) {
+    if spans.get(drag_idx).is_none_or(|&(_, width)| width <= 0.0) {
         return None;
     }
     for (idx, &(left, width)) in spans.iter().enumerate() {
-        if idx == drag_idx || width <= 0.0 || !pinned_flags.get(idx).copied().unwrap_or(false) {
+        if idx == drag_idx || width <= 0.0 {
             continue;
         }
         let rel = (center_x - left) / width;

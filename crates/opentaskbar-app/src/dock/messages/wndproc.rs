@@ -1037,10 +1037,7 @@ unsafe extern "system" fn dock_wnd_proc(
                 && drag.active
                 && let Some(cand) = drag.merge_candidate
                 && cand != drag.idx
-                && state
-                    .slots
-                    .get(cand)
-                    .is_some_and(|s| s.pinned && !s.is_exiting())
+                && state.slots.get(cand).is_some_and(|s| !s.is_exiting())
             {
                 drag.merge_target = Some(cand);
                 state.drag = Some(drag);
@@ -1733,6 +1730,7 @@ impl DockState {
                 &slot.launch_path,
                 slot.pinned,
                 running,
+                slot.group_index.is_some(),
                 &self.settings,
                 self.dock_menu_anchor(),
             );
@@ -1790,47 +1788,90 @@ impl DockState {
                     }
                 }
                 AppContextAction::CreateGroup => {
-                    let title = loc::t("NewGroup");
-                    let label = loc::t("GroupNamePrompt");
-                    if let Some(name) =
-                        crate::ui::prompt::ask_name(self.hwnd, self.is_dark, &title, &label, "")
+                    // No name prompt: create instantly with the app's label (or
+                    // the shared default-name pattern) and let the user rename
+                    // the group afterwards via RenameGroup.
+                    let label = slot.label.trim();
+                    let name = if label.is_empty() {
+                        loc::t_fmt(
+                            "AppGroupDefaultName",
+                            &[&(self.settings.app_groups.len() + 1).to_string()],
+                        )
+                    } else {
+                        label.to_owned()
+                    };
+                    if let Some(existing) = self
+                        .settings
+                        .app_groups
+                        .iter_mut()
+                        .find(|g| g.name.eq_ignore_ascii_case(&name))
                     {
-                        if let Some(existing) = self
+                        if !existing.executable_paths.iter().any(|p| {
+                            group_member_matches_slot(p, &slot, &self.pins, &self.running_windows)
+                        }) {
+                            existing.executable_paths.push(slot.launch_path.clone());
+                        }
+                    } else {
+                        let base_id = name
+                            .to_lowercase()
+                            .chars()
+                            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+                            .collect::<String>();
+                        let mut id = if base_id.trim_matches('-').is_empty() {
+                            format!("group-{}", self.settings.app_groups.len() + 1)
+                        } else {
+                            base_id
+                        };
+                        let mut suffix = 2usize;
+                        while self
                             .settings
                             .app_groups
-                            .iter_mut()
-                            .find(|g| g.name.eq_ignore_ascii_case(&name))
+                            .iter()
+                            .any(|g| g.id.eq_ignore_ascii_case(&id))
                         {
-                            if !existing.executable_paths.iter().any(|p| {
-                                group_member_matches_slot(
-                                    p,
-                                    &slot,
-                                    &self.pins,
-                                    &self.running_windows,
-                                )
-                            }) {
-                                existing.executable_paths.push(slot.launch_path.clone());
+                            id = format!("group-{suffix}");
+                            suffix += 1;
+                        }
+                        self.settings
+                            .app_groups
+                            .push(opentaskbar_core::settings::DockAppGroup {
+                                id,
+                                name,
+                                executable_paths: vec![slot.launch_path.clone()],
+                            });
+                    }
+                    if let Err(error) = self.save_settings_change(&settings::settings_path()) {
+                        opentaskbar_core::log::error(format!("Could not save app group: {error}"));
+                    }
+                    self.reload_settings_live();
+                }
+                AppContextAction::RenameGroup => {
+                    if let Some(gidx) = slot.group_index
+                        && let Some(current) =
+                            self.settings.app_groups.get(gidx).map(|g| g.name.clone())
+                    {
+                        let title = loc::t("RenameGroup");
+                        let label = loc::t("GroupNamePrompt");
+                        // `ask_name` yields None for a blank entry, so an empty
+                        // rename leaves the stored name untouched.
+                        if let Some(name) = crate::ui::prompt::ask_name(
+                            self.hwnd,
+                            self.is_dark,
+                            &title,
+                            &label,
+                            &current,
+                        ) && let Some(group) = self.settings.app_groups.get_mut(gidx)
+                        {
+                            group.name = name;
+                            if let Err(error) =
+                                self.save_settings_change(&settings::settings_path())
+                            {
+                                opentaskbar_core::log::error(format!(
+                                    "Could not save app group name: {error}"
+                                ));
                             }
-                        } else {
-                            let id = name
-                                .to_lowercase()
-                                .chars()
-                                .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-                                .collect::<String>();
-                            self.settings.app_groups.push(
-                                opentaskbar_core::settings::DockAppGroup {
-                                    id,
-                                    name,
-                                    executable_paths: vec![slot.launch_path.clone()],
-                                },
-                            );
+                            self.reload_settings_live();
                         }
-                        if let Err(error) = self.save_settings_change(&settings::settings_path()) {
-                            opentaskbar_core::log::error(format!(
-                                "Could not save app group: {error}"
-                            ));
-                        }
-                        self.reload_settings_live();
                     }
                 }
                 AppContextAction::Close => {
@@ -2237,7 +2278,7 @@ impl DockState {
         self.clear_keyboard_navigation(false);
         match cell.item {
             layout::ContentItem::App(index) => self.activate_keyboard_app(index),
-            layout::ContentItem::Stack(index) => self.open_stack_flyout(index),
+            layout::ContentItem::Stack(index) => self.open_stack_in_explorer(index),
             layout::ContentItem::Widget(index) => self.activate_keyboard_widget(index),
             layout::ContentItem::Start | layout::ContentItem::Tray => {}
         }

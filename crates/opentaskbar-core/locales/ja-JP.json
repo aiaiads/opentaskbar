@@ -1937,6 +1937,7 @@
     "RemoveStack": "スタックをドックから削除",
     "OpenFolder": "フォルダーを開く",
     "OpenFolderInExplorer": "エクスプローラーで開く",
+    "StackShowContents": "中身を表示",
     "OpenLauncher": "ランチャーを開く",
     "PreviousMonth": "前の月",
     "NextMonth": "次の月",

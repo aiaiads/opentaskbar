@@ -556,24 +556,41 @@ impl DockState {
                     icon_base_bottom - lift * layout_frac + bounce_dy + press_dip_dips + sink
                         - height * 0.5
                 };
-                let (pri_w, pri_h, pri_dx, pri_dy) = if has_secondary {
-                    (width * 0.96, height * 0.96, -width * 0.06, height * 0.03)
+                // Stacked group icons share one diagonal language on every edge:
+                // along the dock axis the rear icon sits ~20% of the main size
+                // toward the dock end and ~12% toward the screen interior,
+                // dimmed for depth; the front icon yields the opposite way.
+                // `bounce_direction` is the inward sign on the cross axis, so
+                // the same offsets hold for bottom, left and right docks.
+                let inward = bounce_direction(edge);
+                let (main_size, cross_size) = if vertical {
+                    (height, width)
+                } else {
+                    (width, height)
+                };
+                let (pri_w, pri_h, pri_main_off, pri_inward_off) = if has_secondary {
+                    (
+                        width * 0.96,
+                        height * 0.96,
+                        -main_size * 0.08,
+                        -cross_size * 0.04,
+                    )
                 } else {
                     (width, height, 0.0, 0.0)
                 };
-                let (ix, iy) = if vertical {
-                    axis.point(
-                        icon_main_center - pri_w * 0.5 + pri_dx,
-                        icon_cross_center - pri_h * 0.5 + pri_dy,
-                    )
+                let (base_cx, base_cy) = if vertical {
+                    axis.point(icon_main_center, icon_cross_center)
                 } else {
-                    (
-                        slot_center + slide_x + bounce_dx - pri_w * 0.5 + pri_dx,
-                        icon_base_bottom - lift * layout_frac + bounce_dy + press_dip_dips + sink
-                            - pri_h
-                            + pri_dy,
-                    )
+                    (slot_center + slide_x + bounce_dx, icon_cross_center)
                 };
+                let (main_vec, inward_vec) = if vertical {
+                    ((0.0, 1.0), (inward, 0.0))
+                } else {
+                    ((1.0, 0.0), (0.0, inward))
+                };
+                let pri_cx = base_cx + main_vec.0 * pri_main_off + inward_vec.0 * pri_inward_off;
+                let pri_cy = base_cy + main_vec.1 * pri_main_off + inward_vec.1 * pri_inward_off;
+                let (ix, iy) = (pri_cx - pri_w * 0.5, pri_cy - pri_h * 0.5);
                 let icon_px = icon_cache::ICON_PX as f32;
 
                 if let Some(sec_src) = self.slots[idx].secondary_icon_source.clone() {
@@ -613,30 +630,20 @@ impl DockState {
                     if let Some(sec_node) = &self.slot_visuals[idx].secondary_icon {
                         let sec_w = width * 0.86 * glyph_scale;
                         let sec_h = height * 0.86 * glyph_scale;
-                        let (sec_x, sec_y, sec_center) = if vertical {
-                            let center = axis.point(
-                                icon_main_center + width * 0.13,
-                                icon_cross_center + bounce_direction(edge) * height * 0.03,
-                            );
-                            (center.0 - sec_w * 0.5, center.1 - sec_h * 0.5, center)
-                        } else {
-                            let sec_x =
-                                slot_center + slide_x + bounce_dx + width * 0.13 - sec_w * 0.5;
-                            let sec_y = iy + pri_h - pri_dy - height * 0.55 - sec_h * 0.5;
-                            (
-                                sec_x,
-                                sec_y,
-                                ((ix + pri_w * 0.5) * dpi, (iy + pri_h * 0.5) * dpi),
-                            )
-                        };
-                        sec_node.set_opacity(0.94 * desired_opacity);
+                        let sec_cx = pri_cx
+                            + main_vec.0 * main_size * 0.20
+                            + inward_vec.0 * cross_size * 0.12;
+                        let sec_cy = pri_cy
+                            + main_vec.1 * main_size * 0.20
+                            + inward_vec.1 * cross_size * 0.12;
+                        sec_node.set_opacity(0.85 * desired_opacity);
                         sec_node.set_rotated_transform(
                             sec_w * dpi / icon_px,
                             sec_h * dpi / icon_px,
-                            sec_x * dpi,
-                            sec_y * dpi,
+                            (sec_cx - sec_w * 0.5) * dpi,
+                            (sec_cy - sec_h * 0.5) * dpi,
                             pose.angle_degrees,
-                            (sec_center.0 * dpi, sec_center.1 * dpi),
+                            (sec_cx * dpi, sec_cy * dpi),
                         );
                     }
                 } else if let Some(sec_node) = &self.slot_visuals[idx].secondary_icon {
@@ -2016,7 +2023,16 @@ impl DockState {
         }
     }
 
-    /// Left-click on a folder stack: opens a live-hydrating flyout immediately (< 10 ms)
+    /// Primary activation (left click / Enter) on a folder stack: open the
+    /// folder in File Explorer. The contents flyout stays reachable from the
+    /// stack's right-click menu.
+    pub(crate) fn open_stack_in_explorer(&mut self, index: usize) {
+        if let Some(path) = self.stack_visuals.get(index).map(|v| v.path.clone()) {
+            open_folder_in_explorer(&path);
+        }
+    }
+
+    /// Opens a live-hydrating contents flyout immediately (< 10 ms)
     /// without running `read_dir` or shell icon extraction on the dock UI thread.
     pub(crate) fn open_stack_flyout(&mut self, index: usize) {
         if self.hover_flyout_open {
@@ -2262,6 +2278,7 @@ impl DockState {
         self.hover_flyout_open = false;
         match action {
             win32::FolderStackAction::OpenInExplorer => open_folder_in_explorer(&path),
+            win32::FolderStackAction::ShowContents => self.open_stack_flyout(index),
             win32::FolderStackAction::AddFolder => self.add_custom_folder_stack(),
             win32::FolderStackAction::ManageInSettings => settings_ui::spawn_settings_window(),
             win32::FolderStackAction::RemoveFromDock => {

@@ -1054,7 +1054,7 @@ impl DockState {
             self.ensure_animation();
             self.update_visuals();
             if self.hit_stack(mx, my) == Some(index) {
-                self.open_stack_flyout(index);
+                self.open_stack_in_explorer(index);
             }
             return;
         }
