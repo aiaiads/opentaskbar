@@ -374,13 +374,9 @@ impl SettingsView {
             hotkey_error: None,
             theme_status: String::new(),
             save_pending: false,
-            save_generation: 0,
-            save_task: None,
-            save_in_flight: false,
             stepper_repeat_generation: 0,
             stepper_repeat_task: None,
             stepper_repeat_dirty: false,
-            last_live_save: None,
             update_status: String::new(),
             update_release: None,
             widget_panel: None,
@@ -1069,30 +1065,19 @@ impl SettingsView {
         }
     }
 
+    /// Marks the in-memory edits dirty without writing anything. Explicit-save
+    /// model: edits reach disk only through the footer Save button (or an
+    /// explicit immediate action), never on a debounce timer.
     pub(crate) fn auto_save(&mut self, cx: &mut Context<Self>) {
         self.widget_runtime.tick_timers(&self.settings);
         self.save_pending = true;
-        self.save_generation = self.save_generation.wrapping_add(1);
-        let generation = self.save_generation;
         cx.notify();
-        self.save_task = Some(cx.spawn(async move |this, cx| {
-            // True trailing-edge debounce: replacing `save_task` cancels any prior
-            // timer immediately so rapid edits never accumulate detached tasks.
-            cx.background_executor()
-                .timer(Duration::from_millis(250))
-                .await;
-            let _ = this.update(cx, |view, cx| {
-                if view.save_pending && view.save_generation == generation {
-                    view.flush_pending_save(cx);
-                }
-            });
-        }));
     }
 
     /// Applies one stepper press immediately and starts an accelerated repeat while
     /// the button stays held. The repeat task is generation-guarded and cancelled by
-    /// [`Self::end_stepper_repeat`]; values are persisted once on release instead of
-    /// writing every repeat tick.
+    /// [`Self::end_stepper_repeat`]; the accumulated value is marked dirty once on
+    /// release instead of on every repeat tick.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn begin_stepper_repeat(
         &mut self,
@@ -1155,7 +1140,7 @@ impl SettingsView {
         }
     }
 
-    /// Stops a press-and-hold repeat and flushes one debounced save for the accumulated edits.
+    /// Stops a press-and-hold repeat and marks the accumulated edits dirty.
     pub(crate) fn end_stepper_repeat(&mut self, cx: &mut Context<Self>) {
         self.stepper_repeat_generation = self.stepper_repeat_generation.wrapping_add(1);
         self.stepper_repeat_task = None;
@@ -1165,41 +1150,32 @@ impl SettingsView {
         }
     }
 
-    /// Save path for the dock sizing sliders. The dock only sees what is on
-    /// disk, so a drag writes as it goes: at once, then at most every
-    /// `LIVE_SAVE_INTERVAL`, and once more for the final value.
+    /// Edit path for the dock sizing sliders. Under the explicit-save model a
+    /// drag only drives the in-Settings preview; the dock picks the value up
+    /// from disk after the user presses Save.
     pub(crate) fn live_save(&mut self, cx: &mut Context<Self>) {
-        self.save_pending = true;
-        self.save_generation = self.save_generation.wrapping_add(1);
-        let generation = self.save_generation;
-        let delay = live_save_delay(self.last_live_save, Instant::now());
-        if delay.is_zero() {
-            self.save_task = None;
-            self.last_live_save = Some(Instant::now());
-            self.save_settings_async(cx);
-            return;
-        }
-        cx.notify();
-        self.save_task = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(delay).await;
-            let _ = this.update(cx, |view, cx| {
-                if view.save_pending && view.save_generation == generation {
-                    view.last_live_save = Some(Instant::now());
-                    view.save_settings_async(cx);
-                }
-            });
-        }));
+        self.auto_save(cx);
     }
 
     pub(crate) fn save_immediately(&mut self, cx: &mut Context<Self>) {
         self.save_settings(cx);
     }
 
-    /// Flushes a debounced write before the window goes away.
-    pub(crate) fn flush_pending_save(&mut self, cx: &mut Context<Self>) {
-        if self.save_pending {
-            self.save_settings(cx);
+    /// Discards every unsaved edit: restores the saved baseline, clears the
+    /// dirty flag and stops any held stepper repeat. Writes nothing. Used by
+    /// the Cancel button and by every window-close path (caption button and
+    /// native close), so closing Settings without Save is always a cancel.
+    pub(crate) fn discard_pending_changes(&mut self, cx: &mut Context<Self>) {
+        self.stepper_repeat_generation = self.stepper_repeat_generation.wrapping_add(1);
+        self.stepper_repeat_task = None;
+        self.stepper_repeat_dirty = false;
+        self.stepper_edit = None;
+        self.save_pending = false;
+        if self.settings != self.saved_settings {
+            self.settings = self.saved_settings.clone();
+            self.apply_reloaded_settings();
         }
+        cx.notify();
     }
 
     pub(crate) fn settings_for_export(&self) -> DockSettings {
@@ -1236,72 +1212,6 @@ impl SettingsView {
             }
         };
         self.finish_save(saved, false, cx);
-    }
-
-    /// Background variant of [`Self::save_settings`] for the dragged-slider
-    /// path: the full settings write (file lock, load, merge, pretty-print,
-    /// fsync) runs on the background executor instead of sleeping the GPUI
-    /// thread through lock backoff. Single-flight: edits made while a write
-    /// is in flight stay `save_pending` and flush on completion, with the
-    /// mid-flight diff re-applied over the saved snapshot via the same
-    /// 3-way merge semantics as the disk write itself.
-    fn save_settings_async(&mut self, cx: &mut Context<Self>) {
-        if let Some(reason) = self.settings_unreadable {
-            self.save_error = Some(loc::t_fmt("SettingsFileUnreadableReason", &[reason.kind()]));
-            cx.notify();
-            return;
-        }
-        if self.save_in_flight {
-            self.save_pending = true;
-            return;
-        }
-        self.save_in_flight = true;
-        self.save_pending = false;
-        let baseline = self.saved_settings.clone();
-        let edited = self.settings.clone();
-        let edited_snapshot = edited.clone();
-        let monitors = self.display_monitors.clone();
-        let path = settings::settings_path();
-        self.save_task = Some(cx.spawn(async move |this, cx| {
-            let result = cx
-                .background_executor()
-                .spawn(async move {
-                    write_settings_change(&path, &baseline, &edited, SaveMode::Merge, &monitors)
-                })
-                .await;
-            let _ = this.update(cx, |view, cx| {
-                view.save_in_flight = false;
-                match result {
-                    Ok(saved) => view.finish_async_save(saved, &edited_snapshot, cx),
-                    Err(err) => view.report_save_error(err, cx),
-                }
-            });
-        }));
-    }
-
-    /// Completion half of [`Self::save_settings_async`]: finishes the save,
-    /// then re-applies any edits made while the write was in flight (their
-    /// diff against the write's snapshot, via the same 3-way merge the disk
-    /// write uses) so `finish_save` cannot clobber them, and flushes again
-    /// if anything remains pending.
-    fn finish_async_save(
-        &mut self,
-        saved: DockSettings,
-        edited_snapshot: &DockSettings,
-        cx: &mut Context<Self>,
-    ) {
-        let mid_flight_edits = self.settings != *edited_snapshot;
-        let newest = std::mem::replace(&mut self.settings, saved.clone());
-        self.finish_save(saved, false, cx);
-        if mid_flight_edits
-            && let Ok(merged) =
-                settings::merge_edited_settings(edited_snapshot, &newest, self.settings.clone())
-        {
-            self.settings = merged;
-        }
-        if self.save_pending || mid_flight_edits {
-            self.save_settings_async(cx);
-        }
     }
 
     pub(crate) fn replace_settings(
@@ -1657,7 +1567,7 @@ mod tests {
     }
 
     #[test]
-    fn debounced_save_preserves_dock_changes_written_after_edit() -> std::io::Result<()> {
+    fn explicit_save_preserves_dock_changes_written_after_edit() -> std::io::Result<()> {
         let temp = TestSettingsPath::new();
         let path = &temp.0;
         settings::save_to(path, &DockSettings::default())?;

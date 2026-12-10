@@ -1925,6 +1925,7 @@
     "NoActiveAudioApps": "当前没有应用正在播放音频",
     "Ok": "确定",
     "Cancel": "取消",
+    "Save": "保存",
     "DisabledReasonEnableAbove": "请在上方开启“{0}”以更改此设置。",
     "DisabledReasonTurnOffAbove": "请在上方关闭“{0}”以更改此设置。",
     "DisabledReasonSingleDisplay": "请连接另一台显示器以更改此设置。",

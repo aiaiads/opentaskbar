@@ -148,7 +148,8 @@ impl SettingsView {
         )
     }
 
-    /// Toggle switch bound directly to a `bool` field on `DockSettings` with auto-save.
+    /// Toggle switch bound directly to a `bool` field on `DockSettings`; flips
+    /// mark the settings dirty until Save writes them.
     pub(crate) fn bool_switch(
         &self,
         id: impl Into<gpui::ElementId>,
@@ -244,8 +245,8 @@ impl SettingsView {
         })
     }
 
-    /// Bounded integer stepper with one debounced save per click. Bounds are inclusive and
-    /// the read/write pair keeps each row tied to its own `DockSettings` field.
+    /// Bounded integer stepper; each click marks the settings dirty. Bounds are
+    /// inclusive and the read/write pair keeps each row tied to its own field.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn number_stepper(
         &self,

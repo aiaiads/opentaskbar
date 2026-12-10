@@ -1925,6 +1925,7 @@
     "NoActiveAudioApps": "No hay apps reproduciendo audio",
     "Ok": "Aceptar",
     "Cancel": "Cancelar",
+    "Save": "Guardar",
     "DisabledReasonEnableAbove": "Activa «{0}» arriba para cambiar esto.",
     "DisabledReasonTurnOffAbove": "Desactiva «{0}» arriba para cambiar esto.",
     "DisabledReasonSingleDisplay": "Conecta otra pantalla para cambiar esto.",

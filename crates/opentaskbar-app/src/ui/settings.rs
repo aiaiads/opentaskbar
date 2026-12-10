@@ -1,6 +1,7 @@
 //! On-demand GPUI Settings window (`OpenTaskBar.exe --settings`).
 //!
-//! Grouped settings with a responsive navigation pane and immediate dock updates.
+//! Grouped settings with a responsive navigation pane and explicit Save/Cancel
+//! (the dock only picks up edits after Save writes them).
 //! Includes the full `.otbackup` archive UI, theme editor/gallery, hotkey capture,
 //! dynamic search catalogue and widget panel host (`SettingsWindow` parity).
 // Best-effort filesystem/registration cleanup; failures are intentionally ignored.
@@ -181,9 +182,10 @@ pub fn run_settings_window() {
                     )
                 });
                 let weak_view = view.downgrade();
-                // Native close requests bypass the Settings caption button.
+                // Native close requests bypass the Settings caption button: closing
+                // without Save discards unsaved edits instead of writing them.
                 window.on_window_should_close(cx, move |_, cx| {
-                    let _ = weak_view.update(cx, SettingsView::flush_pending_save);
+                    let _ = weak_view.update(cx, SettingsView::discard_pending_changes);
                     true
                 });
                 view
@@ -212,12 +214,19 @@ mod tests;
 #[cfg(test)]
 mod close_tests {
     #[test]
-    fn native_close_flushes_pending_settings() {
-        // Check the close wiring without creating a native Settings window.
+    fn native_close_discards_pending_settings() {
+        // Check the close wiring without creating a native Settings window:
+        // closing without Save must discard, never write.
         let source = include_str!("settings.rs");
         let (_, handler) = source.split_once("window.on_window_should_close(").unwrap();
         let (handler, _) = handler.split_once("});").unwrap();
-        assert!(handler.contains("weak_view.update(cx, SettingsView::flush_pending_save)"));
+        assert!(handler.contains("weak_view.update(cx, SettingsView::discard_pending_changes)"));
         assert!(handler.trim_end().ends_with("true"));
+        let production = source.split("#[cfg(test)]").next().unwrap();
+        assert!(!production.contains("flush_pending_save"));
+        // The in-window caption close button takes the same discard path.
+        let render = include_str!("settings/render.rs");
+        assert!(!render.contains("flush_pending_save"));
+        assert!(render.contains("this.discard_pending_changes(cx)"));
     }
 }

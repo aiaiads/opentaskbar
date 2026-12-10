@@ -1925,6 +1925,7 @@
     "NoActiveAudioApps": "Derzeit keine aktiven Audio-Apps",
     "Ok": "OK",
     "Cancel": "Abbrechen",
+    "Save": "Speichern",
     "DisabledReasonEnableAbove": "Aktiviere oben „{0}“, um dies zu ändern.",
     "DisabledReasonTurnOffAbove": "Deaktiviere oben „{0}“, um dies zu ändern.",
     "DisabledReasonSingleDisplay": "Schließe einen weiteren Bildschirm an, um dies zu ändern.",

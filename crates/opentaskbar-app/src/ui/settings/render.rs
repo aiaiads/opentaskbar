@@ -732,6 +732,9 @@ impl Render for SettingsView {
             search_query.clone()
         };
 
+        // Explicit-save model: Save stays dimmed until the in-memory settings
+        // actually differ from the saved baseline.
+        let settings_dirty = self.settings != self.saved_settings;
         let main = div()
             .flex_1()
             .min_w_0()
@@ -798,7 +801,47 @@ impl Render for SettingsView {
                         }),
                 )
             })
-            .child(scroll_wrap);
+            .child(scroll_wrap)
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .w_full()
+                    .px(inset)
+                    .py(px(12.0))
+                    .border_t_1()
+                    .border_color(rgba(t.border))
+                    .flex()
+                    .items_center()
+                    .justify_end()
+                    .gap(px(8.0))
+                    .child(button(
+                        "btn-settings-cancel",
+                        &t,
+                        loc::t("Cancel"),
+                        ButtonVariant::Secondary,
+                        cx.listener(|this, _, window, cx| {
+                            this.cancel_hotkey_recording(Self::window_hwnd(window) as isize, cx);
+                            this.discard_pending_changes(cx);
+                            window.remove_window();
+                        }),
+                    ))
+                    .child(button_with_state(
+                        "btn-settings-save",
+                        &t,
+                        loc::t("Save"),
+                        ButtonVariant::Primary,
+                        settings_dirty,
+                        cx.listener(|this, _, window, cx| {
+                            this.save_immediately(cx);
+                            // A failed write (including the unreadable-file guard)
+                            // keeps the window open so the error banner stays visible.
+                            if this.save_error.is_none() {
+                                window.remove_window();
+                            }
+                            cx.notify();
+                        }),
+                    )),
+            );
 
         // Header search: icon on the left, a native text input in the middle and a clear
         // button on the right. The input is outside the draggable titlebar region.
@@ -1003,7 +1046,7 @@ impl Render for SettingsView {
                                     Self::window_hwnd(window) as isize,
                                     cx,
                                 );
-                                this.flush_pending_save(cx);
+                                this.discard_pending_changes(cx);
                                 window.remove_window();
                             }))
                             .child(caption_close_icon(t.text_primary)),

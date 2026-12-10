@@ -1925,6 +1925,7 @@
     "NoActiveAudioApps": "現在音声を再生しているアプリはありません",
     "Ok": "OK",
     "Cancel": "キャンセル",
+    "Save": "保存",
     "DisabledReasonEnableAbove": "上で「{0}」をオンにすると変更できます。",
     "DisabledReasonTurnOffAbove": "上で「{0}」をオフにすると変更できます。",
     "DisabledReasonSingleDisplay": "別のディスプレイを接続すると変更できます。",

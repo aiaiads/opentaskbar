@@ -573,9 +573,9 @@ impl SettingsView {
                                 this.sync_settings_glass(win);
                             }
                             if changed {
-                                // Live surface: the dock reads the file, and
-                                // the debounced auto_save would leave it on
-                                // the old value until the drag settles.
+                                // Explicit-save model: the drag only previews
+                                // here (set_surface above); the dock reads the
+                                // new value after the user presses Save.
                                 this.live_save(cx);
                             } else {
                                 cx.notify();

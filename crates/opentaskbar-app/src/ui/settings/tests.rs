@@ -877,20 +877,6 @@ fn widget_has_card_drawer_covers_all_catalog_entries_and_ai_providers() {
 }
 
 #[test]
-fn live_save_writes_at_once_then_paces_a_drag() {
-    let start = std::time::Instant::now();
-    let interval = super::LIVE_SAVE_INTERVAL;
-    assert!(super::live_save_delay(None, start).is_zero());
-    assert_eq!(super::live_save_delay(Some(start), start), interval);
-    let part = interval / 3;
-    assert_eq!(
-        super::live_save_delay(Some(start), start + part),
-        interval.saturating_sub(part)
-    );
-    assert!(super::live_save_delay(Some(start), start + interval).is_zero());
-}
-
-#[test]
 fn sizing_ranges_match_core_validation() {
     use opentaskbar_core::settings::dock_metrics::{
         MAX_DOCK_SCALE, MAX_ICON_SCALE, MIN_DOCK_SCALE, MIN_ICON_SCALE,
