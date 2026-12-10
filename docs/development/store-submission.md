@@ -49,6 +49,17 @@ Requested only when the user taps "Detect location" in the weather
 widget's settings (`Geolocator.RequestAccessAsync`); used once to fill the
 weather city field, then discarded. No background location tracking.
 
+### graphicsCapture (general-use capability, privacy-sensitive)
+
+Declared so the Genie minimize/restore/close animation's window capture is
+visible to the user in Windows privacy settings even for this full-trust
+app, per Microsoft's guidance to declare privacy-sensitive capabilities
+for medium-IL apps too. Capture happens only in direct response to the
+user clicking that window's dock icon or close action, never in the
+background, and never for windows flagged `WDA_EXCLUDEFROMCAPTURE`. If the
+user disables graphics capture in Settings, `IsSupported`/capture simply
+fails and the dock falls back to the native Windows animation.
+
 ### radios (device capability, privacy-sensitive)
 
 Used by the Quick Settings widget to read/toggle Wi-Fi and Bluetooth radio
@@ -97,6 +108,29 @@ the Store build is built around explicit, revocable consent:
   button) is a user-facing setting (`native_flyout_reposition`, default
   on, recorded as part of the first-run consent) and can be turned off;
   with it off the shell flies out at its native positions.
+
+### Window animations (Genie effect)
+
+The Genie minimize/restore/close animation is an opt-in, user-triggered
+effect (Settings → `GenieEffect`, also gated by global animations and
+Focus Mode). Mechanically it uses only documented APIs:
+
+- `Windows.Graphics.Capture` (`GraphicsCaptureItem` for the target window,
+  monitor item as fallback) to snapshot the window the user just acted on.
+  Snapshots live only in GPU memory (5-minute TTL, max 8), are never
+  written to disk, never logged, and are released immediately when the
+  effect is turned off. Windows flagged `WDA_EXCLUDEFROMCAPTURE` are
+  skipped entirely.
+- `DwmSetWindowAttribute(DWMWA_TRANSITIONS_FORCEDISABLED)` on the target
+  window (documented attribute, restored on drop) so the native DWM
+  animation does not double-play under the Genie overlay.
+- Standard `ShowWindow(SW_MINIMIZE)` / `WM_CLOSE` posting, identity
+  verified (hwnd + pid) before every cross-process call.
+
+If any step cannot be performed safely (capture unavailable or excluded,
+DWM policy cannot be set, window refuses to close), the transition logs a
+`GenieAbort` reason and falls back to the native Windows animation — the
+user's action always still takes effect exactly once.
 
 ## 4. Privacy questionnaire mapping (Policy 10.5)
 
