@@ -356,8 +356,11 @@ pub fn let_size_controls_set_height(settings: &mut DockSettings) {
     settings.dock_height_mode = DockHeightMode::Auto;
 }
 
-/// Minimum spacing between the writes of a dragged sizing slider.
-pub const LIVE_SAVE_INTERVAL: Duration = Duration::from_millis(33);
+/// Minimum spacing between the writes of a dragged sizing slider. The
+/// write itself runs on the background executor (see
+/// `save_settings_async`); this interval bounds how often a drag may
+/// enqueue one, keeping slider feedback at UI rate without disk churn.
+pub const LIVE_SAVE_INTERVAL: Duration = Duration::from_millis(250);
 
 /// How long a live edit made at `now` must wait before it may be written.
 /// `Duration::ZERO` means write immediately.
@@ -1080,6 +1083,9 @@ pub struct SettingsView {
     pub save_pending: bool,
     pub save_generation: u64,
     pub save_task: Option<gpui::Task<()>>,
+    /// A live-save background write is currently in flight. Edits made
+    /// meanwhile stay `save_pending` and flush when it completes.
+    pub save_in_flight: bool,
     /// Generation guard and task for a held +/- stepper. No timer exists while idle.
     pub stepper_repeat_generation: u64,
     pub stepper_repeat_task: Option<gpui::Task<()>>,
