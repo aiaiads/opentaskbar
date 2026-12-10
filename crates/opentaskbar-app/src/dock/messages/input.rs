@@ -858,6 +858,19 @@ impl DockState {
             return;
         }
         self.request_flyout_anchor(FlyoutKind::Search);
+        // Pre-position the cloaked Search window (it persists between
+        // opens) before the open chord uncloaks it at its resting rect —
+        // the Start pattern. The queued stability worker still verifies
+        // and corrects for content-driven size changes afterwards.
+        let (sl, st, sr, sb) = crate::dock::shell_button_anchor_for(self.hwnd, FlyoutKind::Search);
+        let _ = opentaskbar_shell::flyout_reposition::apply_cached_search_window(
+            opentaskbar_shell::flyout_reposition::Anchor {
+                left: sl,
+                top: st,
+                right: sr,
+                bottom: sb,
+            },
+        );
         opentaskbar_shell::taskbar::open_search_with_owner(self.hwnd);
     }
 

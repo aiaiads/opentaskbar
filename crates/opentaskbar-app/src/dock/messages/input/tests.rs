@@ -114,6 +114,28 @@ fn middle_click_close_routes_single_windows_through_genie() {
 }
 
 #[test]
+fn search_open_prepositions_the_cloaked_window_before_the_chord() {
+    let input = include_str!("../input.rs");
+    let toggle = input
+        .split("pub(crate) fn toggle_search_menu")
+        .nth(1)
+        .expect("toggle_search_menu")
+        .split("pub(crate) fn toggle_start_menu")
+        .next()
+        .unwrap_or_default();
+    let preposition = toggle
+        .find("apply_cached_search_window(")
+        .expect("search open branch must pre-position the cached Search window");
+    let chord = toggle
+        .find("open_search_with_owner(self.hwnd)")
+        .expect("search open branch must still open via the chord");
+    assert!(
+        preposition < chord,
+        "pre-position must run while the Search window is still cloaked, before the open"
+    );
+}
+
+#[test]
 fn click_handlers_hit_test_the_click_point_in_both_down_and_up() {
     let src = include_str!("../input.rs");
     let down = src

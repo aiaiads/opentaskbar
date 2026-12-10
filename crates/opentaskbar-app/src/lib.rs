@@ -236,6 +236,12 @@ pub(crate) fn on_shell_flyout_opened(
         right,
         bottom,
     };
+    if kind == FlyoutKind::Search {
+        // Same synchronous-first principle as Start: move the cloaked
+        // Search window before queueing the stability worker, so it does
+        // not flash at its resting position on fast reopens.
+        let _ = opentaskbar_shell::flyout_reposition::apply_cached_search_window(anchor);
+    }
     let _ = reposition_flyout(kind, anchor, hwnd);
 }
 

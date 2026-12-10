@@ -826,6 +826,19 @@ fn cached_canvas_fast_apply_honors_the_master_switch() {
 }
 
 #[test]
+fn cached_search_fast_apply_honors_the_master_switch() {
+    let _serial = serial();
+    set_enabled(Some(false));
+    assert!(!apply_cached_search_window(Anchor {
+        left: 900,
+        top: 1000,
+        right: 960,
+        bottom: 1040,
+    }));
+    set_enabled(None);
+}
+
+#[test]
 fn cold_search_canvas_is_not_a_panel_and_does_not_stabilize_as_one() {
     // Reboot-cold SearchHost first reports a work-area-sized canvas, then
     // shrinks to the panel. Measured at the canvas size, placement clamps to
