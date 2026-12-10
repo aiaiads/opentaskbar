@@ -529,6 +529,9 @@ pub fn clear_appbar_registration() {
     };
     appbar::send(appbar::ABM_SETPOS, &mut abd, "ClearRegistration/SETPOS");
     if appbar::send(appbar::ABM_REMOVE, &mut abd, "ClearRegistration/REMOVE") == 0 {
+        opentaskbar_core::log::warn(format!(
+            "AppBar ABM_REMOVE did not land for hwnd {hwnd:#x}; keeping local tracking so the next commit reasserts via QUERYPOS/SETPOS"
+        ));
         // The remove did not land (Explorer busy/recreating its tray — the
         // send gate also reports 0 without calling SHAppBarMessage when the
         // probe times out). Explorer therefore likely still tracks this
