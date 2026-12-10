@@ -814,15 +814,19 @@ impl Render for SettingsView {
                     .items_center()
                     .justify_end()
                     .gap(px(8.0))
-                    .child(button(
+                    // Cancel reverts to the last saved baseline and stays in
+                    // the window; it is disabled while there is nothing to
+                    // revert. Closing (X / Alt+F4) still discards and closes.
+                    .child(button_with_state(
                         "btn-settings-cancel",
                         &t,
                         loc::t("Cancel"),
                         ButtonVariant::Secondary,
+                        settings_dirty,
                         cx.listener(|this, _, window, cx| {
                             this.cancel_hotkey_recording(Self::window_hwnd(window) as isize, cx);
                             this.discard_pending_changes(cx);
-                            window.remove_window();
+                            cx.notify();
                         }),
                     ))
                     .child(button_with_state(
