@@ -875,6 +875,52 @@ pub unsafe extern "system" fn win_key_hook(code: i32, wparam: WPARAM, lparam: LP
                                 }
                             }
                         });
+                        // Explorer re-centers the Start canvas on keyboard
+                        // opens (the keydown pre-position alone left a
+                        // visible centered flash until the UNCLOAKED callback
+                        // moved it back), while the dock button's SC_TASKLIST
+                        // open honors the cloaked pre-position. So for an
+                        // alone tap, swallow this keyup and let the target
+                        // monitor's dock toggle Start through the button
+                        // path instead. Only with taskbar replacement and
+                        // flyout repositioning on, and only when a dock owns
+                        // the snapshotted monitor — otherwise the keyup
+                        // passes through and Windows opens Start natively.
+                        let dock_owns_monitor = DOCK_HWNDS.with(|list| {
+                            list.borrow().iter().any(|hwnd| {
+                                target_monitor == 0
+                                    || unsafe {
+                                        MonitorFromWindow(*hwnd as HWND, MONITOR_DEFAULTTONEAREST)
+                                            as usize
+                                            == target_monitor
+                                    }
+                            })
+                        });
+                        if crate::taskbar_consent::replacement_enabled()
+                            && opentaskbar_shell::flyout_reposition::is_enabled()
+                            && dock_owns_monitor
+                        {
+                            DOCK_HWNDS.with(|list| {
+                                for hwnd in list.borrow().iter() {
+                                    unsafe {
+                                        let _ = PostMessageW(
+                                            *hwnd as HWND,
+                                            WM_APP_WINKEY_START_TOGGLE,
+                                            target_monitor,
+                                            0,
+                                        );
+                                    }
+                                }
+                            });
+                            opentaskbar_core::log::result(
+                                "WinKeyStartToggle",
+                                "swallowed-keyup",
+                                true,
+                                true,
+                                &[("monitor", format!("{target_monitor:#x}"))],
+                            );
+                            return 1;
+                        }
                     }
                 }
             }

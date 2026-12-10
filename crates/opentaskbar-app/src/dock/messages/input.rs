@@ -877,9 +877,11 @@ impl DockState {
     /// Start button toggle: a press that found Start open dismisses it and
     /// returns focus to the previously active app; otherwise the Start flyout is
     /// opened through the shell (`SC_TASKLIST`) and anchored by `on_opened`.
-    pub(crate) fn toggle_start_menu(&mut self) {
+    pub(crate) fn toggle_start_menu(&mut self, from_winkey: bool) {
         use crate::platform::start_menu_state;
-        if self.settings.start_action == StartButtonAction::Launcher {
+        // The Windows key always means Start itself; the Launcher remap is a
+        // Start-*button* preference and must not hijack the keyboard path.
+        if !from_winkey && self.settings.start_action == StartButtonAction::Launcher {
             self.pressed_shell_start_was_open = false;
             self.toggle_search_menu();
             return;
@@ -1011,7 +1013,7 @@ impl DockState {
                 // lands on the button even if the strip was magnified (P1-7).
                 self.refresh_shell_button_anchors();
                 match shell {
-                    ShellButton::Start => self.toggle_start_menu(),
+                    ShellButton::Start => self.toggle_start_menu(false),
                     ShellButton::Search => self.toggle_search_menu(),
                     ShellButton::TaskView => opentaskbar_shell::taskbar::open_task_view(),
                 }

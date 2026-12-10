@@ -51,7 +51,7 @@ fn start_flyout_uses_the_clicked_button_anchor() {
     assert!(!input.contains("live_shell_button_screen_anchor"));
     assert!(input.contains("note_press_with_owner(now, self.hwnd, anchor)"));
     assert!(input.contains("publish_shell_button_anchor(self.hwnd, FlyoutKind::Start, clicked)"));
-    assert!(up.contains("ShellButton::Start => self.toggle_start_menu()"));
+    assert!(up.contains("ShellButton::Start => self.toggle_start_menu(false)"));
 
     let wndproc = include_str!("../wndproc.rs");
     // Shell-button right-clicks resolve a button-cell anchor, and the shared

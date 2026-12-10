@@ -757,6 +757,22 @@ unsafe extern "system" fn dock_wnd_proc(
             }
             0
         }
+        WM_APP_WINKEY_START_TOGGLE => {
+            // Alone Win tap whose keyup the LL hook swallowed: act only on
+            // the dock owning the keydown-snapshotted monitor, through the
+            // same toggle the Start button uses (pre-positioned cloaked
+            // canvas + SC_TASKLIST open / verified close). Every dock gets
+            // the post; non-matching monitors ignore it.
+            let target_monitor = if wparam != 0 {
+                wparam
+            } else {
+                foreground_monitor_or_cursor_fallback()
+            };
+            if state.monitor.handle == target_monitor {
+                state.toggle_start_menu(true);
+            }
+            0
+        }
         WM_APP_START_MENU_STATE => {
             if state.is_suspended() {
                 return 0;
