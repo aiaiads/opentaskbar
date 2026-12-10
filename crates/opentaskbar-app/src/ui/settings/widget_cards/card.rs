@@ -483,8 +483,6 @@ impl SettingsView {
                 this.settings.set_widget_enabled(wid, next);
                 if wid == "media" {
                     this.settings.show_media = next;
-                } else if wid == "clipboard" {
-                    this.settings.set_clipboard_history_enabled(next);
                 }
                 this.auto_save(cx);
             }),

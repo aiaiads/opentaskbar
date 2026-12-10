@@ -107,7 +107,8 @@ fn new_runtime_rows_are_searchable() {
         "DockHeightMode",
         "DockTopGap",
         "PreviewsEnabled",
-        "WheelVolumeEnabled",
+        "WheelVolume",
+        "AnimMasterSwitch",
         "MagnificationExpandsDock",
         "FocusMinutes",
         "FocusBreakMinutes",
@@ -129,10 +130,11 @@ fn new_runtime_rows_are_searchable() {
     }
     let wheel = catalog
         .iter()
-        .find(|entry| entry.row_id == "WheelVolumeEnabled")
-        .expect("WheelVolumeEnabled entry");
+        .find(|entry| entry.row_id == "WheelVolume")
+        .expect("WheelVolume entry");
     assert_eq!(wheel.title, loc::t("WheelVolume"));
-    assert_ne!(wheel.title, "WheelVolumeEnabled");
+    assert!(matches!(wheel.page, SettingsPage::Widgets));
+    assert_eq!(wheel.expand_widget, Some("audio"));
     let app_icons = catalog
         .iter()
         .find(|entry| entry.row_id == "ThemeApplicationIcons")

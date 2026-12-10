@@ -329,7 +329,6 @@ impl SettingsView {
                 cx.listener(move |this, _, _, cx| {
                     if cursor_auth::has_session() {
                         let _ = cursor_auth::sign_out();
-                        this.settings.extra.remove("CursorAuthToken");
                         this.ai_status = loc::t("AiCursorNotSignedIn");
                         this.ai_test_status.remove(wid);
                         this.ai_revealed_emails.remove(wid);
@@ -348,7 +347,6 @@ impl SettingsView {
                             .await;
                         let _ = this.update(cx, |view, cx| {
                             if ok && cursor_auth::has_session() {
-                                view.settings.extra.remove("CursorAuthToken");
                                 view.ai_status = loc::t("AiCursorSignedIn");
                                 view.ai_test_status.remove(wid);
                                 view.ai_revealed_emails.remove(wid);

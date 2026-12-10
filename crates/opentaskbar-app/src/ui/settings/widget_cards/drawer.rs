@@ -531,26 +531,6 @@ impl SettingsView {
                 let intensity_ratio = intensity as f32 / 100.0;
 
                 vec![
-                    self.target_row(
-                        "ShowMedia",
-                        t,
-                        Some("\u{E8D6}"),
-                        loc::t("WidgetShowInDockMedia"),
-                        ios_switch(
-                            "sw-show-media",
-                            t,
-                            self.settings.show_media,
-                            cx.listener(|this, _, _, cx| {
-                                let next = !this.settings.show_media;
-                                this.settings.show_media = next;
-                                if next && this.settings.focus_mode {
-                                    this.settings.focus_mode = false;
-                                }
-                                this.settings.set_widget_enabled("media", next);
-                                this.auto_save(cx);
-                            }),
-                        ),
-                    ),
                     self.target_row_desc(
                         "MediaAdaptiveBackground",
                         t,
@@ -834,9 +814,9 @@ impl SettingsView {
                     ),
                 ]
             }
-            "quicksettings" => Vec::new(),
             "audio" => vec![
-                setting_row_desc(
+                self.target_row_desc(
+                    "WheelVolume",
                     t,
                     Some("\u{E767}"),
                     loc::t("WheelVolume"),
@@ -848,8 +828,7 @@ impl SettingsView {
                         true,
                         cx,
                     ),
-                )
-                .into_any_element(),
+                ),
                 setting_row(
                     t,
                     Some("\u{E767}"),

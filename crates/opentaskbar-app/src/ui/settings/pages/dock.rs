@@ -588,19 +588,6 @@ impl SettingsView {
                         ),
                     ),
                     self.target_row(
-                        "WheelVolumeEnabled",
-                        t,
-                        Some("\u{E767}"),
-                        loc::t("WheelVolume"),
-                        self.extra_bool_switch(
-                            "sw-wheel-volume",
-                            t,
-                            widgets::AUDIO_WHEEL_VOLUME_SETTING,
-                            true,
-                            cx,
-                        ),
-                    ),
-                    self.target_row(
                         "FocusMode",
                         t,
                         Some("\u{E708}"),

@@ -92,6 +92,11 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
         "Animations",
         &[
             (
+                "Animations",
+                "AnimMasterSwitch",
+                "animations motion effects master enable",
+            ),
+            (
                 "Magnification",
                 "AnimMagnifySwitch",
                 "magnify zoom hover size spread speed lift",
@@ -172,11 +177,6 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
                 "PreviewsEnabled",
                 "",
                 "hover thumbnail preview disabled hint",
-            ),
-            (
-                "WheelVolume",
-                "WheelVolumeEnabled",
-                "mouse wheel over dock change volume",
             ),
         ],
     );
@@ -673,13 +673,6 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
         ),
         (
             "media",
-            "WidgetShowInDockMedia",
-            "WidgetMedia",
-            "ShowMedia",
-            "show media music player dock",
-        ),
-        (
-            "media",
             "MediaWaveformEnabled",
             "WidgetMedia",
             "",
@@ -698,6 +691,13 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
             "WidgetMedia",
             "",
             "media lyric line closed island pill music",
+        ),
+        (
+            "audio",
+            "WheelVolume",
+            "WidgetAudio",
+            "",
+            "audio wheel volume mouse wheel over dock change volume",
         ),
         (
             "brightness",
@@ -907,8 +907,6 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
         SettingsPage::Themes,
         "Animations",
         &[
-            ("Animations", "", "motion effects animation"),
-            ("Magnification", "", "fisheye icon magnification magnify"),
             (
                 "FisheyeIntensity",
                 "",
@@ -1167,297 +1165,3 @@ fn normalize(value: &str) -> String {
 
 #[cfg(test)]
 mod tests;
-
-// --- Dynamic search catalogue (reference SettingsWindow.Search.cs parity) ---
-
-use opentaskbar_core::settings::DockSettings;
-
-/// One searchable Settings row. `field` is the WS-A JSON/PascalCase setting name (may be empty
-/// for non-setting actions), `keywords` holds aliases used by the reference UI and localizations.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SearchEntry {
-    pub page: &'static str,
-    pub section: String,
-    pub label: String,
-    pub field: &'static str,
-    pub keywords: &'static [&'static str],
-    /// Widget panel id (WidgetPanelHost target) when this is a widget entry.
-    pub widget_id: Option<&'static str>,
-    /// `DockWidgetOption.HasSettings` counterpart.
-    pub has_panel: bool,
-}
-
-type RowDef = (
-    &'static str,
-    &'static str,
-    &'static str,
-    &'static str,
-    &'static [&'static str],
-);
-
-macro_rules! settings_rows {
-    ($(($page:expr, $section:expr) => [$(($label:expr, $field:expr, $kw:expr)),* $(,)?]),* $(,)?) => {
-        /// Rows mirrored from `ui/settings.rs`; keep in sync when adding a setting row.
-        pub const SETTINGS_ROWS: &[RowDef] = &[
-            $($(($page, $section, $label, $field, $kw),)*)*
-        ];
-    };
-}
-
-settings_rows! {
-    ("Dock", "SearchSectionLayoutDimensions") => [
-        ("SearchLabelAlignment", "Position", &["dock", "left", "center", "right"]),
-        ("SearchLabelDockEdge", "Edge", &["vertical", "left", "right", "side"]),
-        ("SearchLabelDockSize", "Size", &["tiny", "small", "compact", "medium", "large"]),
-        ("SearchLabelScale", "DockScale", &["zoom", "icon size"]),
-        ("SearchLabelBottomMargin", "DockBottomGapPixels", &["gap", "margin", "bottom"]),
-        ("SearchLabelTopGap", "DockTopGapPixels", &["top gap", "DockTopGapUnit", "DockTopGapPercent"]),
-        ("SearchLabelIconPadding", "DockIconPadding", &["spacing"]),
-        ("SearchLabelFullWidth", "Layout", &["FullWidth", "stretch"]),
-        ("SearchLabelWidthMode", "DockWidthMode", &["DockWidthPixels", "DockWidthPercent", "fixed", "percent"]),
-        ("SearchLabelHeightMode", "DockHeightMode", &["DockHeightPixels", "DockHeightPercent", "side dock"]),
-        ("SearchLabelContentAlignment", "ContentAlignment", &["ContentAlignStart", "ContentAlignCenter", "ContentAlignEnd", "ContentAlignSplit"]),
-        ("SearchLabelResetWidth", "DockCustomWidthDips", &["auto", "width"]),
-    ],
-    ("Dock", "SearchSectionBehaviorDisplays") => [
-        ("SearchLabelAutoHide", "AutoHideMode", &["hide", "smart", "always"]),
-        ("SearchLabelAllMonitors", "ShowOnAllMonitors", &["display", "multi monitor"]),
-        ("SearchLabelTargetDisplay", "TargetDisplay", &["main dock", "display", "monitor", "screen", "2", "secondary", "ekran", "ikinci"]),
-        ("MirrorMainDock", "MirrorMainDock", &["mirror", "secondary", "display", "monitor", "duplicate"]),
-        ("SecondaryApps", "SecondaryApps", &["secondary", "monitor", "apps", "current", "all"]),
-        ("SecondaryWidgets", "SecondaryWidgets", &["secondary", "monitor", "widgets"]),
-        ("SearchLabelFocusMode", "FocusMode", &["distraction"]),
-        ("SearchLabelRevealOnWinKey", "RevealDockOnWinKey", &["winkey", "windows key"]),
-        ("SearchLabelCurrentDesktopOnly", "CurrentDesktopOnly", &["virtual desktop"]),
-        ("SearchLabelWheelVolume", "WheelVolumeEnabled", &["mouse wheel", "audio"]),
-        ("SearchLabelPreviewsEnabled", "PreviewsEnabled", &["PreviewDisabledHint", "hover", "thumbnail"]),
-    ],
-    ("Themes", "SearchSectionMotion") => [
-        ("SearchLabelMagnificationExpandsDock", "MagnificationExpandsDock", &["MagnificationExpandsDockDescription", "fisheye", "grow"]),
-    ],
-    ("Dock", "SearchSectionDockUtilities") => [
-        ("SearchLabelBackgroundApps", "ShowTrayButton", &["tray", "system tray"]),
-        ("RecycleBin", "ShowRecycleBin", &["bin", "trash"]),
-        ("SearchLabelShowDesktopStrip", "ShowDesktopButton", &["show desktop"]),
-        ("SearchLabelSearchButton", "ShowSearchButton", &["search"]),
-        ("SearchLabelTaskViewButton", "ShowTaskViewButton", &["task view"]),
-        ("StartButtonColor", "StartButtonColor", &["start", "windows logo", "colour"]),
-        ("SearchButtonColor", "SearchButtonColor", &["search", "colour"]),
-        ("TaskViewButtonColor", "TaskViewButtonColor", &["task view", "colour"]),
-        ("SearchLabelAppGroups", "AppGroups", &["group"]),
-    ],
-    ("Themes", "SearchSectionThemeSurfaces") => [
-        ("Theme", "Theme", &["dark", "light", "system"]),
-        ("SearchLabelThemePack", "ThemePack", &["gallery", "swatch", "bundled"]),
-        ("SearchLabelApplicationIcons", "ThemeApplicationIcons", &["icon pack"]),
-        ("SearchLabelBackground", "DockBackground", &["glass", "solid", "acrylic"]),
-        ("SurfaceOpacityLabel", "DockOpacity", &["transparency"]),
-        ("SearchLabelCornerRadius", "DockCornerRadius", &["round"]),
-        ("SearchLabelThemeEditor", "ThemeTokens", &["token", "brush", "color", "editor"]),
-        ("SearchLabelThemeBrushPicker", "ThemeBrushPicker", &["hsv", "gradient", "alpha", "hex", "stops", "angle"]),
-    ],
-    ("Themes", "SearchSectionMotion") => [
-        ("SearchLabelSmoothAnimations", "AnimationsEnabled", &["animation"]),
-        ("SearchLabelMagnification", "MagnificationEnabled", &["fisheye", "magnify"]),
-    ],
-    ("Widgets", "Widgets") => [
-        ("SearchLabelClockDate", "ShowClockWidget", &["time", "calendar"]),
-        ("SearchLabelSystemStats", "ShowSystemStatsWidget", &["cpu", "ram", "gpu"]),
-        ("SearchLabelEnabledWidgets", "EnabledWidgets", &["catalog", "density"]),
-        ("WidgetOrderHeading", "WidgetOrder", &["reorder"]),
-        ("SearchLabelWeatherCity", "WeatherCity", &["country", "province", "location"]),
-        ("SearchLabelWeatherUnit", "WeatherUnit", &["celsius", "fahrenheit"]),
-        ("SearchLabelFocusMinutes", "FocusMinutes", &["pomodoro"]),
-        ("SearchLabelFocusBreakMinutes", "FocusBreakMinutes", &["break"]),
-        ("SearchLabelFocusSessions", "FocusSessions", &["session"]),
-        ("AwakeKeepDisplay", "AwakeKeepDisplay", &["caffeine", "sleep", "screen"]),
-        ("AwakeDefaultDuration", "AwakeDefaultMinutes", &["caffeine", "sleep", "timer"]),
-        ("SearchLabelWirelessBatteryPoll", "WirelessBatteryPollSeconds", &["bluetooth", "interval"]),
-        ("SearchLabelWirelessBatteryThreshold", "WirelessBatteryLowThreshold", &["low", "percent"]),
-        ("SearchLabelExtendedWirelessProtocols", "WirelessMultiBrandEnabled", &["wireless", "bluetooth", "headset", "mouse", "hid"]),
-        ("SearchLabelAiUsageRing", "AiUsageRing", &["quota", "providers", "AiUsageRingLabel"]),
-        ("SearchLabelShowMedia", "ShowMedia", &["music", "player"]),
-        ("SearchLabelLiveAudioWaveform", "MediaWaveformEnabled", &["media", "waveform", "visualizer", "music"]),
-        ("SearchLabelSyncedSongLyrics", "MediaLyricsEnabled", &["media", "lyrics", "lrclib", "music"]),
-        ("SearchLabelLyricsPillClosedIsland", "MediaLyricsPillEnabled", &["media", "lyrics", "island", "pill"]),
-    ],
-    ("DynamicIsland", "DynamicIslandTitle") => [
-        ("SearchLabelRestingIslandMode", "DynamicIslandIdleMode", &["island", "idle", "minimal", "closed", "full"]),
-        ("SearchLabelMinimalModeContent", "DynamicIslandClosedDisplay", &["island", "closed", "line", "clock", "music"]),
-        ("SearchLabelExpandOnHover", "DynamicIslandHoverExpand", &["island", "hover", "expand"]),
-        ("SearchLabelAutoCollapseDelay", "DynamicIslandAutoCloseSecs", &["island", "auto close", "collapse", "delay"]),
-        ("SearchLabelFollowActiveMouseDisplay", "DynamicIslandFollowMouse", &["island", "mouse", "monitor", "display"]),
-        ("SearchLabelIslandScale", "DynamicIslandScale", &["island", "scale", "zoom"]),
-        ("SearchLabelPrivacyIndicators", "PrivacyIndicatorsEnabled", &["camera", "microphone", "privacy", "dots"]),
-    ],
-    ("DynamicIsland", "SearchSectionSystemHudsNotifications") => [
-        ("HudVolumeEnabled", "HudVolumeEnabled", &["hud", "volume", "audio"]),
-        ("HudBrightnessEnabled", "HudBrightnessEnabled", &["hud", "brightness", "screen"]),
-        ("HudCapsLockEnabled", "HudCapsLockEnabled", &["hud", "caps lock", "num lock"]),
-        ("HudKeyboardLangEnabled", "HudKeyboardLangEnabled", &["hud", "keyboard", "language"]),
-        ("HudPowerEnabled", "HudPowerEnabled", &["hud", "power", "battery", "charging"]),
-        ("HudNetworkEnabled", "HudNetworkEnabled", &["hud", "wifi", "network"]),
-        ("HudBluetoothEnabled", "HudBluetoothEnabled", &["hud", "bluetooth", "device"]),
-        ("SearchLabelHudDisplayDuration", "HudDurationMs", &["hud", "duration", "timeout"]),
-        ("SearchLabelMirrorNotifications", "IslandNotificationsEnabled", &["notifications", "toast", "island"]),
-        ("SearchLabelNotificationDuration", "IslandNotificationsDurationMs", &["notifications", "duration", "timeout"]),
-        ("SearchLabelPauseNotificationsFocusMode", "IslandNotificationsRespectFocus", &["notifications", "focus", "pause"]),
-    ],
-    ("Widgets", "SearchSectionWidgetDensity") => [
-        ("SearchLabelDensityOverride", "WidgetDensityOverride", &["WidgetDensityCompact", "WidgetDensityFull", "per widget"]),
-        ("SearchLabelShrinkPriority", "ShrinkPriority", &["compact", "overflow"]),
-    ],
-    ("Preferences", "SearchSectionSystem") => [
-        ("Startup", "Startup", &["startup", "run", "registry"]),
-        ("CommandPaletteCompat", "CommandPaletteCompatEnabled", &["command palette", "powertoys", "cmdpal", "flow launcher", "raycast", "launcher", "topmost"]),
-        ("UriProtocolRegistration", "UriProtocolRegistration", &["opentaskbar://", "uri", "protocol", "deep link", "command palette", "cli"]),
-    ],
-    ("Shortcuts", "SearchSectionHotkeys") => [
-        ("SearchLabelLauncherHotkey", "LauncherHotkey", &["capture", "shortcut", "key"]),
-        ("SearchLabelDockHotkey", "DockHotkey", &["capture", "shortcut", "key"]),
-        ("SearchLabelToggleIslandHotkey", "IslandToggleHotkey", &["capture", "shortcut", "island", "toggle"]),
-    ],
-    ("AiAccountsHeading", "LauncherAccounts") => [
-        ("SearchLabelCursorSignIn", "CursorAuth", &["oauth", "pkce", "ai", "account", "api key"]),
-    ],
-    ("Preferences", "Backup") => [
-        ("SettingsBackup", "SettingsBackup", &["json", "export", "import"]),
-        ("SearchLabelFullBackupOtbackup", "FullBackup", &["zip", "pins", "theme", "archive"]),
-        ("SearchLabelFactoryDefaults", "Reset", &["reset", "defaults"]),
-    ],
-    ("About", "Application") => [
-        ("Version", "Version", &["build"]),
-    ],
-    ("About", "SearchSectionDiagnosticsRecovery") => [
-        ("SearchLabelDataFolder", "DataFolder", &["localappdata", "path"]),
-        ("SearchLabelRuntimeLog", "LogFile", &["diagnostics"]),
-        ("SearchLabelWindowsTaskbar", "RestoreTaskbar", &["restore", "recovery"]),
-    ],
-    ("About", "SearchSectionLinks") => [
-        ("SearchLabelGitHub", "GitHub", &["source", "repository", "issues"]),
-    ],
-}
-
-/// `DockWidgetOption.HasSettings` counterpart. Delegates to the registry's
-/// `WidgetOption` so search results stay in sync with the authoritative
-/// descriptor table (including aliases and custom widgets).
-pub fn widget_has_settings(id: &str) -> bool {
-    widgets::WidgetOption::for_id(id).is_some_and(|option| option.has_settings)
-}
-
-#[derive(Clone, Debug)]
-pub struct SearchCatalog {
-    entries: Vec<SearchEntry>,
-}
-
-impl Default for SearchCatalog {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl SearchCatalog {
-    /// Builds the catalogue from the row descriptors and the live widget catalog.
-    pub fn new() -> Self {
-        let mut entries: Vec<SearchEntry> = SETTINGS_ROWS
-            .iter()
-            .map(|(page, section, label, field, keywords)| SearchEntry {
-                page,
-                section: loc::t(section),
-                label: loc::t(label),
-                field,
-                keywords,
-                widget_id: None,
-                has_panel: false,
-            })
-            .collect();
-
-        let widgets: Vec<&'static widgets::WidgetDescriptor> = widgets::catalog_widgets()
-            .chain([
-                widgets::widget_descriptor("stacks").unwrap(),
-                widgets::widget_descriptor("groups").unwrap(),
-            ])
-            .collect();
-        for widget in widgets {
-            entries.push(SearchEntry {
-                page: "Widgets",
-                section: loc::t(widget.category),
-                label: widget.name.to_owned(),
-                field: "EnabledWidgets",
-                keywords: &["widget", "panel"],
-                widget_id: Some(widget.id),
-                has_panel: widget_has_settings(widget.id),
-            });
-        }
-        Self { entries }
-    }
-
-    /// Adds user-defined rows (profiles) so searches follow the live config.
-    pub fn from_settings(settings: &DockSettings) -> Self {
-        let mut catalog = Self::new();
-        for profile in &settings.profiles {
-            catalog.entries.push(SearchEntry {
-                page: "Dock",
-                section: loc::t("Profiles"),
-                label: loc::t_fmt("SearchProfileLabel", &[&profile.name]),
-                field: "Profiles",
-                keywords: &["profile", "switch"],
-                widget_id: None,
-                has_panel: false,
-            });
-        }
-        catalog
-    }
-
-    pub fn entries(&self) -> &[SearchEntry] {
-        &self.entries
-    }
-
-    /// Case-insensitive token search over label, section, field name and aliases.
-    /// Prefix matches rank above sub-string matches; empty query yields all entries.
-    pub fn search(&self, query: &str) -> Vec<&SearchEntry> {
-        let query = query.trim();
-        if query.is_empty() {
-            return self.entries.iter().collect();
-        }
-        let tokens: Vec<String> = query
-            .split_whitespace()
-            .map(|t| t.to_ascii_lowercase())
-            .collect();
-        let mut scored: Vec<(u8, &SearchEntry)> = Vec::new();
-        for entry in &self.entries {
-            let label = entry.label.to_ascii_lowercase();
-            let section = entry.section.to_ascii_lowercase();
-            let field = entry.field.to_ascii_lowercase();
-            let mut total = 0u8;
-            let mut matched = true;
-            for token in &tokens {
-                let score = if label.starts_with(token) || field.starts_with(token) {
-                    3
-                } else if label.contains(token) {
-                    2
-                } else if field.contains(token)
-                    || section.contains(token)
-                    || entry
-                        .keywords
-                        .iter()
-                        .any(|k| k.to_ascii_lowercase().contains(token))
-                {
-                    1
-                } else {
-                    matched = false;
-                    break;
-                };
-                total = total.saturating_add(score);
-            }
-            if matched {
-                scored.push((total, entry));
-            }
-        }
-        scored.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
-        scored.into_iter().map(|(_, e)| e).collect()
-    }
-}
-
-#[cfg(test)]
-mod dynamic_tests;

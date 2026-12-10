@@ -444,35 +444,6 @@ impl SettingsView {
         } else {
             &self.weather_cities
         };
-        let mut label = self
-            .weather_cities
-            .get(self.weather_city_index)
-            .map_or_else(
-                || loc::t("WeatherCityHint"),
-                |city| {
-                    if self.weather_country.is_empty() {
-                        city.clone()
-                    } else {
-                        format!("{city}, {}", self.weather_country)
-                    }
-                },
-            );
-        if let Some(place) = &self.settings.weather_place
-            && self
-                .weather_cities
-                .get(self.weather_city_index)
-                .is_some_and(|city| !place.name.eq_ignore_ascii_case(city))
-        {
-            label = format!("{} · {label}", place.name);
-        }
-        match self.weather_location_detection {
-            WeatherLocationDetection::Applied => {
-                label.push_str(" · ");
-                label.push_str(&loc::t("WeatherLocationUsed"));
-            }
-            WeatherLocationDetection::Failed => label = loc::t("ErrorWeatherLocation"),
-            WeatherLocationDetection::Idle | WeatherLocationDetection::Pending => {}
-        }
 
         let country_opts: Vec<DropdownOption> = countries
             .into_iter()
@@ -646,22 +617,6 @@ impl SettingsView {
                 loc::t("WeatherUnit"),
                 self.make_dropdown("weather-unit", t, unit_opts, cx),
             ),
-            setting_row_desc(
-                t,
-                Some("\u{E81D}"),
-                loc::t("WeatherLocation"),
-                label,
-                button(
-                    "btn-weather-apply",
-                    t,
-                    loc::t("Apply"),
-                    ButtonVariant::Primary,
-                    cx.listener(|this, _, _, cx| {
-                        this.apply_weather_location(cx);
-                    }),
-                ),
-            )
-            .into_any_element(),
         ]
     }
 }

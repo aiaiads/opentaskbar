@@ -504,29 +504,17 @@ fn settings_window_uses_the_fixed_dialog_size_and_disables_resize() {
     assert!(!options.is_resizable);
     assert!(options.titlebar.is_some());
     // The retired folder-stack row must not be reachable from the search catalogue.
-    let catalog = settings_search::SearchCatalog::from_settings(&DockSettings::default());
-    assert_eq!(
-        catalog.search("StackFolders"),
-        [] as [&settings_search::SearchEntry; 0]
+    let catalog = settings_search::catalog();
+    assert!(
+        catalog
+            .iter()
+            .all(|entry| !entry.row_id.contains("StackFolders"))
     );
-    assert_eq!(
-        catalog.search("Add Folder Stack"),
-        [] as [&settings_search::SearchEntry; 0]
-    );
-    // Both dock hide switches stay discoverable through the WS-A parity catalogue too.
+    // Both dock hide switches stay discoverable through the live catalogue.
     for field in ["ShowSearchButton", "ShowTaskViewButton"] {
         assert!(
-            catalog
-                .search(field)
-                .iter()
-                .any(|entry| entry.field == field),
+            catalog.iter().any(|entry| entry.row_id == field),
             "{field} must be discoverable from the settings search catalogue"
-        );
-        assert!(
-            settings_search::SETTINGS_ROWS
-                .iter()
-                .any(|row| row.3 == field),
-            "{field} must be mirrored in SETTINGS_ROWS"
         );
     }
 }
@@ -677,19 +665,11 @@ fn gradient_stop_drag_is_bounded_and_keeps_all_stops() {
 fn retired_ai_provider_ui_is_gone() {
     // Split needle so this regression test does not reintroduce the token it forbids.
     let needle = concat!("antig", "ravity");
-    assert!(settings_search::SETTINGS_ROWS.iter().all(|row| {
-        !row.2.to_ascii_lowercase().contains(needle)
-            && !row.3.to_ascii_lowercase().contains(needle)
-            && row
-                .4
-                .iter()
-                .all(|alias| !alias.to_ascii_lowercase().contains(needle))
+    assert!(settings_search::catalog().iter().all(|entry| {
+        !entry.row_id.to_ascii_lowercase().contains(needle)
+            && !entry.title.to_ascii_lowercase().contains(needle)
+            && !entry.keywords.to_ascii_lowercase().contains(needle)
     }));
-    let catalog = settings_search::SearchCatalog::from_settings(&DockSettings::default());
-    assert_eq!(
-        catalog.search(needle),
-        [] as [&settings_search::SearchEntry; 0]
-    );
     assert!(ai_cli_sign_in_command(&format!("aiusage_{needle}")).is_none());
 }
 

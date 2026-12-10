@@ -1377,8 +1377,6 @@ pub(crate) fn apply_widget_island_placement(
         settings.set_widget_enabled(wid, true);
         if wid == "media" {
             settings.show_media = true;
-        } else if wid == "clipboard" {
-            settings.set_clipboard_history_enabled(true);
         }
         let canonical = settings::canonical_widget_setting_id(wid);
         settings
