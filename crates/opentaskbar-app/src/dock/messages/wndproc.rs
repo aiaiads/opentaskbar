@@ -1822,8 +1822,11 @@ impl DockState {
                     }
                 }
                 AppContextAction::Close => {
-                    for w in &slot.windows {
-                        tracker::close_window_verified(w.hwnd, w.pid);
+                    let genie_handled = matches!(slot.windows.as_slice(), [only] if self.close_dock_window(idx, only.hwnd, only.pid));
+                    if !genie_handled {
+                        for w in &slot.windows {
+                            tracker::close_window_verified(w.hwnd, w.pid);
+                        }
                     }
                 }
                 AppContextAction::Terminate => {

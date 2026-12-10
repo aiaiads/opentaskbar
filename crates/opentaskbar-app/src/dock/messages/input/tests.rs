@@ -92,6 +92,28 @@ fn start_open_prepositions_the_canvas_before_the_syscommand() {
 }
 
 #[test]
+fn middle_click_close_routes_single_windows_through_genie() {
+    let input = include_str!("../input.rs");
+    let arm = input
+        .split("MiddleClickAction::CloseWindow => {")
+        .nth(1)
+        .expect("close window middle-click arm")
+        .split("MiddleClickAction::Nothing")
+        .next()
+        .unwrap_or_default();
+    let genie = arm
+        .find("close_dock_window(idx, *hwnd, *pid)")
+        .expect("single-window middle-click close must try the genie path");
+    let native = arm
+        .find("close_window_verified(hwnd, pid)")
+        .expect("native close fallback must remain");
+    assert!(
+        genie < native,
+        "genie close is attempted first; native close is the fallback"
+    );
+}
+
+#[test]
 fn click_handlers_hit_test_the_click_point_in_both_down_and_up() {
     let src = include_str!("../input.rs");
     let down = src

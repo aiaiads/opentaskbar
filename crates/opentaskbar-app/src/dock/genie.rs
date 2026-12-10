@@ -39,6 +39,10 @@ const PREPARE_LIMIT: Duration = Duration::from_millis(450);
 const WINDOW_CAPTURE_FALLBACK: Duration = Duration::from_millis(140);
 /// Grace window for cross-process `ShowWindow(SW_MINIMIZE)` to flip `IsIconic`.
 const MINIMIZE_SETTLE: Duration = Duration::from_millis(180);
+/// Grace window for a `WM_CLOSE`d window to actually destroy itself before a
+/// close genie is treated as refused (save prompts and slow shutdowns land
+/// here; the overlay only animates once the window is really gone).
+const CLOSE_SETTLE_LIMIT: Duration = Duration::from_millis(700);
 /// Safety upper bound for the post-restore VSync handoff so a window that
 /// refuses to un-minimize can never strand the overlay or DWM suppression.
 const RESTORE_HANDOFF_LIMIT: Duration = Duration::from_millis(120);
@@ -459,6 +463,29 @@ enum Stage {
         deadline: Instant,
         dock_hwnd: usize,
         last_foreground: usize,
+        /// The click asked to *close* the window, not minimize it: after a
+        /// successful capture the window is closed and the snapshot animates
+        /// into the icon once the window is confirmed destroyed.
+        close_after: bool,
+    },
+    /// Close posted, waiting for the window to actually destroy itself before
+    /// the snapshot overlay is shown shrinking into the icon. A window that
+    /// refuses to die (save prompt) aborts here and stays fully visible.
+    AwaitingClose {
+        image: Image,
+        overlay: Overlay,
+        _suppression: TransitionSuppression,
+        geometry: Geometry,
+        started: Instant,
+        deadline: Instant,
+    },
+    /// The window is gone; the snapshot is traveling into the dock icon.
+    Closing {
+        image: Image,
+        overlay: Overlay,
+        _suppression: TransitionSuppression,
+        geometry: Geometry,
+        start: Instant,
     },
     Minimizing {
         image: Image,
@@ -503,6 +530,17 @@ enum Stage {
 /// no trace at all, which made "genie sometimes needs a second click"
 /// indistinguishable from capture, placement, suppression and foreground
 /// races in the logs.
+/// Native fallback after a capture that will not animate: close when the
+/// click asked for close, minimize when it asked for minimize. Both are
+/// identity-verified posts, never force-kills.
+fn capture_fallback(window: Window, close_after: bool, dock_hwnd: usize, last_foreground: usize) {
+    if close_after {
+        super::tracker::close_window_verified(window.hwnd, window.pid);
+    } else {
+        window.minimize(dock_hwnd, last_foreground);
+    }
+}
+
 fn genie_abort_log(stage: &str, reason: &str, window: Window) {
     opentaskbar_core::log::event(
         "GenieAbort",
@@ -535,6 +573,9 @@ enum StepOutcome {
     /// re-minimize, render failure). Any native fallback has already run, but
     /// this must not be recorded as a successful foreground change.
     RestoreAbandoned,
+    /// A close genie finished shrinking into the icon; nothing to cache
+    /// for a destroyed window.
+    CloseComplete,
     RefusedMinimize,
     Abort,
 }
@@ -646,6 +687,27 @@ enum MinimizeSettle {
     Continue { confirmed: bool },
     RestoredExternally,
     Refused,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CloseSettle {
+    Destroyed,
+    Refused,
+    Wait,
+}
+
+/// Pure settle policy for a genie close: the window must actually be gone
+/// before the snapshot starts shrinking (a save prompt keeps it alive and
+/// must abort the animation, never hide the prompt behind the overlay).
+#[must_use]
+fn close_settle_decision(destroyed: bool, elapsed: Duration) -> CloseSettle {
+    if destroyed {
+        CloseSettle::Destroyed
+    } else if elapsed >= CLOSE_SETTLE_LIMIT {
+        CloseSettle::Refused
+    } else {
+        CloseSettle::Wait
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1050,8 +1112,22 @@ impl DockState {
                 Stage::Capturing {
                     dock_hwnd,
                     last_foreground,
+                    close_after,
                     ..
-                } => transition.window.minimize(dock_hwnd, last_foreground),
+                } => {
+                    if close_after {
+                        super::tracker::close_window_verified(
+                            transition.window.hwnd,
+                            transition.window.pid,
+                        );
+                    } else {
+                        transition.window.minimize(dock_hwnd, last_foreground);
+                    }
+                }
+                Stage::AwaitingClose { .. } | Stage::Closing { .. } => {
+                    // The close was already posted; finishing only drops the
+                    // overlay/suppression with the transition.
+                }
                 Stage::Restoring {
                     mut foreground,
                     dock_hwnd,
@@ -1160,6 +1236,139 @@ impl DockState {
         // active even while `GetForegroundWindow` briefly reports no window.
         self.note_external_foreground();
         handled
+    }
+
+    /// Genie close for a single dock window (middle-click close and the
+    /// context-menu Close action). Returns false when no usable snapshot
+    /// path exists, in which case the caller closes natively. A window that
+    /// refuses to die (save prompt) aborts the animation in AwaitingClose
+    /// and stays fully visible — the overlay only shrinks once the window
+    /// is confirmed destroyed.
+    pub(super) fn close_dock_window(&mut self, index: usize, hwnd: usize, pid: u32) -> bool {
+        if !self.genie_enabled() {
+            return false;
+        }
+        let Some((point, edge)) = self.genie_target(index) else {
+            return false;
+        };
+        let window = Window { hwnd, pid };
+        if !window.live() {
+            return false;
+        }
+        let monitor = self.genie_monitor();
+        let now = Instant::now();
+        if let Some(transition) = &self.genie
+            && transition.window == window
+            && now.duration_since(transition.started) < TRANSITION_TIMEOUT
+        {
+            return true;
+        }
+        if let Some(transition) = &self.genie {
+            let different_window = transition.window != window;
+            self.cancel_genie(different_window);
+        }
+        let dock_hwnd = self.hwnd;
+        let stage = if window.minimized() {
+            let Some(image) = self.cached_image(window, monitor, now) else {
+                genie_abort_log("close", "no-snapshot", window);
+                return false;
+            };
+            if window.capture_excluded() {
+                genie_abort_log("close", "capture-excluded", window);
+                return false;
+            }
+            let geometry = Geometry {
+                rect: image.rect,
+                point,
+                edge,
+            };
+            let suppression = TransitionSuppression::disable(window);
+            if !suppression.safe() {
+                genie_abort_log("close", "suppression-unsafe", window);
+                return false;
+            }
+            let overlay = match Overlay::new(&image.gpu, geometry.surface()).and_then(|overlay| {
+                overlay
+                    .draw_first(
+                        &image.gpu,
+                        &image.snapshot,
+                        geometry.rect,
+                        geometry.point,
+                        geometry.edge,
+                        0.0,
+                    )
+                    .map(|presented| presented.then_some(overlay))
+            }) {
+                Ok(Some(overlay)) => overlay,
+                Ok(None) => {
+                    genie_abort_log("close", "first-frame-not-presented", window);
+                    return false;
+                }
+                Err(error) => {
+                    log_error("preparing close", &error);
+                    return false;
+                }
+            };
+            super::tracker::close_window_verified(window.hwnd, window.pid);
+            Stage::AwaitingClose {
+                image,
+                overlay,
+                _suppression: suppression,
+                geometry,
+                started: now,
+                deadline: now + CLOSE_SETTLE_LIMIT,
+            }
+        } else {
+            // Visible-window capture only makes sense for the foreground
+            // window (occluded captures would animate a stale frame).
+            if !window.foreground_for_toggle(dock_hwnd, self.keyboard_target_hwnd) {
+                opentaskbar_core::log::debug(format!(
+                    "Genie: close skipped for background window {hwnd:#x}"
+                ));
+                return false;
+            }
+            let Some((rect, was_clamped)) = window
+                .bounds()
+                .and_then(|bounds| clamp_window_rect_to_monitor(bounds, monitor))
+            else {
+                genie_abort_log("close", "bounds-unavailable", window);
+                return false;
+            };
+            let geometry = Geometry { rect, point, edge };
+            let deadline = now + PREPARE_LIMIT;
+            let Some((result, cancel)) =
+                start_capture(window, rect, was_clamped, dock_hwnd, window.hwnd, deadline)
+            else {
+                genie_abort_log("close", "capture-start-failed", window);
+                return false;
+            };
+            Stage::Capturing {
+                result,
+                _cancel: cancel,
+                geometry,
+                deadline,
+                dock_hwnd,
+                last_foreground: window.hwnd,
+                close_after: true,
+            }
+        };
+        self.genie = Some(Transition {
+            window,
+            monitor,
+            stage,
+            started: now,
+        });
+        opentaskbar_core::log::event(
+            "GenieStart",
+            &[
+                ("direction", "close".to_owned()),
+                ("hwnd", format!("{:#x}", window.hwnd)),
+                ("pid", window.pid.to_string()),
+            ],
+        );
+        self.last_frame.get_or_insert(now);
+        self.set_animating(true);
+        true
     }
 
     fn try_genie(&mut self, window: Window, point: (i32, i32), edge: DockEdge) -> bool {
@@ -1300,6 +1509,7 @@ impl DockState {
                 deadline,
                 dock_hwnd,
                 last_foreground: window.hwnd,
+                close_after: false,
             }
         };
         self.genie = Some(Transition {
@@ -1340,7 +1550,10 @@ impl DockState {
         else {
             return;
         };
-        if !window.live() || self.genie_monitor() != monitor {
+        // Close stages are the exception: their window is *supposed* to be
+        // destroyed while they run, so the liveness guard must not drop them.
+        let awaiting_close = matches!(stage, Stage::AwaitingClose { .. } | Stage::Closing { .. });
+        if (!awaiting_close && !window.live()) || self.genie_monitor() != monitor {
             return;
         }
         if !self.genie_enabled() {
@@ -1364,6 +1577,7 @@ impl DockState {
             Ok(StepOutcome::CacheOnly { image, expires }) => {
                 self.cache_image(window, monitor, image, expires);
             }
+            Ok(StepOutcome::CloseComplete) => {}
             Ok(StepOutcome::RestoreComplete) => {
                 // Keep our remembered foreground synchronized so an immediate
                 // follow-up click sees this window as active even while
@@ -1430,14 +1644,20 @@ fn step(
             deadline,
             dock_hwnd,
             last_foreground,
+            close_after,
         } => {
-            if !window.foreground_for_toggle(dock_hwnd, last_foreground) || window.minimized() {
+            // A close click keeps its intent even if focus moved during the
+            // capture; a minimize click whose foreground was lost is aborted
+            // (the user has moved on to another app).
+            if !close_after
+                && (!window.foreground_for_toggle(dock_hwnd, last_foreground) || window.minimized())
+            {
                 genie_abort_log("capturing", "foreground-lost", window);
                 return Ok(StepOutcome::Abort);
             }
             if window.capture_excluded() {
                 genie_abort_log("capturing", "capture-excluded", window);
-                window.minimize(dock_hwnd, last_foreground);
+                capture_fallback(window, close_after, dock_hwnd, last_foreground);
                 return Ok(StepOutcome::Abort);
             }
             match result.try_recv() {
@@ -1453,7 +1673,7 @@ fn step(
                         .and_then(|bounds| clamp_window_rect_to_monitor(bounds, monitor))
                     else {
                         genie_abort_log("capturing", "bounds-unavailable", window);
-                        window.minimize(dock_hwnd, last_foreground);
+                        capture_fallback(window, close_after, dock_hwnd, last_foreground);
                         return Ok(StepOutcome::CacheOnly {
                             image,
                             expires: now + SNAPSHOT_LIFETIME,
@@ -1469,7 +1689,7 @@ fn step(
                     );
                     if captured_size != current_size {
                         genie_abort_log("capturing", "size-changed", window);
-                        window.minimize(dock_hwnd, last_foreground);
+                        capture_fallback(window, close_after, dock_hwnd, last_foreground);
                         return Ok(StepOutcome::CacheOnly {
                             image,
                             expires: now + SNAPSHOT_LIFETIME,
@@ -1496,14 +1716,14 @@ fn step(
                         Ok(Some(overlay)) => overlay,
                         Ok(None) => {
                             genie_abort_log("capturing", "first-frame-not-presented", window);
-                            window.minimize(dock_hwnd, last_foreground);
+                            capture_fallback(window, close_after, dock_hwnd, last_foreground);
                             return Ok(StepOutcome::CacheOnly {
                                 image,
                                 expires: now + SNAPSHOT_LIFETIME,
                             });
                         }
                         Err(error) => {
-                            window.minimize(dock_hwnd, last_foreground);
+                            capture_fallback(window, close_after, dock_hwnd, last_foreground);
                             return Err(error);
                         }
                     };
@@ -1516,11 +1736,27 @@ fn step(
                     let suppression = TransitionSuppression::disable(window);
                     if !suppression.safe() {
                         genie_abort_log("capturing", "suppression-unsafe", window);
-                        window.minimize(dock_hwnd, last_foreground);
+                        capture_fallback(window, close_after, dock_hwnd, last_foreground);
                         return Ok(StepOutcome::CacheOnly {
                             image,
                             expires: now + SNAPSHOT_LIFETIME,
                         });
+                    }
+                    if close_after {
+                        // Post the close and wait for the window to actually
+                        // destroy itself before animating: a save prompt keeps
+                        // it alive, and shrinking a snapshot over a live
+                        // prompt would hide the very dialog the user must see.
+                        super::tracker::close_window_verified(window.hwnd, window.pid);
+                        let close_start = Instant::now();
+                        return Ok(StepOutcome::Continue(Stage::AwaitingClose {
+                            image,
+                            overlay,
+                            _suppression: suppression,
+                            geometry,
+                            started: close_start,
+                            deadline: close_start + CLOSE_SETTLE_LIMIT,
+                        }));
                     }
                     window.minimize(dock_hwnd, last_foreground);
                     // Cross-process `ShowWindow(SW_MINIMIZE)` can update `IsIconic`
@@ -1540,7 +1776,7 @@ fn step(
                     if now >= deadline {
                         opentaskbar_core::log::info("Genie: capture aborted (deadline)");
                         genie_abort_log("capturing", "capture-deadline", window);
-                        window.minimize(dock_hwnd, last_foreground);
+                        capture_fallback(window, close_after, dock_hwnd, last_foreground);
                         return Ok(StepOutcome::Abort);
                     }
                     Ok(StepOutcome::Continue(Stage::Capturing {
@@ -1550,15 +1786,16 @@ fn step(
                         deadline,
                         dock_hwnd,
                         last_foreground,
+                        close_after,
                     }))
                 }
                 Ok(Err(error)) => {
-                    window.minimize(dock_hwnd, last_foreground);
+                    capture_fallback(window, close_after, dock_hwnd, last_foreground);
                     Err(error)
                 }
                 Ok(Ok(None)) | Err(TryRecvError::Disconnected) => {
                     genie_abort_log("capturing", "capture-produced-no-frame", window);
-                    window.minimize(dock_hwnd, last_foreground);
+                    capture_fallback(window, close_after, dock_hwnd, last_foreground);
                     Ok(StepOutcome::Abort)
                 }
             }
@@ -1600,6 +1837,71 @@ fn step(
                 geometry,
                 start,
                 minimized_confirmed: confirmed,
+            }))
+        }
+        Stage::AwaitingClose {
+            image,
+            overlay,
+            _suppression,
+            geometry,
+            started,
+            deadline,
+        } => {
+            let elapsed = now.duration_since(started);
+            match close_settle_decision(!window.live(), elapsed) {
+                CloseSettle::Destroyed => {
+                    overlay.show();
+                    Ok(StepOutcome::Continue(Stage::Closing {
+                        image,
+                        overlay,
+                        _suppression,
+                        geometry,
+                        start: now,
+                    }))
+                }
+                CloseSettle::Refused => {
+                    genie_abort_log("closing", "close-refused", window);
+                    Ok(StepOutcome::CacheOnly {
+                        image,
+                        expires: now + SNAPSHOT_LIFETIME,
+                    })
+                }
+                CloseSettle::Wait => Ok(StepOutcome::Continue(Stage::AwaitingClose {
+                    image,
+                    overlay,
+                    _suppression,
+                    geometry,
+                    started,
+                    deadline,
+                })),
+            }
+        }
+        Stage::Closing {
+            image,
+            overlay,
+            _suppression,
+            geometry,
+            start,
+        } => {
+            let elapsed = now.duration_since(start);
+            if elapsed >= TRAVEL {
+                return Ok(StepOutcome::CloseComplete);
+            }
+            let progress = ease_in_out(elapsed.as_secs_f32() / TRAVEL.as_secs_f32());
+            overlay.draw(
+                &image.gpu,
+                &image.snapshot,
+                geometry.rect,
+                geometry.point,
+                geometry.edge,
+                progress,
+            )?;
+            Ok(StepOutcome::Continue(Stage::Closing {
+                image,
+                overlay,
+                _suppression,
+                geometry,
+                start,
             }))
         }
         Stage::Restoring {
@@ -1891,6 +2193,30 @@ mod tests {
         assert_eq!(
             minimize_settle_decision(false, false, MINIMIZE_SETTLE),
             MinimizeSettle::Refused
+        );
+    }
+
+    #[test]
+    fn close_settle_waits_for_destruction_then_refuses() {
+        // Still alive inside the grace window: keep waiting (slow shutdown).
+        assert_eq!(
+            close_settle_decision(false, Duration::from_millis(20)),
+            CloseSettle::Wait
+        );
+        // Destroyed at any point: the snapshot may shrink into the icon.
+        assert_eq!(
+            close_settle_decision(true, Duration::from_millis(20)),
+            CloseSettle::Destroyed
+        );
+        assert_eq!(
+            close_settle_decision(true, CLOSE_SETTLE_LIMIT),
+            CloseSettle::Destroyed
+        );
+        // Still alive at the limit: the close was refused (e.g. save
+        // prompt) — the animation must abort, never hide the window.
+        assert_eq!(
+            close_settle_decision(false, CLOSE_SETTLE_LIMIT),
+            CloseSettle::Refused
         );
     }
 

@@ -1359,8 +1359,14 @@ impl DockState {
                 MiddleClickAction::CloseWindow => {
                     let windows: Vec<(usize, u32)> =
                         slot.windows.iter().map(|w| (w.hwnd, w.pid)).collect();
-                    for (hwnd, pid) in windows {
-                        tracker::close_window_verified(hwnd, pid);
+                    // Single-window slots get the genie close (snapshot
+                    // shrinks into the icon once the window is gone);
+                    // anything else keeps the immediate native close.
+                    let genie_handled = matches!(windows.as_slice(), [(hwnd, pid)] if self.close_dock_window(idx, *hwnd, *pid));
+                    if !genie_handled {
+                        for (hwnd, pid) in windows {
+                            tracker::close_window_verified(hwnd, pid);
+                        }
                     }
                 }
                 MiddleClickAction::Nothing => {}
