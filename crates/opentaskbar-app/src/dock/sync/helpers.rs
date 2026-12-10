@@ -280,7 +280,41 @@ impl DockState {
             );
             BUBBLE_GLYPH_SCALE
         } else {
-            self.bin_bg.hide();
+            // No icon bubble: reveal the same luminous glass pill the system
+            // shell buttons (Start / Search / Task View) show on hover/press.
+            // The pill stays at the cell's resting centre while the glyph lifts.
+            let hover_t = ((self.bin_hover_scale - 1.0) / 0.07).clamp(0.0, 1.0);
+            let (surface, bg_s) = if self.pressed_bin {
+                (Some(&self.shell_bg_press), 0.94_f32)
+            } else if self.hovered_bin || hover_t > 0.04 {
+                let bg_s = if self.hovered_bin && hover_t <= 0.04 {
+                    1.0
+                } else {
+                    0.86 + 0.14 * hover_t
+                };
+                (Some(&self.shell_bg_hover), bg_s)
+            } else {
+                (None, 1.0)
+            };
+            if let Some(surface) = surface {
+                let (cell_main_start, cell_main_end) = axis.main_span(cell);
+                let (cell_cross_start, cell_cross_end) = axis.cross_span(cell);
+                let centre = axis.point(
+                    (cell_main_start + cell_main_end) * 0.5,
+                    (cell_cross_start + cell_cross_end) * 0.5,
+                );
+                let shell_px = (profile.cell * dpi).ceil();
+                self.bin_bg.set_content(Some(surface));
+                self.bin_bg.set_rect_and_opacity(
+                    bg_s,
+                    bg_s,
+                    centre.0 * dpi - shell_px * bg_s * 0.5,
+                    centre.1 * dpi - shell_px * bg_s * 0.5,
+                    pose.opacity,
+                );
+            } else {
+                self.bin_bg.hide();
+            }
             1.0
         };
         let surf_px = self.active_bin_surf_px().max(1.0);

@@ -4659,57 +4659,71 @@ fn recycle_bin_surface_px_keeps_dcomp_downscale_in_alias_free_range() {
 }
 
 #[test]
-fn recycle_bin_swells_with_a_continuous_arch() {
-    let mut settings = DockSettings {
-        animations_enabled: true,
-        focus_mode: false,
-        magnification_enabled: true,
-        ..DockSettings::default()
-    };
-    let animations = settings.icon_animations.sanitized();
-    let peak = profile_max_scale(&settings);
-    let bin_center = 500.0;
-    let target_at = |pointer: Option<f32>| {
-        layout::fisheye_target_scale_with_animations(
-            &settings,
-            &animations,
-            pointer,
-            bin_center,
-            peak,
-            0.0,
-        )
-    };
-    let on_bin = target_at(Some(bin_center));
-    let near = target_at(Some(bin_center - 30.0));
-    let far = target_at(Some(bin_center - 400.0));
-    // The bin's arch is centered on the bin itself: a pointer exactly on it
-    // reaches the same peak as an app icon, and the target swells continuously
-    // with proximity instead of popping between 1.0 and the peak.
-    assert!(
-        (on_bin - peak).abs() < 0.001,
-        "pointer on the bin must reach the peak, got {on_bin}"
-    );
-    assert!(
-        on_bin > near && near > far,
-        "the arch must fall off continuously: on_bin={on_bin}, near={near}, far={far}"
-    );
-    assert!(
-        near > 1.0 && near < peak,
-        "near the bin the target must swell partway, got {near}"
-    );
-    assert_eq!(far, 1.0, "far from the bin the target must rest at 1.0");
+fn recycle_bin_uses_shell_button_lift() {
+    // The bin is a trailing shell button: hover lifts it to the same 1.07 as
+    // Start/Search/Task View, rest sits at 1.0 — no fisheye magnification, so
+    // pointer proximity to the bin center is irrelevant.
+    assert_eq!(bin_hover_target(true), 1.07);
+    assert_eq!(bin_hover_target(false), 1.0);
 
-    // With magnification off, app icons keep their size, and so does the bin.
-    settings.magnification_enabled = false;
-    let off = layout::fisheye_target_scale_with_animations(
-        &settings,
-        &animations,
-        Some(bin_center),
-        bin_center,
-        peak,
-        0.0,
+    // The bin's hover spring shares the shell buttons' stock motion
+    // (stiffness * 1.15, damping * 1.1, ceiling 1.10): stepping it from rest
+    // must settle at the 1.07 target without overshooting the ceiling.
+    let (k, c) = layout::fisheye_spring_params(true);
+    let dt = 1.0 / 120.0;
+    let (mut scale, mut vel) = (1.0_f32, 0.0_f32);
+    let mut settled = false;
+    for _ in 0..480 {
+        let (next, next_vel, done) = layout::step_spring_with(
+            scale,
+            bin_hover_target(true),
+            vel,
+            dt,
+            1.10,
+            k * 1.15,
+            c * 1.1,
+        );
+        scale = next;
+        vel = next_vel;
+        assert!(
+            scale <= 1.10,
+            "bin scale must not exceed the shell-spring ceiling, got {scale}"
+        );
+        settled = done;
+        if done {
+            break;
+        }
+    }
+    assert!(settled, "bin hover spring must settle");
+    assert!(
+        (scale - 1.07).abs() < 0.005,
+        "bin must settle at the 1.07 shell-button lift, got {scale}"
     );
-    assert_eq!(off, 1.0);
+
+    // Releasing hover returns the bin to rest.
+    let mut settled = false;
+    for _ in 0..480 {
+        let (next, next_vel, done) = layout::step_spring_with(
+            scale,
+            bin_hover_target(false),
+            vel,
+            dt,
+            1.10,
+            k * 1.15,
+            c * 1.1,
+        );
+        scale = next;
+        vel = next_vel;
+        settled = done;
+        if done {
+            break;
+        }
+    }
+    assert!(settled, "bin release spring must settle");
+    assert!(
+        (scale - 1.0).abs() < 0.005,
+        "bin must return to rest scale 1.0, got {scale}"
+    );
 }
 
 #[test]
