@@ -136,6 +136,26 @@ fn restore_verification_needs_two_consecutive_clean_passes() {
 }
 
 #[test]
+fn restore_verification_refuses_a_dead_or_recycled_lease_without_acting() {
+    // Regression: verification used to take a bare HWND, so a tray destroyed
+    // (and handle recycled to a visible window) mid-restore verified against
+    // the wrong window and the caller deleted the recovery journal. With a
+    // lease, an identity that no longer validates fails before any restore
+    // action runs.
+    let dead = native_tray::TaskbarLease {
+        hwnd: 0xDEAD_BEEF,
+        pid: 999_999,
+    };
+    let acted = std::cell::Cell::new(false);
+    assert!(!verify_restored_with(dead, 3, || acted.set(true)));
+    assert!(
+        !acted.get(),
+        "restore actions must not run for a dead lease"
+    );
+    assert!(!verify_restored(dead, 3));
+}
+
+#[test]
 fn taskbar_created_resets_both_budgets_and_identity_cache() {
     let _serial = serial();
     assert_eq!(reset_budgets(), (0, 0));

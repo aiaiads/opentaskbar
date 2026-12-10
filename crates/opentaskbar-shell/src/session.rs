@@ -247,19 +247,36 @@ pub const fn restore_observation(visible: bool, consecutive: u32) -> (u32, bool)
     (next, next >= RESTORE_REQUIRED_CLEAN_PASSES)
 }
 
-/// Reveals the tray and asks for verification in one bounded pass. This is the
-/// shared engine for [`verify_restored`] and the restore loop in `taskbar`.
-/// `restore_once` re-applies AppBar state/geometry before each observation.
-pub fn verify_restored_with(tray: usize, attempts: u32, mut restore_once: impl FnMut()) -> bool {
-    let tray = tray as HWND;
+/// Reveals the primary tray and asks for verification in one bounded pass.
+/// This is the shared engine for [`verify_restored`] and the restore loop in
+/// `taskbar`. `restore_once` re-applies AppBar state/geometry before each
+/// observation.
+///
+/// The lease's identity (HWND + owning PID + primary-tray class) is
+/// re-validated before and after every round: if Explorer's tray was
+/// destroyed and the HWND recycled mid-restore, visibility of whatever now
+/// lives at that address proves nothing about the real taskbar, so the pass
+/// fails immediately and the caller keeps its journal/watchdog recovery.
+pub fn verify_restored_with(
+    tray: native_tray::TaskbarLease,
+    attempts: u32,
+    mut restore_once: impl FnMut(),
+) -> bool {
+    let tray_hwnd = tray.hwnd as HWND;
     let total = attempts.max(1);
     let mut consecutive = 0u32;
     for attempt in 0..total {
+        if !tray.is_valid_primary() {
+            return false;
+        }
         restore_once();
+        if !tray.is_valid_primary() {
+            return false;
+        }
         // SAFETY: querying/revealing a validated Explorer taskbar window.
         unsafe {
-            if IsWindowVisible(tray) == 0 {
-                ShowWindow(tray, SW_SHOW);
+            if IsWindowVisible(tray_hwnd) == 0 {
+                ShowWindow(tray_hwnd, SW_SHOW);
             }
         }
         let mut secondaries_ok = true;
@@ -274,7 +291,8 @@ pub fn verify_restored_with(tray: usize, attempts: u32, mut restore_once: impl F
             secondaries_ok &= unsafe { IsWindowVisible(secondary.hwnd as HWND) != 0 };
         }
         // SAFETY: checking the windows we just revealed (reference IsNativeTaskbarVisible).
-        let visible = secondaries_ok && unsafe { IsWindowVisible(tray) != 0 };
+        let visible =
+            tray.is_valid_primary() && secondaries_ok && unsafe { IsWindowVisible(tray_hwnd) != 0 };
         let (next, verified) = restore_observation(visible, consecutive);
         consecutive = next;
         if verified {
@@ -291,7 +309,7 @@ pub fn verify_restored_with(tray: usize, attempts: u32, mut restore_once: impl F
 
 /// Verifies that Explorer's taskbar really came back. Two consecutive visible
 /// observations are required before the caller may clear the journal.
-pub fn verify_restored(tray: usize, attempts: u32) -> bool {
+pub fn verify_restored(tray: native_tray::TaskbarLease, attempts: u32) -> bool {
     verify_restored_with(tray, attempts, || {})
 }
 

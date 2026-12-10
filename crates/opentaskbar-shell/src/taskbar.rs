@@ -113,6 +113,9 @@ fn native_taskbar_is_visible() -> bool {
     let Some(tray) = native_tray::try_acquire() else {
         return false;
     };
+    if !tray.is_valid_primary() {
+        return false;
+    }
     // SAFETY: lease-validated Explorer taskbar.
     if unsafe { IsWindowVisible(tray.hwnd as HWND) } == 0 {
         return false;
@@ -443,38 +446,51 @@ pub fn restore_from_journal() {
     // with a different state (reference ForceRestore) - unless this session
     // recorded the state itself, which a visible tray cannot override.
     let prev = restore_target(session_baseline(), active_state());
-    let tray = find_primary_tray();
-    let verified = if tray.is_null() {
-        false
-    } else {
-        // Mirror `watchdog.c` RestoreNativeTaskbars: at most 3 rounds of
-        // ABM_SETSTATE + SW_SHOW + SetWindowPos, requiring two consecutive visible
-        // observations. There is NO sleep after the final round.
-        let mut state_verified = false;
-        let visible_verified =
-            session::verify_restored_with(tray as usize, session::RESTORE_ATTEMPTS, || {
-                state_verified = set_taskbar_state(prev);
-                // SAFETY: restoring Explorer's primary taskbar window with SWP_SHOWWINDOW | SWP_FRAMECHANGED.
-                unsafe {
-                    ShowWindow(tray, SW_SHOW);
-                    SetWindowPos(
-                        tray,
-                        std::ptr::null_mut(),
-                        0,
-                        0,
-                        0,
-                        0,
-                        SWP_NOMOVE
-                            | SWP_NOSIZE
-                            | SWP_NOZORDER
-                            | SWP_NOACTIVATE
-                            | SWP_SHOWWINDOW
-                            | SWP_FRAMECHANGED,
-                    );
-                }
-                set_secondary_trays_visible(true);
-            });
-        visible_verified && state_verified
+    // Keep the whole lease (HWND + PID + class), not just the HWND: between
+    // rounds Explorer may destroy its tray and the OS recycle the handle to
+    // an unrelated visible window, whose visibility must never authorize
+    // deleting the journal or signalling the watchdog clean exit.
+    let verified = match native_tray::try_acquire() {
+        None => false,
+        Some(lease) => {
+            let tray = lease.hwnd as HWND;
+            // Mirror `watchdog.c` RestoreNativeTaskbars: at most 3 rounds of
+            // ABM_SETSTATE + SW_SHOW + SetWindowPos, requiring two consecutive visible
+            // observations. There is NO sleep after the final round.
+            let mut state_verified = false;
+            let visible_verified =
+                session::verify_restored_with(lease, session::RESTORE_ATTEMPTS, || {
+                    if !lease.is_valid_primary() {
+                        state_verified = false;
+                        return;
+                    }
+                    state_verified = set_taskbar_state(prev);
+                    if !lease.is_valid_primary() {
+                        state_verified = false;
+                        return;
+                    }
+                    // SAFETY: restoring Explorer's primary taskbar window with SWP_SHOWWINDOW | SWP_FRAMECHANGED.
+                    unsafe {
+                        ShowWindow(tray, SW_SHOW);
+                        SetWindowPos(
+                            tray,
+                            std::ptr::null_mut(),
+                            0,
+                            0,
+                            0,
+                            0,
+                            SWP_NOMOVE
+                                | SWP_NOSIZE
+                                | SWP_NOZORDER
+                                | SWP_NOACTIVATE
+                                | SWP_SHOWWINDOW
+                                | SWP_FRAMECHANGED,
+                        );
+                    }
+                    set_secondary_trays_visible(true);
+                });
+            visible_verified && state_verified && lease.is_valid_primary()
+        }
     };
     opentaskbar_core::shell_result!("Restore", "Journal", true, verified, ms = 0);
     LAST_RESTORE_VERIFIED.store(verified, Ordering::SeqCst);
