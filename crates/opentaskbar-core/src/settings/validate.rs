@@ -398,13 +398,6 @@ impl DockSettings {
         self.app_groups = groups;
     }
 
-    pub(crate) fn extra_f64(&self, key: &str, default: f64) -> f64 {
-        self.extra
-            .get(key)
-            .and_then(Value::as_f64)
-            .unwrap_or(default)
-    }
-
     pub(crate) fn extra_str(&self, key: &str) -> Option<&str> {
         self.extra.get(key).and_then(Value::as_str)
     }
@@ -495,16 +488,7 @@ impl DockSettings {
             }
         }
 
-        // Surface opacity/border rules. The WIP port has typed fields; reference JSON values that were
-        // not claimed by a typed field remain in `extra` and are checked there as well.
-        let surface_opacity = if self.extra.contains_key("SurfaceOpacity") {
-            self.extra_f64("SurfaceOpacity", 0.9)
-        } else {
-            self.surface_opacity
-        };
-        if !is_finite(surface_opacity) || !(0.1..=1.0).contains(&surface_opacity) {
-            errors.push("SurfaceOpacityOutOfRange");
-        }
+        // Surface opacity/border rules.
         for (code, value) in [
             ("DockOpacityOutOfRange", self.dock_opacity),
             ("MenuOpacityOutOfRange", self.menu_opacity),
@@ -603,12 +587,7 @@ impl DockSettings {
         if HotkeyBinding::equals_binding(launcher.as_ref(), dock.as_ref()) {
             errors.push("HotkeysConflict");
         }
-        for (key, error_code) in [
-            ("IslandToggleHotkey", "IslandToggleHotkeyInvalid"),
-            ("OcrHotkey", "OcrHotkeyInvalid"),
-            ("ScreenshotHotkey", "ScreenshotHotkeyInvalid"),
-            ("ClipboardHotkey", "ClipboardHotkeyInvalid"),
-        ] {
+        for (key, error_code) in [("IslandToggleHotkey", "IslandToggleHotkeyInvalid")] {
             if let Some(value) = self.extra_str(key)
                 && !value.trim().is_empty()
                 && !HotkeyBinding::is_valid_custom_string(Some(value))
@@ -709,9 +688,6 @@ impl DockSettings {
         // Flags, enum-like extras and misc lengths.
         if self.stats_meter_bits() & !stats_meters::ALL != 0 {
             errors.push("StatsMetersInvalid");
-        }
-        if self.ai_usage_providers & !ai_providers::ALL != 0 {
-            errors.push("AiUsageProvidersInvalid");
         }
         if self
             .dock_corner_radius
@@ -819,9 +795,6 @@ impl DockSettings {
         };
         if !is_safe_theme_id(theme_pack) && !theme_pack.trim().is_empty() {
             errors.push("ThemePackInvalid");
-        }
-        if !is_finite(surface_opacity) {
-            errors.push("SurfaceOpacityInvalid");
         }
         let island_visibility = self
             .extra_str("DynamicIslandVisibility")

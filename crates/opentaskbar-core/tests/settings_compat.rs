@@ -445,17 +445,38 @@ fn all_new_reference_properties_deserialize() {
         "WeatherUnit": "Fahrenheit",
         "MirrorMainDock": true
     }"#;
-    let parsed: DockSettings = serde_json::from_str(raw).unwrap();
+    let mut parsed: DockSettings = serde_json::from_str(raw).unwrap();
     assert!(!parsed.previews_enabled);
     assert!(!parsed.notification_badges_enabled);
-    assert!(
-        parsed.show_media && parsed.show_focus && parsed.show_audio && parsed.show_quick_settings
-    );
+    // Retired typed keys have no field anymore: plain serde tolerates them via
+    // `extra`, and the struct migration drops them without touching live fields.
+    for key in [
+        "ShowMedia",
+        "ShowFocus",
+        "ShowAudio",
+        "ShowQuickSettings",
+        "WheelVolumeEnabled",
+        "AiUsageProviders",
+    ] {
+        assert!(
+            parsed.extra.contains_key(key),
+            "{key} must survive plain serde"
+        );
+    }
+    parsed.migrate_legacy();
+    for key in [
+        "ShowMedia",
+        "ShowFocus",
+        "ShowAudio",
+        "ShowQuickSettings",
+        "WheelVolumeEnabled",
+        "AiUsageProviders",
+    ] {
+        assert!(!parsed.extra.contains_key(key), "{key} must be retired");
+    }
     assert_eq!(parsed.focus_minutes, 30);
     assert_eq!(parsed.start_widget_index, 3);
-    assert!(parsed.wheel_volume_enabled);
     assert_eq!(parsed.secondary_apps as i32, 1);
-    assert_eq!(parsed.ai_usage_providers, 251);
     assert!(!parsed.magnification_expands_dock);
     assert_eq!(parsed.dock_width_mode, DockWidthMode::Fill);
     assert_eq!(parsed.dock_height_percent, 10);
@@ -681,7 +702,7 @@ fn old_settings_with_retired_provider_data_are_migrated() {
     assert_eq!(settings.enabled_widgets, ["Clock"]);
     assert_eq!(settings.installed_widgets, [] as [std::string::String; 0]);
     assert!(settings.widget_density_overrides.is_empty());
-    assert_eq!(settings.ai_usage_providers, 1);
+    assert!(!settings.extra.contains_key("AiUsageProviders"));
     assert!(!is_supported_widget_id(&retired_widget));
     assert!(!settings.is_widget_enabled(&retired_widget));
     settings.migrate_legacy();
@@ -690,7 +711,7 @@ fn old_settings_with_retired_provider_data_are_migrated() {
     // A numeric flag with the retired bit set must survive normalization as well.
     let numeric = normalize_legacy_json(r#"{"AiUsageProviders":255}"#);
     let numeric: DockSettings = serde_json::from_str(&numeric).unwrap();
-    assert_eq!(numeric.ai_usage_providers & 4, 0);
+    assert!(!numeric.extra.contains_key("AiUsageProviders"));
     assert!(numeric.validate().is_empty(), "{:?}", numeric.validate());
 }
 
@@ -720,7 +741,7 @@ fn struct_migration_drops_retired_provider_data() {
     settings.migrate_legacy();
     assert_eq!(settings.enabled_widgets, ["Clock"]);
     assert_eq!(settings.installed_widgets, ["Clock"]);
-    assert_eq!(settings.ai_usage_providers & 4, 0);
+    assert!(!settings.extra.contains_key("AiUsageProviders"));
     assert!(settings.validate().is_empty(), "{:?}", settings.validate());
 }
 

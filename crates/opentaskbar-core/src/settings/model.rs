@@ -957,7 +957,6 @@ pub struct DockSettings {
     pub menu_background: SurfaceBackground,
     pub widget_background: SurfaceBackground,
     pub settings_background: SurfaceBackground,
-    pub surface_opacity: f64,
     /// Clear Crystal optical glass blur sigma in DIPs (`0.0..=36.0`, default `9.0`).
     #[serde(default = "default_glass_blur_sigma")]
     pub glass_blur_sigma: f64,
@@ -1106,10 +1105,6 @@ pub struct DockSettings {
     #[serde(deserialize_with = "deserialize_null_default")]
     pub installed_widgets: Vec<String>,
     pub content_alignment: DockContentAlignment,
-    pub show_media: bool,
-    pub show_focus: bool,
-    pub show_audio: bool,
-    pub show_quick_settings: bool,
     pub focus_minutes: i32,
     pub focus_break_minutes: i32,
     pub focus_sessions: i32,
@@ -1121,8 +1116,6 @@ pub struct DockSettings {
     pub start_action: StartButtonAction,
     pub start_placement: StartButtonPlacement,
     pub start_widget_index: i32,
-    pub wheel_volume_enabled: bool,
-    pub show_weather: bool,
     pub target_display: Option<String>,
     pub secondary_apps: SecondaryAppScope,
     pub secondary_widgets: bool,
@@ -1133,11 +1126,6 @@ pub struct DockSettings {
     pub widget_density_overrides: BTreeMap<String, WidgetDensityMode>,
     #[serde(deserialize_with = "deserialize_null_default")]
     pub dock_item_order: Vec<String>,
-    #[serde(
-        deserialize_with = "deserialize_ai_providers",
-        serialize_with = "serialize_ai_providers"
-    )]
-    pub ai_usage_providers: u32,
     pub ai_usage_ring: AiUsageRing,
     #[serde(default = "default_true")]
     pub show_start_button: bool,
@@ -1306,7 +1294,6 @@ impl Default for DockSettings {
             menu_background: SurfaceBackground::Glass,
             widget_background: SurfaceBackground::Glass,
             settings_background: SurfaceBackground::Glass,
-            surface_opacity: 0.9,
             glass_blur_sigma: default_glass_blur_sigma(),
             glass_saturation: default_glass_saturation(),
             glass_edge_glow: default_glass_edge_glow(),
@@ -1364,10 +1351,6 @@ impl Default for DockSettings {
             settings_opacity: 0.9,
             installed_widgets: Vec::new(),
             content_alignment: DockContentAlignment::Center,
-            show_media: false,
-            show_focus: false,
-            show_audio: false,
-            show_quick_settings: false,
             focus_minutes: 25,
             focus_break_minutes: 5,
             focus_sessions: 4,
@@ -1376,8 +1359,6 @@ impl Default for DockSettings {
             start_action: StartButtonAction::WindowsStart,
             start_placement: StartButtonPlacement::Start,
             start_widget_index: 0,
-            wheel_volume_enabled: false,
-            show_weather: false,
             target_display: None,
             secondary_apps: SecondaryAppScope::AllMonitors,
             secondary_widgets: true,
@@ -1385,7 +1366,6 @@ impl Default for DockSettings {
             theme_application_icons: true,
             widget_density_overrides: BTreeMap::new(),
             dock_item_order: Vec::new(),
-            ai_usage_providers: 0,
             ai_usage_ring: AiUsageRing::Highest,
             show_start_button: true,
             show_search_button: true,

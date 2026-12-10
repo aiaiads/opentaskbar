@@ -770,14 +770,6 @@ impl DockSettings {
 
     // ---- N2 File Shelf ----
 
-    pub fn shelf_enabled(&self) -> bool {
-        self.extra_bool("ShelfEnabled", true)
-    }
-
-    pub fn set_shelf_enabled(&mut self, enabled: bool) {
-        self.set_extra_bool("ShelfEnabled", enabled);
-    }
-
     pub fn shelf_max_items(&self) -> usize {
         self.extra_usize_clamped("ShelfMaxItems", 16, 4, 32)
     }
@@ -1116,14 +1108,6 @@ impl DockSettings {
         self.set_extra_usize_clamped("ClipboardMaxItems", max_items, 5, 50);
     }
 
-    pub fn clipboard_ignore_sensitive(&self) -> bool {
-        self.extra_bool("ClipboardIgnoreSensitive", true)
-    }
-
-    pub fn set_clipboard_ignore_sensitive(&mut self, enabled: bool) {
-        self.set_extra_bool("ClipboardIgnoreSensitive", enabled);
-    }
-
     pub fn clipboard_retention_days(&self) -> u32 {
         self.extra_u32_clamped("ClipboardRetentionDays", 7, 1, 30)
     }
@@ -1148,24 +1132,6 @@ impl DockSettings {
                 .take(64)
                 .collect(),
         );
-    }
-
-    // ---- N5 Smart OCR & Screenshot ----
-
-    pub fn smart_ocr_enabled(&self) -> bool {
-        self.extra_bool("SmartOcrEnabled", true)
-    }
-
-    pub fn set_smart_ocr_enabled(&mut self, enabled: bool) {
-        self.set_extra_bool("SmartOcrEnabled", enabled);
-    }
-
-    pub fn quick_screenshot_enabled(&self) -> bool {
-        self.extra_bool("QuickScreenshotEnabled", true)
-    }
-
-    pub fn set_quick_screenshot_enabled(&mut self, enabled: bool) {
-        self.set_extra_bool("QuickScreenshotEnabled", enabled);
     }
 
     // ---- N6 Media Waveform & Lyrics ----
@@ -1330,50 +1296,6 @@ impl DockSettings {
         self.extra.remove("MediaPauseAnimationWhenIdle");
     }
 
-    // ---- N7 AI Coding Agent Monitor ----
-
-    pub fn agent_monitor_enabled(&self) -> bool {
-        self.extra_bool("AgentMonitorEnabled", false)
-    }
-
-    pub fn set_agent_monitor_enabled(&mut self, enabled: bool) {
-        self.set_extra_bool("AgentMonitorEnabled", enabled);
-    }
-
-    pub fn agent_approval_banners(&self) -> bool {
-        self.extra_bool("AgentApprovalBanners", true)
-    }
-
-    pub fn set_agent_approval_banners(&mut self, enabled: bool) {
-        self.set_extra_bool("AgentApprovalBanners", enabled);
-    }
-
-    // ---- N8 To-Do & iCal Calendar ----
-
-    pub fn todo_reminders_enabled(&self) -> bool {
-        self.extra_bool("TodoRemindersEnabled", true)
-    }
-
-    pub fn set_todo_reminders_enabled(&mut self, enabled: bool) {
-        self.set_extra_bool("TodoRemindersEnabled", enabled);
-    }
-
-    pub fn ical_feed_url(&self) -> String {
-        self.extra_string("TodoIcalUrl")
-    }
-
-    pub fn set_ical_feed_url(&mut self, url: String) {
-        self.set_extra_string("TodoIcalUrl", url);
-    }
-
-    pub fn ical_poll_minutes(&self) -> u32 {
-        self.extra_u32_clamped("TodoIcalPollMinutes", 15, 5, 120)
-    }
-
-    pub fn set_ical_poll_minutes(&mut self, minutes: u32) {
-        self.set_extra_u32_clamped("TodoIcalPollMinutes", minutes, 5, 120);
-    }
-
     // ---- N9 Privacy Dots, Quick Power & Multi-Hotkey Conflict Detection ----
 
     pub fn privacy_indicators_enabled(&self) -> bool {
@@ -1414,30 +1336,6 @@ impl DockSettings {
         self.set_extra_string("IslandToggleHotkey", hotkey);
     }
 
-    pub fn ocr_hotkey(&self) -> String {
-        self.extra_string("OcrHotkey")
-    }
-
-    pub fn set_ocr_hotkey(&mut self, hotkey: String) {
-        self.set_extra_string("OcrHotkey", hotkey);
-    }
-
-    pub fn screenshot_hotkey(&self) -> String {
-        self.extra_string("ScreenshotHotkey")
-    }
-
-    pub fn set_screenshot_hotkey(&mut self, hotkey: String) {
-        self.set_extra_string("ScreenshotHotkey", hotkey);
-    }
-
-    pub fn clipboard_hotkey(&self) -> String {
-        self.extra_string("ClipboardHotkey")
-    }
-
-    pub fn set_clipboard_hotkey(&mut self, hotkey: String) {
-        self.set_extra_string("ClipboardHotkey", hotkey);
-    }
-
     pub fn extra_hotkey_binding(&self, key: &str) -> Option<crate::hotkey::HotkeyBinding> {
         let raw = self.extra.get(key).and_then(Value::as_str)?.trim();
         if is_disabled_hotkey(raw) {
@@ -1447,21 +1345,12 @@ impl DockSettings {
     }
 
     pub fn detect_hotkey_conflicts(&self) -> Vec<(String, String)> {
-        let slots: [(&str, Option<HotkeyBinding>); 6] = [
+        let slots: [(&str, Option<HotkeyBinding>); 3] = [
             ("LauncherHotkey", self.launcher_binding()),
             ("DockHotkey", self.dock_binding()),
             (
                 "IslandToggleHotkey",
                 self.extra_hotkey_binding("IslandToggleHotkey"),
-            ),
-            ("OcrHotkey", self.extra_hotkey_binding("OcrHotkey")),
-            (
-                "ScreenshotHotkey",
-                self.extra_hotkey_binding("ScreenshotHotkey"),
-            ),
-            (
-                "ClipboardHotkey",
-                self.extra_hotkey_binding("ClipboardHotkey"),
             ),
         ];
         let mut conflicts = Vec::new();

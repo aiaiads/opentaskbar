@@ -362,7 +362,7 @@ fn legacy_json_migrations_are_applied() {
     );
     assert!(s.enabled_widgets.iter().any(|id| id == "AiUsageClaude"));
     assert!(s.installed_widgets.iter().any(|id| id == "AiUsageCursor"));
-    assert_eq!(s.ai_usage_providers, 0);
+    assert!(!s.extra.contains_key("AiUsageProviders"));
     assert_eq!(
         s.widget_density_overrides.get("AiUsageClaude"),
         Some(&WidgetDensityMode::Compact)
@@ -380,10 +380,13 @@ fn legacy_struct_migration_is_idempotent() {
     let mut s = DockSettings {
         enabled_widgets: vec!["AiUsage".to_owned(), "Tray".to_owned()],
         installed_widgets: vec!["AiUsage".to_owned()],
-        ai_usage_providers: ai_providers::CODEX,
         ..DockSettings::default()
     };
+    // An already-deserialized legacy value reaches the struct migration via `extra`.
+    s.extra
+        .insert("AiUsageProviders".to_owned(), json!(ai_providers::CODEX));
     s.migrate_legacy();
+    assert!(!s.extra.contains_key("AiUsageProviders"));
     assert!(s.enabled_widgets.iter().any(|id| id == "AiUsageCodex"));
     assert!(!s.enabled_widgets.iter().any(|id| id == "Tray"));
     let once = s.clone();
@@ -453,12 +456,22 @@ fn legacy_numeric_and_retired_stats_flags_are_sanitized() {
 
 #[test]
 fn oversized_flag_numbers_do_not_truncate_into_valid_bits() {
-    let raw = normalize_legacy_json(r#"{"AiUsageProviders":4294967297}"#);
-    let settings: DockSettings = serde_json::from_str(&raw).unwrap();
-    assert!(
-        settings.validate().contains(&"AiUsageProvidersInvalid"),
-        "a u64 overflow must not truncate to the Claude bit"
+    // The retired key is dropped during normalization; an overflowing value must not
+    // truncate into a valid provider bit for the AiUsage migration either.
+    let raw = normalize_legacy_json(
+        r#"{"Widgets":["AiUsage"],"InstalledWidgets":["AiUsage"],"AiUsageProviders":4294967297}"#,
     );
+    let settings: DockSettings = serde_json::from_str(&raw).unwrap();
+    assert!(!settings.extra.contains_key("AiUsageProviders"));
+    assert!(
+        !settings
+            .enabled_widgets
+            .iter()
+            .any(|id| id == "AiUsageClaude"),
+        "a u64 overflow must not truncate to the Claude bit: {:?}",
+        settings.enabled_widgets
+    );
+    assert!(settings.validate().is_empty(), "{:?}", settings.validate());
 }
 
 #[test]
@@ -517,7 +530,12 @@ fn reference_settings_fields_round_trip() {
     assert_eq!(settings.stats_meters, 3);
     assert_eq!(settings.menu_background, SurfaceBackground::Solid);
     assert_eq!(settings.widget_background, SurfaceBackground::None);
-    assert!((settings.surface_opacity - 0.75).abs() < f64::EPSILON);
+    // The retired global SurfaceOpacity migrated onto all four surfaces.
+    assert!((settings.dock_opacity - 0.75).abs() < f64::EPSILON);
+    assert!((settings.menu_opacity - 0.75).abs() < f64::EPSILON);
+    assert!((settings.widget_opacity - 0.75).abs() < f64::EPSILON);
+    assert!((settings.settings_opacity - 0.75).abs() < f64::EPSILON);
+    assert!(!settings.extra.contains_key("SurfaceOpacity"));
     assert_eq!(settings.launcher_hotkey, HotkeyChoice::CtrlSpace);
     assert!(!settings.check_updates);
 
@@ -532,12 +550,15 @@ fn reference_settings_fields_round_trip() {
         "\"ClockDateLayout\"",
         "\"StatsMeters\"",
         "\"MenuBackground\"",
-        "\"SurfaceOpacity\"",
         "\"LauncherHotkey\"",
         "\"CheckUpdates\"",
     ] {
         assert!(raw.contains(key), "missing {key} in {raw}");
     }
+    assert!(
+        !raw.contains("\"SurfaceOpacity\""),
+        "retired SurfaceOpacity must not be written back: {raw}"
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -1221,28 +1242,31 @@ fn theme_pack_id_accepts_unicode_and_rejects_traversal() {
 }
 
 #[test]
-fn surface_opacity_validation_matches_load_clamp_range() {
+fn legacy_surface_opacity_is_migrated_once_and_dropped() {
     let dir = temp_dir("cfg-surface-opacity-range");
     let path = dir.join("settings.json");
-    fs::write(&path, r#"{"SurfaceOpacity": 0.45}"#).unwrap();
 
+    // Inside the legacy migration range without DockBackground: feeds all four surfaces.
+    fs::write(&path, r#"{"SurfaceOpacity": 0.75}"#).unwrap();
     let loaded = load_from(&path);
-    assert!((loaded.surface_opacity - 0.45).abs() < f64::EPSILON);
+    assert!((loaded.dock_opacity - 0.75).abs() < f64::EPSILON);
+    assert!((loaded.menu_opacity - 0.75).abs() < f64::EPSILON);
+    assert!((loaded.widget_opacity - 0.75).abs() < f64::EPSILON);
+    assert!((loaded.settings_opacity - 0.75).abs() < f64::EPSILON);
+    assert!(!loaded.extra.contains_key("SurfaceOpacity"));
     assert!(loaded.validate().is_empty(), "{:?}", loaded.validate());
     save_to(&path, &loaded).unwrap();
+    let raw = fs::read_to_string(&path).unwrap();
+    assert!(!raw.contains("\"SurfaceOpacity\""), "{raw}");
 
-    for invalid in [0.05, -0.1, 1.05, f64::NAN, f64::INFINITY] {
-        let s = DockSettings {
-            surface_opacity: invalid,
-            ..DockSettings::default()
-        };
-        assert!(
-            s.validate().contains(&"SurfaceOpacityOutOfRange"),
-            "expected SurfaceOpacityOutOfRange for {invalid}"
-        );
-    }
+    // Outside the migration range the value is simply dropped; the file still loads.
+    fs::write(&path, r#"{"SurfaceOpacity": 0.45}"#).unwrap();
+    let loaded = load_from(&path);
+    assert!((loaded.dock_opacity - 0.9).abs() < f64::EPSILON);
+    assert!(!loaded.extra.contains_key("SurfaceOpacity"));
+    assert!(loaded.validate().is_empty(), "{:?}", loaded.validate());
 
-    // Stale invalid extra["SurfaceOpacity"] is stripped during canonicalization so saves succeed.
+    // A stale invalid extra["SurfaceOpacity"] is stripped during canonicalization so saves succeed.
     let mut stale = DockSettings::default();
     stale
         .extra
@@ -1250,6 +1274,60 @@ fn surface_opacity_validation_matches_load_clamp_range() {
     save_to(&path, &stale).unwrap();
     let reloaded = try_load_from(&path).unwrap();
     assert_eq!(reloaded.validate(), [] as [&str; 0]);
+    assert!(!reloaded.extra.contains_key("SurfaceOpacity"));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn legacy_file_with_retired_typed_and_extra_keys_still_loads() {
+    let dir = temp_dir("cfg-retired-keys");
+    let path = dir.join("settings.json");
+    fs::write(
+        &path,
+        r#"{
+            "Position": "Left",
+            "ShowMedia": true,
+            "ShowFocus": true,
+            "ShowAudio": true,
+            "ShowQuickSettings": true,
+            "ShowWeather": true,
+            "WheelVolumeEnabled": true,
+            "AiUsageProviders": 3,
+            "ShelfEnabled": false,
+            "ClipboardIgnoreSensitive": false,
+            "SmartOcrEnabled": false,
+            "QuickScreenshotEnabled": false,
+            "AgentMonitorEnabled": true,
+            "AgentApprovalBanners": false,
+            "TodoRemindersEnabled": false,
+            "TodoIcalUrl": "https://example.com/cal.ics",
+            "TodoIcalPollMinutes": 30,
+            "OcrHotkey": "not a hotkey",
+            "ScreenshotHotkey": "Ctrl+Shift+S",
+            "ClipboardHotkey": "Ctrl+Shift+V",
+            "enable_live_tray_host": true
+        }"#,
+    )
+    .unwrap();
+
+    let loaded = load_from(&path);
+    assert_eq!(loaded.position, DockPosition::Left);
+    assert!(loaded.validate().is_empty(), "{:?}", loaded.validate());
+    for key in RETIRED_SETTINGS_KEYS {
+        assert!(
+            !loaded.extra.contains_key(key),
+            "retired key {key} survived load"
+        );
+    }
+
+    save_to(&path, &loaded).unwrap();
+    let raw = fs::read_to_string(&path).unwrap();
+    for key in RETIRED_SETTINGS_KEYS {
+        assert!(
+            !raw.contains(&format!("\"{key}\"")),
+            "retired key {key} written back: {raw}"
+        );
+    }
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -1737,7 +1815,6 @@ fn extra_backed_feature_settings_defaults_clamping_and_round_trip() {
         [] as [std::string::String; 0]
     );
 
-    assert!(s.shelf_enabled());
     assert_eq!(s.shelf_max_items(), 16);
     assert!(s.shelf_confirm_clear());
 
@@ -1760,7 +1837,6 @@ fn extra_backed_feature_settings_defaults_clamping_and_round_trip() {
 
     assert!(!s.clipboard_history_enabled());
     assert_eq!(s.clipboard_max_items(), 50);
-    assert!(s.clipboard_ignore_sensitive());
     assert_eq!(s.clipboard_retention_days(), 7);
     assert_eq!(s.clipboard_excluded_apps(), [] as [String; 0]);
 
@@ -1776,26 +1852,13 @@ fn extra_backed_feature_settings_defaults_clamping_and_round_trip() {
     ]);
     assert_eq!(s.clipboard_excluded_apps(), ["chrome.exe", "editor.exe"]);
 
-    assert!(s.smart_ocr_enabled());
-    assert!(s.quick_screenshot_enabled());
-
     assert!(s.media_waveform_enabled());
     assert!(!s.media_lyrics_enabled());
     assert!(s.media_lyrics_pill_enabled());
 
-    assert!(!s.agent_monitor_enabled());
-    assert!(s.agent_approval_banners());
-
-    assert!(s.todo_reminders_enabled());
-    assert_eq!(s.ical_feed_url(), "");
-    assert_eq!(s.ical_poll_minutes(), 15);
-
     assert!(s.privacy_indicators_enabled());
     assert!(s.quick_power_actions_enabled());
     assert_eq!(s.island_toggle_hotkey(), "");
-    assert_eq!(s.ocr_hotkey(), "");
-    assert_eq!(s.screenshot_hotkey(), "");
-    assert_eq!(s.clipboard_hotkey(), "");
 
     assert!(s.wireless_multi_brand_enabled());
     assert_eq!(
@@ -1839,11 +1902,6 @@ fn extra_backed_feature_settings_defaults_clamping_and_round_trip() {
     s.set_clipboard_max_items(99);
     assert_eq!(s.clipboard_max_items(), 50);
 
-    s.set_ical_poll_minutes(1);
-    assert_eq!(s.ical_poll_minutes(), 5);
-    s.set_ical_poll_minutes(999);
-    assert_eq!(s.ical_poll_minutes(), 120);
-
     // Verify `any_hud_enabled()` toggles off only when all 7 HUD flags are disabled.
     s.set_hud_volume_enabled(false);
     s.set_hud_brightness_enabled(false);
@@ -1876,34 +1934,19 @@ fn extra_backed_feature_settings_defaults_clamping_and_round_trip() {
         String::new(),
     ]);
 
-    s.set_shelf_enabled(false);
     s.set_shelf_max_items(24);
     s.set_shelf_confirm_clear(false);
 
     s.set_clipboard_history_enabled(true);
     s.set_clipboard_max_items(30);
-    s.set_clipboard_ignore_sensitive(false);
-
-    s.set_smart_ocr_enabled(false);
-    s.set_quick_screenshot_enabled(false);
 
     s.set_media_waveform_enabled(false);
     s.set_media_lyrics_enabled(true);
     s.set_media_lyrics_pill_enabled(false);
 
-    s.set_agent_monitor_enabled(true);
-    s.set_agent_approval_banners(false);
-
-    s.set_todo_reminders_enabled(false);
-    s.set_ical_feed_url("  https://example.com/cal.ics  ".to_owned());
-    s.set_ical_poll_minutes(45);
-
     s.set_privacy_indicators_enabled(false);
     s.set_quick_power_actions_enabled(false);
     s.set_island_toggle_hotkey("Ctrl+Alt+I".to_owned());
-    s.set_ocr_hotkey("Ctrl+Shift+O".to_owned());
-    s.set_screenshot_hotkey("Ctrl+Shift+S".to_owned());
-    s.set_clipboard_hotkey("Ctrl+Shift+V".to_owned());
 
     s.set_wireless_multi_brand_enabled(false);
     s.set_wireless_disabled_vendors(vec![
@@ -1948,34 +1991,19 @@ fn extra_backed_feature_settings_defaults_clamping_and_round_trip() {
         vec!["Discord", "Slack"]
     );
 
-    assert!(!reloaded.shelf_enabled());
     assert_eq!(reloaded.shelf_max_items(), 24);
     assert!(!reloaded.shelf_confirm_clear());
 
     assert!(reloaded.clipboard_history_enabled());
     assert_eq!(reloaded.clipboard_max_items(), 30);
-    assert!(!reloaded.clipboard_ignore_sensitive());
-
-    assert!(!reloaded.smart_ocr_enabled());
-    assert!(!reloaded.quick_screenshot_enabled());
 
     assert!(!reloaded.media_waveform_enabled());
     assert!(reloaded.media_lyrics_enabled());
     assert!(!reloaded.media_lyrics_pill_enabled());
 
-    assert!(reloaded.agent_monitor_enabled());
-    assert!(!reloaded.agent_approval_banners());
-
-    assert!(!reloaded.todo_reminders_enabled());
-    assert_eq!(reloaded.ical_feed_url(), "https://example.com/cal.ics");
-    assert_eq!(reloaded.ical_poll_minutes(), 45);
-
     assert!(!reloaded.privacy_indicators_enabled());
     assert!(!reloaded.quick_power_actions_enabled());
     assert_eq!(reloaded.island_toggle_hotkey(), "Ctrl+Alt+I");
-    assert_eq!(reloaded.ocr_hotkey(), "Ctrl+Shift+O");
-    assert_eq!(reloaded.screenshot_hotkey(), "Ctrl+Shift+S");
-    assert_eq!(reloaded.clipboard_hotkey(), "Ctrl+Shift+V");
 
     assert!(!reloaded.wireless_multi_brand_enabled());
     assert_eq!(
@@ -2096,7 +2124,7 @@ fn github_activity_settings_validate_repository_and_track_credentials() {
 }
 
 #[test]
-fn detect_hotkey_conflicts_catches_collisions_across_all_six_slots() {
+fn detect_hotkey_conflicts_catches_collisions_across_all_three_slots() {
     let mut settings = DockSettings::default();
     assert_eq!(
         settings.detect_hotkey_conflicts(),
@@ -2105,31 +2133,27 @@ fn detect_hotkey_conflicts_catches_collisions_across_all_six_slots() {
 
     // Collide IslandToggleHotkey with LauncherHotkey (Alt+Space).
     settings.set_island_toggle_hotkey("alt + space".to_owned());
-    // Collide OcrHotkey with DockHotkey (Ctrl+Alt+D).
-    settings.set_ocr_hotkey("Ctrl+Alt+D".to_owned());
-    // Collide ScreenshotHotkey with ClipboardHotkey (Ctrl+Shift+C).
-    settings.set_screenshot_hotkey("Ctrl+Shift+C".to_owned());
-    settings.set_clipboard_hotkey("shift+ctrl+c".to_owned());
-
     let conflicts = settings.detect_hotkey_conflicts();
     assert_eq!(
         conflicts,
-        vec![
-            ("LauncherHotkey".to_owned(), "IslandToggleHotkey".to_owned()),
-            ("DockHotkey".to_owned(), "OcrHotkey".to_owned()),
-            ("ScreenshotHotkey".to_owned(), "ClipboardHotkey".to_owned()),
-        ]
+        vec![("LauncherHotkey".to_owned(), "IslandToggleHotkey".to_owned())]
     );
     assert!(
-        settings.extra_hotkey_binding("OcrHotkey").is_some(),
+        settings
+            .extra_hotkey_binding("IslandToggleHotkey")
+            .is_some(),
         "valid extra hotkey must resolve"
+    );
+
+    // Colliding with DockHotkey (Ctrl+Alt+D) reports that pair instead.
+    settings.set_island_toggle_hotkey("Ctrl+Alt+D".to_owned());
+    assert_eq!(
+        settings.detect_hotkey_conflicts(),
+        vec![("DockHotkey".to_owned(), "IslandToggleHotkey".to_owned())]
     );
 
     // Disabled / empty extra hotkeys never conflict or fail validation.
     settings.set_island_toggle_hotkey("Disabled".to_owned());
-    settings.set_ocr_hotkey(String::new());
-    settings.set_screenshot_hotkey("Esc".to_owned());
-    settings.set_clipboard_hotkey("Backspace".to_owned());
     assert_eq!(
         settings.detect_hotkey_conflicts(),
         [] as [(std::string::String, std::string::String); 0]
@@ -2141,12 +2165,16 @@ fn detect_hotkey_conflicts_catches_collisions_across_all_six_slots() {
     );
     assert!(settings.validate().is_empty(), "{:?}", settings.validate());
 
+    settings.set_island_toggle_hotkey("Esc".to_owned());
+    assert!(settings.detect_hotkey_conflicts().is_empty());
+    settings.set_island_toggle_hotkey("Backspace".to_owned());
+    assert!(settings.detect_hotkey_conflicts().is_empty());
+    assert!(settings.validate().is_empty(), "{:?}", settings.validate());
+
     // Invalid non-empty extra hotkeys are rejected by validate().
-    settings.set_ocr_hotkey("Win+O".to_owned());
-    settings.set_clipboard_hotkey("not a hotkey".to_owned());
+    settings.set_island_toggle_hotkey("not a hotkey".to_owned());
     let errors = settings.validate();
-    assert!(errors.contains(&"OcrHotkeyInvalid"), "{errors:?}");
-    assert!(errors.contains(&"ClipboardHotkeyInvalid"), "{errors:?}");
+    assert!(errors.contains(&"IslandToggleHotkeyInvalid"), "{errors:?}");
 }
 
 #[test]

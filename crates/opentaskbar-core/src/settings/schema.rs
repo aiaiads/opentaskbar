@@ -56,9 +56,8 @@ pub fn dock_order_mentions_widget(value: Option<&Value>, needle: &str) -> bool {
 
 pub fn ai_bits(root: &Map<String, Value>) -> u32 {
     match root.get("AiUsageProviders") {
-        Some(Value::Number(number)) => {
-            u32::try_from(number.as_u64().unwrap_or(0)).unwrap_or(u32::MAX)
-        }
+        // Overflow must not truncate into valid bits; treat it as no providers.
+        Some(Value::Number(number)) => u32::try_from(number.as_u64().unwrap_or(0)).unwrap_or(0),
         // The reference persists [Flags] values as "Claude, Codex"; matching the whole string
         // against one widget id silently dropped every provider but one (or none).
         Some(Value::String(text)) => {
@@ -185,20 +184,6 @@ pub fn migrate_widget_lists(map: &mut Map<String, Value>) {
 }
 
 pub fn migrate_ai_usage(map: &mut Map<String, Value>) {
-    let mentioned = [
-        "Widgets",
-        "EnabledWidgets",
-        "InstalledWidgets",
-        "WidgetOrder",
-        "DockItemOrder",
-    ]
-    .iter()
-    .any(|key| array_mentions(map.get(*key), "AiUsage"))
-        || map
-            .get("WidgetDensityOverrides")
-            .and_then(Value::as_object)
-            .is_some_and(|o| o.contains_key("AiUsage"));
-
     let bits = ai_bits(map);
     let enabled: Vec<String> = ai_providers::WIDGETS
         .iter()
@@ -225,9 +210,9 @@ pub fn migrate_ai_usage(map: &mut Map<String, Value>) {
             expand_ai_usage_json_arrays(profile, &enabled, &all);
         }
     }
-    if mentioned {
-        map.insert("AiUsageProviders".to_owned(), Value::from(0));
-    }
+    // The provider bits were only migration input; the per-provider widget IDs now
+    // carry the state, so the retired key does not survive normalization.
+    map.remove("AiUsageProviders");
 }
 
 pub fn migrate_stats_meters(map: &mut Map<String, Value>) {
@@ -283,6 +268,36 @@ pub fn migrate_pinned_tray_icons(map: &mut Map<String, Value>) {
     *items = result;
 }
 
+/// Settings keys retired with their features: formerly typed fields that no runtime
+/// code reads (`ShowMedia`, `SurfaceOpacity`, ...) and `extra` keys whose consumers
+/// were removed. They are dropped during legacy-JSON normalization and widget-key
+/// canonicalization, so old files keep loading (unknown keys are tolerated by serde)
+/// without carrying the dead keys forward on the next save. `AiUsageProviders` is in
+/// the list too, but only after the AiUsage migration has read its bits.
+pub const RETIRED_SETTINGS_KEYS: [&str; 21] = [
+    "ShowMedia",
+    "ShowFocus",
+    "ShowAudio",
+    "ShowQuickSettings",
+    "ShowWeather",
+    "WheelVolumeEnabled",
+    "AiUsageProviders",
+    "SurfaceOpacity",
+    "AgentMonitorEnabled",
+    "AgentApprovalBanners",
+    "SmartOcrEnabled",
+    "QuickScreenshotEnabled",
+    "TodoRemindersEnabled",
+    "TodoIcalUrl",
+    "TodoIcalPollMinutes",
+    "ShelfEnabled",
+    "ClipboardIgnoreSensitive",
+    "OcrHotkey",
+    "ScreenshotHotkey",
+    "ClipboardHotkey",
+    "enable_live_tray_host",
+];
+
 /// Applies `DockSettingsStore` legacy rewrites to raw JSON before deserialization.
 /// Unknown future keys are left untouched.
 pub fn normalize_legacy_json(raw: &str) -> String {
@@ -305,8 +320,9 @@ pub fn normalize_legacy_json(raw: &str) -> String {
     }
 
     migrate_widget_lists(&mut root);
-    migrate_ai_usage(&mut root);
+    // Sanitize first so the AiUsage migration reads only live provider bits/names.
     sanitize_ai_provider_flags(&mut root);
+    migrate_ai_usage(&mut root);
     migrate_stats_meters(&mut root);
 
     // Retired SurfaceOpacity fed all four surfaces exactly once.
@@ -336,6 +352,11 @@ pub fn normalize_legacy_json(raw: &str) -> String {
         root.remove("DockIconPaddingX");
     }
     root.remove("DockIconPaddingY");
+
+    // Drop retired fields/keys (after the migrations above have read what they need).
+    for key in RETIRED_SETTINGS_KEYS {
+        root.remove(key);
+    }
 
     migrate_pinned_tray_icons(&mut root);
 
@@ -485,13 +506,9 @@ impl DockSettings {
             normalize_widget_ids(&mut profile.widget_order);
             normalize_widget_tokens(&mut profile.dock_item_order);
         }
-        // Strip stale invalid `extra["SurfaceOpacity"]` entries so they cannot poison saves.
-        if let Some(value) = self.extra.get("SurfaceOpacity")
-            && !value
-                .as_f64()
-                .is_some_and(|n| n.is_finite() && (0.1..=1.0).contains(&n))
-        {
-            self.extra.remove("SurfaceOpacity");
+        // Drop retired fields/keys so they cannot round-trip through `extra`.
+        for key in RETIRED_SETTINGS_KEYS {
+            self.extra.remove(key);
         }
     }
 
@@ -540,8 +557,6 @@ impl DockSettings {
                 &mut profile.dock_item_order,
             );
         }
-        // A retired provider flag must not survive into `validate()`.
-        self.ai_usage_providers &= !ai_providers::RETIRED_BIT;
         if legacy[0].0 {
             self.show_search_button = legacy[0].1;
         }
@@ -564,7 +579,9 @@ impl DockSettings {
             })
             || self.widget_density_overrides.contains_key("AiUsage");
         if has_ai_usage {
-            let bits = self.ai_usage_providers;
+            // The retired typed field is gone; an already-deserialized legacy value
+            // survives only as an `extra` entry, which canonicalization drops below.
+            let bits = ai_bits(&self.extra);
             let enabled: Vec<String> = ai_providers::WIDGETS
                 .iter()
                 .filter(|(bit, _)| bits & *bit != 0)
@@ -597,7 +614,6 @@ impl DockSettings {
                     &all_ids,
                 );
             }
-            self.ai_usage_providers = 0;
         }
 
         // reference treats an absent InstalledWidgets list as "exactly the enabled widgets" and merges
@@ -719,7 +735,6 @@ pub fn try_load_from(path: &Path) -> io::Result<DockSettings> {
         .dock_icon_scale
         .clamp(dock_metrics::MIN_ICON_SCALE, dock_metrics::MAX_ICON_SCALE);
     settings.dynamic_island_opacity = settings.dynamic_island_opacity.clamp(0.1, 1.0);
-    settings.surface_opacity = settings.surface_opacity.clamp(0.1, 1.0);
     settings.glass_blur_sigma = settings.glass_blur_sigma.clamp(0.0, 36.0);
     settings.glass_saturation = settings.glass_saturation.clamp(0.8, 2.0);
     settings.glass_edge_glow = settings.glass_edge_glow.clamp(0.0, 1.0);
