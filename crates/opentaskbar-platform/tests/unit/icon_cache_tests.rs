@@ -654,7 +654,7 @@ fn test_icon(bytes: usize) -> RawIcon {
 }
 
 fn test_key(name: &str) -> MemoryCacheKey {
-    memory_cache_key(name, 4, 0)
+    memory_cache_key(name, 4)
 }
 
 #[test]

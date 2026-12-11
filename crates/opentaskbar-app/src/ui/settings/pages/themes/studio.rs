@@ -64,7 +64,6 @@ impl SettingsView {
             name: Some(display_name.clone()),
             author: None,
             description: None,
-            preserve_original_icons: true,
         };
         match theme_packs::save_custom_theme(&Self::themes_root(), target_id, &manifest, &widgets) {
             Ok(saved) => {

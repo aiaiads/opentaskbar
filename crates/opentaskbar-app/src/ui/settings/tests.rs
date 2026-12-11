@@ -735,7 +735,6 @@ fn profile_snapshot_covers_full_field_contract() {
     assert_eq!(profile.dock_width_pixels, Some(240));
     assert_eq!(profile.theme_pack.as_deref(), Some("catppuccin"));
     assert!(profile.launcher_hotkey.is_some() && profile.dock_hotkey.is_some());
-    assert!(profile.theme_application_icons.is_some());
     assert_eq!(profile.dock_item_order, [] as [std::string::String; 0]);
 
     let mut target = DockSettings::default();

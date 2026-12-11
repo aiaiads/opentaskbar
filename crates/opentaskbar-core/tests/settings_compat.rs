@@ -201,6 +201,13 @@ fn reference_settings_file_survives_load_save_load() {
         Some(42)
     );
     assert!(first.extra.get("FutureReferenceOnlySetting").is_some());
+    // The retired application-icon toggle must not round-trip via `extra` (root or profile).
+    assert!(!first.extra.contains_key("ThemeApplicationIcons"));
+    assert!(
+        !first.profiles[0]
+            .extra
+            .contains_key("ThemeApplicationIcons")
+    );
     assert!(first.validate().is_empty(), "{:?}", first.validate());
 
     save_to(&path, &first).unwrap();
@@ -461,6 +468,7 @@ fn all_new_reference_properties_deserialize() {
         "ShowQuickSettings",
         "WheelVolumeEnabled",
         "AiUsageProviders",
+        "ThemeApplicationIcons",
     ] {
         assert!(
             parsed.extra.contains_key(key),
@@ -475,6 +483,7 @@ fn all_new_reference_properties_deserialize() {
         "ShowQuickSettings",
         "WheelVolumeEnabled",
         "AiUsageProviders",
+        "ThemeApplicationIcons",
     ] {
         assert!(!parsed.extra.contains_key(key), "{key} must be retired");
     }
@@ -634,7 +643,6 @@ fn full_profile_applies_all_fifteen_scoped_fields() {
         dock_width_percent: Some(70),
         theme: Some(AppTheme::Dark),
         theme_pack: Some("nord".to_owned()),
-        theme_application_icons: Some(false),
         launcher_hotkey: Some(HotkeyChoice::CtrlSpace),
         dock_hotkey: Some(HotkeyChoice::WinAltD),
         auto_hide: AutoHideMode::Smart,
@@ -655,7 +663,6 @@ fn full_profile_applies_all_fifteen_scoped_fields() {
     assert_eq!(settings.dock_width_percent, 70);
     assert_eq!(settings.theme, AppTheme::Dark);
     assert_eq!(settings.theme_pack, "nord");
-    assert!(!settings.theme_application_icons);
     assert_eq!(settings.launcher_hotkey, HotkeyChoice::CtrlSpace);
     assert_eq!(
         settings.custom_launcher_hotkey.as_deref(),

@@ -1703,7 +1703,7 @@ pub fn canonical_widget_list(ids: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// Applies all profile-scoped fields (the 15 `DockProfile` properties). A profile whose
+/// Applies all profile-scoped fields (the 14 `DockProfile` properties). A profile whose
 /// scoped fields are all unset only activates its name, matching the reference legacy-profile guard.
 pub fn apply_full_profile(settings: &mut DockSettings, profile: &DockProfile) {
     let legacy = profile.enabled_widgets.is_empty()
@@ -1715,7 +1715,6 @@ pub fn apply_full_profile(settings: &mut DockSettings, profile: &DockProfile) {
         && profile.dock_width_percent.is_none()
         && profile.theme.is_none()
         && profile.theme_pack.is_none()
-        && profile.theme_application_icons.is_none()
         && profile.launcher_hotkey.is_none()
         && profile.dock_hotkey.is_none()
         && profile.custom_launcher_hotkey.is_none()
@@ -1767,9 +1766,6 @@ pub fn apply_full_profile(settings: &mut DockSettings, profile: &DockProfile) {
     // A profile without an explicit theme pack must not erase the current one.
     if let Some(pack) = &profile.theme_pack {
         settings.theme_pack.clone_from(pack);
-    }
-    if let Some(icons) = profile.theme_application_icons {
-        settings.theme_application_icons = icons;
     }
 
     let previous_launcher_custom = settings.custom_launcher_hotkey.clone();

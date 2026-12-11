@@ -823,11 +823,6 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
             ),
             ("Theme", "", "dark light system appearance"),
             (
-                "SearchLabelApplicationIcons",
-                "ThemeApplicationIcons",
-                "application icons theme icon pack",
-            ),
-            (
                 "DockBackground",
                 "",
                 "glass solid none transparent background",

@@ -1183,8 +1183,8 @@ impl DockState {
         let profile = layout::size_profile(&settings);
         let base = profile.cell;
         let pill_h = pill_height_dips(&settings);
-        // `IconPack.CornerRadius` = 16/19/22 per profile; an explicit user
-        // override in settings still wins.
+        // The dock corner radius defaults to 16/19/22 per size profile; an
+        // explicit user override in settings still wins.
         let radius =
             design::shell_style::resolve_dock_corner_radius(&settings, pill_h).min(pill_h * 0.5);
 

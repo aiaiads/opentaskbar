@@ -166,20 +166,7 @@ impl DockState {
         // The Settings window runs in a separate process: apply its language change here too.
         loc::set_language(&self.settings.language);
         design::fonts::apply_settings(&self.settings);
-        let theme_dir = if self.settings.theme_pack.trim().is_empty() {
-            None
-        } else {
-            Some(
-                std::env::var_os("LOCALAPPDATA")
-                    .map(std::path::PathBuf::from)
-                    .unwrap_or_else(std::env::temp_dir)
-                    .join("OpenTaskbar")
-                    .join("Themes")
-                    .join(&self.settings.theme_pack),
-            )
-        };
-        crate::platform::icon_pack::set_active_pack(theme_dir.as_deref());
-        // Live theme engine: theme pack, Windows accent layer, icon pack and editor
+        // Live theme engine: theme pack, Windows accent layer and editor
         // token overrides are re-synced before any surface is rebuilt.
         crate::design::theme::sync_from_settings(&self.settings);
         // `ui_font_family` / `ui_font_size` / `InterfaceFont` apply immediately.

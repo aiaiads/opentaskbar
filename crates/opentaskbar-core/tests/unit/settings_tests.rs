@@ -248,7 +248,8 @@ fn reference_profile_fields_survive_round_trip() {
     assert_eq!(profile.dock_width_pixels, Some(640));
     assert_eq!(profile.theme, Some(AppTheme::Dark));
     assert_eq!(profile.theme_pack.as_deref(), Some("nord"));
-    assert_eq!(profile.theme_application_icons, Some(false));
+    // Retired with the application icon packs: dropped instead of round-tripping via `extra`.
+    assert!(!profile.extra.contains_key("ThemeApplicationIcons"));
     assert_eq!(profile.launcher_hotkey, Some(HotkeyChoice::AltSpace));
     assert_eq!(
         profile.custom_launcher_hotkey.as_deref(),
@@ -1412,7 +1413,8 @@ fn legacy_file_with_retired_typed_and_extra_keys_still_loads() {
             "OcrHotkey": "not a hotkey",
             "ScreenshotHotkey": "Ctrl+Shift+S",
             "ClipboardHotkey": "Ctrl+Shift+V",
-            "enable_live_tray_host": true
+            "enable_live_tray_host": true,
+            "ThemeApplicationIcons": true
         }"#,
     )
     .unwrap();

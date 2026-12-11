@@ -223,7 +223,6 @@ fn settings_matrix_round_trips_every_field_without_error() {
 
         // Theme packs: Windows Default, all 6 built-in themes, and Turkish/Unicode custom ID.
         s.theme_pack = theme_ids[i % theme_ids.len()].to_owned();
-        s.theme_application_icons = i % 2 == 0;
 
         // Dynamic Island style, layout, focus widgets, and background color.
         let style = island_styles[i % island_styles.len()];
@@ -547,7 +546,6 @@ fn settings_matrix_round_trips_every_field_without_error() {
             s.dynamic_island_background
         );
         assert_eq!(loaded.theme_pack, s.theme_pack);
-        assert_eq!(loaded.theme_application_icons, s.theme_application_icons);
         assert_eq!(loaded.dock_border_color, bc_a);
         assert_eq!(loaded.menu_border_color, bc_b);
         assert_eq!(loaded.widget_border_color, bc_c);
@@ -793,7 +791,6 @@ fn all_six_builtin_and_custom_themes_transform_all_surfaces() {
         name: Some("Aurora Verify Pack".to_owned()),
         author: Some("Verification Suite".to_owned()),
         description: Some("End-to-end live theme transformation test pack".to_owned()),
-        preserve_original_icons: true,
     };
     let mut custom_widgets = WidgetPackManifest {
         name: Some("Aurora Verify Widgets".to_owned()),

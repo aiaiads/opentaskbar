@@ -18,7 +18,6 @@ impl SettingsView {
             title,
             is_built_in,
             swatches,
-            preserve_original_icons,
         } = spec;
         let active = match &id {
             None => self.settings.theme_pack.trim().is_empty(),
@@ -100,12 +99,7 @@ impl SettingsView {
                         this.open_dropdown = None;
                         if is_built_in {
                             let clone_name = loc::t_fmt("ThemeNewEditableName", &[&display_title]);
-                            match theme_packs::create_theme_named(
-                                &clone_name,
-                                None,
-                                Some(&pid),
-                                true,
-                            ) {
+                            match theme_packs::create_theme_named(&clone_name, None, Some(&pid)) {
                                 Ok(cloned) => {
                                     let pre_action = this.settings.clone();
                                     this.settings.theme_pack = cloned.id.clone();
@@ -141,14 +135,12 @@ impl SettingsView {
                 std::rc::Rc::new(move |_win, app| {
                     let _ = entity.update(app, |this, cx| {
                         this.open_dropdown = None;
-                        this.theme_status =
-                            match theme_packs::create_theme(Some(&pid), preserve_original_icons) {
-                                Ok(_) => loc::t("ThemePackDuplicated"),
-                                Err(err) => loc::t_fmt(
-                                    "ThemeCreationFailed",
-                                    &[&localize_theme_error(&err)],
-                                ),
-                            };
+                        this.theme_status = match theme_packs::create_theme(Some(&pid)) {
+                            Ok(_) => loc::t("ThemePackDuplicated"),
+                            Err(err) => {
+                                loc::t_fmt("ThemeCreationFailed", &[&localize_theme_error(&err)])
+                            }
+                        };
                         cx.notify();
                     });
                 })

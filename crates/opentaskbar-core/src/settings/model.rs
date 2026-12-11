@@ -939,7 +939,6 @@ pub struct DockProfile {
     pub dock_width_percent: Option<i32>,
     pub theme: Option<AppTheme>,
     pub theme_pack: Option<String>,
-    pub theme_application_icons: Option<bool>,
     pub launcher_hotkey: Option<HotkeyChoice>,
     pub dock_hotkey: Option<HotkeyChoice>,
     pub custom_launcher_hotkey: Option<String>,
@@ -1205,7 +1204,6 @@ pub struct DockSettings {
     pub secondary_widgets: bool,
     #[serde(deserialize_with = "deserialize_null_default")]
     pub widget_order: Vec<String>,
-    pub theme_application_icons: bool,
     #[serde(deserialize_with = "deserialize_null_default")]
     pub widget_density_overrides: BTreeMap<String, WidgetDensityMode>,
     #[serde(deserialize_with = "deserialize_null_default")]
@@ -1446,7 +1444,6 @@ impl Default for DockSettings {
             secondary_apps: SecondaryAppScope::AllMonitors,
             secondary_widgets: true,
             widget_order: Vec::new(),
-            theme_application_icons: true,
             widget_density_overrides: BTreeMap::new(),
             dock_item_order: Vec::new(),
             ai_usage_ring: AiUsageRing::Highest,

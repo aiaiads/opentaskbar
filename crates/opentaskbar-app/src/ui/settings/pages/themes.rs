@@ -6,7 +6,6 @@ pub struct ThemeCardSpec {
     title: String,
     is_built_in: bool,
     swatches: ThemePreviewSwatches,
-    preserve_original_icons: bool,
 }
 
 // Modularized facade: implementation lives in the sibling `mod` files below.

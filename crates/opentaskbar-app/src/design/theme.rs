@@ -1045,14 +1045,12 @@ pub(crate) fn resolve_windows_token(key: &str) -> Option<TokenValue> {
 }
 
 /// Authoritatively synchronizes `ThemeManager`, the Windows accent palette
-/// layer, the active theme pack's widget tokens, icon pack state, and saved
-/// manual token overrides from `settings`.
+/// layer, the active theme pack's widget tokens, and saved manual token
+/// overrides from `settings`.
 pub fn sync_from_settings(settings: &DockSettings) {
     ThemeManager::apply(settings.theme, Some(settings));
     let effective = ThemeManager::effective_theme();
     ThemeManager::set_windows_palette(&windows_palette::read_for(effective == AppTheme::Dark));
-    crate::platform::icon_pack::set_theme_application_icons(settings.theme_application_icons);
-
     let id = settings.theme_pack.trim();
     if !id.is_empty() && crate::platform::theme_packs::is_safe_id(id) {
         let dir = opentaskbar_core::paths::theme_root().join(id);
@@ -1062,14 +1060,11 @@ pub fn sync_from_settings(settings: &DockSettings) {
         if let Ok(pack) = crate::platform::theme_packs::ThemePack::load(&dir) {
             let pack_tokens = crate::platform::theme_packs::widgets_override(&pack, effective);
             apply_pack_tokens_to_palette(pack_tokens);
-            crate::platform::icon_pack::set_active_pack(Some(pack.directory.as_path()));
         } else {
             apply_pack_tokens_to_palette(TokenMap::new());
-            crate::platform::icon_pack::set_active_pack(None);
         }
     } else {
         apply_pack_tokens_to_palette(TokenMap::new());
-        crate::platform::icon_pack::set_active_pack(None);
     }
 
     let overrides = settings

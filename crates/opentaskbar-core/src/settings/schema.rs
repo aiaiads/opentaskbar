@@ -280,7 +280,7 @@ pub const SURFACE_OPACITY_KEYS: [&str; 3] = ["MenuOpacity", "WidgetOpacity", "Se
 /// canonicalization, so old files keep loading (unknown keys are tolerated by serde)
 /// without carrying the dead keys forward on the next save. `AiUsageProviders` is in
 /// the list too, but only after the AiUsage migration has read its bits.
-pub const RETIRED_SETTINGS_KEYS: [&str; 26] = [
+pub const RETIRED_SETTINGS_KEYS: [&str; 27] = [
     "ShowMedia",
     "ShowFocus",
     "ShowAudio",
@@ -308,6 +308,8 @@ pub const RETIRED_SETTINGS_KEYS: [&str; 26] = [
     // `full_width` bool/alias retired in favour of `DockWidthMode::Fill` (migrated on load).
     "FullWidth",
     "Layout",
+    // Application icon packs were removed; native Windows/app icons are always used.
+    "ThemeApplicationIcons",
 ];
 
 /// True when `candidate` is a non-canonical spelling of a surface-opacity key
@@ -594,6 +596,9 @@ impl DockSettings {
         // Drop retired fields/keys so they cannot round-trip through `extra`.
         for key in RETIRED_SETTINGS_KEYS {
             self.extra.remove(key);
+            for profile in &mut self.profiles {
+                profile.extra.remove(key);
+            }
         }
         // Non-canonical surface-opacity spellings are `extra`-only too; the typed
         // fields (which share the canonical spelling) are the sole authority.

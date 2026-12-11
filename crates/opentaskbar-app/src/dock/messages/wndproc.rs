@@ -56,7 +56,6 @@ fn apply_dock_profile(settings: &mut DockSettings, profile: &settings::DockProfi
         && profile.dock_width_percent.is_some()
         && profile.theme.is_some()
         && profile.theme_pack.is_some()
-        && profile.theme_application_icons.is_some()
         && profile.launcher_hotkey.is_some()
         && profile.dock_hotkey.is_some();
     if full_snapshot {
@@ -2545,7 +2544,6 @@ mod profile_tests {
             dock_width_percent: 70,
             theme: AppTheme::Dark,
             theme_pack: "nord".to_owned(),
-            theme_application_icons: false,
             launcher_hotkey: HotkeyChoice::CtrlSpace,
             dock_hotkey: HotkeyChoice::WinAltD,
             custom_launcher_hotkey: Some("Ctrl+Alt+W".to_owned()),
@@ -2559,7 +2557,6 @@ mod profile_tests {
         let profile = crate::ui::settings::snapshot_profile(&source, "Work".to_owned());
         let mut target = DockSettings {
             theme: AppTheme::Light,
-            theme_application_icons: true,
             show_system_stats_widget: true,
             user_pinned_apps: vec!["pinned.exe".to_owned()],
             ..DockSettings::default()
@@ -2582,10 +2579,6 @@ mod profile_tests {
         assert_eq!(target.dock_width_percent, source.dock_width_percent);
         assert_eq!(target.theme, source.theme);
         assert_eq!(target.theme_pack, source.theme_pack);
-        assert_eq!(
-            target.theme_application_icons,
-            source.theme_application_icons
-        );
         assert_eq!(target.launcher_hotkey, source.launcher_hotkey);
         assert_eq!(target.dock_hotkey, source.dock_hotkey);
         assert_eq!(target.custom_launcher_hotkey, source.custom_launcher_hotkey);

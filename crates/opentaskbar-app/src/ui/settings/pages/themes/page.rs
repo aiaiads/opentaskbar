@@ -127,7 +127,6 @@ impl SettingsView {
                 title: loc::t("ThemeWindowsAppearance"),
                 is_built_in: true,
                 swatches: win_default_swatches,
-                preserve_original_icons: true,
             },
             cx,
         ));
@@ -135,7 +134,6 @@ impl SettingsView {
             let swatches = theme_packs::preview_swatches(&pack, effective_theme);
             let is_built_in = theme_packs::is_built_in(&pack.id);
             let title = pack.display_name().to_owned();
-            let preserve_original_icons = pack.manifest.preserve_original_icons;
             theme_cards.push(self.render_theme_card(
                 t,
                 ThemeCardSpec {
@@ -143,7 +141,6 @@ impl SettingsView {
                     title,
                     is_built_in,
                     swatches,
-                    preserve_original_icons,
                 },
                 cx,
             ));
@@ -186,22 +183,6 @@ impl SettingsView {
 
         let mut color_mode_rows: Vec<AnyElement> = vec![
             self.target_row("Theme", t, Some("\u{E790}"), loc::t("Theme"), theme_dd),
-            self.target_row(
-                "ThemeApplicationIcons",
-                t,
-                Some("\u{E91B}"),
-                loc::t("ThemeSectionIcons"),
-                ios_switch(
-                    "sw-theme-app-icons",
-                    t,
-                    self.settings.theme_application_icons,
-                    cx.listener(|this, _, win, cx| {
-                        this.settings.theme_application_icons =
-                            !this.settings.theme_application_icons;
-                        this.apply_theme_change(Some(win), cx);
-                    }),
-                ),
-            ),
             self.target_row(
                 "DockCornerRadius",
                 t,

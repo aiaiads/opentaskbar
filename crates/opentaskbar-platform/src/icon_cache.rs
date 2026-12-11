@@ -125,7 +125,6 @@ pub struct RawIcon {
 struct MemoryCacheKey {
     spec_lower: String,
     size: u32,
-    pack_rev: u64,
 }
 
 struct MemoryCacheEntry {
@@ -321,33 +320,10 @@ fn lock_bounded_cache_write<V: IconEntryBytes>(
     })
 }
 
-fn current_pack_rev() -> u64 {
-    if !super::icon_pack::theme_application_icons_enabled() {
-        return 0;
-    }
-    match super::icon_pack::active_pack() {
-        None => 0,
-        Some(pack) => {
-            let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-            for b in pack.directory().to_string_lossy().as_bytes() {
-                h ^= u64::from(b.to_ascii_lowercase());
-                h = h.wrapping_mul(0x0100_0000_01b3);
-            }
-            for b in pack.name.as_bytes() {
-                h ^= u64::from(*b);
-                h = h.wrapping_mul(0x0100_0000_01b3);
-            }
-            h ^= (pack.icons.len() as u64).rotate_left(19);
-            h.max(1)
-        }
-    }
-}
-
-fn memory_cache_key(spec: &str, size: u32, pack_rev: u64) -> MemoryCacheKey {
+fn memory_cache_key(spec: &str, size: u32) -> MemoryCacheKey {
     MemoryCacheKey {
         spec_lower: spec.trim().to_ascii_lowercase(),
         size,
-        pack_rev,
     }
 }
 
@@ -355,7 +331,7 @@ fn lookup_memory_cached_raw(spec: &str, size: u32) -> Option<RawIcon> {
     if spec.trim().is_empty() || size == 0 || size > MAX_DIM {
         return None;
     }
-    let key = memory_cache_key(spec, size, current_pack_rev());
+    let key = memory_cache_key(spec, size);
     let guard = memory_cache()
         .read()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -377,7 +353,7 @@ fn insert_memory_cache(spec: &str, size: u32, icon: &RawIcon) {
     {
         return;
     }
-    let key = memory_cache_key(spec, size, current_pack_rev());
+    let key = memory_cache_key(spec, size);
     let tick = MEMORY_CACHE_TICK.fetch_add(1, Ordering::Relaxed);
     let mut guard = memory_cache().write().unwrap_or_else(|poisoned| {
         // A panic mid-update may have left `bytes` out of step with `entries`.
@@ -1438,7 +1414,6 @@ pub fn extract_recycle_bin_icon(full: bool) -> Option<RawIcon> {
     let key = MemoryCacheKey {
         spec_lower: spec.to_ascii_lowercase(),
         size: RECYCLE_BIN_ICON_PX,
-        pack_rev: 0,
     };
     if let Ok(cache) = memory_cache().read()
         && let Some(entry) = cache.entries.get(&key)
@@ -2785,11 +2760,6 @@ fn decode_image_file(path: &Path, size: u32) -> Option<RawIcon> {
     )
 }
 
-/// Decodes a custom-pack image (PNG/ICO/JPG/BMP) into straight BGRA32.
-fn decode_pack_icon(path: &Path, size: u32) -> Option<RawIcon> {
-    decode_image_file(path, size)
-}
-
 fn fetch_from_worker_sized(worker: &mut Option<Worker>, spec: &str, size: u32) -> Option<RawIcon> {
     for _ in 0..2 {
         if worker.is_none() {
@@ -2820,12 +2790,6 @@ fn resolve_single_with_worker(
     }
     if let Some(hit) = lookup_memory_cached_raw(trimmed, size) {
         return Some(hit);
-    }
-    if let Some(icon) = super::icon_pack::find_for_spec(trimmed)
-        .and_then(|path| decode_pack_icon(Path::new(&path), size))
-    {
-        insert_memory_cache(trimmed, size, &icon);
-        return Some(icon);
     }
     if let Some(cached) = read_cached_sized(trimmed, size) {
         insert_memory_cache(trimmed, size, &cached);

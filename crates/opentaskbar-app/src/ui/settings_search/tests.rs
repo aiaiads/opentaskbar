@@ -135,12 +135,6 @@ fn new_runtime_rows_are_searchable() {
     assert_eq!(wheel.title, loc::t("WheelVolume"));
     assert!(matches!(wheel.page, SettingsPage::Widgets));
     assert_eq!(wheel.expand_widget, Some("audio"));
-    let app_icons = catalog
-        .iter()
-        .find(|entry| entry.row_id == "ThemeApplicationIcons")
-        .expect("ThemeApplicationIcons entry");
-    assert_eq!(app_icons.title, loc::t("SearchLabelApplicationIcons"));
-    assert_ne!(app_icons.title, "ThemeApplicationIcons");
     let hits = search(&catalog, "ara");
     assert!(
         hits.iter().any(|entry| entry.row_id == "ShowSearchButton"),
