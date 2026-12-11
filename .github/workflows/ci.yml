@@ -71,6 +71,11 @@ jobs:
   # three near-identical entries. Cargo fingerprints still separate clippy,
   # test and binary artifacts, so sharing cannot mix incompatible outputs.
   # Only master writes caches so pull requests do not churn the 10 GB budget.
+  # Every cargo job points rust-cache at artifacts/cargo (workspaces below):
+  # .cargo/config.toml sets that as the target directory, while rust-cache
+  # defaults to caching ./target, which cargo never reads here. Without the
+  # explicit workspace mapping the restore hits but cargo recompiles the
+  # whole dependency tree anyway.
   rust-clippy:
     name: Rust clippy (Windows x64)
     needs: changes
@@ -90,6 +95,7 @@ jobs:
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
+          workspaces: . -> artifacts/cargo
           shared-key: windows-x64-ci-nosymbols-${{ inputs.compiler_cache || false }}
           cache-on-failure: true
           save-if: ${{ github.ref == 'refs/heads/master' }}
@@ -130,6 +136,7 @@ jobs:
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
+          workspaces: . -> artifacts/cargo
           shared-key: windows-x64-ci-nosymbols-${{ inputs.compiler_cache || false }}
           cache-on-failure: true
           save-if: ${{ github.ref == 'refs/heads/master' }}
@@ -170,6 +177,7 @@ jobs:
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
+          workspaces: . -> artifacts/cargo
           shared-key: windows-x64-ci-nosymbols-${{ inputs.compiler_cache || false }}
           cache-on-failure: true
           save-if: ${{ github.ref == 'refs/heads/master' }}
@@ -229,6 +237,7 @@ jobs:
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
+          workspaces: . -> artifacts/cargo
           shared-key: windows-x86-check-nosymbols
           cache-on-failure: true
           save-if: ${{ github.ref == 'refs/heads/master' }}
@@ -261,17 +270,21 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           cache-on-failure: true
+          workspaces: . -> artifacts/cargo
           key: msrv-1.95
           cache-bin: true
 
       - name: Build with the declared MSRV
         run: cargo +1.95 check --workspace --all-targets
 
+  # cargo-deny only reads Cargo.lock/package metadata and fetches the
+  # advisory database; it compiles nothing, so the cheaper/faster Linux
+  # runner gives the same result as Windows.
   dependency-policy:
     name: Dependency policy
     needs: changes
     if: needs.changes.outputs.docs_only != 'true'
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -299,6 +312,7 @@ jobs:
       - run: rustup default stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
+          workspaces: . -> artifacts/cargo
           key: linux-xtask
       - name: Native release and target CLI regression checks
         run: |
