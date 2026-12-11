@@ -362,7 +362,7 @@ fn core_settings_round_trip_preserves_every_reference_key() {
         })
         .copied()
         .collect();
-    assert!(missing.is_empty(), "keys lost on round-trip: {missing:?}");
+    assert_eq!(missing.len(), 0, "keys lost on round-trip: {missing:?}");
 }
 
 #[test]
@@ -521,7 +521,7 @@ fn validate_still_rejects_an_unrepaired_subset_violation() {
 
     let mut settings = DockSettings::default();
     settings.set_widget_enabled("Weather", true);
-    assert!(settings.validate().is_empty(), "{:?}", settings.validate());
+    assert_eq!(settings.validate().len(), 0, "{:?}", settings.validate());
 }
 
 #[test]
@@ -589,8 +589,8 @@ fn display_care_fields_round_trip_with_reference_pascal_case_names() {
         assert_eq!(back[key], expected, "key {key} was lost or renamed");
     }
     // Typed keys must not leak into the unknown-key bag.
-    assert!(settings.extra.is_empty(), "{:?}", settings.extra);
-    assert!(settings.validate().is_empty(), "{:?}", settings.validate());
+    assert_eq!(settings.extra.len(), 0, "{:?}", settings.extra);
+    assert_eq!(settings.validate().len(), 0, "{:?}", settings.validate());
 }
 
 #[test]
@@ -640,5 +640,5 @@ fn display_care_validation_matches_reference_ranges() {
     settings.burn_in_shift_minutes = 30;
     settings.oled_low_battery_threshold = 0;
     settings.animation_fps_cap = 0;
-    assert!(settings.validate().is_empty(), "{:?}", settings.validate());
+    assert_eq!(settings.validate().len(), 0, "{:?}", settings.validate());
 }

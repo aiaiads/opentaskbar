@@ -290,7 +290,7 @@ fn dragged_island_position_round_trips_per_manager_key() {
         settings.dynamic_island_custom_position("FOLLOW-MOUSE"),
         Some((r"\\.\DISPLAY3".to_owned(), 10.0, 20.0))
     );
-    assert!(settings.validate().is_empty(), "{:?}", settings.validate());
+    assert_eq!(settings.validate().len(), 0, "{:?}", settings.validate());
 
     // Serialization round trip through the `extra` map (no typed field).
     let json = serde_json::to_string(&settings).unwrap();

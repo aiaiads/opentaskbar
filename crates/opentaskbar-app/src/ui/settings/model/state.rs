@@ -1763,7 +1763,7 @@ mod tests {
             let saved = settings::try_load_from(path)?;
             assert_eq!(saved.theme, AppTheme::Dark);
             assert_eq!(saved.target_display.as_deref(), Some("monitor-aabb"));
-            assert!(saved.dynamic_island_widget_orders.is_empty());
+            assert_eq!(saved.dynamic_island_widget_orders.len(), 0);
         }
 
         // An unreadable file must remain available for recovery.

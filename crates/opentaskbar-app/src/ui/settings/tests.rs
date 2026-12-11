@@ -450,7 +450,7 @@ fn prepared_backup_import_commits_themes_only_on_commit() {
         std::fs::read(root.join("current.json")).unwrap(),
         br#"{"Id":"catppuccin"}"#
     );
-    assert!(staging_folders(&root).is_empty());
+    assert_eq!(staging_folders(&root).len(), 0);
     std::fs::remove_dir_all(&root).unwrap();
 }
 
@@ -959,7 +959,7 @@ fn sizing_ranges_match_core_validation() {
             dock_icon_scale,
             ..Default::default()
         };
-        assert!(settings.validate().is_empty(), "{:?}", settings.validate());
+        assert_eq!(settings.validate().len(), 0, "{:?}", settings.validate());
     }
     let outside = DockSettings {
         dock_scale: MIN_DOCK_SCALE - 0.01,

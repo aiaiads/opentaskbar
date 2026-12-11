@@ -737,7 +737,7 @@ fn accuracy_disconnected_device_expires_after_31_minutes_without_renewal() {
                 "minute {minute}: sample time must never renew"
             );
         } else {
-            assert!(rows.is_empty(), "minute {minute}: must have expired");
+            assert_eq!(rows.len(), 0, "minute {minute}: must have expired");
         }
     }
     let mut echo = BatteryReading::new(id, "Mouse", 70, false, BatterySource::LogitechHidPlusPlus);

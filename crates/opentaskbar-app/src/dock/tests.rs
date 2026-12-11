@@ -741,7 +741,7 @@ fn closing_slot_waits_for_the_last_window_and_cancels_if_the_app_reopens() {
     let mut closing = build_slots(&[], &[], &next);
     keep_closing_slots(&next, &mut closing, now, |_| false);
     assert!(closing[0].is_exiting());
-    assert!(closing[0].windows.is_empty());
+    assert_eq!(closing[0].windows.len(), 0);
     assert!(closing[0].layout_fraction(now + CLOSE_DURATION / 2) < 0.5);
     assert_eq!(closing[0].layout_fraction(now + CLOSE_DURATION), 0.0);
 
@@ -750,7 +750,7 @@ fn closing_slot_waits_for_the_last_window_and_cancels_if_the_app_reopens() {
     assert!(!reopened[0].is_exiting());
     let mut expired = Vec::new();
     keep_closing_slots(&closing, &mut expired, now + CLOSE_DURATION, |_| false);
-    assert!(expired.is_empty());
+    assert_eq!(expired.len(), 0);
 
     let pin = PinnedApp {
         name: "Running".into(),
@@ -2435,8 +2435,8 @@ fn burn_in_shift_cycles_one_pixel_steps_only_when_enabled() {
 #[test]
 fn shrink_priority_compacts_lowest_priority_widgets_first() {
     let widths = [("clock", 120.0), ("media", 314.0), ("weather", 168.0)];
-    assert!(widget_shrink_factors(&widths, 0.0, 0, 1.0, 0.0).is_empty());
-    assert!(widget_shrink_factors(&widths, f32::NAN, 0, 1.0, 0.0).is_empty());
+    assert_eq!(widget_shrink_factors(&widths, 0.0, 0, 1.0, 0.0).len(), 0);
+    assert_eq!(widget_shrink_factors(&widths, f32::NAN, 0, 1.0, 0.0).len(), 0);
     // A small overflow compacts only Media (priority 10) at the 0.84 scale.
     let small = widget_shrink_factors(&widths, 20.0, 0, 1.0, 0.0);
     assert_eq!(small.len(), 1);
@@ -2925,14 +2925,14 @@ fn chrome_profiles_and_web_apps_keep_distinct_slots_with_default_settings() {
     );
     assert_eq!(slots.len(), 3);
     assert!(slots[0].pinned);
-    assert!(slots[0].windows.is_empty());
+    assert_eq!(slots[0].windows.len(), 0);
     assert_eq!(slots[1].hwnds(), vec![101]);
     assert_eq!(slots[2].hwnds(), vec![104]);
 
     // A legacy executable-only pin must not claim a different profile or PWA.
     let slots = build_slots_for(&[default_pin], &windows[1..], &[], &settings);
     assert_eq!(slots.len(), 3);
-    assert!(slots[0].windows.is_empty());
+    assert_eq!(slots[0].windows.len(), 0);
     assert_eq!(slots[1].hwnds(), vec![102, 103]);
     assert_eq!(slots[2].hwnds(), vec![104]);
 }
@@ -3333,7 +3333,7 @@ fn group_member_matches_slot_falls_back_to_cross_form_pin_specs() {
 
 #[test]
 fn group_mosaic_cells_adapt_to_member_count_and_cap_at_four() {
-    assert!(group_mosaic_cells(0).is_empty());
+    assert_eq!(group_mosaic_cells(0).len(), 0);
     let one = group_mosaic_cells(1);
     assert_eq!(one.len(), 1);
     assert_eq!(
@@ -3780,7 +3780,7 @@ fn monitor_bindings_survive_gdi_renumbering_and_disconnect() {
         &mut settings,
         &[main.clone(), secondary.clone()]
     ));
-    assert!(settings.validate().is_empty(), "{:?}", settings.validate());
+    assert_eq!(settings.validate().len(), 0, "{:?}", settings.validate());
     assert_eq!(settings.target_display.as_deref(), Some(main_id.as_str()));
     assert_eq!(
         settings.dynamic_island_placements["SystemStats"],
@@ -4529,7 +4529,7 @@ fn mouse_over_effect_starts_once_per_visit() {
         false,
         ms(1000)
     ));
-    assert!(effects.is_empty());
+    assert_eq!(effects.len(), 0);
     assert!(advance_hover_effects(
         &mut effects,
         Some("a"),
@@ -4583,7 +4583,7 @@ fn moving_to_another_icon_never_cuts_an_effect_off() {
     advance_hover_effects(&mut effects, None, &anim, false, ms(650));
     assert_eq!(effects.len(), 2);
     advance_hover_effects(&mut effects, None, &anim, false, ms(900));
-    assert!(effects.is_empty());
+    assert_eq!(effects.len(), 0);
 }
 
 #[test]
