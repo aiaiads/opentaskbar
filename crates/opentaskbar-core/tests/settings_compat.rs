@@ -1814,8 +1814,8 @@ fn app_groups_are_canonicalized_on_load_without_rejecting_the_file() {
     // Missing ids are filled with unique non-empty values.
     let tools_id = loaded.app_groups[0].id.clone();
     let solo_id = loaded.app_groups[2].id.clone();
-    assert!(!tools_id.trim().is_empty());
-    assert!(!solo_id.trim().is_empty());
+    assert_ne!(tools_id.trim(), "");
+    assert_ne!(solo_id.trim(), "");
     assert!(!tools_id.eq_ignore_ascii_case(&solo_id));
     assert!(!tools_id.eq_ignore_ascii_case("keep-me"));
     assert!(!solo_id.eq_ignore_ascii_case("keep-me"));
@@ -1867,7 +1867,7 @@ fn normalize_app_groups_is_idempotent_and_preserves_existing_ids() {
     );
     assert_eq!(once[0].id, "Tools");
     assert_eq!(once[0].executable_paths, [r"C:\Apps\a.exe"]);
-    assert!(!once[1].id.trim().is_empty());
+    assert_ne!(once[1].id.trim(), "");
     assert!(!once[1].id.eq_ignore_ascii_case(&once[0].id));
     assert!(settings.validate().is_empty(), "{:?}", settings.validate());
 }
