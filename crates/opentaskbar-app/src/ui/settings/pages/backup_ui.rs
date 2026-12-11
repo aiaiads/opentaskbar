@@ -107,9 +107,10 @@ impl SettingsView {
                             let Some(path) = path else {
                                 return;
                             };
-                            // Confirm before parsing: import_backup commits
-                            // theme files as a side effect, and the replace
-                            // overwrites every setting (incl. pending edits).
+                            // Confirm before parsing: the import overwrites
+                            // every setting (incl. pending edits). Theme files
+                            // are only staged here and committed after the
+                            // settings write succeeds (see below).
                             let has_pending = this.settings != this.saved_settings;
                             let title = loc::t("SettingImportConfirmTitle");
                             let message = loc::t(if has_pending {
@@ -124,16 +125,34 @@ impl SettingsView {
                                     if !confirmed {
                                         return;
                                     }
-                                    match std::fs::read(&path)
-                                        .map_err(|e| e.to_string())
-                                        .and_then(|data| import_backup(&data))
-                                    {
-                                        Ok(settings) => {
-                                            if this.replace_settings(settings, cx) {
-                                                this.backup_status = loc::t_fmt(
-                                                    "BackupImported",
-                                                    &[path.to_string_lossy().as_ref()],
-                                                );
+                                    match std::fs::read(&path).map_err(|e| e.to_string()).and_then(
+                                        |data| {
+                                            PreparedBackupImport::prepare(&data, &theme_folder())
+                                        },
+                                    ) {
+                                        Ok(prepared) => {
+                                            // Settings first: `replace_settings`
+                                            // may refuse (unreadable file) — the
+                                            // staged themes must not be committed
+                                            // in that case; dropping `prepared`
+                                            // removes the staging directory.
+                                            if this
+                                                .replace_settings(prepared.settings().clone(), cx)
+                                            {
+                                                match prepared.commit_themes() {
+                                                    Ok(_) => {
+                                                        this.backup_status = loc::t_fmt(
+                                                            "BackupImported",
+                                                            &[path.to_string_lossy().as_ref()],
+                                                        );
+                                                    }
+                                                    Err(err) => {
+                                                        this.backup_status = loc::t_fmt(
+                                                            "BackupImportFailed",
+                                                            &[&err],
+                                                        );
+                                                    }
+                                                }
                                             } else if let Some(err) = &this.save_error {
                                                 this.backup_status =
                                                     loc::t_fmt("BackupImportFailed", &[err]);

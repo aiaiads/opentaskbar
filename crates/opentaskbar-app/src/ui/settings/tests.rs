@@ -1,11 +1,12 @@
 use super::{
-    BrushMode, DockSettings, FALLBACK_WIDGET_GLYPH, SettingsLayoutMode, SettingsPage, WIN_H, WIN_W,
-    ai_cli_sign_in_command, brush_to_json, build_backup, build_brush, city_list, civil_from_days,
-    close_spawned_settings_windows, field_cell_hsv, fit_settings_size, gradient_stop_at,
-    import_backup_into, inspect_backup, persist_theme_tokens, read_density_override,
-    reorder_gradient_stop, resolve_startup_toggle, safe_backup_path, settings_corner_radius,
-    settings_layout_mode, settings_root_draws_border, settings_search, settings_window_options,
-    weather_country_for, widget_glyph, write_density_override, zip_store, zip_unstore,
+    BrushMode, DockSettings, FALLBACK_WIDGET_GLYPH, PreparedBackupImport, SettingsLayoutMode,
+    SettingsPage, WIN_H, WIN_W, ai_cli_sign_in_command, brush_to_json, build_backup, build_brush,
+    city_list, civil_from_days, close_spawned_settings_windows, field_cell_hsv, fit_settings_size,
+    gradient_stop_at, import_backup_into, inspect_backup, persist_theme_tokens,
+    read_density_override, reorder_gradient_stop, resolve_startup_toggle, safe_backup_path,
+    settings_corner_radius, settings_layout_mode, settings_root_draws_border, settings_search,
+    settings_window_options, weather_country_for, widget_glyph, write_density_override, zip_store,
+    zip_unstore,
 };
 use crate::design::brush::Hsv;
 use crate::design::theme::{apply_token_overrides, theme_test_guard, token_overrides_from_json};
@@ -418,6 +419,38 @@ fn import_backup_cleans_staging_when_commit_fails() {
         std::fs::read(root.join("blocked.json")).is_err(),
         "the commit must not turn a target directory into a file"
     );
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn prepared_backup_import_commits_themes_only_on_commit() {
+    // Two-phase import: preparing (and dropping) must never touch the live
+    // theme folder, so a settings save refused after preparation cannot
+    // leave imported theme files behind.
+    let root = temp_theme_root("prepared");
+    let bytes = backup_with_themes(&[("current.json", br#"{"Id":"catppuccin"}"#)]);
+
+    let prepared = PreparedBackupImport::prepare(&bytes, &root).expect("prepare must succeed");
+    assert_eq!(prepared.settings().theme_pack, "catppuccin");
+    assert!(
+        !root.join("current.json").exists(),
+        "prepare must not commit theme files"
+    );
+    drop(prepared);
+    assert!(
+        staging_folders(&root).is_empty(),
+        "dropping a prepared import must remove its staging directory"
+    );
+    assert!(!root.join("current.json").exists());
+
+    let prepared = PreparedBackupImport::prepare(&bytes, &root).expect("prepare must succeed");
+    let imported = prepared.commit_themes().expect("commit must succeed");
+    assert_eq!(imported.theme_pack, "catppuccin");
+    assert_eq!(
+        std::fs::read(root.join("current.json")).unwrap(),
+        br#"{"Id":"catppuccin"}"#
+    );
+    assert!(staging_folders(&root).is_empty());
     std::fs::remove_dir_all(&root).unwrap();
 }
 
