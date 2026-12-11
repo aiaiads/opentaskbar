@@ -312,7 +312,7 @@ impl UiTheme {
                 t.sidebar_bg = gpui_rgba(design::active_palette(is_dark).sidebar, 0xff);
                 t
             }
-            SurfaceBackground::Glass => {
+            SurfaceBackground::Glass | SurfaceBackground::Unknown => {
                 let mut t = Self::new(is_dark);
                 if design::theme::has_active_theme_customization() {
                     // Themed glass: translucent palette tints over the transparent canvas

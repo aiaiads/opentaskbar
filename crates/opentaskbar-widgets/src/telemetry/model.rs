@@ -510,7 +510,9 @@ pub fn format_clock(info: &LocalClockInfo, settings: &DockSettings) -> (String, 
     let date = match settings.date_style {
         ClockDateStyle::Hidden => String::new(),
         ClockDateStyle::ShortDateOnly => info.short_date.clone(),
-        ClockDateStyle::DayAndShortDate => format!("{} {}", info.weekday_short, info.short_date),
+        ClockDateStyle::DayAndShortDate | ClockDateStyle::Unknown => {
+            format!("{} {}", info.weekday_short, info.short_date)
+        }
         ClockDateStyle::NumericDate => {
             format_date_parts(info.year, info.month, info.day, settings.date_format)
         }
@@ -528,7 +530,7 @@ pub fn format_date_parts(year: i32, month: u32, day: u32, format: ClockDateForma
         ClockDateFormat::MmDdYyyy => format!("{month:02}/{day:02}/{year:04}"),
         ClockDateFormat::YyyyMmDd => format!("{year:04}-{month:02}-{day:02}"),
         ClockDateFormat::DdMmYyyyDots => format!("{day:02}.{month:02}.{year:04}"),
-        ClockDateFormat::System => {
+        ClockDateFormat::System | ClockDateFormat::Unknown => {
             let lang = loc::language().to_ascii_lowercase();
             if lang.starts_with("en-us") {
                 format!("{month:02}/{day:02}/{year:04}")

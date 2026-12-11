@@ -6,7 +6,7 @@ pub fn is_finite(value: f64) -> bool {
 
 pub fn clock_date_style_name(style: ClockDateStyle) -> &'static str {
     match style {
-        ClockDateStyle::DayAndShortDate => "DayAndShortDate",
+        ClockDateStyle::DayAndShortDate | ClockDateStyle::Unknown => "DayAndShortDate",
         ClockDateStyle::ShortDateOnly => "ShortDateOnly",
         ClockDateStyle::NumericDate => "NumericDate",
         ClockDateStyle::MonthDayWeekday => "MonthDayWeekday",
@@ -16,7 +16,7 @@ pub fn clock_date_style_name(style: ClockDateStyle) -> &'static str {
 
 pub fn clock_date_format_name(format: ClockDateFormat) -> &'static str {
     match format {
-        ClockDateFormat::System => "System",
+        ClockDateFormat::System | ClockDateFormat::Unknown => "System",
         ClockDateFormat::DdMmYyyy => "DdMmYyyy",
         ClockDateFormat::DdMmYy => "DdMmYy",
         ClockDateFormat::MmDdYyyy => "MmDdYyyy",
@@ -27,7 +27,7 @@ pub fn clock_date_format_name(format: ClockDateFormat) -> &'static str {
 
 pub fn island_visibility_name(mode: DynamicIslandVisibilityMode) -> &'static str {
     match mode {
-        DynamicIslandVisibilityMode::Always => "Always",
+        DynamicIslandVisibilityMode::Always | DynamicIslandVisibilityMode::Unknown => "Always",
         DynamicIslandVisibilityMode::DesktopOnly => "DesktopOnly",
     }
 }

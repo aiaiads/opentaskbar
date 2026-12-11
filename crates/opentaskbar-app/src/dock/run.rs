@@ -1576,7 +1576,7 @@ pub fn run(mut settings: DockSettings) {
                                     right: state.monitor.right,
                                     bottom: state.monitor.bottom,
                                 },
-                                DockEdge::Bottom => RECT {
+                                DockEdge::Bottom | DockEdge::Unknown => RECT {
                                     left: state.monitor.left,
                                     top: (state.monitor.bottom - main_desired_total_px)
                                         .max(state.monitor.top),

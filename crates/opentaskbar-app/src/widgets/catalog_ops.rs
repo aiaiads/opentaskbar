@@ -147,7 +147,7 @@ pub fn setting_value(settings: &DockSettings, key: &str) -> Option<serde_json::V
             // Hot typed fields accessed by widget chip/flyout/layout renderers.
             "weatherunit" => {
                 let name = match settings.weather_unit {
-                    TemperatureUnit::Celsius => "Celsius",
+                    TemperatureUnit::Celsius | TemperatureUnit::Unknown => "Celsius",
                     TemperatureUnit::Fahrenheit => "Fahrenheit",
                 };
                 return Some(Value::String(name.to_owned()));

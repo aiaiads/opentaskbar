@@ -1661,3 +1661,26 @@ fn invalid_settings_recovery_is_distinct_from_corrupt_json() {
     );
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn unknown_enum_values_from_newer_builds_load_as_defaults() {
+    // Forward compatibility: a value this build does not know must degrade
+    // to the enum's default behaviour, not reject the whole file.
+    let (dir, path) = temp_settings("unknown-enum");
+    let mut value = serde_json::to_value(DockSettings::default()).unwrap();
+    value["DockWidthMode"] = serde_json::json!("Diagonal");
+    value["Position"] = serde_json::json!("SomewhereNew");
+    value["Theme"] = serde_json::json!("Ultraviolet");
+    fs::write(&path, serde_json::to_string_pretty(&value).unwrap()).unwrap();
+    let loaded = load_from(&path);
+    assert_eq!(loaded.dock_width_mode, DockWidthMode::Unknown);
+    assert_eq!(loaded.position, DockPosition::Unknown);
+    assert_eq!(loaded.theme, AppTheme::Unknown);
+    assert!(loaded.validate().is_empty(), "{:?}", loaded.validate());
+    // Unknown behaves as the default downstream (Auto width).
+    assert_eq!(
+        effective_width(&loaded, 1920.0),
+        effective_width(&DockSettings::default(), 1920.0)
+    );
+    let _ = fs::remove_dir_all(&dir);
+}

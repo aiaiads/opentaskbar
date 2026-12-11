@@ -47,7 +47,7 @@ impl EffectiveMetrics {
             DockHeightMode::Pixels | DockHeightMode::Percent => {
                 positive(settings::effective_height(settings))
             }
-            DockHeightMode::Auto => None,
+            DockHeightMode::Auto | DockHeightMode::Unknown => None,
             DockHeightMode::Fill if settings.edge == DockEdge::Bottom && dpi_scale > 0.0 => {
                 opentaskbar_shell::taskbar::native_bottom_taskbar_height_dips()
                     .and_then(positive)

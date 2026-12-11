@@ -376,7 +376,7 @@ pub fn dock_height_stepper_bounds(mode: DockHeightMode) -> (i32, i32, i32) {
 pub fn dock_top_gap_stepper_bounds(unit: DockGapUnit) -> (i32, i32, i32) {
     match unit {
         DockGapUnit::Percent => (0, 100, 1),
-        DockGapUnit::Pixels => (0, 200, 2),
+        DockGapUnit::Pixels | DockGapUnit::Unknown => (0, 200, 2),
     }
 }
 

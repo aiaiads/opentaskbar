@@ -940,7 +940,8 @@ pub fn preview_swatches(
     let effective = match theme {
         opentaskbar_core::settings::AppTheme::Dark => opentaskbar_core::settings::AppTheme::Dark,
         opentaskbar_core::settings::AppTheme::Light => opentaskbar_core::settings::AppTheme::Light,
-        opentaskbar_core::settings::AppTheme::System => {
+        opentaskbar_core::settings::AppTheme::System
+        | opentaskbar_core::settings::AppTheme::Unknown => {
             if crate::design::windows_palette::system_is_dark() {
                 opentaskbar_core::settings::AppTheme::Dark
             } else {

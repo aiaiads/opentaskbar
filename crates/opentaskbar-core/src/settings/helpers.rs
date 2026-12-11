@@ -1534,7 +1534,7 @@ impl DockSettings {
             None => match self.size {
                 DockSize::ExtraSmall => 11.0,
                 DockSize::Small => 14.0,
-                DockSize::Compact => 16.0,
+                DockSize::Compact | DockSize::Unknown => 16.0,
                 DockSize::Medium => 18.0,
                 DockSize::Large => 20.0,
                 DockSize::ExtraLarge => 22.0,
@@ -1569,7 +1569,7 @@ pub fn effective_width(settings: &DockSettings, monitor_w: f32) -> f32 {
     let extent = monitor_w.max(0.0);
     let maximum = extent.max(dock_metrics::MIN_DOCK_SURFACE_WIDTH);
     match settings.dock_width_mode {
-        DockWidthMode::Auto => settings
+        DockWidthMode::Auto | DockWidthMode::Unknown => settings
             .dock_custom_width_dips
             .filter(|width| width.is_finite() && *width > 0.0)
             .unwrap_or(dock_metrics::MIN_DOCK_SURFACE_WIDTH),
@@ -1593,7 +1593,7 @@ pub fn effective_height(settings: &DockSettings) -> f32 {
 pub fn effective_height_for(settings: &DockSettings, extent: f32) -> f32 {
     let minimum = settings.size_profile().surface_height();
     match settings.dock_height_mode {
-        DockHeightMode::Auto | DockHeightMode::Fill => minimum,
+        DockHeightMode::Auto | DockHeightMode::Fill | DockHeightMode::Unknown => minimum,
         DockHeightMode::Pixels | DockHeightMode::Percent => dock_metrics::resolve_height(
             settings.dock_height_mode,
             settings.dock_height_pixels,
@@ -1655,7 +1655,7 @@ pub fn resolve_widget_density(settings: &DockSettings, id: &str) -> WidgetDensit
 pub fn widget_density_for(settings: &DockSettings, id: &str) -> f32 {
     match resolve_widget_density(settings, id) {
         WidgetDensityMode::Compact => 0.82,
-        WidgetDensityMode::Auto | WidgetDensityMode::Full => 1.0,
+        WidgetDensityMode::Auto | WidgetDensityMode::Full | WidgetDensityMode::Unknown => 1.0,
     }
 }
 

@@ -288,7 +288,7 @@ pub fn effective_is_dark(theme: AppTheme) -> bool {
     match theme {
         AppTheme::Dark => true,
         AppTheme::Light => false,
-        AppTheme::System => system_is_dark(),
+        AppTheme::System | AppTheme::Unknown => system_is_dark(),
     }
 }
 

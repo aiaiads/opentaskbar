@@ -208,7 +208,8 @@ impl SettingsView {
                     "ClockFormat12Hour"
                 })),
                 match self.settings.clock_date_layout {
-                    ClockDateLayout::Beside => loc::t("ClockDateLayoutBeside"),
+                    ClockDateLayout::Beside | ClockDateLayout::Unknown =>
+                        loc::t("ClockDateLayoutBeside"),
                     ClockDateLayout::Below => loc::t("ClockDateLayoutBelow"),
                 }
             )),
@@ -223,7 +224,7 @@ impl SettingsView {
                     return Some(loc::t("WeatherCityHint"));
                 };
                 let unit = match self.settings.weather_unit {
-                    TemperatureUnit::Celsius => "°C",
+                    TemperatureUnit::Celsius | TemperatureUnit::Unknown => "°C",
                     TemperatureUnit::Fahrenheit => "°F",
                 };
                 Some(loc::t_fmt("WeatherCityWithUnit", &[city, unit]))
@@ -241,7 +242,7 @@ impl SettingsView {
                 }
                 if self.settings.stats_meters & 32 != 0 {
                     parts.push(match self.settings.weather_unit {
-                        TemperatureUnit::Celsius => loc::t("GpuCelsius"),
+                        TemperatureUnit::Celsius | TemperatureUnit::Unknown => loc::t("GpuCelsius"),
                         TemperatureUnit::Fahrenheit => loc::t("GpuFahrenheit"),
                     });
                 }

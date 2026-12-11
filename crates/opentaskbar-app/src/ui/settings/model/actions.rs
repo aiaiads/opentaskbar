@@ -18,7 +18,7 @@ impl SettingsView {
         match self.settings.theme {
             AppTheme::Dark => true,
             AppTheme::Light => false,
-            AppTheme::System => win32::read_system_is_dark(),
+            AppTheme::System | AppTheme::Unknown => win32::read_system_is_dark(),
         }
     }
 

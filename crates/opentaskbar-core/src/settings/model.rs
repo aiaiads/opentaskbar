@@ -10,6 +10,9 @@ pub enum DockPosition {
     #[default]
     Center,
     Right,
+    /// Unrecognised value written by another build; behaves as the default.
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -18,6 +21,9 @@ pub enum DockEdge {
     Bottom,
     Left,
     Right,
+    /// Unrecognised value written by another build; behaves as the default.
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -29,6 +35,9 @@ pub enum DockSize {
     Medium,
     Large,
     ExtraLarge,
+    /// Unrecognised value written by another build; behaves as the default.
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -37,6 +46,9 @@ pub enum AppTheme {
     Light,
     #[default]
     System,
+    /// Unrecognised value written by another build; behaves as the default.
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,6 +57,9 @@ pub enum AutoHideMode {
     Disabled,
     Smart,
     Always,
+    /// Unrecognised value written by another build; behaves as the default.
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,6 +70,9 @@ pub enum SurfaceBackground {
     None,
     /// Opaque, pure-black fill with no rim, sheen or shadow (OLED display care).
     TrueBlack,
+    /// Unrecognised value written by another build; behaves as the default.
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,6 +80,9 @@ pub enum DockLayout {
     #[default]
     Floating,
     FullWidth,
+    /// Unrecognised value written by another build; behaves as the default.
+    #[serde(other)]
+    Unknown,
 }
 
 /// Dock container silhouette of the curated shell styles. `FloatingPill` is the
@@ -73,6 +94,9 @@ pub enum DockShellStyle {
     SplitIslands,
     FullWidthBar,
     Bare,
+    /// Unrecognised value written by another build; behaves as the default.
+    #[serde(other)]
+    Unknown,
 }
 
 /// Corner geometry source for the dock surface. `Theme` keeps resolving through
@@ -85,6 +109,9 @@ pub enum DockCornerStyle {
     Capsule,
     Squircle,
     Subtle,
+    /// Unrecognised value written by another build; behaves as the default.
+    #[serde(other)]
+    Unknown,
 }
 
 /// Optional per-icon container drawn behind each icon. `None` keeps bare icon
@@ -95,6 +122,9 @@ pub enum IconContainerStyle {
     None,
     FrostedBubble,
     SolidBubble,
+    /// Unrecognised value written by another build; behaves as the default.
+    #[serde(other)]
+    Unknown,
 }
 
 /// Shape of the running-app indicator. `Dot` matches the historic dot badge.
@@ -104,6 +134,9 @@ pub enum ActiveIndicatorStyle {
     Dot,
     Bar,
     Tile,
+    /// Unrecognised value written by another build; behaves as the default.
+    #[serde(other)]
+    Unknown,
 }
 
 /// Optical rim treatment of the glass surface. `Sheen` is the classic Clear
@@ -115,6 +148,9 @@ pub enum GlassRimStyle {
     GradientRim,
     SoftHalo,
     None,
+    /// Unrecognised value written by another build; behaves as the default.
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -126,6 +162,9 @@ pub enum DockContentAlignment {
     /// Windows taskbar layout: Start and apps at the start edge, widgets and
     /// the trailing tray group at the end edge.
     Split,
+    /// Unrecognised value written by another build; behaves as the default.
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -133,6 +172,9 @@ pub enum StartButtonAction {
     #[default]
     WindowsStart,
     Launcher,
+    /// Unrecognised value written by another build; behaves as the default.
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -142,6 +184,9 @@ pub enum StartButtonPlacement {
     End,
     Hidden,
     InWidgets,
+    /// Unrecognised value written by another build; behaves as the default.
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -153,6 +198,9 @@ pub enum ClockDateStyle {
     /// Compact `M/D weekday` form (issue #406), e.g. `12/8 Tue`.
     MonthDayWeekday,
     Hidden,
+    /// Unrecognised value written by another build; behaves as the default.
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -164,6 +212,9 @@ pub enum ClockDateFormat {
     MmDdYyyy,
     YyyyMmDd,
     DdMmYyyyDots,
+    /// Unrecognised value written by another build; behaves as the default.
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -171,6 +222,9 @@ pub enum ClockDateLayout {
     #[default]
     Beside,
     Below,
+    /// Unrecognised value written by another build; behaves as the default.
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -178,6 +232,9 @@ pub enum TemperatureUnit {
     #[default]
     Celsius,
     Fahrenheit,
+    /// Unrecognised value written by another build; behaves as the default.
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -186,6 +243,9 @@ pub enum MiddleClickAction {
     NewWindow,
     CloseWindow,
     Nothing,
+    /// Unrecognised value written by another build; behaves as the default.
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -194,6 +254,9 @@ pub enum FisheyeIntensity {
     #[default]
     Normal,
     Strong,
+    /// Unrecognised value written by another build; behaves as the default.
+    #[serde(other)]
+    Unknown,
 }
 
 impl FisheyeIntensity {
@@ -201,7 +264,7 @@ impl FisheyeIntensity {
     pub fn peak(self) -> f32 {
         match self {
             Self::Low => 0.20,
-            Self::Normal => 0.42,
+            Self::Normal | Self::Unknown => 0.42,
             Self::Strong => 0.70,
         }
     }
@@ -212,6 +275,9 @@ pub enum SecondaryAppScope {
     #[default]
     CurrentMonitorOnly,
     AllMonitors,
+    /// Unrecognised value written by another build; behaves as the default.
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -220,6 +286,9 @@ pub enum WidgetDensityMode {
     Auto,
     Compact,
     Full,
+    /// Unrecognised value written by another build; behaves as the default.
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -227,6 +296,9 @@ pub enum WidgetFlyoutTrigger {
     #[default]
     Click,
     Hover,
+    /// Unrecognised value written by another build; behaves as the default.
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -234,6 +306,9 @@ pub enum DynamicIslandVisibilityMode {
     #[default]
     Always,
     DesktopOnly,
+    /// Unrecognised value written by another build; behaves as the default.
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -275,6 +350,9 @@ pub enum DockWidthMode {
     Pixels,
     Percent,
     Fill,
+    /// Unrecognised value written by another build; behaves as the default.
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -284,6 +362,9 @@ pub enum DockHeightMode {
     Pixels,
     Percent,
     Fill,
+    /// Unrecognised value written by another build; behaves as the default.
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -291,6 +372,9 @@ pub enum DockGapUnit {
     #[default]
     Pixels,
     Percent,
+    /// Unrecognised value written by another build; behaves as the default.
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -299,6 +383,9 @@ pub enum AiUsageRing {
     Highest,
     Session,
     Weekly,
+    /// Unrecognised value written by another build; behaves as the default.
+    #[serde(other)]
+    Unknown,
 }
 
 /// `DockMetrics`: the single source of truth for dock geometry (all values DIPs).
@@ -392,7 +479,7 @@ pub mod dock_metrics {
                 cell_height: 0.0,
                 icon_padding: 0.0,
             },
-            DockSize::Compact => SizeProfile {
+            DockSize::Compact | DockSize::Unknown => SizeProfile {
                 shelf: 48.0,
                 bottom_gap: 3.0,
                 cell: 38.0,
@@ -464,7 +551,7 @@ pub mod dock_metrics {
     /// `DockMetrics.ResolveGap`.
     pub fn resolve_gap(unit: DockGapUnit, pixels: i32, percent: i32, extent: f32) -> f32 {
         let requested = match unit {
-            DockGapUnit::Pixels => pixels as f32,
+            DockGapUnit::Pixels | DockGapUnit::Unknown => pixels as f32,
             DockGapUnit::Percent => extent.max(0.0) * percent.clamp(0, 100) as f32 / 100.0,
         };
         requested.max(0.0)

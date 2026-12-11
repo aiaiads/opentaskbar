@@ -119,10 +119,12 @@ impl SettingsView {
             SurfaceBackground::TrueBlack => 0x000000ff,
             SurfaceBackground::Solid if is_dark => crate::design::gpui_rgba((24, 24, 27), opacity),
             SurfaceBackground::Solid => crate::design::gpui_rgba((255, 255, 255), opacity),
-            SurfaceBackground::Glass if is_dark => {
+            SurfaceBackground::Glass | SurfaceBackground::Unknown if is_dark => {
                 crate::design::gpui_rgba((255, 255, 255), glass_alpha)
             }
-            SurfaceBackground::Glass => crate::design::gpui_rgba((0, 0, 0), glass_alpha / 2),
+            SurfaceBackground::Glass | SurfaceBackground::Unknown => {
+                crate::design::gpui_rgba((0, 0, 0), glass_alpha / 2)
+            }
         };
         let chip_bd = if is_dark { 0xffffff1c } else { 0x00000016 };
         let track_bg = if is_dark { 0xffffff1f } else { 0x00000018 };
@@ -309,7 +311,8 @@ impl SettingsView {
                             let unit = widgets::weather_unit(&self.settings);
                             columns.push(SystemStatColumn {
                                 label: loc::t(match unit {
-                                    opentaskbar_core::settings::TemperatureUnit::Celsius => {
+                                    opentaskbar_core::settings::TemperatureUnit::Celsius
+                                    | opentaskbar_core::settings::TemperatureUnit::Unknown => {
                                         "GpuCelsius"
                                     }
                                     opentaskbar_core::settings::TemperatureUnit::Fahrenheit => {

@@ -145,7 +145,7 @@ impl SettingsView {
         let is_dark = match settings.theme {
             AppTheme::Dark => true,
             AppTheme::Light => false,
-            AppTheme::System => win32::read_system_is_dark(),
+            AppTheme::System | AppTheme::Unknown => win32::read_system_is_dark(),
         };
         let (tint_rgb, rim_rgb) = theme_surface_tint("SettingsBackground", "AccentBrush");
         let glass_cfg = SpatialGlassConfig::from_settings(
@@ -1035,7 +1035,7 @@ impl SettingsView {
         match self.settings.theme {
             AppTheme::Dark => true,
             AppTheme::Light => false,
-            AppTheme::System => win32::read_system_is_dark(),
+            AppTheme::System | AppTheme::Unknown => win32::read_system_is_dark(),
         }
     }
 

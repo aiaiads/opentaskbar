@@ -283,7 +283,9 @@ impl ThemeState {
             sidebar = Some(match background {
                 SurfaceBackground::None | SurfaceBackground::TrueBlack => transparent(),
                 SurfaceBackground::Solid => source.with_alpha(255),
-                SurfaceBackground::Glass => source.with_alpha(scaled_alpha(style.opacity)),
+                SurfaceBackground::Glass | SurfaceBackground::Unknown => {
+                    source.with_alpha(scaled_alpha(style.opacity))
+                }
             });
             content = Some(match background {
                 SurfaceBackground::Solid => self.brush("SettingsBackground").with_alpha(255),
@@ -388,7 +390,7 @@ pub fn background_for_opacity(requested: SurfaceBackground, opacity: f64) -> Sur
         SurfaceBackground::None => SurfaceBackground::None,
         SurfaceBackground::Solid => SurfaceBackground::Solid,
         SurfaceBackground::TrueBlack => SurfaceBackground::TrueBlack,
-        SurfaceBackground::Glass => {
+        SurfaceBackground::Glass | SurfaceBackground::Unknown => {
             let opacity = clamp_opacity(opacity);
             if opacity <= 0.0 {
                 SurfaceBackground::None
@@ -407,7 +409,9 @@ fn apply_fill(source: TokenValue, style: SurfaceStyle) -> TokenValue {
         // Opaque black only: no accent tint, no themed source colour.
         SurfaceBackground::TrueBlack => TokenValue::Solid(Rgba::new(0, 0, 0, 255)),
         SurfaceBackground::Solid => source.with_alpha(255),
-        SurfaceBackground::Glass => source.with_alpha(scaled_alpha(style.opacity)),
+        SurfaceBackground::Glass | SurfaceBackground::Unknown => {
+            source.with_alpha(scaled_alpha(style.opacity))
+        }
     }
 }
 

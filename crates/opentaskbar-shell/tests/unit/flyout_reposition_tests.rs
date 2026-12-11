@@ -182,7 +182,7 @@ fn dock_cell(work: Anchor, edge: DockEdge, start: i32, dpi: u32) -> Anchor {
     let cell = (48 * dpi / 96) as i32;
     let gap = 8 * dpi as i32 / 96;
     match edge {
-        DockEdge::Bottom => Anchor {
+        DockEdge::Bottom | DockEdge::Unknown => Anchor {
             left: start,
             top: work.bottom - gap - cell,
             right: start + cell,

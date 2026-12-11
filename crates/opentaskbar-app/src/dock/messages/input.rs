@@ -1352,7 +1352,7 @@ impl DockState {
             && let Some(slot) = self.slots.get_mut(idx)
         {
             match self.settings.middle_click_action {
-                MiddleClickAction::NewWindow => {
+                MiddleClickAction::NewWindow | MiddleClickAction::Unknown => {
                     if effective_animations_enabled(
                         self.settings.animations_enabled,
                         self.settings.focus_mode,

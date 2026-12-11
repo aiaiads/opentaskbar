@@ -1658,7 +1658,7 @@ impl DockState {
                 bounds.right + slide.max(0),
                 bounds.bottom,
             ),
-            DockEdge::Bottom => (
+            DockEdge::Bottom | DockEdge::Unknown => (
                 bounds.left + px(x),
                 (bounds.top + px(y) + slide).min(bounds.bottom - 1),
                 bounds.left + px(x + w),
@@ -1678,7 +1678,7 @@ impl DockState {
     pub(crate) fn dock_menu_anchor(&self) -> Option<menu::MenuAnchor> {
         use opentaskbar_core::settings::DockEdge;
         let edge = match effective_edge(&self.settings) {
-            DockEdge::Bottom => menu::MenuEdge::Bottom,
+            DockEdge::Bottom | DockEdge::Unknown => menu::MenuEdge::Bottom,
             DockEdge::Left => menu::MenuEdge::Left,
             DockEdge::Right => menu::MenuEdge::Right,
         };
@@ -1692,7 +1692,7 @@ impl DockState {
     pub(crate) fn dock_flyout_edge(&self) -> FlyoutEdge {
         use opentaskbar_core::settings::DockEdge;
         match effective_edge(&self.settings) {
-            DockEdge::Bottom => FlyoutEdge::Bottom,
+            DockEdge::Bottom | DockEdge::Unknown => FlyoutEdge::Bottom,
             DockEdge::Left => FlyoutEdge::Left,
             DockEdge::Right => FlyoutEdge::Right,
         }

@@ -308,7 +308,7 @@ pub fn order_ai_windows(
 ) -> Vec<telemetry::AiWindowData> {
     let mut ordered = windows.to_vec();
     match ring {
-        AiUsageRing::Highest => {
+        AiUsageRing::Highest | AiUsageRing::Unknown => {
             ordered.sort_by(|a, b| b.used.total_cmp(&a.used));
         }
         AiUsageRing::Session => {

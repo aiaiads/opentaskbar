@@ -27,7 +27,7 @@ pub fn resolve_dock_corner_radius(settings: &DockSettings, pill_height_dips: f32
         DockCornerStyle::Capsule => pill_height_dips * 0.5,
         DockCornerStyle::Squircle => (pill_height_dips * 0.36).clamp(12.0, 24.0),
         DockCornerStyle::Subtle => 8.0,
-        DockCornerStyle::Theme => settings.corner_radius_dips(),
+        DockCornerStyle::Theme | DockCornerStyle::Unknown => settings.corner_radius_dips(),
     }
 }
 

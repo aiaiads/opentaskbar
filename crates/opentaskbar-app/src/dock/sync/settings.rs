@@ -464,7 +464,7 @@ impl DockState {
                 right: self.monitor.right,
                 bottom: self.monitor.bottom,
             },
-            DockEdge::Bottom => RECT {
+            DockEdge::Bottom | DockEdge::Unknown => RECT {
                 left: self.monitor.left,
                 top: (self.monitor.bottom - strip_px).max(self.monitor.top),
                 right: self.monitor.right,

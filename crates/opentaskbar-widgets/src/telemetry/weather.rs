@@ -66,7 +66,8 @@ pub fn format_temperature(
     unit: opentaskbar_core::settings::TemperatureUnit,
 ) -> String {
     match unit {
-        opentaskbar_core::settings::TemperatureUnit::Celsius => {
+        opentaskbar_core::settings::TemperatureUnit::Celsius
+        | opentaskbar_core::settings::TemperatureUnit::Unknown => {
             format!("{}°C", celsius.round() as i32)
         }
         opentaskbar_core::settings::TemperatureUnit::Fahrenheit => {
@@ -81,7 +82,8 @@ impl WeatherCache {
     pub fn formatted_wind(&self, unit: opentaskbar_core::settings::TemperatureUnit) -> String {
         if let Some(kmh) = self.wind_kmh_val {
             match unit {
-                opentaskbar_core::settings::TemperatureUnit::Celsius => {
+                opentaskbar_core::settings::TemperatureUnit::Celsius
+                | opentaskbar_core::settings::TemperatureUnit::Unknown => {
                     format!("{} km/h", kmh.round() as i32)
                 }
                 opentaskbar_core::settings::TemperatureUnit::Fahrenheit => {

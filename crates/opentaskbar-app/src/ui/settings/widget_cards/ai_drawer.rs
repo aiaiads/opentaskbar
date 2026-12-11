@@ -642,7 +642,7 @@ impl SettingsView {
                     .unwrap_or_default();
                 overrides.retain(|k, _| !dynamic_island::same_widget_id(k, wid));
                 let ring_str = match value {
-                    AiUsageRing::Highest => "Highest",
+                    AiUsageRing::Highest | AiUsageRing::Unknown => "Highest",
                     AiUsageRing::Session => "Session",
                     AiUsageRing::Weekly => "Weekly",
                 };

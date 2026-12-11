@@ -1160,13 +1160,15 @@ pub fn clock_width_dips(settings: &DockSettings) -> f32 {
     let date_w: f32 = match settings.date_style {
         ClockDateStyle::Hidden => 0.0,
         ClockDateStyle::ShortDateOnly => 60.0,
-        ClockDateStyle::DayAndShortDate => 78.0,
+        ClockDateStyle::DayAndShortDate | ClockDateStyle::Unknown => 78.0,
         ClockDateStyle::NumericDate => 78.0,
         ClockDateStyle::MonthDayWeekday => 78.0,
     };
     match settings.clock_date_layout {
         ClockDateLayout::Below => (32.0 + time_w.max(date_w) + 12.0).clamp(92.0, 128.0),
-        ClockDateLayout::Beside => (32.0 + time_w + 12.0 + date_w + 8.0).clamp(142.0, 224.0),
+        ClockDateLayout::Beside | ClockDateLayout::Unknown => {
+            (32.0 + time_w + 12.0 + date_w + 8.0).clamp(142.0, 224.0)
+        }
     }
 }
 

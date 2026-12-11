@@ -238,7 +238,7 @@ impl SettingsView {
             t,
             match self.settings.dock_top_gap_unit {
                 DockGapUnit::Percent => self.settings.dock_top_gap_percent,
-                DockGapUnit::Pixels => self.settings.dock_top_gap_pixels,
+                DockGapUnit::Pixels | DockGapUnit::Unknown => self.settings.dock_top_gap_pixels,
             },
             unit_suffix(self.settings.dock_top_gap_unit == DockGapUnit::Percent),
             top_gap_min,

@@ -1630,8 +1630,8 @@ impl DockState {
         let bg_alpha = match dock_background {
             SurfaceBackground::None => 0.0_f32,
             SurfaceBackground::Solid => 1.0_f32,
-            SurfaceBackground::Glass if glass_host_active => 0.0_f32,
-            SurfaceBackground::Glass => match effective_background {
+            SurfaceBackground::Glass | SurfaceBackground::Unknown if glass_host_active => 0.0_f32,
+            SurfaceBackground::Glass | SurfaceBackground::Unknown => match effective_background {
                 SurfaceBackground::None => 0.0_f32,
                 SurfaceBackground::Solid => 1.0_f32,
                 _ => (self.settings.dock_opacity.clamp(0.1, 1.0) * 0.88) as f32,
@@ -1685,7 +1685,7 @@ impl DockState {
             DockCornerStyle::Capsule => bubble_px as f32 * 0.5,
             DockCornerStyle::Squircle => 15.0 * dpi,
             DockCornerStyle::Subtle => 7.0 * dpi,
-            DockCornerStyle::Theme => 10.0 * dpi,
+            DockCornerStyle::Theme | DockCornerStyle::Unknown => 10.0 * dpi,
         };
         self.icon_bubble = match self.settings.icon_container_style {
             IconContainerStyle::None => None,

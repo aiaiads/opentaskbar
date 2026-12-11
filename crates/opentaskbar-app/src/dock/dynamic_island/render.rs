@@ -1111,7 +1111,7 @@ impl DynamicIslandWindow {
         };
 
         let surface_scale = match self.settings.dynamic_island_background {
-            SurfaceBackground::Glass => {
+            SurfaceBackground::Glass | SurfaceBackground::Unknown => {
                 if self.is_dark {
                     0.56
                 } else {

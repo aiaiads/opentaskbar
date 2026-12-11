@@ -102,7 +102,7 @@ pub fn profile_index(size: DockSize) -> usize {
     match size {
         DockSize::ExtraSmall => 0,
         DockSize::Small => 1,
-        DockSize::Compact => 2,
+        DockSize::Compact | DockSize::Unknown => 2,
         DockSize::Medium => 3,
         DockSize::Large => 4,
         DockSize::ExtraLarge => 5,
@@ -325,7 +325,9 @@ pub fn content_alignment_offset(
     let slack = (available - used).max(0.0);
     match alignment {
         DockContentAlignment::Left => (0.0, 0.0),
-        DockContentAlignment::Center => ((slack * 0.5).round(), 0.0),
+        DockContentAlignment::Center | DockContentAlignment::Unknown => {
+            ((slack * 0.5).round(), 0.0)
+        }
         DockContentAlignment::Right => (slack.round(), 0.0),
         DockContentAlignment::Split => (0.0, slack.round()),
     }
@@ -497,7 +499,7 @@ impl DockAxis {
 
 pub fn axis_for_edge(edge: DockEdge) -> DockAxis {
     match edge {
-        DockEdge::Bottom => DockAxis::Horizontal,
+        DockEdge::Bottom | DockEdge::Unknown => DockAxis::Horizontal,
         DockEdge::Left | DockEdge::Right => DockAxis::Vertical,
     }
 }
@@ -520,7 +522,7 @@ pub fn icon_scale_origin(edge: DockEdge) -> (f32, f32) {
 /// `-X` on a right dock.
 pub fn bounce_direction(edge: DockEdge) -> f32 {
     match edge {
-        DockEdge::Bottom => -1.0,
+        DockEdge::Bottom | DockEdge::Unknown => -1.0,
         DockEdge::Left => 1.0,
         DockEdge::Right => -1.0,
     }
@@ -592,7 +594,9 @@ pub fn window_rect_for_edge(
         let h = cross_px;
         let x = match position {
             DockPosition::Left => monitor.left + margin_px,
-            DockPosition::Center => monitor.left + (monitor.width() - w) / 2,
+            DockPosition::Center | DockPosition::Unknown => {
+                monitor.left + (monitor.width() - w) / 2
+            }
             DockPosition::Right => monitor.right - w - margin_px,
         };
         (x, monitor.bottom - h, w, h)
@@ -619,7 +623,7 @@ pub fn cross_extent(edge: DockEdge, rect: (i32, i32, i32, i32)) -> (i32, i32) {
 pub fn wheel_to_axis_delta(delta: i16, horizontal: bool, edge: DockEdge, step: f32) -> f32 {
     let dist = f32::from(delta) / 120.0 * step;
     match edge {
-        DockEdge::Bottom => {
+        DockEdge::Bottom | DockEdge::Unknown => {
             if horizontal {
                 dist
             } else {
@@ -642,7 +646,7 @@ pub fn show_desktop_strip_rect(
     let t = (thick_dips.max(1.0) * dpi).round() as i32;
     let l = (length_dips.max(1.0) * dpi).round() as i32;
     match edge {
-        DockEdge::Bottom => (monitor.right - t, monitor.bottom - l, t, l),
+        DockEdge::Bottom | DockEdge::Unknown => (monitor.right - t, monitor.bottom - l, t, l),
         DockEdge::Left => (monitor.left, monitor.bottom - t, l, t),
         DockEdge::Right => (monitor.right - l, monitor.bottom - t, l, t),
     }
@@ -659,7 +663,7 @@ pub fn is_at_edge_trigger(edge: DockEdge, monitor: MonitorInfo, x: i32, y: i32, 
     match edge {
         DockEdge::Left => x <= monitor.left + band,
         DockEdge::Right => x >= monitor.right - band,
-        DockEdge::Bottom => y >= monitor.bottom - band,
+        DockEdge::Bottom | DockEdge::Unknown => y >= monitor.bottom - band,
     }
 }
 
@@ -802,6 +806,6 @@ pub fn appbar_position_flags(edge: DockEdge) -> u32 {
     match edge {
         DockEdge::Left => 0x0040,
         DockEdge::Right => 0x0042,
-        DockEdge::Bottom => 3,
+        DockEdge::Bottom | DockEdge::Unknown => 3,
     }
 }

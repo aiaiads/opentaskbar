@@ -2207,7 +2207,9 @@ fn wide_pill_keeps_widgets_flush_against_the_trail_group() {
             DockContentAlignment::Left => {
                 assert!((left_gap - CONTENT_EDGE_PAD_DIPS).abs() < 0.01);
             }
-            DockContentAlignment::Center => assert!((left_gap - right_gap).abs() < 1.0),
+            DockContentAlignment::Center | DockContentAlignment::Unknown => {
+                assert!((left_gap - right_gap).abs() < 1.0);
+            }
             DockContentAlignment::Right => {
                 assert!((right_gap - CONTENT_EDGE_PAD_DIPS).abs() < 0.01);
             }

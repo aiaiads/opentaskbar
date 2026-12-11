@@ -335,7 +335,7 @@ pub fn preview_dock_bar_fraction(
     edge: DockEdge,
 ) -> f32 {
     let span_dips = match edge {
-        DockEdge::Bottom => monitor.width() as f32 / monitor.dpi_scale.max(0.5),
+        DockEdge::Bottom | DockEdge::Unknown => monitor.width() as f32 / monitor.dpi_scale.max(0.5),
         DockEdge::Left | DockEdge::Right => monitor.height() as f32 / monitor.dpi_scale.max(0.5),
     }
     .max(1.0);
@@ -650,7 +650,7 @@ impl SettingsView {
                 };
                 let frac = preview_dock_bar_fraction(&self.settings, mon, dock_edge);
                 let dock_bar = match dock_edge {
-                    DockEdge::Bottom => {
+                    DockEdge::Bottom | DockEdge::Unknown => {
                         let bar_w = (rect.width * frac).clamp(18.0, (rect.width - 8.0).max(10.0));
                         div()
                             .absolute()

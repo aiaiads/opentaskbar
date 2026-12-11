@@ -584,7 +584,7 @@ pub fn revealed_guard_should_hide(
     match mode {
         AutoHideMode::Always => true,
         AutoHideMode::Smart => overlap,
-        AutoHideMode::Disabled => false,
+        AutoHideMode::Disabled | AutoHideMode::Unknown => false,
     }
 }
 

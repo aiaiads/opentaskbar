@@ -439,7 +439,7 @@ pub fn resolve_is_dark(theme: AppTheme) -> bool {
     match theme {
         AppTheme::Dark => true,
         AppTheme::Light => false,
-        AppTheme::System => win32::read_system_is_dark(),
+        AppTheme::System | AppTheme::Unknown => win32::read_system_is_dark(),
     }
 }
 
@@ -1219,8 +1219,10 @@ impl DockState {
         let bg_alpha = match settings.dock_background {
             SurfaceBackground::None => 0.0_f32,
             SurfaceBackground::Solid => 1.0_f32,
-            SurfaceBackground::Glass if glass_host_active => 0.0_f32,
-            SurfaceBackground::Glass => (settings.dock_opacity.clamp(0.1, 1.0) * 0.88) as f32,
+            SurfaceBackground::Glass | SurfaceBackground::Unknown if glass_host_active => 0.0_f32,
+            SurfaceBackground::Glass | SurfaceBackground::Unknown => {
+                (settings.dock_opacity.clamp(0.1, 1.0) * 0.88) as f32
+            }
             // OLED care: a fully opaque black capsule with no tint, rim or shadow.
             SurfaceBackground::TrueBlack => 1.0_f32,
         };
@@ -1769,7 +1771,7 @@ pub(crate) fn indicator_dimensions(
 ) -> (f32, f32, f32, f32) {
     use opentaskbar_core::settings::ActiveIndicatorStyle;
     match style {
-        ActiveIndicatorStyle::Dot => (6.0, 16.0, 3.5, 1.75),
+        ActiveIndicatorStyle::Dot | ActiveIndicatorStyle::Unknown => (6.0, 16.0, 3.5, 1.75),
         ActiveIndicatorStyle::Bar => (12.0, 24.0, 3.8, 1.1),
         ActiveIndicatorStyle::Tile => (5.0, 10.0, 2.5, 1.25),
     }
