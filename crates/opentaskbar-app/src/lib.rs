@@ -57,6 +57,8 @@ mod platform;
 #[cfg(windows)]
 mod taskbar_consent;
 #[cfg(windows)]
+mod touch;
+#[cfg(windows)]
 mod ui;
 #[cfg(windows)]
 mod uninstall_cleanup;
@@ -327,9 +329,15 @@ fn run_net_monitor_mode(args: &[String]) -> Option<i32> {
 pub fn run() {
     let args: Vec<String> = std::env::args().skip(1).collect();
 
+    // Initialize the shared log before every exit path — worker modes,
+    // `--restore`, Settings and the dock — so a spawned helper or test
+    // binary always leaves a SessionStart record (pid/parent/args) in the
+    // shared file instead of acting invisibly. Later init calls with the
+    // same path are silent no-ops.
+    opentaskbar_core::log::init(opentaskbar_core::paths::rust_log_path());
+
     // Remove zero-byte release/updater leftovers beside the exe on every
-    // entry path (issue #405), not just the main dock launch below. Before
-    // log init the removal log line is a no-op; the deletion still happens.
+    // entry path (issue #405), not just the main dock launch below.
     platform::update::cleanup_stray_empty_release_artifacts();
 
     #[cfg(windows)]
@@ -516,6 +524,12 @@ pub fn run() {
                 right,
                 bottom,
             };
+            // Synchronous fast apply on this (UNCLOAKED) callback turn, before
+            // queueing the worker: the canvas uncloaked at its centered
+            // resting origin, and the queue+monitor-exit latency used to
+            // leave that centered panel visible for up to ~250 ms. The
+            // queued worker still verifies and monitors afterwards.
+            let _ = opentaskbar_shell::flyout_reposition::apply_cached_start_canvas(anchor);
             opentaskbar_shell::flyout_reposition::reposition_start(anchor, hwnd)
         });
         // Wake hidden docks the instant Start opens/closes (WS-D): registered

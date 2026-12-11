@@ -4,10 +4,12 @@
 #![allow(clippy::let_underscore_untyped)]
 // Legacy lint debt in this module; new code must satisfy the workspace lints.
 #![allow(clippy::cast_lossless, clippy::verbose_bit_mask)]
+use crate::touch::win32::DecodedTouch;
+use crate::touch::{TouchEvent, TouchGesture};
 use crate::ui::flyout::*;
 use std::cell::RefCell;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    KillTimer, PM_REMOVE, PeekMessageW, PostMessageW, SetTimer, WM_CLOSE,
+    KillTimer, PM_REMOVE, PeekMessageW, PostMessageW, SetTimer, WM_CLOSE, WM_TOUCH,
 };
 
 /// Focus-loss close delay; long enough for a capture overlay to take over.
@@ -719,6 +721,281 @@ impl FlyoutState<'_> {
             .copied()
     }
 
+    // -----------------------------------------------------------------------
+    // Pointer handlers shared by the mouse arms below and `handle_touch`.
+    // Coordinates are client pixels (the units the mouse messages carry).
+    // -----------------------------------------------------------------------
+
+    pub(crate) fn handle_lbutton_down(&mut self, x: i32, y: i32) {
+        if self.closing {
+            return;
+        }
+        if let Some(target) = self.hit_at(x, y) {
+            if target.is_text {
+                // C2 TextInput: clicking the field starts in-place editing.
+                if self.editing.as_ref().is_none_or(|(id, _)| *id != target.id) {
+                    self.commit_editing();
+                }
+                self.begin_editing(target.id);
+            } else if (target.is_slider || target.is_seek) && self.on_live.is_some() {
+                // SAFETY: the flyout HWND belongs to this thread.
+                unsafe {
+                    SetCapture(self.hwnd);
+                }
+                self.dragging_slider = Some((target.id, target.rect, target.is_seek));
+                self.sync_dismiss_timer();
+                self.sync_hover_animation();
+                let ratio = self.slider_ratio(x, target.rect);
+                let event = if target.is_seek {
+                    LiveEvent::SeekStart {
+                        id: target.id,
+                        ratio,
+                    }
+                } else {
+                    LiveEvent::Slider {
+                        id: target.id,
+                        ratio,
+                    }
+                };
+                self.dispatch_live(event);
+            } else if let Some(group) = target.drag_group
+                && self.on_live.is_some()
+            {
+                if self.editing.is_some() {
+                    self.commit_editing();
+                }
+                self.begin_row_drag(group, target.id, y);
+            } else if self.editing.is_some() {
+                self.commit_editing();
+            }
+        } else if self.editing.is_some() {
+            self.commit_editing();
+        }
+    }
+
+    pub(crate) fn handle_mouse_move(&mut self, x: i32, y: i32) {
+        if !self.tracking {
+            self.tracking = true;
+            let mut tme = TRACKMOUSEEVENT {
+                cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+                dwFlags: TME_LEAVE,
+                hwndTrack: self.hwnd,
+                dwHoverTime: 0,
+            };
+            // SAFETY: TrackMouseEvent on this thread's flyout HWND.
+            unsafe {
+                TrackMouseEvent(&mut tme);
+            }
+        }
+        if let Some(ref mut glass) = self.spatial_glass {
+            glass.set_pointer(x as f32, y as f32);
+        }
+        if self.row_drag.is_some() {
+            self.move_row_drag(y);
+            return;
+        }
+        if let Some((sid, rect, seek)) = self.dragging_slider {
+            let ratio = self.slider_ratio(x, rect);
+            let event = if seek {
+                LiveEvent::Seek { id: sid, ratio }
+            } else {
+                LiveEvent::Slider { id: sid, ratio }
+            };
+            self.dispatch_live(event);
+            return;
+        }
+        let hit = self.hit_at(x, y).map(|target| target.id);
+        let was_slider_hover = self
+            .hovered_id
+            .is_some_and(|id| self.targets.iter().any(|t| t.id == id && t.is_slider));
+        let is_slider_hover = self
+            .targets
+            .iter()
+            .any(|t| Some(t.id) == hit && t.is_slider);
+        if hit != self.hovered_id {
+            self.hovered_id = hit;
+            // SAFETY: invalidating this thread's flyout HWND.
+            unsafe {
+                InvalidateRect(self.hwnd, std::ptr::null(), 0);
+            }
+        } else if is_slider_hover {
+            // SAFETY: invalidating this thread's flyout HWND.
+            unsafe {
+                InvalidateRect(self.hwnd, std::ptr::null(), 0);
+            }
+        }
+        if was_slider_hover || is_slider_hover {
+            self.sync_hover_animation();
+        }
+    }
+
+    pub(crate) fn handle_lbutton_up(&mut self, x: i32, y: i32) {
+        if let Some(drag) = self.row_drag.take() {
+            // SAFETY: ReleaseCapture + InvalidateRect on this thread's HWND.
+            unsafe {
+                let _ = ReleaseCapture();
+                InvalidateRect(self.hwnd, std::ptr::null(), 0);
+            }
+            let event = match drag.to {
+                None => Some(LiveEvent::Click(drag.id)),
+                Some(to) if to != drag.from => Some(LiveEvent::Reorder {
+                    group: drag.group,
+                    from: drag.from,
+                    to,
+                }),
+                Some(_) => None,
+            };
+            if let Some(event) = event {
+                self.dispatch_live(event);
+            }
+            return;
+        }
+        if let Some((id, rect, is_seek)) = self.dragging_slider.take() {
+            let ratio = self.slider_ratio(x, rect);
+            self.sync_dismiss_timer();
+            self.sync_hover_animation();
+            // SAFETY: ReleaseCapture on this thread's flyout HWND.
+            unsafe {
+                let _ = ReleaseCapture();
+            }
+            if is_seek {
+                self.dispatch_live(LiveEvent::SeekEnd {
+                    id,
+                    ratio: Some(ratio),
+                });
+            } else {
+                self.dispatch_live(LiveEvent::SliderEnd { id });
+            }
+            return;
+        }
+        if !self.closing {
+            if let Some(target) = self.hit_at(x, y) {
+                if target.is_slider || target.is_text {
+                    // Sliders commit on drag; text fields commit on Enter/Escape.
+                } else if self.on_live.is_some() {
+                    self.dispatch_live(LiveEvent::Click(target.id));
+                } else {
+                    self.selected = Some(FlyoutAction::Primary(target.id));
+                    self.begin_close();
+                }
+            } else if self.tag != "tray" && self.on_live.is_none() {
+                self.begin_close();
+            }
+        }
+    }
+
+    /// Right-click path shared by `WM_RBUTTONUP` and touch long-press /
+    /// two-finger tap. Coordinates are client pixels.
+    pub(crate) fn handle_rbutton_up(&mut self, x: i32, y: i32) {
+        if self.closing {
+            return;
+        }
+        if let Some(id) = self.hit_at(x, y).map(|target| target.menu_id) {
+            if let Some(cb) = self.on_secondary.as_deref_mut() {
+                self.suppress_blur = true;
+                // SAFETY: KillTimer on this thread's flyout HWND.
+                unsafe {
+                    KillTimer(self.hwnd, TIMER_DISMISS);
+                }
+                let should_close = cb(id);
+                // Drain any queued hook candidate from this triggering
+                // right-click so it cannot immediately clear the newly
+                // armed external-menu hold state.
+                let mut queued = MSG::default();
+                while unsafe {
+                    PeekMessageW(
+                        &raw mut queued,
+                        self.hwnd,
+                        WM_APP_MENU_CANDIDATE,
+                        WM_APP_MENU_CANDIDATE,
+                        PM_REMOVE,
+                    )
+                } != 0
+                {}
+                self.suppress_blur = false;
+                self.sync_dismiss_timer();
+                if should_close {
+                    self.begin_close();
+                } else if !external_context_menu_active() {
+                    // Never steal foreground back when an external
+                    // target process is opening its native popup menu.
+                    // SAFETY: SetForegroundWindow on this thread's flyout HWND.
+                    unsafe {
+                        SetForegroundWindow(self.hwnd);
+                    }
+                }
+            } else {
+                self.selected = Some(FlyoutAction::Secondary(id));
+                self.begin_close();
+            }
+        }
+    }
+
+    /// Feeds one decoded `WM_TOUCH` contact into the recognizer and dispatches
+    /// the gesture. The pointer handlers above take client pixels, so DIP
+    /// positions are scaled back; the recognizer itself works in DIPs.
+    pub(crate) fn handle_touch(&mut self, decoded: DecodedTouch) {
+        let DecodedTouch { event, at, .. } = decoded;
+        let gesture = self.touch.feed(event, at);
+        let dpi = self.dpi;
+        match event {
+            TouchEvent::Down { x, y, .. } => {
+                if self.touch.contact_count() == 1 {
+                    self.handle_lbutton_down((x * dpi) as i32, (y * dpi) as i32);
+                } else {
+                    // A second finger turns the gesture into a pan: drop any
+                    // single-finger drag so it cannot linger through it.
+                    self.cancel_single_finger_drag();
+                }
+            }
+            TouchEvent::Move { x, y, .. } => {
+                if let Some(TouchGesture::PanMoved { dy, .. }) = gesture {
+                    self.handle_touch_pan(dy);
+                    return;
+                }
+                self.handle_mouse_move((x * dpi) as i32, (y * dpi) as i32);
+            }
+            TouchEvent::Up { .. } => match gesture {
+                Some(TouchGesture::Tap { x, y } | TouchGesture::DragEnded { x, y }) => {
+                    self.handle_lbutton_up((x * dpi) as i32, (y * dpi) as i32);
+                }
+                // Long-press and two-finger tap are both the right-click path.
+                Some(TouchGesture::LongPress { x, y } | TouchGesture::TwoFingerTap { x, y }) => {
+                    self.handle_rbutton_up((x * dpi) as i32, (y * dpi) as i32);
+                }
+                _ => {}
+            },
+        }
+    }
+
+    /// Drops single-finger drag state when a second finger turns the gesture
+    /// into a pan, so the drag cannot linger through the gesture.
+    fn cancel_single_finger_drag(&mut self) {
+        if self.dragging_slider.take().is_some() || self.row_drag.take().is_some() {
+            // SAFETY: ReleaseCapture + InvalidateRect on this thread's HWND.
+            unsafe {
+                let _ = ReleaseCapture();
+                InvalidateRect(self.hwnd, std::ptr::null(), 0);
+            }
+            self.sync_hover_animation();
+        }
+    }
+
+    /// Two-finger pan: scroll the flyout vertically. The content follows the
+    /// fingers (direct manipulation), so a downward pan reveals earlier rows.
+    fn handle_touch_pan(&mut self, dy: f32) {
+        let delta_px = (dy * self.dpi).round() as i32;
+        let max_s = self.max_scroll();
+        let next = (self.scroll_y - delta_px).clamp(0, max_s);
+        if next != self.scroll_y {
+            self.scroll_y = next;
+            // SAFETY: invalidating this thread's flyout HWND to repaint.
+            unsafe {
+                InvalidateRect(self.hwnd, std::ptr::null(), 0);
+            }
+        }
+    }
+
     pub(crate) fn focus_next_target(&mut self, backwards: bool) {
         let index = next_keyboard_target(
             &self.targets,
@@ -801,58 +1078,9 @@ pub unsafe extern "system" fn flyout_wnd_proc(
             1
         }
         WM_MOUSEMOVE => {
-            if !state.tracking {
-                state.tracking = true;
-                let mut tme = TRACKMOUSEEVENT {
-                    cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
-                    dwFlags: TME_LEAVE,
-                    hwndTrack: hwnd,
-                    dwHoverTime: 0,
-                };
-                unsafe {
-                    TrackMouseEvent(&mut tme);
-                }
-            }
             let x = (lparam as u32 & 0xffff) as i16 as i32;
             let y = ((lparam as u32 >> 16) & 0xffff) as i16 as i32;
-            if let Some(ref mut glass) = state.spatial_glass {
-                glass.set_pointer(x as f32, y as f32);
-            }
-            if state.row_drag.is_some() {
-                state.move_row_drag(y);
-                return 0;
-            }
-            if let Some((sid, rect, seek)) = state.dragging_slider {
-                let ratio = state.slider_ratio(x, rect);
-                let event = if seek {
-                    LiveEvent::Seek { id: sid, ratio }
-                } else {
-                    LiveEvent::Slider { id: sid, ratio }
-                };
-                state.dispatch_live(event);
-                return 0;
-            }
-            let hit = state.hit_at(x, y).map(|target| target.id);
-            let was_slider_hover = state
-                .hovered_id
-                .is_some_and(|id| state.targets.iter().any(|t| t.id == id && t.is_slider));
-            let is_slider_hover = state
-                .targets
-                .iter()
-                .any(|t| Some(t.id) == hit && t.is_slider);
-            if hit != state.hovered_id {
-                state.hovered_id = hit;
-                unsafe {
-                    InvalidateRect(hwnd, std::ptr::null(), 0);
-                }
-            } else if is_slider_hover {
-                unsafe {
-                    InvalidateRect(hwnd, std::ptr::null(), 0);
-                }
-            }
-            if was_slider_hover || is_slider_hover {
-                state.sync_hover_animation();
-            }
+            state.handle_mouse_move(x, y);
             0
         }
         WM_MOUSELEAVE => {
@@ -1030,54 +1258,9 @@ pub unsafe extern "system" fn flyout_wnd_proc(
             0
         }
         WM_LBUTTONDOWN => {
-            if !state.closing {
-                let x = (lparam as u32 & 0xffff) as i16 as i32;
-                let y = ((lparam as u32 >> 16) & 0xffff) as i16 as i32;
-                if let Some(target) = state.hit_at(x, y) {
-                    if target.is_text {
-                        // C2 TextInput: clicking the field starts in-place editing.
-                        if state
-                            .editing
-                            .as_ref()
-                            .is_none_or(|(id, _)| *id != target.id)
-                        {
-                            state.commit_editing();
-                        }
-                        state.begin_editing(target.id);
-                    } else if (target.is_slider || target.is_seek) && state.on_live.is_some() {
-                        unsafe {
-                            SetCapture(hwnd);
-                        }
-                        state.dragging_slider = Some((target.id, target.rect, target.is_seek));
-                        state.sync_dismiss_timer();
-                        state.sync_hover_animation();
-                        let ratio = state.slider_ratio(x, target.rect);
-                        let event = if target.is_seek {
-                            LiveEvent::SeekStart {
-                                id: target.id,
-                                ratio,
-                            }
-                        } else {
-                            LiveEvent::Slider {
-                                id: target.id,
-                                ratio,
-                            }
-                        };
-                        state.dispatch_live(event);
-                    } else if let Some(group) = target.drag_group
-                        && state.on_live.is_some()
-                    {
-                        if state.editing.is_some() {
-                            state.commit_editing();
-                        }
-                        state.begin_row_drag(group, target.id, y);
-                    } else if state.editing.is_some() {
-                        state.commit_editing();
-                    }
-                } else if state.editing.is_some() {
-                    state.commit_editing();
-                }
-            }
+            let x = (lparam as u32 & 0xffff) as i16 as i32;
+            let y = ((lparam as u32 >> 16) & 0xffff) as i16 as i32;
+            state.handle_lbutton_down(x, y);
             0
         }
         windows_sys::Win32::UI::WindowsAndMessaging::WM_CAPTURECHANGED => {
@@ -1099,103 +1282,23 @@ pub unsafe extern "system" fn flyout_wnd_proc(
             0
         }
         WM_LBUTTONUP => {
-            if let Some(drag) = state.row_drag.take() {
-                unsafe {
-                    let _ = ReleaseCapture();
-                    InvalidateRect(hwnd, std::ptr::null(), 0);
-                }
-                let event = match drag.to {
-                    None => Some(LiveEvent::Click(drag.id)),
-                    Some(to) if to != drag.from => Some(LiveEvent::Reorder {
-                        group: drag.group,
-                        from: drag.from,
-                        to,
-                    }),
-                    Some(_) => None,
-                };
-                if let Some(event) = event {
-                    state.dispatch_live(event);
-                }
-                return 0;
-            }
-            if let Some((id, rect, is_seek)) = state.dragging_slider.take() {
-                let x = (lparam as u32 & 0xffff) as i16 as i32;
-                let ratio = state.slider_ratio(x, rect);
-                state.sync_dismiss_timer();
-                state.sync_hover_animation();
-                unsafe {
-                    let _ = ReleaseCapture();
-                }
-                if is_seek {
-                    state.dispatch_live(LiveEvent::SeekEnd {
-                        id,
-                        ratio: Some(ratio),
-                    });
-                } else {
-                    state.dispatch_live(LiveEvent::SliderEnd { id });
-                }
-                return 0;
-            }
-            if !state.closing {
-                let x = (lparam as u32 & 0xffff) as i16 as i32;
-                let y = ((lparam as u32 >> 16) & 0xffff) as i16 as i32;
-                if let Some(target) = state.hit_at(x, y) {
-                    if target.is_slider || target.is_text {
-                        // Sliders commit on drag; text fields commit on Enter/Escape.
-                    } else if state.on_live.is_some() {
-                        state.dispatch_live(LiveEvent::Click(target.id));
-                    } else {
-                        state.selected = Some(FlyoutAction::Primary(target.id));
-                        state.begin_close();
-                    }
-                } else if state.tag != "tray" && state.on_live.is_none() {
-                    state.begin_close();
-                }
+            let x = (lparam as u32 & 0xffff) as i16 as i32;
+            let y = ((lparam as u32 >> 16) & 0xffff) as i16 as i32;
+            state.handle_lbutton_up(x, y);
+            0
+        }
+        WM_TOUCH => {
+            let events =
+                unsafe { crate::touch::win32::decode_wm_touch(hwnd, wparam, lparam, state.dpi) };
+            for decoded in events {
+                state.handle_touch(decoded);
             }
             0
         }
         WM_RBUTTONUP => {
-            if !state.closing {
-                let x = (lparam as u32 & 0xffff) as i16 as i32;
-                let y = ((lparam as u32 >> 16) & 0xffff) as i16 as i32;
-                if let Some(id) = state.hit_at(x, y).map(|target| target.menu_id) {
-                    if let Some(cb) = state.on_secondary.as_deref_mut() {
-                        state.suppress_blur = true;
-                        unsafe {
-                            KillTimer(hwnd, TIMER_DISMISS);
-                        }
-                        let should_close = cb(id);
-                        // Drain any queued hook candidate from this triggering
-                        // right-click so it cannot immediately clear the newly
-                        // armed external-menu hold state.
-                        let mut queued = MSG::default();
-                        while unsafe {
-                            PeekMessageW(
-                                &raw mut queued,
-                                hwnd,
-                                WM_APP_MENU_CANDIDATE,
-                                WM_APP_MENU_CANDIDATE,
-                                PM_REMOVE,
-                            )
-                        } != 0
-                        {}
-                        state.suppress_blur = false;
-                        state.sync_dismiss_timer();
-                        if should_close {
-                            state.begin_close();
-                        } else if !external_context_menu_active() {
-                            // Never steal foreground back when an external
-                            // target process is opening its native popup menu.
-                            unsafe {
-                                SetForegroundWindow(hwnd);
-                            }
-                        }
-                    } else {
-                        state.selected = Some(FlyoutAction::Secondary(id));
-                        state.begin_close();
-                    }
-                }
-            }
+            let x = (lparam as u32 & 0xffff) as i16 as i32;
+            let y = ((lparam as u32 >> 16) & 0xffff) as i16 as i32;
+            state.handle_rbutton_up(x, y);
             0
         }
         WM_KEYDOWN if state.editing.is_some() && !state.closing => {

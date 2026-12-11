@@ -3,6 +3,8 @@
 // Legacy lint debt in this module; new code must satisfy the workspace lints.
 #![allow(clippy::checked_conversions)]
 use crate::dock::dynamic_island::*;
+use crate::touch::win32::DecodedTouch;
+use crate::touch::{TouchEvent, TouchGesture};
 
 /// Timeline ratio from a physical-pixel x offset on a bar of `width_px`, using a
 /// DIP thumb `radius_dip` scaled to pointer pixels so 0 px and the bar end map to
@@ -22,6 +24,44 @@ impl DynamicIslandWindow {
         let dpi = self.dpi();
         let (ox, oy) = self.origin_dips();
         (mx_px / dpi - ox, my_px / dpi - oy)
+    }
+
+    /// Feeds one decoded `WM_TOUCH` contact into the recognizer and dispatches
+    /// the gesture. The island's handlers take client pixels, so DIP positions
+    /// are scaled back; the recognizer itself works in DIPs.
+    pub(crate) fn handle_touch(&mut self, decoded: DecodedTouch) {
+        let DecodedTouch { event, at, .. } = decoded;
+        let gesture = self.touch.feed(event, at);
+        let dpi = self.dpi();
+        match event {
+            TouchEvent::Down { x, y, .. } => {
+                if self.touch.contact_count() == 1 {
+                    self.handle_lbutton_down(x * dpi, y * dpi);
+                } else {
+                    // A second finger enters pan mode: cancel any single-finger
+                    // press so its visual cannot linger through the gesture.
+                    self.handle_capture_changed();
+                }
+            }
+            TouchEvent::Move { x, y, .. } => {
+                // Two-finger pan is unused on the island (it pages with a
+                // single-finger swipe); only single-contact moves drive input.
+                if matches!(gesture, Some(TouchGesture::PanMoved { .. })) {
+                    return;
+                }
+                self.handle_mouse_move(x * dpi, y * dpi);
+            }
+            TouchEvent::Up { .. } => match gesture {
+                Some(TouchGesture::Tap { x, y } | TouchGesture::DragEnded { x, y }) => {
+                    self.handle_lbutton_up(x * dpi, y * dpi);
+                }
+                // Long-press and two-finger tap are both the right-click path.
+                Some(TouchGesture::LongPress { .. } | TouchGesture::TwoFingerTap { .. }) => {
+                    self.handle_rbutton_up();
+                }
+                _ => {}
+            },
+        }
     }
 
     pub(crate) fn hit_button(&self, mx: f32, my: f32) -> Option<IslandButton> {

@@ -145,6 +145,16 @@ pub fn show_flyout_impl<'a>(
         }
         return None;
     }
+    // Own touch input: WM_TOUCH replaces the OS touch->mouse emulation and
+    // TWF_FINETOUCH enables multi-contact gestures. Failure is non-fatal: the
+    // window keeps the OS emulation fallback.
+    // SAFETY: hwnd belongs to this thread.
+    unsafe {
+        windows_sys::Win32::UI::Input::Touch::RegisterTouchWindow(
+            hwnd,
+            windows_sys::Win32::UI::Input::Touch::TWF_FINETOUCH,
+        );
+    }
     if accepts_file_drop {
         // SAFETY: `hwnd` is the live native flyout window created above.
         unsafe { DragAcceptFiles(hwnd, 1) };
@@ -265,6 +275,7 @@ pub fn show_flyout_impl<'a>(
         keyboard_index: None,
         keyboard_navigation: true,
         tracking: false,
+        touch: crate::touch::TouchRecognizer::default(),
         hover_anchor,
         hover_left_since: None,
         prev_buttons_mask: mouse_buttons_mask(),

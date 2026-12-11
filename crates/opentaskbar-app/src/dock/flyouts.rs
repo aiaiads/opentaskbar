@@ -496,12 +496,19 @@ impl DockState {
             {
                 let source = source_ref.to_owned();
                 let label = self.slots[idx].label.clone();
-                let surf = self
-                    .icon_surfaces
-                    .get(&source)
-                    .map(|entry| entry.surface.clone())
-                    .or_else(|| self.fallback_surface_for(&label));
-                self.slot_visuals[idx].icon.set_content(surf.as_ref());
+                let (mut surf, backdrop) = match self.icon_surfaces.get(&source) {
+                    Some(entry) => (Some(entry.surface.clone()), entry.backdrop.clone()),
+                    None => (None, None),
+                };
+                if surf.is_none() {
+                    surf = self.fallback_surface_for(&label);
+                }
+                Self::bind_icon_group(
+                    &self.slot_visuals[idx].icon_glyph,
+                    &self.slot_visuals[idx].icon_backdrop,
+                    surf.as_ref(),
+                    backdrop.as_ref(),
+                );
                 self.slot_visuals[idx].bound_source = source;
                 self.slot_visuals[idx].bound_has_icon = has_real_icon;
                 self.slot_visuals[idx].bound_surface_gen = surface_gen;
@@ -581,13 +588,23 @@ impl DockState {
                             .secondary_label
                             .clone()
                             .unwrap_or_else(|| self.slots[idx].label.clone());
-                        let surf = self
-                            .icon_surfaces
-                            .get(&sec_src)
-                            .map(|e| e.surface.clone())
-                            .or_else(|| self.fallback_surface_for(&sec_label));
-                        if let Some(sec_node) = &self.slot_visuals[idx].secondary_icon {
-                            sec_node.set_content(surf.as_ref());
+                        let (mut surf, backdrop) = match self.icon_surfaces.get(&sec_src) {
+                            Some(entry) => (Some(entry.surface.clone()), entry.backdrop.clone()),
+                            None => (None, None),
+                        };
+                        if surf.is_none() {
+                            surf = self.fallback_surface_for(&sec_label);
+                        }
+                        if let (Some(glyph), Some(backdrop_node)) = (
+                            &self.slot_visuals[idx].secondary_glyph,
+                            &self.slot_visuals[idx].secondary_backdrop,
+                        ) {
+                            Self::bind_icon_group(
+                                glyph,
+                                backdrop_node,
+                                surf.as_ref(),
+                                backdrop.as_ref(),
+                            );
                         }
                         self.slot_visuals[idx].bound_secondary_source = sec_src;
                         self.slot_visuals[idx].bound_secondary_has_icon = sec_has_real;

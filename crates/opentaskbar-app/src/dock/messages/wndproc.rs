@@ -652,6 +652,14 @@ unsafe extern "system" fn dock_wnd_proc(
             state.reconcile_pointer_after_interaction();
             0
         }
+        WM_TOUCH => {
+            let events =
+                unsafe { crate::touch::win32::decode_wm_touch(hwnd, wparam, lparam, state.dpi) };
+            for decoded in events {
+                state.handle_touch(decoded);
+            }
+            0
+        }
         WM_DROPFILES => {
             state.handle_drop_files(wparam);
             0
@@ -1814,8 +1822,11 @@ impl DockState {
                     }
                 }
                 AppContextAction::Close => {
-                    for w in &slot.windows {
-                        tracker::close_window_verified(w.hwnd, w.pid);
+                    let genie_handled = matches!(slot.windows.as_slice(), [only] if self.close_dock_window(idx, only.hwnd, only.pid));
+                    if !genie_handled {
+                        for w in &slot.windows {
+                            tracker::close_window_verified(w.hwnd, w.pid);
+                        }
                     }
                 }
                 AppContextAction::Terminate => {

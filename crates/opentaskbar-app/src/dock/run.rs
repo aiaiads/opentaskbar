@@ -1333,6 +1333,16 @@ pub fn run(mut settings: DockSettings) {
             }
             let hwnd_val = hwnd as usize;
             win32::configure_native_dock_hwnd(hwnd_val);
+            // Own touch input: WM_TOUCH replaces the OS touch->mouse emulation
+            // for this window, and TWF_FINETOUCH enables multi-contact gestures.
+            // Failure is non-fatal: the window keeps the OS emulation fallback.
+            // SAFETY: hwnd belongs to this thread.
+            unsafe {
+                windows_sys::Win32::UI::Input::Touch::RegisterTouchWindow(
+                    hwnd,
+                    windows_sys::Win32::UI::Input::Touch::TWF_FINETOUCH,
+                );
+            }
             // Show without activating so startup never steals focus from the
             // user's active window now that activation is gated in WM_MOUSEACTIVATE.
             unsafe {

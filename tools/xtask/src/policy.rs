@@ -489,6 +489,7 @@ fn check_store_compliance(root: &Path, errors: &mut Vec<String>) {
                 }
                 capabilities.sort();
                 let expected = [
+                    "graphicsCapture",
                     "location",
                     "radios",
                     "runFullTrust",

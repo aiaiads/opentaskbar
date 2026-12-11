@@ -85,6 +85,9 @@ pub struct FlyoutState<'a> {
     pub(crate) keyboard_index: Option<usize>,
     pub(crate) keyboard_navigation: bool,
     pub(crate) tracking: bool,
+    /// Pure touch gesture state machine fed by this flyout's `WM_TOUCH`
+    /// contacts. One instance per flyout; the UI thread owns it, no locking.
+    pub(crate) touch: crate::touch::TouchRecognizer,
     pub(crate) hover_anchor: Option<RECT>,
     pub(crate) hover_left_since: Option<Instant>,
     pub(crate) prev_buttons_mask: u8,

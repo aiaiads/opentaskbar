@@ -27,6 +27,8 @@ Full details: see `PRIVACY.md` in the project repository
 
 ## Restoring the Windows taskbar
 
+Replacing the Windows taskbar is opt-in: OpenTaskbar asks on first launch
+before it ever hides the native taskbar, and declining leaves it untouched.
 OpenTaskbar exits cleanly from its tray/settings UI and restores the native
 Windows taskbar and screen work area whenever it closes. A packaged watchdog
 process restores the taskbar if the dock ever exits unexpectedly. Turning

@@ -5,10 +5,23 @@
 use crate::dock::*;
 
 impl DockState {
+    /// Binds a glyph surface and its optional silhouette halo onto the two
+    /// child visuals of an icon group (halo first in z-order at creation).
+    pub(crate) fn bind_icon_group(
+        glyph: &VisualNode,
+        backdrop: &VisualNode,
+        surface: Option<&IDCompositionSurface>,
+        backdrop_surface: Option<&IDCompositionSurface>,
+    ) {
+        backdrop.set_content(backdrop_surface);
+        glyph.set_content(surface);
+    }
+
     pub(crate) fn insert_loaded_icon_surface(
         &mut self,
         key: String,
         surface: IDCompositionSurface,
+        raw: Option<RawIcon>,
         upgrade_prefix_len: usize,
     ) {
         if upgrade_prefix_len == 0 {
@@ -16,14 +29,56 @@ impl DockState {
         }
         let generation = self.next_icon_surface_gen;
         self.next_icon_surface_gen = self.next_icon_surface_gen.wrapping_add(1).max(1);
+        // The glyph verdict is a single pixel scan, paid once here at load;
+        // the entry caches it (and the halo surface) until the pill tone flips.
+        let tone = raw.as_ref().map_or(
+            opentaskbar_platform::icon_cache::GlyphTone::None,
+            RawIcon::glyph_tone,
+        );
+        let backdrop_halo = dcomp::glyph_halo(tone, self.is_dark);
+        let backdrop = match (backdrop_halo, raw.as_ref()) {
+            (Some(halo), Some(raw)) => self.dcomp.create_glyph_backdrop_surface(raw, halo).ok(),
+            _ => None,
+        };
         self.icon_surfaces.insert(
             key,
             LoadedIconSurface {
                 surface,
                 generation,
                 upgrade_prefix_len,
+                raw,
+                tone,
+                backdrop_halo,
+                backdrop,
             },
         );
+    }
+
+    /// Rebuilds glyph halos after a pill-tone change. Only entries whose
+    /// required halo actually changed pay for a new surface, and each such
+    /// entry gets a fresh generation so bound visuals rebind their backdrop.
+    pub(crate) fn refresh_icon_backdrops(&mut self) {
+        let pill_is_dark = self.is_dark;
+        let mut entries: Vec<(String, Option<RawIcon>, Option<dcomp::GlyphHalo>)> = Vec::new();
+        for (key, entry) in &self.icon_surfaces {
+            let want = dcomp::glyph_halo(entry.tone, pill_is_dark);
+            if want != entry.backdrop_halo {
+                entries.push((key.clone(), entry.raw.clone(), want));
+            }
+        }
+        for (key, raw, want) in entries {
+            let backdrop = match (want, raw.as_ref()) {
+                (Some(halo), Some(raw)) => self.dcomp.create_glyph_backdrop_surface(raw, halo).ok(),
+                _ => None,
+            };
+            let generation = self.next_icon_surface_gen;
+            self.next_icon_surface_gen = self.next_icon_surface_gen.wrapping_add(1).max(1);
+            if let Some(entry) = self.icon_surfaces.get_mut(&key) {
+                entry.backdrop = backdrop;
+                entry.backdrop_halo = want;
+                entry.generation = generation;
+            }
+        }
     }
 
     pub(crate) fn request_missing_icons(&mut self) {
@@ -111,18 +166,27 @@ impl DockState {
                 }
                 let upgrade_candidates = candidates[..prefix_len].to_vec();
                 match probe_cached_icon_candidates(&upgrade_candidates, |cand| {
-                    icon_cache::read_cached_raw(cand)
-                        .and_then(|raw| self.dcomp.create_app_icon_surface(&raw).ok())
+                    icon_cache::read_cached_raw(cand).and_then(|raw| {
+                        self.dcomp
+                            .create_app_icon_surface(&raw)
+                            .ok()
+                            .map(|surface| (surface, raw))
+                    })
                 }) {
-                    IconCacheProbe::PrimaryHit(surf) => {
-                        self.insert_loaded_icon_surface(key, surf, 0);
+                    IconCacheProbe::PrimaryHit((surf, raw)) => {
+                        self.insert_loaded_icon_surface(key, surf, Some(raw), 0);
                         continue;
                     }
                     IconCacheProbe::FallbackHit {
-                        surface,
+                        surface: (surface, raw),
                         upgrade_prefix_len,
                     } => {
-                        self.insert_loaded_icon_surface(key.clone(), surface, upgrade_prefix_len);
+                        self.insert_loaded_icon_surface(
+                            key.clone(),
+                            surface,
+                            Some(raw),
+                            upgrade_prefix_len,
+                        );
                         let higher = upgrade_candidates[..upgrade_prefix_len].to_vec();
                         if IconRetryState::should_attempt(self.icon_retries.get(&key), &higher, now)
                             && self.in_flight_icons.insert(key.clone())
@@ -154,18 +218,27 @@ impl DockState {
             }
             // Fast synchronous hit from memory/disk cache before spawning a worker.
             match probe_cached_icon_candidates(&candidates, |cand| {
-                icon_cache::read_cached_raw(cand)
-                    .and_then(|raw| self.dcomp.create_app_icon_surface(&raw).ok())
+                icon_cache::read_cached_raw(cand).and_then(|raw| {
+                    self.dcomp
+                        .create_app_icon_surface(&raw)
+                        .ok()
+                        .map(|surface| (surface, raw))
+                })
             }) {
-                IconCacheProbe::PrimaryHit(surf) => {
-                    self.insert_loaded_icon_surface(key, surf, 0);
+                IconCacheProbe::PrimaryHit((surf, raw)) => {
+                    self.insert_loaded_icon_surface(key, surf, Some(raw), 0);
                     continue;
                 }
                 IconCacheProbe::FallbackHit {
-                    surface,
+                    surface: (surface, raw),
                     upgrade_prefix_len,
                 } => {
-                    self.insert_loaded_icon_surface(key.clone(), surface, upgrade_prefix_len);
+                    self.insert_loaded_icon_surface(
+                        key.clone(),
+                        surface,
+                        Some(raw),
+                        upgrade_prefix_len,
+                    );
                     let upgrade_candidates = candidates[..upgrade_prefix_len].to_vec();
                     if IconRetryState::should_attempt(
                         self.icon_retries.get(&key),
@@ -281,7 +354,7 @@ impl DockState {
                 if let Some(raw) = item.icon
                     && let Ok(surface) = self.dcomp.create_app_icon_surface(&raw)
                 {
-                    self.insert_loaded_icon_surface(item.key, surface, 0);
+                    self.insert_loaded_icon_surface(item.key, surface, Some(raw), 0);
                 } else {
                     let next = IconRetryState::record_failure(
                         self.icon_retries.get(&item.key),

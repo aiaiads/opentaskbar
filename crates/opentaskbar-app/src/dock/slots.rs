@@ -165,11 +165,54 @@ pub fn drag_merge_zone_target(
     None
 }
 
+/// Whether two stored pin specs name the same app across the forms pin
+/// toggling can produce: a native taskbar `.lnk` launch path, its resolved
+/// executable, and a packaged `shell:AppsFolder\<AUMID>` target. Plain string
+/// equality is not enough — pinning a running app stores the exe while a
+/// stale unpinned entry keeps the `.lnk`, and the two must still cancel.
+pub fn pin_specs_match(a: &str, b: &str) -> bool {
+    if a.trim().is_empty() || b.trim().is_empty() {
+        return false;
+    }
+    if a.eq_ignore_ascii_case(b) {
+        return true;
+    }
+    let pin_a = pins::pin_from_path(a);
+    if let Some(pin) = &pin_a
+        && pins::spec_matches_pin(b, pin)
+    {
+        return true;
+    }
+    let pin_b = pins::pin_from_path(b);
+    if let Some(pin) = &pin_b
+        && pins::spec_matches_pin(a, pin)
+    {
+        return true;
+    }
+    match (pin_a, pin_b) {
+        (Some(left), Some(right)) => pins::pins_share_identity(&left, &right),
+        _ => false,
+    }
+}
+
 pub fn merge_user_pins(
     items: &mut Vec<PinnedApp>,
     settings: &DockSettings,
     mut resolve_pin: impl FnMut(&str) -> Option<PinnedApp>,
 ) {
+    // Apply unpinned removals before adding user pins: a user pin stored in
+    // one form (exe path) must win over a stale unpinned entry for the same
+    // app in another form (native `.lnk` launch path). Adding first would
+    // deduplicate against the about-to-be-removed native pin and then lose
+    // the pin entirely.
+    if !settings.user_unpinned_apps.is_empty() {
+        items.retain(|p| {
+            !settings
+                .user_unpinned_apps
+                .iter()
+                .any(|u| pins::spec_matches_pin(u, p))
+        });
+    }
     for extra_path in &settings.user_pinned_apps {
         let exists = items.iter().any(|p| pins::spec_matches_pin(extra_path, p));
         if !exists
@@ -180,14 +223,6 @@ pub fn merge_user_pins(
         {
             items.push(pin);
         }
-    }
-    if !settings.user_unpinned_apps.is_empty() {
-        items.retain(|p| {
-            !settings
-                .user_unpinned_apps
-                .iter()
-                .any(|u| pins::spec_matches_pin(u, p))
-        });
     }
 }
 
@@ -1843,28 +1878,6 @@ pub(crate) fn profile_max_scale_with_animations(
     animations: &opentaskbar_core::settings::IconAnimationSettings,
 ) -> f32 {
     (1.0 + profile_peak_with_animations(settings, animations)).clamp(1.0, MAX_FISHEYE_SCALE)
-}
-
-/// Magnification target of the Recycle Bin. It grows to the same peak as an app
-/// icon, but in place: it has no neighbours to push aside.
-pub fn recycle_bin_target_scale(settings: &DockSettings, hovered: bool) -> f32 {
-    recycle_bin_target_scale_with_animations(
-        settings,
-        &settings.icon_animations.sanitized(),
-        hovered,
-    )
-}
-
-pub(crate) fn recycle_bin_target_scale_with_animations(
-    settings: &DockSettings,
-    animations: &opentaskbar_core::settings::IconAnimationSettings,
-    hovered: bool,
-) -> f32 {
-    if hovered && fisheye_enabled(settings) {
-        profile_max_scale_with_animations(settings, animations)
-    } else {
-        1.0
-    }
 }
 
 /// Computes exact signed physical coordinates for a monitor (supports negative X on left monitors).

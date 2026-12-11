@@ -2,6 +2,33 @@
 #![allow(clippy::borrow_as_ptr, clippy::undocumented_unsafe_blocks)]
 use crate::dock::dcomp::*;
 
+/// Contrast halo drawn behind a single-colour glyph icon, as its own surface
+/// on a visual behind the glyph visual. Sized and positioned exactly like the
+/// glyph surface, so it inherits the glyph node's transform.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GlyphHalo {
+    /// Slate silhouette behind a light glyph that sits on a light pill.
+    Dark,
+    /// White silhouette behind a dark glyph that sits on a dark pill.
+    Light,
+}
+
+/// Picks the halo a glyph tone needs against the current pill tone. A glyph
+/// that already contrasts with the pill gets none, so dark pills show white
+/// logos bare and light pills show black glyphs bare.
+#[must_use]
+pub fn glyph_halo(
+    tone: opentaskbar_platform::icon_cache::GlyphTone,
+    pill_is_dark: bool,
+) -> Option<GlyphHalo> {
+    use opentaskbar_platform::icon_cache::GlyphTone;
+    match (tone, pill_is_dark) {
+        (GlyphTone::Light, false) => Some(GlyphHalo::Dark),
+        (GlyphTone::Dark, true) => Some(GlyphHalo::Light),
+        _ => None,
+    }
+}
+
 impl DcompEngine {
     pub(crate) fn draw_surface(
         &self,
@@ -542,6 +569,11 @@ impl DcompEngine {
         })
     }
 
+    /// Pure artwork surface for an extracted icon: no disc, no halo baked in.
+    /// Contrast help for single-colour glyphs lives on the separate
+    /// [`Self::create_glyph_backdrop_surface`] layer behind this surface, so
+    /// pictorial artwork (folders, Recycle Bin, document icons) can never
+    /// pick up a square behind it.
     pub fn create_app_icon_surface(&self, raw: &RawIcon) -> Result<IDCompositionSurface> {
         self.create_scaled_icon_surface(raw, raw.width, raw.height)
     }
@@ -567,9 +599,57 @@ impl DcompEngine {
                 px[2] = ((u16::from(px[2]) * a + 127) / 255) as u8;
             }
         }
+        self.create_premultiplied_bitmap_surface(
+            &premul,
+            raw.width.max(1),
+            raw.height.max(1),
+            out_w.max(1),
+            out_h.max(1),
+        )
+    }
 
-        let w = raw.width.max(1);
-        let h = raw.height.max(1);
+    /// Silhouette halo surface for a glyph icon: the icon's alpha shape
+    /// dilated by ~3% of its edge, filled with the halo colour. Same pixel
+    /// size as the glyph surface so both visuals share one transform; the
+    /// dock composites this behind the glyph, never baked into it.
+    pub fn create_glyph_backdrop_surface(
+        &self,
+        raw: &RawIcon,
+        halo: GlyphHalo,
+    ) -> Result<IDCompositionSurface> {
+        let (w, h) = (raw.width.max(1), raw.height.max(1));
+        let radius = (w.min(h) / 32).clamp(1, 4);
+        let silhouette =
+            opentaskbar_platform::icon_cache::dilated_alpha_silhouette(&raw.pixels, w, h, radius);
+        // Halo colour in straight BGRA plus its straight-alpha scale.
+        let (hb, hg, hr, scale) = match halo {
+            GlyphHalo::Dark => (0x55u16, 0x41u16, 0x33u16, 0.92f64),
+            GlyphHalo::Light => (0xffu16, 0xffu16, 0xffu16, 0.95f64),
+        };
+        let mut premul = vec![0u8; silhouette.len() * 4];
+        for (px, alpha) in premul
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(silhouette.iter())
+        {
+            let a = (f64::from(*alpha) * scale).round() as u16;
+            px[0] = ((hb * a + 127) / 255) as u8;
+            px[1] = ((hg * a + 127) / 255) as u8;
+            px[2] = ((hr * a + 127) / 255) as u8;
+            px[3] = a as u8;
+        }
+        self.create_premultiplied_bitmap_surface(&premul, w, h, w, h)
+    }
+
+    fn create_premultiplied_bitmap_surface(
+        &self,
+        premul: &[u8],
+        w: u32,
+        h: u32,
+        out_w: u32,
+        out_h: u32,
+    ) -> Result<IDCompositionSurface> {
         self.draw_surface(out_w.max(1), out_h.max(1), |dc, fw, fh| unsafe {
             let props = D2D1_BITMAP_PROPERTIES1 {
                 pixelFormat: D2D1_PIXEL_FORMAT {
@@ -594,42 +674,6 @@ impl DcompEngine {
                 pitch,
                 &props,
             )?;
-            // Transparency-backed glyphs that match the pill tone (white
-            // logo on the light pill, black glyph on the dark pill) get a
-            // contrasting disc baked behind them, like the fallback tile.
-            // Decided from the icon pixels alone, so no theme invalidation.
-            let backdrop = raw.backdrop();
-            if backdrop != opentaskbar_platform::icon_cache::IconBackdrop::None {
-                // Dark-glyph disc is pure white with no rim: invisible on
-                // the light pill (the glyph itself carries the contrast)
-                // and a clean backing on the dark pill. A rim or gray fill
-                // read as a dirty blob around dark glyphs in light theme.
-                let (fill, rim) =
-                    if backdrop == opentaskbar_platform::icon_cache::IconBackdrop::Dark {
-                        (
-                            color_rgba(0x33, 0x41, 0x55, 0.85),
-                            Some(color_rgba(0xff, 0xff, 0xff, 0.18)),
-                        )
-                    } else {
-                        (color_rgba(0xff, 0xff, 0xff, 0.92), None)
-                    };
-                let fill_brush = dc.CreateSolidColorBrush(&fill, None)?;
-                let rr = D2D1_ROUNDED_RECT {
-                    rect: D2D_RECT_F {
-                        left: 1.0,
-                        top: 1.0,
-                        right: fw - 1.0,
-                        bottom: fh - 1.0,
-                    },
-                    radiusX: fw * 0.22,
-                    radiusY: fh * 0.22,
-                };
-                dc.FillRoundedRectangle(&rr, &fill_brush);
-                if let Some(rim) = rim {
-                    let rim_brush = dc.CreateSolidColorBrush(&rim, None)?;
-                    dc.DrawRoundedRectangle(&rr, &rim_brush, 1.0, None);
-                }
-            }
             dc.DrawBitmap(
                 &bitmap,
                 Some(&D2D_RECT_F {
@@ -767,5 +811,24 @@ impl DcompEngine {
         })?;
 
         Ok((surface, w_dips, h_dips))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use opentaskbar_platform::icon_cache::GlyphTone;
+
+    #[test]
+    fn glyph_halo_only_when_glyph_fights_the_pill_tone() {
+        // White glyph: dark halo on a light pill, bare on a dark pill.
+        assert_eq!(glyph_halo(GlyphTone::Light, false), Some(GlyphHalo::Dark));
+        assert_eq!(glyph_halo(GlyphTone::Light, true), None);
+        // Black glyph: light halo on a dark pill, bare on a light pill.
+        assert_eq!(glyph_halo(GlyphTone::Dark, true), Some(GlyphHalo::Light));
+        assert_eq!(glyph_halo(GlyphTone::Dark, false), None);
+        // Pictorial / mid-tone icons never get a halo on either pill.
+        assert_eq!(glyph_halo(GlyphTone::None, true), None);
+        assert_eq!(glyph_halo(GlyphTone::None, false), None);
     }
 }

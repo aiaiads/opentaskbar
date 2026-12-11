@@ -60,6 +60,15 @@ impl DynamicIslandWindow {
         }
         let hwnd_val = hwnd as usize;
         win32::configure_native_dock_hwnd(hwnd_val);
+        // Own touch input: WM_TOUCH replaces the OS touch->mouse emulation and
+        // TWF_FINETOUCH enables multi-contact gestures. Failure is non-fatal.
+        // SAFETY: hwnd belongs to this thread.
+        unsafe {
+            windows_sys::Win32::UI::Input::Touch::RegisterTouchWindow(
+                hwnd,
+                windows_sys::Win32::UI::Input::Touch::TWF_FINETOUCH,
+            );
+        }
 
         let dcomp = match DcompEngine::new(hwnd_val) {
             Ok(engine) => engine,
@@ -181,6 +190,7 @@ impl DynamicIslandWindow {
             hovered_action: None,
             pressed_action: None,
             tracking_mouse: false,
+            touch: crate::touch::TouchRecognizer::default(),
             is_visible: false,
             target_hidden: true,
             hide_progress: 1.0,
@@ -1517,14 +1527,11 @@ impl DynamicIslandWindow {
                         .runtime
                         .get()
                         .chip_spec(id, &self.settings, self.is_dark);
-                    // No hover effect on island chips (maintainer call):
-                    // only the pressed state renders differently. Hover is
-                    // still tracked for cursor feedback in pointer handling.
-                    let interaction = if self.pressed_chip == Some(idx) {
-                        WidgetInteraction::Pressed(self.hovered_widget_sub)
-                    } else {
-                        WidgetInteraction::Idle
-                    };
+                    // No hover or press background effect on island chips
+                    // (maintainer call): hover and press stay tracked in
+                    // pointer handling for cursor feedback and click/swipe
+                    // dispatch, but the chip surface always renders idle.
+                    let interaction = WidgetInteraction::Idle;
                     spec.write_cache_key(&mut key);
                     let (w, h) = (r - l, b - t);
                     let _ = write!(key, "|{w:.1}|{h:.1}|{dpi}|{}|{interaction:?}", self.is_dark);

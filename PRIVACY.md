@@ -1,6 +1,6 @@
 # Privacy Policy — OpenTaskbar
 
-Last updated: 8 December 2026
+Last updated: 10 December 2026
 
 ## The short version
 
@@ -12,6 +12,8 @@ Last updated: 8 December 2026
 ## What stays on your device
 
 OpenTaskbar stores its settings, pinned apps, widget data, themes, and logs in `%LOCALAPPDATA%\OpenTaskbar\`. Nothing in that folder is sent to us.
+
+- The diagnostic log (`log.txt`, capped at 512 KB with one rotated backup) records local operational events — process start records (process and parent ids, exe name, truncated command-line arguments), app-bar and shell transitions, and widget errors — purely so problems can be diagnosed on your device. It is never uploaded, and API keys are never written to it.
 
 - API keys you enter are stored encrypted for your Windows account only. They are not put in the settings file, logs, or backups.
 - If you turn on Clipboard History, copied text and images are kept on this device only (up to 50 items, kept for 1–30 days by your choice; pinned items stay until you remove them).
@@ -35,7 +37,7 @@ Each feature sends only what it needs for that feature, directly to the service 
 
 To hide the Windows taskbar and show the dock, OpenTaskbar runs as a full-trust desktop app. It reads window and app details, media playback, and system stats locally to show widgets and shortcuts. It does not keep a history of your typing or clicks.
 
-- Screen previews, the minimize effect, and the optional Screenshot widget capture images locally only. Captures are not uploaded or logged.
+- Screen previews, the minimize effect, and the optional Screenshot widget capture images locally only. Genie snapshots stay in memory for up to five minutes and are never written to disk. Captures are not uploaded or logged.
 - The per-process network monitor is optional and installs an elevated helper only after you approve a Windows prompt. Its traffic counters stay on this device.
 - Camera/microphone indicators and notification mirroring read Windows' local state and stay on this device.
 
