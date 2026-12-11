@@ -587,10 +587,15 @@ pub fn country_flag_path(country: &str) -> Option<SharedString> {
     country_city::country_code_for(country).map(|code| SharedString::from(fonts::flag_path(&code)))
 }
 
-/// Every widget card in the Settings UI exposes an inline Settings drawer
-/// (widget-specific options, AI auth, density override, Dynamic Island placement, flyout preview).
-pub fn widget_has_card_drawer(_id: &str) -> bool {
-    true
+/// True when the widget's inline drawer renders at least one widget-specific
+/// row (see `render_widget_inline_settings` in `widget_cards/drawer.rs`).
+/// The shared per-widget density row appended to every drawer does not count
+/// on its own: it stays editable from the density card above the widget grid,
+/// so a widget with no drawer-specific rows gets no gear button at all.
+/// Delegates to the descriptor `has_settings` flag, which is kept aligned
+/// with the drawer arms in `widgets::registry`.
+pub fn widget_has_card_drawer(id: &str) -> bool {
+    widgets::descriptor_has_settings(id)
 }
 
 /// Configures the GPUI Settings HWND (`WS_EX_NOREDIRECTIONBITMAP`) for `HostBackdropBrush`

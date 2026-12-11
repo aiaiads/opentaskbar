@@ -11,6 +11,10 @@
 #![allow(clippy::redundant_closure_for_method_calls)]
 
 use opentaskbar_core::i18n as loc;
+use opentaskbar_core::settings::{
+    AppearEffect, DockEdge, DockHeightMode, DockSettings, IconEffect, StartButtonPlacement,
+    VanishEffect,
+};
 
 use super::settings::SettingsPage;
 use crate::widgets;
@@ -71,11 +75,16 @@ impl SettingsSearchEntry {
     }
 }
 
-/// All settings that are reachable from the four settings pages plus the widget catalog.
-/// Keys mirror the rows rendered in `settings.rs` and are translated with the active locale.
-pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
-    let dock_layout = format!("{} & {}", loc::t("SectionDockLayout"), loc::t("Dimensions"));
-    let mut entries = Vec::with_capacity(96);
+/// All settings that are reachable from the settings pages plus the widget catalog.
+/// Keys mirror the rows rendered in `ui::settings` and are translated with the
+/// active locale. The catalog is built from the current settings so rows that
+/// render only under a condition are listed only while that condition holds;
+/// a result therefore never jumps to a row that is not on screen.
+pub(crate) fn catalog(
+    settings: &DockSettings,
+    has_selected_display: bool,
+) -> Vec<SettingsSearchEntry> {
+    let mut entries = Vec::with_capacity(224);
 
     let mut add = |page: SettingsPage, section: &str, items: &[(&str, &str, &'static str)]| {
         for &(title_key, row_id, keywords) in items {
@@ -86,7 +95,8 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
         }
     };
 
-    // Animations
+    // Animations — master card. The FPS slider is the single frame-rate
+    // authority (`animation_fps`); the old DisplayCare cap dropdown is gone.
     add(
         SettingsPage::Animations,
         "Animations",
@@ -97,26 +107,159 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
                 "animations motion effects master enable",
             ),
             (
-                "Magnification",
-                "AnimMagnifySwitch",
-                "magnify zoom hover size spread speed lift",
-            ),
-            (
-                "AnimResetAll",
+                "AnimationFps",
                 "",
-                "animation effect mouse-over launch bounce restore attention press close reset",
+                "fps frame rate hz refresh animations cap",
             ),
             (
                 "AnimGenieEffect",
                 "",
                 "genie window minimize restore transition",
             ),
+            (
+                "AnimResetAll",
+                "",
+                "animation effect mouse-over launch bounce restore attention press close reset",
+            ),
         ],
     );
-    // Dock — layout & dimensions
+    // Animations — magnification card (switch, dock growth, fisheye preset,
+    // then the tuning sliders the card actually renders).
+    add(
+        SettingsPage::Animations,
+        "AnimMagnifySection",
+        &[
+            (
+                "Magnification",
+                "AnimMagnifySwitch",
+                "magnify zoom hover size spread speed lift",
+            ),
+            (
+                "MagnificationExpandsDock",
+                "",
+                "magnification expands dock grow widen cursor",
+            ),
+            (
+                "FisheyeIntensity",
+                "",
+                "fisheye magnification strength intensity subtle normal strong preset",
+            ),
+            ("AnimMagnifySize", "", "magnify size percent peak"),
+            ("AnimMagnifyRange", "", "magnify range radius distance"),
+            ("AnimMagnifySpeed", "", "magnify speed follow cursor"),
+            ("AnimMagnifyLift", "", "magnify lift pixels raised"),
+        ],
+    );
+    add(
+        SettingsPage::Animations,
+        "AnimPressSection",
+        &[("AnimPressDepth", "", "press depth click shrink percent")],
+    );
+    // Animation event/appear/vanish rows render only for the controls the
+    // chosen effect uses, mirroring `pages/animations.rs`.
+    let anim = settings.icon_animations.sanitized();
+    for (section, effect, loops_while_hovering, prefix) in [
+        (
+            "AnimMouseoverSection",
+            anim.mouseover.effect,
+            anim.mouseover_loops,
+            "AnimMouseover",
+        ),
+        ("AnimLaunchSection", anim.launch.effect, false, "AnimLaunch"),
+        (
+            "AnimRestoreSection",
+            anim.restore.effect,
+            false,
+            "AnimRestore",
+        ),
+        (
+            "AnimAttentionSection",
+            anim.attention.effect,
+            false,
+            "AnimAttention",
+        ),
+    ] {
+        let mut items: Vec<(String, String, &'static str)> = vec![(
+            "AnimEffect".into(),
+            format!("{prefix}Effect"),
+            "effect picker",
+        )];
+        if effect != IconEffect::None {
+            items.push((
+                "AnimStrength".into(),
+                format!("{prefix}Strength"),
+                "effect strength amount",
+            ));
+            items.push((
+                "AnimDuration".into(),
+                format!("{prefix}Duration"),
+                "effect duration milliseconds",
+            ));
+            if prefix == "AnimMouseover" {
+                items.push((
+                    "AnimLoop".into(),
+                    "AnimMouseoverLoop".into(),
+                    "loop repeat while hovering mouseover",
+                ));
+            }
+            if !loops_while_hovering {
+                items.push((
+                    "AnimRepeat".into(),
+                    format!("{prefix}Repeat"),
+                    "effect repeat count times",
+                ));
+            }
+        }
+        let owned: Vec<(&str, &str, &str)> = items
+            .iter()
+            .map(|(title, row_id, kw)| (title.as_str(), row_id.as_str(), *kw))
+            .collect();
+        add(SettingsPage::Animations, section, &owned);
+    }
+    let mut appear_items: Vec<(&str, &str, &str)> =
+        vec![("AnimEffect", "AnimAppearEffect", "appear effect picker")];
+    if !matches!(anim.appear.effect, AppearEffect::None | AppearEffect::Fade) {
+        appear_items.push((
+            "AnimStrength",
+            "AnimAppearStrength",
+            "appear strength grow pop",
+        ));
+    }
+    if anim.appear.effect != AppearEffect::None {
+        appear_items.push((
+            "AnimDuration",
+            "AnimAppearDuration",
+            "appear duration milliseconds",
+        ));
+    }
+    add(SettingsPage::Animations, "AnimAppearSection", &appear_items);
+    let mut vanish_items: Vec<(&str, &str, &str)> =
+        vec![("AnimEffect", "AnimVanishEffect", "vanish effect picker")];
+    if matches!(
+        anim.vanish.effect,
+        VanishEffect::ShrinkFade | VanishEffect::Drop
+    ) {
+        vanish_items.push((
+            "AnimDistance",
+            "AnimVanishStrength",
+            "vanish distance shrink",
+        ));
+    }
+    if anim.vanish.effect != VanishEffect::None {
+        vanish_items.push((
+            "AnimDuration",
+            "AnimVanishDuration",
+            "vanish duration milliseconds",
+        ));
+    }
+    add(SettingsPage::Animations, "AnimVanishSection", &vanish_items);
+    // Dock — layout & dimensions. Conditional rows mirror `pages/dock.rs`:
+    // width/height value steppers exist only for explicit sizes, the top
+    // gap only on side docks without fill height, and the start-widget
+    // index only for an in-widgets start button.
     add(
         SettingsPage::Dock,
-        &dock_layout,
+        "SectionDockLayout",
         &[
             (
                 "DockAlignment",
@@ -129,7 +272,6 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
                 "",
                 "start button placement end hidden in widgets trailing",
             ),
-            ("StartWidgetIndex", "", "start widget index position order"),
             ("DockScale", "", "zoom scale percentage"),
             ("DockIconScale", "", "icon size scale percentage"),
             ("DockBottomGap", "", "bottom margin distance pixels"),
@@ -146,9 +288,55 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
             ),
             ("DockWidthMode", "", "width mode pixels percent fill auto"),
             ("DockHeightMode", "", "height mode pixels percent fill auto"),
-            ("DockTopGap", "", "top gap pixels percent margin"),
         ],
     );
+    if super::settings::dock_width_has_value(settings.dock_width_mode) {
+        add(
+            SettingsPage::Dock,
+            "SectionDockLayout",
+            &[(
+                "DockWidthMode",
+                "DockWidthValue",
+                "width value pixels percent stepper",
+            )],
+        );
+    }
+    if super::settings::dock_height_has_value(settings.dock_height_mode) {
+        add(
+            SettingsPage::Dock,
+            "SectionDockLayout",
+            &[(
+                "DockHeightMode",
+                "DockHeightValue",
+                "height value pixels percent stepper",
+            )],
+        );
+    }
+    if settings.edge != DockEdge::Bottom && settings.dock_height_mode != DockHeightMode::Fill {
+        add(
+            SettingsPage::Dock,
+            "SectionDockLayout",
+            &[
+                (
+                    "DockTopGapUnit",
+                    "DockTopGap",
+                    "top gap unit pixels percent margin",
+                ),
+                (
+                    "DockTopGap",
+                    "DockTopGapValue",
+                    "top gap value pixels percent margin",
+                ),
+            ],
+        );
+    }
+    if settings.start_placement == StartButtonPlacement::InWidgets {
+        add(
+            SettingsPage::Dock,
+            "SectionDockLayout",
+            &[("StartWidgetIndex", "", "start widget index position order")],
+        );
+    }
     // Dock — behavior
     add(
         SettingsPage::Dock,
@@ -168,16 +356,40 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
             ),
         ],
     );
-    // Displays (unified Dock & Dynamic Island multi-monitor settings)
+    // Displays (unified Dock & Dynamic Island multi-monitor settings). The
+    // selected-display card renders only while a monitor is selected.
+    if has_selected_display {
+        add(
+            SettingsPage::Displays,
+            "DisplaySelectedHeading",
+            &[
+                (
+                    "TargetDisplay",
+                    "",
+                    "main dock display monitor screen 2 secondary ekran ikinci coklu ekran",
+                ),
+                (
+                    "DisplayDockScale",
+                    "",
+                    "selected display dock size scale percent monitor ekran",
+                ),
+                (
+                    "DisplayIslandEnabled",
+                    "",
+                    "selected display dynamic island enable disable monitor",
+                ),
+                (
+                    "DynamicIslandHorizontalPosition",
+                    "",
+                    "dynamic island position horizontal left center right reset display monitor konum",
+                ),
+            ],
+        );
+    }
     add(
         SettingsPage::Displays,
-        "SectionDisplays",
+        "DisplayDockBehaviorHeading",
         &[
-            (
-                "TargetDisplay",
-                "",
-                "main dock display monitor screen 2 secondary ekran ikinci coklu ekran",
-            ),
             (
                 "AllMonitors",
                 "",
@@ -199,23 +411,27 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
                 "",
                 "secondary monitor widgets clock stats ekran",
             ),
-            (
-                "DynamicIslandHorizontalPosition",
-                "",
-                "dynamic island position horizontal left center right reset display monitor konum",
-            ),
-            (
-                "DynamicIslandFollowMouse",
-                "",
-                "dynamic island follow active mouse cursor display monitor fare",
-            ),
         ],
+    );
+    add(
+        SettingsPage::Displays,
+        "DisplayIslandBehaviorHeading",
+        &[(
+            "DynamicIslandFollowMouse",
+            "",
+            "dynamic island follow active mouse cursor display monitor fare",
+        )],
     );
     // Dock — interactions (row_ids must stay identical to `target_row` ids in `ui/settings.rs`)
     add(
         SettingsPage::Dock,
         "SectionInteractions",
         &[
+            (
+                "ShowStartButton",
+                "",
+                "start button windows logo show hide baslat gizle",
+            ),
             ("ShowSearchButton", "", "search button show hide ara gizle"),
             (
                 "ShowTaskViewButton",
@@ -223,6 +439,11 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
                 "task view virtual desktop gizle gorev gorunumu",
             ),
             ("TrayApps", "", "system tray icons apps"),
+            (
+                "TrayPinsInFlyoutOnly",
+                "",
+                "pinned background tray apps flyout only menu icons",
+            ),
             ("RecycleBin", "", "trash delete files"),
             ("WidgetShowDesktop", "", "show desktop button"),
             (
@@ -237,6 +458,11 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
         SettingsPage::DynamicIsland,
         "DynamicIslandTitle",
         &[
+            (
+                "DynamicIslandEnable",
+                "",
+                "dynamic island enable disable turn on master switch",
+            ),
             (
                 "DynamicIslandStyleLabel",
                 "",
@@ -307,6 +533,11 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
                 "HudVolumeEnabled",
                 "",
                 "hud volume audio sound pill dynamic island",
+            ),
+            (
+                "DynamicIslandReplaceVolumeOsd",
+                "",
+                "replace windows volume overlay osd hud dynamic island",
             ),
             (
                 "HudBrightnessEnabled",
@@ -552,6 +783,13 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
             "prayer namaz reminder notification alert dynamic island lead minutes",
         ),
         (
+            "prayer",
+            "PrayerReminderAtTime",
+            "WidgetPrayer",
+            "",
+            "prayer namaz reminder at time lead minutes",
+        ),
+        (
             "social_youtube",
             "SocialYoutubeChannelLabel",
             "WidgetSocialYouTube",
@@ -671,6 +909,48 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
             "media lyric line closed island pill music",
         ),
         (
+            "media",
+            "MediaAdaptiveBackground",
+            "WidgetMedia",
+            "",
+            "media adaptive background ambient artwork glow",
+        ),
+        (
+            "media",
+            "MediaAnimatedGradient",
+            "WidgetMedia",
+            "",
+            "media animated gradient ambient background",
+        ),
+        (
+            "media",
+            "MediaAnimationSpeed",
+            "WidgetMedia",
+            "",
+            "media animation speed gradient ambient",
+        ),
+        (
+            "media",
+            "MediaColorIntensity",
+            "WidgetMedia",
+            "",
+            "media color intensity ambient saturation",
+        ),
+        (
+            "media",
+            "MediaPauseWhenIdle",
+            "WidgetMedia",
+            "",
+            "media pause ambient idle animation battery",
+        ),
+        (
+            "media",
+            "ResetDefaults",
+            "WidgetMedia",
+            "ResetMediaAmbient",
+            "media ambient reset defaults background gradient",
+        ),
+        (
             "audio",
             "WheelVolume",
             "WidgetAudio",
@@ -734,6 +1014,20 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
             "wireless bluetooth multi brand headset mouse protocols hid logitech razer corsair steelseries",
         ),
         (
+            "bluetoothbattery",
+            "WirelessBatteryPollIntervalLabel",
+            "WidgetBluetoothBattery",
+            "WirelessBatteryPollSeconds",
+            "wireless bluetooth battery poll interval refresh seconds",
+        ),
+        (
+            "bluetoothbattery",
+            "WirelessBatteryListenOnlyLabel",
+            "WidgetBluetoothBattery",
+            "WirelessBatteryListenOnly",
+            "wireless bluetooth listen only hid queries battery preserve",
+        ),
+        (
             "awake",
             "AwakeKeepDisplay",
             "WidgetAwake",
@@ -789,50 +1083,79 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
             "KickChannels",
             "kick live stream channel channels viewers followers following",
         ),
+        (
+            "gitstatus",
+            "GitStatusShowBranch",
+            "WidgetGitStatus",
+            "",
+            "git status show branch repository",
+        ),
+        (
+            "gitstatus",
+            "GitStatusShowChanges",
+            "WidgetGitStatus",
+            "",
+            "git status show changes repository dirty files",
+        ),
+        (
+            "githubactivity",
+            "GitHubActivityReviewAlerts",
+            "WidgetGitHubActivity",
+            "",
+            "github activity review alerts pull requests",
+        ),
     ];
-    add(
-        SettingsPage::Widgets,
-        "WidgetDensity",
-        &[
-            (
-                "WidgetDensityCompact",
-                "",
-                "density override per widget shrink priority compact full",
-            ),
-            (
-                "ShrinkPriority",
-                "",
-                "shrink priority overflow compact bias",
-            ),
-        ],
-    );
-    // Themes
+    // The density card renders only while at least one widget is active; its
+    // global density dropdown additionally requires the general scope
+    // (in per-widget scope the card lists per-widget dropdowns instead).
+    if !widgets::active_widgets(settings).is_empty() {
+        if !settings.widget_density_per_widget() {
+            add(
+                SettingsPage::Widgets,
+                "WidgetDensity",
+                &[(
+                    "General",
+                    "WidgetDensityCompact",
+                    "density global general compact full auto scope",
+                )],
+            );
+        }
+        add(
+            SettingsPage::Widgets,
+            "WidgetDensity",
+            &[
+                (
+                    "WidgetFlyoutTrigger",
+                    "",
+                    "widget flyout trigger click hover open popup",
+                ),
+                (
+                    "ShrinkPriority",
+                    "",
+                    "shrink priority overflow compact bias",
+                ),
+            ],
+        );
+    }
+    // Themes — each block's section is the rendered card's title key.
     add(
         SettingsPage::Themes,
-        "SectionTheme",
+        "ThemePack",
+        &[(
+            "ThemePack",
+            "",
+            "theme pack gallery presets catppuccin gruvbox nord prism solarized tokyo night",
+        )],
+    );
+    add(
+        SettingsPage::Themes,
+        "ThemeStudioTitle",
         &[
-            (
-                "ThemePack",
-                "",
-                "theme pack gallery presets catppuccin gruvbox nord prism solarized tokyo night",
-            ),
             (
                 "ThemeStudioTitle",
                 "ThemeStudio",
                 "theme studio custom preset liquid glass acrylic mica oled flat minimal vibrant",
             ),
-            ("Theme", "", "dark light system appearance"),
-            (
-                "DockBackground",
-                "",
-                "glass solid none transparent background",
-            ),
-            (
-                "SurfaceOpacityLabel",
-                "SurfaceOpacityLabel:Dock",
-                "dock transparency opacity",
-            ),
-            ("DockCornerRadius", "", "round corners radius visual"),
             (
                 "ThemeAdvancedTokens",
                 "ThemeTokens",
@@ -843,22 +1166,20 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
                 "",
                 "hsv gradient alpha hex stops angle brush picker",
             ),
-            (
-                "StartButtonColor",
-                "",
-                "start button windows logo color colour",
-            ),
-            ("SearchButtonColor", "", "search button icon color colour"),
-            (
-                "TaskViewButtonColor",
-                "",
-                "task view button icon color colour",
-            ),
         ],
     );
     add(
         SettingsPage::Themes,
-        "SectionGlassEffect",
+        "SectionTheme",
+        &[
+            ("Theme", "", "dark light system appearance"),
+            ("DockCornerRadius", "", "round corners radius visual"),
+        ],
+    );
+    // The glass optics rows render inside the SectionTheme card.
+    add(
+        SettingsPage::Themes,
+        "SectionTheme",
         &[
             (
                 "GlassBlurLabel",
@@ -887,27 +1208,17 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
             ),
         ],
     );
-    add(
-        SettingsPage::Themes,
-        "Animations",
-        &[
-            (
-                "FisheyeIntensity",
-                "",
-                "fisheye magnification strength intensity subtle normal strong",
-            ),
-            (
-                "MagnificationExpandsDock",
-                "",
-                "magnification expands dock grow widen cursor",
-            ),
-            ("AnimationFps", "", "fps frame rate hz refresh animations"),
-        ],
-    );
+    // Animation controls live on the Animations page (single authority);
+    // no Themes-side entries remain for them.
     add(
         SettingsPage::Themes,
         "SectionSurfaces",
         &[
+            (
+                "DockBackground",
+                "",
+                "glass solid none transparent background",
+            ),
             ("SurfaceDock", "", "dock acrylic material surface"),
             ("SurfaceMenu", "", "menu acrylic material surface"),
             ("SurfaceWidget", "", "widget acrylic material surface"),
@@ -919,8 +1230,23 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
             ),
             (
                 "SurfaceOpacityLabel",
+                "SurfaceOpacityLabel:Dock",
+                "dock transparency opacity",
+            ),
+            (
+                "SurfaceOpacityLabel",
                 "SurfaceOpacityLabel:Surfaces",
-                "surface transparent opacity",
+                "surface transparent opacity menu",
+            ),
+            (
+                "SurfaceOpacityLabel",
+                "SurfaceOpacityLabel:Widget",
+                "widget transparency opacity",
+            ),
+            (
+                "SurfaceOpacityLabel",
+                "SurfaceOpacityLabel:Settings",
+                "settings transparency opacity",
             ),
             (
                 "SurfaceOpacityLabel",
@@ -937,6 +1263,68 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
                 "",
                 "dynamic island background colour custom hex",
             ),
+            (
+                "BorderStyleLabel",
+                "SurfaceBorderDock",
+                "dock border thickness color style",
+            ),
+            (
+                "BorderStyleLabel",
+                "SurfaceBorderMenu",
+                "menu border thickness color style",
+            ),
+            (
+                "BorderStyleLabel",
+                "SurfaceBorderWidget",
+                "widget border thickness color style",
+            ),
+            (
+                "BorderStyleLabel",
+                "SurfaceBorderSettings",
+                "settings border thickness color style",
+            ),
+        ],
+    );
+    add(
+        SettingsPage::Themes,
+        "SectionShellButtonColors",
+        &[
+            (
+                "StartButtonColor",
+                "",
+                "start button windows logo color colour",
+            ),
+            ("SearchButtonColor", "", "search button icon color colour"),
+            (
+                "TaskViewButtonColor",
+                "",
+                "task view button icon color colour",
+            ),
+        ],
+    );
+    add(
+        SettingsPage::Themes,
+        "ThemeSectionTypography",
+        &[
+            ("UiFontFamily", "", "font family typeface ui"),
+            ("UiFontSize", "", "font size text pixels ui"),
+        ],
+    );
+    add(
+        SettingsPage::Themes,
+        "SectionDisplayCare",
+        &[
+            ("OledReduceGlow", "", "oled reduce glow shadows"),
+            ("BurnInShift", "", "burn in shift oled protection"),
+            ("BurnInShiftInterval", "", "burn in shift interval minutes"),
+            ("OledAutoTrigger", "", "oled auto trigger low battery"),
+            (
+                "OledLowBatteryThreshold",
+                "",
+                "oled low battery threshold percent",
+            ),
+            ("OledAutoOnNightLight", "", "oled automatic night light"),
+            ("AmbientMode", "", "ambient mode idle clock oled"),
         ],
     );
     // AI Accounts
@@ -987,7 +1375,10 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
             ),
         ],
     );
-    if crate::platform::uri_protocol::is_supported() {
+    // Same gate as the rendered row (`pages/preferences.rs`).
+    if crate::platform::uri_protocol::is_supported()
+        || opentaskbar_platform::app_identity::is_packaged()
+    {
         add(
             SettingsPage::Preferences,
             "SectionSystem",
@@ -1000,7 +1391,7 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
     }
     add(
         SettingsPage::Preferences,
-        "Preferences",
+        "Language",
         &[("Language", "", "locale culture language translation")],
     );
     add(
@@ -1039,9 +1430,10 @@ pub(crate) fn catalog() -> Vec<SettingsSearchEntry> {
     // About
     add(
         SettingsPage::About,
-        "About",
+        "Application",
         &[
             ("Version", "", "build version"),
+            ("GitHubRepository", "", "github repository open source code"),
             ("PrivacyPolicy", "", "privacy policy data collection"),
         ],
     );

@@ -986,8 +986,15 @@ impl SettingsView {
                         .text_color(rgba(t.text_primary))
                         .child(color.unwrap_or_else(|| loc::t("Automatic"))),
                 );
+            let border_target = match index {
+                0 => "SurfaceBorderDock",
+                1 => "SurfaceBorderMenu",
+                2 => "SurfaceBorderWidget",
+                _ => "SurfaceBorderSettings",
+            };
             surface_rows.push(
-                setting_row_desc(
+                self.target_row_desc(
+                    border_target,
                     t,
                     Some("\u{E790}"),
                     loc::t_fmt(
@@ -1012,8 +1019,7 @@ impl SettingsView {
                                 }),
                             ))
                         }),
-                )
-                .into_any_element(),
+                ),
             );
         }
         out.push(section_card(t, loc::t("SectionSurfaces"), surface_rows).into_any_element());
@@ -1111,7 +1117,8 @@ impl SettingsView {
                                 }),
                             });
                         }
-                        setting_row_desc(
+                        self.target_row_desc(
+                            "UiFontFamily",
                             t,
                             Some("\u{E8D3}"),
                             loc::t("UiFontFamily"),
@@ -1124,9 +1131,9 @@ impl SettingsView {
                                 cx,
                             ),
                         )
-                        .into_any_element()
                     },
-                    setting_row_desc(
+                    self.target_row_desc(
+                        "UiFontSize",
                         t,
                         Some("\u{E8D3}"),
                         loc::t("UiFontSize"),
@@ -1150,186 +1157,16 @@ impl SettingsView {
                             },
                             cx,
                         ),
-                    )
-                    .into_any_element(),
-                ],
-            )
-            .into_any_element(),
-        );
-
-        // ---------------------------------------------------------------------
-        // SECTION 6: Animations (all 5 controls intact)
-        // ---------------------------------------------------------------------
-        out.push(
-            section_card(
-                t,
-                loc::t("Animations"),
-                vec![
-                    self.target_row(
-                        "Animations",
-                        t,
-                        Some("\u{E945}"),
-                        loc::t("Animations"),
-                        self.bool_switch(
-                            "sw-anim",
-                            t,
-                            self.settings.animations_enabled,
-                            |s| &mut s.animations_enabled,
-                            cx,
-                        ),
                     ),
-                    disabled_hint(
-                        SharedString::from("hint-page-2"),
-                        t,
-                        !self.settings.animations_enabled,
-                        loc::t_fmt("DisabledReasonEnableAbove", &[&loc::t("Animations")]),
-                        self.target_row(
-                            "Magnification",
-                            t,
-                            Some("\u{E71E}"),
-                            loc::t("Magnification"),
-                            self.bool_switch(
-                                "sw-mag",
-                                t,
-                                self.settings.magnification_enabled,
-                                |s| &mut s.magnification_enabled,
-                                cx,
-                            ),
-                        ),
-                        self.disabled_hint_state(),
-                        cx,
-                    )
-                    .into_any_element(),
-                    disabled_hint(
-                        SharedString::from("hint-page-3"),
-                        t,
-                        !self.settings.magnification_enabled,
-                        loc::t_fmt("DisabledReasonEnableAbove", &[&loc::t("Magnification")]),
-                        self.target_row_desc(
-                            "MagnificationExpandsDock",
-                            t,
-                            Some("\u{E71E}"),
-                            loc::t("MagnificationExpandsDock"),
-                            loc::t("MagnificationExpandsDockDescription"),
-                            self.bool_switch(
-                                "sw-mag-expands-dock",
-                                t,
-                                self.settings.magnification_expands_dock,
-                                |s| &mut s.magnification_expands_dock,
-                                cx,
-                            ),
-                        ),
-                        self.disabled_hint_state(),
-                        cx,
-                    )
-                    .into_any_element(),
-                    disabled_hint(
-                        SharedString::from("hint-page-4"),
-                        t,
-                        !self.settings.animations_enabled || !self.settings.magnification_enabled,
-                        DisabledReasons::from_iter(
-                            [
-                                (!self.settings.animations_enabled).then(|| {
-                                    loc::t_fmt(
-                                        "DisabledReasonEnableAbove",
-                                        &[&loc::t("Animations")],
-                                    )
-                                }),
-                                (!self.settings.magnification_enabled).then(|| {
-                                    loc::t_fmt(
-                                        "DisabledReasonEnableAbove",
-                                        &[&loc::t("Magnification")],
-                                    )
-                                }),
-                            ]
-                            .into_iter()
-                            .flatten(),
-                        ),
-                        self.target_row(
-                            "FisheyeIntensity",
-                            t,
-                            Some("\u{E9E9}"),
-                            loc::t("FisheyeIntensity"),
-                            self.enum_dropdown(
-                                "themes-fisheye",
-                                t,
-                                vec![
-                                    (loc::t("FisheyeLow"), FisheyeIntensity::Low),
-                                    (loc::t("FisheyeNormal"), FisheyeIntensity::Normal),
-                                    (loc::t("FisheyeStrong"), FisheyeIntensity::Strong),
-                                ],
-                                self.settings.fisheye_intensity,
-                                |this, level, cx| {
-                                    this.settings.fisheye_intensity = level;
-                                    this.settings.icon_animations.magnify_size = None;
-                                    this.auto_save(cx);
-                                },
-                                cx,
-                            ),
-                        ),
-                        self.disabled_hint_state(),
-                        cx,
-                    )
-                    .into_any_element(),
-                    {
-                        let max_hz = win32::max_connected_refresh_hz().max(15);
-                        let max_step = (max_hz - 15 + 1) as usize;
-                        let current_step = match self.settings.animation_fps {
-                            Some(fps) => (fps.clamp(15, max_hz) - 15) as usize,
-                            None => max_step,
-                        };
-                        let fps_label = match self.settings.animation_fps {
-                            Some(fps) => loc::t_fmt(
-                                "AnimationFpsValue",
-                                &[&fps.clamp(15, max_hz).to_string()],
-                            ),
-                            None => loc::t_fmt(
-                                "AnimationFpsAutoWithCap",
-                                &[&loc::t("AnimationFpsAuto"), &max_hz.to_string()],
-                            ),
-                        };
-                        disabled_hint(
-                            SharedString::from("hint-page-5"),
-                            t,
-                            !self.settings.animations_enabled,
-                            loc::t_fmt("DisabledReasonEnableAbove", &[&loc::t("Animations")]),
-                            self.target_row(
-                                "AnimationFps",
-                                t,
-                                Some("\u{EC4A}"),
-                                loc::t("AnimationFps"),
-                                self.setting_slider(
-                                    "anim-fps",
-                                    t,
-                                    current_step as f32 / max_step.max(1) as f32,
-                                    max_step + 1,
-                                    fps_label,
-                                    move |this, i, _, cx| {
-                                        let next = if i >= max_step {
-                                            None
-                                        } else {
-                                            Some((15 + i as u32).min(max_hz))
-                                        };
-                                        if this.settings.animation_fps != next {
-                                            this.settings.animation_fps = next;
-                                            this.auto_save(cx);
-                                        }
-                                    },
-                                    cx,
-                                ),
-                            ),
-                            self.disabled_hint_state(),
-                            cx,
-                        )
-                        .into_any_element()
-                    },
                 ],
             )
             .into_any_element(),
         );
 
         // ---------------------------------------------------------------------
-        // SECTION 7: OLED & Display Care (all 8 controls intact)
+        // SECTION 6: OLED & Display Care. The separate FPS-cap dropdown that
+        // used to live here is gone: the Animations page owns the single FPS
+        // control (`animation_fps`), which folds any legacy cap on first edit.
         // ---------------------------------------------------------------------
         let threshold_options: Vec<(String, i32)> = [0, 10, 20, 30, 50]
             .into_iter()
@@ -1338,17 +1175,6 @@ impl SettingsView {
                     format!("{} · 0%", loc::t("WirelessBatteryAlertOff"))
                 } else {
                     loc::t_fmt("OpacityPercent", &[&value.to_string()])
-                };
-                (label, value)
-            })
-            .collect();
-        let fps_cap_options: Vec<(String, i32)> = [0, 30, 60, 120]
-            .into_iter()
-            .map(|value| {
-                let label = if value == 0 {
-                    loc::t("FpsUnlimited")
-                } else {
-                    loc::t_fmt("AnimationFpsValue", &[&value.to_string()])
                 };
                 (label, value)
             })
@@ -1372,7 +1198,8 @@ impl SettingsView {
                             .child(loc::t("SurfaceTrueBlack")),
                     )
                     .into_any_element(),
-                    setting_row_desc(
+                    self.target_row_desc(
+                        "OledReduceGlow",
                         t,
                         Some("\u{E706}"),
                         loc::t("OledReduceGlow"),
@@ -1388,9 +1215,9 @@ impl SettingsView {
                                 this.auto_save(cx);
                             }),
                         ),
-                    )
-                    .into_any_element(),
-                    setting_row_desc(
+                    ),
+                    self.target_row_desc(
+                        "BurnInShift",
                         t,
                         Some("\u{EC4A}"),
                         loc::t("BurnInShift"),
@@ -1402,14 +1229,14 @@ impl SettingsView {
                             |s| &mut s.burn_in_shift_enabled,
                             cx,
                         ),
-                    )
-                    .into_any_element(),
+                    ),
                     disabled_hint(
                         SharedString::from("hint-page-6"),
                         t,
                         !self.settings.burn_in_shift_enabled,
                         loc::t_fmt("DisabledReasonEnableAbove", &[&loc::t("BurnInShift")]),
-                        setting_row_desc(
+                        self.target_row_desc(
+                            "BurnInShiftInterval",
                             t,
                             Some("\u{EC4A}"),
                             loc::t("BurnInShiftInterval"),
@@ -1434,7 +1261,8 @@ impl SettingsView {
                         cx,
                     )
                     .into_any_element(),
-                    setting_row_desc(
+                    self.target_row_desc(
+                        "OledAutoTrigger",
                         t,
                         Some("\u{E81E}"),
                         loc::t("OledAutoTrigger"),
@@ -1446,14 +1274,14 @@ impl SettingsView {
                             |s| &mut s.oled_auto_trigger_enabled,
                             cx,
                         ),
-                    )
-                    .into_any_element(),
+                    ),
                     disabled_hint(
                         SharedString::from("hint-page-7"),
                         t,
                         !self.settings.oled_auto_trigger_enabled,
                         loc::t_fmt("DisabledReasonEnableAbove", &[&loc::t("OledAutoTrigger")]),
-                        setting_row_desc(
+                        self.target_row_desc(
+                            "OledLowBatteryThreshold",
                             t,
                             Some("\u{E81E}"),
                             loc::t("OledLowBatteryThreshold"),
@@ -1474,7 +1302,8 @@ impl SettingsView {
                         cx,
                     )
                     .into_any_element(),
-                    setting_row_desc(
+                    self.target_row_desc(
+                        "OledAutoOnNightLight",
                         t,
                         Some("\u{E706}"),
                         loc::t("OledAutoOnNightLight"),
@@ -1486,9 +1315,9 @@ impl SettingsView {
                             |s| &mut s.oled_auto_on_night_light,
                             cx,
                         ),
-                    )
-                    .into_any_element(),
-                    setting_row_desc(
+                    ),
+                    self.target_row_desc(
+                        "AmbientMode",
                         t,
                         Some("\u{E81E}"),
                         loc::t("AmbientMode"),
@@ -1500,26 +1329,7 @@ impl SettingsView {
                             |s| &mut s.ambient_mode_enabled,
                             cx,
                         ),
-                    )
-                    .into_any_element(),
-                    setting_row_desc(
-                        t,
-                        Some("\u{E945}"),
-                        loc::t("AnimationFpsCap"),
-                        loc::t("AnimationFpsCapHelp"),
-                        self.enum_dropdown(
-                            "animation-fps-cap",
-                            t,
-                            fps_cap_options,
-                            self.settings.animation_fps_cap,
-                            |this, value, cx| {
-                                this.settings.animation_fps_cap = value;
-                                this.auto_save(cx);
-                            },
-                            cx,
-                        ),
-                    )
-                    .into_any_element(),
+                    ),
                 ],
             )
             .into_any_element(),

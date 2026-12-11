@@ -248,16 +248,14 @@ impl SettingsView {
                 }
             })
             .collect();
-            density_rows.push(
-                setting_row_desc(
-                    t,
-                    Some("\u{E8B0}"),
-                    loc::t("WidgetFlyoutTrigger"),
-                    loc::t("SettingDescWidgetFlyoutTrigger"),
-                    self.make_dropdown("widget-flyout-trigger", t, trigger_opts, cx),
-                )
-                .into_any_element(),
-            );
+            density_rows.push(self.target_row_desc(
+                "WidgetFlyoutTrigger",
+                t,
+                Some("\u{E8B0}"),
+                loc::t("WidgetFlyoutTrigger"),
+                loc::t("SettingDescWidgetFlyoutTrigger"),
+                self.make_dropdown("widget-flyout-trigger", t, trigger_opts, cx),
+            ));
             let shrink_priority = self.number_stepper(
                 "shrink-priority",
                 t,

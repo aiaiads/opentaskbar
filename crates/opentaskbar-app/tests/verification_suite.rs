@@ -1403,6 +1403,51 @@ fn every_search_entry_maps_to_real_target_row() {
             }
         }
     }
+    // Animation rows bind through `animation_slider(("RowId", "slider-id"), ...)`
+    // tuples and the `EVENT_CARDS` table, so their ids never appear as a
+    // literal first argument of `target_row`.
+    let animations_src = include_str!("../src/ui/settings/pages/animations.rs");
+    assert!(
+        animations_src.contains("effect_row: \""),
+        "animations.rs must keep the EVENT_CARDS row-id table"
+    );
+    for marker in [
+        "effect_row: \"",
+        "strength_row: \"",
+        "duration_row: \"",
+        "repeat_row: \"",
+    ] {
+        for (offset, _) in animations_src.match_indices(marker) {
+            let after = &animations_src[offset + marker.len()..];
+            if let Some(id) = after.split('"').next()
+                && !id.is_empty()
+            {
+                rendered_targets.insert(id.to_owned());
+            }
+        }
+    }
+    // Border rows bind through the `border_target` match on the loop index.
+    for (offset, _) in settings_src.match_indices("\"SurfaceBorder") {
+        let after = &settings_src[offset + 1..];
+        if let Some(id) = after.split('"').next()
+            && !id.is_empty()
+        {
+            rendered_targets.insert(id.to_owned());
+        }
+    }
+    for (offset, _) in animations_src.match_indices("self.animation_slider(") {
+        let after = &animations_src[offset + "self.animation_slider(".len()..];
+        if let Some(id) = after
+            .trim_start()
+            .strip_prefix('(')
+            .map(str::trim_start)
+            .and_then(|s| s.strip_prefix('"'))
+            .and_then(|s| s.split('"').next())
+            && !id.is_empty()
+        {
+            rendered_targets.insert(id.to_owned());
+        }
+    }
     // Widget catalog cards are rendered dynamically with `widget-{id}`.
     for w in catalog_widgets() {
         rendered_targets.insert(format!("widget-{}", w.id));

@@ -504,7 +504,7 @@ fn settings_window_uses_the_fixed_dialog_size_and_disables_resize() {
     assert!(!options.is_resizable);
     assert!(options.titlebar.is_some());
     // The retired folder-stack row must not be reachable from the search catalogue.
-    let catalog = settings_search::catalog();
+    let catalog = settings_search::catalog(&DockSettings::default(), true);
     assert!(
         catalog
             .iter()
@@ -593,7 +593,7 @@ fn dock_hide_toggle_target_rows_match_search_row_ids() {
             first_arg.strip_prefix('"')?.split('"').next()
         })
         .collect();
-    let catalog = settings_search::catalog();
+    let catalog = settings_search::catalog(&DockSettings::default(), true);
     for row_id in ["ShowSearchButton", "ShowTaskViewButton"] {
         assert!(
             rendered_ids.contains(&row_id),
@@ -664,11 +664,15 @@ fn gradient_stop_drag_is_bounded_and_keeps_all_stops() {
 fn retired_ai_provider_ui_is_gone() {
     // Split needle so this regression test does not reintroduce the token it forbids.
     let needle = concat!("antig", "ravity");
-    assert!(settings_search::catalog().iter().all(|entry| {
-        !entry.row_id.to_ascii_lowercase().contains(needle)
-            && !entry.title.to_ascii_lowercase().contains(needle)
-            && !entry.keywords.to_ascii_lowercase().contains(needle)
-    }));
+    assert!(
+        settings_search::catalog(&DockSettings::default(), true)
+            .iter()
+            .all(|entry| {
+                !entry.row_id.to_ascii_lowercase().contains(needle)
+                    && !entry.title.to_ascii_lowercase().contains(needle)
+                    && !entry.keywords.to_ascii_lowercase().contains(needle)
+            })
+    );
     assert!(ai_cli_sign_in_command(&format!("aiusage_{needle}")).is_none());
 }
 
@@ -845,7 +849,21 @@ fn parse_hex_color_accepts_rgb_and_argb() {
 }
 
 #[test]
-fn widget_has_card_drawer_covers_all_catalog_entries_and_ai_providers() {
+fn widget_has_card_drawer_matches_registry_settings_flag() {
+    // Widgets whose drawer renders no widget-specific rows (the `_ => Vec::new()`
+    // arm in `render_widget_inline_settings`): no gear button may be shown.
+    // A new drawer arm must be added here as filled, never as empty.
+    const EMPTY_DRAWER_WIDGETS: &[&str] = &[
+        "dayprogress",
+        "stopwatch",
+        "battery",
+        "quicksettings",
+        "keyboard",
+        "stickynotes",
+        "colorpicker",
+        "screenshot",
+        "todo",
+    ];
     assert_eq!(crate::widgets::telemetry::AI_PROVIDERS.len(), 9);
     for provider in crate::widgets::telemetry::AI_PROVIDERS {
         assert!(
@@ -867,12 +885,29 @@ fn widget_has_card_drawer_covers_all_catalog_entries_and_ai_providers() {
         "WidgetCategoryDeveloper"
     );
     for widget in crate::widgets::catalog_widgets() {
-        assert!(
+        let expect_drawer = !EMPTY_DRAWER_WIDGETS.contains(&widget.id)
+            && !crate::widgets::custom_widgets::is_custom(widget.id);
+        assert_eq!(
             super::widget_has_card_drawer(widget.id),
-            "missing card drawer for catalog widget {}",
+            expect_drawer,
+            "drawer/gear mismatch for catalog widget {}",
+            widget.id
+        );
+        assert_eq!(
+            crate::widgets::descriptor_has_settings(widget.id),
+            expect_drawer,
+            "has_settings flag out of alignment for catalog widget {}",
             widget.id
         );
     }
+    for id in EMPTY_DRAWER_WIDGETS {
+        assert!(
+            !super::widget_has_card_drawer(id),
+            "{id} has an empty drawer and must not show a gear"
+        );
+    }
+    // Custom widgets expose no built-in drawer rows either.
+    assert!(!super::widget_has_card_drawer("custom_missing_widget"));
 }
 
 #[test]
@@ -1865,7 +1900,7 @@ fn social_youtube_widget_exposes_glyph_search_entries_and_descriptions() {
             "missing description key for {key}"
         );
     }
-    let entries = settings_search::catalog();
+    let entries = settings_search::catalog(&DockSettings::default(), true);
     let yt_hits = settings_search::search(&entries, "youtube");
     assert!(
         yt_hits

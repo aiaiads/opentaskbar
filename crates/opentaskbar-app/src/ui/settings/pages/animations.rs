@@ -3,8 +3,8 @@
 
 use crate::ui::settings::*;
 use opentaskbar_core::settings::{
-    AppearEffect, EventAnimation, IconAnimationSettings, IconEffect, VanishEffect,
-    animation_limits as limits,
+    AppearEffect, EventAnimation, FisheyeIntensity, IconAnimationSettings, IconEffect,
+    VanishEffect, animation_limits as limits,
 };
 
 type EventAccessor = fn(&mut IconAnimationSettings) -> &mut EventAnimation;
@@ -222,6 +222,66 @@ impl SettingsView {
             ),
         )];
         let off = !self.settings.magnification_enabled;
+        // Dock-growth and preset strength live with the switch they modify;
+        // the fisheye preset also clears any custom magnify size below.
+        rows.push(
+            disabled_hint(
+                SharedString::from("hint-animations-mag-expands"),
+                t,
+                off,
+                loc::t_fmt("DisabledReasonEnableAbove", &[&loc::t("Magnification")]),
+                self.target_row_desc(
+                    "MagnificationExpandsDock",
+                    t,
+                    Some("\u{E71E}"),
+                    loc::t("MagnificationExpandsDock"),
+                    loc::t("MagnificationExpandsDockDescription"),
+                    self.bool_switch(
+                        "sw-anim-mag-expands-dock",
+                        t,
+                        self.settings.magnification_expands_dock,
+                        |s| &mut s.magnification_expands_dock,
+                        cx,
+                    ),
+                ),
+                self.disabled_hint_state(),
+                cx,
+            )
+            .into_any_element(),
+        );
+        rows.push(
+            disabled_hint(
+                SharedString::from("hint-animations-mag-fisheye"),
+                t,
+                off,
+                loc::t_fmt("DisabledReasonEnableAbove", &[&loc::t("Magnification")]),
+                self.target_row(
+                    "FisheyeIntensity",
+                    t,
+                    Some("\u{E9E9}"),
+                    loc::t("FisheyeIntensity"),
+                    self.enum_dropdown(
+                        "anim-fisheye",
+                        t,
+                        vec![
+                            (loc::t("FisheyeLow"), FisheyeIntensity::Low),
+                            (loc::t("FisheyeNormal"), FisheyeIntensity::Normal),
+                            (loc::t("FisheyeStrong"), FisheyeIntensity::Strong),
+                        ],
+                        self.settings.fisheye_intensity,
+                        |this, level, cx| {
+                            this.settings.fisheye_intensity = level;
+                            this.settings.icon_animations.magnify_size = None;
+                            this.auto_save(cx);
+                        },
+                        cx,
+                    ),
+                ),
+                self.disabled_hint_state(),
+                cx,
+            )
+            .into_any_element(),
+        );
         rows.extend(tuning.into_iter().enumerate().map(|(index, row)| {
             disabled_hint(
                 SharedString::from(format!("hint-animations-mag-{index}")),
@@ -513,6 +573,71 @@ impl SettingsView {
                     cx,
                 )
                 .into_any_element(),
+                {
+                    let max_hz = win32::max_connected_refresh_hz().max(15);
+                    let max_step = (max_hz - 15 + 1) as usize;
+                    // Single FPS authority: `animation_fps`. A legacy
+                    // `animation_fps_cap` folds into the displayed effective
+                    // rate (the lower of the two) until the first edit, which
+                    // clears the cap so no hidden clamp survives.
+                    let effective_fps =
+                        match (self.settings.animation_fps, self.settings.animation_fps_cap) {
+                            (Some(fps), cap) if cap > 0 => Some(fps.min(cap as u32)),
+                            (Some(fps), _) => Some(fps),
+                            (None, cap) if cap > 0 => Some(cap as u32),
+                            (None, _) => None,
+                        };
+                    let current_step = match effective_fps {
+                        Some(fps) => (fps.clamp(15, max_hz) - 15) as usize,
+                        None => max_step,
+                    };
+                    let fps_label = match effective_fps {
+                        Some(fps) => {
+                            loc::t_fmt("AnimationFpsValue", &[&fps.clamp(15, max_hz).to_string()])
+                        }
+                        None => loc::t_fmt(
+                            "AnimationFpsAutoWithCap",
+                            &[&loc::t("AnimationFpsAuto"), &max_hz.to_string()],
+                        ),
+                    };
+                    disabled_hint(
+                        SharedString::from("hint-animations-fps"),
+                        t,
+                        !enabled,
+                        loc::t_fmt("DisabledReasonEnableAbove", &[&loc::t("Animations")]),
+                        self.target_row(
+                            "AnimationFps",
+                            t,
+                            Some("\u{EC4A}"),
+                            loc::t("AnimationFps"),
+                            self.setting_slider(
+                                "anim-fps",
+                                t,
+                                current_step as f32 / max_step.max(1) as f32,
+                                max_step + 1,
+                                fps_label,
+                                move |this, i, _, cx| {
+                                    let next = if i >= max_step {
+                                        None
+                                    } else {
+                                        Some((15 + i as u32).min(max_hz))
+                                    };
+                                    if this.settings.animation_fps != next
+                                        || this.settings.animation_fps_cap != 0
+                                    {
+                                        this.settings.animation_fps = next;
+                                        this.settings.animation_fps_cap = 0;
+                                        this.auto_save(cx);
+                                    }
+                                },
+                                cx,
+                            ),
+                        ),
+                        self.disabled_hint_state(),
+                        cx,
+                    )
+                    .into_any_element()
+                },
                 self.target_row(
                     "AnimResetAll",
                     t,

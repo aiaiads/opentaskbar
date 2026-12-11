@@ -953,12 +953,10 @@ impl Render for SettingsView {
                         cx.stop_propagation();
                     }
                     "enter" => {
-                        if let Some(entry) = settings_search::search(
-                            &settings_search::catalog(),
-                            this.search_text.trim(),
-                        )
-                        .first()
-                        .cloned()
+                        if let Some(entry) =
+                            settings_search::search(&this.search_catalog(), this.search_text.trim())
+                                .first()
+                                .cloned()
                         {
                             this.open_search_result((*entry).clone(), cx);
                         }

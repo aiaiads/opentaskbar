@@ -18,7 +18,8 @@ impl SettingsView {
                         badge_primary(t, update::DISPLAY_VERSION),
                     )
                     .into_any_element(),
-                    setting_row_desc(
+                    self.target_row_desc(
+                        "GitHubRepository",
                         t,
                         Some("\u{E1D2}"),
                         loc::t("GitHubRepository"),
@@ -32,8 +33,7 @@ impl SettingsView {
                                 pins::launch("https://github.com/alztrk/opentaskbar".to_owned());
                             },
                         ),
-                    )
-                    .into_any_element(),
+                    ),
                     self.target_row(
                         "PrivacyPolicy",
                         t,

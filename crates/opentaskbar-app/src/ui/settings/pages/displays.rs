@@ -992,7 +992,8 @@ impl SettingsView {
                     t,
                     !has_dock,
                     loc::t("DisabledReasonDockHidden"),
-                    setting_row_desc(
+                    self.target_row_desc(
+                        "DisplayDockScale",
                         t,
                         Some("\u{E8A3}"),
                         loc::t("DisplayDockScale"),
@@ -1069,7 +1070,8 @@ impl SettingsView {
                         .into_iter()
                         .flatten(),
                     ),
-                    setting_row_desc(
+                    self.target_row_desc(
+                        "DisplayIslandEnabled",
                         t,
                         Some("\u{E8A1}"),
                         loc::t("DisplayIslandEnabled"),

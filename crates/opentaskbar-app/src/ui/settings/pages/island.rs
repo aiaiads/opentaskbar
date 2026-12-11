@@ -35,7 +35,8 @@ impl SettingsView {
                 t,
                 loc::t("DynamicIslandTitle"),
                 vec![
-                    setting_row_desc(
+                    self.target_row_desc(
+                        "DynamicIslandEnable",
                         t,
                         Some("\u{E8A1}"),
                         loc::t("DynamicIslandEnable"),
@@ -47,8 +48,7 @@ impl SettingsView {
                             |s| &mut s.dynamic_island_enable,
                             cx,
                         ),
-                    )
-                    .into_any_element(),
+                    ),
                     disabled_hint(
                         SharedString::from("hint-island-0"),
                         t,

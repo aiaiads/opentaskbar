@@ -130,7 +130,12 @@ pub mod testing {
 
     impl SettingsSearchCatalog {
         pub fn load() -> Self {
-            Self(crate::ui::settings_search::catalog())
+            // Test-support snapshot with default settings and a selected
+            // display, so every conditionally rendered row is listed.
+            Self(crate::ui::settings_search::catalog(
+                &opentaskbar_core::settings::DockSettings::default(),
+                true,
+            ))
         }
 
         pub fn items(&self) -> Vec<SearchCatalogItem> {
