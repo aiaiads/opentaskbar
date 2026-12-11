@@ -364,18 +364,9 @@ impl SettingsView {
                 ]
             }
             "bluetoothbattery" => {
-                let extra_ignored = self
-                    .settings
-                    .extra
-                    .get("IgnoredWirelessDevices")
-                    .and_then(|v| v.as_array())
-                    .map(|a| a.len())
-                    .unwrap_or(0);
-                let ignored_count = self
-                    .settings
-                    .ignored_wireless_devices
-                    .len()
-                    .max(extra_ignored);
+                // Typed field is the single authority for the ignored list
+                // (legacy `extra` copies are retired on load).
+                let ignored_count = self.settings.ignored_wireless_devices.len();
                 vec![
                     self.target_row(
                         "WirelessBatteryLowThreshold",
@@ -464,7 +455,6 @@ impl SettingsView {
                             ignored_count > 0,
                             cx.listener(|this, _, _, cx| {
                                 this.settings.ignored_wireless_devices.clear();
-                                this.settings.extra.remove("IgnoredWirelessDevices");
                                 this.auto_save(cx);
                             }),
                         ),

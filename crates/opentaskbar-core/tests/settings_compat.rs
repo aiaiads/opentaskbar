@@ -18,13 +18,13 @@ use std::path::PathBuf;
 use opentaskbar_core::hotkey::HotkeyChoice;
 use opentaskbar_core::paths;
 use opentaskbar_core::settings::{
-    AppTheme, AppearEffect, AutoHideMode, DockAppGroup, DockGapUnit, DockHeightMode, DockPosition,
-    DockProfile, DockSettings, DockSize, DockWidthMode, IconEffect, SurfaceBackground,
-    VanishEffect, WidgetDensityMode, apply_full_profile, canonical_widget_setting_id, dock_metrics,
-    effective_bottom_gap, effective_bottom_gap_for, effective_height, effective_height_for,
-    effective_top_gap, effective_top_gap_for, effective_width, is_supported_widget_id, load_from,
-    normalize_legacy_json, resolve_widget_density, save_to, widget_density_for,
-    widget_shrink_priority,
+    AiUsageRing, AppTheme, AppearEffect, AutoHideMode, DockAppGroup, DockGapUnit, DockHeightMode,
+    DockPosition, DockProfile, DockSettings, DockSize, DockWidthMode, IconEffect,
+    SurfaceBackground, TemperatureUnit, VanishEffect, WidgetDensityMode, apply_full_profile,
+    canonical_widget_setting_id, dock_metrics, effective_bottom_gap, effective_bottom_gap_for,
+    effective_height, effective_height_for, effective_top_gap, effective_top_gap_for,
+    effective_width, is_supported_widget_id, load_from, normalize_legacy_json,
+    resolve_widget_density, save_to, widget_density_for, widget_shrink_priority,
 };
 
 fn temp_settings(name: &str) -> (PathBuf, PathBuf) {
@@ -497,6 +497,145 @@ fn all_new_reference_properties_deserialize() {
     assert!(parsed.wireless_battery_listen_only);
     assert!(parsed.mirror_main_dock);
     assert!(parsed.validate().is_empty(), "{:?}", parsed.validate());
+}
+
+#[test]
+fn typed_authority_variant_spellings_migrate_on_load() {
+    let (dir, path) = temp_settings("typed-authority-variants");
+    // Only non-canonical spellings: serde would route these to `extra`, where
+    // they used to shadow the typed fields. The per-provider AI ring override
+    // map is `extra`-only by design and must survive untouched.
+    fs::write(
+        &path,
+        r#"{
+            "weather_unit": "Fahrenheit",
+            "wireless_battery_listen_only": true,
+            "ignored_wireless_devices": ["mouse", 7, "keyboard"],
+            "ai_usage_ring": "Weekly",
+            "AiUsageRingOverrides": {"aiusage_claude": "Session"}
+        }"#,
+    )
+    .unwrap();
+
+    let loaded = load_from(&path);
+    assert_eq!(loaded.weather_unit, TemperatureUnit::Fahrenheit);
+    assert!(loaded.wireless_battery_listen_only);
+    assert_eq!(loaded.ignored_wireless_devices, ["mouse", "keyboard"]);
+    assert_eq!(loaded.ai_usage_ring, AiUsageRing::Weekly);
+    for key in [
+        "weather_unit",
+        "wireless_battery_listen_only",
+        "ignored_wireless_devices",
+        "ai_usage_ring",
+        "WeatherUnit",
+        "WirelessBatteryListenOnly",
+        "IgnoredWirelessDevices",
+        "AiUsageRing",
+    ] {
+        assert!(
+            !loaded.extra.contains_key(key),
+            "migrated key {key} must not survive in extra"
+        );
+    }
+    assert_eq!(
+        loaded
+            .extra
+            .get("AiUsageRingOverrides")
+            .and_then(|v| v.get("aiusage_claude"))
+            .and_then(serde_json::Value::as_str),
+        Some("Session")
+    );
+    assert!(loaded.validate().is_empty(), "{:?}", loaded.validate());
+
+    // The migrated values round-trip through the canonical typed keys only.
+    save_to(&path, &loaded).unwrap();
+    let raw = fs::read_to_string(&path).unwrap();
+    assert!(raw.contains("\"WeatherUnit\": \"Fahrenheit\""), "{raw}");
+    assert!(raw.contains("\"AiUsageRingOverrides\""), "{raw}");
+    assert!(!raw.contains("weather_unit"), "{raw}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn typed_authority_canonical_key_wins_over_variant_spelling() {
+    let (dir, path) = temp_settings("typed-authority-canonical-wins");
+    fs::write(
+        &path,
+        r#"{
+            "WeatherUnit": "Celsius",
+            "weather_unit": "Fahrenheit",
+            "WirelessBatteryListenOnly": false,
+            "wireless_battery_listen_only": true,
+            "IgnoredWirelessDevices": ["typed"],
+            "ignored_wireless_devices": ["stale"],
+            "AiUsageRing": "Session",
+            "ai_usage_ring": "Weekly"
+        }"#,
+    )
+    .unwrap();
+
+    let loaded = load_from(&path);
+    assert_eq!(loaded.weather_unit, TemperatureUnit::Celsius);
+    assert!(!loaded.wireless_battery_listen_only);
+    assert_eq!(loaded.ignored_wireless_devices, ["typed"]);
+    assert_eq!(loaded.ai_usage_ring, AiUsageRing::Session);
+    for key in [
+        "weather_unit",
+        "wireless_battery_listen_only",
+        "ignored_wireless_devices",
+        "ai_usage_ring",
+    ] {
+        assert!(
+            !loaded.extra.contains_key(key),
+            "variant {key} must be dropped on load"
+        );
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn typed_authority_extra_variants_migrate_over_defaults_only() {
+    // Plain-serde callers bypass raw-JSON normalization; `migrate_legacy`
+    // adopts a variant copy only over the typed default and drops the copy.
+    let mut parsed: DockSettings = serde_json::from_str(
+        r#"{
+            "weather_unit": "Fahrenheit",
+            "wireless_battery_listen_only": true,
+            "ignored_wireless_devices": ["mouse"],
+            "ai_usage_ring": "5h"
+        }"#,
+    )
+    .unwrap();
+    parsed.migrate_legacy();
+    assert_eq!(parsed.weather_unit, TemperatureUnit::Fahrenheit);
+    assert!(parsed.wireless_battery_listen_only);
+    assert_eq!(parsed.ignored_wireless_devices, ["mouse"]);
+    assert_eq!(parsed.ai_usage_ring, AiUsageRing::Session);
+    assert!(
+        parsed.extra.is_empty(),
+        "{:?}",
+        parsed.extra.keys().collect::<Vec<_>>()
+    );
+
+    // A non-default canonical value is never overwritten by a variant copy.
+    let mut parsed: DockSettings = serde_json::from_str(
+        r#"{
+            "WeatherUnit": "Fahrenheit",
+            "weather_unit": "Celsius",
+            "WirelessBatteryListenOnly": true,
+            "wireless_battery_listen_only": false,
+            "IgnoredWirelessDevices": ["typed"],
+            "ignored_wireless_devices": ["stale"],
+            "AiUsageRing": "Weekly",
+            "ai_usage_ring": "Session"
+        }"#,
+    )
+    .unwrap();
+    parsed.migrate_legacy();
+    assert_eq!(parsed.weather_unit, TemperatureUnit::Fahrenheit);
+    assert!(parsed.wireless_battery_listen_only);
+    assert_eq!(parsed.ignored_wireless_devices, ["typed"]);
+    assert_eq!(parsed.ai_usage_ring, AiUsageRing::Weekly);
 }
 
 #[test]

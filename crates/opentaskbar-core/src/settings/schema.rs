@@ -274,13 +274,30 @@ pub fn migrate_pinned_tray_icons(map: &mut Map<String, Value>) {
 /// keep the typed spelling while canonicalization drops any `extra` copy.
 pub const SURFACE_OPACITY_KEYS: [&str; 3] = ["MenuOpacity", "WidgetOpacity", "SettingsOpacity"];
 
+/// Keys whose typed fields are the single authority (`weather_unit`,
+/// `wireless_battery_listen_only`, `ignored_wireless_devices`, `ai_usage_ring`).
+/// Same retirement shape as [`SURFACE_OPACITY_KEYS`]: the canonical PascalCase
+/// spelling *is* the typed field in raw JSON and must survive normalization,
+/// while every other spelling (case/snake variants) is an `extra` copy that
+/// used to shadow the typed field. Load copies a plausible variant value onto
+/// the canonical key when the canonical key is absent, then drops the copies;
+/// canonicalization drops any `extra` copy so it cannot round-trip.
+/// `AiUsageRingOverrides` is deliberately absent: it is an `extra`-only
+/// per-provider map and stays the authority for per-provider resolution.
+pub const TYPED_AUTHORITY_KEYS: [&str; 4] = [
+    "WeatherUnit",
+    "WirelessBatteryListenOnly",
+    "IgnoredWirelessDevices",
+    "AiUsageRing",
+];
+
 /// Settings keys retired with their features: formerly typed fields that no runtime
 /// code reads (`ShowMedia`, `SurfaceOpacity`, ...) and `extra` keys whose consumers
 /// were removed. They are dropped during legacy-JSON normalization and widget-key
 /// canonicalization, so old files keep loading (unknown keys are tolerated by serde)
 /// without carrying the dead keys forward on the next save. `AiUsageProviders` is in
 /// the list too, but only after the AiUsage migration has read its bits.
-pub const RETIRED_SETTINGS_KEYS: [&str; 27] = [
+pub const RETIRED_SETTINGS_KEYS: [&str; 31] = [
     "ShowMedia",
     "ShowFocus",
     "ShowAudio",
@@ -305,6 +322,12 @@ pub const RETIRED_SETTINGS_KEYS: [&str; 27] = [
     "MenuOpacity",
     "WidgetOpacity",
     "SettingsOpacity",
+    // Typed-authority keys (see `TYPED_AUTHORITY_KEYS`): retired as `extra` keys
+    // only; the canonical spelling is the typed field itself.
+    "WeatherUnit",
+    "WirelessBatteryListenOnly",
+    "IgnoredWirelessDevices",
+    "AiUsageRing",
     // `full_width` bool/alias retired in favour of `DockWidthMode::Fill` (migrated on load).
     "FullWidth",
     "Layout",
@@ -312,9 +335,10 @@ pub const RETIRED_SETTINGS_KEYS: [&str; 27] = [
     "ThemeApplicationIcons",
 ];
 
-/// True when `candidate` is a non-canonical spelling of a surface-opacity key
-/// (case variant or snake_case), which serde routes to `extra` instead of the
-/// typed field.
+/// True when `candidate` is a non-canonical spelling of `canonical` (case
+/// variant or snake_case), which serde routes to `extra` instead of the typed
+/// field. Despite the historical name (it first served the surface-opacity
+/// keys), the comparison is generic over any key pair.
 pub fn is_surface_opacity_variant(candidate: &str, canonical: &str) -> bool {
     fn normalized(key: &str) -> String {
         key.chars()
@@ -340,6 +364,61 @@ pub fn extra_opacity_value(extra: &Map<String, Value>, key: &str) -> Option<f64>
                 .and_then(Value::as_f64)
                 .filter(|value| value.is_finite())
         })
+}
+
+/// First value stored under `key` (or a non-canonical spelling of it) in an
+/// `extra` map.
+pub fn extra_variant_value(extra: &Map<String, Value>, key: &str) -> Option<Value> {
+    extra.get(key).cloned().or_else(|| {
+        extra
+            .keys()
+            .find(|candidate| is_surface_opacity_variant(candidate, key))
+            .and_then(|candidate| extra.get(candidate))
+            .cloned()
+    })
+}
+
+/// Canonicalizes a legacy `extra`-variant value of a typed-authority key to the
+/// typed field's JSON form, or `None` when the value cannot represent the
+/// field (the canonical typed key then wins, or the field default applies).
+/// Spellings the old extra-first readers accepted (`"F"`, `"5h"`, ...) map onto
+/// their canonical enum names so migrated files keep the effective behaviour.
+fn typed_authority_value(key: &str, value: &Value) -> Option<Value> {
+    match key {
+        "WeatherUnit" => value.as_str().map(|unit| {
+            Value::String(
+                if unit.eq_ignore_ascii_case("fahrenheit")
+                    || unit.eq_ignore_ascii_case("f")
+                    || unit == "°F"
+                {
+                    "Fahrenheit"
+                } else {
+                    "Celsius"
+                }
+                .to_owned(),
+            )
+        }),
+        "WirelessBatteryListenOnly" => value.as_bool().map(Value::Bool),
+        "IgnoredWirelessDevices" => match value {
+            Value::Array(items) => Some(Value::Array(
+                items
+                    .iter()
+                    .filter_map(|item| item.as_str().map(|s| Value::String(s.to_owned())))
+                    .collect(),
+            )),
+            _ => None,
+        },
+        "AiUsageRing" => value.as_str().and_then(|ring| {
+            let canonical = match ring.trim().to_ascii_lowercase().as_str() {
+                "highest" => "Highest",
+                "session" | "5h" | "1h" => "Session",
+                "weekly" | "7d" | "30d" | "monthly" => "Weekly",
+                _ => return None,
+            };
+            Some(Value::String(canonical.to_owned()))
+        }),
+        _ => None,
+    }
 }
 
 /// Applies `DockSettingsStore` legacy rewrites to raw JSON before deserialization.
@@ -425,6 +504,30 @@ pub fn normalize_legacy_json(raw: &str) -> String {
         }
     }
 
+    // Typed-authority keys could also arrive under non-canonical spellings
+    // (snake_case / case variants), which serde routes to `extra` where they
+    // shadowed the typed field. Copy a plausible value onto the canonical
+    // typed key when that key is absent (an explicit canonical value always
+    // wins), then drop every variant spelling.
+    for key in TYPED_AUTHORITY_KEYS {
+        let variants: Vec<String> = root
+            .keys()
+            .filter(|candidate| *candidate != key && is_surface_opacity_variant(candidate, key))
+            .cloned()
+            .collect();
+        if !root.contains_key(key)
+            && let Some(value) = variants
+                .iter()
+                .filter_map(|variant| root.get(variant))
+                .find_map(|value| typed_authority_value(key, value))
+        {
+            root.insert(key.to_owned(), value);
+        }
+        for variant in variants {
+            root.remove(&variant);
+        }
+    }
+
     // DockIconPaddingX/Y briefly replaced the single horizontal-only padding.
     if let Some(padding) = root
         .get("DockIconPaddingX")
@@ -437,10 +540,11 @@ pub fn normalize_legacy_json(raw: &str) -> String {
     root.remove("DockIconPaddingY");
 
     // Drop retired fields/keys (after the migrations above have read what they need).
-    // The surface-opacity spellings are retired as `extra` keys only; in raw JSON
-    // they are the typed fields themselves and must survive normalization.
+    // The surface-opacity and typed-authority spellings are retired as `extra`
+    // keys only; in raw JSON they are the typed fields themselves and must
+    // survive normalization.
     for key in RETIRED_SETTINGS_KEYS {
-        if !SURFACE_OPACITY_KEYS.contains(&key) {
+        if !SURFACE_OPACITY_KEYS.contains(&key) && !TYPED_AUTHORITY_KEYS.contains(&key) {
             root.remove(key);
         }
     }
@@ -600,11 +704,13 @@ impl DockSettings {
                 profile.extra.remove(key);
             }
         }
-        // Non-canonical surface-opacity spellings are `extra`-only too; the typed
-        // fields (which share the canonical spelling) are the sole authority.
+        // Non-canonical surface-opacity and typed-authority spellings are
+        // `extra`-only too; the typed fields (which share the canonical
+        // spelling) are the sole authority.
         self.extra.retain(|key, _| {
             !SURFACE_OPACITY_KEYS
                 .iter()
+                .chain(TYPED_AUTHORITY_KEYS.iter())
                 .any(|canonical| is_surface_opacity_variant(key, canonical))
         });
     }
@@ -730,6 +836,57 @@ impl DockSettings {
             && let Some(value) = extra_opacity_value(&self.extra, "SettingsOpacity")
         {
             self.settings_opacity = value;
+        }
+
+        // Legacy `extra` spellings of the typed-authority keys feed the typed
+        // fields only when the typed value still equals its default (post-serde
+        // an absent key is indistinguishable from an explicit default); a
+        // non-default typed value wins. Canonicalization below then drops the
+        // `extra` copies so the typed fields stay the sole authority. This
+        // mirrors the raw-JSON migration in `normalize_legacy_json` for files
+        // that reached this struct without it (plain serde callers).
+        if self.weather_unit == TemperatureUnit::Celsius
+            && let Some(value) = extra_variant_value(&self.extra, "WeatherUnit")
+            && let Some(Value::String(unit)) = typed_authority_value("WeatherUnit", &value)
+            && unit == "Fahrenheit"
+        {
+            self.weather_unit = TemperatureUnit::Fahrenheit;
+        }
+        if self.weather_unit == TemperatureUnit::Unknown
+            && let Some(value) = extra_variant_value(&self.extra, "WeatherUnit")
+            && let Some(Value::String(unit)) = typed_authority_value("WeatherUnit", &value)
+            && unit == "Celsius"
+        {
+            self.weather_unit = TemperatureUnit::Celsius;
+        }
+        if !self.wireless_battery_listen_only
+            && let Some(value) = extra_variant_value(&self.extra, "WirelessBatteryListenOnly")
+            && let Some(Value::Bool(true)) =
+                typed_authority_value("WirelessBatteryListenOnly", &value)
+        {
+            self.wireless_battery_listen_only = true;
+        }
+        if self.ignored_wireless_devices.is_empty()
+            && let Some(value) = extra_variant_value(&self.extra, "IgnoredWirelessDevices")
+            && let Some(Value::Array(devices)) =
+                typed_authority_value("IgnoredWirelessDevices", &value)
+            && !devices.is_empty()
+        {
+            self.ignored_wireless_devices = devices
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect();
+        }
+        if self.ai_usage_ring == AiUsageRing::Highest
+            && let Some(value) = extra_variant_value(&self.extra, "AiUsageRing")
+            && let Some(Value::String(ring)) = typed_authority_value("AiUsageRing", &value)
+        {
+            match ring.as_str() {
+                "Session" => self.ai_usage_ring = AiUsageRing::Session,
+                "Weekly" => self.ai_usage_ring = AiUsageRing::Weekly,
+                _ => {}
+            }
         }
 
         // Retired `full_width` (bool `FullWidth` or reference `Layout` spelling) was

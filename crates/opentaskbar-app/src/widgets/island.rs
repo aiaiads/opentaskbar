@@ -269,9 +269,11 @@ pub fn parse_ai_usage_ring(value: &serde_json::Value) -> Option<AiUsageRing> {
     }
 }
 
-/// Resolves the effective `AiUsageRing` for `provider_id`, checking optional per-provider
-/// overrides in `settings.extra["AiUsageRingOverrides"][canonical_id]` before falling back
-/// to `settings.ai_usage_ring`.
+/// Resolves the effective `AiUsageRing` for `provider_id`: a per-provider entry in
+/// `settings.extra["AiUsageRingOverrides"][canonical_id]` wins when present, otherwise the
+/// global typed `settings.ai_usage_ring` applies. The per-widget drawer writes only the
+/// override map entry (never the global typed field); the global field is written by the
+/// global settings UI.
 pub fn resolved_ai_usage_ring(settings: &DockSettings, provider_id: &str) -> AiUsageRing {
     let canonical_id = canonical_widget_id(provider_id);
     if let Some(overrides) = setting_value(settings, "AiUsageRingOverrides")
@@ -329,20 +331,17 @@ pub fn order_ai_windows(
     ordered
 }
 
-/// The catalog's `WeatherUnit` override wins over the typed setting. The old flyout applied
-/// this override while the chip/tooltip did not; both now read the same effective unit.
+/// The typed `weather_unit` field is the single authority for the temperature
+/// unit: chip, flyout and tooltip all read it, and the Settings page writes it.
+/// Legacy `extra` copies are migrated onto the typed field and retired on load
+/// (core schema), so they are never consulted here; `Unknown` behaves as the
+/// Celsius default, matching the serialized-name normalization in
+/// `catalog_ops::setting_value`.
 pub fn weather_unit(settings: &DockSettings) -> opentaskbar_core::settings::TemperatureUnit {
     use opentaskbar_core::settings::TemperatureUnit;
-    match setting_str(settings, "WeatherUnit").as_deref() {
-        Some(value)
-            if value.eq_ignore_ascii_case("fahrenheit")
-                || value.eq_ignore_ascii_case("f")
-                || value == "°F" =>
-        {
-            TemperatureUnit::Fahrenheit
-        }
-        Some(_) => TemperatureUnit::Celsius,
-        None => settings.weather_unit,
+    match settings.weather_unit {
+        TemperatureUnit::Fahrenheit => TemperatureUnit::Fahrenheit,
+        _ => TemperatureUnit::Celsius,
     }
 }
 

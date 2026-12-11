@@ -1432,9 +1432,10 @@ fn legacy_file_with_retired_typed_and_extra_keys_still_loads() {
     save_to(&path, &loaded).unwrap();
     let raw = fs::read_to_string(&path).unwrap();
     for key in RETIRED_SETTINGS_KEYS {
-        // The surface-opacity spellings are retired as `extra` keys only; the
-        // typed fields legitimately write the same spelling back.
-        if SURFACE_OPACITY_KEYS.contains(&key) {
+        // The surface-opacity and typed-authority spellings are retired as
+        // `extra` keys only; the typed fields legitimately write the same
+        // spelling back.
+        if SURFACE_OPACITY_KEYS.contains(&key) || TYPED_AUTHORITY_KEYS.contains(&key) {
             continue;
         }
         assert!(

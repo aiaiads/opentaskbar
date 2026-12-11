@@ -2648,14 +2648,13 @@ impl WidgetRuntime {
                         // Hide the *selected* device by its stable id (not the first row and
                         // not every device that happens to share its name).
                         if let Some(d) = selected_device(settings, selected_id.as_deref()) {
-                            let mut list = setting_string_list(settings, "IgnoredWirelessDevices");
-                            if !list.iter().any(|n| n.eq_ignore_ascii_case(&d.id)) {
-                                list.push(d.id.clone());
-                                set_setting(
-                                    settings,
-                                    "IgnoredWirelessDevices",
-                                    serde_json::json!(list),
-                                );
+                            // Typed field is the single authority for the ignored list.
+                            if !settings
+                                .ignored_wireless_devices
+                                .iter()
+                                .any(|n| n.eq_ignore_ascii_case(&d.id))
+                            {
+                                settings.ignored_wireless_devices.push(d.id.clone());
                                 settings_changed = true;
                             }
                             selected_id = None;
@@ -2668,7 +2667,7 @@ impl WidgetRuntime {
                         ))
                     }
                     LiveEvent::Click(3) => {
-                        set_setting(settings, "IgnoredWirelessDevices", serde_json::json!([]));
+                        settings.ignored_wireless_devices.clear();
                         settings_changed = true;
                         selected_id = None;
                         LiveOutcome::Update(build(
@@ -2679,18 +2678,13 @@ impl WidgetRuntime {
                         ))
                     }
                     LiveEvent::Click(4) => {
-                        const STEPS: [i64; 5] = [15, 30, 60, 120, 300];
-                        let cur = setting_i64(settings, "WirelessBatteryPollSeconds", 60);
-                        let next = STEPS
+                        const STEPS: [i32; 5] = [15, 30, 60, 120, 300];
+                        let cur = settings.wireless_battery_poll_seconds;
+                        settings.wireless_battery_poll_seconds = STEPS
                             .iter()
                             .find(|&&s| s > cur)
                             .copied()
                             .unwrap_or(STEPS[0]);
-                        set_setting(
-                            settings,
-                            "WirelessBatteryPollSeconds",
-                            serde_json::json!(next),
-                        );
                         settings_changed = true;
                         LiveOutcome::Update(build(
                             settings,
@@ -2701,12 +2695,8 @@ impl WidgetRuntime {
                     }
                     LiveEvent::Click(5) => {
                         // reference cycles 0 / 10 / 20 / 30 percent (0 disables the low alert).
-                        let cur = setting_i64(settings, "WirelessBatteryLowThreshold", 20);
-                        set_setting(
-                            settings,
-                            "WirelessBatteryLowThreshold",
-                            serde_json::json!(bt_next_threshold(cur)),
-                        );
+                        let cur = i64::from(settings.wireless_battery_low_threshold);
+                        settings.wireless_battery_low_threshold = bt_next_threshold(cur) as i32;
                         settings_changed = true;
                         LiveOutcome::Update(build(
                             settings,
@@ -2752,12 +2742,10 @@ impl WidgetRuntime {
                         ))
                     }
                     LiveEvent::Click(7) => {
-                        let next = !setting_bool(settings, "WirelessBatteryListenOnly", false);
-                        set_setting(
-                            settings,
-                            "WirelessBatteryListenOnly",
-                            serde_json::json!(next),
-                        );
+                        // Typed field is the single authority; the Settings switch
+                        // and this flyout switch now write the same source.
+                        settings.wireless_battery_listen_only =
+                            !settings.wireless_battery_listen_only;
                         settings_changed = true;
                         self.refresh_bluetooth_devices_forced(settings);
                         LiveOutcome::Update(build(

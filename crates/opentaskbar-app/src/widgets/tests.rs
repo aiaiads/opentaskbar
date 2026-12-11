@@ -360,11 +360,13 @@ fn focus_secondary_click_resets_the_shared_session() {
 }
 
 #[test]
-fn weather_override_is_shared_by_chip_flyout_and_tooltip() {
+fn weather_unit_is_shared_by_chip_flyout_and_tooltip() {
     let mut settings = DockSettings::default();
+    settings.weather_unit = opentaskbar_core::settings::TemperatureUnit::Fahrenheit;
+    // A stale legacy `extra` copy must never shadow the typed field.
     settings
         .extra
-        .insert("WeatherUnit".into(), serde_json::json!("Fahrenheit"));
+        .insert("WeatherUnit".into(), serde_json::json!("Celsius"));
     let snap = telemetry::WeatherCache {
         temp_c_val: Some(0.0),
         feels_like_c_val: Some(10.0),
