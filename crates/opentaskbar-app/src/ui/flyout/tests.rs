@@ -303,7 +303,7 @@ fn tray_first_release_is_immediate_and_double_click_continues_it() {
 }
 
 #[test]
-fn tray_double_click_requires_the_same_row_and_an_unchanged_list() {
+fn tray_double_click_requires_the_same_row() {
     let mut clicks = super::TrayClickState::default();
     clicks.press(Some(100), false);
     clicks.release(Some(100));
@@ -312,7 +312,7 @@ fn tray_double_click_requires_the_same_row_and_an_unchanged_list() {
         clicks.release(Some(104)),
         Some(super::LiveEvent::Click(104))
     ));
-    // A refresh or dismissal clears positional row identity.
+    // A dismissal clears the previous gesture.
     clicks = super::TrayClickState::default();
     clicks.press(Some(104), true);
     assert!(matches!(

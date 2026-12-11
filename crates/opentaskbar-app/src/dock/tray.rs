@@ -250,6 +250,24 @@ struct TrayFlyoutRow {
     key: Option<String>,
 }
 
+impl TrayFlyoutRow {
+    fn gesture_identity(&self) -> String {
+        let key = self
+            .key
+            .as_deref()
+            .map(tray_host::canonical_pin_key)
+            .filter(|key| !key.is_empty())
+            .unwrap_or_else(|| tray_host::canonical_pin_key(&self.path));
+        if let Some(app) = &self.app {
+            // A pin key alone can identify several icons from the same exe.
+            // Keep the process and notification registration in the gesture key.
+            format!("app:{}:{}:{:?}:{key}", app.pid, app.tray_hwnd, app.tray_uid)
+        } else {
+            format!("pin:{key}")
+        }
+    }
+}
+
 #[derive(Clone)]
 struct TrayFlyoutSnapshot {
     apps: Vec<BackgroundApp>,
@@ -1794,6 +1812,8 @@ fn activate_background_app(
                 && icon.exe_path.eq_ignore_ascii_case(&app.exe_path)
                 && pids.contains(&icon.pid)
         });
+    // Explicit row gestures mirror the native tray, including for WeChat.
+    // An Open command without a mouse gesture uses the receiver's default.
     let use_double_click = double_click.unwrap_or_else(|| icon.is_some_and(uses_tray_double_click));
     let multiple_icons = icons
         .iter()
@@ -2809,6 +2829,7 @@ fn build_tray_flyout_spec(
             });
             blocks.push(FlyoutBlock::AppRow {
                 id: open_id,
+                identity: Some(row.gesture_identity()),
                 title: row
                     .app
                     .as_ref()

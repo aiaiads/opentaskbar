@@ -1426,6 +1426,7 @@ mod height_parity_tests {
             },
             FlyoutBlock::AppRow {
                 id: 10,
+                identity: None,
                 title: "app".to_owned(),
                 icon: None,
                 pin_id: 11,

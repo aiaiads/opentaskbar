@@ -278,6 +278,7 @@ impl FlyoutState<'_> {
     }
 
     pub(crate) fn apply_live_spec(&mut self, next: FlyoutSpec) {
+        self.tray_click.remap_rows(&self.spec, &next);
         if let Some((editing, _)) = &self.editing {
             for block in &next.blocks {
                 let next_value = match block {
@@ -409,10 +410,6 @@ impl FlyoutState<'_> {
     }
 
     pub(crate) fn dispatch_live(&mut self, event: LiveEvent) -> bool {
-        if matches!(event, LiveEvent::Update) {
-            // Row ids are positional; a refresh may remap the last clicked row.
-            self.cancel_tray_click();
-        }
         let is_tick = matches!(event, LiveEvent::Update);
         let outcome = if let Some(cb) = self.on_live.as_deref_mut() {
             cb(event)
