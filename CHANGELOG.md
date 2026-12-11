@@ -4,6 +4,27 @@ All notable changes to the Rust workspace are recorded here. Versions follow the
 `version` in the root `Cargo.toml`; the release tag and the MSIX identity are
 gated against it by `cargo xtask gate version`.
 
+## Unreleased
+
+### Packaging and distribution
+
+- Release assets switched to fixed short names: `OpenTaskbar-{x64,x86}.exe`,
+  `OpenTaskbar-{x64,x86}.msi` and `OpenTaskbar-{x64,x86}-portable.zip` (the MSIX
+  packages keep their versioned `OpenTaskbar_<version>.0_<arch>.msix` names and
+  Store identity). The tag remains in the download URL path, so older releases
+  keep working under their historical names and the latest stable build is at
+  `releases/latest/download/<asset>`. The in-app updater selects assets by
+  architecture suffix and GitHub digest, so it accepts both namings.
+- The public release now uploads exactly 9 assets (8 packages plus
+  `checksums.txt`). `release-manifest.json` (schemaVersion 4) and the generated
+  WinGet/Scoop descriptors are retained in a 90-day CI technical artifact
+  instead of the release asset list; descriptors remain deterministically
+  regenerable from `checksums.txt` and the tag after that artifact expires.
+- Release notes now start with a download table (full GitHub URLs) and a
+  verification section.
+- Installer language transforms are embedded in the MSI
+  (`_Storages`); the earlier standalone `.mst` assets are no longer produced.
+
 ## 0.3.5-stable
 
 ### New widgets and integrations
