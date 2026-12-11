@@ -187,6 +187,7 @@ mod format;
 mod git_status;
 mod github_activity;
 mod island;
+pub(crate) mod island_productivity;
 pub(crate) mod island_quotes;
 mod live_card;
 mod model;

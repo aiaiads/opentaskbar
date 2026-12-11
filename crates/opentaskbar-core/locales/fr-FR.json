@@ -314,6 +314,8 @@
     "SettingDescWeatherPlace": "Saisissez un arrondissement ou un quartier pour une prévision plus précise dans une grande ville."
   },
   "other": {
+    "WorldClockRelativeHours": "{0} h",
+    "ClipboardCopied": "Copié",
     "StackShowContents": "Afficher le contenu",
     "ReplaceWindowsTaskbar": "Remplacer la barre des tâches Windows",
     "TaskViewButtonColor": "Couleur de l’icône Vue des tâches",
@@ -1816,6 +1818,10 @@
     "AwakeKeepDisplayDesc": "Garde aussi l’écran allumé pendant une session",
     "AwakeSystemOnly": "Système uniquement",
     "AwakeMiddleClickHint": "Cliquez avec le bouton central sur le widget pour activer ou désactiver Rester éveillé.",
+    "AwakeEndsAt": "Fin à {0}",
+    "AwakeIndefiniteShort": "Illimité",
+    "AwakeKeepDisplayToo": "Garder aussi l’écran allumé",
+    "IslandSubmitEnter": "Entrée",
     "WidgetStickyNotes": "Pense-bêtes",
     "DeveloperOpenIssues": "Tickets ouverts",
     "DeveloperNoOpenPrs": "Aucune pull request ouverte",

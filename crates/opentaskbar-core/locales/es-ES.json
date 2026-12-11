@@ -314,6 +314,8 @@
     "SettingDescWeatherPlace": "Escribe un distrito o barrio para obtener un pronóstico más preciso en una ciudad grande."
   },
   "other": {
+    "WorldClockRelativeHours": "{0} h",
+    "ClipboardCopied": "Copiado",
     "StackShowContents": "Mostrar contenido",
     "ReplaceWindowsTaskbar": "Reemplazar la barra de tareas de Windows",
     "TaskViewButtonColor": "Color del icono de Vista de tareas",
@@ -1816,6 +1818,10 @@
     "AwakeKeepDisplayDesc": "También mantiene la pantalla encendida durante la sesión",
     "AwakeSystemOnly": "Solo el sistema",
     "AwakeMiddleClickHint": "Haz clic central en el widget para activar o desactivar Mantener activo.",
+    "AwakeEndsAt": "Termina a las {0}",
+    "AwakeIndefiniteShort": "Sin límite",
+    "AwakeKeepDisplayToo": "Mantener también la pantalla encendida",
+    "IslandSubmitEnter": "Intro",
     "WidgetStickyNotes": "Notas rápidas",
     "DeveloperOpenIssues": "Incidencias abiertas",
     "DeveloperNoOpenPrs": "No hay solicitudes de cambios abiertas",

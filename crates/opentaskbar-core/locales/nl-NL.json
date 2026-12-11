@@ -314,6 +314,8 @@
     "SettingDescWeatherPlace": "Typ een stadsdeel of wijk voor een preciezere voorspelling in een grote stad."
   },
   "other": {
+    "WorldClockRelativeHours": "{0} u",
+    "ClipboardCopied": "Gekopieerd",
     "StackShowContents": "Inhoud weergeven",
     "ReplaceWindowsTaskbar": "De Windows-taakbalk vervangen",
     "TaskViewButtonColor": "Kleur van het taakweergavepictogram",
@@ -1816,6 +1818,10 @@
     "AwakeKeepDisplayDesc": "Houdt ook het scherm aan zolang een sessie loopt",
     "AwakeSystemOnly": "Alleen systeem",
     "AwakeMiddleClickHint": "Middelklik op de widget om Wakker houden aan of uit te zetten.",
+    "AwakeEndsAt": "Eindigt om {0}",
+    "AwakeIndefiniteShort": "Onbeperkt",
+    "AwakeKeepDisplayToo": "Ook het scherm aan houden",
+    "IslandSubmitEnter": "Enter",
     "WidgetStickyNotes": "Plaknotities",
     "DeveloperOpenIssues": "Openstaande issues",
     "DeveloperNoOpenPrs": "Geen open pull-requests",

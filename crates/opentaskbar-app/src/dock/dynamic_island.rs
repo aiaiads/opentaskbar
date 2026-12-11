@@ -102,6 +102,7 @@ mod input;
 mod model;
 mod render;
 mod strip;
+mod tooltip;
 
 pub use self::atmosphere::*;
 pub use self::builtin_atmosphere::*;

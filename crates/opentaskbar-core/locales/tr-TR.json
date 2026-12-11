@@ -314,6 +314,8 @@
     "SettingDescWeatherPlace": "Daha doğru tahmin için ilçe veya semt adı yazın."
   },
   "other": {
+    "WorldClockRelativeHours": "{0} sa",
+    "ClipboardCopied": "Kopyalandı",
     "StackShowContents": "İçeriği göster",
     "ReplaceWindowsTaskbar": "Windows görev çubuğunu değiştir",
     "TaskViewButtonColor": "Görev Görünümü simgesi rengi",
@@ -1816,6 +1818,10 @@
     "AwakeKeepDisplayDesc": "Oturum sürerken ekranı da açık tutar",
     "AwakeSystemOnly": "Yalnızca sistem",
     "AwakeMiddleClickHint": "Uyanık Tut özelliğini açıp kapatmak için widget’a orta tıklayın.",
+    "AwakeEndsAt": "Bitiş {0}",
+    "AwakeIndefiniteShort": "Süresiz",
+    "AwakeKeepDisplayToo": "Ekranı da açık tut",
+    "IslandSubmitEnter": "Ekle",
     "WidgetStickyNotes": "Yapışkan Notlar",
     "DeveloperOpenIssues": "Açık sorunlar",
     "DeveloperNoOpenPrs": "Açık çekme isteği yok",

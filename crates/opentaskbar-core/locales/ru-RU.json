@@ -314,6 +314,8 @@
     "SettingDescWeatherPlace": "Введите район или квартал, чтобы получить более точный прогноз в большом городе."
   },
   "other": {
+    "WorldClockRelativeHours": "{0} ч",
+    "ClipboardCopied": "Скопировано",
     "StackShowContents": "Показать содержимое",
     "ReplaceWindowsTaskbar": "Заменить панель задач Windows",
     "TaskViewButtonColor": "Цвет значка представления задач",
@@ -1816,6 +1818,10 @@
     "AwakeKeepDisplayDesc": "Во время сеанса экран тоже остаётся включённым",
     "AwakeSystemOnly": "Только система",
     "AwakeMiddleClickHint": "Щёлкните виджет средней кнопкой, чтобы включить или выключить режим «Не засыпать».",
+    "AwakeEndsAt": "Окончание в {0}",
+    "AwakeIndefiniteShort": "Без ограничений",
+    "AwakeKeepDisplayToo": "Не выключать и экран",
+    "IslandSubmitEnter": "Ввод",
     "WidgetStickyNotes": "Заметки",
     "DeveloperOpenIssues": "Открытые задачи",
     "DeveloperNoOpenPrs": "Нет открытых пул-реквестов",

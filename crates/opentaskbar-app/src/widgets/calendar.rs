@@ -787,6 +787,7 @@ pub(super) fn island(settings: &DockSettings) -> IslandDetailSpec {
             has_full_flyout: true,
             stats: None,
             live: None,
+            productivity: None,
         };
     }
 
@@ -804,5 +805,6 @@ pub(super) fn island(settings: &DockSettings) -> IslandDetailSpec {
         has_full_flyout: true,
         stats: None,
         live: None,
+        productivity: None,
     }
 }

@@ -367,6 +367,10 @@ fn vertical_widget_summary(
         WidgetChipSpec::Simple { top, bottom, .. } => (top.clone(), bottom.clone(), None),
         WidgetChipSpec::Keyboard { code } => (code.clone(), String::new(), None),
         WidgetChipSpec::Icon { .. } => (String::new(), String::new(), None),
+        WidgetChipSpec::IslandProductivity(chip) => {
+            let (primary, secondary) = chip.summary();
+            (primary, secondary, None)
+        }
         WidgetChipSpec::Custom {
             label,
             value,
@@ -503,7 +507,12 @@ fn island_clock_row_width(time_w: f32, date_w: f32) -> f32 {
 
 impl DcompEngine {
     /// The same tabular DirectWrite metrics are used for chip sizing and drawing.
-    fn measure_chip_text(&self, text: &str, fmt: &IDWriteTextFormat, height: f32) -> f32 {
+    pub(crate) fn measure_chip_text(
+        &self,
+        text: &str,
+        fmt: &IDWriteTextFormat,
+        height: f32,
+    ) -> f32 {
         if text.is_empty() {
             return 0.0;
         }
@@ -1378,6 +1387,10 @@ impl DcompEngine {
                 }
             };
             match spec {
+                WidgetChipSpec::IslandProductivity(chip) => {
+                    draw_card(border_rgb)?;
+                    self.draw_productivity_chip(dc, chip, width_dips, height_dips, is_dark)?;
+                }
                 WidgetChipSpec::WorldClock {
                     code,
                     time,

@@ -2043,6 +2043,20 @@ impl SettingsView {
                     .justify_center()
                     .child(txt_w(12.0, gpui::FontWeight::BOLD, fg, code)),
             ),
+            WidgetChipSpec::IslandProductivity(island_chip) => chip(
+                div()
+                    .w_full()
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(txt_w(
+                        12.0,
+                        gpui::FontWeight::BOLD,
+                        fg,
+                        island_chip.summary().0,
+                    )),
+            ),
             WidgetChipSpec::AiDual {
                 provider_id,
                 brand_color,

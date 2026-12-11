@@ -314,6 +314,8 @@
     "SettingDescWeatherPlace": "대도시에서 더 정확한 날씨를 보려면 구나 동네 이름을 입력하세요."
   },
   "other": {
+    "WorldClockRelativeHours": "{0}시간",
+    "ClipboardCopied": "복사됨",
     "StackShowContents": "내용 표시",
     "ReplaceWindowsTaskbar": "Windows 작업 표시줄 바꾸기",
     "TaskViewButtonColor": "작업 보기 아이콘 색",
@@ -1816,6 +1818,10 @@
     "AwakeKeepDisplayDesc": "세션 중에는 화면도 켜 둡니다",
     "AwakeSystemOnly": "시스템만",
     "AwakeMiddleClickHint": "위젯을 가운데 클릭하면 절전 방지를 켜거나 끌 수 있습니다.",
+    "AwakeEndsAt": "{0}에 종료",
+    "AwakeIndefiniteShort": "무기한",
+    "AwakeKeepDisplayToo": "화면도 켜 두기",
+    "IslandSubmitEnter": "Enter",
     "WidgetStickyNotes": "스티커 메모",
     "DeveloperOpenIssues": "열린 이슈",
     "DeveloperNoOpenPrs": "열린 풀 리퀘스트가 없습니다",

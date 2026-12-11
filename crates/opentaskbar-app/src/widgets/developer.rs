@@ -1369,6 +1369,7 @@ pub(super) fn island(widget: Widget, settings: &DockSettings) -> super::IslandDe
         },
         stats: None,
         live: None,
+        productivity: None,
         rows,
         actions: Vec::new(),
         has_full_flyout: true,

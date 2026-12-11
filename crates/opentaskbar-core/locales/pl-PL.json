@@ -314,6 +314,8 @@
     "SettingDescWeatherPlace": "Wpisz dzielnicę lub osiedle, aby uzyskać dokładniejszą prognozę w dużym mieście."
   },
   "other": {
+    "WorldClockRelativeHours": "{0} godz.",
+    "ClipboardCopied": "Skopiowano",
     "StackShowContents": "Pokaż zawartość",
     "ReplaceWindowsTaskbar": "Zastąp pasek zadań systemu Windows",
     "TaskViewButtonColor": "Kolor ikony widoku zadań",
@@ -1816,6 +1818,10 @@
     "AwakeKeepDisplayDesc": "Utrzymuje też włączony ekran podczas sesji",
     "AwakeSystemOnly": "Tylko system",
     "AwakeMiddleClickHint": "Kliknij widżet środkowym przyciskiem, aby włączyć lub wyłączyć Nie usypiaj.",
+    "AwakeEndsAt": "Koniec o {0}",
+    "AwakeIndefiniteShort": "Bez limitu",
+    "AwakeKeepDisplayToo": "Nie wyłączaj też ekranu",
+    "IslandSubmitEnter": "Enter",
     "WidgetStickyNotes": "Karteczki",
     "DeveloperOpenIssues": "Otwarte zgłoszenia",
     "DeveloperNoOpenPrs": "Brak otwartych pull requestów",

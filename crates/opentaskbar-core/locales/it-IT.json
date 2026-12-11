@@ -314,6 +314,8 @@
     "SettingDescWeatherPlace": "Digita un distretto o un quartiere per una previsione più precisa in una grande città."
   },
   "other": {
+    "WorldClockRelativeHours": "{0} h",
+    "ClipboardCopied": "Copiato",
     "StackShowContents": "Mostra contenuto",
     "ReplaceWindowsTaskbar": "Sostituisci la barra delle applicazioni di Windows",
     "TaskViewButtonColor": "Colore dell’icona Visualizzazione attività",
@@ -1816,6 +1818,10 @@
     "AwakeKeepDisplayDesc": "Mantiene acceso anche lo schermo durante la sessione",
     "AwakeSystemOnly": "Solo sistema",
     "AwakeMiddleClickHint": "Fai clic con il tasto centrale sul widget per attivare o disattivare Mantieni attivo.",
+    "AwakeEndsAt": "Termina alle {0}",
+    "AwakeIndefiniteShort": "Illimitato",
+    "AwakeKeepDisplayToo": "Mantieni acceso anche lo schermo",
+    "IslandSubmitEnter": "Invio",
     "WidgetStickyNotes": "Note adesive",
     "DeveloperOpenIssues": "Segnalazioni aperte",
     "DeveloperNoOpenPrs": "Nessuna pull request aperta",

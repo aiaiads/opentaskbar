@@ -577,6 +577,46 @@ impl DynamicIslandWindow {
                 self.focus_slot = slot;
             }
             self.render_all();
+            self.sync_chip_tooltip();
+        }
+    }
+
+    /// Shows the hovered compact capsule's tooltip (World Clock city and offset) below it.
+    pub(crate) fn sync_chip_tooltip(&mut self) {
+        let wanted = self
+            .hovered_chip
+            .filter(|_| !self.island.expanded && self.pointer_inside)
+            .and_then(|idx| {
+                let id = self.page_ids.get(idx)?;
+                let WidgetChipSpec::IslandProductivity(chip) = self.island_chip_spec(id) else {
+                    return None;
+                };
+                let text = chip.tooltip()?.to_owned();
+                let header = self.header_layout();
+                let (_, rect) = self
+                    .group_chip_rects(self.current_page, &header)
+                    .into_iter()
+                    .find(|(index, _)| *index == idx)?;
+                Some((text, rect))
+            });
+        let Some((text, rect)) = wanted else {
+            if let Some(tooltip) = self.chip_tooltip.as_mut() {
+                tooltip.hide();
+            }
+            return;
+        };
+        let Some((window_x, window_y, _, _)) = self.window_bounds else {
+            return;
+        };
+        let dpi = self.dpi();
+        let (origin_x, origin_y) = self.origin_dips();
+        let center_x = window_x + (((rect.0 + rect.2) * 0.5 + origin_x) * dpi).round() as i32;
+        let top = window_y + ((self.height_dips() + origin_y + 6.0) * dpi).round() as i32;
+        if self.chip_tooltip.is_none() {
+            self.chip_tooltip = super::super::tooltip::ChipTooltip::create(self.hwnd);
+        }
+        if let Some(tooltip) = self.chip_tooltip.as_mut() {
+            tooltip.show(&text, center_x, top);
         }
     }
 
@@ -617,6 +657,7 @@ impl DynamicIslandWindow {
             self.clock_hovered_drawer_target = None;
             self.render_all();
         }
+        self.sync_chip_tooltip();
         if self.settings.dynamic_island_auto_hide {
             self.refresh_visibility();
         }
@@ -957,6 +998,12 @@ impl DynamicIslandWindow {
         else {
             return;
         };
+        if let Some(detail) = &spec.productivity {
+            if let Some(&target) = detail.targets().get(index) {
+                self.dispatch_productivity_target(&page_id, &spec.title, target);
+            }
+            return;
+        }
         if let Some(action) = spec.actions.get(index).filter(|_| index < 3) {
             if registry::canonical_widget_id(&page_id) == "currency" && action.id == "amount" {
                 let value = {
@@ -1008,6 +1055,68 @@ impl DynamicIslandWindow {
                 &page_id
             });
         }
+    }
+
+    /// A control of an expanded productivity card (notes, clips, Keep Awake).
+    fn dispatch_productivity_target(
+        &mut self,
+        page_id: &str,
+        title: &str,
+        target: widgets::island_productivity::ProductivityTarget,
+    ) {
+        use widgets::island_productivity::ProductivityTarget;
+        let now = Instant::now();
+        match target {
+            ProductivityTarget::OpenNotes => {
+                self.open_flyout_for(page_id);
+                return;
+            }
+            ProductivityTarget::AddNote => {
+                let typed = {
+                    let _modal_guard = ModalFlyoutGuard::enter();
+                    crate::ui::prompt::ask_name(
+                        self.hwnd,
+                        self.is_dark,
+                        title,
+                        &loc::t("StickyNoteNew"),
+                        "",
+                    )
+                };
+                if let Some(text) = typed {
+                    self.runtime.get().add_sticky_note(&text);
+                }
+            }
+            ProductivityTarget::CopyClip(index) => {
+                let Some((entry, content)) = self.runtime.get().island_clip(index) else {
+                    return;
+                };
+                if crate::dock::clipboard_history::write_clipboard_entry(self.hwnd as _, &content) {
+                    self.copied_clip = Some((entry, now));
+                }
+            }
+            ProductivityTarget::AwakeToggle => {
+                self.runtime.get().awake.toggle(&self.settings, now);
+            }
+            ProductivityTarget::AwakePreset(minutes) => {
+                let keep_display = self.settings.awake_keep_display;
+                self.runtime
+                    .get()
+                    .awake
+                    .activate(minutes, keep_display, now);
+            }
+            ProductivityTarget::AwakeKeepDisplay => {
+                self.settings.awake_keep_display = !self.settings.awake_keep_display;
+                // Apply the new scope to a running session right away.
+                let _ = self.runtime.get().awake.tick(&self.settings, now);
+                self.detail_key.clear();
+                self.save_and_broadcast();
+                return;
+            }
+        }
+        self.runtime.get().tooltip_text = None;
+        self.detail_key.clear();
+        self.render_all();
+        self.update_fast_tick();
     }
 
     pub(crate) fn handle_rbutton_up(&mut self) {

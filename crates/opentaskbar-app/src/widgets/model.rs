@@ -84,6 +84,8 @@ pub struct IslandDetailSpec {
     pub stats: Option<IslandStatsDetail>,
     /// Twitch / Kick / YouTube live card content (preview, channel, timeline, link).
     pub live: Option<IslandLiveDetail>,
+    /// Dedicated card of the productivity widgets (World Clock, notes, clips, Keep Awake).
+    pub productivity: Option<super::island_productivity::ProductivityDetail>,
 }
 
 pub struct AudioDetailCache {

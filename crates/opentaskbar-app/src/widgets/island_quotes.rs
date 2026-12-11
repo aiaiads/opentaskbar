@@ -205,6 +205,7 @@ impl WidgetRuntime {
                 has_full_flyout: true,
                 stats: None,
                 live: None,
+                productivity: None,
             },
             rows,
         ))
