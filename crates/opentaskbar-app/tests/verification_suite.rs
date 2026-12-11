@@ -368,10 +368,10 @@ fn settings_matrix_round_trips_every_field_without_error() {
             4 => ClockDateFormat::YyyyMmDd,
             _ => ClockDateFormat::DdMmYyyyDots,
         };
-        s.clock_date_layout = if i % 2 == 0 {
-            ClockDateLayout::Beside
-        } else {
-            ClockDateLayout::Below
+        s.clock_date_layout = match i % 3 {
+            0 => ClockDateLayout::Beside,
+            1 => ClockDateLayout::Below,
+            _ => ClockDateLayout::DateFirst,
         };
         s.weather_unit = if i % 2 == 0 {
             TemperatureUnit::Celsius

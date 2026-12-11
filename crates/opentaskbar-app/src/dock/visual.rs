@@ -1257,10 +1257,7 @@ impl DockState {
         let spec = self
             .widget_runtime
             .chip_spec("clock", &self.settings, self.is_dark);
-        self.dcomp.dock_clock_min_width(
-            &spec,
-            self.settings.clock_date_layout == opentaskbar_core::settings::ClockDateLayout::Below,
-        )
+        self.dcomp.dock_clock_min_width(&spec)
     }
 
     /// Visible pill thickness for this monitor.

@@ -4145,6 +4145,7 @@ fn collapsed_ai_chip_reports_the_five_hour_limit() {
     assert_eq!(caption, "30d");
 
     let clock = dcomp::WidgetChipSpec::Clock {
+        layout: opentaskbar_core::settings::ClockDateLayout::Beside,
         sky_time: crate::dock::dynamic_island::SkyTime::default(),
         time: String::new(),
         date: String::new(),
@@ -4742,8 +4743,9 @@ fn shell_button_colors_are_independent_and_fall_back_to_the_theme() {
 #[test]
 fn dock_surface_key_tracks_quarter_hours_and_visible_clock_seconds_independently() {
     use crate::dock::dynamic_island::SkyTime;
-    let key = |minutes, time: &str| {
+    let key = |minutes, time: &str, layout| {
         let spec = dcomp::WidgetChipSpec::Clock {
+            layout,
             sky_time: SkyTime::from_minutes(minutes),
             time: time.to_owned(),
             date: String::new(),
@@ -4753,9 +4755,12 @@ fn dock_surface_key_tracks_quarter_hours_and_visible_clock_seconds_independently
         spec.write_cache_key(&mut key);
         key
     };
-    assert_eq!(key(600, "10:00"), key(614, "10:00"));
-    assert_ne!(key(614, "10:00"), key(615, "10:00"));
-    assert_ne!(key(600, "10:00:00"), key(600, "10:00:01"));
+    use opentaskbar_core::settings::ClockDateLayout::{Below, Beside, DateFirst};
+    assert_eq!(key(600, "10:00", Beside), key(614, "10:00", Beside));
+    assert_ne!(key(614, "10:00", Beside), key(615, "10:00", Beside));
+    assert_ne!(key(600, "10:00:00", Beside), key(600, "10:00:01", Beside));
+    assert_ne!(key(600, "10:00", Beside), key(600, "10:00", DateFirst));
+    assert_ne!(key(600, "10:00", Beside), key(600, "10:00", Below));
 }
 
 #[test]

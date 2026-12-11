@@ -24,6 +24,7 @@ fn preview_width_for_spec(
 
     let base = match spec {
         WidgetChipSpec::Clock {
+            layout,
             time,
             date,
             weekday,
@@ -38,12 +39,10 @@ fn preview_width_for_spec(
             let time_width = measure(time, 14.0);
             let min_width = if date.is_empty() {
                 40.0 + time_width
-            } else if settings.clock_date_layout
-                == opentaskbar_core::settings::ClockDateLayout::Below
-            {
+            } else if *layout == opentaskbar_core::settings::ClockDateLayout::Below {
                 40.0 + time_width.max(measure(date, 9.5))
             } else {
-                52.0 + time_width + measure(date, 10.0).max(measure(weekday, 9.0))
+                52.0 + time_width + measure(date, 12.0).max(measure(weekday, 10.0))
             };
             return (widgets::clock_width_dips(settings) * density).max(min_width);
         }
@@ -879,6 +878,7 @@ impl SettingsView {
                 )
             }
             WidgetChipSpec::Clock {
+                layout,
                 time,
                 date,
                 weekday,
@@ -886,8 +886,7 @@ impl SettingsView {
             } => {
                 let show_weekday =
                     !weekday.is_empty() && !clock_weekday_is_redundant(&date, &weekday);
-                let stacked = self.settings.clock_date_layout == settings::ClockDateLayout::Below
-                    || chip_width < 126.0;
+                let stacked = layout == settings::ClockDateLayout::Below || chip_width < 126.0;
                 if date.is_empty() {
                     chip(
                         hrow(6.0)
@@ -913,19 +912,18 @@ impl SettingsView {
                             ),
                     )
                 } else {
-                    chip(
-                        hrow(6.0)
-                            .child(icon_glyph("\u{E823}", 13.0, sub))
-                            .child(txt_w(14.0, gpui::FontWeight::BOLD, fg, time))
-                            .child(vdiv())
-                            .child(
-                                vcol(0.0)
-                                    .flex_1()
-                                    .min_w_0()
-                                    .child(txt_w(10.0, gpui::FontWeight::SEMIBOLD, fg, date))
-                                    .when(show_weekday, |col| col.child(txt(9.0, sub, weekday))),
-                            ),
-                    )
+                    let row = hrow(6.0).child(icon_glyph("\u{E823}", 13.0, sub));
+                    let time_label = txt_w(14.0, gpui::FontWeight::BOLD, fg, time);
+                    let date_column = vcol(0.0)
+                        .flex_1()
+                        .min_w_0()
+                        .child(txt_w(12.0, gpui::FontWeight::SEMIBOLD, fg, date))
+                        .when(show_weekday, |col| col.child(txt(10.0, sub, weekday)));
+                    chip(if layout == settings::ClockDateLayout::DateFirst {
+                        row.child(date_column).child(vdiv()).child(time_label)
+                    } else {
+                        row.child(time_label).child(vdiv()).child(date_column)
+                    })
                 }
             }
             WidgetChipSpec::Weather {

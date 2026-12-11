@@ -386,8 +386,8 @@ fn vertical_widget_summary(
     (icon, color, primary, secondary, ratio)
 }
 
-const ISLAND_CLOCK_TIME_LEFT: f32 = 26.0;
-const ISLAND_CLOCK_DATE_GAP: f32 = 10.0;
+const ISLAND_CLOCK_CONTENT_LEFT: f32 = 26.0;
+const ISLAND_CLOCK_COLUMN_GAP: f32 = 10.0;
 const ISLAND_CLOCK_RIGHT_PAD: f32 = 6.0;
 
 fn island_clock_date_label(date: &str, weekday: &str) -> String {
@@ -397,7 +397,7 @@ fn island_clock_date_label(date: &str, weekday: &str) -> String {
     {
         date.to_owned()
     } else {
-        format!("{weekday}, {date}")
+        loc::t_fmt_culture(loc::language(), "CalendarFullDateFormat", &[weekday, date])
     }
 }
 
@@ -407,17 +407,17 @@ fn stable_clock_time(time: &str) -> String {
         .collect()
 }
 
-const DOCK_CLOCK_DATE_RIGHT_PAD: f32 = 8.0;
+const DOCK_CLOCK_RIGHT_PAD: f32 = 8.0;
 
-fn dock_clock_beside_columns(time_w: f32) -> (f32, f32, f32) {
-    let time_right = 28.0 + time_w + 2.0;
-    let divider = time_right + 5.0;
-    (time_right, divider, divider + 7.0)
+fn dock_clock_beside_columns(first_width: f32) -> (f32, f32, f32) {
+    let first_right = 28.0 + first_width + 2.0;
+    let divider = first_right + 5.0;
+    (first_right, divider, divider + 7.0)
 }
 
 fn dock_clock_beside_min_width(time_w: f32, date_w: f32) -> f32 {
     let (_, _, date_left) = dock_clock_beside_columns(time_w.max(40.0));
-    (date_left + date_w + DOCK_CLOCK_DATE_RIGHT_PAD + 2.0).max(126.0)
+    (date_left + date_w + DOCK_CLOCK_RIGHT_PAD + 2.0).max(126.0)
 }
 
 fn clock_stacked_date_label(date: &str, weekday: &str) -> String {
@@ -430,11 +430,11 @@ fn clock_stacked_date_label(date: &str, weekday: &str) -> String {
 
 fn island_clock_row_width(time_w: f32, date_w: f32) -> f32 {
     let date_column = if date_w > 0.0 {
-        ISLAND_CLOCK_DATE_GAP + date_w
+        ISLAND_CLOCK_COLUMN_GAP + date_w
     } else {
         0.0
     };
-    ISLAND_CLOCK_TIME_LEFT + time_w + date_column + ISLAND_CLOCK_RIGHT_PAD + 2.0
+    ISLAND_CLOCK_CONTENT_LEFT + time_w + date_column + ISLAND_CLOCK_RIGHT_PAD + 2.0
 }
 
 impl DcompEngine {
@@ -467,12 +467,9 @@ impl DcompEngine {
     }
 
     /// Keep at least enough width for the fonts and columns used by the dock clock.
-    pub(crate) fn dock_clock_min_width(
-        &self,
-        spec: &WidgetChipSpec,
-        clock_below: bool,
-    ) -> Option<f32> {
+    pub(crate) fn dock_clock_min_width(&self, spec: &WidgetChipSpec) -> Option<f32> {
         let WidgetChipSpec::Clock {
+            layout,
             time,
             date,
             weekday,
@@ -490,7 +487,7 @@ impl DcompEngine {
             let time_w = measure(&steady_time, design::fonts::scaled_size(15.0), true)?;
             return Some(34.0 + time_w);
         }
-        if clock_below {
+        if *layout == opentaskbar_core::settings::ClockDateLayout::Below {
             let label = clock_stacked_date_label(date, weekday);
             let time_w = measure(
                 &steady_time,
@@ -500,8 +497,12 @@ impl DcompEngine {
             let date_w = measure(&label, design::fonts::scaled_size(10.0), false)?;
             return Some((39.0 + time_w.max(date_w)).max(106.0));
         }
-        let time_w = measure(&steady_time, design::fonts::scaled_size(15.0), true)?;
-        let date_w = measure(date, design::fonts::scaled_size(11.0), true)?;
+        let time_w = measure(
+            &steady_time,
+            design::fonts::scaled_role_size(design::tokens::TypeRole::ChipNumeric),
+            true,
+        )?;
+        let date_w = measure(date, design::fonts::scaled_size(12.0), true)?;
         let weekday_w = if crate::widgets::clock_weekday_is_redundant(date, weekday) {
             0.0
         } else {
@@ -510,11 +511,7 @@ impl DcompEngine {
         Some(dock_clock_beside_min_width(time_w, date_w.max(weekday_w)))
     }
 
-    pub(crate) fn compact_island_chip_width(
-        &self,
-        spec: &WidgetChipSpec,
-        clock_below: bool,
-    ) -> Option<f32> {
+    pub(crate) fn compact_island_chip_width(&self, spec: &WidgetChipSpec) -> Option<f32> {
         let measure = |text: &str, size: f32, bold: bool| {
             let fmt = self
                 .cached_text_format(design::fonts::scaled_size(size), bold, 1)
@@ -523,13 +520,15 @@ impl DcompEngine {
         };
         match spec {
             WidgetChipSpec::Clock {
+                layout,
                 time,
                 date,
                 weekday,
                 ..
             } => {
                 let steady_time = stable_clock_time(time);
-                if clock_below && !date.is_empty() {
+                if *layout == opentaskbar_core::settings::ClockDateLayout::Below && !date.is_empty()
+                {
                     let label = clock_stacked_date_label(date, weekday);
                     let fmt = self
                         .cached_text_format(
@@ -542,8 +541,9 @@ impl DcompEngine {
                     return Some((37.0 + time_w.max(measure(&label, 10.0, false)?)).max(106.0));
                 }
                 let date_label = island_clock_date_label(date, weekday);
-                let time_w = measure(&steady_time, 15.0, true)?;
-                let date_w = measure(&date_label, 11.5, false)?;
+                let time_size = if date.is_empty() { 15.0 } else { 14.0 };
+                let time_w = measure(&steady_time, time_size, true)?;
+                let date_w = measure(&date_label, 12.0, false)?;
                 Some(island_clock_row_width(time_w, date_w))
             }
             WidgetChipSpec::DayProgress { percent, unit, .. } => {
@@ -1449,11 +1449,14 @@ impl DcompEngine {
                     }
                 }
                 WidgetChipSpec::Clock {
+                    layout,
                     time,
                     date,
                     weekday,
                     ..
                 } => {
+                    use opentaskbar_core::settings::ClockDateLayout;
+                    let date_first = *layout == ClockDateLayout::DateFirst;
                     let show_wd = !crate::widgets::clock_weekday_is_redundant(date, weekday);
                     // Layout is measured on the time with every digit as '0', so a
                     // ticking seconds clock keeps one width: otherwise narrow digits
@@ -1462,21 +1465,22 @@ impl DcompEngine {
                     let steady_time = stable_clock_time(time);
                     let clock_glyph = icons::named_glyph("Clock").unwrap_or("\u{E823}");
                     let bare_row = if chrome == ChipChrome::Bare
-                        && (date.is_empty() || !crate::widgets::chip_clock_below())
+                        && (date.is_empty() || *layout != ClockDateLayout::Below)
                     {
                         let date_label = island_clock_date_label(date, weekday);
                         let fmt_date = self.cached_text_format(
-                            design::fonts::scaled_size(11.5), false, 1,
+                            design::fonts::scaled_size(12.0), false, 1,
                         )?;
-                        let time_w = measure_text_w(&steady_time, &fmt_15_b_l);
+                        let time_fmt = if date.is_empty() { &fmt_15_b_l } else { &fmt_14_b_l };
+                        let time_w = measure_text_w(&steady_time, time_fmt);
                         let date_w = measure_text_w(&date_label, &fmt_date);
                         let row_w = island_clock_row_width(time_w, date_w);
                         (date.is_empty() || row_w <= width_dips)
-                            .then_some((date_label, fmt_date, time_w, row_w))
+                            .then_some((date_label, fmt_date, time_fmt, time_w, date_w, row_w))
                     } else {
                         None
                     };
-                    if let Some((date_label, fmt_date, time_w, row_w)) = bare_row {
+                    if let Some((date_label, fmt_date, time_fmt, time_w, date_w, row_w)) = bare_row {
                         // Center the measured single row, keeping the date adjacent to the time.
                         let start = ((width_dips - row_w) * 0.5).max(0.0);
                         draw_glyph(
@@ -1486,26 +1490,26 @@ impl DcompEngine {
                             pal.text_secondary,
                             0.78,
                         )?;
-                        let time_l = start + ISLAND_CLOCK_TIME_LEFT;
-                        let time_r = (time_l + time_w + 2.0).min(width_dips - ISLAND_CLOCK_RIGHT_PAD);
-                        draw_text(
-                            time,
-                            &fmt_15_b_l,
-                            rect(time_l, 0.0, time_r, height_dips),
-                            &p_brush,
-                        );
-                        let date_left = time_l + time_w + ISLAND_CLOCK_DATE_GAP;
-                        if !date_label.is_empty() && date_left < width_dips - ISLAND_CLOCK_RIGHT_PAD {
+                        let first = start + ISLAND_CLOCK_CONTENT_LEFT;
+                        let (time_l, date_left) = if date_first && !date_label.is_empty() {
+                            (first + date_w + ISLAND_CLOCK_COLUMN_GAP, first)
+                        } else {
+                            (first, first + time_w + ISLAND_CLOCK_COLUMN_GAP)
+                        };
+                        let right = width_dips - ISLAND_CLOCK_RIGHT_PAD;
+                        let time_r = (time_l + time_w + 2.0).min(right);
+                        draw_text(time, time_fmt, rect(time_l, 0.0, time_r, height_dips), &p_brush);
+                        if !date_label.is_empty() && date_left < right {
                             draw_text(
                                 &date_label,
                                 &fmt_date,
-                                rect(date_left, 0.0, width_dips - ISLAND_CLOCK_RIGHT_PAD, height_dips),
+                                rect(date_left, 0.0, (date_left + date_w + 2.0).min(right), height_dips),
                                 &s_brush,
                             );
                         }
                     } else {
                     let clock_icon_col = surface_ink.unwrap_or(pal.text_secondary);
-                    let below = crate::widgets::chip_clock_below()
+                    let below = *layout == ClockDateLayout::Below
                         || (!date.is_empty() && (width_dips < 126.0 || chrome == ChipChrome::Bare));
                     if date.is_empty() {
                         // Hidden date style: centered clock icon + crisp tabular time.
@@ -1553,7 +1557,7 @@ impl DcompEngine {
                             &s_brush,
                         );
                     } else {
-                        // Beside layout: dynamically measured time column + 1px divider + date/weekday.
+                        // Both horizontal orders share the measured columns and divider.
                         draw_glyph(
                             clock_glyph,
                             rect(9.0, cy - 8.0, 24.0, cy + 8.0),
@@ -1561,37 +1565,34 @@ impl DcompEngine {
                             clock_icon_col,
                             0.90,
                         )?;
-                        // Prefer the larger face whenever the measured time still fits the
-                        // space left for the date column.
                         let weekday_width = if show_wd { measure_text_w(weekday, &fmt_10_l) } else { 0.0 };
-                        let label_w = measure_text_w(date, &fmt_11_b_l).max(weekday_width);
-                        let (_, _, fixed_date_left) = dock_clock_beside_columns(0.0);
-                        let time_room = (width_dips - fixed_date_left - DOCK_CLOCK_DATE_RIGHT_PAD - label_w).max(46.0);
-                        let time_fmt = if measure_text_w(&steady_time, &fmt_15_b_l) <= time_room {
-                            &fmt_15_b_l
+                        let date_w = measure_text_w(date, &fmt_12_b_l).max(weekday_width);
+                        let time_w = measure_text_w(&steady_time, &fmt_14_b_l).max(40.0);
+                        let (first_w, second_w) = if date_first { (date_w, time_w) } else { (time_w, date_w) };
+                        let (first_right, div_x, second_left) = dock_clock_beside_columns(first_w);
+                        let right = reserve_motif(second_left + second_w)? - DOCK_CLOCK_RIGHT_PAD;
+                        let (time_l, time_r, date_l, date_r) = if date_first {
+                            (second_left, right, 28.0, first_right)
                         } else {
-                            &fmt_13_b_l
+                            (28.0, first_right, second_left, right)
                         };
-                        let measured = measure_text_w(&steady_time, time_fmt).clamp(40.0, time_room);
-                        let (time_r, div_x, dx) = dock_clock_beside_columns(measured);
-                        draw_text(time, time_fmt, rect(28.0, 0.0, time_r, height_dips), &p_brush);
+                        draw_text(time, &fmt_14_b_l, rect(time_l, 0.0, time_r, height_dips), &p_brush);
                         draw_vdiv(div_x, 18.0);
-                        let width_dips = reserve_motif(dx + label_w)?;
                         let mid = height_dips * 0.51;
                         if show_wd {
                             draw_text(
                                 date,
-                                &fmt_11_b_l,
-                                rect(dx, (mid - 13.5).max(2.0), width_dips - DOCK_CLOCK_DATE_RIGHT_PAD, mid + 1.0),
+                                &fmt_12_b_l,
+                                rect(date_l, (mid - 14.5).max(2.0), date_r, mid + 1.0),
                                 &p_brush,
                             );
                             draw_text(
                                 weekday,
                                 &fmt_10_l,
                                 rect(
-                                    dx,
+                                    date_l,
                                     mid - 0.5,
-                                    width_dips - DOCK_CLOCK_DATE_RIGHT_PAD,
+                                    date_r,
                                     (mid + 13.0).min(height_dips - 2.0),
                                 ),
                                 &s_brush,
@@ -1599,8 +1600,8 @@ impl DcompEngine {
                         } else {
                             draw_text(
                                 date,
-                                &fmt_11_b_l,
-                                rect(dx, 0.0, width_dips - DOCK_CLOCK_DATE_RIGHT_PAD, height_dips),
+                                &fmt_12_b_l,
+                                rect(date_l, 0.0, date_r, height_dips),
                                 &p_brush,
                             );
                         }
@@ -6851,8 +6852,13 @@ unsafe fn draw_privacy_leading_icon(
 fn dock_clock_beside_width_accommodates_localized_date_and_time() {
     for (time_w, date_w) in [(32.0, 28.0), (44.0, 76.0), (100.0, 125.0)] {
         let width = dock_clock_beside_min_width(time_w, date_w);
-        let (_, _, date_left) = dock_clock_beside_columns(time_w.max(40.0));
-        assert!(width - DOCK_CLOCK_DATE_RIGHT_PAD - date_left >= date_w);
+        let time_w = time_w.max(40.0);
+        for (first, second) in [(time_w, date_w), (date_w, time_w)] {
+            let (first_right, divider, second_left) = dock_clock_beside_columns(first);
+            assert!(first_right - 28.0 >= first);
+            assert!(first_right < divider && divider < second_left);
+            assert!(width - DOCK_CLOCK_RIGHT_PAD - second_left >= second);
+        }
     }
 }
 
