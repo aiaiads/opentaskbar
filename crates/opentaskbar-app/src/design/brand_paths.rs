@@ -190,6 +190,9 @@ pub fn crypto_brand_color(symbol: &str) -> Option<Rgb> {
 #[must_use]
 pub fn stock_brand_path(symbol: &str) -> Option<&'static str> {
     match symbol.trim().to_ascii_uppercase().as_str() {
+        "SPOT" => Some(
+            "F1 M3 7C8 4 16 4 22 8L20.5 10.4C15 7 8 7 4 9.5ZM4 12C9 9.5 16 10 20 13L18.8 15C14 12.5 9 12 5 14ZM6 16.5C10 14.5 15 15 18 17L17 19C14 17 10 17 7 18.6Z",
+        ),
         "AAPL" => Some(
             "F1 M16.4 12.7C16.4 10.2 18.4 8.9 18.5 8.8C17.3 7.1 15.5 6.8 14.9 6.8C13.4 6.6 11.9 7.7 11.1 7.7C10.3 7.7 9.1 6.8 7.8 6.8C6.1 6.8 4.5 7.8 3.7 9.3C1.9 12.4 3.2 17 4.9 19.5C5.8 20.7 6.8 22.1 8.1 22C9.4 21.9 9.9 21.2 11.4 21.2C12.9 21.2 13.4 22 14.7 22C16.1 22 17 20.8 17.8 19.5C18.8 18.1 19.2 16.7 19.2 16.6C19.2 16.5 16.4 15.5 16.4 12.7Z M14 5.1C14.7 4.2 15.2 3 15 1.8C14 1.9 12.7 2.5 12 3.4C11.4 4.1 10.8 5.4 11 6.5C12.1 6.6 13.3 6 14 5.1Z",
         ),
@@ -221,6 +224,7 @@ pub fn stock_brand_path(symbol: &str) -> Option<&'static str> {
 #[must_use]
 pub fn stock_brand_color(symbol: &str) -> Option<Rgb> {
     match symbol.trim().to_ascii_uppercase().as_str() {
+        "SPOT" => Some((0x1d, 0xb9, 0x54)),
         "AAPL" => Some((0xe2, 0xe8, 0xf0)),
         "MSFT" => Some((0x38, 0xbd, 0xf8)),
         "NVDA" => Some((0x76, 0xb9, 0x00)),

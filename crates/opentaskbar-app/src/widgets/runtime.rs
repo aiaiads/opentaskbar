@@ -662,6 +662,9 @@ impl WidgetRuntime {
                 mask |= bit;
             }
         }
+        if super::stock_market::island_stock_list_enabled(settings) {
+            mask |= REL_STOCK_MARKET;
+        }
         // The provider chips share one grouped bit, so the per-provider lookups only run
         // when at least one provider is enabled.
         if telemetry::AI_PROVIDERS
@@ -1400,9 +1403,12 @@ impl WidgetRuntime {
                 settings.crypto_refresh_minutes(),
                 settings.crypto_period_hours(),
                 false,
+                crate::widgets::island_quotes::island_quote_enabled(settings, "crypto"),
             );
         }
-        if settings.is_widget_enabled("stockmarket") {
+        if settings.is_widget_enabled("stockmarket")
+            || super::stock_market::island_stock_list_enabled(settings)
+        {
             let symbol = settings.stock_market_symbol();
             let default_period = settings.stock_market_period();
             let period = self.stock_market.lock().map_or(default_period, |cache| {
@@ -1419,6 +1425,7 @@ impl WidgetRuntime {
                 settings.stock_market_refresh_minutes(),
                 period,
                 false,
+                crate::widgets::stock_market::island_stock_list_enabled(settings),
             );
         }
         if settings.is_widget_enabled("gitstatus") {

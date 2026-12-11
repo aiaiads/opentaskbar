@@ -2740,82 +2740,220 @@ impl DcompEngine {
                 return Ok(());
             }
 
-            draw_text(&r.spec.title, &fmt_title, local(layout.title), &s_brush);
-            draw_text(
-                &r.spec.headline,
-                &fmt_headline,
-                local(layout.headline),
-                &p_brush,
-            );
-            draw_text(&r.spec.subtitle, &fmt_sub, local(layout.subtitle), &s_brush);
-
-            let track = dc.CreateSolidColorBrush(
-                &color_rgba(ink.0, ink.1, ink.2, if r.is_dark { 0.14 } else { 0.10 }),
-                None,
-            )?;
-            for (row, rect) in r.spec.rows.iter().zip(layout.rows.iter()) {
-                let rc = local(*rect);
-                let text_bottom = if row.progress.is_some() {
-                    rc.bottom - 7.0
-                } else {
-                    rc.bottom
+            if let (Some(quotes), Some((viewport, max_scroll))) = (r.quotes, layout.quote_viewport) {
+                use design::brand_paths::{
+                    crypto_brand_color, crypto_brand_path, draw_path_data_logo, stock_brand_color,
+                    stock_brand_path,
                 };
+                let header = self.cached_text_format(design::fonts::scaled_size(16.0), true, 1)?;
+                let ticker = self.cached_text_format(design::fonts::scaled_size(13.0), true, 1)?;
+                let price = self.cached_text_format(design::fonts::scaled_size(14.0), true, 2)?;
+                draw_text(&r.spec.title, &header, local(layout.title), &p_brush);
                 draw_text(
-                    &row.label,
-                    &fmt_label,
-                    D2D_RECT_F {
-                        right: rc.left + (rc.right - rc.left) * 0.58,
-                        bottom: text_bottom,
-                        ..rc
-                    },
+                    &r.spec.subtitle,
+                    &fmt_value,
+                    local(layout.subtitle),
                     &s_brush,
                 );
+                dc.PushAxisAlignedClip(
+                    &local(viewport),
+                    windows::Win32::Graphics::Direct2D::D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                );
+                let drawn = (|| -> Result<()> {
+                    for (row, &rect) in quotes.iter().zip(&layout.rows) {
+                        if rect.3 <= viewport.1 || rect.1 >= viewport.3 {
+                            continue;
+                        }
+                        let rc = local(rect);
+                        let (path, color) = match r.spec.widget_id.as_str() {
+                            "crypto" => (
+                                crypto_brand_path(&row.ticker),
+                                crypto_brand_color(&row.ticker),
+                            ),
+                            "currency" => (None, None),
+                            _ => (
+                                stock_brand_path(&row.ticker),
+                                stock_brand_color(&row.ticker),
+                            ),
+                        };
+                        let icon = D2D_RECT_F {
+                            right: rc.left + 24.0,
+                            top: rc.top + 12.0,
+                            bottom: rc.bottom - 12.0,
+                            ..rc
+                        };
+                        if let Some(path) = path {
+                            let color = if row.ticker == "AAPL" {
+                                pal.text_primary
+                            } else {
+                                color.unwrap_or(pal.text_primary)
+                            };
+                            draw_path_data_logo(&self.d2d_factory, dc, path, icon, color, 1.0)?;
+                        } else {
+                            let mark = match row.ticker.split('/').next() {
+                                Some("USD") => "$",
+                                Some("GBP") => "£",
+                                Some("EUR") => "€",
+                                _ => "⇄",
+                            };
+                            draw_text(mark, &ticker, icon, &s_brush);
+                        }
+                        let split = rc.left + (rc.right - rc.left) * 0.5;
+                        let label = D2D_RECT_F {
+                            left: rc.left + 36.0,
+                            right: split,
+                            ..rc
+                        };
+                        if let Some(name) = row.name() {
+                            draw_text(
+                                name,
+                                &ticker,
+                                D2D_RECT_F {
+                                    bottom: rc.top + 28.0,
+                                    ..label
+                                },
+                                &p_brush,
+                            );
+                            draw_text(
+                                &row.ticker,
+                                &fmt_label,
+                                D2D_RECT_F {
+                                    top: rc.top + 24.0,
+                                    ..label
+                                },
+                                &s_brush,
+                            );
+                        } else {
+                            draw_text(&row.ticker, &ticker, label, &p_brush);
+                        }
+                        draw_text(
+                            &row.price,
+                            &price,
+                            D2D_RECT_F {
+                                left: split,
+                                bottom: if row.change.is_some() {
+                                    rc.top + 28.0
+                                } else {
+                                    rc.bottom
+                                },
+                                ..rc
+                            },
+                            &p_brush,
+                        );
+                        if let Some(change) = &row.change {
+                            let color = if change.starts_with('+') {
+                                pal.success
+                            } else {
+                                pal.danger
+                            };
+                            let brush = dc
+                                .CreateSolidColorBrush(&color_rgba(color.0, color.1, color.2, 1.0), None)?;
+                            draw_text(
+                                change,
+                                &fmt_value,
+                                D2D_RECT_F {
+                                    left: split,
+                                    top: rc.top + 24.0,
+                                    ..rc
+                                },
+                                &brush,
+                            );
+                        }
+                    }
+                    Ok(())
+                })();
+                dc.PopAxisAlignedClip();
+                drawn?;
+                if max_scroll > 0.0 && let Some(first) = layout.rows.first() {
+                    let height = viewport.3 - viewport.1;
+                    let thumb = height * height / (height + max_scroll);
+                    let top = viewport.1 + (height - thumb) * (viewport.1 - first.1) / max_scroll;
+                    let bounds = local((viewport.2 + 4.0, top, viewport.2 + 7.0, top + thumb));
+                    dc.FillRoundedRectangle(&rounded(bounds, 1.5), &s_brush);
+                }
+                if !r.spec.headline.is_empty()
+                    && let Some(unit) = layout.buttons.get(1)
+                {
+                    let result = (unit.2 + 8.0, unit.1, viewport.2, unit.3);
+                    draw_text(&r.spec.headline, &price, local(result), &p_brush);
+                }
+            } else {
+                draw_text(&r.spec.title, &fmt_title, local(layout.title), &s_brush);
                 draw_text(
-                    &row.value,
-                    &fmt_value,
-                    D2D_RECT_F {
-                        left: rc.left + (rc.right - rc.left) * 0.42,
-                        bottom: text_bottom,
-                        ..rc
-                    },
+                    &r.spec.headline,
+                    &fmt_headline,
+                    local(layout.headline),
                     &p_brush,
                 );
-                if let Some(progress) = row.progress.filter(|p| p.is_finite()) {
-                    let ratio = progress.clamp(0.0, 1.0);
-                    let bar = D2D_RECT_F {
-                        left: rc.left,
-                        top: rc.bottom - 5.0,
-                        right: rc.right,
-                        bottom: rc.bottom - 1.0,
+                draw_text(&r.spec.subtitle, &fmt_sub, local(layout.subtitle), &s_brush);
+
+                let track = dc.CreateSolidColorBrush(
+                    &color_rgba(ink.0, ink.1, ink.2, if r.is_dark { 0.14 } else { 0.10 }),
+                    None,
+                )?;
+                for (row, rect) in r.spec.rows.iter().zip(layout.rows.iter()) {
+                    let rc = local(*rect);
+                    let text_bottom = if row.progress.is_some() {
+                        rc.bottom - 7.0
+                    } else {
+                        rc.bottom
                     };
-                    dc.FillRoundedRectangle(&rounded(bar, 2.0), &track);
-                    let fill_w = (bar.right - bar.left) * ratio;
-                    if fill_w >= 1.0 {
-                        let color = if ratio >= 0.9 {
-                            pal.danger
-                        } else if ratio >= 0.75 {
-                            pal.warning
-                        } else {
-                            accent
+                    draw_text(
+                        &row.label,
+                        &fmt_label,
+                        D2D_RECT_F {
+                            right: rc.left + (rc.right - rc.left) * 0.58,
+                            bottom: text_bottom,
+                            ..rc
+                        },
+                        &s_brush,
+                    );
+                    draw_text(
+                        &row.value,
+                        &fmt_value,
+                        D2D_RECT_F {
+                            left: rc.left + (rc.right - rc.left) * 0.42,
+                            bottom: text_bottom,
+                            ..rc
+                        },
+                        &p_brush,
+                    );
+                    if let Some(progress) = row.progress.filter(|p| p.is_finite()) {
+                        let ratio = progress.clamp(0.0, 1.0);
+                        let bar = D2D_RECT_F {
+                            left: rc.left,
+                            top: rc.bottom - 5.0,
+                            right: rc.right,
+                            bottom: rc.bottom - 1.0,
                         };
-                        let fill = dc.CreateSolidColorBrush(
-                            &color_rgba(color.0, color.1, color.2, 0.95),
-                            None,
-                        )?;
-                        dc.FillRoundedRectangle(
-                            &rounded(
-                                D2D_RECT_F {
-                                    right: bar.left + fill_w.max(4.0),
-                                    ..bar
-                                },
-                                2.0,
-                            ),
-                            &fill,
-                        );
+                        dc.FillRoundedRectangle(&rounded(bar, 2.0), &track);
+                        let fill_w = (bar.right - bar.left) * ratio;
+                        if fill_w >= 1.0 {
+                            let color = if ratio >= 0.9 {
+                                pal.danger
+                            } else if ratio >= 0.75 {
+                                pal.warning
+                            } else {
+                                accent
+                            };
+                            let fill = dc.CreateSolidColorBrush(
+                                &color_rgba(color.0, color.1, color.2, 0.95),
+                                None,
+                            )?;
+                            dc.FillRoundedRectangle(
+                                &rounded(
+                                    D2D_RECT_F {
+                                        right: bar.left + fill_w.max(4.0),
+                                        ..bar
+                                    },
+                                    2.0,
+                                ),
+                                &fill,
+                            );
+                        }
                     }
                 }
             }
-
             for (idx, rect) in layout.buttons.iter().enumerate() {
                 let (label, primary) = match r.spec.actions.get(idx) {
                     Some(action) => (action.label.as_str(), action.primary),

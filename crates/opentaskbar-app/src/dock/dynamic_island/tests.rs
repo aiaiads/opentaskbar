@@ -2155,3 +2155,24 @@ fn clock_notes_drawer_keeps_upper_columns_stable_and_fits_inside_panel() {
         None
     );
 }
+
+#[test]
+fn quote_list_scrolls_last_row_into_view_above_fixed_actions() {
+    for width in [240.0, 420.0] {
+        let first = island_quote_layout(width, 344.0, 16.0, 10, 1, 0.0);
+        let (viewport, max_scroll) = first.quote_viewport.expect("quote viewport");
+        assert_eq!(first.rows[0].1, viewport.1);
+        assert!(max_scroll > 0.0);
+        let last = island_quote_layout(width, 344.0, 16.0, 10, 1, max_scroll + 48.0);
+        assert_eq!(last.rows[9].3, viewport.3);
+        assert_eq!(first.buttons, last.buttons);
+        assert!(viewport.3 < last.buttons[0].1);
+        assert_eq!(
+            island_quote_layout(width, 344.0, 16.0, 1, 0, 100.0)
+                .quote_viewport
+                .expect("quote viewport")
+                .1,
+            0.0
+        );
+    }
+}

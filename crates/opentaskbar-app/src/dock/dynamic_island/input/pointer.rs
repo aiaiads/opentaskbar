@@ -377,22 +377,26 @@ impl DynamicIslandWindow {
         }
         if !horizontal
             && !shift
-            && self.notch_stats_expanded()
+            && self.island.expanded
             && let Some((window_x, window_y, _, _)) = self.window_bounds
-            && let Some(stats_layout) = self
-                .detail_layout
-                .as_ref()
-                .and_then(|layout| layout.notch_stats.as_ref())
+            && let Some((viewport, max_scroll)) = self.detail_layout.as_ref().and_then(|layout| {
+                layout.quote_viewport.or_else(|| {
+                    layout
+                        .notch_stats
+                        .as_ref()
+                        .map(|stats| (stats.viewport, stats.max_scroll))
+                })
+            })
         {
             let dpi = self.dpi();
             let (origin_x, origin_y) = self.origin_dips();
             let x = (screen_x - window_x) as f32 / dpi - origin_x;
             let y = (screen_y - window_y) as f32 / dpi - origin_y;
-            if rect_contains(stats_layout.viewport, x, y) {
+            if rect_contains(viewport, x, y) {
                 let scroll_delta = -(f32::from(delta) / 120.0) * NOTCH_STATS_WHEEL_STEP_DIPS;
                 let next = island_detail_scroll_offset(
                     self.detail_scroll_offset,
-                    stats_layout.max_scroll,
+                    max_scroll,
                     scroll_delta,
                 );
                 if (next - self.detail_scroll_offset).abs() > 0.1 {
@@ -954,6 +958,30 @@ impl DynamicIslandWindow {
             return;
         };
         if let Some(action) = spec.actions.get(index).filter(|_| index < 3) {
+            if registry::canonical_widget_id(&page_id) == "currency" && action.id == "amount" {
+                let value = {
+                    let _modal_guard = ModalFlyoutGuard::enter();
+                    crate::ui::prompt::ask_name(
+                        self.hwnd,
+                        self.is_dark,
+                        &spec.title,
+                        &spec.title,
+                        &action.label,
+                    )
+                    .and_then(|text| widgets::island_quotes::parse_amount(&text))
+                };
+                if let Some(value) = value {
+                    self.runtime.get().converter_amount = value;
+                    self.render_all();
+                }
+                return;
+            }
+            if registry::canonical_widget_id(&page_id) == "currency" && action.id == "unit" {
+                let runtime = self.runtime.get();
+                runtime.converter_base = runtime.converter_base.wrapping_add(1);
+                self.render_all();
+                return;
+            }
             if registry::canonical_widget_id(&page_id) == "brightness" && action.id == "toggle_link"
             {
                 let next = !self.settings.brightness_unison();
@@ -974,7 +1002,11 @@ impl DynamicIslandWindow {
                 self.update_fast_tick();
             }
         } else if spec.has_full_flyout {
-            self.open_flyout_for(&page_id);
+            self.open_flyout_for(if registry::canonical_widget_id(&page_id) == "markets" {
+                "stockmarket"
+            } else {
+                &page_id
+            });
         }
     }
 
