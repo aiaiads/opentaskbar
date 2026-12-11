@@ -433,6 +433,7 @@ fn vertical_widget_summary(
             channel_count,
             primary_viewers,
             primary_followers,
+            ..
         } => (
             crate::widgets::kick_chip_label(
                 *configured,
@@ -4019,9 +4020,26 @@ impl DcompEngine {
                     }
                 }
         WidgetChipSpec::Twitch {
+            live: Some(pill), ..
+        } if chrome == ChipChrome::Bare => {
+            // Bare chips narrower than 180 DIPs already drew their hover pill above.
+            if width_dips >= 180.0 {
+                draw_card(None)?;
+            }
+            self.paint_live_channel_pill(
+                dc,
+                crate::widgets::LivePlatform::Twitch,
+                pill,
+                width_dips,
+                height_dips,
+                is_dark,
+            )?;
+        }
+        WidgetChipSpec::Twitch {
             live_count,
             configured,
             label,
+            ..
         } => {
             let ink = surface_ink.unwrap_or(SurfaceAtmosphere::ink(dark_sky));
             let ink_brush =
@@ -4052,11 +4070,27 @@ impl DcompEngine {
             );
         }
                 WidgetChipSpec::Kick {
+                    live: Some(pill), ..
+                } if chrome == ChipChrome::Bare => {
+                    if width_dips >= 180.0 {
+                        draw_card(None)?;
+                    }
+                    self.paint_live_channel_pill(
+                        dc,
+                        crate::widgets::LivePlatform::Kick,
+                        pill,
+                        width_dips,
+                        height_dips,
+                        is_dark,
+                    )?;
+                }
+                WidgetChipSpec::Kick {
                     live_count,
                     configured,
                     channel_count,
                     primary_viewers,
                     primary_followers,
+                    ..
                 } => {
                     let ink = surface_ink.unwrap_or(SurfaceAtmosphere::ink(dark_sky));
                     let ink_brush =
@@ -4197,6 +4231,23 @@ impl DcompEngine {
                             &p_brush,
                         );
                     }
+                }
+                WidgetChipSpec::Social {
+                    label,
+                    brand_color,
+                    playback: Some(playback),
+                    ..
+                } if chrome == ChipChrome::Bare => {
+                    draw_card(border_rgb)?;
+                    self.paint_video_playback_pill(
+                        dc,
+                        label,
+                        playback,
+                        *brand_color,
+                        width_dips,
+                        height_dips,
+                        is_dark,
+                    )?;
                 }
                 WidgetChipSpec::Social {
                     widget_id,

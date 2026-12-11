@@ -546,6 +546,12 @@ impl DynamicIslandWindow {
                             Some("prayer") => CLOCK_EXPANDED_HEIGHT_DIPS,
                             Some("weather") => WEATHER_EXPANDED_HEIGHT_DIPS,
                             Some(id) if widgets::island_quotes::is_quote_page(id) => 344.0,
+                            Some("twitch" | "kick" | "social_youtube") => {
+                                island_live_expanded_height(
+                                    self.width_dips,
+                                    self.detail_bottom_inset(),
+                                )
+                            }
                             _ => policy::island_height_dips(true),
                         }
                     }
@@ -639,6 +645,14 @@ impl DynamicIslandWindow {
                     return sanitize_width(
                         self.dcomp.compact_island_chip_width(&spec).unwrap_or(216.0),
                     );
+                }
+                // A live channel or a playing video sizes its pill to the measured content.
+                if widgets::LivePlatform::from_widget_id(id).is_some()
+                    && let Some(width) =
+                        self.dcomp
+                            .live_pill_width(&rt.chip_spec(id, &self.settings, self.is_dark))
+                {
+                    return sanitize_width(width);
                 }
                 let width = if self.compact_widget(id) {
                     let canonical = registry::canonical_widget_id(id);
@@ -973,7 +987,26 @@ impl DynamicIslandWindow {
                 || self.is_prayer_page_active()
                 || self
                     .current_widget_id()
-                    .is_some_and(widgets::island_quotes::is_quote_page))
+                    .is_some_and(widgets::island_quotes::is_quote_page)
+                || self.is_live_page_active())
+    }
+
+    /// True while the active page is a Twitch, Kick or YouTube live card in Full presentation.
+    pub(crate) fn is_live_page_active(&self) -> bool {
+        self.current_presentation() == Presentation::Full
+            && self
+                .current_widget_id()
+                .and_then(widgets::LivePlatform::from_widget_id)
+                .is_some()
+    }
+
+    /// Bottom inset of the expanded detail card: room for page dots with several pages.
+    pub(crate) fn detail_bottom_inset(&self) -> f32 {
+        if self.groups.len() > 1 {
+            DETAILS_BOTTOM_WITH_DOTS_DIPS
+        } else {
+            island_geo::DETAILS_PADDING_BOTTOM_DIPS
+        }
     }
 
     fn current_atmosphere_scene(&mut self) -> Option<AtmosphereScene> {
@@ -1625,11 +1658,7 @@ impl DynamicIslandWindow {
                 ),
             };
             let open_full = spec.has_full_flyout && has_real_widget_flyout(&id);
-            let bottom_inset = if self.groups.len() > 1 {
-                DETAILS_BOTTOM_WITH_DOTS_DIPS
-            } else {
-                island_geo::DETAILS_PADDING_BOTTOM_DIPS
-            };
+            let bottom_inset = self.detail_bottom_inset();
             let canonical_id = registry::canonical_widget_id(&id);
             let is_media = canonical_id == "media";
             let is_clock = canonical_id == "clock";
@@ -1961,6 +1990,15 @@ impl DynamicIslandWindow {
                     process_count == 0,
                     self.detail_scroll_offset,
                 )
+            } else if let Some(live) = spec.live.as_ref() {
+                island_live_detail_layout(
+                    self.width_dips,
+                    MEDIA_EXPANDED_HEADER_DIPS,
+                    self.height_dips(),
+                    bottom_inset,
+                    live.link.is_some(),
+                    spec.actions.len(),
+                )
             } else if is_media {
                 island_media_detail_layout(
                     self.width_dips,
@@ -2101,6 +2139,7 @@ impl DynamicIslandWindow {
                     weather: weather_detail.as_ref(),
                     stats: stats_detail,
                     quotes: quotes.as_deref(),
+                    live: shown.live.as_ref(),
                 };
                 match self.dcomp.create_island_detail_surface(&render) {
                     Ok(surf) => {

@@ -770,6 +770,21 @@ pub struct IslandNotchStatsLayout {
     pub scroll_offset: f32,
 }
 
+/// Twitch / Kick / YouTube card sub-rects: 16:9 preview, avatar + channel row, title,
+/// timeline and the eyebrow / link footer.
+#[derive(Clone, Debug, PartialEq)]
+pub struct IslandLiveLayout {
+    pub thumbnail: DipRect,
+    pub avatar: DipRect,
+    pub channel: DipRect,
+    pub meta: DipRect,
+    pub title: DipRect,
+    pub progress_bar: DipRect,
+    pub elapsed_label: DipRect,
+    pub total_label: DipRect,
+    pub eyebrow: DipRect,
+}
+
 /// Expanded detail card geometry shared by the renderer and the hit tester.
 #[derive(Clone, Debug, PartialEq)]
 pub struct IslandDetailLayout {
@@ -784,6 +799,7 @@ pub struct IslandDetailLayout {
     pub weather: Option<IslandWeatherLayout>,
     pub quote_viewport: Option<(DipRect, f32)>,
     pub notch_stats: Option<IslandNotchStatsLayout>,
+    pub live: Option<IslandLiveLayout>,
 }
 
 /// Cycles an optional keyboard-focused control index forward or backward across `0..count`.
@@ -953,6 +969,7 @@ pub fn island_detail_layout_with_bottom_inset(
         weather: None,
         quote_viewport: None,
         notch_stats: None,
+        live: None,
     }
 }
 
@@ -1187,6 +1204,7 @@ pub fn island_notch_stats_detail_layout(
         weather: None,
         quote_viewport: None,
         notch_stats: Some(notch_stats),
+        live: None,
     }
 }
 
@@ -1295,6 +1313,154 @@ pub fn island_media_detail_layout(
         weather: None,
         quote_viewport: None,
         notch_stats: None,
+        live: None,
+    }
+}
+
+const LIVE_PAD_DIPS: f32 = 12.0;
+const LIVE_THUMB_MAX_H_DIPS: f32 = 220.0;
+const LIVE_CHANNEL_ROW_DIPS: f32 = 26.0;
+const LIVE_TITLE_DIPS: f32 = 24.0;
+const LIVE_BAR_DIPS: f32 = 5.0;
+const LIVE_TIMES_DIPS: f32 = 16.0;
+const LIVE_FOOTER_DIPS: f32 = 28.0;
+const LIVE_LINK_MAX_W_DIPS: f32 = 220.0;
+
+/// Panel top of the live card: like Media, the header chip is hidden while expanded.
+fn live_panel_top(header_h: f32) -> f32 {
+    (header_h - 4.0).max(24.0)
+}
+
+/// 16:9 preview size for a panel of `panel_w` DIPs, capped so wide strips stay compact.
+fn live_thumbnail_size(panel_w: f32) -> (f32, f32) {
+    let inner_w = (panel_w - LIVE_PAD_DIPS * 2.0).max(32.0);
+    let w = inner_w.min(LIVE_THUMB_MAX_H_DIPS * 16.0 / 9.0);
+    (w, w * 9.0 / 16.0)
+}
+
+/// Height of the stacked content below the preview (channel row through footer).
+const fn live_body_height_dips() -> f32 {
+    10.0 + LIVE_CHANNEL_ROW_DIPS
+        + 6.0
+        + LIVE_TITLE_DIPS
+        + 8.0
+        + LIVE_BAR_DIPS
+        + 4.0
+        + LIVE_TIMES_DIPS
+        + 8.0
+        + LIVE_FOOTER_DIPS
+}
+
+/// Expanded island height that fits the live card at `width_dips` exactly.
+pub fn island_live_expanded_height(width_dips: f32, bottom_inset: f32) -> f32 {
+    let width = if width_dips.is_finite() {
+        width_dips.max(80.0)
+    } else {
+        FIXED_WIDTH_DIPS
+    };
+    let panel_w = width - island_geo::DETAILS_PADDING_X_DIPS * 2.0;
+    let (_, thumb_h) = live_thumbnail_size(panel_w);
+    live_panel_top(MEDIA_EXPANDED_HEADER_DIPS)
+        + LIVE_PAD_DIPS * 2.0
+        + thumb_h
+        + live_body_height_dips()
+        + bottom_inset.max(0.0)
+}
+
+/// Expanded Twitch / Kick / YouTube card: 16:9 preview, avatar + channel + meta row,
+/// title, elapsed / total timeline and an eyebrow / link footer. With `has_link` the
+/// footer link is the only control (`buttons[0]`); otherwise up to three setup actions
+/// share the footer row.
+pub fn island_live_detail_layout(
+    width_dips: f32,
+    header_h: f32,
+    total_h: f32,
+    bottom_inset: f32,
+    has_link: bool,
+    actions: usize,
+) -> IslandDetailLayout {
+    let width = if width_dips.is_finite() {
+        width_dips.max(80.0)
+    } else {
+        FIXED_WIDTH_DIPS
+    };
+    let px = island_geo::DETAILS_PADDING_X_DIPS;
+    let top = live_panel_top(header_h);
+    let bottom = (total_h - bottom_inset.max(0.0)).max(top + 40.0);
+    let panel = (px, top, (width - px).max(px + 40.0), bottom);
+    let inner_l = panel.0 + LIVE_PAD_DIPS;
+    let inner_r = (panel.2 - LIVE_PAD_DIPS).max(inner_l + 32.0);
+
+    let (thumb_w, thumb_h) = live_thumbnail_size(panel.2 - panel.0);
+    let thumb_l = inner_l + ((inner_r - inner_l - thumb_w) * 0.5).max(0.0);
+    let thumb_t = panel.1 + LIVE_PAD_DIPS;
+    let thumbnail = (thumb_l, thumb_t, thumb_l + thumb_w, thumb_t + thumb_h);
+
+    let row_t = thumbnail.3 + 10.0;
+    let row_b = row_t + LIVE_CHANNEL_ROW_DIPS;
+    let avatar = (inner_l, row_t, inner_l + LIVE_CHANNEL_ROW_DIPS, row_b);
+    let meta_w = ((inner_r - inner_l) * 0.4).min(150.0);
+    let meta = (inner_r - meta_w, row_t, inner_r, row_b);
+    let channel = (
+        avatar.2 + 8.0,
+        row_t,
+        (meta.0 - 8.0).max(avatar.2 + 8.0),
+        row_b,
+    );
+
+    let title_t = row_b + 6.0;
+    let title = (inner_l, title_t, inner_r, title_t + LIVE_TITLE_DIPS);
+    let bar_t = title.3 + 8.0;
+    let progress_bar = (inner_l, bar_t, inner_r, bar_t + LIVE_BAR_DIPS);
+    let times_t = progress_bar.3 + 4.0;
+    let half = (inner_l + inner_r) * 0.5;
+    let elapsed_label = (inner_l, times_t, half, times_t + LIVE_TIMES_DIPS);
+    let total_label = (half, times_t, inner_r, times_t + LIVE_TIMES_DIPS);
+
+    let footer_t = elapsed_label.3 + 8.0;
+    let footer_b = footer_t + LIVE_FOOTER_DIPS;
+    let mut buttons = Vec::new();
+    let eyebrow_r = if has_link {
+        let link_w = ((inner_r - inner_l) * 0.5).min(LIVE_LINK_MAX_W_DIPS);
+        buttons.push((inner_r - link_w, footer_t, inner_r, footer_b));
+        inner_r - link_w - 8.0
+    } else {
+        let count = actions.min(3);
+        let gap = 8.0;
+        let bw = ((inner_r - inner_l - gap * count.saturating_sub(1) as f32) / count.max(1) as f32)
+            .clamp(1.0, 150.0);
+        let mut x = inner_l;
+        for _ in 0..count {
+            buttons.push((x, footer_t, (x + bw).min(inner_r), footer_b));
+            x += bw + gap;
+        }
+        if count == 0 { inner_r } else { inner_l }
+    };
+    let eyebrow = (inner_l, footer_t, eyebrow_r.max(inner_l), footer_b);
+
+    IslandDetailLayout {
+        panel,
+        title: (0.0, 0.0, 0.0, 0.0),
+        headline: title,
+        subtitle: meta,
+        rows: Vec::new(),
+        buttons,
+        media: None,
+        clock: None,
+        weather: None,
+        notch_stats: None,
+        live: Some(IslandLiveLayout {
+            thumbnail,
+            avatar,
+            channel,
+            meta,
+            title,
+            progress_bar,
+            elapsed_label,
+            total_label,
+            eyebrow,
+        }),
+        quote_viewport: None,
     }
 }
 
@@ -1492,6 +1658,7 @@ pub fn island_clock_detail_layout_with_notes(
         weather: None,
         quote_viewport: None,
         notch_stats: None,
+        live: None,
     }
 }
 
@@ -1652,6 +1819,7 @@ pub fn island_weather_detail_layout(
         }),
         quote_viewport: None,
         notch_stats: None,
+        live: None,
     }
 }
 

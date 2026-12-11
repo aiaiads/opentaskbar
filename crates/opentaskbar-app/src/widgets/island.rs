@@ -666,6 +666,7 @@ impl WidgetRuntime {
             ],
             has_full_flyout: widget_has_flyout(ai.id),
             stats: None,
+            live: None,
         }
     }
 
@@ -797,6 +798,7 @@ impl WidgetRuntime {
             actions,
             has_full_flyout: widget_has_flyout(analytics.id),
             stats: None,
+            live: None,
         }
     }
 
@@ -854,6 +856,7 @@ impl WidgetRuntime {
             actions,
             has_full_flyout,
             stats: None,
+            live: None,
         };
 
         if canonical == "calendar" {
@@ -2370,6 +2373,14 @@ impl WidgetRuntime {
         };
         spec.rows.truncate(4);
         spec.actions.truncate(3);
+        if let Some(live) = self.island_live_detail(id, settings) {
+            // The live card's only control is its channel link; setup and error cards
+            // without a link keep the refresh / settings actions.
+            if let Some(link) = &live.link {
+                spec.actions = vec![act("open", link.label.clone(), true)];
+            }
+            spec.live = Some(live);
+        }
         spec
     }
 
@@ -2718,6 +2729,16 @@ impl WidgetRuntime {
             }
             ("keyboard", "next_layout") => {
                 self.cycle_keyboard_layout(true);
+                true
+            }
+            ("twitch" | "kick" | "social_youtube", "open") => {
+                let Some(link) = self
+                    .island_live_detail(id, settings)
+                    .and_then(|live| live.link)
+                else {
+                    return false;
+                };
+                pins::launch(link.url);
                 true
             }
             ("social_youtube", "refresh") => {

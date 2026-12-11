@@ -204,6 +204,7 @@ impl WidgetRuntime {
                 actions,
                 has_full_flyout: true,
                 stats: None,
+                live: None,
             },
             rows,
         ))

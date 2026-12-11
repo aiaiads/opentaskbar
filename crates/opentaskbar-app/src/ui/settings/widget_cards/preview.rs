@@ -2266,6 +2266,7 @@ impl SettingsView {
                 channel_count,
                 primary_viewers,
                 primary_followers,
+                ..
             } => {
                 let count = widgets::kick_chip_label(
                     configured,
@@ -2300,6 +2301,7 @@ impl SettingsView {
                 live_count,
                 configured,
                 label,
+                ..
             } => {
                 let icon_col = if configured && live_count > 0 {
                     crate::design::gpui_rgba((0xc0, 0x84, 0xfc), 0xff)

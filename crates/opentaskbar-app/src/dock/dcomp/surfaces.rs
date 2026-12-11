@@ -1377,6 +1377,21 @@ impl DcompEngine {
                 return Ok(());
             }
 
+            if let (Some(live), Some(live_layout)) = (r.live, layout.live.as_ref()) {
+                self.paint_island_live_card(
+                    dc,
+                    live,
+                    layout,
+                    live_layout,
+                    &r.spec.actions,
+                    r.is_dark,
+                    r.hovered_button,
+                    r.pressed_button,
+                )?;
+                dc.SetTransform(&prev);
+                return Ok(());
+            }
+
             if let (Some(media), Some(media_layout)) = (r.media, layout.media.as_ref()) {
                 // 1. Left rounded album artwork (SMTC cover pixels or cached art file).
                 let art_rc = local(media_layout.artwork);

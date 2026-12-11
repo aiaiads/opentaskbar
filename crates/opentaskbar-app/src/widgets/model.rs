@@ -82,6 +82,8 @@ pub struct IslandDetailSpec {
     pub actions: Vec<IslandDetailAction>,
     pub has_full_flyout: bool,
     pub stats: Option<IslandStatsDetail>,
+    /// Twitch / Kick / YouTube live card content (preview, channel, timeline, link).
+    pub live: Option<IslandLiveDetail>,
 }
 
 pub struct AudioDetailCache {

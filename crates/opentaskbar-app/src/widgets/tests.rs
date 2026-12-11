@@ -2198,6 +2198,7 @@ fn twitch_flyout_builds_clickable_live_and_offline_rows_with_followers() {
                 game_name: "Valorant".to_owned(),
                 viewers: 12_400,
                 followers: Some(4_800_000),
+                started_at_unix: None,
             },
             telemetry::TwitchChannelStatus {
                 login: "beta".to_owned(),
@@ -2260,6 +2261,7 @@ fn twitch_chip_and_flyout_hero_adapt_for_single_and_multi_channel_states() {
             live_count,
             configured,
             label,
+            ..
         } => (live_count, configured, label),
         other => panic!("expected Twitch chip, got {other:?}"),
     };
@@ -2320,6 +2322,7 @@ fn twitch_chip_and_flyout_hero_adapt_for_single_and_multi_channel_states() {
             game_name: "Just Chatting".to_owned(),
             viewers: 14_200,
             followers: Some(4_800_000),
+            started_at_unix: None,
         }];
     }
     assert_eq!(
@@ -2416,8 +2419,16 @@ fn twitch_island_detail_shows_live_and_follower_stats_and_actions() {
     assert!(spec.rows[0].value.contains("4.8M"));
     assert_eq!(spec.rows[1].label, "shroud");
     assert!(spec.rows[1].value.contains("11.0M"));
-    let action_ids: Vec<&str> = spec.actions.iter().map(|a| a.id.as_str()).collect();
-    assert_eq!(action_ids, vec!["refresh", "settings"]);
+    // The live card's only control is the live-first primary channel link.
+    let actions: Vec<(&str, &str)> = spec
+        .actions
+        .iter()
+        .map(|a| (a.id.as_str(), a.label.as_str()))
+        .collect();
+    assert_eq!(actions, vec![("open", "twitch.tv/elraenn")]);
+    let live = spec.live.as_ref().expect("twitch live card");
+    assert!(live.active);
+    assert_eq!(live.viewers.as_deref(), Some("14,200"));
     // Unconfigured refresh returns true without starting any network work.
     assert!(runtime.handle_island_detail_action("twitch", "refresh", &DockSettings::default()));
 }
@@ -3255,6 +3266,7 @@ fn kick_flyout_renders_live_and_clickable_offline_rows_with_followers() {
                 category_name: "Just Chatting".to_owned(),
                 viewers: 7_669,
                 followers: Some(1_942_619),
+                started_at_unix: None,
             },
             telemetry::KickChannelStatus {
                 slug: "elraenn".to_owned(),
@@ -3264,6 +3276,7 @@ fn kick_flyout_renders_live_and_clickable_offline_rows_with_followers() {
                 category_name: String::new(),
                 viewers: 0,
                 followers: Some(1_546_197),
+                started_at_unix: None,
             },
         ];
     }
@@ -3347,5 +3360,83 @@ fn kick_chip_and_single_channel_hero_show_viewers_or_followers() {
     assert_eq!(island.rows.len(), 1);
     assert_eq!(island.rows[0].label, "Elraenn");
     assert!(island.rows[0].value.contains("1.5M"));
-    assert_eq!(island.actions.len(), 2);
+    // The offline live card links to the channel instead of refresh / settings buttons.
+    assert_eq!(island.actions.len(), 1);
+    assert_eq!(island.actions[0].label, "kick.com/elraenn");
+    let live = island.live.as_ref().expect("kick live card");
+    assert!(!live.active);
+    assert_eq!(live.meta, loc::t("KickOfflineSection"));
+}
+
+#[test]
+fn live_widgets_feed_island_pills_and_expanded_cards() {
+    let runtime = WidgetRuntime::default();
+    let mut settings = DockSettings::default();
+    settings.extra.insert(
+        TWITCH_CHANNELS_SETTING.to_owned(),
+        serde_json::json!(["denizplays"]),
+    );
+    settings.extra.insert(
+        KICK_CHANNELS_SETTING.to_owned(),
+        serde_json::json!(["eceatolye"]),
+    );
+    let pill_of = |id: &str| match runtime.chip_spec(id, &settings, true) {
+        WidgetChipSpec::Twitch { live, .. } | WidgetChipSpec::Kick { live, .. } => live,
+        other => panic!("expected a live chip, got {other:?}"),
+    };
+    // Nobody live yet: no pill, and the expanded card offers the channel link only.
+    assert_eq!(pill_of("twitch"), None);
+    let mut runtime_mut = WidgetRuntime::default();
+    let loading = runtime_mut.island_detail_spec("twitch", &settings);
+    let live = loading.live.as_ref().expect("twitch live card");
+    assert!(!live.active);
+    assert_eq!(loading.actions.len(), 1);
+    assert_eq!(loading.actions[0].id, "open");
+    assert_eq!(loading.actions[0].label, "twitch.tv/denizplays");
+
+    runtime.twitch.lock().unwrap().channels = vec![telemetry::TwitchChannelStatus {
+        login: "denizplays".to_owned(),
+        display_name: "denizplays".to_owned(),
+        is_live: true,
+        viewers: 2_418,
+        ..Default::default()
+    }];
+    runtime.kick.lock().unwrap().channels = vec![telemetry::KickChannelStatus {
+        slug: "eceatolye".to_owned(),
+        display_name: "eceatolye".to_owned(),
+        is_live: true,
+        viewers: 384,
+        ..Default::default()
+    }];
+    let twitch = pill_of("twitch").expect("twitch pill");
+    assert_eq!(
+        (
+            twitch.channel.as_str(),
+            twitch.monogram.as_str(),
+            twitch.viewers.as_str()
+        ),
+        ("denizplays", "D", "2,418")
+    );
+    assert_eq!(pill_of("kick").expect("kick pill").viewers, "384");
+
+    // Unconfigured YouTube keeps its setup actions and has no playback pill.
+    let youtube = runtime_mut.island_detail_spec("social_youtube", &settings);
+    assert!(
+        youtube
+            .live
+            .as_ref()
+            .is_some_and(|live| live.link.is_none())
+    );
+    assert!(youtube.actions.iter().any(|action| action.id == "settings"));
+    assert!(matches!(
+        runtime.chip_spec("social_youtube", &settings, true),
+        WidgetChipSpec::Social { playback: None, .. }
+    ));
+    // Other widgets never carry a live card.
+    assert!(
+        runtime_mut
+            .island_detail_spec("clock", &settings)
+            .live
+            .is_none()
+    );
 }

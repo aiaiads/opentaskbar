@@ -1131,8 +1131,8 @@ impl WidgetRuntime {
             "twitch" => {
                 let configured_channels = twitch_channels(settings);
                 let configured = !configured_channels.is_empty();
-                let (live_count, label) = if !configured {
-                    (0, "—".to_owned())
+                let (live_count, label, live) = if !configured {
+                    (0, "—".to_owned(), None)
                 } else {
                     let cache = self
                         .twitch
@@ -1141,25 +1141,29 @@ impl WidgetRuntime {
                         .unwrap_or_default();
                     let live_count = cache.live_count();
                     let label = twitch_primary_label(&configured_channels, &cache);
-                    (live_count, label)
+                    let detail = twitch_live_detail(&configured_channels, &cache, unix_now());
+                    (live_count, label, live_channel_pill(&detail))
                 };
                 WidgetChipSpec::Twitch {
                     live_count,
                     configured,
                     label,
+                    live,
                 }
             }
             "kick" => {
                 let channels = kick_channels(settings);
                 let configured = !channels.is_empty();
                 let channel_count = u16::try_from(channels.len()).unwrap_or(u16::MAX);
-                let (live_count, primary_viewers, primary_followers) =
-                    self.kick.lock().map_or((0, 0, None), |cache| {
+                let (live_count, primary_viewers, primary_followers, live) =
+                    self.kick.lock().map_or((0, 0, None, None), |cache| {
                         let primary = cache.primary_channel();
+                        let detail = kick_live_detail(&channels, &cache, unix_now());
                         (
                             cache.live_count(),
                             primary.map_or(0, |ch| ch.viewers),
                             primary.and_then(|ch| ch.followers),
+                            live_channel_pill(&detail),
                         )
                     });
                 WidgetChipSpec::Kick {
@@ -1168,6 +1172,7 @@ impl WidgetRuntime {
                     channel_count,
                     primary_viewers,
                     primary_followers,
+                    live,
                 }
             }
             "screenshot" => WidgetChipSpec::Screenshot,
@@ -1182,6 +1187,17 @@ impl WidgetRuntime {
                     .ok()
                     .map(|g| g.youtube.clone())
                     .unwrap_or_default();
+                let playback = if configured && snap.data.is_some() {
+                    let detail = youtube_live_detail(
+                        configured,
+                        &settings.youtube_channel_id,
+                        &snap,
+                        &self.media_snapshot(),
+                    );
+                    video_playback_pill(&detail)
+                } else {
+                    None
+                };
                 let (label, value_text) = if let Some(stats) = snap.data {
                     let count = if stats.hidden_subscriber_count {
                         "—".to_owned()
@@ -1198,6 +1214,7 @@ impl WidgetRuntime {
                     label,
                     value_text,
                     configured,
+                    playback,
                 }
             }
             "uptime" => {
