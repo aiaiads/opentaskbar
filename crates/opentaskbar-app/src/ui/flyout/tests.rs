@@ -288,6 +288,46 @@ fn multiline_blocks_reserve_wrapped_content_and_editor_targets() {
 }
 
 #[test]
+fn tray_first_release_is_immediate_and_double_click_continues_it() {
+    let mut clicks = super::TrayClickState::default();
+    clicks.press(Some(100), false);
+    assert!(matches!(
+        clicks.release(Some(100)),
+        Some(super::LiveEvent::Click(100))
+    ));
+    clicks.press(Some(100), true);
+    assert!(matches!(
+        clicks.release(Some(100)),
+        Some(super::LiveEvent::DoubleClick(100))
+    ));
+}
+
+#[test]
+fn tray_double_click_requires_the_same_row_and_an_unchanged_list() {
+    let mut clicks = super::TrayClickState::default();
+    clicks.press(Some(100), false);
+    clicks.release(Some(100));
+    clicks.press(Some(104), true);
+    assert!(matches!(
+        clicks.release(Some(104)),
+        Some(super::LiveEvent::Click(104))
+    ));
+    // A refresh or dismissal clears positional row identity.
+    clicks = super::TrayClickState::default();
+    clicks.press(Some(104), true);
+    assert!(matches!(
+        clicks.release(Some(104)),
+        Some(super::LiveEvent::Click(104))
+    ));
+    // A normal new press does not become a double-click.
+    clicks.press(Some(104), false);
+    assert!(matches!(
+        clicks.release(Some(104)),
+        Some(super::LiveEvent::Click(104))
+    ));
+}
+
+#[test]
 fn flyout_class_has_no_rectangular_drop_shadow() {
     use windows_sys::Win32::UI::WindowsAndMessaging::{CS_DBLCLKS, CS_DROPSHADOW};
     assert_eq!(FLYOUT_CLASS_STYLE & CS_DROPSHADOW, 0);
@@ -670,6 +710,9 @@ fn live_timer_is_separate_from_animation_and_dismiss() {
     );
     assert!(resolve_live_outcome(&base, LiveOutcome::Close, true).is_none());
     assert!(resolve_live_outcome(&base, LiveOutcome::CloseImmediately, false).is_none());
+    assert!(
+        resolve_live_outcome(&base, LiveOutcome::KeepOpen, false).is_some_and(|spec| spec == base)
+    );
 }
 
 #[test]
@@ -694,7 +737,7 @@ fn live_update_event_rebuilds_the_widget_spec() {
     };
     match respond(LiveEvent::Update) {
         LiveOutcome::Update(rebuilt) => assert_eq!(rebuilt.title, "clock"),
-        LiveOutcome::Close | LiveOutcome::CloseImmediately => {
+        LiveOutcome::KeepOpen | LiveOutcome::Close | LiveOutcome::CloseImmediately => {
             panic!("live tick must request a spec update")
         }
     }

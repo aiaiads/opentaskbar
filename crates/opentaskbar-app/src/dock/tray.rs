@@ -3101,7 +3101,7 @@ pub(super) fn open_background_apps_flyout(
     let mut primary_double_click = false;
     let mut handle_live_update = |ev| match ev {
         flyout::LiveEvent::Click(id) | flyout::LiveEvent::DoubleClick(id) => {
-            primary_double_click = matches!(ev, flyout::LiveEvent::DoubleClick(_));
+            let double_click = matches!(ev, flyout::LiveEvent::DoubleClick(_));
             if let Some((index, APP_ROW_PIN_OFFSET)) = decode_app_row_id(id) {
                 // Toggle pin in-place without closing the flyout so the user can
                 // pin/unpin multiple tray apps in one go, and keep the row in the
@@ -3139,34 +3139,42 @@ pub(super) fn open_background_apps_flyout(
                     return flyout::LiveOutcome::Update(spec);
                 }
             }
-            primary_action = Some(id);
             if let Some((index, APP_ROW_OPEN_OFFSET)) = decode_app_row_id(id) {
                 // Invalidate any earlier worker before looking up the row or
                 // closing the flyout, even if there is no cached visible HWND.
                 let generation = next_activation_generation();
-                primary_generation = Some(generation);
                 let app = live_rows_for_update
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .get(index)
                     .and_then(|row| row.app.clone());
                 // A visible cached window can be activated while the flyout
-                // still owns the user's foreground permission. A stale snapshot
-                // or hidden tray app is resolved by the worker after teardown.
-                if let Some(app) = app
+                // still owns the user's foreground permission.
+                if let Some(app) = app.as_ref()
                     && app.hwnd != 0
                     && unsafe { IsWindowVisible(app.hwnd as HWND) } != 0
                     && restore_app_window(app.hwnd, app.pid, &app.exe_path, generation)
                 {
-                    primary_action = None;
-                } else {
-                    // SAFETY: the flyout currently owns the user's foreground
-                    // activation context. Keep permission for the deferred
-                    // worker result until the next unrelated user input.
-                    unsafe { AllowSetForegroundWindow(std::process::id()) };
+                    return flyout::LiveOutcome::CloseImmediately;
                 }
+                // SAFETY: keep the foreground permission provided by the
+                // user's click for the activation worker.
+                unsafe { AllowSetForegroundWindow(std::process::id()) };
+                if !double_click && let Some(app) = app.as_ref() {
+                    // Start forwarding now. Normal focus loss closes the
+                    // flyout when the app opens; if the first click does
+                    // nothing, the same row remains available for a double-click.
+                    activate_or_relaunch(owner_hwnd, app, generation, Some(false));
+                    return flyout::LiveOutcome::KeepOpen;
+                }
+                // A double-click may need Explorer's actual overflow. Dismiss
+                // before dispatch so the native tray can receive that gesture.
+                primary_action = Some(id);
+                primary_generation = Some(generation);
+                primary_double_click = double_click;
                 flyout::LiveOutcome::CloseImmediately
             } else {
+                primary_action = Some(id);
                 flyout::LiveOutcome::Close
             }
         }
