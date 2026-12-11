@@ -319,7 +319,9 @@ const PARITY_BASELINE_RUNTIME: &[(&str, usize)] = &[
         "crates/opentaskbar-app/src/ui/settings/pages/preferences.rs",
         2,
     ),
-    ("crates/opentaskbar-app/src/ui/settings_search.rs", 1),
+    // Second site: the URI-registration search row is catalogued only on the
+    // channel that renders it (unpackaged), matching the preferences toggle.
+    ("crates/opentaskbar-app/src/ui/settings_search.rs", 2),
     ("crates/opentaskbar-platform/src/app_identity.rs", 6),
     (
         "crates/opentaskbar-platform/src/notification_listener.rs",
