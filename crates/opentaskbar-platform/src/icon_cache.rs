@@ -108,7 +108,7 @@ const DISK_CACHE_PRUNE_INTERVAL: Duration = Duration::from_hours(1);
 const WORKER_REQUEST_DEADLINE: Duration = Duration::from_millis(1500);
 const HWND_ICON_TIMEOUT_MS: u32 = 150;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RawIcon {
     pub width: u32,
     pub height: u32,
@@ -442,6 +442,9 @@ const GLYPH_MAX_COVERAGE: f64 = 0.85;
 /// 1.00 at 0.47 coverage) put essentially all of theirs there; the 20%
 /// slack absorbs anti-aliased edges and resampling noise.
 const GLYPH_MIN_DOMINANT_SHARE: f64 = 0.80;
+/// A small amount of opposite-tone noise is acceptable, but intentional
+/// light-on-dark or dark-on-light artwork already has its own contrast.
+const GLYPH_MAX_OPPOSITE_SHARE: f64 = 0.02;
 /// Relative-luminance floor for the white cluster.
 const GLYPH_WHITE_LUMINANCE: f64 = 0.85;
 /// Relative-luminance ceiling for the black cluster.
@@ -503,9 +506,9 @@ pub fn icon_glyph_tone(pixels: &[u8], width: u32, height: u32) -> GlyphTone {
     }
     let white_share = white_sum / alpha_sum;
     let black_share = black_sum / alpha_sum;
-    if white_share >= GLYPH_MIN_DOMINANT_SHARE && white_share >= black_share {
+    if white_share >= GLYPH_MIN_DOMINANT_SHARE && black_share <= GLYPH_MAX_OPPOSITE_SHARE {
         GlyphTone::Light
-    } else if black_share >= GLYPH_MIN_DOMINANT_SHARE {
+    } else if black_share >= GLYPH_MIN_DOMINANT_SHARE && white_share <= GLYPH_MAX_OPPOSITE_SHARE {
         GlyphTone::Dark
     } else {
         GlyphTone::None
@@ -1137,6 +1140,15 @@ fn hbitmap_to_bgra(bitmap: SYS_HBITMAP, premultiplied: bool) -> Option<RawIcon> 
 /// Extracts an `HICON` to top-down straight BGRA32, supporting 32bpp alpha icons,
 /// legacy color+AND-mask icons, and monochrome mask-only icons (`hbmColor == null`).
 pub(crate) fn hicon_to_bgra(hicon: HICON) -> Option<RawIcon> {
+    decode_hicon(hicon, false)
+}
+
+/// A notification icon may intentionally submit a fully transparent frame.
+pub fn tray_hicon_to_bgra(hicon: HICON) -> Option<RawIcon> {
+    decode_hicon(hicon, true)
+}
+
+fn decode_hicon(hicon: HICON, allow_transparent: bool) -> Option<RawIcon> {
     if hicon.is_null() {
         return None;
     }
@@ -1259,10 +1271,12 @@ pub(crate) fn hicon_to_bgra(hicon: HICON) -> Option<RawIcon> {
                 }
             }
 
-            return has_visible_pixels(&pixels, width, height).then(|| RawIcon {
-                width,
-                height,
-                pixels: Arc::from(pixels),
+            return (allow_transparent || has_visible_pixels(&pixels, width, height)).then(|| {
+                RawIcon {
+                    width,
+                    height,
+                    pixels: Arc::from(pixels),
+                }
             });
         }
 
@@ -1338,7 +1352,7 @@ pub(crate) fn hicon_to_bgra(hicon: HICON) -> Option<RawIcon> {
             }
         }
 
-        has_visible_pixels(&pixels, width, height).then(|| RawIcon {
+        (allow_transparent || has_visible_pixels(&pixels, width, height)).then(|| RawIcon {
             width,
             height,
             pixels: Arc::from(pixels),

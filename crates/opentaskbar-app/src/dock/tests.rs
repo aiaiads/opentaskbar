@@ -636,7 +636,7 @@ fn build_slots_preserves_unified_user_order() {
 }
 
 #[test]
-fn background_pin_moves_only_the_explicitly_selected_legacy_pin() {
+fn background_pin_is_independent_of_the_application_pin() {
     let path = r"C:\Apps\Steam.exe";
     let other = r"C:\Apps\Normal.exe".to_owned();
     let mut settings = DockSettings {
@@ -647,8 +647,14 @@ fn background_pin_moves_only_the_explicitly_selected_legacy_pin() {
     update_background_pin(&mut settings, path, true);
     update_background_pin(&mut settings, &path.to_lowercase(), true);
     assert_eq!(settings.user_pinned_background_apps, [path]);
-    assert_eq!(settings.user_pinned_apps, std::slice::from_ref(&other));
-    assert_eq!(settings.pin_order.as_deref(), Some(&[other][..]));
+    assert_eq!(
+        settings.user_pinned_apps,
+        [path.to_lowercase(), other.clone()]
+    );
+    assert_eq!(
+        settings.pin_order.as_deref(),
+        Some(&[other, path.to_lowercase()][..])
+    );
 
     update_background_pin(&mut settings, &path.to_lowercase(), false);
     assert_eq!(
@@ -1748,7 +1754,7 @@ fn picker_is_gated_and_closed_on_session_settings_and_fullscreen() {
             include_str!("dynamic_island/input/helpers.rs"),
             include_str!("dynamic_island/input/keyboard.rs"),
             include_str!("dynamic_island/input/pointer.rs"),
-        include_str!("dynamic_island/input/system.rs"),
+            include_str!("dynamic_island/input/system.rs"),
             include_str!("dynamic_island/tooltip.rs"),
             include_str!("layout.rs"),
             include_str!("layout/geometry.rs"),
@@ -2660,6 +2666,8 @@ fn slot_icon_representative_is_stable_when_foreground_window_changes() {
     );
     assert_eq!(slots.len(), 1);
     assert_eq!(slots[0].rep_hwnd, Some(501));
+    let icon_key = slot_icon_key(&slots[0]).unwrap();
+    assert!(icon_key.starts_with("hwnd:501:"));
 
     // Foreground flips to the main window; representative must not move.
     let mut flipped = vec![main, secondary];
@@ -2668,6 +2676,7 @@ fn slot_icon_representative_is_stable_when_foreground_window_changes() {
     let rebuilt = build_slots_for(&[], &flipped, &slots, &DockSettings::default());
     assert_eq!(rebuilt.len(), 1);
     assert_eq!(rebuilt[0].rep_hwnd, Some(501));
+    assert_eq!(slot_icon_key(&rebuilt[0]).unwrap(), icon_key);
 }
 
 #[test]

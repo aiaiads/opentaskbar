@@ -1666,7 +1666,6 @@ impl DynamicIslandWindow {
                     // (maintainer call): hover and press stay tracked in
                     // pointer handling for cursor feedback and click/swipe
                     // dispatch, but the chip surface always renders idle.
-                    let interaction = WidgetInteraction::Idle;
                     spec.write_cache_key(&mut key);
                     let (w, h) = (r - l, b - t);
                     if let Some(pill) = self.runtime.get().island_system_pill(id, &self.settings) {

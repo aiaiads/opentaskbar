@@ -555,6 +555,12 @@ pub enum LiveEvent {
     Click(u32),
     /// A native mouse double-click on the primary area of a tray row.
     DoubleClick(u32),
+    /// A dock update delivered through the tray's modal message loop.
+    TrayOwnerMessage {
+        message: u32,
+        wparam: usize,
+        lparam: isize,
+    },
     /// Periodic WM_TIMER tick for widgets with time-varying state (WS-7). The
     /// callback answers with `LiveOutcome::Update(spec)` from `live_spec()`.
     Update,

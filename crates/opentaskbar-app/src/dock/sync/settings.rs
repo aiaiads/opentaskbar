@@ -160,6 +160,7 @@ impl DockState {
         crate::platform::launcher_compat::set_enabled(self.settings.command_palette_compat_enabled);
         set_win_key_reveal_gate(&self.settings);
         sync_replace_volume_osd(&self.settings);
+        crate::dock::run::set_tray_keyboard_gate(&self.settings);
         sync_keyboard_hook(keyboard_hook_required_for(&self.settings));
         crate::apply_native_flyout_reposition(&self.settings);
         self.refresh_shell_button_anchors();
@@ -177,13 +178,6 @@ impl DockState {
         }
         if !self.is_secondary {
             register_global_hotkeys_if_changed(self.hwnd as HWND, &self.settings);
-        }
-        // Reconcile in place: `start_host()` would keep the existing icon set frozen and
-        // filtering pins through the registry snapshot would drop raw-path pins.
-        if self.settings.user_pinned_background_apps.is_empty() {
-            tray_host::stop_host();
-        } else {
-            tray_host::reconcile_host(&self.settings.user_pinned_background_apps);
         }
         self.hovered_tray_pin = None;
         self.pressed_tray_pin = None;
@@ -216,6 +210,8 @@ impl DockState {
         self.hovered_scroll = None;
         self.tooltip_cache = None;
         self.tooltip_node.hide();
+        self.sync_live_tray_icons();
+        self.request_tray_refresh();
         self.sync_slots(false);
         // Bring widget and folder-stack visuals in line with the new settings
         // *before* sizing the window. Sizing first measured the previous

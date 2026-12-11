@@ -494,7 +494,7 @@ impl LiveUpdateHandle {
     /// then restore the topmost layer without taking focus from the app.
     pub(crate) fn with_native_tray_layer(&self, forward: impl FnOnce() -> bool) -> bool {
         use windows_sys::Win32::UI::WindowsAndMessaging::{HWND_NOTOPMOST, SWP_NOMOVE};
-        let _forwarding = self
+        let forwarding = self
             .inner
             .native_tray_layer
             .lock()
@@ -522,12 +522,11 @@ impl LiveUpdateHandle {
             return false;
         }
         let forwarded = forward();
-        if !self.is_closed()
-            && self.inner.hwnd.load(Ordering::Acquire) == hwnd
-            && !set_layer(HWND_TOPMOST)
-        {
-            opentaskbar_core::log::warn("Failed to restore notification flyout layer");
-        }
+        // Restore on the flyout's owning thread after releasing the forwarding
+        // gate. This also lets the modal loop handle queued Dock activation
+        // messages before it reasserts the flyout's layer.
+        drop(forwarding);
+        self.notify();
         forwarded
     }
 

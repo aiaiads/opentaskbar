@@ -359,6 +359,12 @@ impl DockState {
             .flat_map(|slot| slot.group_members.iter().skip(1).take(3))
             .filter_map(|member| group_member_icon_key(member).map(Cow::into_owned))
             .collect();
+        let live_tray_keys: Vec<String> = self
+            .settings
+            .user_pinned_background_apps
+            .iter()
+            .map(|pin| tray::live_pin_surface_key(pin))
+            .collect();
         let keep: HashSet<&str> = slot_icon_keys
             .iter()
             .map(String::as_str)
@@ -369,6 +375,7 @@ impl DockState {
             )
             .chain(hover_keys.iter().map(String::as_str))
             .chain(member_keys.iter().map(String::as_str))
+            .chain(live_tray_keys.iter().map(String::as_str))
             .chain(
                 self.settings
                     .user_pinned_background_apps
