@@ -80,6 +80,9 @@ const MIN_KEY_CHARS: usize = 3;
 /// `MK_RBUTTON` key-state flag for the synthesized `WM_RBUTTONDOWN`.
 const MK_RBUTTON: usize = 0x0002;
 const MK_LBUTTON: usize = 0x0001;
+/// Identifies the mouse input forwarded to a verified native tray icon so
+/// the originating app's outside-click observer can ignore its own input.
+pub const NATIVE_TRAY_INPUT_TAG: usize = 0x4f54_5452;
 
 const TASKBAR_CLASS: &str = "Shell_TrayWnd";
 const TRAY_NOTIFY_CLASS: &str = "TrayNotifyWnd";
@@ -787,6 +790,7 @@ fn double_click_native_button(
                 dx,
                 dy,
                 dwFlags: dw_flags,
+                dwExtraInfo: NATIVE_TRAY_INPUT_TAG,
                 ..MOUSEINPUT::default()
             },
         },

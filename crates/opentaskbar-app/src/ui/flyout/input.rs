@@ -745,6 +745,15 @@ impl FlyoutState<'_> {
         self.tray_click = TrayClickState::default();
     }
 
+    fn dismiss_on_blur(&self) -> bool {
+        // Explorer's notification overflow remains open when a tray icon
+        // activates an app and transfers focus. Outside clicks dismiss it.
+        self.tag != "tray"
+            && !self.suppress_blur
+            && !self.stays_open
+            && !external_context_menu_active()
+    }
+
     fn handle_tray_mouse_up(&mut self, x: i32, y: i32) -> bool {
         if self.closing || self.tag != "tray" {
             return false;
@@ -1231,7 +1240,14 @@ pub unsafe extern "system" fn flyout_wnd_proc(
                         pt.x >= rc.left && pt.x <= rc.right && pt.y >= rc.top && pt.y <= rc.bottom;
                     // Outside click dismiss works reliably even when Windows foreground lock
                     // prevented `SetForegroundWindow` from granting focus to the flyout.
-                    if newly_pressed != 0 && !inside_flyout && !external_menu_at(pt) {
+                    if newly_pressed != 0
+                        && !state
+                            .live_update
+                            .as_ref()
+                            .is_some_and(LiveUpdateHandle::forwarding_native_tray)
+                        && !inside_flyout
+                        && !external_menu_at(pt)
+                    {
                         state.commit_editing();
                         state.begin_close();
                         return 0;
@@ -1275,20 +1291,26 @@ pub unsafe extern "system" fn flyout_wnd_proc(
                 // the resulting WM_KILLFOCUS instead of dismissing underneath it.
                 state.stays_open = stays_open_for_external_menu(true, state.base_stays_open);
                 state.sync_dismiss_timer();
-            } else if EXTERNAL_MENU_ACTIVE.swap(false, Ordering::AcqRel) {
-                state.stays_open = stays_open_for_external_menu(false, state.base_stays_open);
-                // The external menu is gone. Only dismiss the flyout when the
-                // click that ended it landed outside the flyout; clicking the
-                // flyout itself dismisses the menu but keeps the flyout open.
-                let mut rc = RECT::default();
-                // SAFETY: `rc` is a valid out parameter for our own flyout window.
-                let inside = unsafe { GetWindowRect(hwnd, &mut rc) } != 0
-                    && point.x >= rc.left
-                    && point.x <= rc.right
-                    && point.y >= rc.top
-                    && point.y <= rc.bottom;
-                if !inside {
-                    state.begin_close();
+            } else {
+                let menu_dismissed = EXTERNAL_MENU_ACTIVE.swap(false, Ordering::AcqRel);
+                if menu_dismissed {
+                    state.stays_open = stays_open_for_external_menu(false, state.base_stays_open);
+                    state.sync_dismiss_timer();
+                }
+                if menu_dismissed || state.tag == "tray" {
+                    // Native tray activation may move focus away from the list.
+                    // Dismiss on a real outside click, including one too brief
+                    // for the polling timer to observe.
+                    let mut rc = RECT::default();
+                    // SAFETY: `rc` is a valid out parameter for our own flyout window.
+                    let inside = unsafe { GetWindowRect(hwnd, &mut rc) } != 0
+                        && point.x >= rc.left
+                        && point.x <= rc.right
+                        && point.y >= rc.top
+                        && point.y <= rc.bottom;
+                    if !inside {
+                        state.begin_close();
+                    }
                 }
             }
             0
@@ -1433,7 +1455,7 @@ pub unsafe extern "system" fn flyout_wnd_proc(
                 state.begin_close();
                 return 0;
             }
-            if !state.suppress_blur && !state.stays_open && !external_context_menu_active() {
+            if state.dismiss_on_blur() {
                 // Defer: a Win+Shift+S / Snipping Tool overlay claims the
                 // foreground a beat later. Closing immediately would drop the
                 // flyout from the screenshot, so re-check for the overlay from
@@ -1457,7 +1479,7 @@ pub unsafe extern "system" fn flyout_wnd_proc(
                 state.begin_close();
                 return 0;
             }
-            if !state.suppress_blur && !state.stays_open && !external_context_menu_active() {
+            if state.dismiss_on_blur() {
                 // SAFETY: arming a short one-shot timer on our own flyout window.
                 unsafe { SetTimer(hwnd, TIMER_BLUR_CLOSE, BLUR_CLOSE_DELAY_MS, None) };
             }
@@ -1479,9 +1501,7 @@ pub unsafe extern "system" fn flyout_wnd_proc(
             unsafe { KillTimer(hwnd, TIMER_BLUR_CLOSE) };
             if !state.closing
                 && (screen_capture_window(unsafe { GetForegroundWindow() })
-                    || (!state.suppress_blur
-                        && !state.stays_open
-                        && !external_context_menu_active()))
+                    || state.dismiss_on_blur())
             {
                 state.begin_close();
             }
