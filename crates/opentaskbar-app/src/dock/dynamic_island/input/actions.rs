@@ -740,7 +740,7 @@ impl DynamicIslandWindow {
                 SetTimer(self.hwnd as HWND, TIMER_HOVER_EXPAND, delay, None);
             }
         }
-        // The pin toggle appears on hover.
+        // Page indicators appear on hover.
         self.chrome_key.clear();
         self.render_all();
         self.update_waveform_timer();

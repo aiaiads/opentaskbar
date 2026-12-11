@@ -1256,7 +1256,7 @@ fn all_builtin_catalog_widgets_island_and_popovers_are_clean_and_finite() {
                             "multi-widget strip page exceeded budget ({content_w} > {content_budget}) at {screen_px}@{dpi} count={count}"
                         );
                     }
-                    let pill_w = island_width_for_content(content_w, pages.len() > 1, true);
+                    let pill_w = island_width_for_content(content_w, pages.len() > 1, false);
                     assert!(pill_w.is_finite() && pill_w > 0.0);
 
                     let hdr = island_header_layout(
@@ -1264,8 +1264,9 @@ fn all_builtin_catalog_widgets_island_and_popovers_are_clean_and_finite() {
                         COMPACT_HEIGHT_DIPS,
                         pages.len(),
                         page_idx,
-                        true,
+                        false,
                     );
+                    assert!(hdr.pin.is_none() && hdr.expand.is_none());
                     assert!(hdr.content_left.is_finite() && hdr.content_right.is_finite());
                     assert!(hdr.content_right > hdr.content_left);
                     assert!(hdr.chip_h.is_finite() && hdr.chip_h > 0.0);
