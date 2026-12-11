@@ -1688,6 +1688,16 @@ fn uses_tray_double_click(icon: &LiveTrayIcon) -> bool {
     class.starts_with("Qt") && class.ends_with("WxTrayIconMessageWindowClass")
 }
 
+/// G HUB's Start menu shortcut targets its single-instance tray executable.
+/// Opening that target asks the existing tray process to start the separate UI.
+fn uses_single_instance_launcher(path: &str) -> bool {
+    file_lower(path) == "lghub_system_tray.exe"
+        && Path::new(path)
+            .parent()
+            .and_then(Path::file_name)
+            .is_some_and(|name| name.eq_ignore_ascii_case("system_tray"))
+}
+
 fn activate_background_app(owner: usize, mut app: BackgroundApp, generation: usize, point: POINT) {
     if !activation_is_current(generation) {
         return;
@@ -1757,12 +1767,29 @@ fn activate_background_app(owner: usize, mut app: BackgroundApp, generation: usi
             }
         }
     }
-    // The process is verified running with the matching image path: never
-    // fall through to a second launch for a tray-only app whose native
-    // activation we could not complete (#425/#428). The tray-icon fallbacks
-    // below still run, and the final path reports an error instead of
-    // relaunching.
+    // The process is verified running with the matching image path. Normally,
+    // activation must reuse that instance (#425/#428).
     if !activation_is_current(generation) {
+        return;
+    }
+
+    // G HUB opens its separate UI on a tray double-click. Its registered
+    // launcher also requests activation from the existing tray instance,
+    // including when we have no live notification callback for that instance.
+    if uses_single_instance_launcher(&app.exe_path) {
+        pins::launch_app(app.exe_path, None, false);
+        return;
+    }
+
+    // Ulanzi Studio restores its window through its stock Qt NIN_SELECT
+    // receiver. Use the verified process and receiver rather than relying on
+    // a synthesized mouse event.
+    if file_lower(&app.exe_path) == "ulanzideck.exe"
+        && pids.iter().any(|&pid| {
+            activation_is_current(generation)
+                && try_activate_tray_receiver(pid, QT_TRAY_WINDOW_TITLE)
+        })
+    {
         return;
     }
 
@@ -3256,6 +3283,19 @@ mod tray_fix_tests {
             false,
             || panic!("visible window"),
             || false
+        ));
+    }
+
+    #[test]
+    fn ghub_launcher_exception_is_limited_to_the_tray_executable() {
+        assert!(super::uses_single_instance_launcher(
+            r"C:\Program Files\LGHUB\system_tray\lghub_system_tray.exe"
+        ));
+        assert!(!super::uses_single_instance_launcher(
+            r"C:\Program Files\LGHUB\lghub.exe"
+        ));
+        assert!(!super::uses_single_instance_launcher(
+            r"C:\Apps\system_tray\other.exe"
         ));
     }
 
