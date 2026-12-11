@@ -798,8 +798,21 @@ impl Render for SettingsView {
                                 &t,
                                 loc::t("SettingsStartClean"),
                                 ButtonVariant::Secondary,
-                                cx.listener(|this, _, _, cx| {
-                                    this.overwrite_rejected_settings(cx);
+                                cx.listener(|_this, _, _, cx| {
+                                    // Starting clean backs up and replaces the
+                                    // rejected file in one click, so confirm
+                                    // first (No is the default button).
+                                    let title = loc::t("SettingsStartCleanConfirmTitle");
+                                    let message = loc::t("SettingsStartCleanConfirmMessage");
+                                    run_modal_then(
+                                        cx,
+                                        move || prompt::confirm_replace(&title, &message),
+                                        move |this, confirmed, cx| {
+                                            if confirmed {
+                                                this.overwrite_rejected_settings(cx);
+                                            }
+                                        },
+                                    );
                                 }),
                             ))
                         }),
@@ -820,7 +833,8 @@ impl Render for SettingsView {
                     .gap(px(8.0))
                     // Cancel reverts to the last saved baseline and stays in
                     // the window; it is disabled while there is nothing to
-                    // revert. Closing (X / Alt+F4) still discards and closes.
+                    // revert. This in-window revert needs no confirmation;
+                    // closing (X / Alt+F4) asks before discarding instead.
                     .child(button_with_state(
                         "btn-settings-cancel",
                         &t,
@@ -1050,12 +1064,14 @@ impl Render for SettingsView {
                             .cursor_pointer()
                             .hover(move |s| s.bg(rgba(close_hover)))
                             .on_click(cx.listener(|this, _, window, cx| {
-                                this.cancel_hotkey_recording(
-                                    Self::window_hwnd(window) as isize,
-                                    cx,
-                                );
-                                this.discard_pending_changes(cx);
-                                window.remove_window();
+                                // Same guarded close as Alt+F4: unsaved edits
+                                // are confirmed before being discarded; a
+                                // clean window closes without prompting.
+                                let handle = gpui::Window::window_handle(window);
+                                let hwnd = Self::window_hwnd(window) as isize;
+                                if this.request_window_close(handle, hwnd, cx) {
+                                    window.remove_window();
+                                }
                             }))
                             .child(caption_close_icon(t.text_primary)),
                     ),

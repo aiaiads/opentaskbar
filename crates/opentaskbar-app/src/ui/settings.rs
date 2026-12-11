@@ -182,11 +182,15 @@ pub fn run_settings_window() {
                     )
                 });
                 let weak_view = view.downgrade();
-                // Native close requests bypass the Settings caption button: closing
-                // without Save discards unsaved edits instead of writing them.
-                window.on_window_should_close(cx, move |_, cx| {
-                    let _ = weak_view.update(cx, SettingsView::discard_pending_changes);
-                    true
+                // Native close requests (Alt+F4 / WM_CLOSE) bypass the Settings
+                // caption button, so they share its guarded path: with unsaved
+                // edits the close is confirmed first and never writes them.
+                window.on_window_should_close(cx, move |window, cx| {
+                    let handle = gpui::Window::window_handle(window);
+                    let hwnd = SettingsView::window_hwnd(window) as isize;
+                    weak_view
+                        .update(cx, |view, cx| view.request_window_close(handle, hwnd, cx))
+                        .unwrap_or(true)
                 });
                 view
             });
@@ -214,19 +218,26 @@ mod tests;
 #[cfg(test)]
 mod close_tests {
     #[test]
-    fn native_close_discards_pending_settings() {
+    fn native_close_confirms_before_discarding_pending_settings() {
         // Check the close wiring without creating a native Settings window:
-        // closing without Save must discard, never write.
+        // a dirty close must ask first (and never write), a clean close must
+        // not prompt, and the footer Cancel revert stays confirmation-free.
         let source = include_str!("settings.rs");
         let (_, handler) = source.split_once("window.on_window_should_close(").unwrap();
         let (handler, _) = handler.split_once("});").unwrap();
-        assert!(handler.contains("weak_view.update(cx, SettingsView::discard_pending_changes)"));
-        assert!(handler.trim_end().ends_with("true"));
+        assert!(handler.contains("view.request_window_close(handle, hwnd, cx)"));
+        assert!(handler.contains(".unwrap_or(true)"));
         let production = source.split("#[cfg(test)]").next().unwrap();
         assert!(!production.contains("flush_pending_save"));
-        // The in-window caption close button takes the same discard path.
+        // The in-window caption close button takes the same guarded path.
         let render = include_str!("settings/render.rs");
         assert!(!render.contains("flush_pending_save"));
-        assert!(render.contains("this.discard_pending_changes(cx)"));
+        assert!(render.contains("this.request_window_close(handle, hwnd, cx)"));
+        // The shared close guard lives in the model and must consult the
+        // safe-default native confirmation before discarding.
+        let state = include_str!("settings/model/state.rs");
+        assert!(state.contains("prompt::confirm_replace(&title, &message)"));
+        assert!(state.contains("if self.settings == self.saved_settings"));
+        assert!(state.contains("view.discard_pending_changes(cx)"));
     }
 }

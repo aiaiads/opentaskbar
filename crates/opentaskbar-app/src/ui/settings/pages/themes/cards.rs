@@ -180,10 +180,28 @@ impl SettingsView {
             ];
             if !is_built_in {
                 let pid = pack_id.clone();
-                let delete_action: DropdownSelectHandler = std::rc::Rc::new(move |win, app| {
+                let display_title = title.clone();
+                let delete_action: DropdownSelectHandler = std::rc::Rc::new(move |_win, app| {
                     let _ = entity.update(app, |this, cx| {
                         this.open_dropdown = None;
-                        this.delete_theme(&pid, Some(win), cx);
+                        // Deleting a theme pack is immediate and irreversible
+                        // (for the active theme its scoped save included), so
+                        // confirm first; No is the default button. The window
+                        // is not needed here: the next render re-syncs glass.
+                        let title_text = loc::t("ThemePackDeleteConfirmTitle");
+                        let message =
+                            loc::t_fmt("ThemePackDeleteConfirmMessage", &[&display_title]);
+                        let pid = pid.clone();
+                        run_modal_then(
+                            cx,
+                            move || prompt::confirm_replace(&title_text, &message),
+                            move |this, confirmed, cx| {
+                                if confirmed {
+                                    this.delete_theme(&pid, None, cx);
+                                }
+                            },
+                        );
+                        cx.notify();
                     });
                 });
                 options.push(DropdownOption {

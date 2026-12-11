@@ -384,7 +384,11 @@ impl SettingsView {
             sidebar_scrollbar_drag: None,
             highlight_row: deep_link_widget.map(|id| format!("widget-{id}")),
             scroll_anchor,
-            save_error: None,
+            // Surface a rejected settings file from the first frame: saving is
+            // blocked for the session, so the banner (with "Start clean")
+            // must not wait for a failed Save attempt to appear.
+            save_error: settings_unreadable
+                .map(|reason| loc::t_fmt("SettingsFileUnreadableReason", &[reason.kind()])),
             settings_unreadable,
             installed_fonts,
             font_picker: SearchableDropdownState::new(),
@@ -394,6 +398,7 @@ impl SettingsView {
             hotkey_error: None,
             theme_status: String::new(),
             save_pending: false,
+            close_confirm_pending: false,
             stepper_repeat_generation: 0,
             stepper_repeat_task: None,
             stepper_repeat_dirty: false,
@@ -1268,10 +1273,54 @@ impl SettingsView {
         };
     }
 
+    /// Requests closing the Settings window (caption X or native Alt+F4 /
+    /// WM_CLOSE). Returns `true` when there is nothing unsaved and the caller
+    /// may close immediately. With unsaved edits the close is vetoed instead:
+    /// a native confirmation runs off the GPUI thread, No (the default
+    /// button) keeps the window open, and Yes discards the pending edits and
+    /// removes the window. The footer Cancel button stays in-window and does
+    /// not go through this confirmation.
+    pub(crate) fn request_window_close(
+        &mut self,
+        handle: gpui::AnyWindowHandle,
+        hwnd: isize,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.cancel_hotkey_recording(hwnd, cx);
+        if self.settings == self.saved_settings {
+            self.discard_pending_changes(cx);
+            return true;
+        }
+        if self.close_confirm_pending {
+            return false;
+        }
+        self.close_confirm_pending = true;
+        let title = loc::t("SettingsCloseConfirmTitle");
+        let message = loc::t("SettingsCloseConfirmMessage");
+        cx.spawn(async move |this, cx| {
+            let confirmed = cx
+                .background_executor()
+                .spawn(async move { prompt::confirm_replace(&title, &message) })
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                view.close_confirm_pending = false;
+                if confirmed {
+                    view.discard_pending_changes(cx);
+                }
+                cx.notify();
+            });
+            if confirmed {
+                let _ = handle.update(cx, |_, window, _| window.remove_window());
+            }
+        })
+        .detach();
+        false
+    }
+
     /// Discards every unsaved edit: restores the saved baseline, clears the
     /// dirty flag and stops any held stepper repeat. Writes nothing. Used by
-    /// the Cancel button and by every window-close path (caption button and
-    /// native close), so closing Settings without Save is always a cancel.
+    /// the footer Cancel button (in-window revert, no confirmation) and by
+    /// the confirmed window-close path (`request_window_close`).
     pub(crate) fn discard_pending_changes(&mut self, cx: &mut Context<Self>) {
         self.stepper_repeat_generation = self.stepper_repeat_generation.wrapping_add(1);
         self.stepper_repeat_task = None;

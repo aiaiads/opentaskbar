@@ -827,35 +827,10 @@ pub const fn confirm_answer(result: i32) -> bool {
     result == 6
 }
 
-/// Blocking native Yes/No confirmation for destructive replace actions (Reset
-/// defaults, settings/backup import). Always run it via `run_modal_then` off the
-/// GPUI thread; returns `false` unless the user explicitly picks Yes.
-#[must_use]
-pub fn confirm_replace(title: &str, message: &str) -> bool {
-    let title = wide(title);
-    let message = wide(message);
-    // SAFETY: both buffers are null-terminated UTF-16 strings that outlive the
-    // call; a null owner is valid for a top-level message box.
-    let result = unsafe {
-        MessageBoxW(
-            std::ptr::null_mut(),
-            message.as_ptr(),
-            title.as_ptr(),
-            MB_YESNO | MB_ICONQUESTION | MB_TOPMOST | MB_SETFOREGROUND,
-        )
-    };
-    confirm_answer(result)
-}
-
-/// Blocking native Yes/No consent dialog for reading a local AI CLI sign-in
-/// (see `confirm_replace` for the pattern). Yes means the user accepts that
-/// OpenTaskbar may read the existing local credential files described in
-/// `message`; No (and any failed dialog) means the widget stays off and
-/// consent is not recorded, so activating it again asks again. Always run it
-/// via `run_modal_then` off the GPUI thread. No is the default button so an
-/// accidental Enter cannot grant consent.
-#[must_use]
-pub fn confirm_ai_local_consent(title: &str, message: &str) -> bool {
+/// Shared blocking native Yes/No dialog behind the confirm helpers below.
+/// No is the default button (`MB_DEFBUTTON2`) so an accidental Enter can never
+/// approve a destructive or consent-granting action.
+fn confirm_yes_no_no_default(title: &str, message: &str) -> bool {
     let title = wide(title);
     let message = wide(message);
     // SAFETY: both buffers are null-terminated UTF-16 strings that outlive the
@@ -869,6 +844,28 @@ pub fn confirm_ai_local_consent(title: &str, message: &str) -> bool {
         )
     };
     confirm_answer(result)
+}
+
+/// Blocking native Yes/No confirmation for destructive replace actions (Reset
+/// defaults, settings/backup import, theme deletion, discarding unsaved
+/// changes on close). Always run it via `run_modal_then` off the GPUI thread;
+/// returns `false` unless the user explicitly picks Yes. No is the default
+/// button, so an accidental Enter cannot confirm the destructive action.
+#[must_use]
+pub fn confirm_replace(title: &str, message: &str) -> bool {
+    confirm_yes_no_no_default(title, message)
+}
+
+/// Blocking native Yes/No consent dialog for reading a local AI CLI sign-in
+/// (see `confirm_replace` for the pattern). Yes means the user accepts that
+/// OpenTaskbar may read the existing local credential files described in
+/// `message`; No (and any failed dialog) means the widget stays off and
+/// consent is not recorded, so activating it again asks again. Always run it
+/// via `run_modal_then` off the GPUI thread. No is the default button so an
+/// accidental Enter cannot grant consent.
+#[must_use]
+pub fn confirm_ai_local_consent(title: &str, message: &str) -> bool {
+    confirm_yes_no_no_default(title, message)
 }
 
 /// Native "Open file" picker. Returns `None` when the user cancels.
