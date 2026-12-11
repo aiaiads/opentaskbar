@@ -78,7 +78,7 @@ const EVENT_CARDS: [EventCard; 4] = [
 /// Label of an effect in the pickers.
 pub fn icon_effect_label_key(effect: IconEffect) -> &'static str {
     match effect {
-        IconEffect::None => "AnimEffectNone",
+        IconEffect::None | IconEffect::Unknown => "AnimEffectNone",
         IconEffect::Hop => "AnimEffectHop",
         IconEffect::Bounce => "AnimEffectBounce",
         IconEffect::Pulse => "AnimEffectPulse",
@@ -100,7 +100,7 @@ pub fn strength_label_key(effect: IconEffect) -> &'static str {
         IconEffect::Jelly => "AnimStretch",
         IconEffect::Shake => "AnimDistance",
         IconEffect::Blink => "AnimBlinkDepth",
-        IconEffect::None => "AnimStrength",
+        IconEffect::None | IconEffect::Unknown => "AnimStrength",
     }
 }
 

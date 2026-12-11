@@ -1051,14 +1051,8 @@ fn island_limits_are_not_tied_to_the_catalog_card_count() {
     assert!(too_many.validate().contains(&"IslandOrderInvalid"));
 }
 
-#[test]
-fn invalid_backups_never_overwrite_each_other() {
-    let dir = temp_dir("cfg-invalid-backup-unique");
-    let path = dir.join("settings.json");
-    fs::write(&path, r#"{"FocusMinutes":0}"#).unwrap();
-    backup_invalid_settings(&path);
-    backup_invalid_settings(&path);
-    let backups: Vec<_> = fs::read_dir(&dir)
+fn invalid_backup_files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut backups: Vec<_> = fs::read_dir(dir)
         .unwrap()
         .flatten()
         .filter(|entry| {
@@ -1067,8 +1061,53 @@ fn invalid_backups_never_overwrite_each_other() {
                 .to_string_lossy()
                 .starts_with("settings.json.invalid-")
         })
+        .map(|entry| entry.path())
         .collect();
+    backups.sort();
+    backups
+}
+
+#[test]
+fn invalid_backups_never_overwrite_each_other() {
+    let dir = temp_dir("cfg-invalid-backup-unique");
+    let path = dir.join("settings.json");
+    fs::write(&path, r#"{"FocusMinutes":0}"#).unwrap();
+    backup_invalid_settings(&path);
+    // Same unreadable content again: deduped instead of a second copy (F-4).
+    backup_invalid_settings(&path);
+    let backups = invalid_backup_files(&dir);
+    assert_eq!(backups.len(), 1, "{backups:?}");
+
+    // Different unreadable content is a distinct reject and keeps its own backup.
+    fs::write(&path, r#"{"FocusMinutes":1}"#).unwrap();
+    backup_invalid_settings(&path);
+    let backups = invalid_backup_files(&dir);
     assert_eq!(backups.len(), 2, "{backups:?}");
+    let contents: Vec<_> = backups
+        .iter()
+        .map(|backup| fs::read_to_string(backup).unwrap())
+        .collect();
+    assert!(contents.iter().any(|c| c.contains("\"FocusMinutes\":0")));
+    assert!(contents.iter().any(|c| c.contains("\"FocusMinutes\":1")));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn invalid_backups_are_pruned_to_a_bounded_count() {
+    let dir = temp_dir("cfg-invalid-backup-prune");
+    let path = dir.join("settings.json");
+    // Distinct corrupt contents, more than the retained bound.
+    for index in 0..12 {
+        fs::write(&path, format!(r#"{{"FocusMinutes":{index}}}"#)).unwrap();
+        backup_invalid_settings(&path);
+    }
+    let backups = invalid_backup_files(&dir);
+    assert!(
+        backups.len() <= 5,
+        "expected at most 5 retained backups, got {}: {backups:?}",
+        backups.len()
+    );
+    assert!(!backups.is_empty());
     let _ = fs::remove_dir_all(&dir);
 }
 

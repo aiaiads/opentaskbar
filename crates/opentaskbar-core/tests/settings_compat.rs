@@ -18,11 +18,11 @@ use std::path::PathBuf;
 use opentaskbar_core::hotkey::HotkeyChoice;
 use opentaskbar_core::paths;
 use opentaskbar_core::settings::{
-    AppTheme, AutoHideMode, DockAppGroup, DockGapUnit, DockHeightMode, DockPosition, DockProfile,
-    DockSettings, DockSize, DockWidthMode, SurfaceBackground, WidgetDensityMode,
-    apply_full_profile, canonical_widget_setting_id, dock_metrics, effective_bottom_gap,
-    effective_bottom_gap_for, effective_height, effective_height_for, effective_top_gap,
-    effective_top_gap_for, effective_width, is_supported_widget_id, load_from,
+    AppTheme, AppearEffect, AutoHideMode, DockAppGroup, DockGapUnit, DockHeightMode, DockPosition,
+    DockProfile, DockSettings, DockSize, DockWidthMode, IconEffect, SurfaceBackground,
+    VanishEffect, WidgetDensityMode, apply_full_profile, canonical_widget_setting_id, dock_metrics,
+    effective_bottom_gap, effective_bottom_gap_for, effective_height, effective_height_for,
+    effective_top_gap, effective_top_gap_for, effective_width, is_supported_widget_id, load_from,
     normalize_legacy_json, resolve_widget_density, save_to, widget_density_for,
     widget_shrink_priority,
 };
@@ -1412,6 +1412,55 @@ fn merged_write_merges_unrelated_map_entries_from_both_windows() {
 }
 
 #[test]
+fn merged_write_merges_string_array_additions_and_deletions_from_both_windows() {
+    // F-1: string-array fields used to take the edited value wholesale, so a
+    // concurrent writer's additions to the same list were silently lost.
+    let baseline = DockSettings {
+        pin_order: Some(vec!["a.exe".to_owned(), "b.exe".to_owned()]),
+        widget_order: vec!["Clock".to_owned(), "Weather".to_owned()],
+        user_pinned_apps: vec!["x.exe".to_owned(), "y.exe".to_owned()],
+        stack_folders: vec![r"C:\a".to_owned()],
+        ..DockSettings::default()
+    };
+
+    // Edited window: drops a.exe, adds c.exe; reorders widgets and adds Media;
+    // reorders pins and adds z.exe; leaves stack folders alone.
+    let mut edited = baseline.clone();
+    edited.pin_order = Some(vec!["b.exe".to_owned(), "c.exe".to_owned()]);
+    edited.widget_order = vec!["Weather".to_owned(), "Clock".to_owned(), "Media".to_owned()];
+    edited.user_pinned_apps = vec!["y.exe".to_owned(), "x.exe".to_owned(), "z.exe".to_owned()];
+
+    // Latest window: adds d.exe (keeps a.exe), adds Focus, deletes y.exe, adds a
+    // stack folder.
+    let mut latest = baseline.clone();
+    latest.pin_order = Some(vec![
+        "a.exe".to_owned(),
+        "b.exe".to_owned(),
+        "d.exe".to_owned(),
+    ]);
+    latest.widget_order = vec!["Clock".to_owned(), "Weather".to_owned(), "Focus".to_owned()];
+    latest.user_pinned_apps = vec!["x.exe".to_owned()];
+    latest.stack_folders = vec![r"C:\a".to_owned(), r"C:\b".to_owned()];
+
+    let merged =
+        opentaskbar_core::settings::merge_edited_settings(&baseline, &edited, latest).unwrap();
+    // Edited order first, edited deletions honoured, latest-only additions appended.
+    assert_eq!(
+        merged.pin_order,
+        Some(vec![
+            "b.exe".to_owned(),
+            "c.exe".to_owned(),
+            "d.exe".to_owned()
+        ])
+    );
+    assert_eq!(merged.widget_order, ["Weather", "Clock", "Media", "Focus"]);
+    // The latest writer's deletion of a baseline element wins over the edit keeping it.
+    assert_eq!(merged.user_pinned_apps, ["x.exe", "z.exe"]);
+    // A field only the latest writer changed is untouched by the merge.
+    assert_eq!(merged.stack_folders, [r"C:\a", r"C:\b"]);
+}
+
+#[test]
 fn merged_write_without_concurrent_change_equals_the_edit() {
     let baseline = DockSettings::default();
     let mut edited = baseline.clone();
@@ -1682,5 +1731,40 @@ fn unknown_enum_values_from_newer_builds_load_as_defaults() {
         effective_width(&loaded, 1920.0),
         effective_width(&DockSettings::default(), 1920.0)
     );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn unknown_hotkey_and_animation_effect_values_load_as_defaults() {
+    // F-3: hotkey choices and animation effects written by a newer build must
+    // degrade to their defaults instead of rejecting the whole settings file.
+    let (dir, path) = temp_settings("unknown-hotkey-effect-enum");
+    let mut value = serde_json::to_value(DockSettings::default()).unwrap();
+    value["LauncherHotkey"] = serde_json::json!("WinAltSpace");
+    value["DockHotkey"] = serde_json::json!("HyperSpace");
+    value["Profiles"] = serde_json::json!([{
+        "Name": "P",
+        "LauncherHotkey": "NewCombo",
+        "DockHotkey": "OtherNewCombo"
+    }]);
+    value["IconAnimations"]["Launch"]["Effect"] = serde_json::json!("Wiggle");
+    value["IconAnimations"]["Appear"]["Effect"] = serde_json::json!("Teleport");
+    value["IconAnimations"]["Vanish"]["Effect"] = serde_json::json!("Dissolve");
+    fs::write(&path, serde_json::to_string_pretty(&value).unwrap()).unwrap();
+
+    let loaded = load_from(&path);
+    assert_eq!(loaded.launcher_hotkey, HotkeyChoice::Unknown);
+    assert_eq!(loaded.dock_hotkey, HotkeyChoice::Unknown);
+    assert_eq!(
+        loaded.profiles[0].launcher_hotkey,
+        Some(HotkeyChoice::Unknown)
+    );
+    assert_eq!(loaded.profiles[0].dock_hotkey, Some(HotkeyChoice::Unknown));
+    assert_eq!(loaded.icon_animations.launch.effect, IconEffect::Unknown);
+    assert_eq!(loaded.icon_animations.appear.effect, AppearEffect::Unknown);
+    assert_eq!(loaded.icon_animations.vanish.effect, VanishEffect::Unknown);
+    assert!(loaded.validate().is_empty(), "{:?}", loaded.validate());
+    // Unknown behaves as the default downstream (no hotkey binding, like Disabled).
+    assert!(opentaskbar_core::hotkey::HotkeyBinding::from_choice(HotkeyChoice::Unknown).is_none());
     let _ = fs::remove_dir_all(&dir);
 }

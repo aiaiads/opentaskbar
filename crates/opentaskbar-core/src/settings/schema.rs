@@ -779,18 +779,136 @@ pub fn settings_path() -> PathBuf {
 /// `FullBackupArchive.CurrentVersion`. Any other manifest version is unsupported.
 pub const BACKUP_MANIFEST_VERSION: u64 = 1;
 
+/// How many rejected-file backups are retained. Repeated loads of the same unreadable
+/// file (the shell re-reads settings on flyouts) must not grow this without bound.
+const MAX_INVALID_BACKUPS: usize = 5;
+
+/// Last rejected-file backup this process made, keyed by path and file identity
+/// (length + modification time). Lets a repeated load of the same unreadable file skip
+/// both the re-read and the copy entirely; the hash check below still applies whenever
+/// the file changed.
+struct InvalidBackupMemo {
+    path: PathBuf,
+    len: u64,
+    modified: Option<SystemTime>,
+}
+
+static INVALID_BACKUP_MEMO: std::sync::Mutex<Option<InvalidBackupMemo>> =
+    std::sync::Mutex::new(None);
+
+fn fnv1a_hash(bytes: &[u8]) -> u64 {
+    // FNV-1a 64: deterministic content identity for dedup, not a security hash.
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    for byte in bytes {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
+}
+
+fn invalid_backup_entries(path: &Path) -> Vec<(SystemTime, PathBuf)> {
+    let Some(parent) = path.parent() else {
+        return Vec::new();
+    };
+    let Some(name) = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+    else {
+        return Vec::new();
+    };
+    let prefix = format!("{name}.invalid-");
+    let mut entries: Vec<(SystemTime, PathBuf)> = match fs::read_dir(parent) {
+        Ok(read_dir) => read_dir
+            .flatten()
+            .filter(|entry| entry.file_name().to_string_lossy().starts_with(&prefix))
+            .map(|entry| {
+                let modified = entry
+                    .metadata()
+                    .and_then(|metadata| metadata.modified())
+                    .unwrap_or(UNIX_EPOCH);
+                (modified, entry.path())
+            })
+            .collect(),
+        Err(_) => Vec::new(),
+    };
+    // Oldest first (modification time, then name so identical stamps are stable).
+    entries.sort();
+    entries
+}
+
+fn prune_invalid_backups(path: &Path) {
+    let mut entries = invalid_backup_entries(path);
+    while entries.len() > MAX_INVALID_BACKUPS {
+        let (_, oldest) = entries.remove(0);
+        let _ = fs::remove_file(oldest);
+    }
+}
+
 /// Backs up an unusable settings file without replacing the original, like reference
 /// `DockSettingsStore.BackupInvalidSettingsFile`.
+///
+/// The same unreadable content is backed up only once: a process-local memo keyed by
+/// the file's length and modification time short-circuits repeat loads, and a content
+/// hash dedups a rewrite with identical bytes. At most [`MAX_INVALID_BACKUPS`] backups
+/// are kept, so a permanently corrupt file cannot accumulate copies on every load.
 pub fn backup_invalid_settings(path: &Path) {
-    // Millisecond resolution plus a sequence keeps two rejects in the same second from
-    // overwriting each other's backup.
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64);
-    let sequence = INVALID_BACKUP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-    let backup = path.with_file_name(format!("settings.json.invalid-{stamp}-{sequence}"));
-    // Keep the original in place: one malformed field must not destroy the only copy.
-    let _ = fs::copy(path, backup);
+    let metadata = fs::metadata(path).ok();
+    let len = metadata.as_ref().map_or(0, fs::Metadata::len);
+    let modified = metadata.as_ref().and_then(|meta| meta.modified().ok());
+    if let Ok(memo) = INVALID_BACKUP_MEMO.lock()
+        && let Some(memo) = memo.as_ref()
+        && memo.path == path
+        && memo.len == len
+        && memo.modified == modified
+    {
+        return;
+    }
+
+    let Ok(bytes) = fs::read(path) else {
+        return;
+    };
+    let hash = fnv1a_hash(&bytes);
+    let already_backed_up = invalid_backup_entries(path).iter().any(|(_, backup)| {
+        fs::read(backup)
+            .is_ok_and(|existing| existing.len() == bytes.len() && fnv1a_hash(&existing) == hash)
+    });
+    if !already_backed_up {
+        // Millisecond resolution plus a sequence keeps two rejects in the same second
+        // from overwriting each other's backup; `create_new` guards the cross-process
+        // collision the sequence cannot see.
+        let name = path.file_name().map_or_else(
+            || "settings.json".to_owned(),
+            |name| name.to_string_lossy().into_owned(),
+        );
+        for _ in 0..16 {
+            let stamp = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis() as u64);
+            let sequence = INVALID_BACKUP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+            let backup = path.with_file_name(format!("{name}.invalid-{stamp}-{sequence}"));
+            match OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&backup)
+            {
+                Ok(mut file) => {
+                    let _ = file.write_all(&bytes);
+                    break;
+                }
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(_) => break,
+            }
+        }
+    }
+    prune_invalid_backups(path);
+
+    if let Ok(mut memo) = INVALID_BACKUP_MEMO.lock() {
+        *memo = Some(InvalidBackupMemo {
+            path: path.to_path_buf(),
+            len,
+            modified,
+        });
+    }
 }
 
 /// Mirrors the `FullBackupArchive` manifest gate: `inspect_backup` must reject archives whose
@@ -1124,7 +1242,7 @@ pub fn replace_file_with_retry(tmp: &Path, target: &Path) -> io::Result<()> {
 
 // Keep the lock file separate from the settings file, whose inode is replaced
 // on every save. All cooperating processes must lock the same persistent file.
-fn lock_settings_write(path: &Path) -> io::Result<fs::File> {
+pub(crate) fn lock_settings_write(path: &Path) -> io::Result<fs::File> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -1263,8 +1381,12 @@ pub fn overwrite_rejected_settings(path: &Path, settings: &DockSettings) -> std:
 /// Every writer keeps an in-memory snapshot; writing that snapshot wholesale loses
 /// any edit another window persisted in between. Callers pass the snapshot they
 /// loaded (`baseline`), their edited copy, and the freshly re-read file (`latest`).
-/// Maps merge by key, so unrelated entries of the same object survive; replaced
-/// scalars and arrays take the edited value.
+/// Maps merge by key, so unrelated entries of the same object survive; scalars take
+/// the edited value. String arrays merge three-way against `baseline` (see
+/// `merge_string_array`), so an addition either side made survives and a deletion
+/// either side made is honoured. Arrays of anything else (e.g. `Profiles`,
+/// `AppGroups`) still take the edited value wholesale: they have no per-element
+/// identity a purely structural merge could safely key on.
 pub fn merge_edited_settings(
     baseline: &DockSettings,
     edited: &DockSettings,
@@ -1314,6 +1436,13 @@ pub fn merge_edited_settings(
                     }
                 }
             }
+            (Value::Array(baseline), Value::Array(edited), Value::Array(latest))
+                if baseline.iter().all(Value::is_string)
+                    && edited.iter().all(Value::is_string)
+                    && latest.iter().all(Value::is_string) =>
+            {
+                *latest = merge_string_array(baseline, edited, latest);
+            }
             (_, edited, latest) => *latest = edited,
         }
     }
@@ -1338,6 +1467,30 @@ pub fn merge_edited_settings(
     merged.enabled_widgets = enabled_widgets;
     merged.installed_widgets = installed_widgets;
     Ok(merged)
+}
+
+/// Three-way merge of a string-array field (`WidgetOrder`, `PinOrder`,
+/// `UserPinnedApps`, ...), where order is meaningful:
+///
+/// * the edited order is preserved;
+/// * an element present in `baseline` but deleted by either side stays deleted
+///   (an edited element the latest writer removed is dropped, and a latest element
+///   the edited side removed is not resurrected);
+/// * elements only the latest writer added are appended after the edited ones.
+///
+/// `enabled_widgets`/`installed_widgets` keep their dedicated canonical,
+/// case-insensitive membership merge in `merge_widget_membership` instead.
+fn merge_string_array(baseline: &[Value], edited: Vec<Value>, latest: &[Value]) -> Vec<Value> {
+    let mut merged: Vec<Value> = edited
+        .into_iter()
+        .filter(|item| !baseline.contains(item) || latest.contains(item))
+        .collect();
+    for item in latest {
+        if !baseline.contains(item) && !merged.contains(item) {
+            merged.push(item.clone());
+        }
+    }
+    merged
 }
 
 fn merge_widget_membership(
