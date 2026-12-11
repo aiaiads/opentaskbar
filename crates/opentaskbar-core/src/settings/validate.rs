@@ -587,13 +587,11 @@ impl DockSettings {
         if HotkeyBinding::equals_binding(launcher.as_ref(), dock.as_ref()) {
             errors.push("HotkeysConflict");
         }
-        for (key, error_code) in [("IslandToggleHotkey", "IslandToggleHotkeyInvalid")] {
-            if let Some(value) = self.extra_str(key)
-                && !value.trim().is_empty()
-                && !HotkeyBinding::is_valid_custom_string(Some(value))
-            {
-                errors.push(error_code);
-            }
+        if let Some(value) = self.extra_str("IslandToggleHotkey")
+            && !value.trim().is_empty()
+            && !HotkeyBinding::is_valid_custom_string(Some(value))
+        {
+            errors.push("IslandToggleHotkeyInvalid");
         }
 
         // Profiles: unique names (CurrentCultureIgnoreCase), valid widgets/ranges/hotkeys.

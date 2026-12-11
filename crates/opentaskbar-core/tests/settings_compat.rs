@@ -208,7 +208,7 @@ fn reference_settings_file_survives_load_save_load() {
             .extra
             .contains_key("ThemeApplicationIcons")
     );
-    assert!(first.validate().is_empty(), "{:?}", first.validate());
+    assert_eq!(first.validate().len(), 0, "{:?}", first.validate());
 
     save_to(&path, &first).unwrap();
     let second = load_from(&path);
@@ -237,7 +237,7 @@ fn enabling_a_widget_installs_it_and_uses_reference_ids() {
     assert!(settings.is_widget_enabled("AiUsageClaude"));
     assert_eq!(settings.enabled_widgets, ["AiUsageClaude"]);
     assert_eq!(settings.installed_widgets, ["AiUsageClaude"]);
-    assert!(settings.validate().is_empty(), "{:?}", settings.validate());
+    assert_eq!(settings.validate().len(), 0, "{:?}", settings.validate());
 
     // Repeated toggles must not create case-insensitive duplicates.
     settings.set_widget_enabled("AiUsageClaude", true);
@@ -250,7 +250,7 @@ fn enabling_a_widget_installs_it_and_uses_reference_ids() {
     assert!(!settings.is_widget_enabled("aiusage_claude"));
     assert_eq!(settings.enabled_widgets, [] as [std::string::String; 0]);
     assert_eq!(settings.installed_widgets, ["AiUsageClaude"]);
-    assert!(settings.validate().is_empty(), "{:?}", settings.validate());
+    assert_eq!(settings.validate().len(), 0, "{:?}", settings.validate());
 }
 
 #[test]
@@ -281,7 +281,7 @@ fn clock_and_stats_toggles_keep_special_flags_consistent() {
             .iter()
             .any(|id| id.eq_ignore_ascii_case("Clock"))
     );
-    assert!(settings.validate().is_empty(), "{:?}", settings.validate());
+    assert_eq!(settings.validate().len(), 0, "{:?}", settings.validate());
 }
 
 #[test]
@@ -312,7 +312,7 @@ fn legacy_settings_with_missing_installed_widgets_are_repaired_not_reset() {
             loaded.installed_widgets
         );
     }
-    assert!(loaded.validate().is_empty(), "{:?}", loaded.validate());
+    assert_eq!(loaded.validate().len(), 0, "{:?}", loaded.validate());
     assert!(
         !fs::read_dir(&dir).unwrap().flatten().any(|e| e
             .file_name()
@@ -344,7 +344,7 @@ fn legacy_lowercase_catalog_ids_are_canonicalized_on_load() {
     for id in ["stats", "aiusage_claude", "keyboard"] {
         assert!(loaded.is_widget_enabled(id), "{id} must stay active");
     }
-    assert!(loaded.validate().is_empty(), "{:?}", loaded.validate());
+    assert_eq!(loaded.validate().len(), 0, "{:?}", loaded.validate());
 
     save_to(&path, &loaded).unwrap();
     let reloaded = load_from(&path);
@@ -359,7 +359,7 @@ fn adding_three_widgets_survives_a_reload() {
     for id in ["weather", "aiusage_claude", "media"] {
         settings.set_widget_enabled(id, true);
     }
-    assert!(settings.validate().is_empty(), "{:?}", settings.validate());
+    assert_eq!(settings.validate().len(), 0, "{:?}", settings.validate());
     save_to(&path, &settings).unwrap();
 
     let loaded = load_from(&path);
@@ -378,7 +378,7 @@ fn adding_three_widgets_survives_a_reload() {
     }
     assert_eq!(loaded.enabled_widgets.len(), 3);
     assert_eq!(loaded.installed_widgets.len(), 3);
-    assert!(loaded.validate().is_empty(), "{:?}", loaded.validate());
+    assert_eq!(loaded.validate().len(), 0, "{:?}", loaded.validate());
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -496,7 +496,7 @@ fn all_new_reference_properties_deserialize() {
     assert_eq!(parsed.wireless_battery_poll_seconds, 60);
     assert!(parsed.wireless_battery_listen_only);
     assert!(parsed.mirror_main_dock);
-    assert!(parsed.validate().is_empty(), "{:?}", parsed.validate());
+    assert_eq!(parsed.validate().len(), 0, "{:?}", parsed.validate());
 }
 
 #[test]
@@ -545,7 +545,7 @@ fn typed_authority_variant_spellings_migrate_on_load() {
             .and_then(serde_json::Value::as_str),
         Some("Session")
     );
-    assert!(loaded.validate().is_empty(), "{:?}", loaded.validate());
+    assert_eq!(loaded.validate().len(), 0, "{:?}", loaded.validate());
 
     // The migrated values round-trip through the canonical typed keys only.
     save_to(&path, &loaded).unwrap();
@@ -652,7 +652,7 @@ fn magnification_expands_dock_defaults_to_true_and_round_trips() {
     assert!(raw.contains("\"MagnificationExpandsDock\": false"), "{raw}");
     let loaded = load_from(&path);
     assert!(!loaded.magnification_expands_dock);
-    assert!(loaded.validate().is_empty(), "{:?}", loaded.validate());
+    assert_eq!(loaded.validate().len(), 0, "{:?}", loaded.validate());
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -673,7 +673,7 @@ fn search_and_task_view_button_flags_survive_reference_round_trip() {
     let first = load_from(&path);
     assert!(!first.show_search_button);
     assert!(!first.show_task_view_button);
-    assert!(first.validate().is_empty(), "{:?}", first.validate());
+    assert_eq!(first.validate().len(), 0, "{:?}", first.validate());
 
     save_to(&path, &first).unwrap();
     let written = fs::read_to_string(&path).unwrap();
@@ -686,7 +686,7 @@ fn search_and_task_view_button_flags_survive_reference_round_trip() {
     assert!(!second.show_search_button);
     assert!(!second.show_task_view_button);
     assert_eq!(second, first);
-    assert!(second.validate().is_empty(), "{:?}", second.validate());
+    assert_eq!(second.validate().len(), 0, "{:?}", second.validate());
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -810,7 +810,7 @@ fn full_profile_applies_all_fifteen_scoped_fields() {
     assert_eq!(settings.dock_hotkey, HotkeyChoice::WinAltD);
     assert_eq!(settings.custom_dock_hotkey, None);
     assert_eq!(settings.auto_hide, AutoHideMode::Smart);
-    assert!(settings.validate().is_empty(), "{:?}", settings.validate());
+    assert_eq!(settings.validate().len(), 0, "{:?}", settings.validate());
 }
 
 #[test]
@@ -851,18 +851,18 @@ fn old_settings_with_retired_provider_data_are_migrated() {
     let mut settings: DockSettings = serde_json::from_str(&normalized).unwrap();
     assert_eq!(settings.enabled_widgets, ["Clock"]);
     assert_eq!(settings.installed_widgets, [] as [std::string::String; 0]);
-    assert!(settings.widget_density_overrides.is_empty());
+    assert_eq!(settings.widget_density_overrides.len(), 0);
     assert!(!settings.extra.contains_key("AiUsageProviders"));
     assert!(!is_supported_widget_id(&retired_widget));
     assert!(!settings.is_widget_enabled(&retired_widget));
     settings.migrate_legacy();
-    assert!(settings.validate().is_empty(), "{:?}", settings.validate());
+    assert_eq!(settings.validate().len(), 0, "{:?}", settings.validate());
 
     // A numeric flag with the retired bit set must survive normalization as well.
     let numeric = normalize_legacy_json(r#"{"AiUsageProviders":255}"#);
     let numeric: DockSettings = serde_json::from_str(&numeric).unwrap();
     assert!(!numeric.extra.contains_key("AiUsageProviders"));
-    assert!(numeric.validate().is_empty(), "{:?}", numeric.validate());
+    assert_eq!(numeric.validate().len(), 0, "{:?}", numeric.validate());
 }
 
 #[test]
@@ -892,7 +892,7 @@ fn struct_migration_drops_retired_provider_data() {
     assert_eq!(settings.enabled_widgets, ["Clock"]);
     assert_eq!(settings.installed_widgets, ["Clock"]);
     assert!(!settings.extra.contains_key("AiUsageProviders"));
-    assert!(settings.validate().is_empty(), "{:?}", settings.validate());
+    assert_eq!(settings.validate().len(), 0, "{:?}", settings.validate());
 }
 
 #[test]
@@ -1010,7 +1010,7 @@ fn rust_save_emits_the_keys_the_reference_loader_needs() {
 
     // The reference loader repairs and validates the same object without resetting it.
     let reloaded = load_from(&path);
-    assert!(reloaded.validate().is_empty(), "{:?}", reloaded.validate());
+    assert_eq!(reloaded.validate().len(), 0, "{:?}", reloaded.validate());
     assert!(reloaded.dock_width_mode == DockWidthMode::Fill && reloaded.focus_mode);
     assert!(!reloaded.dynamic_island_enable);
     let _ = fs::remove_dir_all(&dir);
@@ -1085,7 +1085,7 @@ fn widget_map_keys_are_canonicalized_for_both_builds() {
         loaded.profiles[0].dock_item_order,
         ["widget:KeyboardLayout"]
     );
-    assert!(loaded.validate().is_empty(), "{:?}", loaded.validate());
+    assert_eq!(loaded.validate().len(), 0, "{:?}", loaded.validate());
 
     save_to(&path, &loaded).unwrap();
     let raw = fs::read_to_string(&path).unwrap();
@@ -1164,7 +1164,7 @@ fn display_care_settings_survive_reference_load_save_load() {
     assert!(first.oled_auto_on_night_light);
     assert!(first.ambient_mode_enabled);
     assert_eq!(first.animation_fps_cap, 60);
-    assert!(first.validate().is_empty(), "{:?}", first.validate());
+    assert_eq!(first.validate().len(), 0, "{:?}", first.validate());
     assert_eq!(
         first
             .extra
@@ -1238,7 +1238,7 @@ fn boundary_display_care_values_are_accepted() {
     assert_eq!(loaded.burn_in_shift_minutes, 5);
     assert_eq!(loaded.oled_low_battery_threshold, 50);
     assert_eq!(loaded.animation_fps_cap, 120);
-    assert!(loaded.validate().is_empty(), "{:?}", loaded.validate());
+    assert_eq!(loaded.validate().len(), 0, "{:?}", loaded.validate());
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -1265,13 +1265,13 @@ fn comma_separated_ai_provider_flags_survive_legacy_migration() {
         "Codex was dropped: {:?}",
         loaded.enabled_widgets
     );
-    assert!(loaded.validate().is_empty(), "{:?}", loaded.validate());
+    assert_eq!(loaded.validate().len(), 0, "{:?}", loaded.validate());
 
     save_to(&path, &loaded).unwrap();
     let reloaded = load_from(&path);
     assert!(reloaded.is_widget_enabled("AiUsageClaude"));
     assert!(reloaded.is_widget_enabled("AiUsageCodex"));
-    assert!(reloaded.validate().is_empty(), "{:?}", reloaded.validate());
+    assert_eq!(reloaded.validate().len(), 0, "{:?}", reloaded.validate());
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -1291,7 +1291,7 @@ fn profile_without_a_theme_pack_preserves_the_current_pack() {
     apply_full_profile(&mut settings, &profile);
     assert_eq!(settings.theme_pack, "previous");
     assert_eq!(settings.theme, AppTheme::Light);
-    assert!(settings.validate().is_empty(), "{:?}", settings.validate());
+    assert_eq!(settings.validate().len(), 0, "{:?}", settings.validate());
 }
 
 #[test]
@@ -1341,12 +1341,12 @@ fn mixed_case_custom_ids_canonicalize_through_every_collection() {
         &vec!["custom:Usd-Try".to_owned()]
     );
     assert_eq!(loaded.profiles[0].enabled_widgets, ["custom:Usd-Try"]);
-    assert!(loaded.validate().is_empty(), "{:?}", loaded.validate());
+    assert_eq!(loaded.validate().len(), 0, "{:?}", loaded.validate());
 
     save_to(&path, &loaded).unwrap();
     let reloaded = load_from(&path);
     assert_eq!(reloaded, loaded);
-    assert!(reloaded.validate().is_empty(), "{:?}", reloaded.validate());
+    assert_eq!(reloaded.validate().len(), 0, "{:?}", reloaded.validate());
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -1388,7 +1388,7 @@ fn custom_widget_ids_are_supported_but_constrained() {
 
     let mut settings = DockSettings::default();
     settings.set_widget_enabled("custom:usd-try", true);
-    assert!(settings.validate().is_empty(), "{:?}", settings.validate());
+    assert_eq!(settings.validate().len(), 0, "{:?}", settings.validate());
     assert!(settings.is_widget_enabled("custom:usd-try"));
 }
 
@@ -1814,12 +1814,12 @@ fn app_groups_are_canonicalized_on_load_without_rejecting_the_file() {
     // Missing ids are filled with unique non-empty values.
     let tools_id = loaded.app_groups[0].id.clone();
     let solo_id = loaded.app_groups[2].id.clone();
-    assert!(!tools_id.trim().is_empty());
-    assert!(!solo_id.trim().is_empty());
+    assert_ne!(tools_id.trim(), "");
+    assert_ne!(solo_id.trim(), "");
     assert!(!tools_id.eq_ignore_ascii_case(&solo_id));
     assert!(!tools_id.eq_ignore_ascii_case("keep-me"));
     assert!(!solo_id.eq_ignore_ascii_case("keep-me"));
-    assert!(loaded.validate().is_empty(), "{:?}", loaded.validate());
+    assert_eq!(loaded.validate().len(), 0, "{:?}", loaded.validate());
     // A repairable file must not be backed up as invalid.
     assert!(
         !fs::read_dir(&dir).unwrap().flatten().any(|e| e
@@ -1833,7 +1833,7 @@ fn app_groups_are_canonicalized_on_load_without_rejecting_the_file() {
     save_to(&path, &loaded).unwrap();
     let reloaded = load_from(&path);
     assert_eq!(reloaded.app_groups, loaded.app_groups);
-    assert!(reloaded.validate().is_empty(), "{:?}", reloaded.validate());
+    assert_eq!(reloaded.validate().len(), 0, "{:?}", reloaded.validate());
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -1867,9 +1867,9 @@ fn normalize_app_groups_is_idempotent_and_preserves_existing_ids() {
     );
     assert_eq!(once[0].id, "Tools");
     assert_eq!(once[0].executable_paths, [r"C:\Apps\a.exe"]);
-    assert!(!once[1].id.trim().is_empty());
+    assert_ne!(once[1].id.trim(), "");
     assert!(!once[1].id.eq_ignore_ascii_case(&once[0].id));
-    assert!(settings.validate().is_empty(), "{:?}", settings.validate());
+    assert_eq!(settings.validate().len(), 0, "{:?}", settings.validate());
 }
 
 #[test]
@@ -1907,7 +1907,7 @@ fn normalize_app_groups_first_group_wins_cross_group_duplicates() {
     );
     assert_eq!(settings.app_groups[1].id, "second");
     assert_eq!(settings.app_groups[1].executable_paths, [r"C:\Apps\c.exe"]);
-    assert!(settings.validate().is_empty(), "{:?}", settings.validate());
+    assert_eq!(settings.validate().len(), 0, "{:?}", settings.validate());
 }
 
 #[test]
@@ -1923,7 +1923,7 @@ fn validate_flags_blank_group_members_and_memberless_groups() {
     assert_eq!(settings.validate(), ["AppGroupsInvalid"]);
     // A single real member is a valid group.
     settings.app_groups[0].executable_paths = vec!["C:\\Apps\\a.exe".to_owned()];
-    assert!(settings.validate().is_empty(), "{:?}", settings.validate());
+    assert_eq!(settings.validate().len(), 0, "{:?}", settings.validate());
 }
 
 #[test]
@@ -1953,7 +1953,7 @@ fn unknown_enum_values_from_newer_builds_load_as_defaults() {
     assert_eq!(loaded.dock_width_mode, DockWidthMode::Unknown);
     assert_eq!(loaded.position, DockPosition::Unknown);
     assert_eq!(loaded.theme, AppTheme::Unknown);
-    assert!(loaded.validate().is_empty(), "{:?}", loaded.validate());
+    assert_eq!(loaded.validate().len(), 0, "{:?}", loaded.validate());
     // Unknown behaves as the default downstream (Auto width).
     assert_eq!(
         effective_width(&loaded, 1920.0),
@@ -1991,7 +1991,7 @@ fn unknown_hotkey_and_animation_effect_values_load_as_defaults() {
     assert_eq!(loaded.icon_animations.launch.effect, IconEffect::Unknown);
     assert_eq!(loaded.icon_animations.appear.effect, AppearEffect::Unknown);
     assert_eq!(loaded.icon_animations.vanish.effect, VanishEffect::Unknown);
-    assert!(loaded.validate().is_empty(), "{:?}", loaded.validate());
+    assert_eq!(loaded.validate().len(), 0, "{:?}", loaded.validate());
     // Unknown behaves as the default downstream (no hotkey binding, like Disabled).
     assert!(opentaskbar_core::hotkey::HotkeyBinding::from_choice(HotkeyChoice::Unknown).is_none());
     let _ = fs::remove_dir_all(&dir);

@@ -946,13 +946,14 @@ pub const BACKUP_MANIFEST_VERSION: u64 = 1;
 const MAX_INVALID_BACKUPS: usize = 5;
 
 /// Last rejected-file backup this process made, keyed by path and file identity
-/// (length + modification time). Lets a repeated load of the same unreadable file skip
-/// both the re-read and the copy entirely; the hash check below still applies whenever
-/// the file changed.
+/// (length + modification time + content hash). Length and modification time alone
+/// are not enough: a rewrite with the same length inside one filesystem timestamp
+/// tick must still be backed up, so the content hash is part of the identity.
 struct InvalidBackupMemo {
     path: PathBuf,
     len: u64,
     modified: Option<SystemTime>,
+    hash: u64,
 }
 
 static INVALID_BACKUP_MEMO: std::sync::Mutex<Option<InvalidBackupMemo>> =
@@ -1010,26 +1011,27 @@ fn prune_invalid_backups(path: &Path) {
 /// `DockSettingsStore.BackupInvalidSettingsFile`.
 ///
 /// The same unreadable content is backed up only once: a process-local memo keyed by
-/// the file's length and modification time short-circuits repeat loads, and a content
-/// hash dedups a rewrite with identical bytes. At most [`MAX_INVALID_BACKUPS`] backups
+/// the file's length, modification time and content hash short-circuits repeat loads,
+/// and a content hash dedups a rewrite with identical bytes. At most [`MAX_INVALID_BACKUPS`] backups
 /// are kept, so a permanently corrupt file cannot accumulate copies on every load.
 pub fn backup_invalid_settings(path: &Path) {
     let metadata = fs::metadata(path).ok();
     let len = metadata.as_ref().map_or(0, fs::Metadata::len);
     let modified = metadata.as_ref().and_then(|meta| meta.modified().ok());
-    if let Ok(memo) = INVALID_BACKUP_MEMO.lock()
-        && let Some(memo) = memo.as_ref()
-        && memo.path == path
-        && memo.len == len
-        && memo.modified == modified
-    {
-        return;
-    }
 
     let Ok(bytes) = fs::read(path) else {
         return;
     };
     let hash = fnv1a_hash(&bytes);
+    if let Ok(memo) = INVALID_BACKUP_MEMO.lock()
+        && let Some(memo) = memo.as_ref()
+        && memo.path == path
+        && memo.len == len
+        && memo.modified == modified
+        && memo.hash == hash
+    {
+        return;
+    }
     let already_backed_up = invalid_backup_entries(path).iter().any(|(_, backup)| {
         fs::read(backup)
             .is_ok_and(|existing| existing.len() == bytes.len() && fnv1a_hash(&existing) == hash)
@@ -1069,6 +1071,7 @@ pub fn backup_invalid_settings(path: &Path) {
             path: path.to_path_buf(),
             len,
             modified,
+            hash,
         });
     }
 }

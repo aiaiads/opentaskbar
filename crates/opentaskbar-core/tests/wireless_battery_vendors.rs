@@ -277,7 +277,7 @@ fn production_vendor_ids_and_aggregator_settings_match_the_reference() {
         .wireless_device_aliases
         .insert("mouse 2.4g".to_owned(), "Desk Mouse".to_owned());
     settings.ignored_wireless_devices = vec!["*virtual*".to_owned()];
-    assert!(settings.validate().is_empty(), "fixture must be valid");
+    assert_eq!(settings.validate().len(), 0, "fixture must be valid");
     let json = serde_json::to_value(&settings).expect("settings serialize");
     assert_eq!(json["WirelessBatteryPollSeconds"], 45);
     assert_eq!(json["WirelessBatteryLowThreshold"], 20);

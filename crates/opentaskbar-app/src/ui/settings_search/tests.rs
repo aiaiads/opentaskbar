@@ -47,7 +47,7 @@ fn fixture() -> Vec<SettingsSearchEntry> {
 
 #[test]
 fn empty_query_returns_nothing() {
-    assert!(search(&fixture(), "  ").is_empty());
+    assert_eq!(search(&fixture(), "  ").len(), 0);
 }
 
 #[test]
@@ -56,7 +56,7 @@ fn all_terms_must_match() {
     let hits = search(&entries, "dock bottom");
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].title, loc::t("DockAlignment"));
-    assert!(search(&entries, "bottom effects").is_empty());
+    assert_eq!(search(&entries, "bottom effects").len(), 0);
 }
 
 #[test]

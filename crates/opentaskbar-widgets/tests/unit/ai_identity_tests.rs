@@ -39,8 +39,8 @@ fn codex_identity_ignores_opaque_tokens_and_empty_files() {
     let value = serde_json::json!({
         "tokens": { "id_token": "opaque-token", "access_token": "secret" }
     });
-    assert!(codex_identity_from_value(&value).is_empty());
-    assert!(codex_identity_from_value(&serde_json::json!({})).is_empty());
+    assert_eq!(codex_identity_from_value(&value).len(), 0);
+    assert_eq!(codex_identity_from_value(&serde_json::json!({})).len(), 0);
 }
 
 #[test]
@@ -54,7 +54,7 @@ fn copilot_identity_reads_the_login_but_never_the_oauth_token() {
     let identity = copilot_identity_from_value(&value);
     assert_eq!(identity.account.as_deref(), Some("@octocat"));
     assert_eq!(identity.email, None);
-    assert!(copilot_identity_from_value(&serde_json::json!({})).is_empty());
+    assert_eq!(copilot_identity_from_value(&serde_json::json!({})).len(), 0);
 }
 
 #[test]
@@ -82,9 +82,9 @@ fn claude_identity_reads_only_the_local_plan_and_optional_email() {
 
 #[test]
 fn api_key_providers_have_no_local_identity() {
-    assert!(ai_account_identity("aiusage_deepseek").is_empty());
-    assert!(ai_account_identity("aiusage_openrouter").is_empty());
-    assert!(ai_account_identity("unknown-provider").is_empty());
+    assert_eq!(ai_account_identity("aiusage_deepseek").len(), 0);
+    assert_eq!(ai_account_identity("aiusage_openrouter").len(), 0);
+    assert_eq!(ai_account_identity("unknown-provider").len(), 0);
 }
 
 #[test]
@@ -186,7 +186,7 @@ fn account_identity_is_hidden_without_consent() {
     )
     .unwrap();
 
-    assert!(ai_account_identity_inner("aiusage_claude", Some(&home), None, false).is_empty());
+    assert_eq!(ai_account_identity_inner("aiusage_claude", Some(&home), None, false).len(), 0);
     let allowed = ai_account_identity_inner("aiusage_claude", Some(&home), None, true);
     assert_eq!(allowed.email.as_deref(), Some("alice@example.com"));
     let _ = std::fs::remove_dir_all(&home);
@@ -275,6 +275,6 @@ fn merge_ai_snapshot_never_carries_readings_across_credentials() {
         ..Default::default()
     };
     let merged = merge_ai_snapshot(Some(&previous), rotated, 0);
-    assert!(merged.windows.is_empty());
+    assert_eq!(merged.windows.len(), 0);
     assert!(merged.data_at.is_none());
 }

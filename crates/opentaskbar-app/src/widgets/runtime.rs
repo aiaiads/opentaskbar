@@ -2596,8 +2596,8 @@ mod release_tests {
         settings.set_widget_enabled("bluetoothbattery", false);
         runtime.release_disabled_widget_state(&settings);
         assert!(runtime.bt_summary_pairs.lock().unwrap().is_none());
-        assert!(runtime.notified_low_bt.is_empty());
-        assert!(runtime.bt_battery.lock().unwrap().devices.is_empty());
+        assert_eq!(runtime.notified_low_bt.len(), 0);
+        assert_eq!(runtime.bt_battery.lock().unwrap().devices.len(), 0);
     }
 
     #[test]
@@ -2605,7 +2605,7 @@ mod release_tests {
         let (mut runtime, mut settings) = seeded_runtime();
         settings.set_widget_enabled("stats", false);
         runtime.release_disabled_widget_state(&settings);
-        assert!(runtime.stats_top.lock().unwrap().is_empty());
+        assert_eq!(runtime.stats_top.lock().unwrap().len(), 0);
         assert_eq!(runtime.cpu_pct, 0);
         assert_eq!(runtime.stats.cpu_history.as_vec(), [] as [f32; 0]);
     }
@@ -2615,8 +2615,8 @@ mod release_tests {
         let (mut runtime, mut settings) = seeded_runtime();
         settings.set_widget_enabled("netspeed", false);
         runtime.release_disabled_widget_state(&settings);
-        assert!(runtime.net_down_history.is_empty());
-        assert!(runtime.net_up_history.is_empty());
+        assert_eq!(runtime.net_down_history.len(), 0);
+        assert_eq!(runtime.net_up_history.len(), 0);
     }
 
     #[test]
@@ -2626,7 +2626,7 @@ mod release_tests {
         runtime.release_disabled_widget_state(&settings);
         assert_eq!(runtime.cpu_pct, 42);
         assert_eq!(runtime.stats_top.lock().unwrap().len(), 1);
-        assert!(!runtime.net_down_history.is_empty());
+        assert_ne!(runtime.net_down_history.len(), 0);
     }
 
     #[test]
