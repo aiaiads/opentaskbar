@@ -431,7 +431,20 @@ pub fn begin_replacement(dock_hwnd: usize, auto_hide: bool, desired_total_px: i3
     // install (or a real-shutdown uninstall in a reused process) must not
     // silently lose reconcile for the rest of the process lifetime. The
     // install itself is idempotent and retries with bounded backoff.
-    let _ = session::ensure_shell_hooks_installed();
+    if !session::ensure_shell_hooks_installed() {
+        // Deliberately not fail-closed, unlike the watchdog gate above: the
+        // hooks only add Explorer-restart reconcile, while crash recovery
+        // (journal + watchdog) stays armed either way. Without them the
+        // failure direction is a visible native taskbar after an Explorer
+        // restart — annoying, not stranded-hidden — and the next
+        // `begin_replacement` retries the bounded install. Log it so the
+        // dead watcher is diagnosable instead of silently absent.
+        opentaskbar_core::log::warn(
+            "Shell-event hooks unavailable; continuing replacement without \
+             Explorer-restart reconcile. The bounded install retry runs again \
+             on the next begin_replacement.",
+        );
+    }
     if !apply_appbar_height(dock_hwnd, auto_hide, desired_total_px, prev) {
         teardown_replacement();
         return;

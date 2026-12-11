@@ -366,8 +366,35 @@ pub const fn may_register_appbar(
 
 /// One bounded recovery attempt: re-assert AppBar state, enforce hiding and
 /// return whether the shell answered. Pure from the caller's perspective, so the
-/// UI loop can drive it on a timer without blocking.
+/// UI loop can drive it on a timer without blocking. Captures the current
+/// session generation at entry; callers that snapshot the config earlier
+/// (the two-pass `TaskbarCreated` driver, the degraded worker) must use
+/// [`reconcile_once_with_generation`] with the token taken in the same
+/// snapshot so a pass resumed after teardown cannot commit.
 pub fn reconcile_once(
+    dock_hwnd: usize,
+    auto_hide: bool,
+    desired_total_px: i32,
+    reason: &str,
+) -> bool {
+    let token = replacement_generation();
+    reconcile_once_with_generation(token, dock_hwnd, auto_hide, desired_total_px, reason)
+}
+
+/// [`reconcile_once`] for a pass that already snapshotted its config: the
+/// pass may commit AppBar state/reservation or hide the tray only while
+/// `token` is still the live session generation. The check repeats before
+/// every commit (state publish, AppBar register/clear, final hide) because
+/// the hook pump thread runs this synchronously and Explorer-busy sends can
+/// take seconds — a teardown/restore that completes mid-pass (journal
+/// cleared, watchdog clean-exit signalled) must not be undone by the stale
+/// pass re-reserving the strip or re-applying `ABS_AUTOHIDE` afterwards,
+/// when no recovery path remains armed. A send already in flight can still
+/// land once (the checks are not held across the Win32 call, so teardown
+/// never blocks on a hung Explorer); a registration that lands stale is
+/// cleared again best-effort below.
+fn reconcile_once_with_generation(
+    token: u64,
     dock_hwnd: usize,
     auto_hide: bool,
     desired_total_px: i32,
@@ -376,7 +403,7 @@ pub fn reconcile_once(
     let start = std::time::Instant::now();
     // After teardown a late TaskbarCreated / hook pass must not re-register
     // the AppBar or hide the taskbar that shutdown just restored.
-    if !replacement_active() {
+    if !session_token_still_current(token) {
         return false;
     }
     if desired_total_px <= 0 {
@@ -397,10 +424,18 @@ pub fn reconcile_once(
     let native_h = taskbar::known_native_bottom_taskbar_height_px();
     let releases = releases_native_strip(auto_hide, desired_total_px, native_h);
     let desired = reconcile_desired_state(previous, releases);
+    // Gate before the state commit: a pass resumed after teardown/restore
+    // must not re-apply `ABS_AUTOHIDE` to the taskbar shutdown just restored.
+    if !session_token_still_current(token) {
+        return false;
+    }
     let mut state_verified = appbar::set_and_verify_state(desired, &format!("{reason}/SetState"));
     if state_verified && !auto_hide && !releases {
         taskbar::ensure_hidden();
         if taskbar::capture_native_bottom_height() > desired_total_px {
+            if !session_token_still_current(token) {
+                return false;
+            }
             state_verified = appbar::set_and_verify_state(
                 reconcile_desired_state(previous, true),
                 &format!("{reason}/ReleaseShorter"),
@@ -410,19 +445,34 @@ pub fn reconcile_once(
     if !state_verified {
         // Explorer is still busy (typically right after `TaskbarCreated`). Giving the
         // taskbar back here left it on screen for good; keep it hidden and retry.
-        retry_reconcile_later(reason, start);
+        retry_reconcile_later(reason, start, token);
+        return false;
+    }
+    // Gate before the AppBar commit (register or clear): neither may land
+    // once this session has been torn down.
+    if !session_token_still_current(token) {
         return false;
     }
     if may_register_appbar(auto_hide, state_verified, dock_hwnd, desired_total_px) {
         if !taskbar::register_bottom_appbar(dock_hwnd, desired_total_px) {
             taskbar::clear_appbar_registration();
-            retry_reconcile_later(reason, start);
+            retry_reconcile_later(reason, start, token);
+            return false;
+        }
+        if !session_token_still_current(token) {
+            // The registration landed while teardown/restore completed around
+            // it. Undo the stale reservation best-effort: after a clean-exit
+            // restore no journal/watchdog recovery remains to remove it.
+            taskbar::clear_appbar_registration();
             return false;
         }
     } else if auto_hide || desired_total_px <= 0 {
         // Heal a bottom reservation left behind by an earlier non-auto-hide pass
         // (or a stale ABM_SETPOS that survived an Explorer restart).
         taskbar::clear_appbar_registration();
+    }
+    if !session_token_still_current(token) {
+        return false;
     }
     taskbar::ensure_hidden();
     log::result(
@@ -442,7 +492,12 @@ pub fn reconcile_once(
 
 /// A failed reconcile keeps the replacement: the native taskbar stays hidden and
 /// the bounded degraded worker tries again instead of handing the taskbar back.
-fn retry_reconcile_later(reason: &str, start: std::time::Instant) {
+/// A pass whose session ended while it was failing must not arm anything for
+/// the (possibly new) live session — its own begin paths own recovery.
+fn retry_reconcile_later(reason: &str, start: std::time::Instant, token: u64) {
+    if !session_token_still_current(token) {
+        return;
+    }
     taskbar::ensure_hidden();
     let (attempt, dock_hwnd, desired_total_px, auto_hide) = {
         let state = runtime();
@@ -496,6 +551,13 @@ struct ReplacementConfig {
 #[derive(Debug)]
 struct RuntimeState {
     config: ReplacementConfig,
+    /// Monotonic session generation (mirrors the flyout generation tokens):
+    /// bumped on every `configure_replacement` and every session stop, under
+    /// the same mutex that snapshots `config`, so a (config, generation)
+    /// pair is always consistent. Reconcile passes capture it and must
+    /// re-validate before committing; a pass from a torn-down session stays
+    /// stale even after a new session begins.
+    generation: u64,
     hide_attempts: u32,
     hide_clean: u32,
     hide_stable_settle: bool,
@@ -513,6 +575,7 @@ impl RuntimeState {
                 auto_hide: false,
                 desired_total_px: 0,
             },
+            generation: 0,
             hide_attempts: 0,
             hide_clean: 0,
             hide_stable_settle: false,
@@ -539,6 +602,25 @@ const WORKER_STOP_TIMEOUT_MS: u64 = 1500;
 /// Whether a replacement session currently owns Explorer's taskbar.
 pub fn replacement_active() -> bool {
     REPLACEMENT_ACTIVE.load(Ordering::SeqCst)
+}
+
+/// Current replacement-session generation. Compare a captured token with
+/// [`session_token_is_current`].
+pub(crate) fn replacement_generation() -> u64 {
+    runtime().generation
+}
+
+/// Pure currency check for a captured session token, mirroring the flyout
+/// `token_is_current(token, current)` pattern: only a live session whose
+/// generation has not advanced accepts the token, and generation 0 (never
+/// configured) is never current.
+#[must_use]
+pub const fn session_token_is_current(token: u64, current: u64, active: bool) -> bool {
+    active && token != 0 && token == current
+}
+
+fn session_token_still_current(token: u64) -> bool {
+    session_token_is_current(token, replacement_generation(), replacement_active())
 }
 
 /// Sleeps up to `ms`, returning `false` as soon as the session is torn down.
@@ -580,6 +662,10 @@ fn stop_replacement_session(wait_for_workers: bool) {
     REPLACEMENT_ACTIVE.store(false, Ordering::SeqCst);
     {
         let mut state = runtime();
+        // Invalidate every in-flight reconcile pass before workers are
+        // awaited: the hook pump thread is not one of them, so its resumed
+        // pass must observe the bump instead of committing after restore.
+        state.generation = state.generation.wrapping_add(1);
         state.config = ReplacementConfig::default();
         state.hide_attempts = 0;
         state.hide_clean = 0;
@@ -607,6 +693,12 @@ fn runtime() -> std::sync::MutexGuard<'static, RuntimeState> {
 /// reconcile can re-assert it without app-crate wiring.
 pub fn configure_replacement(dock_hwnd: usize, auto_hide: bool, desired_total_px: i32) {
     let mut state = runtime();
+    // A new (or renewed) session supersedes passes captured under the old
+    // generation even if the previous session was never torn down first.
+    // Live `update_replacement_config` edits deliberately do not bump: an
+    // in-flight pass finishing with its snapshot config is harmless, and
+    // the next pass picks the edit up.
+    state.generation = state.generation.wrapping_add(1);
     state.config = ReplacementConfig {
         dock_hwnd,
         auto_hide,
@@ -682,25 +774,36 @@ pub fn reconcile_after_taskbar_created() -> bool {
     if !replacement_active() {
         return false;
     }
-    let config = {
+    // Config and generation are one snapshot: both passes below run under
+    // this token, so a teardown (or a new session) between or during the
+    // passes stops the stale driver instead of letting pass two commit
+    // the old session's geometry into the new one.
+    let (config, token) = {
         let mut state = runtime();
         let (degraded, hide) = reset_budgets();
         state.degraded_attempts = degraded;
         state.hide_attempts = hide;
         state.hide_clean = 0;
         state.hide_stable_settle = true;
-        state.config
+        (state.config, state.generation)
     };
+    if !session_token_still_current(token) {
+        return false;
+    }
     let _ = clear_cached_taskbar_identity();
     taskbar::clear_appbar_registration();
     let mut succeeded = false;
     for _ in 0..RECONCILE_PASS_COUNT {
-        succeeded = reconcile_once(
+        succeeded = reconcile_once_with_generation(
+            token,
             config.dock_hwnd,
             config.auto_hide,
             config.desired_total_px,
             "TaskbarCreated",
         ) || succeeded;
+        if !session_token_still_current(token) {
+            return succeeded;
+        }
     }
     if let Some(tray) = native_tray::try_acquire() {
         note_taskbar_identity(tray.hwnd, tray.pid);
@@ -797,16 +900,17 @@ fn start_hide_retry_with_delay(require_stable_settle: bool, initial_override: Op
 /// worker stops (zero idle cost); the shell hooks remain armed and reset the
 /// budget on a new `TaskbarCreated`.
 pub fn run_degraded_reconcile_step() -> RetryDecision {
-    let (attempt, config) = {
+    let (attempt, config, token) = {
         let mut state = runtime();
         state.degraded_attempts += 1;
-        (state.degraded_attempts, state.config)
+        (state.degraded_attempts, state.config, state.generation)
     };
     let decision = evaluate_degraded_reconcile_retry(attempt);
     if !decision.should_retry {
         return decision;
     }
-    let reconciled = reconcile_once(
+    let reconciled = reconcile_once_with_generation(
+        token,
         config.dock_hwnd,
         config.auto_hide,
         config.desired_total_px,

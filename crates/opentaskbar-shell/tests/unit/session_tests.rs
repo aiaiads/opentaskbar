@@ -266,6 +266,100 @@ fn end_replacement_session_disarms_all_hide_and_reconcile_paths() {
 }
 
 #[test]
+fn session_token_is_current_only_for_the_live_generation() {
+    // Pure currency rule behind the stale-pass gate: a token survives only
+    // while its session is active and the generation has not advanced.
+    assert!(session_token_is_current(7, 7, true));
+    assert!(
+        !session_token_is_current(7, 8, true),
+        "teardown/configure bumped the generation: the captured pass is stale"
+    );
+    assert!(
+        !session_token_is_current(7, 7, false),
+        "a torn-down session is never current, even at its own generation"
+    );
+    assert!(
+        !session_token_is_current(0, 0, true),
+        "generation 0 means no session was ever configured"
+    );
+    assert!(!session_token_is_current(0, 1, true));
+}
+
+#[test]
+fn stale_reconcile_pass_cannot_commit_after_teardown_and_new_session() {
+    // Regression (F-5): the hook pump thread runs reconcile synchronously,
+    // and teardown does not wait for it. A pass resumed after
+    // teardown/restore (journal cleared, watchdog clean-exit sent) must not
+    // re-apply ABS_AUTOHIDE or re-reserve the AppBar strip — and must stay
+    // stale even after a fresh session begins, not just while inactive.
+    let _serial = serial();
+    configure_replacement(0x1234, false, 64);
+    let stale = replacement_generation();
+    assert!(session_token_still_current(stale));
+
+    end_replacement_session();
+    assert!(
+        !session_token_still_current(stale),
+        "teardown must invalidate the in-flight pass token"
+    );
+
+    configure_replacement(0x1234, false, 64);
+    let fresh = replacement_generation();
+    assert_ne!(fresh, stale);
+    assert!(
+        !session_token_still_current(stale),
+        "the old pass stays stale inside the new session"
+    );
+    assert!(session_token_still_current(fresh));
+
+    // The resumed stale pass refuses at the entry gate, before any state or
+    // AppBar commit (and before the desired<=0 abort path).
+    assert!(!reconcile_once_with_generation(
+        stale,
+        0x1234,
+        false,
+        64,
+        "StalePass"
+    ));
+    assert!(!reconcile_once_with_generation(
+        stale,
+        0x1234,
+        false,
+        0,
+        "StalePass"
+    ));
+
+    // Structural guard for the mid-pass gates the behavioural check above
+    // cannot reach without a live Explorer: every commit in the pass is
+    // preceded by a still-current check.
+    let source = include_str!("../../src/session.rs");
+    let body = &source[source
+        .find("fn reconcile_once_with_generation(")
+        .expect("reconcile_once_with_generation")..];
+    let body = &body[..body
+        .find("\n}\n")
+        .expect("end of reconcile_once_with_generation")];
+    let gate = "session_token_still_current(token)";
+    let first_state = body
+        .find("appbar::set_and_verify_state(desired")
+        .expect("state commit");
+    assert!(
+        body[..first_state].contains(gate),
+        "a still-current gate must precede the ABS_AUTOHIDE state commit"
+    );
+    let register = body
+        .find("register_bottom_appbar(")
+        .expect("appbar registration");
+    assert!(
+        body[..register].contains(gate),
+        "a still-current gate must precede the AppBar registration commit"
+    );
+
+    end_replacement_session();
+    assert!(!session_token_still_current(fresh));
+}
+
+#[test]
 fn reconcile_with_autohide_never_registers_an_appbar() {
     // Auto-hide is an absolute veto: a reservation left behind by a previous
     // non-auto-hide pass would keep maximized windows off the bottom edge.
@@ -376,9 +470,11 @@ fn a_reconciled_degraded_attempt_stops_the_worker() {
 fn a_failed_reconcile_retries_instead_of_giving_the_taskbar_back() {
     let source = include_str!("../../src/session.rs");
     let body = &source[source
-        .find("pub fn reconcile_once(")
-        .expect("reconcile_once")..];
-    let body = &body[..body.find("\n}\n").expect("end of reconcile_once")];
+        .find("fn reconcile_once_with_generation(")
+        .expect("reconcile_once_with_generation")..];
+    let body = &body[..body
+        .find("\n}\n")
+        .expect("end of reconcile_once_with_generation")];
     assert_eq!(body.matches("abort_replacement").count(), 1);
     assert_eq!(body.matches("retry_reconcile_later").count(), 2);
 }

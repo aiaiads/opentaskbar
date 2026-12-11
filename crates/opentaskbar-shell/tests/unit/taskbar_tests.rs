@@ -248,7 +248,14 @@ fn intermediate_teardown_keeps_shell_hooks_for_next_begin() {
         .map_or(src.len(), |offset| begin_start + offset);
     let begin_body = &src[begin_start..begin_end];
     assert!(begin_body.contains("teardown_replacement();"));
-    assert!(begin_body.contains("session::ensure_shell_hooks_installed();"));
+    assert!(
+        begin_body.contains("if !session::ensure_shell_hooks_installed()"),
+        "a failed hook install must be observed and logged by begin_replacement, not discarded"
+    );
+    assert!(
+        !begin_body.contains("let _ = session::ensure_shell_hooks_installed()"),
+        "the ensure result must not be silently dropped"
+    );
     assert!(!begin_body.contains("\n        end_replacement();"));
 }
 
