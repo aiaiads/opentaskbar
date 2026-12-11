@@ -751,7 +751,28 @@ fn compact_capsule_fits_the_largest_page_without_detail_controls() {
     assert_eq!(compact_capsule_width(&widths, &groups, 10.0, 200.0), 200.0);
     assert_eq!(
         compact_capsule_width(&[60.0], &[vec![0]], 10.0, FIXED_WIDTH_DIPS),
-        MIN_COMPACT_WIDTH_DIPS
+        60.0 + 2.0 * HEADER_PAD_X_DIPS
+    );
+}
+
+#[test]
+fn compact_capsule_only_reserves_extra_width_when_dots_need_it() {
+    let widths = [60.0; 12];
+    let groups = paged_groups(widths.len());
+    let width = compact_capsule_width(&widths, &groups, 10.0, FIXED_WIDTH_DIPS);
+    let dot_span = ACTIVE_DOT_W_DIPS + (MAX_VISIBLE_DOTS - 1) as f32 * (DOT_DIPS + DOT_GAP_DIPS);
+    assert_eq!(width, dot_span + COMPACT_HEIGHT_DIPS);
+    for page in [0, 5, 11] {
+        let header = island_header_layout(width, COMPACT_HEIGHT_DIPS, groups.len(), page, false);
+        assert_eq!(header.dots.len(), MAX_VISIBLE_DOTS);
+        let inset = COMPACT_HEIGHT_DIPS * 0.5;
+        assert!(header.dots.first().unwrap().1.0 >= inset);
+        assert!(header.dots.last().unwrap().1.2 <= width - inset);
+        assert!(header.content_width() >= widths[page]);
+    }
+    assert_eq!(
+        compact_capsule_width(&widths[..2], &groups[..2], 10.0, FIXED_WIDTH_DIPS),
+        60.0 + 2.0 * HEADER_PAD_X_DIPS
     );
 }
 
