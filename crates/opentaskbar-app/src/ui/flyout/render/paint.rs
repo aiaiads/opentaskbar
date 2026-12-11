@@ -2851,6 +2851,7 @@ impl FlyoutState<'_> {
                         pinned,
                         stop_id,
                         close_id,
+                        ..
                     } => {
                         let [app, pin, stop, close] = app_row_targets_for(
                             pad,

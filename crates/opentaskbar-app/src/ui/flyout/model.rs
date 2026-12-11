@@ -423,6 +423,39 @@ pub(crate) struct TrayClickState {
 }
 
 impl TrayClickState {
+    /// Preserve a gesture through a refresh only when its row has an
+    /// unambiguous identity in both snapshots.
+    pub(crate) fn remap_rows(&mut self, previous: &FlyoutSpec, next: &FlyoutSpec) {
+        let remap = |id| {
+            let identity = previous.blocks.iter().find_map(|block| match block {
+                FlyoutBlock::AppRow {
+                    id: row_id,
+                    identity: Some(identity),
+                    ..
+                } if *row_id == id => Some(identity),
+                _ => None,
+            })?;
+            let unique_id = |spec: &FlyoutSpec| {
+                let mut matches = spec.blocks.iter().filter_map(|block| match block {
+                    FlyoutBlock::AppRow {
+                        id,
+                        identity: Some(key),
+                        ..
+                    } if key == identity => Some(*id),
+                    _ => None,
+                });
+                let id = matches.next()?;
+                matches.next().is_none().then_some(id)
+            };
+            if unique_id(previous) != Some(id) {
+                return None;
+            }
+            unique_id(next)
+        };
+        self.last_released = self.last_released.and_then(remap);
+        self.double_pressed = self.double_pressed.and_then(remap);
+    }
+
     pub(crate) fn press(&mut self, hit: Option<u32>, double_click: bool) {
         self.double_pressed = self
             .last_released
@@ -757,6 +790,8 @@ pub enum FlyoutBlock {
     /// four-pill geometry.
     AppRow {
         id: u32,
+        /// Tray gesture identity, independent of the positional action id.
+        identity: Option<String>,
         title: String,
         icon: Option<FlyoutIcon>,
         pin_id: u32,

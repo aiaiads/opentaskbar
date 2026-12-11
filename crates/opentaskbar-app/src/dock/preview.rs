@@ -900,6 +900,10 @@ impl PreviewPopup {
                     opentaskbar_core::log::warn(format!(
                         "Could not start preview window close worker: {error}"
                     ));
+                    super::tray::show_action_error(
+                        0,
+                        &opentaskbar_core::i18n::t("ErrorAppGracefulClose"),
+                    );
                 }
             }
             return;
