@@ -406,6 +406,7 @@ const C3_NEW_KEYS: &[&str] = &[
     "CalendarLongDateFormat",
     "CalendarFullDateFormat",
     "ClockDayAndShortDateFormat",
+    "ClockDateLayoutDateFirst",
 ];
 
 #[test]

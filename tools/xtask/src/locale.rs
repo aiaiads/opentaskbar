@@ -548,6 +548,7 @@ const REQUIRED: &[&str] = &[
     "CalendarLongDateFormat",
     "CalendarFullDateFormat",
     "ClockDayAndShortDateFormat",
+    "ClockDateLayoutDateFirst",
 ];
 
 /// High-visibility labels that are already translated everywhere and must

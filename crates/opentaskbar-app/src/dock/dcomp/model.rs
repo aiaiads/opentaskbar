@@ -275,8 +275,9 @@ pub struct SystemStatColumn {
 /// Exact reference 1-to-1 dock widget specs ported from `Widgets/*.xaml` and `Widgets/*.cs`.
 #[derive(Clone, Debug)]
 pub enum WidgetChipSpec {
-    /// `ClockWidget.xaml`: `[ClockIcon 15px] [15px Bold Time] [11.5px Date / 10.5px Weekday]`
+    /// Clock chip with configurable date position and localized text.
     Clock {
+        layout: opentaskbar_core::settings::ClockDateLayout,
         sky_time: crate::dock::dynamic_island::SkyTime,
         time: String,
         date: String,
@@ -687,9 +688,6 @@ impl WidgetChipSpec {
         out.clear();
         let _ = write!(out, "{self:?}");
         match self {
-            Self::Clock { .. } => {
-                let _ = write!(out, "|below={}", crate::widgets::chip_clock_below());
-            }
             Self::Timed { is_focus, text, .. } => {
                 if *is_focus {
                     let (is_break, ratio) = crate::widgets::chip_focus_hint();

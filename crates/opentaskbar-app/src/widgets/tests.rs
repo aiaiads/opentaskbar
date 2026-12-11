@@ -1672,7 +1672,11 @@ fn sky_motif_requires_space_after_measured_localized_content() {
         settings.clock_show_seconds = seconds;
         for style in [ClockDateStyle::Hidden, ClockDateStyle::DayAndShortDate] {
             settings.date_style = style;
-            for layout in [ClockDateLayout::Beside, ClockDateLayout::Below] {
+            for layout in [
+                ClockDateLayout::Beside,
+                ClockDateLayout::DateFirst,
+                ClockDateLayout::Below,
+            ] {
                 settings.clock_date_layout = layout;
                 let width = clock_width_dips(&settings);
                 assert!(!chip_motif_fits(width, width - 35.0, ChipChrome::Card));

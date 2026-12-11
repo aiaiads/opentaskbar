@@ -617,10 +617,7 @@ impl DynamicIslandWindow {
                     if matches!(canonical, "clock" | "dayprogress") {
                         let spec = rt.chip_spec(id, &self.settings, self.is_dark);
                         self.dcomp
-                            .compact_island_chip_width(
-                                &spec,
-                                self.settings.clock_date_layout == ClockDateLayout::Below,
-                            )
+                            .compact_island_chip_width(&spec)
                             .unwrap_or_else(|| {
                                 rt.widget_width_dips_with_settings(id, &self.settings)
                             })
