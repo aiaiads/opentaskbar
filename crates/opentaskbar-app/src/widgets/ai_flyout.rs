@@ -17,6 +17,7 @@ use crate::design::{self, Rgb};
 use crate::ui::flyout::{BarTone, FlyoutBlock, FlyoutSpec};
 
 use super::telemetry::{AiUsageSnapshot, ai_provider_meta};
+use crate::ui::flyout::FlyoutButton;
 
 /// `AiUsageService.Severity` — drives the status dot color in the flyout header.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -265,7 +266,8 @@ pub fn build_ai_flyout(
     // Usage window bars from the cached chip snapshot, ordered by the active AiUsageRing setting.
     if !ordered_windows.is_empty() {
         let ring_label = match ring {
-            opentaskbar_core::settings::AiUsageRing::Highest => loc::t("AiUsageRingHighest"),
+            opentaskbar_core::settings::AiUsageRing::Highest
+            | opentaskbar_core::settings::AiUsageRing::Unknown => loc::t("AiUsageRingHighest"),
             opentaskbar_core::settings::AiUsageRing::Session => loc::t("AiUsageRingSession"),
             opentaskbar_core::settings::AiUsageRing::Weekly => loc::t("AiUsageRingWeekly"),
         };
@@ -331,14 +333,12 @@ pub fn build_ai_flyout(
     }
     blocks.push(FlyoutBlock::Separator);
     blocks.push(FlyoutBlock::ButtonBar(vec![
-        (2, loc::t("AiUsageRefresh"), false),
-        (3, loc::t("AiUsageFullRefresh"), false),
+        FlyoutButton::new(2, loc::t("AiUsageRefresh"), false).with_glyph(0xE72C),
+        FlyoutButton::new(3, loc::t("AiUsageFullRefresh"), false),
     ]));
-    blocks.push(FlyoutBlock::ButtonBar(vec![(
-        1,
-        loc::t("AiUsageOpenDashboard"),
-        true,
-    )]));
+    blocks.push(FlyoutBlock::ButtonBar(vec![
+        FlyoutButton::new(1, loc::t("AiUsageOpenDashboard"), true).with_glyph(0xE8A7),
+    ]));
     FlyoutSpec {
         atmosphere: None,
         title: String::new(),

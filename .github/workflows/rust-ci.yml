@@ -14,7 +14,6 @@ on:
       # Frozen locale reference catalogs are compared with the embedded Rust
       # catalogs by `cargo xtask gate locale`.
       - "tests/reference/locales/**"
-      - "scripts/**"
       - "tools/xtask/**"
       # The native helper is embedded via build.rs/include_bytes!, so a C-only
       # change must rebuild and re-verify both architectures.
@@ -31,7 +30,6 @@ on:
       - "resources/assets/**"
       - "resources/themes/**"
       - "tests/reference/locales/**"
-      - "scripts/**"
       - "tools/xtask/**"
       - "tools/watchdog/**"
       - "packaging/msix/AppxManifest.Rust.xml"
