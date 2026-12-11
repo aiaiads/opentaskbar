@@ -285,9 +285,11 @@ fn send_inner(message: u32, data: &mut APPBARDATA, reason: &str) -> Option<usize
         unsafe { SHAppBarMessage(message, data) }
     };
 
+    // APPBARDATA is packed: copy fields out by value so formatting never
+    // forms a misaligned reference (E0793 on x86). `uEdge.to_string()` would
+    // borrow the packed field; the copied local is what gets formatted.
+    let u_edge = data.uEdge;
     if matches!(message, ABM_QUERYPOS | ABM_SETPOS) {
-        // APPBARDATA is packed: copy the rect fields out by value so the
-        // formatter never forms a misaligned reference (E0793 on x86).
         let (rc_left, rc_top, rc_right, rc_bottom) =
             (data.rc.left, data.rc.top, data.rc.right, data.rc.bottom);
         log::event(
@@ -297,7 +299,7 @@ fn send_inner(message: u32, data: &mut APPBARDATA, reason: &str) -> Option<usize
                 ("reason", reason.to_owned()),
                 ("message", message.to_string()),
                 ("hwnd", format!("{:#x}", data.hWnd as usize)),
-                ("edge", data.uEdge.to_string()),
+                ("edge", u_edge.to_string()),
                 ("result", result.to_string()),
                 ("pid", taskbar.pid.to_string()),
                 ("rc", format!("{rc_left},{rc_top},{rc_right},{rc_bottom}")),
@@ -311,7 +313,7 @@ fn send_inner(message: u32, data: &mut APPBARDATA, reason: &str) -> Option<usize
                 ("reason", reason.to_owned()),
                 ("message", message.to_string()),
                 ("hwnd", format!("{:#x}", data.hWnd as usize)),
-                ("edge", data.uEdge.to_string()),
+                ("edge", u_edge.to_string()),
                 ("result", result.to_string()),
                 ("pid", taskbar.pid.to_string()),
             ],
