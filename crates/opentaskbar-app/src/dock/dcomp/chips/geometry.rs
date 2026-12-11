@@ -22,15 +22,14 @@ pub struct IslandChromeRender<'a> {
     pub expanded: bool,
     pub hovered_btn: Option<IslandButton>,
     pub pressed_btn: Option<IslandButton>,
-    /// Hover / expanded / pinned: draw nav chevrons, dots, expand and pin.
-    /// Hidden controls leave the widget chips with the full capsule width.
+    /// Hover / expanded / pinned: draw navigation and any detail controls in the layout.
     pub controls_visible: bool,
     pub border_rgb: Rgb,
     pub border_width_dips: f32,
     pub glass_host_active: bool,
     /// Strip layout hairline divider x positions (island DIPs).
     pub dividers_dips: &'a [f32],
-    /// Draw the pin toggle in `layout.pin` (expanded, hovered or pinned island).
+    /// Draw the pin toggle in expanded details.
     pub show_pin: bool,
     pub pinned: bool,
     pub waveform_active: bool,
