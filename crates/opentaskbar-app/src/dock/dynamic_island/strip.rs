@@ -229,8 +229,16 @@ pub fn island_width_for_content(content_dips: f32, has_paging: bool, detail_cont
     HEADER_PAD_X_DIPS * 2.0 + side * 2.0 + gaps + sanitize_width(content_dips)
 }
 
-/// Fit the largest packed page with padding only, so paging and hovering do
-/// not require a window resize.
+fn page_dots_width(page_count: usize) -> f32 {
+    let visible = page_count.min(MAX_VISIBLE_DOTS);
+    if visible <= 1 {
+        return 0.0;
+    }
+    ACTIVE_DOT_W_DIPS + (DOT_DIPS + DOT_GAP_DIPS) * (visible - 1) as f32
+}
+
+/// Fit the largest packed page with padding and enough room for page dots
+/// between the rounded ends, so hovering does not resize the capsule.
 pub(crate) fn compact_capsule_width(
     widths: &[f32],
     groups: &[Vec<usize>],
@@ -241,8 +249,8 @@ pub(crate) fn compact_capsule_width(
         .iter()
         .map(|group| group_content_width(widths, group, gap))
         .fold(0.0_f32, f32::max);
-    island_width_for_content(content, groups.len() > 1, false)
-        .clamp(MIN_COMPACT_WIDTH_DIPS.min(limit), limit)
+    let minimum = page_dots_width(groups.len()) + COMPACT_HEIGHT_DIPS;
+    island_width_for_content(content, groups.len() > 1, false).clamp(minimum.min(limit), limit)
 }
 
 /// Header geometry shared by the renderer and the hit tester.
@@ -381,9 +389,7 @@ pub fn island_header_layout_for_height(
         let first = current
             .saturating_sub(visible / 2)
             .min(page_count - visible);
-        let total_w = ACTIVE_DOT_W_DIPS
-            + DOT_DIPS * (visible - 1) as f32
-            + DOT_GAP_DIPS * (visible - 1) as f32;
+        let total_w = page_dots_width(page_count);
         let mut x = if dots_at_bottom {
             (width - total_w) * 0.5
         } else {
