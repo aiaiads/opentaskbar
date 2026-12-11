@@ -241,6 +241,8 @@ pub struct BackgroundApp {
     pub callback_message: u32,
     /// Notification icon protocol version, if observed.
     pub tray_version: Option<u32>,
+    /// Last native artwork available before this registration was observed.
+    pub registry_icon: Option<icon_cache::RawIcon>,
 }
 
 #[derive(Clone)]
@@ -1313,6 +1315,7 @@ pub(crate) fn merge_background_apps(
             tray_guid: icon.guid,
             callback_message: 0,
             tray_version: None,
+            registry_icon: icon.snapshot,
         };
         apps.push(row);
     }
@@ -1379,6 +1382,7 @@ pub(crate) fn build_background_apps_from_live(
             tray_guid: icon.guid,
             callback_message: icon.callback_message,
             tray_version: icon.version,
+            registry_icon: None,
         });
     }
     apps.sort_by_key(|app| {
@@ -1462,7 +1466,7 @@ fn enumerate_background_apps_unfiltered(processes: &mut RunningProcessMap) -> Ve
     let live = live_tray::snapshot();
     let observed = live_tray::observed_pin_keys();
     let registry_icons = || {
-        tray_host::enumerate_tray_icons()
+        tray_host::enumerate_tray_icons_with_artwork()
             .into_iter()
             .filter(|icon| {
                 !observed.contains(&icon.key)
@@ -1809,6 +1813,9 @@ fn activate_background_app(
         name: &app.name,
         exe_path: &app.exe_path,
         pid: app.pid,
+        hwnd: app.tray_hwnd,
+        uid: app.tray_uid,
+        guid: app.tray_guid.as_deref(),
     };
     let icons = live_tray::snapshot();
     let icon = matching_live_tray_icon(&app, &icons)
@@ -1851,7 +1858,7 @@ fn activate_background_app(
                     .is_forwarded()
             }
         };
-        let forwarded = if let Some(session) = &source_flyout {
+        let forwarded = if use_double_click && let Some(session) = &source_flyout {
             session.with_native_tray_layer(forward)
         } else {
             forward()
@@ -2186,6 +2193,9 @@ fn forward_explorer_tray_menu(app: &BackgroundApp) -> bool {
         name: &app.name,
         exe_path: &app.exe_path,
         pid: app.pid,
+        hwnd: app.tray_hwnd,
+        uid: app.tray_uid,
+        guid: app.tray_guid.as_deref(),
     })
     .is_forwarded()
 }
@@ -2804,6 +2814,7 @@ fn build_tray_flyout_spec(
                     .as_ref()
                     .and_then(|app| matching_live_tray_icon(app, &live_icons))
                     .and_then(|icon| icon.image.as_ref())
+                    .or_else(|| row.app.as_ref().and_then(|app| app.registry_icon.as_ref()))
                     .map(|image| FlyoutIcon {
                         width: image.width,
                         height: image.height,
@@ -3549,6 +3560,7 @@ mod tray_fix_tests {
             guid: None,
             uid: None,
             is_promoted,
+            snapshot: None,
         }
     }
 

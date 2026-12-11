@@ -366,6 +366,9 @@ pub fn show_flyout_impl<'a>(
                 wparam: msg.wParam,
                 lparam: msg.lParam,
             });
+            if crate::dock::tray_flyout_owner_activation_message(msg.message, msg.wParam) {
+                state.restore_tray_layer(true);
+            }
             continue;
         }
         unsafe {

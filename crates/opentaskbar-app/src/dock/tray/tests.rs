@@ -225,6 +225,7 @@ fn icon(path: &str, name: &str, guid: Option<&str>) -> TrayIconInfo {
         guid: guid.map(str::to_owned),
         uid: None,
         is_promoted: false,
+        snapshot: None,
     }
 }
 
@@ -798,6 +799,7 @@ fn merge_background_apps_keeps_unpromoted_registry_apps() {
         guid: None,
         uid: Some(7),
         is_promoted: false,
+        snapshot: None,
     }];
 
     let windows = vec![RunningWindow {
