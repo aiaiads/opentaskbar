@@ -732,6 +732,107 @@ pub fn win_key_reveal_allowed(gate: bool, injected: bool, modifier: bool) -> boo
     gate && !injected && !modifier
 }
 
+/// A Win key-down the low-level hook swallowed instead of letting the system
+/// see it, so a later alone-tap keyup can be swallowed too without leaving
+/// other consumers believing Win is still held (the buffered-key pattern:
+/// PowerToys/AutoHotkey style). While one is buffered, the first other-key
+/// keydown replays a synthetic Win down so real chords keep working.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BufferedWinKey {
+    /// `VK_LWIN`/`VK_RWIN` code of the swallowed press.
+    pub vk_code: u32,
+    /// Monitor snapshotted at keydown, forwarded to the reveal/toggle posts.
+    pub monitor: usize,
+    /// Set once another key was pressed while buffered (a chord, not a tap):
+    /// the synthetic Win down has been replayed and the keyup must pass.
+    pub combo_seen: bool,
+}
+
+/// Decision of [`win_tap_decide`] for one keyboard-hook event.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WinTapAction {
+    /// Leave the event (and any buffered press) untouched.
+    Pass,
+    /// Swallow this Win keydown (initial press or auto-repeat).
+    SwallowDown,
+    /// Replay a synthetic Win down for the buffered side, then keep
+    /// processing the current event normally.
+    InjectWinDown,
+    /// Alone tap: swallow the keyup and toggle Start through the dock.
+    SwallowUpToggle,
+    /// Chord keyup: pass it so it pairs with the replayed synthetic down.
+    PassUpAfterInject,
+    /// Alone tap the reveal debounce rejected: replay the Win down now and
+    /// pass the keyup, so the system still sees a complete native tap.
+    InjectWinDownAndPassUp,
+}
+
+/// Caller-supplied context for [`win_tap_decide`], consulted only on the
+/// branches that need it (eligibility at an unbuffered Win down, the reveal
+/// debounce at a buffered keyup, plus the monitor snapshot to store).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WinTapContext {
+    pub swallow_eligible: bool,
+    pub debounce_allowed: bool,
+    pub monitor: usize,
+}
+
+/// One hook event handed to [`win_tap_decide`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WinTapEvent {
+    pub vk_code: u32,
+    pub is_win: bool,
+    pub is_key_down: bool,
+    pub injected: bool,
+    pub context: WinTapContext,
+}
+
+/// Pure buffered-key decision table for `win_key_hook`. Injected events
+/// (including our own replayed Win down) always pass and never mutate state,
+/// so a replay cannot re-enter the buffering logic.
+#[must_use]
+pub fn win_tap_decide(state: &mut Option<BufferedWinKey>, event: WinTapEvent) -> WinTapAction {
+    if event.injected {
+        return WinTapAction::Pass;
+    }
+    if let Some(mut buffered) = *state {
+        // The buffered side itself: repeats swallow, a keyup ends the press.
+        if event.is_win && event.vk_code == buffered.vk_code {
+            if event.is_key_down {
+                return WinTapAction::SwallowDown;
+            }
+            *state = None;
+            if buffered.combo_seen {
+                return WinTapAction::PassUpAfterInject;
+            }
+            if event.context.debounce_allowed {
+                return WinTapAction::SwallowUpToggle;
+            }
+            return WinTapAction::InjectWinDownAndPassUp;
+        }
+        // Any other keydown (including the opposite Win side) is a chord
+        // candidate: replay the buffered Win down exactly once.
+        if event.is_key_down {
+            if buffered.combo_seen {
+                return WinTapAction::Pass;
+            }
+            buffered.combo_seen = true;
+            *state = Some(buffered);
+            return WinTapAction::InjectWinDown;
+        }
+        return WinTapAction::Pass;
+    }
+    if event.is_win && event.is_key_down && event.context.swallow_eligible {
+        *state = Some(BufferedWinKey {
+            vk_code: event.vk_code,
+            monitor: event.context.monitor,
+            combo_seen: false,
+        });
+        return WinTapAction::SwallowDown;
+    }
+    WinTapAction::Pass
+}
+
 /// Single decision table for the Win-key reveal and its grace window: a Win tap
 /// reveals the dock whenever the option is on. Fullscreen apps suppress the dock
 /// in *every* `AutoHideMode` — including the default `AutoHideMode::Disabled` —

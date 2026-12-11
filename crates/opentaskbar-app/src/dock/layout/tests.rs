@@ -324,6 +324,144 @@ fn win_key_gate_rejects_injected_and_modified_taps() {
 }
 
 #[test]
+fn win_tap_buffered_key_decision_table() {
+    const LWIN: u32 = 0x5B;
+    const RWIN: u32 = 0x5C;
+    let event =
+        |vk_code, is_win, is_key_down, injected, swallow_eligible, debounce_allowed| WinTapEvent {
+            vk_code,
+            is_win,
+            is_key_down,
+            injected,
+            context: WinTapContext {
+                swallow_eligible,
+                debounce_allowed,
+                monitor: 7,
+            },
+        };
+
+    // Alone tap: eligible down swallows and buffers, keyup toggles.
+    let mut state = None;
+    assert_eq!(
+        win_tap_decide(&mut state, event(LWIN, true, true, false, true, false)),
+        WinTapAction::SwallowDown
+    );
+    assert_eq!(
+        state,
+        Some(BufferedWinKey {
+            vk_code: LWIN,
+            monitor: 7,
+            combo_seen: false,
+        })
+    );
+    assert_eq!(
+        win_tap_decide(&mut state, event(LWIN, true, false, false, false, true)),
+        WinTapAction::SwallowUpToggle
+    );
+    assert_eq!(state, None);
+
+    // Auto-repeat of the buffered side keeps swallowing.
+    assert_eq!(
+        win_tap_decide(&mut state, event(RWIN, true, true, false, true, false)),
+        WinTapAction::SwallowDown
+    );
+    assert_eq!(
+        win_tap_decide(&mut state, event(RWIN, true, true, false, false, false)),
+        WinTapAction::SwallowDown
+    );
+    assert_eq!(state.map(|b| b.combo_seen), Some(false));
+
+    // Chord: first other keydown replays the Win down once, later keys pass,
+    // and the keyup then passes to pair with the replay.
+    assert_eq!(
+        win_tap_decide(&mut state, event(0x45, false, true, false, false, false)),
+        WinTapAction::InjectWinDown
+    );
+    assert_eq!(state.map(|b| b.combo_seen), Some(true));
+    assert_eq!(
+        win_tap_decide(&mut state, event(0x46, false, true, false, false, false)),
+        WinTapAction::Pass
+    );
+    // An other-key keyup neither clears nor marks the press.
+    assert_eq!(
+        win_tap_decide(&mut state, event(0x45, false, false, false, false, false)),
+        WinTapAction::Pass
+    );
+    assert_eq!(
+        win_tap_decide(&mut state, event(RWIN, true, false, false, false, true)),
+        WinTapAction::PassUpAfterInject
+    );
+    assert_eq!(state, None);
+
+    // The opposite Win side counts as a chord candidate, not a tap end.
+    assert_eq!(
+        win_tap_decide(&mut state, event(LWIN, true, true, false, true, false)),
+        WinTapAction::SwallowDown
+    );
+    assert_eq!(
+        win_tap_decide(&mut state, event(RWIN, true, true, false, false, false)),
+        WinTapAction::InjectWinDown
+    );
+    assert_eq!(
+        win_tap_decide(&mut state, event(RWIN, true, false, false, false, true)),
+        WinTapAction::Pass
+    );
+    assert_eq!(state.map(|b| b.vk_code), Some(LWIN));
+    assert_eq!(
+        win_tap_decide(&mut state, event(LWIN, true, false, false, false, true)),
+        WinTapAction::PassUpAfterInject
+    );
+
+    // Debounce-rejected alone tap replays the down and passes the keyup.
+    assert_eq!(
+        win_tap_decide(&mut state, event(LWIN, true, true, false, true, false)),
+        WinTapAction::SwallowDown
+    );
+    assert_eq!(
+        win_tap_decide(&mut state, event(LWIN, true, false, false, false, false)),
+        WinTapAction::InjectWinDownAndPassUp
+    );
+    assert_eq!(state, None);
+
+    // Without eligibility nothing is buffered: plain passthrough.
+    assert_eq!(
+        win_tap_decide(&mut state, event(LWIN, true, true, false, false, false)),
+        WinTapAction::Pass
+    );
+    assert_eq!(state, None);
+    assert_eq!(
+        win_tap_decide(&mut state, event(LWIN, true, false, false, false, true)),
+        WinTapAction::Pass
+    );
+
+    // Injected events never buffer, mark a chord, or end a press (this is
+    // what keeps the replayed synthetic Win down from looping).
+    assert_eq!(
+        win_tap_decide(&mut state, event(LWIN, true, true, true, true, true)),
+        WinTapAction::Pass
+    );
+    assert_eq!(state, None);
+    assert_eq!(
+        win_tap_decide(&mut state, event(LWIN, true, true, false, true, false)),
+        WinTapAction::SwallowDown
+    );
+    assert_eq!(
+        win_tap_decide(&mut state, event(0x45, false, true, true, false, false)),
+        WinTapAction::Pass
+    );
+    assert_eq!(state.map(|b| b.combo_seen), Some(false));
+    assert_eq!(
+        win_tap_decide(&mut state, event(LWIN, true, true, true, false, false)),
+        WinTapAction::Pass
+    );
+    assert_eq!(
+        win_tap_decide(&mut state, event(LWIN, true, false, true, false, true)),
+        WinTapAction::Pass
+    );
+    assert_eq!(state.map(|b| b.vk_code), Some(LWIN));
+}
+
+#[test]
 fn win_key_reveal_gate_decision_table() {
     // Fullscreen apps suppress the dock in every AutoHideMode — including the
     // default Disabled — so the Win-key reveal must stay available there too.

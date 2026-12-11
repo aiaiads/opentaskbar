@@ -25,6 +25,10 @@ thread_local! {
     /// True after `win_key_hook` consumes a `Win+1..9` chord so releasing `Win`
     /// never triggers a standalone Win-key dock reveal or Start menu popup.
     static WIN_COMBO_CONSUMED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Win press swallowed at keydown by the buffered-key pattern (see
+    /// `layout::win_tap_decide`); cleared when its keyup is answered.
+    static BUFFERED_WIN_KEY: std::cell::Cell<Option<BufferedWinKey>> =
+        const { std::cell::Cell::new(None) };
     /// Debounce stamp for `WM_APP_WINKEY_REVEAL` (~120 ms) so Win-key spam doesn't stutter.
     static LAST_WIN_REVEAL_POST: std::cell::Cell<Option<Instant>> =
         const { std::cell::Cell::new(None) };
@@ -547,6 +551,7 @@ pub fn sync_keyboard_hook(enabled: bool) {
         if enabled {
             if current.is_null() {
                 WIN_KEY_ALONE.with(|flag| flag.set(false));
+                BUFFERED_WIN_KEY.with(|slot| slot.set(None));
                 let hinstance = unsafe { GetModuleHandleW(std::ptr::null()) };
                 let hook =
                     unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(win_key_hook), hinstance, 0) };
@@ -554,6 +559,9 @@ pub fn sync_keyboard_hook(enabled: bool) {
             }
         } else {
             WIN_KEY_ALONE.with(|flag| flag.set(false));
+            // A buffered press whose keyup will now pass unanswered must not
+            // leak into the next press after the hook is reinstalled.
+            BUFFERED_WIN_KEY.with(|slot| slot.set(None));
             if !current.is_null() {
                 unsafe {
                     let _ = UnhookWindowsHookEx(current);
@@ -707,6 +715,54 @@ pub struct KbdLlHookStruct {
     pub(crate) extra_info: usize,
 }
 
+/// Whether any live dock window sits on `target_monitor` (`0` matches every
+/// dock, mirroring the snapshotted-monitor fallback in the wndproc handlers).
+fn dock_owns_monitor(target_monitor: usize) -> bool {
+    DOCK_HWNDS.with(|list| {
+        list.borrow().iter().any(|hwnd| {
+            target_monitor == 0
+                || unsafe { MonitorFromWindow(*hwnd as HWND, MONITOR_DEFAULTTONEAREST) as usize }
+                    == target_monitor
+        })
+    })
+}
+
+/// Replays one synthetic Win keydown for a buffered press that turned into a
+/// chord, so the system (Explorer, the focused app) observes the same
+/// `Win+key` combination the hardware produced. The replay re-enters this
+/// hook with `LLKHF_INJECTED` set and passes the [`layout::win_tap_decide`]
+/// table untouched, so it cannot loop.
+fn inject_win_key_down(vk_code: u16) {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, SendInput,
+    };
+    let inputs = [INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: vk_code,
+                wScan: 0,
+                dwFlags: 0,
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    }];
+    // SAFETY: `inputs` is a valid contiguous array of `INPUT` structs.
+    let sent = unsafe {
+        SendInput(
+            inputs.len() as u32,
+            inputs.as_ptr(),
+            std::mem::size_of::<INPUT>() as i32,
+        )
+    };
+    if sent != 1 {
+        opentaskbar_core::log::warn(format!(
+            "Win-key replay SendInput sent {sent} of 1 events (vk=0x{vk_code:02X})."
+        ));
+    }
+}
+
 /// Detects standalone Windows-key taps (debounced), `Win+1..9` dock slot shortcuts,
 /// and hardware volume keys (when Dynamic Island replaces Windows's volume OSD).
 pub unsafe extern "system" fn win_key_hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -718,6 +774,225 @@ pub unsafe extern "system" fn win_key_hook(code: i32, wparam: WPARAM, lparam: LP
         let info = unsafe { &*(lparam as *const KbdLlHookStruct) };
         let injected = is_injected_key_event(info.flags);
         let is_key_down = matches!(msg, WM_KEYDOWN | WM_SYSKEYDOWN);
+
+        // Read the previous tap state, then clear it unconditionally BEFORE the
+        // injected/modifier/gate checks: a rejected key must never leave a
+        // stale "Win alone" flag behind (including while the gate is off).
+        let was_alone = WIN_KEY_ALONE.with(std::cell::Cell::get);
+        WIN_KEY_ALONE.with(|flag| flag.set(false));
+
+        // SAFETY: GetAsyncKeyState takes a virtual-key code and is safe to call
+        // from a low-level hook; the high bit marks a held modifier.
+        let ctrl_down = unsafe { GetAsyncKeyState(VK_CONTROL as i32) };
+        let shift_down = unsafe { GetAsyncKeyState(VK_SHIFT as i32) };
+        let win_down =
+            unsafe { GetAsyncKeyState(VK_LWIN as i32) < 0 || GetAsyncKeyState(VK_RWIN as i32) < 0 };
+        let alt_down = (info.flags & LLKHF_ALTDOWN_FLAG) != 0;
+
+        // Buffered-key pattern ([`layout::win_tap_decide`]): when an alone
+        // Win tap will be answered by the dock toggle, swallow the keydown
+        // too. Swallowing only the keyup (the previous behavior) left every
+        // other consumer believing Win was still held, so all following keys
+        // registered as Win chords. A buffered press is replayed as a
+        // synthetic Win down when a chord follows, and its keyup passes to
+        // pair with that replay.
+        let mut buffered_state = BUFFERED_WIN_KEY.with(std::cell::Cell::get);
+        let buffered_at_entry = buffered_state;
+        let is_win = info.vk_code == VK_LWIN as u32 || info.vk_code == VK_RWIN as u32;
+        if is_win && is_key_down && !injected {
+            // Auto-repeat of an already-buffered press: swallow without
+            // repeating the canvas pre-position below.
+            if buffered_state.is_some_and(|b| b.vk_code == info.vk_code) {
+                let _ = win_tap_decide(
+                    &mut buffered_state,
+                    WinTapEvent {
+                        vk_code: info.vk_code,
+                        is_win: true,
+                        is_key_down: true,
+                        injected,
+                        context: WinTapContext {
+                            swallow_eligible: false,
+                            debounce_allowed: false,
+                            monitor: 0,
+                        },
+                    },
+                );
+                BUFFERED_WIN_KEY.with(|slot| slot.set(buffered_state));
+                return 1;
+            }
+            // A real keyboard gesture must not inherit a previous mouse press.
+            // Keep injected Win-key fallback events attributed to the dock.
+            crate::platform::start_menu_state::clear_pressed_origin();
+            // Pre-position the still-cloaked Start canvas NOW, at keydown:
+            // Windows opens Start at keyup, and the UNCLOAKED callback alone
+            // left the centered panel visible for a few frames first (the
+            // dock Start button never flashed because its press path moves
+            // the cloaked canvas before sending the open). This mirrors that
+            // press path for the keyboard. Harmless when a combo follows —
+            // the canvas only sits cloaked at its anchored spot, exactly as
+            // after any open — and independent of the reveal gate below.
+            // `apply_cached_start_canvas` honors the flyout master switch
+            // and no-ops without a validated cached canvas.
+            let replacement_enabled = crate::taskbar_consent::replacement_enabled();
+            let mut monitor = 0usize;
+            if replacement_enabled {
+                monitor = foreground_monitor_or_cursor_fallback();
+                let (left, top, right, bottom) = monitors::start_button_anchor_for_monitor(monitor);
+                let applied = monitors::anchor_is_valid((left, top, right, bottom))
+                    && opentaskbar_shell::flyout_reposition::apply_cached_start_canvas(
+                        opentaskbar_shell::flyout_reposition::Anchor {
+                            left,
+                            top,
+                            right,
+                            bottom,
+                        },
+                    );
+                opentaskbar_core::log::result(
+                    "WinKeyPreposition",
+                    "keydown",
+                    applied,
+                    applied,
+                    &[
+                        ("monitor", format!("{monitor:#x}")),
+                        ("anchor", format!("{left},{top}-{right},{bottom}")),
+                    ],
+                );
+            }
+            // Same conditions under which the alone-tap keyup used to be
+            // swallowed for the dock toggle (replacement + flyout + a dock
+            // owning the snapshotted monitor), plus the reveal gate and
+            // no-held-modifier requirements the toggle always had.
+            let swallow_eligible = replacement_enabled
+                && opentaskbar_shell::flyout_reposition::is_enabled()
+                && WIN_KEY_REVEAL_GATE.load(Ordering::Relaxed)
+                && !win_key_modifier_pressed(info.flags, ctrl_down, shift_down)
+                && dock_owns_monitor(monitor);
+            let action = win_tap_decide(
+                &mut buffered_state,
+                WinTapEvent {
+                    vk_code: info.vk_code,
+                    is_win: true,
+                    is_key_down: true,
+                    injected,
+                    context: WinTapContext {
+                        swallow_eligible,
+                        debounce_allowed: false,
+                        monitor,
+                    },
+                },
+            );
+            BUFFERED_WIN_KEY.with(|slot| slot.set(buffered_state));
+            match action {
+                WinTapAction::SwallowDown => return 1,
+                WinTapAction::InjectWinDown => {
+                    // Opposite Win side pressed while buffered: a chord.
+                    if let Some(buffered) = buffered_state {
+                        inject_win_key_down(buffered.vk_code as u16);
+                    }
+                }
+                _ => {}
+            }
+        }
+        if is_win
+            && !is_key_down
+            && !injected
+            && let Some(buffered) = buffered_state
+            && buffered.vk_code == info.vk_code
+        {
+            let now = Instant::now();
+            let debounce_allowed = !buffered.combo_seen
+                && LAST_WIN_REVEAL_POST
+                    .with(|slot| win_key_reveal_debounce_allowed(slot.get(), now));
+            let action = win_tap_decide(
+                &mut buffered_state,
+                WinTapEvent {
+                    vk_code: info.vk_code,
+                    is_win: true,
+                    is_key_down: false,
+                    injected,
+                    context: WinTapContext {
+                        swallow_eligible: false,
+                        debounce_allowed,
+                        monitor: 0,
+                    },
+                },
+            );
+            BUFFERED_WIN_KEY.with(|slot| slot.set(buffered_state));
+            match action {
+                WinTapAction::SwallowUpToggle => {
+                    LAST_WIN_REVEAL_POST.with(|slot| slot.set(Some(now)));
+                    // One reveal + one toggle, then `return 1` before
+                    // the gated branch below: neither message double-posts.
+                    DOCK_HWNDS.with(|list| {
+                        for hwnd in list.borrow().iter() {
+                            unsafe {
+                                let _ = PostMessageW(
+                                    *hwnd as HWND,
+                                    WM_APP_WINKEY_REVEAL,
+                                    buffered.monitor,
+                                    0,
+                                );
+                            }
+                        }
+                    });
+                    DOCK_HWNDS.with(|list| {
+                        for hwnd in list.borrow().iter() {
+                            unsafe {
+                                let _ = PostMessageW(
+                                    *hwnd as HWND,
+                                    WM_APP_WINKEY_START_TOGGLE,
+                                    buffered.monitor,
+                                    0,
+                                );
+                            }
+                        }
+                    });
+                    WIN_COMBO_CONSUMED.with(|flag| flag.set(false));
+                    opentaskbar_core::log::result(
+                        "WinKeyStartToggle",
+                        "swallowed-keyup",
+                        true,
+                        true,
+                        &[("monitor", format!("{:#x}", buffered.monitor))],
+                    );
+                    return 1;
+                }
+                WinTapAction::PassUpAfterInject => {
+                    WIN_COMBO_CONSUMED.with(|flag| flag.set(false));
+                    return unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) };
+                }
+                WinTapAction::InjectWinDownAndPassUp => {
+                    inject_win_key_down(buffered.vk_code as u16);
+                    WIN_COMBO_CONSUMED.with(|flag| flag.set(false));
+                    return unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) };
+                }
+                _ => {}
+            }
+        }
+        if !is_win && is_key_down && !injected && buffered_state.is_some() {
+            // First chord key while buffered: replay the Win down before the
+            // volume/slot handling below sees this event.
+            let action = win_tap_decide(
+                &mut buffered_state,
+                WinTapEvent {
+                    vk_code: info.vk_code,
+                    is_win: false,
+                    is_key_down: true,
+                    injected,
+                    context: WinTapContext {
+                        swallow_eligible: false,
+                        debounce_allowed: false,
+                        monitor: 0,
+                    },
+                },
+            );
+            BUFFERED_WIN_KEY.with(|slot| slot.set(buffered_state));
+            if action == WinTapAction::InjectWinDown
+                && let Some(buffered) = buffered_state
+            {
+                inject_win_key_down(buffered.vk_code as u16);
+            }
+        }
 
         // Volume keys -> Dynamic Island Volume HUD (suppresses Windows OSD). Injected keys are
         // included: keyboard volume knobs are often driven by vendor software that injects
@@ -744,26 +1019,14 @@ pub unsafe extern "system" fn win_key_hook(code: i32, wparam: WPARAM, lparam: LP
             }
         }
 
-        // Read the previous tap state, then clear it unconditionally BEFORE the
-        // injected/modifier/gate checks: a rejected key must never leave a
-        // stale "Win alone" flag behind (including while the gate is off).
-        let was_alone = WIN_KEY_ALONE.with(std::cell::Cell::get);
-        WIN_KEY_ALONE.with(|flag| flag.set(false));
-
-        // SAFETY: GetAsyncKeyState takes a virtual-key code and is safe to call
-        // from a low-level hook; the high bit marks a held modifier.
-        let ctrl_down = unsafe { GetAsyncKeyState(VK_CONTROL as i32) };
-        let shift_down = unsafe { GetAsyncKeyState(VK_SHIFT as i32) };
-        let win_down =
-            unsafe { GetAsyncKeyState(VK_LWIN as i32) < 0 || GetAsyncKeyState(VK_RWIN as i32) < 0 };
-        let alt_down = (info.flags & LLKHF_ALTDOWN_FLAG) != 0;
-
         // `Win+1..9` (and `Win+Shift+1..9` for new instance): intercept and dispatch
         // to the primary dock's corresponding slot only while OpenTaskbar replaces
         // the native Windows taskbar; alongside it Explorer keeps handling them.
+        // A buffered (swallowed) Win press is physically held even when the
+        // async state has not caught up with the synthetic replay yet.
         if is_key_down
             && !injected
-            && win_down
+            && (win_down || buffered_at_entry.is_some())
             && let Some(slot_idx) = win_slot_shortcut_index(
                 crate::taskbar_consent::replacement_enabled(),
                 info.vk_code,
@@ -788,46 +1051,14 @@ pub unsafe extern "system" fn win_key_hook(code: i32, wparam: WPARAM, lparam: LP
             }
         }
 
-        let is_win = info.vk_code == VK_LWIN as u32 || info.vk_code == VK_RWIN as u32;
-        if is_win && is_key_down && !injected {
-            // A real keyboard gesture must not inherit a previous mouse press.
-            // Keep injected Win-key fallback events attributed to the dock.
-            crate::platform::start_menu_state::clear_pressed_origin();
-            // Pre-position the still-cloaked Start canvas NOW, at keydown:
-            // Windows opens Start at keyup, and the UNCLOAKED callback alone
-            // left the centered panel visible for a few frames first (the
-            // dock Start button never flashed because its press path moves
-            // the cloaked canvas before sending the open). This mirrors that
-            // press path for the keyboard. Harmless when a combo follows —
-            // the canvas only sits cloaked at its anchored spot, exactly as
-            // after any open — and independent of the reveal gate below.
-            // `apply_cached_start_canvas` honors the flyout master switch
-            // and no-ops without a validated cached canvas.
-            if crate::taskbar_consent::replacement_enabled() {
-                let monitor = foreground_monitor_or_cursor_fallback();
-                let (left, top, right, bottom) = monitors::start_button_anchor_for_monitor(monitor);
-                let applied = monitors::anchor_is_valid((left, top, right, bottom))
-                    && opentaskbar_shell::flyout_reposition::apply_cached_start_canvas(
-                        opentaskbar_shell::flyout_reposition::Anchor {
-                            left,
-                            top,
-                            right,
-                            bottom,
-                        },
-                    );
-                opentaskbar_core::log::result(
-                    "WinKeyPreposition",
-                    "keydown",
-                    applied,
-                    applied,
-                    &[
-                        ("monitor", format!("{monitor:#x}")),
-                        ("anchor", format!("{left},{top}-{right},{bottom}")),
-                    ],
-                );
-            }
-        }
         if !is_key_down && is_win && WIN_COMBO_CONSUMED.with(|flag| flag.replace(false)) {
+            return unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) };
+        }
+
+        if buffered_at_entry.is_some() {
+            // A buffered press already had its event passed or consumed
+            // above; never let the alone-tap reveal tracking see it, or a
+            // chord could re-arm `WIN_KEY_ALONE` and double-post the toggle.
             return unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) };
         }
 
@@ -875,52 +1106,12 @@ pub unsafe extern "system" fn win_key_hook(code: i32, wparam: WPARAM, lparam: LP
                                 }
                             }
                         });
-                        // Explorer re-centers the Start canvas on keyboard
-                        // opens (the keydown pre-position alone left a
-                        // visible centered flash until the UNCLOAKED callback
-                        // moved it back), while the dock button's SC_TASKLIST
-                        // open honors the cloaked pre-position. So for an
-                        // alone tap, swallow this keyup and let the target
-                        // monitor's dock toggle Start through the button
-                        // path instead. Only with taskbar replacement and
-                        // flyout repositioning on, and only when a dock owns
-                        // the snapshotted monitor — otherwise the keyup
-                        // passes through and Windows opens Start natively.
-                        let dock_owns_monitor = DOCK_HWNDS.with(|list| {
-                            list.borrow().iter().any(|hwnd| {
-                                target_monitor == 0
-                                    || unsafe {
-                                        MonitorFromWindow(*hwnd as HWND, MONITOR_DEFAULTTONEAREST)
-                                            as usize
-                                            == target_monitor
-                                    }
-                            })
-                        });
-                        if crate::taskbar_consent::replacement_enabled()
-                            && opentaskbar_shell::flyout_reposition::is_enabled()
-                            && dock_owns_monitor
-                        {
-                            DOCK_HWNDS.with(|list| {
-                                for hwnd in list.borrow().iter() {
-                                    unsafe {
-                                        let _ = PostMessageW(
-                                            *hwnd as HWND,
-                                            WM_APP_WINKEY_START_TOGGLE,
-                                            target_monitor,
-                                            0,
-                                        );
-                                    }
-                                }
-                            });
-                            opentaskbar_core::log::result(
-                                "WinKeyStartToggle",
-                                "swallowed-keyup",
-                                true,
-                                true,
-                                &[("monitor", format!("{target_monitor:#x}"))],
-                            );
-                            return 1;
-                        }
+                        // No Start toggle here: alone taps that meet the
+                        // toggle conditions were buffered at keydown and
+                        // already answered (reveal + toggle, both swallowed)
+                        // in the buffered branch above. This branch is the
+                        // plain passthrough: the keyup reaches Windows and
+                        // opens Start natively.
                     }
                 }
             }
