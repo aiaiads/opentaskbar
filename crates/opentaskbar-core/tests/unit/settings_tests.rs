@@ -507,7 +507,7 @@ fn reference_settings_fields_round_trip() {
             }"#,
     )
     .unwrap();
-    let settings = load_from(&path);
+    let mut settings = load_from(&path);
     assert_eq!(settings.language, "de-DE");
     assert!(!settings.clock_24_hour);
     assert!(settings.clock_show_seconds);
@@ -537,6 +537,15 @@ fn reference_settings_fields_round_trip() {
         "\"CheckUpdates\"",
     ] {
         assert!(raw.contains(key), "missing {key} in {raw}");
+    }
+    for layout in [
+        ClockDateLayout::Beside,
+        ClockDateLayout::DateFirst,
+        ClockDateLayout::Below,
+    ] {
+        settings.clock_date_layout = layout;
+        save_to(&path, &settings).unwrap();
+        assert_eq!(load_from(&path).clock_date_layout, layout);
     }
     let _ = fs::remove_dir_all(&dir);
 }

@@ -368,10 +368,10 @@ fn settings_matrix_round_trips_every_field_without_error() {
             4 => ClockDateFormat::YyyyMmDd,
             _ => ClockDateFormat::DdMmYyyyDots,
         };
-        s.clock_date_layout = if i % 2 == 0 {
-            ClockDateLayout::Beside
-        } else {
-            ClockDateLayout::Below
+        s.clock_date_layout = match i % 3 {
+            0 => ClockDateLayout::Beside,
+            1 => ClockDateLayout::Below,
+            _ => ClockDateLayout::DateFirst,
         };
         s.weather_unit = if i % 2 == 0 {
             TemperatureUnit::Celsius
@@ -1628,7 +1628,7 @@ fn hot_paths_stay_well_within_240fps_frame_budget() {
         let bg = effective_dock_background(&settings, false, true);
         let fps_live = compute_target_fps(&settings, "");
         let fps_hz = target_fps_for_hz(&settings, 240);
-        let shrunk = widget_shrink_factors(&shrink_inputs, 140.0, 2, 1.0);
+        let shrunk = widget_shrink_factors(&shrink_inputs, 140.0, 2, 1.0, 0.0);
         std::hint::black_box((bg, fps_live, fps_hz, shrunk.len()));
     }
     let dock_math_avg_us = t4.elapsed().as_secs_f64() * 1_000_000.0 / f64::from(ITERS);

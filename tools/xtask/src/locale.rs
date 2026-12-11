@@ -542,6 +542,13 @@ const REQUIRED: &[&str] = &[
     "MarketsUnavailable",
     "MarketsRateLimited",
     "MarketsSourcesSubtitle",
+    // Localized clock and calendar date patterns.
+    "CalendarMonthDayFormat",
+    "CalendarMonthYearFormat",
+    "CalendarLongDateFormat",
+    "CalendarFullDateFormat",
+    "ClockDayAndShortDateFormat",
+    "ClockDateLayoutDateFirst",
 ];
 
 /// High-visibility labels that are already translated everywhere and must
@@ -704,18 +711,19 @@ const HIGH_VISIBILITY: &[&str] = &[
 /// Bounded legacy debt: en-US-identical values that are still acceptable in
 /// each translated catalog (units, placeholders, format examples, product names).
 const ENGLISH_IDENTICAL_BUDGET: [(&str, usize); 14] = [
-    ("de-DE", 182),
-    ("es-ES", 220),
-    ("fr-FR", 241),
-    ("it-IT", 232),
-    ("ja-JP", 207),
-    ("ko-KR", 206),
-    ("nl-NL", 255),
-    ("pl-PL", 218),
-    ("pt-BR", 229),
-    ("ru-RU", 81),
-    ("tr-TR", 67),
-    ("uk-UA", 195),
+    // Five new format-only date patterns intentionally match en-US in these locales.
+    ("de-DE", 182 + 5),
+    ("es-ES", 220 + 5),
+    ("fr-FR", 241 + 5),
+    ("it-IT", 232 + 5),
+    ("ja-JP", 207 + 5),
+    ("ko-KR", 206 + 5),
+    ("nl-NL", 255 + 5),
+    ("pl-PL", 218 + 5),
+    ("pt-BR", 229 + 5),
+    ("ru-RU", 81 + 5),
+    ("tr-TR", 67 + 5),
+    ("uk-UA", 195 + 5),
     ("zh-CN", 201),
     ("zh-TW", 85),
 ];

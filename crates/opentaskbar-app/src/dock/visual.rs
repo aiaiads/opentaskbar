@@ -1240,12 +1240,24 @@ impl DockState {
         } else {
             0.0
         };
-        (self.widget_runtime.widget_width_dips_for_density(
+        let width = self.widget_runtime.widget_width_dips_for_density(
             id,
             &self.settings,
             self.effective.widget_density(id),
-        ) + time_left)
-            * self.widget_fit_scale()
+        ) + time_left;
+        let width = if id == "clock" {
+            width.max(self.clock_min_width_dips().unwrap_or(0.0))
+        } else {
+            width
+        };
+        width * self.widget_fit_scale()
+    }
+
+    fn clock_min_width_dips(&self) -> Option<f32> {
+        let spec = self
+            .widget_runtime
+            .chip_spec("clock", &self.settings, self.is_dark);
+        self.dcomp.dock_clock_min_width(&spec)
     }
 
     /// Visible pill thickness for this monitor.
@@ -1304,11 +1316,17 @@ impl DockState {
                 .map_or(mon_w - 16.0, |w| w.min(mon_w - 16.0))
                 .max(200.0);
             let shrinkable = widget_shrink_candidates(&self.settings, &full);
+            let clock_min_width = if shrinkable.iter().any(|(id, _)| *id == "clock") {
+                self.clock_min_width_dips().unwrap_or(0.0)
+            } else {
+                0.0
+            };
             widget_shrink_factors(
                 &shrinkable,
                 natural - available,
                 self.settings.shrink_priority_bias(),
                 fit,
+                clock_min_width,
             )
         };
         if next == self.widget_shrink {

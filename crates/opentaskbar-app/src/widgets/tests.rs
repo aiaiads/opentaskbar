@@ -941,6 +941,7 @@ fn clock_weekday_redundancy_and_percent_helpers() {
     assert!(clock_weekday_is_redundant("Cum, 27 Kas", "cum"));
     assert!(clock_weekday_is_redundant("27.11.2026", ""));
     assert!(!clock_weekday_is_redundant("27.11.2026", "Cum"));
+    assert!(!clock_weekday_is_redundant("12月13日", "日"));
     let pct = format_percent(42);
     assert!(pct.contains("42"));
     assert!(pct.contains('%'));
@@ -1671,7 +1672,11 @@ fn sky_motif_requires_space_after_measured_localized_content() {
         settings.clock_show_seconds = seconds;
         for style in [ClockDateStyle::Hidden, ClockDateStyle::DayAndShortDate] {
             settings.date_style = style;
-            for layout in [ClockDateLayout::Beside, ClockDateLayout::Below] {
+            for layout in [
+                ClockDateLayout::Beside,
+                ClockDateLayout::DateFirst,
+                ClockDateLayout::Below,
+            ] {
                 settings.clock_date_layout = layout;
                 let width = clock_width_dips(&settings);
                 assert!(!chip_motif_fits(width, width - 35.0, ChipChrome::Card));

@@ -153,6 +153,8 @@ fn dynamic_width_helpers_adapt_to_settings_and_counts() {
     use opentaskbar_core::settings::{ClockDateLayout, ClockDateStyle};
     let mut s = DockSettings::default();
     let base = clock_width_dips(&s);
+    s.clock_date_layout = ClockDateLayout::DateFirst;
+    assert_eq!(clock_width_dips(&s), base);
     s.clock_show_seconds = true;
     assert!(clock_width_dips(&s) > base);
     s.clock_date_layout = ClockDateLayout::Below;

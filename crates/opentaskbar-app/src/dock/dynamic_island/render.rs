@@ -616,10 +616,7 @@ impl DynamicIslandWindow {
                     if matches!(canonical, "clock" | "dayprogress") {
                         let spec = rt.chip_spec(id, &self.settings, self.is_dark);
                         self.dcomp
-                            .compact_island_chip_width(
-                                &spec,
-                                self.settings.clock_date_layout == ClockDateLayout::Below,
-                            )
+                            .compact_island_chip_width(&spec)
                             .unwrap_or_else(|| {
                                 rt.widget_width_dips_with_settings(id, &self.settings)
                             })
@@ -1690,9 +1687,11 @@ impl DynamicIslandWindow {
                 let weekday_text = widgets::telemetry::weekday_name(
                     widgets::telemetry::weekday_of(info.year, info.month, info.day),
                 );
-                let month_full = loc::t(widgets::telemetry::month_key(info.month));
-                let date_text = format!("{} {} {}", info.day, month_full, info.year);
-                let month_year_label = format!("{} {}", month_full, info.year);
+                let culture = loc::language();
+                let date_text =
+                    widgets::telemetry::format_long_date(culture, info.year, info.month, info.day);
+                let month_year_label =
+                    widgets::telemetry::format_month_year(culture, info.year, info.month);
                 let (day_ratio, _, _, left_hrs) = widgets::telemetry::day_progress_metrics();
                 let day_progress_text = format!(
                     "{} · {}",
