@@ -17,7 +17,7 @@ pub const MAX_WIDTH_DIPS: f32 = island_geo::MAX_WIDTH_DIPS;
 pub const CHIP_H_DIPS: f32 = 38.0;
 /// Chip height when the bottom of the header carries the page dots.
 pub const PAGED_CHIP_H_DIPS: f32 = 34.0;
-/// Narrowest compact island: a single small chip plus symmetric padding.
+/// Minimum width used for monitor width limits and the edge-reveal target.
 pub const MIN_COMPACT_WIDTH_DIPS: f32 = 150.0;
 /// Full-size details width and upper bound for the compact header.
 pub const FIXED_WIDTH_DIPS: f32 = 440.0;

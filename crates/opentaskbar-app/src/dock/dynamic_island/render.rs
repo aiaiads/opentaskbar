@@ -560,14 +560,13 @@ impl DynamicIslandWindow {
         }
     }
 
-    /// Pin toggle is drawn and clickable while hovered, expanded or pinned (Full only).
+    /// Pin toggle is drawn and clickable in expanded details only.
     pub(crate) fn pin_visible(&self) -> bool {
-        self.controls_visible()
+        self.island.expanded && self.controls_visible()
     }
 
-    /// Navigation chevrons, page dots, expand and pin controls are hidden at
-    /// rest so the widget chips own the whole capsule. The expanded detail
-    /// card and a pinned island keep their controls reachable without hover.
+    /// Page indicators are hidden at rest. Expanded and pinned islands keep
+    /// page navigation reachable without hover.
     pub(crate) fn controls_visible(&self) -> bool {
         self.current_presentation() == Presentation::Full
             && (self.pointer_inside || self.island.expanded || self.pinned)
@@ -673,6 +672,7 @@ impl DynamicIslandWindow {
         let groups = match self.layout_mode() {
             DynamicIslandLayout::Paged => paged_groups(widths.len()),
             DynamicIslandLayout::Strip => {
+                // Keep the same pages when expanded detail controls take up header space.
                 let overhead = island_width_for_content(0.0, true, true) - sanitize_width(0.0);
                 let budget = (self.fixed_width_dips() - overhead).max(80.0);
                 pack_strip_pages(&widths, budget, self.strip_gap_dips())
@@ -730,13 +730,7 @@ impl DynamicIslandWindow {
         if self.island.expanded || !self.compact_layout() {
             return limit;
         }
-        compact_capsule_width(
-            widths,
-            &self.groups,
-            self.strip_gap_dips(),
-            has_expandable_content(self.page_ids.first().map(String::as_str)),
-            limit,
-        )
+        compact_capsule_width(widths, &self.groups, self.strip_gap_dips(), limit)
     }
 
     pub(crate) fn header_layout(&self) -> IslandHeaderLayout {
@@ -753,7 +747,8 @@ impl DynamicIslandWindow {
             self.height_dips(),
             self.groups.len(),
             self.current_page,
-            has_expandable_content(self.page_ids.first().map(String::as_str)),
+            self.island.expanded
+                && has_expandable_content(self.page_ids.first().map(String::as_str)),
             self.controls_visible(),
         );
         if self.waveform_timer
@@ -1263,8 +1258,7 @@ impl DynamicIslandWindow {
         }
         let presentation = self.current_presentation();
         self.sync_presentation_nodes(presentation);
-        // Hover / expanded / pinned change the content viewport width; keep the
-        // clip and page offsets in lockstep with the layout used for drawing.
+        // Keep the clip and page offsets in lockstep with the layout used for drawing.
         self.update_viewport_clip();
         if self.slide_anim.is_none() && !self.is_dragging {
             self.slide_offset_px = -(self.current_page as f32) * self.viewport_width_px();

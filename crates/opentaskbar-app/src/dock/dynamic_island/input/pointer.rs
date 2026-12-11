@@ -526,8 +526,8 @@ impl DynamicIslandWindow {
             self.hovered_chip = next_chip;
             self.hovered_widget_sub = next_sub;
             self.hovered_media_bar = next_media_bar;
-            // Strip: while compact, focus follows the hovered chip so the expand button or
-            // hover-expand targets it; once expanded, focus stays locked until clicked.
+            // Strip: while compact, focus follows the hovered chip for hover-expand and
+            // the context menu; once expanded, focus stays locked until clicked.
             if !self.island.expanded
                 && let Some(idx) = next_chip
                 && let Some(slot) = self
@@ -958,7 +958,7 @@ impl DynamicIslandWindow {
             &wid,
             secondary_label,
             &self.all_monitors,
-            true,
+            Some(self.island.expanded),
             can_earlier,
             can_later,
             &self.settings,
@@ -994,6 +994,8 @@ impl DynamicIslandWindow {
             }
             WidgetContextAction::MoveEarlier => self.move_widget_order(&wid, -1),
             WidgetContextAction::MoveLater => self.move_widget_order(&wid, 1),
+            WidgetContextAction::ToggleIslandDetails => self.set_expanded(!self.island.expanded),
+            WidgetContextAction::ToggleIslandPin => self.toggle_pin(),
             WidgetContextAction::Remove => {
                 self.settings.set_widget_enabled(&wid, false);
                 self.save_and_broadcast();
