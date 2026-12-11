@@ -236,6 +236,11 @@ jobs:
       - name: Check workspace for i686 target
         run: cargo check --workspace --all-targets --target i686-pc-windows-msvc
 
+      # The MSIX store build compiles opentaskbar-app with the store feature;
+      # type-check that feature set for i686 too, mirroring the release build.
+      - name: Check store feature for i686 target
+        run: cargo check --locked -p opentaskbar-app --target i686-pc-windows-msvc --features store
+
   static-analysis:
     name: MSRV, TOML and dependency hygiene
     needs: changes
