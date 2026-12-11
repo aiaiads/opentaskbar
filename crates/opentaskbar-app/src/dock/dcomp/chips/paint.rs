@@ -958,11 +958,12 @@ impl DcompEngine {
             let measure_text_w = |text: &str, fmt: &IDWriteTextFormat| {
                 self.measure_chip_text(text, fmt, height_dips)
             };
-            let draw_text =
+            let draw_text_layout =
                 |text: &str,
                  fmt: &IDWriteTextFormat,
                  rect: D2D_RECT_F,
-                 brush: &windows::Win32::Graphics::Direct2D::ID2D1SolidColorBrush| {
+                 brush: &windows::Win32::Graphics::Direct2D::ID2D1SolidColorBrush,
+                 center_ink: bool| {
                     if text.is_empty() {
                         return;
                     }
@@ -988,10 +989,15 @@ impl DcompEngine {
                                 length: wtxt.len() as u32,
                             },
                         );
+                        let y = if center_ink {
+                            rect.top + crate::dock::dcomp::text::text_ink_center_offset(&layout)
+                        } else {
+                            rect.top
+                        };
                         dc.DrawTextLayout(
                             Vector2 {
                                 X: rect.left,
-                                Y: rect.top,
+                                Y: y,
                             },
                             &layout,
                             brush,
@@ -999,6 +1005,12 @@ impl DcompEngine {
                         );
                     }
                 };
+            let draw_text = |text: &str, fmt: &IDWriteTextFormat, rect, brush: &_| {
+                draw_text_layout(text, fmt, rect, brush, false);
+            };
+            let draw_centered_text = |text: &str, fmt: &IDWriteTextFormat, rect, brush: &_| {
+                draw_text_layout(text, fmt, rect, brush, true);
+            };
             let draw_vdiv = |x: f32, h: f32| {
                 let top = cy - h * 0.5;
                 dc.FillRectangle(&rect(x, top, x + 1.0, top + h), &div_brush);
@@ -1464,6 +1476,21 @@ impl DcompEngine {
                     // and the motif blinked in and out from one second to the next.
                     let steady_time = stable_clock_time(time);
                     let clock_glyph = icons::named_glyph("Clock").unwrap_or("\u{E823}");
+                    let draw_clock_glyph = |r: D2D_RECT_F, size: f32, col: Rgb, alpha: f32| -> Result<()> {
+                        use crate::dock::dcomp::text::{fluent_glyph_format, text_ink_center_offset};
+                        let (col, alpha) = system_colors.map_or((col, alpha), |(ink, _)| (ink, 1.0));
+                        let fmt = fluent_glyph_format(self, size)?;
+                        let glyph: Vec<u16> = clock_glyph.encode_utf16().collect();
+                        let layout = self.dwrite_factory.CreateTextLayout(
+                            &glyph, &fmt, r.right - r.left, r.bottom - r.top,
+                        )?;
+                        let brush = dc.CreateSolidColorBrush(&color_rgba(col.0, col.1, col.2, alpha), None)?;
+                        dc.DrawTextLayout(
+                            Vector2 { X: r.left, Y: r.top + text_ink_center_offset(&layout) },
+                            &layout, &brush, D2D1_DRAW_TEXT_OPTIONS_NONE,
+                        );
+                        Ok(())
+                    };
                     let bare_row = if chrome == ChipChrome::Bare
                         && (date.is_empty() || *layout != ClockDateLayout::Below)
                     {
@@ -1483,8 +1510,7 @@ impl DcompEngine {
                     if let Some((date_label, fmt_date, time_fmt, time_w, date_w, row_w)) = bare_row {
                         // Center the measured single row, keeping the date adjacent to the time.
                         let start = ((width_dips - row_w) * 0.5).max(0.0);
-                        draw_glyph(
-                            clock_glyph,
+                        draw_clock_glyph(
                             rect(start + 6.0, cy - 7.5, start + 21.0, cy + 7.5),
                             13.5,
                             pal.text_secondary,
@@ -1498,9 +1524,9 @@ impl DcompEngine {
                         };
                         let right = width_dips - ISLAND_CLOCK_RIGHT_PAD;
                         let time_r = (time_l + time_w + 2.0).min(right);
-                        draw_text(time, time_fmt, rect(time_l, 0.0, time_r, height_dips), &p_brush);
+                        draw_centered_text(time, time_fmt, rect(time_l, 0.0, time_r, height_dips), &p_brush);
                         if !date_label.is_empty() && date_left < right {
-                            draw_text(
+                            draw_centered_text(
                                 &date_label,
                                 &fmt_date,
                                 rect(date_left, 0.0, (date_left + date_w + 2.0).min(right), height_dips),
@@ -1516,14 +1542,13 @@ impl DcompEngine {
                         let time_w = measure_text_w(&steady_time, &fmt_15_b_l);
                         let width_dips = reserve_motif(26.0 + time_w)?;
                         let start_x = ((width_dips - (18.0 + time_w)) * 0.5).max(8.0);
-                        draw_glyph(
-                            clock_glyph,
+                        draw_clock_glyph(
                             rect(start_x, cy - 8.0, start_x + 15.0, cy + 8.0),
                             14.0,
                             clock_icon_col,
                             0.90,
                         )?;
-                        draw_text(
+                        draw_centered_text(
                             time,
                             &fmt_15_b_l,
                             rect(start_x + 18.0, 0.0, width_dips - 6.0, height_dips),
@@ -1538,8 +1563,7 @@ impl DcompEngine {
                             .max(measure_text_w(&sub_line, &fmt_10_l));
                         let width_dips = reserve_motif(29.0 + text_width)?;
                         let (l, r, t_fmt, s_fmt) = if show_icon {
-                            draw_glyph(
-                                clock_glyph,
+                            draw_clock_glyph(
                                 rect(9.0, cy - 8.0, 24.0, cy + 8.0),
                                 14.0,
                                 clock_icon_col,
@@ -1558,8 +1582,7 @@ impl DcompEngine {
                         );
                     } else {
                         // Both horizontal orders share the measured columns and divider.
-                        draw_glyph(
-                            clock_glyph,
+                        draw_clock_glyph(
                             rect(9.0, cy - 8.0, 24.0, cy + 8.0),
                             14.0,
                             clock_icon_col,
@@ -1576,7 +1599,7 @@ impl DcompEngine {
                         } else {
                             (28.0, first_right, second_left, right)
                         };
-                        draw_text(time, &fmt_14_b_l, rect(time_l, 0.0, time_r, height_dips), &p_brush);
+                        draw_centered_text(time, &fmt_14_b_l, rect(time_l, 0.0, time_r, height_dips), &p_brush);
                         draw_vdiv(div_x, 18.0);
                         let mid = height_dips * 0.51;
                         if show_wd {
@@ -1598,7 +1621,7 @@ impl DcompEngine {
                                 &s_brush,
                             );
                         } else {
-                            draw_text(
+                            draw_centered_text(
                                 date,
                                 &fmt_12_b_l,
                                 rect(date_l, 0.0, date_r, height_dips),
