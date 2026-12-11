@@ -127,8 +127,8 @@ pub struct LiveTrayIcon {
     pub guid: Option<String>,
     /// Application callback message (`NOTIFYICONDATA.uCallbackMessage`).
     pub callback_message: u32,
-    /// Current protocol version (`0`, `3`, or `NOTIFYICON_VERSION_4 = 4`).
-    pub version: u32,
+    /// Current protocol version, or unknown if the registration predates the observer.
+    pub version: Option<u32>,
     /// Current live tooltip text (may be transient status text).
     pub tooltip: String,
     /// The last image submitted by the application, including transparent frames.
@@ -365,11 +365,11 @@ impl LiveTrayStore {
             NIM_SETVERSION => {
                 if let Some(version) = event.version {
                     if let Some(icon) = self.icons.get_mut(&key) {
-                        icon.version = version;
+                        icon.version = Some(version);
                     } else if event.hwnd != 0 {
                         for icon in self.icons.values_mut() {
                             if icon.hwnd == event.hwnd && icon.uid == event.uid {
-                                icon.version = version;
+                                icon.version = Some(version);
                                 break;
                             }
                         }
@@ -398,7 +398,7 @@ impl LiveTrayStore {
                     uid: event.uid,
                     guid: event.guid.clone(),
                     callback_message: 0,
-                    version: 0,
+                    version: None,
                     tooltip: String::new(),
                     image: None,
                     hidden: false,
@@ -408,7 +408,7 @@ impl LiveTrayStore {
                 // NIM_SETVERSION applies to the current registration. An add
                 // starts with the legacy default until its new version arrives.
                 if event.message == NIM_ADD {
-                    entry.version = 0;
+                    entry.version = Some(0);
                     entry.callback_message = 0;
                     entry.image = None;
                     entry.tooltip.clear();
@@ -607,10 +607,10 @@ fn is_live_icon_valid(icon: &LiveTrayIcon) -> bool {
 /// Delivers a native Windows notification-icon right-click to `icon`'s owner
 /// `HWND` using its exact `uID`, `uCallbackMessage`, and protocol `version`.
 pub fn post_tray_context_menu(icon: &LiveTrayIcon, click_point: POINT) -> TrayContextMenuResult {
-    post_tray_messages(
-        icon,
-        context_menu_messages(icon.uid, icon.version, click_point),
-    )
+    let Some(version) = icon.version else {
+        return TrayContextMenuResult::Unavailable;
+    };
+    post_tray_messages(icon, context_menu_messages(icon.uid, version, click_point))
 }
 
 /// Delivers a primary activation to a verified notification icon owner.
@@ -619,33 +619,42 @@ pub fn post_tray_primary_activation(
     point: POINT,
     double_click: bool,
 ) -> TrayContextMenuResult {
+    let Some(version) = icon.version else {
+        return TrayContextMenuResult::Unavailable;
+    };
     post_tray_messages(
         icon,
-        primary_activation_messages(icon.uid, icon.version, point, double_click),
+        primary_activation_messages(icon.uid, version, point, double_click),
     )
 }
 
 /// Keyboard selection uses NIN_KEYSELECT with the registered protocol.
 pub fn post_tray_keyboard_activation(icon: &LiveTrayIcon, point: POINT) -> TrayContextMenuResult {
-    let messages = if icon.version >= NOTIFYICON_VERSION_4 {
+    let Some(version) = icon.version else {
+        return TrayContextMenuResult::Unavailable;
+    };
+    let messages = if version >= NOTIFYICON_VERSION_4 {
         vec![(
             pack_point_wparam(point),
             pack_v4_lparam(WM_USER + 1, icon.uid),
         )]
-    } else if icon.version >= 3 {
+    } else if version >= 3 {
         vec![(icon.uid as usize, (WM_USER + 1) as isize)]
     } else {
-        primary_activation_messages(icon.uid, icon.version, point, false)
+        primary_activation_messages(icon.uid, version, point, false)
     };
     post_tray_messages(icon, messages)
 }
 
 /// Deliver a middle-click without invoking any window-management action.
 pub fn post_tray_middle_click(icon: &LiveTrayIcon, point: POINT) -> TrayContextMenuResult {
+    let Some(version) = icon.version else {
+        return TrayContextMenuResult::Unavailable;
+    };
     let messages = [WM_MBUTTONDOWN, WM_MBUTTONUP]
         .into_iter()
         .map(|event| {
-            if icon.version >= NOTIFYICON_VERSION_4 {
+            if version >= NOTIFYICON_VERSION_4 {
                 (pack_point_wparam(point), pack_v4_lparam(event, icon.uid))
             } else {
                 (icon.uid as usize, event as isize)

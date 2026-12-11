@@ -368,6 +368,7 @@ unsafe extern "system" fn spy_wnd_proc(
     let taskbar_created = TASKBAR_CREATED_MSG.load(Ordering::Relaxed) as u32;
 
     if msg == WM_COPYDATA {
+        let mut observed_event = None;
         if lparam != 0 {
             // SAFETY: `lparam` is a valid `COPYDATASTRUCT` pointer for the
             // duration of `WM_COPYDATA`.
@@ -403,11 +404,7 @@ unsafe extern "system" fn spy_wnd_proc(
                                 crate::icon_cache::tray_hicon_to_bgra(handle as _)
                             }
                         });
-                        store()
-                            .lock()
-                            .unwrap_or_else(PoisonError::into_inner)
-                            .apply(event, pid, exe_path);
-                        notify_updates();
+                        observed_event = Some((event, pid, exe_path));
                     }
                 }
             }
@@ -433,6 +430,17 @@ unsafe extern "system" fn spy_wnd_proc(
                 )
             };
             if ok != 0 {
+                // A duplicate or otherwise rejected NIM_ADD must not reset
+                // the observed protocol for an existing Explorer registration.
+                if result != 0
+                    && let Some((event, pid, exe_path)) = observed_event
+                {
+                    store()
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .apply(event, pid, exe_path);
+                    notify_updates();
+                }
                 return result as LRESULT;
             }
         }

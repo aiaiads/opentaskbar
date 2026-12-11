@@ -239,8 +239,8 @@ pub struct BackgroundApp {
     pub tray_guid: Option<String>,
     /// Registered tray callback message (`NOTIFYICONDATA.uCallbackMessage`).
     pub callback_message: u32,
-    /// Notification icon protocol version (`0`, `3`, or `NOTIFYICON_VERSION_4`).
-    pub tray_version: u32,
+    /// Notification icon protocol version, if observed.
+    pub tray_version: Option<u32>,
 }
 
 #[derive(Clone)]
@@ -1312,7 +1312,7 @@ pub(crate) fn merge_background_apps(
             tray_uid: icon.uid,
             tray_guid: icon.guid,
             callback_message: 0,
-            tray_version: 0,
+            tray_version: None,
         };
         apps.push(row);
     }
@@ -1534,63 +1534,6 @@ const WECHAT_TRAY_WINDOW_TITLE: &str = "WxTrayIconMessageWindow";
 /// Qt's `MYWM_NOTIFYICON` tray callback message.
 const QT_TRAY_CALLBACK_MESSAGE: u32 = WM_APP + 101;
 
-/// Restores a tray-only Qt app (OBS Studio, qBittorrent, ...) the way a click
-/// on its real tray icon would. Qt does not notice a hidden main window being
-/// shown with `ShowWindow` and leaves it unpainted (a blank white frame), so
-/// the app has to un-hide itself through its own tray handler.
-fn activate_qt_tray_icon(app: &BackgroundApp, pid: u32, point: POINT, double_click: bool) -> bool {
-    if app.tray_uid != Some(0) || app.tray_hwnd == 0 || app.pid != pid {
-        return false;
-    }
-    for title_text in [QT_TRAY_WINDOW_TITLE, WECHAT_TRAY_WINDOW_TITLE] {
-        if try_activate_tray_receiver(app, title_text, point, double_click) {
-            return true;
-        }
-    }
-    false
-}
-
-fn try_activate_tray_receiver(
-    app: &BackgroundApp,
-    title_text: &str,
-    point: POINT,
-    double_click: bool,
-) -> bool {
-    let title: Vec<u16> = title_text.encode_utf16().chain(Some(0)).collect();
-    for parent in [std::ptr::null_mut(), HWND_MESSAGE] {
-        let mut after: HWND = std::ptr::null_mut();
-        loop {
-            // SAFETY: title is terminated; search top-level or message-only windows.
-            after = unsafe { FindWindowExW(parent, after, std::ptr::null(), title.as_ptr()) };
-            if after.is_null() {
-                break;
-            }
-            if after as usize != app.tray_hwnd
-                || !verified_window(app.tray_hwnd, app.pid, &app.exe_path)
-            {
-                continue;
-            }
-            if !tray_host::notification_icon_exists(
-                app.tray_hwnd,
-                app.tray_uid,
-                app.tray_guid.as_deref(),
-            ) {
-                return false;
-            }
-            // Qt uses icon ID zero and handles the low word of the v4 callback.
-            // Preserve the gesture instead of substituting a single selection.
-            let messages = live_tray::primary_activation_messages(0, 4, point, double_click);
-            // SAFETY: post only the framework's registered callback to the
-            // Shell-confirmed receiver with the expected PID, path, and title.
-            unsafe { AllowSetForegroundWindow(app.pid) };
-            return messages.into_iter().all(|(wparam, lparam)| unsafe {
-                PostMessageW(after, QT_TRAY_CALLBACK_MESSAGE, wparam, lparam) != 0
-            });
-        }
-    }
-    false
-}
-
 static TRAY_ACTIVATION_GENERATION: AtomicUsize = AtomicUsize::new(0);
 
 struct WindowActivation {
@@ -1777,19 +1720,6 @@ fn activate_or_relaunch(
     });
 }
 
-/// WeChat's customized Qt tray receiver restores the session on a native
-/// double-click, even when registered with the legacy notification protocol.
-fn uses_tray_double_click(icon: &LiveTrayIcon) -> bool {
-    if !file_lower(&icon.exe_path).eq_ignore_ascii_case("Weixin.exe") {
-        return false;
-    }
-    let mut class = [0u16; 256];
-    // SAFETY: Windows validates the tray owner HWND and writes into the buffer.
-    let len = unsafe { GetClassNameW(icon.hwnd as HWND, class.as_mut_ptr(), class.len() as i32) };
-    let class = String::from_utf16_lossy(&class[..len.max(0) as usize]);
-    class.starts_with("Qt") && class.ends_with("WxTrayIconMessageWindowClass")
-}
-
 fn activate_background_app(
     owner: usize,
     mut app: BackgroundApp,
@@ -1892,80 +1822,50 @@ fn activate_background_app(
                 && icon.exe_path.eq_ignore_ascii_case(&app.exe_path)
                 && pids.contains(&icon.pid)
         });
-    // Explicit row gestures mirror the native tray, including for WeChat.
-    // An Open command without a mouse gesture uses the receiver's default.
-    let use_double_click = double_click.unwrap_or_else(|| icon.is_some_and(uses_tray_double_click));
+    let use_double_click = double_click.unwrap_or(false);
     let multiple_icons = icons
         .iter()
         .filter(|icon| !icon.hidden && icon.exe_path.eq_ignore_ascii_case(&app.exe_path))
         .take(2)
         .count()
         > 1;
-    // A known registration can receive the gesture immediately, without a
-    // potentially slow cross-process UIA search. Version zero is also the
-    // observer's default when it missed NIM_SETVERSION, so prefer Explorer for
-    // an unambiguous single activation when the version is unknown.
-    let registered_first =
-        use_double_click || multiple_icons || icon.is_some_and(|icon| icon.version != 0);
-    let post_registered = || {
-        icon.is_some_and(|icon| {
-            activation_is_current(generation)
-                && live_tray::post_tray_primary_activation(icon, point, use_double_click)
-                    == TrayContextMenuResult::Posted
-        })
-    };
-    if registered_first && post_registered() {
+    if icon.is_some_and(|icon| {
+        activation_is_current(generation)
+            && live_tray::post_tray_primary_activation(icon, point, use_double_click)
+                == TrayContextMenuResult::Posted
+    }) {
         return;
     }
-    if !multiple_icons
-        && activation_is_current(generation)
-        && activate_qt_tray_icon(&app, app.pid, point, use_double_click)
-    {
-        return;
-    }
-    if !use_double_click
-        && !multiple_icons
-        && activation_is_current(generation)
-        && explorer_tray::forward_explorer_tray_primary_activation(&target, move || {
-            activation_is_current(generation)
-        })
-        .is_forwarded()
-    {
-        return;
-    }
-    if !registered_first && post_registered() {
-        return;
-    }
-    if use_double_click {
-        if !multiple_icons && activation_is_current(generation) {
-            let forward = || {
-                let session = source_flyout.clone();
-                explorer_tray::forward_explorer_tray_double_click(&target, point, move || {
-                    activation_is_current(generation)
-                        && session.as_ref().is_none_or(|handle| !handle.is_closed())
-                })
-                .is_forwarded()
+    if !multiple_icons && activation_is_current(generation) {
+        let forward = || {
+            let session = source_flyout.clone();
+            let is_current = move || {
+                activation_is_current(generation)
+                    && session.as_ref().is_none_or(|handle| !handle.is_closed())
             };
-            let forwarded = if let Some(session) = &source_flyout {
-                session.with_native_tray_layer(forward)
+            if use_double_click {
+                explorer_tray::forward_explorer_tray_double_click(&target, point, is_current)
+                    .is_forwarded()
             } else {
-                forward()
-            };
-            if forwarded {
-                return;
+                explorer_tray::forward_explorer_tray_primary_activation(&target, point, is_current)
+                    .is_forwarded()
             }
+        };
+        let forwarded = if let Some(session) = &source_flyout {
+            session.with_native_tray_layer(forward)
+        } else {
+            forward()
+        };
+        if forwarded {
+            return;
         }
+    }
+    if double_click.is_some() {
         if activation_is_current(generation)
             && source_flyout
                 .as_ref()
                 .is_none_or(|handle| !handle.is_closed())
         {
-            show_action_error(0, &loc::t("ErrorOpenBackgroundApp"));
-        }
-        return;
-    }
-    if double_click.is_some() {
-        if activation_is_current(generation) {
             show_action_error(0, &loc::t("ErrorOpenBackgroundApp"));
         }
         return;
@@ -3087,8 +2987,7 @@ pub(super) fn open_background_apps_flyout(
                 updated
             })
         });
-        let effective_live = hydrated_live.as_ref().or(live_app);
-        if let Some(app) = effective_live {
+        if let Some(app) = hydrated_live.as_ref() {
             match post_live_tray_context_menu(app, click_point) {
                 TrayContextMenuResult::Posted => {
                     flyout::hold_external_context_menu();
@@ -3096,7 +2995,8 @@ pub(super) fn open_background_apps_flyout(
                 }
                 TrayContextMenuResult::AccessDenied | TrayContextMenuResult::Unavailable => {}
             }
-
+        }
+        if let Some(app) = hydrated_live.as_ref().or(live_app) {
             // 2) The app's button in Explorer's own tray via UI Automation (the
             // Store route; a community fallback when `live_tray` missed the icon).
             if forward_explorer_tray_menu(app) {
@@ -3456,7 +3356,7 @@ mod tray_fix_tests {
                 uid: 1,
                 guid: Some("other-guid".into()),
                 callback_message: 0x8001,
-                version: 4,
+                version: Some(4),
                 tooltip: "Other".into(),
                 image: None,
                 hidden: false,
@@ -3468,7 +3368,7 @@ mod tray_fix_tests {
                 uid: 2,
                 guid: Some("target-guid".into()),
                 callback_message: 0x8002,
-                version: 4,
+                version: Some(4),
                 tooltip: "Target".into(),
                 image: None,
                 hidden: false,
@@ -3495,7 +3395,7 @@ mod tray_fix_tests {
             uid,
             guid: None,
             callback_message: 0x8001,
-            version: 4,
+            version: Some(4),
             tooltip: String::new(),
             image: None,
             hidden: false,

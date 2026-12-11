@@ -973,18 +973,24 @@ fn find_and_forward(
 /// button in Explorer's real notification area, so the app opens its own tray
 /// menu exactly as for a click on the Windows taskbar.
 ///
-/// Blocks for at most [`FORWARD_TIMEOUT`]. Anything but a forwarded outcome
-/// means the caller should continue with its own fallbacks.
+/// Uses bounded UI Automation requests and may reveal the native overflow
+/// once if the target is unavailable in the initial search.
 pub fn forward_explorer_tray_context_menu(target: &ExplorerTrayTarget<'_>) -> ExplorerTrayForward {
-    forward_explorer_tray(target, TrayAction::ContextMenu, || true)
+    let mut source = POINT::default();
+    // SAFETY: source is a valid cursor position out parameter.
+    if unsafe { GetCursorPos(&mut source) } == 0 {
+        return ExplorerTrayForward::Unavailable;
+    }
+    forward_with_overflow_retry(target, TrayAction::ContextMenu, source, || true)
 }
 
 /// Invokes the uniquely matched native Explorer notification icon.
 pub fn forward_explorer_tray_primary_activation(
     target: &ExplorerTrayTarget<'_>,
-    is_current: impl Fn() -> bool + Send + 'static,
+    source: POINT,
+    is_current: impl Fn() -> bool + Send + Sync + 'static,
 ) -> ExplorerTrayForward {
-    forward_explorer_tray(target, TrayAction::Primary, is_current)
+    forward_with_overflow_retry(target, TrayAction::Primary, source, is_current)
 }
 
 /// Forward an explicit double-click to Explorer's actual tray button. If the
@@ -994,9 +1000,18 @@ pub fn forward_explorer_tray_double_click(
     source: POINT,
     is_current: impl Fn() -> bool + Send + Sync + 'static,
 ) -> ExplorerTrayForward {
+    forward_with_overflow_retry(target, TrayAction::DoubleClick(source), source, is_current)
+}
+
+fn forward_with_overflow_retry(
+    target: &ExplorerTrayTarget<'_>,
+    action: TrayAction,
+    source: POINT,
+    is_current: impl Fn() -> bool + Send + Sync + 'static,
+) -> ExplorerTrayForward {
     let current = Arc::new(is_current);
     let check = Arc::clone(&current);
-    let outcome = forward_explorer_tray(target, TrayAction::DoubleClick(source), move || check());
+    let outcome = forward_explorer_tray(target, action, move || check());
     if outcome != ExplorerTrayForward::NotFound || !current() || !pointer_still_at(source) {
         return outcome;
     }
@@ -1021,7 +1036,7 @@ pub fn forward_explorer_tray_double_click(
             std::thread::sleep(Duration::from_millis(25));
         }
     }
-    forward_explorer_tray(target, TrayAction::DoubleClick(source), move || current())
+    forward_explorer_tray(target, action, move || current())
 }
 
 fn forward_explorer_tray(
