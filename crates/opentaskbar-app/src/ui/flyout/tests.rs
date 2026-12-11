@@ -289,8 +289,9 @@ fn multiline_blocks_reserve_wrapped_content_and_editor_targets() {
 
 #[test]
 fn flyout_class_has_no_rectangular_drop_shadow() {
-    use windows_sys::Win32::UI::WindowsAndMessaging::CS_DROPSHADOW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{CS_DBLCLKS, CS_DROPSHADOW};
     assert_eq!(FLYOUT_CLASS_STYLE & CS_DROPSHADOW, 0);
+    assert_eq!(FLYOUT_CLASS_STYLE & CS_DBLCLKS, CS_DBLCLKS);
     assert_eq!(FLYOUT_CLASS_NAME, "OpenTaskBarFlyout");
     let code = concat!(
         include_str!("input.rs"),
