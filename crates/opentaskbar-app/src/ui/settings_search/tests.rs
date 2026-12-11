@@ -379,6 +379,16 @@ fn rendered_row_ids() -> std::collections::HashSet<String> {
             }
         }
     }
+    // Social follower handle rows bind their per-widget ids through a
+    // `match wid` row_id variable instead of a literal Some(...) argument.
+    for (offset, _) in src.match_indices("=> \"SocialHandleLabel") {
+        let after = &src[offset + 4..];
+        if let Some(id) = after.split('"').next()
+            && !id.is_empty()
+        {
+            ids.insert(id.to_owned());
+        }
+    }
     // Border rows bind through the `border_target` match on the loop index.
     for (offset, _) in src.match_indices("\"SurfaceBorder") {
         let after = &src[offset + 1..];

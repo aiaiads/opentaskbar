@@ -517,6 +517,19 @@ pub enum WidgetChipSpec {
         /// Matched YouTube playback shown by the island pill (progress + elapsed).
         playback: Option<crate::widgets::VideoPlaybackPill>,
     },
+    /// Minimal social follower counter pill (Pack 8: Twitch, Kick, YouTube, Instagram, X).
+    /// Supports both single-metric (`@handle · 48.2K`) and dual-metric (`@handle · 312 Following | 18.9K Followers`).
+    SocialFollowers {
+        widget_id: &'static str,
+        platform: crate::widgets::telemetry::SocialFollowerPlatform,
+        brand_color: Rgb,
+        handle: String,
+        primary_count: String,
+        primary_label: String,
+        secondary_count: Option<String>,
+        secondary_label: Option<String>,
+        configured: bool,
+    },
     /// Kick: brand mark (neon/forest green while live, muted offline) + live viewers / followers / live count.
     Kick {
         live_count: u16,
@@ -1134,6 +1147,23 @@ impl WidgetChipSpec {
                 line("SocialSubscribers", value_text.clone()),
                 line("WidgetDetailInfo", label.clone()),
             ],
+            Self::SocialFollowers {
+                handle,
+                primary_count,
+                primary_label,
+                secondary_count,
+                secondary_label,
+                ..
+            } => {
+                let mut out = vec![(primary_label.clone(), primary_count.clone())];
+                if let (Some(lbl), Some(val)) = (secondary_label, secondary_count) {
+                    out.push((lbl.clone(), val.clone()));
+                }
+                if !handle.is_empty() {
+                    out.push(line("WidgetDetailInfo", handle.clone()));
+                }
+                out
+            }
             Self::Kick {
                 live_count,
                 configured,

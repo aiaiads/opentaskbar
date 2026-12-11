@@ -2003,3 +2003,32 @@ fn finance_widgets_expose_category_glyph_and_drawer_targets() {
         assert!(crate::ui::settings::widget_has_card_drawer(widget.id()));
     }
 }
+
+#[test]
+fn ime_composition_updates_replace_the_marked_range_in_place() {
+    use crate::ui::settings::SettingsView;
+    // No composition yet: the update replaces the current selection.
+    assert_eq!(SettingsView::ime_replacement_range(None, None, 3..3), 3..3);
+    // GPUI passes None for every composition update; the tracked marked
+    // range (previous composition text) is what gets replaced, so updates
+    // like t -> ti -> tianqi never accumulate.
+    assert_eq!(
+        SettingsView::ime_replacement_range(None, Some(0..2), 2..2),
+        0..2
+    );
+    // An explicit range from the platform wins over the tracked one.
+    assert_eq!(
+        SettingsView::ime_replacement_range(Some(1..4), Some(0..2), 2..2),
+        1..4
+    );
+    // After inserting "tianqi" (6 units) at 0, the marked range covers it;
+    // committing "天气" (2 UTF-16 units) replaces exactly that range.
+    let marked = SettingsView::ime_marked_after(0, &(0..0), 6, 6).expect("marked range");
+    assert_eq!(marked, 0..6);
+    assert_eq!(
+        SettingsView::ime_replacement_range(None, Some(marked.clone()), 6..6),
+        marked
+    );
+    // A rejected edit (stepper validation) leaves no marked range behind.
+    assert_eq!(SettingsView::ime_marked_after(3, &(0..0), 2, 3), None);
+}

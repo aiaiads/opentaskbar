@@ -412,6 +412,10 @@ pub const WIDGET_GLYPHS: &[(&str, &str)] = &[
     ("dev_datafast", "\u{E9F9}"),
     ("dev_dub", "\u{E71B}"),
     ("social_youtube", "\u{E714}"),
+    ("social_twitch", "\u{E8F2}"),
+    ("social_kick", "\u{E898}"),
+    ("social_instagram", "\u{E722}"),
+    ("social_x", "\u{E8BD}"),
     ("stickynotes", "\u{E70F}"),
     ("markets", "\u{EB05}"),
     ("uptime", "\u{E95E}"),
@@ -929,6 +933,11 @@ pub struct SettingsView {
     pub search_text: String,
     pub search_selection: Range<usize>,
     pub search_focus: FocusHandle,
+    /// Active IME composition ("marked") range in UTF-16 offsets, tagged with
+    /// the field it belongs to. GPUI's Windows platform passes `None` as the
+    /// replacement range for every composition update, so the handler must
+    /// replace this tracked range in place instead of appending each update.
+    pub(crate) ime_marked: Option<(ActiveTextField, Range<usize>)>,
     pub(crate) stepper_edit: Option<StepperEdit>,
     pub(crate) stepper_edit_focus: FocusHandle,
     /// Custom theme name input inside Theme Studio (routed through `EntityInputHandler`).
