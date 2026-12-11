@@ -5,7 +5,7 @@ fn all_fifteen_catalogs_are_embedded() {
     assert_eq!(LANGUAGES.len(), 15);
     for (tag, _) in LANGUAGES {
         assert!(is_supported(tag), "{tag} missing");
-        assert!(!tr(tag, "Settings").is_empty(), "{tag} has no Settings key");
+        assert_ne!(tr(tag, "Settings").len(), 0, "{tag} has no Settings key");
     }
 }
 
@@ -93,7 +93,7 @@ fn set_language_normalizes_and_rejects_unknown_tags() {
 #[test]
 fn all_catalogs_share_one_identical_key_set() {
     let reference = keys(DEFAULT_LANGUAGE);
-    assert!(!reference.is_empty(), "the en-US catalog must not be empty");
+    assert_ne!(reference.len(), 0, "the en-US catalog must not be empty");
     for (tag, _) in LANGUAGES {
         assert_eq!(key_count(tag), reference.len(), "{tag} key count differs");
         assert_eq!(keys(tag), reference, "{tag} key set differs");

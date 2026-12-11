@@ -1185,11 +1185,11 @@ fn all_builtin_catalog_widgets_island_and_popovers_are_clean_and_finite() {
                 let content_budget = (max_strip_w - side_overhead).max(160.0);
                 let gap = 8.0_f32;
                 let pages = pack_strip_pages(slice, content_budget, gap);
-                assert!(!pages.is_empty(), "pack_strip_pages returned empty");
+                assert_ne!(pages.len(), 0, "pack_strip_pages returned empty");
 
                 let mut covered = Vec::with_capacity(count);
                 for (page_idx, page) in pages.iter().enumerate() {
-                    assert!(!page.is_empty(), "empty strip page at index {page_idx}");
+                    assert_ne!(page.len(), 0, "empty strip page at index {page_idx}");
                     let content_w = group_content_width(slice, page, gap);
                     assert!(content_w.is_finite() && content_w > 0.0);
                     if page.len() > 1 {
@@ -1500,7 +1500,7 @@ fn every_search_entry_maps_to_real_target_row() {
     for lang in ["en-US", "tr-TR"] {
         assert!(loc::set_language(lang), "must switch to {lang}");
         let entries = SettingsSearchCatalog::load().items();
-        assert!(!entries.is_empty(), "search catalog must not be empty");
+        assert_ne!(entries.len(), 0, "search catalog must not be empty");
 
         let mut seen_row_ids = HashSet::new();
         for entry in &entries {
@@ -1708,7 +1708,7 @@ fn disabled_features_stay_lazy_and_memory_bounded() {
         "NotificationMirror exceeded 12 entries: {}",
         mirror.recent().len()
     );
-    assert!(!mirror.recent().is_empty());
+    assert_ne!(mirror.recent().len(), 0);
     for entry in mirror.recent() {
         assert!(
             entry.body.chars().count() <= 200,

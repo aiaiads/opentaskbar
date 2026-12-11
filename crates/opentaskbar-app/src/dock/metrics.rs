@@ -333,7 +333,7 @@ fn quick_settings_overflow_respects_compact_width_at_each_dock_scale() {
         // Explicit compact density already uses the minimum, so it cannot save more space.
         let scales =
             widget_shrink_factors(&[("quicksettings", compact_width)], 100.0, 10, fit, 0.0);
-        assert!(scales.is_empty());
+        assert_eq!(scales.len(), 0);
     }
 }
 
@@ -348,7 +348,7 @@ fn clock_overflow_preserves_the_measured_text_width() {
 
         let compact = min_width * fit;
         let scales = widget_shrink_factors(&[("clock", compact)], 100.0, 10, fit, min_width);
-        assert!(scales.is_empty());
+        assert_eq!(scales.len(), 0);
     }
 }
 

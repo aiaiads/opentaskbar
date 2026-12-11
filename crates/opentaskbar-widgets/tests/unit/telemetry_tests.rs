@@ -159,7 +159,7 @@ fn late_fallback_generation_never_reverts_a_fresh_reading() {
     assert_eq!(cache.devices[0].percent, 41);
     // A newer generation still applies (including an honest empty result).
     assert!(apply_bluetooth_snapshot(&mut cache, 3, Vec::new()));
-    assert!(cache.devices.is_empty());
+    assert_eq!(cache.devices.len(), 0);
 }
 
 #[test]

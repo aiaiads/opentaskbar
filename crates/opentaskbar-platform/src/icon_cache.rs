@@ -2983,7 +2983,7 @@ mod bounded_cache_tests {
         cache.insert("a".to_owned(), icon(16));
         cache.insert("b".to_owned(), icon(16));
         cache.release();
-        assert!(cache.entries.is_empty());
+        assert_eq!(cache.entries.len(), 0);
         assert_eq!(cache.retained_bytes(), 0);
     }
 

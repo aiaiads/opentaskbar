@@ -350,7 +350,7 @@ fn production_settings_backup_round_trip_in_a_temp_directory() {
     settings
         .extra
         .insert("ExtraFutureKey".into(), serde_json::json!(true));
-    assert!(settings.validate().is_empty(), "fixture must be valid");
+    assert_eq!(settings.validate().len(), 0, "fixture must be valid");
 
     let settings_json = serde_json::to_vec_pretty(&settings).unwrap();
     let pins_json = serde_json::to_vec_pretty(&serde_json::json!({
