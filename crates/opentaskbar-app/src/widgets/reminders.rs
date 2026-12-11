@@ -483,7 +483,7 @@ fn wait_until(now: LocalMoment, second: u32, due: LocalMoment) -> Duration {
 }
 
 fn day_text((_, month, day): LocalDate) -> String {
-    format!("{day} {}", telemetry::month_name(month))
+    telemetry::format_month_day(loc::language(), month, day, false)
 }
 
 fn moment_text(at: LocalMoment, use_24_hour: bool) -> String {

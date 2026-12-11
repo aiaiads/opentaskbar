@@ -55,6 +55,7 @@
     "SettingsSearchEmpty": "Відповідних налаштувань не знайдено.",
     "LanguageDescription": "Виберіть мову OpenTaskbar.",
     "ClockDateFormat": "Формат дати",
+    "ClockDayAndShortDateFormat": "{0} {1}",
     "SettingsPageDockDescription": "Налаштуйте розташування доку та його поведінку на моніторах.",
     "SettingsPageWidgetsDescription": "Виберіть, які віджети відображаються в доці, та налаштуйте їх.",
     "SettingsPageThemesDescription": "Налаштуйте кольори, матеріали та ефекти доку.",
@@ -990,6 +991,10 @@
   },
   "widgets": {
     "CalendarAddNote": "Додати нотатку",
+    "CalendarMonthDayFormat": "{0} {1}",
+    "CalendarMonthYearFormat": "{0} {1}",
+    "CalendarLongDateFormat": "{0} {1} {2}",
+    "CalendarFullDateFormat": "{0}, {1}",
     "CalendarDayNote": "Нотатка дня",
     "CalendarNotePlaceholder": "Напишіть нотатку на цей день...",
     "AiUsageCompact": "Компактне використання ШІ",

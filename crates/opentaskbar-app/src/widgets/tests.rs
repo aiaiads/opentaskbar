@@ -941,6 +941,7 @@ fn clock_weekday_redundancy_and_percent_helpers() {
     assert!(clock_weekday_is_redundant("Cum, 27 Kas", "cum"));
     assert!(clock_weekday_is_redundant("27.11.2026", ""));
     assert!(!clock_weekday_is_redundant("27.11.2026", "Cum"));
+    assert!(!clock_weekday_is_redundant("12月13日", "日"));
     let pct = format_percent(42);
     assert!(pct.contains("42"));
     assert!(pct.contains('%'));

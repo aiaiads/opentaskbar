@@ -23,7 +23,30 @@ fn preview_width_for_spec(
     use opentaskbar_core::settings::{WidgetDensityMode, resolve_widget_density};
 
     let base = match spec {
-        WidgetChipSpec::Clock { .. } => widgets::clock_width_dips(settings),
+        WidgetChipSpec::Clock {
+            time,
+            date,
+            weekday,
+            ..
+        } => {
+            let measure = |text: &str, size| {
+                crate::ui::menu::estimate_text_width_dips(
+                    text,
+                    crate::design::fonts::scaled_size(size),
+                )
+            };
+            let time_width = measure(time, 14.0);
+            let min_width = if date.is_empty() {
+                40.0 + time_width
+            } else if settings.clock_date_layout
+                == opentaskbar_core::settings::ClockDateLayout::Below
+            {
+                40.0 + time_width.max(measure(date, 9.5))
+            } else {
+                52.0 + time_width + measure(date, 10.0).max(measure(weekday, 9.0))
+            };
+            return (widgets::clock_width_dips(settings) * density).max(min_width);
+        }
         WidgetChipSpec::Weather { .. } => {
             widgets::weather_width_dips(widgets::weather_compact(settings))
         }
@@ -861,7 +884,8 @@ impl SettingsView {
                 weekday,
                 ..
             } => {
-                let show_weekday = !clock_weekday_is_redundant(&date, &weekday);
+                let show_weekday =
+                    !weekday.is_empty() && !clock_weekday_is_redundant(&date, &weekday);
                 let stacked = self.settings.clock_date_layout == settings::ClockDateLayout::Below
                     || chip_width < 126.0;
                 if date.is_empty() {
