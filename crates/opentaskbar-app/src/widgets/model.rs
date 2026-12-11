@@ -82,6 +82,8 @@ pub struct IslandDetailSpec {
     pub actions: Vec<IslandDetailAction>,
     pub has_full_flyout: bool,
     pub stats: Option<IslandStatsDetail>,
+    /// Dedicated card of the productivity widgets (World Clock, notes, clips, Keep Awake).
+    pub productivity: Option<super::island_productivity::ProductivityDetail>,
 }
 
 pub struct AudioDetailCache {

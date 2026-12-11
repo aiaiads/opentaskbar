@@ -172,6 +172,8 @@ impl DynamicIslandWindow {
             focus_slot: 0,
             expanded_focus_id: None,
             detail_scroll_offset: 0.0,
+            copied_clip: None,
+            chip_tooltip: None,
             width_dips: FIXED_WIDTH_DIPS,
             slide_offset_px: 0.0,
             slide_anim: None,
@@ -312,12 +314,13 @@ impl DynamicIslandWindow {
         // reference passes displayOrder, widgetOrder, defaultOrder and timedOrder. The
         // timed widgets are already part of DEFAULT_WIDGET_ORDER; adding the
         // persisted widget order restores user reordering in the island.
-        let ordered = policy::order_widgets(
+        let mut ordered = policy::order_widgets(
             &widget_ids,
             display_order,
             Some(&settings.widget_order),
             DEFAULT_WIDGET_ORDER,
         );
+        widgets::island_productivity::split_worldclock_pages(&mut ordered, settings);
 
         let selected_id = self.current_widget_id().map(str::to_owned);
         if ordered != self.page_ids {
@@ -329,9 +332,12 @@ impl DynamicIslandWindow {
             self.relayout();
             let selected = selected_id
                 .and_then(|sel| {
-                    self.page_ids
-                        .iter()
-                        .position(|id| island_widget_matches(id, &sel))
+                    // Split World Clock cities share a widget, so prefer the exact page.
+                    self.page_ids.iter().position(|id| *id == sel).or_else(|| {
+                        self.page_ids
+                            .iter()
+                            .position(|id| island_widget_matches(id, &sel))
+                    })
                 })
                 .and_then(|idx| group_position(&self.groups, idx));
             let (page, slot) = selected.unwrap_or((0, 0));
@@ -523,7 +529,9 @@ impl DynamicIslandWindow {
                             Some("media") => MEDIA_EXPANDED_HEIGHT_DIPS,
                             Some("clock" | "prayer") => CLOCK_EXPANDED_HEIGHT_DIPS,
                             Some("weather") => WEATHER_EXPANDED_HEIGHT_DIPS,
-                            _ => policy::island_height_dips(true),
+                            Some(id) => widgets::island_productivity::expanded_height(id)
+                                .unwrap_or_else(|| policy::island_height_dips(true)),
+                            None => policy::island_height_dips(true),
                         }
                     }
                 } else {
@@ -611,6 +619,9 @@ impl DynamicIslandWindow {
         self.page_ids
             .iter()
             .map(|id| {
+                if let Some(chip) = rt.productivity_chip(id, &self.settings) {
+                    return sanitize_width(widgets::island_productivity::compact_width(&chip));
+                }
                 let width = if self.compact_widget(id) {
                     let canonical = registry::canonical_widget_id(id);
                     if matches!(canonical, "clock" | "dayprogress") {
@@ -941,7 +952,26 @@ impl DynamicIslandWindow {
             && (self.is_media_page_active()
                 || self.is_clock_page_active()
                 || self.is_weather_page_active()
-                || self.is_prayer_page_active())
+                || self.is_prayer_page_active()
+                || self.is_productivity_page_active())
+    }
+
+    /// True while the active page is a productivity widget with its own island card.
+    pub(crate) fn is_productivity_page_active(&self) -> bool {
+        self.current_presentation() == Presentation::Full
+            && self
+                .current_widget_id()
+                .is_some_and(widgets::island_productivity::is_productivity_page)
+    }
+
+    /// Compact capsule content of an island page.
+    pub(crate) fn island_chip_spec(&self, id: &str) -> WidgetChipSpec {
+        let mut runtime = self.runtime;
+        let rt = runtime.get();
+        rt.productivity_chip(id, &self.settings).map_or_else(
+            || rt.chip_spec(id, &self.settings, self.is_dark),
+            WidgetChipSpec::IslandProductivity,
+        )
     }
 
     fn current_atmosphere_scene(&mut self) -> Option<AtmosphereScene> {
@@ -1514,10 +1544,7 @@ impl DynamicIslandWindow {
                 }
                 if redraw || self.page_keys[idx].is_empty() {
                     let id = &self.page_ids[idx];
-                    let spec = self
-                        .runtime
-                        .get()
-                        .chip_spec(id, &self.settings, self.is_dark);
+                    let spec = self.island_chip_spec(id);
                     // No hover or press background effect on island chips
                     // (maintainer call): hover and press stay tracked in
                     // pointer handling for cursor feedback and click/swipe
@@ -1581,7 +1608,18 @@ impl DynamicIslandWindow {
         if self.island.expanded
             && let Some(id) = self.current_widget_id().map(str::to_owned)
         {
-            let spec = self.runtime.get().island_detail_spec(&id, &self.settings);
+            let mut spec = self.runtime.get().island_detail_spec(&id, &self.settings);
+            if self
+                .copied_clip
+                .is_some_and(|(_, at)| at.elapsed() >= COPIED_FLASH)
+            {
+                self.copied_clip = None;
+            }
+            let copied = self.copied_clip.map(|(entry, _)| entry);
+            spec.productivity = self
+                .runtime
+                .get()
+                .productivity_detail(&id, &self.settings, copied);
             let open_full = spec.has_full_flyout && has_real_widget_flyout(&id);
             let bottom_inset = if self.groups.len() > 1 {
                 DETAILS_BOTTOM_WITH_DOTS_DIPS
@@ -1844,7 +1882,14 @@ impl DynamicIslandWindow {
             } else {
                 None
             };
-            let layout = if let Some(stats) = stats_detail {
+            let layout = if let Some(detail) = &spec.productivity {
+                island_productivity_layout(
+                    self.width_dips,
+                    self.height_dips(),
+                    bottom_inset,
+                    detail,
+                )
+            } else if let Some(stats) = stats_detail {
                 let process_count = match &stats.processes {
                     widgets::IslandStatsProcesses::Ready(rows) => rows.len(),
                     widgets::IslandStatsProcesses::Loading

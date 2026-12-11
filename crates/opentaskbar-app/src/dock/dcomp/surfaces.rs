@@ -1234,6 +1234,20 @@ impl DcompEngine {
                     }
                 };
 
+            if let Some(detail) = r.spec.productivity.as_ref() {
+                self.draw_productivity_detail(
+                    dc,
+                    detail,
+                    &r.spec.title,
+                    layout,
+                    r.hovered_button,
+                    r.pressed_button,
+                    r.is_dark,
+                )?;
+                dc.SetTransform(&prev);
+                return Ok(());
+            }
+
             if let (Some(stats), Some(stats_layout)) = (r.stats, layout.notch_stats.as_ref()) {
                 let fmt_metric_label =
                     self.cached_text_format(design::fonts::scaled_size(12.0), false, 1)?;

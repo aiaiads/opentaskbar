@@ -538,6 +538,7 @@ fn widget_ids_are_canonicalized_to_the_reference_catalog() {
         ("AIUSAGE-OPENCODE", "AiUsageOpenCode"),
         ("showdesktop", "ShowDesktop"),
         ("date", "Date"),
+        ("worldclock@tokyo", "WorldClock"),
     ] {
         assert_eq!(canonical_widget_setting_id(input), expected, "{input}");
     }

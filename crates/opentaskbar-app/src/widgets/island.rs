@@ -667,6 +667,7 @@ impl WidgetRuntime {
             ],
             has_full_flyout: widget_has_flyout(ai.id),
             stats: None,
+            productivity: None,
         }
     }
 
@@ -798,6 +799,7 @@ impl WidgetRuntime {
             actions,
             has_full_flyout: widget_has_flyout(analytics.id),
             stats: None,
+            productivity: None,
         }
     }
 
@@ -855,6 +857,7 @@ impl WidgetRuntime {
             actions,
             has_full_flyout,
             stats: None,
+            productivity: None,
         };
 
         if canonical == "calendar" {

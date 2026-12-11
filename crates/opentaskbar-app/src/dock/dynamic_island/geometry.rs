@@ -9,6 +9,7 @@
     clippy::fn_params_excessive_bools
 )]
 use crate::dock::dynamic_island::*;
+use crate::widgets::island_productivity::{ProductivityChip, ProductivityDetail};
 
 pub const COMPACT_HEIGHT_DIPS: f32 = island_geo::COMPACT_HEIGHT_DIPS;
 pub const EXPANDED_HEIGHT_DIPS: f32 = island_geo::EXPANDED_HEIGHT_DIPS;
@@ -106,6 +107,8 @@ pub const NOTIFICATION_OVERLAY_SIZE: (f32, f32) = (380.0, 66.0);
 pub const EDGE_REVEAL_DIPS: f32 = 6.0;
 /// The owner island polls HUD / notifications / privacy at most this often.
 pub const SERVICES_POLL_INTERVAL: Duration = Duration::from_millis(250);
+/// How long a Clipboard History row reads as copied after a click.
+pub const COPIED_FLASH: Duration = Duration::from_millis(1500);
 /// Auto-hide close delay once the pointer leaves the island (matches dock `AUTOHIDE_DELAY_MS`).
 pub const AUTO_HIDE_CLOSE_MS: u32 = 400;
 /// Collapse delay for an unexpanded hover-reveal in Minimal/Closed idle mode.
@@ -938,6 +941,94 @@ pub fn island_detail_layout_with_bottom_inset(
     }
 }
 
+/// Expanded productivity card: a header (title + meta) above the widget body.
+/// `rows` hold the painted blocks and `buttons` the hit targets in
+/// [`ProductivityDetail::targets`] order; `headline` is the empty-state area.
+pub fn island_productivity_layout(
+    width_dips: f32,
+    total_h: f32,
+    bottom_inset: f32,
+    detail: &ProductivityDetail,
+) -> IslandDetailLayout {
+    let width = if width_dips.is_finite() {
+        width_dips.max(160.0)
+    } else {
+        FIXED_WIDTH_DIPS
+    };
+    let px = island_geo::DETAILS_PADDING_X_DIPS;
+    let top = MEDIA_EXPANDED_HEADER_DIPS - 4.0;
+    let bottom = (total_h - bottom_inset.max(0.0)).max(top + 80.0);
+    let panel = (px, top, (width - px).max(px + 120.0), bottom);
+    let (left, right) = (panel.0 + 6.0, panel.2 - 6.0);
+    let inner_bottom = panel.3 - 4.0;
+    let header = (top + 4.0, top + 28.0);
+    let mid = (left + right) * 0.5;
+    let body_top = header.1 + 12.0;
+    let list_row = |index: usize, height: f32| {
+        let y = body_top + index as f32 * height;
+        (left - 2.0, y, right + 2.0, y + height)
+    };
+    let (rows, buttons) = match detail {
+        ProductivityDetail::WorldClock { cities, .. } => {
+            let count = cities.len().max(1);
+            let gap = 16.0;
+            let column = (right - left - gap * (count - 1) as f32) / count as f32;
+            let columns = (0..cities.len())
+                .map(|index| {
+                    let x = left + index as f32 * (column + gap);
+                    (x, body_top, x + column, inner_bottom)
+                })
+                .collect();
+            (columns, Vec::new())
+        }
+        ProductivityDetail::Notes { notes, .. } => {
+            let compose = (left - 2.0, inner_bottom - 40.0, right + 2.0, inner_bottom);
+            let fits = ((compose.1 - 12.0 - body_top) / 44.0).floor().max(0.0) as usize;
+            let rows: Vec<_> = (0..notes.len().min(fits))
+                .map(|i| list_row(i, 44.0))
+                .collect();
+            let mut buttons = rows.clone();
+            buttons.push(compose);
+            (rows, buttons)
+        }
+        ProductivityDetail::Clipboard { clips, .. } => {
+            let fits = ((inner_bottom - body_top) / 44.0).floor().max(0.0) as usize;
+            let rows: Vec<_> = (0..clips.len().min(fits))
+                .map(|i| list_row(i, 44.0))
+                .collect();
+            (rows.clone(), rows)
+        }
+        ProductivityDetail::Awake { presets, .. } => {
+            let time = (left, body_top, right - 52.0, body_top + 36.0);
+            let ends = (left, time.3 + 4.0, right - 52.0, time.3 + 20.0);
+            let track = (left, ends.3 + 12.0, right, ends.3 + 48.0);
+            let option = (left, track.3 + 12.0, right, track.3 + 52.0);
+            let switch_y = (time.1 + time.3) * 0.5;
+            let mut buttons = vec![(right - 40.0, switch_y - 12.0, right, switch_y + 12.0)];
+            let count = presets.len().max(1) as f32;
+            let pill_w = (track.2 - track.0 - 4.0 - 2.0 * (count - 1.0)) / count;
+            for index in 0..presets.len() {
+                let x = track.0 + 2.0 + index as f32 * (pill_w + 2.0);
+                buttons.push((x, track.1 + 2.0, x + pill_w, track.3 - 2.0));
+            }
+            buttons.push(option);
+            (vec![time, ends, track, option], buttons)
+        }
+    };
+    IslandDetailLayout {
+        panel,
+        title: (left, header.0, mid, header.1),
+        headline: (left, body_top, right, body_top + 44.0),
+        subtitle: (mid, header.0, right, header.1),
+        rows,
+        buttons,
+        media: None,
+        clock: None,
+        weather: None,
+        notch_stats: None,
+    }
+}
+
 /// Computes a clamped vertical offset for a scrollable detail body.
 pub fn island_detail_scroll_offset(current: f32, max_scroll: f32, delta: f32) -> f32 {
     let max_scroll = if max_scroll.is_finite() {
@@ -1501,6 +1592,9 @@ pub fn chip_is_time_sensitive(spec: &WidgetChipSpec, settings: &DockSettings) ->
     match spec {
         WidgetChipSpec::Timed { running, .. } => *running,
         WidgetChipSpec::Clock { .. } => settings.clock_show_seconds,
+        WidgetChipSpec::IslandProductivity(ProductivityChip::Awake { active, countdown }) => {
+            *active && countdown.contains(':')
+        }
         _ => false,
     }
 }

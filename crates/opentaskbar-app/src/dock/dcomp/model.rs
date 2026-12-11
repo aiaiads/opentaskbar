@@ -275,6 +275,9 @@ pub struct SystemStatColumn {
 /// Exact reference 1-to-1 dock widget specs ported from `Widgets/*.xaml` and `Widgets/*.cs`.
 #[derive(Clone, Debug)]
 pub enum WidgetChipSpec {
+    /// Dynamic Island capsule of a productivity widget (World Clock, Sticky Notes,
+    /// Clipboard History, Keep Awake).
+    IslandProductivity(crate::widgets::island_productivity::ProductivityChip),
     /// Clock chip with configurable date position and localized text.
     Clock {
         layout: opentaskbar_core::settings::ClockDateLayout,
@@ -1168,7 +1171,7 @@ impl WidgetChipSpec {
                 line("WidgetDetailInfo", top.clone()),
                 line("WidgetDetailDetail", bottom.clone()),
             ],
-            Self::Icon { .. } => Vec::new(),
+            Self::Icon { .. } | Self::IslandProductivity(_) => Vec::new(),
             Self::Markets {
                 available,
                 symbol,

@@ -495,6 +495,10 @@ pub struct DynamicIslandWindow {
     pub(crate) expanded_focus_id: Option<String>,
     /// Scroll position for the Notch System Stats body only.
     pub(crate) detail_scroll_offset: f32,
+    /// Clipboard History row copied from the expanded card, shown as copied briefly.
+    pub(crate) copied_clip: Option<(u64, std::time::Instant)>,
+    /// Hover tooltip of capsules that hide their label, created on first use.
+    pub(crate) chip_tooltip: Option<super::tooltip::ChipTooltip>,
     pub(crate) width_dips: f32,
     pub(crate) slide_offset_px: f32,
     pub(crate) slide_anim: Option<SlideAnim>,

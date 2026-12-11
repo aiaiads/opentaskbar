@@ -392,6 +392,7 @@ pub(crate) fn island(widget: FinanceWidget, settings: &DockSettings) -> IslandDe
             ],
             has_full_flyout,
             stats: None,
+            productivity: None,
         };
     }
 
@@ -457,6 +458,7 @@ pub(crate) fn island(widget: FinanceWidget, settings: &DockSettings) -> IslandDe
         ],
         has_full_flyout,
         stats: None,
+        productivity: None,
     }
 }
 

@@ -2108,3 +2108,157 @@ fn island_chips_render_idle_without_hover_or_press_background() {
         "Dynamic Island widget chips must not paint a hover background overlay"
     );
 }
+
+mod productivity {
+    use super::*;
+    use crate::widgets::island_productivity::{
+        AWAKE_ISLAND_PRESETS, AwakePreset, ClipLine, FlipCity, NoteLine, ProductivityChip,
+        ProductivityDetail, expanded_height,
+    };
+
+    fn note(text: &str) -> NoteLine {
+        NoteLine {
+            text: text.to_owned(),
+            meta: String::new(),
+        }
+    }
+
+    fn details() -> Vec<(&'static str, ProductivityDetail)> {
+        let city = FlipCity {
+            hours: "14".to_owned(),
+            minutes: "12".to_owned(),
+            name: "Tokyo".to_owned(),
+            offset: "+6".to_owned(),
+        };
+        vec![
+            (
+                "worldclock",
+                ProductivityDetail::WorldClock {
+                    date: String::new(),
+                    cities: vec![city; 3],
+                },
+            ),
+            (
+                "stickynotes",
+                ProductivityDetail::Notes {
+                    notes: vec![note("a"), note("b"), note("c")],
+                    empty: String::new(),
+                    placeholder: String::new(),
+                    submit: String::new(),
+                },
+            ),
+            (
+                "clipboardhistory",
+                ProductivityDetail::Clipboard {
+                    clips: vec![
+                        ClipLine {
+                            text: "git status".to_owned(),
+                            mono: true,
+                            copied: false,
+                        };
+                        4
+                    ],
+                    empty: String::new(),
+                    copied_label: String::new(),
+                },
+            ),
+            (
+                "awake",
+                ProductivityDetail::Awake {
+                    countdown: "00:42:18".to_owned(),
+                    active: true,
+                    ends: String::new(),
+                    presets: AWAKE_ISLAND_PRESETS
+                        .iter()
+                        .map(|&minutes| AwakePreset {
+                            minutes,
+                            label: String::new(),
+                            selected: minutes == 60,
+                        })
+                        .collect(),
+                    keep_display_label: String::new(),
+                    keep_display: false,
+                },
+            ),
+        ]
+    }
+
+    fn inside(outer: DipRect, inner: DipRect) -> bool {
+        inner.0 >= outer.0 - 2.5
+            && inner.1 >= outer.1
+            && inner.2 <= outer.2 + 2.5
+            && inner.3 <= outer.3
+    }
+
+    #[test]
+    fn every_card_fits_its_island_and_lists_all_items() {
+        for (id, detail) in details() {
+            let height = expanded_height(id).expect("productivity height");
+            for inset in [
+                island_geo::DETAILS_PADDING_BOTTOM_DIPS,
+                DETAILS_BOTTOM_WITH_DOTS_DIPS,
+            ] {
+                let layout = island_productivity_layout(FIXED_WIDTH_DIPS, height, inset, &detail);
+                assert_eq!(layout.buttons.len(), detail.targets().len(), "{id}");
+                for rect in layout.rows.iter().chain(&layout.buttons) {
+                    assert!(
+                        inside(layout.panel, *rect),
+                        "{id}: {rect:?} outside {:?}",
+                        layout.panel
+                    );
+                }
+                let listed = match &detail {
+                    ProductivityDetail::WorldClock { cities, .. } => cities.len(),
+                    ProductivityDetail::Notes { notes, .. } => notes.len(),
+                    ProductivityDetail::Clipboard { clips, .. } => clips.len(),
+                    ProductivityDetail::Awake { .. } => 4,
+                };
+                assert_eq!(layout.rows.len(), listed, "{id} at inset {inset}");
+            }
+        }
+    }
+
+    #[test]
+    fn note_rows_stay_above_the_compose_field() {
+        let (_, detail) = details().remove(1);
+        let layout = island_productivity_layout(FIXED_WIDTH_DIPS, 284.0, 20.0, &detail);
+        let compose = *layout.buttons.last().expect("compose field");
+        for row in &layout.rows {
+            assert!(row.3 <= compose.1 - 8.0, "{row:?} overlaps {compose:?}");
+        }
+    }
+
+    #[test]
+    fn awake_pills_split_the_duration_track_evenly() {
+        let (_, detail) = details().remove(3);
+        let layout = island_productivity_layout(FIXED_WIDTH_DIPS, 252.0, 12.0, &detail);
+        let track = layout.rows[2];
+        let pills = &layout.buttons[1..=AWAKE_ISLAND_PRESETS.len()];
+        let width = pills[0].2 - pills[0].0;
+        for pair in pills.windows(2) {
+            assert!(pair[0].2 < pair[1].0, "pills overlap");
+            assert!(((pair[1].2 - pair[1].0) - width).abs() < 0.01);
+        }
+        assert!(pills.iter().all(|pill| inside(track, *pill)));
+        // The main switch sits beside the countdown, the display row spans the card.
+        assert!(layout.buttons[0].0 >= layout.rows[0].2);
+        assert_eq!(layout.buttons.last(), layout.rows.get(3));
+    }
+
+    #[test]
+    fn only_a_running_timed_session_needs_the_second_tick() {
+        let settings = DockSettings::default();
+        let awake = |countdown: &str, active| {
+            WidgetChipSpec::IslandProductivity(ProductivityChip::Awake {
+                countdown: countdown.to_owned(),
+                active,
+            })
+        };
+        assert!(chip_is_time_sensitive(&awake("00:42:18", true), &settings));
+        assert!(!chip_is_time_sensitive(&awake("\u{221E}", true), &settings));
+        assert!(!chip_is_time_sensitive(
+            &awake("01:00:00", false),
+            &settings
+        ));
+    }
+}

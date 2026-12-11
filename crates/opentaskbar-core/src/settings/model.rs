@@ -775,6 +775,12 @@ pub fn canonical_widget_setting_id(id: &str) -> String {
     if let Some(canonical) = canonical_builtin_widget_id(id) {
         return canonical.to_owned();
     }
+    // Dynamic Island instances such as `worldclock@tokyo` belong to their widget.
+    if let Some((base, _)) = id.split_once('@')
+        && let Some(canonical) = canonical_builtin_widget_id(base)
+    {
+        return canonical.to_owned();
+    }
     if let Some(slug) = custom_widget_slug(id) {
         return format!("custom:{slug}");
     }
