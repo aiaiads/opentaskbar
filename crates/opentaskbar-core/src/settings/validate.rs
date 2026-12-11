@@ -697,6 +697,18 @@ impl DockSettings {
         if self.youtube_channel_id.len() > 128 {
             errors.push("YouTubeChannelIdTooLong");
         }
+        if self.social_twitch_handle.len() > 128 {
+            errors.push("SocialTwitchHandleTooLong");
+        }
+        if self.social_kick_handle.len() > 128 {
+            errors.push("SocialKickHandleTooLong");
+        }
+        if self.social_instagram_handle.len() > 128 {
+            errors.push("SocialInstagramHandleTooLong");
+        }
+        if self.social_x_handle.len() > 128 {
+            errors.push("SocialXHandleTooLong");
+        }
         if !is_finite(self.finance_monthly_goal_usd)
             || !(FINANCE_MONTHLY_GOAL_MIN_USD..=FINANCE_MONTHLY_GOAL_MAX_USD)
                 .contains(&self.finance_monthly_goal_usd)

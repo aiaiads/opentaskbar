@@ -284,12 +284,32 @@ impl SettingsView {
         self.plausible_site_id_buf = self.settings.plausible_site_id.clone();
         let len = self.plausible_site_id_buf.encode_utf16().count();
         self.plausible_site_id_selection = len..len;
-        let yt_id = self.settings.youtube_channel_id.clone();
-        let yt_len = yt_id.encode_utf16().count();
-        self.social_id_buffers
-            .insert(widgets::telemetry::SOCIAL_YOUTUBE_ID, yt_id);
-        self.social_id_selections
-            .insert(widgets::telemetry::SOCIAL_YOUTUBE_ID, yt_len..yt_len);
+        for (wid, val) in [
+            (
+                widgets::telemetry::SOCIAL_YOUTUBE_ID,
+                self.settings.youtube_channel_id.clone(),
+            ),
+            (
+                widgets::telemetry::SOCIAL_TWITCH_ID,
+                self.settings.social_twitch_handle.clone(),
+            ),
+            (
+                widgets::telemetry::SOCIAL_KICK_ID,
+                self.settings.social_kick_handle.clone(),
+            ),
+            (
+                widgets::telemetry::SOCIAL_INSTAGRAM_ID,
+                self.settings.social_instagram_handle.clone(),
+            ),
+            (
+                widgets::telemetry::SOCIAL_X_ID,
+                self.settings.social_x_handle.clone(),
+            ),
+        ] {
+            let len = val.encode_utf16().count();
+            self.social_id_buffers.insert(wid, val);
+            self.social_id_selections.insert(wid, len..len);
+        }
     }
 
     // ---- Theme brush picker value helpers -----------------------------------

@@ -2439,6 +2439,89 @@ impl WidgetRuntime {
                     )
                 }
             }
+            "social_twitch" | "social_kick" | "social_instagram" | "social_x" => {
+                let platform = telemetry::SocialFollowerPlatform::from_widget_id(&canonical)
+                    .unwrap_or(telemetry::SocialFollowerPlatform::Twitch);
+                let raw_handle = match platform {
+                    telemetry::SocialFollowerPlatform::Twitch => {
+                        settings.social_twitch_handle.as_str()
+                    }
+                    telemetry::SocialFollowerPlatform::Kick => settings.social_kick_handle.as_str(),
+                    telemetry::SocialFollowerPlatform::Instagram => {
+                        settings.social_instagram_handle.as_str()
+                    }
+                    telemetry::SocialFollowerPlatform::X => settings.social_x_handle.as_str(),
+                    telemetry::SocialFollowerPlatform::YouTube => {
+                        settings.youtube_channel_id.as_str()
+                    }
+                };
+                let handle = telemetry::format_social_handle(raw_handle);
+                let configured = !handle.is_empty();
+                let snap = self
+                    .social
+                    .lock()
+                    .ok()
+                    .map(|g| match platform {
+                        telemetry::SocialFollowerPlatform::Twitch => g.twitch.clone(),
+                        telemetry::SocialFollowerPlatform::Kick => g.kick.clone(),
+                        telemetry::SocialFollowerPlatform::Instagram => g.instagram.clone(),
+                        telemetry::SocialFollowerPlatform::X => g.x.clone(),
+                        telemetry::SocialFollowerPlatform::YouTube => {
+                            telemetry::SocialWidgetSnapshot::default()
+                        }
+                    })
+                    .unwrap_or_default();
+                let lang = loc::language();
+                if let Some(stats) = snap.data {
+                    let count_full =
+                        telemetry::format_grouped_count_for_locale(stats.followers, lang);
+                    let mut rows = vec![row(
+                        loc::t(platform.primary_label_key()),
+                        count_full.clone(),
+                        None,
+                    )];
+                    if platform.has_following() {
+                        let following_full = stats.following.map_or_else(
+                            || "—".to_owned(),
+                            |c| telemetry::format_grouped_count_for_locale(c, lang),
+                        );
+                        rows.push(row(loc::t("SocialFollowingShort"), following_full, None));
+                    }
+                    make_spec(
+                        count_full,
+                        stats.handle,
+                        rows,
+                        vec![
+                            act("refresh", loc::t("AiUsageRefresh"), true),
+                            act("settings", loc::t("Settings"), false),
+                        ],
+                    )
+                } else {
+                    let status_key = if !configured {
+                        "SocialSetupHint"
+                    } else if snap.loading {
+                        "AiUsageStatusLoading"
+                    } else {
+                        snap.error.map_or(
+                            "SocialStatusUnavailable",
+                            telemetry::SocialError::status_key,
+                        )
+                    };
+                    make_spec(
+                        loc::t(status_key),
+                        if handle.is_empty() {
+                            platform.platform_name().to_owned()
+                        } else {
+                            handle
+                        },
+                        vec![row(loc::t("WidgetDetailStatus"), loc::t(status_key), None)],
+                        vec![
+                            act("refresh", loc::t("AiUsageRefresh"), configured),
+                            act("settings", loc::t("Settings"), !configured),
+                        ],
+                    )
+                }
+            }
             "uptime" => {
                 let snapshot = self
                     .uptime
@@ -2871,6 +2954,31 @@ impl WidgetRuntime {
             }
             ("social_youtube", "settings") => {
                 crate::dock::spawn_settings_for_widget("social_youtube");
+                true
+            }
+            ("social_twitch" | "social_kick" | "social_instagram" | "social_x", "refresh") => {
+                if let Some(platform) = telemetry::SocialFollowerPlatform::from_widget_id(id) {
+                    let handle = match platform {
+                        telemetry::SocialFollowerPlatform::Twitch => {
+                            settings.social_twitch_handle.as_str()
+                        }
+                        telemetry::SocialFollowerPlatform::Kick => {
+                            settings.social_kick_handle.as_str()
+                        }
+                        telemetry::SocialFollowerPlatform::Instagram => {
+                            settings.social_instagram_handle.as_str()
+                        }
+                        telemetry::SocialFollowerPlatform::X => settings.social_x_handle.as_str(),
+                        telemetry::SocialFollowerPlatform::YouTube => {
+                            settings.youtube_channel_id.as_str()
+                        }
+                    };
+                    telemetry::refresh_social_follower(&self.social, platform, handle, true);
+                }
+                true
+            }
+            ("social_twitch" | "social_kick" | "social_instagram" | "social_x", "settings") => {
+                crate::dock::spawn_settings_for_widget(id);
                 true
             }
             ("twitch", "refresh") => {

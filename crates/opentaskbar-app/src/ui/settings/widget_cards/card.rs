@@ -300,6 +300,21 @@ impl SettingsView {
                     loc::t("SocialStatusConfigure")
                 })
             }
+            "social_twitch" | "social_kick" | "social_instagram" | "social_x" => {
+                let raw = match id {
+                    "social_twitch" => self.settings.social_twitch_handle.as_str(),
+                    "social_kick" => self.settings.social_kick_handle.as_str(),
+                    "social_instagram" => self.settings.social_instagram_handle.as_str(),
+                    "social_x" => self.settings.social_x_handle.as_str(),
+                    _ => "",
+                };
+                let handle = widgets::telemetry::format_social_handle(raw);
+                Some(if handle.is_empty() {
+                    loc::t("SocialStatusConfigure")
+                } else {
+                    handle
+                })
+            }
             _ => None,
         }
     }

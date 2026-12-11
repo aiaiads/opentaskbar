@@ -255,6 +255,10 @@ const REL_MARKETS: u64 = 1 << 19;
 const REL_UPTIME: u64 = 1 << 20;
 const REL_PRIVACY: u64 = 1 << 21;
 const REL_KICK: u64 = 1 << 22;
+const REL_SOCIAL_TWITCH: u64 = 1 << 23;
+const REL_SOCIAL_KICK: u64 = 1 << 24;
+const REL_SOCIAL_INSTAGRAM: u64 = 1 << 25;
+const REL_SOCIAL_X: u64 = 1 << 26;
 
 impl WidgetRuntime {
     /// Monotonic seconds on the media timeline clock.
@@ -622,6 +626,10 @@ impl WidgetRuntime {
             (REL_EMAIL, "email"),
             (REL_BRIGHTNESS, "brightness"),
             (REL_SOCIAL_YOUTUBE, "social_youtube"),
+            (REL_SOCIAL_TWITCH, "social_twitch"),
+            (REL_SOCIAL_KICK, "social_kick"),
+            (REL_SOCIAL_INSTAGRAM, "social_instagram"),
+            (REL_SOCIAL_X, "social_x"),
             (REL_MARKETS, "markets"),
             (REL_UPTIME, "uptime"),
             (REL_PRIVACY, "privacy"),
@@ -916,6 +924,33 @@ impl WidgetRuntime {
                 generation: next_gen,
                 ..Default::default()
             };
+            guard.youtube_baseline = None;
+        }
+        for (bit, platform) in [
+            (REL_SOCIAL_TWITCH, telemetry::SocialFollowerPlatform::Twitch),
+            (REL_SOCIAL_KICK, telemetry::SocialFollowerPlatform::Kick),
+            (
+                REL_SOCIAL_INSTAGRAM,
+                telemetry::SocialFollowerPlatform::Instagram,
+            ),
+            (REL_SOCIAL_X, telemetry::SocialFollowerPlatform::X),
+        ] {
+            if released & bit != 0
+                && let Ok(mut guard) = self.social.lock()
+            {
+                let slot = match platform {
+                    telemetry::SocialFollowerPlatform::Twitch => &mut guard.twitch,
+                    telemetry::SocialFollowerPlatform::Kick => &mut guard.kick,
+                    telemetry::SocialFollowerPlatform::Instagram => &mut guard.instagram,
+                    telemetry::SocialFollowerPlatform::X => &mut guard.x,
+                    telemetry::SocialFollowerPlatform::YouTube => continue,
+                };
+                let next_gen = slot.generation.wrapping_add(1);
+                *slot = telemetry::SocialWidgetSnapshot {
+                    generation: next_gen,
+                    ..Default::default()
+                };
+            }
         }
     }
 
@@ -1587,6 +1622,28 @@ impl WidgetRuntime {
         }
         if settings.is_widget_enabled(telemetry::SOCIAL_YOUTUBE_ID) {
             telemetry::refresh_youtube(&self.social, &settings.youtube_channel_id, false);
+        }
+        for (platform, handle) in [
+            (
+                telemetry::SocialFollowerPlatform::Twitch,
+                settings.social_twitch_handle.as_str(),
+            ),
+            (
+                telemetry::SocialFollowerPlatform::Kick,
+                settings.social_kick_handle.as_str(),
+            ),
+            (
+                telemetry::SocialFollowerPlatform::Instagram,
+                settings.social_instagram_handle.as_str(),
+            ),
+            (
+                telemetry::SocialFollowerPlatform::X,
+                settings.social_x_handle.as_str(),
+            ),
+        ] {
+            if settings.is_widget_enabled(platform.widget_id()) {
+                telemetry::refresh_social_follower(&self.social, platform, handle, false);
+            }
         }
     }
 

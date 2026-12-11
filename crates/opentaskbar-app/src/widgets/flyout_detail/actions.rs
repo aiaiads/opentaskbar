@@ -1773,6 +1773,42 @@ impl WidgetRuntime {
                     _ => LiveOutcome::Update(self.social_youtube_flyout(settings)),
                 });
             }
+            "social_twitch" | "social_kick" | "social_instagram" | "social_x" => {
+                if let Some(platform) = telemetry::SocialFollowerPlatform::from_widget_id(id) {
+                    let handle = match platform {
+                        telemetry::SocialFollowerPlatform::Twitch => {
+                            settings.social_twitch_handle.as_str()
+                        }
+                        telemetry::SocialFollowerPlatform::Kick => {
+                            settings.social_kick_handle.as_str()
+                        }
+                        telemetry::SocialFollowerPlatform::Instagram => {
+                            settings.social_instagram_handle.as_str()
+                        }
+                        telemetry::SocialFollowerPlatform::X => settings.social_x_handle.as_str(),
+                        telemetry::SocialFollowerPlatform::YouTube => {
+                            settings.youtube_channel_id.as_str()
+                        }
+                    };
+                    let init = self.social_follower_flyout(platform, settings);
+                    show_live!(platform.widget_id(), init, |ev| match ev {
+                        LiveEvent::Click(1) => {
+                            telemetry::refresh_social_follower(
+                                &self.social,
+                                platform,
+                                handle,
+                                true,
+                            );
+                            LiveOutcome::Update(self.social_follower_flyout(platform, settings))
+                        }
+                        LiveEvent::Click(2) => {
+                            crate::dock::spawn_settings_for_widget(platform.widget_id());
+                            LiveOutcome::Close
+                        }
+                        _ => LiveOutcome::Update(self.social_follower_flyout(platform, settings)),
+                    });
+                }
+            }
             sticky_notes::WIDGET_ID => {
                 let mut panel = sticky_notes::NotesPanel::default();
                 let init = panel.spec(self.sticky_notes.book(), is_dark);

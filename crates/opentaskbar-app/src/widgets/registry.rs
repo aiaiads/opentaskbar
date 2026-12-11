@@ -197,6 +197,9 @@ pub const WIDGET_ALIASES: &[(&str, &str)] = &[
     ("screenbrightness", "brightness"),
     ("monitorbrightness", "brightness"),
     ("youtube", "social_youtube"),
+    ("instagram", "social_instagram"),
+    ("twitter", "social_x"),
+    ("x", "social_x"),
     ("total_revenue", "fin_total_revenue"),
     ("stripe", "fin_stripe"),
     ("polar", "fin_polar"),
@@ -907,6 +910,50 @@ pub const BUILTINS: &[WidgetDescriptor] = &[
         ShrinkPriority::Normal,
     ),
     catalog_wd(
+        "social_twitch",
+        "Twitch Followers",
+        "WidgetSocialTwitch",
+        "Productivity",
+        148.0,
+        true,
+        true,
+        HardwareNeed::None,
+        ShrinkPriority::Normal,
+    ),
+    catalog_wd(
+        "social_kick",
+        "Kick Followers",
+        "WidgetSocialKick",
+        "Productivity",
+        148.0,
+        true,
+        true,
+        HardwareNeed::None,
+        ShrinkPriority::Normal,
+    ),
+    catalog_wd(
+        "social_instagram",
+        "Instagram Followers",
+        "WidgetSocialInstagram",
+        "Productivity",
+        196.0,
+        true,
+        true,
+        HardwareNeed::None,
+        ShrinkPriority::Normal,
+    ),
+    catalog_wd(
+        "social_x",
+        "X Followers",
+        "WidgetSocialX",
+        "Productivity",
+        196.0,
+        true,
+        true,
+        HardwareNeed::None,
+        ShrinkPriority::Normal,
+    ),
+    catalog_wd(
         "kick",
         "Kick",
         "WidgetKick",
@@ -1074,6 +1121,10 @@ pub fn widget_has_inline_settings(id: &str) -> bool {
                 | "currency"
                 | "crypto"
                 | "social_youtube"
+                | "social_twitch"
+                | "social_kick"
+                | "social_instagram"
+                | "social_x"
                 | "markets"
                 | "uptime"
                 | "calendar"

@@ -64,7 +64,7 @@ pub fn progress_ring(
 }
 
 /// Brand vector widget ids, in the order the lazy logo cache is indexed by.
-const BRAND_LOGO_IDS: [&str; 30] = [
+const BRAND_LOGO_IDS: [&str; 34] = [
     "aiusage_claude",
     "aiusage_codex",
     "aiusage_opencode",
@@ -86,6 +86,10 @@ const BRAND_LOGO_IDS: [&str; 30] = [
     "dev_datafast",
     "dev_dub",
     "social_youtube",
+    "social_twitch",
+    "social_kick",
+    "social_instagram",
+    "social_x",
     "fin_total_revenue",
     "fin_stripe",
     "fin_polar",
@@ -375,6 +379,10 @@ pub fn ai_brand_badge_sized(
         "dev_datafast" => "DF",
         "dev_dub" => "DB",
         "social_youtube" => "YT",
+        "social_twitch" => "TW",
+        "social_kick" => "K",
+        "social_instagram" => "IG",
+        "social_x" => "X",
         "kick" => "K",
         _ => "AI",
     };

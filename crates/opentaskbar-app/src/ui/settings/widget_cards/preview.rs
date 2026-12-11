@@ -89,7 +89,8 @@ fn preview_width_for_spec(
         }
         WidgetChipSpec::WorldClock { .. }
         | WidgetChipSpec::Analytics { .. }
-        | WidgetChipSpec::Social { .. } => default_width,
+        | WidgetChipSpec::Social { .. }
+        | WidgetChipSpec::SocialFollowers { .. } => default_width,
         _ => return default_width,
     };
     let semantic_compact = match spec {
@@ -445,6 +446,66 @@ impl SettingsView {
             {
                 sample = true;
                 "12.4K".clone_into(value_text);
+            }
+            WidgetChipSpec::SocialFollowers {
+                platform,
+                handle,
+                primary_count,
+                secondary_count,
+                configured,
+                ..
+            } if !*configured || primary_count == "—" => {
+                sample = true;
+                let lang = loc::language();
+                match platform {
+                    crate::widgets::telemetry::SocialFollowerPlatform::Twitch => {
+                        if handle.is_empty() {
+                            "@denizplays".clone_into(handle);
+                        }
+                        *primary_count =
+                            crate::widgets::telemetry::format_social_compact_count_for_locale(
+                                48_240, lang,
+                            );
+                    }
+                    crate::widgets::telemetry::SocialFollowerPlatform::Kick => {
+                        if handle.is_empty() {
+                            "@eceatolye".clone_into(handle);
+                        }
+                        *primary_count =
+                            crate::widgets::telemetry::format_social_compact_count_for_locale(
+                                12_680, lang,
+                            );
+                    }
+                    crate::widgets::telemetry::SocialFollowerPlatform::YouTube => {
+                        if handle.is_empty() {
+                            "@kentarsivi".clone_into(handle);
+                        }
+                        *primary_count =
+                            crate::widgets::telemetry::format_social_compact_count_for_locale(
+                                134_500, lang,
+                            );
+                    }
+                    crate::widgets::telemetry::SocialFollowerPlatform::Instagram => {
+                        if handle.is_empty() {
+                            "@arda.dev".clone_into(handle);
+                        }
+                        *secondary_count = Some("312".to_owned());
+                        *primary_count =
+                            crate::widgets::telemetry::format_social_compact_count_for_locale(
+                                18_940, lang,
+                            );
+                    }
+                    crate::widgets::telemetry::SocialFollowerPlatform::X => {
+                        if handle.is_empty() {
+                            "@kspinf".clone_into(handle);
+                        }
+                        *secondary_count = Some("248".to_owned());
+                        *primary_count =
+                            crate::widgets::telemetry::format_social_compact_count_for_locale(
+                                6_890, lang,
+                            );
+                    }
+                }
             }
             WidgetChipSpec::Custom { value, .. }
                 if value.is_empty() || value == "-" || value == "—" =>
@@ -2329,6 +2390,68 @@ impl SettingsView {
                                         .whitespace_nowrap(),
                                 )
                                 .into_any_element()
+                        }),
+                )
+            }
+            WidgetChipSpec::SocialFollowers {
+                widget_id,
+                brand_color,
+                handle,
+                primary_count,
+                primary_label,
+                secondary_count,
+                secondary_label,
+                ..
+            } => {
+                let display_handle = if handle.is_empty() {
+                    loc::t("SocialStatusConfigure")
+                } else {
+                    handle
+                };
+                let has_pair = secondary_count.is_some() && secondary_label.is_some();
+                chip(
+                    hrow(8.0)
+                        .w_full()
+                        .min_w_0()
+                        .child(ai_brand_badge(widget_id, brand_color, is_dark))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .child(txt(11.0, sub, display_handle).whitespace_nowrap()),
+                        )
+                        .when_some(secondary_count.zip(secondary_label), |row, (sc, sl)| {
+                            row.child(
+                                hrow(3.0)
+                                    .child(
+                                        txt_w(11.5, gpui::FontWeight::SEMIBOLD, fg, sc)
+                                            .whitespace_nowrap(),
+                                    )
+                                    .child(txt(10.0, sub, sl).whitespace_nowrap()),
+                            )
+                            .child(vdiv())
+                            .child(
+                                hrow(3.0)
+                                    .child(
+                                        txt_w(
+                                            11.5,
+                                            gpui::FontWeight::SEMIBOLD,
+                                            fg,
+                                            primary_count.clone(),
+                                        )
+                                        .whitespace_nowrap(),
+                                    )
+                                    .child(
+                                        txt(10.0, sub, primary_label.clone()).whitespace_nowrap(),
+                                    ),
+                            )
+                        })
+                        .when(!has_pair, |row| {
+                            row.child(
+                                txt_w(11.5, gpui::FontWeight::SEMIBOLD, fg, primary_count)
+                                    .whitespace_nowrap(),
+                            )
                         }),
                 )
             }

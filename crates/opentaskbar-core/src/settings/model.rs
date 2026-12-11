@@ -571,7 +571,7 @@ pub fn is_retired_ai_provider_widget(id: &str) -> bool {
 }
 
 /// All `DockWidgetService` IDs, including the hidden legacy aliases `Date` and `ShowDesktop`.
-pub const SUPPORTED_WIDGET_IDS: [&str; 68] = [
+pub const SUPPORTED_WIDGET_IDS: [&str; 72] = [
     "Clock",
     "WorldClock",
     "Prayer",
@@ -638,6 +638,10 @@ pub const SUPPORTED_WIDGET_IDS: [&str; 68] = [
     "DevDataFast",
     "DevDub",
     "SocialYouTube",
+    "SocialTwitch",
+    "SocialKick",
+    "SocialInstagram",
+    "SocialX",
     "Date",
     "ShowDesktop",
 ];
@@ -766,6 +770,12 @@ pub fn canonical_builtin_widget_id(id: &str) -> Option<&'static str> {
     }
     if eq_compact_ascii(id, "youtube") {
         return Some("SocialYouTube");
+    }
+    if eq_compact_ascii(id, "instagram") {
+        return Some("SocialInstagram");
+    }
+    if eq_compact_ascii(id, "twitter") || eq_compact_ascii(id, "x") {
+        return Some("SocialX");
     }
     None
 }
@@ -1067,6 +1077,18 @@ pub struct DockSettings {
     /// Non-secret YouTube channel ID (`UC...`) or `@handle`.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub youtube_channel_id: String,
+    /// Non-secret Twitch handle for the minimal Twitch Followers counter widget.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub social_twitch_handle: String,
+    /// Non-secret Kick handle for the minimal Kick Followers counter widget.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub social_kick_handle: String,
+    /// Non-secret Instagram `@handle` for the Instagram Followers/Following widget.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub social_instagram_handle: String,
+    /// Non-secret X (Twitter) `@handle` for the X Followers/Following widget.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub social_x_handle: String,
     /// Primary pinned ticker for the Markets widget (`"BTC"`, `"ETH"`, `"USDTRY"`, `"EURTRY"`, `"GOLD"`).
     #[serde(default = "default_markets_primary_symbol")]
     pub markets_primary_symbol: String,
@@ -1347,6 +1369,10 @@ impl Default for DockSettings {
             plausible_site_id: String::new(),
             worldclock_cities: Vec::new(),
             youtube_channel_id: String::new(),
+            social_twitch_handle: String::new(),
+            social_kick_handle: String::new(),
+            social_instagram_handle: String::new(),
+            social_x_handle: String::new(),
             markets_primary_symbol: default_markets_primary_symbol(),
             stack_folders: Vec::new(),
             uptime_urls: Vec::new(),
