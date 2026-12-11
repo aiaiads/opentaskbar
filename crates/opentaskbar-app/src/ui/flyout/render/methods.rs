@@ -327,6 +327,11 @@ pub fn show_flyout_impl<'a>(
     }
     if let Some(ref handle) = state.live_update {
         handle.attach(hwnd as usize);
+        if is_tray {
+            crate::platform::live_tray::subscribe_updates(hwnd as usize, WM_APP_LIVE_UPDATE);
+            // Catch changes between the initial snapshot and registration.
+            handle.notify();
+        }
     }
 
     if options.retain_for_external_context_menu {
@@ -373,6 +378,9 @@ pub fn show_flyout_impl<'a>(
         EXTERNAL_MENU_ACTIVE.store(false, Ordering::Release);
     }
     if let Some(ref handle) = state.live_update {
+        if is_tray {
+            crate::platform::live_tray::unsubscribe_updates(hwnd as usize);
+        }
         handle.detach();
     }
     unsafe {

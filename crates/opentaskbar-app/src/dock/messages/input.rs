@@ -1304,16 +1304,28 @@ impl DockState {
         self.hide_tooltip_for_flyout();
         self.hover_flyout_open = true;
         let flyout_settings = self.settings.clone();
+        let owner = self.hwnd;
+        let is_dark = self.is_dark;
         let pin_changes = {
             let _modal_guard = dynamic_island::ModalFlyoutGuard::enter();
+            // The owner WndProc cannot borrow DockState again in the nested
+            // flyout loop. Apply live tray changes through this existing borrow.
+            let mut refresh_dock = |changes: Vec<(String, bool)>| {
+                for (path, pinned) in changes {
+                    self.set_background_pin(&path, pinned);
+                }
+                if self.sync_live_tray_icons() {
+                    self.update_visuals();
+                }
+            };
             tray::open_background_apps_flyout(
-                self.hwnd,
-                self.is_dark,
+                owner,
+                is_dark,
                 &flyout_settings,
                 ax,
                 ay,
                 edge,
-                &flyout_settings.user_pinned_background_apps,
+                &mut refresh_dock,
             )
         };
         self.hover_flyout_open = false;
@@ -1886,6 +1898,7 @@ impl DockState {
 
 impl Drop for DockState {
     fn drop(&mut self) {
+        crate::platform::live_tray::unsubscribe_updates(self.hwnd);
         if self.power_notify != 0 {
             unsafe {
                 let _ = UnregisterPowerSettingNotification(self.power_notify);

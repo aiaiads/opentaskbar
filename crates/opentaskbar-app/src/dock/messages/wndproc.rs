@@ -717,13 +717,9 @@ unsafe extern "system" fn dock_wnd_proc(
             0
         }
         WM_APP_ICONS => {
-            for (path, pinned) in tray::take_pending_pin_changes(state.hwnd) {
-                state.set_background_pin(&path, pinned);
-            }
             if state.sync_live_tray_icons() {
                 state.update_visuals();
             }
-            tray::notify_tray_flyout();
             state.drain_loaded_icons();
             0
         }
