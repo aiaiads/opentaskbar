@@ -796,27 +796,60 @@ fn double_click_native_button(
         },
     };
     let move_flags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
+    // SendInput inserts events in order and may deliver a short prefix of the
+    // batch. Callers must compare the count and release a delivered LEFTDOWN
+    // so a partial injection cannot leave the button held or be reported as a
+    // completed click.
+    let send_batch = |inputs: &[INPUT]| -> u32 {
+        // SAFETY: the caller verified the target; every batch is a short stack
+        // array of INPUT values passed with their exact size.
+        unsafe {
+            SendInput(
+                inputs.len() as u32,
+                inputs.as_ptr(),
+                std::mem::size_of::<INPUT>() as i32,
+            )
+        }
+    };
+    let release_left_button = |mouse_input: &dyn Fn((i32, i32), u32) -> INPUT| {
+        let release = [mouse_input((0, 0), MOUSEEVENTF_LEFTUP)];
+        send_batch(&release);
+    };
+    let restore_pointer = |mouse_input: &dyn Fn((i32, i32), u32) -> INPUT| {
+        if pointer_still_at(point) {
+            let restore = [mouse_input(origin, move_flags)];
+            // SAFETY: restore the original pointer only if the user has not moved it.
+            send_batch(&restore);
+        }
+    };
     let first_click = [
         mouse_input(destination, move_flags),
         mouse_input((0, 0), MOUSEEVENTF_LEFTDOWN),
         mouse_input((0, 0), MOUSEEVENTF_LEFTUP),
     ];
-    // SAFETY: the input batch clicks the verified visible native button.
-    let sent = unsafe {
-        SendInput(
-            first_click.len() as u32,
-            first_click.as_ptr(),
-            std::mem::size_of::<INPUT>() as i32,
-        )
-    };
+    let sent = send_batch(&first_click);
     if sent == 0 {
         return ExplorerTrayForward::Unavailable;
+    }
+    if sent < first_click.len() as u32 {
+        // A prefix was delivered: 1 = pointer move only, 2 = move + LEFTDOWN
+        // with the button still held. Release any held button before leaving;
+        // only a completed down/up pair counts as a delivered click.
+        let delivered_click = sent >= 2;
+        if delivered_click {
+            release_left_button(&mouse_input);
+        }
+        restore_pointer(&mouse_input);
+        return if delivered_click {
+            ExplorerTrayForward::ClickPosted
+        } else {
+            ExplorerTrayForward::Unavailable
+        };
     }
     // The first click may open a window and make the tray disappear. Never
     // send the second click to whatever happens to be underneath it.
     std::thread::sleep(Duration::from_millis(30));
-    if sent == first_click.len() as u32
-        && pointer_still_at(point)
+    if pointer_still_at(point)
         && is_current()
         && hit_matches()
         && pointer_still_at(point)
@@ -827,19 +860,13 @@ fn double_click_native_button(
             mouse_input((0, 0), MOUSEEVENTF_LEFTUP),
         ];
         // SAFETY: the target and pointer were checked again immediately above.
-        unsafe {
-            SendInput(
-                second_click.len() as u32,
-                second_click.as_ptr(),
-                std::mem::size_of::<INPUT>() as i32,
-            );
+        let sent_second = send_batch(&second_click);
+        if sent_second == 1 {
+            // LEFTDOWN was delivered without its LEFTUP; release it now.
+            release_left_button(&mouse_input);
         }
     }
-    if pointer_still_at(point) {
-        let restore = mouse_input(origin, move_flags);
-        // SAFETY: restore the original pointer only if the user has not moved it.
-        unsafe { SendInput(1, &raw const restore, std::mem::size_of::<INPUT>() as i32) };
-    }
+    restore_pointer(&mouse_input);
     // A click was already delivered. Do not dispatch a second route on failure.
     ExplorerTrayForward::ClickPosted
 }
