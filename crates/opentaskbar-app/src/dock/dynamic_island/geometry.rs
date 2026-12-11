@@ -824,6 +824,7 @@ pub struct IslandDetailLayout {
     pub quote_viewport: Option<(DipRect, f32)>,
     pub notch_stats: Option<IslandNotchStatsLayout>,
     pub live: Option<IslandLiveLayout>,
+    pub(crate) system: Option<IslandSystemLayout>,
 }
 
 /// Cycles an optional keyboard-focused control index forward or backward across `0..count`.
@@ -994,6 +995,7 @@ pub fn island_detail_layout_with_bottom_inset(
         quote_viewport: None,
         notch_stats: None,
         live: None,
+        system: None,
     }
 }
 
@@ -1135,6 +1137,7 @@ pub fn island_productivity_layout(
         notch_stats: None,
         live: None,
         quote_viewport: None,
+        system: None,
     }
 }
 
@@ -1195,6 +1198,7 @@ pub fn island_dev_detail_layout(
         notch_stats: None,
         live: None,
         quote_viewport: None,
+        system: None,
     }
 }
 
@@ -1379,6 +1383,7 @@ pub fn island_notch_stats_detail_layout(
         quote_viewport: None,
         notch_stats: Some(notch_stats),
         live: None,
+        system: None,
     }
 }
 
@@ -1488,6 +1493,7 @@ pub fn island_media_detail_layout(
         quote_viewport: None,
         notch_stats: None,
         live: None,
+        system: None,
     }
 }
 
@@ -1635,6 +1641,7 @@ pub fn island_live_detail_layout(
             eyebrow,
         }),
         quote_viewport: None,
+        system: None,
     }
 }
 
@@ -1833,6 +1840,7 @@ pub fn island_clock_detail_layout_with_notes(
         quote_viewport: None,
         notch_stats: None,
         live: None,
+        system: None,
     }
 }
 
@@ -1994,6 +2002,7 @@ pub fn island_weather_detail_layout(
         quote_viewport: None,
         notch_stats: None,
         live: None,
+        system: None,
     }
 }
 
@@ -2167,3 +2176,262 @@ pub const MEDIA_PAGE: PageWidth = PageWidth {
     collapsed: 314.0,
     expanded: 560.0,
 };
+
+/// One draggable value bar of a System & Controls card: its caption row and track.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct IslandSliderLayout {
+    pub(crate) kind: crate::widgets::island_system::SystemSlider,
+    pub(crate) label: DipRect,
+    pub(crate) track: DipRect,
+}
+
+/// Expanded System & Controls card geometry. Interactive controls other than the
+/// sliders are [`IslandDetailLayout::buttons`], in the card's action order.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub(crate) struct IslandSystemLayout {
+    /// Card heading: widget glyph and name.
+    pub(crate) title: DipRect,
+    /// List rows: wireless devices, drives or busiest processes.
+    pub(crate) rows: Vec<DipRect>,
+    /// Stats metric tiles.
+    pub(crate) tiles: Vec<DipRect>,
+    /// Column captions above the process rows.
+    pub(crate) row_header: Option<DipRect>,
+    /// Network chart.
+    pub(crate) chart: Option<DipRect>,
+    /// Large readings: download/upload blocks, timer clock or day percent.
+    pub(crate) values: Vec<DipRect>,
+    /// Caption above the audio output dropdown.
+    pub(crate) caption: Option<DipRect>,
+    pub(crate) sliders: Vec<IslandSliderLayout>,
+    /// Day progress hour cells and their `00:00 / 24:00` captions.
+    pub(crate) timeline: Option<DipRect>,
+    pub(crate) timeline_labels: Option<DipRect>,
+}
+
+/// Position of `x` along a slider track as `0..=1`.
+pub(crate) fn island_slider_ratio(track: DipRect, x: f32) -> f32 {
+    let width = track.2 - track.0;
+    if !x.is_finite() || width <= 0.0 {
+        return 0.0;
+    }
+    ((x - track.0) / width).clamp(0.0, 1.0)
+}
+
+/// Expanded layout of a System & Controls card, sized by
+/// [`crate::widgets::island_system::SystemCard::expanded_height`].
+pub(crate) fn island_system_detail_layout(
+    card: &crate::widgets::island_system::SystemCard,
+    width_dips: f32,
+    header_h: f32,
+    total_h: f32,
+    bottom_inset: f32,
+) -> IslandDetailLayout {
+    use crate::widgets::island_system::{ProcessList, SystemCard, SystemSlider};
+    let width = if width_dips.is_finite() {
+        width_dips.max(120.0)
+    } else {
+        FIXED_WIDTH_DIPS
+    };
+    let px = island_geo::DETAILS_PADDING_X_DIPS;
+    let top = (header_h - 4.0).max(24.0);
+    let bottom = (total_h - bottom_inset.max(0.0)).max(top + 40.0);
+    let panel = (px, top, (width - px).max(px + 40.0), bottom);
+    let l = panel.0 + 10.0;
+    let r = (panel.2 - 10.0).max(l + 60.0);
+    let w = r - l;
+    let mut y = panel.1 + 4.0;
+    let mut system = IslandSystemLayout {
+        title: (l, y, r, y + 20.0),
+        ..IslandSystemLayout::default()
+    };
+    y += 30.0;
+    let mut buttons = Vec::new();
+    let half_gap = 4.0;
+    let mid = l + w * 0.5;
+    match card {
+        SystemCard::Wireless { devices, .. } => {
+            for i in 0..devices.len().clamp(1, 4) {
+                let t = y + i as f32 * 30.0;
+                system.rows.push((l, t, r, t + 26.0));
+            }
+        }
+        SystemCard::Storage { drives, .. } => {
+            for i in 0..drives.len().clamp(1, 4) {
+                let t = y + i as f32 * 40.0;
+                system.rows.push((l, t, r, t + 32.0));
+            }
+        }
+        SystemCard::Stats(stats) => {
+            let tile_h = 104.0;
+            if stats.metrics.len() > 1 {
+                system.tiles.push((l, y, mid - half_gap, y + tile_h));
+                system.tiles.push((mid + half_gap, y, r, y + tile_h));
+            } else {
+                system.tiles.push((l, y, r, y + tile_h));
+            }
+            y += tile_h + 12.0;
+            system.row_header = Some((l, y, r, y + 18.0));
+            y += 24.0;
+            let rows = match &stats.processes {
+                ProcessList::Ready(rows) => rows.len().max(1),
+                ProcessList::Status(_) => 1,
+            };
+            for i in 0..rows {
+                let t = y + i as f32 * 26.0;
+                system.rows.push((l, t, r, t + 22.0));
+            }
+        }
+        SystemCard::Net(_) => {
+            let block_h = 104.0;
+            let chart_r = l + w * 0.36;
+            let chart_t = y + (block_h - 64.0) * 0.5;
+            system.chart = Some((l, chart_t, chart_r, chart_t + 64.0));
+            let values_l = chart_r + 16.0;
+            system
+                .values
+                .push((values_l, y, r, y + block_h * 0.5 - 4.0));
+            system
+                .values
+                .push((values_l, y + block_h * 0.5 + 4.0, r, y + block_h));
+        }
+        SystemCard::Audio(_) => {
+            system.caption = Some((l, y, r, y + 16.0));
+            buttons.push((l, y + 22.0, r, y + 58.0));
+            y += 72.0;
+            system.sliders.push(IslandSliderLayout {
+                kind: SystemSlider::Volume,
+                label: (l, y, r, y + 18.0),
+                track: (l, y + 26.0, r, y + 50.0),
+            });
+        }
+        SystemCard::Quick(quick) => {
+            let tile_h = 40.0;
+            let more_w = 32.0;
+            for row in 0..2 {
+                let t = y + row as f32 * (tile_h + 8.0);
+                let b = t + tile_h;
+                if row == 0 {
+                    // Split tiles: toggle on the left, picker chevron on the right.
+                    buttons.push((l, t, mid - half_gap - more_w, b));
+                    buttons.push((mid - half_gap - more_w, t, mid - half_gap, b));
+                    buttons.push((mid + half_gap, t, r - more_w, b));
+                    buttons.push((r - more_w, t, r, b));
+                } else {
+                    buttons.push((l, t, mid - half_gap, b));
+                    buttons.push((mid + half_gap, t, r, b));
+                }
+            }
+            y += tile_h * 2.0 + 8.0 + 14.0;
+            let mut push_slider = |kind| {
+                system.sliders.push(IslandSliderLayout {
+                    kind,
+                    label: (l, y, r, y + 18.0),
+                    track: (l, y + 22.0, r, y + 58.0),
+                });
+                y += 68.0;
+            };
+            if quick.brightness.is_some() {
+                push_slider(SystemSlider::Brightness);
+            }
+            push_slider(SystemSlider::Opacity);
+        }
+        SystemCard::Timer { .. } => {
+            system.values.push((l, y, r, y + 48.0));
+            let t = y + 62.0;
+            let button_w = ((w - 8.0) * 0.5).min(128.0);
+            buttons.push((l, t, l + button_w, t + 36.0));
+            buttons.push((l + button_w + 8.0, t, l + button_w * 2.0 + 8.0, t + 36.0));
+        }
+        SystemCard::Day { .. } => {
+            system.values.push((l, y, r, y + 48.0));
+            system.timeline = Some((l, y + 58.0, r, y + 82.0));
+            system.timeline_labels = Some((l, y + 86.0, r, y + 102.0));
+        }
+    }
+    IslandDetailLayout {
+        panel,
+        title: system.title,
+        headline: system.title,
+        subtitle: system.title,
+        rows: Vec::new(),
+        buttons,
+        media: None,
+        clock: None,
+        weather: None,
+        system: Some(system),
+        notch_stats: None,
+        live: None,
+        quote_viewport: None,
+    }
+}
+
+/// Hit regions of the compact Quick Settings capsule, in capsule-local DIPs.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct QuickPillLayout {
+    pub wifi: DipRect,
+    pub wifi_more: DipRect,
+    pub bluetooth: DipRect,
+    pub bluetooth_more: DipRect,
+    pub night_light: DipRect,
+    pub do_not_disturb: DipRect,
+    pub separator_x: f32,
+    pub opacity_icon: DipRect,
+    pub opacity_track: DipRect,
+    pub opacity_value: DipRect,
+}
+
+/// Width of the compact Quick Settings capsule.
+pub const QUICK_PILL_WIDTH_DIPS: f32 = 384.0;
+
+/// Interactive regions of the compact Quick Settings capsule.
+pub fn quick_pill_layout(width: f32, height: f32) -> QuickPillLayout {
+    let width = if width.is_finite() {
+        width.max(QUICK_PILL_WIDTH_DIPS * 0.75)
+    } else {
+        QUICK_PILL_WIDTH_DIPS
+    };
+    let cy = if height.is_finite() {
+        height * 0.5
+    } else {
+        19.0
+    };
+    let (t, b) = (cy - 13.0, cy + 13.0);
+    let mut x = 8.0;
+    let mut take = |w: f32, gap: f32| {
+        let rect = (x, t, x + w, b);
+        x += w + gap;
+        rect
+    };
+    let wifi = take(30.0, 0.0);
+    let wifi_more = take(20.0, 6.0);
+    let bluetooth = take(30.0, 0.0);
+    let bluetooth_more = take(20.0, 6.0);
+    let night_light = take(30.0, 6.0);
+    let do_not_disturb = take(30.0, 8.0);
+    let separator_x = x;
+    x += 9.0;
+    let opacity_icon = (x, t, x + 18.0, b);
+    x += 24.0;
+    let value_w = 36.0;
+    let right = width - 12.0;
+    let opacity_value = ((right - value_w).max(x + 40.0), t, right, b);
+    let opacity_track = (
+        x,
+        cy - 12.0,
+        (opacity_value.0 - 6.0).max(x + 24.0),
+        cy + 12.0,
+    );
+    QuickPillLayout {
+        wifi,
+        wifi_more,
+        bluetooth,
+        bluetooth_more,
+        night_light,
+        do_not_disturb,
+        separator_x,
+        opacity_icon,
+        opacity_track,
+        opacity_value,
+    }
+}

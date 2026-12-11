@@ -902,40 +902,153 @@ fn detail_layout_fits_the_expanded_island() {
 }
 
 #[test]
-fn notch_stats_layout_pins_header_and_clamps_the_scrolled_body() {
-    let initial = island_notch_stats_detail_layout(328.0, 226.0, 4, 5, false, 0.0);
-    let stats = initial.notch_stats.as_ref().unwrap();
-    assert_eq!(stats.viewport, (0.0, 44.0, 328.0, 226.0));
-    assert_eq!(stats.metrics.len(), 4);
-    assert_eq!(stats.metrics[0].tile, (18.0, 56.0, 152.0, 120.0));
-    assert_eq!(stats.metrics[1].tile, (164.0, 56.0, 298.0, 120.0));
-    assert!(stats.max_scroll > 0.0);
-    assert!(stats.scroll_thumb.is_some());
+fn system_detail_layout_places_stats_net_audio_and_quick_controls_in_panel() {
+    use crate::widgets::island_system::{
+        AudioCard, NetCard, ProcessList, ProcessRow, QuickCard, QuickTile, StatsCard, StatsMetric,
+        SystemCard, SystemSlider,
+    };
 
-    let scrolled =
-        island_notch_stats_detail_layout(328.0, 226.0, 4, 5, false, stats.max_scroll + 40.0);
-    let scrolled_stats = scrolled.notch_stats.as_ref().unwrap();
-    assert_eq!(scrolled_stats.scroll_offset, stats.max_scroll);
-    assert_eq!(scrolled_stats.viewport, stats.viewport);
-    assert!(scrolled_stats.metrics[0].tile.1 < stats.metrics[0].tile.1);
+    let stats_card = SystemCard::Stats(StatsCard {
+        metrics: vec![
+            StatsMetric {
+                label: "CPU".into(),
+                value: "28%".into(),
+                temperature: None,
+                history: vec![0.2, 0.3],
+            },
+            StatsMetric {
+                label: "GPU".into(),
+                value: "16%".into(),
+                temperature: Some("54°C".into()),
+                history: vec![0.1, 0.2],
+            },
+        ],
+        app_label: "App".into(),
+        cpu_label: "CPU".into(),
+        processes: ProcessList::Ready(vec![
+            ProcessRow {
+                name: "Chrome".into(),
+                icon: None,
+                value: "12%".into(),
+            },
+            ProcessRow {
+                name: "Code".into(),
+                icon: None,
+                value: "8%".into(),
+            },
+        ]),
+    });
+    let stats_layout = island_system_detail_layout(
+        &stats_card,
+        360.0,
+        MEDIA_EXPANDED_HEADER_DIPS,
+        MEDIA_EXPANDED_HEADER_DIPS + stats_card.expanded_height(),
+        island_geo::DETAILS_PADDING_BOTTOM_DIPS,
+    );
+    let sys = stats_layout.system.as_ref().unwrap();
+    assert_eq!(sys.tiles.len(), 2);
+    assert!(sys.tiles[0].2 < sys.tiles[1].0);
+    assert_eq!(sys.rows.len(), 2);
+    assert!(sys.row_header.is_some());
+
+    let net_card = SystemCard::Net(NetCard {
+        down_label: "Download".into(),
+        up_label: "Upload".into(),
+        down: "84.6".into(),
+        up: "12.3".into(),
+        unit: "MB/s".into(),
+        down_history: vec![0.4, 0.8],
+        up_history: vec![0.1, 0.2],
+    });
+    let net_layout = island_system_detail_layout(
+        &net_card,
+        360.0,
+        MEDIA_EXPANDED_HEADER_DIPS,
+        MEDIA_EXPANDED_HEADER_DIPS + net_card.expanded_height(),
+        island_geo::DETAILS_PADDING_BOTTOM_DIPS,
+    );
+    let net_sys = net_layout.system.as_ref().unwrap();
+    let chart = net_sys.chart.unwrap();
+    assert_eq!(net_sys.values.len(), 2);
+    assert!(chart.2 < net_sys.values[0].0);
+
+    let audio_card = SystemCard::Audio(AudioCard {
+        device_label: "Output".into(),
+        device: "Speakers".into(),
+        volume_label: "Volume".into(),
+        volume: 64,
+        muted: false,
+    });
+    let audio_layout = island_system_detail_layout(
+        &audio_card,
+        360.0,
+        MEDIA_EXPANDED_HEADER_DIPS,
+        MEDIA_EXPANDED_HEADER_DIPS + audio_card.expanded_height(),
+        island_geo::DETAILS_PADDING_BOTTOM_DIPS,
+    );
+    assert_eq!(audio_layout.buttons.len(), 1);
+    let audio_sys = audio_layout.system.as_ref().unwrap();
+    assert_eq!(audio_sys.sliders.len(), 1);
+    assert_eq!(audio_sys.sliders[0].kind, SystemSlider::Volume);
+
+    let tile = |label: &str, on: bool| QuickTile {
+        glyph: "",
+        label: label.into(),
+        on,
+    };
+    let quick_card = SystemCard::Quick(QuickCard {
+        wifi: tile("Wi-Fi", true),
+        bluetooth: tile("Bluetooth", true),
+        night_light: tile("Night light", false),
+        do_not_disturb: tile("Do not disturb", false),
+        brightness_label: "Brightness".into(),
+        brightness: Some(72),
+        opacity_label: "Opacity".into(),
+        opacity: 96,
+    });
+    let quick_layout = island_system_detail_layout(
+        &quick_card,
+        360.0,
+        MEDIA_EXPANDED_HEADER_DIPS,
+        MEDIA_EXPANDED_HEADER_DIPS + quick_card.expanded_height(),
+        island_geo::DETAILS_PADDING_BOTTOM_DIPS,
+    );
+    // 2 split tiles (4 buttons) + 2 standard tiles = 6 buttons.
+    assert_eq!(quick_layout.buttons.len(), 6);
+    assert!((quick_layout.buttons[0].2 - quick_layout.buttons[1].0).abs() < 0.01);
+    assert!((quick_layout.buttons[2].2 - quick_layout.buttons[3].0).abs() < 0.01);
+    let quick_sys = quick_layout.system.as_ref().unwrap();
+    assert_eq!(quick_sys.sliders.len(), 2);
+    assert_eq!(quick_sys.sliders[0].kind, SystemSlider::Brightness);
+    assert_eq!(quick_sys.sliders[1].kind, SystemSlider::Opacity);
+
     assert_eq!(island_detail_scroll_offset(50.0, 100.0, f32::NAN), 50.0);
     assert_eq!(island_detail_scroll_offset(50.0, 100.0, 80.0), 100.0);
     assert_eq!(island_detail_scroll_offset(50.0, 100.0, -80.0), 0.0);
 }
 
 #[test]
-fn notch_stats_layout_handles_short_screens_and_invalid_scroll_offsets() {
-    let layout = island_notch_stats_detail_layout(150.0, 150.0, 4, 8, false, f32::NAN);
-    let stats = layout.notch_stats.as_ref().unwrap();
-    assert_eq!(stats.metrics.len(), 4);
-    assert!(stats.max_scroll > 0.0);
-    assert_eq!(stats.scroll_offset, 0.0);
-    assert!(stats.metrics.iter().all(|metric| {
-        [metric.tile, metric.label, metric.value]
-            .into_iter()
-            .flat_map(|rect| [rect.0, rect.1, rect.2, rect.3])
-            .all(f32::is_finite)
-    }));
+fn system_detail_layout_handles_non_finite_dimensions() {
+    use crate::widgets::island_system::SystemCard;
+
+    let card = SystemCard::Day {
+        percent: "59%".into(),
+        hours: 14.0,
+    };
+    let layout = island_system_detail_layout(&card, f32::NAN, 34.0, 220.0, 8.0);
+    let sys = layout.system.as_ref().unwrap();
+    assert!(sys.timeline.is_some());
+    assert!(sys.timeline_labels.is_some());
+    assert!(
+        [
+            layout.panel.0,
+            layout.panel.1,
+            layout.panel.2,
+            layout.panel.3
+        ]
+        .into_iter()
+        .all(f32::is_finite)
+    );
 }
 
 #[test]

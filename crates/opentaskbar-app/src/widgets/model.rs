@@ -208,6 +208,12 @@ pub fn tooltip_settings_key(settings: &DockSettings) -> String {
 /// Cached top-process row: display name, real executable icon, working-set bytes.
 pub type TopProcessRow = (String, Option<crate::ui::flyout::FlyoutIcon>, u64);
 
+/// Cached busiest-process row: display name, real executable icon, share of total CPU (%).
+pub type TopCpuRow = (String, Option<crate::ui::flyout::FlyoutIcon>, f32);
+
+/// Cumulative per-name CPU times of the previous process sweep and when it ran.
+pub type CpuTimeBaseline = (Instant, HashMap<String, u64>);
+
 /// Cached `(telemetry_revision, rendered_rows)` snapshot for Dynamic Island Bluetooth HUDs.
 pub type BtSummaryPairsCache = (u64, Vec<(String, u8)>);
 
@@ -226,6 +232,11 @@ pub struct WidgetRuntime {
     /// Coalesces background top-process sampling: the live flyout may not spawn a new thread
     /// on every 1 Hz refresh tick.
     pub(crate) stats_top_in_flight: Arc<AtomicBool>,
+    /// Busiest processes by CPU share between the last two sweeps (island Stats card).
+    pub(crate) stats_top_cpu: Arc<Mutex<Vec<TopCpuRow>>>,
+    pub(crate) stats_cpu_baseline: Arc<Mutex<Option<CpuTimeBaseline>>>,
+    /// Last time the expanded island Stats card was built; keeps the sweep at 5 s while shown.
+    pub(crate) stats_island_seen: Option<Instant>,
     /// GPU utilization percent (`SystemStatsWidget` GPU meter).
     pub(crate) gpu_pct: u32,
     /// GPU die temperature in °C (reference GPU temperature meter).
@@ -528,6 +539,9 @@ impl WidgetRuntime {
             last_stats_top: None,
             stats_live_update: Arc::new(Mutex::new(None)),
             stats_top_in_flight: Arc::new(AtomicBool::new(false)),
+            stats_top_cpu: Arc::new(Mutex::new(Vec::new())),
+            stats_cpu_baseline: Arc::new(Mutex::new(None)),
+            stats_island_seen: None,
             gpu_pct: 0,
             gpu_temp_c: None,
             gpu_engine_name: String::new(),

@@ -1002,6 +1002,7 @@
     "TwitchFollowers": "{0} volgers"
   },
   "widgets": {
+    "IslandDoNotDisturb": "Niet storen",
     "CalendarAddNote": "Notitie toevoegen",
     "CalendarMonthDayFormat": "{0} {1}",
     "CalendarMonthYearFormat": "{0} {1}",

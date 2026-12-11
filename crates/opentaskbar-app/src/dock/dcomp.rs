@@ -103,12 +103,14 @@ mod glass;
 mod live_card;
 mod model;
 mod surfaces;
+mod system_paint;
 mod text;
 
 pub use self::chips::*;
 pub use self::glass::*;
 pub use self::model::*;
 pub use self::surfaces::*;
+pub(crate) use self::system_paint::*;
 pub use self::text::*;
 
 #[cfg(test)]

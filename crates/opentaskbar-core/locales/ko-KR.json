@@ -1002,6 +1002,7 @@
     "TwitchFollowers": "팔로워 {0}"
   },
   "widgets": {
+    "IslandDoNotDisturb": "ë°©í´ ê¸ì§",
     "CalendarAddNote": "메모 추가",
     "CalendarMonthDayFormat": "{0} {1}",
     "CalendarMonthYearFormat": "{0} {1}",

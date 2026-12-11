@@ -1002,6 +1002,7 @@
     "TwitchFollowers": "{0} підписників"
   },
   "widgets": {
+    "IslandDoNotDisturb": "ÐÐµ ÑÑÑÐ±ÑÐ²Ð°ÑÐ¸",
     "CalendarAddNote": "Додати нотатку",
     "CalendarMonthDayFormat": "{0} {1}",
     "CalendarMonthYearFormat": "{0} {1}",

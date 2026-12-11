@@ -1002,6 +1002,7 @@
     "TwitchFollowers": "{0} 位追蹤者"
   },
   "widgets": {
+    "IslandDoNotDisturb": "è«å¿ææ¾",
     "CalendarAddNote": "新增備註",
     "CalendarMonthDayFormat": "{1}{0}日",
     "CalendarMonthYearFormat": "{1}年{0}",

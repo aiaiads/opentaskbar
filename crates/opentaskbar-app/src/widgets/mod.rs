@@ -189,6 +189,7 @@ mod github_activity;
 mod island;
 pub(crate) mod island_productivity;
 pub(crate) mod island_quotes;
+pub(crate) mod island_system;
 mod live_card;
 mod model;
 mod net_monitor_client;

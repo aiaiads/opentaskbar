@@ -186,7 +186,15 @@ impl DynamicIslandWindow {
     }
 
     pub(crate) fn open_flyout_for(&mut self, wid: &str) {
-        if !has_real_widget_flyout(wid) || self.flyout_open || is_modal_flyout_active() {
+        if has_real_widget_flyout(wid) {
+            self.open_flyout_unchecked(wid);
+        }
+    }
+
+    /// Opens the flyout `wid` below the island, including the helper flyouts
+    /// (`quicknetworkwifi`, `quicknetworkbt`) that are not widgets themselves.
+    pub(crate) fn open_flyout_unchecked(&mut self, wid: &str) {
+        if self.flyout_open || is_modal_flyout_active() {
             return;
         }
         let dpi = self.dpi();
@@ -491,6 +499,11 @@ impl DynamicIslandWindow {
             Presentation::Full => {}
         }
 
+        if let Some((kind, track)) = self.slider_drag {
+            self.apply_system_slider(kind, island_slider_ratio(track, mx));
+            return;
+        }
+
         if self.media_scrub_ratio.is_some() {
             if let Some(ratio) = self.media_progress_ratio_at_x(mx) {
                 self.media_scrub_ratio = Some(ratio);
@@ -719,6 +732,22 @@ impl DynamicIslandWindow {
             self.set_clock_note_input_focused(false);
             self.render_all();
         }
+        if let Some((kind, track)) = self.hit_system_slider(mx, my) {
+            self.begin_slider_drag(kind, track, mx);
+            return;
+        }
+        match self.hit_quick_pill(mx, my) {
+            Some(QuickPillHit::Opacity(track)) => {
+                self.begin_slider_drag(widgets::island_system::SystemSlider::Opacity, track, mx);
+                return;
+            }
+            Some(QuickPillHit::Action(action)) => {
+                self.pressed_quick = Some(action);
+                self.drag_start_x = 0.0;
+                return;
+            }
+            None => {}
+        }
         if let Some(ratio) = self.hit_media_progress_ratio(mx, my) {
             self.drag_start_x = 0.0;
             if self.can_scrub_media() {
@@ -739,6 +768,8 @@ impl DynamicIslandWindow {
     pub(crate) fn handle_capture_changed(&mut self) {
         let was_dragging = self.is_dragging;
         let was_scrubbing = self.media_scrub_ratio.take().is_some();
+        let was_sliding = self.finish_slider_drag(None);
+        self.pressed_quick = None;
         let had_pressed = self.pressed_btn.is_some()
             || self.pressed_chip.is_some()
             || self.pressed_action.is_some();
@@ -756,7 +787,9 @@ impl DynamicIslandWindow {
         if was_scrubbing {
             self.hovered_media_bar = false;
         }
-        if (was_dragging || was_scrubbing || had_pressed) && !is_modal_flyout_active() {
+        if (was_dragging || was_scrubbing || was_sliding || had_pressed)
+            && !is_modal_flyout_active()
+        {
             self.render_all();
         }
     }
@@ -790,6 +823,18 @@ impl DynamicIslandWindow {
                 return;
             }
             Presentation::Full => {}
+        }
+
+        if self.finish_slider_drag(Some(mx)) {
+            self.drag_start_x = 0.0;
+            return;
+        }
+        if let Some(action) = self.pressed_quick.take() {
+            self.drag_start_x = 0.0;
+            if self.hit_quick_pill(mx, my) == Some(QuickPillHit::Action(action)) {
+                self.dispatch_quick_pill_action(action);
+            }
+            return;
         }
 
         if let Some(scrub_ratio) = self.media_scrub_ratio.take() {
@@ -883,6 +928,12 @@ impl DynamicIslandWindow {
         let Some(wid) = self.page_ids.get(idx).cloned() else {
             return;
         };
+        // System & Controls capsules have no inline sub-controls besides the
+        // Quick Settings ones handled on press; a click opens their card.
+        if widgets::island_system::is_system_widget(registry::canonical_widget_id(&wid)) {
+            self.expand_or_toggle_chip(idx);
+            return;
+        }
         let rel_x = mx - l;
         let width = (r - l).max(1.0);
         // N6: the album art switches between SMTC sessions (Spotify, browser, ...).
@@ -1004,7 +1055,14 @@ impl DynamicIslandWindow {
             }
             return;
         }
-        if let Some(action) = spec.actions.get(index).filter(|_| index < 3) {
+        // Generic cards show at most three actions before the full-flyout button;
+        // System & Controls cards lay out every action.
+        let action_cap = if self.active_system_card().is_some() {
+            spec.actions.len()
+        } else {
+            3
+        };
+        if let Some(action) = spec.actions.get(index).filter(|_| index < action_cap) {
             if registry::canonical_widget_id(&page_id) == "currency" && action.id == "amount" {
                 let value = {
                     let _modal_guard = ModalFlyoutGuard::enter();
@@ -1027,6 +1085,9 @@ impl DynamicIslandWindow {
                 let runtime = self.runtime.get();
                 runtime.converter_base = runtime.converter_base.wrapping_add(1);
                 self.render_all();
+                return;
+            }
+            if self.dispatch_window_action(&action.id) {
                 return;
             }
             if registry::canonical_widget_id(&page_id) == "brightness" && action.id == "toggle_link"
