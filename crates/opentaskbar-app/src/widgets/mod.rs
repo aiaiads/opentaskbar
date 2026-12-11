@@ -176,6 +176,7 @@ pub use widget_snapshot::{POLL_TTL, WidgetPollSnapshot};
 
 pub(crate) mod calendar;
 mod chips;
+pub use chips::clock_chip_spec;
 mod crypto;
 mod currency;
 pub(crate) mod developer;
@@ -189,6 +190,7 @@ mod island;
 mod model;
 mod net_monitor_client;
 mod runtime;
+pub use runtime::ChipSpecSource;
 mod stock_market;
 
 pub use self::chips::*;

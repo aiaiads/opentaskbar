@@ -185,6 +185,9 @@ pub struct WidgetRuntime {
     /// Rolling 10-sample throughput history (bytes/sec) for the NetSpeed sparkline chip.
     pub(crate) net_down_history: VecDeque<u64>,
     pub(crate) net_up_history: VecDeque<u64>,
+    /// While a widget flyout runs, the widget whose flyout samples its own
+    /// readings on each live tick; the background tick leaves that sampling out.
+    pub(crate) flyout_samples_widget: Option<&'static str>,
     /// Local minute of day when the current Received / Sent totals started.
     pub(crate) net_session_since: Option<u32>,
     pub(crate) audio_vol: u32,
@@ -464,6 +467,7 @@ impl WidgetRuntime {
             privacy_in_flight: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
             net_down_history: VecDeque::new(),
             net_up_history: VecDeque::new(),
+            flyout_samples_widget: None,
             net_session_since: None,
             audio_vol: 50,
             audio_muted: false,

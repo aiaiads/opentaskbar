@@ -15,6 +15,66 @@ pub const TIMER_LIVE: usize = 3;
 /// Deferred focus-loss close: gives a Win+Shift+S / Snipping Tool overlay time
 /// to become the foreground window so the flyout stays visible in the capture.
 pub const TIMER_BLUR_CLOSE: usize = 4;
+/// Once-a-second tick of the owner's background repaint hook (see
+/// [`with_background_tick`]); handled by the message loop itself.
+pub const TIMER_BACKGROUND_TICK: usize = 6;
+pub const BACKGROUND_TICK_MS: u32 = 1000;
+
+/// Where a flyout's background tick goes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BackgroundTickRoute {
+    /// The hook installed by [`with_background_tick`].
+    #[default]
+    Hook,
+    /// The live callback, as [`LiveEvent::Background`].
+    LiveCallback,
+}
+
+thread_local! {
+    /// Thin pointer to the installed hook's `&mut dyn FnMut()` (see
+    /// [`with_background_tick`]); null when none is installed.
+    static BACKGROUND_TICK: std::cell::Cell<*mut ()> = const { std::cell::Cell::new(std::ptr::null_mut()) };
+}
+
+/// Runs `body` with `tick` installed as the background hook: while a flyout's
+/// modal loop runs inside `body`, it calls `tick` about once a second, so the
+/// owner can keep time-driven surfaces (the dock clock) moving even though its
+/// own timers wait for the flyout to close.
+pub fn with_background_tick<R>(mut tick: &mut dyn FnMut(), body: impl FnOnce() -> R) -> R {
+    struct Restore(*mut ());
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            BACKGROUND_TICK.with(|hook| hook.set(self.0));
+        }
+    }
+    let ptr = (&raw mut tick).cast::<()>();
+    let _restore = Restore(BACKGROUND_TICK.with(|hook| hook.replace(ptr)));
+    body()
+}
+
+pub(crate) fn has_background_tick() -> bool {
+    BACKGROUND_TICK.with(|hook| !hook.get().is_null())
+}
+
+/// Calls the background hook once. The hook is taken out while it runs, so a
+/// flyout opened from inside it cannot re-enter it.
+pub(crate) fn run_background_tick() {
+    let ptr = BACKGROUND_TICK.with(|hook| hook.replace(std::ptr::null_mut()));
+    if ptr.is_null() {
+        return;
+    }
+    // SAFETY: a non-null hook points at the `&mut dyn FnMut()` local of a
+    // `with_background_tick` frame further up this thread's stack, which stays
+    // alive (and otherwise unused) until that frame restores the previous hook.
+    let tick = unsafe { &mut *ptr.cast::<&mut dyn FnMut()>() };
+    tick();
+    BACKGROUND_TICK.with(|hook| {
+        if hook.get().is_null() {
+            hook.set(ptr);
+        }
+    });
+}
+
 /// One second matches the clock's second hand, the stopwatch/countdown display,
 /// stats sampling and the network speed-test progress (no sub-second repaint).
 pub const LIVE_TICK_MS: u32 = 1000;
@@ -158,6 +218,9 @@ pub struct FlyoutOptions {
     /// Opt-in mouse-wheel stepping for any slider in the flyout (`ratio per detent`),
     /// emitting `LiveEvent::Wheel` for the hovered slider instead of scrolling the popup.
     pub wheel_any_slider_step: Option<f32>,
+    /// Who answers the once-a-second background tick (see
+    /// [`with_background_tick`]).
+    pub background_tick: BackgroundTickRoute,
 }
 
 /// Window class of every dock flyout.
@@ -175,6 +238,7 @@ impl Default for FlyoutOptions {
             shadow_rings: 4,
             wheel_slider: None,
             wheel_any_slider_step: None,
+            background_tick: BackgroundTickRoute::Hook,
         }
     }
 }
@@ -198,6 +262,13 @@ impl FlyoutOptions {
             stays_open: false,
             ..Self::default()
         }
+    }
+
+    /// Fluent builder: the live callback answers [`LiveEvent::Background`].
+    #[must_use]
+    pub const fn with_background_events(mut self) -> Self {
+        self.background_tick = BackgroundTickRoute::LiveCallback;
+        self
     }
 
     /// Fluent builder: anchor the popup to the invoking dock `edge`. The explicit
@@ -487,6 +558,11 @@ pub enum LiveEvent {
     /// Periodic WM_TIMER tick for widgets with time-varying state (WS-7). The
     /// callback answers with `LiveOutcome::Update(spec)` from `live_spec()`.
     Update,
+    /// Once-a-second background tick, sent only to callbacks that opted in with
+    /// [`FlyoutOptions::with_background_events`]: the owner refreshes what its
+    /// own timers would while the modal flyout runs. The flyout content stays
+    /// as it is, so the callback answers [`LiveOutcome::Unchanged`].
+    Background,
     Slider {
         id: u32,
         ratio: f32,
@@ -551,6 +627,8 @@ pub enum LiveOutcome {
     Update(FlyoutSpec),
     Close,
     CloseImmediately,
+    /// Keep the current content (the answer to [`LiveEvent::Background`]).
+    Unchanged,
 }
 
 /// Pure half of `dispatch_live`: resolves an outcome to the next spec. `None`
@@ -571,6 +649,7 @@ pub fn resolve_live_outcome(
             Some(spec)
         }
         LiveOutcome::Close | LiveOutcome::CloseImmediately => None,
+        LiveOutcome::Unchanged => Some(current.clone()),
     }
 }
 
