@@ -17,6 +17,39 @@ pub(crate) fn shell_button_screen_anchor_in(
         .unwrap_or((0, 0, 0, 0))
 }
 
+/// Main-axis length of a vertical dock in DIPs. Fill/FullWidthBar spans the
+/// full available length (the HWND already does, via `window_rect_for_edge`);
+/// otherwise the custom width or the natural content height wins, clamped.
+pub(crate) fn side_dock_main_dips(
+    fill_active: bool,
+    custom: Option<f32>,
+    natural: f32,
+    max_main: f32,
+) -> f32 {
+    if fill_active {
+        max_main.max(1.0)
+    } else {
+        let min_main = (layout::MIN_CELL_SIZE_DIPS * 2.0).min(max_main);
+        custom.unwrap_or(natural).clamp(min_main, max_main.max(1.0))
+    }
+}
+
+/// Pill height of a vertical dock: the full window height under Fill (the
+/// horizontal analog spans the full width), otherwise custom/natural clamped.
+pub(crate) fn side_pill_height_dips(
+    fill_active: bool,
+    custom: Option<f32>,
+    natural: f32,
+    win_h: f32,
+) -> f32 {
+    if fill_active {
+        win_h.max(1.0)
+    } else {
+        let min_h = (layout::MIN_CELL_SIZE_DIPS * 2.0).min(win_h.max(1.0));
+        custom.unwrap_or(natural).clamp(min_h, win_h.max(1.0))
+    }
+}
+
 /// Foreground is live state, not a property of a cached enumeration.
 fn refresh_foreground_flags(windows: &mut [RunningWindow], foreground: usize) {
     for window in windows {
@@ -408,12 +441,12 @@ impl DockState {
                     max_main,
                 )
             });
-            let min_main = (layout::MIN_CELL_SIZE_DIPS * 2.0).min(max_main);
-            let main = self
-                .settings
-                .dock_custom_width_dips
-                .unwrap_or(natural_main)
-                .clamp(min_main, max_main);
+            let main = side_dock_main_dips(
+                layout::themed_full_width_active(&self.settings),
+                self.settings.dock_custom_width_dips,
+                natural_main,
+                max_main,
+            );
             return (cross, main);
         }
         let mon_w = self.mon_w_dips();
@@ -566,12 +599,12 @@ impl DockState {
             let (win_w, win_h) = self.window_dips_for_layout();
             let pill_w = self.size_profile().shelf.min(win_w);
             let natural_h = self.rest_content_width_at(now);
-            let min_h = (layout::MIN_CELL_SIZE_DIPS * 2.0).min(win_h.max(1.0));
-            let pill_h = self
-                .settings
-                .dock_custom_width_dips
-                .unwrap_or(natural_h)
-                .clamp(min_h, win_h.max(1.0));
+            let pill_h = side_pill_height_dips(
+                layout::themed_full_width_active(&self.settings),
+                self.settings.dock_custom_width_dips,
+                natural_h,
+                win_h,
+            );
             return (
                 (win_w - pill_w) * 0.5,
                 (win_h - pill_h) * 0.5,
@@ -2189,6 +2222,31 @@ impl DockState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vertical_fill_spans_the_full_main_axis_like_horizontal_fill() {
+        // Fill: the vertical analog of horizontal full-width.
+        assert_eq!(
+            side_dock_main_dips(true, Some(280.0), 420.0, 1056.0),
+            1056.0
+        );
+        assert_eq!(
+            side_pill_height_dips(true, Some(280.0), 420.0, 1056.0),
+            1056.0
+        );
+        // Non-Fill keeps custom/natural content sizing, clamped both ways.
+        assert_eq!(
+            side_dock_main_dips(false, Some(280.0), 420.0, 1056.0),
+            280.0
+        );
+        assert_eq!(side_dock_main_dips(false, None, 420.0, 1056.0), 420.0);
+        assert_eq!(side_dock_main_dips(false, None, 5000.0, 1056.0), 1056.0);
+        assert_eq!(side_pill_height_dips(false, None, 420.0, 1056.0), 420.0);
+        assert_eq!(
+            side_pill_height_dips(false, Some(5000.0), 420.0, 1056.0),
+            1056.0
+        );
+    }
 
     #[test]
     fn resting_band_starts_just_above_the_pill_of_a_bottom_dock() {

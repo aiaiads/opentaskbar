@@ -1736,7 +1736,7 @@ impl DockState {
         let (win_x, win_y, _, _) = self
             .last_window_rect
             .unwrap_or_else(|| self.window_rect_for_layout());
-        let (_, pill_top, _, _) = self.live_pill_geometry();
+        let (pill_left, pill_top, pill_w, _) = self.live_pill_geometry();
         let profile = self.size_profile();
         let effective_max =
             if fisheye_enabled(&self.settings) && !magnification_expands_dock(&self.settings) {
@@ -1745,14 +1745,36 @@ impl DockState {
             } else {
                 1.0
             };
-        // `ComputePreviewClearance`: keep the thumbnail above the tallest
+        // `ComputePreviewClearance`: keep the thumbnail clear of the tallest
         // possible magnified icon, including the 1 DIP lift.
         let clearance = compute_preview_clearance(profile.icon, effective_max);
-        let top_edge = (pill_top - clearance).min(pill_top);
-        // Resting center: with fixed-point anchoring the hovered icon stays at its
-        // rest position, so the preview arrow stays centered while the arch decays.
-        let anchor_x = win_x + (self.rest_slot_center_x(idx) * self.dpi).round() as i32;
-        let anchor_bottom_y = win_y + ((top_edge - 10.0) * self.dpi).round() as i32;
+        // Resting center on the main axis: with fixed-point anchoring the
+        // hovered icon stays at its rest position, so the preview stays
+        // centered on it while the arch decays. On a vertical dock the
+        // resting center is the Y coordinate, and the popup sits beside
+        // the pill (right of a Left dock, left of a Right dock) instead
+        // of above it.
+        let rest_center_px = (self.rest_slot_center_x(idx) * self.dpi).round() as i32;
+        let edge = effective_edge(&self.settings);
+        let anchor = if layout::is_vertical(edge) {
+            let to_right = edge == DockEdge::Left;
+            let near_dips = if to_right {
+                pill_left + pill_w + clearance
+            } else {
+                pill_left - clearance
+            };
+            preview::PreviewAnchor::BesideIcon {
+                center_y_px: win_y + rest_center_px,
+                near_x_px: win_x + (near_dips * self.dpi).round() as i32,
+                to_right,
+            }
+        } else {
+            let top_edge = (pill_top - clearance).min(pill_top);
+            preview::PreviewAnchor::AboveCenter {
+                center_x_px: win_x + rest_center_px,
+                bottom_y_px: win_y + ((top_edge - 10.0) * self.dpi).round() as i32,
+            }
+        };
 
         if let Some(mut preview) = self
             .preview
@@ -1771,7 +1793,7 @@ impl DockState {
                     false,
                 ),
             );
-            preview.show(&key, &items, anchor_x, anchor_bottom_y, self.is_dark);
+            preview.show_anchored(&key, &items, anchor, self.is_dark);
             // DWM Aero Peek is user-controlled: HKCU\...\DWM\EnableAeroPeek = 0
             // means no live preview even though the thumbnails still render.
             // Resolved once per show; card hovers reuse it for peek activation.

@@ -19,6 +19,16 @@ fn app_slot_from_point(hit_app_area: bool, slot_at_x: Option<usize>) -> Option<u
     if hit_app_area { slot_at_x } else { None }
 }
 
+/// A middle click acts only when the release hit-tests to the same item the
+/// press landed on. Stale hover, or a press that began elsewhere, never acts.
+#[must_use]
+fn middle_press_matches(
+    pressed: Option<MiddlePressTarget>,
+    released: Option<MiddlePressTarget>,
+) -> bool {
+    pressed.is_some() && pressed == released
+}
+
 /// Target insertion slot (`0..spans.len()`) when dragging a variable-width widget or
 /// fixed-width folder stack across horizontal `(left, width)` spans with hysteresis.
 #[must_use]
@@ -1309,77 +1319,108 @@ impl DockState {
         }
     }
 
+    /// Middle-click target derived from the point itself, in the same
+    /// precedence the handlers have always used: tray pin, widget, app slot.
+    fn middle_target_at(&self, mx: f32, my: f32) -> Option<MiddlePressTarget> {
+        let (tray_rc, _, _) = self.right_widget_rects_dips();
+        if let Some(index) = self.hit_tray_pin(tray_rc, mx, my) {
+            return Some(MiddlePressTarget::TrayPin(index));
+        }
+        if let Some(wid) = self.widget_at(mx, my) {
+            return Some(MiddlePressTarget::Widget(wid));
+        }
+        self.app_slot_at(mx, my).map(MiddlePressTarget::App)
+    }
+
     pub(crate) fn handle_mbutton_down(&mut self, mx: f32, my: f32) {
         self.hide_preview_now();
         // Capture on every middle press, including a non-scrollable dock: without
         // it a drag that leaves the window loses the matching WM_MBUTTONUP and
         // leaves the dock (or the shell) in a stuck press state.
         acquire_capture(self.hwnd as HWND, CAP_MIDDLE);
+        // Snapshot the press target from the coordinates: `hovered_*` alone
+        // is never a valid click target on release either.
+        self.pressed_middle = self.middle_target_at(mx, my);
         let main = layout::axis_for_edge(effective_edge(&self.settings)).main_coordinate(mx, my);
         if has_scroll_overflow(self.live_scroll_metrics().max_scroll) {
             self.scroll_pan = Some((main, self.scroll_offset, false));
         }
     }
 
-    pub(crate) fn handle_mbutton_up(&mut self) {
+    pub(crate) fn handle_mbutton_up(&mut self, mx: f32, my: f32) {
         self.hide_preview_now();
         release_capture(CAP_MIDDLE);
-        if let Some(index) = self.hovered_tray_pin
-            && let Some(path) = self
-                .settings
-                .user_pinned_background_apps
-                .get(index)
-                .cloned()
-        {
-            tray::close_pinned_app(self.hwnd, &path);
-            return;
-        }
+        let pressed = self.pressed_middle.take();
         if let Some((_, _, moved)) = self.scroll_pan.take()
             && moved
         {
             return;
         }
-        // Widget chips own their middle click (mute, play/pause, lap, refresh, ...).
-        if let Some(wid) = self.hovered_widget {
-            if self.widget_runtime.handle_middle_click(wid, &self.settings) {
+        // Re-hit-test at the release coordinates and act only on the item
+        // the press actually landed on.
+        let released = self.middle_target_at(mx, my);
+        if !middle_press_matches(pressed, released) {
+            return;
+        }
+        match released {
+            Some(MiddlePressTarget::TrayPin(index)) => {
+                if let Some(path) = self
+                    .settings
+                    .user_pinned_background_apps
+                    .get(index)
+                    .cloned()
+                {
+                    tray::close_pinned_app(self.hwnd, &path);
+                }
+            }
+            // Widget chips own their middle click (mute, play/pause, lap, refresh, ...).
+            Some(MiddlePressTarget::Widget(wid))
+                if self.widget_runtime.handle_middle_click(wid, &self.settings) =>
+            {
                 let _ = self.refresh_widgets();
                 self.tooltip_cache = None;
                 self.update_visuals();
             }
-            return;
-        }
-        if let Some(idx) = self.hovered_idx
-            && let Some(slot) = self.slots.get_mut(idx)
-        {
-            match self.settings.middle_click_action {
-                MiddleClickAction::NewWindow | MiddleClickAction::Unknown => {
-                    if effective_animations_enabled(
-                        self.settings.animations_enabled,
-                        self.settings.focus_mode,
-                    ) {
-                        slot.bounce_started = Some(Instant::now());
-                        slot.bounce_kind = BounceKind::Launch;
-                    }
-                    let launch_path = slot.launch_path.clone();
-                    let window = slot.windows.first().map(|window| window.hwnd);
-                    self.ensure_animation();
-                    pins::launch_app(launch_path, window, false);
-                }
-                MiddleClickAction::CloseWindow => {
-                    let windows: Vec<(usize, u32)> =
-                        slot.windows.iter().map(|w| (w.hwnd, w.pid)).collect();
-                    // Single-window slots get the genie close (snapshot
-                    // shrinks into the icon once the window is gone);
-                    // anything else keeps the immediate native close.
-                    let genie_handled = matches!(windows.as_slice(), [(hwnd, pid)] if self.close_dock_window(idx, *hwnd, *pid));
-                    if !genie_handled {
-                        for (hwnd, pid) in windows {
-                            tracker::close_window_verified(hwnd, pid);
+            Some(MiddlePressTarget::App(idx)) => {
+                if let Some(slot) = self.slots.get_mut(idx) {
+                    match self.settings.middle_click_action {
+                        MiddleClickAction::NewWindow | MiddleClickAction::Unknown => {
+                            if effective_animations_enabled(
+                                self.settings.animations_enabled,
+                                self.settings.focus_mode,
+                            ) {
+                                slot.bounce_started = Some(Instant::now());
+                                slot.bounce_kind = BounceKind::Launch;
+                            }
+                            let launch_path = slot.launch_path.clone();
+                            let window = slot.windows.first().map(|window| window.hwnd);
+                            self.ensure_animation();
+                            pins::launch_app(launch_path, window, false);
                         }
+                        MiddleClickAction::CloseWindow => {
+                            // A group slot combines several apps' windows;
+                            // close only the primary member's, never every
+                            // member's (native taskbar semantics).
+                            let windows = middle_click_close_windows(
+                                slot,
+                                &self.settings,
+                                &self.running_windows,
+                            );
+                            // Single-window slots get the genie close (snapshot
+                            // shrinks into the icon once the window is gone);
+                            // anything else keeps the immediate native close.
+                            let genie_handled = matches!(windows.as_slice(), [(hwnd, pid)] if self.close_dock_window(idx, *hwnd, *pid));
+                            if !genie_handled {
+                                for (hwnd, pid) in windows {
+                                    tracker::close_window_verified(hwnd, pid);
+                                }
+                            }
+                        }
+                        MiddleClickAction::Nothing => {}
                     }
                 }
-                MiddleClickAction::Nothing => {}
             }
+            None | Some(MiddlePressTarget::Widget(_)) => {}
         }
     }
 
@@ -1545,6 +1586,7 @@ impl DockState {
         self.pressed_tray_pin = None;
         self.pressed_bin = false;
         self.pressed_widget = None;
+        self.pressed_middle = None;
         self.pressed_shell_start_was_open = false;
         self.pressed_shell_search_was_open = false;
         self.latch_escape_release();
@@ -1712,8 +1754,9 @@ impl DockState {
                     self.handle_lbutton_down(x, y);
                 } else {
                     // A second finger turns the gesture into a pan: drop the
-                    // single-finger press so its visual cannot linger.
-                    self.clear_pointer_press();
+                    // single-finger press (drag, scrub, resize, capture) so
+                    // its visual cannot linger.
+                    self.cancel_touch_pointer_gesture();
                 }
             }
             TouchEvent::Move { x, y, .. } => match gesture {
@@ -1728,13 +1771,19 @@ impl DockState {
                     self.reconcile_pointer_after_interaction();
                 }
                 // Long-press and two-finger tap are both the right-click path.
+                // The single-finger press armed at Down must not survive as
+                // a ghost drag or a leaked left capture behind the menu.
                 Some(TouchGesture::LongPress { x, y } | TouchGesture::TwoFingerTap { x, y }) => {
+                    self.cancel_touch_pointer_gesture();
                     self.handle_rbutton_up(x, y);
                 }
                 Some(TouchGesture::PanEnded {
                     velocity_x,
                     velocity_y,
-                }) => self.handle_touch_flick(velocity_x, velocity_y),
+                }) => {
+                    self.cancel_touch_pointer_gesture();
+                    self.handle_touch_flick(velocity_x, velocity_y);
+                }
                 _ => {}
             },
         }
@@ -1769,6 +1818,18 @@ impl DockState {
         self.wake_visuals();
     }
 
+    /// Central touch-gesture cancel: ends every armed drag/scrub/resize via
+    /// `cancel_active_drag` (or the press-only clear when no drag was active),
+    /// releases the left capture armed at Down and finishes any widget
+    /// pointer capture, so no ghost drag keeps `interaction_locked` set.
+    fn cancel_touch_pointer_gesture(&mut self) {
+        if !self.cancel_active_drag() {
+            self.clear_pointer_press();
+        }
+        self.finish_widget_pointer_capture();
+        release_capture(CAP_LEFT);
+    }
+
     /// Clears any single-finger press/drag state without activating it (used
     /// when a second finger turns the gesture into a multi-finger pan).
     fn clear_pointer_press(&mut self) {
@@ -1777,6 +1838,9 @@ impl DockState {
             changed = true;
         }
         if self.scroll_pan.take().is_some() {
+            changed = true;
+        }
+        if self.pressed_middle.take().is_some() {
             changed = true;
         }
         if self.pressed_shell.take().is_some()
@@ -1792,6 +1856,10 @@ impl DockState {
             self.pressed_shell_search_was_open = false;
             changed = true;
         }
+        // The Down handler captured the left button; dropping press state
+        // without releasing would leak `SetCapture` and pin the dock open.
+        release_capture(CAP_LEFT);
+        self.finish_widget_pointer_capture();
         if changed {
             self.ensure_animation();
             self.evaluate_auto_hide();

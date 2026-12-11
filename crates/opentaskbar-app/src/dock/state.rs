@@ -476,6 +476,15 @@ pub enum BounceKind {
     Restore,
 }
 
+/// Item a middle-button press landed on, hit-tested from the press
+/// coordinates so the release can demand the same target.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MiddlePressTarget {
+    TrayPin(usize),
+    Widget(&'static str),
+    App(usize),
+}
+
 /// Icon identity of one member of a collapsed app group, in group order.
 /// The dock mosaic draws the first four members; the flyout lists them all.
 #[derive(Clone, Debug, Default)]
@@ -1107,6 +1116,10 @@ pub struct DockState {
     pub(crate) scroll_target: f32,
     pub(crate) split_capsule_scroll_limit: Option<f32>,
     pub(crate) scroll_pan: Option<(f32, f32, bool)>,
+    /// Middle-click target hit-tested at `WM_MBUTTONDOWN`. The matching
+    /// release must re-hit-test the same item; the hover snapshot alone
+    /// never decides a middle click.
+    pub(crate) pressed_middle: Option<MiddlePressTarget>,
     pub(crate) tracking_mouse: bool,
     /// Pure touch gesture state machine fed by this dock's `WM_TOUCH` contacts.
     /// One instance per dock; the UI thread owns it, so no locking.
@@ -1660,6 +1673,7 @@ impl DockState {
             scroll_target: 0.0,
             split_capsule_scroll_limit: None,
             scroll_pan: None,
+            pressed_middle: None,
             tracking_mouse: false,
             touch: crate::touch::TouchRecognizer::default(),
             pointer_over_content: false,

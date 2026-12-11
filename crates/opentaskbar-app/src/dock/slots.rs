@@ -1066,6 +1066,58 @@ pub fn group_member_matches_slot(
     })
 }
 
+/// Windows of a combined group list that belong to the primary (first)
+/// member: the running entry matches the primary member spec, or the
+/// window is the slot's representative (primary by construction in
+/// `collapse_app_groups`). Other members' windows are never included.
+pub fn primary_group_close_windows(
+    windows: &[(usize, u32)],
+    primary_path: Option<&str>,
+    rep_hwnd: Option<isize>,
+    running: &[RunningWindow],
+) -> Vec<(usize, u32)> {
+    let primary_path = primary_path.filter(|path| !path.trim().is_empty());
+    windows
+        .iter()
+        .copied()
+        .filter(|&(hwnd, _)| {
+            primary_path.is_some_and(|path| {
+                running
+                    .iter()
+                    .find(|window| window.hwnd == hwnd)
+                    .is_some_and(|window| group_member_matches_window(path, window))
+            }) || rep_hwnd.is_some_and(|rep| rep == hwnd as isize)
+        })
+        .collect()
+}
+
+/// Windows a middle-click Close closes for `slot`: every window for an
+/// ordinary slot, but only the primary member's for a group slot (a group
+/// combines different apps, so "close all" must never span members).
+pub fn middle_click_close_windows(
+    slot: &DockSlot,
+    settings: &DockSettings,
+    running: &[RunningWindow],
+) -> Vec<(usize, u32)> {
+    let windows: Vec<(usize, u32)> = slot.windows.iter().map(|w| (w.hwnd, w.pid)).collect();
+    let Some(group_index) = slot.group_index else {
+        return windows;
+    };
+    let primary_path = settings
+        .app_groups
+        .get(group_index)
+        .and_then(|group| group.executable_paths.first())
+        .map(String::as_str)
+        .filter(|path| !path.trim().is_empty())
+        .or_else(|| {
+            slot.group_members
+                .first()
+                .map(|member| member.launch_path.as_str())
+                .filter(|path| !path.trim().is_empty())
+        });
+    primary_group_close_windows(&windows, primary_path, slot.rep_hwnd, running)
+}
+
 pub fn group_member_title(member_path: &str, slots: &[DockSlot]) -> String {
     if let Some(slot) = slots.iter().find(|s| {
         s.launch_path

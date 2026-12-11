@@ -550,7 +550,9 @@ unsafe extern "system" fn dock_wnd_proc(
             0
         }
         WM_MBUTTONUP => {
-            state.handle_mbutton_up();
+            let mx = loword_i16(lparam) / state.dpi;
+            let my = hiword_i16(lparam) / state.dpi;
+            state.handle_mbutton_up(mx, my);
             0
         }
         WM_MOUSEWHEEL | WM_MOUSEHWHEEL => {
@@ -607,6 +609,9 @@ unsafe extern "system" fn dock_wnd_proc(
                     changed = true;
                 }
                 if state.scroll_pan.take().is_some() {
+                    changed = true;
+                }
+                if state.pressed_middle.take().is_some() {
                     changed = true;
                 }
                 if state.pressed_shell.take().is_some()
@@ -2230,6 +2235,7 @@ impl DockState {
         let Some(slot) = self.slots.get_mut(idx) else {
             return;
         };
+        let group_index = slot.group_index;
         let identities: Vec<(usize, u32)> = slot.windows.iter().map(|w| (w.hwnd, w.pid)).collect();
         let launch_path = slot.launch_path.clone();
         let hwnds = slot.hwnds();
@@ -2249,6 +2255,11 @@ impl DockState {
         }
         self.ensure_animation();
         self.update_visuals();
+        // Same group path as the mouse click and Win+1..9 hotkey.
+        if let Some(gidx) = group_index {
+            self.open_group_flyout(gidx, &launch_path);
+            return;
+        }
         if !self.activate_dock_windows(idx, &identities) {
             pins::launch_app(launch_path, hwnds.first().copied(), false);
         }
