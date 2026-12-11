@@ -1423,10 +1423,10 @@ pub fn island_dev_detail_layout(
         clock: None,
         weather: None,
         notch_stats: None,
+        pack7: None,
         live: None,
         quote_viewport: None,
         system: None,
-        pack7: None,
     }
 }
 
@@ -1871,8 +1871,8 @@ pub fn island_live_detail_layout(
             eyebrow,
         }),
         quote_viewport: None,
-        system: None,
         pack7: None,
+        system: None,
     }
 }
 
@@ -2594,9 +2594,9 @@ pub(crate) fn island_system_detail_layout(
         weather: None,
         system: Some(system),
         notch_stats: None,
+        pack7: None,
         live: None,
         quote_viewport: None,
-        pack7: None,
     }
 }
 

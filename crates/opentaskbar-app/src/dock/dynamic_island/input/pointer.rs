@@ -1056,13 +1056,21 @@ impl DynamicIslandWindow {
             return;
         }
         // Generic cards show at most three actions before the full-flyout button;
-        // System & Controls cards lay out every action.
-        let action_cap = if self.active_system_card().is_some() {
+        // System & Controls and Pack 7 cards lay out every action.
+        let is_pack7 = matches!(
+            registry::canonical_widget_id(&page_id),
+            "email" | "todo" | "filedrop" | "keyboard" | "screenshot"
+        );
+        let action_cap = if self.active_system_card().is_some() || is_pack7 {
             spec.actions.len()
         } else {
             3
         };
         if let Some(action) = spec.actions.get(index).filter(|_| index < action_cap) {
+            if action.id == "open_flyout" {
+                self.open_flyout_for(&page_id);
+                return;
+            }
             if registry::canonical_widget_id(&page_id) == "currency" && action.id == "amount" {
                 let value = {
                     let _modal_guard = ModalFlyoutGuard::enter();
