@@ -273,6 +273,10 @@ jobs:
           workspaces: . -> artifacts/cargo
           key: msrv-1.95
           cache-bin: true
+          # Save only from master (like the x64 jobs): PR runs still restore
+          # the master entry, but no longer mint a pull-scoped copy of every
+          # cache family on each run, which drove quota eviction pressure.
+          save-if: ${{ github.ref == 'refs/heads/master' }}
 
       - name: Build with the declared MSRV
         run: cargo +1.95 check --workspace --all-targets
@@ -294,6 +298,7 @@ jobs:
           key: dependency-tools
           cache-bin: true
           cache-targets: false
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2
         with:
           tool: cargo-deny
@@ -314,6 +319,7 @@ jobs:
         with:
           workspaces: . -> artifacts/cargo
           key: linux-xtask
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Native release and target CLI regression checks
         run: |
           cargo test --locked -p opentaskbar-xtask release::
