@@ -267,6 +267,7 @@ const REL_MARKETS: u64 = 1 << 19;
 const REL_UPTIME: u64 = 1 << 20;
 const REL_PRIVACY: u64 = 1 << 21;
 const REL_KICK: u64 = 1 << 22;
+const REL_FINANCE: u64 = 1 << 24;
 
 impl WidgetRuntime {
     /// Monotonic seconds on the media timeline clock.
@@ -657,6 +658,13 @@ impl WidgetRuntime {
         {
             mask |= REL_ANALYTICS;
         }
+        if settings.is_widget_enabled(telemetry::FinanceWidget::TotalRevenue.id())
+            || telemetry::FinanceWidget::PROVIDERS
+                .iter()
+                .any(|provider| settings.is_widget_enabled(provider.id()))
+        {
+            mask |= REL_FINANCE;
+        }
         mask
     }
 
@@ -922,6 +930,11 @@ impl WidgetRuntime {
             if let Ok(mut slot) = self.analytics_live_update.lock() {
                 *slot = None;
             }
+        }
+        if released & REL_FINANCE != 0 {
+            // Static cache: invalidation bumps generations so an in-flight
+            // fetch for the just-disabled provider is dropped on completion.
+            telemetry::invalidate_finance_cache(telemetry::FinanceWidget::TotalRevenue);
         }
         if released & REL_SOCIAL_YOUTUBE != 0
             && let Ok(mut guard) = self.social.lock()

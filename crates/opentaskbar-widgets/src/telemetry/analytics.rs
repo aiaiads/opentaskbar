@@ -721,9 +721,10 @@ where
     let now = Instant::now();
 
     {
-        let Ok(mut guard) = cache.lock() else {
-            return false;
-        };
+        // Recover from a poisoned mutex instead of wedging the provider forever.
+        let mut guard = cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if !configured {
             guard.providers.remove(id);
             return false;
@@ -761,6 +762,7 @@ where
         let entry = guard.providers.entry(id).or_default();
         entry.loading = true;
         entry.config_fingerprint.clone_from(&fingerprint);
+        drop(guard);
     }
 
     let cache_clone = Arc::clone(cache);
@@ -770,37 +772,53 @@ where
         .spawn(move || {
             let result = fetch_analytics_provider(id, &settings_clone);
             let finished = Instant::now();
-            if let Ok(mut guard) = cache_clone.lock() {
+            {
+                let mut guard = cache_clone
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 guard.in_flight.remove(id);
-                let entry = guard.providers.entry(id).or_default();
-                entry.loading = false;
-                entry.config_fingerprint = fingerprint;
-                match result {
-                    Ok(parsed) => {
-                        entry.primary_count = Some(parsed.primary_count);
-                        entry.secondary_count = parsed.secondary_count;
-                        entry.trend_pct = parsed.trend_pct;
-                        entry.secondary_trend_pct = parsed.secondary_trend_pct;
-                        entry.daily = parsed.daily;
-                        entry.error = None;
-                        entry.last_fetched = Some(finished);
-                        entry.next_retry_at = None;
-                    }
-                    Err(err) => {
-                        entry.error = Some(err);
-                        entry.next_retry_at = Some(finished + analytics_retry_delay(err));
+                // Drop the result unless the entry is still the one this fetch
+                // started for: a config change or unconfigure mid-flight removes
+                // or re-fingerprints the entry, and writing then would resurrect
+                // stale data (or another credential's) under the new config.
+                let still_current = guard
+                    .providers
+                    .get(id)
+                    .is_some_and(|entry| entry.config_fingerprint == fingerprint);
+                if still_current && let Some(entry) = guard.providers.get_mut(id) {
+                    entry.loading = false;
+                    match result {
+                        Ok(parsed) => {
+                            entry.primary_count = Some(parsed.primary_count);
+                            entry.secondary_count = parsed.secondary_count;
+                            entry.trend_pct = parsed.trend_pct;
+                            entry.secondary_trend_pct = parsed.secondary_trend_pct;
+                            entry.daily = parsed.daily;
+                            entry.error = None;
+                            entry.last_fetched = Some(finished);
+                            entry.next_retry_at = None;
+                        }
+                        Err(err) => {
+                            entry.error = Some(err);
+                            entry.next_retry_at = Some(finished + analytics_retry_delay(err));
+                        }
                     }
                 }
+                drop(guard);
             }
             on_complete();
         })
         .is_ok();
 
-    if !spawned && let Ok(mut guard) = cache.lock() {
+    if !spawned {
+        let mut guard = cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         guard.in_flight.remove(id);
         if let Some(entry) = guard.providers.get_mut(id) {
             entry.loading = false;
         }
+        drop(guard);
     }
     spawned
 }

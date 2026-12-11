@@ -330,6 +330,11 @@ pub struct AiUsageSnapshot {
     pub data_at: Option<Instant>,
     pub loading: bool,
     pub has_cred: bool,
+    /// Stable fingerprint of the credential this snapshot was fetched with
+    /// (empty for providers without a token). Stale readings are only merged
+    /// forward when the credential identity is unchanged, so rotating an
+    /// account never displays the previous account's usage.
+    pub credential_id: String,
 }
 
 impl AiUsageSnapshot {
@@ -341,6 +346,17 @@ impl AiUsageSnapshot {
 /// How long the last successful readings stay on screen while later fetches fail (rate limit,
 /// network), so one rejected request does not blank the chip.
 const AI_STALE_READINGS_TTL: Duration = Duration::from_mins(30);
+
+/// Stable non-secret fingerprint of a credential (FNV-1a over the token bytes),
+/// used only for equality comparisons between snapshots of one provider.
+fn credential_fingerprint(token: &str) -> String {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in token.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    format!("fnv1a:{hash:016x}")
+}
 
 /// Result of a fetch that may have failed: a fetch without readings keeps the previous recent
 /// readings, minus windows that have reset since (their usage is no longer current).
@@ -355,6 +371,7 @@ pub(crate) fn merge_ai_snapshot(
     }
     let Some(previous) = previous.filter(|previous| {
         next.has_cred
+            && previous.credential_id == next.credential_id
             && previous
                 .data_at
                 .is_some_and(|at| at.elapsed() < AI_STALE_READINGS_TTL)
@@ -1520,6 +1537,7 @@ pub fn fetch_ai_snapshot(provider_id: &str) -> AiUsageSnapshot {
     let auth_hdr = format!("Bearer {token}");
     let mut snap = AiUsageSnapshot {
         has_cred: true,
+        credential_id: credential_fingerprint(&token),
         last_fetch: Some(Instant::now()),
         ..Default::default()
     };
@@ -1770,19 +1788,20 @@ pub(crate) fn refresh_ai_provider_with_spawner<S>(
 ) where
     S: FnOnce(String, Box<dyn FnOnce() + Send + 'static>) -> std::io::Result<()>,
 {
-    let should = if let Ok(mut g) = cache.lock() {
+    let should = {
+        let mut g = cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let entry = g.providers.entry(provider_id.to_owned()).or_default();
         let stale = entry
             .last_fetch
             .is_none_or(|t| t.elapsed().as_secs() >= 300);
-        if !entry.loading && (force || stale) {
+        let take = !entry.loading && (force || stale);
+        if take {
             entry.loading = true;
-            true
-        } else {
-            false
         }
-    } else {
-        false
+        drop(g);
+        take
     };
     if !should {
         return;
@@ -1792,22 +1811,27 @@ pub(crate) fn refresh_ai_provider_with_spawner<S>(
         format!("otb-{provider_id}"),
         Box::new(move || {
             let snap = fetch_ai_snapshot(provider_id);
-            if let Ok(mut g) = worker_cache.lock() {
-                let merged = merge_ai_snapshot(g.providers.get(provider_id), snap, unix_now_ms());
-                g.providers.insert(provider_id.to_owned(), merged);
-            }
+            let mut g = worker_cache
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let merged = merge_ai_snapshot(g.providers.get(provider_id), snap, unix_now_ms());
+            g.providers.insert(provider_id.to_owned(), merged);
+            drop(g);
         }),
     )
     .is_ok();
-    if !spawned
-        && let Ok(mut g) = cache.lock()
-        && let Some(entry) = g.providers.get_mut(provider_id)
-    {
-        // Clear `loading` so future refreshes are not permanently wedged, and stamp
-        // `last_fetch` so 1 Hz polling respects the 300 s cooldown while `force = true`
-        // can still retry immediately.
-        entry.loading = false;
-        entry.last_fetch = Some(Instant::now());
+    if !spawned {
+        let mut g = cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(entry) = g.providers.get_mut(provider_id) {
+            // Clear `loading` so future refreshes are not permanently wedged, and stamp
+            // `last_fetch` so 1 Hz polling respects the 300 s cooldown while `force = true`
+            // can still retry immediately.
+            entry.loading = false;
+            entry.last_fetch = Some(Instant::now());
+        }
+        drop(g);
     }
 }
 

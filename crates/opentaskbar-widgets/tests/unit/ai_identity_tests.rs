@@ -126,3 +126,36 @@ fn balance_requests_share_retry_after_and_allow_authentication_retries() {
     assert_eq!(blocked.0, 429);
     assert!(blocked.2.unwrap() >= 119);
 }
+
+#[test]
+fn merge_ai_snapshot_never_carries_readings_across_credentials() {
+    let previous = AiUsageSnapshot {
+        credential_id: "fnv1a:aaaaaaaaaaaaaaa1".to_owned(),
+        has_cred: true,
+        data_at: Some(std::time::Instant::now()),
+        windows: vec![AiWindowData {
+            label: "5h".to_owned(),
+            used: 0.4,
+            reset_text: String::new(),
+            reset_unix_ms: Some(i64::MAX),
+        }],
+        ..Default::default()
+    };
+    // Same credential: stale readings survive a failed fetch.
+    let same = AiUsageSnapshot {
+        credential_id: previous.credential_id.clone(),
+        has_cred: true,
+        ..Default::default()
+    };
+    let merged = merge_ai_snapshot(Some(&previous), same, 0);
+    assert_eq!(merged.windows.len(), 1);
+    // Rotated credential: the previous account's readings must not leak over.
+    let rotated = AiUsageSnapshot {
+        credential_id: "fnv1a:bbbbbbbbbbbbbbb2".to_owned(),
+        has_cred: true,
+        ..Default::default()
+    };
+    let merged = merge_ai_snapshot(Some(&previous), rotated, 0);
+    assert!(merged.windows.is_empty());
+    assert!(merged.data_at.is_none());
+}
