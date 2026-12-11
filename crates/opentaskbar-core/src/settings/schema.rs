@@ -1546,9 +1546,10 @@ pub fn overwrite_rejected_settings(path: &Path, settings: &DockSettings) -> std:
 /// Maps merge by key, so unrelated entries of the same object survive; scalars take
 /// the edited value. String arrays merge three-way against `baseline` (see
 /// `merge_string_array`), so an addition either side made survives and a deletion
-/// either side made is honoured. Arrays of anything else (e.g. `Profiles`,
-/// `AppGroups`) still take the edited value wholesale: they have no per-element
-/// identity a purely structural merge could safely key on.
+/// either side made is honoured. Arrays of objects whose elements carry a
+/// stable identity (`Profiles` by `Name`, `AppGroups` by `Id`/`Name`) merge
+/// per element the same way (see `merge_object_array`); arrays without such
+/// an identity still take the edited value wholesale.
 pub fn merge_edited_settings(
     baseline: &DockSettings,
     edited: &DockSettings,
@@ -1605,8 +1606,95 @@ pub fn merge_edited_settings(
             {
                 *latest = merge_string_array(baseline, edited, latest);
             }
+            (Value::Array(baseline), Value::Array(edited), Value::Array(latest)) => {
+                match merge_object_array(baseline, &edited, latest) {
+                    Some(merged) => *latest = merged,
+                    None => *latest = edited,
+                }
+            }
             (_, edited, latest) => *latest = edited,
         }
+    }
+
+    /// Stable per-element identity for object arrays: non-empty `Id` when
+    /// present (`AppGroups`), otherwise non-empty `Name` (`Profiles`).
+    fn object_identity(value: &Value) -> Option<String> {
+        let object = value.as_object()?;
+        for key in ["Id", "Name"] {
+            if let Some(text) = object.get(key).and_then(Value::as_str)
+                && !text.is_empty()
+            {
+                return Some(format!("{key}:{text}"));
+            }
+        }
+        None
+    }
+
+    /// Three-way merge of an object array keyed by `object_identity`, mirroring
+    /// `merge_string_array`: edited order and field edits win per element,
+    /// elements deleted by either side stay deleted, and elements only the
+    /// latest writer added are appended. Returns `None` (caller takes the
+    /// edited array wholesale) when any element lacks an identity or an
+    /// identity repeats within one side, so ambiguous arrays never merge
+    /// structurally.
+    fn merge_object_array(
+        baseline: &[Value],
+        edited: &[Value],
+        latest: &[Value],
+    ) -> Option<Vec<Value>> {
+        fn identities(values: &[Value]) -> Option<Vec<String>> {
+            let mut seen: Vec<String> = Vec::with_capacity(values.len());
+            for value in values {
+                let id = object_identity(value)?;
+                if seen.contains(&id) {
+                    return None;
+                }
+                seen.push(id);
+            }
+            Some(seen)
+        }
+        let baseline_ids = identities(baseline)?;
+        let edited_ids = identities(edited)?;
+        let latest_ids = identities(latest)?;
+        let by_id = |values: &[Value], ids: &[String], id: &str| {
+            ids.iter()
+                .position(|known| known == id)
+                .map(|index| values[index].clone())
+        };
+
+        let mut merged: Vec<Value> = Vec::with_capacity(edited.len());
+        for (item, id) in edited.iter().zip(&edited_ids) {
+            match by_id(baseline, &baseline_ids, id) {
+                Some(base) => {
+                    // Deleted by the latest writer: honoured, not resurrected.
+                    if let Some(current) = by_id(latest, &latest_ids, id) {
+                        let mut merged_item = current;
+                        apply_edits(&base, item.clone(), &mut merged_item);
+                        merged.push(merged_item);
+                    }
+                }
+                None => match by_id(latest, &latest_ids, id) {
+                    // Both sides added this identity independently: merge the
+                    // edited fields onto the latest copy.
+                    Some(current) => {
+                        let mut merged_item = current;
+                        apply_edits(&Value::Object(Map::new()), item.clone(), &mut merged_item);
+                        merged.push(merged_item);
+                    }
+                    None => merged.push(item.clone()),
+                },
+            }
+        }
+        for (item, id) in latest.iter().zip(&latest_ids) {
+            if baseline_ids.contains(id) {
+                continue;
+            }
+            if edited_ids.contains(id) {
+                continue;
+            }
+            merged.push(item.clone());
+        }
+        Some(merged)
     }
 
     let enabled_widgets = merge_widget_membership(

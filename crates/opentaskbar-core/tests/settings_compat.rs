@@ -1618,6 +1618,88 @@ fn merged_write_without_concurrent_change_equals_the_edit() {
 }
 
 #[test]
+fn merged_write_merges_profile_edits_from_both_windows() {
+    // Object arrays (`Profiles` keyed by Name) used to be replaced wholesale,
+    // so the edited snapshot's profile list silently dropped a profile the
+    // other window had just added or edited.
+    let profile = |name: &str| DockProfile {
+        name: name.to_owned(),
+        ..DockProfile::default()
+    };
+    let baseline = DockSettings {
+        profiles: vec![profile("Alpha"), profile("Beta")],
+        ..DockSettings::default()
+    };
+
+    // Edited window: moves Alpha, changes its size, deletes Beta, adds Gamma.
+    let mut edited = baseline.clone();
+    edited.profiles[0].position = DockPosition::Left;
+    edited.profiles[0].size = DockSize::Large;
+    edited.profiles.remove(1);
+    edited.profiles.push(profile("Gamma"));
+
+    // Latest window: changes Alpha's theme pack, edits Beta (the edited
+    // deletion must still win), and adds Delta.
+    let mut latest = baseline.clone();
+    latest.profiles[0].theme_pack = Some("nord".to_owned());
+    latest.profiles[1].hidden_apps = vec!["beta.exe".to_owned()];
+    latest.profiles.push(profile("Delta"));
+
+    let merged =
+        opentaskbar_core::settings::merge_edited_settings(&baseline, &edited, latest).unwrap();
+    let names: Vec<&str> = merged.profiles.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, ["Alpha", "Gamma", "Delta"]);
+    let alpha = &merged.profiles[0];
+    assert_eq!(
+        alpha.position,
+        DockPosition::Left,
+        "edited edit must survive"
+    );
+    assert_eq!(alpha.size, DockSize::Large, "edited edit must survive");
+    assert_eq!(
+        alpha.theme_pack.as_deref(),
+        Some("nord"),
+        "latest edit to the same profile must survive"
+    );
+}
+
+#[test]
+fn merged_write_merges_app_group_edits_from_both_windows() {
+    // `AppGroups` keyed by stable Id: a rename on one side and a member edit
+    // plus a new group on the other must all survive one merge.
+    let group = |id: &str, name: &str, members: &[&str]| DockAppGroup {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        executable_paths: members.iter().copied().map(ToString::to_string).collect(),
+    };
+    let baseline = DockSettings {
+        app_groups: vec![
+            group("g1", "Browsers", &["firefox.exe"]),
+            group("g2", "Editors", &["code.exe"]),
+        ],
+        ..DockSettings::default()
+    };
+
+    let mut edited = baseline.clone();
+    edited.app_groups[0].name = "Web".to_owned();
+
+    let mut latest = baseline.clone();
+    latest.app_groups[1].executable_paths = vec!["code.exe".to_owned(), "vim.exe".to_owned()];
+    latest.app_groups.push(group("g3", "Games", &["steam.exe"]));
+
+    let merged =
+        opentaskbar_core::settings::merge_edited_settings(&baseline, &edited, latest).unwrap();
+    assert_eq!(merged.app_groups.len(), 3);
+    assert_eq!(merged.app_groups[0].name, "Web");
+    assert_eq!(
+        merged.app_groups[1].executable_paths,
+        ["code.exe", "vim.exe"],
+        "latest member edit must survive"
+    );
+    assert_eq!(merged.app_groups[2].id, "g3", "latest addition appended");
+}
+
+#[test]
 fn corrupt_settings_load_reports_recovery_and_keeps_the_file_when_saving() {
     // R2: a corrupt file must not be replaced by the in-session defaults, or every
     // stored preference (and the unknown `extra` keys) is lost.
