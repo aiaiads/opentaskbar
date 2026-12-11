@@ -46,8 +46,10 @@ notification content leaves the device.
 ### location (device capability, privacy-sensitive)
 
 Requested only when the user taps "Detect location" in the weather
-widget's settings (`Geolocator.RequestAccessAsync`); used once to fill the
-weather city field, then discarded. No background location tracking.
+widget's settings (`Geolocator.RequestAccessAsync`); used to resolve the
+weather place and then stored in plain text in the user's local settings
+(and resent to the weather provider at reduced precision for forecasts).
+No background location tracking. See PRIVACY.md for the full flow.
 
 ### graphicsCapture (general-use capability, privacy-sensitive)
 
