@@ -15,6 +15,10 @@ use std::time::SystemTime;
 
 use crate::widgets::*;
 
+/// Builds the current chip spec of a widget id (see
+/// [`WidgetRuntime::background_refresh`]).
+pub type ChipSpecSource<'a> = dyn Fn(&str) -> WidgetChipSpec + 'a;
+
 /// `StopwatchWidget` centisecond display: `mm:ss.cc`.
 pub fn format_mm_ss_cs(total_secs: u64, centis: u32) -> String {
     format!(
@@ -1105,6 +1109,28 @@ impl WidgetRuntime {
         }
     }
 
+    /// The dock's once-a-second refresh while a widget flyout holds this
+    /// runtime: polls as the dock's own timer would, then hands every chip's
+    /// fresh spec to `refresh_all`. The flyout of `open_id` keeps sampling its
+    /// own readings, so the poll leaves those out.
+    pub(crate) fn background_refresh(
+        &mut self,
+        open_id: &str,
+        settings: &DockSettings,
+        is_dark: bool,
+        refresh_all: &mut dyn FnMut(&ChipSpecSource<'_>),
+    ) {
+        self.flyout_samples_widget = match open_id {
+            "stats" => Some("stats"),
+            "netspeed" => Some("netspeed"),
+            _ => None,
+        };
+        self.tick(settings);
+        self.flyout_samples_widget = None;
+        let runtime = &*self;
+        refresh_all(&|id| runtime.chip_spec(id, settings, is_dark));
+    }
+
     pub fn tick(&mut self, settings: &DockSettings) {
         self.tick_timers(settings);
         self.show_due_reminders(settings);
@@ -1212,7 +1238,7 @@ impl WidgetRuntime {
             }
         }
 
-        if settings.is_widget_enabled("stats") {
+        if settings.is_widget_enabled("stats") && self.flyout_samples_widget != Some("stats") {
             self.sample_stats(settings, now);
         }
         if settings.is_widget_enabled("audio")
@@ -1248,7 +1274,8 @@ impl WidgetRuntime {
                 let _ = self.current_lyric_line(settings);
             }
         }
-        if settings.is_widget_enabled("netspeed") {
+        if settings.is_widget_enabled("netspeed") && self.flyout_samples_widget != Some("netspeed")
+        {
             self.sample_net_speed();
             self.speedtest.poll();
             self.net_monitor.sync(

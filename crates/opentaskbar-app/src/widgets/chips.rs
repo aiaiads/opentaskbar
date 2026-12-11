@@ -485,26 +485,7 @@ impl WidgetRuntime {
                     hour_bucket: now.hour,
                 }
             }
-            "clock" => {
-                let info = telemetry::local_clock_info();
-                let (time, date) = telemetry::format_clock(&info, settings);
-                let weekday = if matches!(
-                    settings.date_style,
-                    opentaskbar_core::settings::ClockDateStyle::DayAndShortDate
-                        | opentaskbar_core::settings::ClockDateStyle::MonthDayWeekday
-                ) {
-                    String::new()
-                } else {
-                    info.weekday_short
-                };
-                WidgetChipSpec::Clock {
-                    layout: settings.clock_date_layout,
-                    sky_time: SkyTime::from_minutes(info.hour * 60 + info.minute),
-                    time,
-                    date,
-                    weekday,
-                }
-            }
+            "clock" => clock_chip_spec(settings),
             "weather" => {
                 let snap = self
                     .weather
@@ -2472,6 +2453,29 @@ impl WidgetRuntime {
             }
             _ => None,
         }
+    }
+}
+
+/// The Clock chip, which needs nothing but the settings and the local time, so
+/// the dock can repaint it while a widget flyout holds the widget runtime.
+pub fn clock_chip_spec(settings: &DockSettings) -> WidgetChipSpec {
+    let info = telemetry::local_clock_info();
+    let (time, date) = telemetry::format_clock(&info, settings);
+    let weekday = if matches!(
+        settings.date_style,
+        opentaskbar_core::settings::ClockDateStyle::DayAndShortDate
+            | opentaskbar_core::settings::ClockDateStyle::MonthDayWeekday
+    ) {
+        String::new()
+    } else {
+        info.weekday_short
+    };
+    WidgetChipSpec::Clock {
+        layout: settings.clock_date_layout,
+        sky_time: SkyTime::from_minutes(info.hour * 60 + info.minute),
+        time,
+        date,
+        weekday,
     }
 }
 

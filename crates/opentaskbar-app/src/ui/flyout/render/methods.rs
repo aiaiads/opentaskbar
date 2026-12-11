@@ -316,6 +316,9 @@ pub fn show_flyout_impl<'a>(
             );
         }
         state.sync_dismiss_timer();
+        if has_background_tick() {
+            SetTimer(hwnd, TIMER_BACKGROUND_TICK, BACKGROUND_TICK_MS, None);
+        }
         if tick_enabled {
             SetTimer(
                 hwnd,
@@ -352,6 +355,15 @@ pub fn show_flyout_impl<'a>(
             }
             break;
         }
+        if msg.hwnd == hwnd && msg.message == WM_TIMER && msg.wParam == TIMER_BACKGROUND_TICK {
+            match state.on_live.as_deref_mut() {
+                Some(on_live) if options.background_tick == BackgroundTickRoute::LiveCallback => {
+                    let _ = on_live(LiveEvent::Background);
+                }
+                _ => run_background_tick(),
+            }
+            continue;
+        }
         unsafe {
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
@@ -379,6 +391,7 @@ pub fn show_flyout_impl<'a>(
         KillTimer(hwnd, TIMER_ANIM);
         KillTimer(hwnd, TIMER_DISMISS);
         KillTimer(hwnd, TIMER_LIVE);
+        KillTimer(hwnd, TIMER_BACKGROUND_TICK);
         set_window_long_ptr(hwnd, GWLP_USERDATA, 0);
     }
     // Release DComp/WinRT/D2D resources explicitly before the window teardown so
