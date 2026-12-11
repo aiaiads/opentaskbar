@@ -1223,6 +1223,10 @@ pub fn save_to(path: &Path, settings: &DockSettings) -> std::io::Result<()> {
 /// Use [`overwrite_rejected_settings`] for the explicit user decision to replace a
 /// rejected file; that path keeps a backup first.
 pub fn save_preserving_unreadable(path: &Path, settings: &DockSettings) -> std::io::Result<()> {
+    // Check and write under the same lock: an unlocked check-then-write let a
+    // concurrent writer swap in an unreadable file between the guard and the
+    // write, which the guard then clobbered with the in-memory snapshot.
+    let _lock = lock_settings_write(path)?;
     match try_load_from(path) {
         Ok(_) => {}
         Err(err) if err.kind() == io::ErrorKind::NotFound => {}
@@ -1233,12 +1237,15 @@ pub fn save_preserving_unreadable(path: &Path, settings: &DockSettings) -> std::
             ));
         }
     }
-    save_to(path, settings)
+    write_settings_to_locked(path, settings)
 }
 
 /// Replaces a rejected settings file after copying it to a timestamped `*.replaced-*`
 /// backup, for the explicit "discard the broken file and start clean" decision.
 pub fn overwrite_rejected_settings(path: &Path, settings: &DockSettings) -> std::io::Result<()> {
+    // Backup and replace under the write lock so the copied bytes are exactly
+    // the file being superseded, never a concurrent writer's later state.
+    let _lock = lock_settings_write(path)?;
     if path.exists() {
         let stamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -1246,7 +1253,7 @@ pub fn overwrite_rejected_settings(path: &Path, settings: &DockSettings) -> std:
         let backup = path.with_file_name(format!("settings.json.replaced-{stamp}"));
         let _ = fs::copy(path, backup);
     }
-    save_to(path, settings)
+    write_settings_to_locked(path, settings)
 }
 
 /// Merges the edits made between `baseline` and `edited` onto a newer `latest`
