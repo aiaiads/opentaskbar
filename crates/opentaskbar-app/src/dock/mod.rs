@@ -261,6 +261,15 @@ pub(crate) fn tray_flyout_owner_message(message: u32, wparam: usize) -> bool {
     ) || (message == WM_TIMER && matches!(wparam, TIMER_POLL | TIMER_WINDOW_CREATION))
         || (message != 0 && message == SHELLHOOK_MSG.load(std::sync::atomic::Ordering::Relaxed))
 }
+
+pub(crate) fn tray_flyout_owner_activation_message(message: u32, wparam: usize) -> bool {
+    message != 0
+        && message == SHELLHOOK_MSG.load(std::sync::atomic::Ordering::Relaxed)
+        && matches!(
+            wparam,
+            HSHELL_WINDOWACTIVATED_CODE | HSHELL_RUDEAPPACTIVATED_CODE
+        )
+}
 /// Start-menu state change posted from the WinEvent hook (WS-D): wakes hidden
 /// docks instantly on Start open/close and re-asserts the topmost Z-order.
 const WM_APP_START_MENU_STATE: u32 = WM_APP + 10;

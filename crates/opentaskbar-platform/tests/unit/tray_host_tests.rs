@@ -34,6 +34,7 @@ fn matches_pin_supports_guid_path_and_legacy_uid() {
         guid: Some(GUID.to_lowercase()),
         uid: Some(7),
         is_promoted: false,
+        snapshot: None,
     };
     assert!(matches_pin(
         &info,
@@ -60,6 +61,7 @@ fn path_only_icon_does_not_match_guid_key() {
         guid: None,
         uid: None,
         is_promoted: false,
+        snapshot: None,
     };
     assert!(matches_pin(&info, r"path:c:\apps\tray.exe"));
     assert!(!matches_pin(
@@ -215,6 +217,7 @@ fn new_raw_path_pin_resolves_to_its_hosted_icon() {
         guid: Some(GUID.to_lowercase()),
         uid: Some(9),
         is_promoted: true,
+        snapshot: None,
     };
     // Raw paths are what DockSettings stores for new pins.
     assert!(matches_pin(&info, r"C:\Apps\Tray.EXE"));
@@ -287,7 +290,21 @@ fn legacy_uid_mismatch_does_not_match_icon() {
         guid: None,
         uid: Some(7),
         is_promoted: false,
+        snapshot: None,
     };
     assert!(matches_pin(&info, r"path:c:\apps\tray.exe|*"));
     assert!(!matches_pin(&info, r"path:c:\apps\tray.exe|8"));
+}
+
+#[test]
+fn registry_snapshot_preserves_native_icon_pixels_and_alpha() {
+    let rgba = image::RgbaImage::from_raw(2, 1, vec![10, 20, 30, 255, 40, 50, 60, 0]).unwrap();
+    let mut encoded = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgba8(rgba)
+        .write_to(&mut encoded, image::ImageFormat::Png)
+        .unwrap();
+    let icon = decode_icon_snapshot(encoded.get_ref()).unwrap();
+    assert_eq!((icon.width, icon.height), (2, 1));
+    assert_eq!(&*icon.pixels, &[30, 20, 10, 255, 60, 50, 40, 0]);
+    assert!(decode_icon_snapshot(b"invalid PNG").is_none());
 }
